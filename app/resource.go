@@ -168,7 +168,23 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 			return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
 		}
 		var bases []map[string]string
-		for _, b := range sv.Graph.MergeBases(r.parents()) {
+		baseRefs := sv.Graph.MergeBases(r.parents())
+		if len(baseRefs) > 1 {
+			// After a criss-cross merge the bases are merged first, as git's
+			// recursive strategy does. Each base on its own would count a change
+			// only some bases contain as one the heads made, a conflict nobody
+			// caused. Bases that conflict themselves fall back to requiring
+			// agreement against each one.
+			virtual, ok, err := s.virtualBase(ctx, sv, baseRefs)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				baseRefs = nil
+				bases = append(bases, virtual)
+			}
+		}
+		for _, b := range baseRefs {
 			m, err := s.decrypt(ctx, sv.States[b])
 			var noMatch *agecrypto.NoIdentityMatchError
 			if errors.As(err, &noMatch) {
@@ -187,6 +203,36 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		r.secrets, r.conflicts = merge.Merge(bases, maps, choices)
 	}
 	return r, nil
+}
+
+// virtualBase is the merged content of refs, merging their own bases the same
+// way. ok is false when refs conflict or one of them cannot be decrypted.
+func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []digest.Digest) (map[string]string, bool, error) {
+	contents := make([]map[string]string, len(refs))
+	for i, ref := range refs {
+		m, err := s.decrypt(ctx, sv.States[ref])
+		var noMatch *agecrypto.NoIdentityMatchError
+		if errors.As(err, &noMatch) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		contents[i] = m
+	}
+	if len(contents) == 1 {
+		return contents[0], true, nil
+	}
+	var bases []map[string]string
+	if inner := sv.Graph.MergeBases(refs); len(inner) > 0 {
+		base, ok, err := s.virtualBase(ctx, sv, inner)
+		if !ok || err != nil {
+			return nil, false, err
+		}
+		bases = append(bases, base)
+	}
+	merged, conflicts := merge.Merge(bases, contents, nil)
+	return merged, len(conflicts) == 0, nil
 }
 
 // trustedHeads picks the heads this device may read as current. A head must be
