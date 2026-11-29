@@ -216,6 +216,9 @@ func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []di
 	return bases, nil
 }
 
+// errNoVirtualBase stops a fold whose inner bases cannot be merged.
+var errNoVirtualBase = errors.New("no virtual base")
+
 // virtualBase is the merged content of refs, merging their own bases the same
 // way. ok is false when refs conflict or one of them cannot be decrypted.
 func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []digest.Digest) (map[string]string, bool, error) {
@@ -234,15 +237,25 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	if len(contents) == 1 {
 		return contents[0], true, nil
 	}
-	var bases []map[string]string
-	if inner := sv.Graph.MergeBases(refs); len(inner) > 0 {
-		base, ok, err := s.virtualBase(ctx, sv, inner)
-		if !ok || err != nil {
-			return nil, false, err
+	// The bases are merged a ref at a time too, each against its own
+	// bases with the refs before it.
+	merged, conflicts, err := merge.Fold(contents, func(i int) ([]map[string]string, error) {
+		inner := sv.Graph.MergeBasesBetween(refs[:i], refs[i])
+		if len(inner) == 0 {
+			return nil, nil
 		}
-		bases = append(bases, base)
+		base, ok, err := s.virtualBase(ctx, sv, inner)
+		if err == nil && !ok {
+			err = errNoVirtualBase
+		}
+		return []map[string]string{base}, err
+	}, nil)
+	if errors.Is(err, errNoVirtualBase) {
+		return nil, false, nil
 	}
-	merged, conflicts := merge.Merge(bases, contents, nil)
+	if err != nil {
+		return nil, false, err
+	}
 	return merged, len(conflicts) == 0, nil
 }
 

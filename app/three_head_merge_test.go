@@ -73,3 +73,39 @@ func TestThreeHeadsKeepARealConflict(t *testing.T) {
 		t.Fatalf("unexpected conflicts %+v %v", set, err)
 	}
 }
+
+// Three merge bases are merged into one a base at a time as well: one base
+// changed KEY again after a sibling base only kept the earlier change, so the
+// heads' bases agree on that later value and one head's deletion is clean.
+func TestThreeMergeBasesMergeOneAtATime(t *testing.T) {
+	alice := newAlice(t)
+	s, err := alice.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	resource := s.resource("default")
+	read, err := s.readResource(bg, resource, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := read.parents()
+	write := func(secrets map[string]string, parents ...digest.Digest) digest.Digest {
+		t.Helper()
+		st, err := s.writeState(bg, resource, secrets, parents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Digest
+	}
+	a := write(map[string]string{"KEY": "a"}, root...)
+	kept := write(map[string]string{"KEY": "a"}, a)
+	changed := write(map[string]string{"KEY": "b"}, a)
+	other := write(map[string]string{"KEY": "v1", "L": "1"}, root...)
+	write(map[string]string{"KEY": "b", "L": "1"}, kept, changed, other)
+	write(map[string]string{"L": "1"}, kept, changed, other)
+	want := map[string]string{"L": "1"}
+	if got := listOK(t, alice); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
