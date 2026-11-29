@@ -53,8 +53,10 @@ func (s side) get(key string) Value {
 // asked a person about; a choice for a key that does not conflict is ignored.
 //
 // With several bases a key merges automatically only if every base yields the
-// same non-conflicting outcome; otherwise it is a conflict. That is more
-// cautious than recursing, and never loses a value.
+// same non-conflicting outcome; otherwise it is a conflict. That never loses a
+// value, but counts a change only some bases hold as one the heads made, so a
+// caller that can merge the bases into one first (as git's recursive strategy
+// does) should pass that instead.
 func Merge(bases []map[string]string, heads []map[string]string, choices map[string]Choice) (map[string]string, []Conflict) {
 	if len(bases) == 0 {
 		bases = []map[string]string{{}}

@@ -1,0 +1,104 @@
+package simulation
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/anishathalye/porcupine"
+	"github.com/enbu-net/enbu/pkg/apperr"
+)
+
+func TestLinearizableSessionsSmoke(t *testing.T) {
+	t.Parallel()
+	for seed := uint64(300); seed < 303; seed++ {
+		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
+			exercise(t, seed, Plan{Devices: 2, Linearizable: new(GenerateLinearizable(seed, 2, 3))})
+		})
+	}
+}
+
+// Two rounds of writers forking on different keys leave a criss-cross: each
+// head of the second round merges both heads of the first. Only one writer
+// changed each key, so the merge must be clean.
+func TestLinearizableCrissCross(t *testing.T) {
+	t.Parallel()
+	round := func(r int) [][]LinearOp {
+		return [][]LinearOp{{{Kind: "set", Key: "K0", Value: fmt.Sprintf("r%d-left", r)}}, {{Kind: "set", Key: "K1", Value: fmt.Sprintf("r%d-right", r)}}}
+	}
+	exercise(t, 310, Plan{Devices: 2, Linearizable: &LinearizableCase{
+		Rounds:  [][][]LinearOp{round(0), round(1), round(2)},
+		Hold:    []string{"publish", "publish", "publish"},
+		Compact: []bool{false, false, false},
+	}})
+}
+
+func TestLinearizableSessions(t *testing.T) {
+	t.Parallel()
+	exploration(t)
+	seeds := integer(t, "ENBU_SIM_LINEAR_SEEDS", 64)
+	for i := 0; i < seeds; i++ {
+		if !ownsIndex(t, i) {
+			continue
+		}
+		seed := uint64(1000 + i)
+		// Three or more devices are not explored yet: a merge of three heads
+		// against their common base reports a conflict when one head only
+		// carries another head's change forward, which the model rejects.
+		devices := 2
+		t.Run(fmt.Sprintf("devices-%d/seed-%d", devices, seed), func(t *testing.T) {
+			exercise(t, seed, Plan{Devices: devices, Linearizable: new(GenerateLinearizable(seed, devices, 4))})
+		})
+	}
+}
+
+// history builds operations from [call, return] pairs in order.
+type history []porcupine.Operation
+
+func (h history) op(client int, call, ret int64, kind, key, value string, out linearOutput) history {
+	in := linearInput{LinearOp: LinearOp{Kind: kind, Key: key, Value: value}, Call: call, Return: ret}
+	return append(h, porcupine.Operation{ClientId: client, Input: in, Call: call, Output: out, Return: ret})
+}
+
+func ok() linearOutput { return linearOutput{} }
+
+func code(c apperr.Code) linearOutput { return linearOutput{Code: string(c)} }
+
+func read(values map[string]string) linearOutput { return linearOutput{Values: values} }
+
+// The model must accept what the application promises and reject the classic
+// anomalies; these histories pin both sides without running the application.
+func TestLinearModel(t *testing.T) {
+	t.Parallel()
+	conflict := code(apperr.CodeSecretConflict)
+	resolve := linearOutput{Conflicts: map[string][]string{"K": {"a", "b"}}}
+	for _, tc := range []struct {
+		name string
+		h    history
+		want bool
+	}{
+		{"sequential overwrite", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(1, 3, 4, "set", "K", "b", ok()).op(0, 5, 6, "read", "", "", read(map[string]string{"K": "b"})), true},
+		{"lost update", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(1, 3, 4, "set", "K", "b", ok()).op(0, 5, 6, "read", "", "", read(map[string]string{"K": "a"})), false},
+		{"stale read", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(1, 3, 4, "read", "", "", read(map[string]string{})), false},
+		{"overlapping writes fork", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "K", "b", ok()).op(0, 5, 6, "read", "", "", conflict).op(0, 7, 8, "resolve", "", "r", resolve).op(1, 9, 10, "read", "", "", read(map[string]string{"K": "r"})), true},
+		{"overlapping writes need not fork", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "K", "b", ok()).op(0, 5, 6, "read", "", "", read(map[string]string{"K": "a"})), true},
+		{"sequential writes never fork", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(1, 3, 4, "set", "K", "b", ok()).op(0, 5, 6, "read", "", "", conflict), false},
+		{"fork of different keys composes", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "L", "b", ok()).op(0, 5, 6, "read", "", "", read(map[string]string{"K": "a", "L": "b"})), true},
+		{"fork drops a key", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "L", "b", ok()).op(0, 5, 6, "read", "", "", read(map[string]string{"K": "a"})), false},
+		{"conflict blocks writes", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "K", "b", ok()).op(0, 5, 6, "read", "", "", conflict).op(0, 7, 8, "set", "L", "c", ok()), false},
+		{"conflict reported for writes", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "K", "b", ok()).op(0, 5, 6, "set", "L", "c", conflict), true},
+		{"resolve sees a lost candidate", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "K", "b", ok()).op(0, 5, 6, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"K": {"a"}}}), false},
+		{"delete then edit is missing", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(0, 3, 4, "delete", "K", "", ok()).op(1, 5, 6, "edit", "K", "b", code(apperr.CodeSecretMissing)), true},
+		{"edit resurrects a deleted key", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(0, 3, 4, "delete", "K", "", ok()).op(1, 5, 6, "edit", "K", "b", ok()), false},
+		{"edit racing a delete forks", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(0, 3, 6, "delete", "K", "", ok()).op(1, 4, 5, "edit", "K", "b", ok()).op(0, 7, 8, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"K": {deleted, "b"}}}), true},
+		{"add racing a set of an existing key", history{}.op(0, 1, 2, "set", "K", "initial", ok()).op(0, 3, 6, "set", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(0, 7, 8, "read", "", "", conflict), false},
+		{"adds of an absent key fork", history{}.op(0, 1, 2, "delete", "K", "", ok()).op(0, 3, 6, "add", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(0, 7, 8, "resolve", "", "r", resolve), true},
+		{"add over an existing key", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(1, 3, 4, "add", "K", "b", ok()), false},
+		{"exhausted retries write nothing", history{}.op(0, 1, 2, "set", "K", "a", code(apperr.CodeConflict)).op(1, 3, 4, "read", "", "", read(map[string]string{})), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := porcupine.CheckOperations(linearModel(), tc.h); got != tc.want {
+				t.Fatalf("linearizable = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
