@@ -76,6 +76,9 @@ func GenerateLinearizable(seed uint64, devices, rounds int) LinearizableCase {
 type linearInput struct {
 	LinearOp
 	Call, Return int64
+	// Racing is set for an operation of a round where a compaction races
+	// the sessions.
+	Racing bool
 }
 
 type linearOutput struct {
@@ -105,18 +108,18 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 		now++
 		return now
 	}
-	record := func(client int, op LinearOp, run func() linearOutput) error {
+	record := func(client int, op LinearOp, racing bool, run func() linearOutput) error {
 		call := tick()
 		out := run()
 		mu.Lock()
 		now++
-		history = append(history, porcupine.Operation{ClientId: client, Input: linearInput{LinearOp: op, Call: call, Return: now}, Call: call, Output: out, Return: now})
+		history = append(history, porcupine.Operation{ClientId: client, Input: linearInput{LinearOp: op, Call: call, Return: now, Racing: racing}, Call: call, Output: out, Return: now})
 		mu.Unlock()
 		return w.Tape.Observe("linearizable-op", []any{client, op}, out)
 	}
 	sequential := func(device int, op LinearOp) (linearOutput, error) {
 		var out linearOutput
-		err := record(device, op, func() linearOutput { out = w.linearCall(ctx, device, op); return out })
+		err := record(device, op, false, func() linearOutput { out = w.linearCall(ctx, device, op); return out })
 		return out, err
 	}
 	// Edits need an existing revision; start from one known state.
@@ -133,13 +136,14 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 		if len(sessions) > len(w.Devices) {
 			return fmt.Errorf("round %d has %d sessions for %d devices", round, len(sessions), len(w.Devices))
 		}
+		racing := slices.ContainsFunc(sessions[0], func(op LinearOp) bool { return op.Kind == "compact" })
 		devices := make([]int, len(sessions))
 		jobs := make([]func(int) error, len(sessions))
 		for d, session := range sessions {
 			devices[d] = d
 			jobs[d] = func(device int) error {
 				for _, op := range session {
-					if err := record(device, op, func() linearOutput { return w.linearCall(ctx, device, op) }); err != nil {
+					if err := record(device, op, racing, func() linearOutput { return w.linearCall(ctx, device, op) }); err != nil {
 						return err
 					}
 				}
@@ -456,10 +460,22 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 	conflicted := s.conflicted()
 	switch out.Code {
 	case string(apperr.CodeSecretConflict):
-		if conflicted && in.Kind != "resolve" {
-			return unchanged
+		if !conflicted || in.Kind == "resolve" {
+			return nil
 		}
-		return nil
+		states := []any{s}
+		// A write that raced a compaction may have published below its
+		// floor, then met the conflict writing again above it. If the
+		// compaction kept that history, the first revision stays and its
+		// value joins the conflict.
+		if k := s[in.Key]; in.Racing && len(k.Candidates) > 1 && slices.Contains([]string{"set", "add", "edit", "delete"}, in.Kind) {
+			value := in.Value
+			if in.Kind == "delete" {
+				value = deleted
+			}
+			states = append(states, s.with(in.Key, k.next(value, true, in.Return)))
+		}
+		return states
 	case string(apperr.CodeConflict):
 		// Retries ran out or compaction met sibling heads: nothing was written.
 		// A resolve runs alone between rounds, so its heads cannot move.

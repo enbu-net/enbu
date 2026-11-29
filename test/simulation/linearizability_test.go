@@ -41,10 +41,7 @@ func TestLinearizableSessions(t *testing.T) {
 			continue
 		}
 		seed := uint64(1000 + i)
-		// Three or more devices are not explored yet: a merge of three heads
-		// against their common base reports a conflict when one head only
-		// carries another head's change forward, which the model rejects.
-		devices := 2
+		devices := 2 + i%2
 		t.Run(fmt.Sprintf("devices-%d/seed-%d", devices, seed), func(t *testing.T) {
 			exercise(t, seed, Plan{Devices: devices, Linearizable: new(GenerateLinearizable(seed, devices, 4))})
 		})
@@ -57,6 +54,14 @@ type history []porcupine.Operation
 func (h history) op(client int, call, ret int64, kind, key, value string, out linearOutput) history {
 	in := linearInput{LinearOp: LinearOp{Kind: kind, Key: key, Value: value}, Call: call, Return: ret}
 	return append(h, porcupine.Operation{ClientId: client, Input: in, Call: call, Output: out, Return: ret})
+}
+
+// racing marks the last operation as one in a round a compaction races.
+func (h history) racing() history {
+	in := h[len(h)-1].Input.(linearInput)
+	in.Racing = true
+	h[len(h)-1].Input = in
+	return h
 }
 
 func ok() linearOutput { return linearOutput{} }
@@ -95,6 +100,8 @@ func TestLinearModel(t *testing.T) {
 		{"add over an existing key", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(1, 3, 4, "add", "K", "b", ok()), false},
 		{"a missed write back to an earlier value leaves the conflict", history{}.op(0, 1, 2, "delete", "K", "", ok()).op(0, 3, 8, "add", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(2, 7, 12, "delete", "K", "", ok()).op(1, 9, 10, "read", "", "", conflict).op(1, 13, 14, "read", "", "", read(map[string]string{"K": "b"})), true},
 		{"a missed write to a new value keeps the conflict", history{}.op(0, 1, 2, "delete", "K", "", ok()).op(0, 3, 8, "add", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(2, 7, 12, "edit", "K", "c", ok()).op(1, 9, 10, "read", "", "", conflict).op(1, 13, 14, "read", "", "", read(map[string]string{"K": "b"})), false},
+		{"a failed write racing a compaction may join a conflict", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "K", "b", ok()).op(2, 5, 6, "set", "K", "c", conflict).racing().op(0, 7, 8, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"K": {"a", "b", "c"}}}), true},
+		{"a failed write joins no conflict without a compaction", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "K", "b", ok()).op(2, 5, 6, "set", "K", "c", conflict).op(0, 7, 8, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"K": {"a", "b", "c"}}}), false},
 		{"exhausted retries write nothing", history{}.op(0, 1, 2, "set", "K", "a", code(apperr.CodeConflict)).op(1, 3, 4, "read", "", "", read(map[string]string{})), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

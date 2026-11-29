@@ -44,10 +44,11 @@ recording and names the first operation it could not linearize.
 
 `TestLinearizableSessionsSmoke` and `TestLinearizableCrissCross` run in ordinary
 tests; `TestLinearizableSessions` explores more seeds under `ENBU_SIM_EXPLORE=1`
-(`ENBU_SIM_LINEAR_SEEDS`, 64 by default). Sessions use two devices, and
-device 0 compacts both between rounds and racing the other sessions. Known gap
-reported by this check: a merge of three or more heads against their common
-base reports a conflict when one head only carried another's change forward.
+(`ENBU_SIM_LINEAR_SEEDS`, 64 by default) on two and three devices. Device 0
+compacts both between rounds and racing the other sessions. A write that
+races a compaction, lands below its floor and then meets a conflict writing
+again above it reports `secret_conflict`, yet its first revision stays when the
+compaction keeps that history, so the model lets its value join the conflict.
 
 ## Operation coverage
 

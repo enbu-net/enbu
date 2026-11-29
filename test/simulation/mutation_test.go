@@ -108,7 +108,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"lost-update", "app/secrets.go", "secrets[key] = value", "delete(secrets,key)", "TestScenarios/concurrent-keys"},
 	{"accept-stranded-write", "app/publish.go", "if err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {", "if false && err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {", "TestLinearizableCompactionRace"},
 	{"delete-under-late-write", "app/compact.go", "if late != nil && slices.ContainsFunc", "if false && late != nil && slices.ContainsFunc", "TestLinearizableCompactionRace"},
-	{"unmerged-criss-cross-bases", "app/resource.go", "if len(baseRefs) > 1 {", "if false && len(baseRefs) > 1 {", "TestLinearizableCrissCross"},
+	{"unmerged-criss-cross-bases", "app/resource.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
 	{"missed-conflict", "app/conflicts.go", "func conflictError(cs []merge.Conflict) error {", "func conflictError(cs []merge.Conflict) error { return nil;", "TestScenarios/conflicting-edits"},
 	{"privilege-escalation", "app/members.go", "if p, _ := s.head.Principal(s.self()); !p.Admin {", "if p, _ := s.head.Principal(s.self()); !p.Admin && false {", "TestScenarios/membership"},
 	{"missed-rollback", "app/resource.go", "return nil, wspError(fmt.Errorf(\"%w: all previously accepted revisions are missing\", wsp.ErrRollback))", "return nil,storageError(storage.ErrNotFound)", "TestScenarios/adversarial-storage"},

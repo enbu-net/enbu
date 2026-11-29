@@ -60,3 +60,21 @@ func TestGraphUnrelatedRootsAndMissingParents(t *testing.T) {
 		t.Fatalf("heads = %v", got)
 	}
 }
+
+// MergeBasesBetween finds the bases of a head against everything already
+// merged: the shared parent of two heads, not the root all three share.
+func TestGraphMergeBasesBetweenMergedHeadsAndAnother(t *testing.T) {
+	g := NewGraph()
+	root, x, left, middle, right := d("root"), d("x"), d("left"), d("middle"), d("right")
+	g.Add(root, nil)
+	g.Add(x, []digest.Digest{root})
+	g.Add(left, []digest.Digest{x})
+	g.Add(middle, []digest.Digest{x})
+	g.Add(right, []digest.Digest{root})
+	if got := g.MergeBasesBetween([]digest.Digest{left}, middle); !reflect.DeepEqual(got, []digest.Digest{x}) {
+		t.Fatalf("bases of middle against left = %v", got)
+	}
+	if got := g.MergeBasesBetween([]digest.Digest{left, middle}, right); !reflect.DeepEqual(got, []digest.Digest{root}) {
+		t.Fatalf("bases of right against left and middle = %v", got)
+	}
+}
