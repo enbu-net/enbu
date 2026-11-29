@@ -459,7 +459,8 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 		return nil
 	case string(apperr.CodeConflict):
 		// Retries ran out or compaction met sibling heads: nothing was written.
-		if in.Kind != "read" {
+		// A resolve runs alone between rounds, so its heads cannot move.
+		if in.Kind != "read" && in.Kind != "resolve" {
 			return unchanged
 		}
 		return nil
