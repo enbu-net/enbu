@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
+	"github.com/jonboulle/clockwork"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -371,5 +374,63 @@ func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
 	cold, err := a.ListHistory(bg, "default")
 	if err != nil || len(cold) != 1 || warm[0].Tag != cold[0].Tag {
 		t.Fatalf("cold history = %v, %v; warm = %v", cold, err, warm)
+	}
+}
+
+// On a backend whose listings lag behind publishes, the compactor lists the
+// revisions again only after twice the lag has passed since its record: a
+// write its listing still misses was published late enough for its author's
+// own check to see the record.
+func TestCompactionWaitsOutTheListingLag(t *testing.T) {
+	alice := newAlice(t)
+	editTimes(t, alice, 2)
+	fake := clockwork.NewFakeClock()
+	alice.Runtime = &Runtime{Clock: fake}
+	const lag = time.Minute
+	var mu sync.Mutex
+	var recorded, listed time.Time
+	alice.Storage = storagetest.Wrap(alice.Storage, storagetest.Hooks{
+		ListingLag: lag,
+		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
+			if o.Kind == storage.KindCompaction {
+				mu.Lock()
+				recorded = fake.Now()
+				mu.Unlock()
+			}
+			return next.Publish(ctx, o)
+		},
+		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
+			mu.Lock()
+			if kind == storage.KindState && !recorded.IsZero() {
+				listed = fake.Now()
+			}
+			mu.Unlock()
+			return next.Discover(ctx, kind, scope)
+		},
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := alice.CompactHistory(bg, "default", 1)
+		done <- err
+	}()
+	// Move the clock a second at a time until the compaction returns.
+	for i := 0; ; i++ {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if waited := listed.Sub(recorded); listed.IsZero() || waited < 2*lag {
+				t.Fatalf("listed %v after the record, want at least %v", waited, 2*lag)
+			}
+			return
+		case <-time.After(time.Millisecond):
+			if i > 10000 {
+				t.Fatal("the compaction did not return")
+			}
+			fake.Advance(time.Second)
+		}
 	}
 }

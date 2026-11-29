@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/opencontainers/go-digest"
@@ -38,6 +39,9 @@ type listing struct {
 func WithHeadCache(s Store, dir string) Store {
 	return &headCache{Store: s, dir: dir, listed: map[listing]map[digest.Digest]bool{}}
 }
+
+// ListingLag passes on the wrapped store's listing lag.
+func (c *headCache) ListingLag() time.Duration { return ListingLag(c.Store) }
 
 // CanDelete passes on whether the wrapped store can delete.
 func (c *headCache) CanDelete() bool { return CanDelete(c.Store) }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/opencontainers/go-digest"
 	"github.com/opencontainers/image-spec/specs-go"
@@ -91,6 +92,14 @@ func (s ociStore) Delete(ctx context.Context, kind Kind, scope string, rev diges
 	}
 	return s.packages.DeleteTag(ctx, name)
 }
+
+// ociListingLag bounds how long a registry's tag list may lag behind a push.
+// The distribution API promises no read-after-write order between pushing a
+// manifest and listing tags, and registries serve the list through caches.
+const ociListingLag = time.Minute
+
+// ListingLag reports how long a tag list may omit a pushed tag.
+func (s ociStore) ListingLag() time.Duration { return ociListingLag }
 
 // CanDelete reports whether the registry has a provider delete API.
 func (s ociStore) CanDelete() bool { return s.packages != nil }

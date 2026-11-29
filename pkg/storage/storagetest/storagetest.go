@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
@@ -149,6 +150,8 @@ type Hooks struct {
 	OpenPayload func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error)
 	Discover    func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error)
 	Delete      func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) error
+	// ListingLag, when set, replaces the wrapped store's listing lag.
+	ListingLag time.Duration
 }
 
 type hooked struct {
@@ -189,6 +192,14 @@ func (w hooked) Discover(ctx context.Context, kind storage.Kind, scope string) (
 
 // CanDelete reports what the wrapped store reports.
 func (w hooked) CanDelete() bool { return storage.CanDelete(w.Store) }
+
+// ListingLag reports the hook's lag, or else the wrapped store's.
+func (w hooked) ListingLag() time.Duration {
+	if w.h.ListingLag != 0 {
+		return w.h.ListingLag
+	}
+	return storage.ListingLag(w.Store)
+}
 
 func (w hooked) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
 	if w.h.Delete != nil {
