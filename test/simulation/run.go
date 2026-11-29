@@ -16,6 +16,7 @@ type Plan struct {
 	AdminRace       string
 	Team            *TeamCase
 	Concurrent      *ConcurrentCase
+	Linearizable    *LinearizableCase
 	StateCase       *StateCase
 	FoundingFault   *Fault
 	Probe           *Probe
@@ -113,6 +114,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	}
 	if plan.Concurrent != nil {
 		if err := w.ConcurrentCase(ctx, *plan.Concurrent); err != nil {
+			return err
+		}
+	}
+	if plan.Linearizable != nil {
+		if err := w.LinearizableSessions(ctx, *plan.Linearizable); err != nil {
 			return err
 		}
 	}
