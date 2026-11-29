@@ -188,8 +188,12 @@ atomic update: the admin lists the revisions again after publishing the record, 
 deletes nothing if one it did not read was built on what the record removes. Until
 then such a revision still has its history and is merged like any other head. A
 writer whose revision lands below a floor writes its change again above it, since
-the compaction may have listed before it published. Readers read again when a
-ciphertext disappears after their listing. Readers load records only when a view
+the compaction may have listed before it published. These checks rely on a
+listing taken after a publish showing it: a listing that still omits a revision
+can let a write acknowledged while the record was not visible lose its parent,
+so run compaction while writes are quiet. Readers read again when a ciphertext
+disappears after their listing, and a revision gone from the new listing is a
+rollback unless a record removes it. Readers load records only when a view
 lacks a parent or an accepted revision, and writers after every write, so an
 environment that was never compacted costs a reader nothing extra. Devices older than compaction see a rollback after one and
 must be updated.

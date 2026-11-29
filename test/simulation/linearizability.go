@@ -76,8 +76,8 @@ func GenerateLinearizable(seed uint64, devices, rounds int) LinearizableCase {
 type linearInput struct {
 	LinearOp
 	Call, Return int64
-	// Racing is set for an operation of a round where a compaction races
-	// the sessions.
+	// Racing is set for an operation that overlaps another device's
+	// compaction.
 	Racing bool
 }
 
@@ -108,18 +108,18 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 		now++
 		return now
 	}
-	record := func(client int, op LinearOp, racing bool, run func() linearOutput) error {
+	record := func(client int, op LinearOp, run func() linearOutput) error {
 		call := tick()
 		out := run()
 		mu.Lock()
 		now++
-		history = append(history, porcupine.Operation{ClientId: client, Input: linearInput{LinearOp: op, Call: call, Return: now, Racing: racing}, Call: call, Output: out, Return: now})
+		history = append(history, porcupine.Operation{ClientId: client, Input: linearInput{LinearOp: op, Call: call, Return: now}, Call: call, Output: out, Return: now})
 		mu.Unlock()
 		return w.Tape.Observe("linearizable-op", []any{client, op}, out)
 	}
 	sequential := func(device int, op LinearOp) (linearOutput, error) {
 		var out linearOutput
-		err := record(device, op, false, func() linearOutput { out = w.linearCall(ctx, device, op); return out })
+		err := record(device, op, func() linearOutput { out = w.linearCall(ctx, device, op); return out })
 		return out, err
 	}
 	// Edits need an existing revision; start from one known state.
@@ -136,14 +136,13 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 		if len(sessions) > len(w.Devices) {
 			return fmt.Errorf("round %d has %d sessions for %d devices", round, len(sessions), len(w.Devices))
 		}
-		racing := slices.ContainsFunc(sessions[0], func(op LinearOp) bool { return op.Kind == "compact" })
 		devices := make([]int, len(sessions))
 		jobs := make([]func(int) error, len(sessions))
 		for d, session := range sessions {
 			devices[d] = d
 			jobs[d] = func(device int) error {
 				for _, op := range session {
-					if err := record(device, op, racing, func() linearOutput { return w.linearCall(ctx, device, op) }); err != nil {
+					if err := record(device, op, func() linearOutput { return w.linearCall(ctx, device, op) }); err != nil {
 						return err
 					}
 				}
@@ -178,6 +177,7 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 			final = out.Values
 		}
 	}
+	markRacing(history)
 	if err := w.checkLinearizable(history); err != nil {
 		return err
 	}
@@ -186,6 +186,20 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 	}
 	w.Model["default"] = final
 	return w.Check(ctx, "default")
+}
+
+// markRacing sets Racing on every operation that overlaps another client's
+// compaction.
+func markRacing(history []porcupine.Operation) {
+	for i, op := range history {
+		in := op.Input.(linearInput)
+		for _, c := range history {
+			if c.ClientId != op.ClientId && c.Input.(linearInput).Kind == "compact" && c.Call < op.Return && op.Call < c.Return {
+				in.Racing = true
+			}
+		}
+		history[i].Input = in
+	}
 }
 
 // linearCall runs op on device and reduces the result to what the model checks.
@@ -304,10 +318,29 @@ func saveVisualization(model porcupine.Model, info porcupine.LinearizationInfo, 
 // that replaced it (deleted for a key never written). A writer that started
 // before that return may still have seen the value, and a conflict also
 // lists the value of a head that did not change the key.
+//
+// Bases are the values the branches of a conflict forked from: what a 3-way
+// merge compares each branch with.
 type linearKey struct {
 	Candidates []string
 	Earlier    []linearVersion
+	Bases      []string
 	Until      int64
+}
+
+// fork is k after a write of value that may have missed the latest writes:
+// it started at call, so it forked from a value replaced after that.
+func (k linearKey) fork(value string, call, until int64) linearKey {
+	n := k.next(value, true, until)
+	n.Bases = slices.Clone(k.Bases)
+	for _, v := range k.Earlier {
+		if v.Replaced > call {
+			n.Bases = append(n.Bases, v.Value)
+		}
+	}
+	slices.Sort(n.Bases)
+	n.Bases = slices.Compact(n.Bases)
+	return n
 }
 
 type linearVersion struct {
@@ -407,7 +440,8 @@ func (s linearState) String() string {
 	for _, key := range keys {
 		candidates := strings.ReplaceAll(strings.Join(s[key].Candidates, "|"), deleted, "<deleted>")
 		earlier := strings.ReplaceAll(fmt.Sprint(s[key].Earlier), deleted, "<deleted>")
-		parts = append(parts, fmt.Sprintf("%s=%s@%d(earlier %s)", key, candidates, s[key].Until, earlier))
+		bases := strings.ReplaceAll(strings.Join(s[key].Bases, "|"), deleted, "<deleted>")
+		parts = append(parts, fmt.Sprintf("%s=%s@%d(earlier %s bases %s)", key, candidates, s[key].Until, earlier, bases))
 	}
 	return "{" + strings.Join(parts, " ") + "}"
 }
@@ -467,13 +501,15 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 		// A write that raced a compaction may have published below its
 		// floor, then met the conflict writing again above it. If the
 		// compaction kept that history, the first revision stays and its
-		// value joins the conflict.
-		if k := s[in.Key]; in.Racing && len(k.Candidates) > 1 && slices.Contains([]string{"set", "add", "edit", "delete"}, in.Kind) {
+		// value joins the conflict. It published before seeing the
+		// conflict, so it started before the conflict's latest write
+		// returned.
+		if k := s[in.Key]; in.Racing && len(k.Candidates) > 1 && in.Call < k.Until && slices.Contains([]string{"set", "add", "edit", "delete"}, in.Kind) {
 			value := in.Value
 			if in.Kind == "delete" {
 				value = deleted
 			}
-			states = append(states, s.with(in.Key, k.next(value, true, in.Return)))
+			states = append(states, s.with(in.Key, k.fork(value, in.Call, in.Return)))
 		}
 		return states
 	case string(apperr.CodeConflict):
@@ -563,22 +599,27 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 		return true
 	}
 	if written && in.Call < k.Until && k.sawBefore(in.Call, precondition) {
-		states = append(states, s.with(in.Key, k.next(value, true, in.Return)))
+		states = append(states, s.with(in.Key, k.fork(value, in.Call, in.Return)))
 	}
 	// A writer that missed a conflict wrote on one branch of it, the one
-	// holding c. Its head replaces that branch. When it returns the key to an
-	// earlier value, the merge may see that branch as unchanged, and c drops
-	// out of the conflict.
+	// holding c, which its operation must accept. Its head replaces that
+	// branch. When it returns the key to the value the branches forked from,
+	// the merge sees that branch as unchanged, and c drops out of the
+	// conflict.
 	if len(k.Candidates) > 1 {
-		earlier := slices.ContainsFunc(k.Earlier, func(v linearVersion) bool { return v.Value == value })
+		toBase := slices.Contains(k.Bases, value)
 		for _, c := range k.Candidates {
+			if !precondition(c != deleted) {
+				continue
+			}
 			rest := slices.DeleteFunc(slices.Clone(k.Candidates), func(v string) bool { return v == c })
 			n := k.next(value, false, in.Return)
+			n.Bases = k.Bases
 			n.Candidates = append(slices.Clone(rest), value)
 			slices.Sort(n.Candidates)
 			n.Candidates = slices.Compact(n.Candidates)
 			states = append(states, s.with(in.Key, n))
-			if earlier {
+			if toBase {
 				n.Candidates = rest
 				states = append(states, s.with(in.Key, n))
 			}

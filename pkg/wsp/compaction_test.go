@@ -75,9 +75,14 @@ func TestCompactionValidation(t *testing.T) {
 
 // graphOf builds a graph from revision -> parents.
 func graphOf(revs map[string][]string) (*Graph, map[string]digest.Digest) {
+	// ids also names parents that are not in the graph, such as removed
+	// revisions.
 	ids := map[string]digest.Digest{}
-	for name := range revs {
+	for name, parents := range revs {
 		ids[name] = digest.FromString(name)
+		for _, p := range parents {
+			ids[p] = digest.FromString(p)
+		}
 	}
 	g := NewGraph()
 	for name, parents := range revs {

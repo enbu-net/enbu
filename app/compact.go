@@ -90,18 +90,33 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 		return nil, storageError(err)
 	}
 	var junk []digest.Digest
+	var late []*wsp.VerifiedState
 	for _, d := range listed {
 		if _, verified := sv.States[d]; verified || kept[d] {
 			continue
 		}
-		late, bad, err := s.judge(ctx, resource, scope, d)
+		st, bad, err := s.judge(ctx, resource, scope, d)
+		if errors.Is(err, wsp.ErrUnknownStateControl) {
+			// Signed under a Control newer than this session's: it may be a
+			// late write on what the records remove.
+			return nil, apperr.New(apperr.CodeConflict, "the environment changed while compacting; run compaction again", nil)
+		}
 		if err != nil {
 			return nil, err
 		}
 		if bad {
 			junk = append(junk, d)
 		}
-		if late != nil && slices.ContainsFunc(late.Parents, func(p digest.Digest) bool { return !kept[p] }) {
+		if st != nil {
+			late = append(late, st)
+		}
+	}
+	deleting := map[digest.Digest]bool{}
+	for _, d := range append(slices.Clone(removed), junk...) {
+		deleting[d] = true
+	}
+	for _, st := range late {
+		if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {
 			return nil, apperr.New(apperr.CodeConflict, "the environment changed while compacting; run compaction again", nil)
 		}
 	}
@@ -150,8 +165,10 @@ func keptRevisions(g *wsp.Graph, head, floor digest.Digest) map[digest.Digest]bo
 // judge verifies a listed revision that the read did not hold. bad reports
 // one storage serves but that fails verification, so deleting it loses
 // nothing. A revision that could not be fetched may only be unreachable for
-// now, and one that verifies (returned) may have been published after the read
-// or name a Control this session does not know yet; both are left alone.
+// now and is left alone. One that verifies (returned) may have been published
+// after the read, under the Control this session read or a newer one. One
+// naming a Control that storage does not show returns
+// wsp.ErrUnknownStateControl, because it cannot be judged.
 func (s *session) judge(ctx context.Context, resource, scope string, rev digest.Digest) (*wsp.VerifiedState, bool, error) {
 	head, err := s.store.FetchHead(ctx, storage.KindState, scope, rev)
 	switch {
@@ -161,6 +178,17 @@ func (s *session) judge(ctx context.Context, resource, scope string, rev digest.
 		return nil, false, storageError(err)
 	}
 	st, err := wsp.VerifyRevision(s.view, s.workspace, resource, rev, head)
+	if errors.Is(err, wsp.ErrUnknownStateControl) {
+		// Members changed since this session read the Control.
+		view, lerr := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
+		if lerr != nil {
+			return nil, false, wspError(lerr)
+		}
+		st, err = wsp.VerifyRevision(view, s.workspace, resource, rev, head)
+	}
+	if errors.Is(err, wsp.ErrUnknownStateControl) {
+		return nil, false, err
+	}
 	return st, errors.Is(err, wsp.ErrInvalid), nil
 }
 
