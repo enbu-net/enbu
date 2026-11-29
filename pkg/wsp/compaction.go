@@ -174,9 +174,6 @@ type Compacted struct {
 	// Floors are the floors the view holds. A head that does not descend from
 	// every one of them was built on removed history.
 	Floors []digest.Digest
-	// shown are the floors of every record the view holds, superseded ones
-	// included: history below them is gone.
-	shown []digest.Digest
 	// listed are the revisions the counted records remove, deleted or not.
 	listed map[digest.Digest]bool
 }
@@ -192,7 +189,6 @@ func Compute(records []*VerifiedCompaction, g *Graph) Compacted {
 		}
 	}
 	sortDigests(out.Floors)
-	out.shown = slices.Clone(out.Floors)
 	// A record counts once its floor is shown or excused; excusing one floor
 	// can make an older record count, so repeat until nothing changes.
 	applied := make([]bool, len(records))
@@ -247,36 +243,10 @@ func (c Compacted) AboveFloors(g *Graph, d digest.Digest) bool {
 	return true
 }
 
-// Mergeable reports whether revision d of g may be merged: it is no revision
-// a record removes. A head below a floor that no record lists was published
+// Mergeable reports whether revision d may be merged: it is no revision a
+// record removes. A head below a floor that no record lists was published
 // while a compaction ran, which listed storage before it showed the head. Its
 // history may be gone, but it is an acknowledged write, so it is merged rather
-// than set aside; BaseKnown says whether against its merge base.
+// than set aside, against every head as a possible base when its merge base
+// is gone.
 func (c Compacted) Mergeable(d digest.Digest) bool { return !c.listed[d] }
-
-// BaseKnown reports whether the merge base of revision d of g is still in g:
-// it descends from every floor, or everything it descends from is still in g,
-// down to the floors below which history is gone anyway. A head without one
-// can only be merged against every head as a possible base.
-func (c Compacted) BaseKnown(g *Graph, d digest.Digest) bool {
-	if c.AboveFloors(g, d) {
-		return true
-	}
-	seen := map[digest.Digest]bool{}
-	stack := []digest.Digest{d}
-	for len(stack) > 0 {
-		cur := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if seen[cur] || slices.Contains(c.shown, cur) {
-			continue
-		}
-		seen[cur] = true
-		for _, p := range g.Parents(cur) {
-			if !g.Has(p) {
-				return false
-			}
-			stack = append(stack, p)
-		}
-	}
-	return true
-}

@@ -232,14 +232,6 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 			return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
 		}
 		refs := r.parents()
-		if slices.ContainsFunc(refs, func(d digest.Digest) bool { return !sv.Compacted.BaseKnown(sv.Graph, d) }) {
-			// A compaction that never saw a head deleted what it was built
-			// on, so its merge base is gone. Requiring agreement against
-			// every head as a possible base keeps each differing value as
-			// a conflict for a person to settle.
-			r.secrets, r.conflicts = merge.Merge(maps, maps, choices)
-			return r, nil
-		}
 		if len(maps) > merge.MaxFoldHeads {
 			bases, err := s.baseContents(ctx, sv, sv.Graph.MergeBases(refs), maps)
 			if err != nil {
@@ -267,6 +259,15 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 // made, a conflict nobody caused. Bases that conflict themselves fall back to
 // requiring agreement against each one.
 func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []digest.Digest, heads []map[string]string) ([]map[string]string, error) {
+	if len(refs) == 0 && len(sv.Graph.Missing()) > 0 {
+		// Heads that share no revision the view holds, in a view whose
+		// history a compaction cut, may share one that it deleted: a head
+		// a compaction never saw, or one built on a floor it was removing.
+		// An empty base would read a deletion on one side as unchanged.
+		// Requiring agreement against every head as a possible base keeps
+		// each differing value as a conflict for a person to settle.
+		return heads, nil
+	}
 	if len(refs) > 1 {
 		virtual, ok, err := s.virtualBase(ctx, sv, refs)
 		if err != nil {
