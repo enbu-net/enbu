@@ -179,9 +179,16 @@ would otherwise report a rollback; it accepts the deletion when a verified recor
 lists the revision and the record's floor is still shown (or was removed by a later
 record whose floor is). A head that does not descend from a shown floor was built on
 removed history, whose merge base may be gone; reads set it aside like a head from
-a non-member, and the next compaction deletes it. Records are read only when a view
-lacks a parent or an accepted revision, so an environment that was never compacted
-costs nothing extra. Devices older than compaction see a rollback after one and
+a non-member, and the next compaction deletes it. A floor that a later record
+removes no longer counts. Writes can race a compaction, because storage has no
+atomic update: the admin lists the revisions again after publishing the record, and
+deletes nothing if one it did not read was built on what the record removes. Until
+then such a revision still has its history and is merged like any other head. A
+writer whose revision lands below a floor writes its change again above it, since
+the compaction may have listed before it published. Readers read again when a
+ciphertext disappears after their listing. Readers load records only when a view
+lacks a parent or an accepted revision, and writers after every write, so an
+environment that was never compacted costs a reader nothing extra. Devices older than compaction see a rollback after one and
 must be updated.
 
 `enbu switch --delete NAME --purge`

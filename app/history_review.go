@@ -105,7 +105,9 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 		if err != nil {
 			return nil, err
 		}
-		if err := s.acceptPublished(ctx, resource, st); err != nil {
+		if err := s.acceptPublished(ctx, resource, st); errors.Is(err, errStranded) {
+			return nil, apperr.Wrap(apperr.CodeRecoveryPreviewChanged, "history was compacted during recovery", err, nil)
+		} else if err != nil {
 			return nil, err
 		}
 	}

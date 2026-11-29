@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -173,6 +174,11 @@ type Compacted struct {
 	// Floors are the floors the view holds. A head that does not descend from
 	// every one of them was built on removed history.
 	Floors []digest.Digest
+	// shown are the floors of every record the view holds, superseded ones
+	// included: history below them is gone.
+	shown []digest.Digest
+	// listed are the revisions the counted records remove, deleted or not.
+	listed map[digest.Digest]bool
 }
 
 // Compute applies records to graph g.
@@ -186,6 +192,7 @@ func Compute(records []*VerifiedCompaction, g *Graph) Compacted {
 		}
 	}
 	sortDigests(out.Floors)
+	out.shown = slices.Clone(out.Floors)
 	// A record counts once its floor is shown or excused; excusing one floor
 	// can make an older record count, so repeat until nothing changes.
 	applied := make([]bool, len(records))
@@ -204,6 +211,22 @@ func Compute(records []*VerifiedCompaction, g *Graph) Compacted {
 			}
 		}
 	}
+	// A later compaction removes the floor of an earlier one. While it is
+	// deleting, a listing can still show that old floor, but no longer the
+	// revisions joining it to the new floor. Neither head would then descend
+	// from both floors, so a floor an applied record removes does not count.
+	out.listed = map[digest.Digest]bool{}
+	for i, r := range records {
+		if applied[i] {
+			for _, d := range r.Removed {
+				out.listed[d] = true
+			}
+		}
+	}
+	current := slices.DeleteFunc(slices.Clone(out.Floors), func(f digest.Digest) bool { return out.listed[f] })
+	if len(current) > 0 {
+		out.Floors = current
+	}
 	return out
 }
 
@@ -219,6 +242,37 @@ func (c Compacted) AboveFloors(g *Graph, d digest.Digest) bool {
 	for _, f := range c.Floors {
 		if !anc[f] {
 			return false
+		}
+	}
+	return true
+}
+
+// Mergeable reports whether revision d of g can be merged: it descends from
+// every floor, or it is no revision a record removes and everything it
+// descends from is still in g, down to the floors below which history is gone
+// anyway. The second is a revision published while a compaction ran, before
+// it deleted what d was built on.
+func (c Compacted) Mergeable(g *Graph, d digest.Digest) bool {
+	if c.AboveFloors(g, d) {
+		return true
+	}
+	if c.listed[d] {
+		return false
+	}
+	seen := map[digest.Digest]bool{}
+	stack := []digest.Digest{d}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if seen[cur] || slices.Contains(c.shown, cur) {
+			continue
+		}
+		seen[cur] = true
+		for _, p := range g.Parents(cur) {
+			if !g.Has(p) {
+				return false
+			}
+			stack = append(stack, p)
 		}
 	}
 	return true

@@ -112,6 +112,43 @@ func TestComputeExcusesThroughLaterCompactions(t *testing.T) {
 	}
 }
 
+// A second compaction is deleting the first one's floor f1 and the revision
+// mid joining it to its own floor f2. A listing taken in between still shows
+// f1, but not mid, so neither f1 nor f2 descends from the other. The removed
+// floor must not count, or no head would be above every floor.
+func TestComputeIgnoresAFloorBeingDeleted(t *testing.T) {
+	g, ids := graphOf(map[string][]string{"f1": {"old"}, "f2": {"mid"}, "head": {"f2"}})
+	first := &VerifiedCompaction{Compaction: Compaction{Floor: ids["f1"], Removed: []digest.Digest{ids["old"]}}}
+	second := &VerifiedCompaction{Compaction: Compaction{Floor: ids["f2"], Removed: []digest.Digest{ids["f1"], ids["mid"]}}}
+	c := Compute([]*VerifiedCompaction{first, second}, g)
+	if len(c.Floors) != 1 || c.Floors[0] != ids["f2"] {
+		t.Fatalf("floors = %v", c.Floors)
+	}
+	if !c.AboveFloors(g, ids["head"]) || c.AboveFloors(g, ids["f1"]) {
+		t.Fatal("the head is below the floors, or the floor being deleted is above them")
+	}
+	if !c.Excuses(ids["mid"]) || c.Excuses(ids["f1"]) {
+		t.Fatalf("excused = %v", c.Removed)
+	}
+}
+
+// A revision published while a second compaction ran is below its floor but
+// still has its history down to the first floor, so it merges. One the record
+// removes does not, though it is still there, and neither does one whose
+// history is gone.
+func TestMergeable(t *testing.T) {
+	g, ids := graphOf(map[string][]string{"base": {"old"}, "floor": {"base"}, "late": {"base"}, "stale": {"gone"}})
+	first := &VerifiedCompaction{Compaction: Compaction{Floor: ids["base"], Removed: []digest.Digest{ids["old"]}}}
+	second := &VerifiedCompaction{Compaction: Compaction{Floor: ids["floor"], Removed: []digest.Digest{ids["base"]}}}
+	c := Compute([]*VerifiedCompaction{first, second}, g)
+	if !c.Mergeable(g, ids["floor"]) || !c.Mergeable(g, ids["late"]) {
+		t.Fatal("the floor or a revision published during the compaction cannot be merged")
+	}
+	if c.Mergeable(g, ids["base"]) || c.Mergeable(g, ids["stale"]) {
+		t.Fatal("a removed revision or one built on missing history can be merged")
+	}
+}
+
 func TestAboveFloors(t *testing.T) {
 	g, ids := graphOf(map[string][]string{"floor": nil, "head": {"floor"}, "late": {"gone"}})
 	c := Compacted{Floors: []digest.Digest{ids["floor"]}}

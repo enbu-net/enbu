@@ -40,6 +40,10 @@ type session struct {
 	diagnostic bool
 	// replaced is the root that acceptNewGenesis replaced, or a zero Root.
 	replaced wsp.Root
+	// stranded are revisions this session published below a compaction
+	// floor. They are read as set aside, because the session writes their
+	// change again above the floor.
+	stranded map[digest.Digest]bool
 }
 
 func (s *session) Close() {

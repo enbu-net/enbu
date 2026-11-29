@@ -45,7 +45,9 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 		attempts = 5
 	}
 	var published []digest.Digest // revisions this call made; a stale listing may not show them yet
+	stranded := map[digest.Digest]bool{}
 	for attempt := 0; attempt < attempts; attempt++ {
+		s.stranded = stranded
 		a.emitStepProgress(op, "pull_secrets", "start")
 		var checkView func(*wsp.StateView) error
 		if check != nil {
@@ -134,7 +136,14 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 		if err != nil {
 			return fmt.Errorf("saving encrypted secrets: %w", err)
 		}
-		if err := s.acceptPublished(ctx, resource, st); err != nil {
+		if err := s.acceptPublished(ctx, resource, st); errors.Is(err, errStranded) {
+			// A compaction may be deleting the history st was built on.
+			// Write the change again on what it keeps; st, if it stays,
+			// merges cleanly with that.
+			stranded[st.Digest] = true
+			a.emitRetry(attempt+1, attempts)
+			continue
+		} else if err != nil {
 			return err
 		}
 		a.emitStepProgress(op, "push", "done")

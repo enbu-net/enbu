@@ -88,6 +88,9 @@ func (s *session) loadResourceWith(ctx context.Context, resource string, checkUn
 // that other processes of this device accepted meanwhile.
 const acceptedRetries = 2
 
+// errCiphertextGone is a verified revision whose ciphertext storage no longer has.
+var errCiphertextGone = errors.New("ciphertext gone")
+
 // decrypt reads the ciphertext of one verified revision, checks it is the one
 // the signed State names, and decrypts it. This is the only place a revision's
 // blob is transferred, so only revisions whose content is used cost anything.
@@ -96,7 +99,7 @@ func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (map[strin
 	// A signed state exists, so a missing blob is lost data, never an empty
 	// environment. Treating it as not-found lets mutations replace its secrets.
 	if errors.Is(err, storage.ErrNotFound) {
-		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, err))
+		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, errors.Join(errCiphertextGone, err)))
 	}
 	if err != nil {
 		return nil, wspError(err)
@@ -125,6 +128,12 @@ func (s *session) readResourceChecked(ctx context.Context, resource string, choi
 			return nil, err
 		}
 		r, err := s.mergeResource(ctx, resource, sv, choices)
+		if errors.Is(err, errCiphertextGone) && attempt < acceptedRetries {
+			// A compaction may have deleted a revision after the listing
+			// above showed it. Read again: its signed record then excuses
+			// the revision, and only a real loss stays a rollback.
+			continue
+		}
 		if err != nil || !record {
 			return r, err
 		}
@@ -243,9 +252,14 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 // it neither injects content nor blocks reading.
 func (s *session) trustedHeads(sv *wsp.StateView, accepted wsp.StateAcceptance) []*wsp.VerifiedState {
 	trusted := func(h *wsp.VerifiedState) bool {
+		if s.stranded[h.Digest] {
+			return false
+		}
 		// A head below a compaction floor was built on removed history: its
-		// merge base may be gone, so it cannot be merged.
-		if !sv.Compacted.AboveFloors(sv.Graph, h.Digest) {
+		// merge base may be gone, so it cannot be merged. One whose history
+		// is all still there was published while a compaction ran, which
+		// then deletes nothing, so it merges like any other head.
+		if !sv.Compacted.Mergeable(sv.Graph, h.Digest) {
 			return false
 		}
 		// A returning device cannot carry its old accepted branches across

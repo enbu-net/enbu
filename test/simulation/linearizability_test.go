@@ -93,12 +93,26 @@ func TestLinearModel(t *testing.T) {
 		{"add racing a set of an existing key", history{}.op(0, 1, 2, "set", "K", "initial", ok()).op(0, 3, 6, "set", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(0, 7, 8, "read", "", "", conflict), false},
 		{"adds of an absent key fork", history{}.op(0, 1, 2, "delete", "K", "", ok()).op(0, 3, 6, "add", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(0, 7, 8, "resolve", "", "r", resolve), true},
 		{"add over an existing key", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(1, 3, 4, "add", "K", "b", ok()), false},
+		{"a missed write back to an earlier value leaves the conflict", history{}.op(0, 1, 2, "delete", "K", "", ok()).op(0, 3, 8, "add", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(2, 7, 12, "delete", "K", "", ok()).op(1, 9, 10, "read", "", "", conflict).op(1, 13, 14, "read", "", "", read(map[string]string{"K": "b"})), true},
+		{"a missed write to a new value keeps the conflict", history{}.op(0, 1, 2, "delete", "K", "", ok()).op(0, 3, 8, "add", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(2, 7, 12, "edit", "K", "c", ok()).op(1, 9, 10, "read", "", "", conflict).op(1, 13, 14, "read", "", "", read(map[string]string{"K": "b"})), false},
 		{"exhausted retries write nothing", history{}.op(0, 1, 2, "set", "K", "a", code(apperr.CodeConflict)).op(1, 3, 4, "read", "", "", read(map[string]string{})), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := porcupine.CheckOperations(linearModel(), tc.h); got != tc.want {
 				t.Fatalf("linearizable = %v, want %v", got, tc.want)
 			}
+		})
+	}
+}
+
+// Device 0 compacts while the other device's sessions run. Seed 1003 has a
+// write land below a floor while the compaction deletes what it was built on;
+// seed 1013 has the compaction list a write built on what it removes.
+func TestLinearizableCompactionRace(t *testing.T) {
+	t.Parallel()
+	for _, seed := range []uint64{1003, 1013} {
+		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
+			exercise(t, seed, Plan{Devices: 2, Linearizable: new(GenerateLinearizable(seed, 2, 4))})
 		})
 	}
 }

@@ -31,9 +31,8 @@ type LinearizableCase struct {
 	// it ("publish" forces forks; empty schedules freely).
 	Hold []string
 	// Compact[r] has device 0, the founding admin, compact the history to one
-	// revision after round r is resolved. Compaction runs between rounds
-	// only: a reader racing it can list a head the compactor then deletes and
-	// fail with untrusted_state, which this model does not describe.
+	// revision after round r is resolved. A "compact" operation in a round
+	// races the other sessions instead.
 	Compact []bool
 }
 
@@ -55,6 +54,10 @@ func GenerateLinearizable(seed uint64, devices, rounds int) LinearizableCase {
 				kind := linearKinds[r.IntN(len(linearKinds))]
 				sessions[d] = append(sessions[d], LinearOp{Kind: kind, Key: fmt.Sprintf("K%d", r.IntN(2)), Value: fmt.Sprintf("r%d-d%d-%d", round, d, i)})
 			}
+		}
+		if r.IntN(2) == 0 {
+			at := r.IntN(len(sessions[0]) + 1)
+			sessions[0] = slices.Insert(sessions[0], at, LinearOp{Kind: "compact"})
 		}
 		c.Rounds = append(c.Rounds, sessions)
 		hold := ""
@@ -545,6 +548,25 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 	}
 	if written && in.Call < k.Until && k.sawBefore(in.Call, precondition) {
 		states = append(states, s.with(in.Key, k.next(value, true, in.Return)))
+	}
+	// A writer that missed a conflict wrote on one branch of it, the one
+	// holding c. Its head replaces that branch. When it returns the key to an
+	// earlier value, the merge may see that branch as unchanged, and c drops
+	// out of the conflict.
+	if len(k.Candidates) > 1 {
+		earlier := slices.ContainsFunc(k.Earlier, func(v linearVersion) bool { return v.Value == value })
+		for _, c := range k.Candidates {
+			rest := slices.DeleteFunc(slices.Clone(k.Candidates), func(v string) bool { return v == c })
+			n := k.next(value, false, in.Return)
+			n.Candidates = append(slices.Clone(rest), value)
+			slices.Sort(n.Candidates)
+			n.Candidates = slices.Compact(n.Candidates)
+			states = append(states, s.with(in.Key, n))
+			if earlier {
+				n.Candidates = rest
+				states = append(states, s.with(in.Key, n))
+			}
+		}
 	}
 	return states
 }
