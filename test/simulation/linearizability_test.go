@@ -90,6 +90,8 @@ func TestLinearModel(t *testing.T) {
 		{"delete then edit is missing", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(0, 3, 4, "delete", "K", "", ok()).op(1, 5, 6, "edit", "K", "b", code(apperr.CodeSecretMissing)), true},
 		{"edit resurrects a deleted key", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(0, 3, 4, "delete", "K", "", ok()).op(1, 5, 6, "edit", "K", "b", ok()), false},
 		{"edit racing a delete forks", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(0, 3, 6, "delete", "K", "", ok()).op(1, 4, 5, "edit", "K", "b", ok()).op(0, 7, 8, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"K": {deleted, "b"}}}), true},
+		{"add racing a set of an existing key", history{}.op(0, 1, 2, "set", "K", "initial", ok()).op(0, 3, 6, "set", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(0, 7, 8, "read", "", "", conflict), false},
+		{"adds of an absent key fork", history{}.op(0, 1, 2, "delete", "K", "", ok()).op(0, 3, 6, "add", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(0, 7, 8, "resolve", "", "r", resolve), true},
 		{"add over an existing key", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(1, 3, 4, "add", "K", "b", ok()), false},
 		{"exhausted retries write nothing", history{}.op(0, 1, 2, "set", "K", "a", code(apperr.CodeConflict)).op(1, 3, 4, "read", "", "", read(map[string]string{})), true},
 	} {

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anishathalye/porcupine"
@@ -92,12 +93,22 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 	}
 	var history []porcupine.Operation
 	var now int64
-	record := func(client int, op LinearOp, run func() linearOutput) error {
+	// The scheduler runs one actor at a time, but a canceled batch can release
+	// several at once.
+	var mu sync.Mutex
+	tick := func() int64 {
+		mu.Lock()
+		defer mu.Unlock()
 		now++
-		call := now
+		return now
+	}
+	record := func(client int, op LinearOp, run func() linearOutput) error {
+		call := tick()
 		out := run()
+		mu.Lock()
 		now++
 		history = append(history, porcupine.Operation{ClientId: client, Input: linearInput{LinearOp: op, Call: call, Return: now}, Call: call, Output: out, Return: now})
+		mu.Unlock()
 		return w.Tape.Observe("linearizable-op", []any{client, op}, out)
 	}
 	sequential := func(device int, op LinearOp) (linearOutput, error) {
@@ -107,8 +118,12 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 	}
 	// Edits need an existing revision; start from one known state.
 	for _, key := range []string{"K0", "K1"} {
-		if _, err := sequential(0, LinearOp{Kind: "set", Key: key, Value: "initial"}); err != nil {
+		out, err := sequential(0, LinearOp{Kind: "set", Key: key, Value: "initial"})
+		if err != nil {
 			return err
+		}
+		if out.Code != "" {
+			return fmt.Errorf("setting %s before the sessions failed: %s", key, out.Code)
 		}
 	}
 	for round, sessions := range c.Rounds {
@@ -249,12 +264,16 @@ func stuck(model porcupine.Model, history []porcupine.Operation, info porcupine.
 	for _, op := range longest {
 		included[op.Call] = true
 	}
-	for _, op := range history {
-		if !included[op.Call] {
-			return fmt.Sprintf(" (linearized %d; first left out: device %d %s)", len(longest), op.ClientId, model.DescribeOperation(op.Input, op.Output))
+	var first *porcupine.Operation
+	for i, op := range history {
+		if !included[op.Call] && (first == nil || op.Call < first.Call) {
+			first = &history[i]
 		}
 	}
-	return ""
+	if first == nil {
+		return ""
+	}
+	return fmt.Sprintf(" (linearized %d; first left out: device %d %s)", len(longest), first.ClientId, model.DescribeOperation(first.Input, first.Output))
 }
 
 func saveVisualization(model porcupine.Model, info porcupine.LinearizationInfo, seed uint64) (string, error) {
@@ -274,12 +293,19 @@ func saveVisualization(model porcupine.Model, info porcupine.LinearizationInfo, 
 // left a conflict. Until is the latest return of a write to the key: a later
 // write that started before it may have missed that write and forked.
 //
-// Earlier holds every value the key had before. A conflict also lists the
-// value of a head that did not change the key, which can be an earlier one.
+// Earlier holds every value the key had before, with the return of the write
+// that replaced it (deleted for a key never written). A writer that started
+// before that return may still have seen the value, and a conflict also
+// lists the value of a head that did not change the key.
 type linearKey struct {
 	Candidates []string
-	Earlier    []string
+	Earlier    []linearVersion
 	Until      int64
+}
+
+type linearVersion struct {
+	Value    string
+	Replaced int64
 }
 
 // next is k after a write of value; fork keeps the current candidates too.
@@ -288,13 +314,33 @@ func (k linearKey) next(value string, fork bool, until int64) linearKey {
 	if fork {
 		n.Candidates = append(slices.Clone(k.Candidates), value)
 	}
-	n.Earlier = append(n.Earlier, k.Candidates...)
-	for _, set := range [][]string{n.Candidates, n.Earlier} {
-		slices.Sort(set)
+	replaced := k.Candidates
+	if len(replaced) == 0 {
+		replaced = []string{deleted}
 	}
+	for _, c := range replaced {
+		if !slices.Contains(n.Candidates, c) {
+			n.Earlier = append(n.Earlier, linearVersion{Value: c, Replaced: until})
+		}
+	}
+	slices.Sort(n.Candidates)
 	n.Candidates = slices.Compact(n.Candidates)
+	slices.SortFunc(n.Earlier, func(a, b linearVersion) int {
+		return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
+	})
 	n.Earlier = slices.Compact(n.Earlier)
 	return n
+}
+
+// sawBefore reports whether a writer that started at call may have seen the
+// key in a state where want holds.
+func (k linearKey) sawBefore(call int64, want func(present bool) bool) bool {
+	for _, v := range k.Earlier {
+		if v.Replaced > call && want(v.Value != deleted) {
+			return true
+		}
+	}
+	return false
 }
 
 type linearState map[string]linearKey
@@ -353,7 +399,7 @@ func (s linearState) String() string {
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
 		candidates := strings.ReplaceAll(strings.Join(s[key].Candidates, "|"), deleted, "<deleted>")
-		earlier := strings.ReplaceAll(strings.Join(s[key].Earlier, "|"), deleted, "<deleted>")
+		earlier := strings.ReplaceAll(fmt.Sprint(s[key].Earlier), deleted, "<deleted>")
 		parts = append(parts, fmt.Sprintf("%s=%s@%d(earlier %s)", key, candidates, s[key].Until, earlier))
 	}
 	return "{" + strings.Join(parts, " ") + "}"
@@ -484,8 +530,19 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 		states = append(states, s.with(in.Key, k.next(value, false, in.Return)))
 	}
 	// Fork: the writer started before the latest write to the key returned, so
-	// both may have published from the same heads.
-	if written && in.Call < k.Until {
+	// both may have published from the same heads. It acted on a value it may
+	// have seen then, so an add needs the key absent there, an edit or delete
+	// present.
+	precondition := func(present bool) bool {
+		switch in.Kind {
+		case "add":
+			return !present
+		case "edit", "delete":
+			return present
+		}
+		return true
+	}
+	if written && in.Call < k.Until && k.sawBefore(in.Call, precondition) {
 		states = append(states, s.with(in.Key, k.next(value, true, in.Return)))
 	}
 	return states
@@ -500,7 +557,7 @@ func sawCandidates(k linearKey, seen []string) bool {
 		}
 	}
 	for _, c := range seen {
-		if !slices.Contains(k.Candidates, c) && !slices.Contains(k.Earlier, c) {
+		if !slices.Contains(k.Candidates, c) && !slices.ContainsFunc(k.Earlier, func(v linearVersion) bool { return v.Value == c }) {
 			return false
 		}
 	}

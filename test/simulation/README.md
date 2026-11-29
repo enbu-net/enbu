@@ -38,8 +38,9 @@ and writes until device 0 resolves it between rounds. A fork is allowed, never
 required, and never allowed between writes that did not overlap, so a lost
 update, a stale read, a resurrected key and a conflict nobody caused all fail
 the check. A conflict may also list an earlier value of the key: a head that
-did not change a key still carries the value it saw. On failure the
-visualization is written next to the recording.
+did not change a key still carries the value it saw. When Porcupine reports an
+illegal history, the harness tries to write its visualization next to the
+recording and names the first operation it could not linearize.
 
 `TestLinearizableSessionsSmoke` and `TestLinearizableCrissCross` run in ordinary
 tests; `TestLinearizableSessions` explores more seeds under `ENBU_SIM_EXPLORE=1`
