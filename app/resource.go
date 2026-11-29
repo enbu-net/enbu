@@ -167,42 +167,53 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		if missing := sv.MissingParents(); len(missing) > 0 {
 			return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
 		}
-		var bases []map[string]string
-		baseRefs := sv.Graph.MergeBases(r.parents())
-		if len(baseRefs) > 1 {
-			// After a criss-cross merge the bases are merged first, as git's
-			// recursive strategy does. Each base on its own would count a change
-			// only some bases contain as one the heads made, a conflict nobody
-			// caused. Bases that conflict themselves fall back to requiring
-			// agreement against each one.
-			virtual, ok, err := s.virtualBase(ctx, sv, baseRefs)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				baseRefs = nil
-				bases = append(bases, virtual)
-			}
+		// Heads are merged one at a time, each against its bases with the
+		// heads before it.
+		refs := r.parents()
+		secrets, conflicts, err := merge.Fold(maps, func(i int) ([]map[string]string, error) {
+			return s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(refs[:i], refs[i]), maps[:i+1])
+		}, choices)
+		if err != nil {
+			return nil, err
 		}
-		for _, b := range baseRefs {
-			m, err := s.decrypt(ctx, sv.States[b])
-			var noMatch *agecrypto.NoIdentityMatchError
-			if errors.As(err, &noMatch) {
-				// A new member can read current heads without having the key
-				// for their pre-join base. Requiring agreement against every
-				// head as a possible base preserves all differing values as
-				// conflicts; an empty base could silently lose a deletion.
-				bases = append(bases, maps...)
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			bases = append(bases, m)
-		}
-		r.secrets, r.conflicts = merge.Merge(bases, maps, choices)
+		r.secrets, r.conflicts = secrets, conflicts
 	}
 	return r, nil
+}
+
+// baseContents decrypts the merge bases refs of heads. After a criss-cross
+// merge the bases are merged first, as git's recursive strategy does. Each base
+// on its own would count a change only some bases contain as one the heads
+// made, a conflict nobody caused. Bases that conflict themselves fall back to
+// requiring agreement against each one.
+func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []digest.Digest, heads []map[string]string) ([]map[string]string, error) {
+	if len(refs) > 1 {
+		virtual, ok, err := s.virtualBase(ctx, sv, refs)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return []map[string]string{virtual}, nil
+		}
+	}
+	var bases []map[string]string
+	for _, b := range refs {
+		m, err := s.decrypt(ctx, sv.States[b])
+		var noMatch *agecrypto.NoIdentityMatchError
+		if errors.As(err, &noMatch) {
+			// A new member can read current heads without having the key
+			// for their pre-join base. Requiring agreement against every
+			// head as a possible base preserves all differing values as
+			// conflicts; an empty base could silently lose a deletion.
+			bases = append(bases, heads...)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		bases = append(bases, m)
+	}
+	return bases, nil
 }
 
 // virtualBase is the merged content of refs, merging their own bases the same

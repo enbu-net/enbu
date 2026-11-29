@@ -93,6 +93,49 @@ func Merge(bases []map[string]string, heads []map[string]string, choices map[str
 	return out, conflicts
 }
 
+// Fold merges more than two heads one at a time, as git merges a branch at a
+// time: heads[i] is merged into what heads[:i] merged to, against bases(i), the
+// bases of heads[i] against heads[:i]. Against one common base for every head,
+// a head that only carried another head's change forward would count as
+// changing the key itself, a conflict nobody caused. A key that conflicts at
+// any step stays conflicted, listing the values of every head, unless choices
+// settles it.
+func Fold(heads []map[string]string, bases func(i int) ([]map[string]string, error), choices map[string]Choice) (map[string]string, []Conflict, error) {
+	if len(heads) == 0 {
+		return map[string]string{}, nil, nil
+	}
+	acc := heads[0]
+	conflicted := map[string]bool{}
+	for i := 1; i < len(heads); i++ {
+		b, err := bases(i)
+		if err != nil {
+			return nil, nil, err
+		}
+		merged, conflicts := Merge(b, []map[string]string{acc, heads[i]}, nil)
+		for _, c := range conflicts {
+			conflicted[c.Key] = true
+		}
+		acc = merged
+	}
+	out := map[string]string{}
+	for k, v := range acc {
+		if !conflicted[k] {
+			out[k] = v
+		}
+	}
+	var conflicts []Conflict
+	for _, k := range slices.Sorted(maps.Keys(conflicted)) {
+		if c, picked := choices[k]; picked {
+			if !c.Delete {
+				out[k] = c.Value
+			}
+			continue
+		}
+		conflicts = append(conflicts, Conflict{Key: k, Candidates: candidates(k, heads)})
+	}
+	return out, conflicts, nil
+}
+
 // resolveKey applies the single-base rule per base and requires agreement.
 func resolveKey(key string, bases, heads []map[string]string) (Value, bool) {
 	var agreed Value

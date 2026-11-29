@@ -153,3 +153,57 @@ func TestMergeIsOrderIndependentAndKeepsOneSidedChanges(t *testing.T) {
 		}
 	}
 }
+
+// Merged a head at a time, a head that only carried a change forward from its
+// parent does not compete with a head that changed the key again.
+func TestFoldTakesAChangeOverAValueCarriedForward(t *testing.T) {
+	root, x := m{"K": "v"}, m{"K": "a"}
+	heads := []m{{"K": "b"}, {"K": "a", "L": "1"}, {"K": "v", "M": "1"}}
+	bases := [][]m{nil, {x}, {root}}
+	got, conflicts, err := Fold(heads, func(i int) ([]m, error) { return bases[i], nil }, nil)
+	if err != nil || len(conflicts) != 0 || !reflect.DeepEqual(got, m{"K": "b", "L": "1", "M": "1"}) {
+		t.Fatalf("got %v %v %v", got, conflicts, err)
+	}
+}
+
+// A conflict at one step stays to the end, lists every head's value, and a
+// choice settles it.
+func TestFoldKeepsAConflictOfAnEarlierStep(t *testing.T) {
+	base := m{"K": "v"}
+	heads := []m{{"K": "a"}, {"K": "b"}, {"K": "v", "L": "1"}}
+	one := func(int) ([]m, error) { return []m{base}, nil }
+	got, conflicts, err := Fold(heads, one, nil)
+	if err != nil || len(conflicts) != 1 || conflicts[0].Key != "K" || len(conflicts[0].Candidates) != 3 {
+		t.Fatalf("conflicts = %+v %v", conflicts, err)
+	}
+	if _, ok := got["K"]; ok || got["L"] != "1" {
+		t.Fatalf("got %v", got)
+	}
+	got, conflicts, err = Fold(heads, one, map[string]Choice{"K": {Value: "r"}})
+	if err != nil || len(conflicts) != 0 || !reflect.DeepEqual(got, m{"K": "r", "L": "1"}) {
+		t.Fatalf("got %v %v %v", got, conflicts, err)
+	}
+}
+
+// Two heads fold to exactly what one Merge against their bases gives.
+func TestFoldOfTwoHeadsIsMerge(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 7))
+	for range 200 {
+		base, a, b := randomMap(r), randomMap(r), randomMap(r)
+		want, wantC := Merge([]m{base}, []m{a, b}, nil)
+		got, gotC, err := Fold([]m{a, b}, func(int) ([]m, error) { return []m{base}, nil }, nil)
+		if err != nil || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(gotC, wantC) {
+			t.Fatalf("Fold = %v %v, Merge = %v %v", got, gotC, want, wantC)
+		}
+	}
+}
+
+func randomMap(r *rand.Rand) m {
+	out := m{}
+	for _, k := range []string{"A", "B", "C"} {
+		if v := []string{"", "x", "y"}[r.IntN(3)]; v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
