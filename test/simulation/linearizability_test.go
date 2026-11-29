@@ -56,10 +56,18 @@ func (h history) op(client int, call, ret int64, kind, key, value string, out li
 	return append(h, porcupine.Operation{ClientId: client, Input: in, Call: call, Output: out, Return: ret})
 }
 
-// racing marks the last operation as one in a round a compaction races.
+// racing marks the last operation as one a compaction races.
 func (h history) racing() history {
 	in := h[len(h)-1].Input.(linearInput)
 	in.Racing = true
+	h[len(h)-1].Input = in
+	return h
+}
+
+// escaping marks the last operation as one a successful compaction races.
+func (h history) escaping() history {
+	in := h[len(h)-1].Input.(linearInput)
+	in.Racing, in.Escaping = true, true
 	h[len(h)-1].Input = in
 	return h
 }
@@ -109,6 +117,9 @@ func TestLinearModel(t *testing.T) {
 		{"a missed add does not replace a branch holding the key", history{}.op(0, 1, 2, "set", "K", "y", ok()).op(0, 3, 8, "delete", "K", "", ok()).op(1, 4, 5, "set", "K", "b", ok()).op(2, 6, 9, "add", "K", "c", ok()).op(0, 10, 11, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"K": {deleted, "c"}}}), false},
 		{"a missed add does not overwrite a conflict whose branches hold the key", history{}.op(0, 1, 2, "set", "K", "y", ok()).op(0, 3, 8, "set", "K", "a", ok()).op(1, 4, 5, "set", "K", "b", ok()).op(2, 6, 9, "add", "K", "c", ok()).op(1, 10, 11, "read", "", "", read(map[string]string{"K": "c"})), false},
 		{"a missed write to an older value than the base keeps the conflict", history{}.op(0, 1, 2, "set", "K", "y", ok()).op(0, 3, 8, "set", "K", "a", ok()).op(1, 4, 5, "set", "K", "b", ok()).op(2, 6, 9, "delete", "K", "", ok()).op(1, 10, 11, "read", "", "", read(map[string]string{"K": "b"})), false},
+		{"a write escaping a compaction may bring back a value it could have read", history{}.op(0, 1, 2, "set", "J", "old", ok()).op(1, 3, 8, "set", "K", "w", ok()).escaping().op(0, 4, 5, "set", "J", "new", ok()).op(0, 9, 10, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"J": {"new", "old"}}}), true},
+		{"a write escaping a compaction brings back no value replaced before it started", history{}.op(0, 1, 2, "set", "J", "old", ok()).op(0, 3, 4, "set", "J", "new", ok()).op(1, 5, 8, "set", "K", "w", ok()).escaping().op(0, 9, 10, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"J": {"new", "old"}}}), false},
+		{"a write racing a failed compaction brings back no value", history{}.op(0, 1, 2, "set", "J", "old", ok()).op(1, 3, 8, "set", "K", "w", ok()).racing().op(0, 4, 5, "set", "J", "new", ok()).op(0, 9, 10, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"J": {"new", "old"}}}), false},
 		{"exhausted retries write nothing", history{}.op(0, 1, 2, "set", "K", "a", code(apperr.CodeConflict)).op(1, 3, 4, "read", "", "", read(map[string]string{})), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -121,12 +132,16 @@ func TestLinearModel(t *testing.T) {
 
 // Device 0 compacts while the other device's sessions run. Seed 1003 has a
 // write land below a floor while the compaction deletes what it was built on;
-// seed 1013 has the compaction list a write built on what it removes.
+// seed 1013 has the compaction list a write built on what it removes. Neither
+// schedule has a stale listing, so no write may escape the compaction: the
+// conflicts an escaped write leaves would hide the bugs these seeds found.
 func TestLinearizableCompactionRace(t *testing.T) {
 	t.Parallel()
 	for _, seed := range []uint64{1003, 1013} {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
-			exercise(t, seed, Plan{Devices: 2, Linearizable: new(GenerateLinearizable(seed, 2, 4))})
+			c := GenerateLinearizable(seed, 2, 4)
+			c.Settled = true
+			exercise(t, seed, Plan{Devices: 2, Linearizable: &c})
 		})
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
@@ -55,14 +54,5 @@ func TestWrapForwardsCanDelete(t *testing.T) {
 	}
 	if storage.CanDelete(Wrap(cannotDelete{NewMemory()}, Hooks{})) {
 		t.Fatal("a wrapper must pass on that its store cannot delete")
-	}
-}
-
-func TestWrapForwardsListingLag(t *testing.T) {
-	if got := storage.ListingLag(Wrap(NewMemory(), Hooks{})); got != 0 {
-		t.Fatalf("lag = %v", got)
-	}
-	if got := storage.ListingLag(storage.WithHeadCache(Wrap(NewMemory(), Hooks{ListingLag: time.Minute}), t.TempDir())); got != time.Minute {
-		t.Fatalf("lag through the head cache = %v", got)
 	}
 }

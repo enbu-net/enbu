@@ -181,24 +181,21 @@ compaction record listing what goes. A device that accepted one of those revisio
 would otherwise report a rollback; it accepts the deletion when a verified record
 lists the revision and the record's floor is still shown (or was removed by a later
 record whose floor is). A head that does not descend from a shown floor was built on
-removed history, whose merge base may be gone; reads set it aside like a head from
-a non-member, and the next compaction deletes it. A floor that a later record
-removes no longer counts. Writes can race a compaction, because storage has no
-atomic update: the admin lists the revisions again after publishing the record, and
-deletes nothing if one it did not read was built on what the record removes. Until
-then such a revision still has its history and is merged like any other head. A
-writer whose revision lands below a floor writes its change again above it, since
-the compaction may have listed before it published. A listing may lag behind
-a publish, so each backend states how long: zero for S3 and the local fixture,
-whose listings show every object written before them, and a minute for OCI
-registries, whose tag lists promise no such order. After its record, the admin
-waits twice that lag before listing again. A write that this listing misses
-returned from its publish less than one lag earlier, so at least one lag after
-the record, and its author's later check for records sees it. This assumes the
-lag holds: the OCI distribution API states no bound, so one minute is an
-assumption about registries, and a registry whose tag list lags longer can let
-a compaction delete the parent of a write it never saw. On OCI a compaction
-therefore takes two minutes longer. Readers read again when a ciphertext
+removed history. A record that lists it makes it history too, and reads set it
+aside. A floor that a later record removes no longer counts. Writes can race a
+compaction, because storage has no atomic update: the admin lists the revisions
+again after publishing the record, and deletes nothing if one it did not read was
+built on what the record removes. Until then such a revision still has its history
+and is merged like any other head. A writer whose revision lands below a floor
+writes its change again above it, since the compaction may have listed before it
+published, and then publishes a revision that merges the stranded one in without
+taking anything from it. Both checks read listings,
+and a registry's tag list promises no bound on how far it lags, so a write can
+escape both: its author did not see the record, and the admin's
+listing did not show the write. Its merge base may then be gone. No record lists
+it, so it is still merged, against every head as a possible base: each key the
+heads hold differently is a conflict for `enbu resolve`, and no acknowledged
+change is lost. Readers read again when a ciphertext
 disappears after their listing, and a revision gone from the new listing is a
 rollback unless a record removes it. Readers load records only when a view
 lacks a parent or an accepted revision, and writers after every write, so an

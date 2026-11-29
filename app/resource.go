@@ -232,6 +232,14 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 			return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
 		}
 		refs := r.parents()
+		if slices.ContainsFunc(refs, func(d digest.Digest) bool { return !sv.Compacted.BaseKnown(sv.Graph, d) }) {
+			// A compaction that never saw a head deleted what it was built
+			// on, so its merge base is gone. Requiring agreement against
+			// every head as a possible base keeps each differing value as
+			// a conflict for a person to settle.
+			r.secrets, r.conflicts = merge.Merge(maps, maps, choices)
+			return r, nil
+		}
 		if len(maps) > merge.MaxFoldHeads {
 			bases, err := s.baseContents(ctx, sv, sv.Graph.MergeBases(refs), maps)
 			if err != nil {
@@ -354,11 +362,10 @@ func (s *session) trustedHeads(sv *wsp.StateView, accepted wsp.StateAcceptance) 
 		if s.stranded[h.Digest] {
 			return false
 		}
-		// A head below a compaction floor was built on removed history: its
-		// merge base may be gone, so it cannot be merged. One whose history
-		// is all still there was published while a compaction ran, which
-		// then deletes nothing, so it merges like any other head.
-		if !sv.Compacted.Mergeable(sv.Graph, h.Digest) {
+		// A revision a compaction record removes is history, even while
+		// storage still shows it. A head below a floor that no record lists
+		// was published while a compaction ran, and is merged.
+		if !sv.Compacted.Mergeable(h.Digest) {
 			return false
 		}
 		// A returning device cannot carry its old accepted branches across

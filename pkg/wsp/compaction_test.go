@@ -138,19 +138,25 @@ func TestComputeIgnoresAFloorBeingDeleted(t *testing.T) {
 }
 
 // A revision published while a second compaction ran is below its floor but
-// still has its history down to the first floor, so it merges. One the record
-// removes does not, though it is still there, and neither does one whose
-// history is gone.
+// still has its history down to the first floor, so its merge base is known.
+// One whose history is gone has none, but no record lists it, so it is still
+// merged. One the record removes is not, though it is still there.
 func TestMergeable(t *testing.T) {
 	g, ids := graphOf(map[string][]string{"base": {"old"}, "floor": {"base"}, "late": {"base"}, "stale": {"gone"}})
 	first := &VerifiedCompaction{Compaction: Compaction{Floor: ids["base"], Removed: []digest.Digest{ids["old"]}}}
 	second := &VerifiedCompaction{Compaction: Compaction{Floor: ids["floor"], Removed: []digest.Digest{ids["base"]}}}
 	c := Compute([]*VerifiedCompaction{first, second}, g)
-	if !c.Mergeable(g, ids["floor"]) || !c.Mergeable(g, ids["late"]) {
-		t.Fatal("the floor or a revision published during the compaction cannot be merged")
+	if !c.Mergeable(ids["floor"]) || !c.Mergeable(ids["late"]) || !c.Mergeable(ids["stale"]) {
+		t.Fatal("a revision no record removes cannot be merged")
 	}
-	if c.Mergeable(g, ids["base"]) || c.Mergeable(g, ids["stale"]) {
-		t.Fatal("a removed revision or one built on missing history can be merged")
+	if c.Mergeable(ids["base"]) {
+		t.Fatal("a removed revision can be merged")
+	}
+	if !c.BaseKnown(g, ids["floor"]) || !c.BaseKnown(g, ids["late"]) {
+		t.Fatal("the floor or a revision published during the compaction has no known merge base")
+	}
+	if c.BaseKnown(g, ids["stale"]) {
+		t.Fatal("a revision built on missing history has a known merge base")
 	}
 }
 

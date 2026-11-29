@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -79,21 +78,13 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 		if err := s.publishCompaction(ctx, resource, floor, removed); err != nil {
 			return nil, err
 		}
-		// A writer that published before the records checks for them after
-		// its publish, and this listing must show any write that check
-		// missed. Each listing may lag a publish by the backend's lag, so
-		// waiting twice that leaves no write unseen by both.
-		if lag := storage.ListingLag(s.store); lag > 0 {
-			s.app.emit(fmt.Sprintf("Waiting %s for storage listings to catch up before deleting", 2*lag))
-			if err := clock.Wait(ctx, s.app.clock(), 2*lag); err != nil {
-				return nil, err
-			}
-		}
 	}
 	// List after the records. A revision published since the read above may
-	// be built on what they remove: its author either sees the records and
-	// writes again above the floor, or this listing shows it and stops the
-	// deletions, so readers can still merge it.
+	// be built on what they remove: its author writes again above the floor
+	// once it sees the records, and one this listing shows stops the
+	// deletions, so readers merge it against its merge base. A listing may
+	// lag, with no bound, so a revision can escape both; readers then merge
+	// it against every head as a possible base, and nothing is lost.
 	// Revisions that failed to verify carry no authority and need no record,
 	// but they take space and count against the listing too.
 	listed, err := s.store.Discover(ctx, storage.KindState, scope)

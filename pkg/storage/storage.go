@@ -14,7 +14,6 @@ import (
 	"io"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/opencontainers/go-digest"
 )
@@ -109,16 +108,6 @@ type Store interface {
 // CanDelete reports, without calling the backend, whether s can delete
 // objects. A backend that may not delete says so through a CanDelete method,
 // and a wrapper passes its inner store's answer on; every other backend can.
-// ListingLag reports how long after a Publish returns a listing may still
-// omit the object. A backend whose listings show every object published
-// before them reports zero, as does one that does not say.
-func ListingLag(s Store) time.Duration {
-	if l, ok := s.(interface{ ListingLag() time.Duration }); ok {
-		return l.ListingLag()
-	}
-	return 0
-}
-
 func CanDelete(s Store) bool {
 	if d, ok := s.(interface{ CanDelete() bool }); ok {
 		return d.CanDelete()

@@ -247,17 +247,20 @@ func (c Compacted) AboveFloors(g *Graph, d digest.Digest) bool {
 	return true
 }
 
-// Mergeable reports whether revision d of g can be merged: it descends from
-// every floor, or it is no revision a record removes and everything it
-// descends from is still in g, down to the floors below which history is gone
-// anyway. The second is a revision published while a compaction ran, before
-// it deleted what d was built on.
-func (c Compacted) Mergeable(g *Graph, d digest.Digest) bool {
+// Mergeable reports whether revision d of g may be merged: it is no revision
+// a record removes. A head below a floor that no record lists was published
+// while a compaction ran, which listed storage before it showed the head. Its
+// history may be gone, but it is an acknowledged write, so it is merged rather
+// than set aside; BaseKnown says whether against its merge base.
+func (c Compacted) Mergeable(d digest.Digest) bool { return !c.listed[d] }
+
+// BaseKnown reports whether the merge base of revision d of g is still in g:
+// it descends from every floor, or everything it descends from is still in g,
+// down to the floors below which history is gone anyway. A head without one
+// can only be merged against every head as a possible base.
+func (c Compacted) BaseKnown(g *Graph, d digest.Digest) bool {
 	if c.AboveFloors(g, d) {
 		return true
-	}
-	if c.listed[d] {
-		return false
 	}
 	seen := map[digest.Digest]bool{}
 	stack := []digest.Digest{d}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -34,6 +35,10 @@ type LinearizableCase struct {
 	// revision after round r is resolved. A "compact" operation in a round
 	// races the other sessions instead.
 	Compact []bool
+	// Settled checks the history without letting any write escape a
+	// compaction, for schedules whose listings are never stale: there a
+	// writer sees the record or the compaction sees the write.
+	Settled bool
 }
 
 // LinearOp is one application call in a session.
@@ -77,8 +82,8 @@ type linearInput struct {
 	LinearOp
 	Call, Return int64
 	// Racing is set for an operation that overlaps another device's
-	// compaction.
-	Racing bool
+	// compaction, Escaping when that compaction deleted what it removes.
+	Racing, Escaping bool
 }
 
 type linearOutput struct {
@@ -177,7 +182,7 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 			final = out.Values
 		}
 	}
-	markRacing(history)
+	markRacing(history, !c.Settled)
 	if err := w.checkLinearizable(history); err != nil {
 		return err
 	}
@@ -189,13 +194,15 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 }
 
 // markRacing sets Racing on every operation that overlaps another client's
-// compaction.
-func markRacing(history []porcupine.Operation) {
+// compaction, and Escaping when that compaction succeeded: one that failed
+// still published its records, but deleted nothing.
+func markRacing(history []porcupine.Operation, escaping bool) {
 	for i, op := range history {
 		in := op.Input.(linearInput)
 		for _, c := range history {
 			if c.ClientId != op.ClientId && c.Input.(linearInput).Kind == "compact" && c.Call < op.Return && op.Call < c.Return {
 				in.Racing = true
+				in.Escaping = in.Escaping || escaping && c.Output.(linearOutput).Code == ""
 			}
 		}
 		history[i].Input = in
@@ -536,7 +543,7 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 		return nil
 	case "sync", "compact":
 		if s.missed(in) {
-			return unchanged
+			return s.escaped(in)
 		}
 		return nil
 	case "resolve":
@@ -623,7 +630,50 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 			}
 		}
 	}
-	return states
+	var all []any
+	for _, st := range states {
+		all = append(all, st.(linearState).escaped(in)...)
+	}
+	return all
+}
+
+// escaped is s and, for a write racing a compaction, every state that write
+// may have left when it escaped the compaction: its author did not see the
+// record and the compaction's listing did not show the write, so the
+// compaction deleted the write's merge base. Readers then merge it against
+// every head as a possible base, and each key whose value at the write's base
+// differs from the current one becomes a conflict between the two. The base is
+// a state the writer may have read, so each key's value there is one replaced
+// after the write started.
+func (s linearState) escaped(in linearInput) []any {
+	if !in.Escaping || in.Kind == "compact" {
+		return []any{s}
+	}
+	keys := slices.Sorted(maps.Keys(s))
+	states := []linearState{s}
+	for _, key := range keys {
+		k := s[key]
+		var next []linearState
+		for _, st := range states {
+			next = append(next, st)
+			for _, v := range k.Earlier {
+				if v.Replaced <= in.Call || slices.Contains(k.Candidates, v.Value) {
+					continue
+				}
+				n := k
+				n.Candidates = append(slices.Clone(k.Candidates), v.Value)
+				slices.Sort(n.Candidates)
+				n.Until = max(k.Until, in.Return)
+				next = append(next, st.with(key, n))
+			}
+		}
+		states = next
+	}
+	out := make([]any, len(states))
+	for i, st := range states {
+		out[i] = st
+	}
+	return out
 }
 
 // sawCandidates reports whether a listed conflict holds every modelled

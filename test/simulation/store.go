@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"sync"
-	"time"
 
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
@@ -262,9 +261,6 @@ func (s *Store) Scopes(ctx context.Context) (out []string, err error) {
 	})
 	return
 }
-
-// ListingLag reports what the wrapped store reports.
-func (s *Store) ListingLag() time.Duration { return storage.ListingLag(s.Store) }
 
 // CanDelete reports what the wrapped store reports.
 func (s *Store) CanDelete() bool { return storage.CanDelete(s.Store) }

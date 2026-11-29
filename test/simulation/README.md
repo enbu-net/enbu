@@ -49,6 +49,12 @@ compacts both between rounds and racing the other sessions. A write that
 races a compaction, lands below its floor and then meets a conflict writing
 again above it reports `secret_conflict`, yet its first revision stays when the
 compaction keeps that history, so the model lets its value join the conflict.
+A stale listing can also let a write escape a compaction that succeeds: its
+author misses the record and the compaction misses the write, then deletes its
+merge base. Readers merge it against every head as a possible base, so the
+model lets a key's value from after the write started come back as a conflict
+candidate. `TestLinearizableCompactionRace` checks seeds without stale listings
+and allows no escape there.
 
 ## Operation coverage
 
