@@ -41,10 +41,7 @@ func TestLinearizableSessions(t *testing.T) {
 			continue
 		}
 		seed := uint64(1000 + i)
-		// Three or more devices are not explored yet: a merge of three heads
-		// against their common base reports a conflict when one head only
-		// carries another head's change forward, which the model rejects.
-		devices := 2
+		devices := 2 + i%2
 		t.Run(fmt.Sprintf("devices-%d/seed-%d", devices, seed), func(t *testing.T) {
 			exercise(t, seed, Plan{Devices: devices, Linearizable: new(GenerateLinearizable(seed, devices, 4))})
 		})

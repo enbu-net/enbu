@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -92,6 +93,22 @@ const acceptedRetries = 2
 // the signed State names, and decrypts it. This is the only place a revision's
 // blob is transferred, so only revisions whose content is used cost anything.
 func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (map[string]string, error) {
+	// A merge of several heads reads the same bases for many steps.
+	if m, ok := s.plain[st.Digest]; ok {
+		return maps.Clone(m), nil
+	}
+	m, err := s.fetchAndDecrypt(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	if s.plain == nil {
+		s.plain = map[digest.Digest]map[string]string{}
+	}
+	s.plain[st.Digest] = m
+	return maps.Clone(m), nil
+}
+
+func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (map[string]string, error) {
 	ciphertext, err := wsp.ReadCiphertext(ctx, s.store, st)
 	// A signed state exists, so a missing blob is lost data, never an empty
 	// environment. Treating it as not-found lets mutations replace its secrets.
@@ -167,43 +184,74 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		if missing := sv.MissingParents(); len(missing) > 0 {
 			return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
 		}
-		var bases []map[string]string
-		baseRefs := sv.Graph.MergeBases(r.parents())
-		if len(baseRefs) > 1 {
-			// After a criss-cross merge the bases are merged first, as git's
-			// recursive strategy does. Each base on its own would count a change
-			// only some bases contain as one the heads made, a conflict nobody
-			// caused. Bases that conflict themselves fall back to requiring
-			// agreement against each one.
-			virtual, ok, err := s.virtualBase(ctx, sv, baseRefs)
+		refs := r.parents()
+		if len(maps) > merge.MaxFoldHeads {
+			bases, err := s.baseContents(ctx, sv, sv.Graph.MergeBases(refs), maps)
 			if err != nil {
 				return nil, err
 			}
-			if ok {
-				baseRefs = nil
-				bases = append(bases, virtual)
-			}
+			r.secrets, r.conflicts = merge.Merge(bases, maps, choices)
+			return r, nil
 		}
-		for _, b := range baseRefs {
-			m, err := s.decrypt(ctx, sv.States[b])
-			var noMatch *agecrypto.NoIdentityMatchError
-			if errors.As(err, &noMatch) {
-				// A new member can read current heads without having the key
-				// for their pre-join base. Requiring agreement against every
-				// head as a possible base preserves all differing values as
-				// conflicts; an empty base could silently lose a deletion.
-				bases = append(bases, maps...)
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			bases = append(bases, m)
+		// Heads are merged one at a time, each against its bases with the
+		// heads merged before it.
+		secrets, conflicts, err := merge.Fold(maps, func(merged []int, next int) ([]map[string]string, error) {
+			return s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(maps, merged), maps[next]))
+		}, choices)
+		if err != nil {
+			return nil, err
 		}
-		r.secrets, r.conflicts = merge.Merge(bases, maps, choices)
+		r.secrets, r.conflicts = secrets, conflicts
 	}
 	return r, nil
 }
+
+// baseContents decrypts the merge bases refs of heads. After a criss-cross
+// merge the bases are merged first, as git's recursive strategy does. Each base
+// on its own would count a change only some bases contain as one the heads
+// made, a conflict nobody caused. Bases that conflict themselves fall back to
+// requiring agreement against each one.
+func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []digest.Digest, heads []map[string]string) ([]map[string]string, error) {
+	if len(refs) > 1 {
+		virtual, ok, err := s.virtualBase(ctx, sv, refs)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return []map[string]string{virtual}, nil
+		}
+	}
+	var bases []map[string]string
+	for _, b := range refs {
+		m, err := s.decrypt(ctx, sv.States[b])
+		var noMatch *agecrypto.NoIdentityMatchError
+		if errors.As(err, &noMatch) {
+			// A new member can read current heads without having the key
+			// for their pre-join base. Requiring agreement against every
+			// head as a possible base preserves all differing values as
+			// conflicts; an empty base could silently lose a deletion.
+			bases = append(bases, heads...)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		bases = append(bases, m)
+	}
+	return bases, nil
+}
+
+// pick returns the elements of xs at indices.
+func pick[T any](xs []T, indices []int) []T {
+	out := make([]T, len(indices))
+	for i, j := range indices {
+		out[i] = xs[j]
+	}
+	return out
+}
+
+// errNoVirtualBase stops a fold whose inner bases cannot be merged.
+var errNoVirtualBase = errors.New("no virtual base")
 
 // virtualBase is the merged content of refs, merging their own bases the same
 // way. ok is false when refs conflict or one of them cannot be decrypted.
@@ -223,15 +271,28 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	if len(contents) == 1 {
 		return contents[0], true, nil
 	}
-	var bases []map[string]string
-	if inner := sv.Graph.MergeBases(refs); len(inner) > 0 {
-		base, ok, err := s.virtualBase(ctx, sv, inner)
-		if !ok || err != nil {
-			return nil, false, err
-		}
-		bases = append(bases, base)
+	if len(contents) > merge.MaxFoldHeads {
+		return nil, false, nil
 	}
-	merged, conflicts := merge.Merge(bases, contents, nil)
+	// The bases are merged a ref at a time too, each against its own
+	// bases with the refs merged before it.
+	merged, conflicts, err := merge.Fold(contents, func(done []int, next int) ([]map[string]string, error) {
+		inner := sv.Graph.MergeBasesBetween(pick(refs, done), refs[next])
+		if len(inner) == 0 {
+			return nil, nil
+		}
+		base, ok, err := s.virtualBase(ctx, sv, inner)
+		if err == nil && !ok {
+			err = errNoVirtualBase
+		}
+		return []map[string]string{base}, err
+	}, nil)
+	if errors.Is(err, errNoVirtualBase) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
 	return merged, len(conflicts) == 0, nil
 }
 

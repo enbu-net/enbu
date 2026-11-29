@@ -44,11 +44,10 @@ recording and names the first operation it could not linearize.
 
 `TestLinearizableSessionsSmoke` and `TestLinearizableCrissCross` run in ordinary
 tests; `TestLinearizableSessions` explores more seeds under `ENBU_SIM_EXPLORE=1`
-(`ENBU_SIM_LINEAR_SEEDS`, 64 by default). Sessions use two devices, and
-compaction runs only between rounds. Known gaps, both reported by this check: a
-merge of three or more heads against their common base reports a conflict when
-one head only carried another's change forward, and a read racing a compaction
-can list a head the compactor then deletes and fail with `untrusted_state`.
+(`ENBU_SIM_LINEAR_SEEDS`, 64 by default) on two and three devices. Compaction
+runs only between rounds. Known gap reported by this check: a read racing a
+compaction can list a head the compactor then deletes and fail with
+`untrusted_state`.
 
 ## Operation coverage
 

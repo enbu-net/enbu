@@ -40,6 +40,8 @@ type session struct {
 	diagnostic bool
 	// replaced is the root that acceptNewGenesis replaced, or a zero Root.
 	replaced wsp.Root
+	// plain caches decrypted revisions for the life of the session.
+	plain map[digest.Digest]map[string]string
 }
 
 func (s *session) Close() {

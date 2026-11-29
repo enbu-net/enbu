@@ -163,7 +163,10 @@ never names an object that does not exist. Referrers are not used: GHCR does not
 support them, and a registry that does not would force a racy fallback index.
 
 Concurrent writers therefore leave several heads. The next reader merges them 3-way
-against their merge base (`pkg/merge`) and publishes the result with all heads as
+against their merge base (`pkg/merge`), one head at a time against its bases
+with the heads before it, in every order of the heads (up to five; more are
+merged against their common bases): a key merges automatically only if every
+order gives it the same outcome. It then publishes the result with all heads as
 parents; a key the heads changed differently is a conflict that stops reads and
 writes until `enbu resolve`. After a criss-cross (heads that each merged the same
 earlier heads) there are several merge bases; they are merged into one first, and

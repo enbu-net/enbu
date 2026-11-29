@@ -1,6 +1,7 @@
 package wsp
 
 import (
+	"maps"
 	"sort"
 
 	"github.com/opencontainers/go-digest"
@@ -93,6 +94,28 @@ func (g *Graph) MergeBases(heads []digest.Digest) []digest.Digest {
 			}
 		}
 	}
+	return g.lowest(common)
+}
+
+// MergeBasesBetween returns the lowest common ancestors of right and anything
+// reachable from left. Heads merged one at a time take these as the bases of
+// the next head against those already merged.
+func (g *Graph) MergeBasesBetween(left []digest.Digest, right digest.Digest) []digest.Digest {
+	reach := map[digest.Digest]bool{}
+	for _, l := range left {
+		maps.Copy(reach, g.Ancestors(l))
+	}
+	common := map[digest.Digest]bool{}
+	for d := range g.Ancestors(right) {
+		if reach[d] {
+			common[d] = true
+		}
+	}
+	return g.lowest(common)
+}
+
+// lowest keeps the members of common that are no ancestor of another member.
+func (g *Graph) lowest(common map[digest.Digest]bool) []digest.Digest {
 	shadowed := map[digest.Digest]bool{}
 	for d := range common {
 		for a := range g.Ancestors(d) {
