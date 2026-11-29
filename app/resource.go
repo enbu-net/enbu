@@ -89,6 +89,11 @@ func (s *session) loadResourceWith(ctx context.Context, resource string, checkUn
 // that other processes of this device accepted meanwhile.
 const acceptedRetries = 2
 
+// ciphertextGone is a verified revision whose ciphertext storage no longer has.
+type ciphertextGone struct{ rev digest.Digest }
+
+func (e ciphertextGone) Error() string { return "the ciphertext of " + e.rev.String() + " is gone" }
+
 // decrypt reads the ciphertext of one verified revision, checks it is the one
 // the signed State names, and decrypts it. This is the only place a revision's
 // blob is transferred, so only revisions whose content is used cost anything.
@@ -113,7 +118,7 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (m
 	// A signed state exists, so a missing blob is lost data, never an empty
 	// environment. Treating it as not-found lets mutations replace its secrets.
 	if errors.Is(err, storage.ErrNotFound) {
-		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, err))
+		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, errors.Join(ciphertextGone{st.Digest}, err)))
 	}
 	if err != nil {
 		return nil, wspError(err)
@@ -131,8 +136,16 @@ func (s *session) readResource(ctx context.Context, resource string, choices map
 }
 
 func (s *session) readResourceChecked(ctx context.Context, resource string, choices map[string]merge.Choice, record bool, check func(*wsp.StateView) error, also ...digest.Digest) (*resourceRead, error) {
+	var gone []digest.Digest
 	for attempt := 0; ; attempt++ {
 		sv, err := s.loadResourceWith(ctx, resource, check != nil, also...)
+		if len(gone) > 0 {
+			// A revision whose ciphertext went missing may be left out only
+			// when a signed record removes it.
+			if err = s.checkGone(ctx, resource, sv, err, gone); err != nil {
+				return nil, err
+			}
+		}
 		if sv != nil && check != nil {
 			if checkErr := check(sv); checkErr != nil {
 				return nil, checkErr
@@ -142,6 +155,13 @@ func (s *session) readResourceChecked(ctx context.Context, resource string, choi
 			return nil, err
 		}
 		r, err := s.mergeResource(ctx, resource, sv, choices)
+		if g := (ciphertextGone{}); errors.As(err, &g) && attempt < acceptedRetries {
+			// A compaction may have deleted a revision after the listing
+			// above showed it. Read again: its signed record then excuses
+			// the revision, and only a real loss stays a rollback.
+			gone = append(gone, g.rev)
+			continue
+		}
 		if err != nil || !record {
 			return r, err
 		}
@@ -155,6 +175,33 @@ func (s *session) readResourceChecked(ctx context.Context, resource string, choi
 			return nil, wspError(err)
 		}
 	}
+}
+
+// checkGone fails a read again after a ciphertext went missing unless a
+// signed compaction record removes every such revision that the new listing
+// no longer shows, so a device without a checkpoint does not take the loss for
+// an older or empty environment.
+func (s *session) checkGone(ctx context.Context, resource string, sv *wsp.StateView, loadErr error, gone []digest.Digest) error {
+	lost := wspError(fmt.Errorf("%w: ciphertext for %s is missing", wsp.ErrRollback, gone[0]))
+	if errors.Is(loadErr, storage.ErrNotFound) {
+		return lost
+	}
+	if loadErr != nil {
+		return loadErr
+	}
+	if sv.Compacted.Removed == nil {
+		records, err := wsp.LoadCompactions(ctx, s.store, s.view, s.workspace, resource)
+		if err != nil {
+			return wspError(err)
+		}
+		sv.Compacted = wsp.Compute(records, sv.Graph)
+	}
+	for _, d := range gone {
+		if !sv.Graph.Has(d) && !sv.Compacted.Excuses(d) {
+			return lost
+		}
+	}
+	return nil
 }
 
 func (s *session) mergeResource(ctx context.Context, resource string, sv *wsp.StateView, choices map[string]merge.Choice) (*resourceRead, error) {
@@ -212,6 +259,15 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 // made, a conflict nobody caused. Bases that conflict themselves fall back to
 // requiring agreement against each one.
 func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []digest.Digest, heads []map[string]string) ([]map[string]string, error) {
+	if len(refs) == 0 && len(sv.Graph.Missing()) > 0 {
+		// Heads that share no revision the view holds, in a view whose
+		// history a compaction cut, may share one that it deleted: a head
+		// a compaction never saw, or one built on a floor it was removing.
+		// An empty base would read a deletion on one side as unchanged.
+		// Requiring agreement against every head as a possible base keeps
+		// each differing value as a conflict for a person to settle.
+		return heads, nil
+	}
 	if len(refs) > 1 {
 		virtual, ok, err := s.virtualBase(ctx, sv, refs)
 		if err != nil {
@@ -304,9 +360,13 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 // it neither injects content nor blocks reading.
 func (s *session) trustedHeads(sv *wsp.StateView, accepted wsp.StateAcceptance) []*wsp.VerifiedState {
 	trusted := func(h *wsp.VerifiedState) bool {
-		// A head below a compaction floor was built on removed history: its
-		// merge base may be gone, so it cannot be merged.
-		if !sv.Compacted.AboveFloors(sv.Graph, h.Digest) {
+		if s.stranded[h.Digest] {
+			return false
+		}
+		// A revision a compaction record removes is history, even while
+		// storage still shows it. A head below a floor that no record lists
+		// was published while a compaction ran, and is merged.
+		if !sv.Compacted.Mergeable(h.Digest) {
 			return false
 		}
 		// A returning device cannot carry its old accepted branches across

@@ -68,6 +68,23 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 	}
 	slices.Sort(removed)
 	scope := storage.StateScope(s.workspace, resource)
+	result = &CompactResult{Kept: len(kept)}
+	// Publish the records before deleting anything: a device must never see a
+	// revision it accepted gone without the record that excuses it.
+	if len(removed) > 0 {
+		if !storage.CanDelete(s.store) {
+			return nil, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
+		}
+		if err := s.publishCompaction(ctx, resource, floor, removed); err != nil {
+			return nil, err
+		}
+	}
+	// List after the records. A revision published since the read above may
+	// be built on what they remove: its author writes again above the floor
+	// once it sees the records, and one this listing shows stops the
+	// deletions, so readers merge it against its merge base. A listing may
+	// lag, with no bound, so a revision can escape both; readers then merge
+	// it against every head as a possible base, and nothing is lost.
 	// Revisions that failed to verify carry no authority and need no record,
 	// but they take space and count against the listing too.
 	listed, err := s.store.Discover(ctx, storage.KindState, scope)
@@ -75,29 +92,41 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 		return nil, storageError(err)
 	}
 	var junk []digest.Digest
+	var late []*wsp.VerifiedState
 	for _, d := range listed {
 		if _, verified := sv.States[d]; verified || kept[d] {
 			continue
 		}
-		bad, err := s.unverifiable(ctx, resource, scope, d)
+		st, bad, err := s.judge(ctx, resource, scope, d)
+		if errors.Is(err, wsp.ErrUnknownStateControl) {
+			// Signed under a Control newer than this session's: it may be a
+			// late write on what the records remove.
+			return nil, apperr.New(apperr.CodeConflict, "the environment changed while compacting; run compaction again", nil)
+		}
 		if err != nil {
 			return nil, err
 		}
 		if bad {
 			junk = append(junk, d)
 		}
+		if st != nil {
+			late = append(late, st)
+		}
 	}
-	result = &CompactResult{Kept: len(kept)}
+	deleting := map[digest.Digest]bool{}
+	for _, d := range append(slices.Clone(removed), junk...) {
+		deleting[d] = true
+	}
+	for _, st := range late {
+		if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {
+			return nil, apperr.New(apperr.CodeConflict, "the environment changed while compacting; run compaction again", nil)
+		}
+	}
 	if len(removed)+len(junk) == 0 {
 		return result, nil
 	}
 	if !storage.CanDelete(s.store) {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
-	}
-	// Publish the records before deleting anything: a device must never see a
-	// revision it accepted gone without the record that excuses it.
-	if err := s.publishCompaction(ctx, resource, floor, removed); err != nil {
-		return nil, err
 	}
 	for _, d := range append(removed, junk...) {
 		if err := s.store.Delete(ctx, storage.KindState, scope, d); err != nil && !errorsIsNotFound(err) {
@@ -135,21 +164,34 @@ func keptRevisions(g *wsp.Graph, head, floor digest.Digest) map[digest.Digest]bo
 	return kept
 }
 
-// unverifiable reports whether a listed revision that the read did not hold is
-// one storage serves but that fails verification, so deleting it loses nothing.
-// A revision that could not be fetched may only be unreachable for now, and one
-// that verifies may have been published after the read or name a Control this
-// session does not know yet; both are left alone.
-func (s *session) unverifiable(ctx context.Context, resource, scope string, rev digest.Digest) (bool, error) {
+// judge verifies a listed revision that the read did not hold. bad reports
+// one storage serves but that fails verification, so deleting it loses
+// nothing. A revision that could not be fetched may only be unreachable for
+// now and is left alone. One that verifies (returned) may have been published
+// after the read, under the Control this session read or a newer one. One
+// naming a Control that storage does not show returns
+// wsp.ErrUnknownStateControl, because it cannot be judged.
+func (s *session) judge(ctx context.Context, resource, scope string, rev digest.Digest) (*wsp.VerifiedState, bool, error) {
 	head, err := s.store.FetchHead(ctx, storage.KindState, scope, rev)
 	switch {
 	case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
-		return false, nil
+		return nil, false, nil
 	case err != nil:
-		return false, storageError(err)
+		return nil, false, storageError(err)
 	}
-	_, err = wsp.VerifyRevision(s.view, s.workspace, resource, rev, head)
-	return errors.Is(err, wsp.ErrInvalid), nil
+	st, err := wsp.VerifyRevision(s.view, s.workspace, resource, rev, head)
+	if errors.Is(err, wsp.ErrUnknownStateControl) {
+		// Members changed since this session read the Control.
+		view, lerr := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
+		if lerr != nil {
+			return nil, false, wspError(lerr)
+		}
+		st, err = wsp.VerifyRevision(view, s.workspace, resource, rev, head)
+	}
+	if errors.Is(err, wsp.ErrUnknownStateControl) {
+		return nil, false, err
+	}
+	return st, errors.Is(err, wsp.ErrInvalid), nil
 }
 
 // compactionFloor walks keep-1 steps back from head along first parents. A

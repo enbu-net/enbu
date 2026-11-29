@@ -116,10 +116,17 @@ func TestRepeatedCompactionsChainTheirRecords(t *testing.T) {
 	}
 }
 
-// A revision written on top of history that was removed meanwhile cannot be
-// merged: its merge base is gone. It is set aside so it does not block reads.
-func TestARevisionBuiltOnRemovedHistoryIsSetAside(t *testing.T) {
+// A compaction that never saw a revision deleted what it was built on, so its
+// merge base is gone. It is an acknowledged write all the same: it is merged
+// against every head as a possible base, so a key the heads hold differently is
+// a conflict, a key they agree on is not, and resolving settles it.
+func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
 	alice := newAlice(t)
+	for _, key := range []string{"SAME", "GONE"} {
+		if err := alice.AddSecret(bg, "default", key, "1"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	old := revisionsOf(t, alice, "default")
 	editTimes(t, alice, 3)
 	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
@@ -129,13 +136,23 @@ func TestARevisionBuiltOnRemovedHistoryIsSetAside(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cipher, err := encryptForTest(s, map[string]string{"KEY": "late"})
+	cipher, err := encryptForTest(s, map[string]string{"KEY": "late", "SAME": "1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	publishRevision(t, alice.Storage, alice, s.workspace, s.resource("default"), s.head.Digest, cipher, old...)
 	s.Close()
-	if got := listOK(t, alice); got["KEY"] != "vc" {
+	// The late revision deleted GONE: against an empty base that would read
+	// as the other head adding it, and the deletion would be lost silently.
+	set, err := alice.ListConflicts(bg, "default")
+	if err != nil || len(set.Conflicts) != 2 || set.Conflicts[0].Key != "GONE" || set.Conflicts[1].Key != "KEY" {
+		t.Fatalf("conflicts = %+v %v", set, err)
+	}
+	choices := []SecretChoice{{Key: "GONE", Delete: true}, {Key: "KEY", Value: "late"}}
+	if err := alice.ResolveSecrets(bg, "default", set.Heads, choices); err != nil {
+		t.Fatal(err)
+	}
+	if got := listOK(t, alice); got["KEY"] != "late" || got["SAME"] != "1" || got["GONE"] != "" {
 		t.Fatalf("reads %v", got)
 	}
 }
@@ -371,5 +388,42 @@ func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
 	cold, err := a.ListHistory(bg, "default")
 	if err != nil || len(cold) != 1 || warm[0].Tag != cold[0].Tag {
 		t.Fatalf("cold history = %v, %v; warm = %v", cold, err, warm)
+	}
+}
+
+// A write that lands below the floor of a compaction that ran meanwhile is
+// written again on what the compaction keeps, and the stranded revision is
+// then merged in without its content, so no device is left with a head it
+// must merge without a base.
+func TestAStrandedWriteIsReplaced(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	raceOnPublish(bob, func() {
+		if err := alice.EditSecret(bg, "default", "KEY", "later"); err != nil {
+			t.Error(err)
+		}
+		if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := bob.AddSecret(bg, "default", "FROM_BOB", "b"); err != nil {
+		t.Fatal(err)
+	}
+	for name, who := range map[string]*App{"alice": alice, "bob": bob} {
+		if got := listOK(t, who); got["KEY"] != "later" || got["FROM_BOB"] != "b" {
+			t.Fatalf("%s reads %v", name, got)
+		}
+		s, err := who.openSession(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sv, err := s.loadResource(bg, s.resource("default"))
+		s.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sv.Heads) != 1 || len(sv.Heads[0].Parents) != 2 {
+			t.Fatalf("%s sees heads %v", name, sv.Heads)
+		}
 	}
 }

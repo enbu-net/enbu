@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -31,10 +32,13 @@ type LinearizableCase struct {
 	// it ("publish" forces forks; empty schedules freely).
 	Hold []string
 	// Compact[r] has device 0, the founding admin, compact the history to one
-	// revision after round r is resolved. Compaction runs between rounds
-	// only: a reader racing it can list a head the compactor then deletes and
-	// fail with untrusted_state, which this model does not describe.
+	// revision after round r is resolved. A "compact" operation in a round
+	// races the other sessions instead.
 	Compact []bool
+	// Settled checks the history without letting any write escape a
+	// compaction, for schedules whose listings are never stale: there a
+	// writer sees the record or the compaction sees the write.
+	Settled bool
 }
 
 // LinearOp is one application call in a session.
@@ -56,6 +60,10 @@ func GenerateLinearizable(seed uint64, devices, rounds int) LinearizableCase {
 				sessions[d] = append(sessions[d], LinearOp{Kind: kind, Key: fmt.Sprintf("K%d", r.IntN(2)), Value: fmt.Sprintf("r%d-d%d-%d", round, d, i)})
 			}
 		}
+		if r.IntN(2) == 0 {
+			at := r.IntN(len(sessions[0]) + 1)
+			sessions[0] = slices.Insert(sessions[0], at, LinearOp{Kind: "compact"})
+		}
 		c.Rounds = append(c.Rounds, sessions)
 		hold := ""
 		if r.IntN(2) == 0 {
@@ -73,6 +81,9 @@ func GenerateLinearizable(seed uint64, devices, rounds int) LinearizableCase {
 type linearInput struct {
 	LinearOp
 	Call, Return int64
+	// Racing is set for an operation that overlaps another device's
+	// compaction, Escaping when that compaction deleted what it removes.
+	Racing, Escaping bool
 }
 
 type linearOutput struct {
@@ -171,6 +182,7 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 			final = out.Values
 		}
 	}
+	markRacing(history, !c.Settled)
 	if err := w.checkLinearizable(history); err != nil {
 		return err
 	}
@@ -179,6 +191,22 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 	}
 	w.Model["default"] = final
 	return w.Check(ctx, "default")
+}
+
+// markRacing sets Racing on every operation that overlaps another client's
+// compaction, and Escaping when that compaction succeeded: one that failed
+// still published its records, but deleted nothing.
+func markRacing(history []porcupine.Operation, escaping bool) {
+	for i, op := range history {
+		in := op.Input.(linearInput)
+		for _, c := range history {
+			if c.ClientId != op.ClientId && c.Input.(linearInput).Kind == "compact" && c.Call < op.Return && op.Call < c.Return {
+				in.Racing = true
+				in.Escaping = in.Escaping || escaping && c.Output.(linearOutput).Code == ""
+			}
+		}
+		history[i].Input = in
+	}
 }
 
 // linearCall runs op on device and reduces the result to what the model checks.
@@ -297,10 +325,29 @@ func saveVisualization(model porcupine.Model, info porcupine.LinearizationInfo, 
 // that replaced it (deleted for a key never written). A writer that started
 // before that return may still have seen the value, and a conflict also
 // lists the value of a head that did not change the key.
+//
+// Bases are the values the branches of a conflict forked from: what a 3-way
+// merge compares each branch with.
 type linearKey struct {
 	Candidates []string
 	Earlier    []linearVersion
+	Bases      []string
 	Until      int64
+}
+
+// fork is k after a write of value that may have missed the latest writes:
+// it started at call, so it forked from a value replaced after that.
+func (k linearKey) fork(value string, call, until int64) linearKey {
+	n := k.next(value, true, until)
+	n.Bases = slices.Clone(k.Bases)
+	for _, v := range k.Earlier {
+		if v.Replaced > call {
+			n.Bases = append(n.Bases, v.Value)
+		}
+	}
+	slices.Sort(n.Bases)
+	n.Bases = slices.Compact(n.Bases)
+	return n
 }
 
 type linearVersion struct {
@@ -400,7 +447,8 @@ func (s linearState) String() string {
 	for _, key := range keys {
 		candidates := strings.ReplaceAll(strings.Join(s[key].Candidates, "|"), deleted, "<deleted>")
 		earlier := strings.ReplaceAll(fmt.Sprint(s[key].Earlier), deleted, "<deleted>")
-		parts = append(parts, fmt.Sprintf("%s=%s@%d(earlier %s)", key, candidates, s[key].Until, earlier))
+		bases := strings.ReplaceAll(strings.Join(s[key].Bases, "|"), deleted, "<deleted>")
+		parts = append(parts, fmt.Sprintf("%s=%s@%d(earlier %s bases %s)", key, candidates, s[key].Until, earlier, bases))
 	}
 	return "{" + strings.Join(parts, " ") + "}"
 }
@@ -453,10 +501,19 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 	conflicted := s.conflicted()
 	switch out.Code {
 	case string(apperr.CodeSecretConflict):
-		if conflicted && in.Kind != "resolve" {
-			return unchanged
+		if !conflicted || in.Kind == "resolve" {
+			return nil
 		}
-		return nil
+		states := []any{s}
+		// A write that raced a compaction may have published below its
+		// floor, then met the conflict writing again above it. If the
+		// compaction kept that history, the first revision stays, with the
+		// effect it would have had as a successful write. It published
+		// before seeing the conflict, so it must have missed it.
+		if in.Racing && slices.Contains([]string{"set", "add", "edit", "delete"}, in.Kind) && s.missed(in) {
+			states = append(states, linearStep(s, in, linearOutput{})...)
+		}
+		return states
 	case string(apperr.CodeConflict):
 		// Retries ran out or compaction met sibling heads: nothing was written.
 		// A resolve runs alone between rounds, so its heads cannot move.
@@ -486,7 +543,7 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 		return nil
 	case "sync", "compact":
 		if s.missed(in) {
-			return unchanged
+			return s.escaped(in)
 		}
 		return nil
 	case "resolve":
@@ -527,6 +584,9 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 		states = append(states, s) // nothing to delete, nothing published
 	case in.Kind == "add" && present, in.Kind == "edit" && !present:
 		// Only a writer that missed the latest write could succeed here.
+	case len(k.Candidates) > 1:
+		// A writer that saw every branch of a conflict fails on it; one that
+		// missed a branch replaces a branch below.
 	default:
 		states = append(states, s.with(in.Key, k.next(value, false, in.Return)))
 	}
@@ -544,9 +604,76 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 		return true
 	}
 	if written && in.Call < k.Until && k.sawBefore(in.Call, precondition) {
-		states = append(states, s.with(in.Key, k.next(value, true, in.Return)))
+		states = append(states, s.with(in.Key, k.fork(value, in.Call, in.Return)))
 	}
-	return states
+	// A writer that missed a conflict wrote on one branch of it, the one
+	// holding c, which its operation must accept. Its head replaces that
+	// branch. When it returns the key to the value the branches forked from,
+	// the merge sees that branch as unchanged, and c drops out of the
+	// conflict.
+	if len(k.Candidates) > 1 {
+		toBase := slices.Contains(k.Bases, value)
+		for _, c := range k.Candidates {
+			if !precondition(c != deleted) {
+				continue
+			}
+			rest := slices.DeleteFunc(slices.Clone(k.Candidates), func(v string) bool { return v == c })
+			n := k.next(value, false, in.Return)
+			n.Bases = k.Bases
+			n.Candidates = append(slices.Clone(rest), value)
+			slices.Sort(n.Candidates)
+			n.Candidates = slices.Compact(n.Candidates)
+			states = append(states, s.with(in.Key, n))
+			if toBase {
+				n.Candidates = rest
+				states = append(states, s.with(in.Key, n))
+			}
+		}
+	}
+	var all []any
+	for _, st := range states {
+		all = append(all, st.(linearState).escaped(in)...)
+	}
+	return all
+}
+
+// escaped is s and, for a write racing a compaction, every state that write
+// may have left when it escaped the compaction: its author did not see the
+// record and the compaction's listing did not show the write, so the
+// compaction deleted the write's merge base. Readers then merge it against
+// every head as a possible base, and each key whose value at the write's base
+// differs from the current one becomes a conflict between the two. The base is
+// a state the writer may have read, so each key's value there is one replaced
+// after the write started.
+func (s linearState) escaped(in linearInput) []any {
+	if !in.Escaping || in.Kind == "compact" {
+		return []any{s}
+	}
+	keys := slices.Sorted(maps.Keys(s))
+	states := []linearState{s}
+	for _, key := range keys {
+		k := s[key]
+		var next []linearState
+		for _, st := range states {
+			next = append(next, st)
+			for _, v := range k.Earlier {
+				if v.Replaced <= in.Call || slices.Contains(k.Candidates, v.Value) {
+					continue
+				}
+				n := k
+				n.Candidates = append(slices.Clone(k.Candidates), v.Value)
+				slices.Sort(n.Candidates)
+				n.Until = max(k.Until, in.Return)
+				next = append(next, st.with(key, n))
+			}
+		}
+		states = next
+	}
+	out := make([]any, len(states))
+	for i, st := range states {
+		out[i] = st
+	}
+	return out
 }
 
 // sawCandidates reports whether a listed conflict holds every modelled

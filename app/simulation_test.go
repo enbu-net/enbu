@@ -49,3 +49,28 @@ func TestMissingAcceptedHeadsNeverBecomeEmptyEnvironment(t *testing.T) {
 		t.Fatalf("read: %v", e)
 	}
 }
+
+// A device without a checkpoint that finds a head's ciphertext gone and then
+// the head itself must not read what is left as the environment: only a
+// signed compaction record excuses the loss.
+func TestVanishingHeadWithoutCheckpointIsRollback(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	listings := 0
+	bob.Storage = storagetest.Wrap(bob.Storage, storagetest.Hooks{
+		OpenPayload: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) (io.ReadCloser, error) {
+			return nil, storage.ErrNotFound
+		},
+		Discover: func(ctx context.Context, s storage.Store, k storage.Kind, scope string) ([]digest.Digest, error) {
+			if k == storage.KindState {
+				if listings++; listings > 1 {
+					return nil, nil
+				}
+			}
+			return s.Discover(ctx, k, scope)
+		},
+	})
+	if _, e := bob.ListSecrets(bg, "default"); !apperr.Is(e, apperr.CodeRollback) {
+		t.Fatalf("read: %v", e)
+	}
+}

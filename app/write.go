@@ -45,7 +45,14 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 		attempts = 5
 	}
 	var published []digest.Digest // revisions this call made; a stale listing may not show them yet
+	stranded := map[digest.Digest]bool{}
+	defer func() { // runs before s is closed
+		if s != nil && len(stranded) > 0 {
+			s.withdrawStranded(ctx, resource, stranded)
+		}
+	}()
 	for attempt := 0; attempt < attempts; attempt++ {
+		s.stranded = stranded
 		a.emitStepProgress(op, "pull_secrets", "start")
 		var checkView func(*wsp.StateView) error
 		if check != nil {
@@ -134,7 +141,14 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 		if err != nil {
 			return fmt.Errorf("saving encrypted secrets: %w", err)
 		}
-		if err := s.acceptPublished(ctx, resource, st); err != nil {
+		if err := s.acceptPublished(ctx, resource, st); errors.Is(err, errStranded) {
+			// A compaction may be deleting the history st was built on.
+			// Write the change again on what it keeps; withdrawStranded
+			// then replaces st.
+			stranded[st.Digest] = true
+			a.emitRetry(attempt+1, attempts)
+			continue
+		} else if err != nil {
 			return err
 		}
 		a.emitStepProgress(op, "push", "done")
@@ -168,4 +182,31 @@ func sameHeads(a, b []*wsp.VerifiedState) bool {
 		}
 	}
 	return true
+}
+
+// withdrawStranded replaces the revisions of a call that a compaction
+// stranded and that are still heads, once the call wrote its change again on
+// what the compaction keeps, or gave up. Left alone, every reader would merge
+// one without its merge base, so every value it holds differently from the
+// kept heads would come back as a conflict. The replacement merges it in
+// without taking anything from it: it keeps the content of the other heads.
+// When they conflict there is none to keep, and the stranded revisions stay.
+func (s *session) withdrawStranded(ctx context.Context, resource string, stranded map[digest.Digest]bool) {
+	s.stranded = stranded
+	cur, err := s.readResource(ctx, resource, nil, false, slices.Collect(maps.Keys(stranded))...)
+	if err != nil || len(cur.conflicts) > 0 {
+		return
+	}
+	parents := cur.parents()
+	for _, h := range cur.view.Heads {
+		if stranded[h.Digest] {
+			parents = append(parents, h.Digest)
+		}
+	}
+	if len(parents) == len(cur.heads) {
+		return
+	}
+	if st, err := s.writeState(ctx, resource, cur.secrets, parents); err == nil {
+		_ = s.acceptPublished(ctx, resource, st)
+	}
 }
