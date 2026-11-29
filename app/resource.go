@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -92,6 +93,22 @@ const acceptedRetries = 2
 // the signed State names, and decrypts it. This is the only place a revision's
 // blob is transferred, so only revisions whose content is used cost anything.
 func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (map[string]string, error) {
+	// A merge of several heads reads the same bases for many steps.
+	if m, ok := s.plain[st.Digest]; ok {
+		return maps.Clone(m), nil
+	}
+	m, err := s.fetchAndDecrypt(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	if s.plain == nil {
+		s.plain = map[digest.Digest]map[string]string{}
+	}
+	s.plain[st.Digest] = m
+	return maps.Clone(m), nil
+}
+
+func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (map[string]string, error) {
 	ciphertext, err := wsp.ReadCiphertext(ctx, s.store, st)
 	// A signed state exists, so a missing blob is lost data, never an empty
 	// environment. Treating it as not-found lets mutations replace its secrets.
@@ -167,11 +184,19 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		if missing := sv.MissingParents(); len(missing) > 0 {
 			return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
 		}
-		// Heads are merged one at a time, each against its bases with the
-		// heads before it.
 		refs := r.parents()
-		secrets, conflicts, err := merge.Fold(maps, func(i int) ([]map[string]string, error) {
-			return s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(refs[:i], refs[i]), maps[:i+1])
+		if len(maps) > merge.MaxFoldHeads {
+			bases, err := s.baseContents(ctx, sv, sv.Graph.MergeBases(refs), maps)
+			if err != nil {
+				return nil, err
+			}
+			r.secrets, r.conflicts = merge.Merge(bases, maps, choices)
+			return r, nil
+		}
+		// Heads are merged one at a time, each against its bases with the
+		// heads merged before it.
+		secrets, conflicts, err := merge.Fold(maps, func(merged []int, next int) ([]map[string]string, error) {
+			return s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(maps, merged), maps[next]))
 		}, choices)
 		if err != nil {
 			return nil, err
@@ -216,6 +241,15 @@ func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []di
 	return bases, nil
 }
 
+// pick returns the elements of xs at indices.
+func pick[T any](xs []T, indices []int) []T {
+	out := make([]T, len(indices))
+	for i, j := range indices {
+		out[i] = xs[j]
+	}
+	return out
+}
+
 // errNoVirtualBase stops a fold whose inner bases cannot be merged.
 var errNoVirtualBase = errors.New("no virtual base")
 
@@ -237,10 +271,13 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	if len(contents) == 1 {
 		return contents[0], true, nil
 	}
+	if len(contents) > merge.MaxFoldHeads {
+		return nil, false, nil
+	}
 	// The bases are merged a ref at a time too, each against its own
-	// bases with the refs before it.
-	merged, conflicts, err := merge.Fold(contents, func(i int) ([]map[string]string, error) {
-		inner := sv.Graph.MergeBasesBetween(refs[:i], refs[i])
+	// bases with the refs merged before it.
+	merged, conflicts, err := merge.Fold(contents, func(done []int, next int) ([]map[string]string, error) {
+		inner := sv.Graph.MergeBasesBetween(pick(refs, done), refs[next])
 		if len(inner) == 0 {
 			return nil, nil
 		}
