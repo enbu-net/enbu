@@ -194,8 +194,11 @@ whose listings show every object written before them, and a minute for OCI
 registries, whose tag lists promise no such order. After its record, the admin
 waits twice that lag before listing again. A write that this listing misses
 returned from its publish less than one lag earlier, so at least one lag after
-the record, and its author's later check for records sees it. On OCI a
-compaction therefore takes two minutes longer. Readers read again when a ciphertext
+the record, and its author's later check for records sees it. This assumes the
+lag holds: the OCI distribution API states no bound, so one minute is an
+assumption about registries, and a registry whose tag list lags longer can let
+a compaction delete the parent of a write it never saw. On OCI a compaction
+therefore takes two minutes longer. Readers read again when a ciphertext
 disappears after their listing, and a revision gone from the new listing is a
 rollback unless a record removes it. Readers load records only when a view
 lacks a parent or an accepted revision, and writers after every write, so an

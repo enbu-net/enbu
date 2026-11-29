@@ -500,16 +500,11 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 		states := []any{s}
 		// A write that raced a compaction may have published below its
 		// floor, then met the conflict writing again above it. If the
-		// compaction kept that history, the first revision stays and its
-		// value joins the conflict. It published before seeing the
-		// conflict, so it started before the conflict's latest write
-		// returned.
-		if k := s[in.Key]; in.Racing && len(k.Candidates) > 1 && in.Call < k.Until && slices.Contains([]string{"set", "add", "edit", "delete"}, in.Kind) {
-			value := in.Value
-			if in.Kind == "delete" {
-				value = deleted
-			}
-			states = append(states, s.with(in.Key, k.fork(value, in.Call, in.Return)))
+		// compaction kept that history, the first revision stays, with the
+		// effect it would have had as a successful write. It published
+		// before seeing the conflict, so it must have missed it.
+		if in.Racing && slices.Contains([]string{"set", "add", "edit", "delete"}, in.Kind) && s.missed(in) {
+			states = append(states, linearStep(s, in, linearOutput{})...)
 		}
 		return states
 	case string(apperr.CodeConflict):
