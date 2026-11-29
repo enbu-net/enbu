@@ -577,6 +577,9 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 		states = append(states, s) // nothing to delete, nothing published
 	case in.Kind == "add" && present, in.Kind == "edit" && !present:
 		// Only a writer that missed the latest write could succeed here.
+	case len(k.Candidates) > 1:
+		// A writer that saw every branch of a conflict fails on it; one that
+		// missed a branch replaces a branch below.
 	default:
 		states = append(states, s.with(in.Key, k.next(value, false, in.Return)))
 	}
