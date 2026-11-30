@@ -114,7 +114,10 @@ func migrationRefs(ctx context.Context, s *session) ([]migrationRef, error) {
 				continue
 			}
 			k, err := wsp.FetchKeys(ctx, s.store, s.view, s.workspace, resource.resource, w.rev)
-			if errors.Is(err, storage.ErrNotFound) && !w.required {
+			if !w.required && (errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) ||
+				errors.Is(err, wsp.ErrInvalid) || errors.Is(err, wsp.ErrUnknownStateControl)) {
+				// An ancestor nobody can use closes only its own route, as a
+				// listing leaves it out.
 				continue
 			}
 			if errors.Is(err, storage.ErrNotFound) {

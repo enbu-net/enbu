@@ -84,7 +84,16 @@ func TestHistoryShowsARevisionOnceItsKeyIsChained(t *testing.T) {
 	if entries, err := a.ListHistory(bg, "default"); err != nil || len(entries) != 1 {
 		t.Fatalf("before the chain: %v %v", entries, err)
 	}
-	// Someone who reads the hidden revision passes its key on.
+	chainTo(t, a, workspace, resource, control, hidden, currentKey.PublicKey)
+	if entries, err := a.ListHistory(bg, "default"); err != nil || len(entries) != 2 {
+		t.Fatalf("after the chain: %v %v", entries, err)
+	}
+}
+
+// chainTo publishes a bundle, wrapped for recipient, whose chain carries the
+// key of hidden: someone who reads it passes its key on.
+func chainTo(t *testing.T, a *App, workspace, resource string, control digest.Digest, hidden sealed, recipient string) {
+	t.Helper()
 	signer, err := loadSigner(a, workspace)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +104,7 @@ func TestHistoryShowsARevisionOnceItsKeyIsChained(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapped, err := age.EncryptForPublicKeys(key, []string{currentKey.PublicKey})
+	wrapped, err := age.EncryptForPublicKeys(key, []string{recipient})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +121,42 @@ func TestHistoryShowsARevisionOnceItsKeyIsChained(t *testing.T) {
 	if err := a.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
-	if entries, err := a.ListHistory(bg, "default"); err != nil || len(entries) != 2 {
-		t.Fatalf("after the chain: %v %v", entries, err)
+}
+
+// A revision that repeats a parent this device could not read is listed until
+// the parent's key reaches it, then left out like any re-encryption.
+func TestHistoryRechecksARepeatOnceItsParentIsReadable(t *testing.T) {
+	currentKey, historicalKey := mustKeyPair(t), mustKeyPair(t)
+	a := newTestApp(t, "owner", "repo", "default", currentKey, nil)
+	s, err := a.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, resource, control := mustWorkspace(t, a), s.resource("default"), s.head.Digest
+	s.Close()
+	seal := func(values map[string]string, recipient string) sealed {
+		return sealFor(t, a.Storage, a, workspace, resource, control, encodeSecrets(asEnvContent(values)), recipient)
+	}
+	first := publishRevision(t, a.Storage, a, workspace, resource, control, seal(map[string]string{"A": "1"}, currentKey.PublicKey))
+	hidden := seal(map[string]string{"A": "2"}, historicalKey.PublicKey)
+	parent := publishRevision(t, a.Storage, a, workspace, resource, control, hidden, first)
+	repeat := publishRevision(t, a.Storage, a, workspace, resource, control, seal(map[string]string{"A": "2"}, currentKey.PublicKey), parent)
+	tags := func() []string {
+		entries, err := a.ListHistory(bg, "default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, e := range entries {
+			out = append(out, e.Tag)
+		}
+		return out
+	}
+	if got := tags(); !reflect.DeepEqual(got, []string{first.Encoded(), repeat.Encoded()}) {
+		t.Fatalf("before the chain: %v", got)
+	}
+	chainTo(t, a, workspace, resource, control, hidden, currentKey.PublicKey)
+	if got := tags(); !reflect.DeepEqual(got, []string{first.Encoded(), parent.Encoded()}) {
+		t.Fatalf("after the chain the repeat is still listed: %v", got)
 	}
 }

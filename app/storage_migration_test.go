@@ -14,8 +14,10 @@ import (
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
+	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/jonboulle/clockwork"
 	"github.com/opencontainers/go-digest"
 )
@@ -328,6 +330,58 @@ func TestMigrateStorageCopiesBundlesTheListingMissed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	next := *s.cfg
+	next.Storage = "s3://new-bucket/team"
+	if err := a.migrateStorage(ctx, s, target, &next); err != nil {
+		t.Fatal(err)
+	}
+	a.Storage = target
+	if secrets, err := a.ListSecrets(ctx, "default"); err != nil || secrets["KEY"] != "second" {
+		t.Fatalf("secrets %v, %v", secrets, err)
+	}
+}
+
+// A bundle naming an ancestor nobody can use (here junk under a bundle name)
+// does not stop the migration: that ancestor closes only its own route.
+func TestMigrateStorageSkipsAnUnusableAncestorBundle(t *testing.T) {
+	a := migrationApp(t)
+	ctx := context.Background()
+	s, err := a.openSession(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	resource := s.resource("default")
+	scope := storage.StateScope(s.workspace, resource)
+	junk := []byte("not a key bundle")
+	junkRev := digest.FromBytes(junk)
+	if err := a.Storage.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: scope, Rev: junkRev, Head: junk, Payload: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	signer, err := loadSigner(a, s.workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = signer.Close() }()
+	key := bytes.Repeat([]byte{5}, wsp.KeySize)
+	chained, err := wsp.SealParent(key, bytes.Repeat([]byte{6}, wsp.KeySize), junkRev, make([]byte, wsp.NonceSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: []byte("w"), Chain: []wsp.ChainedKey{{Parent: junkRev, Sealed: chained}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := wsp.Keys{Workspace: s.workspace, Resource: resource, Parents: []digest.Digest{junkRev}, Control: s.head.Digest,
+		Readers: []signing.DeviceID{signer.Public().DeviceID()}, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+	blob, err := wsp.SignKeys(k, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Storage.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: scope, Rev: digest.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	target := newMemRegistry()
 	next := *s.cfg
 	next.Storage = "s3://new-bucket/team"
 	if err := a.migrateStorage(ctx, s, target, &next); err != nil {

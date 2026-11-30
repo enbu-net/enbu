@@ -301,7 +301,35 @@ func (s *session) openableHeads(ctx context.Context, resource string) ([]*wsp.Ve
 			open[d] = k
 		}
 	}
-	return wsp.KeyHeads(open), nil
+	// A bundle hides a parent only when its chain carries the key that
+	// parent commits to: one a removed member signed, naming a head with an
+	// entry that does not open it, must not take that head's place.
+	below := map[digest.Digest]bool{}
+	for d, k := range open {
+		p, err := s.keysPayload(ctx, k)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			continue
+		}
+		for _, c := range p.Chain {
+			parent, ok := open[c.Parent]
+			if !ok {
+				continue
+			}
+			if key, err := wsp.OpenParent(r.keys[d], c); err == nil && parent.Opens(key) {
+				below[c.Parent] = true
+			}
+		}
+	}
+	var heads []*wsp.VerifiedKeys
+	for _, d := range slices.Sorted(maps.Keys(open)) {
+		if !below[d] {
+			heads = append(heads, open[d])
+		}
+	}
+	return heads, nil
 }
 
 // rotateKeys publishes a new bundle of resource with a fresh key wrapped for

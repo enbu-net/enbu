@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"errors"
 	"maps"
 	"slices"
@@ -410,13 +411,12 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	defer func() { _ = signer.Close() }()
 	readers := []signing.DeviceID{signer.Public().DeviceID(), signing.DeviceID(selfID(t, alice))}
 	slices.Sort(readers)
-	plant := func(payload wsp.KeysPayload) {
+	plant := func(key []byte, payload wsp.KeysPayload) {
 		t.Helper()
 		data, err := wsp.EncodeKeysPayload(payload)
 		if err != nil {
 			t.Fatal(err)
 		}
-		key := make([]byte, wsp.KeySize)
 		k := wsp.Keys{Workspace: ws, Resource: head.Resource, Parents: []digest.Digest{head.Keys}, Control: knew,
 			Readers: readers, Payload: digest.FromBytes(data), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 		blob, err := wsp.SignKeys(k, signer)
@@ -427,9 +427,32 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	zero := make([]byte, wsp.KeySize)
 	sealed := make([]byte, 64)
-	plant(wsp.KeysPayload{Wrapped: []byte("not an age file"), Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: sealed}}})
-	plant(wsp.KeysPayload{Wrapped: []byte("chains nothing")})
+	plant(zero, wsp.KeysPayload{Wrapped: []byte("not an age file"), Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: sealed}}})
+	plant(zero, wsp.KeysPayload{Wrapped: []byte("chains nothing")})
+	// A key alice opens, whose chain entry for the head carries another key:
+	// it must not take the head's place when alice rotates.
+	members, err := alice.ListMembers(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var alicesRecipient string
+	for _, m := range members {
+		if m.DeviceID == selfID(t, alice) {
+			alicesRecipient = m.Recipient
+		}
+	}
+	opened := bytes.Repeat([]byte{3}, wsp.KeySize)
+	wrapped, err := age.EncryptForPublicKeys(opened, []string{alicesRecipient})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong, err := wsp.SealParent(opened, bytes.Repeat([]byte{4}, wsp.KeySize), head.Keys, make([]byte, wsp.NonceSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plant(opened, wsp.KeysPayload{Wrapped: wrapped, Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: wrong}}})
 
 	if err := alice.EditSecret(bg, "default", "KEY", "after-planting"); err != nil {
 		t.Fatalf("write with planted bundles: %v", err)
