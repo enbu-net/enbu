@@ -5,11 +5,7 @@ describe("mockBackend preview user", () => {
   it("uses yashikota consistently", async () => {
     const [status, initialized, members] = await Promise.all([
       mockBackend.GetAuthStatus(),
-      mockBackend.Initialize(
-        { url: "", region: "", endpoint: "", path_style: false, plain_http: false },
-        false,
-        "",
-      ),
+      mockBackend.Initialize("", false, ""),
       mockBackend.ListMembers(),
     ]);
 

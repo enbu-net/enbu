@@ -287,7 +287,7 @@ func TestListRepositoriesDeduplicatesHistory(t *testing.T) {
 func TestRepositoryOperationsDoNotChangeWorkingDirectory(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	repoDir := newGitRepo(t)
-	if err := os.WriteFile(filepath.Join(repoDir, "enbu.toml"), []byte("version = \"v1alpha2\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, "enbu.toml"), []byte("version = \"v1alpha3\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	original, err := os.Getwd()
@@ -316,7 +316,7 @@ func TestRepositoryOperationsDoNotChangeWorkingDirectory(t *testing.T) {
 func TestRepoInfoRequiresPrivateKeyForInitialized(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	repoDir := newGitRepo(t)
-	if err := os.WriteFile(filepath.Join(repoDir, "enbu.toml"), []byte("version = \"v1alpha2\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ncontrol_genesis = \"sha256:example\"\n[storage]\nurl = \"s3://test/store\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, "enbu.toml"), []byte("version = \"v1alpha3\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ncontrol_genesis = \"sha256:example\"\nstorage = \"s3://test/store\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	keyStore := &apptest.Identities{}
@@ -346,9 +346,7 @@ func TestRepoInfoReturnsUnfoundedStorageSettings(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	dir := t.TempDir()
 	cfg := config.NewProject()
-	cfg.Storage = config.StorageConfig{
-		URL: "s3://bucket/team", Region: "test-region", Endpoint: "https://storage.example.test", PathStyle: true,
-	}
+	cfg.Storage = "s3://bucket/team?region=test-region&endpoint=https://storage.example.test&path_style=true"
 	if err := config.SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +365,7 @@ func TestConfiguredStorageCanBeSelectedWithoutGitOrGitHub(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "")
 	dir := t.TempDir()
 	cfg := config.NewProject()
-	cfg.Storage = config.StorageConfig{URL: "local:///tmp/enbu-desktop-test"}
+	cfg.Storage = "local:///tmp/enbu-desktop-test"
 	cfg.ControlGenesis = "sha256:example"
 	if err := config.SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)
@@ -383,7 +381,7 @@ func TestConfiguredStorageCanBeSelectedWithoutGitOrGitHub(t *testing.T) {
 	if status := s.GetAuthStatus(); !status.WorkspaceConfigured {
 		t.Fatalf("%+v", status)
 	}
-	cfg.Storage = config.StorageConfig{URL: "oci://ghcr.io/example/workspace"}
+	cfg.Storage = "oci://ghcr.io/example/workspace"
 	if err := config.SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)
 	}

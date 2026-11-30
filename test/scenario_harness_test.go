@@ -70,7 +70,7 @@ func RunScenario(t *testing.T, steps ...Step) {
 
 	owner, repo := uniqueRepo(t)
 	cfg := config.NewProject()
-	cfg.Storage = config.StorageConfig{URL: "oci://localhost:5000/" + owner + "/" + repo + "-enbu", PlainHTTP: true}
+	cfg.Storage = "oci://localhost:5000/" + owner + "/" + repo + "-enbu?plain_http=true"
 	if err := config.SaveProjectTo(workDir, cfg); err != nil {
 		t.Fatal(err)
 	}

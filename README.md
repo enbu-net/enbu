@@ -90,10 +90,10 @@ enbu init --storage oci://registry.example.com/team/secrets
 For S3, create a bucket first and use the AWS SDK's default credential chain:
 
 ```bash
-enbu init --storage s3://your-bucket/team/workspace --region ap-northeast-1
+enbu init --storage "s3://your-bucket/team/workspace?region=ap-northeast-1"
 ```
 
-For an S3-compatible service, also pass `--endpoint https://s3.example.com --path-style`.
+For an S3-compatible service, add `&endpoint=https://s3.example.com&path_style=true` to the URL.
 See [Storage configuration and tests](docs/storage.md).
 
 ### 2. Initialize each member's workspace
@@ -211,12 +211,10 @@ and any other environment to `.env.NAME`.
 `enbu.toml` only says where the workspace is:
 
 ```toml
-version = "v1alpha2"
+version = "v1alpha3"
 workspace_id = "11111111-1111-4111-8111-111111111111"
 control_genesis = "sha256:…"   # written by the first init; never edit it
-
-[storage]
-url = "oci://ghcr.io/your-org/your-repo-enbu"
+storage = "oci://ghcr.io/your-org/your-repo-enbu"
 ```
 
 Use `-e`/`--env` with `add`, `push`, `rm`, `status`, `run`, `pull`, and `sync` to override the current environment. Recipients are shared across all environments — Without `-e`, enbu uses the environment set by `switch`.

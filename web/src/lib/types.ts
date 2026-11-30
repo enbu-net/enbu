@@ -39,10 +39,6 @@ export type {
 } from "../bindings/github.com/enbu-net/enbu/pkg/selfupdate/models";
 
 import type { RepoInfo } from "../bindings/github.com/enbu-net/enbu/desktop/models";
-import type { StorageConfig as StorageConfigModel } from "../bindings/github.com/enbu-net/enbu/pkg/config/models";
-
-/** Where Initialize founds a workspace. The UI builds it, so it is a plain object. */
-export type StorageConfig = Pick<StorageConfigModel, keyof StorageConfigModel>;
 
 /** What the backend reports when no repository is selected: no path. */
 export const noRepo: RepoInfo = {

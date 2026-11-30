@@ -26,7 +26,7 @@ func prepareCLIApp(t *testing.T, a *app.App) {
 		cfg = config.NewProject()
 	}
 	cfg.WorkspaceID = testWorkspaceID
-	cfg.Storage.URL = "local:///unused"
+	cfg.Storage = "local:///unused"
 	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}

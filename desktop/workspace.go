@@ -72,8 +72,8 @@ func (s *Service) SetAdmin(deviceID string, admin bool) error {
 }
 
 // ChangeStorage migrates verified history before updating the shared configuration.
-func (s *Service) ChangeStorage(settings config.StorageConfig) error {
-	return s.withRepo(func() error { return s.app.ChangeStorage(s.context(), settings) })
+func (s *Service) ChangeStorage(storageURL string) error {
+	return s.withRepo(func() error { return s.app.ChangeStorage(s.context(), storageURL) })
 }
 
 // SuggestStorage is the storage Initialize founds a workspace in when given
@@ -101,15 +101,15 @@ func (s *Service) SuggestDeviceName() string {
 }
 
 // Initialize sets this device up in the selected repository, as `enbu init`
-// does. It founds a workspace in storage, or in SuggestStorage's when
-// storage.URL is empty; with an enbu.toml anchored to an existing Control it joins that
-// workspace, and storage.URL must be empty. acceptNewGenesis is
+// does. It founds a workspace at the storage URL, or at SuggestStorage's when
+// storage is empty; with an enbu.toml anchored to an existing Control it joins
+// that workspace, and storage must be empty. acceptNewGenesis is
 // `--accept-new-genesis`, and name is `--name`: what admins see for this
 // device, SuggestDeviceName's when empty.
-func (s *Service) Initialize(storage config.StorageConfig, acceptNewGenesis bool, name string) (app.InitResult, error) {
+func (s *Service) Initialize(storage string, acceptNewGenesis bool, name string) (app.InitResult, error) {
 	return withRepoResult(s, func() (app.InitResult, error) {
 		opts := app.InitOptions{AcceptNewGenesis: acceptNewGenesis, Name: name}
-		if storage.URL != "" {
+		if storage != "" {
 			if cfg, err := config.LoadProjectFrom(s.app.RepositoryDir); err == nil && cfg.ControlGenesis != "" {
 				return app.InitResult{}, apperr.New(apperr.CodeInvalidArgument, "enbu.toml already names the storage", nil)
 			}

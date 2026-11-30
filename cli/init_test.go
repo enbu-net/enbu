@@ -45,7 +45,7 @@ func TestInitWithoutGitDefaultsToSignedInGHCR(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
-	if err != nil || cfg.Storage.URL != "oci://ghcr.io/alice/project-enbu" {
+	if err != nil || cfg.Storage != "oci://ghcr.io/alice/project-enbu" {
 		t.Fatalf("config %+v %v", cfg, err)
 	}
 }
@@ -65,20 +65,20 @@ func TestInitKeepsExplicitStorageFlags(t *testing.T) {
 	a.RepoDetector = noGitRepo{}
 	a.Storage = storagetest.NewMemory()
 	if err := config.SaveProjectTo(a.RepositoryDir, &config.ProjectConfig{
-		Version:     "v1alpha2",
+		Version:     "v1alpha3",
 		WorkspaceID: "33333333-3333-4333-8333-333333333333",
-		Storage:     config.StorageConfig{URL: "oci://registry.example.com/team/app", PlainHTTP: true, Region: "r1"},
+		Storage:     "oci://registry.example.com/team/app?plain_http=true",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	cmd := NewWithApp("test", a)
 	cmd.SetOut(io.Discard)
-	cmd.SetArgs([]string{"init", "--plain-http=false", "--region", "r2"})
+	cmd.SetArgs([]string{"init", "--storage", "oci://registry.example.com/team/app"})
 	if err := cmd.ExecuteContext(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
-	if err != nil || cfg.Storage.PlainHTTP || cfg.Storage.Region != "r2" || cfg.Storage.URL != "oci://registry.example.com/team/app" {
+	if err != nil || cfg.Storage != "oci://registry.example.com/team/app" {
 		t.Fatalf("config %+v %v", cfg.Storage, err)
 	}
 }

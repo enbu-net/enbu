@@ -63,10 +63,19 @@ func TestStorageBackendLifecycles(t *testing.T) {
 			}
 			switch backend {
 			case "local":
-				cfg.Storage = config.StorageConfig{URL: localStorageURL(filepath.Join(t.TempDir(), "objects"))}
+				cfg.Storage = localStorageURL(filepath.Join(t.TempDir(), "objects"))
 			case "s3":
-				cfg.Storage = config.StorageConfig{URL: "s3://" + os.Getenv("ENBU_TEST_S3_BUCKET") + "/cli/" + cfg.WorkspaceID, Region: os.Getenv("AWS_REGION"), Endpoint: os.Getenv("ENBU_TEST_S3_ENDPOINT"), PathStyle: os.Getenv("ENBU_TEST_S3_ENDPOINT") != ""}
-				client, err := storage.NewS3Client(cfg.Storage.Endpoint, cfg.Storage.Region, cfg.Storage.PathStyle)
+				endpoint, region := os.Getenv("ENBU_TEST_S3_ENDPOINT"), os.Getenv("AWS_REGION")
+				query := url.Values{}
+				if region != "" {
+					query.Set("region", region)
+				}
+				if endpoint != "" {
+					query.Set("endpoint", endpoint)
+					query.Set("path_style", "true")
+				}
+				cfg.Storage = (&url.URL{Scheme: "s3", Host: os.Getenv("ENBU_TEST_S3_BUCKET"), Path: "/cli/" + cfg.WorkspaceID, RawQuery: query.Encode()}).String()
+				client, err := storage.NewS3Client(endpoint, region, endpoint != "")
 				if err != nil {
 					t.Fatal(err)
 				}

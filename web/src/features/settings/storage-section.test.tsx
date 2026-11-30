@@ -12,7 +12,6 @@ import {
   withSession,
 } from "../../test/dom";
 import { StorageSection } from "./storage-section";
-import type { StorageConfig } from "../../lib/types";
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
 }));
@@ -28,7 +27,7 @@ async function render() {
           initialized: true,
           has_remote: false,
           storage_configured: true,
-          storage: { url: "oci://ghcr.io/octo/app-enbu" } as StorageConfig,
+          storage: "oci://ghcr.io/octo/app-enbu",
         },
         reloadRepo,
       }),
@@ -38,24 +37,16 @@ async function render() {
   return reloadRepo;
 }
 describe("StorageSection", () => {
-  it("requires paused writes and migrates with S3 options", async () => {
+  it("requires paused writes and migrates with S3 options in the URL", async () => {
     const reload = await render();
     const input = container.querySelector<HTMLInputElement>('input:not([type="checkbox"])')!;
-    await act(async () => typeInto(input, "s3://bucket/team"));
+    await act(async () => typeInto(input, "s3://bucket/team?region=eu-west-1"));
     expect(queryButton("Migrate storage")?.disabled).toBe(true);
-    const region = container.querySelector<HTMLInputElement>('input[aria-label="S3 region"]')!;
-    await act(async () => typeInto(region, "eu-west-1"));
     const boxes = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
     act(() => boxes[boxes.length - 1]?.click());
     await act(async () => queryButton("Migrate storage")?.click());
     await settle();
-    expect(mocked.ChangeStorage).toHaveBeenCalledWith({
-      url: "s3://bucket/team",
-      region: "eu-west-1",
-      endpoint: "",
-      path_style: false,
-      plain_http: false,
-    });
+    expect(mocked.ChangeStorage).toHaveBeenCalledWith("s3://bucket/team?region=eu-west-1");
     expect(reload).toHaveBeenCalledTimes(1);
     expect(container.textContent).toContain("Share the updated enbu.toml");
   });

@@ -276,7 +276,7 @@ func enterTempRepository(t *testing.T) string {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	content := `version = "v1alpha2"
+	content := `version = "v1alpha3"
 default_env = "default"
 
 [env.default]

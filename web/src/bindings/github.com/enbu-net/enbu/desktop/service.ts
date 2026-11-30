@@ -18,9 +18,6 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as app$0 from "../app/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as config$0 from "../pkg/config/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as identity$0 from "../pkg/identity/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -82,8 +79,8 @@ export function CancelOAuthLogin(sessionID: string): $CancellablePromise<void> {
 /**
  * ChangeStorage migrates verified history before updating the shared configuration.
  */
-export function ChangeStorage(settings: config$0.StorageConfig): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ChangeStorage", settings);
+export function ChangeStorage(storageURL: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ChangeStorage", storageURL);
 }
 
 /**
@@ -184,13 +181,13 @@ export function GetWorkspace(repoPath: string): $CancellablePromise<$models.Work
 
 /**
  * Initialize sets this device up in the selected repository, as `enbu init`
- * does. It founds a workspace in storage, or in SuggestStorage's when
- * storage.URL is empty; with an enbu.toml anchored to an existing Control it joins that
- * workspace, and storage.URL must be empty. acceptNewGenesis is
+ * does. It founds a workspace at the storage URL, or at SuggestStorage's when
+ * storage is empty; with an enbu.toml anchored to an existing Control it joins
+ * that workspace, and storage must be empty. acceptNewGenesis is
  * `--accept-new-genesis`, and name is `--name`: what admins see for this
  * device, SuggestDeviceName's when empty.
  */
-export function Initialize(storage: config$0.StorageConfig, acceptNewGenesis: boolean, name: string): $CancellablePromise<app$0.InitResult> {
+export function Initialize(storage: string, acceptNewGenesis: boolean, name: string): $CancellablePromise<app$0.InitResult> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.Initialize", storage, acceptNewGenesis, name).then(($result: any) => {
         return $$createType10($result);
     });

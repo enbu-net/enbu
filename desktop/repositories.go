@@ -11,17 +11,17 @@ import (
 )
 
 type RepoInfo struct {
-	Path              string                `json:"path,omitempty"`
-	WorkspaceID       string                `json:"workspace_id,omitempty"`
-	Owner             string                `json:"owner,omitempty"`
-	Repo              string                `json:"repo,omitempty"`
-	Initialized       bool                  `json:"initialized"`
-	HasRemote         bool                  `json:"has_remote"`
-	StorageConfigured bool                  `json:"storage_configured"`
-	StorageDraft      *config.StorageConfig `json:"storage_draft,omitempty"`
+	Path              string  `json:"path,omitempty"`
+	WorkspaceID       string  `json:"workspace_id,omitempty"`
+	Owner             string  `json:"owner,omitempty"`
+	Repo              string  `json:"repo,omitempty"`
+	Initialized       bool    `json:"initialized"`
+	HasRemote         bool    `json:"has_remote"`
+	StorageConfigured bool    `json:"storage_configured"`
+	StorageDraft      *string `json:"storage_draft,omitempty"`
 	// Storage is where a founded workspace keeps its revisions, for the
 	// settings that move it.
-	Storage *config.StorageConfig `json:"storage,omitempty"`
+	Storage *string `json:"storage,omitempty"`
 }
 
 func (s *Service) BrowseRepository() (_ RepoInfo, err error) {
@@ -192,10 +192,10 @@ func (s *Service) repoInfo(repo *SelectedRepo) (RepoInfo, error) {
 	return withRepoPathResult(s, repo.Path, func() (RepoInfo, error) {
 		if cfg, err := config.LoadProjectFrom(repo.Path); err == nil {
 			info.WorkspaceID = cfg.WorkspaceID
-			info.StorageConfigured = cfg.Storage.URL != "" && cfg.ControlGenesis != ""
+			info.StorageConfigured = cfg.Storage != "" && cfg.ControlGenesis != ""
 			if info.StorageConfigured {
 				info.Storage = &cfg.Storage
-			} else if cfg.Storage.URL != "" {
+			} else if cfg.Storage != "" {
 				info.StorageDraft = &cfg.Storage
 			}
 			_, identityErr := s.app.IdentityInfo()

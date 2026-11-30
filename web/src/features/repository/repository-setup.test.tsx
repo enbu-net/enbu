@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import { createAppError } from "../../lib/app-error";
-import { type InitResult, type RepoInfo, type StorageConfig } from "../../lib/types";
+import { type InitResult, type RepoInfo } from "../../lib/types";
 import {
   container,
   queryButton,
@@ -87,34 +87,22 @@ describe("RepositorySetup", () => {
     expect(queryButton("Found workspace")?.disabled).toBe(true);
 
     const input = container.querySelector<HTMLInputElement>("#init-storage")!;
-    await act(async () => typeInto(input, "s3://bucket/team"));
-    await act(async () => typeInto(queryLabelled("S3 region"), "eu-west-1"));
-    await act(async () => queryCheckbox("Use path-style S3 addressing").click());
+    await act(async () => typeInto(input, "s3://bucket/team?region=eu-west-1&path_style=true"));
     await act(async () => queryButton("Found workspace")?.click());
     await settle();
     expect(mocked.Initialize).toHaveBeenCalledWith(
-      { ...storage("s3://bucket/team"), region: "eu-west-1", path_style: true },
+      "s3://bucket/team?region=eu-west-1&path_style=true",
       false,
       "test@device",
     );
     expect(reloadRepo).toHaveBeenCalledTimes(1);
   });
 
-  it("passes plain HTTP for an OCI registry", async () => {
-    mocked.Initialize.mockResolvedValueOnce(initResult());
+  it("explains that storage options go in the URL", async () => {
     act(() => root.render(withSession(<RepositorySetup step="found" />)));
     await settle();
-    const input = container.querySelector<HTMLInputElement>("#init-storage")!;
-    await act(async () => typeInto(input, "oci://localhost:5000/team"));
-    expect(queryLabelled("S3 region", false)).toBeNull();
-    await act(async () => queryCheckbox("Use HTTP for a local OCI registry").click());
-    await act(async () => queryButton("Found workspace")?.click());
-    await settle();
-    expect(mocked.Initialize).toHaveBeenCalledWith(
-      { ...storage("oci://localhost:5000/team"), plain_http: true },
-      false,
-      "test@device",
-    );
+    expect(container.textContent).toContain("Options go in the URL");
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
   });
 
   it("does not ask for a GitHub remote the repository already has", async () => {
@@ -212,21 +200,8 @@ describe("RepositorySetup", () => {
   });
 });
 
-function storage(url: string): StorageConfig {
-  return { url, region: "", endpoint: "", path_style: false, plain_http: false };
-}
-
-function queryLabelled(label: string, required = true) {
-  const input = container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
-  if (required && !input) throw new Error(`no input ${label}`);
-  return input!;
-}
-
-function queryCheckbox(label: string) {
-  const option = Array.from(container.querySelectorAll("label")).find((el) =>
-    el.textContent?.includes(label),
-  );
-  return option!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+function storage(url: string): string {
+  return url;
 }
 
 function initResult(overrides: Partial<InitResult> = {}): InitResult {
