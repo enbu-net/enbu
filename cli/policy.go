@@ -53,6 +53,14 @@ func newPolicySetCommand(a *app.App) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{Use: "set FILE", Short: "Replace the workspace policy", Args: appArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if !yes && jsonEnabled(cmd) {
+				return invalidArgument("--yes is required with --json", nil)
+			}
+			// The confirmation reads stdin too, so a policy from stdin
+			// leaves nothing to answer it with.
+			if !yes && args[0] == "-" {
+				return invalidArgument("--yes is required when the policy comes from stdin", nil)
+			}
 			source, err := readPolicyFile(cmd, args[0])
 			if err != nil {
 				return err
@@ -61,9 +69,6 @@ func newPolicySetCommand(a *app.App) *cobra.Command {
 				change, err := a.CheckPolicy(cmd.Context(), source)
 				if err != nil {
 					return err
-				}
-				if jsonEnabled(cmd) {
-					return invalidArgument("--yes is required with --json", nil)
 				}
 				printPolicyChange(cmd, change)
 				ok, err := confirm(cmd, "Replace the workspace policy?")

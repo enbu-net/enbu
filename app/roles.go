@@ -173,19 +173,24 @@ func (a *App) CheckPolicy(ctx context.Context, source []byte) (change *PolicyCha
 }
 
 // SetPolicy replaces the workspace policy with source and returns what that
-// changed. The current policy decides who may.
+// changed, judged against the Control head the change was made on. The
+// current policy decides who may.
 func (a *App) SetPolicy(ctx context.Context, source []byte) (change *PolicyChange, err error) {
 	defer apperr.NormalizeInto(&err)
+	if _, err := policy.Compile(ctx, source); err != nil {
+		return nil, apperr.New(apperr.CodeInvalidArgument, err.Error(), nil)
+	}
 	s, err := a.openCatalog(ctx)
 	if err != nil {
 		return nil, err
 	}
-	change, err = s.policyChange(source)
+	names := s.environmentNames()
 	s.Close()
-	if err != nil {
-		return nil, err
-	}
 	err = a.changeMembers(ctx, false, nil, policy.PolicyChange, policy.Target{}, func(_ *session, c *wsp.Control) error {
+		var err error
+		if change, err = policyChange(*c, names, source); err != nil {
+			return err
+		}
 		c.Policy = bytes.Clone(source)
 		if !c.Decides() {
 			return apperr.New(apperr.CodeInvalidArgument, "the new policy must let someone change it", nil)
@@ -202,20 +207,25 @@ func (s *session) policyChange(source []byte) (*PolicyChange, error) {
 	if _, err := policy.Compile(context.Background(), source); err != nil {
 		return nil, apperr.New(apperr.CodeInvalidArgument, err.Error(), nil)
 	}
-	was, err := s.head.Decision()
+	return policyChange(s.head.Control, s.environmentNames(), source)
+}
+
+// policyChange reports who would gain or lose what if source replaced the
+// policy of base; names maps resources to environment names for display.
+func policyChange(base wsp.Control, names map[string]string, source []byte) (*PolicyChange, error) {
+	was, err := base.Decision()
 	if err != nil {
 		return nil, wspError(err)
 	}
-	next := s.head.Control
+	next := base
 	next.Policy = source
 	now, err := next.Decision()
 	if err != nil {
 		return nil, apperr.New(apperr.CodeInvalidArgument, err.Error(), nil)
 	}
-	names := s.environmentNames()
 	access := func(g policy.Grant) Access {
 		id := signing.DeviceID(g.Device)
-		p, _ := s.head.Principal(id)
+		p, _ := base.Principal(id)
 		env := g.Target.Env
 		if name, ok := names[env]; ok {
 			env = name

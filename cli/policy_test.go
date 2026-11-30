@@ -84,3 +84,27 @@ func TestMemberRoleAndRestrict(t *testing.T) {
 		t.Fatal("gave a role the policy does not declare")
 	}
 }
+
+// The confirmation would read the same stdin the policy came from.
+func TestPolicySetFromStdinNeedsYes(t *testing.T) {
+	alice := newFounder(t)
+	narrower := bytes.Replace(policy.DefaultSource(), []byte(`{"member.approve", "policy.change", "storage.migrate"}`), []byte(`{"member.approve", "policy.change"}`), 1)
+	run := func(args ...string) error {
+		cmd := NewWithApp("test", alice)
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetIn(bytes.NewReader(narrower))
+		cmd.SetArgs(args)
+		return cmd.Execute()
+	}
+	if err := run("policy", "set", "-"); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("policy set - without --yes: %v", err)
+	}
+	if err := run("policy", "set", "-", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	shown := executeJSON(t, NewWithApp("test", alice), "policy", "show", "--json")
+	if got := stringField(t, objectField(t, shown, "data"), "policy"); got != string(narrower) {
+		t.Fatal("policy set - --yes did not replace the policy")
+	}
+}
