@@ -194,8 +194,10 @@ again after publishing the Control, and deletes nothing if one it did not read w
 built on what the record removes. Until then such a revision still has its history
 and is merged like any other head. A writer whose revision lands below a floor
 writes its change again above it, since the compaction may have listed before it
-published, and then publishes a revision that merges the stranded one in without
-taking anything from it. Both checks read listings,
+published. That revision also names the stranded one as a parent without taking
+anything from it, so it replaces the stranded one; a writer that gives up
+publishes such a revision without its change. Until one lands, readers merge the
+stranded revision without its merge base and see conflicts. Both checks read listings,
 and a registry's tag list promises no bound on how far it lags, so a write can
 escape both: its author did not see the Control, and the admin's
 listing did not show the write. Its merge base may then be gone. No record lists
