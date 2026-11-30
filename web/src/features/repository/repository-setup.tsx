@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Box, VStack, styled } from "styled-system/jsx";
-import { hstack } from "styled-system/patterns";
 import { Button, Heading, Input, Text, Textarea } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { PageCenter } from "../../components/layout";
