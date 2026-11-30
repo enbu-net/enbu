@@ -168,7 +168,7 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 	if _, err := w.Devices[2].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[2].ID); err != nil {
+	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[2].ID, ""); err != nil {
 		return err
 	}
 	if err := w.Check(ctx, "default"); err != nil {

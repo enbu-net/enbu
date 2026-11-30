@@ -93,7 +93,7 @@ func TestRestoreHistoryRejectsAStaleCheckoutOfTheSameWorkspace(t *testing.T) {
 
 func TestSetAdminGrantsAndRevokes(t *testing.T) {
 	f := newMembersFixture(t)
-	if err := f.alice.ApproveMember(f.bobDevice); err != nil {
+	if err := f.alice.ApproveMember(f.bobDevice, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.alice.SetAdmin(f.bobDevice, true); err != nil {

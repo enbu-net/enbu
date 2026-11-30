@@ -12,6 +12,7 @@ import (
 func newInitCommand(a *app.App) *cobra.Command {
 	var settings config.StorageConfig
 	var acceptNewGenesis bool
+	var name string
 	cmd := &cobra.Command{Use: "init", Short: "Initialize or join a workspace", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
 		cfg, err := config.LoadProjectFrom(a.RepositoryDir)
 		if err == nil {
@@ -32,14 +33,14 @@ func newInitCommand(a *app.App) *cobra.Command {
 		if a.StorageURL != "" {
 			settings.URL = a.StorageURL
 		}
-		result, err := a.InitializeRepository(cmd.Context(), app.InitOptions{Storage: &settings, AcceptNewGenesis: acceptNewGenesis})
+		result, err := a.InitializeRepository(cmd.Context(), app.InitOptions{Storage: &settings, AcceptNewGenesis: acceptNewGenesis, Name: name})
 		if err != nil {
 			return err
 		}
 		if jsonEnabled(cmd) {
 			return writeJSON(cmd, result, result.Warnings...)
 		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Workspace: %s\nStorage: %s\nRecipient: %s\n", result.WorkspaceID, result.Storage, result.PublicKey)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Workspace: %s\nStorage: %s\nDevice: %s\nRecipient: %s\n", result.WorkspaceID, result.Storage, result.Name, result.PublicKey)
 		if result.ReplacedGenesis != "" {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Trust root replaced:\n  was %s\n  now %s\n", result.ReplacedGenesis, result.ControlGenesis)
 		}
@@ -60,6 +61,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 	cmd.Flags().StringVar(&settings.Endpoint, "endpoint", "", "S3 service endpoint")
 	cmd.Flags().BoolVar(&settings.PathStyle, "path-style", false, "Use S3 path-style addressing")
 	cmd.Flags().BoolVar(&settings.PlainHTTP, "plain-http", false, "Use HTTP for a local OCI registry")
+	cmd.Flags().StringVar(&name, "name", "", "Name admins see for this device (default: user@computer)")
 	cmd.Flags().BoolVar(&acceptNewGenesis, "accept-new-genesis", false, "Trust the control_genesis in enbu.toml although this device trusted another one (only after an admin confirms the workspace was re-created)")
 	return cmd
 }

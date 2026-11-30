@@ -346,7 +346,7 @@ func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
 			if kind == storage.KindState {
 				listings++
 				if listings == 2 {
-					if err := bob.ApproveMember(ctx, request.DeviceID); err != nil {
+					if err := bob.ApproveMember(ctx, request.DeviceID, ""); err != nil {
 						t.Fatal(err)
 					}
 					if err := bob.AddSecret(ctx, "default", "LATE", "new"); err != nil {

@@ -53,7 +53,7 @@ func JoinRequest(ctx context.Context, store storage.Store, workspaceID string, i
 	}
 	defer func() { _ = d.Close() }()
 	id, signer := d.Identity, d.Signer
-	request, err := wsp.NewJoinRequest(workspaceID, id.Recipient().String(), c.Now(), signer)
+	request, err := wsp.NewJoinRequest(workspaceID, "", id.Recipient().String(), c.Now(), signer)
 	if err != nil {
 		return "", err
 	}

@@ -267,7 +267,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				_, e = w.Devices[target].App.InitializeRepository(ctx, app.InitOptions{})
 			}
 			if e == nil {
-				e = w.Devices[0].App.ApproveMember(ctx, w.Devices[target].ID)
+				e = w.Devices[0].App.ApproveMember(ctx, w.Devices[target].ID, "")
 			}
 			membership[w.Devices[target].ID] = false
 		case "invalid":

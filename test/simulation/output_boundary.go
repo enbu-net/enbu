@@ -158,7 +158,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 			if _, err := a.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 				return err
 			}
-			if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[1].ID); err != nil {
+			if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[1].ID, ""); err != nil {
 				return err
 			}
 		}

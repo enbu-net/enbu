@@ -27,7 +27,7 @@ func TestJoinRequestCleanupToleratesUnsupportedAndAlreadyDeleted(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = signer.Close() }()
-			blob, err := wsp.NewJoinRequest(ws, mustRecipient(t, alice), time.Unix(100, 0), signer)
+			blob, err := wsp.NewJoinRequest(ws, "", mustRecipient(t, alice), time.Unix(100, 0), signer)
 			if err != nil {
 				t.Fatal(err)
 			}

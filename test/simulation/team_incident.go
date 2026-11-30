@@ -179,7 +179,7 @@ func (w *World) TeamIncident(ctx context.Context) error {
 	if _, err := w.Devices[2].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[2].ID); err != nil {
+	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[2].ID, ""); err != nil {
 		return err
 	}
 	for _, env := range []string{"default", "production"} {

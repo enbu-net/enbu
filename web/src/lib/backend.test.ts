@@ -56,7 +56,7 @@ describe("serviceBackend", () => {
         throw rejection("access_denied");
       },
     });
-    const err = await backend.ApproveMember("d2").catch((e: unknown) => e);
+    const err = await backend.ApproveMember("d2", "").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AppError);
     expect(toDisplayError(err).code).toBe("access_denied");
   });

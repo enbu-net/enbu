@@ -11,7 +11,7 @@ import (
 // PurgeIncarnation deletes them by later, as `enbu switch --delete` prints it.
 func TestDeleteEnvironmentKeepsRevisionsUntilPurged(t *testing.T) {
 	f := newMembersFixture(t)
-	if err := f.alice.ApproveMember(f.bobDevice); err != nil {
+	if err := f.alice.ApproveMember(f.bobDevice, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.alice.CreateEnvironment("staging"); err != nil {

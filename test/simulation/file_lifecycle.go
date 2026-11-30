@@ -93,7 +93,7 @@ func (w *World) fileLifecycle(ctx context.Context) error {
 	if _, err := b.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 		return err
 	}
-	if err := a.ApproveMember(ctx, w.Devices[1].ID); err != nil {
+	if err := a.ApproveMember(ctx, w.Devices[1].ID, ""); err != nil {
 		return err
 	}
 	path = filepath.Join(b.RepositoryDir, ".env")

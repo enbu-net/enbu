@@ -15,8 +15,11 @@ import (
 var maxJoinRequests = 256
 
 type JoinRequestInfo struct {
-	DeviceID    string    `json:"device_id"`
-	Fingerprint string    `json:"fingerprint"`
+	DeviceID    string `json:"device_id"`
+	Fingerprint string `json:"fingerprint"`
+	// Name is what the device calls itself; display only, so an admin still
+	// compares the fingerprint.
+	Name        string    `json:"name"`
 	Recipient   string    `json:"recipient"`
 	Algorithm   string    `json:"algorithm"`
 	RequestedAt time.Time `json:"requested_at"`
@@ -41,7 +44,7 @@ func (a *App) ListJoinRequests(ctx context.Context) (requests []JoinRequestInfo,
 		if len(requests) >= maxJoinRequests {
 			break
 		}
-		requests = append(requests, JoinRequestInfo{DeviceID: string(p.DeviceID()), Fingerprint: p.DeviceID().Fingerprint(), Recipient: p.Recipient,
+		requests = append(requests, JoinRequestInfo{DeviceID: string(p.DeviceID()), Fingerprint: p.DeviceID().Fingerprint(), Name: p.Name, Recipient: p.Recipient,
 			Algorithm: string(p.Signing.Alg), RequestedAt: time.Unix(p.CreatedAt, 0).UTC()})
 	}
 	sort.Slice(requests, func(i, j int) bool {
@@ -57,7 +60,7 @@ func (a *App) ListJoinRequests(ctx context.Context) (requests []JoinRequestInfo,
 }
 
 // pendingRequests lists the verified requests of devices that are not members,
-// with identical requests of one device merged. The protocol loader
+// with the requests of one device for one key merged into the newest. The protocol loader
 // bounds work. Keep the complete verified set here: approval must detect a
 // conflicting recipient even when that request lies beyond the UI display cap.
 func (s *session) pendingRequests(ctx context.Context) ([]wsp.PendingRequest, error) {
@@ -69,18 +72,25 @@ func (s *session) pendingRequests(ctx context.Context) ([]wsp.PendingRequest, er
 		device    signing.DeviceID
 		recipient string
 	}
-	seen := map[key]bool{}
+	// A device that asked again under another name files a second request with
+	// the same key; the newest one says what it wants to be called. Storage
+	// order is arbitrary, so ties go to the smaller name.
+	at := map[key]int{}
 	var out []wsp.PendingRequest
 	for _, p := range all {
 		if _, member := s.head.Principal(p.DeviceID()); member {
 			continue
 		}
 		k := key{p.DeviceID(), p.Recipient}
-		if seen[k] {
+		i, seen := at[k]
+		if !seen {
+			at[k] = len(out)
+			out = append(out, p)
 			continue
 		}
-		seen[k] = true
-		out = append(out, p)
+		if p.CreatedAt > out[i].CreatedAt || (p.CreatedAt == out[i].CreatedAt && p.Name < out[i].Name) {
+			out[i] = p
+		}
 	}
 	return out, nil
 }

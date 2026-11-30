@@ -46,7 +46,7 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 	alice.Storage, bob.Storage = attack, attack
 	for _, run := range []func() error{
 		func() error { _, err := alice.ListJoinRequests(bg); return err },
-		func() error { return alice.ApproveMember(bg, pending.DeviceID) },
+		func() error { return alice.ApproveMember(bg, pending.DeviceID, "") },
 		func() error { _, err := bob.InitializeRepository(bg, InitOptions{}); return err },
 	} {
 		err := run()
@@ -68,7 +68,7 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 		t.Fatalf("flood implicitly approved pending device: %v", err)
 	}
 	active = false
-	if err := alice.ApproveMember(bg, pending.DeviceID); err != nil {
+	if err := alice.ApproveMember(bg, pending.DeviceID, ""); err != nil {
 		t.Fatal(err)
 	}
 	mustRead(t, bob, "DURING_FLOOD", "kept")
@@ -90,7 +90,7 @@ func TestApprovalChecksConflictsBeyondTheDisplayCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = signer.Close() }()
-	blob, err := wsp.NewJoinRequest(ws, recipient.Identity.Recipient().String(), time.Unix(1700000000, 0), signer)
+	blob, err := wsp.NewJoinRequest(ws, "", recipient.Identity.Recipient().String(), time.Unix(1700000000, 0), signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestApprovalChecksConflictsBeyondTheDisplayCap(t *testing.T) {
 	if err != nil || len(displayed) != 1 {
 		t.Fatalf("display limit = %d, %v", len(displayed), err)
 	}
-	if err := alice.ApproveMember(bg, pending.DeviceID); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if err := alice.ApproveMember(bg, pending.DeviceID, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("approval picked one recipient because the other was not displayed: %v", err)
 	}
 	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {

@@ -61,7 +61,7 @@ func TestWorkspaceIsPostQuantumEndToEnd(t *testing.T) {
 	}
 	bob := newDevice(t, alice)
 	bob.Identities = pqKeys(t)
-	if err := alice.ApproveMember(bg, requestJoin(t, bob).DeviceID); err != nil {
+	if err := alice.ApproveMember(bg, requestJoin(t, bob).DeviceID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if h := stanzas(t, alice); strings.Count(h, "-> mlkem768x25519 ") != 2 {

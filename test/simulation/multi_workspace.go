@@ -310,10 +310,10 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 			return fmt.Errorf("join request crossed workspace boundary")
 		}
 	}
-	if err := requireCode(other.Devices[0].App.ApproveMember(ctx, w.Devices[1].ID), apperr.CodeInvalidArgument); err != nil {
+	if err := requireCode(other.Devices[0].App.ApproveMember(ctx, w.Devices[1].ID, ""), apperr.CodeInvalidArgument); err != nil {
 		return fmt.Errorf("foreign request approved: %w", err)
 	}
-	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[1].ID); err != nil {
+	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[1].ID, ""); err != nil {
 		return err
 	}
 	// Membership changes in one workspace never touch the other's keys.

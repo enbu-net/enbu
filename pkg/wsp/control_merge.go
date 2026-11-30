@@ -199,6 +199,16 @@ func mergePrincipal(id signing.DeviceID, base Control, heads []Control) (Princip
 	}
 	out := listed[0]
 	out.Recipient = recipient
+	// No operation renames a principal, so branches agree on its name; should
+	// they not, every verifier still picks the same one.
+	for _, p := range listed[1:] {
+		if p.Name < out.Name {
+			out.Name = p.Name
+		}
+	}
+	if inBase {
+		out.Name = b.Name
+	}
 	if inBase && b.Admin {
 		out.Admin = true
 		for _, p := range listed {
@@ -300,7 +310,7 @@ func samePrincipals(a, b []Principal) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].ID != b[i].ID || a[i].Signing.DeviceID() != b[i].Signing.DeviceID() || a[i].Recipient != b[i].Recipient || a[i].Admin != b[i].Admin {
+		if a[i].ID != b[i].ID || a[i].Signing.DeviceID() != b[i].Signing.DeviceID() || a[i].Recipient != b[i].Recipient || a[i].Admin != b[i].Admin || a[i].Name != b[i].Name {
 			return false
 		}
 	}

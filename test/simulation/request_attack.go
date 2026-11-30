@@ -55,7 +55,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 		if mode == "foreign-workspace" {
 			workspace = "00000000-0000-4000-8000-000000000000"
 		}
-		signed, err := wsp.NewJoinRequest(workspace, id.Identity.Recipient().String(), w.Devices[attacker].App.Runtime.Clock.Now(), signer)
+		signed, err := wsp.NewJoinRequest(workspace, "", id.Identity.Recipient().String(), w.Devices[attacker].App.Runtime.Clock.Now(), signer)
 		if err != nil {
 			return err
 		}
@@ -115,7 +115,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ambiguous, err := wsp.NewJoinRequest(cfg.WorkspaceID, other.Identity.Recipient().String(), w.Devices[attacker].App.Runtime.Clock.Now().AddDate(10, 0, 0), signer)
+	ambiguous, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", other.Identity.Recipient().String(), w.Devices[attacker].App.Runtime.Clock.Now().AddDate(10, 0, 0), signer)
 	_ = other.Close()
 	if err != nil {
 		return err
@@ -124,7 +124,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 		return err
 	}
 	if len(replayedRequest) == 0 {
-		actual, err := wsp.NewJoinRequest(cfg.WorkspaceID, id.Identity.Recipient().String(), w.Devices[attacker].App.Runtime.Clock.Now(), signer)
+		actual, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", id.Identity.Recipient().String(), w.Devices[attacker].App.Runtime.Clock.Now(), signer)
 		if err != nil {
 			return err
 		}
@@ -132,7 +132,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := requireCode(w.Devices[0].App.ApproveMember(ctx, w.Devices[attacker].ID), apperr.CodeInvalidArgument); err != nil {
+	if err := requireCode(w.Devices[0].App.ApproveMember(ctx, w.Devices[attacker].ID, ""), apperr.CodeInvalidArgument); err != nil {
 		return fmt.Errorf("ambiguous requests accepted: %w", err)
 	}
 	if _, err := w.Devices[attacker].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
@@ -156,7 +156,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 	if len(requests) != 1 || requests[0].DeviceID != w.Devices[attacker].ID {
 		return fmt.Errorf("legitimate request lost among attacks: %v", requests)
 	}
-	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[attacker].ID); err != nil {
+	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[attacker].ID, ""); err != nil {
 		return err
 	}
 	return w.Check(ctx, "default")

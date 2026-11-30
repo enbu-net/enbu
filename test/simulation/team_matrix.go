@@ -54,7 +54,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 	control := func(int) error {
 		switch c.Control {
 		case "approve-joiner":
-			return a.ApproveMember(ctx, w.Devices[3].ID)
+			return a.ApproveMember(ctx, w.Devices[3].ID, "")
 		case "remove-other":
 			return a.RemoveMember(ctx, w.Devices[2].ID)
 		case "remove-writer":
@@ -228,7 +228,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 		if _, err := w.Devices[removed].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 			return err
 		}
-		if err := a.ApproveMember(ctx, w.Devices[removed].ID); err != nil {
+		if err := a.ApproveMember(ctx, w.Devices[removed].ID, ""); err != nil {
 			return err
 		}
 		if err := w.Check(ctx, "default"); err != nil {

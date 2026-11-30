@@ -149,7 +149,7 @@ func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 						if _, err := world.Devices[1].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 							t.Fatal(err)
 						}
-						if err := admin.ApproveMember(ctx, world.Devices[1].ID); err != nil {
+						if err := admin.ApproveMember(ctx, world.Devices[1].ID, ""); err != nil {
 							t.Fatal(err)
 						}
 					}

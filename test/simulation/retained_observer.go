@@ -81,7 +81,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold, deleteChoice bool) e
 	if _, err := w.Devices[2].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[2].ID); err != nil {
+	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[2].ID, ""); err != nil {
 		return err
 	}
 	if err := w.Devices[0].App.EditSecret(ctx, "default", "K0", "original"); err != nil {

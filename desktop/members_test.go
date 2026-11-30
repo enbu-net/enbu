@@ -84,7 +84,7 @@ func TestMembersApprovalFlow(t *testing.T) {
 	if err != nil || len(requests) != 1 || requests[0].DeviceID != f.bobDevice || requests[0].Fingerprint != signing.DeviceID(f.bobDevice).Fingerprint() {
 		t.Fatalf("requests: %+v %v", requests, err)
 	}
-	if err := f.alice.ApproveMember(f.bobDevice); err != nil {
+	if err := f.alice.ApproveMember(f.bobDevice, ""); err != nil {
 		t.Fatal(err)
 	}
 	// The request was consumed by the approval.
@@ -125,7 +125,7 @@ func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) {
 		"upper case":  strings.Repeat("A", 64),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if err := f.alice.ApproveMember(id); err == nil {
+			if err := f.alice.ApproveMember(id, ""); err == nil {
 				t.Fatalf("approved %q", id)
 			}
 		})
@@ -154,12 +154,12 @@ func TestRemovingTheLastAdminOrAStrangerFails(t *testing.T) {
 
 func TestOnlyAnAdminCanChangeMembers(t *testing.T) {
 	f := newMembersFixture(t)
-	if err := f.alice.ApproveMember(f.bobDevice); err != nil {
+	if err := f.alice.ApproveMember(f.bobDevice, ""); err != nil {
 		t.Fatal(err)
 	}
 	carol := f.another(t)
 	// Bob is a member, not an admin.
-	if err := f.bob.ApproveMember(carol); !apperr.Is(err, apperr.CodeAccessDenied) {
+	if err := f.bob.ApproveMember(carol, ""); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a member approved a device: %v", err)
 	}
 	if err := f.bob.RemoveMember(f.bobDevice); !apperr.Is(err, apperr.CodeAccessDenied) {

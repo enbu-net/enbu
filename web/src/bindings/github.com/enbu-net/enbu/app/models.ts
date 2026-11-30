@@ -312,6 +312,11 @@ export class InitResult {
     "fingerprint": string;
 
     /**
+     * Name is the name this device asked to join, or founded, under.
+     */
+    "name": string;
+
+    /**
      * Founded is set when this init created the workspace's genesis Control.
      */
     "founded": boolean;
@@ -366,6 +371,9 @@ export class InitResult {
         if (!("fingerprint" in $$source)) {
             this["fingerprint"] = "";
         }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
         if (!("founded" in $$source)) {
             this["founded"] = false;
         }
@@ -388,6 +396,12 @@ export class InitResult {
 export class JoinRequestInfo {
     "device_id": string;
     "fingerprint": string;
+
+    /**
+     * Name is what the device calls itself; display only, so an admin still
+     * compares the fingerprint.
+     */
+    "name": string;
     "recipient": string;
     "algorithm": string;
     "requested_at": string;
@@ -399,6 +413,9 @@ export class JoinRequestInfo {
         }
         if (!("fingerprint" in $$source)) {
             this["fingerprint"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
         }
         if (!("recipient" in $$source)) {
             this["recipient"] = "";
@@ -425,6 +442,11 @@ export class JoinRequestInfo {
 export class MemberInfo {
     "device_id": string;
     "fingerprint": string;
+
+    /**
+     * Name is the device's own label from its join request; display only.
+     */
+    "name": string;
     "recipient": string;
     "algorithm": string;
     "admin": boolean;
@@ -437,6 +459,9 @@ export class MemberInfo {
         }
         if (!("fingerprint" in $$source)) {
             this["fingerprint"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
         }
         if (!("recipient" in $$source)) {
             this["recipient"] = "";

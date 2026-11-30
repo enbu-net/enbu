@@ -15,10 +15,12 @@ import (
 type MemberInfo struct {
 	DeviceID    string `json:"device_id"`
 	Fingerprint string `json:"fingerprint"`
-	Recipient   string `json:"recipient"`
-	Algorithm   string `json:"algorithm"`
-	Admin       bool   `json:"admin"`
-	Self        bool   `json:"self"`
+	// Name is the device's own label from its join request; display only.
+	Name      string `json:"name"`
+	Recipient string `json:"recipient"`
+	Algorithm string `json:"algorithm"`
+	Admin     bool   `json:"admin"`
+	Self      bool   `json:"self"`
 }
 
 func (a *App) selfDevice(workspace string) signing.DeviceID {
@@ -41,7 +43,7 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 	}
 	self := a.selfDevice(s.workspace)
 	for _, p := range s.head.Principals {
-		members = append(members, MemberInfo{DeviceID: string(p.ID), Fingerprint: p.ID.Fingerprint(), Recipient: p.Recipient,
+		members = append(members, MemberInfo{DeviceID: string(p.ID), Fingerprint: p.ID.Fingerprint(), Name: p.Name, Recipient: p.Recipient,
 			Algorithm: string(p.Signing.Alg), Admin: p.Admin, Self: p.ID == self})
 	}
 	return members, nil
@@ -49,12 +51,18 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 
 // ApproveMember adds a pending device to the workspace Control as a member,
 // then re-encrypts every environment for the new recipient set. The caller is expected to have
-// shown the device's fingerprint to the admin.
-func (a *App) ApproveMember(ctx context.Context, deviceID string) (err error) {
+// shown the device's fingerprint to the admin. name is what the admin calls
+// the member; "" keeps the name the device asked under. The device chose
+// that one itself, so the caller shows it as unconfirmed until approval.
+func (a *App) ApproveMember(ctx context.Context, deviceID, name string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	device := signing.DeviceID(deviceID)
 	if err := device.Validate(); err != nil {
 		return apperr.New(apperr.CodeInvalidArgument, "invalid device id", nil)
+	}
+	name = strings.TrimSpace(name)
+	if err := wsp.ValidateDeviceName(name); err != nil {
+		return apperr.New(apperr.CodeInvalidArgument, err.Error(), nil)
 	}
 	return a.changeMembers(ctx, true, nil, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); member {
@@ -64,7 +72,10 @@ func (a *App) ApproveMember(ctx context.Context, deviceID string) (err error) {
 		if err != nil {
 			return err
 		}
-		c.Principals = append(c.Principals, wsp.Principal{ID: device, Signing: req.Signing, Recipient: req.Recipient})
+		if name == "" {
+			name = req.Name
+		}
+		c.Principals = append(c.Principals, wsp.Principal{ID: device, Signing: req.Signing, Recipient: req.Recipient, Name: name})
 		return nil
 	})
 }

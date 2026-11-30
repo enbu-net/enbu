@@ -147,10 +147,152 @@ describe("Dashboard", () => {
     expect(list?.textContent).toContain("No secrets yet.");
   });
 
+  it("waits for approval and opens by itself once approved", async () => {
+    mocked.GetWorkspace.mockRejectedValueOnce(
+      createAppError("not_member", { fingerprint: "1234-5678" }),
+    );
+    vi.useFakeTimers();
+    try {
+      await renderDashboard();
+      expect(container.textContent).toContain("Waiting for approval");
+      expect(container.textContent).toContain("1234-5678");
+      expect(container.querySelector('[role="tab"]')).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    expect(container.textContent).not.toContain("Waiting for approval");
+    expect(container.querySelector('[role="tab"]')).toBeTruthy();
+  });
+
+  it("keeps waiting when a check fails for another reason, one check at a time", async () => {
+    mocked.GetWorkspace.mockRejectedValueOnce(
+      createAppError("not_member", { fingerprint: "1234-5678" }),
+    ).mockRejectedValueOnce(createAppError("unavailable"));
+    vi.useFakeTimers();
+    try {
+      await renderDashboard();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(container.textContent).toContain("Waiting for approval");
+      expect(container.textContent).toContain("1234-5678");
+      expect(container.textContent).toContain("The required service is unavailable.");
+      expect(mocked.GetWorkspace).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    expect(mocked.GetWorkspace).toHaveBeenCalledTimes(3);
+    expect(container.textContent).not.toContain("Waiting for approval");
+  });
+
+  it("never starts a second check while a slow one is still running", async () => {
+    let answer: (snapshot: Awaited<ReturnType<typeof mocked.GetWorkspace>>) => void = () => {};
+    const snapshot = await mocked.GetWorkspace("");
+    mocked.GetWorkspace.mockClear();
+    mocked.GetWorkspace.mockRejectedValueOnce(
+      createAppError("not_member", { fingerprint: "1234-5678" }),
+    ).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    vi.useFakeTimers();
+    try {
+      await renderDashboard();
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5000);
+        });
+      }
+      expect(mocked.GetWorkspace).toHaveBeenCalledTimes(2);
+      expect(container.textContent).toContain("Waiting for approval");
+      await act(async () => {
+        answer(snapshot);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    expect(mocked.GetWorkspace).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain("Waiting for approval");
+  });
+
+  it("tells an admin that devices wait to join and opens the member list", async () => {
+    const admin = {
+      device_id: "admin",
+      fingerprint: "aaaa",
+      name: "",
+      algorithm: "p256",
+      recipient: "r",
+      self: true,
+      admin: true,
+    };
+    mocked.ListMembers.mockResolvedValue([admin]);
+    mocked.ListJoinRequests.mockResolvedValue([
+      {
+        device_id: "new",
+        fingerprint: "bbbb",
+        name: "sato@pc",
+        algorithm: "p256",
+        recipient: "r2",
+        requested_at: "2026-11-30T00:00:00Z",
+      },
+    ]);
+    await renderDashboard();
+    expect(container.textContent).toContain("1 device(s) asked to join.");
+    await act(async () => queryButton("Review")?.click());
+    await settle();
+    expect(
+      container.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("aria-label"),
+    ).toBe("Members");
+    expect(container.textContent).not.toContain("asked to join.");
+    expect(container.textContent).toContain("sato@pc");
+  });
+
+  it("does not tell a member who cannot approve", async () => {
+    mocked.ListMembers.mockResolvedValue([
+      {
+        device_id: "me",
+        fingerprint: "aaaa",
+        name: "",
+        algorithm: "p256",
+        recipient: "r",
+        self: true,
+        admin: false,
+      },
+    ]);
+    mocked.ListJoinRequests.mockResolvedValue([
+      {
+        device_id: "new",
+        fingerprint: "bbbb",
+        name: "",
+        algorithm: "p256",
+        recipient: "r2",
+        requested_at: "",
+      },
+    ]);
+    await renderDashboard();
+    expect(container.textContent).not.toContain("asked to join.");
+  });
+
   it("keeps pending recovery targets when switching dashboard tabs", async () => {
     const member = {
       device_id: "removed",
       fingerprint: "removed-fingerprint",
+      name: "",
       algorithm: "p256",
       recipient: "recipient",
       self: false,
@@ -158,7 +300,13 @@ describe("Dashboard", () => {
     };
     mocked.ListMembers.mockResolvedValue([
       { ...member, device_id: "admin", self: true, admin: true },
-    ]).mockResolvedValueOnce([{ ...member, device_id: "admin", self: true, admin: true }, member]);
+    ]);
+    // The join request banner and the member list each ask once.
+    for (let i = 0; i < 2; i++)
+      mocked.ListMembers.mockResolvedValueOnce([
+        { ...member, device_id: "admin", self: true, admin: true },
+        member,
+      ]);
     mocked.RemoveMember.mockRejectedValueOnce(
       createAppError("removal_write_race", { targets: "secrets/default sha256:test" }),
     );

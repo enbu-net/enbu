@@ -15,7 +15,7 @@ import (
 func conflictFixture(t *testing.T) *membersFixture {
 	t.Helper()
 	f := newMembersFixture(t)
-	if err := f.alice.ApproveMember(f.bobDevice); err != nil {
+	if err := f.alice.ApproveMember(f.bobDevice, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := addShown(t, f.alice, "", "KEY", "base"); err != nil {

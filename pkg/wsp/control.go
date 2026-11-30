@@ -19,6 +19,10 @@ type Principal struct {
 	Signing   signing.PublicKey `cbor:"signing"`
 	Recipient string            `cbor:"recipient"`
 	Admin     bool              `cbor:"admin"`
+	// Name is what the device called itself in its join request, which the
+	// admin who approved it saw. It only helps people tell devices apart:
+	// the fingerprint, not the name, identifies a device.
+	Name string `cbor:"name,omitempty"`
 }
 
 // Control lists the principals trusted by a workspace. Controls form a DAG:
@@ -157,6 +161,9 @@ func (c Control) Validate() error {
 		}
 		if _, err := age.ParseRecipient(p.Recipient); err != nil {
 			return invalid("principal %s recipient: %v", p.ID, err)
+		}
+		if err := ValidateDeviceName(p.Name); err != nil {
+			return invalid("principal %s: %v", p.ID, err)
 		}
 		if p.Admin {
 			admins++

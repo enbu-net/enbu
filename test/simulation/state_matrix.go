@@ -163,7 +163,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	case "requests":
 		out, err = a.ListJoinRequests(ctx)
 	case "approve":
-		err = a.ApproveMember(ctx, w.Devices[2].ID)
+		err = a.ApproveMember(ctx, w.Devices[2].ID, "")
 	case "remove":
 		err = a.RemoveMember(ctx, w.Devices[2].ID)
 	case "admin":
@@ -248,7 +248,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 		if _, err := w.Devices[2].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 			return err
 		}
-		if err := founder.ApproveMember(ctx, w.Devices[2].ID); err != nil {
+		if err := founder.ApproveMember(ctx, w.Devices[2].ID, ""); err != nil {
 			return err
 		}
 	}
@@ -258,7 +258,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 		if _, err := a.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 			return err
 		}
-		if err := founder.ApproveMember(ctx, w.Devices[actor].ID); err != nil {
+		if err := founder.ApproveMember(ctx, w.Devices[actor].ID, ""); err != nil {
 			return err
 		}
 	}

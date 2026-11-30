@@ -108,6 +108,7 @@ let mockMembers: MemberInfo[] = [
   {
     device_id: "aabbccdd".repeat(8),
     fingerprint: "aabb-ccdd-aabb-ccdd-aabb",
+    name: "you@laptop",
     recipient: "age1pq1demo-self",
     algorithm: "p256",
     admin: true,
@@ -116,6 +117,7 @@ let mockMembers: MemberInfo[] = [
   {
     device_id: "11223344".repeat(8),
     fingerprint: "1122-3344-1122-3344-1122",
+    name: "sato@desktop",
     recipient: "age1pq1demo-peer",
     algorithm: "ed25519",
     admin: false,
@@ -127,6 +129,7 @@ let mockJoinRequests: JoinRequestInfo[] = [
   {
     device_id: "55667788".repeat(8),
     fingerprint: "5566-7788-5566-7788-5566",
+    name: "suzuki@MacBook-Air",
     recipient: "age1pq1demo-request",
     algorithm: "p256",
     requested_at: "2026-10-06T09:30:00Z",
@@ -252,7 +255,15 @@ export const mockBackend: Backend = {
     return mockBackend.GetRepoStatus();
   },
 
-  async Initialize(storage: StorageConfig): Promise<InitResult> {
+  async SuggestDeviceName(): Promise<string> {
+    return "you@laptop";
+  },
+
+  async Initialize(
+    storage: StorageConfig,
+    _acceptNewGenesis: boolean,
+    name: string,
+  ): Promise<InitResult> {
     return {
       public_key: "age1demo...",
       username: previewUsername,
@@ -265,6 +276,7 @@ export const mockBackend: Backend = {
       can_decrypt: null,
       device_id: mockMembers[0].device_id,
       fingerprint: mockMembers[0].fingerprint,
+      name: name || "you@laptop",
       pending: false,
       storage: storage.url || "oci://ghcr.io/enbu-net/enbu-enbu",
       founded: true,
@@ -477,7 +489,7 @@ export const mockBackend: Backend = {
   async ListJoinRequests(): Promise<JoinRequestInfo[]> {
     return [...mockJoinRequests];
   },
-  async ApproveMember(deviceID: string): Promise<void> {
+  async ApproveMember(deviceID: string, name: string): Promise<void> {
     const request = mockJoinRequests.find((r) => r.device_id === deviceID);
     if (!request) throw createAppError("invalid_argument");
     mockJoinRequests = mockJoinRequests.filter((r) => r.device_id !== deviceID);
@@ -486,6 +498,7 @@ export const mockBackend: Backend = {
       {
         device_id: request.device_id,
         fingerprint: request.fingerprint,
+        name: name || request.name,
         recipient: request.recipient,
         algorithm: request.algorithm,
         admin: false,

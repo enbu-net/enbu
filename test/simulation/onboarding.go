@@ -93,7 +93,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 		if err := w.checkOutput("pending-onboarding-file", localFile, map[string]string{"LOCAL_ONLY": "personal"}); err != nil {
 			return err
 		}
-		if err := founder.App.ApproveMember(ctx, d.ID); err != nil {
+		if err := founder.App.ApproveMember(ctx, d.ID, ""); err != nil {
 			return err
 		}
 		id, err := d.Keys.Load(cfg.WorkspaceID)

@@ -393,7 +393,7 @@ func TestRemoveMemberRechecksControlAfterAcceptingStates(t *testing.T) {
 func approved(t *testing.T, alice *App) *App {
 	t.Helper()
 	bob := newDevice(t, alice)
-	if err := alice.ApproveMember(bg, requestJoin(t, bob).DeviceID); err != nil {
+	if err := alice.ApproveMember(bg, requestJoin(t, bob).DeviceID, ""); err != nil {
 		t.Fatal(err)
 	}
 	return bob
@@ -430,13 +430,13 @@ func TestMemberCannotApprove(t *testing.T) {
 	bob := approved(t, alice)
 	carol := newDevice(t, alice)
 	res := requestJoin(t, carol)
-	if err := bob.ApproveMember(bg, res.DeviceID); !apperr.Is(err, apperr.CodeAccessDenied) {
+	if err := bob.ApproveMember(bg, res.DeviceID, ""); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("member approved a device: %v", err)
 	}
 	if err := alice.SetAdmin(bg, mustMember(t, alice, bob).DeviceID, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.ApproveMember(bg, res.DeviceID); err != nil {
+	if err := bob.ApproveMember(bg, res.DeviceID, ""); err != nil {
 		t.Fatalf("promoted admin could not approve: %v", err)
 	}
 }
@@ -468,12 +468,12 @@ func TestForgedJoinRequestsAreIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = id.Close() }()
-	other, err := wsp.NewJoinRequest("0192f3a0-7c1e-7a55-9d3c-000000000000", id.Identity.Recipient().String(), time.Now(), vs)
+	other, err := wsp.NewJoinRequest("0192f3a0-7c1e-7a55-9d3c-000000000000", "", id.Identity.Recipient().String(), time.Now(), vs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	plant(other)
-	good, err := wsp.NewJoinRequest(ws, id.Identity.Recipient().String(), time.Now(), vs)
+	good, err := wsp.NewJoinRequest(ws, "", id.Identity.Recipient().String(), time.Now(), vs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +491,7 @@ func TestForgedJoinRequestsAreIgnored(t *testing.T) {
 	if len(reqs) != 1 || reqs[0].DeviceID != mRes.DeviceID {
 		t.Fatalf("forged requests listed: %+v", reqs)
 	}
-	if err := alice.ApproveMember(bg, string(vs.Public().DeviceID())); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if err := alice.ApproveMember(bg, string(vs.Public().DeviceID()), ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("approved a device whose only request was forged: %v", err)
 	}
 }
@@ -549,7 +549,7 @@ func TestMembershipChangeReportsIncompleteReencryption(t *testing.T) {
 			alice.Storage = failStatePublishes(base, nil)
 			var err error
 			if op == "approve" {
-				err = alice.ApproveMember(bg, target)
+				err = alice.ApproveMember(bg, target, "")
 			} else {
 				err = alice.RemoveMember(bg, target)
 			}
@@ -581,7 +581,7 @@ func TestMemberChangeKeepsValidationCode(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	id := mustMember(t, alice, bob).DeviceID
-	if err := alice.ApproveMember(bg, id); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if err := alice.ApproveMember(bg, id, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("approving an existing member: %v", err)
 	}
 	if err := alice.RemoveMember(bg, strings.Repeat("0", 64)); !apperr.Is(err, apperr.CodeInvalidArgument) {
@@ -650,7 +650,7 @@ func TestReencryptionTriesEveryEnvironment(t *testing.T) {
 	base := alice.Storage
 	attempted := map[string]int{}
 	alice.Storage = failStatePublishes(base, attempted)
-	err = alice.ApproveMember(bg, device.DeviceID)
+	err = alice.ApproveMember(bg, device.DeviceID, "")
 	if !apperr.Is(err, apperr.CodeReencryptIncomplete) {
 		t.Fatalf("error = %v", err)
 	}

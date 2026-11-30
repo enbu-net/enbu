@@ -89,7 +89,7 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 		if err := requireCode(d.App.AddSecret(ctx, "default", "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
 			return err
 		}
-		return admin.ApproveMember(ctx, d.ID)
+		return admin.ApproveMember(ctx, d.ID, "")
 	}
 	if kind != "lost" {
 		return fmt.Errorf("unknown partial key case %q", kind)

@@ -16,6 +16,7 @@ const mocked = vi.mocked(backend);
 const member = (fingerprint: string): MemberInfo => ({
   device_id: "d".repeat(64),
   fingerprint,
+  name: "",
   recipient: "age1pq1test",
   algorithm: "p256",
   admin: false,

@@ -309,7 +309,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if len(requests) != 1 {
 			return fmt.Errorf("pending requests %d", len(requests))
 		}
-		if e := a.ApproveMember(ctx, w.Devices[1].ID); e != nil {
+		if e := a.ApproveMember(ctx, w.Devices[1].ID, ""); e != nil {
 			return e
 		}
 		members, e := a.ListMembers(ctx)
@@ -549,7 +549,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if _, e := a.DeleteEnvironment(ctx, "default", false); requireCode(e, apperr.CodeInvalidArgument) != nil {
 			return fmt.Errorf("deleted the current environment: %v", e)
 		}
-		if e := requireCode(a.ApproveMember(ctx, "bad-id"), apperr.CodeInvalidArgument); e != nil {
+		if e := requireCode(a.ApproveMember(ctx, "bad-id", ""), apperr.CodeInvalidArgument); e != nil {
 			return e
 		}
 		if _, e := a.ImportSecrets(ctx, "default", map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
@@ -766,7 +766,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if _, e := b.InitializeRepository(ctx, app.InitOptions{}); e != nil {
 			return e
 		}
-		if e := a.ApproveMember(ctx, w.Devices[1].ID); e != nil {
+		if e := a.ApproveMember(ctx, w.Devices[1].ID, ""); e != nil {
 			return e
 		}
 		snapshot, e := a.ReadWorkspace(ctx)

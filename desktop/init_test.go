@@ -34,7 +34,7 @@ func TestInitializeFoundsAndJoinsWorkspace(t *testing.T) {
 	aliceDir := t.TempDir()
 	alice := newInitService(t, aliceDir)
 
-	founded, err := alice.Initialize(config.StorageConfig{URL: url}, false)
+	founded, err := alice.Initialize(config.StorageConfig{URL: url}, false, "")
 	if err != nil || !founded.Founded || founded.Pending || founded.Storage != url {
 		t.Fatalf("found: %+v %v", founded, err)
 	}
@@ -48,10 +48,10 @@ func TestInitializeFoundsAndJoinsWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	bob := newInitService(t, bobDir)
-	if _, err := bob.Initialize(config.StorageConfig{URL: url}, false); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if _, err := bob.Initialize(config.StorageConfig{URL: url}, false, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("a storage was accepted beside an enbu.toml: %v", err)
 	}
-	joined, err := bob.Initialize(config.StorageConfig{}, false)
+	joined, err := bob.Initialize(config.StorageConfig{}, false, "")
 	if err != nil || joined.Founded || !joined.Pending || joined.Storage != url {
 		t.Fatalf("join: %+v %v", joined, err)
 	}
@@ -75,7 +75,7 @@ func TestInitializeTakesStorageBesideStoragelessConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), []byte("version = \"v1alpha2\"\nworkspace_id = \"3f2b8c1e-9a4d-4e6b-8c2f-1a5d7e9b0c3d\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result, err := newInitService(t, dir).Initialize(config.StorageConfig{URL: url}, false)
+	result, err := newInitService(t, dir).Initialize(config.StorageConfig{URL: url}, false, "")
 	if err != nil || !result.Founded || result.Storage != url {
 		t.Fatalf("found: %+v %v", result, err)
 	}
@@ -88,7 +88,7 @@ func TestInitializeForwardsAcceptNewGenesis(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "")
 	url := "local:///" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")
 	s := newInitService(t, t.TempDir())
-	if _, err := s.Initialize(config.StorageConfig{URL: url}, true); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if _, err := s.Initialize(config.StorageConfig{URL: url}, true, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("accepted a new root without one: %v", err)
 	}
 }
