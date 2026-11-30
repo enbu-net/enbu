@@ -74,13 +74,28 @@ func decryptCurrent(t *testing.T, h *cliHarness, x *agecrypto.HybridIdentity) []
 		t.Fatalf("states: %v (%d heads)", err, len(sv.Heads))
 	}
 	state := sv.Heads[0]
-	ciphertext, err := storage.ReadPayload(ctx, store, storage.KindState, state.Scope(), state.Digest, storage.MaxPayloadBytes)
+	bundle, err := wsp.FetchKeys(ctx, store, view, h.workspaceID, state.Resource, state.Keys)
+	if err != nil {
+		t.Fatalf("key bundle: %v", err)
+	}
+	payload, err := wsp.ReadKeysPayload(ctx, store, bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
-	plaintext, err := age.Decrypt(ciphertext, x)
+	key, err := age.Decrypt(payload.Wrapped, x)
 	if err != nil {
 		t.Fatalf("not a recipient: %v", err)
+	}
+	if !bundle.Opens(key) {
+		t.Fatal("the unwrapped key does not match the bundle's commitment")
+	}
+	ciphertext, err := wsp.ReadCiphertext(ctx, store, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plaintext, err := wsp.Open(key, ciphertext, wsp.StateAD(state.Keys))
+	if err != nil {
+		t.Fatal(err)
 	}
 	return plaintext
 }
