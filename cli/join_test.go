@@ -75,10 +75,19 @@ func TestJoinWaitsForApproval(t *testing.T) {
 	}
 	// One dropped connection while waiting must not end the wait.
 	flaky.failures.Store(1)
-	for {
-		_ = fake.BlockUntilContext(t.Context(), 1)
-		fake.Advance(app.ApprovalPollInterval)
+	// Advance the clock whenever the wait sleeps, and watch for the end of
+	// the command at the same time: after approval no timer comes again.
+	go func() {
+		for t.Context().Err() == nil {
+			if fake.BlockUntilContext(t.Context(), 1) == nil {
+				fake.Advance(app.ApprovalPollInterval)
+			}
+		}
+	}()
+	for deadline := time.After(30 * time.Second); ; {
 		select {
+		case <-deadline:
+			t.Fatal("join did not finish after approval")
 		case err := <-done:
 			if err != nil {
 				t.Fatalf("join: %v\n%s", err, stderr.String())
@@ -93,7 +102,6 @@ func TestJoinWaitsForApproval(t *testing.T) {
 				t.Fatal(err)
 			}
 			return
-		case <-time.After(10 * time.Millisecond):
 		}
 	}
 }
