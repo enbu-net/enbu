@@ -41,6 +41,11 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 	if err := s.loadEnvironments(ctx); err != nil {
 		return nil, err
 	}
+	// Before saying whether the name exists: a missing one stands for a
+	// resource nobody holds a role on.
+	if err := s.mayDelete(s.resource(env)); err != nil {
+		return nil, err
+	}
 	resolved, err := resolveEnvironment(s.cfg, env)
 	if err != nil {
 		return nil, err

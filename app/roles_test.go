@@ -187,3 +187,49 @@ grants contains {"device": d, "action": "history.compact", "target": {"env": e.i
 		t.Fatalf("an editor of default may compact it: %v", err)
 	}
 }
+
+// A policy may grant compaction of one named environment; the check before
+// resolving the name asks about that environment itself. (A policy can name
+// only environments the Control lists: its decision must name roster envs.)
+func TestPolicyNamingOneEnvironmentCanOpenCompaction(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.AddSecret(bg, "staging", "KEY", "v"); err != nil {
+		t.Fatal(err)
+	}
+	// Restricting and lifting it lists staging in the Control.
+	if err := alice.RestrictEnvironment(bg, "staging", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.RestrictEnvironment(bg, "staging", false); err != nil {
+		t.Fatal(err)
+	}
+	envs, err := alice.ListEnvironments(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := ""
+	for _, e := range envs {
+		if e.Name == "staging" {
+			resource = "secrets/" + e.Incarnation
+		}
+	}
+	source := append(bytes.Clone(policy.DefaultSource()), []byte(`
+grants contains {"device": d, "action": "history.compact", "target": {"env": "`+resource+`"}} if {
+	some d in devices
+	has(d, "member")
+}
+`)...)
+	if _, err := alice.SetPolicy(bg, source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.CompactHistory(bg, "staging", 1); err != nil {
+		t.Fatalf("the policy lets members compact staging: %v", err)
+	}
+	if _, err := bob.CompactHistory(bg, "default", 1); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("compact default: %v", err)
+	}
+}

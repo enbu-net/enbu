@@ -174,6 +174,13 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 	if err != nil {
 		return deletion, err
 	}
+	if purge {
+		// Before saying whether the name exists.
+		if err := s.mayDelete(s.resource(name)); err != nil {
+			s.Close()
+			return deletion, err
+		}
+	}
 	if err := checkDeletable(s.cfg, name); err != nil {
 		s.Close()
 		return deletion, err
@@ -312,6 +319,10 @@ func (a *App) PurgeIncarnation(ctx context.Context, incarnation string) (deleted
 		return 0, err
 	}
 	resource := config.ResourcePrefix + incarnation
+	if err := s.mayDelete(resource); err != nil {
+		s.Close()
+		return 0, err
+	}
 	if err := checkPurgeResource(s.cfg, resource, ""); err != nil {
 		s.Close()
 		return 0, err
@@ -344,40 +355,12 @@ func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) erro
 // gives. A backend that cannot delete fails the first deletion, before
 // anything is gone.
 //
-// It first refuses a device the policy lets compact no environment at all,
-// neither an ordinary one nor one the Control lists, so such a device learns
-// nothing about which environments exist from the error it gets.
+// Callers check mayDelete on the resource a name stands for before they say
+// whether the name exists, so a device without the right learns nothing
+// about which environments exist from the error it gets.
 func (a *App) openPurgeSession(ctx context.Context) (*session, error) {
-	s, err := a.openSession(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !s.mayDeleteAny() {
-		s.Close()
-		return nil, s.mayDelete(anyEnvironment)
-	}
-	return s, nil
+	return a.openSession(ctx)
 }
-
-// mayDeleteAny reports whether the policy lets this device remove stored
-// revisions of some environment: an ordinary one, or one the Control lists,
-// which roles given on that environment can open.
-func (s *session) mayDeleteAny() bool {
-	if s.mayDelete(anyEnvironment) == nil {
-		return true
-	}
-	for _, e := range s.head.Envs {
-		if s.mayDelete(e.Resource) == nil {
-			return true
-		}
-	}
-	return false
-}
-
-// anyEnvironment is the resource of an environment nobody created, with no
-// labels and no roles: what the policy says about it holds for an ordinary
-// environment.
-const anyEnvironment = config.ResourcePrefix + "00000000-0000-0000-0000-000000000000"
 
 // mayDelete fails unless the policy lets this device remove stored revisions
 // of resource.
