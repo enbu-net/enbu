@@ -178,6 +178,12 @@ func implode(merged map[string]string, conflicts []merge.Conflict, heads []map[s
 		if hadLayout {
 			doc, err := variablesDocument(map[string]string{key: text}, output)
 			if err != nil {
+				// Heads that added one variable in different places merge,
+				// line by line, into a file naming it twice: lay the
+				// variables out as a head that reads did instead.
+				doc = readableLayout(heads)
+			}
+			if doc == nil {
 				// Not a .env: no variables came from it.
 				merged[key] = text
 				return merged, conflicts
@@ -202,6 +208,20 @@ func implode(merged map[string]string, conflicts []merge.Conflict, heads []map[s
 		delete(merged, key)
 	}
 	return merged, conflicts
+}
+
+// readableLayout is the .env file of the first head that has one enbu can
+// read, or nil.
+func readableLayout(heads []map[string]string) *dotenv.Document {
+	for _, h := range heads {
+		if _, ok := h[layoutKey]; !ok {
+			continue
+		}
+		if doc, err := variablesDocument(h, ""); err == nil {
+			return doc
+		}
+	}
+	return nil
 }
 
 // commonLayout is the .env file of the first head that has one, if every
