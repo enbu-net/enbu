@@ -284,8 +284,14 @@ func TestRemoveMemberReencryptsWithoutThem(t *testing.T) {
 	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("removed member still reads: %v", err)
 	}
-	if err := alice.RemoveMember(bg, id); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	// Removing again only finishes a re-encryption that stopped part way;
+	// here nothing is left, so it publishes nothing.
+	revs := revisionsOf(t, alice, "default")
+	if err := alice.RemoveMember(bg, id); err != nil {
 		t.Fatalf("removing twice: %v", err)
+	}
+	if got := revisionsOf(t, alice, "default"); len(got) != len(revs) {
+		t.Fatalf("removing twice published: %d revisions, want %d", len(got), len(revs))
 	}
 }
 

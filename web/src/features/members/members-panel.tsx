@@ -18,7 +18,7 @@ export function MembersPanel({
   loading,
   error,
   hasRecoveryTargets = true,
-  onSync,
+  onRefresh,
   onApprove,
   onRemove,
   onRolesChanged,
@@ -29,7 +29,8 @@ export function MembersPanel({
   loading: boolean;
   error: DisplayError | null;
   hasRecoveryTargets?: boolean;
-  onSync: () => void | Promise<void>;
+  /** Reloads the member list and join requests. */
+  onRefresh: () => void | Promise<void>;
   /** name is what the admin calls the member. */
   onApprove: (deviceID: string, name: string) => Promise<void>;
   onRemove: (deviceID: string) => Promise<void>;
@@ -43,6 +44,9 @@ export function MembersPanel({
   const [editingRoles, setEditingRoles] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<DisplayError | null>(null);
+  // A member change whose re-encryption stopped part way is finished by
+  // running it again, which re-encrypts only what is left.
+  const [retry, setRetry] = useState<(() => Promise<void>) | null>(null);
   const approveTriggerRef = useRef<HTMLElement | null>(null);
   const removeTriggerRef = useRef<HTMLElement | null>(null);
   const rolesTriggerRef = useRef<HTMLElement | null>(null);
@@ -59,10 +63,13 @@ export function MembersPanel({
   async function run(action: () => Promise<void>, close: () => void) {
     setBusy(true);
     setActionError(null);
+    setRetry(null);
     try {
       await action();
     } catch (err) {
-      setActionError(toDisplayError(err));
+      const error = toDisplayError(err);
+      setActionError(error);
+      if (error.code === "reencrypt_incomplete") setRetry(() => action);
     } finally {
       close();
       setBusy(false);
@@ -73,6 +80,7 @@ export function MembersPanel({
   const recoveryComplete = shownError?.code === "removal_write_race" && !hasRecoveryTargets;
   function dismissError() {
     setActionError(null);
+    setRetry(null);
     onErrorDismiss();
   }
   return (
@@ -95,17 +103,28 @@ export function MembersPanel({
             size="sm"
             variant="outline"
             loading={loading}
-            title={m.dashboard_syncDescription()}
-            onClick={() => void onSync()}
+            title={m.members_refreshDescription()}
+            onClick={() => void onRefresh()}
           >
-            <RefreshCw size={14} />
-            {m.dashboard_sync()}
+            <RefreshCw size={14} aria-hidden="true" />
+            {m.members_refresh()}
           </Button>
         </HStack>
       </SectionHeader>
       {shownError && !recoveryComplete && (
         <Box mb="4">
           <ErrorAlert error={shownError} onDismiss={dismissError} />
+          {retry && shownError === actionError && (
+            <Button
+              mt="2"
+              size="sm"
+              variant="outline"
+              loading={busy}
+              onClick={() => void run(retry, () => {})}
+            >
+              {m.members_retry()}
+            </Button>
+          )}
         </Box>
       )}
       {loading ? (

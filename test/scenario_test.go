@@ -31,7 +31,7 @@ func TestScenario_JoinFlowRequiresApproval(t *testing.T) {
 		PullFails("bob"),
 		AddFails("bob", "BOB_ONLY", "not-yet"),
 		Approve("alice", "bob"),
-		// Approval re-encrypts, so no separate sync is needed.
+		// Approval re-encrypts, so nobody needs to push again.
 		PullContains("bob", "only-for-alice"),
 	)
 }
@@ -159,15 +159,15 @@ func TestScenario_PullNoSecrets(t *testing.T) {
 	)
 }
 
-func TestScenario_SyncIdempotent(t *testing.T) {
+func TestScenario_PushWithNothingChangedIdempotent(t *testing.T) {
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
 		Register("bob"),
 		Add("alice", "KEY", "value"),
-		Sync("alice"),
-		Sync("alice"),
-		Sync("bob"),
+		Push("alice"),
+		Push("alice"),
+		Push("bob"),
 		PullContains("alice", "value"),
 		PullContains("bob", "value"),
 	)
@@ -290,13 +290,13 @@ func TestScenario_ConcurrentEditsOfOneKeyNeedAChoice(t *testing.T) {
 	)
 }
 
-func TestScenario_AddAfterSyncPreservesRecipients(t *testing.T) {
+func TestScenario_AddAfterPushPreservesRecipients(t *testing.T) {
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
 		Add("alice", "FIRST", "first-value"),
 		Register("bob"),
-		Sync("alice"),
+		Push("alice"),
 		Add("bob", "SECOND", "second-value"),
 		PullContainsAll("alice", "first-value", "second-value"),
 		PullContainsAll("bob", "first-value", "second-value"),
@@ -332,14 +332,14 @@ func TestScenario_RemovedMemberLosesAccess(t *testing.T) {
 	)
 }
 
-func TestScenario_SyncBeforeFirstSecretThenTeamCanPull(t *testing.T) {
+func TestScenario_PushBeforeFirstSecretThenTeamCanPull(t *testing.T) {
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
 		Register("bob"),
-		Sync("alice"),
-		Add("alice", "FIRST_SECRET", "created-after-empty-sync"),
-		PullContains("bob", "created-after-empty-sync"),
+		Push("alice"),
+		Add("alice", "FIRST_SECRET", "created-after-empty-push"),
+		PullContains("bob", "created-after-empty-push"),
 	)
 }
 
@@ -367,9 +367,9 @@ func TestScenario_RotateSharedSecretForWholeTeam(t *testing.T) {
 		Register("bob"),
 		Add("alice", "API_TOKEN", "old-token"),
 		Add("alice", "UNCHANGED", "still-here"),
-		Sync("alice"),
+		Push("alice"),
 		Register("charlie"),
-		Sync("bob"),
+		Push("bob"),
 		Edit("charlie", "API_TOKEN", "new-token"),
 		PullDoesNotContain("alice", "old-token"),
 		PullContainsAll("alice", "API_TOKEN", "new-token", "UNCHANGED", "still-here"),
@@ -394,11 +394,11 @@ func TestScenario_FullLifecycleMultiStage(t *testing.T) {
 		Add("early-hire", "SENTRY_DSN", "https://sentry.io/xxx"),
 		PullContainsAll("founder", "REDIS_URL", "SENTRY_DSN"),
 		Register("intern"),
-		Sync("early-hire"),
+		Push("early-hire"),
 		PullContains("intern", "postgres://prod:5432/app"),
 		Add("intern", "INTERN_TEST", "test-value"),
 		Register("contractor"),
-		Sync("founder"),
+		Push("founder"),
 		PullContainsAll("founder", "DB_URL", "STRIPE_KEY", "REDIS_URL", "SENTRY_DSN", "INTERN_TEST"),
 		PullContainsAll("early-hire", "DB_URL", "STRIPE_KEY", "REDIS_URL", "SENTRY_DSN", "INTERN_TEST"),
 		PullContainsAll("intern", "DB_URL", "STRIPE_KEY", "REDIS_URL", "SENTRY_DSN", "INTERN_TEST"),
@@ -491,7 +491,7 @@ func TestScenario_LateJoinerGetsAllEnvironments(t *testing.T) {
 		Register("bob"),
 		AddEnv("alice", "dev", "KEY", "dev-val"),
 		AddEnv("alice", "staging", "KEY", "staging-val"),
-		Sync("alice"),
+		Push("alice"),
 		PullEnvContainsAll("bob", "dev", "dev-val"),
 		PullEnvContainsAll("bob", "staging", "staging-val"),
 		Join("charlie"),
@@ -502,7 +502,7 @@ func TestScenario_LateJoinerGetsAllEnvironments(t *testing.T) {
 	)
 }
 
-func TestScenario_ConcurrentSyncsOnDifferentEnvironments(t *testing.T) {
+func TestScenario_ConcurrentPushesOnDifferentEnvironments(t *testing.T) {
 	RunScenario(t,
 		Users("alice", "bob", "charlie"),
 		Register("alice"),
@@ -511,25 +511,25 @@ func TestScenario_ConcurrentSyncsOnDifferentEnvironments(t *testing.T) {
 		AddEnv("alice", "dev", "DEV_KEY", "dev-123"),
 		AddEnv("alice", "prod", "PROD_KEY", "prod-456"),
 		Register("charlie"),
-		StepFunc("alice syncs dev and prod concurrently", func(t *testing.T, s *ScenarioState) {
+		StepFunc("alice pushes dev and prod concurrently", func(t *testing.T, s *ScenarioState) {
 			alice := s.user(t, "alice")
 			var wg sync.WaitGroup
 			var err1, err2 error
 			wg.Add(2)
 			go func() {
 				defer wg.Done()
-				err1 = executeCommand(s.ctx, alice.svc, "sync", "--env", "dev")
+				err1 = executeCommand(s.ctx, alice.svc, "push", "--env", "dev")
 			}()
 			go func() {
 				defer wg.Done()
-				err2 = executeCommand(s.ctx, alice.svc, "sync", "--env", "prod")
+				err2 = executeCommand(s.ctx, alice.svc, "push", "--env", "prod")
 			}()
 			wg.Wait()
 			if err1 != nil {
-				t.Fatalf("sync dev failed: %v", err1)
+				t.Fatalf("push dev failed: %v", err1)
 			}
 			if err2 != nil {
-				t.Fatalf("sync prod failed: %v", err2)
+				t.Fatalf("push prod failed: %v", err2)
 			}
 		}),
 		PullEnvContainsAll("charlie", "dev", "DEV_KEY", "dev-123"),
@@ -581,14 +581,14 @@ func TestScenario_EditInOneEnvDoesNotAffectOther(t *testing.T) {
 	)
 }
 
-func TestScenario_SyncOnEmptyEnvironmentIsNoop(t *testing.T) {
+func TestScenario_PushOnEmptyEnvironmentIsNoop(t *testing.T) {
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
 		CreateEnvironments("alice", "dev", "empty"),
 		Register("bob"),
 		AddEnv("alice", "dev", "KEY", "value"),
-		SyncEnv("alice", "empty"),
+		PushEnv("alice", "empty"),
 		PullEnvContainsAll("alice", "dev", "KEY", "value"),
 		PullEnvDoesNotContain("alice", "empty", "KEY"),
 	)

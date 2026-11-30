@@ -59,7 +59,7 @@ describe("VsCodeBridge", () => {
 
     reply({ type: "event", name: "enbu:progress", data: { op: "add" } });
     off();
-    reply({ type: "event", name: "enbu:progress", data: { op: "sync" } });
+    reply({ type: "event", name: "enbu:progress", data: { op: "push" } });
 
     expect(progress).toHaveBeenCalledOnce();
     expect(progress).toHaveBeenCalledWith({ op: "add" });

@@ -126,7 +126,10 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 		// duplicate error or overwrite a later writer's work.
 		if !publishedInRead(cur, published) {
 			if err := change(secrets); err != nil {
-				if err == errNoChange && len(parents) <= 1 {
+				// A change that changes nothing still publishes to merge
+				// several heads or to re-encrypt a head written for an older
+				// member list, so every write brings the environment up to date.
+				if err == errNoChange && len(parents) <= 1 && (cur == nil || s.encryptedForCurrent(cur.heads[0])) {
 					a.emitStepProgress(op, "pull_secrets", "done")
 					return parents, nil
 				}

@@ -65,7 +65,7 @@ describe("in a VS Code webview", () => {
   });
 
   it("rejects with the AppError the service returned", async () => {
-    const call = backend.SyncSecrets("dev");
+    const call = backend.ListConflicts("dev");
     await Promise.resolve();
     reply({ type: "error", error: { code: "secret_conflict", message: "raw", params: {} } });
     const err = await call.catch((e: unknown) => e);

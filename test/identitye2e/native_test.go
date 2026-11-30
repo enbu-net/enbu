@@ -53,19 +53,18 @@ func TestNativeTPMCLI(t *testing.T) {
 	t.Log("add/pull: native TPM decryption succeeded in a new CLI process")
 	h.setVariable("DATABASE_URL", "second")
 
-	// Verify that sync encrypts for both the hardware Identity and an ordinary
+	// Verify that approval encrypts for both the hardware Identity and an ordinary
 	// software recipient, and that both recover the actual saved secret value.
 	x, err := agecrypto.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
 	approveSoftware(t, h, x)
-	h.run("sync")
 	assertSecret(t, h.run("pull"), "second")
 	if secrets := variablesIn(t, decryptCurrent(t, h, x)); secrets["DATABASE_URL"] != "second" {
 		t.Fatalf("software recipient recovered wrong bundle: %v", secrets)
 	}
-	t.Log("sync: both native TPM and software recipients decrypted the saved bundle")
+	t.Log("approve: both native TPM and software recipients decrypted the saved bundle")
 
 	diff := h.run("history", "diff", "1", "2")
 	modified, ok := diff["modified"].([]any)

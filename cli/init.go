@@ -35,7 +35,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 		if result.Pending {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Waiting for approval. Send this fingerprint to the admin who invited you (by chat or in person); they approve once it matches:\n  %s\nRun 'enbu join' to wait until they do.\n", result.Fingerprint)
 		} else if result.CanDecrypt != nil && !*result.CanDecrypt {
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Ask an existing member to run 'enbu sync', then run 'enbu pull'.")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Ask an existing member to run 'enbu push', then run 'enbu pull'.")
 		}
 		return nil
 	}}

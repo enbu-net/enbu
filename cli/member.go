@@ -2,12 +2,15 @@ package cli
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/spf13/cobra"
 )
 
@@ -161,6 +164,25 @@ func newMemberApproveCommand(a *app.App) *cobra.Command {
 				cmd.Println("No pending requests")
 				return nil
 			}
+			if device != "" && !slices.ContainsFunc(candidates, func(c memberTarget) bool { return c.matches(device) }) {
+				// Approving a member again finishes a re-encryption that
+				// stopped part way; it gives nobody new access.
+				members, err := a.ListMembers(cmd.Context())
+				if err != nil {
+					return err
+				}
+				if i := slices.IndexFunc(memberCandidates(members, false), func(c memberTarget) bool { return c.matches(device) }); i >= 0 {
+					target := memberCandidates(members, false)[i]
+					if err := finishMemberChange(cmd, "approve", target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, "")); err != nil {
+						return err
+					}
+					if jsonEnabled(cmd) {
+						return writeJSON(cmd, map[string]any{"action": "approve", "device_id": target.deviceID, "fingerprint": target.fingerprint})
+					}
+					cmd.Printf("%s is already a member; its secrets are re-encrypted\n", target.fingerprint)
+					return nil
+				}
+			}
 			target, err := choose(cmd, device, "Approve which device?", candidates)
 			if err != nil {
 				return err
@@ -168,7 +190,7 @@ func newMemberApproveCommand(a *app.App) *cobra.Command {
 			if err := confirmTarget(cmd, device != "", yes, "Approving gives this device access to every secret.", target); err != nil {
 				return err
 			}
-			if err := a.ApproveMember(cmd.Context(), target.deviceID, name); err != nil {
+			if err := finishMemberChange(cmd, "approve", target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, name)); err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {
@@ -218,14 +240,28 @@ func newMemberRemoveCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			target, err := choose(cmd, device, "Remove which member?", memberCandidates(members, false), selfTarget(members)...)
+			candidates := memberCandidates(members, false)
+			if device != "" && signing.DeviceID(device).Validate() == nil &&
+				!slices.ContainsFunc(append(candidates, selfTarget(members)...), func(c memberTarget) bool { return c.matches(device) }) {
+				// A device already removed: running the removal again
+				// finishes a re-encryption that stopped part way.
+				if err := finishMemberChange(cmd, "remove", device, a.RemoveMember(cmd.Context(), device)); err != nil {
+					return err
+				}
+				if jsonEnabled(cmd) {
+					return writeJSON(cmd, map[string]any{"action": "remove", "device_id": device, "fingerprint": signing.DeviceID(device).Fingerprint()})
+				}
+				cmd.Printf("%s was already removed; secrets are re-encrypted without it\n", signing.DeviceID(device).Fingerprint())
+				return nil
+			}
+			target, err := choose(cmd, device, "Remove which member?", candidates, selfTarget(members)...)
 			if err != nil {
 				return err
 			}
 			if err := confirmTarget(cmd, device != "", yes, "Removing re-encrypts every environment without this device. Secrets it already read cannot be revoked; rotate them.", target); err != nil {
 				return err
 			}
-			if err := a.RemoveMember(cmd.Context(), target.deviceID); err != nil {
+			if err := finishMemberChange(cmd, "remove", target.deviceID, a.RemoveMember(cmd.Context(), target.deviceID)); err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {
@@ -237,6 +273,16 @@ func newMemberRemoveCommand(a *app.App) *cobra.Command {
 	cmd.Flags().StringVar(&device, "device", "", "Device id or fingerprint (skips the list)")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip the confirmation")
 	return cmd
+}
+
+// finishMemberChange passes err on and, when the member change was published
+// but its re-encryption stopped part way, tells the person the command that
+// finishes it: the same change again, for the device by its full id.
+func finishMemberChange(cmd *cobra.Command, verb, deviceID string, err error) error {
+	if apperr.Is(err, apperr.CodeReencryptIncomplete) {
+		cmd.PrintErrf("To finish, run: enbu member %s --device %s\n", verb, deviceID)
+	}
+	return err
 }
 
 // joinDetail lists the non-empty parts of a picker entry's detail.

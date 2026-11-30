@@ -226,15 +226,17 @@ func Delete(user, key string) Step {
 	})
 }
 
-func Sync(user string) Step {
-	return StepFunc(fmt.Sprintf("%s syncs", user), func(t *testing.T, s *ScenarioState) {
-		syncSecrets(t, s.ctx, s.user(t, user))
+// Push runs a push with nothing changed here, which merges the heads and
+// re-encrypts for the current members when they need it.
+func Push(user string) Step {
+	return StepFunc(fmt.Sprintf("%s pushes", user), func(t *testing.T, s *ScenarioState) {
+		pushNothing(t, s.ctx, s.user(t, user), "")
 	})
 }
 
-func SyncEnv(user, env string) Step {
-	return StepFunc(fmt.Sprintf("%s syncs %s", user, env), func(t *testing.T, s *ScenarioState) {
-		syncSecretsEnv(t, s.ctx, s.user(t, user), env)
+func PushEnv(user, env string) Step {
+	return StepFunc(fmt.Sprintf("%s pushes %s", user, env), func(t *testing.T, s *ScenarioState) {
+		pushNothing(t, s.ctx, s.user(t, user), env)
 	})
 }
 
@@ -543,17 +545,14 @@ func deleteVariable(ctx context.Context, u *testUser, env, key string) error {
 	})
 }
 
-func syncSecrets(t *testing.T, ctx context.Context, user *testUser) {
+func pushNothing(t *testing.T, ctx context.Context, user *testUser, env string) {
 	t.Helper()
-	if err := executeCommand(ctx, user.svc, "sync"); err != nil {
-		t.Fatalf("%s sync: %v", user.name, err)
+	args := []string{"push"}
+	if env != "" {
+		args = append(args, "--env", env)
 	}
-}
-
-func syncSecretsEnv(t *testing.T, ctx context.Context, user *testUser, env string) {
-	t.Helper()
-	if err := executeCommand(ctx, user.svc, "sync", "--env", env); err != nil {
-		t.Fatalf("%s sync %s: %v", user.name, env, err)
+	if err := executeCommand(ctx, user.svc, args...); err != nil {
+		t.Fatalf("%s push %s: %v", user.name, env, err)
 	}
 }
 

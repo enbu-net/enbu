@@ -477,7 +477,7 @@ export const mockBackend: Backend = {
     _force: boolean,
   ): Promise<PushResult> {
     checkShown(repoPath, target);
-    const result: PushResult = { pushed: [], merged: [], unmerged: [] };
+    const result: PushResult = { pushed: [], merged: [], unmerged: [], updated: false };
     for (const file of filesForEnv(target.environment)) {
       const send =
         paths.length > 0
@@ -502,9 +502,6 @@ export const mockBackend: Backend = {
     );
   },
 
-  async SyncSecrets(_env: string): Promise<void> {
-    // no-op in mock
-  },
   async ListConflicts(env: string): Promise<ConflictSet> {
     const name = env || currentEnvName();
     return mockConflictsByEnv[name] ?? { environment: name, id: "", heads: [], conflicts: [] };
