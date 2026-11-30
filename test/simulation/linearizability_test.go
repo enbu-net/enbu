@@ -139,7 +139,7 @@ func TestLinearModel(t *testing.T) {
 // so check that the mutants these seeds kill still die.
 func TestLinearizableCompactionRace(t *testing.T) {
 	t.Parallel()
-	for _, seed := range []uint64{1013, 1158, 1196} {
+	for _, seed := range []uint64{1009, 1158, 1196} {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			c := GenerateLinearizable(seed, 2, 4)
 			c.Settled = true
