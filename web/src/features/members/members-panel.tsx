@@ -208,7 +208,7 @@ export function MembersPanel({
       />
       <ConfirmDeleteDialog
         open={removing !== null}
-        title={m.members_removeTitle({ name: deviceLabel(removing) })}
+        title={m.members_removeTitle({ name: deviceWithFingerprint(removing) })}
         description={m.members_removeHint()}
         cancelLabel={m.members_cancel()}
         confirmLabel={m.members_remove()}
@@ -233,6 +233,15 @@ type Device = { name: string; fingerprint: string };
 /** What people call a device: its own name, or its fingerprint when it has none. */
 export function deviceLabel(device: Device | null): string {
   return device ? device.name || device.fingerprint : "";
+}
+
+/**
+ * A device's name with its fingerprint, for a step that cannot be undone:
+ * two devices may share a name.
+ */
+function deviceWithFingerprint(device: Device | null): string {
+  if (!device) return "";
+  return device.name ? `${device.name} (${device.fingerprint})` : device.fingerprint;
 }
 
 /**
@@ -278,8 +287,10 @@ function nameTaken(
   members: MemberInfo[],
   requests: JoinRequestInfo[],
 ): boolean {
-  const wanted = name.trim().toLowerCase();
-  if (!wanted || !request) return false;
+  if (!request) return false;
+  // An empty field keeps the name the device asked for.
+  const wanted = (name.trim() || request.name).trim().toLowerCase();
+  if (!wanted) return false;
   return [...members, ...requests].some(
     (other) => other.device_id !== request.device_id && other.name.trim().toLowerCase() === wanted,
   );

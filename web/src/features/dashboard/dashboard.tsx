@@ -88,7 +88,17 @@ export function Dashboard({ repo }: { repo: RepoInfo }) {
   const transfer = useTransfer();
   const [recovery, setRecovery] = useState<string[]>([]);
   const [tab, setTab] = useState(tabs[0].value);
-  const pending = workspace.error?.code === "not_member";
+  // Once this device is told it is not a member yet, it stays on the waiting
+  // screen until a check succeeds: a check that fails for another reason, such
+  // as the network, shows its error there and the device keeps asking.
+  const [waitingAs, setWaitingAs] = useState<string | null>(null);
+  if (workspace.error?.code === "not_member") {
+    const fingerprint = workspace.error.params.fingerprint ?? "";
+    if (waitingAs !== fingerprint) setWaitingAs(fingerprint);
+  } else if (!workspace.error && !workspace.loading && waitingAs !== null) {
+    setWaitingAs(null);
+  }
+  const pending = waitingAs !== null;
   const joinRequests = usePendingJoinRequests(repo.path ?? "", pending);
   const context: TabContext = {
     repo,
@@ -113,10 +123,11 @@ export function Dashboard({ repo }: { repo: RepoInfo }) {
         </Flex>
 
         {pending ? (
-          <PendingApproval
-            fingerprint={workspace.error?.params.fingerprint ?? ""}
-            onCheck={workspace.recheck}
-          />
+          <PendingApproval fingerprint={waitingAs ?? ""} onCheck={workspace.recheck}>
+            {workspace.error && workspace.error.code !== "not_member" && (
+              <ErrorAlert error={workspace.error} />
+            )}
+          </PendingApproval>
         ) : (
           <>
             {workspace.error && (

@@ -168,6 +168,34 @@ describe("Dashboard", () => {
     expect(container.querySelector('[role="tab"]')).toBeTruthy();
   });
 
+  it("keeps waiting when a check fails for another reason, one check at a time", async () => {
+    mocked.GetWorkspace.mockRejectedValueOnce(
+      createAppError("not_member", { fingerprint: "1234-5678" }),
+    ).mockRejectedValueOnce(createAppError("unavailable"));
+    vi.useFakeTimers();
+    try {
+      await renderDashboard();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(container.textContent).toContain("Waiting for approval");
+      expect(container.textContent).toContain("1234-5678");
+      expect(container.textContent).toContain("The required service is unavailable.");
+      expect(mocked.GetWorkspace).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    expect(mocked.GetWorkspace).toHaveBeenCalledTimes(3);
+    expect(container.textContent).not.toContain("Waiting for approval");
+  });
+
   it("tells an admin that devices wait to join and opens the member list", async () => {
     const admin = {
       device_id: "admin",
