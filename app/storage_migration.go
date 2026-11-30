@@ -86,6 +86,13 @@ func migrationRefs(ctx context.Context, s *session) ([]migrationRef, error) {
 		for _, record := range records {
 			refs = append(refs, migrationRef{storage.KindCompaction, scope, record.Digest})
 		}
+		bundles, err := wsp.LoadKeys(ctx, s.store, s.view, s.workspace, resource.resource)
+		if err != nil {
+			return nil, wspError(err)
+		}
+		for rev := range bundles {
+			refs = append(refs, migrationRef{storage.KindKeys, scope, rev})
+		}
 	}
 	requests, err := wsp.ListJoinRequests(ctx, s.store, s.workspace)
 	if err != nil {
@@ -124,9 +131,9 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if len(scopes) > maxExaminedScopes {
 		return apperr.New(apperr.CodeInvalidArgument, "destination has too many scopes to inspect safely", nil)
 	}
-	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction} {
+	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction, storage.KindKeys} {
 		buckets := []string{""}
-		if kind == storage.KindState || kind == storage.KindCompaction {
+		if kind == storage.KindState || kind == storage.KindCompaction || kind == storage.KindKeys {
 			buckets = scopes
 		}
 		for _, scope := range buckets {
@@ -161,6 +168,13 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 				return storageError(err)
 			}
 		}
+		if ref.kind == storage.KindKeys {
+			payload, err := keysPayloadBytes(ctx, s, ref, head)
+			if err != nil {
+				return err
+			}
+			object.Payload = payload
+		}
 		if err := target.Publish(ctx, object); err != nil {
 			return storageError(err)
 		}
@@ -171,7 +185,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 		if !bytes.Equal(got, head) {
 			return storageError(storage.ErrCorrupt)
 		}
-		if ref.kind == storage.KindState {
+		if ref.kind == storage.KindState || ref.kind == storage.KindKeys {
 			got, err = storage.ReadPayload(ctx, target, ref.kind, ref.scope, ref.rev, storage.MaxPayloadBytes)
 			if err != nil {
 				return storageError(err)
@@ -215,4 +229,22 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 		return err
 	}
 	return config.SaveProjectTo(filepath.Dir(path), current)
+}
+
+// keysPayloadBytes reads the payload of a key bundle being migrated and checks
+// it is the one its signed head names.
+func keysPayloadBytes(ctx context.Context, s *session, ref migrationRef, head []byte) ([]byte, error) {
+	workspace, resource, err := wsp.KeysResource(head)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	k, err := wsp.VerifyKeys(s.view, workspace, resource, ref.rev, head)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	p, err := wsp.ReadKeysPayload(ctx, s.store, k)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	return wsp.EncodeKeysPayload(*p)
 }

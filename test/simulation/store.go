@@ -149,7 +149,14 @@ func before(ctx context.Context, mode string) error {
 	return nil
 }
 func (s *Store) Publish(ctx context.Context, o storage.Object) error {
-	return s.effect("publish", o, func(mode string) (any, error) {
+	// A key bundle is its own boundary, so faults and holds on "publish" keep
+	// meaning the revision a write publishes, and a scenario can aim at the
+	// key rotation that precedes it with "publish-keys".
+	method := "publish"
+	if o.Kind == storage.KindKeys {
+		method = "publish-keys"
+	}
+	return s.effect(method, o, func(mode string) (any, error) {
 		if e := before(ctx, mode); e != nil {
 			return nil, e
 		}

@@ -1,8 +1,11 @@
 package simulation
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/policy"
 )
 
 func TestConcurrentAccessMatrix(t *testing.T) {
@@ -22,5 +25,13 @@ func TestAccessRaceSmoke(t *testing.T) {
 	t.Parallel()
 	for _, kind := range AccessRaces {
 		t.Run(kind, func(t *testing.T) { exercise(t, 37, Plan{Devices: 4, AccessRace: kind}) })
+	}
+}
+
+// The policy races mean nothing if the narrower policy is the default one:
+// a change to default.rego must update the fixture.
+func TestNarrowerPolicyChangesTheDefault(t *testing.T) {
+	if bytes.Equal(narrowerPolicy(), policy.DefaultSource()) {
+		t.Fatal("narrowerPolicy no longer changes the default policy")
 	}
 }

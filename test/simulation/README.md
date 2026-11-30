@@ -6,7 +6,7 @@ require `ENBU_SIM_EXPLORE=1`. `task simulation/smoke` runs three representative
 concurrency, crash-recovery, and compound-clock cases. Native `all/test` uses this
 bounded smoke target instead of duplicating full exploration in unit and scenario
 coverage. The implementation is Go, uses the real application,
-age encryption/decryption, signed protocol and merge, and needs no cloud credentials,
+age key wrapping, resource keys, signed protocol and merge, and needs no cloud credentials,
 Docker, frontend build or OS keyring. Every identity and value is synthetic.
 
 ## Reproduction
@@ -144,10 +144,9 @@ retain its sentinel throughout, and removal denies access to it too.
 edit/delete/import/sync/restore and compaction under four schedules: 40 cases.
 Same-key conflicts retain both candidates; disjoint changes compose. Compaction
 must actually remove a historical revision while the in-flight restore survives.
-The membership/write matrix also covers approval and restoration together. When a
-returning member cannot decrypt a pre-join merge base, readable heads must agree
-or retain their exact differing values as conflicts. An existing member with the
-old key syncs them before all devices are checked for convergence.
+The membership/write matrix also covers approval and restoration together. A
+returning member reads the merge base from before its approval through the key
+chain the approval adds, so heads merge against it as for any other member.
 
 `TestTeamMembershipWriteMatrix` overlaps five membership changes (approve a
 joiner, remove another member, remove the writer, promote another member, demote
@@ -156,6 +155,23 @@ under four schedules: 120 cases. It verifies the member/admin set, preserved
 unrelated data, removal denial, no resurrection on readmission, and fresh writes
 after readmission. Revocation may set aside a concurrently published old-Control
 branch that no remaining member accepted; readmission must not revive it.
+
+`TestKeyEpochMatrix` runs five key rotation cases under six schedules (30
+record/replay cases; `TestKeyEpochSmoke` runs each once): an admin removing a
+member while another member writes, two admins removing different members at
+once (both rotate from the same key head and the Control forks), a removal
+whose first key rotation crashes or loses its reply after publishing, and a
+removed member that comes back. Afterwards `keyInvariants` opens every key
+bundle in storage with each device's own age identity, follows every chain,
+and trusts nothing the app decided: a removed device must reach no revision
+whose author's Control no longer lists it, every current member must reach
+every revision (history included), and a removed device must still reach a key
+it was given before (the fixture keeps the threat that revocation cannot erase
+past knowledge). Removed devices must be refused and members must read the
+model. Mutation experiments check that the cases fail when a writer reuses a
+key wrapped for a removed device, or a rotation stops carrying the keys before it.
+Bundle publishes are their own `publish-keys` boundary, so faults and holds on
+`publish` keep aiming at revisions.
 
 `TestConcurrentAdminMatrix` covers ten competing-admin scenes under four
 schedules: same/different approvals and removals, promotions, promotion versus

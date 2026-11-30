@@ -8,7 +8,6 @@ import (
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -124,11 +123,7 @@ func (w *World) TeamIncident(ctx context.Context) error {
 			return fmt.Errorf("no reencrypted heads for %s", env)
 		}
 		for _, head := range states.Heads {
-			blob, err := wsp.ReadCiphertext(ctx, w.Devices[0].Store, head)
-			if err != nil {
-				return err
-			}
-			_, err = age.Decrypt(blob, id.Identity)
+			_, err := decryptWith(ctx, w.Devices[0].Store, view, head, id.Identity)
 			var noMatch *agecrypto.NoIdentityMatchError
 			if !errors.As(err, &noMatch) {
 				return fmt.Errorf("departed key decrypts %s: %v", env, err)

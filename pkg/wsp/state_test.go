@@ -36,7 +36,7 @@ func newStateFixture(t *testing.T) stateFixture {
 }
 
 func (f stateFixture) state(author actor, parents ...digest.Digest) State {
-	return State{Workspace: testWorkspace, Resource: testResource, Parents: parents, Control: f.headHash, Ciphertext: digest.FromString("ciphertext"), Author: author.p.ID}
+	return State{Workspace: testWorkspace, Resource: testResource, Parents: parents, Control: f.headHash, Ciphertext: digest.FromString("ciphertext"), Keys: digest.FromString("keys"), Author: author.p.ID}
 }
 
 func (f stateFixture) publish(t *testing.T, s State, by actor, cipher string) digest.Digest {

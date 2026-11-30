@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"strings"
 	"testing"
 
 	apptest "github.com/enbu-net/enbu/app/apptest"
+	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -13,17 +15,73 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// publishRevision signs a State as author and publishes it with the given
-// ciphertext bytes, the way a writer would. control names the Control revision
-// the author claims to have seen. It returns the revision.
-func publishRevision(t *testing.T, store storage.Store, author *App, workspace, resource string, control digest.Digest, ciphertext []byte, parents ...digest.Digest) digest.Digest {
+// sealed is a revision payload as a test hands it to publishRevision: the
+// ciphertext and the key bundle the State names for it.
+type sealed struct {
+	keys       digest.Digest
+	ciphertext []byte
+}
+
+// rawPayload is a payload that no key bundle sealed, such as junk or a replay.
+func rawPayload(ciphertext []byte) sealed {
+	return sealed{keys: digest.FromString("no such key bundle"), ciphertext: ciphertext}
+}
+
+// sealFor publishes a key bundle of resource that author signs at control,
+// with a fresh key wrapped for recipients, and seals plaintext with it. The
+// bundle lists only its author as a reader; whom the key is really wrapped
+// for is up to the test.
+func sealFor(t *testing.T, store storage.Store, author *App, workspace, resource string, control digest.Digest, plaintext []byte, recipients ...string) sealed {
 	t.Helper()
-	return publishRevisionAt(t, store, author, workspace, resource, control, ciphertext, 1700000000, parents...)
+	signer, err := loadSigner(author, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = signer.Close() }()
+	key := make([]byte, wsp.KeySize)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	wrapped, err := age.EncryptForPublicKeys(key, recipients)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapped})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := wsp.Keys{Workspace: workspace, Resource: resource, Control: control, Readers: []signing.DeviceID{signer.Public().DeviceID()},
+		Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+	blob, err := wsp.SignKeys(k, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := digest.FromBytes(blob)
+	if err := store.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	nonce := make([]byte, wsp.NonceSize)
+	if _, err := rand.Read(nonce); err != nil {
+		t.Fatal(err)
+	}
+	ciphertext, err := wsp.Seal(key, plaintext, wsp.StateAD(rev), nonce)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealed{keys: rev, ciphertext: ciphertext}
+}
+
+// publishRevision signs a State as author and publishes it with the given
+// payload, the way a writer would. control names the Control revision the
+// author claims to have seen. It returns the revision.
+func publishRevision(t *testing.T, store storage.Store, author *App, workspace, resource string, control digest.Digest, payload sealed, parents ...digest.Digest) digest.Digest {
+	t.Helper()
+	return publishRevisionAt(t, store, author, workspace, resource, control, payload, 1700000000, parents...)
 }
 
 // publishRevisionAt is publishRevision with a fixed creation time, so history
 // ordering does not depend on the wall clock.
-func publishRevisionAt(t *testing.T, store storage.Store, author *App, workspace, resource string, control digest.Digest, ciphertext []byte, createdAt int64, parents ...digest.Digest) digest.Digest {
+func publishRevisionAt(t *testing.T, store storage.Store, author *App, workspace, resource string, control digest.Digest, payload sealed, createdAt int64, parents ...digest.Digest) digest.Digest {
 	t.Helper()
 	signer, err := loadSigner(author, workspace)
 	if err != nil {
@@ -31,13 +89,13 @@ func publishRevisionAt(t *testing.T, store storage.Store, author *App, workspace
 	}
 	defer func() { _ = signer.Close() }()
 	st := wsp.State{Workspace: workspace, Resource: resource, Parents: parents, Control: control,
-		Ciphertext: digest.FromBytes(ciphertext), Author: signer.Public().DeviceID(), CreatedAt: createdAt}
+		Ciphertext: digest.FromBytes(payload.ciphertext), Keys: payload.keys, Author: signer.Public().DeviceID(), CreatedAt: createdAt}
 	blob, err := wsp.SignState(st, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rev := digest.FromBytes(blob)
-	if err := store.Publish(bg, storage.Object{Kind: storage.KindState, Scope: st.Scope(), Rev: rev, Head: blob, Payload: ciphertext}); err != nil {
+	if err := store.Publish(bg, storage.Object{Kind: storage.KindState, Scope: st.Scope(), Rev: rev, Head: blob, Payload: payload.ciphertext}); err != nil {
 		t.Fatal(err)
 	}
 	return rev

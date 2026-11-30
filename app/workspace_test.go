@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	agecrypto "filippo.io/age"
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -31,9 +30,14 @@ func writeStaging(t *testing.T, s *session, secrets map[string]string, parents .
 	return st.Digest
 }
 
-// encryptForTest encrypts secrets for the recipients of the verified Control.
-func encryptForTest(s *session, secrets map[string]string) ([]byte, error) {
-	return age.EncryptForPublicKeys(encodeSecrets(asEnvContent(secrets)), s.head.Recipients())
+// encryptForTest encrypts secrets of resource with the key every member of
+// the verified Control reads, the way writeState would.
+func encryptForTest(s *session, resource string, secrets map[string]string) (sealed, error) {
+	k, ciphertext, err := s.seal(bg, resource, encodeSecrets(asEnvContent(secrets)))
+	if err != nil {
+		return sealed{}, err
+	}
+	return sealed{keys: k.Digest, ciphertext: ciphertext}, nil
 }
 
 func TestSessionStateRoundTrip(t *testing.T) {
@@ -99,14 +103,14 @@ func TestSessionIgnoresRevisionsWithoutAuthority(t *testing.T) {
 	ws := mustWorkspace(t, alice)
 	resource := s.resource(stagingEnv)
 	scope := storage.StateScope(ws, resource)
-	raw, err := encryptForTest(s, map[string]string{"A": "evil"})
+	raw, err := encryptForTest(s, resource, map[string]string{"A": "evil"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Real ciphertext for the real recipients inside a "state" nobody signed.
 	garbage := []byte("not a signed state")
-	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: scope, Rev: digest.FromBytes(garbage), Head: garbage, Payload: raw}); err != nil {
+	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: scope, Rev: digest.FromBytes(garbage), Head: garbage, Payload: raw.ciphertext}); err != nil {
 		t.Fatal(err)
 	}
 	// A valid signature by a device that is not a principal.
@@ -419,7 +423,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := encryptForTest(s, map[string]string{"A": "by bob"})
+	raw, err := encryptForTest(s, s.resource(stagingEnv), map[string]string{"A": "by bob"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +447,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 
 	// Bob claims the control he knew and signs something new on top of his own revision.
 	oldControl := s.head.Parents[0]
-	forged, err := encryptForTest(s, map[string]string{"A": "bob again"})
+	forged, err := encryptForTest(s, s.resource(stagingEnv), map[string]string{"A": "bob again"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +469,7 @@ func TestSessionSetsAsideAHeadOfAMemberRemovedBeforeItWasAccepted(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := encryptForTest(s, map[string]string{"A": "by bob"})
+	raw, _ := encryptForTest(s, s.resource(stagingEnv), map[string]string{"A": "by bob"})
 	publishRevision(t, alice.Storage, bob, mustWorkspace(t, alice), s.resource(stagingEnv), s.head.Digest, raw)
 	s.Close()
 	changeControl(t, alice, func(c *wsp.Control) {

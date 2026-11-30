@@ -95,36 +95,28 @@ func TestCrissCrossWithConflictingBasesKeepsBothValues(t *testing.T) {
 	}
 }
 
-// A member who joined later cannot decrypt the older bases, so no virtual base
-// is made and the caller falls back to agreement against every head.
+// A base sealed with a key this device does not hold makes no virtual base,
+// and the caller falls back to agreement against every head.
 func TestVirtualBaseNeedsEveryBaseReadable(t *testing.T) {
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer s.Close()
 	resource := s.resource("default")
 	read, err := s.readResource(bg, resource, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := s.writeState(bg, resource, asEnvContent(map[string]string{"KEY": "old"}), read.parents())
-	s.Close()
+	payload := sealFor(t, alice.Storage, alice, s.workspace, resource, s.head.Digest, encodeSecrets(asEnvContent(map[string]string{"KEY": "old"})), mustKeyPair(t).PublicKey)
+	old := publishRevision(t, alice.Storage, alice, s.workspace, resource, s.head.Digest, payload, read.parents()...)
+	refs := append(read.parents(), old)
+	sv, err := s.loadResource(bg, resource)
 	if err != nil {
 		t.Fatal(err)
 	}
-	refs := append(read.parents(), old.Digest)
-	bob := approved(t, alice)
-	s, err = bob.openSession(bg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	read, err = s.readResource(bg, resource, nil, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, err := s.virtualBase(bg, read.view, refs); ok || err != nil {
+	if _, ok, err := s.virtualBase(bg, sv, refs); ok || err != nil {
 		t.Fatalf("virtual base from undecryptable revisions: ok=%v err=%v", ok, err)
 	}
 }

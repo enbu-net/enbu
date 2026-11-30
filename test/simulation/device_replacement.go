@@ -7,7 +7,6 @@ import (
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -61,10 +60,7 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 	if len(oldStates.Heads) != 1 {
 		return fmt.Errorf("replacement fixture lacks old ciphertext")
 	}
-	oldCipher, err := wsp.ReadCiphertext(ctx, w.Devices[0].Store, oldStates.Heads[0])
-	if err != nil {
-		return err
-	}
+	oldState := oldStates.Heads[0]
 	retiredKeys := w.Devices[target].Keys
 	retiredID := w.Devices[target].ID
 	if err := a.RemoveMember(ctx, retiredID); err != nil {
@@ -93,24 +89,29 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 		return err
 	}
 	w.Model["production"]["TOKEN"] = "rotated-after-loss"
-	// Approval exposes current data, not ciphertext encrypted before joining.
+	view, err = wsp.LoadControl(ctx, w.Devices[0].Store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
+	if err != nil {
+		return err
+	}
+	// Approval hands over the key chain: the replacement reads the history
+	// the team kept, as the lost laptop's owner could.
 	newKey, err := w.Devices[target].Keys.Load(cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}
-	_, err = age.Decrypt(oldCipher, newKey.Identity)
+	_, err = decryptWith(ctx, w.Devices[0].Store, view, oldState, newKey.Identity)
 	_ = newKey.Close()
-	var noMatch *agecrypto.NoIdentityMatchError
-	if !errors.As(err, &noMatch) {
-		return fmt.Errorf("new laptop decrypted pre-join ciphertext: %v", err)
+	if err != nil {
+		return fmt.Errorf("approved replacement cannot read the history: %w", err)
 	}
+	var noMatch *agecrypto.NoIdentityMatchError
 	oldKey, err := retiredKeys.Load(cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = oldKey.Close() }()
 	// Revocation cannot erase past knowledge. The fixture must retain that threat.
-	if _, err := age.Decrypt(oldCipher, oldKey.Identity); err != nil {
+	if _, err := decryptWith(ctx, w.Devices[0].Store, view, oldState, oldKey.Identity); err != nil {
 		return fmt.Errorf("lost laptop did not retain its old key: %w", err)
 	}
 	view, err = wsp.LoadControl(ctx, w.Devices[0].Store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
@@ -122,11 +123,7 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 		return err
 	}
 	for _, head := range current.Heads {
-		blob, err := wsp.ReadCiphertext(ctx, w.Devices[0].Store, head)
-		if err != nil {
-			return err
-		}
-		_, err = age.Decrypt(blob, oldKey.Identity)
+		_, err := decryptWith(ctx, w.Devices[0].Store, view, head, oldKey.Identity)
 		if !errors.As(err, &noMatch) {
 			return fmt.Errorf("lost laptop decrypted rotated ciphertext: %v", err)
 		}

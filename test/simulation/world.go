@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -268,6 +269,14 @@ func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 	}, Encrypt: func(p []byte, r []string) ([]byte, error) {
 		var b []byte
 		e := w.Tape.Value("encrypt", []any{i, p, r}, func() (any, error) { return age.EncryptForPublicKeys(p, r) }, &b)
+		return b, e
+	}, Random: func(n int) ([]byte, error) {
+		var b []byte
+		e := w.Tape.Value("random", []any{i, n}, func() (any, error) {
+			out := make([]byte, n)
+			_, err := rand.Read(out)
+			return out, err
+		}, &b)
 		return b, e
 	}}
 	return a

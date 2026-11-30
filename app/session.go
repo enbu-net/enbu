@@ -47,6 +47,8 @@ type session struct {
 	stranded map[digest.Digest]bool
 	// plain caches decrypted revisions for the life of the session.
 	plain map[digest.Digest]map[string]string
+	// keys holds the resource keys and bundles the session opened.
+	keys *keyRing
 	// catalog is every environment resource storage holds, once
 	// loadEnvironments has read them into cfg.Environments.
 	catalog []catalogEntry

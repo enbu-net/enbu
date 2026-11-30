@@ -7,9 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -61,10 +59,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 	if len(states.Heads) != 1 {
 		return fmt.Errorf("founder history is not linear")
 	}
-	oldCiphertext, err := wsp.ReadCiphertext(ctx, founder.Store, states.Heads[0])
-	if err != nil {
-		return err
-	}
+	oldState := states.Heads[0]
 	if err := w.ShareByInvite(0); err != nil {
 		return err
 	}
@@ -110,11 +105,16 @@ func (w *World) FirstMember(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		_, err = age.Decrypt(oldCiphertext, id.Identity)
+		current, err := wsp.LoadControl(ctx, founder.Store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
+		if err != nil {
+			_ = id.Close()
+			return err
+		}
+		// Approval hands over the key chain, so the history is readable.
+		_, err = decryptWith(ctx, founder.Store, current, oldState, id.Identity)
 		_ = id.Close()
-		var noMatch *agecrypto.NoIdentityMatchError
-		if !errors.As(err, &noMatch) {
-			return fmt.Errorf("newcomer decrypted pre-join ciphertext: %v", err)
+		if err != nil {
+			return fmt.Errorf("approved newcomer cannot read the history: %w", err)
 		}
 		if err := d.App.AddSecret(ctx, "production", fmt.Sprintf("NEWCOMER_%d", i), "acknowledged"); err != nil {
 			return err

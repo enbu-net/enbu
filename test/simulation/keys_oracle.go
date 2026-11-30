@@ -1,0 +1,78 @@
+package simulation
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+
+	agecrypto "filippo.io/age"
+	"github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
+)
+
+// decryptWith decrypts a revision the way someone holding only id could, with
+// no help from the app: every key bundle storage holds for the resource is
+// tried, whatever readers it claims, and every key a reachable bundle chains
+// is followed. It is the oracle for who can read what, so it trusts nothing
+// the app decides. A revision whose key id cannot reach fails with
+// *age.NoIdentityMatchError.
+func decryptWith(ctx context.Context, store storage.Store, view *wsp.ControlView, st *wsp.VerifiedState, id agecrypto.Identity) ([]byte, error) {
+	ciphertext, err := wsp.ReadCiphertext(ctx, store, st)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := reachableKeys(ctx, store, view, st.Workspace, st.Resource, id)
+	if err != nil {
+		return nil, err
+	}
+	key, ok := keys[st.Keys]
+	if !ok {
+		return nil, fmt.Errorf("key bundle %s: %w", st.Keys, &agecrypto.NoIdentityMatchError{})
+	}
+	return wsp.Open(key, ciphertext, wsp.StateAD(st.Keys))
+}
+
+// reachableKeys returns every resource key id opens, directly or by a chain.
+func reachableKeys(ctx context.Context, store storage.Store, view *wsp.ControlView, workspace, resource string, id agecrypto.Identity) (map[digest.Digest][]byte, error) {
+	bundles, err := wsp.LoadKeys(ctx, store, view, workspace, resource)
+	if err != nil {
+		return nil, err
+	}
+	payloads := map[digest.Digest]*wsp.KeysPayload{}
+	keys := map[digest.Digest][]byte{}
+	// Sorted, so the storage requests replay in the same order.
+	for _, d := range slices.Sorted(maps.Keys(bundles)) {
+		k := bundles[d]
+		p, err := wsp.ReadKeysPayload(ctx, store, k)
+		if err != nil {
+			return nil, err
+		}
+		payloads[d] = p
+		if key, err := age.Decrypt(p.Wrapped, id); err == nil {
+			keys[d] = key
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for d, p := range payloads {
+			key, ok := keys[d]
+			if !ok {
+				continue
+			}
+			for _, c := range p.Chain {
+				if _, known := keys[c.Parent]; known {
+					continue
+				}
+				parent, err := wsp.OpenParent(key, c)
+				if err != nil {
+					return nil, err
+				}
+				keys[c.Parent], changed = parent, true
+			}
+		}
+	}
+	return keys, nil
+}

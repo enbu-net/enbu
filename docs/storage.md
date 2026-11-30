@@ -6,6 +6,15 @@ environment revisions, join requests and the signed member list through the same
 `pkg/storage.Store` interface: `Publish` a revision, `Discover` revisions, then
 `FetchHead` and `OpenPayload` to read them. `Scopes` lists scopes that hold state revisions or compaction records: environments are found that way, by the name each one keeps in its own encrypted data, and a membership change re-encrypts every one of them.
 
+Each revision is sealed (XChaCha20-Poly1305) with the key of one signed *key
+bundle* of its environment, which its state names. A bundle holds that key
+age-encrypted for the devices that read the environment, and the key of every
+bundle before it sealed with it, so a device given the newest key reads the
+whole history. A write reuses the newest bundle while it is wrapped for exactly
+the current readers and its author is still a member; otherwise it publishes a
+new bundle first. A removed device therefore reaches nothing written after its
+removal, while what it already read stays readable to it.
+
 ## Configuration
 
 ```toml
@@ -107,6 +116,7 @@ writer's update and no compare-and-swap is needed:
 | Control | `c-{digest}` | `{prefix}/revisions/c-{digest}` |
 | Join request | `r-{digest}` | `{prefix}/revisions/r-{digest}` |
 | Compaction record | `k-{scope}-{digest}` | `{prefix}/revisions/k-{scope}-{digest}` |
+| Key bundle | `e-{scope}-{digest}` | `{prefix}/revisions/e-{scope}-{digest}` |
 
 `scope` is the first 128 bits of a hash of the workspace and the environment's
 resource name; `digest` is the SHA-256 of the signed bytes. A fetch re-derives the

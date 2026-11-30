@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/identity"
-	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 // pqKeys is the real identity store, which creates hybrid ML-KEM-768 +
@@ -15,7 +14,7 @@ func pqKeys(t *testing.T) *identity.Manager {
 	return &identity.Manager{Dir: t.TempDir(), Mode: "keyring", Vault: identityVault{}}
 }
 
-// stanzas returns the age header of the latest default revision.
+// stanzas returns the age header that wraps the key of the latest default revision.
 func stanzas(t *testing.T, a *App) string {
 	t.Helper()
 	s, err := a.openSession(bg)
@@ -28,11 +27,15 @@ func stanzas(t *testing.T, a *App) string {
 		t.Fatalf("read: %v", err)
 	}
 	h := read.heads[0]
-	ciphertext, err := storage.ReadPayload(bg, a.Storage, storage.KindState, h.Scope(), h.Digest, storage.MaxPayloadBytes)
+	k, err := s.bundle(bg, h.Resource, h.Keys)
 	if err != nil {
 		t.Fatal(err)
 	}
-	header, _, _ := strings.Cut(string(ciphertext), "\n---")
+	p, err := s.keysPayload(bg, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, _, _ := strings.Cut(string(p.Wrapped), "\n---")
 	return header
 }
 
@@ -65,7 +68,7 @@ func TestWorkspaceIsPostQuantumEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	if h := stanzas(t, alice); strings.Count(h, "-> mlkem768x25519 ") != 2 {
-		t.Fatalf("approval did not re-encrypt for both members:\n%.200s", h)
+		t.Fatalf("approval did not wrap the key for both members:\n%.200s", h)
 	}
 	for _, a := range []*App{alice, bob} {
 		mustRead(t, a, "KEY", "v1")

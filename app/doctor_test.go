@@ -17,7 +17,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/jonboulle/clockwork"
 
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
@@ -147,10 +146,7 @@ func TestDoctorFindsConflictsWithoutAcceptingHeads(t *testing.T) {
 	}
 	defer s.Close()
 	for _, value := range []string{"left", "right"} {
-		ciphertext, err := age.EncryptForPublicKeys([]byte("{\"KEY\":\""+value+"\"}"), s.head.Recipients())
-		if err != nil {
-			t.Fatal(err)
-		}
+		ciphertext := sealFor(t, a.Storage, a, cfg.WorkspaceID, cfg.Resource("default"), control, []byte("{\"KEY\":\""+value+"\"}"), s.head.Recipients()...)
 		publishRevision(t, a.Storage, a, cfg.WorkspaceID, cfg.Resource("default"), control, ciphertext, parents...)
 	}
 	before := doctorFiles(t, a.CheckpointDir)

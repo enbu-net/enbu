@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -26,10 +25,7 @@ func TestHistoryPreservesAncestryAcrossUnreadableRevisions(t *testing.T) {
 					at = 4000
 				}
 				publish := func(recipient string, values map[string]string, parents ...digest.Digest) digest.Digest {
-					cipher, err := age.EncryptForPublicKeys(encodeSecrets(asEnvContent(values)), []string{recipient})
-					if err != nil {
-						t.Fatal(err)
-					}
+					cipher := sealFor(t, a.Storage, a, workspace, s.resource("default"), s.head.Digest, encodeSecrets(asEnvContent(values)), recipient)
 					rev := publishRevisionAt(t, a.Storage, a, workspace, s.resource("default"), s.head.Digest, cipher, at, parents...)
 					if backward {
 						at -= 1000

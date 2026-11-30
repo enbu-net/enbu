@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/app/apptest"
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -67,14 +66,6 @@ func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
 						})
 						preserveCause = true
 					case "ciphertext", "bundle":
-						data := []byte("invalid age ciphertext")
-						if failure == "bundle" {
-							var err error
-							data, err = age.EncryptForPublicKeys([]byte("invalid JSON"), []string{kp.PublicKey})
-							if err != nil {
-								t.Fatal(err)
-							}
-						}
 						// A legitimately signed revision whose ciphertext is bad becomes the
 						// only head: signatures pass, so the failure is the decrypt or the
 						// bundle parse itself.
@@ -85,6 +76,10 @@ func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
 						sv, err := s.loadResource(ctx, s.resource("default"))
 						if err != nil {
 							t.Fatal(err)
+						}
+						data := sealFor(t, base, a, s.workspace, s.resource("default"), s.head.Digest, []byte("invalid JSON"), kp.PublicKey)
+						if failure == "ciphertext" {
+							data.ciphertext = []byte("invalid ciphertext")
 						}
 						publishRevision(t, base, a, s.workspace, s.resource("default"), s.head.Digest, data, sv.Heads[0].Digest)
 						s.Close()

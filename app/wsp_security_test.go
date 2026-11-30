@@ -140,10 +140,6 @@ func TestFakeSecretRejected(t *testing.T) {
 	attacker := newDevice(t, alice)
 	requestJoin(t, attacker)
 	members, _ := alice.ListMembers(bg)
-	forged, err := age.EncryptForPublicKeys(encodeSecrets(map[string]string{"KEY": "evil"}), []string{members[0].Recipient})
-	if err != nil {
-		t.Fatal(err)
-	}
 	s, err := alice.openSession(bg)
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +147,8 @@ func TestFakeSecretRejected(t *testing.T) {
 	defer s.Close()
 	ws := mustWorkspace(t, alice)
 	resource := s.resource("default")
+	payload := sealFor(t, alice.Storage, attacker, ws, resource, s.head.Digest, encodeSecrets(map[string]string{"KEY": "evil"}), members[0].Recipient)
+	forged := payload.ciphertext
 	t.Run("unsigned state", func(t *testing.T) {
 		junk := []byte("not a signed state")
 		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: storage.StateScope(ws, resource), Rev: digest.FromBytes(junk), Head: junk, Payload: forged}); err != nil {
@@ -164,7 +162,7 @@ func TestFakeSecretRejected(t *testing.T) {
 	// rollback before the signature was checked, blocking the environment.
 	t.Run("unsigned state naming an unknown control", func(t *testing.T) {
 		st := wsp.State{Workspace: ws, Resource: resource, Parents: []digest.Digest{revisionsOf(t, alice, "default")[0]},
-			Control: digest.FromString("no such control"), Ciphertext: digest.FromBytes(forged), Author: s.self()}
+			Control: digest.FromString("no such control"), Ciphertext: digest.FromBytes(forged), Keys: payload.keys, Author: s.self()}
 		enc, err := cbor.CoreDetEncOptions().EncMode()
 		if err != nil {
 			t.Fatal(err)
@@ -188,7 +186,7 @@ func TestFakeSecretRejected(t *testing.T) {
 		}
 	})
 	t.Run("state signed by a non-principal", func(t *testing.T) {
-		publishRevision(t, alice.Storage, attacker, ws, resource, s.head.Digest, forged, revisionsOf(t, alice, "default")[0])
+		publishRevision(t, alice.Storage, attacker, ws, resource, s.head.Digest, payload, revisionsOf(t, alice, "default")[0])
 		if got, err := alice.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" {
 			t.Fatalf("outsider-signed state changed the secrets: %v %v", got, err)
 		}
@@ -220,9 +218,9 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 	}
 	// And a revision he signs by hand, claiming the control he knew, is set
 	// aside: it is not accepted as current and does not change what is read.
-	ciphertext, _ := age.EncryptForPublicKeys(encodeSecrets(map[string]string{"KEY": "bob"}), []string{mustRecipient(t, alice)})
 	cur, _ := alice.openSession(bg)
 	defer cur.Close()
+	ciphertext := sealFor(t, alice.Storage, bob, cur.workspace, cur.resource("default"), bobsView.head.Digest, encodeSecrets(map[string]string{"KEY": "bob"}), mustRecipient(t, alice))
 	sv, err := cur.loadResource(bg, cur.resource("default"))
 	if err != nil {
 		t.Fatal(err)
