@@ -1,0 +1,146 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/app/apptest"
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/auth"
+	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/jonboulle/clockwork"
+)
+
+func noLogin(t *testing.T) joinDeps {
+	return joinDeps{
+		authLoginDeps: authLoginDeps{
+			login: func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
+				t.Error("join signed in although the workspace is not on GHCR")
+				return nil, errors.New("unexpected sign-in")
+			},
+			openBrowser: func(string) error { return nil },
+		},
+		signedIn: func() bool { return false },
+	}
+}
+
+// A device with nothing but the invite code joins, shows its fingerprint,
+// waits, and finishes once the admin approves it.
+func TestJoinWaitsForApproval(t *testing.T) {
+	alice := newFounder(t)
+	code, err := alice.InviteCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := clockwork.NewFakeClock()
+	bob := &app.App{Storage: alice.Storage, TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{},
+		Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir(), Runtime: &app.Runtime{Clock: fake}}
+
+	cmd := newJoinCommandWithDeps(bob, noLogin(t))
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetArgs([]string{code, "--name", "bob"})
+	done := make(chan error, 1)
+	go func() { done <- cmd.ExecuteContext(t.Context()) }()
+
+	// Approve once the request is there, then let the wait look again.
+	var requests []app.JoinRequestInfo
+	for deadline := time.Now().Add(10 * time.Second); len(requests) == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("no join request appeared")
+		}
+		requests, err = alice.ListJoinRequests(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if requests[0].Name != "bob" {
+		t.Fatalf("request = %+v", requests[0])
+	}
+	if err := alice.ApproveMember(context.Background(), requests[0].DeviceID, ""); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		_ = fake.BlockUntilContext(t.Context(), 1)
+		fake.Advance(app.ApprovalPollInterval)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("join: %v\n%s", err, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), requests[0].Fingerprint) {
+				t.Fatalf("join did not show the fingerprint:\n%s", stderr.String())
+			}
+			if !strings.Contains(stdout.String(), "Approved") {
+				t.Fatalf("stdout = %q", stdout.String())
+			}
+			if _, err := os.Stat(filepath.Join(bob.RepositoryDir, "enbu.toml")); err != nil {
+				t.Fatal(err)
+			}
+			return
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+// join never founds a workspace: without a trust root there is nothing to
+// join, and founding one would split the team.
+func TestJoinNeedsAWorkspaceToJoin(t *testing.T) {
+	a := &app.App{Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir()}
+	cmd := newJoinCommandWithDeps(a, noLogin(t))
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); !apperr.Is(err, apperr.CodeConfigNotFound) {
+		t.Fatalf("without enbu.toml: %v", err)
+	}
+	cfg := config.NewProject()
+	cfg.Storage = "oci://registry.example/team/app"
+	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	cmd = newJoinCommandWithDeps(a, noLogin(t))
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); !apperr.Is(err, apperr.CodeNotInitialized) {
+		t.Fatalf("without control_genesis: %v", err)
+	}
+}
+
+// A GHCR workspace needs a GitHub account before the join request can be
+// written, so join signs in first instead of failing.
+func TestJoinSignsInForGHCR(t *testing.T) {
+	a := &app.App{Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir()}
+	cfg := config.NewProject()
+	cfg.Storage = "oci://ghcr.io/team/app-enbu"
+	cfg.ControlGenesis = "sha256:" + strings.Repeat("0", 64)
+	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("stop after sign-in")
+	called := false
+	deps := joinDeps{
+		authLoginDeps: authLoginDeps{
+			login: func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
+				called = true
+				return nil, stop
+			},
+			openBrowser: func(string) error { return nil },
+		},
+		signedIn: func() bool { return false },
+	}
+	cmd := newJoinCommandWithDeps(a, deps)
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); !errors.Is(err, stop) || !called {
+		t.Fatalf("join = %v, signed in %v", err, called)
+	}
+}

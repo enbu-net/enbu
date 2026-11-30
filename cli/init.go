@@ -10,13 +10,8 @@ import (
 
 func newInitCommand(a *app.App) *cobra.Command {
 	var acceptNewGenesis bool
-	var name, invite string
-	cmd := &cobra.Command{Use: "init", Short: "Initialize or join a workspace", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
-		if invite != "" {
-			if err := a.AcceptInvite(invite); err != nil {
-				return err
-			}
-		}
+	var name string
+	cmd := &cobra.Command{Use: "init", Short: "Start a workspace, or set this device up in the one enbu.toml names", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
 		result, err := a.InitializeRepository(cmd.Context(), app.InitOptions{AcceptNewGenesis: acceptNewGenesis, Name: name})
 		if err != nil {
 			return err
@@ -38,14 +33,13 @@ func newInitCommand(a *app.App) *cobra.Command {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "To add a teammate, send them the code from 'enbu member invite'.")
 		}
 		if result.Pending {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Waiting for approval. Send this fingerprint to the admin who invited you (by chat or in person); they approve once it matches:\n  %s\n", result.Fingerprint)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Waiting for approval. Send this fingerprint to the admin who invited you (by chat or in person); they approve once it matches:\n  %s\nRun 'enbu join' to wait until they do.\n", result.Fingerprint)
 		} else if result.CanDecrypt != nil && !*result.CanDecrypt {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Ask an existing member to run 'enbu sync', then run 'enbu pull'.")
 		}
 		return nil
 	}}
 	cmd.Flags().StringVar(&a.StorageURL, "storage", a.StorageURL, "Storage URL for a new workspace, options in its query: s3://bucket/prefix?region=REGION&endpoint=URL&path_style=true, oci://host/repo?plain_http=true (default: GHCR from the GitHub origin remote)")
-	cmd.Flags().StringVar(&invite, "invite", "", "Join the workspace of an invite code from 'enbu member invite' (writes enbu.toml here)")
 	cmd.Flags().StringVar(&name, "name", "", "Name admins see for this device (default: user@computer)")
 	cmd.Flags().BoolVar(&acceptNewGenesis, "accept-new-genesis", false, "Trust the control_genesis in enbu.toml although this device trusted another one (only after an admin confirms the workspace was re-created)")
 	return cmd
