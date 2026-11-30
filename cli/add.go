@@ -25,7 +25,7 @@ func newAddCommand(a *app.App) *cobra.Command {
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
 					"action":      "add",
-					"environment": resolvedEnvironmentName(a, envName),
+					"environment": resolvedEnvironmentName(cmd, a, envName),
 					"key":         args[0],
 				})
 			}

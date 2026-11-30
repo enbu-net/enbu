@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { History, KeyRound, Layers3, SlidersHorizontal, Users } from "lucide-react";
+import { KeyRound, SlidersHorizontal, Users } from "lucide-react";
 import { SiGithub } from "@icons-pack/react-simple-icons";
 import { Box, Flex, styled } from "styled-system/jsx";
 import { Heading, Tabs } from "../../components/ui";
@@ -11,7 +11,7 @@ import { EnvironmentsTab } from "../environments/environments-tab";
 import { HistoryTab } from "../history/history-tab";
 import { MembersTab } from "../members/members-tab";
 import { SecretsTab } from "../secrets/secrets-tab";
-import { ConfigPanel } from "../config/config-panel";
+import { Disclosure } from "../../components/disclosure";
 import { DashboardTab, DashboardTabContent } from "./dashboard-tabs";
 import { m } from "../../paraglide/messages";
 import { useTransfer, type RunTransfer } from "./use-transfer";
@@ -42,21 +42,12 @@ const tabs: DashboardTabDefinition[] = [
     label: m.dashboard_secrets,
     icon: <KeyRound size={16} />,
     render: ({ repo, workspace, transfer }) => (
-      <SecretsTab repo={repo} workspace={workspace} transfer={transfer} />
-    ),
-  },
-  {
-    value: "environments",
-    label: m.dashboard_environments,
-    icon: <Layers3 size={16} />,
-    render: ({ workspace }) => <EnvironmentsTab workspace={workspace} />,
-  },
-  {
-    value: "history",
-    label: m.history_title,
-    icon: <History size={16} />,
-    render: ({ repo, workspace }) => (
-      <HistoryTab repoPath={repo.path ?? ""} workspace={workspace} />
+      <>
+        <SecretsTab repo={repo} workspace={workspace} transfer={transfer} />
+        <Disclosure summary={m.dashboard_history()} hint={m.dashboard_historyHint()}>
+          <HistoryTab repoPath={repo.path ?? ""} workspace={workspace} />
+        </Disclosure>
+      </>
     ),
   },
   {
@@ -76,13 +67,13 @@ const tabs: DashboardTabDefinition[] = [
   },
   {
     value: "settings",
-    label: m.config_workspace,
+    label: m.dashboard_settings,
     icon: <SlidersHorizontal size={16} />,
-    render: ({ workspace }) => <ConfigPanel environments={workspace.environments} />,
+    render: ({ workspace }) => <EnvironmentsTab workspace={workspace} />,
   },
 ];
 
-/** The secrets, environments, history, members and settings of a repository enbu manages. */
+/** The secrets (with their history), members and environments of a repository enbu manages. */
 export function Dashboard({ repo }: { repo: RepoInfo }) {
   const workspace = useWorkspace(repo.path ?? "");
   const transfer = useTransfer();

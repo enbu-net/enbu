@@ -3,9 +3,10 @@ package simulation
 import (
 	"context"
 	"fmt"
-	"github.com/enbu-net/enbu/app"
 	"os"
 	"path/filepath"
+
+	"github.com/enbu-net/enbu/app"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -21,14 +22,14 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 		return err
 	}
 	ws, oldID := cfg.WorkspaceID, d.ID
-	if err := admin.CreateEnvironment("production"); err != nil {
+	if err := admin.CreateEnvironment(ctx, "production"); err != nil {
 		return err
 	}
 	if err := admin.AddSecret(ctx, "production", "TOKEN", "before-recovery"); err != nil {
 		return err
 	}
 	w.Model["production"] = map[string]string{"TOKEN": "before-recovery"}
-	if err := admin.SwitchEnvironment("default"); err != nil {
+	if err := admin.SwitchEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	if err := w.Share(0); err != nil {

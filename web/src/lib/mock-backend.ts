@@ -1,4 +1,3 @@
-import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import type {
   UpdateMethod,
   UpdateStatus,
@@ -145,11 +144,16 @@ const mockRepoHistory: RepoInfo[] = [
     initialized: true,
     has_remote: true,
     storage_configured: true,
+    storage: {
+      url: "oci://ghcr.io/enbu-net/enbu-enbu",
+      region: "",
+      endpoint: "",
+      path_style: false,
+      plain_http: false,
+    },
   },
 ];
 let mockSelectedRepoPath = mockRepoHistory[0]?.path ?? "";
-
-let mockConfig = `version = "v1alpha2"\ndefault_env = "default"\n`;
 
 function currentEnvName(): string {
   return mockEnvs.find((e) => e.current)?.name ?? "development";
@@ -330,7 +334,7 @@ export const mockBackend: Backend = {
 
   async RenameEnvironment(name: string, newName: string): Promise<void> {
     if (!validEnvironmentName(newName)) throw createAppError("invalid_argument", { name: newName });
-    // Names are unique ignoring case (ProjectConfig.RenameEnvironment).
+    // Names are unique ignoring case (app.RenameEnvironment).
     // A case-only change of the same environment is allowed.
     const taken = (e: EnvInfo) => e.name !== name && e.name.toLowerCase() === newName.toLowerCase();
     if (name === newName || mockEnvs.some(taken)) {
@@ -545,17 +549,9 @@ export const mockBackend: Backend = {
       keyring_locked: false,
     };
   },
-  async ReadConfig(): Promise<string> {
-    return mockConfig;
-  },
   async ChangeStorage(settings: StorageConfig): Promise<void> {
-    const config = parseToml(mockConfig);
-    config.storage = { ...settings };
-    mockConfig = stringifyToml(config);
-  },
-  async WriteConfig(content: string, previous: string): Promise<void> {
-    if (mockConfig !== previous) throw createAppError("config_changed");
-    mockConfig = content;
+    const repo = mockRepoHistory.find((entry) => entry.path === mockSelectedRepoPath);
+    if (repo) repo.storage = { ...settings };
   },
   async GetAppVersion(): Promise<string> {
     return "";

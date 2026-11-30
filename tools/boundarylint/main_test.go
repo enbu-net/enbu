@@ -43,7 +43,7 @@ func cleanup() { _ = s.store.Delete(ctx, disk.KindState, scope, rev) }`,
 			layer: "app", path: "app/compact.go",
 			source: `package app
 import disk "github.com/enbu-net/enbu/pkg/storage"
-func (a *App) CompactHistory() { _ = s.store.Delete(ctx, disk.KindState, scope, rev) }`,
+func (s *session) compactResource() { _ = s.store.Delete(ctx, disk.KindState, scope, rev) }`,
 		},
 		{
 			name:  "a join request cleanup cannot delete state",
@@ -66,9 +66,9 @@ func (a *App) initializeRepository() { _ = s.store.Delete(ctx, storage.KindState
 		},
 		{
 			name:  "physical deletion has a fixed kind",
-			layer: "app", path: "app/environments.go",
+			layer: "app", path: "app/compact.go",
 			source: `package app
-func (s *session) purgeResource() { _ = s.store.Delete(ctx, kind, scope, rev) }`,
+func (s *session) compactResource() { _ = s.store.Delete(ctx, kind, scope, rev) }`,
 			diagnostic: "physical storage deletion must stay in a reviewed path",
 		},
 	} {

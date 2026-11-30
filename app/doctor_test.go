@@ -63,20 +63,13 @@ func TestDoctorHealthyWorkspaceIsReadOnlyAndRedactsSecrets(t *testing.T) {
 	if err := a.AddSecret(bg, "default", "DOCTOR_PRIVATE_KEY_NAME", "DOCTOR_PRIVATE_VALUE"); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := a.loadProject()
-	if err != nil {
+	if err := a.CreateEnvironment(bg, "empty"); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.AddEnvironment("empty"); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.saveProject(cfg); err != nil {
-		t.Fatal(err)
-	}
+	revisions := revisionsOf(t, a, "default")
 	// A new local checkpoint directory proves diagnosis does not TOFU-pin.
 	a.CheckpointDir = t.TempDir()
 	before := doctorFiles(t, a.CheckpointDir)
-	revisions := revisionsOf(t, a, "default")
 	r := a.Diagnose(bg)
 	if !r.Healthy {
 		t.Fatalf("report: %+v", r)
@@ -87,7 +80,7 @@ func TestDoctorHealthyWorkspaceIsReadOnlyAndRedactsSecrets(t *testing.T) {
 	for _, name := range []string{"history", "decrypt", "conflicts"} {
 		doctorCheck(t, r, name, "default", "ok")
 	}
-	doctorCheck(t, r, "history", "empty", "skip")
+	doctorCheck(t, r, "history", "empty", "ok")
 	if after := doctorFiles(t, a.CheckpointDir); !reflect.DeepEqual(before, after) {
 		t.Fatal("diagnosis modified checkpoints or trust pins")
 	}

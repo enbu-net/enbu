@@ -114,12 +114,7 @@ func TestRestoreHistoryRevisionUsesDisplayedDigestAfterCompaction(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	cfg, err := a.loadProject()
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default",
-		Incarnation: cfg.Environments["default"].Incarnation}
+	target := targetOf(t, a, "default")
 	before, err := a.ListHistory(bg, "default")
 	if err != nil || len(before) != 3 {
 		t.Fatalf("original history: %v %v", before, err)

@@ -127,8 +127,9 @@ export class EnvInfo {
     "current": boolean;
 
     /**
-     * Incarnation names the environment's stored revisions. Keep it if the
-     * environment is deleted without --purge: it is how they are found later.
+     * Incarnation names the environment's stored revisions: they are
+     * secrets/{Incarnation}. Keep it if the environment is deleted without
+     * --purge: it is how they are found later.
      */
     "incarnation"?: string;
 
@@ -162,7 +163,7 @@ export class EnvironmentDeletion {
 
     /**
      * Incarnation is what `enbu switch --purge-incarnation` deletes the
-     * revisions by later; enbu.toml no longer names it.
+     * revisions by later.
      */
     "incarnation"?: string;
 

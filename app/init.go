@@ -87,7 +87,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		return nil, nil, apperr.WithStage("init.load_config", err)
 	}
 	if missing {
-		cfg = a.newProject(DefaultEnvironment)
+		cfg = a.newProject()
 	}
 	originalStorage := cfg.Storage
 	if opts.Storage != nil {
@@ -151,7 +151,6 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		result.Warnings = append(result.Warnings, warning)
 		a.emit(warning)
 	}
-	resource := cfg.Resource(cfg.CurrentEnvironment())
 	if _, ok := s.head.Principal(device); !ok {
 		// Not a member: leave a request an admin can pick from a list. It carries
 		// no authority, so anyone able to write to storage can do the same.
@@ -178,12 +177,18 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 			return nil, nil, apperr.WithStage("init.publish_request", storageError(err))
 		}
 		result.Mode, result.Pending = "join", true
-		if revs, err := store.Discover(ctx, storage.KindState, storage.StateScope(cfg.WorkspaceID, resource)); err == nil && len(revs) > 0 {
+		// Which environments there are is encrypted, so it only tells
+		// whether storage holds any.
+		if scopes, err := store.Scopes(ctx); err == nil && len(scopes) > 0 {
 			result.HasSecrets = true
 		}
 		return result, cfg, nil
 	}
-	_, err = s.readResource(ctx, s.resource(cfg.CurrentEnvironment()), nil, true)
+	if err := s.loadEnvironments(ctx); err != nil {
+		return nil, nil, apperr.WithStage("init.list_environments", err)
+	}
+	result.Environment = s.cfg.CurrentEnvironment()
+	_, err = s.readResource(ctx, s.resource(result.Environment), nil, true)
 	switch {
 	case err == nil:
 		result.Mode, result.HasSecrets = "join", true

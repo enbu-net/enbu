@@ -13,25 +13,39 @@ import (
 type EnvInfo struct {
 	Name      string `json:"name"`
 	IsCurrent bool   `json:"current"`
-	// Incarnation names the environment's stored revisions. Keep it if the
-	// environment is deleted without --purge: it is how they are found later.
+	// Incarnation names the environment's stored revisions: they are
+	// secrets/{Incarnation}. Keep it if the environment is deleted without
+	// --purge: it is how they are found later.
 	Incarnation string `json:"incarnation,omitempty"`
 }
 
-func (a *App) ListEnvironments() (envs []EnvInfo, err error) {
+// ListEnvironments lists the environments storage holds. Only members can
+// read them: each environment names itself inside its encrypted revisions.
+func (a *App) ListEnvironments(ctx context.Context) (envs []EnvInfo, err error) {
 	defer apperr.NormalizeInto(&err)
-
-	cfg, err := a.loadProject()
+	s, err := a.openCatalog(ctx)
 	if err != nil {
 		return nil, err
 	}
+	defer s.Close()
+	return environmentInfos(s.cfg, s.cfg.CurrentEnvironment()), nil
+}
 
-	return environmentInfos(cfg, cfg.CurrentEnvironment()), nil
+// openCatalog opens a session and reads which environments storage holds.
+func (a *App) openCatalog(ctx context.Context) (*session, error) {
+	s, err := a.openSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.loadEnvironments(ctx); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
 }
 
 func environmentInfos(cfg *config.ProjectConfig, current string) []EnvInfo {
 	names := cfg.EnvironmentNames()
-
 	envs := make([]EnvInfo, len(names))
 	for i, name := range names {
 		envs[i] = EnvInfo{
@@ -43,112 +57,84 @@ func environmentInfos(cfg *config.ProjectConfig, current string) []EnvInfo {
 	return envs
 }
 
-func (a *App) CurrentEnvironment() (name string, err error) {
+// CurrentEnvironment is the environment commands use without --env.
+func (a *App) CurrentEnvironment(ctx context.Context) (name string, err error) {
 	defer apperr.NormalizeInto(&err)
-
-	cfg, err := a.loadProject()
+	s, err := a.openCatalog(ctx)
 	if err != nil {
 		return "", err
 	}
-	return cfg.CurrentEnvironment(), nil
+	defer s.Close()
+	return s.cfg.CurrentEnvironment(), nil
 }
 
-func (a *App) SwitchEnvironment(name string) (err error) {
+func (a *App) SwitchEnvironment(ctx context.Context, name string) (err error) {
 	defer apperr.NormalizeInto(&err)
-
 	if !config.ValidEnvironmentName(name) {
 		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("invalid environment name %q", name), apperr.Params{"name": name})
 	}
-	cfg, err := a.loadProject()
+	s, err := a.openCatalog(ctx)
 	if err != nil {
 		return err
 	}
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
-		lock, err := a.lockProject(context.Background())
-		if err != nil {
-			return err
-		}
-		defer func() { _ = lock.Close() }()
-		cfg, err = a.loadProject()
-		if err != nil {
-			return err
-		}
-	}
-
-	if !cfg.HasEnvironment(name) && (len(cfg.Environments) != 0 || name != "default") {
+	defer s.Close()
+	if !s.cfg.HasEnvironment(name) {
 		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist (use create to add it)", name), apperr.Params{"name": name})
 	}
-
-	previous := cfg.CurrentEnvironment()
+	previous := s.cfg.CurrentEnvironment()
 	if previous == name {
 		return nil
 	}
-	return a.setCurrent(cfg, name, previous)
+	return a.setCurrent(s.workspace, name, previous)
 }
 
 // setCurrent records name as this user's environment. It is personal, so it
-// goes to the local state, not to the shared enbu.toml. An enbu.toml with no
-// workspace yet has no local state, so there it sets the team default.
-func (a *App) setCurrent(cfg *config.ProjectConfig, name, previous string) error {
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
-		cfg.SetDefault(name)
-		return a.saveProject(cfg)
-	}
-	local, err := a.loadLocalState(cfg.WorkspaceID)
+// goes to the local state.
+func (a *App) setCurrent(workspace, name, previous string) error {
+	local, err := a.loadLocalState(workspace)
 	if err != nil {
 		return err
 	}
 	local.Current, local.Previous = name, previous
-	return a.saveLocalState(cfg.WorkspaceID, local)
+	return a.saveLocalState(workspace, local)
 }
 
-func (a *App) SwitchPrevious() (name string, err error) {
+func (a *App) SwitchPrevious(ctx context.Context) (name string, err error) {
 	defer apperr.NormalizeInto(&err)
-
 	local, err := a.loadLocal()
 	if err != nil || local.Previous == "" {
 		return "", fmt.Errorf("no previous environment")
 	}
-
-	if err := a.SwitchEnvironment(local.Previous); err != nil {
+	if err := a.SwitchEnvironment(ctx, local.Previous); err != nil {
 		return "", err
 	}
 	return local.Previous, nil
 }
 
-func (a *App) CreateEnvironment(name string) (err error) {
+// CreateEnvironment publishes the first revision of a new environment, which
+// holds only its name, and switches to it. Any member can.
+func (a *App) CreateEnvironment(ctx context.Context, name string) (err error) {
 	defer apperr.NormalizeInto(&err)
-
 	if !config.ValidEnvironmentName(name) {
 		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("invalid environment name %q", name), apperr.Params{"name": name})
 	}
-	lock, err := a.lockProject(context.Background())
+	s, err := a.openCatalog(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = lock.Close() }()
-
-	cfg, err := a.loadProject()
-	if err != nil {
-		if !apperr.Is(err, apperr.CodeConfigNotFound) {
-			return err
-		}
-		cfg = a.newProject(name)
-		if err := a.saveProject(cfg); err != nil {
-			return err
-		}
+	if s.cfg.HasEnvironmentFold(name, "") {
+		s.Close()
+		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", name), apperr.Params{"name": name})
+	}
+	workspace, previous := s.workspace, s.cfg.CurrentEnvironment()
+	resource := config.ResourcePrefix + a.newID()
+	if err := a.changeResource(ctx, s, a.openSession, resource, "create", nil, nil, nil, func(secrets map[string]string) error {
+		secrets[metaName] = name
 		return nil
-	}
-
-	if err := cfg.AddEnvironmentWithID(name, a.newID); err != nil {
+	}); err != nil {
 		return err
 	}
-
-	previous := cfg.CurrentEnvironment()
-	if err := a.saveProject(cfg); err != nil {
-		return err
-	}
-	return a.setCurrent(cfg, name, previous)
+	return a.setCurrent(workspace, name, previous)
 }
 
 // EnvironmentDeletion is what deleting an environment did to its stored
@@ -156,65 +142,94 @@ func (a *App) CreateEnvironment(name string) (err error) {
 type EnvironmentDeletion struct {
 	Purged int `json:"purged"`
 	// Incarnation is what `enbu switch --purge-incarnation` deletes the
-	// revisions by later; enbu.toml no longer names it.
+	// revisions by later.
 	Incarnation string `json:"incarnation,omitempty"`
 }
 
-// DeleteEnvironment removes an environment from enbu.toml. With purge its
-// stored revisions are deleted too (admin only). Every check runs first, so a
-// deletion that would be refused never deletes secrets: the revisions go only
-// when the environment can really be removed, and the environment stays in
-// enbu.toml until they are gone so a failure halfway can simply be repeated.
+// DeleteEnvironment takes an environment off the list. Any member can: it
+// publishes a revision that marks the environment deleted and keeps its
+// secrets, so a mistake or a member with bad intent loses nothing. With purge
+// its stored revisions are deleted instead (admin only).
 func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (deletion EnvironmentDeletion, err error) {
 	defer apperr.NormalizeInto(&err)
-	lock, err := a.lockProject(ctx)
-	if err != nil {
-		return deletion, err
-	}
-	defer func() { _ = lock.Close() }()
-	if err := ctx.Err(); err != nil {
-		return deletion, err
-	}
-
-	cfg, err := a.loadProject()
-	if err != nil {
-		return deletion, err
-	}
-	if err := checkDeletable(cfg, name); err != nil {
-		return deletion, err
-	}
+	var s *session
 	if purge {
-		s, err := a.openPurgeSession(ctx)
-		if err != nil {
-			return deletion, err
-		}
-		defer s.Close()
-		if err := checkDeletable(s.cfg, name); err != nil {
-			return deletion, err
-		}
-		resource := s.cfg.Resource(name)
-		if resource != cfg.Resource(name) || s.cfg.WorkspaceID != cfg.WorkspaceID || s.cfg.Storage != cfg.Storage {
-			return deletion, apperr.New(apperr.CodeConflict, "environment configuration changed during deletion", nil)
-		}
-		if err := checkPurgeResource(s.cfg, resource, name); err != nil {
-			return deletion, err
-		}
-		cfg = s.cfg
-		if deletion.Purged, err = s.purgeResource(ctx, resource); err != nil {
-			return deletion, err
+		s, err = a.openPurgeSession(ctx)
+		if err == nil {
+			if err = s.loadEnvironments(ctx); err != nil {
+				s.Close()
+			}
 		}
 	} else {
-		deletion.Incarnation = cfg.Environments[name].Incarnation
+		s, err = a.openCatalog(ctx)
 	}
-	if err := cfg.RemoveEnvironment(name); err != nil {
+	if err != nil {
 		return deletion, err
 	}
-	return deletion, a.saveProject(cfg)
+	if err := checkDeletable(s.cfg, name); err != nil {
+		s.Close()
+		return deletion, err
+	}
+	resource := s.resource(name)
+	incarnation := s.cfg.Environments[name].Incarnation
+	if purge {
+		// A purge that stops half-way names the incarnation in its error.
+		deletion.Purged, err = a.purge(ctx, s, resource, name, incarnation)
+		return deletion, err
+	}
+	deletion.Incarnation = incarnation
+	return deletion, a.changeResource(ctx, s, a.openSession, resource, "remove", nil, nil, nil, func(secrets map[string]string) error {
+		secrets[metaName] = name
+		secrets[metaDeleted] = "1"
+		return nil
+	})
+}
+
+// purge deletes the secrets of resource for good. It takes over s, opened by
+// openPurgeSession. A revision that keeps only the name and the deleted mark
+// replaces the rest, and a compaction removes everything older, so devices
+// that read the environment before accept that it is gone instead of
+// reporting a rollback.
+//
+// Once the tombstone is published the environment is off the list, so a
+// failed compaction cannot be retried by name: the error names the
+// incarnation PurgeIncarnation finishes the job with.
+func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation string) (int, error) {
+	if !storage.CanDelete(s.store) {
+		s.Close()
+		return 0, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
+	}
+	if err := a.changeResource(ctx, s, a.openSession, resource, "remove", nil, nil, nil, func(secrets map[string]string) error {
+		clear(secrets)
+		secrets[metaName] = name
+		secrets[metaDeleted] = "1"
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	incomplete := func(err error) error {
+		return apperr.Wrap(apperr.CodePurgeIncomplete,
+			fmt.Sprintf("environment %q was deleted, but its stored revisions remain", name), err,
+			apperr.Params{"name": name, "incarnation": incarnation})
+	}
+	s, err := a.openPurgeSession(ctx)
+	if err != nil {
+		return 0, incomplete(err)
+	}
+	defer s.Close()
+	result, err := s.compactResource(ctx, resource, 1)
+	if err != nil {
+		return 0, incomplete(err)
+	}
+	return result.Removed, nil
 }
 
 // checkDeletable is everything that can make deleting an environment fail, so
 // a caller can find out before it does anything it cannot take back.
 func checkDeletable(cfg *config.ProjectConfig, name string) error {
+	if !cfg.HasEnvironment(name) {
+		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist", name), apperr.Params{"name": name})
+	}
 	if cfg.CurrentEnvironment() == name {
 		return apperr.New(
 			apperr.CodeInvalidArgument,
@@ -222,36 +237,37 @@ func checkDeletable(cfg *config.ProjectConfig, name string) error {
 			apperr.Params{"name": name},
 		)
 	}
-	if !cfg.HasEnvironment(name) {
-		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist", name), apperr.Params{"name": name})
-	}
 	return nil
 }
 
-func (a *App) RenameEnvironment(oldName, newName string) (err error) {
+// RenameEnvironment publishes a revision with the new name. The revisions
+// stay where they are, so history is kept. Any member can.
+func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	lock, err := a.lockProject(context.Background())
+	if !config.ValidEnvironmentName(newName) {
+		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("invalid environment name %q", newName), apperr.Params{"name": newName})
+	}
+	s, err := a.openCatalog(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = lock.Close() }()
-
-	cfg, err := a.loadProject()
-	if err != nil {
-		return err
+	if !s.cfg.HasEnvironment(oldName) {
+		s.Close()
+		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist", oldName), apperr.Params{"name": oldName})
 	}
-
-	if err := cfg.RenameEnvironment(oldName, newName); err != nil {
-		return err
+	if oldName == newName || s.cfg.HasEnvironmentFold(newName, oldName) {
+		s.Close()
+		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", newName), apperr.Params{"name": newName})
 	}
-	if err := a.saveProject(cfg); err != nil {
+	workspace := s.workspace
+	if err := a.changeResource(ctx, s, a.openSession, s.resource(oldName), "rename", nil, nil, nil, func(secrets map[string]string) error {
+		secrets[metaName] = newName
+		return nil
+	}); err != nil {
 		return err
 	}
 	// Follow the rename in this user's own choice too.
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
-		return nil
-	}
-	local, err := a.loadLocalState(cfg.WorkspaceID)
+	local, err := a.loadLocalState(workspace)
 	if err != nil {
 		return err
 	}
@@ -264,43 +280,41 @@ func (a *App) RenameEnvironment(oldName, newName string) (err error) {
 	if local.Previous == oldName {
 		local.Previous = newName
 	}
-	return a.saveLocalState(cfg.WorkspaceID, local)
+	return a.saveLocalState(workspace, local)
 }
 
 // PurgeIncarnation deletes the stored revisions of an environment that was
-// deleted without --purge, which only forgot where they are. The incarnation is
-// the one switch --delete printed (it is also in enbu.toml's git history). An
-// incarnation that a current environment still uses is refused.
+// deleted without --purge. The incarnation is the one switch --delete printed.
+// An incarnation that a listed environment still uses is refused.
 func (a *App) PurgeIncarnation(ctx context.Context, incarnation string) (deleted int, err error) {
 	defer apperr.NormalizeInto(&err)
 	if _, perr := uuid.Parse(incarnation); perr != nil {
 		return 0, apperr.New(apperr.CodeInvalidArgument, "an incarnation is a UUID", nil)
 	}
-	lock, err := a.lockProject(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = lock.Close() }()
-	cfg, err := a.loadProject()
-	if err != nil {
-		return 0, err
-	}
-	resource := "secrets/" + incarnation
-	if err := checkPurgeResource(cfg, resource, ""); err != nil {
-		return 0, err
-	}
 	s, err := a.openPurgeSession(ctx)
 	if err != nil {
 		return 0, err
 	}
-	defer s.Close()
-	if s.cfg.WorkspaceID != cfg.WorkspaceID || s.cfg.Storage != cfg.Storage {
-		return 0, apperr.New(apperr.CodeConflict, "workspace configuration changed during purge", nil)
-	}
-	if err := checkPurgeResource(s.cfg, resource, ""); err != nil {
+	if err := s.loadEnvironments(ctx); err != nil {
+		s.Close()
 		return 0, err
 	}
-	return s.purgeResource(ctx, resource)
+	resource := config.ResourcePrefix + incarnation
+	if err := checkPurgeResource(s.cfg, resource, ""); err != nil {
+		s.Close()
+		return 0, err
+	}
+	name := ""
+	for _, e := range s.catalog {
+		if e.resource == resource {
+			name = e.name
+		}
+	}
+	if name == "" {
+		s.Close()
+		return 0, apperr.New(apperr.CodeInvalidArgument, "storage holds no environment with this incarnation", nil)
+	}
+	return a.purge(ctx, s, resource, name, incarnation)
 }
 
 func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) error {
@@ -326,34 +340,4 @@ func (a *App) openPurgeSession(ctx context.Context) (*session, error) {
 		return nil, apperr.New(apperr.CodeAccessDenied, "only a workspace admin can delete stored revisions", nil)
 	}
 	return s, nil
-}
-
-func (s *session) purgeResource(ctx context.Context, resource string) (deleted int, err error) {
-	scope := storage.StateScope(s.workspace, resource)
-	revs, err := s.store.Discover(ctx, storage.KindState, scope)
-	if err != nil {
-		return 0, storageError(err)
-	}
-	for _, rev := range revs {
-		if err := s.store.Delete(ctx, storage.KindState, scope, rev); err != nil && !errorsIsNotFound(err) {
-			return deleted, fmt.Errorf("deleting revision %s after %d deleted: %w", rev.Encoded(), deleted, storageError(err))
-		}
-		deleted++
-	}
-	// The resource is gone, and so is what its records excused. Records
-	// are deleted only once no Control lists them, and every record in the
-	// scope goes, so a purge run again cleans up after a failed one.
-	if len(s.head.CompactionRecords(resource)) > 0 {
-		if err := s.setCompactions(ctx, resource, nil, "purging"); err != nil {
-			return deleted, err
-		}
-	}
-	records, err := s.store.Discover(ctx, storage.KindCompaction, scope)
-	if err != nil {
-		return deleted, storageError(err)
-	}
-	if err := s.deleteCompactions(ctx, scope, records); err != nil {
-		return deleted, err
-	}
-	return deleted, nil
 }

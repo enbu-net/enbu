@@ -130,7 +130,7 @@ func TestMigrateStorageRefusesSourceChanges(t *testing.T) {
 
 func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 	a := migrationApp(t)
-	if err := a.CreateEnvironment("staging"); err != nil {
+	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.AddSecret(t.Context(), "staging", "KEY", "copy"); err != nil {
@@ -146,9 +146,9 @@ func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 	defer s.Close()
 	next := *s.cfg
 	next.Storage.URL = "s3://new-bucket/team"
-	scope := storage.StateScope(s.workspace, s.resource("staging"))
+	scope := storage.StateScope(s.workspace, resourceOf(t, a, "staging"))
 	revisions, err := s.store.Discover(t.Context(), storage.KindState, scope)
-	if err != nil || len(revisions) != 1 {
+	if err != nil || len(revisions) != 2 {
 		t.Fatalf("staging revisions: %v %v", revisions, err)
 	}
 	held, err := a.lockProject(t.Context())
@@ -164,8 +164,10 @@ func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 	if err := fake.BlockUntilContext(ctx, 1); err != nil {
 		t.Fatalf("migration did not reach the project lock: %v", err)
 	}
-	if err := s.store.Delete(t.Context(), storage.KindState, scope, revisions[0]); err != nil {
-		t.Fatal(err)
+	for _, rev := range revisions {
+		if err := s.store.Delete(t.Context(), storage.KindState, scope, rev); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := held.Close(); err != nil {
 		t.Fatal(err)
@@ -177,26 +179,6 @@ func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 	cfg, err := a.loadProject()
 	if err != nil || cfg.Storage != s.cfg.Storage {
 		t.Fatalf("source was switched: %+v %v", cfg, err)
-	}
-}
-
-func TestWriteConfigCannotBypassStorageMigration(t *testing.T) {
-	a := migrationApp(t)
-	cfg, err := a.loadProject()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Storage.URL = "s3://another-bucket/team"
-	data, err := config.MarshalProject(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	previous, err := a.ReadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.WriteConfig(string(data), previous); !apperr.Is(err, apperr.CodeConfigProtected) {
-		t.Fatalf("got %v", err)
 	}
 }
 
@@ -290,7 +272,7 @@ func TestMigrateStorageRefusesCompactionOnlyDestination(t *testing.T) {
 func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 	a := migrationApp(t)
 	ctx := context.Background()
-	if err := a.CreateEnvironment("prod"); err != nil {
+	if err := a.CreateEnvironment(bg, "prod"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.AddSecret(ctx, "prod", "KEY", "hidden"); err != nil {
@@ -300,11 +282,9 @@ func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scope := storage.StateScope(cfg.WorkspaceID, cfg.Resource("prod"))
-	delete(cfg.Environments, "prod")
-	if err := a.saveProject(cfg); err != nil {
-		t.Fatal(err)
-	}
+	scope := storage.StateScope(cfg.WorkspaceID, resourceOf(t, a, "prod"))
+	// A device that has never read prod finds it only by listing storage.
+	a.CheckpointDir = t.TempDir()
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, bucket string) ([]digest.Digest, error) {
 		revs, err := next.Discover(ctx, kind, bucket)
 		if err != nil || kind != storage.KindState || bucket != scope {

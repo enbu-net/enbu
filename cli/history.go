@@ -31,7 +31,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 					})
 				}
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(a, env),
+					"environment": resolvedEnvironmentName(cmd, a, env),
 					"entries":     result,
 				})
 			}
@@ -82,7 +82,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(a, env),
+					"environment": resolvedEnvironmentName(cmd, a, env),
 					"from":        from,
 					"to":          to,
 					"added":       nonNilStrings(diff.Added),
@@ -123,7 +123,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 			}
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(a, env),
+					"environment": resolvedEnvironmentName(cmd, a, env),
 					"version":     idx,
 				})
 			}
@@ -198,7 +198,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 			}
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(a, env),
+					"environment": resolvedEnvironmentName(cmd, a, env),
 					"kept":        result.Kept,
 					"removed":     result.Removed,
 				})

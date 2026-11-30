@@ -23,18 +23,9 @@ func TestExplicitDeviceStateDirectoriesAreIndependent(t *testing.T) {
 		t.Fatalf("state leaked: %+v %+v", first, second)
 	}
 }
-func TestProjectAndEnvironmentUseSuppliedIdentifiers(t *testing.T) {
-	ids := []string{"incarnation", "workspace", "second-incarnation"}
-	index := 0
-	next := func() string { v := ids[index]; index++; return v }
-	cfg := NewProjectWithIDs("default", next)
-	if cfg.WorkspaceID != "workspace" || cfg.Environments["default"].Incarnation != "incarnation" {
+func TestProjectUsesSuppliedIdentifiers(t *testing.T) {
+	cfg := NewProjectWithIDs(func() string { return "workspace" })
+	if cfg.WorkspaceID != "workspace" {
 		t.Fatalf("unexpected identifiers: %+v", cfg)
-	}
-	if err := cfg.AddEnvironmentWithID("staging", next); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Environments["staging"].Incarnation != "second-incarnation" || index != 3 {
-		t.Fatal("identifier source bypassed")
 	}
 }

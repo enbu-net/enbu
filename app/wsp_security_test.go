@@ -35,12 +35,12 @@ func TestJoinApproveAndShareSecrets(t *testing.T) {
 	if err := bob.AddSecret(bg, "default", "BOB", "x"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device wrote secrets: %v", err)
 	}
-	// An unknown environment needs only the local enbu.toml, so it is reported
-	// before membership is checked.
-	if _, err := bob.ListSecrets(bg, "missing"); !apperr.Is(err, apperr.CodeEnvironmentMissing) {
+	// Environment names are encrypted, so a pending device cannot even tell
+	// which ones exist.
+	if _, err := bob.ListSecrets(bg, "missing"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device read an unknown environment: %v", err)
 	}
-	if err := bob.AddSecret(bg, "missing", "BOB", "x"); !apperr.Is(err, apperr.CodeEnvironmentMissing) {
+	if err := bob.AddSecret(bg, "missing", "BOB", "x"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device wrote an unknown environment: %v", err)
 	}
 	// Alice picks bob from the list.
@@ -660,7 +660,7 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 
 func TestFoundingNewWorkspaceRetriesAfterVerificationDisconnect(t *testing.T) {
 	a := newAlice(t)
-	cfg := config.NewProjectWithEnvironment("default")
+	cfg := config.NewProject()
 	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}

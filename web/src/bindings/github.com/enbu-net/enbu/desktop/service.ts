@@ -91,9 +91,9 @@ export function CreateEnvironment(name: string): $CancellablePromise<void> {
 }
 
 /**
- * DeleteEnvironment removes an environment from enbu.toml. With purge its
- * stored revisions are deleted too (admin only); without, they stay and the
- * result names the incarnation PurgeIncarnation deletes them by later.
+ * DeleteEnvironment takes an environment off the list, keeping its revisions;
+ * the result names the incarnation PurgeIncarnation deletes them by later.
+ * With purge its stored revisions are deleted instead (admin only).
  */
 export function DeleteEnvironment(name: string, purge: boolean): $CancellablePromise<app$0.EnvironmentDeletion> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteEnvironment", name, purge).then(($result: any) => {
@@ -276,10 +276,6 @@ export function PurgeIncarnation(incarnation: string): $CancellablePromise<numbe
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PurgeIncarnation", incarnation);
 }
 
-export function ReadConfig(): $CancellablePromise<string> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ReadConfig");
-}
-
 export function RemoveMember(deviceID: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RemoveMember", deviceID);
 }
@@ -367,10 +363,6 @@ export function SwitchEnvironment(name: string): $CancellablePromise<void> {
 
 export function SyncSecrets(env: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SyncSecrets", env);
-}
-
-export function WriteConfig(content: string, previous: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.WriteConfig", content, previous);
 }
 
 // Private type creation functions

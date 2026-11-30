@@ -14,7 +14,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
-const DefaultEnvironment = "default"
+const DefaultEnvironment = config.DefaultEnvironment
 
 // loadDevice loads this device's keys for workspaceID.
 func loadDevice(store IdentityStore, workspaceID string) (*identity.Device, error) {
@@ -68,41 +68,17 @@ type ResolvedEnvironment struct {
 	Output string
 }
 
-func (a *App) resolveEnvironment(name string) (*ResolvedEnvironment, error) {
-	return resolveEnvironment(a.loadProject, name)
-}
-
-func resolveEnvironment(load func() (*config.ProjectConfig, error), name string) (*ResolvedEnvironment, error) {
-	cfg, err := load()
-	if err != nil {
-		if apperr.Is(err, apperr.CodeConfigNotFound) {
-			if name == "" {
-				name = DefaultEnvironment
-			}
-			return &ResolvedEnvironment{
-				Name:   name,
-				Output: config.DefaultOutput(name),
-			}, nil
-		}
-		return nil, err
-	}
-
+// resolveEnvironment finds name, or the current environment for "", among
+// the environments cfg holds.
+func resolveEnvironment(cfg *config.ProjectConfig, name string) (*ResolvedEnvironment, error) {
 	if name == "" {
 		name = cfg.CurrentEnvironment()
 	}
-
-	if !config.ValidEnvironmentName(name) {
-		return nil, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("invalid environment %q", name), apperr.Params{"name": name})
-	}
-
 	env, err := cfg.Environment(name)
 	if err != nil {
 		return nil, err
 	}
-	return &ResolvedEnvironment{
-		Name:   name,
-		Output: env.Output,
-	}, nil
+	return &ResolvedEnvironment{Name: name, Output: env.Output}, nil
 }
 
 func errorsIsNotFound(err error) bool { return errors.Is(err, storage.ErrNotFound) }

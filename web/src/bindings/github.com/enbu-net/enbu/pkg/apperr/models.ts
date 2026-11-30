@@ -18,13 +18,11 @@ export enum Code {
     CodeAuthExpired = "authentication_expired",
     CodeNotInitialized = "not_initialized",
     CodeConfigNotFound = "config_not_found",
-    CodeConfigResourceCollision = "config_resource_collision",
 
     /**
      * an edit would change the trust root or where secrets are stored
      */
     CodeConfigProtected = "config_protected",
-    CodeConfigChanged = "config_changed",
 
     /**
      * the text pasted as an invite code is not one
@@ -37,6 +35,11 @@ export enum Code {
     CodeInviteOtherWorkspace = "invite_other_workspace",
     CodeEnvironmentMissing = "environment_not_found",
     CodeEnvironmentExists = "environment_already_exists",
+
+    /**
+     * an environment was deleted but its stored revisions were not
+     */
+    CodePurgeIncomplete = "purge_incomplete",
     CodeSecretMissing = "secret_not_found",
     CodeSecretExists = "secret_already_exists",
     CodeSecretNameInvalid = "secret_name_invalid",

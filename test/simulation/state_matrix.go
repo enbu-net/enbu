@@ -22,14 +22,14 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	founder := w.Devices[0].App
 	// A second environment must survive every operation, including rejection.
-	if err := founder.CreateEnvironment("sentinel"); err != nil {
+	if err := founder.CreateEnvironment(ctx, "sentinel"); err != nil {
 		return err
 	}
 	if err := founder.AddSecret(ctx, "sentinel", "UNCHANGED", "sentinel"); err != nil {
 		return err
 	}
 	w.Model["sentinel"] = map[string]string{"UNCHANGED": "sentinel"}
-	if err := founder.SwitchEnvironment("default"); err != nil {
+	if err := founder.SwitchEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	if err := w.Share(0); err != nil {
@@ -97,14 +97,16 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	switch {
 	case c.Operation == "resolve-empty":
 		expected = string(apperr.CodeInvalidArgument)
-	case c.State == "missing-environment" && !controlOperation:
-		expected = string(apperr.CodeEnvironmentMissing)
 	case c.Operation == "members" || c.Operation == "requests" || c.Operation == "initialize":
 		// Control metadata is public, including for pending and removed devices.
 	case c.Role == "pending" || c.Role == "removed":
+		// The environment list lives in storage only members can read, so
+		// membership is decided before an environment name is looked up.
 		expected = string(apperr.CodeNotMember)
 	case (c.Operation == "compact" || c.Operation == "approve" || c.Operation == "remove" || c.Operation == "admin") && c.Role == "member":
 		expected = string(apperr.CodeAccessDenied)
+	case c.State == "missing-environment" && !controlOperation:
+		expected = string(apperr.CodeEnvironmentMissing)
 	case c.Operation == "resolve-stale":
 		expected = string(apperr.CodeConflict)
 		if c.State == "empty" {

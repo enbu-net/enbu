@@ -23,7 +23,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 	}
 	ctx = wsp.WithSerialHeadReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
-	if err := a.CreateEnvironment("production"); err != nil {
+	if err := a.CreateEnvironment(ctx, "production"); err != nil {
 		return err
 	}
 	if err := w.Share(0); err != nil {

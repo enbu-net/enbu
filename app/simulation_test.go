@@ -56,16 +56,15 @@ func TestMissingAcceptedHeadsNeverBecomeEmptyEnvironment(t *testing.T) {
 func TestVanishingHeadWithoutCheckpointIsRollback(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	listings := 0
+	gone := false
 	bob.Storage = storagetest.Wrap(bob.Storage, storagetest.Hooks{
 		OpenPayload: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) (io.ReadCloser, error) {
+			gone = true
 			return nil, storage.ErrNotFound
 		},
 		Discover: func(ctx context.Context, s storage.Store, k storage.Kind, scope string) ([]digest.Digest, error) {
-			if k == storage.KindState {
-				if listings++; listings > 1 {
-					return nil, nil
-				}
+			if k == storage.KindState && gone {
+				return nil, nil
 			}
 			return s.Discover(ctx, k, scope)
 		},

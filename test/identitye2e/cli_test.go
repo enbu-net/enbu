@@ -100,7 +100,7 @@ func newHarness(t *testing.T, binary, backend string) *cliHarness {
 // enbu.toml first.
 func newHarnessIn(t *testing.T, binary, backend, dir string, edit func(*config.ProjectConfig)) *cliHarness {
 	t.Helper()
-	cfg := config.NewProjectWithEnvironment("default")
+	cfg := config.NewProject()
 	cfg.Storage = config.StorageConfig{URL: "oci://" + binaryHosts[binary] + "/e2e/" + cfg.WorkspaceID, PlainHTTP: true}
 	if edit != nil {
 		edit(cfg)
@@ -298,12 +298,8 @@ func TestIdentityCLI(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(repo, "サブ フォルダ"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		const output = "本番 環境 (日本語).env"
-		h := newHarnessIn(t, installed, "keyring", repo, func(cfg *config.ProjectConfig) {
-			env := cfg.Environments["default"]
-			env.Output = output
-			cfg.Environments["default"] = env
-		})
+		const output = ".env"
+		h := newHarnessIn(t, installed, "keyring", repo, nil)
 		h.env["XDG_DATA_HOME"] = filepath.Join(base, "データ 置き場")
 		created := h.run("identity", "create")
 		if created["backend"] != "keyring" {

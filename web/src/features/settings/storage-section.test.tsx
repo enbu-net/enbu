@@ -12,20 +12,24 @@ import {
   withSession,
 } from "../../test/dom";
 import { StorageSection } from "./storage-section";
+import type { StorageConfig } from "../../lib/types";
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
 }));
 setupDom();
 const mocked = vi.mocked(backend);
 async function render() {
-  mocked.ReadConfig.mockResolvedValueOnce(
-    'version = "v1alpha2"\n[storage]\nurl = "oci://ghcr.io/octo/app-enbu"\n',
-  );
   const reloadRepo = vi.fn(async () => {});
   act(() =>
     root.render(
       withSession(<StorageSection />, {
-        repo: { path: "/app", initialized: true, has_remote: false, storage_configured: true },
+        repo: {
+          path: "/app",
+          initialized: true,
+          has_remote: false,
+          storage_configured: true,
+          storage: { url: "oci://ghcr.io/octo/app-enbu" } as StorageConfig,
+        },
         reloadRepo,
       }),
     ),

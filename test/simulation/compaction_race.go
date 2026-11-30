@@ -77,7 +77,9 @@ func (w *World) CompactionRace(ctx context.Context, c CompactionRaceCase) error 
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
 			if kind == storage.KindState && scope == latest.Scope {
 				listings++
-				if listings == 2 {
+				// Finding the environment by name, the verified read, then
+				// the compaction's own listing.
+				if listings == 3 {
 					if c.Publication == "new-control" {
 						// The compactor's store holds its lock while listing.
 						// Publish via the other device's independent store.
@@ -125,7 +127,7 @@ func (w *World) CompactionRace(ctx context.Context, c CompactionRaceCase) error 
 		result, err := d.App.CompactHistory(ctx, "default", 1)
 		return w.Observe("compact-late", c, result, err)
 	})
-	if listings != 2 || fetches != 1 {
+	if listings != 3 || fetches != 1 {
 		return fmt.Errorf("late publication not examined: listings=%d fetches=%d", listings, fetches)
 	}
 	terminal := c.Publication == "offline" || c.Publication == "cancelled"

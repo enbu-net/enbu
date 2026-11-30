@@ -57,7 +57,7 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 		return err
 	}
 	w.Model["default"] = map[string]string{"BASE": "kept"}
-	if err := w.Devices[0].App.CreateEnvironment("prod"); err != nil {
+	if err := w.Devices[0].App.CreateEnvironment(ctx, "prod"); err != nil {
 		return err
 	}
 	if err := w.Share(0); err != nil {

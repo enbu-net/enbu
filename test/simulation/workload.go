@@ -3,8 +3,10 @@ package simulation
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"sort"
 
 	"github.com/enbu-net/enbu/app"
@@ -69,17 +71,13 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 	// state directory (devices of one person share it). Scenarios may already
 	// have chosen one, so start from what is stored; afterwards only modelled
 	// switch/create/rename change it. The effective current environment falls
-	// back to the team default when the chosen name is gone, exactly as a
-	// user's stale choice does.
+	// back to "default", else the first environment, when the chosen name is
+	// gone, exactly as a user's stale choice does.
 	selected := map[string]string{}
-	defaultEnv := "default"
 	for _, d := range w.Devices {
 		cfg, err := config.LoadProjectFrom(d.App.RepositoryDir)
 		if err != nil {
 			return err
-		}
-		if cfg.DefaultEnv != "" {
-			defaultEnv = cfg.DefaultEnv
 		}
 		local, err := config.LoadLocalStateFrom(d.App.Runtime.LocalStateDir, cfg.WorkspaceID)
 		if err != nil {
@@ -93,7 +91,10 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				return name
 			}
 		}
-		return defaultEnv
+		if _, ok := w.Model["default"]; ok || len(w.Model) == 0 {
+			return "default"
+		}
+		return slices.Sorted(maps.Keys(w.Model))[0]
 	}
 	for step, op := range actions {
 		d := w.Devices[op.Device]
@@ -191,7 +192,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			if present {
 				expected = string(apperr.CodeEnvironmentExists)
 			}
-			e = a.CreateEnvironment(env)
+			e = a.CreateEnvironment(ctx, env)
 			if !present && e == nil {
 				w.Model[env] = map[string]string{}
 				// Re-creating a name starts a new incarnation with no history.
@@ -202,7 +203,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				e = w.Share(op.Device)
 			}
 		case "switch-env":
-			e = a.SwitchEnvironment(env)
+			e = a.SwitchEnvironment(ctx, env)
 			if !present {
 				expected = string(apperr.CodeEnvironmentMissing)
 			} else if e == nil {
@@ -211,7 +212,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 		case "rename-env":
 			target := env + "_renamed"
 			_, targetExists := w.Model[target]
-			e = a.RenameEnvironment(env, target)
+			e = a.RenameEnvironment(ctx, env, target)
 			if !present {
 				expected = string(apperr.CodeEnvironmentMissing)
 			} else if targetExists {
@@ -229,7 +230,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				e = w.Share(op.Device)
 			}
 		case "delete-env":
-			actual, err := a.CurrentEnvironment()
+			actual, err := a.CurrentEnvironment(ctx)
 			if err != nil {
 				return err
 			}
@@ -271,7 +272,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			}
 			membership[w.Devices[target].ID] = false
 		case "invalid":
-			e = a.SwitchEnvironment("../invalid")
+			e = a.SwitchEnvironment(ctx, "../invalid")
 			expected = string(apperr.CodeInvalidArgument)
 		default:
 			return fmt.Errorf("unknown action %q", op.Kind)

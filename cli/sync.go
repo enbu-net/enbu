@@ -18,7 +18,7 @@ func newSyncCommand(a *app.App) *cobra.Command {
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
 					"action":      "sync",
-					"environment": resolvedEnvironmentName(a, envName),
+					"environment": resolvedEnvironmentName(cmd, a, envName),
 				})
 			}
 			cmd.Println("✓ Sync complete")

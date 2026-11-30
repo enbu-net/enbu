@@ -202,7 +202,6 @@ export class OAuthStatus {
 }
 
 export class RepoInfo {
-    "config_error"?: apperr$0.Payload | null;
     "path"?: string;
     "workspace_id"?: string;
     "owner"?: string;
@@ -211,6 +210,12 @@ export class RepoInfo {
     "has_remote": boolean;
     "storage_configured": boolean;
     "storage_draft"?: config$0.StorageConfig | null;
+
+    /**
+     * Storage is where a founded workspace keeps its revisions, for the
+     * settings that move it.
+     */
+    "storage"?: config$0.StorageConfig | null;
 
     /** Creates a new RepoInfo instance. */
     constructor($$source: Partial<RepoInfo> = {}) {
@@ -231,14 +236,14 @@ export class RepoInfo {
      * Creates a new RepoInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): RepoInfo {
-        const $$createField0_0 = $$createType4;
+        const $$createField7_0 = $$createType6;
         const $$createField8_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("config_error" in $$parsedSource) {
-            $$parsedSource["config_error"] = $$createField0_0($$parsedSource["config_error"]);
-        }
         if ("storage_draft" in $$parsedSource) {
-            $$parsedSource["storage_draft"] = $$createField8_0($$parsedSource["storage_draft"]);
+            $$parsedSource["storage_draft"] = $$createField7_0($$parsedSource["storage_draft"]);
+        }
+        if ("storage" in $$parsedSource) {
+            $$parsedSource["storage"] = $$createField8_0($$parsedSource["storage"]);
         }
         return new RepoInfo($$parsedSource as Partial<RepoInfo>);
     }

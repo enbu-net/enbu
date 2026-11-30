@@ -78,8 +78,8 @@ describe("crossOriginWorkerSource", () => {
   const origin = "vscode-webview://abc";
 
   it("loads a cross-origin module worker through an import", () => {
-    expect(crossOriginWorkerSource("./assets/taplo.worker.js", "module", base, origin)).toBe(
-      `import "${base}assets/taplo.worker.js";`,
+    expect(crossOriginWorkerSource("./assets/json.worker.js", "module", base, origin)).toBe(
+      `import "${base}assets/json.worker.js";`,
     );
   });
 

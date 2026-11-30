@@ -33,8 +33,10 @@ func TestDeleteEnvironmentKeepsRevisionsUntilPurged(t *testing.T) {
 	if _, err := f.bob.PurgeIncarnation(deleted.Incarnation); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a non-admin purged: %v", err)
 	}
+	// Creating, the write and the deletion are removed; a cleared tombstone
+	// stays so other devices see the environment go.
 	purged, err := f.alice.PurgeIncarnation(deleted.Incarnation)
-	if err != nil || purged != 1 {
+	if err != nil || purged != 3 {
 		t.Fatalf("purge: %d %v", purged, err)
 	}
 }
@@ -54,7 +56,7 @@ func TestDeleteEnvironmentCanPurgeRevisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	deleted, err := f.alice.DeleteEnvironment("staging", true)
-	if err != nil || deleted.Purged != 1 || deleted.Incarnation != "" {
+	if err != nil || deleted.Purged != 2 || deleted.Incarnation != "" {
 		t.Fatalf("delete: %+v %v", deleted, err)
 	}
 }

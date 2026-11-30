@@ -78,6 +78,8 @@ func (h *historyView) secrets(ctx context.Context, d digest.Digest) (map[string]
 	if err != nil {
 		return nil, err
 	}
+	// History shows variables; a rename is not a change to them.
+	m = withoutMeta(m)
 	h.plain[d] = m
 	return m, nil
 }
@@ -344,7 +346,9 @@ func (a *App) restoreHistory(ctx context.Context, h *historyView, snapshot map[s
 	cfg := s.cfg
 	reopen := func(ctx context.Context) (*session, error) { return a.openSessionWith(ctx, cfg) }
 	return a.changeResource(ctx, s, reopen, h.resource, "restore", nil, nil, nil, func(current map[string]string) error {
-		clear(current)
+		// The environment keeps its current name: restoring a revision from
+		// before a rename must not undo the rename.
+		maps.DeleteFunc(current, func(k, _ string) bool { return !isMetaKey(k) })
 		for k, v := range snapshot {
 			current[k] = v
 		}

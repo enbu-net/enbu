@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
@@ -39,7 +38,7 @@ func TestImportSecretsAddsUpdatesAndKeepsTheRest(t *testing.T) {
 
 func TestImportSecretsIntoAnEmptyEnvironmentIsOneWrite(t *testing.T) {
 	alice := newAlice(t)
-	if err := alice.CreateEnvironment("dev"); err != nil {
+	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)
 	}
 	res, err := alice.ImportSecrets(bg, "dev", map[string]string{"A": "1", "B": "2"}, false)
@@ -47,7 +46,8 @@ func TestImportSecretsIntoAnEmptyEnvironmentIsOneWrite(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	hist, err := alice.ListHistory(bg, "dev")
-	if err != nil || len(hist) != 1 {
+	// The revision that named it, then one for the whole import.
+	if err != nil || len(hist) != 2 {
 		t.Fatalf("history = %v %v, want one entry for one import", hist, err)
 	}
 }
@@ -98,26 +98,21 @@ func TestImportDotenvParsesTheFile(t *testing.T) {
 
 func importTestTarget(t *testing.T, a *App) EnvironmentTarget {
 	t.Helper()
-	cfg, err := a.loadProject()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: cfg.Environments["default"].Incarnation}
+	return targetOf(t, a, "default")
 }
 
 func TestImportRetryKeepsTheCapturedIncarnation(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
-	if err := alice.CreateEnvironment("scratch"); err != nil {
+	if err := alice.CreateEnvironment(bg, "scratch"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := alice.loadProject()
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default",
-		Incarnation: cfg.Environments["default"].Incarnation}
+	target := targetOf(t, alice, "default")
 	scope := storage.StateScope(cfg.WorkspaceID, cfg.Resource("default"))
 	writes := 0
 	alice.Storage = storagetest.Wrap(alice.Storage, storagetest.Hooks{
@@ -130,13 +125,11 @@ func TestImportRetryKeepsTheCapturedIncarnation(t *testing.T) {
 					if err := admin.SetAdmin(ctx, bobID, true); err != nil {
 						return err
 					}
-					replaced, err := alice.loadProject()
-					if err != nil {
+					// Someone gives the name to another environment.
+					if err := admin.RenameEnvironment(ctx, "default", "old"); err != nil {
 						return err
 					}
-					replaced.Environments["default"] = replaced.Environments["scratch"]
-					delete(replaced.Environments, "scratch")
-					if err := config.SaveProjectTo(alice.RepositoryDir, replaced); err != nil {
+					if err := admin.RenameEnvironment(ctx, "scratch", "default"); err != nil {
 						return err
 					}
 				}

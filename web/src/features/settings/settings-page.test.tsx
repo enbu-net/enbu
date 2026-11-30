@@ -158,9 +158,6 @@ describe("SettingsPage", () => {
   });
   it("keeps storage settings and the dedicated account-addition action together", async () => {
     const addAccount = vi.fn();
-    vi.mocked(backend).ReadConfig.mockResolvedValueOnce(
-      'version = "v1alpha2"\n[storage]\nurl = "oci://ghcr.io/octo/workspace-enbu"\n',
-    );
     act(() =>
       root.render(
         withSession(<SettingsPage onAddAccount={addAccount} />, {
@@ -169,6 +166,13 @@ describe("SettingsPage", () => {
             initialized: true,
             has_remote: false,
             storage_configured: true,
+            storage: {
+              url: "oci://ghcr.io/octo/workspace-enbu",
+              region: "",
+              endpoint: "",
+              path_style: false,
+              plain_http: false,
+            },
           },
         }),
       ),

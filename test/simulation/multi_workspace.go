@@ -118,7 +118,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 		}
 		world.Model["default"] = map[string]string{"BASE": value, "TOKEN": value}
 		env := []string{"alpha", "beta"}[index]
-		if err := world.Devices[0].App.CreateEnvironment(env); err != nil {
+		if err := world.Devices[0].App.CreateEnvironment(ctx, env); err != nil {
 			return err
 		}
 		if err := world.Devices[0].App.AddSecret(ctx, env, "TOKEN", value+"-environment"); err != nil {
@@ -129,10 +129,10 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 			return err
 		}
 	}
-	if current, err := w.Devices[0].App.CurrentEnvironment(); err != nil || current != "alpha" {
+	if current, err := w.Devices[0].App.CurrentEnvironment(ctx); err != nil || current != "alpha" {
 		return fmt.Errorf("first workspace selection changed: %s %v", current, err)
 	}
-	if current, err := other.Devices[0].App.CurrentEnvironment(); err != nil || current != "beta" {
+	if current, err := other.Devices[0].App.CurrentEnvironment(ctx); err != nil || current != "beta" {
 		return fmt.Errorf("second workspace selection changed: %s %v", current, err)
 	}
 	checkBoth := func() error {

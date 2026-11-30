@@ -4,13 +4,10 @@ package test
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/enbu-net/enbu/pkg/config"
 )
 
 func TestScenario_SingleUserAddPull(t *testing.T) {
@@ -338,27 +335,9 @@ func TestScenario_SyncBeforeFirstSecretThenTeamCanPull(t *testing.T) {
 
 func TestScenario_EnvironmentSecretsAreIsolated(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config exists", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.prod]
-output = ".env.prod"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice", "bob"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "prod"),
 		Register("bob"),
 		AddEnv("alice", "dev", "API_KEY", "dev-secret"),
 		AddEnv("alice", "prod", "API_KEY", "prod-secret"),
@@ -419,30 +398,9 @@ func TestScenario_FullLifecycleMultiStage(t *testing.T) {
 
 func TestScenario_MultiEnvironmentSameRecipient(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config exists", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.staging]
-output = ".env.staging"
-
-[env.prod]
-output = ".env.prod"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice", "bob"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "staging", "prod"),
 		Register("bob"),
 		AddEnv("alice", "dev", "DB_URL", "postgres://dev/app"),
 		AddEnv("alice", "staging", "DB_URL", "postgres://staging/app"),
@@ -457,27 +415,9 @@ output = ".env.prod"
 
 func TestScenario_EnvironmentIndependentEditsAndDeletes(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config exists", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.prod]
-output = ".env.prod"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "prod"),
 		AddEnv("alice", "dev", "API_KEY", "dev-key"),
 		AddEnv("alice", "prod", "API_KEY", "prod-key"),
 		AddEnv("alice", "dev", "EXTRA", "dev-extra"),
@@ -515,27 +455,9 @@ output = ".env.prod"
 
 func TestScenario_ApprovalReEncryptsEveryEnvironment(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config exists", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.prod]
-output = ".env.prod"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice", "bob", "charlie"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "prod"),
 		AddEnv("alice", "dev", "SECRET", "dev-value"),
 		AddEnv("alice", "prod", "SECRET", "prod-value"),
 		Join("bob"),
@@ -553,27 +475,9 @@ output = ".env.prod"
 
 func TestScenario_LateJoinerGetsAllEnvironments(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config exists", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.staging]
-output = ".env.staging"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice", "bob", "charlie"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "staging"),
 		Register("bob"),
 		AddEnv("alice", "dev", "KEY", "dev-val"),
 		AddEnv("alice", "staging", "KEY", "staging-val"),
@@ -590,27 +494,9 @@ output = ".env.staging"
 
 func TestScenario_ConcurrentSyncsOnDifferentEnvironments(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config exists", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.prod]
-output = ".env.prod"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice", "bob", "charlie"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "prod"),
 		Register("bob"),
 		AddEnv("alice", "dev", "DEV_KEY", "dev-123"),
 		AddEnv("alice", "prod", "PROD_KEY", "prod-456"),
@@ -643,56 +529,20 @@ output = ".env.prod"
 
 func TestScenario_DefaultEnvironmentUsedWhenNoEnvFlag(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config with dev as default", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.prod]
-output = ".env.prod"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "prod"),
 		Add("alice", "DEFAULT_KEY", "goes-to-dev"),
 		PullEnvContainsAll("alice", "dev", "DEFAULT_KEY", "goes-to-dev"),
-		PullFailsEnv("alice", "prod"),
+		PullEnvDoesNotContain("alice", "prod", "DEFAULT_KEY"),
 	)
 }
 
 func TestScenario_EnvFlagOverridesDefault(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config with dev as default", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.prod]
-output = ".env.prod"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "prod"),
 		Add("alice", "DEV_ONLY", "dev-val"),
 		AddEnv("alice", "prod", "PROD_ONLY", "prod-val"),
 		PullEnvContainsAll("alice", "dev", "DEV_ONLY"),
@@ -704,27 +554,9 @@ output = ".env.prod"
 
 func TestScenario_EditInOneEnvDoesNotAffectOther(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config exists", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.prod]
-output = ".env.prod"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice", "bob"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "prod"),
 		Register("bob"),
 		AddEnv("alice", "dev", "SHARED_KEY", "original"),
 		AddEnv("alice", "prod", "SHARED_KEY", "original"),
@@ -741,61 +573,22 @@ output = ".env.prod"
 
 func TestScenario_SyncOnEmptyEnvironmentIsNoop(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config exists", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.empty]
-output = ".env.empty"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice", "bob"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "empty"),
 		Register("bob"),
 		AddEnv("alice", "dev", "KEY", "value"),
 		SyncEnv("alice", "empty"),
 		PullEnvContainsAll("alice", "dev", "KEY", "value"),
-		PullFailsEnv("alice", "empty"),
+		PullEnvDoesNotContain("alice", "empty", "KEY"),
 	)
 }
 
 func TestScenario_ManyUsersAllEnvironments(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config exists", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.staging]
-output = ".env.staging"
-
-[env.prod]
-output = ".env.prod"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice", "bob", "charlie", "dave", "eve"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "staging", "prod"),
 		Register("bob"),
 		Register("charlie"),
 		Register("dave"),
@@ -814,27 +607,9 @@ output = ".env.prod"
 
 func TestScenario_DeleteAllSecretsInEnvironment(t *testing.T) {
 	RunScenario(t,
-		StepFunc("environment config exists", func(t *testing.T, s *ScenarioState) {
-			content := `version = "v1alpha2"
-default_env = "dev"
-
-[env.dev]
-output = ".env.dev"
-
-[env.prod]
-output = ".env.prod"
-`
-			cfg, loadErr := config.LoadProject()
-			if loadErr != nil {
-				t.Fatal(loadErr)
-			}
-			content = "workspace_id = \"" + cfg.WorkspaceID + "\"\n" + content
-			if err := os.WriteFile("enbu.toml", []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}),
 		Users("alice"),
 		Register("alice"),
+		CreateEnvironments("alice", "dev", "prod"),
 		AddEnv("alice", "dev", "KEY1", "val1"),
 		AddEnv("alice", "dev", "KEY2", "val2"),
 		AddEnv("alice", "prod", "PROD_KEY", "prod-val"),

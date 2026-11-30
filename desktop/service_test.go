@@ -301,9 +301,9 @@ func TestRepositoryOperationsDoNotChangeWorkingDirectory(t *testing.T) {
 	if _, err := s.SelectRepository(repoDir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ListEnvironments(); err != nil {
-		t.Fatal(err)
-	}
+	// Listing needs a founded workspace; failing must not move the process
+	// either.
+	_, _ = s.ListEnvironments()
 	current, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -345,7 +345,7 @@ func TestRepoInfoRequiresPrivateKeyForInitialized(t *testing.T) {
 func TestRepoInfoReturnsUnfoundedStorageSettings(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	dir := t.TempDir()
-	cfg := config.NewProjectWithEnvironment("default")
+	cfg := config.NewProject()
 	cfg.Storage = config.StorageConfig{
 		URL: "s3://bucket/team", Region: "test-region", Endpoint: "https://storage.example.test", PathStyle: true,
 	}
@@ -366,7 +366,7 @@ func TestConfiguredStorageCanBeSelectedWithoutGitOrGitHub(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("GITHUB_TOKEN", "")
 	dir := t.TempDir()
-	cfg := config.NewProjectWithEnvironment("default")
+	cfg := config.NewProject()
 	cfg.Storage = config.StorageConfig{URL: "local:///tmp/enbu-desktop-test"}
 	cfg.ControlGenesis = "sha256:example"
 	if err := config.SaveProjectTo(dir, cfg); err != nil {
@@ -389,60 +389,6 @@ func TestConfiguredStorageCanBeSelectedWithoutGitOrGitHub(t *testing.T) {
 	}
 	if status := s.GetAuthStatus(); status.WorkspaceConfigured {
 		t.Fatalf("GitHub auth mode bypassed login: %+v", status)
-	}
-}
-
-func TestWriteConfigAddsCustomOutputToGitignore(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	repoDir := newGitRepo(t)
-	if err := os.WriteFile(filepath.Join(repoDir, "enbu.toml"), []byte("version = \"v1alpha2\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a := app.New(clock.New())
-	a.Identities = &apptest.Identities{}
-	s := NewService(a)
-	if _, err := s.SelectRepository(repoDir); err != nil {
-		t.Fatal(err)
-	}
-
-	content := "version = \"v1alpha2\"\n[env.dev]\noutput = \"secrets.local\"\n"
-	previous, err := s.ReadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.WriteConfig(content, previous); err != nil {
-		t.Fatal(err)
-	}
-	gitignore, err := os.ReadFile(filepath.Join(repoDir, ".gitignore"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(gitignore), "secrets.local") {
-		t.Fatalf(".gitignore does not contain custom output: %q", gitignore)
-	}
-}
-
-func TestWriteConfigClassifiesUserContentErrors(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	repoDir := newGitRepo(t)
-	if err := os.WriteFile(filepath.Join(repoDir, "enbu.toml"), []byte("version = \"v1alpha2\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a := app.New(clock.New())
-	a.Identities = &apptest.Identities{}
-	s := NewService(a)
-	if _, err := s.SelectRepository(repoDir); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, content := range []string{
-		"not valid toml =",
-		"version = \"v1alpha2\"\n[env.dev]\noutput = \"../outside\"\n",
-	} {
-		err := s.WriteConfig(content, "")
-		if !apperr.Is(err, apperr.CodeInvalidArgument) {
-			t.Fatalf("WriteConfig(%q) error = %v, want invalid_argument", content, err)
-		}
 	}
 }
 

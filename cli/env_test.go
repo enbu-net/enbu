@@ -2,8 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -22,18 +22,6 @@ func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	config := `version = "v1alpha2"
-
-[env.dev]
-output = ".env.dev"
-
-[env.prod]
-output = ".env.prod"
-`
-	if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), []byte(config), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
 	a := &app.App{
 		TokenProvider: &deleteTestTokenProvider{},
 		RepoDetector:  &deleteTestRepoDetector{},
@@ -41,6 +29,11 @@ output = ".env.prod"
 		RepositoryDir: dir,
 	}
 	bootstrapCLIApp(t, a, storagetest.NewMemory())
+	for _, env := range []string{"dev", "prod"} {
+		if err := a.CreateEnvironment(context.Background(), env); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	devCmd := NewWithApp("test", a)
 	devCmd.SetArgs([]string{"add", "--env", "dev", "API_KEY", "dev-secret"})

@@ -111,7 +111,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 			return nil, err
 		}
 	}
-	return &RemovalReview{Diff: *diffSecrets(current, merged.secrets), Baseline: version, Kept: kept}, nil
+	return &RemovalReview{Diff: *diffSecrets(withoutMeta(current), withoutMeta(merged.secrets)), Baseline: version, Kept: kept}, nil
 }
 
 func (a *App) openReviewResource(ctx context.Context, env string) (*session, string, error) {

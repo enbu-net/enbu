@@ -119,7 +119,7 @@ func (a *App) diagnose(ctx context.Context, validateToken func(context.Context, 
 		r.add("config", "", "fail", "Workspace configuration is invalid.", err)
 		return r
 	}
-	r.add("config", "", "ok", "Configuration and environment outputs are valid.", nil)
+	r.add("config", "", "ok", "enbu.toml names a workspace and its trust root.", nil)
 	a.diagnoseAuth(ctx, cfg, &r, validateToken)
 	store, err := a.openStorage(ctx, cfg)
 	if err == nil {
@@ -142,7 +142,11 @@ func (a *App) diagnose(ctx context.Context, validateToken func(context.Context, 
 	}
 	r.add("control", "", "ok", "Control signatures, trust pins and checkpoint are valid.", nil)
 	a.diagnoseDevice(s, &r)
-	names := cfg.EnvironmentNames()
+	if err := s.loadEnvironments(ctx); err != nil {
+		r.add("environments", "", "fail", "Cannot list the environments storage holds.", err)
+		return r
+	}
+	names := s.cfg.EnvironmentNames()
 	for _, name := range names {
 		if ctx.Err() != nil {
 			r.add("history", name, "fail", "Diagnosis was cancelled or timed out.", ctx.Err())
@@ -160,22 +164,6 @@ func validateDoctorConfig(cfg *config.ProjectConfig) error {
 	}
 	if digest.Digest(cfg.ControlGenesis).Validate() != nil {
 		return invalid()
-	}
-	if err := config.ValidateProjectOutputs(cfg); err != nil {
-		return err
-	}
-	if _, err := cfg.Environment(cfg.CurrentEnvironment()); err != nil {
-		return err
-	}
-	for name := range cfg.Environments {
-		if !config.ValidEnvironmentName(name) {
-			return invalid()
-		}
-	}
-	if cfg.DefaultEnv != "" {
-		if _, err := cfg.Environment(cfg.DefaultEnv); err != nil {
-			return err
-		}
 	}
 	return nil
 }

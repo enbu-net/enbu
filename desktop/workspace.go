@@ -71,16 +71,6 @@ func (s *Service) SetAdmin(deviceID string, admin bool) error {
 	return s.withRepo(func() error { return s.app.SetAdmin(s.context(), deviceID, admin) })
 }
 
-func (s *Service) ReadConfig() (string, error) {
-	return withRepoResult(s, func() (string, error) {
-		return s.app.ReadConfig()
-	})
-}
-
-func (s *Service) WriteConfig(content, previous string) error {
-	return s.withRepo(func() error { return s.app.WriteConfig(content, previous) })
-}
-
 // ChangeStorage migrates verified history before updating the shared configuration.
 func (s *Service) ChangeStorage(settings config.StorageConfig) error {
 	return s.withRepo(func() error { return s.app.ChangeStorage(s.context(), settings) })
@@ -137,24 +127,24 @@ func (s *Service) Initialize(storage config.StorageConfig, acceptNewGenesis bool
 }
 
 func (s *Service) ListEnvironments() ([]app.EnvInfo, error) {
-	return withRepoResult(s, s.app.ListEnvironments)
+	return withRepoResult(s, func() ([]app.EnvInfo, error) { return s.app.ListEnvironments(s.context()) })
 }
 
 func (s *Service) CreateEnvironment(name string) error {
-	return s.withRepo(func() error { return s.app.CreateEnvironment(name) })
+	return s.withRepo(func() error { return s.app.CreateEnvironment(s.context(), name) })
 }
 
 func (s *Service) SwitchEnvironment(name string) error {
-	return s.withRepo(func() error { return s.app.SwitchEnvironment(name) })
+	return s.withRepo(func() error { return s.app.SwitchEnvironment(s.context(), name) })
 }
 
 func (s *Service) RenameEnvironment(name, newName string) error {
-	return s.withRepo(func() error { return s.app.RenameEnvironment(name, newName) })
+	return s.withRepo(func() error { return s.app.RenameEnvironment(s.context(), name, newName) })
 }
 
-// DeleteEnvironment removes an environment from enbu.toml. With purge its
-// stored revisions are deleted too (admin only); without, they stay and the
-// result names the incarnation PurgeIncarnation deletes them by later.
+// DeleteEnvironment takes an environment off the list, keeping its revisions;
+// the result names the incarnation PurgeIncarnation deletes them by later.
+// With purge its stored revisions are deleted instead (admin only).
 func (s *Service) DeleteEnvironment(name string, purge bool) (app.EnvironmentDeletion, error) {
 	return withRepoResult(s, func() (app.EnvironmentDeletion, error) {
 		return s.app.DeleteEnvironment(s.context(), name, purge)
@@ -175,9 +165,8 @@ func (s *Service) ListSecrets(env string) (SecretsResponse, error) {
 		if err != nil {
 			return SecretsResponse{}, err
 		}
-		currentEnv, _ := s.app.CurrentEnvironment()
 		if env == "" {
-			env = currentEnv
+			env, _ = s.app.CurrentEnvironment(s.context())
 		}
 		return SecretsResponse{Environment: env, Secrets: secretItems(secrets)}, nil
 	})

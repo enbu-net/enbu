@@ -198,32 +198,20 @@ enbu switch --purge-incarnation ID     # --purge なしで消した環境の rev
 enbu switch -m old new      # 環境をリネーム（シークレットと履歴も引き継ぐ）
 ```
 
-切り替えは個人の設定です。切り替えた環境は端末に保存され、`enbu.toml` には書かれないので Git の差分になりません。
-`enbu.toml` の `default_env` はチームの既定値で、切り替えるまではこれが使われます。
+切り替えは個人の設定で、切り替えた環境は端末に保存されます。切り替えるまでは `default`（なければ最初の環境）が使われます。
 
-`enbu.toml` には環境と出力ファイルが並びます。`enbu switch -c` が書き込みます:
+環境の名前は `enbu.toml` ではなく、ストレージにある各環境の暗号化データの中に入っています。作成・リネーム・削除に Git のコミットは要らず、ほかのメンバーには次のコマンドで反映されます。ストレージから見えるのはランダムな ID だけです。`enbu pull` は `default` を `.env` に、ほかの環境を `.env.名前` に書き出します。
+
+`enbu.toml` にはワークスペースの場所だけが書かれます:
 
 ```toml
 version = "v1alpha2"
 workspace_id = "11111111-1111-4111-8111-111111111111"
 control_genesis = "sha256:…"   # 最初の init が書く。編集しない
-default_env = "dev"
 
 [storage]
 url = "oci://ghcr.io/your-org/your-repo-enbu"
-
-[env.dev]
-output = ".env.dev"
-incarnation = "6f1c…"          # dev のシークレットの保存先。編集時も残す
-
-[env.prod]
-output = ".env.prod"
-incarnation = "0b7e…"
 ```
-
-`incarnation` なしで手書きした環境は名前で保存され、リネームしてもその保存先を使い続けます。
-`incarnation` を変えると別のシークレットが見えるようになるため、デスクトップアプリの設定エディタは
-`workspace_id`・`control_genesis` と同様にその変更を拒否します。
 
 `add`、`edit`、`delete`、`import`、`run`、`pull`、`sync` で `-e`/`--env` を指定すると現在の環境を一時的に上書きします。recipient は全環境で共有されます。`-e` を省略すると `switch` で設定した環境が使われます。
 

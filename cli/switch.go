@@ -41,7 +41,7 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 			}
 
 			if doMove {
-				if err := a.RenameEnvironment(moveOld, moveNew); err != nil {
+				if err := a.RenameEnvironment(cmd.Context(), moveOld, moveNew); err != nil {
 					return err
 				}
 				if jsonEnabled(cmd) {
@@ -86,7 +86,7 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 			name := args[0]
 
 			if create {
-				if err := a.CreateEnvironment(name); err != nil {
+				if err := a.CreateEnvironment(cmd.Context(), name); err != nil {
 					return err
 				}
 				if jsonEnabled(cmd) {
@@ -100,7 +100,7 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 			}
 
 			if name == "-" {
-				target, err := a.SwitchPrevious()
+				target, err := a.SwitchPrevious(cmd.Context())
 				if err != nil {
 					return err
 				}
@@ -114,7 +114,7 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 				return nil
 			}
 
-			if err := a.SwitchEnvironment(name); err != nil {
+			if err := a.SwitchEnvironment(cmd.Context(), name); err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {
@@ -150,7 +150,7 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 }
 
 func runSwitchList(cmd *cobra.Command, a *app.App) error {
-	envs, err := a.ListEnvironments()
+	envs, err := a.ListEnvironments(cmd.Context())
 	if err != nil {
 		return err
 	}

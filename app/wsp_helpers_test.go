@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	apptest "github.com/enbu-net/enbu/app/apptest"
@@ -49,7 +50,14 @@ func revisionsOf(t *testing.T, a *App, env string) []digest.Digest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	revs, err := a.Storage.Discover(bg, storage.KindState, storage.StateScope(cfg.WorkspaceID, cfg.Resource(env)))
+	resource := cfg.Resource(env)
+	if s, err := a.openCatalog(bg); err == nil {
+		if s.cfg.HasEnvironment(env) {
+			resource = s.resource(env)
+		}
+		s.Close()
+	}
+	revs, err := a.Storage.Discover(bg, storage.KindState, storage.StateScope(cfg.WorkspaceID, resource))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,4 +134,24 @@ func createSigner(a *App, workspace string) (signing.Signer, error) {
 	}
 	_ = d.Identity.Close()
 	return d.Signer, nil
+}
+
+// resourceOf is the storage resource of env as a lists it.
+func resourceOf(t *testing.T, a *App, env string) string {
+	t.Helper()
+	s, err := a.openCatalog(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if !s.cfg.HasEnvironment(env) {
+		t.Fatalf("environment %q is not listed: %v", env, s.cfg.EnvironmentNames())
+	}
+	return s.resource(env)
+}
+
+// targetOf is the EnvironmentTarget a frontend shows for env.
+func targetOf(t *testing.T, a *App, env string) EnvironmentTarget {
+	t.Helper()
+	return EnvironmentTarget{WorkspaceID: mustWorkspace(t, a), Environment: env, Incarnation: strings.TrimPrefix(resourceOf(t, a, env), config.ResourcePrefix)}
 }

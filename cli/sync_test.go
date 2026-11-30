@@ -15,7 +15,7 @@ func TestSyncReturnsNonNotFoundSecretPullErrors(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), "pulling secrets") || !strings.Contains(err.Error(), "unauthorized") {
-		t.Fatalf("expected pulling secrets unauthorized error, got %v", err)
+	if !strings.Contains(err.Error(), "unauthorized") {
+		t.Fatalf("expected the unauthorized error, got %v", err)
 	}
 }

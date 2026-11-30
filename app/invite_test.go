@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
 )
 
 // A device that never saw the repository joins with nothing but an invite
@@ -47,9 +46,9 @@ func TestJoinWithInviteCode(t *testing.T) {
 	}
 }
 
-// A folder of the same workspace keeps the environments it lists, whatever
-// the invite lists, and follows the invite's storage.
-func TestInviteIntoTheSameWorkspaceKeepsItsEnvironments(t *testing.T) {
+// A folder of the same workspace follows the invite's storage, which may
+// have moved since the folder was set up.
+func TestInviteIntoTheSameWorkspaceFollowsItsStorage(t *testing.T) {
 	alice := newEmptyAlice(t)
 	code, err := alice.InviteCode()
 	if err != nil {
@@ -59,7 +58,6 @@ func TestInviteIntoTheSameWorkspaceKeepsItsEnvironments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Environments = map[string]config.EnvironmentConfig{"local": {Incarnation: "11111111-1111-4111-8111-111111111112"}}
 	cfg.Storage.URL = "oci://old.example/team"
 	if err := alice.saveProject(cfg); err != nil {
 		t.Fatal(err)
@@ -72,11 +70,8 @@ func TestInviteIntoTheSameWorkspaceKeepsItsEnvironments(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := alice.loadProject()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := got.Environments["local"]; !ok || got.Storage != invite.Storage {
-		t.Fatalf("after the invite: environments %v, storage %+v", got.Environments, got.Storage)
+	if err != nil || got.Storage != invite.Storage {
+		t.Fatalf("after the invite: storage %+v %v", got.Storage, err)
 	}
 }
 

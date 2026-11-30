@@ -11,7 +11,6 @@ import (
 
 	apptest "github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -28,14 +27,9 @@ func TestRemoveMemberStopsWhenLatestValueCannotBeAccepted(t *testing.T) {
 	}
 	base := alice.Storage
 	readErr := errors.New("temporary payload failure")
-	failed := false
 	alice.Storage = storagetest.Wrap(base, storagetest.Hooks{
-		OpenPayload: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
-			if !failed {
-				failed = true
-				return nil, readErr
-			}
-			return next.OpenPayload(ctx, kind, scope, rev)
+		OpenPayload: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) (io.ReadCloser, error) {
+			return nil, readErr
 		},
 	})
 	if err := alice.RemoveMember(bg, target); !errors.Is(err, readErr) {
@@ -217,7 +211,7 @@ func TestReviewRemovedRevisionRefusesRecoveryIfAdministratorIsDemoted(t *testing
 func TestReviewRemovedRevisionRecoversAllReportedResources(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	if err := bob.CreateEnvironment("qa"); err != nil {
+	if err := bob.CreateEnvironment(bg, "qa"); err != nil {
 		t.Fatal(err)
 	}
 	if err := bob.AddSecret(bg, "qa", "BASE", "qa"); err != nil {
@@ -227,6 +221,7 @@ func TestReviewRemovedRevisionRecoversAllReportedResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	qa := resourceOf(t, bob, "qa")
 	bobID := mustMember(t, alice, bob).DeviceID
 	base := alice.Storage
 	alice.Storage = storagetest.Wrap(base, storagetest.Hooks{
@@ -268,7 +263,7 @@ func TestReviewRemovedRevisionRecoversAllReportedResources(t *testing.T) {
 			}
 			continue
 		}
-		if resource != cfg.Resource("qa") {
+		if resource != qa {
 			t.Fatalf("unexpected resource: %q", resource)
 		}
 		preview, err := alice.ReviewRemovedRevision(bg, resource, revision, "")
@@ -633,16 +628,14 @@ func TestJoinRequestListIsCapped(t *testing.T) {
 
 func TestReencryptionTriesEveryEnvironment(t *testing.T) {
 	alice := newAlice(t)
+	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := alice.loadProject()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.AddEnvironment("dev"); err != nil {
-		t.Fatal(err)
-	}
-	if err := config.SaveProjectTo(alice.RepositoryDir, cfg); err != nil {
-		t.Fatal(err)
-	}
+	dev := resourceOf(t, alice, "dev")
 	if err := alice.AddSecret(bg, "dev", "K", "v"); err != nil {
 		t.Fatal(err)
 	}
@@ -655,7 +648,7 @@ func TestReencryptionTriesEveryEnvironment(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 	// One environment failing must not stop the others from being attempted.
-	if attempted[storage.StateScope(cfg.WorkspaceID, cfg.Resource("default"))] == 0 || attempted[storage.StateScope(cfg.WorkspaceID, cfg.Resource("dev"))] == 0 {
+	if attempted[storage.StateScope(cfg.WorkspaceID, cfg.Resource("default"))] == 0 || attempted[storage.StateScope(cfg.WorkspaceID, dev)] == 0 {
 		t.Fatalf("attempts per ref: %v", attempted)
 	}
 	for _, env := range []string{"default", "dev"} {

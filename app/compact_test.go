@@ -345,7 +345,9 @@ func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
 			if kind == storage.KindState {
 				listings++
-				if listings == 2 {
+				// The listing that finds the environment, the read, then the
+				// compaction's own listing.
+				if listings == 3 {
 					if err := bob.ApproveMember(ctx, request.DeviceID, ""); err != nil {
 						t.Fatal(err)
 					}

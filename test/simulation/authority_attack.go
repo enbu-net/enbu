@@ -28,7 +28,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		return err
 	}
 	w.Model["default"]["BASE"] = "accepted"
-	if err := a.CreateEnvironment("sentinel"); err != nil {
+	if err := a.CreateEnvironment(ctx, "sentinel"); err != nil {
 		return err
 	}
 	if err := a.AddSecret(ctx, "sentinel", "SENTINEL", "kept"); err != nil {

@@ -28,6 +28,9 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 		return WorkspaceSnapshot{}, err
 	}
 	defer s.Close()
+	if err := s.loadEnvironments(ctx); err != nil {
+		return WorkspaceSnapshot{}, err
+	}
 	env := s.cfg.CurrentEnvironment()
 	snapshot = WorkspaceSnapshot{
 		WorkspaceID: s.workspace, Environments: environmentInfos(s.cfg, env), Environment: env,
@@ -50,7 +53,7 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 	if len(read.conflicts) != 0 {
 		snapshot.Conflicts = read.conflictSet(env)
 	} else {
-		snapshot.Secrets = read.secrets
+		snapshot.Secrets = withoutMeta(read.secrets)
 	}
 	return snapshot, nil
 }
@@ -72,7 +75,7 @@ func (a *App) ListSecrets(ctx context.Context, env string) (result map[string]st
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	return read.secrets, nil
+	return withoutMeta(read.secrets), nil
 }
 
 func (a *App) AddSecret(ctx context.Context, env, key, value string) (err error) {

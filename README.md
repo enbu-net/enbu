@@ -210,35 +210,24 @@ enbu switch --purge-incarnation ID     # Reclaim what an earlier plain delete le
 enbu switch -m old new      # Rename an environment (its secrets and history move with it)
 ```
 
-Switching is personal: the environment you switched to is kept on your device, not in
-`enbu.toml`, so it never shows up as a Git change. `default_env` in `enbu.toml` is the team's
-default, used until you switch.
+Switching is personal: the environment you switched to is kept on your device. Until you
+switch, enbu uses `default`, or the first environment when there is no `default`.
 
-`enbu.toml` lists the environments and their output files. `enbu switch -c` writes them for
-you:
+Environment names live inside each environment's encrypted data in storage, not in
+`enbu.toml`, so creating, renaming or deleting one needs no Git commit and every member sees
+it on their next command. Storage sees only random IDs. `enbu pull` writes `default` to `.env`
+and any other environment to `.env.NAME`.
+
+`enbu.toml` only says where the workspace is:
 
 ```toml
 version = "v1alpha2"
 workspace_id = "11111111-1111-4111-8111-111111111111"
 control_genesis = "sha256:…"   # written by the first init; never edit it
-default_env = "dev"
 
 [storage]
 url = "oci://ghcr.io/your-org/your-repo-enbu"
-
-[env.dev]
-output = ".env.dev"
-incarnation = "6f1c…"          # where dev's secrets are stored; keep it when editing
-
-[env.prod]
-output = ".env.prod"
-incarnation = "0b7e…"
 ```
-
-An environment you add by hand without an `incarnation` is stored under its name, and keeps
-that place when it is renamed. Changing an `incarnation` makes the environment show other
-secrets, so the desktop settings editor refuses it, as it refuses changes to `workspace_id`
-and `control_genesis`.
 
 Use `-e`/`--env` with `add`, `edit`, `delete`, `import`, `run`, `pull`, and `sync` to override the current environment. Recipients are shared across all environments — Without `-e`, enbu uses the environment set by `switch`.
 

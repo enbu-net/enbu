@@ -23,7 +23,7 @@ func prepareCLIApp(t *testing.T, a *app.App) {
 	}
 	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
 	if err != nil {
-		cfg = config.NewProjectWithEnvironment("default")
+		cfg = config.NewProject()
 	}
 	cfg.WorkspaceID = testWorkspaceID
 	cfg.Storage.URL = "local:///unused"

@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/enbu-net/enbu/app"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+
+	"github.com/enbu-net/enbu/app"
 
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
@@ -54,13 +55,13 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 		}
 	}
 	if p.Operation == "purge" {
-		if e := a.CreateEnvironment("temporary"); e != nil {
+		if e := a.CreateEnvironment(ctx, "temporary"); e != nil {
 			return nil, e
 		}
 		if e := a.AddSecret(ctx, "temporary", "TEMP", "x"); e != nil {
 			return nil, e
 		}
-		if e := a.SwitchEnvironment("default"); e != nil {
+		if e := a.SwitchEnvironment(ctx, "default"); e != nil {
 			return nil, e
 		}
 	}
@@ -207,7 +208,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 			retry = !admin
 		}
 	case "purge":
-		envs, e := a.ListEnvironments()
+		envs, e := a.ListEnvironments(ctx)
 		if e != nil {
 			return nil, e
 		}

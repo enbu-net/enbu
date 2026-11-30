@@ -10,17 +10,17 @@ import (
 	"github.com/enbu-net/enbu/pkg/config"
 )
 
-// TeamMigration models an offline checkout across a production migration. Names
-// are reused, but history and pending work belong to the original incarnation.
+// TeamMigration models a device offline across a production migration: a
+// rename, then the old name reused. History stays with each incarnation.
 func (w *World) TeamMigration(ctx context.Context) error {
 	a, b := w.Devices[0].App, w.Devices[1].App
-	if err := a.CreateEnvironment("staging"); err != nil {
+	if err := a.CreateEnvironment(ctx, "staging"); err != nil {
 		return err
 	}
 	if err := w.Share(0); err != nil {
 		return err
 	}
-	if err := b.SwitchEnvironment("staging"); err != nil {
+	if err := b.SwitchEnvironment(ctx, "staging"); err != nil {
 		return err
 	}
 	if err := a.AddSecret(ctx, "staging", "ENDPOINT", "old-service"); err != nil {
@@ -42,10 +42,10 @@ func (w *World) TeamMigration(ctx context.Context) error {
 	}
 	// The offline laptop misses the shared configuration change entirely.
 	w.Devices[1].Store.Arm(Fault{"*", 0, "partition"})
-	if err := a.RenameEnvironment("staging", "production"); err != nil {
+	if err := a.RenameEnvironment(ctx, "staging", "production"); err != nil {
 		return err
 	}
-	if err := a.CreateEnvironment("staging"); err != nil {
+	if err := a.CreateEnvironment(ctx, "staging"); err != nil {
 		return err
 	}
 	if err := a.AddSecret(ctx, "staging", "ENDPOINT", "new-sandbox"); err != nil {
@@ -64,15 +64,18 @@ func (w *World) TeamMigration(ctx context.Context) error {
 	w.Devices[1].Store.Arm(Fault{})
 	w.Restart(1)
 	b = w.Devices[1].App
-	// An old name in an old checkout must still address the old incarnation.
-	got, err := b.ListSecrets(ctx, "staging")
-	if err != nil {
-		return err
+	// Names live in storage, so the device that missed the migration sees it
+	// on its next read: the reused name addresses the new incarnation.
+	for _, env := range []string{"production", "staging"} {
+		got, err := b.ListSecrets(ctx, env)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(got, w.Model[env]) {
+			return fmt.Errorf("returning device read a stale %s: %v", env, got)
+		}
 	}
-	if !reflect.DeepEqual(got, w.Model["production"]) {
-		return fmt.Errorf("stale checkout crossed environment incarnations: %v", got)
-	}
-	if err := b.AddSecret(ctx, "staging", "OFFLINE_WORK", "retained"); err != nil {
+	if err := b.AddSecret(ctx, "production", "OFFLINE_WORK", "retained"); err != nil {
 		return err
 	}
 	w.Model["production"]["OFFLINE_WORK"] = "retained"
@@ -100,12 +103,15 @@ func (w *World) TeamMigration(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := withEnvironments(ctx, b, cfg); err != nil {
+		return err
+	}
 	if cfg.Resource("production") == cfg.Resource("staging") {
 		return fmt.Errorf("migration reused resource identity")
 	}
 	// Switch deliberately and replace the generated file so production credentials
 	// are absent from the recreated sandbox. Personal selection stays per device.
-	if err := b.SwitchEnvironment("staging"); err != nil {
+	if err := b.SwitchEnvironment(ctx, "staging"); err != nil {
 		return err
 	}
 	if _, err := b.PullSecretsToFileWith(ctx, "staging", true); err != nil {

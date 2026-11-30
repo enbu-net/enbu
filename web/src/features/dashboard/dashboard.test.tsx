@@ -288,6 +288,29 @@ describe("Dashboard", () => {
     expect(container.textContent).not.toContain("asked to join.");
   });
 
+  it("shows secrets, members and settings, with history folded into secrets", async () => {
+    await renderDashboard();
+    const tabs = [...container.querySelectorAll('[role="tab"]')].map((tab) =>
+      tab.getAttribute("aria-label"),
+    );
+    expect(tabs).toEqual(["Secrets", "Members", "Settings"]);
+    // History loads only once the person opens it.
+    const history = container.querySelector("details");
+    expect(history?.textContent).toContain("Change history");
+    expect(mocked.ListHistory).not.toHaveBeenCalled();
+    await act(async () => {
+      history!.open = true;
+      history!.dispatchEvent(new Event("toggle"));
+    });
+    await settle();
+    expect(mocked.ListHistory).toHaveBeenCalled();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[role="tab"][aria-label="Settings"]')?.click();
+    });
+    await settle();
+    expect(container.textContent).toContain("Environments");
+  });
+
   it("keeps pending recovery targets when switching dashboard tabs", async () => {
     const member = {
       device_id: "removed",

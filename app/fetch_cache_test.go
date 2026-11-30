@@ -57,16 +57,17 @@ func TestReadsUseCachedHeads(t *testing.T) {
 	}
 }
 
-// A write lists the resource to read it and once more just before publishing,
-// then checks storage once more before advancing its checkpoint.
+// A write lists the resource once to find the environment by name, once to read
+// it and once more just before publishing, then checks storage once more
+// before advancing its checkpoint.
 func TestWriteChecksStorageAfterPublishing(t *testing.T) {
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	calls := countCalls(a)
 	if err := a.AddSecret(context.Background(), "default", "B", "2"); err != nil {
 		t.Fatal(err)
 	}
-	if calls.stateListings.Load() != 3 {
-		t.Fatalf("state listings = %d, want 3", calls.stateListings.Load())
+	if calls.stateListings.Load() != 4 {
+		t.Fatalf("state listings = %d, want 4", calls.stateListings.Load())
 	}
 	got, err := a.ListSecrets(context.Background(), "default")
 	if err != nil || got["B"] != "2" {
