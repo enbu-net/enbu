@@ -663,6 +663,12 @@ export class PushResult {
      */
     "unmerged": string[];
 
+    /**
+     * Updated is set when no file changed here but the push merged several
+     * heads or re-encrypted the environment for the current members.
+     */
+    "updated": boolean;
+
     /** Creates a new PushResult instance. */
     constructor($$source: Partial<PushResult> = {}) {
         if (!("pushed" in $$source)) {
@@ -673,6 +679,9 @@ export class PushResult {
         }
         if (!("unmerged" in $$source)) {
             this["unmerged"] = [];
+        }
+        if (!("updated" in $$source)) {
+            this["updated"] = false;
         }
 
         Object.assign(this, $$source);

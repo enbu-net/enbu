@@ -212,10 +212,6 @@ func (s *Service) PullSecrets(env string, replace bool, confirm, replaceFiles []
 	})
 }
 
-func (s *Service) SyncSecrets(env string) error {
-	return s.withRepo(func() error { return s.app.SyncSecrets(s.context(), env) })
-}
-
 func (s *Service) ListConflicts(env string) (app.ConflictSet, error) {
 	return withRepoResult(s, func() (app.ConflictSet, error) {
 		set, err := s.app.ListConflicts(s.context(), env)

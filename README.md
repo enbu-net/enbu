@@ -217,7 +217,7 @@ control_genesis = "sha256:…"   # written by the first init; never edit it
 storage = "oci://ghcr.io/your-org/your-repo-enbu"
 ```
 
-Use `-e`/`--env` with `add`, `push`, `rm`, `status`, `run`, `pull`, and `sync` to override the current environment. Recipients are shared across all environments — Without `-e`, enbu uses the environment set by `switch`.
+Use `-e`/`--env` with `add`, `push`, `rm`, `status`, `run`, and `pull` to override the current environment. Recipients are shared across all environments — Without `-e`, enbu uses the environment set by `switch`.
 
 ### Concurrent edits and history
 
@@ -326,7 +326,7 @@ How TPM keys are generated, and which tests check it, is in [docs/identity.md](d
 On a real Linux or Windows TPM, run the complete CLI lifecycle against local HTTP
 fixtures with `ENBU_TEST_NATIVE_IDENTITY=1 go test -v -count=1 -timeout=5m -tags=identitye2e -run '^TestNativeTPMCLI$' ./test/identitye2e`.
 This uses a production CLI build, temporary repository data and the host TPM,
-covering init/add/pull/edit/sync/history and Identity reload between CLI processes.
+covering init/add/pull/edit/push/history and Identity reload between CLI processes.
 
 ### GitHub credentials
 
@@ -457,10 +457,10 @@ storage can publish a revision that claims the control they knew; reads and hist
 but a device that has not yet seen the removal still accepts it.
 
 1. `enbu add PATH` — Starts sharing a file: encrypts the environment for the verified members, signs a new revision, and publishes it
-2. `enbu push` — Sends the files changed here, merged 3-way with changes others made since your last pull, as a new revision
+2. `enbu push` — Sends the files changed here, merged 3-way with changes others made since your last pull, as a new revision. With nothing changed here it still publishes when the environment has several heads to merge or was last encrypted for an older member list
 3. `enbu rm PATH` — Stops sharing a file and publishes a new revision
 4. `enbu pull` — Merges the current revisions, decrypts with your private key, saves the files
-5. `enbu sync` — Re-encrypts and re-signs for the current member list
+5. `enbu member approve` / `enbu member remove` — Change the member list and re-encrypt every environment for it. If re-encryption stops part way, running the same command again finishes it
 6. `enbu resolve` — Chooses between versions of a variable or a file that two people changed at the same time
 
 ### GitHub authentication & initialization flow

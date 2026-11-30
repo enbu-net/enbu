@@ -82,7 +82,9 @@ func (a *App) ApproveMember(ctx context.Context, deviceID, name string) (err err
 	}
 	return a.changeMembers(ctx, true, nil, policy.MemberApprove, policy.Target{}, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); member {
-			return apperr.New(apperr.CodeInvalidArgument, "device is already a member", nil)
+			// The id is derived from the device's signing key, so this is
+			// the same device, approved before: finish re-encrypting.
+			return errAlreadyChanged
 		}
 		req, err := s.requestFor(ctx, device)
 		if err != nil {
@@ -138,6 +140,24 @@ const (
 	memberRole = "member"
 )
 
+// errAlreadyChanged is returned by a member change that the Control already
+// holds: a retry after re-encryption failed part way.
+var errAlreadyChanged = errors.New("member change already published")
+
+// wasPrincipal reports whether any verified Control listed device, so running
+// a removal again re-encrypts instead of failing, while an id that was never a
+// member still fails.
+func (s *session) wasPrincipal(device signing.DeviceID) bool {
+	for _, d := range s.view.Digests() {
+		if c, ok := s.view.Get(d); ok {
+			if _, member := c.Principal(device); member {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // requireAdmin keeps the workspace manageable: a Control whose policy lets
 // nobody change it could never be changed again.
 func requireAdmin(c *wsp.Control) error {
@@ -156,17 +176,32 @@ func (a *App) changeMembers(ctx context.Context, reencrypt bool, removal *member
 	if err != nil {
 		return err
 	}
+	var v *wsp.Verified
 	if _, member := s.head.Principal(signing.DeviceID(target.Device)); target.Device != "" && !member {
-		s.Close()
-		return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
+		// A removal that was published but not fully re-encrypted is
+		// finished by running it again. The policy decides only about
+		// current devices, so an admin who may approve devices may finish it.
+		if !reencrypt || !s.wasPrincipal(signing.DeviceID(target.Device)) {
+			s.Close()
+			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
+		}
+		action, target = policy.MemberApprove, policy.Target{}
+		err = errAlreadyChanged
 	}
 	if !s.allows(action, target) {
 		s.Close()
 		return apperr.New(apperr.CodeAccessDenied, "only a workspace admin can change members", nil)
 	}
-	v, err := wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) })
+	if err == nil {
+		v, err = wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) })
+	}
 	s.Close()
-	if err != nil {
+	if errors.Is(err, errAlreadyChanged) {
+		// The change is already in the Control, so only the re-encryption
+		// it started may be left. Rewrite what is still encrypted for the
+		// old member list.
+		removal = nil
+	} else if err != nil {
 		var appErr *apperr.Error
 		if errors.As(err, &appErr) {
 			return err // validation from mutate keeps its own code
@@ -174,8 +209,10 @@ func (a *App) changeMembers(ctx context.Context, reencrypt bool, removal *member
 		return wspError(err)
 	}
 	// The new Control is published. Record it so storage cannot later hide it.
-	if err := a.acceptControlHead(ctx, v); err != nil {
-		return err
+	if v != nil {
+		if err := a.acceptControlHead(ctx, v); err != nil {
+			return err
+		}
 	}
 	if !reencrypt {
 		return nil
@@ -189,7 +226,7 @@ func (a *App) changeMembers(ctx context.Context, reencrypt bool, removal *member
 				"targets": strings.Join(targets, "\n"),
 			})
 		}
-		return apperr.Wrap(apperr.CodeReencryptIncomplete, "membership changed but re-encryption is incomplete; run 'enbu sync' for each environment", err, nil)
+		return apperr.Wrap(apperr.CodeReencryptIncomplete, "membership changed but re-encryption is incomplete; run the same command again to finish", err, nil)
 	}
 	return nil
 }

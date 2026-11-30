@@ -198,7 +198,6 @@ func TestIdentityCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 		approveSoftware(t, h, x)
-		h.run("sync")
 		if vars := variablesIn(t, decryptCurrent(t, h, x)); vars["DATABASE_URL"] != "second" {
 			t.Fatalf("software member recovered the wrong bundle: %v", vars)
 		}
@@ -267,7 +266,6 @@ func TestIdentityCLI(t *testing.T) {
 		t.Cleanup(func() { _ = keyring.Delete("enbu-identity-v1", md.Reference) })
 		h.run("init")
 		h.setVariable("DATABASE_URL", "first")
-		h.run("sync")
 		assertSecret(t, h.run("pull"), "first")
 		h.env["ENBU_IDENTITY_BACKEND"] = "hardware"
 		h.fails("identity", "show")

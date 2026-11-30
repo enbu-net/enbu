@@ -46,11 +46,17 @@ type PushResult struct {
 	// Unmerged are merged files whose copy here changed again during the
 	// push and so was not updated; a pull brings the merged content.
 	Unmerged []string `json:"unmerged"`
+	// Updated is set when no file changed here but the push merged several
+	// heads or re-encrypted the environment for the current members.
+	Updated bool `json:"updated"`
 }
 
 // Messages tells the user what the push did.
 func (r *PushResult) Messages() []string {
 	if len(r.Pushed) == 0 {
+		if r.Updated {
+			return []string{"No file changed here. Brought the environment up to date for the current members."}
+		}
 		return []string{"Nothing to push: no file changed here."}
 	}
 	out := []string{fmt.Sprintf("Pushed %d file(s): %s", len(r.Pushed), strings.Join(r.Pushed, ", "))}
@@ -121,7 +127,11 @@ func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTa
 		return nil, err
 	}
 	result := &PushResult{Pushed: []string{}, Merged: []string{}, Unmerged: []string{}}
-	if len(plans) == 0 {
+	// With no file to send, a push still merges several heads, or
+	// re-encrypts a head written for an older member list, so a member who
+	// cannot read the environment yet only needs someone to push.
+	outdated := read != nil && (len(read.heads) > 1 || !s.encryptedForCurrent(read.heads[0]))
+	if len(plans) == 0 && !outdated {
 		s.Close()
 		return result, nil
 	}
@@ -183,6 +193,7 @@ func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTa
 	if err != nil {
 		return nil, err
 	}
+	result.Updated = read != nil && len(result.Pushed) == 0 && !slices.Equal(heads, read.parents())
 	result.Unmerged, err = a.recordPushed(ctx, workspace, resource, plans, final, result.Merged, heads)
 	if err != nil {
 		return nil, err

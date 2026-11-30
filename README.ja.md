@@ -201,7 +201,7 @@ control_genesis = "sha256:…"   # 最初の init が書く。編集しない
 storage = "oci://ghcr.io/your-org/your-repo-enbu"
 ```
 
-`add`、`push`、`rm`、`status`、`run`、`pull`、`sync` で `-e`/`--env` を指定すると現在の環境を一時的に上書きします。recipient は全環境で共有されます。`-e` を省略すると `switch` で設定した環境が使われます。
+`add`、`push`、`rm`、`status`、`run`、`pull` で `-e`/`--env` を指定すると現在の環境を一時的に上書きします。recipient は全環境で共有されます。`-e` を省略すると `switch` で設定した環境が使われます。
 
 ### 同時編集と履歴
 
@@ -285,7 +285,7 @@ Identity E2Eは固定したテスト専用vTPM SDKとローカルOCI HTTP fixtur
 実機検証はGitHub-hosted runnerの必須E2E matrixとは別です。
 TPM鍵の生成方法と、それを確かめるテストは[docs/identity.md](docs/identity.md)にまとめています。
 Linux／Windowsの実TPMでは、`ENBU_TEST_NATIVE_IDENTITY=1 go test -v -count=1 -timeout=5m -tags=identitye2e -run '^TestNativeTPMCLI$' ./test/identitye2e`でCLI全体を検証できます。
-通常ビルドのCLI、一時リポジトリ、ホストの実TPM、ローカルHTTP fixtureを使い、init/add/pull/edit/sync/historyとCLIプロセス間のIdentity再ロードを確認します。
+通常ビルドのCLI、一時リポジトリ、ホストの実TPM、ローカルHTTP fixtureを使い、init/add/pull/edit/push/historyとCLIプロセス間のIdentity再ロードを確認します。
 
 ### GitHub 認証情報
 
@@ -375,10 +375,10 @@ Storageは信頼しません。名前は場所を示すヒントにすぎず、�
 対象外: Storageによるサービス拒否、checkpointのない新規端末に最新revisionを隠すこと、悪意ある管理者、盗まれた管理者の署名鍵。Storageに書き込める削除済みメンバーは、知っていたControlを名乗ってrevisionを置けます。読み取りと履歴はそれを除外しますが、まだ削除を見ていない端末は受け入れます。
 
 1. `enbu add PATH` - ファイルの共有を始める。環境を検証済みメンバーの公開鍵で暗号化し、署名付きrevisionとして公開  
-2. `enbu push` - 手元で変えたファイルを、前回の pull 以降のほかの人の変更と 3-way マージして新しいrevisionとして公開  
+2. `enbu push` - 手元で変えたファイルを、前回の pull 以降のほかの人の変更と 3-way マージして新しいrevisionとして公開。手元に変更がなくても、マージ待ちのheadが複数あるときや古いメンバー一覧で暗号化されているときは公開  
 3. `enbu rm PATH` - ファイルの共有をやめ、新しいrevisionとして公開  
 4. `enbu pull` - 現在のrevisionをmergeし、検証してから復号してファイルを保存  
-5. `enbu sync` - 現在のメンバー一覧で再暗号化・再署名  
+5. `enbu member approve` / `enbu member remove` - メンバー一覧を変え、すべての環境をそのメンバーで再暗号化。途中で止まったら同じコマンドをもう一度実行すると続きから完了  
 6. `enbu resolve` - 同時に変更された同じ変数やファイルから版を選ぶ  
 
 ### 認証・初期化フロー

@@ -43,7 +43,10 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 					return s.checkRemovalRace(t, view, removal)
 				}
 			}
-			err = a.changeResource(ctx, s, a.openSession, t.resource, "sync", nil, nil, check, func(map[string]string) error { return nil })
+			// errNoChange leaves an environment already encrypted for the
+			// current members as it is, so running this again (a retried
+			// approve or remove) rewrites only what is left.
+			err = a.changeResource(ctx, s, a.openSession, t.resource, "sync", nil, nil, check, func(map[string]string) error { return errNoChange })
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("re-encrypting %s: %w", t.name, err))
@@ -53,6 +56,20 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 		return errors.Join(errs...)
 	}
 	return nil
+}
+
+// encryptedForCurrent reports whether h was encrypted for the recipients of
+// the current Control head: whether every current member, and nobody else,
+// can read it.
+func (s *session) encryptedForCurrent(h *wsp.VerifiedState) bool {
+	c, ok := s.view.Get(h.Control)
+	if !ok || s.head == nil {
+		return false
+	}
+	have, want := c.Recipients(), s.head.Recipients()
+	slices.Sort(have)
+	slices.Sort(want)
+	return slices.Equal(slices.Compact(have), slices.Compact(want))
 }
 
 type memberRemoval struct {

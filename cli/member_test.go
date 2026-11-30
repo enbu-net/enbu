@@ -9,6 +9,7 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/app/apptest"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/spf13/cobra"
@@ -264,5 +265,58 @@ func TestMemberCommandsExplainWhyThisDeviceIsNotOffered(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "this device") {
 			t.Fatalf("%v: err = %v", args, err)
 		}
+	}
+}
+
+// Running a member change again finishes a re-encryption that stopped part
+// way: approving a member or removing a removed device succeeds, while a
+// device that was never a member is still unknown.
+func TestMemberChangesCanRunAgain(t *testing.T) {
+	alice := newFounder(t)
+	bob := newJoiner(t, alice)
+	id, fingerprint := requestJoin(t, bob)
+	run := func(args ...string) (string, error) {
+		cmd := NewWithApp("test", alice)
+		var out strings.Builder
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	if _, err := run("member", "approve", "--device", id); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run("member", "approve", "--device", fingerprint)
+	if err != nil || !strings.Contains(out, "already a member") {
+		t.Fatalf("approving again: %q %v", out, err)
+	}
+	if _, err := run("member", "remove", "--device", id, "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run("member", "remove", "--device", id)
+	if err != nil || !strings.Contains(out, "already removed") {
+		t.Fatalf("removing again: %q %v", out, err)
+	}
+	if _, err := run("member", "remove", "--device", strings.Repeat("0", 64)); err == nil {
+		t.Fatal("removing a device that was never a member succeeded")
+	}
+}
+
+func TestFinishMemberChangeNamesTheCommand(t *testing.T) {
+	cmd := &cobra.Command{}
+	var out strings.Builder
+	cmd.SetErr(&out)
+	err := apperr.New(apperr.CodeReencryptIncomplete, "incomplete", nil)
+	if got := finishMemberChange(cmd, "remove", "abc", err); got != err {
+		t.Fatalf("error = %v", got)
+	}
+	if !strings.Contains(out.String(), "enbu member remove --device abc") {
+		t.Fatalf("hint = %q", out.String())
+	}
+	out.Reset()
+	_ = finishMemberChange(cmd, "remove", "abc", apperr.New(apperr.CodeUnavailable, "down", nil))
+	if out.Len() != 0 {
+		t.Fatalf("hint for another error: %q", out.String())
 	}
 }

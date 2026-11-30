@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
-import { displayError } from "../../lib/app-error";
+import { createAppError, displayError } from "../../lib/app-error";
 import {
   container,
   openDialog,
@@ -99,7 +99,7 @@ describe("accessibility: live regions", () => {
             requests={[]}
             loading={true}
             error={null}
-            onSync={() => {}}
+            onRefresh={() => {}}
             onApprove={async () => {}}
             onRemove={async () => {}}
             onRolesChanged={async () => {}}
@@ -114,8 +114,8 @@ describe("accessibility: live regions", () => {
 });
 
 describe("MembersPanel actions", () => {
-  it("delegates member sync and error dismissal", async () => {
-    const onSync = vi.fn();
+  it("delegates refreshing and error dismissal", async () => {
+    const onRefresh = vi.fn();
     const onErrorDismiss = vi.fn();
     act(() => {
       root.render(
@@ -125,7 +125,7 @@ describe("MembersPanel actions", () => {
             requests={[]}
             loading={false}
             error={displayError("internal")}
-            onSync={onSync}
+            onRefresh={onRefresh}
             onApprove={async () => {}}
             onRemove={async () => {}}
             onRolesChanged={async () => {}}
@@ -134,8 +134,8 @@ describe("MembersPanel actions", () => {
         </>,
       );
     });
-    act(() => queryButton("Sync")?.click());
-    expect(onSync).toHaveBeenCalledTimes(1);
+    act(() => queryButton("Refresh")?.click());
+    expect(onRefresh).toHaveBeenCalledTimes(1);
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click());
     expect(onErrorDismiss).toHaveBeenCalledTimes(1);
   });
@@ -160,7 +160,7 @@ describe("MembersPanel approval", () => {
             requests={[request]}
             loading={false}
             error={null}
-            onSync={() => {}}
+            onRefresh={() => {}}
             onApprove={async () => {}}
             onRemove={async () => {}}
             onRolesChanged={async () => {}}
@@ -215,6 +215,49 @@ describe("MembersPanel approval", () => {
     });
     expect(onApprove).toHaveBeenCalledWith(request.device_id, "");
     expect(openDialog()).toBeNull();
+  });
+
+  it("runs a member change again when its re-encryption stopped part way", async () => {
+    const onApprove = vi
+      .fn(async () => {})
+      .mockRejectedValueOnce(createAppError("reencrypt_incomplete"));
+    renderPanel({ onApprove });
+    act(() => queryButton("Approve")?.click());
+    const dialog = openDialog();
+    await act(async () => typeInto(pasteInput(dialog), request.fingerprint));
+    const confirm = Array.from(dialog?.querySelectorAll("button") ?? []).find(
+      (b) => b.textContent?.trim() === "Approve",
+    );
+    await act(async () => {
+      confirm?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.textContent).toContain("not re-encrypted yet");
+
+    await act(async () => queryButton("Try again")?.click());
+    await settle();
+    expect(onApprove).toHaveBeenCalledTimes(2);
+    expect(onApprove).toHaveBeenLastCalledWith(request.device_id, "");
+    expect(container.textContent).not.toContain("not re-encrypted yet");
+    expect(queryButton("Try again")).toBeFalsy();
+  });
+
+  it("offers no retry for other failures", async () => {
+    const onApprove = vi.fn(async () => {}).mockRejectedValueOnce(createAppError("unavailable"));
+    renderPanel({ onApprove });
+    act(() => queryButton("Approve")?.click());
+    const dialog = openDialog();
+    await act(async () => typeInto(pasteInput(dialog), request.fingerprint));
+    const confirm = Array.from(dialog?.querySelectorAll("button") ?? []).find(
+      (b) => b.textContent?.trim() === "Approve",
+    );
+    await act(async () => {
+      confirm?.click();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(queryButton("Try again")).toBeFalsy();
   });
 
   it("lets the admin name the member and warns about a name already in use", async () => {
@@ -335,7 +378,7 @@ describe("MembersPanel removal", () => {
             requests={[]}
             loading={false}
             error={null}
-            onSync={() => {}}
+            onRefresh={() => {}}
             onApprove={async () => {}}
             onRemove={async () => {}}
             onRolesChanged={async () => {}}
@@ -371,7 +414,7 @@ describe("MembersPanel roles", () => {
             requests={[]}
             loading={false}
             error={null}
-            onSync={() => {}}
+            onRefresh={() => {}}
             onApprove={async () => {}}
             onRemove={async () => {}}
             onRolesChanged={async () => {}}

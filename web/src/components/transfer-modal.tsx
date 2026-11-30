@@ -10,16 +10,15 @@ import { m } from "../paraglide/messages";
 
 interface TransferModalProps {
   open: boolean;
-  operation: "add" | "push" | "pull" | "sync" | "delete" | null;
+  operation: "add" | "push" | "pull" | "delete" | null;
   error?: DisplayError | null;
   onClose: () => void;
 }
 
-const DEFAULT_STEPS: Record<"add" | "push" | "pull" | "sync" | "delete", string[]> = {
+const DEFAULT_STEPS: Record<"add" | "push" | "pull" | "delete", string[]> = {
   add: ["pull_recipients", "pull_secrets", "encrypt", "push"],
   push: ["pull_secrets", "encrypt", "push"],
   pull: ["pull_secrets", "decrypt", "write"],
-  sync: ["pull_secrets", "pull_recipients", "reencrypt", "push"],
   delete: ["pull_recipients", "pull_secrets", "encrypt", "push"],
 };
 
@@ -105,9 +104,7 @@ export function TransferModal({ open, operation, error, onClose }: TransferModal
       ? m.transfer_pushTitle()
       : operation === "pull"
       ? m.transfer_pullTitle()
-      : operation === "delete"
-      ? m.transfer_deleteTitle()
-      : m.transfer_syncTitle();
+      : m.transfer_deleteTitle();
 
   const stepTranslated = stepType && stepType in stepLabels ? stepLabels[stepType]() : "";
 
