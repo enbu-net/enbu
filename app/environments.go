@@ -36,6 +36,7 @@ type EnvCatalog struct {
 // ListEnvironments lists the environments storage holds. Only members can
 // read them: each environment names itself inside its encrypted revisions.
 func (a *App) ListEnvironments(ctx context.Context) (envs []EnvInfo, err error) {
+	defer apperr.NormalizeInto(&err)
 	c, err := a.EnvironmentCatalog(ctx)
 	return c.Environments, err
 }
