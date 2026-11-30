@@ -177,7 +177,7 @@ func TestPurgeThatStopsAfterTheTombstoneNamesTheIncarnation(t *testing.T) {
 	if p.Code != apperr.CodePurgeIncomplete || p.Params["incarnation"] != incarnation || p.Params["name"] != "dev" {
 		t.Fatalf("payload: %#v", p)
 	}
-	if deleted.Incarnation != incarnation {
+	if deleted.Purged != 0 {
 		t.Fatalf("deletion: %+v", deleted)
 	}
 	alice.Storage = real

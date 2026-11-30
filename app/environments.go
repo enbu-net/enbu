@@ -171,11 +171,13 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 		return deletion, err
 	}
 	resource := s.resource(name)
-	deletion.Incarnation = s.cfg.Environments[name].Incarnation
+	incarnation := s.cfg.Environments[name].Incarnation
 	if purge {
-		deletion.Purged, err = a.purge(ctx, s, resource, name, deletion.Incarnation)
+		// A purge that stops half-way names the incarnation in its error.
+		deletion.Purged, err = a.purge(ctx, s, resource, name, incarnation)
 		return deletion, err
 	}
+	deletion.Incarnation = incarnation
 	return deletion, a.changeResource(ctx, s, a.openSession, resource, "remove", nil, nil, nil, func(secrets map[string]string) error {
 		secrets[metaName] = name
 		secrets[metaDeleted] = "1"
