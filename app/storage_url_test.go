@@ -43,11 +43,23 @@ func TestParseStorageURLRefusesWhatItDoesNotKnow(t *testing.T) {
 		"s3://bucket/team?plain_http=true",
 		"oci://registry.example/team?region=x",
 		"oci://ghcr.io/team/app?plain_http=true",
+		"oci://GHCR.io/team/app?plain_http=true",
 		"oci://registry.example/team#fragment",
 		"local:///tmp/store?x=1",
 	} {
 		if _, err := parseStorageURL(raw); !apperr.Is(err, apperr.CodeInvalidArgument) {
 			t.Errorf("parseStorageURL(%q) error = %v, want invalid_argument", raw, err)
 		}
+	}
+}
+
+// Host names are case-insensitive, so GHCR.io must get ghcr.io's handling.
+func TestParseStorageURLLowercasesTheHost(t *testing.T) {
+	loc, err := parseStorageURL("oci://GHCR.io/Team/App")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loc.Host != "ghcr.io" || loc.Path != "/Team/App" {
+		t.Fatalf("location = %+v", loc)
 	}
 }
