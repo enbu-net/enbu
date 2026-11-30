@@ -134,7 +134,8 @@ func TestJSONUserInputErrorsAreInvalidArguments(t *testing.T) {
 		{"switch", "--delete", "--json"},
 		{"switch", "--move", "old", "--json"},
 		{"pull", "--stdout", "--json"},
-		{"import", "--json"},
+		{"add", "--json"},
+		{"rm", "--json"},
 		{"auth", "login", "--device", "--json"},
 	}
 

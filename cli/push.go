@@ -1,0 +1,105 @@
+package cli
+
+import (
+	"slices"
+
+	"github.com/enbu-net/enbu/app"
+	"github.com/spf13/cobra"
+)
+
+func newPushCommand(a *app.App) *cobra.Command {
+	var envName string
+	var force, yes bool
+
+	cmd := &cobra.Command{
+		Use:   "push [PATH...]",
+		Short: "Send the files you changed here to the environment",
+		Long: `Sends the environment's files that you changed in this folder (or only the
+PATHs given) after showing the list and asking. Someone else's change to the
+same file since your last pull is merged with yours, line by line, and by
+variable for a .env; the merged file is saved here too. A change that does not
+merge sends nothing: keep yours with --force, or take theirs with
+'enbu pull --replace'.
+
+Without a terminal, pass --yes to send without asking.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			paths, err := folderPaths(a, args)
+			if err != nil {
+				return err
+			}
+			if !yes {
+				list, err := pushList(cmd, a, envName, paths)
+				if err != nil {
+					return err
+				}
+				if len(list) == 0 {
+					return printPush(cmd, a, envName, &app.PushResult{})
+				}
+				if !interactive(cmd) {
+					return invalidArgument("push asks before sending files; pass --yes to send them without a terminal", nil)
+				}
+				cmd.PrintErrln("These files will be sent to the environment:")
+				for _, p := range list {
+					cmd.PrintErrf("  %s\n", p)
+				}
+				ok, err := confirm(cmd, "Send them?")
+				if err != nil || !ok {
+					return err
+				}
+				paths = list
+			}
+			result, err := a.PushFiles(cmd.Context(), envName, app.PushOptions{Paths: paths, Force: force})
+			if err != nil {
+				return err
+			}
+			return printPush(cmd, a, envName, result)
+		},
+	}
+
+	cmd.Flags().StringVarP(&envName, "env", "e", "", "Environment to use (overrides current)")
+	cmd.Flags().BoolVar(&force, "force", false, "Send your version even where someone else changed the file in a way that does not merge")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Send without showing the list and asking")
+	return cmd
+}
+
+// pushList is what a push of paths sends: the paths given, or the files
+// changed here.
+func pushList(cmd *cobra.Command, a *app.App, envName string, paths []string) ([]string, error) {
+	if len(paths) > 0 {
+		return paths, nil
+	}
+	status, err := a.FileStatus(cmd.Context(), envName)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range status.Files {
+		if f.State == app.FileChanged || f.State == app.FileDiverged {
+			out = append(out, f.Path)
+		}
+	}
+	return out, nil
+}
+
+func printPush(cmd *cobra.Command, a *app.App, envName string, result *app.PushResult) error {
+	if jsonEnabled(cmd) {
+		return writeJSON(cmd, map[string]any{
+			"action":      "push",
+			"environment": resolvedEnvironmentName(cmd, a, envName),
+			"pushed":      nonNil(result.Pushed),
+			"merged":      nonNil(result.Merged),
+			"unmerged":    nonNil(result.Unmerged),
+		})
+	}
+	for _, m := range result.Messages() {
+		cmd.PrintErrln(m)
+	}
+	return nil
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return slices.Clone(s)
+}

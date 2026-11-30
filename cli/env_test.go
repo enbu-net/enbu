@@ -35,16 +35,10 @@ func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 		}
 	}
 
-	devCmd := NewWithApp("test", a)
-	devCmd.SetArgs([]string{"add", "--env", "dev", "API_KEY", "dev-secret"})
-	if err := devCmd.Execute(); err != nil {
-		t.Fatalf("add dev: %v", err)
-	}
-
-	prodCmd := NewWithApp("test", a)
-	prodCmd.SetArgs([]string{"add", "--env", "prod", "API_KEY", "prod-secret"})
-	if err := prodCmd.Execute(); err != nil {
-		t.Fatalf("add prod: %v", err)
+	for env, value := range map[string]string{"dev": "dev-secret", "prod": "prod-secret"} {
+		if err := a.AddSecret(context.Background(), env, "API_KEY", value); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	devOut := captureCommandStdout(t, func() {
@@ -70,7 +64,7 @@ func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 	}
 
 	fileCmd := NewWithApp("test", a)
-	fileCmd.SetArgs([]string{"pull", "--env", "dev"})
+	fileCmd.SetArgs([]string{"pull", "--env", "dev", "--yes"})
 	if err := fileCmd.Execute(); err != nil {
 		t.Fatalf("pull dev file: %v", err)
 	}

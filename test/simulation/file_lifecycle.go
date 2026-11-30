@@ -13,112 +13,96 @@ import (
 )
 
 // fileLifecycle verifies the data written to disk, not merely a successful
-// return. A local-only variable must never accidentally enter shared storage.
+// return. A change made here is never overwritten by a pull, and reaches the
+// environment only through a push, merged with what others changed meanwhile.
 func (w *World) fileLifecycle(ctx context.Context) error {
 	a, b := w.Devices[0].App, w.Devices[1].App
 	path := filepath.Join(a.RepositoryDir, ".env")
-	if err := os.WriteFile(path, []byte("BASE=old\nLOCAL_ONLY=mine\n"), 0600); err != nil {
-		return err
-	}
-	if err := b.AddSecret(ctx, "default", "TOKEN", "revoked"); err != nil {
-		return err
-	}
 	if _, err := a.PullSecretsToFileWith(ctx, "default", false); err != nil {
 		return err
 	}
-	if err := b.DeleteSecret(ctx, "default", "TOKEN"); err != nil {
+	if err := w.checkOutput("first-pull", path, map[string]string{"BASE": "original"}); err != nil {
 		return err
 	}
-	want := map[string]string{"BASE": "original", "LOCAL_ONLY": "mine"}
+	// A change here survives a pull of someone else's change.
+	if err := os.WriteFile(path, []byte("BASE=original\nLOCAL=mine\n"), 0600); err != nil {
+		return err
+	}
+	if err := b.AddSecret(ctx, "default", "TOKEN", "shared"); err != nil {
+		return err
+	}
 	written, err := a.PullSecretsToFileWith(ctx, "default", false)
 	if err != nil {
 		return err
 	}
-	if err := checkWritten(written, []string{"LOCAL_ONLY"}, []string{"TOKEN"}); err != nil {
+	if err := checkWritten(written, nil, []string{".env"}); err != nil {
 		return err
 	}
-	if err := w.checkOutput("marked-delete", path, want); err != nil {
+	if err := w.checkOutput("pull-keeps-change", path, map[string]string{"BASE": "original", "LOCAL": "mine"}); err != nil {
 		return err
 	}
-	// Old files without a marker need history to distinguish deleted secrets
-	// from variables that were never shared. A deleted name stays enbu-owned
-	// even when somebody has replaced its value by hand.
-	if err := os.WriteFile(path, []byte("BASE=old\nTOKEN=handwritten\nLOCAL_ONLY=mine\n"), 0600); err != nil {
+	// A push merges both changes, here and in the environment.
+	pushed, err := a.PushFiles(ctx, "default", app.PushOptions{})
+	if err != nil {
 		return err
 	}
+	if !reflect.DeepEqual(pushed.Merged, []string{".env"}) {
+		return fmt.Errorf("push summary: %+v", pushed)
+	}
+	merged := map[string]string{"BASE": "original", "LOCAL": "mine", "TOKEN": "shared"}
+	if err := w.checkOutput("push-merges", path, merged); err != nil {
+		return err
+	}
+	w.Model["default"] = merged
+	// Without a change here, a pull follows the environment.
+	if err := b.DeleteSecret(ctx, "default", "TOKEN"); err != nil {
+		return err
+	}
+	delete(merged, "TOKEN")
 	written, err = a.PullSecretsToFileWith(ctx, "default", false)
 	if err != nil {
 		return err
 	}
-	if err := checkWritten(written, []string{"LOCAL_ONLY"}, []string{"TOKEN"}); err != nil {
+	if err := checkWritten(written, []string{".env"}, nil); err != nil {
 		return err
 	}
-	if err := w.checkOutput("unmarked-delete", path, want); err != nil {
+	if err := w.checkOutput("pull-follows", path, merged); err != nil {
 		return err
 	}
-	if _, err := a.PullSecretsToFileWith(ctx, "default", false); err != nil {
+	// --replace takes the environment's file over a change here.
+	if err := os.WriteFile(path, []byte("BASE=handwritten\n"), 0600); err != nil {
 		return err
 	}
-	if err := w.checkOutput("repeat", path, want); err != nil {
+	if _, err := a.PullSecretsToFileWith(ctx, "default", true); err != nil {
+		return err
+	}
+	if err := w.checkOutput("replace", path, merged); err != nil {
 		return err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	if strings.Count(string(data), "LOCAL_ONLY=") != 1 || strings.Count(string(data), "# Local variables below") != 1 {
-		return fmt.Errorf("repeat pull duplicated local variables or marker")
-	}
-	written, err = a.PullSecretsToFileWith(ctx, "default", true)
-	if err != nil {
-		return err
-	}
-	if err := checkWritten(written, nil, nil); err != nil {
-		return err
-	}
-	if err := w.checkOutput("replace", path, map[string]string{"BASE": "original"}); err != nil {
-		return err
-	}
-	// A rejoining device cannot classify names held only by revisions that were
-	// encrypted while it was absent. Keep those names instead of deleting them.
-	if err := a.RemoveMember(ctx, w.Devices[1].ID); err != nil {
-		return err
-	}
-	if err := a.AddSecret(ctx, "default", "HIDDEN", "old-secret"); err != nil {
-		return err
-	}
-	if err := a.DeleteSecret(ctx, "default", "HIDDEN"); err != nil {
-		return err
-	}
-	if _, err := b.InitializeRepository(ctx, app.InitOptions{}); err != nil {
-		return err
-	}
-	if err := a.ApproveMember(ctx, w.Devices[1].ID, ""); err != nil {
-		return err
-	}
-	path = filepath.Join(b.RepositoryDir, ".env")
-	if err := os.WriteFile(path, []byte("BASE=old\nHIDDEN=personal\nLOCAL_ONLY=mine\n"), 0600); err != nil {
-		return err
-	}
-	written, err = b.PullSecretsToFileWith(ctx, "default", false)
-	if err != nil {
-		return err
-	}
-	if err := checkWritten(written, []string{"HIDDEN", "LOCAL_ONLY"}, nil); err != nil {
-		return err
-	}
-	if err := w.checkOutput("unreadable-history", path, map[string]string{"BASE": "original", "HIDDEN": "personal", "LOCAL_ONLY": "mine"}); err != nil {
-		return err
+	if strings.Contains(string(data), "handwritten") {
+		return fmt.Errorf("replace kept the change here")
 	}
 	return w.Check(ctx, "default")
 }
 
-func checkWritten(got *app.WrittenFile, kept, removed []string) error {
-	if got.Count != 1 || !reflect.DeepEqual(got.Kept, kept) || !reflect.DeepEqual(got.Removed, removed) {
-		return fmt.Errorf("file summary: got %+v want kept %v removed %v", got, kept, removed)
+func checkWritten(got *app.WrittenFile, written, blocked []string) error {
+	if !reflect.DeepEqual(nonEmpty(got.Files.Written), written) || !reflect.DeepEqual(nonEmpty(got.Files.Blocked), blocked) {
+		return fmt.Errorf("file summary: got %+v want written %v blocked %v", got.Files, written, blocked)
 	}
 	return nil
 }
+
+func nonEmpty(s []string) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	return s
+}
+
 func (w *World) checkOutput(label, path string, want map[string]string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {

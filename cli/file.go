@@ -2,8 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,51 +10,31 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// readEnvironmentFile reads the file at local for add --file, at most one byte
-// more than an environment holds so the app refuses it with file_too_large.
-func readEnvironmentFile(local string) ([]byte, error) {
-	f, err := os.Open(local)
-	if err != nil {
-		return nil, invalidArgument(fmt.Sprintf("reading %s", local), err)
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, invalidArgument(fmt.Sprintf("reading %s", local), err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, invalidArgument(fmt.Sprintf("%s is not a regular file", local), nil)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, app.MaxFileBytes+1))
-	if err != nil {
-		return nil, invalidArgument(fmt.Sprintf("reading %s", local), err)
-	}
-	return data, nil
-}
-
-// environmentFilePath is where a pull writes the file added from local: its
-// path inside the workspace's folder, unless as names one.
-func environmentFilePath(a *app.App, local, as string) (string, error) {
-	if as != "" {
-		return filepath.ToSlash(as), nil
-	}
+// folderPaths turns paths given on the command line, relative to the current
+// folder, into environment paths: slash-separated and relative to the
+// workspace folder, which they must be inside.
+func folderPaths(a *app.App, args []string) ([]string, error) {
 	folder := a.RepositoryDir
 	if folder == "" {
 		folder = "."
 	}
 	root, err := filepath.Abs(folder)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	abs, err := filepath.Abs(local)
-	if err != nil {
-		return "", err
+	out := make([]string, 0, len(args))
+	for _, local := range args {
+		abs, err := filepath.Abs(local)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(root, abs)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			return nil, invalidArgument(fmt.Sprintf("%s is outside the workspace folder %s", local, root), nil)
+		}
+		out = append(out, filepath.ToSlash(rel))
 	}
-	rel, err := filepath.Rel(root, abs)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", invalidArgument(fmt.Sprintf("%s is outside the workspace folder; pass --as to choose where a pull saves it", local), nil)
-	}
-	return filepath.ToSlash(rel), nil
+	return out, nil
 }
 
 // confirmPendingFiles asks on a terminal whether a pull may save files at

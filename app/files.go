@@ -39,6 +39,10 @@ const (
 	maxFileSegmentBytes = 255
 )
 
+// FileKeyPrefix starts the key of a file in an environment's content, as a
+// conflict names it.
+const FileKeyPrefix = filePrefix
+
 func isFileKey(key string) bool { return strings.HasPrefix(key, filePrefix) }
 
 func fileKey(path string) string { return filePrefix + path }

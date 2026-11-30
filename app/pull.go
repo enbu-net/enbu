@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"strings"
 
@@ -18,6 +19,15 @@ type PulledSecrets struct {
 	workspace, resource string
 	files               map[string][]byte
 	heads               []digest.Digest // the revisions that hold files
+}
+
+// Variables are the variables of the environment's .env file at path.
+func (p *PulledSecrets) Variables(path string) (map[string]string, error) {
+	data, ok := p.files[path]
+	if !ok {
+		return nil, apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", path), apperr.Params{"path": path})
+	}
+	return variablesOf(map[string]string{fileKey(path): base64.StdEncoding.EncodeToString(data)}, path)
 }
 
 func (a *App) PullSecretsData(ctx context.Context, env string) (result *PulledSecrets, err error) {
