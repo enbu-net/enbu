@@ -26,7 +26,9 @@ func printIdentity(cmd *cobra.Command, info identity.PublicInfo, warning string)
 func newIdentityCommand(version string, a *app.App) *cobra.Command {
 	cmd := &cobra.Command{Use: "identity", Short: "Manage this repository's local Identity"}
 	cmd.AddCommand(newIdentityBridgeCommand(version, a))
-	cmd.AddCommand(&cobra.Command{Use: "create", Short: "Create or reuse a local Identity without registration", Args: appArgs(cobra.NoArgs),
+	// init creates the identity; create stays as a hidden way to exercise the
+	// identity backends without storage (test/identitye2e).
+	cmd.AddCommand(&cobra.Command{Use: "create", Short: "Create or reuse a local Identity without registration", Args: appArgs(cobra.NoArgs), Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			info, warning, err := a.CreateIdentity()
 			if err != nil {

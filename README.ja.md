@@ -250,7 +250,6 @@ TPMがないLinuxでは、ロックが解除されたSecret Serviceが必要で�
 
 ```bash
 enbu doctor                   # 認証不要・永続鍵を作らず検査
-enbu identity create          # 現在のリポジトリ用Identityを作成・再利用
 enbu identity show            # backend、algorithm、recipient、deviceを表示
 export ENBU_IDENTITY_BACKEND=auto  # 既定。hardware利用不可ならkeyring
 # hardware: ハードウェア必須 / keyring: OS keyringのソフトウェア鍵
