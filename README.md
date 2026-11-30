@@ -22,7 +22,7 @@ Development requires sensitive information like API keys and database passwords,
 
 - **Pluggable storage** — OCI registries or S3-compatible object storage
 - **E2E encrypted** — Only each member's local private key can decrypt
-- **Simple CLI** — After setup, just `enbu add` and `enbu pull`
+- **Simple CLI** — After setup, edit your files and run `enbu push` and `enbu pull`
 
 See [ROADMAP.md](ROADMAP.md) for planned features.
 
@@ -107,77 +107,47 @@ To add a member, an admin runs `enbu member invite` (or chooses Invite on the de
 The UUID binds local Identity and environment-switch state to the workspace, so
 moving its folder or changing its storage URL does not select a new Identity.
 
-### 3. Add or edit secrets
+### 3. Share files
+
+An environment is a set of files: the `.env` and anything else the team needs,
+such as certificates, keys and config files (up to 64 KiB each, 1 MiB in all).
+Every file works the same way.
 
 ```bash
-enbu add DATABASE_URL "postgres://..."
-enbu add API_KEY "sk-..."
-enbu edit API_KEY "sk-new..."
-
-# Environment-specific secrets
-enbu add --env dev DATABASE_URL "postgres://dev/..."
-enbu add --env prod DATABASE_URL "postgres://prod/..."
+enbu add .env certs/server.pem   # start sharing these files
+# ...edit .env or the certificate as you normally would...
+enbu status                      # which files changed here or in the environment
+enbu push                        # send what you changed (shows the list first)
+enbu rm certs/server.pem         # stop sharing it; your copy stays
 ```
 
-`add` creates a new secret and fails if the key already exists. Use `edit` to update an existing secret.
+Each environment has its own files: `enbu add --env prod .env.prod`, and the
+environment's own `.env` is `.env` for `default` and `.env.NAME` otherwise.
 
-Leave out the value to keep it off the command line and out of shell history:
-`enbu add API_KEY` asks for it with a hidden prompt, reads it from stdin when
-piped, or takes it from `--value-file PATH` (`-` for stdin). Multi-line values
-such as certificates work this way.
+When someone else changed the same file since your last pull, `push` merges the
+two: a `.env` merges by variable, any other text file by line. A change that
+does not merge sends nothing and names the file; pull, or run `enbu push --force`
+to send your version anyway.
 
-To bring an existing `.env` into enbu at once:
+### 4. Pull
 
 ```bash
-enbu import .env       # reads ./.env into the current environment
-enbu import app.env    # any dotenv file, "-" for stdin
+enbu pull            # save the environment's files in this folder
+enbu pull --env dev  # another environment
 ```
 
-Variables that already exist with the same value are left alone; one with a
-different value stops the import unless you pass `--overwrite`.
+A pull saves each file at its place in the folder, readable only by you, and
+adds it to `.gitignore`. The first time a computer sees a path, enbu asks before
+saving there (`enbu pull --yes` agrees without asking), so nobody in the team can
+quietly place files on your computer. It never writes into `.git`, editor
+settings such as `.vscode`, `.envrc` or other places that make tools run
+commands, and never replaces a file you changed here or one it did not write
+without `--replace`: push your change first. A file the environment no longer has
+is removed, unless you changed it.
 
-### 4. Delete secrets
-
-```bash
-enbu delete API_KEY
-```
-
-### 5. Pull secrets
-
-```bash
-enbu pull  # Writes to .env file
-enbu pull --env dev  # Writes to the configured output for dev
-```
-
-Each pull writes the secrets, then a marker line. Variables below the marker
-(a local `DEBUG=1`, say) that enbu does not store are kept there and listed on
-stderr, so a pull never throws them away silently. Variables above the marker
-belong to enbu: one deleted from the environment leaves the file on the next pull
-and is listed as removed. In a file without the marker (written by an older enbu,
-or by hand), a variable the environment's history once held is treated as a
-deleted secret and removed; the others are kept. Kept variables are rewritten in
-sorted order without their comments. `enbu pull --replace` overwrites the file
-completely. A file that is not valid dotenv is not overwritten without `--replace`;
-the desktop app asks before overwriting it.
-
-#### Files
-
-An environment can also hold files such as certificates, keys and config files
-(up to 64 KiB each, 1 MiB in all):
-
-```bash
-enbu add --file certs/server.pem               # kept at the same place in the folder
-enbu add --file ~/key.pem --as keys/app.pem    # a file from elsewhere, saved at keys/app.pem
-enbu delete --file certs/server.pem
-```
-
-A pull saves the files next to `.env`, readable only by you. The first time a
-computer sees a path, enbu asks before saving there (`enbu pull --yes` agrees
-without asking), so nobody in the team can quietly place files on your computer.
-It never writes into `.git`, editor settings such as `.vscode`, `.envrc` or other
-places that make tools run commands, and never replaces a file it did not write
-without `--replace`. Saved files are added to `.gitignore`. Two people changing
-the same file at once is a conflict to settle with `enbu resolve`, like a variable.
+`enbu pull --stdout` prints the environment's `.env` instead of saving anything.
+Two pushes that raced and changed one variable differently are a conflict to
+settle with `enbu resolve`.
 
 To use the secrets without writing them to disk at all, run the command through enbu:
 
@@ -193,7 +163,7 @@ When the command's output is not a terminal, as in CI or a log file, secret valu
 this off. Only the value as stored (and each line of a multi-line value) is matched;
 a value the command transforms, such as base64- or URL-encoded, is printed as is.
 
-### 6. Add a team member
+### 5. Add a team member
 
 Being able to write to storage does not make anyone a member. A new member runs `enbu init`
 inside the repository (with the shared `enbu.toml`), which leaves a join request and prints the
@@ -248,16 +218,18 @@ control_genesis = "sha256:…"   # written by the first init; never edit it
 url = "oci://ghcr.io/your-org/your-repo-enbu"
 ```
 
-Use `-e`/`--env` with `add`, `edit`, `delete`, `import`, `run`, `pull`, and `sync` to override the current environment. Recipients are shared across all environments — Without `-e`, enbu uses the environment set by `switch`.
+Use `-e`/`--env` with `add`, `push`, `rm`, `status`, `run`, `pull`, and `sync` to override the current environment. Recipients are shared across all environments — Without `-e`, enbu uses the environment set by `switch`.
 
 ### Concurrent edits and history
 
-Two people saving at the same time both keep their change. If they changed the same secret
-differently, reading stops until someone chooses; nothing is picked for you:
+Two people pushing at the same time both keep their change. If they changed the same
+variable, or the same lines of a file, differently, reading stops until someone chooses;
+nothing is picked for you:
 
 ```bash
-enbu resolve                               # list the conflicting values and an ID
+enbu resolve                               # list the conflicting versions and an ID
 enbu resolve --seen ID API_KEY=sk-new      # use a value (or --pick KEY=N, --delete KEY)
+enbu resolve --seen ID --pick file:certs/server.pem=2   # a file takes one of its versions
 ```
 
 The desktop app shows the same choice on its Secrets screen.
@@ -486,12 +458,12 @@ checkpoint, a malicious admin, and stolen admin keys. A removed member who can s
 storage can publish a revision that claims the control they knew; reads and history set it aside,
 but a device that has not yet seen the removal still accepts it.
 
-1. `enbu add` — Creates a new secret, encrypts for the verified members, signs a new revision, and publishes it
-2. `enbu edit` — Updates an existing secret and publishes a new revision
-3. `enbu delete` — Removes a secret and publishes a new revision
-4. `enbu pull` — Merges the current revisions, decrypts with your private key, writes to `.env`
+1. `enbu add PATH` — Starts sharing a file: encrypts the environment for the verified members, signs a new revision, and publishes it
+2. `enbu push` — Sends the files changed here, merged 3-way with changes others made since your last pull, as a new revision
+3. `enbu rm PATH` — Stops sharing a file and publishes a new revision
+4. `enbu pull` — Merges the current revisions, decrypts with your private key, saves the files
 5. `enbu sync` — Re-encrypts and re-signs for the current member list
-6. `enbu resolve` — Chooses between a secret that two people changed at the same time
+6. `enbu resolve` — Chooses between versions of a variable or a file that two people changed at the same time
 
 ### GitHub authentication & initialization flow
 
@@ -520,7 +492,7 @@ sequenceDiagram
     CLI-->>User: ✓ Initialized
 ```
 
-### Secret Addition Flow
+### Push Flow
 
 ```mermaid
 sequenceDiagram
@@ -528,14 +500,16 @@ sequenceDiagram
     participant CLI as enbu CLI
     participant GHCR as Storage
 
-    User->>CLI: enbu add KEY VALUE
+    User->>CLI: enbu push
     CLI->>GHCR: Fetch the Control DAG and verify the signed chain
     GHCR-->>CLI: Verified members
+    CLI->>GHCR: Fetch the current revisions
+    CLI->>CLI: Merge each changed file with the environment's
     CLI->>CLI: Encrypt with age for the members' recipients
     CLI->>CLI: Sign the state with the signing key
     CLI->>GHCR: Publish a new revision beside the current ones
     GHCR-->>CLI: Done
-    CLI-->>User: ✓ Secret added
+    CLI-->>User: ✓ Files sent
 ```
 
 ### Member Addition Flow
