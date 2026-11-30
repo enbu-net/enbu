@@ -100,7 +100,7 @@ S3 互換サービスでは URL に `&endpoint=https://s3.example.com&path_style
 - 最初の端末はWorkspace Controlを作成して管理者になり、信頼の起点となるdigestを `enbu.toml` の `control_genesis` に保存（genesisの公開後に止まったら、もう一度実行すると自分の署名鍵が署名したgenesisを見つけて続けます）
 - workspace UUID と storage の設定を `enbu.toml` に保存し、`.gitignore` を更新
 
-メンバーを加えるには、管理者が `enbu member invite`（デスクトップアプリではメンバー画面の「招待する」）で招待コードを出し、チャットで送ります。メンバーは好きなフォルダで `enbu init --invite CODE` を実行するか、デスクトップアプリにコードを貼り付けます。するとそのフォルダに `enbu.toml` ができ（上の階層のフォルダにすでに `enbu.toml` があれば、そちらを使います）、フィンガープリントが表示されるので、それを管理者に送り返します。管理者はそのフィンガープリントと一致することを確かめて `enbu member approve` で承認します。git は不要です。`enbu.toml` をコミットして共有することもでき、その場合メンバーは `--invite` なしで `enbu init` を実行します。
+メンバーを加えるには、管理者が `enbu member invite`（デスクトップアプリではメンバー画面の「招待する」）で招待コードを出し、チャットで送ります。メンバーは好きなフォルダで `enbu join CODE` を実行するか、デスクトップアプリにコードを貼り付けます。するとそのフォルダに `enbu.toml` ができ（上の階層のフォルダにすでに `enbu.toml` があれば、そちらを使います）、GHCR のワークスペースなら GitHub へのサインインもその場で進み、フィンガープリントが表示されるので、それを管理者に送り返します。管理者はそのフィンガープリントと一致することを確かめて `enbu member approve` で承認します。`enbu join` は承認されるまで待つので、そのあと `enbu pull` を実行します。git は不要です。`enbu.toml` をコミットして共有することもでき、その場合メンバーはコードなしで `enbu join` を実行します。
 UUID がローカルの Identity と環境の切り替え状態をワークスペースに結び付けるので、フォルダを移動したり storage URL を変えたりしても別の Identity にはなりません。
 
 ### 3. シークレットの追加・編集

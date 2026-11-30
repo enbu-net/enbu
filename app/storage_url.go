@@ -87,3 +87,11 @@ func flagOption(query url.Values, key string) (bool, error) {
 	}
 	return false, invalidStorage("storage URL option " + key + " can only be true")
 }
+
+// UsesGitHubLogin reports whether the storage URL is on ghcr.io, which enbu
+// reaches with its GitHub login. A URL that does not parse reports false; the
+// operation that opens the storage reports why.
+func UsesGitHubLogin(storageURL string) bool {
+	loc, err := parseStorageURL(storageURL)
+	return err == nil && loc.Scheme == "oci" && loc.Host == "ghcr.io"
+}
