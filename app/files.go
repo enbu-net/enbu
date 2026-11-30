@@ -307,7 +307,7 @@ func (a *App) addFile(ctx context.Context, env string, expected *EnvironmentTarg
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
 	encoded := base64.StdEncoding.EncodeToString(data)
-	err = a.changeResource(ctx, s, reopen, resource, "add", nil, nil, nil, func(secrets map[string]string) error {
+	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, "add", nil, nil, nil, func(secrets map[string]string) error {
 		if current, ok := secrets[fileKey(path)]; ok && current == encoded {
 			return errNoChange
 		}
@@ -317,7 +317,7 @@ func (a *App) addFile(ctx context.Context, env string, expected *EnvironmentTarg
 	if err != nil {
 		return err
 	}
-	a.adoptLocalFile(ctx, workspace, resource, path, data)
+	a.adoptLocalFile(ctx, workspace, resource, path, data, heads)
 	return nil
 }
 

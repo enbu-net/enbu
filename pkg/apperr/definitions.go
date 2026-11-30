@@ -45,5 +45,6 @@ var definitions = map[Code]definition{
 	CodeFilePathInvalid:        {message: "enbu cannot keep a file at {path}. Use a relative path inside this folder with ordinary names, outside .git, editor settings and enbu's own files.", params: []string{"path"}},
 	CodeFileTooLarge:           {message: "{path} is too large: an environment holds files of up to {limit} each, and {total} in all.", params: []string{"path", "limit", "total"}},
 	CodeFileMissing:            {message: "File \"{path}\" is not in this environment.", params: []string{"path"}},
+	CodeFileConflict:           {message: "{paths} changed here and in the environment in ways enbu cannot merge. Nothing was sent. Keep your version with push --force, or take the environment's with pull --replace.", params: []string{"paths"}},
 	CodeOutputUnreadable:       {message: "{file} is not a dotenv file enbu can read. Pull again and overwrite it to replace its content.", params: []string{"file"}},
 }

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/opencontainers/go-digest"
 )
 
 type PulledSecrets struct {
@@ -17,6 +17,7 @@ type PulledSecrets struct {
 
 	workspace, resource string
 	files               map[string][]byte
+	heads               []digest.Digest // the revisions that hold files
 }
 
 func (a *App) PullSecretsData(ctx context.Context, env string) (result *PulledSecrets, err error) {
@@ -25,7 +26,7 @@ func (a *App) PullSecretsData(ctx context.Context, env string) (result *PulledSe
 	return a.pullSecretsData(ctx, env, true)
 }
 
-// PullSecrets renders the variables of env as a .env file.
+// PullSecrets returns env's .env file as the environment holds it.
 func (a *App) PullSecrets(ctx context.Context, env string) (data []byte, output string, count int, err error) {
 	defer apperr.NormalizeInto(&err)
 
@@ -33,11 +34,7 @@ func (a *App) PullSecrets(ctx context.Context, env string) (data []byte, output 
 	if err != nil {
 		return nil, "", 0, err
 	}
-	data, err = dotenv.Format(result.Secrets)
-	if err != nil {
-		return nil, "", 0, err
-	}
-	return data, result.Output, len(result.Secrets), nil
+	return result.files[result.Output], result.Output, len(result.Secrets), nil
 }
 
 func (a *App) pullSecretsData(ctx context.Context, env string, emitDone bool) (*PulledSecrets, error) {
@@ -68,7 +65,7 @@ func (a *App) pullSecretsData(ctx context.Context, env string, emitDone bool) (*
 	}
 	return &PulledSecrets{
 		Environment: resolved.Name, Output: resolved.Output, Secrets: secrets, Files: fileInfos(files),
-		workspace: s.workspace, resource: s.resource(resolved.Name), files: files,
+		workspace: s.workspace, resource: s.resource(resolved.Name), files: files, heads: read.parents(),
 	}, nil
 }
 
@@ -132,7 +129,7 @@ func (a *App) pullToFolder(ctx context.Context, env string, opts PullOptions) (*
 		return nil, err
 	}
 	a.emitStepProgress("pull", "write", "start")
-	files, err := a.writeFiles(ctx, result.workspace, result.resource, result.files, opts)
+	files, err := a.writeFiles(ctx, result.workspace, result.resource, result.files, result.heads, opts)
 	if err != nil {
 		return nil, err
 	}

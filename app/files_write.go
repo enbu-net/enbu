@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/opencontainers/go-digest"
 )
 
 // FilesWritten is what a pull did with an environment's files.
@@ -46,20 +47,28 @@ type PullOptions struct {
 }
 
 // localFiles returns the files this device wrote for resource, by path.
-func localFiles(local *config.LocalConfig, resource string) map[string]string {
+func localFiles(local *config.LocalConfig, resource string) map[string]config.FileRecord {
 	if local.Files == nil {
-		local.Files = map[string]map[string]string{}
+		local.Files = map[string]map[string]config.FileRecord{}
 	}
 	if local.Files[resource] == nil {
-		local.Files[resource] = map[string]string{}
+		local.Files[resource] = map[string]config.FileRecord{}
 	}
 	return local.Files[resource]
+}
+
+func digestStrings(ds []digest.Digest) []string {
+	out := make([]string, len(ds))
+	for i, d := range ds {
+		out[i] = d.String()
+	}
+	return out
 }
 
 // adoptLocalFile records path as written by enbu when the folder already
 // holds exactly data there: the person who adds a file from its place needs
 // no confirmation to pull it back. It is best effort.
-func (a *App) adoptLocalFile(ctx context.Context, workspace, resource, name string, data []byte) {
+func (a *App) adoptLocalFile(ctx context.Context, workspace, resource, name string, data []byte, base []digest.Digest) {
 	lock, err := a.lockLocalState(ctx)
 	if err != nil {
 		return
@@ -81,7 +90,7 @@ func (a *App) adoptLocalFile(ctx context.Context, workspace, resource, name stri
 	if err != nil {
 		return
 	}
-	localFiles(local, resource)[name] = fileDigest(data)
+	localFiles(local, resource)[name] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(base)}
 	_ = a.saveLocalState(workspace, local)
 }
 
@@ -98,8 +107,9 @@ func (a *App) folder() string {
 // private, non-executable file. A path is written only once this device
 // confirmed it, and a file enbu did not write is never replaced without
 // opts.Replace. Files an earlier pull wrote that are no longer in the
-// environment are removed if nobody changed them since.
-func (a *App) writeFiles(ctx context.Context, workspace, resource string, files map[string][]byte, opts PullOptions) (*FilesWritten, error) {
+// environment are removed if nobody changed them since. base are the
+// revisions that hold files.
+func (a *App) writeFiles(ctx context.Context, workspace, resource string, files map[string][]byte, base []digest.Digest, opts PullOptions) (*FilesWritten, error) {
 	out := &FilesWritten{Written: []string{}, Pending: []string{}, Blocked: []string{}, Removed: []string{}}
 	lock, err := a.lockLocalState(ctx)
 	if err != nil {
@@ -150,7 +160,7 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 			out.Pending = append(out.Pending, name)
 			continue
 		}
-		written, err := writeFile(root, name, data, prev, opts.Replace || replace[name])
+		written, err := writeFile(root, name, data, prev.Digest, opts.Replace || replace[name])
 		if errors.Is(err, errFileInTheWay) {
 			out.Blocked = append(out.Blocked, name)
 			continue
@@ -160,7 +170,7 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 			return nil, fmt.Errorf("writing %s: %w", name, err)
 		}
 		if written {
-			record[name] = fileDigest(data)
+			record[name] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(base)}
 		}
 		out.Written = append(out.Written, name)
 	}
@@ -168,7 +178,7 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 		if _, still := files[name]; still {
 			continue
 		}
-		removed, err := removeWritten(root, name, record[name])
+		removed, err := removeWritten(root, name, record[name].Digest)
 		if err != nil {
 			// Keep the record, so the next pull tries again.
 			a.emit(fmt.Sprintf("failed to remove %s: %v", name, err))

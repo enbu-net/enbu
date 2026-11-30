@@ -65,6 +65,14 @@ func (a *App) changeSecretWith(ctx context.Context, env, op string, choices map[
 // changeResource is changeSecretWith for one storage resource. It takes over s
 // and closes it.
 func (a *App) changeResource(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource, op string, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) error {
+	_, err := a.changeResourceHeads(ctx, s, reopen, resource, op, choices, seen, check, change)
+	return err
+}
+
+// changeResourceHeads is changeResource that also returns the revisions that
+// hold the result: the one it published, or the heads it found holding it
+// already.
+func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource, op string, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) ([]digest.Digest, error) {
 	defer func() { // s is replaced when the member list changes
 		if s != nil {
 			s.Close()
@@ -93,22 +101,22 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 		var parents []digest.Digest
 		if err != nil {
 			if !IsNotFoundError(err) {
-				return fmt.Errorf("pulling secrets: %w", err)
+				return nil, fmt.Errorf("pulling secrets: %w", err)
 			}
 			if op == "sync" || op == "delete" {
 				a.emitStepProgress(op, "pull_secrets", "done")
-				return nil
+				return nil, nil
 			}
 			if op == "edit" || op == "resolve" {
-				return err
+				return nil, err
 			}
 			secrets = map[string]string{}
 		} else {
 			if seen != nil && !slices.Equal(headNames(cur.parents()), seen) {
-				return apperr.New(apperr.CodeConflict, "the conflicts changed since you looked at them; run 'enbu resolve' again to see the new values", nil)
+				return nil, apperr.New(apperr.CodeConflict, "the conflicts changed since you looked at them; run 'enbu resolve' again to see the new values", nil)
 			}
 			if err := conflictError(cur.conflicts); err != nil {
-				return err
+				return nil, err
 			}
 			secrets, parents = maps.Clone(cur.secrets), cur.parents()
 		}
@@ -120,10 +128,10 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 			if err := change(secrets); err != nil {
 				if err == errNoChange && len(parents) <= 1 {
 					a.emitStepProgress(op, "pull_secrets", "done")
-					return nil
+					return parents, nil
 				}
 				if err != errNoChange {
-					return err
+					return nil, err
 				}
 			}
 		}
@@ -134,15 +142,15 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 			latest, err = s.loadResourceWith(ctx, resource, checkView != nil, published...)
 			if latest != nil && checkView != nil {
 				if checkErr := checkView(latest); checkErr != nil {
-					return checkErr
+					return nil, checkErr
 				}
 			}
 			if err != nil {
-				return err
+				return nil, err
 			}
 			accepted, err := s.cps.Accepted(resource)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			if !sameHeads(s.trustedHeads(latest, accepted), cur.heads) {
 				a.emitRetry(attempt+1, attempts)
@@ -167,15 +175,15 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 			// published stays and is merged by the next read.
 			s.Close()
 			if s, err = reopen(ctx); err != nil {
-				return err
+				return nil, err
 			}
 			if attempt == attempts-1 {
-				return apperr.Wrap(apperr.CodeConflict, "workspace members kept changing while saving; try again", errControlMoved, nil)
+				return nil, apperr.Wrap(apperr.CodeConflict, "workspace members kept changing while saving; try again", errControlMoved, nil)
 			}
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("saving encrypted secrets: %w", err)
+			return nil, fmt.Errorf("saving encrypted secrets: %w", err)
 		}
 		if err := s.acceptPublished(ctx, resource, st); errors.Is(err, errStranded) {
 			// A compaction may be deleting the history st was built on.
@@ -185,12 +193,12 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 			a.emitRetry(attempt+1, attempts)
 			continue
 		} else if err != nil {
-			return err
+			return nil, err
 		}
 		a.emitStepProgress(op, "push", "done")
-		return nil
+		return []digest.Digest{st.Digest}, nil
 	}
-	return apperr.New(apperr.CodeConflict, fmt.Sprintf("secrets changed by other users while saving; failed after %d attempts", attempts), nil)
+	return nil, apperr.New(apperr.CodeConflict, fmt.Sprintf("secrets changed by other users while saving; failed after %d attempts", attempts), nil)
 }
 
 func publishedInRead(read *resourceRead, published []digest.Digest) bool {

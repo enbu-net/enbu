@@ -54,6 +54,7 @@ const (
 	CodeFilePathInvalid     Code = "file_path_invalid" // an environment file's path is outside the folder or a place enbu never writes
 	CodeFileTooLarge        Code = "file_too_large"    // an environment file, or all of them together, exceed what an environment holds
 	CodeFileMissing         Code = "file_not_found"
+	CodeFileConflict        Code = "file_conflict" // a file changed here and in the environment in ways that do not merge
 )
 
 type Params map[string]string
