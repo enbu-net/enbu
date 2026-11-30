@@ -43,7 +43,7 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 				}
 				if on {
 					cmd.Printf("Restricted '%s': only its viewers and editors may read it. You are its editor; give others access with 'enbu member role viewer --env %s'\n", name, name)
-					cmd.Printf("Members who could read it keep what they read: 'enbu history exposed --env %s' lists the values to change.\n", name)
+					cmd.Printf("Members who could read it keep what they read: 'enbu history exposed --env %s' lists the values to change that its retained history shows.\n", name)
 				} else {
 					cmd.Printf("'%s' is open to every member again\n", name)
 				}

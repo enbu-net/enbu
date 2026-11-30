@@ -216,7 +216,9 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 		Long: "List the values of an environment, as they are now, that a removed device or a\n" +
 			"member who may no longer read the environment could read before. Taking access\n" +
 			"away does not make anyone forget: change these values where they come from (a\n" +
-			"new API key, a new password), then push. A value leaves the list once it changes.",
+			"new API key, a new password), then push. A value leaves the list once it changes.\n" +
+			"Only the retained history is checked: values that appeared only in revisions\n" +
+			"removed by 'enbu history compact' are not listed.",
 		Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			values, err := a.ExposedValues(cmd.Context(), env)
@@ -233,7 +235,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 				})
 			}
 			if len(values) == 0 {
-				cmd.Println("No value here was readable by a device that lost access.")
+				cmd.Println("No value here was readable by a device that lost access, as far as the retained history shows (revisions removed by compaction are not checked).")
 				return nil
 			}
 			cmd.Println("A device that lost access could read these values. Change them where they come from, then push:")

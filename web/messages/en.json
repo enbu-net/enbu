@@ -159,7 +159,7 @@
   "history_exposedTitle": "Values to change",
   "history_exposedDescription": "Taking access away does not make anyone forget. Check which values a removed device, or a member who may no longer read this environment, could read.",
   "history_exposedCheck": "Check",
-  "history_exposedNone": "No value here was readable by a device that lost access.",
+  "history_exposedNone": "No value here was readable by a device that lost access, as far as the retained history shows. Revisions removed by compaction are not checked.",
   "history_exposedFound": "Change these where they come from (a new API key, a new password), then send the change. Each one leaves the list once it changes.",
   "history_exposedRemoved": "{name} (removed)",
   "history_exposedNoAccess": "{name} (may no longer read)",

@@ -136,6 +136,11 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 		current = append(current, withoutEnvMeta(read.secrets))
 	} else {
 		for _, head := range read.heads {
+			// A head published after the history was listed is verified
+			// all the same.
+			if _, ok := h.states[head.Digest]; !ok {
+				h.states[head.Digest] = head
+			}
 			m, err := h.content(ctx, head.Digest)
 			if err != nil {
 				return nil, err
@@ -144,17 +149,15 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 		}
 	}
 
-	// seen[device][key][value]: a key is a file path, or "\x00" and a
-	// variable of the .env file.
-	seen := map[signing.DeviceID]map[string]map[string]bool{}
-	note := func(id signing.DeviceID, key, value string) {
+	// seen[device][value]: every value the device could read, under any
+	// variable name or file path, since a value moved to another name is
+	// just as known.
+	seen := map[signing.DeviceID]map[string]bool{}
+	note := func(id signing.DeviceID, value string) {
 		if seen[id] == nil {
-			seen[id] = map[string]map[string]bool{}
+			seen[id] = map[string]bool{}
 		}
-		if seen[id][key] == nil {
-			seen[id][key] = map[string]bool{}
-		}
-		seen[id][key][value] = true
+		seen[id][value] = true
 	}
 	ids := slices.Sorted(maps.Keys(former))
 	for _, d := range slices.Sorted(maps.Keys(h.states)) {
@@ -183,22 +186,22 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 		for _, id := range could {
 			for k, v := range m {
 				if isFileKey(k) && k != fileKey(h.output) {
-					note(id, k, v)
+					note(id, v)
 				}
 			}
-			for name, v := range vars {
-				note(id, "\x00"+name, v)
+			for _, v := range vars {
+				note(id, v)
 			}
 		}
 	}
 
 	exposedTo := map[[2]string]map[signing.DeviceID]bool{}
-	add := func(file, variable, key, value string) {
+	add := func(file, variable, value string) {
 		if value == "" {
 			return
 		}
 		for _, id := range ids {
-			if seen[id][key][value] {
+			if seen[id][value] {
 				at := [2]string{file, variable}
 				if exposedTo[at] == nil {
 					exposedTo[at] = map[signing.DeviceID]bool{}
@@ -213,11 +216,11 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 			return nil, err
 		}
 		for name, v := range vars {
-			add(h.output, name, "\x00"+name, v)
+			add(h.output, name, v)
 		}
 		for k, v := range now {
 			if isFileKey(k) && k != fileKey(h.output) {
-				add(strings.TrimPrefix(k, filePrefix), "", k, v)
+				add(strings.TrimPrefix(k, filePrefix), "", v)
 			}
 		}
 	}

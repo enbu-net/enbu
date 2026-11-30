@@ -165,3 +165,34 @@ func TestExposedValuesDuringAConflict(t *testing.T) {
 		t.Fatalf("during the conflict exposed %v", got)
 	}
 }
+
+// A value is exposed wherever it now lives: a renamed variable or a copied
+// file still holds what the removed device read.
+func TestExposedValuesFollowTheValue(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	if err := alice.AddSecret(bg, "default", "TOKEN_OLD", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.AddFile(bg, "default", "a.pem", []byte("pem")); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.RemoveMember(bg, mustMember(t, alice, bob).DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.DeleteSecret(bg, "default", "TOKEN_OLD"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.AddSecret(bg, "default", "TOKEN_NEW", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.AddFile(bg, "default", "b.pem", []byte("pem")); err != nil {
+		t.Fatal(err)
+	}
+	got := exposedNames(t, alice, "default")
+	for _, name := range []string{".env:TOKEN_NEW", "a.pem", "b.pem"} {
+		if len(got[name]) != 1 {
+			t.Fatalf("%s not exposed: %v", name, got)
+		}
+	}
+}
