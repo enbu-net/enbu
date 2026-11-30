@@ -127,30 +127,75 @@ func TestRenderExecutionErrorSkipsOptionValues(t *testing.T) {
 }
 
 func TestJSONUserInputErrorsAreInvalidArguments(t *testing.T) {
-	tests := [][]string{
-		{"history", "diff", "nope", "1", "--json"},
-		{"history", "restore", "nope", "--json"},
-		{"completion", "nope", "--json"},
-		{"switch", "--delete", "--json"},
-		{"switch", "--move", "old", "--json"},
-		{"pull", "--stdout", "--json"},
-		{"add", "--json"},
-		{"rm", "--json"},
-		{"auth", "login", "--device", "--json"},
+	tests := []struct {
+		args []string
+		code apperr.Code
+	}{
+		{[]string{"history", "diff", "nope", "1", "--json"}, apperr.CodeInvalidArgument},
+		{[]string{"history", "restore", "nope", "--json"}, apperr.CodeInvalidArgument},
+		{[]string{"completion", "nope", "--json"}, apperr.CodeInvalidArgument},
+		{[]string{"switch", "--delete", "--json"}, apperr.CodeInvalidArgument},
+		{[]string{"switch", "--move", "old", "--json"}, apperr.CodeInvalidArgument},
+		{[]string{"pull", "--stdout", "--json"}, apperr.CodeInvalidArgument},
+		{[]string{"add", "--json"}, apperr.CodeUsageInvalid},
+		{[]string{"rm", "--json"}, apperr.CodeUsageInvalid},
+		{[]string{"auth", "login", "--device", "--json"}, apperr.CodeFlagUnknown},
 	}
 
-	for _, args := range tests {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			envelope, err := executeJSONResult(t, NewWithApp("test", &app.App{}), args...)
-			if !apperr.Is(err, apperr.CodeInvalidArgument) {
-				t.Fatalf("error = %v, want invalid_argument", err)
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			envelope, err := executeJSONResult(t, NewWithApp("test", &app.App{}), tt.args...)
+			if !apperr.Is(err, tt.code) {
+				t.Fatalf("error = %v, want %s", err, tt.code)
 			}
 			if got := apperr.ExitCode(err); got != 2 {
 				t.Fatalf("exit code = %d, want 2", got)
 			}
 			errorData := objectField(t, envelope, "error")
-			if got := stringField(t, errorData, "code"); got != string(apperr.CodeInvalidArgument) {
-				t.Fatalf("code = %q, want %q", got, apperr.CodeInvalidArgument)
+			if got := stringField(t, errorData, "code"); got != string(tt.code) {
+				t.Fatalf("code = %q, want %q", got, tt.code)
+			}
+		})
+	}
+}
+
+// TestCommandLineMistakes checks that a mistyped command, a missing argument
+// or a bad flag says what is wrong, and that no message repeats a value that
+// was typed: it may be a secret given in the wrong place.
+func TestCommandLineMistakes(t *testing.T) {
+	const secret = "sk-live-0123456789"
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{secret}, "Error: There is no such command. Run 'enbu --help' to see the commands.\n"},
+		{[]string{"pul"}, "Error: There is no such command. Did you mean 'enbu pull'?\n"},
+		{[]string{"member", "aprove"}, "Error: There is no such command. Did you mean 'enbu member approve'?\n"},
+		{[]string{"member", secret}, "Error: There is no such command. Run 'enbu member --help' to see the commands.\n"},
+		{[]string{"add"}, "Error: The arguments do not fit this command. Usage: enbu add PATH... [flags]\n"},
+		{[]string{"status", secret}, "Error: The arguments do not fit this command. Usage: enbu status [flags]\n"},
+		{[]string{"pull", "--" + secret + "=" + secret}, "Error: enbu pull has no such option. Run 'enbu pull --help' to see its options.\n"},
+		{[]string{"pull", "-x" + secret}, "Error: enbu pull has no such option. Run 'enbu pull --help' to see its options.\n"},
+		{[]string{"pull", "--env"}, "Error: Option --env needs a valid value. Run 'enbu pull --help' for details.\n"},
+		{[]string{"pull", "--replace=" + secret}, "Error: Option --replace needs a valid value. Run 'enbu pull --help' for details.\n"},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			cmd := NewWithApp("test", &app.App{})
+			var stdout, stderr bytes.Buffer
+			cmd.SetOut(&stdout)
+			cmd.SetErr(&stderr)
+			cmd.SetArgs(tt.args)
+			err := cmd.Execute()
+			if err == nil {
+				t.Fatal("Execute succeeded")
+			}
+			if got := apperr.ExitCode(err); got != 2 {
+				t.Fatalf("exit code = %d, want 2", got)
+			}
+			RenderExecutionError(cmd, err, tt.args)
+			if got := stderr.String(); got != tt.want {
+				t.Fatalf("stderr = %q, want %q", got, tt.want)
 			}
 		})
 	}

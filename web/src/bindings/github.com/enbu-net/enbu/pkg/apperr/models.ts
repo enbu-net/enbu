@@ -135,6 +135,17 @@ export enum Code {
      * a file changed here and in the environment in ways that do not merge
      */
     CodeFileConflict = "file_conflict",
+
+    /**
+     * Command line mistakes. Their parameters are command names, flag names
+     * and usage lines enbu itself defines, never what was typed as a value,
+     * so a secret given in the wrong place does not reach a terminal log.
+     */
+    CodeUnknownCommand = "unknown_command",
+    CodeUnknownCommandSuggestion = "unknown_command_suggestion",
+    CodeUsageInvalid = "usage_invalid",
+    CodeFlagUnknown = "flag_unknown",
+    CodeFlagInvalid = "flag_invalid",
 };
 
 export type Params = { [_ in string]?: string };

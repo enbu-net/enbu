@@ -56,6 +56,15 @@ const (
 	CodeFileTooLarge        Code = "file_too_large"    // an environment file, or all of them together, exceed what an environment holds
 	CodeFileMissing         Code = "file_not_found"
 	CodeFileConflict        Code = "file_conflict" // a file changed here and in the environment in ways that do not merge
+
+	// Command line mistakes. Their parameters are command names, flag names
+	// and usage lines enbu itself defines, never what was typed as a value,
+	// so a secret given in the wrong place does not reach a terminal log.
+	CodeUnknownCommand           Code = "unknown_command"
+	CodeUnknownCommandSuggestion Code = "unknown_command_suggestion"
+	CodeUsageInvalid             Code = "usage_invalid"
+	CodeFlagUnknown              Code = "flag_unknown"
+	CodeFlagInvalid              Code = "flag_invalid"
 )
 
 type Params map[string]string
@@ -188,7 +197,7 @@ func ExitCode(err error) int {
 		return exit.Code
 	}
 	switch CodeOf(err) {
-	case CodeInvalidArgument, CodeSecretNameInvalid, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge:
+	case CodeInvalidArgument, CodeSecretNameInvalid, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid:
 		return 2
 	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied:
 		return 3

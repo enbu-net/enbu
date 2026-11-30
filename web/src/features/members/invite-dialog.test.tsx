@@ -30,7 +30,7 @@ describe("InviteDialog", () => {
     mocked.InviteCode.mockRejectedValueOnce(createAppError("not_initialized"));
     act(() => root.render(<InviteDialog open onClose={() => {}} />));
     await settle();
-    expect(openDialog()?.textContent).toContain("Set up enbu for this repository first.");
+    expect(openDialog()?.textContent).toContain("Set up enbu for this folder first.");
   });
 
   it("tells when copying fails and lets the person try again", async () => {

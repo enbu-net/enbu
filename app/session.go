@@ -227,7 +227,7 @@ func (a *App) openControlViewWith(ctx context.Context, cfg *config.ProjectConfig
 
 func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if s.cfg.ControlGenesis == "" {
-		return apperr.New(apperr.CodeInvalidArgument, "enbu.toml has no control_genesis; use the enbu.toml shared by an admin and run enbu init", nil)
+		return apperr.New(apperr.CodeNotInitialized, "enbu.toml has no control_genesis; use the enbu.toml shared by an admin and run enbu init", nil)
 	}
 	genesis := digest.Digest(s.cfg.ControlGenesis)
 	// enbu.toml travels through Git, so whoever can change it could name a
