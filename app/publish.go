@@ -33,13 +33,14 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 	return nil
 }
 
-// writeState encrypts secrets for the verified recipient set and publishes a
+// writeState encrypts secrets with the resource key of the verified readers
+// (writeKeys) and publishes a
 // revision that merges parents. Storage has no compare-and-swap, so publishing
 // never replaces anything: a concurrent writer's revision stays beside this one
 // and the next reader merges them. The revision is returned once it is
 // published, even when the error says members changed meanwhile.
 func (s *session) writeState(ctx context.Context, resource string, secrets map[string]string, parents []digest.Digest) (*wsp.VerifiedState, error) {
-	ciphertext, err := s.app.encrypt(encodeSecrets(secrets), s.head.Recipients())
+	keys, ciphertext, err := s.seal(ctx, resource, encodeSecrets(secrets))
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +48,7 @@ func (s *session) writeState(ctx context.Context, resource string, secrets map[s
 		return nil, err
 	}
 	next := wsp.State{Workspace: s.workspace, Resource: resource, Parents: parents, Control: s.head.Digest,
-		Ciphertext: digest.FromBytes(ciphertext), Author: s.self(), CreatedAt: s.app.now().Unix()}
+		Ciphertext: digest.FromBytes(ciphertext), Keys: keys.Digest, Author: s.self(), CreatedAt: s.app.now().Unix()}
 	blob, err := wsp.SignState(next, s.signer)
 	if err != nil {
 		return nil, err

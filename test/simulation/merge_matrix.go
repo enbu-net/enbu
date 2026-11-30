@@ -14,6 +14,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -120,16 +121,26 @@ func (w *World) publishNodeAtControl(ctx context.Context, actor int, epoch diges
 	if err != nil {
 		return storage.Object{}, err
 	}
-	cipher, err := d.App.Runtime.Encrypt(plaintext, control.Recipients())
-	if err != nil {
-		return storage.Object{}, err
-	}
 	signer, err := d.Keys.Signer(cfg.WorkspaceID)
 	if err != nil {
 		return storage.Object{}, err
 	}
 	defer func() { _ = signer.Close() }()
-	state := wsp.State{Workspace: cfg.WorkspaceID, Resource: cfg.Resource("default"), Control: control.Digest, Parents: slices.Clone(parents), Author: signer.Public().DeviceID(), Ciphertext: digest.FromBytes(cipher), CreatedAt: d.App.Runtime.Clock.Now().Unix()}
+	resource := cfg.Resource("default")
+	// A writer at an older epoch signs its bundle under that Control too, so
+	// the bundle verifies and only the epoch of the revision can reject it.
+	sealedAt := control
+	if epoch != "" {
+		var ok bool
+		if sealedAt, ok = view.Get(epoch); !ok {
+			return storage.Object{}, fmt.Errorf("epoch %s is not in the Control view", epoch)
+		}
+	}
+	keys, cipher, err := sealNode(ctx, d, signer, sealedAt, cfg.WorkspaceID, resource, plaintext)
+	if err != nil {
+		return storage.Object{}, err
+	}
+	state := wsp.State{Workspace: cfg.WorkspaceID, Resource: resource, Control: control.Digest, Parents: slices.Clone(parents), Author: signer.Public().DeviceID(), Ciphertext: digest.FromBytes(cipher), Keys: keys, CreatedAt: d.App.Runtime.Clock.Now().Unix()}
 	if epoch != "" {
 		state.Control = epoch
 	}
@@ -368,4 +379,46 @@ func (w *World) twoKeyMerge(ctx context.Context) error {
 	}
 	w.Model["default"] = map[string]string{"A": "chosen", "LEFT": "added", "RIGHT": "added", "UNRELATED": "kept"}
 	return w.Check(ctx, "default")
+}
+
+// sealNode publishes a key bundle of resource wrapped for every principal of
+// control and seals plaintext with its key, as a writer that bypasses the app
+// would. The bundle chains nothing: the node stands for a revision written
+// outside the app's own key handling.
+func sealNode(ctx context.Context, d *Device, signer signing.Signer, control *wsp.Verified, workspace, resource string, plaintext []byte) (digest.Digest, []byte, error) {
+	key, err := d.App.Runtime.Random(wsp.KeySize)
+	if err != nil {
+		return "", nil, err
+	}
+	wrapped, err := d.App.Runtime.Encrypt(key, control.Recipients())
+	if err != nil {
+		return "", nil, err
+	}
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapped})
+	if err != nil {
+		return "", nil, err
+	}
+	readers := make([]signing.DeviceID, len(control.Principals))
+	for i, p := range control.Principals {
+		readers[i] = p.ID
+	}
+	if !slices.Contains(readers, signer.Public().DeviceID()) {
+		readers = append(readers, signer.Public().DeviceID())
+	}
+	slices.Sort(readers)
+	k := wsp.Keys{Workspace: workspace, Resource: resource, Control: control.Digest, Readers: readers, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+	blob, err := wsp.SignKeys(k, signer)
+	if err != nil {
+		return "", nil, err
+	}
+	rev := digest.FromBytes(blob)
+	if err := d.Store.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: payload}); err != nil {
+		return "", nil, err
+	}
+	nonce, err := d.App.Runtime.Random(wsp.NonceSize)
+	if err != nil {
+		return "", nil, err
+	}
+	cipher, err := wsp.Seal(key, plaintext, wsp.StateAD(rev), nonce)
+	return rev, cipher, err
 }

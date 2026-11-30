@@ -202,12 +202,10 @@ func (w *World) HistorySnapshot(ctx context.Context, operation, change string, c
 	if err != nil {
 		return err
 	}
+	// The returning device reads the revision written while it was away
+	// through the key chain, so the readmission's re-encryption repeats
+	// content it can see and is not listed.
 	wantTags := append(slices.Clone(oldTags), added.Encoded())
-	if readmission != "" {
-		// The intervening parent is unreadable to the returning device, so
-		// it cannot prove this revision only re-encrypts unchanged content.
-		wantTags = append(wantTags, readmission.Encoded())
-	}
 	if change == "compact" {
 		wantTags = []string{added.Encoded()}
 	}

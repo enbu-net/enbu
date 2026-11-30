@@ -24,11 +24,15 @@ func countCalls(a *App) *storageCalls {
 	c := &storageCalls{}
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{
 		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
-			c.heads.Add(1)
+			if kind == storage.KindState {
+				c.heads.Add(1)
+			}
 			return next.FetchHead(ctx, kind, scope, rev)
 		},
 		OpenPayload: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
-			c.blobs.Add(1)
+			if kind == storage.KindState {
+				c.blobs.Add(1)
+			}
 			return next.OpenPayload(ctx, kind, scope, rev)
 		},
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {

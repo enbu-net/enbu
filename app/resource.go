@@ -123,7 +123,11 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (m
 	if err != nil {
 		return nil, wspError(err)
 	}
-	return decryptSecretsObject(ciphertext, s.id)
+	plaintext, err := s.open(ctx, st, ciphertext)
+	if err != nil {
+		return nil, err
+	}
+	return decodeSecrets(plaintext)
 }
 
 // readResource returns the merged current content of env. The heads must have

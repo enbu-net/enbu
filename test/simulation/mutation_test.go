@@ -100,6 +100,8 @@ func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 }
 
 var mutationCases = []struct{ name, file, old, new, scenario string }{
+	{"reuse-key-after-removal", "app/keys.go", "if !slices.Equal(h.Readers, ids) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {", "if len(ids) == 0 || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {", "TestKeyEpochSmoke/crash-after-rotation"},
+	{"rotation-drops-history", "app/keys.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
 	{"discard-accepted-retired-branch", "app/resource.go", "slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken", "false && slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken", "TestRetainedObserverSmoke"},
 	{"contact-fetches-before-root-check", "pkg/wsp/trust.go", "pinned != (Root{}) && pinned != root {", "false && pinned != (Root{}) && pinned != root {", "TestFirstContactSmoke"},
 	{"control-view-forgets-checkpoint-witness", "pkg/wsp/checkpoint.go", "return f, nil", "f.Control = nil\n\treturn f, nil", "TestObserverControlEquivocationSmoke"},
@@ -114,7 +116,6 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"privilege-escalation", "app/members.go", "if !s.allows(action, target) {", "if !s.allows(action, target) && false {", "TestScenarios/membership"},
 	{"missed-rollback", "app/resource.go", "return nil, wspError(fmt.Errorf(\"%w: all previously accepted revisions are missing\", wsp.ErrRollback))", "return nil,storageError(storage.ErrNotFound)", "TestScenarios/adversarial-storage"},
 	{"restored-store-misses-witness", "pkg/wsp/checkpoint.go", "return f, nil", "return checkpointFile{Version: checkpointVersion}, nil", "TestDisasterRecoverySmoke/witness"},
-	{"history-drops-unreadable-ancestry", "app/history.go", "chronological(h.states)", "chronological(func() map[digest.Digest]*wsp.VerifiedState { out := map[digest.Digest]*wsp.VerifiedState{}; for d, r := range h.states { if known[d].Readable { out[d] = r } }; return out }())", "TestHistorySnapshotSmoke/backward/list/remove"},
 	{"delete-late-valid-state", "app/compact.go", "return st, errors.Is(err, wsp.ErrInvalid), nil", "return st, true, nil", "TestCompactionLatePublicationAndCrashRecovery"},
 	{"delete-state-with-unknown-control", "app/compact.go", "st, err = wsp.VerifyRevision(view, s.workspace, resource, rev, head)", "return nil, view != nil, nil", "TestCompactionKeepsStateUnderNewControl"},
 	{"delete-temporarily-unreachable-state", "app/compact.go", "case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):\n\t\treturn nil, false, nil", "case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):\n\t\treturn nil, true, nil", "TestCompactionLatePublicationAndCrashRecovery"},

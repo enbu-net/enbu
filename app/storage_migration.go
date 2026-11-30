@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -86,6 +87,53 @@ func migrationRefs(ctx context.Context, s *session) ([]migrationRef, error) {
 		for _, record := range records {
 			refs = append(refs, migrationRef{storage.KindCompaction, scope, record.Digest})
 		}
+		bundles, err := wsp.LoadKeys(ctx, s.store, s.view, s.workspace, resource.resource)
+		if err != nil {
+			return nil, wspError(err)
+		}
+		// A listing may be stale: the bundle every revision names is copied
+		// too, or the copy could not be opened, and so is every parent bundle
+		// storage still holds.
+		type want struct {
+			rev      digest.Digest
+			required bool
+		}
+		var wanted []want
+		for _, st := range sv.States {
+			wanted = append(wanted, want{st.Keys, true})
+		}
+		for _, k := range bundles {
+			for _, p := range k.Parents {
+				wanted = append(wanted, want{p, false})
+			}
+		}
+		for len(wanted) > 0 {
+			w := wanted[len(wanted)-1]
+			wanted = wanted[:len(wanted)-1]
+			if _, ok := bundles[w.rev]; ok {
+				continue
+			}
+			k, err := wsp.FetchKeys(ctx, s.store, s.view, s.workspace, resource.resource, w.rev)
+			if !w.required && (errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) ||
+				errors.Is(err, wsp.ErrInvalid) || errors.Is(err, wsp.ErrUnknownStateControl)) {
+				// An ancestor nobody can use closes only its own route, as a
+				// listing leaves it out.
+				continue
+			}
+			if errors.Is(err, storage.ErrNotFound) {
+				return nil, wspError(fmt.Errorf("%w: key bundle %s is missing: %w", wsp.ErrRollback, w.rev, err))
+			}
+			if err != nil {
+				return nil, wspError(err)
+			}
+			bundles[w.rev] = k
+			for _, p := range k.Parents {
+				wanted = append(wanted, want{p, false})
+			}
+		}
+		for rev := range bundles {
+			refs = append(refs, migrationRef{storage.KindKeys, scope, rev})
+		}
 	}
 	requests, err := wsp.ListJoinRequests(ctx, s.store, s.workspace)
 	if err != nil {
@@ -124,9 +172,9 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if len(scopes) > maxExaminedScopes {
 		return apperr.New(apperr.CodeInvalidArgument, "destination has too many scopes to inspect safely", nil)
 	}
-	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction} {
+	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction, storage.KindKeys} {
 		buckets := []string{""}
-		if kind == storage.KindState || kind == storage.KindCompaction {
+		if kind == storage.KindState || kind == storage.KindCompaction || kind == storage.KindKeys {
 			buckets = scopes
 		}
 		for _, scope := range buckets {
@@ -161,6 +209,13 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 				return storageError(err)
 			}
 		}
+		if ref.kind == storage.KindKeys {
+			payload, err := keysPayloadBytes(ctx, s, ref, head)
+			if err != nil {
+				return err
+			}
+			object.Payload = payload
+		}
 		if err := target.Publish(ctx, object); err != nil {
 			return storageError(err)
 		}
@@ -171,7 +226,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 		if !bytes.Equal(got, head) {
 			return storageError(storage.ErrCorrupt)
 		}
-		if ref.kind == storage.KindState {
+		if ref.kind == storage.KindState || ref.kind == storage.KindKeys {
 			got, err = storage.ReadPayload(ctx, target, ref.kind, ref.scope, ref.rev, storage.MaxPayloadBytes)
 			if err != nil {
 				return storageError(err)
@@ -215,4 +270,22 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 		return err
 	}
 	return config.SaveProjectTo(filepath.Dir(path), current)
+}
+
+// keysPayloadBytes reads the payload of a key bundle being migrated and checks
+// it is the one its signed head names.
+func keysPayloadBytes(ctx context.Context, s *session, ref migrationRef, head []byte) ([]byte, error) {
+	workspace, resource, err := wsp.KeysResource(head)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	k, err := wsp.VerifyKeys(s.view, workspace, resource, ref.rev, head)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	p, err := wsp.ReadKeysPayload(ctx, s.store, k)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	return wsp.EncodeKeysPayload(*p)
 }

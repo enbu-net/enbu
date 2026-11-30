@@ -799,8 +799,11 @@ func TestPushWithNothingChangedReencryptsForCurrentMembers(t *testing.T) {
 		t.Fatalf("error = %v, want reencrypt_incomplete", err)
 	}
 	alice.Storage = base
-	if _, err := bob.ListSecrets(bg, "default"); err == nil {
-		t.Fatal("bob read an environment that was not re-encrypted for him")
+	// The key bundle for bob may have landed before the State publish failed,
+	// and it chains the old key, so bob reading already is fine: what is left
+	// is a head written for the old member list.
+	if encryptedForCurrent(t, alice, "default") {
+		t.Fatal("the failed re-encryption left the environment up to date")
 	}
 
 	result, err := alice.PushFiles(bg, "default", PushOptions{})

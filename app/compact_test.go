@@ -134,7 +134,7 @@ func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cipher, err := encryptForTest(s, map[string]string{"KEY": "late", "SAME": "1"})
+	cipher, err := encryptForTest(s, s.resource("default"), map[string]string{"KEY": "late", "SAME": "1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func publishConcurrent(t *testing.T, a, b *App, fromA, fromB map[string]string) 
 		for k, v := range w.secrets {
 			secrets[k] = v
 		}
-		cipher, err := encryptForTest(s, secrets)
+		cipher, err := encryptForTest(s, resource, secrets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -285,7 +285,7 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cipher, err := encryptForTest(s, map[string]string{"KEY": "vb", "LATE": "1"})
+	cipher, err := encryptForTest(s, resource, map[string]string{"KEY": "vb", "LATE": "1"})
 	if err != nil {
 		t.Fatal(err)
 	}

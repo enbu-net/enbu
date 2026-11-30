@@ -284,7 +284,7 @@ func TestResolveRefusesWhenAValueAppearedAfterTheListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	third, err := encryptForTest(s, map[string]string{"KEY": "carol's"})
+	third, err := encryptForTest(s, s.resource("default"), map[string]string{"KEY": "carol's"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,9 @@ func TestReadingOpensOnlyTheCiphertextsItUses(t *testing.T) {
 	count := func(a *App) {
 		a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{
 			OpenPayload: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
-				opened++
+				if kind == storage.KindState {
+					opened++
+				}
 				return next.OpenPayload(ctx, kind, scope, rev)
 			},
 		})

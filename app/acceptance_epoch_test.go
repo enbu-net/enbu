@@ -30,7 +30,7 @@ func TestReadmittedObserverKeepsStateAcceptedInNewEpoch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := encryptForTest(current, map[string]string{"KEY": "v1", "CAROL": "accepted after readmission"})
+	raw, err := encryptForTest(current, current.resource("default"), map[string]string{"KEY": "v1", "CAROL": "accepted after readmission"})
 	if err != nil {
 		t.Fatal(err)
 	}

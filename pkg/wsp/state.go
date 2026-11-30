@@ -23,6 +23,7 @@ type State struct {
 	Parents    []digest.Digest  `cbor:"parents"` // sorted, unique
 	Control    digest.Digest    `cbor:"control"` // Control revision the author saw
 	Ciphertext digest.Digest    `cbor:"ciphertext"`
+	Keys       digest.Digest    `cbor:"keys"` // the key bundle whose key sealed the ciphertext
 	Author     signing.DeviceID `cbor:"author"`
 	CreatedAt  int64            `cbor:"created_at"` // unix seconds; display only, never used for ordering decisions
 }
@@ -58,6 +59,9 @@ func (s State) validate() error {
 	}
 	if err := validDigest(s.Ciphertext); err != nil {
 		return invalid("state ciphertext: %v", err)
+	}
+	if err := validDigest(s.Keys); err != nil {
+		return invalid("state keys: %v", err)
 	}
 	if err := s.Author.Validate(); err != nil {
 		return invalid("state author: %v", err)

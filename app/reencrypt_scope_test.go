@@ -7,7 +7,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -83,10 +82,7 @@ func TestReencryptionSkipsScopesWithoutATrustedRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ciphertext, err := age.EncryptForPublicKeys(encodeSecrets(map[string]string{"X": "junk"}), s.head.Recipients())
-	if err != nil {
-		t.Fatal(err)
-	}
+	ciphertext := rawPayload(encodeSecrets(map[string]string{"X": "junk"}))
 	junk := "secrets/junk"
 	publishRevision(t, alice.Storage, outsider, s.workspace, junk, s.head.Digest, ciphertext)
 	s.Close()
@@ -126,10 +122,7 @@ func TestHistoryOmitsRevisionsSetAsideAsHeads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ciphertext, err := age.EncryptForPublicKeys(encodeSecrets(map[string]string{"KEY": "planted"}), s.head.Recipients())
-	if err != nil {
-		t.Fatal(err)
-	}
+	ciphertext := sealFor(t, alice.Storage, bob, s.workspace, s.resource("default"), oldControl, encodeSecrets(map[string]string{"KEY": "planted"}), s.head.Recipients()...)
 	sv, err := s.loadResource(bg, s.resource("default"))
 	if err != nil {
 		t.Fatal(err)
@@ -168,10 +161,7 @@ func TestScopeDiscoveryIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ciphertext, err := age.EncryptForPublicKeys(encodeSecrets(map[string]string{"X": "junk"}), s.head.Recipients())
-	if err != nil {
-		t.Fatal(err)
-	}
+	ciphertext := rawPayload(encodeSecrets(map[string]string{"X": "junk"}))
 	for i := range 5 {
 		publishRevision(t, alice.Storage, outsider, s.workspace, fmt.Sprintf("secrets/junk-%d", i), s.head.Digest, ciphertext)
 	}
@@ -258,10 +248,7 @@ func TestHistoryNeverShowsRevisionsFromNonMembers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ciphertext, err := age.EncryptForPublicKeys(encodeSecrets(map[string]string{"KEY": "v2", "PLANTED": "x"}), s.head.Recipients())
-			if err != nil {
-				t.Fatal(err)
-			}
+			ciphertext := sealFor(t, alice.Storage, forger, s.workspace, s.resource("default"), s.head.Digest, encodeSecrets(map[string]string{"KEY": "v2", "PLANTED": "x"}), s.head.Recipients()...)
 			sv, err := s.loadResource(bg, s.resource("default"))
 			if err != nil {
 				t.Fatal(err)

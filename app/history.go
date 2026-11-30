@@ -165,11 +165,16 @@ func (h *historyView) load(ctx context.Context, resource string) error {
 			}
 			f = historyFlags{}
 			if r {
-				if f, err = h.flags(ctx, d, readable); err != nil {
+				var complete bool
+				if f, complete, err = h.flags(ctx, d, readable); err != nil {
 					return err
 				}
+				if complete {
+					known[d] = f
+				}
 			}
-			known[d] = f
+			// What depends on an unreadable revision is not remembered: a key
+			// bundle written later can chain its key to this device.
 		}
 		if !f.Readable {
 			continue
@@ -195,12 +200,14 @@ func (h *historyView) load(ctx context.Context, resource string) error {
 }
 
 // flags works out whether a readable revision only repeats the content of one
-// of its parents, as a re-encryption does.
-func (h *historyView) flags(ctx context.Context, d digest.Digest, readable func(digest.Digest) (bool, error)) (historyFlags, error) {
-	f := historyFlags{Readable: true}
+// of its parents, as a re-encryption does. complete is false when a parent it
+// could repeat was unreadable, so the answer may change once it is readable.
+func (h *historyView) flags(ctx context.Context, d digest.Digest, readable func(digest.Digest) (bool, error)) (f historyFlags, complete bool, err error) {
+	f = historyFlags{Readable: true}
+	complete = true
 	mine, err := h.content(ctx, d)
 	if err != nil {
-		return f, err
+		return f, false, err
 	}
 	for _, p := range h.states[d].Parents {
 		if _, ok := h.states[p]; !ok {
@@ -208,22 +215,23 @@ func (h *historyView) flags(ctx context.Context, d digest.Digest, readable func(
 		}
 		ok, err := readable(p)
 		if err != nil {
-			return f, err
+			return f, false, err
 		}
 		if !ok {
+			complete = false
 			continue
 		}
 		parent, err := h.content(ctx, p)
 		if err != nil {
-			return f, err
+			return f, false, err
 		}
 		if maps.Equal(parent, mine) {
 			f.Repeats = true
 			f.RepeatParent = p
-			break
+			return f, true, nil
 		}
 	}
-	return f, nil
+	return f, complete, nil
 }
 
 // historyStates keeps the revisions that lead to the current content: the heads

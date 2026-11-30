@@ -11,7 +11,6 @@ import (
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -279,11 +278,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 			return fmt.Errorf("removal left no current encrypted state")
 		}
 		for _, head := range states.Heads {
-			blob, err := wsp.ReadCiphertext(ctx, w.Devices[0].Store, head)
-			if err != nil {
-				return err
-			}
-			_, err = age.Decrypt(blob, id.Identity)
+			_, err := decryptWith(ctx, w.Devices[0].Store, view, head, id.Identity)
 			var noMatch *agecrypto.NoIdentityMatchError
 			if !errors.As(err, &noMatch) {
 				return fmt.Errorf("removed key could decrypt current ciphertext: %v", err)

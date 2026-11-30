@@ -47,10 +47,14 @@ const (
 	// KindCompaction holds an admin's record of the revisions of one resource
 	// that were removed. It is scoped like the resource's states.
 	KindCompaction Kind = "compaction"
+	// KindKeys holds a signed key bundle of one resource: the resource key
+	// wrapped for the devices that read it, and the keys it replaced. It is
+	// scoped like the resource's states.
+	KindKeys Kind = "keys"
 )
 
 // scoped reports whether objects of the kind belong to a state scope.
-func (k Kind) scoped() bool { return k == KindState || k == KindCompaction }
+func (k Kind) scoped() bool { return k == KindState || k == KindCompaction || k == KindKeys }
 
 func (k Kind) letter() (string, bool) {
 	switch k {
@@ -62,6 +66,8 @@ func (k Kind) letter() (string, bool) {
 		return "r", true
 	case KindCompaction:
 		return "k", true
+	case KindKeys:
+		return "e", true
 	}
 	return "", false
 }
@@ -187,8 +193,8 @@ func ValidateObject(o Object) error {
 	return nil
 }
 
-// Name is the flat tag or file name of a revision: s-<scope>-<rev>, c-<rev>,
-// r-<rev>.
+// Name is the flat tag or file name of a revision: s-<scope>-<rev>,
+// k-<scope>-<rev>, e-<scope>-<rev>, c-<rev>, r-<rev>.
 func Name(kind Kind, scope string, rev digest.Digest) (string, error) {
 	if err := validateRef(kind, scope, rev); err != nil {
 		return "", err

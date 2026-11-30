@@ -16,6 +16,7 @@ type Plan struct {
 	MergeCase       *MergeCase
 	AdminRace       string
 	AccessRace      string
+	KeyEpoch        string
 	Team            *TeamCase
 	Concurrent      *ConcurrentCase
 	Linearizable    *LinearizableCase
@@ -41,6 +42,10 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	// Bound untrusted replay plans while permitting larger-team stress cases.
 	if plan.Devices < 2 || plan.Devices > 32 {
 		return fmt.Errorf("invalid device count %d", plan.Devices)
+	}
+	// Access races and key epochs drive devices 0 to 3.
+	if (plan.AccessRace != "" || plan.KeyEpoch != "") && plan.Devices < 4 {
+		return fmt.Errorf("access races and key epochs need at least 4 devices, not %d", plan.Devices)
 	}
 	switch plan.Clock {
 	case "", "frozen", "backward", "skewed":
@@ -106,6 +111,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	}
 	if plan.MergeCase != nil {
 		if err := w.MergeCase(ctx, *plan.MergeCase); err != nil {
+			return err
+		}
+	}
+	if plan.KeyEpoch != "" {
+		if err := w.KeyEpoch(ctx, plan.KeyEpoch); err != nil {
 			return err
 		}
 	}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,9 +19,11 @@ import (
 // changing process globals. Unset dependencies retain production behavior.
 // Encryption injection never bypasses decryption or protocol verification.
 type Runtime struct {
-	Clock         clock.Clock
-	NewID         func() string
-	Encrypt       func([]byte, []string) ([]byte, error)
+	Clock   clock.Clock
+	NewID   func() string
+	Encrypt func([]byte, []string) ([]byte, error)
+	// Random returns n random bytes, for resource keys and nonces.
+	Random        func(n int) ([]byte, error)
 	LocalStateDir string
 }
 
@@ -44,6 +47,16 @@ func (a *App) encrypt(p []byte, recipients []string) ([]byte, error) {
 		return a.Runtime.Encrypt(p, recipients)
 	}
 	return age.EncryptForPublicKeys(p, recipients)
+}
+func (a *App) random(n int) ([]byte, error) {
+	if a.Runtime != nil && a.Runtime.Random != nil {
+		return a.Runtime.Random(n)
+	}
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 func (a *App) localStateDir() string {
 	if a.Runtime != nil && a.Runtime.LocalStateDir != "" {
