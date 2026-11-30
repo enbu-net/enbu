@@ -264,11 +264,7 @@ export const mockBackend: Backend = {
     return "you@laptop";
   },
 
-  async Initialize(
-    storage: string,
-    _acceptNewGenesis: boolean,
-    name: string,
-  ): Promise<InitResult> {
+  async Initialize(storage: string, _acceptNewGenesis: boolean, name: string): Promise<InitResult> {
     return {
       public_key: "age1demo...",
       username: previewUsername,

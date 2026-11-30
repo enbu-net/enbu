@@ -56,40 +56,38 @@ function WorkspaceStorage({
       {error && <ErrorAlert error={error} onDismiss={() => setError(null)} />}
       {done && <Text role="status">{m.storage_done()}</Text>}
       <styled.form onSubmit={(event) => void migrate(event)}>
-          <VStack alignItems="stretch" gap="3">
-            <styled.label htmlFor={id}>{m.init_storage()}</styled.label>
-            <Input
-              id={id}
-              value={storage}
+        <VStack alignItems="stretch" gap="3">
+          <styled.label htmlFor={id}>{m.init_storage()}</styled.label>
+          <Input
+            id={id}
+            value={storage}
+            disabled={saving}
+            onChange={(event) => {
+              setStorage(event.target.value);
+              setDone(false);
+            }}
+          />
+          <Text fontSize="sm" color="fg.muted">
+            {m.init_storageOptions()}
+          </Text>
+          <label>
+            <input
+              type="checkbox"
+              checked={paused}
               disabled={saving}
-              onChange={(event) => {
-                setStorage(event.target.value);
-                setDone(false);
-              }}
-            />
-            <Text fontSize="sm" color="fg.muted">
-              {m.init_storageOptions()}
-            </Text>
-            <label>
-              <input
-                type="checkbox"
-                checked={paused}
-                disabled={saving}
-                onChange={(event) => setPaused(event.target.checked)}
-              />{" "}
-              {m.storage_writesPaused()}
-            </label>
-            <Button
-              type="submit"
-              loading={saving}
-              disabled={
-                !paused || !storage.trim() || storage.trim() === original
-              }
-            >
-              {m.storage_migrate()}
-            </Button>
-          </VStack>
-        </styled.form>
+              onChange={(event) => setPaused(event.target.checked)}
+            />{" "}
+            {m.storage_writesPaused()}
+          </label>
+          <Button
+            type="submit"
+            loading={saving}
+            disabled={!paused || !storage.trim() || storage.trim() === original}
+          >
+            {m.storage_migrate()}
+          </Button>
+        </VStack>
+      </styled.form>
     </Section>
   );
 }
