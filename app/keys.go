@@ -305,8 +305,9 @@ func (s *session) openableHeads(ctx context.Context, resource string) ([]*wsp.Ve
 	// parent commits to: one a removed member signed, naming a head with an
 	// entry that does not open it, must not take that head's place.
 	below := map[digest.Digest]bool{}
-	for d, k := range open {
-		p, err := s.keysPayload(ctx, k)
+	// Sorted, so the storage reads come in the same order every time.
+	for _, d := range slices.Sorted(maps.Keys(open)) {
+		p, err := s.keysPayload(ctx, open[d])
 		if err != nil {
 			return nil, err
 		}
