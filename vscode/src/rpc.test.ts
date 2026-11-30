@@ -122,9 +122,9 @@ describe("RpcClient", () => {
     send({
       jsonrpc: "2.0",
       method: "event",
-      params: { name: "enbu:progress", data: { op: "sync" } },
+      params: { name: "enbu:progress", data: { op: "push" } },
     });
-    await vi.waitFor(() => expect(event).toHaveBeenCalledWith("enbu:progress", { op: "sync" }));
+    await vi.waitFor(() => expect(event).toHaveBeenCalledWith("enbu:progress", { op: "push" }));
   });
 
   it("answers pickDirectory with the chosen folder", async () => {
@@ -158,7 +158,7 @@ describe("RpcClient", () => {
 
   it("rejects calls in flight and later calls once the server goes away", async () => {
     const { client, next, fromServer } = setup();
-    const call = client.request("SyncSecrets", ["dev"]);
+    const call = client.request("ListConflicts", ["dev"]);
     await next();
     fromServer.end();
     await expect(call).rejects.toBeInstanceOf(RpcError);
