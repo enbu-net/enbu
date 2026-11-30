@@ -90,6 +90,15 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
 						<-callCtx.Done()
 						return callCtx.Err()
 					}})
+					// Read before Serve attaches its context to core.
+					incarnation := ""
+					if op == "edit" {
+						envs, err := core.ListEnvironments()
+						if err != nil || len(envs) != 1 {
+							t.Fatalf("environments: %+v %v", envs, err)
+						}
+						incarnation = envs[0].Incarnation
+					}
 					reqR, reqW := io.Pipe()
 					defer func() { _ = reqW.Close(); _ = reqR.Close() }()
 					var output bytes.Buffer // Server serializes all responses/events.
@@ -110,11 +119,7 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						envs, err := core.ListEnvironments()
-						if err != nil || len(envs) != 1 {
-							t.Fatalf("environments: %+v %v", envs, err)
-						}
-						target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: envs[0].Incarnation}
+						target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: incarnation}
 						send(1, "EditSecret", originalDir, target, "BASE", requested)
 					} else {
 						send(1, "RemoveMember", world.Devices[1].ID)
