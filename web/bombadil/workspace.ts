@@ -196,8 +196,9 @@ const secretRoundTrip = registerCustomAction(
   "enbu.secretRoundTrip",
   async (document, window, slot: number, value: string, initial: boolean) => {
     const source = currentEnvironment(panel(document));
-    const file = panel(document)?.querySelector<HTMLInputElement>('[data-testid="import-file"]');
-    if (!source || !file || document.querySelector("dialog[open]")) return;
+    const keyInput = panel(document)?.querySelector<HTMLInputElement>('form input[name="key"]');
+    const valueInput = panel(document)?.querySelector<HTMLInputElement>('form input[name="value"]');
+    if (!source || !keyInput || !valueInput || document.querySelector("dialog[open]")) return;
     const next = Number(document.documentElement.getAttribute(secretCounter) ?? "0") + 1;
     document.documentElement.setAttribute(secretCounter, String(next));
     const key = `PBT_${next}`;
@@ -239,11 +240,20 @@ const secretRoundTrip = registerCustomAction(
     };
 
     await observe(document, secretOutcome, async () => {
-      const transfer = new DataTransfer();
-      transfer.items.add(new File([key + '="' + value + '"\n'], "probe.env"));
-      file.files = transfer.files;
-      file.dispatchEvent(new Event("change", { bubbles: true }));
-      await until(window, () => importedField() !== undefined, "imported secret did not appear");
+      // Type into the add form as a person does, and submit it.
+      const setValue = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      )?.set;
+      for (const [input, text] of [
+        [keyInput, key],
+        [valueInput, value],
+      ] as const) {
+        setValue?.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      keyInput.form?.requestSubmit();
+      await until(window, () => importedField() !== undefined, "added secret did not appear");
       checkImported();
       let picker = await openPicker();
       await until(window, () => Boolean(option(picker, source)), "environment picker did not open");
@@ -290,7 +300,7 @@ const importReady = extract(({ document }) => {
   const root = panel(document);
   return Boolean(
     secretList(root, currentEnvironment(root)) &&
-    root?.querySelector('[data-testid="import-file"]') &&
+    root?.querySelector('form input[name="key"]') &&
     !root.querySelector("[data-loading], [data-conflict-key]") &&
     !document.querySelector(
       "dialog[open], [data-scope=popover][data-part=content][data-state=open]",
