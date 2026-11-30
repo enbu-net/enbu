@@ -478,7 +478,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := migrationApp.ChangeStorage(ctx, migrationCfg.Storage); e != nil {
 			return fmt.Errorf("unchanged storage: %w", e)
 		}
-		if e := requireCode(migrationApp.ChangeStorage(ctx, config.StorageConfig{URL: "invalid://destination"}), apperr.CodeInvalidArgument); e != nil {
+		if e := requireCode(migrationApp.ChangeStorage(ctx, "invalid://destination"), apperr.CodeInvalidArgument); e != nil {
 			return e
 		}
 		after, e := config.LoadProjectFrom(a.RepositoryDir)

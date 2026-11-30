@@ -106,7 +106,7 @@ func projectWriteLimitChild(t *testing.T, dir string, existing bool) {
 		t.Fatalf("retry after lifting the file limit: %v", err)
 	}
 	loaded, err := LoadProjectFrom(dir)
-	if err != nil || loaded.Storage.URL != "oci://registry.example/team/after" {
+	if err != nil || loaded.Storage != "oci://registry.example/team/after" {
 		t.Fatalf("recovered configuration is unreadable: %v", err)
 	}
 }

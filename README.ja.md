@@ -85,10 +85,10 @@ enbu init --storage oci://registry.example.com/team/secrets
 S3 の場合はバケットを先に作り、AWS SDK の既定の認証情報チェーンを使います:
 
 ```bash
-enbu init --storage s3://your-bucket/team/workspace --region ap-northeast-1
+enbu init --storage "s3://your-bucket/team/workspace?region=ap-northeast-1"
 ```
 
-S3 互換サービスでは `--endpoint https://s3.example.com --path-style` も指定します。
+S3 互換サービスでは URL に `&endpoint=https://s3.example.com&path_style=true` も付けます。
 詳しくは [Storage の設定とテスト](docs/storage.md) を参照してください。
 
 ### 2. 各メンバーのワークスペースを初期化
@@ -206,12 +206,10 @@ enbu switch -m old new      # 環境をリネーム（シークレットと履�
 `enbu.toml` にはワークスペースの場所だけが書かれます:
 
 ```toml
-version = "v1alpha2"
+version = "v1alpha3"
 workspace_id = "11111111-1111-4111-8111-111111111111"
 control_genesis = "sha256:…"   # 最初の init が書く。編集しない
-
-[storage]
-url = "oci://ghcr.io/your-org/your-repo-enbu"
+storage = "oci://ghcr.io/your-org/your-repo-enbu"
 ```
 
 `add`、`edit`、`delete`、`import`、`run`、`pull`、`sync` で `-e`/`--env` を指定すると現在の環境を一時的に上書きします。recipient は全環境で共有されます。`-e` を省略すると `switch` で設定した環境が使われます。

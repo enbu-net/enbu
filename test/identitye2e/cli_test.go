@@ -101,14 +101,14 @@ func newHarness(t *testing.T, binary, backend string) *cliHarness {
 func newHarnessIn(t *testing.T, binary, backend, dir string, edit func(*config.ProjectConfig)) *cliHarness {
 	t.Helper()
 	cfg := config.NewProject()
-	cfg.Storage = config.StorageConfig{URL: "oci://" + binaryHosts[binary] + "/e2e/" + cfg.WorkspaceID, PlainHTTP: true}
+	cfg.Storage = "oci://" + binaryHosts[binary] + "/e2e/" + cfg.WorkspaceID + "?plain_http=true"
 	if edit != nil {
 		edit(cfg)
 	}
 	if err := config.SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	h := &cliHarness{t: t, binary: binary, dir: dir, workspaceID: cfg.WorkspaceID, storageURL: cfg.Storage.URL, env: map[string]string{
+	h := &cliHarness{t: t, binary: binary, dir: dir, workspaceID: cfg.WorkspaceID, storageURL: cfg.Storage, env: map[string]string{
 		"XDG_DATA_HOME": filepath.Join(dir, "data"), "ENBU_IDENTITY_BACKEND": backend, "ENBU_TEST_TPM_URL": "",
 		"GITHUB_TOKEN": "fixture-token", "GITHUB_ACTOR": "e2e-user", "NO_COLOR": "1",
 	}}

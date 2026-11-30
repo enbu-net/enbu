@@ -74,7 +74,7 @@ func TestLoadProjectConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	content := `version = "v1alpha2"` + "\n"
+	content := `version = "v1alpha3"` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -83,8 +83,8 @@ func TestLoadProjectConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadProject: %v", err)
 	}
-	if cfg.Version != "v1alpha2" {
-		t.Fatalf("got version %q, want %q", cfg.Version, "v1alpha2")
+	if cfg.Version != "v1alpha3" {
+		t.Fatalf("got version %q, want %q", cfg.Version, "v1alpha3")
 	}
 }
 
@@ -92,12 +92,10 @@ func TestLoadProjectConfig(t *testing.T) {
 // so a file from before that lists them loads with none and writes back
 // without them.
 func TestProjectFileHoldsNoEnvironments(t *testing.T) {
-	cfg, err := ParseProject(`version = "v1alpha2"
+	cfg, err := ParseProject(`version = "v1alpha3"
 workspace_id = "0192f3a0-7c1e-4a55-9d3c-000000000000"
 default_env = "prod"
-
-[storage]
-url = "oci://ghcr.io/team/app-enbu"
+storage = "oci://ghcr.io/team/app-enbu"
 
 [env.prod]
 output = ".env.production"
@@ -113,7 +111,7 @@ output = ".env.production"
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "version = \"v1alpha2\"\nworkspace_id = \"0192f3a0-7c1e-4a55-9d3c-000000000000\"\n\n[storage]\nurl = \"oci://ghcr.io/team/app-enbu\"\n"
+	want := "version = \"v1alpha3\"\nworkspace_id = \"0192f3a0-7c1e-4a55-9d3c-000000000000\"\nstorage = \"oci://ghcr.io/team/app-enbu\"\n"
 	if string(data) != want {
 		t.Fatalf("enbu.toml =\n%s\nwant\n%s", data, want)
 	}
@@ -207,8 +205,8 @@ func TestSaveProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadProject after save: %v", err)
 	}
-	if loaded.Version != "v1alpha2" {
-		t.Fatalf("got version %q, want %q", loaded.Version, "v1alpha2")
+	if loaded.Version != "v1alpha3" {
+		t.Fatalf("got version %q, want %q", loaded.Version, "v1alpha3")
 	}
 	if loaded.WorkspaceID != cfg.WorkspaceID {
 		t.Fatalf("got workspace %q, want %q", loaded.WorkspaceID, cfg.WorkspaceID)

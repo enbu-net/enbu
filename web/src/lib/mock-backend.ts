@@ -21,7 +21,6 @@ import type {
   SecretChoice,
   SecretsResponse,
   WorkspaceResponse,
-  StorageConfig,
   WrittenFile,
 } from "./types";
 import { noRepo } from "./types";
@@ -144,13 +143,7 @@ const mockRepoHistory: RepoInfo[] = [
     initialized: true,
     has_remote: true,
     storage_configured: true,
-    storage: {
-      url: "oci://ghcr.io/enbu-net/enbu-enbu",
-      region: "",
-      endpoint: "",
-      path_style: false,
-      plain_http: false,
-    },
+    storage: "oci://ghcr.io/enbu-net/enbu-enbu",
   },
 ];
 let mockSelectedRepoPath = mockRepoHistory[0]?.path ?? "";
@@ -271,11 +264,7 @@ export const mockBackend: Backend = {
     return "you@laptop";
   },
 
-  async Initialize(
-    storage: StorageConfig,
-    _acceptNewGenesis: boolean,
-    name: string,
-  ): Promise<InitResult> {
+  async Initialize(storage: string, _acceptNewGenesis: boolean, name: string): Promise<InitResult> {
     return {
       public_key: "age1demo...",
       username: previewUsername,
@@ -290,7 +279,7 @@ export const mockBackend: Backend = {
       fingerprint: mockMembers[0].fingerprint,
       name: name || "you@laptop",
       pending: false,
-      storage: storage.url || "oci://ghcr.io/enbu-net/enbu-enbu",
+      storage: storage || "oci://ghcr.io/enbu-net/enbu-enbu",
       founded: true,
     };
   },
@@ -549,9 +538,9 @@ export const mockBackend: Backend = {
       keyring_locked: false,
     };
   },
-  async ChangeStorage(settings: StorageConfig): Promise<void> {
+  async ChangeStorage(storage: string): Promise<void> {
     const repo = mockRepoHistory.find((entry) => entry.path === mockSelectedRepoPath);
-    if (repo) repo.storage = { ...settings };
+    if (repo) repo.storage = storage;
   },
   async GetAppVersion(): Promise<string> {
     return "";

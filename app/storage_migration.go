@@ -19,7 +19,7 @@ import (
 // ChangeStorage copies verified ciphertext and history before changing enbu.toml.
 // The team must pause writes until every member has the new enbu.toml: immutable
 // OCI objects provide no cross-registry lock or atomic redirect for old clients.
-func (a *App) ChangeStorage(ctx context.Context, settings config.StorageConfig) (err error) {
+func (a *App) ChangeStorage(ctx context.Context, storageURL string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	if a.StorageURL != "" {
 		return apperr.New(apperr.CodeInvalidArgument, "storage migration cannot use a storage override", nil)
@@ -32,11 +32,11 @@ func (a *App) ChangeStorage(ctx context.Context, settings config.StorageConfig) 
 	if !s.allows(policy.StorageMigrate, policy.Target{}) {
 		return apperr.New(apperr.CodeAccessDenied, "only an admin can migrate storage", nil)
 	}
-	if settings == s.cfg.Storage {
+	if storageURL == s.cfg.Storage {
 		return nil
 	}
 	next := *s.cfg
-	next.Storage = settings
+	next.Storage = storageURL
 	targetApp := *a
 	targetApp.Storage = nil
 	target, err := targetApp.openStorage(ctx, &next)

@@ -48,9 +48,9 @@ type InitResult struct {
 
 // InitOptions are what `enbu init` takes besides the repository.
 type InitOptions struct {
-	// Storage is where to found the workspace, with the options enbu.toml
-	// keeps for it. Nil keeps enbu.toml's storage, or DefaultStorageURL's.
-	Storage *config.StorageConfig
+	// Storage is the storage URL to found the workspace at. Nil keeps
+	// enbu.toml's storage, or DefaultStorageURL's.
+	Storage *string
 	// AcceptNewGenesis replaces the genesis this device pinned for the
 	// workspace with the one enbu.toml names. Only a person who confirmed the
 	// workspace was re-founded sets it.
@@ -94,13 +94,13 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		cfg.Storage = *opts.Storage
 	}
 	if a.StorageURL != "" {
-		cfg.Storage.URL = a.StorageURL
+		cfg.Storage = a.StorageURL
 	}
 	if cfg.ControlGenesis != "" && cfg.Storage != originalStorage {
 		return nil, nil, apperr.WithStage("init.validate_storage", apperr.New(apperr.CodeConfigProtected, "use enbu storage migrate to change established storage", apperr.Params{"key": "storage"}))
 	}
-	if cfg.Storage.URL == "" {
-		if cfg.Storage.URL, err = a.DefaultStorageURL(); err != nil {
+	if cfg.Storage == "" {
+		if cfg.Storage, err = a.DefaultStorageURL(); err != nil {
 			return nil, nil, apperr.WithStage("init.default_storage", err)
 		}
 	}
@@ -144,7 +144,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	if err := a.ensureControl(ctx, s, wsp.Principal{ID: device, Signing: signer.Public(), Recipient: publicKey, Name: name}); err != nil {
 		return nil, nil, apperr.WithStage("init.load_control", err)
 	}
-	result := &InitResult{PublicKey: publicKey, Username: publicKey, Environment: cfg.CurrentEnvironment(), WorkspaceID: cfg.WorkspaceID, Storage: cfg.Storage.URL,
+	result := &InitResult{PublicKey: publicKey, Username: publicKey, Environment: cfg.CurrentEnvironment(), WorkspaceID: cfg.WorkspaceID, Storage: cfg.Storage,
 		KeyCreated: info.Created, Mode: "initialize", Founded: s.founded, DeviceID: string(device), Fingerprint: device.Fingerprint(), Name: name,
 		ControlGenesis: cfg.ControlGenesis, ReplacedGenesis: string(s.replaced.Genesis)}
 	if warning != "" {

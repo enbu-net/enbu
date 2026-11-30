@@ -13,18 +13,10 @@ import (
 	"github.com/enbu-net/enbu/pkg/fsutil"
 )
 
-const currentVersion = "v1alpha2"
+const currentVersion = "v1alpha3"
 
 // ProjectLockDir is reserved for the checkout lock beside enbu.toml.
 const ProjectLockDir = ".enbu-lock"
-
-type StorageConfig struct {
-	URL       string `toml:"url" json:"url"`
-	Region    string `toml:"region,omitempty" json:"region"`
-	Endpoint  string `toml:"endpoint,omitempty" json:"endpoint"`
-	PathStyle bool   `toml:"path_style,omitempty" json:"path_style"`
-	PlainHTTP bool   `toml:"plain_http,omitempty" json:"plain_http"`
-}
 
 // ProjectConfig is enbu.toml: which workspace, its trust root, and where its
 // storage is. That is all a new device needs, so an invite code carries it.
@@ -34,9 +26,12 @@ type ProjectConfig struct {
 	WorkspaceID string `toml:"workspace_id"`
 	// ControlGenesis is the trusted digest of the workspace's first signed
 	// Control. It is the bootstrap anchor shared through the invite code.
-	ControlGenesis string        `toml:"control_genesis,omitempty"`
-	Storage        StorageConfig `toml:"storage"`
-	Version        string        `toml:"version"`
+	ControlGenesis string `toml:"control_genesis,omitempty"`
+	// Storage is the storage URL. Options a backend needs go in its query
+	// (s3://bucket/prefix?region=…&endpoint=…&path_style=true,
+	// oci://host/repo?plain_http=true), so the whole location is one value.
+	Storage string `toml:"storage,omitempty"`
+	Version string `toml:"version"`
 	// Environments are the environments storage holds, once a session has
 	// read them; never written to enbu.toml.
 	Environments map[string]EnvironmentConfig `toml:"-"`
@@ -136,15 +131,10 @@ func MarshalProject(cfg *ProjectConfig) ([]byte, error) {
 		Version        string `toml:"version"`
 		WorkspaceID    string `toml:"workspace_id,omitempty"`
 		ControlGenesis string `toml:"control_genesis,omitempty"`
-	}{Version: cfg.Version, WorkspaceID: cfg.WorkspaceID, ControlGenesis: cfg.ControlGenesis}
+		Storage        string `toml:"storage,omitempty"`
+	}{Version: cfg.Version, WorkspaceID: cfg.WorkspaceID, ControlGenesis: cfg.ControlGenesis, Storage: cfg.Storage}
 	if err := toml.NewEncoder(&buf).Encode(header); err != nil {
 		return nil, err
-	}
-	if cfg.Storage.URL != "" {
-		buf.WriteString("\n[storage]\n")
-		if err := toml.NewEncoder(&buf).Encode(cfg.Storage); err != nil {
-			return nil, err
-		}
 	}
 	return buf.Bytes(), nil
 }

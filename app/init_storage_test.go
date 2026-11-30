@@ -48,8 +48,8 @@ func TestInitializeDefaultsToGHCRBesideTheGitHubRepository(t *testing.T) {
 		t.Fatalf("storage %q founded %v, want %q founded", result.Storage, result.Founded, want)
 	}
 	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
-	if err != nil || cfg.Storage.URL != want {
-		t.Fatalf("enbu.toml storage %q %v, want %q", cfg.Storage.URL, err, want)
+	if err != nil || cfg.Storage != want {
+		t.Fatalf("enbu.toml storage %q %v, want %q", cfg.Storage, err, want)
 	}
 
 	// Once written, the storage is never derived again: another remote does not move it.
