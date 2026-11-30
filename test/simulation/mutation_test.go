@@ -107,7 +107,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"reader-view-excuses-missing-head", "pkg/wsp/checkpoint.go", "return func(d digest.Digest) bool { return g.Has(d) || excused != nil && excused(d) }", "return func(d digest.Digest) bool { return true }", "TestObserverEquivocationSmoke/disjoint"},
 	{"lost-update", "app/secrets.go", "secrets[key] = value", "delete(secrets,key)", "TestScenarios/concurrent-keys"},
 	{"accept-stranded-write", "app/publish.go", "if err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {", "if false && err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {", "TestLinearizableCompactionRace"},
-	{"keep-stranded-head", "app/write.go", "if s != nil && len(stranded) > 0 {", "if false && s != nil && len(stranded) > 0 {", "TestLinearizableSessions/devices-2/seed-1008"},
+	{"keep-stranded-head", "app/write.go", "if s != nil && len(stranded) > 0 {", "if false && s != nil && len(stranded) > 0 {", "TestLinearizableCompactionRace"},
 	{"set-aside-escaped-write", "pkg/wsp/compaction.go", "func (c Compacted) Mergeable(d digest.Digest) bool { return !c.listed[d] }", "func (c Compacted) Mergeable(d digest.Digest) bool { return false }", "TestLinearizableCompactionRace"},
 	{"delete-under-late-write", "app/compact.go", "if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "if false && slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "TestLinearizableCompactionRace"},
 	{"unmerged-criss-cross-bases", "app/resource.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
