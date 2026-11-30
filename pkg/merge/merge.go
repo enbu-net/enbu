@@ -6,6 +6,7 @@
 package merge
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -53,8 +54,10 @@ func (s side) get(key string) Value {
 // asked a person about; a choice for a key that does not conflict is ignored.
 //
 // With several bases a key merges automatically only if every base yields the
-// same non-conflicting outcome; otherwise it is a conflict. That is more
-// cautious than recursing, and never loses a value.
+// same non-conflicting outcome; otherwise it is a conflict. That never loses a
+// value, but counts a change only some bases hold as one the heads made, so a
+// caller that can merge the bases into one first (as git's recursive strategy
+// does) should pass that instead.
 func Merge(bases []map[string]string, heads []map[string]string, choices map[string]Choice) (map[string]string, []Conflict) {
 	if len(bases) == 0 {
 		bases = []map[string]string{{}}
@@ -89,6 +92,132 @@ func Merge(bases []map[string]string, heads []map[string]string, choices map[str
 		}
 	}
 	return out, conflicts
+}
+
+// MaxFoldHeads bounds how many heads Fold merges: it tries every order of
+// them. A caller with more heads merges them against their common bases.
+const MaxFoldHeads = 5
+
+// Fold merges heads one at a time, as git merges a branch at a time: each head
+// is merged into what the heads before it merged to, against bases(merged,
+// next), the bases of heads[next] against the heads in merged. Against one
+// common base for every head, a head that only carried another head's change
+// forward would count as changing the key itself, a conflict nobody caused.
+//
+// One order alone can hide a change: an earlier step can take a value that a
+// later base also holds, so a head that changed the key after that base looks
+// like the only change. Fold therefore merges the heads in every order, and a
+// key merges automatically only if every order merges it, to the same
+// outcome. Otherwise it conflicts, listing the values of every head, unless
+// choices settles it.
+func Fold(heads []map[string]string, bases func(merged []int, next int) ([]map[string]string, error), choices map[string]Choice) (map[string]string, []Conflict, error) {
+	if len(heads) == 0 {
+		return map[string]string{}, nil, nil
+	}
+	memo := map[string][]map[string]string{}
+	baseOf := func(merged []int, next int) ([]map[string]string, error) {
+		set := slices.Sorted(slices.Values(merged))
+		key := fmt.Sprint(set, next)
+		if b, ok := memo[key]; ok {
+			return b, nil
+		}
+		b, err := bases(set, next)
+		if err != nil {
+			return nil, err
+		}
+		memo[key] = b
+		return b, nil
+	}
+	var outcome map[string]Value
+	conflicted := map[string]bool{}
+	agree := func(key string, v Value) {
+		if prev, ok := outcome[key]; ok && prev != v {
+			conflicted[key] = true
+		}
+		outcome[key] = v
+	}
+	first := true
+	var err error
+	permute(len(heads), func(order []int) bool {
+		acc := heads[order[0]]
+		stepConflicts := map[string]bool{}
+		for i := 1; i < len(order); i++ {
+			var b []map[string]string
+			if b, err = baseOf(order[:i], order[i]); err != nil {
+				return false
+			}
+			merged, conflicts := Merge(b, []map[string]string{acc, heads[order[i]]}, nil)
+			for _, c := range conflicts {
+				stepConflicts[c.Key] = true
+			}
+			acc = merged
+		}
+		maps.Copy(conflicted, stepConflicts)
+		keys := map[string]bool{}
+		for k := range acc {
+			keys[k] = true
+		}
+		for k := range outcome {
+			keys[k] = true
+		}
+		if first {
+			outcome = map[string]Value{}
+		}
+		for k := range keys {
+			v := side{acc}.get(k)
+			if first {
+				outcome[k] = v
+				continue
+			}
+			agree(k, v)
+		}
+		first = false
+		return true
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	out := map[string]string{}
+	for k, v := range outcome {
+		if !conflicted[k] && !v.Deleted {
+			out[k] = v.Text
+		}
+	}
+	var conflicts []Conflict
+	for _, k := range slices.Sorted(maps.Keys(conflicted)) {
+		if c, picked := choices[k]; picked {
+			if !c.Delete {
+				out[k] = c.Value
+			}
+			continue
+		}
+		conflicts = append(conflicts, Conflict{Key: k, Candidates: candidates(k, heads)})
+	}
+	return out, conflicts, nil
+}
+
+// permute calls visit with every order of 0..n-1 until visit returns false.
+func permute(n int, visit func([]int) bool) {
+	order := make([]int, n)
+	for i := range order {
+		order[i] = i
+	}
+	var rec func(k int) bool
+	rec = func(k int) bool {
+		if k == n {
+			return visit(order)
+		}
+		for i := k; i < n; i++ {
+			order[k], order[i] = order[i], order[k]
+			ok := rec(k + 1)
+			order[k], order[i] = order[i], order[k]
+			if !ok {
+				return false
+			}
+		}
+		return true
+	}
+	rec(0)
 }
 
 // resolveKey applies the single-base rule per base and requires agreement.

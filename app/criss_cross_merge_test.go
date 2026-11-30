@@ -1,0 +1,108 @@
+package app
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/opencontainers/go-digest"
+)
+
+// crissCross publishes two revisions x and y on the current head, then two
+// heads that each name both as parents, so the heads have two merge bases.
+func crissCross(t *testing.T, a *App, x, y, left, right map[string]string) {
+	t.Helper()
+	s, err := a.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	resource := s.resource("default")
+	read, err := s.readResource(bg, resource, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bases []digest.Digest
+	for _, secrets := range []map[string]string{x, y} {
+		st, err := s.writeState(bg, resource, secrets, read.parents())
+		if err != nil {
+			t.Fatal(err)
+		}
+		bases = append(bases, st.Digest)
+	}
+	for _, secrets := range []map[string]string{left, right} {
+		if _, err := s.writeState(bg, resource, secrets, bases); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Each head merged the same two earlier heads and then changed one key. Only
+// one head changed each key, so the merge is clean.
+func TestCrissCrossMergesChangesOfOneHeadCleanly(t *testing.T) {
+	alice := newAlice(t)
+	crissCross(t, alice,
+		map[string]string{"KEY": "v1", "A": "x"},
+		map[string]string{"KEY": "v1", "B": "y"},
+		map[string]string{"KEY": "v1", "A": "left", "B": "y"},
+		map[string]string{"KEY": "v1", "A": "x", "B": "right"},
+	)
+	want := map[string]string{"KEY": "v1", "A": "left", "B": "right"}
+	if got := listOK(t, alice); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+// Bases that conflict among themselves cannot be merged into one. Each key then
+// has to agree against every base, which keeps both values of a key the heads
+// left different.
+func TestCrissCrossWithConflictingBasesKeepsBothValues(t *testing.T) {
+	alice := newAlice(t)
+	crissCross(t, alice,
+		map[string]string{"KEY": "x"},
+		map[string]string{"KEY": "y"},
+		map[string]string{"KEY": "x"},
+		map[string]string{"KEY": "y"},
+	)
+	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeSecretConflict) {
+		t.Fatalf("conflicting bases merged silently: %v", err)
+	}
+	set, err := alice.ListConflicts(bg, "default")
+	if err != nil || len(set.Conflicts) != 1 || set.Conflicts[0].Key != "KEY" || len(set.Conflicts[0].Candidates) != 2 {
+		t.Fatalf("unexpected conflicts %+v %v", set, err)
+	}
+}
+
+// A member who joined later cannot decrypt the older bases, so no virtual base
+// is made and the caller falls back to agreement against every head.
+func TestVirtualBaseNeedsEveryBaseReadable(t *testing.T) {
+	alice := newAlice(t)
+	s, err := alice.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := s.resource("default")
+	read, err := s.readResource(bg, resource, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.writeState(bg, resource, map[string]string{"KEY": "old"}, read.parents())
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := append(read.parents(), old.Digest)
+	bob := approved(t, alice)
+	s, err = bob.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	read, err = s.readResource(bg, resource, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.virtualBase(bg, read.view, refs); ok || err != nil {
+		t.Fatalf("virtual base from undecryptable revisions: ok=%v err=%v", ok, err)
+	}
+}

@@ -68,18 +68,36 @@ func (s *session) writeState(ctx context.Context, resource string, secrets map[s
 
 // acceptPublished checks storage again before advancing the checkpoint: a
 // revision accepted before publishing must not disappear during the write.
+//
+// A compaction that read the heads before st was published may be deleting
+// what st was built on. Its signed record comes before the deletions, so a
+// revision below its floor reports errStranded, and the caller writes again on
+// top of the floor instead of acknowledging a write readers will set aside.
 func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.VerifiedState) error {
 	for attempt := 0; ; attempt++ {
 		sv, err := s.loadResource(ctx, resource, st.Digest)
 		if err != nil {
 			return err
 		}
+		if sv.Compacted.Removed == nil {
+			records, err := wsp.LoadCompactions(ctx, s.store, s.view, s.workspace, resource)
+			if err != nil {
+				return wspError(err)
+			}
+			sv.Compacted = wsp.Compute(records, sv.Graph)
+		}
 		err = s.acceptView(resource, sv)
+		if err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {
+			return errStranded
+		}
 		if !errors.Is(err, wsp.ErrRollback) || attempt == acceptedRetries {
 			return wspError(err)
 		}
 	}
 }
+
+// errStranded is a published revision below a compaction floor.
+var errStranded = errors.New("the published revision was built on history a compaction removes")
 
 func (s *session) acceptView(resource string, sv *wsp.StateView) error {
 	accepted, err := s.cps.Accepted(resource)

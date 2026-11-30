@@ -75,9 +75,14 @@ func TestCompactionValidation(t *testing.T) {
 
 // graphOf builds a graph from revision -> parents.
 func graphOf(revs map[string][]string) (*Graph, map[string]digest.Digest) {
+	// ids also names parents that are not in the graph, such as removed
+	// revisions.
 	ids := map[string]digest.Digest{}
-	for name := range revs {
+	for name, parents := range revs {
 		ids[name] = digest.FromString(name)
+		for _, p := range parents {
+			ids[p] = digest.FromString(p)
+		}
 	}
 	g := NewGraph()
 	for name, parents := range revs {
@@ -109,6 +114,41 @@ func TestComputeExcusesThroughLaterCompactions(t *testing.T) {
 	// Without the second record, old is listed by a record whose floor is gone.
 	if c := Compute([]*VerifiedCompaction{first}, g); c.Excuses(old) {
 		t.Fatal("a record whose floor storage does not show excused a revision")
+	}
+}
+
+// A second compaction is deleting the first one's floor f1 and the revision
+// mid joining it to its own floor f2. A listing taken in between still shows
+// f1, but not mid, so neither f1 nor f2 descends from the other. The removed
+// floor must not count, or no head would be above every floor.
+func TestComputeIgnoresAFloorBeingDeleted(t *testing.T) {
+	g, ids := graphOf(map[string][]string{"f1": {"old"}, "f2": {"mid"}, "head": {"f2"}})
+	first := &VerifiedCompaction{Compaction: Compaction{Floor: ids["f1"], Removed: []digest.Digest{ids["old"]}}}
+	second := &VerifiedCompaction{Compaction: Compaction{Floor: ids["f2"], Removed: []digest.Digest{ids["f1"], ids["mid"]}}}
+	c := Compute([]*VerifiedCompaction{first, second}, g)
+	if len(c.Floors) != 1 || c.Floors[0] != ids["f2"] {
+		t.Fatalf("floors = %v", c.Floors)
+	}
+	if !c.AboveFloors(g, ids["head"]) || c.AboveFloors(g, ids["f1"]) {
+		t.Fatal("the head is below the floors, or the floor being deleted is above them")
+	}
+	if !c.Excuses(ids["mid"]) || c.Excuses(ids["f1"]) {
+		t.Fatalf("excused = %v", c.Removed)
+	}
+}
+
+// Any revision no record removes is merged, also one built on missing
+// history. One the record removes is not, though it is still there.
+func TestMergeable(t *testing.T) {
+	g, ids := graphOf(map[string][]string{"base": {"old"}, "floor": {"base"}, "late": {"base"}, "stale": {"gone"}})
+	first := &VerifiedCompaction{Compaction: Compaction{Floor: ids["base"], Removed: []digest.Digest{ids["old"]}}}
+	second := &VerifiedCompaction{Compaction: Compaction{Floor: ids["floor"], Removed: []digest.Digest{ids["base"]}}}
+	c := Compute([]*VerifiedCompaction{first, second}, g)
+	if !c.Mergeable(ids["floor"]) || !c.Mergeable(ids["late"]) || !c.Mergeable(ids["stale"]) {
+		t.Fatal("a revision no record removes cannot be merged")
+	}
+	if c.Mergeable(ids["base"]) {
+		t.Fatal("a removed revision can be merged")
 	}
 }
 

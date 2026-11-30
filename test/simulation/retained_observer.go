@@ -16,7 +16,7 @@ import (
 )
 
 // RetainedObserver distinguishes independently accepted pre-removal branches
-// from current-author heads. Equal snapshots need not have equal ancestry.
+// from current-author heads.
 func (w *World) RetainedObserver(ctx context.Context, cold, deleteChoice bool) error {
 	if len(w.Devices) < 3 {
 		return fmt.Errorf("retained observer needs three devices")
@@ -40,7 +40,9 @@ func (w *World) RetainedObserver(ctx context.Context, cold, deleteChoice bool) e
 	if err != nil {
 		return err
 	}
-	if err := w.Devices[2].App.SyncSecrets(ctx, "default"); err != nil {
+	// The retired branch changes K0 itself. A branch that only carried a
+	// value forward would merge cleanly, so it could not compete.
+	if err := w.Devices[2].App.EditSecret(ctx, "default", "K0", "retained"); err != nil {
 		return err
 	}
 	after, err := list()
@@ -54,11 +56,13 @@ func (w *World) RetainedObserver(ctx context.Context, cold, deleteChoice bool) e
 		}
 	}
 	if len(added) != 1 {
-		return fmt.Errorf("synchronizer published %d branches", len(added))
+		return fmt.Errorf("retired author published %d branches", len(added))
 	}
 	retired := added[0]
+	accepted := maps.Clone(before)
+	accepted["K0"] = "retained"
 	got, err := w.Devices[1].App.ListSecrets(ctx, "default")
-	if err != nil || !reflect.DeepEqual(got, before) {
+	if err != nil || !reflect.DeepEqual(got, accepted) {
 		return fmt.Errorf("observer did not accept pre-removal snapshot: %v", err)
 	}
 	// The founder has not accepted this otherwise valid publication. Its
@@ -153,7 +157,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold, deleteChoice bool) e
 	if !slices.Equal(set.Heads, expectedHeads) || len(set.Conflicts) != 1 || set.Conflicts[0].Key != "K0" {
 		return fmt.Errorf("retained observer lost exact heads/conflict: %+v", set)
 	}
-	expectedCandidates := map[app.ConflictCandidate]bool{{Value: "resolved"}: true, {Value: "original"}: true, {Deleted: true}: true}
+	expectedCandidates := map[app.ConflictCandidate]bool{{Value: "retained"}: true, {Value: "original"}: true, {Deleted: true}: true}
 	candidates := map[app.ConflictCandidate]bool{}
 	for _, c := range set.Conflicts[0].Candidates {
 		candidates[c] = true

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -88,15 +89,36 @@ func (s *session) loadResourceWith(ctx context.Context, resource string, checkUn
 // that other processes of this device accepted meanwhile.
 const acceptedRetries = 2
 
+// ciphertextGone is a verified revision whose ciphertext storage no longer has.
+type ciphertextGone struct{ rev digest.Digest }
+
+func (e ciphertextGone) Error() string { return "the ciphertext of " + e.rev.String() + " is gone" }
+
 // decrypt reads the ciphertext of one verified revision, checks it is the one
 // the signed State names, and decrypts it. This is the only place a revision's
 // blob is transferred, so only revisions whose content is used cost anything.
 func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (map[string]string, error) {
+	// A merge of several heads reads the same bases for many steps.
+	if m, ok := s.plain[st.Digest]; ok {
+		return maps.Clone(m), nil
+	}
+	m, err := s.fetchAndDecrypt(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	if s.plain == nil {
+		s.plain = map[digest.Digest]map[string]string{}
+	}
+	s.plain[st.Digest] = m
+	return maps.Clone(m), nil
+}
+
+func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (map[string]string, error) {
 	ciphertext, err := wsp.ReadCiphertext(ctx, s.store, st)
 	// A signed state exists, so a missing blob is lost data, never an empty
 	// environment. Treating it as not-found lets mutations replace its secrets.
 	if errors.Is(err, storage.ErrNotFound) {
-		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, err))
+		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, errors.Join(ciphertextGone{st.Digest}, err)))
 	}
 	if err != nil {
 		return nil, wspError(err)
@@ -114,8 +136,16 @@ func (s *session) readResource(ctx context.Context, resource string, choices map
 }
 
 func (s *session) readResourceChecked(ctx context.Context, resource string, choices map[string]merge.Choice, record bool, check func(*wsp.StateView) error, also ...digest.Digest) (*resourceRead, error) {
+	var gone []digest.Digest
 	for attempt := 0; ; attempt++ {
 		sv, err := s.loadResourceWith(ctx, resource, check != nil, also...)
+		if len(gone) > 0 {
+			// A revision whose ciphertext went missing may be left out only
+			// when a signed record removes it.
+			if err = s.checkGone(ctx, resource, sv, err, gone); err != nil {
+				return nil, err
+			}
+		}
 		if sv != nil && check != nil {
 			if checkErr := check(sv); checkErr != nil {
 				return nil, checkErr
@@ -125,6 +155,13 @@ func (s *session) readResourceChecked(ctx context.Context, resource string, choi
 			return nil, err
 		}
 		r, err := s.mergeResource(ctx, resource, sv, choices)
+		if g := (ciphertextGone{}); errors.As(err, &g) && attempt < acceptedRetries {
+			// A compaction may have deleted a revision after the listing
+			// above showed it. Read again: its signed record then excuses
+			// the revision, and only a real loss stays a rollback.
+			gone = append(gone, g.rev)
+			continue
+		}
 		if err != nil || !record {
 			return r, err
 		}
@@ -138,6 +175,33 @@ func (s *session) readResourceChecked(ctx context.Context, resource string, choi
 			return nil, wspError(err)
 		}
 	}
+}
+
+// checkGone fails a read again after a ciphertext went missing unless a
+// signed compaction record removes every such revision that the new listing
+// no longer shows, so a device without a checkpoint does not take the loss for
+// an older or empty environment.
+func (s *session) checkGone(ctx context.Context, resource string, sv *wsp.StateView, loadErr error, gone []digest.Digest) error {
+	lost := wspError(fmt.Errorf("%w: ciphertext for %s is missing", wsp.ErrRollback, gone[0]))
+	if errors.Is(loadErr, storage.ErrNotFound) {
+		return lost
+	}
+	if loadErr != nil {
+		return loadErr
+	}
+	if sv.Compacted.Removed == nil {
+		records, err := wsp.LoadCompactions(ctx, s.store, s.view, s.workspace, resource)
+		if err != nil {
+			return wspError(err)
+		}
+		sv.Compacted = wsp.Compute(records, sv.Graph)
+	}
+	for _, d := range gone {
+		if !sv.Graph.Has(d) && !sv.Compacted.Excuses(d) {
+			return lost
+		}
+	}
+	return nil
 }
 
 func (s *session) mergeResource(ctx context.Context, resource string, sv *wsp.StateView, choices map[string]merge.Choice) (*resourceRead, error) {
@@ -167,26 +231,125 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		if missing := sv.MissingParents(); len(missing) > 0 {
 			return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
 		}
-		var bases []map[string]string
-		for _, b := range sv.Graph.MergeBases(r.parents()) {
-			m, err := s.decrypt(ctx, sv.States[b])
-			var noMatch *agecrypto.NoIdentityMatchError
-			if errors.As(err, &noMatch) {
-				// A new member can read current heads without having the key
-				// for their pre-join base. Requiring agreement against every
-				// head as a possible base preserves all differing values as
-				// conflicts; an empty base could silently lose a deletion.
-				bases = append(bases, maps...)
-				continue
-			}
+		refs := r.parents()
+		if len(maps) > merge.MaxFoldHeads {
+			bases, err := s.baseContents(ctx, sv, sv.Graph.MergeBases(refs), maps)
 			if err != nil {
 				return nil, err
 			}
-			bases = append(bases, m)
+			r.secrets, r.conflicts = merge.Merge(bases, maps, choices)
+			return r, nil
 		}
-		r.secrets, r.conflicts = merge.Merge(bases, maps, choices)
+		// Heads are merged one at a time, each against its bases with the
+		// heads merged before it.
+		secrets, conflicts, err := merge.Fold(maps, func(merged []int, next int) ([]map[string]string, error) {
+			return s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(maps, merged), maps[next]))
+		}, choices)
+		if err != nil {
+			return nil, err
+		}
+		r.secrets, r.conflicts = secrets, conflicts
 	}
 	return r, nil
+}
+
+// baseContents decrypts the merge bases refs of heads. After a criss-cross
+// merge the bases are merged first, as git's recursive strategy does. Each base
+// on its own would count a change only some bases contain as one the heads
+// made, a conflict nobody caused. Bases that conflict themselves fall back to
+// requiring agreement against each one.
+func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []digest.Digest, heads []map[string]string) ([]map[string]string, error) {
+	if len(refs) == 0 && len(sv.Graph.Missing()) > 0 {
+		// Heads that share no revision the view holds, in a view whose
+		// history a compaction cut, may share one that it deleted: a head
+		// a compaction never saw, or one built on a floor it was removing.
+		// An empty base would read a deletion on one side as unchanged.
+		// Requiring agreement against every head as a possible base keeps
+		// each differing value as a conflict for a person to settle.
+		return heads, nil
+	}
+	if len(refs) > 1 {
+		virtual, ok, err := s.virtualBase(ctx, sv, refs)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return []map[string]string{virtual}, nil
+		}
+	}
+	var bases []map[string]string
+	for _, b := range refs {
+		m, err := s.decrypt(ctx, sv.States[b])
+		var noMatch *agecrypto.NoIdentityMatchError
+		if errors.As(err, &noMatch) {
+			// A new member can read current heads without having the key
+			// for their pre-join base. Requiring agreement against every
+			// head as a possible base preserves all differing values as
+			// conflicts; an empty base could silently lose a deletion.
+			bases = append(bases, heads...)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		bases = append(bases, m)
+	}
+	return bases, nil
+}
+
+// pick returns the elements of xs at indices.
+func pick[T any](xs []T, indices []int) []T {
+	out := make([]T, len(indices))
+	for i, j := range indices {
+		out[i] = xs[j]
+	}
+	return out
+}
+
+// errNoVirtualBase stops a fold whose inner bases cannot be merged.
+var errNoVirtualBase = errors.New("no virtual base")
+
+// virtualBase is the merged content of refs, merging their own bases the same
+// way. ok is false when refs conflict or one of them cannot be decrypted.
+func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []digest.Digest) (map[string]string, bool, error) {
+	contents := make([]map[string]string, len(refs))
+	for i, ref := range refs {
+		m, err := s.decrypt(ctx, sv.States[ref])
+		var noMatch *agecrypto.NoIdentityMatchError
+		if errors.As(err, &noMatch) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		contents[i] = m
+	}
+	if len(contents) == 1 {
+		return contents[0], true, nil
+	}
+	if len(contents) > merge.MaxFoldHeads {
+		return nil, false, nil
+	}
+	// The bases are merged a ref at a time too, each against its own
+	// bases with the refs merged before it.
+	merged, conflicts, err := merge.Fold(contents, func(done []int, next int) ([]map[string]string, error) {
+		inner := sv.Graph.MergeBasesBetween(pick(refs, done), refs[next])
+		if len(inner) == 0 {
+			return nil, nil
+		}
+		base, ok, err := s.virtualBase(ctx, sv, inner)
+		if err == nil && !ok {
+			err = errNoVirtualBase
+		}
+		return []map[string]string{base}, err
+	}, nil)
+	if errors.Is(err, errNoVirtualBase) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return merged, len(conflicts) == 0, nil
 }
 
 // trustedHeads picks the heads this device may read as current. A head must be
@@ -197,9 +360,13 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 // it neither injects content nor blocks reading.
 func (s *session) trustedHeads(sv *wsp.StateView, accepted wsp.StateAcceptance) []*wsp.VerifiedState {
 	trusted := func(h *wsp.VerifiedState) bool {
-		// A head below a compaction floor was built on removed history: its
-		// merge base may be gone, so it cannot be merged.
-		if !sv.Compacted.AboveFloors(sv.Graph, h.Digest) {
+		if s.stranded[h.Digest] {
+			return false
+		}
+		// A revision a compaction record removes is history, even while
+		// storage still shows it. A head below a floor that no record lists
+		// was published while a compaction ran, and is merged.
+		if !sv.Compacted.Mergeable(h.Digest) {
 			return false
 		}
 		// A returning device cannot carry its old accepted branches across

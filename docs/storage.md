@@ -163,9 +163,14 @@ never names an object that does not exist. Referrers are not used: GHCR does not
 support them, and a registry that does not would force a racy fallback index.
 
 Concurrent writers therefore leave several heads. The next reader merges them 3-way
-against their merge base (`pkg/merge`) and publishes the result with all heads as
+against their merge base (`pkg/merge`), one head at a time against its bases
+with the heads before it, in every order of the heads (up to five; more are
+merged against their common bases): a key merges automatically only if every
+order gives it the same outcome. It then publishes the result with all heads as
 parents; a key the heads changed differently is a conflict that stops reads and
-writes until `enbu resolve`. Revisions are not trimmed automatically, because a
+writes until `enbu resolve`. After a criss-cross (heads that each merged the same
+earlier heads) there are several merge bases; they are merged into one first, and
+only bases that conflict among themselves make each key agree against every base. Revisions are not trimmed automatically, because a
 revision found late needs its merge base.
 
 `enbu history compact --keep N` (admin only) deletes an environment's revisions
@@ -176,10 +181,25 @@ compaction record listing what goes. A device that accepted one of those revisio
 would otherwise report a rollback; it accepts the deletion when a verified record
 lists the revision and the record's floor is still shown (or was removed by a later
 record whose floor is). A head that does not descend from a shown floor was built on
-removed history, whose merge base may be gone; reads set it aside like a head from
-a non-member, and the next compaction deletes it. Records are read only when a view
-lacks a parent or an accepted revision, so an environment that was never compacted
-costs nothing extra. Devices older than compaction see a rollback after one and
+removed history. A record that lists it makes it history too, and reads set it
+aside. A floor that a later record removes no longer counts. Writes can race a
+compaction, because storage has no atomic update: the admin lists the revisions
+again after publishing the record, and deletes nothing if one it did not read was
+built on what the record removes. Until then such a revision still has its history
+and is merged like any other head. A writer whose revision lands below a floor
+writes its change again above it, since the compaction may have listed before it
+published, and then publishes a revision that merges the stranded one in without
+taking anything from it. Both checks read listings,
+and a registry's tag list promises no bound on how far it lags, so a write can
+escape both: its author did not see the record, and the admin's
+listing did not show the write. Its merge base may then be gone. No record lists
+it, so it is still merged, against every head as a possible base: each key the
+heads hold differently is a conflict for `enbu resolve`, and no acknowledged
+change is lost. Readers read again when a ciphertext
+disappears after their listing, and a revision gone from the new listing is a
+rollback unless a record removes it. Readers load records only when a view
+lacks a parent or an accepted revision, and writers after every write, so an
+environment that was never compacted costs a reader nothing extra. Devices older than compaction see a rollback after one and
 must be updated.
 
 `enbu switch --delete NAME --purge`

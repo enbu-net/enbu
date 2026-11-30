@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -173,6 +174,8 @@ type Compacted struct {
 	// Floors are the floors the view holds. A head that does not descend from
 	// every one of them was built on removed history.
 	Floors []digest.Digest
+	// listed are the revisions the counted records remove, deleted or not.
+	listed map[digest.Digest]bool
 }
 
 // Compute applies records to graph g.
@@ -204,6 +207,22 @@ func Compute(records []*VerifiedCompaction, g *Graph) Compacted {
 			}
 		}
 	}
+	// A later compaction removes the floor of an earlier one. While it is
+	// deleting, a listing can still show that old floor, but no longer the
+	// revisions joining it to the new floor. Neither head would then descend
+	// from both floors, so a floor an applied record removes does not count.
+	out.listed = map[digest.Digest]bool{}
+	for i, r := range records {
+		if applied[i] {
+			for _, d := range r.Removed {
+				out.listed[d] = true
+			}
+		}
+	}
+	current := slices.DeleteFunc(slices.Clone(out.Floors), func(f digest.Digest) bool { return out.listed[f] })
+	if len(current) > 0 {
+		out.Floors = current
+	}
 	return out
 }
 
@@ -223,3 +242,11 @@ func (c Compacted) AboveFloors(g *Graph, d digest.Digest) bool {
 	}
 	return true
 }
+
+// Mergeable reports whether revision d may be merged: it is no revision a
+// record removes. A head below a floor that no record lists was published
+// while a compaction ran, which listed storage before it showed the head. Its
+// history may be gone, but it is an acknowledged write, so it is merged rather
+// than set aside, against every head as a possible base when its merge base
+// is gone.
+func (c Compacted) Mergeable(d digest.Digest) bool { return !c.listed[d] }

@@ -26,6 +26,36 @@ production head prefetch remains parallel.
 
 Named clock/device journeys and the scenario catalog use a stable test-name hash to assign one Actions lane per case. Previously these newer matrices repeated on all four lanes, and both Windows targets hit the 30-minute test timeout. A local unpartitioned-versus-four-lane audit retained the same 437 passing named cases, assigned 110/108/113/106, with no omissions or duplicates. Existing index-partitioned matrices and the 1,024-seed partition remain unchanged. Native dependency `_test.go` changes run in normal CI without repeating DST; implementation changes retain their affected-domain rules, and changes to shared simulation test helpers widen selection to all matrices.
 
+## Linearizability check
+
+`linearizability.go` records every call of concurrent sessions (one per device,
+scheduled through the same boundaries) with logical call and return times, and
+checks the history of the default environment with
+[Porcupine](https://github.com/anishathalye/porcupine) against `linearModel`.
+The model is a key-value map with one extension: two writes that overlap may
+fork, and a fork that changed a key differently is a conflict that stops reads
+and writes until device 0 resolves it between rounds. A fork is allowed, never
+required, and never allowed between writes that did not overlap, so a lost
+update, a stale read, a resurrected key and a conflict nobody caused all fail
+the check. A conflict may also list an earlier value of the key: a head that
+did not change a key still carries the value it saw. When Porcupine reports an
+illegal history, the harness tries to write its visualization next to the
+recording and names the first operation it could not linearize.
+
+`TestLinearizableSessionsSmoke` and `TestLinearizableCrissCross` run in ordinary
+tests; `TestLinearizableSessions` explores more seeds under `ENBU_SIM_EXPLORE=1`
+(`ENBU_SIM_LINEAR_SEEDS`, 64 by default) on two and three devices. Device 0
+compacts both between rounds and racing the other sessions. A write that
+races a compaction, lands below its floor and then meets a conflict writing
+again above it reports `secret_conflict`, yet its first revision stays when the
+compaction keeps that history, so the model lets its value join the conflict.
+A stale listing can also let a write escape a compaction that succeeds: its
+author misses the record and the compaction misses the write, then deletes its
+merge base. Readers merge it against every head as a possible base, so the
+model lets a key's value from after the write started come back as a conflict
+candidate. `TestLinearizableCompactionRace` checks seeds without stale listings
+and allows no escape there.
+
 ## Operation coverage
 
 | Application operations | Scenarios, rejection, concurrency, faults and recovery |
