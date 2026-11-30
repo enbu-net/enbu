@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"fmt"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -59,14 +61,23 @@ func (s *session) canRead(resource string) (bool, error) {
 	return slices.ContainsFunc(readers, func(p wsp.Principal) bool { return p.ID == s.self() }), nil
 }
 
+// mayWrite reports whether the current policy lets this device write resource.
+func (s *session) mayWrite(resource string) (bool, error) {
+	d, err := s.decisionAt(s.head, resource)
+	if err != nil {
+		return false, err
+	}
+	return d.Allowed(string(s.self()), policy.EnvWrite, policy.Target{Env: resource}), nil
+}
+
 // requireWrite stops a write the current policy does not allow, before any
 // key or revision is published.
 func (s *session) requireWrite(resource string) error {
-	d, err := s.decisionAt(s.head, resource)
+	ok, err := s.mayWrite(resource)
 	if err != nil {
 		return err
 	}
-	if !d.Allowed(string(s.self()), policy.EnvWrite, policy.Target{Env: resource}) {
+	if !ok {
 		return apperr.New(apperr.CodeAccessDenied, "you may not change this environment", nil)
 	}
 	return nil
@@ -87,4 +98,58 @@ func (s *session) authorMayWrite(st *wsp.VerifiedState) bool {
 		}
 	}
 	return true
+}
+
+// checkTakeovers refuses a Control change that would leave a head of an
+// environment this device reads, but may not write, signed by someone the
+// next Control does not let write it. Such a head needs taking over, which
+// only a writer can do: readers set aside a revision whose author may not
+// write, and a writer whose device never accepted the head no longer trusts
+// it once the change is published, so its content would be lost. A writer of
+// the environment has to make the change instead.
+func (s *session) checkTakeovers(ctx context.Context, next wsp.Control) error {
+	targets, _, err := s.environmentResources(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range targets {
+		if ok, err := s.canRead(t.resource); err != nil || !ok {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if ok, err := s.mayWrite(t.resource); err != nil || ok {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		sv, err := s.loadResource(ctx, t.resource)
+		if IsNotFoundError(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		accepted, err := s.cps.Accepted(t.resource)
+		if err != nil {
+			return err
+		}
+		heads := s.trustedHeads(sv, accepted)
+		if len(heads) == 0 {
+			continue
+		}
+		d, err := next.WithEnv(t.resource).Decision()
+		if err != nil {
+			return wspError(err)
+		}
+		for _, h := range heads {
+			_, member := next.Principal(h.Author)
+			if !member || !d.Allowed(string(h.Author), policy.EnvWrite, policy.Target{Env: t.resource}) {
+				return apperr.New(apperr.CodeAccessDenied, fmt.Sprintf("someone who can change %s must make this change: its latest version is by a device that could no longer change it", t.name), apperr.Params{"name": t.name})
+			}
+		}
+	}
+	return nil
 }

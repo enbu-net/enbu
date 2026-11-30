@@ -194,7 +194,12 @@ func (a *App) changeMembers(ctx context.Context, finishable bool, removal *membe
 		return apperr.New(apperr.CodeAccessDenied, "only a workspace admin can change members", nil)
 	}
 	if err == nil {
-		v, err = wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) })
+		v, err = wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
+			if err := mutate(s, c); err != nil {
+				return err
+			}
+			return s.checkTakeovers(ctx, *c)
+		})
 	}
 	s.Close()
 	if errors.Is(err, errAlreadyChanged) {

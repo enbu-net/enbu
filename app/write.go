@@ -135,7 +135,19 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 				// signed, and replaces a key wrapped for other readers than
 				// the policy's, so every write brings the environment up to
 				// date.
-				if err == errNoChange && len(parents) <= 1 && (cur == nil || s.headCurrent(cur.heads[0])) {
+				// Only a writer merges heads or takes one over: readers set
+				// aside a revision its author may not write. A reader that
+				// may not write replaces the key and leaves the rest to the
+				// next writer.
+				readOnly := false
+				if err == errNoChange && op == "sync" && cur != nil {
+					ok, werr := s.mayWrite(resource)
+					if werr != nil {
+						return nil, werr
+					}
+					readOnly = !ok
+				}
+				if err == errNoChange && (readOnly || len(parents) <= 1 && (cur == nil || s.headCurrent(cur.heads[0]))) {
 					if cur == nil {
 						a.emitStepProgress(op, "pull_secrets", "done")
 						return parents, nil

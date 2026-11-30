@@ -169,3 +169,45 @@ func TestAnAdminWhoCannotReadIsNotBlocked(t *testing.T) {
 		t.Fatalf("alice reads %v, %v", got, err)
 	}
 }
+
+// A reader that may not write cannot take over a head whose author loses
+// write access: readers would set its revision aside, and a writer that never
+// accepted it would drop it. So a viewer admin may not remove that author;
+// a writer of the environment can, and takes the head over.
+func TestAViewerAdminRemovesTheHeadAuthor(t *testing.T) {
+	alice, bob, dev := restrictedDev(t)
+	carol := approved(t, alice)
+	bobID := mustMember(t, alice, bob).DeviceID
+	carolID := mustMember(t, alice, carol).DeviceID
+	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SetRole(bg, carolID, "admin", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		t.Fatalf("carol reads %v, %v", got, err)
+	}
+	if err := carol.RemoveMember(bg, bobID); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("a viewer admin removed the head's author: %v", err)
+	}
+	if err := carol.SetRole(bg, bobID, "editor", "dev", false); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("a viewer admin revoked the head author's write: %v", err)
+	}
+	if members, err := alice.ListMembers(bg); err != nil || len(members) != 3 {
+		t.Fatalf("the refused removal changed the members: %d, %v", len(members), err)
+	}
+	if err := alice.RemoveMember(bg, bobID); err != nil {
+		t.Fatal(err)
+	}
+	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
+	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		t.Fatalf("carol reads %v, %v", got, err)
+	}
+}
