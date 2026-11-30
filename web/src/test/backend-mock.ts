@@ -56,6 +56,7 @@ export function createBackendMock() {
     PushFiles: vi.fn(async () => ({ pushed: [], merged: [], unmerged: [] })),
     RemoveFiles: vi.fn(async () => {}),
     ListHistory: vi.fn(async () => []),
+    ExposedValues: vi.fn(async () => []),
     DiffHistory: vi.fn(async () => ({ added: [], removed: [], modified: [] })),
     ReviewRemovedRevision: vi.fn(async () => ({
       diff: { added: [], removed: [], modified: [] },

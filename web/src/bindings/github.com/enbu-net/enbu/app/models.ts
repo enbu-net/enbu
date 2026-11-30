@@ -224,6 +224,85 @@ export class EnvironmentTarget {
 }
 
 /**
+ * ExposedDevice is a device that could read an exposed value.
+ */
+export class ExposedDevice {
+    "device_id": string;
+    "fingerprint": string;
+    "name"?: string;
+
+    /**
+     * Member is true for a device still in the workspace that may no longer
+     * read the environment, false for a removed one.
+     */
+    "member": boolean;
+
+    /** Creates a new ExposedDevice instance. */
+    constructor($$source: Partial<ExposedDevice> = {}) {
+        if (!("device_id" in $$source)) {
+            this["device_id"] = "";
+        }
+        if (!("fingerprint" in $$source)) {
+            this["fingerprint"] = "";
+        }
+        if (!("member" in $$source)) {
+            this["member"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ExposedDevice instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ExposedDevice {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ExposedDevice($$parsedSource as Partial<ExposedDevice>);
+    }
+}
+
+/**
+ * ExposedValue is a value of an environment that a device which may no
+ * longer read it could read while it could. Whoever holds that device may
+ * still know the value: replacing the key does not take back what was read,
+ * so a person should change it where it comes from.
+ */
+export class ExposedValue {
+    "file": string;
+
+    /**
+     * Variable is a variable of the environment's .env file, "" when the
+     * whole file is exposed.
+     */
+    "variable"?: string;
+    "devices": ExposedDevice[];
+
+    /** Creates a new ExposedValue instance. */
+    constructor($$source: Partial<ExposedValue> = {}) {
+        if (!("file" in $$source)) {
+            this["file"] = "";
+        }
+        if (!("devices" in $$source)) {
+            this["devices"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ExposedValue instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ExposedValue {
+        const $$createField2_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("devices" in $$parsedSource) {
+            $$parsedSource["devices"] = $$createField2_0($$parsedSource["devices"]);
+        }
+        return new ExposedValue($$parsedSource as Partial<ExposedValue>);
+    }
+}
+
+/**
  * FileState is how one file here compares with the environment.
  */
 export class FileState {
@@ -282,7 +361,7 @@ export class FilesStatus {
      * Creates a new FilesStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): FilesStatus {
-        const $$createField2_0 = $$createType4;
+        const $$createField2_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
@@ -593,7 +672,7 @@ export class MemberInfo {
      * Creates a new MemberInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): MemberInfo {
-        const $$createField6_0 = $$createType6;
+        const $$createField6_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("roles" in $$parsedSource) {
             $$parsedSource["roles"] = $$createField6_0($$parsedSource["roles"]);
@@ -732,7 +811,7 @@ export class RemovalReview {
      * Creates a new RemovalReview instance from a string or object.
      */
     static createFrom($$source: any = {}): RemovalReview {
-        const $$createField0_0 = $$createType7;
+        const $$createField0_0 = $$createType9;
         const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diff" in $$parsedSource) {
@@ -807,8 +886,8 @@ export class RoleInfo {
      * Creates a new RoleInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): RoleInfo {
-        const $$createField2_0 = $$createType8;
-        const $$createField3_0 = $$createType8;
+        const $$createField2_0 = $$createType10;
+        const $$createField3_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("title" in $$parsedSource) {
             $$parsedSource["title"] = $$createField2_0($$parsedSource["title"]);
@@ -876,7 +955,7 @@ export class SecretConflict {
      * Creates a new SecretConflict instance from a string or object.
      */
     static createFrom($$source: any = {}): SecretConflict {
-        const $$createField1_0 = $$createType10;
+        const $$createField1_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("candidates" in $$parsedSource) {
             $$parsedSource["candidates"] = $$createField1_0($$parsedSource["candidates"]);
@@ -924,7 +1003,7 @@ export class WrittenFile {
      * Creates a new WrittenFile instance from a string or object.
      */
     static createFrom($$source: any = {}): WrittenFile {
-        const $$createField2_0 = $$createType11;
+        const $$createField2_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
@@ -937,12 +1016,14 @@ export class WrittenFile {
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = SecretConflict.createFrom;
 const $$createType2 = $Create.Array($$createType1);
-const $$createType3 = FileState.createFrom;
+const $$createType3 = ExposedDevice.createFrom;
 const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = RoleBinding.createFrom;
+const $$createType5 = FileState.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = Diff.createFrom;
-const $$createType8 = $Create.Map($Create.Any, $Create.Any);
-const $$createType9 = ConflictCandidate.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = FilesWritten.createFrom;
+const $$createType7 = RoleBinding.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = Diff.createFrom;
+const $$createType10 = $Create.Map($Create.Any, $Create.Any);
+const $$createType11 = ConflictCandidate.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = FilesWritten.createFrom;

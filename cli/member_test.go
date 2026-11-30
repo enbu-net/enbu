@@ -355,3 +355,28 @@ func TestSwitchListCountsHiddenEnvironments(t *testing.T) {
 		t.Fatalf("alice's list: %v\n%s", err, out)
 	}
 }
+
+func TestHistoryExposedListsWhatARemovedDeviceRead(t *testing.T) {
+	ctx := context.Background()
+	alice := newFounder(t)
+	bob := newJoiner(t, alice)
+	deviceID, fingerprint := requestJoin(t, bob)
+	if err := alice.ApproveMember(ctx, deviceID, "bob-laptop"); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(alice.RepositoryDir)
+	if out, _, err := run(t, alice, "", "history", "exposed"); err != nil || !strings.Contains(out, "No value") {
+		t.Fatalf("before the removal: %v\n%s", err, out)
+	}
+	if err := alice.RemoveMember(ctx, deviceID); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, alice, "", "history", "exposed")
+	if err != nil || !strings.Contains(out, ".env  KEY  (bob-laptop "+fingerprint+", removed)") {
+		t.Fatalf("after the removal: %v\n%s", err, out)
+	}
+	data := objectField(t, executeJSON(t, NewWithApp("test", alice), "history", "exposed", "--json"), "data")
+	if exposed, _ := data["exposed"].([]any); len(exposed) != 1 {
+		t.Fatalf("exposed = %v", data["exposed"])
+	}
+}

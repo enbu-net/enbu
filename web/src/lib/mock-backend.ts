@@ -7,6 +7,7 @@ import type {
   RemovalReview,
   EnvInfo,
   EnvironmentDeletion,
+  ExposedValue,
   HistoryEntry,
   IdentityDiagnosis,
   FileState,
@@ -528,6 +529,9 @@ export const mockBackend: Backend = {
       timestamp: entry.timestamp,
       tag: `mock-revision-${i + 1}`,
     }));
+  },
+  async ExposedValues(_env: string): Promise<ExposedValue[]> {
+    return [];
   },
   async DiffHistory(env: string, from: number, to: number): Promise<Diff> {
     const history = mockHistoryByEnv[env || currentEnvName()] ?? [];

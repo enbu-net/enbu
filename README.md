@@ -182,7 +182,9 @@ Approving re-encrypts every environment, so the new member can `enbu pull` right
 In scripts, pass `--device <fingerprint-or-device-id>` (and `--yes` to skip the prompt).
 The desktop app has the same approval list on its Members screen.
 
-Removing a member cannot revoke secrets that device already read: rotate them.
+Removing a member cannot revoke secrets that device already read: rotate them. `enbu history
+exposed --env NAME` (and the app's History tab) lists the values, as they are now, that a
+device which lost access could read; each leaves the list once it changes.
 
 ## Environments
 

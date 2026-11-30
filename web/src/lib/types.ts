@@ -20,6 +20,8 @@ export type {
   RoleInfo,
   EnvInfo,
   EnvironmentDeletion,
+  ExposedDevice,
+  ExposedValue,
   HistoryEntry,
   FileState,
   FilesStatus,

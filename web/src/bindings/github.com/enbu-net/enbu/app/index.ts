@@ -8,6 +8,8 @@ export {
     EnvInfo,
     EnvironmentDeletion,
     EnvironmentTarget,
+    ExposedDevice,
+    ExposedValue,
     FileState,
     FilesStatus,
     FilesWritten,

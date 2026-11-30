@@ -236,6 +236,18 @@ func (s *Service) ListHistory(env string) ([]app.HistoryEntry, error) {
 	return withRepoResult(s, func() ([]app.HistoryEntry, error) { return s.app.ListHistory(s.context(), env) })
 }
 
+// ExposedValues lists the values of env, as they are now, that a device which
+// lost access to env could read before.
+func (s *Service) ExposedValues(env string) ([]app.ExposedValue, error) {
+	return withRepoResult(s, func() ([]app.ExposedValue, error) {
+		values, err := s.app.ExposedValues(s.context(), env)
+		if values == nil {
+			values = []app.ExposedValue{}
+		}
+		return values, err
+	})
+}
+
 func (s *Service) DiffHistory(env string, from, to int) (app.Diff, error) {
 	return withRepoResult(s, func() (app.Diff, error) {
 		diff, err := s.app.DiffHistory(s.context(), env, from, to)
