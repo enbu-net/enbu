@@ -14,6 +14,7 @@ const (
 	CodeInvalidArgument      Code = "invalid_argument"
 	CodeNotAuthenticated     Code = "not_authenticated"
 	CodeAccessDenied         Code = "access_denied"
+	CodeGHCRAccessDenied     Code = "ghcr_access_denied" // ghcr.io refused this GitHub account; an admin must grant it the package
 	CodeAuthExpired          Code = "authentication_expired"
 	CodeNotInitialized       Code = "not_initialized"
 	CodeConfigNotFound       Code = "config_not_found"
@@ -189,7 +190,7 @@ func ExitCode(err error) int {
 	switch CodeOf(err) {
 	case CodeInvalidArgument, CodeSecretNameInvalid, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge:
 		return 2
-	case CodeNotAuthenticated, CodeAccessDenied:
+	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied:
 		return 3
 	case CodeConflict, CodeRecoveryPreviewChanged:
 		return 4

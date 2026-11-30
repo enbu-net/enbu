@@ -99,12 +99,23 @@ func (a *App) WorkspaceID() (id string, err error) {
 }
 
 func (a *App) openStorage(ctx context.Context, cfg *config.ProjectConfig) (storage.Store, error) {
-	if a.Storage != nil {
-		return a.Storage, nil
-	}
 	settings := cfg.Storage
 	if a.StorageURL != "" {
 		settings.URL = a.StorageURL
+	}
+	store, err := a.openBackend(settings)
+	if err != nil {
+		return nil, err
+	}
+	if ref, ok := strings.CutPrefix(settings.URL, "oci://"); ok {
+		store = withGHCRAccess(store, ref)
+	}
+	return store, nil
+}
+
+func (a *App) openBackend(settings config.StorageConfig) (storage.Store, error) {
+	if a.Storage != nil {
+		return a.Storage, nil
 	}
 	u, err := url.Parse(settings.URL)
 	if err != nil {
@@ -182,6 +193,8 @@ func (a *App) workspaceStorage(ctx context.Context, cfg *config.ProjectConfig) (
 func storageError(err error) error {
 	var response *errcode.ErrorResponse
 	switch {
+	case apperr.Is(err, apperr.CodeGHCRAccessDenied):
+		return err
 	case errors.Is(err, storage.ErrNotFound):
 		return apperr.Wrap(apperr.CodeArtifactNotFound, "storage object not found", err, nil)
 	case errors.Is(err, storage.ErrCorrupt):
