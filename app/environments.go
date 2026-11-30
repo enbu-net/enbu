@@ -344,19 +344,34 @@ func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) erro
 // gives. A backend that cannot delete fails the first deletion, before
 // anything is gone.
 //
-// It first refuses a device the policy does not let compact even an ordinary
-// environment, so such a device learns nothing about which environments
-// exist from the error it gets.
+// It first refuses a device the policy lets compact no environment at all,
+// neither an ordinary one nor one the Control lists, so such a device learns
+// nothing about which environments exist from the error it gets.
 func (a *App) openPurgeSession(ctx context.Context) (*session, error) {
 	s, err := a.openSession(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.mayDelete(anyEnvironment); err != nil {
+	if !s.mayDeleteAny() {
 		s.Close()
-		return nil, err
+		return nil, s.mayDelete(anyEnvironment)
 	}
 	return s, nil
+}
+
+// mayDeleteAny reports whether the policy lets this device remove stored
+// revisions of some environment: an ordinary one, or one the Control lists,
+// which roles given on that environment can open.
+func (s *session) mayDeleteAny() bool {
+	if s.mayDelete(anyEnvironment) == nil {
+		return true
+	}
+	for _, e := range s.head.Envs {
+		if s.mayDelete(e.Resource) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // anyEnvironment is the resource of an environment nobody created, with no

@@ -160,3 +160,30 @@ func TestPurgeRefusalDoesNotTellWhichEnvironmentsExist(t *testing.T) {
 		t.Errorf("purge incarnation: %v", err)
 	}
 }
+
+// A role given on one environment can open compaction of that environment
+// alone; the early refusal must not stop it.
+func TestEnvironmentRoleCanOpenCompaction(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	bobID := mustMember(t, alice, bob).DeviceID
+	source := append(bytes.Clone(policy.DefaultSource()), []byte(`
+grants contains {"device": d, "action": "history.compact", "target": {"env": e.id}} if {
+	some d in devices
+	some e in input.roster.envs
+	has_env(d, "editor", e.id)
+}
+`)...)
+	if _, err := alice.SetPolicy(bg, source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.CompactHistory(bg, "default", 1); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("compact before the role: %v", err)
+	}
+	if err := alice.SetRole(bg, bobID, "editor", "default", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.CompactHistory(bg, "default", 1); err != nil {
+		t.Fatalf("an editor of default may compact it: %v", err)
+	}
+}
