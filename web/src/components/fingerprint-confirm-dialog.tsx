@@ -109,7 +109,11 @@ export function FingerprintConfirmDialog({
             borderRadius="md"
           />
           <Text fontSize="sm" role="status" color={matches ? "fg.default" : "fg.muted"}>
-            {pasted === "" ? "" : matches ? acknowledgeLabel : m.members_fingerprintMismatch()}
+            {matches
+              ? acknowledgeLabel
+              : plainFingerprint(pasted).length >= plainFingerprint(fingerprint).length
+                ? m.members_fingerprintMismatch()
+                : ""}
           </Text>
         </VStack>
       ) : (
@@ -144,7 +148,11 @@ export function FingerprintConfirmDialog({
 }
 
 /** Fingerprints match whatever case, spaces or dashes a chat app added. */
+/** A fingerprint without case, spaces or separators, as people copy it. */
+function plainFingerprint(value: string): string {
+  return value.toLowerCase().replace(/[^0-9a-z]/g, "");
+}
+
 export function sameFingerprint(a: string, b: string): boolean {
-  const plain = (value: string) => value.toLowerCase().replace(/[^0-9a-z]/g, "");
-  return plain(a) !== "" && plain(a) === plain(b);
+  return plainFingerprint(a) !== "" && plainFingerprint(a) === plainFingerprint(b);
 }
