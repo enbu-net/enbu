@@ -1,32 +1,36 @@
 package wsp
 
 import (
+	"bytes"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/opencontainers/go-digest"
 )
 
 const MaxPrincipals = 1024
 
-// Principal is a trusted device. Admin is only membership management for v1;
-// it is not a data-access permission and must not become one.
+// Principal is a trusted device. What it may do comes from its role bindings
+// and the policy, never from the principal itself.
 type Principal struct {
 	ID        signing.DeviceID  `cbor:"id"`
 	Signing   signing.PublicKey `cbor:"signing"`
 	Recipient string            `cbor:"recipient"`
-	Admin     bool              `cbor:"admin"`
 	// Name is what the device called itself in its join request, which the
 	// admin who approved it saw. It only helps people tell devices apart:
 	// the fingerprint, not the name, identifies a device.
 	Name string `cbor:"name,omitempty"`
 }
 
-// Control lists the principals trusted by a workspace. Controls form a DAG:
-// a normal update has one parent, a fork resolution names every head it joins.
+// Control lists the principals trusted by a workspace, the roles given to
+// them, the environments it knows, and the policy that decides what each
+// principal may do. Controls form a DAG: a normal update has one parent, a
+// fork resolution names every head it joins. A child is valid only when its
+// parent's policy allows the change, signed by its author.
 type Control struct {
 	Workspace  string           `cbor:"workspace"`
 	Parents    []digest.Digest  `cbor:"parents"` // sorted, unique; empty only at genesis
@@ -36,6 +40,12 @@ type Control struct {
 	// Compactions are the compaction records in force, by resource. A record
 	// excuses removed revisions only while the Control head lists it.
 	Compactions []CompactionSet `cbor:"compactions,omitempty"` // sorted by unique resource
+	// Bindings give principals roles; the policy decides what a role allows.
+	Bindings []Binding `cbor:"bindings,omitempty"` // sorted, unique
+	// Envs are the environments the policy decides about, by resource.
+	Envs []Env `cbor:"envs,omitempty"` // sorted by unique resource
+	// Policy is the Rego module (package enbu) that decides.
+	Policy []byte `cbor:"policy"`
 }
 
 // CompactionSet lists the records in force for one resource.
@@ -103,9 +113,11 @@ func (c Control) Principal(id signing.DeviceID) (Principal, bool) {
 }
 
 // SameMembers reports whether c and o list the same principals with the same
-// keys and roles; they may differ in their compactions.
+// keys, names and roles under the same policy: whether who may do what is
+// unchanged. They may differ in their environments and compactions.
 func (c Control) SameMembers(o Control) bool {
-	return samePrincipals(c.canonical().Principals, o.canonical().Principals)
+	c, o = c.canonical(), o.canonical()
+	return samePrincipals(c.Principals, o.Principals) && slices.Equal(c.Bindings, o.Bindings) && bytes.Equal(c.Policy, o.Policy)
 }
 
 // Recipients returns the age recipients of every principal. It is the only
@@ -147,7 +159,6 @@ func (c Control) Validate() error {
 	if n := len(c.Principals); n == 0 || n > MaxPrincipals {
 		return invalid("control must have 1..%d principals", MaxPrincipals)
 	}
-	admins := 0
 	for i, p := range c.Principals {
 		if i > 0 && c.Principals[i-1].ID >= p.ID {
 			return invalid("principals must be sorted by unique device id")
@@ -165,12 +176,6 @@ func (c Control) Validate() error {
 		if err := ValidateDeviceName(p.Name); err != nil {
 			return invalid("principal %s: %v", p.ID, err)
 		}
-		if p.Admin {
-			admins++
-		}
-	}
-	if admins == 0 {
-		return invalid("control has no admin")
 	}
 	for i, set := range c.Compactions {
 		if set.Resource == "" {
@@ -191,7 +196,7 @@ func (c Control) Validate() error {
 			}
 		}
 	}
-	return nil
+	return c.validateRoster()
 }
 
 func validDigest(d digest.Digest) error {
@@ -208,6 +213,27 @@ func validDigest(d digest.Digest) error {
 func (c Control) canonical() Control {
 	c.Principals = append([]Principal(nil), c.Principals...)
 	sort.Slice(c.Principals, func(i, j int) bool { return c.Principals[i].ID < c.Principals[j].ID })
+	c.Bindings = slices.Clone(c.Bindings)
+	slices.SortFunc(c.Bindings, compareBindings)
+	c.Bindings = slices.Compact(c.Bindings)
+	envs := make([]Env, len(c.Envs))
+	for i, e := range c.Envs {
+		e.Labels = slices.Clone(e.Labels)
+		slices.Sort(e.Labels)
+		e.Labels = slices.Compact(e.Labels)
+		if len(e.Labels) == 0 {
+			e.Labels = nil
+		}
+		envs[i] = e
+	}
+	slices.SortFunc(envs, compareEnvs)
+	c.Envs = envs
+	if len(c.Bindings) == 0 {
+		c.Bindings = nil
+	}
+	if len(c.Envs) == 0 {
+		c.Envs = nil
+	}
 	return c
 }
 
@@ -244,8 +270,9 @@ func decodeControl(body []byte) (Control, error) {
 }
 
 // VerifyGenesis accepts a genesis SignedControl whose stored digest is the
-// trusted one from the bootstrap information. The author must be an admin and
-// signs with its own key listed in the control.
+// trusted one from the bootstrap information. The author signs with its own
+// key listed in the control, and the control's policy must let it change the
+// policy.
 func VerifyGenesis(workspace string, blob []byte, trusted digest.Digest) (*Verified, error) {
 	if d := digest.FromBytes(blob); d != trusted {
 		return nil, invalid("genesis control digest %s does not match the trusted %s", d, trusted)
@@ -262,21 +289,30 @@ func VerifyGenesis(workspace string, blob []byte, trusted digest.Digest) (*Verif
 		return nil, invalid("not the genesis control of this workspace")
 	}
 	author, ok := c.Principal(c.Author)
-	if !ok || !author.Admin {
-		return nil, invalid("genesis author is not an admin of the control")
+	if !ok {
+		return nil, invalid("genesis author is not a principal of the control")
 	}
 	if err := signing.Verify(author.Signing, signing.DomainControl, s.Body, s.Signature); err != nil {
 		return nil, invalid("genesis signature: %v", err)
+	}
+	d, err := decideControl(c)
+	if err != nil {
+		return nil, err
+	}
+	if !d.Allowed(string(c.Author), policy.PolicyChange, policy.Target{}) {
+		return nil, invalid("the genesis policy does not let its author change it")
 	}
 	return &Verified{Control: c, Digest: trusted}, nil
 }
 
 // VerifyChild verifies blob as a Control whose parents are all verified. Its
-// legitimacy comes from them: the author must be an admin of every parent and
-// the signature must verify under that admin's key. A Control with several
-// parents resolves a fork and must list exactly the principals MergePrincipals
-// and the compactions MergeCompactions compute from them; get looks up their verified ancestors and is used only
-// then.
+// legitimacy comes from them: the author must be a principal of every parent
+// and the signature must verify under its key there. A Control with one
+// parent is valid only when that parent's policy allows the change it makes,
+// signed by its author (see authorizeChild). A Control with several parents
+// resolves a fork: its author must be allowed to change the policy in every
+// parent, and it must list exactly what Merge computes from them; get looks
+// up their verified ancestors and is used only then.
 func VerifyChild(parents []*Verified, blob []byte, get func(digest.Digest) (*Verified, bool)) (*Verified, error) {
 	if len(parents) == 0 {
 		return nil, invalid("control has no parent")
@@ -313,15 +349,24 @@ func VerifyChild(parents []*Verified, blob []byte, get func(digest.Digest) (*Ver
 	var key signing.PublicKey
 	for _, p := range parents {
 		author, ok := p.Principal(c.Author)
-		if !ok || !author.Admin {
-			return nil, invalid("control author %s is not an admin of parent %s", c.Author, p.Digest)
+		if !ok {
+			return nil, invalid("control author %s is not a principal of parent %s", c.Author, p.Digest)
 		}
 		key = author.Signing
 	}
 	if err := signing.Verify(key, signing.DomainControl, s.Body, s.Signature); err != nil {
 		return nil, invalid("control signature: %v", err)
 	}
-	if len(parents) > 1 {
+	if len(parents) == 1 {
+		if err := authorizeChild(parents[0].Control, c); err != nil {
+			return nil, err
+		}
+	} else {
+		for _, p := range parents {
+			if !mayResolve(p.Control, c.Author) {
+				return nil, invalid("control author %s may not join the fork at parent %s", c.Author, p.Digest)
+			}
+		}
 		if err := checkResolution(parents, c, get); err != nil {
 			return nil, err
 		}
@@ -329,30 +374,30 @@ func VerifyChild(parents []*Verified, blob []byte, get func(digest.Digest) (*Ver
 	return &Verified{Control: c, Digest: digest.FromBytes(blob)}, nil
 }
 
+// mayResolve reports whether author may join a fork at head: whoever may
+// change head's policy. The joined Control is computed, so its author decides
+// nothing; the rule only keeps devices without authority from writing
+// Controls.
+func mayResolve(head Control, author signing.DeviceID) bool {
+	d, err := head.Decision()
+	return err == nil && d.Allowed(string(author), policy.PolicyChange, policy.Target{})
+}
+
 // checkResolution requires a resolution to list exactly the 3-way merge of its
-// parents, so whoever signs it decides nothing: every admin of all heads would
-// publish the same principals and compactions.
+// parents, so whoever signs it decides nothing: every device that may join
+// all heads would publish the same Control.
 func checkResolution(parents []*Verified, c Control, get func(digest.Digest) (*Verified, bool)) error {
 	if get == nil {
 		return invalid("resolution cannot be checked without its ancestors")
 	}
 	heads := append([]*Verified(nil), parents...)
 	sortVerified(heads)
-	want, err := MergePrincipals(heads, get)
+	want, err := Merge(heads, get)
 	if err != nil {
 		return err
 	}
-	if !samePrincipals(c.canonical().Principals, want) {
+	if !sameContent(c, want) {
 		return invalid("resolution does not list the merge of its parents")
-	}
-	compactions, err := MergeCompactions(heads, get)
-	if err != nil {
-		return err
-	}
-	if !slices.EqualFunc(c.Compactions, compactions, func(a, b CompactionSet) bool {
-		return a.Resource == b.Resource && slices.Equal(a.Records, b.Records)
-	}) {
-		return invalid("resolution does not list the merged compactions of its parents")
 	}
 	return nil
 }

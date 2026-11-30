@@ -233,3 +233,7 @@ var roleName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // ValidRoleName reports whether name may name a role.
 func ValidRoleName(name string) bool { return roleName.MatchString(name) }
+
+// ValidLabel reports whether label may label an environment. Labels follow
+// the rule of role names.
+func ValidLabel(label string) bool { return roleName.MatchString(label) }

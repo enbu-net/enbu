@@ -50,6 +50,9 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 
 // compactResource is CompactHistory for one storage resource.
 func (s *session) compactResource(ctx context.Context, resource string, keep int) (result *CompactResult, err error) {
+	if err := s.mayDelete(resource); err != nil {
+		return nil, err
+	}
 	read, err := s.readResource(ctx, resource, nil, true)
 	if IsNotFoundError(err) {
 		return &CompactResult{}, nil
@@ -198,6 +201,7 @@ func (s *session) registerCompaction(ctx context.Context, resource string, repla
 // setCompactions publishes a Control listing records for resource and accepts it.
 func (s *session) setCompactions(ctx context.Context, resource string, records []digest.Digest, doing string) error {
 	v, err := wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
+		*c = c.WithEnv(resource)
 		c.SetCompactionRecords(resource, records)
 		return nil
 	})

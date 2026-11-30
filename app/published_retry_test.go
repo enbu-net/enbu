@@ -35,7 +35,7 @@ func TestPublishedAddSurvivesMembershipRetry(t *testing.T) {
 					return err
 				}
 				defer s.Close()
-				if _, err := wsp.UpdateControl(ctx, base, s.view, s.signer, func(c *wsp.Control) error { c.Principals = append(c.Principals, extra); return nil }); err != nil {
+				if _, err := wsp.UpdateControl(ctx, base, s.view, s.signer, func(c *wsp.Control) error { admitEntry(c, extra); return nil }); err != nil {
 					return err
 				}
 				if laterWrite {

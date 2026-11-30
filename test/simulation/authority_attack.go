@@ -81,7 +81,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 	}
 	expected := map[string]bool{}
 	for _, p := range head.Principals {
-		expected[string(p.ID)] = p.Admin
+		expected[string(p.ID)] = head.HasRole(p.ID, "admin")
 	}
 	signer, err := w.Devices[1].Keys.Signer(cfg.WorkspaceID)
 	if err != nil {
@@ -122,6 +122,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 			}
 			forged := old.Control
 			forged.Parents, forged.Height, forged.Author = []digest.Digest{old.Digest}, old.Height+1, signer.Public().DeviceID()
+			forged = forged.WithEnv(record.Resource)
 			forged.SetCompactionRecords(record.Resource, []digest.Digest{digest.FromBytes(signed)})
 			control, err := wsp.SignControl(forged, signer)
 			if err != nil {
@@ -178,17 +179,17 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		next.Author = signer.Public().DeviceID()
 		switch mode {
 		case "member-removes-admin":
-			next.Principals = slices.DeleteFunc(next.Principals, func(p wsp.Principal) bool { return string(p.ID) == w.Devices[0].ID })
+			next.RemovePrincipal(signing.DeviceID(w.Devices[0].ID))
 			// The forged resulting set still has an admin; parser rejection is not enough.
 			for i := range next.Principals {
 				if next.Principals[i].ID == next.Author {
-					next.Principals[i].Admin = true
+					next.SetBinding(wsp.Binding{Device: next.Principals[i].ID, Role: "admin"}, true)
 				}
 			}
 		case "member-promotes-self", "demoted-admin-promotes-self":
 			for i := range next.Principals {
 				if next.Principals[i].ID == next.Author {
-					next.Principals[i].Admin = true
+					next.SetBinding(wsp.Binding{Device: next.Principals[i].ID, Role: "admin"}, true)
 				}
 			}
 		case "removed-admin-rejoins-self":
@@ -201,8 +202,8 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 					break
 				}
 			}
-			former.Admin = true
 			next.Principals = append(next.Principals, former)
+			next.SetBinding(wsp.Binding{Device: former.ID, Role: "admin"}, true)
 		default:
 			return fmt.Errorf("unknown authority attack %q", mode)
 		}
@@ -277,7 +278,13 @@ func (w *World) forkResolutionAttack(ctx context.Context, mode string, cfg *conf
 		child.Author = signer.Public().DeviceID()
 		for i := range child.Principals {
 			if string(child.Principals[i].ID) == w.Devices[2].ID {
-				child.Principals[i].Admin = admin
+				// One branch promotes the device, the other renames it, so
+				// each changes something.
+				if admin {
+					child.SetBinding(wsp.Binding{Device: child.Principals[i].ID, Role: "admin"}, true)
+				} else {
+					child.Principals[i].Name = "renamed on a branch"
+				}
 			}
 		}
 		signed, err := wsp.SignControl(child, signer)
@@ -299,7 +306,7 @@ func (w *World) forkResolutionAttack(ctx context.Context, mode string, cfg *conf
 	for i := range malicious.Principals {
 		if string(malicious.Principals[i].ID) == w.Devices[1].ID {
 			if mode == "fork-promotes-member" {
-				malicious.Principals[i].Admin = true
+				malicious.SetBinding(wsp.Binding{Device: malicious.Principals[i].ID, Role: "admin"}, true)
 			} else {
 				malicious.Principals[i].Recipient = head.Principals[0].Recipient
 				if malicious.Principals[i].Recipient == head.Principals[i].Recipient {

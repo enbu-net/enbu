@@ -93,7 +93,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 		return err
 	}
 	defer func() { _ = signer.Close() }()
-	genesis, root, err := wsp.NewGenesis(cfg.WorkspaceID, wsp.Principal{ID: signer.Public().DeviceID(), Signing: signer.Public(), Recipient: key.Identity.Recipient().String(), Admin: true}, signer)
+	genesis, root, err := wsp.NewGenesis(cfg.WorkspaceID, wsp.Principal{ID: signer.Public().DeviceID(), Signing: signer.Public(), Recipient: key.Identity.Recipient().String()}, signer)
 	if err != nil {
 		return err
 	}

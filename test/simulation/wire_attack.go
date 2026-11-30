@@ -160,7 +160,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 	next.Principals = slices.Clone(head.Principals)
 	for i := range next.Principals {
 		if string(next.Principals[i].ID) == w.Devices[1].ID {
-			next.Principals[i].Admin = true
+			next.SetBinding(wsp.Binding{Device: next.Principals[i].ID, Role: "admin"}, true)
 		}
 	}
 	next.Parents, next.Height = []digest.Digest{head.Digest}, head.Height+1

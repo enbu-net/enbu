@@ -12,7 +12,7 @@ import (
 // genesisOf signs a one-admin genesis Control and returns its stored bytes and digest.
 func genesisOf(t *testing.T, founder actor) ([]byte, digest.Digest) {
 	t.Helper()
-	blob, err := SignControl(Control{Workspace: testWorkspace, Principals: []Principal{founder.p}, Author: founder.p.ID}, founder.signer)
+	blob, err := SignControl(withPeople(Control{Workspace: testWorkspace, Author: founder.p.ID}, founder.p), founder.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,10 +20,11 @@ func genesisOf(t *testing.T, founder actor) ([]byte, digest.Digest) {
 }
 
 // nextOf signs the successor of prev with the given principals.
-func nextOf(t *testing.T, prev *Verified, by actor, principals ...Principal) []byte {
+func nextOf(t *testing.T, prev *Verified, by actor, people ...person) []byte {
 	t.Helper()
-	blob, err := SignControl(Control{Workspace: testWorkspace, Parents: []digest.Digest{prev.Digest}, Height: prev.Height + 1,
-		Principals: principals, Author: by.p.ID}, by.signer)
+	c := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{prev.Digest}, Height: prev.Height + 1,
+		Author: by.p.ID, Envs: prev.Envs, Compactions: prev.Compactions, Policy: prev.Policy}, people...)
+	blob, err := SignControl(c, by.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +92,9 @@ func TestControlTampering(t *testing.T) {
 	for name, mutate := range map[string]func(*Control){
 		"swap recipient":   func(c *Control) { bobAt(c, func(p *Principal) { p.Recipient = mallory.p.Recipient }) },
 		"swap signing key": func(c *Control) { bobAt(c, func(p *Principal) { p.Signing = mallory.p.Signing }) },
-		"add principal":    func(c *Control) { c.Principals = append(c.Principals, mallory.p) },
-		"promote":          func(c *Control) { bobAt(c, func(p *Principal) { p.Admin = true }) },
+		"add principal":    func(c *Control) { admit(c, mallory.p) },
+		"promote":          func(c *Control) { c.Bindings = append(c.Bindings, Binding{Device: bob.p.ID, Role: "admin"}) },
+		"replace policy":   func(c *Control) { c.Policy = []byte("package enbu\n") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, err := decodeControl(signed.Body)
@@ -114,15 +116,15 @@ func TestControlTampering(t *testing.T) {
 
 func TestWrongKeyRejected(t *testing.T) {
 	alice, bob := newActor(t, true), newActor(t, false)
-	bad := bob.p
+	bad := bob.p.Principal
 	bad.ID = alice.p.ID // claims alice's device id with bob's key
-	c := Control{Workspace: testWorkspace, Principals: []Principal{alice.p, bad}, Author: alice.p.ID}
+	c := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, person{Principal: bad})
 	if err := c.Validate(); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("mismatched device id accepted: %v", err)
 	}
 	bad.ID = bob.p.ID
 	bad.Signing = alice.p.Signing
-	c.Principals = []Principal{alice.p, bad}
+	c = withPeople(c, alice.p, person{Principal: bad})
 	if err := c.canonical().Validate(); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("mismatched signing key accepted: %v", err)
 	}
@@ -155,12 +157,23 @@ func TestSuccessorMustFollowItsPredecessor(t *testing.T) {
 	}
 }
 
-func TestControlWithoutAdminIsRejected(t *testing.T) {
+func TestGenesisAuthorMustBeAllowedToChangeThePolicy(t *testing.T) {
 	alice, bob := newActor(t, true), newActor(t, false)
-	if _, err := SignControl(Control{Workspace: testWorkspace, Principals: []Principal{bob.p}, Author: bob.p.ID}, bob.signer); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("control without admin: %v", err)
+	blob, err := SignControl(withPeople(Control{Workspace: testWorkspace, Author: bob.p.ID}, alice.p, bob.p), bob.signer)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := SignControl(Control{Workspace: testWorkspace, Principals: []Principal{alice.p}, Author: alice.p.ID}, bob.signer); !errors.Is(err, ErrInvalid) {
+	if _, err := VerifyGenesis(testWorkspace, blob, digest.FromBytes(blob)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("genesis signed by a member: %v", err)
+	}
+	blob, err = SignControl(withPeople(Control{Workspace: testWorkspace, Author: bob.p.ID}, bob.p), bob.signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyGenesis(testWorkspace, blob, digest.FromBytes(blob)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("genesis nobody may change: %v", err)
+	}
+	if _, err := SignControl(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p), bob.signer); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("signer other than author: %v", err)
 	}
 }
@@ -232,7 +245,7 @@ func TestResolutionMustListExactlyTheMerge(t *testing.T) {
 	adminCarol.Admin = true
 	swapped := carol.p
 	swapped.Recipient = mallory.p.Recipient
-	for name, principals := range map[string][]Principal{
+	for name, principals := range map[string][]person{
 		"dropping a principal":       {alice.p, adminBob},
 		"dropping a promotion":       {alice.p, bob.p, carol.p},
 		"adding a principal":         {alice.p, adminBob, carol.p, mallory.p},

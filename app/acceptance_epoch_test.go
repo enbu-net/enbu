@@ -11,7 +11,6 @@ func TestReadmittedObserverKeepsStateAcceptedInNewEpoch(t *testing.T) {
 	bob := approved(t, alice)
 	carol := approved(t, alice)
 	bobsEntry := principalOf(t, bob)
-	bobsEntry.Admin = true
 	carolsEntry := principalOf(t, carol)
 	before, err := carol.openSession(bg)
 	if err != nil {
@@ -20,15 +19,9 @@ func TestReadmittedObserverKeepsStateAcceptedInNewEpoch(t *testing.T) {
 	oldControl := before.head.Digest
 	before.Close()
 	changeControl(t, alice, func(c *wsp.Control) {
-		kept := c.Principals[:0:0]
-		for _, p := range c.Principals {
-			if p.ID != bobsEntry.ID {
-				kept = append(kept, p)
-			}
-		}
-		c.Principals = kept
+		c.RemovePrincipal(bobsEntry.ID)
 	})
-	changeControl(t, alice, func(c *wsp.Control) { c.Principals = append(c.Principals, bobsEntry) })
+	changeControl(t, alice, func(c *wsp.Control) { admitEntry(c, bobsEntry, "admin") })
 	current, err := alice.openSession(bg)
 	if err != nil {
 		t.Fatal(err)
