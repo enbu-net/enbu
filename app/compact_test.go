@@ -7,6 +7,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
+	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -426,4 +427,74 @@ func TestAStrandedWriteIsReplaced(t *testing.T) {
 			t.Fatalf("%s sees heads %v", name, sv.Heads)
 		}
 	}
+}
+
+// Each compaction replaces the records it read, so a read never meets more
+// records than it accepts however often an environment is compacted. A device
+// offline across every compaction is excused by the latest records alone.
+func TestRepeatedCompactionsKeepOneRecordSet(t *testing.T) {
+	old := wsp.MaxCompactions
+	wsp.MaxCompactions = 1
+	t.Cleanup(func() { wsp.MaxCompactions = old })
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	listOK(t, bob) // bob accepts the first revision, then stays offline
+	for round := range 5 {
+		editTimes(t, alice, 2)
+		result, err := alice.CompactHistory(bg, "default", 1)
+		if err != nil {
+			t.Fatalf("compaction %d: %v", round, err)
+		}
+		if result.Removed < 2 {
+			t.Fatalf("compaction %d removed %d", round, result.Removed)
+		}
+		if got := len(compactionRecords(t, alice)); got != 1 {
+			t.Fatalf("after compaction %d there are %d records", round, got)
+		}
+		if got := listOK(t, alice); got["KEY"] != "vb" {
+			t.Fatalf("alice reads %v after compaction %d", got, round)
+		}
+	}
+	if got := listOK(t, bob); got["KEY"] != "vb" {
+		t.Fatalf("bob reads %v", got)
+	}
+}
+
+// Records that do not count (their floor is gone) stay. A compaction that
+// would leave more records than a read accepts publishes and deletes nothing,
+// and the environment stays readable and compactable.
+func TestCompactionRefusesToLeaveTooManyRecords(t *testing.T) {
+	old := wsp.MaxCompactions
+	wsp.MaxCompactions = 2
+	t.Cleanup(func() { wsp.MaxCompactions = old })
+	alice := newAlice(t)
+	editTimes(t, alice, 2)
+	s, err := alice.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := s.resource("default")
+	for _, name := range []string{"a", "b"} {
+		gone := digest.FromString("floor-" + name)
+		if _, err := s.publishCompaction(bg, resource, gone, []digest.Digest{digest.FromString("removed-" + name)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	before := revisionsOf(t, alice, "default")
+	if _, err := alice.CompactHistory(bg, "default", 1); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("compaction leaving 3 records: %v", err)
+	}
+	if got := len(compactionRecords(t, alice)); got != 2 {
+		t.Fatalf("records after the refused compaction = %d", got)
+	}
+	if after := revisionsOf(t, alice, "default"); len(after) != len(before) {
+		t.Fatalf("revisions %d -> %d", len(before), len(after))
+	}
+	listOK(t, alice)
+	wsp.MaxCompactions = 3
+	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
+		t.Fatal(err)
+	}
+	listOK(t, alice)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/enbu-net/enbu/pkg/clock"
+	"slices"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -149,6 +150,66 @@ func TestMergeable(t *testing.T) {
 	}
 	if c.Mergeable(ids["base"]) {
 		t.Fatal("a removed revision can be merged")
+	}
+}
+
+// A compaction lists what the records it read excuse and replaces them, so a
+// device offline across every compaction is still excused by its records.
+func TestConsolidateReplacesCountedRecords(t *testing.T) {
+	// old <- f1 <- mid <- f2 <- head. Two earlier compactions removed old (floor
+	// f1) and older (floor old, excused through the first). This one keeps f2
+	// and head and removes f1 and mid.
+	g, ids := graphOf(map[string][]string{"f1": {"old"}, "mid": {"f1"}, "f2": {"mid"}, "head": {"f2"}})
+	older := &VerifiedCompaction{Compaction: Compaction{Floor: ids["old"], Removed: []digest.Digest{digest.FromString("older")}}, Digest: digest.FromString("r-older")}
+	first := &VerifiedCompaction{Compaction: Compaction{Floor: ids["f1"], Removed: []digest.Digest{ids["old"]}}, Digest: digest.FromString("r-first")}
+	// Its floor is neither shown nor excused: it counts for nothing and stays.
+	stray := &VerifiedCompaction{Compaction: Compaction{Floor: digest.FromString("elsewhere"), Removed: []digest.Digest{digest.FromString("other")}}, Digest: digest.FromString("r-stray")}
+	kept := map[digest.Digest]bool{ids["f2"]: true, ids["head"]: true}
+	list, replaced := Consolidate([]*VerifiedCompaction{older, first, stray}, g, kept, []digest.Digest{ids["f1"], ids["mid"]})
+	want := []digest.Digest{digest.FromString("older"), ids["old"], ids["f1"], ids["mid"]}
+	sortDigests(want)
+	if !slices.Equal(list, want) {
+		t.Fatalf("list = %v, want %v", list, want)
+	}
+	wantReplaced := []digest.Digest{older.Digest, first.Digest}
+	sortDigests(wantReplaced)
+	if !slices.Equal(replaced, wantReplaced) {
+		t.Fatalf("replaced = %v, want %v", replaced, wantReplaced)
+	}
+
+	// The new records alone excuse what the replaced ones did once their
+	// deletions are done.
+	after, _ := graphOf(map[string][]string{"head": {"f2"}})
+	after.Add(ids["f2"], []digest.Digest{ids["mid"]})
+	next := &VerifiedCompaction{Compaction: Compaction{Floor: ids["f2"], Removed: list}}
+	c := Compute([]*VerifiedCompaction{next, stray}, after)
+	for _, d := range []digest.Digest{digest.FromString("older"), ids["old"], ids["f1"], ids["mid"]} {
+		if !c.Excuses(d) {
+			t.Fatalf("%s is no longer excused", d)
+		}
+	}
+}
+
+// A concurrent compaction with a higher floor lists a revision this one keeps,
+// and may still be deleting it: its record must stay to excuse that revision.
+func TestConsolidateKeepsARecordListingAKeptRevision(t *testing.T) {
+	g, ids := graphOf(map[string][]string{"low": {"old"}, "high": {"low"}, "head": {"high"}})
+	other := &VerifiedCompaction{Compaction: Compaction{Floor: ids["high"], Removed: []digest.Digest{ids["low"]}}, Digest: digest.FromString("r-other")}
+	kept := map[digest.Digest]bool{ids["low"]: true, ids["high"]: true, ids["head"]: true}
+	list, replaced := Consolidate([]*VerifiedCompaction{other}, g, kept, []digest.Digest{ids["old"]})
+	if len(replaced) != 0 {
+		t.Fatalf("replaced %v", replaced)
+	}
+	if !slices.Equal(list, []digest.Digest{ids["old"]}) {
+		t.Fatalf("list = %v", list)
+	}
+}
+
+func TestRecordsFor(t *testing.T) {
+	for n, want := range map[int]int{0: 0, 1: 1, MaxCompactionRemoved: 1, MaxCompactionRemoved + 1: 2} {
+		if got := RecordsFor(n); got != want {
+			t.Errorf("RecordsFor(%d) = %d, want %d", n, got, want)
+		}
 	}
 }
 
