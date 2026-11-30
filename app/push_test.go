@@ -237,3 +237,49 @@ func TestPullSavesAnEnvFileItCannotRead(t *testing.T) {
 		t.Fatalf("reading its variables = %v", err)
 	}
 }
+
+// A pull of two heads takes their merge, which no one revision holds; a later
+// push still merges against it instead of calling every change a conflict.
+func TestPushMergesAgainstAPullOfSeveralHeads(t *testing.T) {
+	alice, bob := pushPair(t)
+	s, err := alice.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := s.resource("default")
+	read, err := s.readResource(bg, resource, nil, false)
+	if err != nil {
+		s.Close()
+		t.Fatal(err)
+	}
+	for _, secrets := range []map[string]string{{"A": "1"}, {"B": "2"}} {
+		if _, err := s.writeState(bg, resource, asEnvContent(secrets), read.parents()); err != nil {
+			s.Close()
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	for _, a := range []*App{alice, bob} {
+		if _, err := a.PullToFolder(bg, "default", PullOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeHere(t, bob, ".env", readHere(t, bob, ".env")+"C=3\n")
+	if _, err := bob.PushFiles(bg, "default", PushOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	writeHere(t, alice, ".env", readHere(t, alice, ".env")+"D=4\n")
+	result, err := alice.PushFiles(bg, "default", PushOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(result.Merged, []string{".env"}) {
+		t.Fatalf("push = %+v", result)
+	}
+	got := listOK(t, bob)
+	for k, v := range map[string]string{"A": "1", "B": "2", "C": "3", "D": "4"} {
+		if got[k] != v {
+			t.Fatalf("variables = %v", got)
+		}
+	}
+}

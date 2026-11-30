@@ -238,7 +238,7 @@ func (a *App) planPush(ctx context.Context, s *session, view *wsp.StateView, wor
 		}
 		p := pushPlan{path: path, local: data, known: known, named: explicit[path]}
 		if known && view != nil {
-			p.base, p.hasBase = s.fileBase(ctx, view, path, rec)
+			p.base, p.hasBase = s.fileBase(ctx, view, resource, path, rec)
 		}
 		plans = append(plans, p)
 	}
@@ -246,26 +246,41 @@ func (a *App) planPush(ctx context.Context, s *session, view *wsp.StateView, wor
 }
 
 // fileBase is the content of path that rec says this device last wrote or
-// took, from the revisions rec names, while history still holds them.
-func (s *session) fileBase(ctx context.Context, view *wsp.StateView, path string, rec config.FileRecord) (string, bool) {
+// took, from the revisions rec names, while history still holds them. A pull
+// of several heads took their merge, which no one revision holds, so the
+// heads are merged again.
+func (s *session) fileBase(ctx context.Context, view *wsp.StateView, resource, path string, rec config.FileRecord) (string, bool) {
+	matches := func(m map[string]string) (string, bool) {
+		v, ok := m[fileKey(path)]
+		if !ok {
+			return "", false
+		}
+		data, err := base64.StdEncoding.DecodeString(v)
+		return v, err == nil && fileDigest(data) == rec.Digest
+	}
+	var heads []*wsp.VerifiedState
 	for _, h := range rec.Base {
 		d, err := digest.Parse(h)
 		if err != nil || view.States[d] == nil {
 			continue
 		}
+		heads = append(heads, view.States[d])
 		m, err := s.decrypt(ctx, view.States[d])
 		if err != nil {
 			continue
 		}
-		v, ok := m[fileKey(path)]
-		if !ok {
-			continue
-		}
-		if data, err := base64.StdEncoding.DecodeString(v); err == nil && fileDigest(data) == rec.Digest {
+		if v, ok := matches(m); ok {
 			return v, true
 		}
 	}
-	return "", false
+	if len(heads) < 2 || len(heads) != len(rec.Base) {
+		return "", false
+	}
+	merged, err := s.mergeResourceHeads(ctx, resource, view, heads, nil)
+	if err != nil {
+		return "", false
+	}
+	return matches(merged.secrets)
 }
 
 // recordPushed records what the environment now holds for the pushed files,
