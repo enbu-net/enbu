@@ -102,17 +102,30 @@ func filesOf(m map[string]string) (map[string][]byte, error) {
 	return out, nil
 }
 
-// displayKeys names an environment's files "file:PATH" beside its variables,
-// for a history diff: no variable name has a ':'.
-func displayKeys(content map[string]string) map[string]string {
-	out := make(map[string]string, len(content))
+// displayKeys is content as a history diff shows it: the variables of the
+// environment's .env file (output) by name, and its other files as
+// "file:PATH" (no variable name has a ':'). The .env file itself shows
+// through its variables, unless it is not a .env enbu can read.
+func displayKeys(content map[string]string, output string) map[string]string {
+	out := map[string]string{}
+	if doc, err := variablesDocument(content, output); err == nil {
+		maps.Copy(out, doc.Values())
+		content = maps.Clone(content)
+		delete(content, fileKey(output))
+	}
 	for k, v := range content {
-		if path, ok := strings.CutPrefix(k, filePrefix); ok {
-			k = "file:" + path
-		}
-		out[k] = v
+		out[displayKey(k)] = v
 	}
 	return out
+}
+
+// displayKey is how a person sees key: a variable by its name, a file as
+// file:PATH.
+func displayKey(key string) string {
+	if path, ok := strings.CutPrefix(key, filePrefix); ok {
+		return "file:" + path
+	}
+	return key
 }
 
 func fileInfos(files map[string][]byte) []EnvironmentFile {
@@ -152,7 +165,7 @@ var windowsReserved = map[string]bool{"CON": true, "PRN": true, "AUX": true, "NU
 // that a pull may write on every platform, and returns it in NFC. It refuses
 // what could escape the folder or make another member's tools run code:
 // absolute paths, "..", names Windows or macOS read as another name, and
-// version control, editor settings and enbu's own files.
+// version control, editor settings and enbu.toml.
 func cleanFilePath(path string) (string, error) {
 	invalid := func(reason string) error {
 		shown := path
@@ -209,12 +222,8 @@ func cleanFilePath(path string) (string, error) {
 			return "", invalid("protected file")
 		}
 	}
-	if len(segments) == 1 {
-		lower := strings.ToLower(path)
-		// enbu.toml, and the dotenv files a pull writes for environments.
-		if lower == "enbu.toml" || lower == ".env" || strings.HasPrefix(lower, ".env.") {
-			return "", invalid("enbu's own file")
-		}
+	if len(segments) == 1 && strings.ToLower(path) == "enbu.toml" {
+		return "", invalid("enbu's own file")
 	}
 	return path, nil
 }

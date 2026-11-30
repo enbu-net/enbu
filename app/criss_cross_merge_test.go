@@ -24,14 +24,14 @@ func crissCross(t *testing.T, a *App, x, y, left, right map[string]string) {
 	}
 	var bases []digest.Digest
 	for _, secrets := range []map[string]string{x, y} {
-		st, err := s.writeState(bg, resource, secrets, read.parents())
+		st, err := s.writeState(bg, resource, asEnvContent(secrets), read.parents())
 		if err != nil {
 			t.Fatal(err)
 		}
 		bases = append(bases, st.Digest)
 	}
 	for _, secrets := range []map[string]string{left, right} {
-		if _, err := s.writeState(bg, resource, secrets, bases); err != nil {
+		if _, err := s.writeState(bg, resource, asEnvContent(secrets), bases); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -86,7 +86,7 @@ func TestVirtualBaseNeedsEveryBaseReadable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := s.writeState(bg, resource, map[string]string{"KEY": "old"}, read.parents())
+	old, err := s.writeState(bg, resource, asEnvContent(map[string]string{"KEY": "old"}), read.parents())
 	s.Close()
 	if err != nil {
 		t.Fatal(err)

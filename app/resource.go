@@ -228,6 +228,9 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 	if len(maps) == 1 {
 		r.secrets = maps[0]
 	} else {
+		for i := range maps {
+			maps[i] = explode(maps[i])
+		}
 		if missing := sv.MissingParents(); len(missing) > 0 {
 			return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
 		}
@@ -237,19 +240,27 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 			if err != nil {
 				return nil, err
 			}
-			r.secrets, r.conflicts = merge.MergeWith(bases, maps, choices, mergeFileContents)
+			for i := range bases {
+				bases[i] = explode(bases[i])
+			}
+			r.secrets, r.conflicts = merge.MergeWith(bases, maps, explodeChoices(choices, maps), mergeFileContents)
+			r.secrets, r.conflicts = implode(r.secrets, r.conflicts, maps)
 			settleMetaConflicts(r)
 			return r, nil
 		}
 		// Heads are merged one at a time, each against its bases with the
 		// heads merged before it.
 		secrets, conflicts, err := merge.FoldWith(maps, func(merged []int, next int) ([]map[string]string, error) {
-			return s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(maps, merged), maps[next]))
-		}, choices, mergeFileContents)
+			bases, err := s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(maps, merged), maps[next]))
+			for i := range bases {
+				bases[i] = explode(bases[i])
+			}
+			return bases, err
+		}, explodeChoices(choices, maps), mergeFileContents)
 		if err != nil {
 			return nil, err
 		}
-		r.secrets, r.conflicts = secrets, conflicts
+		r.secrets, r.conflicts = implode(secrets, conflicts, maps)
 	}
 	settleMetaConflicts(r)
 	return r, nil

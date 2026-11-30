@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -150,12 +151,12 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 }
 
 func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
-	for _, failure := range []string{"decryption", "invalid dotenv key"} {
+	for _, failure := range []string{"decryption", "unreadable .env"} {
 		t.Run(failure, func(t *testing.T) {
 			a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "new"})
-			if failure == "invalid dotenv key" {
+			if failure == "unreadable .env" {
 				if err := a.changeSecret(context.Background(), "default", "legacy", func(secrets map[string]string) error {
-					secrets["BAD\nKEY"] = "value"
+					secrets[dotenvKey] = base64.StdEncoding.EncodeToString([]byte("not a variable\n"))
 					return nil
 				}); err != nil {
 					t.Fatal(err)

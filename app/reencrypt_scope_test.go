@@ -34,7 +34,7 @@ func readAs(t *testing.T, d *App, resource string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return read.secrets, nil
+	return explode(read.secrets), nil
 }
 
 // An environment another member created, whose enbu.toml the admin has not

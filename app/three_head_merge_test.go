@@ -24,7 +24,7 @@ func threeHeads(t *testing.T, a *App, x, left, middle, right map[string]string) 
 		t.Fatal(err)
 	}
 	root := read.parents()
-	mid, err := s.writeState(bg, resource, x, root)
+	mid, err := s.writeState(bg, resource, asEnvContent(x), root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func threeHeads(t *testing.T, a *App, x, left, middle, right map[string]string) 
 		secrets map[string]string
 		parents []digest.Digest
 	}{{left, []digest.Digest{mid.Digest}}, {middle, []digest.Digest{mid.Digest}}, {right, root}} {
-		if _, err := s.writeState(bg, resource, w.secrets, w.parents); err != nil {
+		if _, err := s.writeState(bg, resource, asEnvContent(w.secrets), w.parents); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -92,7 +92,7 @@ func TestThreeMergeBasesMergeOneAtATime(t *testing.T) {
 	root := read.parents()
 	write := func(secrets map[string]string, parents ...digest.Digest) digest.Digest {
 		t.Helper()
-		st, err := s.writeState(bg, resource, secrets, parents)
+		st, err := s.writeState(bg, resource, asEnvContent(secrets), parents)
 		if err != nil {
 			t.Fatal(err)
 		}

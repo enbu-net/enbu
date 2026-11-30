@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"github.com/enbu-net/enbu/pkg/config"
 	"reflect"
 	"testing"
 	"time"
@@ -94,7 +95,7 @@ func newHistoryTestApp(t *testing.T) (*App, []digest.Digest) {
 	defer s.Close()
 	ws := mustWorkspace(t, a)
 	publish := func(env string, at int64, secrets map[string]string, parents ...digest.Digest) digest.Digest {
-		ciphertext, err := age.EncryptForPublicKeys(encodeSecrets(secrets), []string{kp.PublicKey})
+		ciphertext, err := age.EncryptForPublicKeys(encodeSecrets(asEnvContentFor(config.DefaultOutput(env), secrets)), []string{kp.PublicKey})
 		if err != nil {
 			t.Fatal(err)
 		}

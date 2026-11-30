@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
 )
 
@@ -52,8 +53,8 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 	}
 	if len(read.conflicts) != 0 {
 		snapshot.Conflicts = read.conflictSet(env)
-	} else {
-		snapshot.Secrets = withoutMeta(read.secrets)
+	} else if snapshot.Secrets, err = variablesOf(read.secrets, config.DefaultOutput(env)); err != nil {
+		return WorkspaceSnapshot{}, err
 	}
 	return snapshot, nil
 }
@@ -75,7 +76,7 @@ func (a *App) ListSecrets(ctx context.Context, env string) (result map[string]st
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	return withoutMeta(read.secrets), nil
+	return variablesOf(read.secrets, resolved.Output)
 }
 
 func (a *App) AddSecret(ctx context.Context, env, key, value string) (err error) {
@@ -97,12 +98,11 @@ func (a *App) addSecret(ctx context.Context, env string, expected *EnvironmentTa
 	if err := validateSecretName(key); err != nil {
 		return err
 	}
-	return a.changeSecretAt(ctx, env, expected, "add", func(secrets map[string]string) error {
-		if _, ok := secrets[key]; ok {
+	return a.changeVariables(ctx, env, expected, "add", func(vars map[string]string, doc *dotenv.Document) error {
+		if _, ok := vars[key]; ok {
 			return apperr.New(apperr.CodeSecretExists, fmt.Sprintf("secret %s already exists", key), apperr.Params{"key": key})
 		}
-		secrets[key] = value
-		return nil
+		return doc.Set(key, value)
 	})
 }
 func (a *App) EditSecret(ctx context.Context, env, key, value string) (err error) {
@@ -123,12 +123,15 @@ func (a *App) editSecret(ctx context.Context, env string, expected *EnvironmentT
 	if err := validateSecretName(key); err != nil {
 		return err
 	}
-	return a.changeSecretAt(ctx, env, expected, "edit", func(secrets map[string]string) error {
-		if _, ok := secrets[key]; !ok {
+	return a.changeVariables(ctx, env, expected, "edit", func(vars map[string]string, doc *dotenv.Document) error {
+		old, ok := vars[key]
+		if !ok {
 			return apperr.New(apperr.CodeSecretMissing, fmt.Sprintf("secret %s does not exist", key), apperr.Params{"key": key})
 		}
-		secrets[key] = value
-		return nil
+		if old == value {
+			return errNoChange
+		}
+		return doc.Set(key, value)
 	})
 }
 
@@ -153,11 +156,11 @@ func (a *App) DeleteSecretAt(ctx context.Context, target EnvironmentTarget, key 
 }
 
 func (a *App) deleteSecret(ctx context.Context, env string, expected *EnvironmentTarget, key string) error {
-	return a.changeSecretAt(ctx, env, expected, "delete", func(secrets map[string]string) error {
-		if _, ok := secrets[key]; !ok {
+	return a.changeVariables(ctx, env, expected, "delete", func(vars map[string]string, doc *dotenv.Document) error {
+		if _, ok := vars[key]; !ok {
 			return errNoChange
 		}
-		delete(secrets, key)
+		doc.Delete(key)
 		return nil
 	})
 }

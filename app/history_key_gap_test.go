@@ -26,7 +26,7 @@ func TestHistoryPreservesAncestryAcrossUnreadableRevisions(t *testing.T) {
 					at = 4000
 				}
 				publish := func(recipient string, values map[string]string, parents ...digest.Digest) digest.Digest {
-					cipher, err := age.EncryptForPublicKeys(encodeSecrets(values), []string{recipient})
+					cipher, err := age.EncryptForPublicKeys(encodeSecrets(asEnvContent(values)), []string{recipient})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -58,7 +58,7 @@ func TestHistoryPreservesAncestryAcrossUnreadableRevisions(t *testing.T) {
 				}
 				values, err := a.ListSecrets(bg, "default")
 				if err != nil || !reflect.DeepEqual(values, oldValues) {
-					t.Fatalf("restoring index 1 selected the wrong side of the key gap: %v", err)
+					t.Fatalf("restoring index 1 selected the wrong side of the key gap: %v %v", values, err)
 				}
 			})
 		}

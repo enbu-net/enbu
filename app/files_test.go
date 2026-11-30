@@ -19,7 +19,7 @@ func TestCleanFilePathRefusesWhatEscapesOrRunsCode(t *testing.T) {
 		".git/hooks/pre-commit", ".GIT/config", "sub/.git/config", ".vscode/tasks.json",
 		".idea/workspace.xml", ".github/workflows/x.yml", ".husky/pre-commit",
 		".envrc", "sub/.envrc", ".gitattributes", "sub/.gitmodules", ".gitignore",
-		"enbu.toml", ".env", ".env.prod", ".ENV",
+		"enbu.toml", "ENBU.TOML",
 		"C:/x", "a:b", `a\b`, "a*b", "a?b", "a|b", "a<b", `a"b`,
 		"git.", "x ", " x", "GIT~1/config", "CON", "nul.txt", "COM1.log", "lpt9",
 		"a\x00b", "a\nb", ".g\u200cit/config", "bad\xffutf8",
@@ -29,7 +29,7 @@ func TestCleanFilePathRefusesWhatEscapesOrRunsCode(t *testing.T) {
 			t.Errorf("cleanFilePath(%q) = %v, want file_path_invalid", path, err)
 		}
 	}
-	for _, path := range []string{"cert.pem", "certs/server.key", "config/app.json", "sub/.env", "日本語/鍵.pem", "a.git", ".gitlab-ci.yml"} {
+	for _, path := range []string{"cert.pem", "certs/server.key", "config/app.json", "sub/.env", ".env", ".env.prod", "日本語/鍵.pem", "a.git", ".gitlab-ci.yml"} {
 		if got, err := cleanFilePath(path); err != nil || got != path {
 			t.Errorf("cleanFilePath(%q) = %q, %v", path, got, err)
 		}
@@ -61,10 +61,10 @@ func TestAddFileAndPullItBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, err := a.ListFiles(bg, "")
-	if err != nil || len(files) != 1 || files[0] != (EnvironmentFile{Path: "certs/server.pem", Size: len(cert)}) {
+	if err != nil || len(files) != 2 || files[0].Path != ".env" || files[1] != (EnvironmentFile{Path: "certs/server.pem", Size: len(cert)}) {
 		t.Fatalf("ListFiles = %v, %v", files, err)
 	}
-	// Variables stay variables: the file is not one.
+	// The variables are the lines of .env: the certificate is not one.
 	if secrets := mustSecrets(t, a, ""); len(secrets) != 1 || secrets["KEY"] != "v1" {
 		t.Fatalf("secrets = %v", secrets)
 	}
@@ -73,7 +73,7 @@ func TestAddFileAndPullItBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(written.Files.Written, []string{"certs/server.pem"}) || len(written.Files.Pending) != 0 || len(written.Files.Blocked) != 0 {
+	if !slices.Equal(written.Files.Written, []string{".env", "certs/server.pem"}) || len(written.Files.Pending) != 0 || len(written.Files.Blocked) != 0 {
 		t.Fatalf("files = %+v", written.Files)
 	}
 	// Removing the local copy and pulling restores it, privately.
@@ -121,10 +121,21 @@ func TestAddFileRefusesBadPathsAndSizes(t *testing.T) {
 	if err := a.AddFile(bg, "", "big.bin", make([]byte, MaxFileBytes+1)); !apperr.Is(err, apperr.CodeFileTooLarge) {
 		t.Fatalf("large file = %v", err)
 	}
-	for i := 0; i < MaxFilesBytes/MaxFileBytes; i++ {
-		if err := a.AddFile(bg, "", "f"+string(rune('a'+i))+".bin", make([]byte, MaxFileBytes)); err != nil {
+	// Fill the environment to the byte, its .env included.
+	files, err := a.ListFiles(bg, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	room := MaxFilesBytes
+	for _, f := range files {
+		room -= f.Size
+	}
+	for i := 0; room > 0; i++ {
+		size := min(room, MaxFileBytes)
+		if err := a.AddFile(bg, "", "f"+string(rune('a'+i))+".bin", make([]byte, size)); err != nil {
 			t.Fatal(err)
 		}
+		room -= size
 	}
 	if err := a.AddFile(bg, "", "one-more.bin", []byte("x")); !apperr.Is(err, apperr.CodeFileTooLarge) {
 		t.Fatalf("over the total = %v", err)
@@ -140,19 +151,18 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 	bob.Runtime = &Runtime{LocalStateDir: t.TempDir()}
 	path := filepath.Join(bob.RepositoryDir, "config", "app.json")
 
-	written, err := bob.PullSecretsToFileWith(bg, "", false)
+	written, err := bob.PullToFolder(bg, "", PullOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(written.Files.Pending, []string{"config/app.json"}) || len(written.Files.Written) != 0 {
+	// .env is a file like any other: a first pull asks about it too.
+	if !slices.Equal(written.Files.Pending, []string{".env", "config/app.json"}) || len(written.Files.Written) != 0 {
 		t.Fatalf("first pull = %+v", written.Files)
 	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("a new path was written without confirmation: %v", err)
-	}
-	// .env is written regardless.
-	if _, err := os.Stat(filepath.Join(bob.RepositoryDir, ".env")); err != nil {
-		t.Fatal(err)
+	for _, p := range []string{path, filepath.Join(bob.RepositoryDir, ".env")} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("a new path was written without confirmation: %v", err)
+		}
 	}
 
 	// Bob's own file is in the way: confirming does not overwrite it.
@@ -166,7 +176,7 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(written.Files.Blocked, []string{"config/app.json"}) {
+	if !slices.Equal(written.Files.Blocked, []string{"config/app.json"}) || !slices.Equal(written.Files.Written, []string{".env"}) {
 		t.Fatalf("blocked = %+v", written.Files)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "mine" {
@@ -177,7 +187,7 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if written, err = bob.PullSecretsToFileWith(bg, "", false); err != nil || !slices.Equal(written.Files.Pending, []string{"config/app.json"}) {
+	if written, err = bob.PullToFolder(bg, "", PullOptions{}); err != nil || !slices.Equal(written.Files.Pending, []string{"config/app.json"}) {
 		t.Fatalf("after the blocker left = %+v, %v", written, err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -186,8 +196,8 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 	if err := os.WriteFile(path, []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Replacing that one file overwrites it and leaves .env's local
-	// variables alone; from then on enbu owns it and updates it.
+	// Replacing that one file overwrites it and leaves .env, which Bob
+	// changed, alone; from then on enbu owns it and updates it.
 	env := filepath.Join(bob.RepositoryDir, ".env")
 	dotenv, err := os.ReadFile(env)
 	if err != nil {
@@ -200,7 +210,7 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(env); !strings.Contains(string(got), "LOCAL_ONLY=") {
-		t.Fatalf("replacing a file dropped local variables:\n%s", got)
+		t.Fatalf("replacing a file replaced .env too:\n%s", got)
 	}
 	if got, _ := os.ReadFile(path); string(got) != `{"k":1}` {
 		t.Fatalf("after replace = %q", got)
@@ -221,7 +231,7 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 	if err := alice.AddFile(bg, "", "config/app.json", []byte(`{"k":3}`)); err != nil {
 		t.Fatal(err)
 	}
-	if written, err = bob.PullSecretsToFileWith(bg, "", false); err != nil || !slices.Equal(written.Files.Blocked, []string{"config/app.json"}) {
+	if written, err = bob.PullSecretsToFileWith(bg, "", false); err != nil || !slices.Equal(written.Files.Blocked, []string{".env", "config/app.json"}) {
 		t.Fatalf("edited = %+v, %v", written, err)
 	}
 }
@@ -305,7 +315,7 @@ func TestFileConflictsAreForAPersonAndRestoreBringsFilesBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	pulled, err := a.PullToFolder(bg, "", PullOptions{ConfirmAll: true})
-	if err != nil || !slices.Equal(pulled.Files.Written, []string{"a.txt"}) {
+	if err != nil || !slices.Equal(pulled.Files.Written, []string{".env", "a.txt"}) {
 		t.Fatalf("pull after restore = %+v, %v", pulled, err)
 	}
 	if got, err := os.ReadFile(filepath.Join(a.RepositoryDir, "a.txt")); err != nil || string(got) != "one" {
@@ -337,7 +347,7 @@ func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
 	if err := alice.ResolveSecrets(bg, "default", set.Heads, []SecretChoice{{Key: fileKey("a.txt"), Value: pick}}); err != nil {
 		t.Fatal(err)
 	}
-	if files, err := alice.ListFiles(bg, "default"); err != nil || len(files) != 1 {
+	if files, err := alice.ListFiles(bg, "default"); err != nil || len(files) != 2 {
 		t.Fatalf("after resolving = %v, %v", files, err)
 	}
 }

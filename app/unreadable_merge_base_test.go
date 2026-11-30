@@ -37,7 +37,7 @@ func TestNewMemberMergesWithoutHistoricalDecryptionKey(t *testing.T) {
 			if !tc.deleted {
 				want["KEY"] = value
 			}
-			_, err = s.writeState(bg, resource, want, parents)
+			_, err = s.writeState(bg, resource, asEnvContent(want), parents)
 			s.Close()
 			if err != nil {
 				t.Fatal(err)

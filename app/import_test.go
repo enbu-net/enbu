@@ -152,7 +152,7 @@ func TestImportRetryKeepsTheCapturedIncarnation(t *testing.T) {
 	}
 	defer s.Close()
 	read, err := s.readResource(bg, cfg.Resource("default"), nil, true)
-	if err != nil || read.secrets["IMPORTED"] != "value" {
+	if err != nil || explode(read.secrets)["IMPORTED"] != "value" {
 		t.Fatalf("expected the import only in the captured incarnation: %v", err)
 	}
 }

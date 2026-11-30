@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/enbu-net/enbu/pkg/config"
 	"maps"
 	"slices"
 	"sort"
@@ -50,6 +51,7 @@ func (a *App) ListHistory(ctx context.Context, env string) (history []HistoryEnt
 type historyView struct {
 	s        *session
 	resource string
+	output   string // the environment's .env file now
 	entries  []HistoryEntry
 	states   map[digest.Digest]*wsp.VerifiedState
 	plain    map[digest.Digest]map[string]string // decrypted during this call only
@@ -80,6 +82,17 @@ func (h *historyView) content(ctx context.Context, d digest.Digest) (map[string]
 	if err != nil {
 		return nil, err
 	}
+	m = maps.Clone(m)
+	// The .env file of a revision from before a rename is the one the
+	// environment has now.
+	if from := fileKey(envOutput(m)); from != fileKey(h.output) {
+		if data, ok := m[from]; ok {
+			if _, taken := m[fileKey(h.output)]; !taken {
+				m[fileKey(h.output)] = data
+				delete(m, from)
+			}
+		}
+	}
 	m = withoutEnvMeta(m)
 	h.plain[d] = m
 	return m, nil
@@ -94,7 +107,7 @@ func (a *App) openHistory(ctx context.Context, env string) (*historyView, error)
 }
 
 func openHistoryView(ctx context.Context, s *session, env string) (*historyView, error) {
-	h := &historyView{s: s, resource: s.resource(env), plain: map[digest.Digest]map[string]string{}}
+	h := &historyView{s: s, resource: s.resource(env), output: config.DefaultOutput(env), plain: map[digest.Digest]map[string]string{}}
 	if err := h.load(ctx, h.resource); err != nil {
 		h.Close()
 		return nil, err
@@ -291,7 +304,7 @@ func (a *App) DiffHistory(ctx context.Context, env string, fromIdx, toIdx int) (
 	if err != nil {
 		return nil, err
 	}
-	return diffSecrets(displayKeys(from), displayKeys(to)), nil
+	return diffSecrets(displayKeys(from, h.output), displayKeys(to, h.output)), nil
 }
 
 // RestoreHistory publishes the content of a retained revision as a new revision.
