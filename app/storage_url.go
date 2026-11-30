@@ -3,6 +3,7 @@ package app
 import (
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
@@ -46,7 +47,8 @@ func parseStorageURL(raw string) (storageLocation, error) {
 	if err != nil {
 		return storageLocation{}, apperr.Wrap(apperr.CodeInvalidArgument, "invalid storage URL query", err, nil)
 	}
-	loc := storageLocation{Scheme: u.Scheme, Host: u.Host, Path: u.Path}
+	// Host names are case-insensitive: compare ghcr.io in one spelling only.
+	loc := storageLocation{Scheme: u.Scheme, Host: strings.ToLower(u.Host), Path: u.Path}
 	allowed := map[string][]string{"s3": {"region", "endpoint", "path_style"}, "oci": {"plain_http"}}[u.Scheme]
 	for key, values := range query {
 		if !slices.Contains(allowed, key) {
