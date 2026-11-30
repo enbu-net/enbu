@@ -130,3 +130,38 @@ func mapsOfSlicesEqual(a, b map[string][]string) bool {
 	}
 	return true
 }
+
+// While heads conflict, the list still works: each head's value is one a
+// person may keep, so a head holding a value the removed device read is
+// exposed.
+func TestExposedValuesDuringAConflict(t *testing.T) {
+	alice, bob := sharedWorkspace(t)
+	carol := approved(t, alice)
+	carolID := mustMember(t, alice, carol).DeviceID
+	for _, kv := range [][2]string{{"K", "x"}, {"B", "kept"}, {"K", "base"}} {
+		if err := alice.AddSecret(bg, "default", kv[0], kv[1]); err != nil && !apperr.Is(err, apperr.CodeSecretExists) {
+			t.Fatal(err)
+		}
+		if err := alice.EditSecret(bg, "default", kv[0], kv[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := alice.RemoveMember(bg, carolID); err != nil {
+		t.Fatal(err)
+	}
+	raceOnPublish(alice, func() {
+		if err := bob.EditSecret(bg, "default", "K", "x"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := alice.EditSecret(bg, "default", "K", "y"); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := alice.ListConflicts(bg, "default"); err != nil || set == nil || len(set.Conflicts) != 1 {
+		t.Fatalf("conflicts = %+v, %v", set, err)
+	}
+	got := exposedNames(t, alice, "default")
+	if len(got[".env:K"]) != 1 || len(got[".env:B"]) != 1 {
+		t.Fatalf("during the conflict exposed %v", got)
+	}
+}

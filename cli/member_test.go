@@ -368,8 +368,12 @@ func TestHistoryExposedListsWhatARemovedDeviceRead(t *testing.T) {
 	if out, _, err := run(t, alice, "", "history", "exposed"); err != nil || !strings.Contains(out, "No value") {
 		t.Fatalf("before the removal: %v\n%s", err, out)
 	}
-	if err := alice.RemoveMember(ctx, deviceID); err != nil {
-		t.Fatal(err)
+	// Taking access away points to the list.
+	if out, _, err := run(t, alice, "", "member", "role", "member", "--device", deviceID, "--remove", "--yes"); err != nil || !strings.Contains(out, "`enbu history exposed --env <environment>`") {
+		t.Fatalf("revoking member: %v\n%s", err, out)
+	}
+	if out, _, err := run(t, alice, "", "member", "remove", "--device", deviceID, "--yes"); err != nil || !strings.Contains(out, "enbu history exposed") {
+		t.Fatalf("removing: %v\n%s", err, out)
 	}
 	out, _, err := run(t, alice, "", "history", "exposed")
 	if err != nil || !strings.Contains(out, ".env  KEY  (bob-laptop "+fingerprint+", removed)") {

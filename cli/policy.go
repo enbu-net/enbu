@@ -88,7 +88,7 @@ func newPolicySetCommand(a *app.App) *cobra.Command {
 			}
 			cmd.Println("Replaced the workspace policy")
 			if len(change.Lost) != 0 {
-				cmd.Println("Whoever lost access keeps what it already read: `enbu history exposed --env NAME` lists the values to change.")
+				cmd.Println("Whoever lost access keeps what it already read: `enbu history exposed --env <environment>` lists the values to change.")
 			}
 			return nil
 		}}

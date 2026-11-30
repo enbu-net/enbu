@@ -351,7 +351,11 @@ func newMemberRoleCommand(a *app.App) *cobra.Command {
 			}
 			if remove {
 				cmd.Printf("%s no longer has %s%s\n", target.fingerprint, role, where)
-				cmd.Println(exposedHint)
+				if env != "" {
+					cmd.Printf("It keeps what it already read: `enbu history exposed --env %s` lists the values to change.\n", env)
+				} else {
+					cmd.Println(exposedHint)
+				}
 			} else {
 				cmd.Printf("%s now has %s%s\n", target.fingerprint, role, where)
 			}
@@ -366,7 +370,7 @@ func newMemberRoleCommand(a *app.App) *cobra.Command {
 
 // exposedHint follows a change that can take access away: what the device
 // read stays known to whoever holds it.
-const exposedHint = "It keeps what it already read: `enbu history exposed --env NAME` lists the values to change."
+const exposedHint = "It keeps what it already read: `enbu history exposed --env <environment>` lists, for each environment it could read, the values to change."
 
 // environmentNames maps environment resources to their names, for showing
 // roles; without access to them it is empty and roles show the resource.

@@ -129,13 +129,19 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := conflictError(read.conflicts); err != nil {
-		return nil, err
-	}
-	now := withoutEnvMeta(read.secrets)
-	nowVars, err := variablesOf(now, h.output)
-	if err != nil {
-		return nil, err
+	// While heads conflict, each head's value is a candidate a person may
+	// keep, so each is checked.
+	var current []map[string]string
+	if len(read.conflicts) == 0 {
+		current = append(current, withoutEnvMeta(read.secrets))
+	} else {
+		for _, head := range read.heads {
+			m, err := h.content(ctx, head.Digest)
+			if err != nil {
+				return nil, err
+			}
+			current = append(current, m)
+		}
 	}
 
 	// seen[device][key][value]: a key is a file path, or "\x00" and a
@@ -186,28 +192,44 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 		}
 	}
 
-	var out []ExposedValue
+	exposedTo := map[[2]string]map[signing.DeviceID]bool{}
 	add := func(file, variable, key, value string) {
 		if value == "" {
 			return
 		}
-		var devices []ExposedDevice
 		for _, id := range ids {
 			if seen[id][key][value] {
-				devices = append(devices, former[id].device)
+				at := [2]string{file, variable}
+				if exposedTo[at] == nil {
+					exposedTo[at] = map[signing.DeviceID]bool{}
+				}
+				exposedTo[at][id] = true
 			}
 		}
-		if len(devices) != 0 {
-			out = append(out, ExposedValue{File: file, Variable: variable, Devices: devices})
+	}
+	for _, now := range current {
+		vars, err := variablesOf(now, h.output)
+		if err != nil {
+			return nil, err
+		}
+		for name, v := range vars {
+			add(h.output, name, "\x00"+name, v)
+		}
+		for k, v := range now {
+			if isFileKey(k) && k != fileKey(h.output) {
+				add(strings.TrimPrefix(k, filePrefix), "", k, v)
+			}
 		}
 	}
-	for name, v := range nowVars {
-		add(h.output, name, "\x00"+name, v)
-	}
-	for k, v := range now {
-		if isFileKey(k) && k != fileKey(h.output) {
-			add(strings.TrimPrefix(k, filePrefix), "", k, v)
+	var out []ExposedValue
+	for at, devices := range exposedTo {
+		v := ExposedValue{File: at[0], Variable: at[1]}
+		for _, id := range ids {
+			if devices[id] {
+				v.Devices = append(v.Devices, former[id].device)
+			}
 		}
+		out = append(out, v)
 	}
 	slices.SortFunc(out, func(a, b ExposedValue) int {
 		return cmp.Or(strings.Compare(a.File, b.File), strings.Compare(a.Variable, b.Variable))
