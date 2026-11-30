@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/rego"
 )
@@ -31,10 +32,9 @@ const Package = "enbu"
 const (
 	// MaxSourceBytes bounds a policy module.
 	MaxSourceBytes = 64 << 10
-	// Timeout is how long a caller should let one evaluation run, through
-	// clock.WithTimeout on the context it passes. Running out of time is an
-	// error, never a decision, so a slow device does not decide differently
-	// from a fast one.
+	// Timeout bounds one evaluation. Running out of time is an error, never
+	// a decision, so a slow device does not decide differently from a fast
+	// one: it fails the operation instead.
 	Timeout = 10 * time.Second
 	// maxRoles bounds the roles a policy declares.
 	maxRoles = 64
@@ -58,8 +58,10 @@ func DefaultSource() []byte { return bytes.Clone(defaultSource) }
 
 // Policy is a compiled policy module.
 type Policy struct {
-	source []byte
-	query  rego.PreparedEvalQuery
+	source  []byte
+	query   rego.PreparedEvalQuery
+	clock   clock.Clock
+	timeout time.Duration
 }
 
 // Compile parses and prepares a policy module. The module must declare
@@ -94,7 +96,7 @@ func Compile(ctx context.Context, source []byte) (*Policy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidPolicy, err)
 	}
-	return &Policy{source: bytes.Clone(source), query: prepared}, nil
+	return &Policy{source: bytes.Clone(source), query: prepared, clock: clock.New(), timeout: Timeout}, nil
 }
 
 // Source returns the module p was compiled from.
@@ -156,6 +158,8 @@ func (p *Policy) eval(ctx context.Context, in input) (*output, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("decode policy input: %w", err)
 	}
+	ctx, cancel := clock.WithTimeout(ctx, p.clock, p.timeout)
+	defer cancel()
 	rs, err := p.query.Eval(ctx, rego.EvalInput(doc))
 	if err != nil {
 		return nil, fmt.Errorf("evaluate policy: %w", err)

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -369,6 +370,30 @@ func TestEvaluateStopsWithItsContext(t *testing.T) {
 	cancel()
 	if _, err := p.Evaluate(ctx, team()); err == nil {
 		t.Error("Evaluate returned a decision after its context ended")
+	}
+}
+
+func TestEvaluateStopsAtItsTimeout(t *testing.T) {
+	p := compile(t, `package enbu
+
+import rego.v1
+
+roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description": {}}}
+
+# Twenty-five million steps, and never true.
+slow if {
+	some a in numbers.range(1, 5000)
+	some b in numbers.range(1, 5000)
+	a * b == -1
+}
+`)
+	p.timeout = 50 * time.Millisecond
+	start := time.Now()
+	if _, err := p.Evaluate(t.Context(), team()); err == nil {
+		t.Fatal("a slow policy returned a decision instead of running out of time")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("Evaluate ran %v past a 50ms timeout", elapsed)
 	}
 }
 
