@@ -164,6 +164,9 @@ func TestCompactionChecks(t *testing.T) {
 	if _, err := bob.CompactHistory(bg, "default", 1); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a member compacted: %v", err)
 	}
+	if err := alice.AddSecret(bg, "default", "OLDER", "1"); err != nil {
+		t.Fatal(err)
+	}
 	real := alice.Storage
 	alice.Storage = noDelete{real}
 	if _, err := alice.CompactHistory(bg, "default", 1); !apperr.Is(err, apperr.CodeInvalidArgument) {

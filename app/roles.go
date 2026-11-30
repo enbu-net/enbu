@@ -124,7 +124,7 @@ func (a *App) environmentResource(ctx context.Context, env string) (string, erro
 func (s *session) environmentNames() map[string]string {
 	names := map[string]string{}
 	for _, e := range s.catalog {
-		if !e.deleted {
+		if !e.deleted && !e.hidden {
 			names[e.resource] = e.name
 		}
 	}

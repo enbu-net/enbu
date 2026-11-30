@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"slices"
 	"sync"
 	"testing"
@@ -54,21 +55,11 @@ func TestReencryptionCoversEnvironmentsMissingFromConfig(t *testing.T) {
 		t.Fatalf("the new member cannot read an environment the admin's enbu.toml lacks: %v %v", got, err)
 	}
 
-	if err := alice.RemoveMember(bg, mustMember(t, alice, carol).DeviceID); err != nil {
+	carolID := mustMember(t, alice, carol).DeviceID
+	if err := alice.RemoveMember(bg, carolID); err != nil {
 		t.Fatal(err)
 	}
-	s, err := alice.openSession(bg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	read, err := s.readResource(bg, qa, nil, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(read.heads) != 1 || read.heads[0].Control != s.head.Digest {
-		t.Fatalf("the environment was not re-encrypted for the members after the removal: %+v", read.heads)
-	}
+	requireCurrentKey(t, alice, qa, signing.DeviceID(carolID))
 }
 
 // Anyone able to write to storage can make a scope that holds only revisions

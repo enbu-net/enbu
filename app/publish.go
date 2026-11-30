@@ -40,6 +40,15 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 // and the next reader merges them. The revision is returned once it is
 // published, even when the error says members changed meanwhile.
 func (s *session) writeState(ctx context.Context, resource string, secrets map[string]string, parents []digest.Digest) (*wsp.VerifiedState, error) {
+	if err := s.requireWrite(resource); err != nil {
+		return nil, err
+	}
+	return s.publishState(ctx, resource, secrets, parents)
+}
+
+// publishState is writeState without the policy check, which readers repeat
+// on every revision they accept.
+func (s *session) publishState(ctx context.Context, resource string, secrets map[string]string, parents []digest.Digest) (*wsp.VerifiedState, error) {
 	keys, ciphertext, err := s.seal(ctx, resource, encodeSecrets(secrets))
 	if err != nil {
 		return nil, err

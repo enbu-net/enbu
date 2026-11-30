@@ -41,7 +41,7 @@ const (
 	CodeControlForked          Code = "control_forked"       // two admins changed the members at once; an admin's next operation resolves it
 	CodeRemovalWriteRace       Code = "removal_write_race"
 	CodeRecoveryPreviewChanged Code = "recovery_preview_changed"
-	CodeReencryptIncomplete    Code = "reencrypt_incomplete" // membership changed but secrets are not re-encrypted yet
+	CodeReencryptIncomplete    Code = "reencrypt_incomplete" // access changed but some environment keys are not replaced yet
 	CodeTrustRootChanged       Code = "trust_root_changed"   // enbu.toml names a genesis other than the one this device pinned
 
 	// Local device.

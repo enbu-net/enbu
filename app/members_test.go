@@ -759,7 +759,7 @@ func TestSetRoleDoesNotReencrypt(t *testing.T) {
 func failStatePublishes(base storage.Store, attempted map[string]int) storage.Store {
 	return storagetest.Wrap(base, storagetest.Hooks{
 		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
-			if o.Kind != storage.KindState {
+			if o.Kind != storage.KindState && o.Kind != storage.KindKeys {
 				return next.Publish(ctx, o)
 			}
 			if attempted != nil {
@@ -770,8 +770,8 @@ func failStatePublishes(base storage.Store, attempted map[string]int) storage.St
 	})
 }
 
-// encryptedForCurrent reports whether every head of env is encrypted for the
-// current member list.
+// encryptedForCurrent reports whether env has one head and a key wrapped for
+// exactly the readers the current policy names.
 func encryptedForCurrent(t *testing.T, a *App, env string) bool {
 	t.Helper()
 	s, err := a.openSession(bg)
@@ -783,7 +783,11 @@ func encryptedForCurrent(t *testing.T, a *App, env string) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return len(read.heads) == 1 && s.encryptedForCurrent(read.heads[0])
+	current, err := s.keysCurrent(bg, s.resource(env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(read.heads) == 1 && current
 }
 
 // A member who cannot read an environment, because it was last written for

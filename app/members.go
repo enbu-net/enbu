@@ -168,10 +168,11 @@ func requireAdmin(c *wsp.Control) error {
 }
 
 // changeMembers appends a Control that mutate makes, which needs action on
-// target. When reencrypt is set it then re-encrypts every environment for
-// the new recipient set. Changing who is an admin does not change the
-// recipients, so it passes false.
-func (a *App) changeMembers(ctx context.Context, reencrypt bool, removal *memberRemoval, action policy.Action, target policy.Target, mutate func(*session, *wsp.Control) error) error {
+// target, then brings the key of every environment this device reads up to
+// date with the new readers. When finishable is set, a target device that is
+// no longer a member means a removal that stopped part way, and running it
+// again only finishes the re-encryption.
+func (a *App) changeMembers(ctx context.Context, finishable bool, removal *memberRemoval, action policy.Action, target policy.Target, mutate func(*session, *wsp.Control) error) error {
 	s, err := a.openSession(ctx)
 	if err != nil {
 		return err
@@ -181,7 +182,7 @@ func (a *App) changeMembers(ctx context.Context, reencrypt bool, removal *member
 		// A removal that was published but not fully re-encrypted is
 		// finished by running it again. The policy decides only about
 		// current devices, so an admin who may approve devices may finish it.
-		if !reencrypt || !s.wasPrincipal(signing.DeviceID(target.Device)) {
+		if !finishable || !s.wasPrincipal(signing.DeviceID(target.Device)) {
 			s.Close()
 			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
 		}
@@ -214,19 +215,18 @@ func (a *App) changeMembers(ctx context.Context, reencrypt bool, removal *member
 			return err
 		}
 	}
-	if !reencrypt {
-		return nil
-	}
-	// The Control is already committed here, so a failure leaves membership
-	// changed but some environments still encrypted for the old recipient set.
-	// Say so explicitly: retrying approve/remove would fail on the new state.
+	// Every Control change may change who reads or writes an environment
+	// (a role, a label, the policy), so each one brings the keys up to date.
+	// The Control is already committed here, so a failure leaves access
+	// changed but some environments still keyed for the old readers. Say so
+	// explicitly: running the same command again finishes the rest.
 	if err := a.reencryptAll(ctx, removal); err != nil {
 		if targets := removalReviewTargets(err); len(targets) != 0 {
 			return apperr.Wrap(apperr.CodeRemovalWriteRace, "member removed but concurrent revisions need review before re-encryption", err, apperr.Params{
 				"targets": strings.Join(targets, "\n"),
 			})
 		}
-		return apperr.Wrap(apperr.CodeReencryptIncomplete, "membership changed but re-encryption is incomplete; run the same command again to finish", err, nil)
+		return apperr.Wrap(apperr.CodeReencryptIncomplete, "access changed but re-encryption is incomplete; run the same command again to finish", err, nil)
 	}
 	return nil
 }
@@ -272,6 +272,12 @@ func (s *session) acceptCurrentStates(ctx context.Context, removal *memberRemova
 		return err
 	}
 	for _, t := range targets {
+		// An environment this device may not read is left to its readers.
+		if ok, err := s.canRead(t.resource); err != nil {
+			return err
+		} else if !ok {
+			continue
+		}
 		_, err := s.readResourceChecked(ctx, t.resource, nil, true, func(view *wsp.StateView) error {
 			observed := removal.observed[t.resource][:0]
 			for _, head := range view.Heads {

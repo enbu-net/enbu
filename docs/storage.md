@@ -4,7 +4,7 @@ Identity and Storage are independent. TPM, Secure Enclave and OS keyring identit
 can each use OCI or S3 storage. The application stores signed, encrypted
 environment revisions, join requests and the signed member list through the same
 `pkg/storage.Store` interface: `Publish` a revision, `Discover` revisions, then
-`FetchHead` and `OpenPayload` to read them. `Scopes` lists scopes that hold state revisions or compaction records: environments are found that way, by the name each one keeps in its own encrypted data, and a membership change re-encrypts every one of them.
+`FetchHead` and `OpenPayload` to read them. `Scopes` lists scopes that hold state revisions or compaction records: environments are found that way, by the name each one keeps in its own encrypted data, and a change of access replaces the key of every one whose readers changed.
 
 Each revision is sealed (XChaCha20-Poly1305) with the key of one signed *key
 bundle* of its environment, which its state names. A bundle holds that key

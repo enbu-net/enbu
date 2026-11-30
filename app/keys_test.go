@@ -240,7 +240,11 @@ func TestConcurrentRotationsAreJoinedByTheNext(t *testing.T) {
 	var heads []digest.Digest
 	for _, s := range sessions {
 		resource := s.resource("default")
-		k, _, err := s.rotateKeys(bg, resource, s.readers(resource))
+		readers, err := s.readers(resource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k, _, err := s.rotateKeys(bg, resource, readers)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -143,6 +143,10 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"push-drops-others-change", "app/push.go", "next = merged", "next = local", "TestFileSwarmMatrix"},
 	{"pull-replaces-change-here", "app/files_write.go", "if sum != prev && !replace {", "if sum != prev && !replace && false {", "TestFileSwarmMatrix"},
 	{"rm-keeps-written-record", "app/push.go", "\t\tdelete(record, p)", "\t\t_, _ = record, p", "TestFileSwarmMatrix"},
+	{"readers-ignore-policy", "app/access.go", "if d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "if true || d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "TestEnvAccessSmoke"},
+	{"accept-revision-from-viewer", "app/access.go", "if err != nil || !d.Allowed(string(st.Author), policy.EnvWrite, policy.Target{Env: st.Resource}) {", "if err != nil || !d.Allowed(string(st.Author), policy.EnvWrite, policy.Target{Env: st.Resource}) && false {", "TestEnvAccessSmoke"},
+	{"write-without-env-write", "app/access.go", "if !d.Allowed(string(s.self()), policy.EnvWrite, policy.Target{Env: resource}) {", "if !d.Allowed(string(s.self()), policy.EnvWrite, policy.Target{Env: resource}) && false {", "TestEnvAccessSmoke"},
+	{"list-hidden-environment", "app/catalog.go", "\t} else if !ok {\n\t\te.hidden = true", "\t} else if false && !ok {\n\t\te.hidden = true", "TestEnvAccessSmoke"},
 	{"join-request-signature", "pkg/wsp/join.go", "if err := signing.Verify(r.Signing, signing.DomainJoin, s.Body, s.Signature); err != nil {", "if err := signing.Verify(r.Signing, signing.DomainJoin, s.Body, s.Signature); err != nil && false {", "TestScenarios/request-signature-attack"},
 }
 

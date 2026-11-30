@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	agecrypto "filippo.io/age"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/merge"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -140,6 +141,13 @@ func (s *session) readResource(ctx context.Context, resource string, choices map
 }
 
 func (s *session) readResourceChecked(ctx context.Context, resource string, choices map[string]merge.Choice, record bool, check func(*wsp.StateView) error, also ...digest.Digest) (*resourceRead, error) {
+	// A device the policy no longer lets read may still hold an old key;
+	// it reads nothing, as it will when the next write replaces the key.
+	if ok, err := s.canRead(resource); err != nil {
+		return nil, err
+	} else if !ok {
+		return nil, apperr.New(apperr.CodeAccessDenied, "you may not read this environment", nil)
+	}
 	var gone []digest.Digest
 	for attempt := 0; ; attempt++ {
 		sv, err := s.loadResourceWith(ctx, resource, check != nil, also...)
@@ -398,7 +406,9 @@ func (s *session) trustedHeads(sv *wsp.StateView, accepted wsp.StateAcceptance) 
 		// A returning device cannot carry its old accepted branches across
 		// its own removal. A continuously present observer may still take
 		// over a revision it accepted before the author's removal.
-		return wsp.AuthorIsCurrent(s.view, s.head, h) == nil ||
+		// A revision counts only from someone the policy let write it, when
+		// they wrote it and now: a viewer's signature adds nothing.
+		return wsp.AuthorIsCurrent(s.view, s.head, h) == nil && s.authorMayWrite(h) ||
 			slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken(s.head.Digest, accepted.Control, s.self())
 	}
 	var heads []*wsp.VerifiedState

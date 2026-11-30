@@ -83,6 +83,7 @@ type catalogEntry struct {
 	name     string // what commands call it; unique in any letter case
 	resource string
 	deleted  bool
+	hidden   bool // the policy does not let this device read it, so its name stays unknown
 }
 
 // loadEnvironments fills the session's Environments from storage: every
@@ -99,9 +100,15 @@ func (s *session) loadEnvironments(ctx context.Context) error {
 	}
 	envs := map[string]config.EnvironmentConfig{}
 	implicit := true
+	s.hiddenEnvironments = 0
 	for _, e := range entries {
 		if e.resource == config.ResourcePrefix+config.DefaultEnvironment {
 			implicit = false
+		}
+		if e.hidden {
+			// Not even its name: only that there is one.
+			s.hiddenEnvironments++
+			continue
 		}
 		if !e.deleted {
 			envs[e.name] = config.EnvironmentConfig{Output: config.DefaultOutput(e.name), Incarnation: strings.TrimPrefix(e.resource, config.ResourcePrefix)}
@@ -242,6 +249,12 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 	if s.id == nil {
 		return e, true, nil // doctor without keys: storage names only
 	}
+	if ok, err := s.canRead(resource); err != nil {
+		return e, false, err
+	} else if !ok {
+		e.hidden = true
+		return e, true, nil
+	}
 	refs := make([]digest.Digest, len(heads))
 	for i, h := range heads {
 		refs[i] = h.Digest
@@ -356,6 +369,9 @@ func nameEntries(entries []catalogEntry) {
 	count := map[string]int{}
 	for i := range entries {
 		e := &entries[i]
+		if e.hidden {
+			continue
+		}
 		if !config.ValidEnvironmentName(e.name) {
 			e.name = "env-" + shortID(strings.TrimPrefix(e.resource, config.ResourcePrefix))
 			if e.resource == config.ResourcePrefix+config.DefaultEnvironment {
@@ -369,7 +385,7 @@ func nameEntries(entries []catalogEntry) {
 	taken := map[string]bool{}
 	for i := range entries {
 		e := &entries[i]
-		if e.deleted {
+		if e.deleted || e.hidden {
 			continue
 		}
 		if count[strings.ToLower(e.name)] > 1 {

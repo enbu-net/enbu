@@ -17,6 +17,7 @@ type Plan struct {
 	AdminRace       string
 	AccessRace      string
 	KeyEpoch        string
+	EnvAccess       []EnvAccessStep
 	Team            *TeamCase
 	Concurrent      *ConcurrentCase
 	Linearizable    *LinearizableCase
@@ -44,7 +45,7 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 		return fmt.Errorf("invalid device count %d", plan.Devices)
 	}
 	// Access races and key epochs drive devices 0 to 3.
-	if (plan.AccessRace != "" || plan.KeyEpoch != "") && plan.Devices < 4 {
+	if (plan.AccessRace != "" || plan.KeyEpoch != "" || len(plan.EnvAccess) > 0) && plan.Devices < 4 {
 		return fmt.Errorf("access races and key epochs need at least 4 devices, not %d", plan.Devices)
 	}
 	switch plan.Clock {
@@ -116,6 +117,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	}
 	if plan.KeyEpoch != "" {
 		if err := w.KeyEpoch(ctx, plan.KeyEpoch); err != nil {
+			return err
+		}
+	}
+	if len(plan.EnvAccess) > 0 {
+		if err := w.EnvAccess(ctx, plan.EnvAccess); err != nil {
 			return err
 		}
 	}

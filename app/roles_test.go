@@ -58,7 +58,8 @@ func TestRestrictingAnEnvironmentKeepsItsEditorOnly(t *testing.T) {
 	if !hasRole(mustMember(t, alice, alice), "editor", resource) {
 		t.Fatal("restricting did not make alice the editor")
 	}
-	if err := bob.SetRole(bg, bobID, "viewer", "default", true); !apperr.Is(err, apperr.CodeAccessDenied) {
+	// bob may not read default any more, so to bob it does not exist.
+	if err := bob.SetRole(bg, bobID, "viewer", "default", true); !apperr.Is(err, apperr.CodeEnvironmentMissing) {
 		t.Fatalf("a member gave itself a role: %v", err)
 	}
 	if err := alice.SetRole(bg, bobID, "viewer", "default", true); err != nil {
@@ -85,10 +86,10 @@ func TestAnAdminWhoCannotReadAnEnvironmentGivesNoRoleOnIt(t *testing.T) {
 	if err := alice.RestrictEnvironment(bg, "default", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := carol.SetRole(bg, carolID, "viewer", "default", true); !apperr.Is(err, apperr.CodeAccessDenied) {
+	if err := carol.SetRole(bg, carolID, "viewer", "default", true); !apperr.Is(err, apperr.CodeEnvironmentMissing) {
 		t.Fatalf("an admin gave itself a restricted environment: %v", err)
 	}
-	if err := carol.RestrictEnvironment(bg, "default", false); !apperr.Is(err, apperr.CodeAccessDenied) {
+	if err := carol.RestrictEnvironment(bg, "default", false); !apperr.Is(err, apperr.CodeEnvironmentMissing) {
 		t.Fatalf("an admin lifted a restriction on what it cannot read: %v", err)
 	}
 }

@@ -81,3 +81,27 @@ func reachableKeys(ctx context.Context, store storage.Store, view *wsp.ControlVi
 	}
 	return keys, nil
 }
+
+// requireKeyHeadsClosed fails unless resource has a key head and id reaches
+// none of them: whatever is written from now on is closed to id, although the
+// revisions it read before stay readable with the keys it kept.
+func requireKeyHeadsClosed(ctx context.Context, store storage.Store, view *wsp.ControlView, workspace, resource string, id agecrypto.Identity) error {
+	bundles, err := wsp.LoadKeys(ctx, store, view, workspace, resource)
+	if err != nil {
+		return err
+	}
+	heads := wsp.KeyHeads(bundles)
+	if len(heads) == 0 {
+		return fmt.Errorf("%s has no key", resource)
+	}
+	reached, err := reachableKeys(ctx, store, view, workspace, resource, id)
+	if err != nil {
+		return err
+	}
+	for _, h := range heads {
+		if _, ok := reached[h.Digest]; ok {
+			return fmt.Errorf("the newest key %s of %s still opens for a removed device", h.Digest, resource)
+		}
+	}
+	return nil
+}

@@ -74,20 +74,47 @@ func decryptCurrent(t *testing.T, h *cliHarness, x *agecrypto.HybridIdentity) []
 		t.Fatalf("states: %v (%d heads)", err, len(sv.Heads))
 	}
 	state := sv.Heads[0]
-	bundle, err := wsp.FetchKeys(ctx, store, view, h.workspaceID, state.Resource, state.Keys)
+	// A new member is wrapped only the newest key and reaches the key the
+	// revision was sealed with through the chain: approving rewrites no data.
+	bundles, err := wsp.LoadKeys(ctx, store, view, h.workspaceID, state.Resource)
 	if err != nil {
-		t.Fatalf("key bundle: %v", err)
+		t.Fatalf("key bundles: %v", err)
 	}
-	payload, err := wsp.ReadKeysPayload(ctx, store, bundle)
-	if err != nil {
-		t.Fatal(err)
+	heads := wsp.KeyHeads(bundles)
+	if len(heads) != 1 {
+		t.Fatalf("%d key heads", len(heads))
 	}
-	key, err := age.Decrypt(payload.Wrapped, x)
-	if err != nil {
-		t.Fatalf("not a recipient: %v", err)
-	}
-	if !bundle.Opens(key) {
-		t.Fatal("the unwrapped key does not match the bundle's commitment")
+	bundle := heads[0]
+	var key []byte
+	for {
+		payload, err := wsp.ReadKeysPayload(ctx, store, bundle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key == nil {
+			if key, err = age.Decrypt(payload.Wrapped, x); err != nil {
+				t.Fatalf("not a recipient: %v", err)
+			}
+		}
+		if !bundle.Opens(key) {
+			t.Fatal("the key does not match the bundle's commitment")
+		}
+		if bundle.Digest == state.Keys {
+			break
+		}
+		next := (*wsp.VerifiedKeys)(nil)
+		for _, c := range payload.Chain {
+			if b, ok := bundles[c.Parent]; ok && next == nil {
+				if key, err = wsp.OpenParent(key, c); err != nil {
+					t.Fatal(err)
+				}
+				next = b
+			}
+		}
+		if next == nil {
+			t.Fatalf("the newest key does not chain to %s", state.Keys)
+		}
+		bundle = next
 	}
 	ciphertext, err := wsp.ReadCiphertext(ctx, store, state)
 	if err != nil {

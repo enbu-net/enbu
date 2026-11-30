@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"reflect"
 	"testing"
 
@@ -276,9 +277,11 @@ func TestRemoveMemberReencryptsWithoutThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(read.heads) != 1 || read.heads[0].Control != s.head.Digest || read.heads[0].Digest == oldRead.heads[0].Digest {
-		t.Fatalf("state was not re-signed after removal: %+v", read.heads)
+	// The data is not rewritten: only the key is replaced without bob.
+	if len(read.heads) != 1 || read.heads[0].Digest != oldRead.heads[0].Digest {
+		t.Fatalf("the removal rewrote the data: %+v", read.heads)
 	}
+	requireCurrentKey(t, alice, s.resource("default"), signing.DeviceID(id))
 	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("removed member still reads: %v", err)
 	}
