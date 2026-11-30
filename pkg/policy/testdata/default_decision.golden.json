@@ -1,0 +1,303 @@
+{
+  "Grants": [
+    {
+      "device": "admin",
+      "action": "env.configure",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "env.create",
+      "target": {}
+    },
+    {
+      "device": "admin",
+      "action": "env.delete",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "env.purge",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "env.read",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "env.rename",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "env.write",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "history.compact",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "member.approve",
+      "target": {}
+    },
+    {
+      "device": "admin",
+      "action": "member.remove",
+      "target": {
+        "device": "admin"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "member.remove",
+      "target": {
+        "device": "dev"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "member.remove",
+      "target": {
+        "device": "guest"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "member.remove",
+      "target": {
+        "device": "ops"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "member.rename",
+      "target": {
+        "device": "admin"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "member.rename",
+      "target": {
+        "device": "dev"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "member.rename",
+      "target": {
+        "device": "guest"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "member.rename",
+      "target": {
+        "device": "ops"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "policy.change",
+      "target": {}
+    },
+    {
+      "device": "admin",
+      "action": "role.assign",
+      "target": {
+        "role": "admin"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "role.assign",
+      "target": {
+        "role": "member"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "role.assign",
+      "target": {
+        "env": "dev-env",
+        "role": "editor"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "role.assign",
+      "target": {
+        "env": "dev-env",
+        "role": "viewer"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "role.unassign",
+      "target": {
+        "role": "admin"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "role.unassign",
+      "target": {
+        "role": "member"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "role.unassign",
+      "target": {
+        "env": "dev-env",
+        "role": "editor"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "role.unassign",
+      "target": {
+        "env": "dev-env",
+        "role": "viewer"
+      }
+    },
+    {
+      "device": "admin",
+      "action": "storage.migrate",
+      "target": {}
+    },
+    {
+      "device": "dev",
+      "action": "env.create",
+      "target": {}
+    },
+    {
+      "device": "dev",
+      "action": "env.delete",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "dev",
+      "action": "env.read",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "dev",
+      "action": "env.rename",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "dev",
+      "action": "env.write",
+      "target": {
+        "env": "dev-env"
+      }
+    },
+    {
+      "device": "guest",
+      "action": "env.read",
+      "target": {
+        "env": "prod"
+      }
+    },
+    {
+      "device": "ops",
+      "action": "env.delete",
+      "target": {
+        "env": "prod"
+      }
+    },
+    {
+      "device": "ops",
+      "action": "env.read",
+      "target": {
+        "env": "prod"
+      }
+    },
+    {
+      "device": "ops",
+      "action": "env.rename",
+      "target": {
+        "env": "prod"
+      }
+    },
+    {
+      "device": "ops",
+      "action": "env.write",
+      "target": {
+        "env": "prod"
+      }
+    }
+  ],
+  "Roles": [
+    {
+      "scope": "workspace",
+      "title": {
+        "en": "Admin",
+        "ja": "管理者"
+      },
+      "description": {
+        "en": "Approves and removes devices, gives roles, and changes the policy.",
+        "ja": "端末の承認と削除、ロールの付け外し、ポリシーの変更ができます。"
+      }
+    },
+    {
+      "scope": "env",
+      "title": {
+        "en": "Editor",
+        "ja": "見る・変える"
+      },
+      "description": {
+        "en": "Reads and changes this environment.",
+        "ja": "この環境を見て変えられます。"
+      }
+    },
+    {
+      "scope": "workspace",
+      "title": {
+        "en": "Member",
+        "ja": "メンバー"
+      },
+      "description": {
+        "en": "Reads and changes every environment that is not restricted.",
+        "ja": "限定されていない環境をすべて見て変えられます。"
+      }
+    },
+    {
+      "scope": "env",
+      "title": {
+        "en": "Viewer",
+        "ja": "見るだけ"
+      },
+      "description": {
+        "en": "Reads this environment but cannot change it.",
+        "ja": "この環境を見られますが、変えられません。"
+      }
+    }
+  ]
+}
