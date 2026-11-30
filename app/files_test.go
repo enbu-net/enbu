@@ -381,3 +381,29 @@ func TestPullMakesAMatchingFilePrivate(t *testing.T) {
 		t.Fatalf("mode = %v, %v", info.Mode(), err)
 	}
 }
+
+func TestConcurrentEditsOfDifferentLinesMerge(t *testing.T) {
+	alice, bob := sharedWorkspace(t)
+	if err := alice.AddFile(bg, "default", "app.conf", []byte("A=1\nB=2\nC=3\n")); err != nil {
+		t.Fatal(err)
+	}
+	raceOnPublish(alice, func() {
+		if err := bob.AddFile(bg, "default", "app.conf", []byte("A=1\nB=2\nC=3\nD=4\n")); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := alice.AddFile(bg, "default", "app.conf", []byte("A=9\nB=2\nC=3\n")); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := alice.ListConflicts(bg, "default"); err != nil || len(set.Conflicts) != 0 {
+		t.Fatalf("conflicts = %+v, %v", set, err)
+	}
+	alice.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(alice.RepositoryDir, "app.conf"))
+	if err != nil || string(got) != "A=9\nB=2\nC=3\nD=4\n" {
+		t.Fatalf("merged file = %q, %v", got, err)
+	}
+}
