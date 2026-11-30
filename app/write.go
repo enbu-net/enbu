@@ -149,6 +149,12 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 				continue
 			}
 		}
+		if latest != nil {
+			// The change written again after a compaction stranded an
+			// earlier attempt replaces that attempt in the same revision, so
+			// no reader merges the stranded one without its merge base.
+			parents = append(parents, strandedHeads(latest, stranded)...)
+		}
 		a.emitStepProgress(op, "encrypt", "start")
 		a.emitStepProgress(op, "push", "start")
 		st, err := s.writeState(ctx, resource, secrets, parents)
@@ -214,9 +220,20 @@ func sameHeads(a, b []*wsp.VerifiedState) bool {
 	return true
 }
 
+// strandedHeads are the heads of sv that are revisions in stranded.
+func strandedHeads(sv *wsp.StateView, stranded map[digest.Digest]bool) []digest.Digest {
+	var out []digest.Digest
+	for _, h := range sv.Heads {
+		if stranded[h.Digest] {
+			out = append(out, h.Digest)
+		}
+	}
+	return out
+}
+
 // withdrawStranded replaces the revisions of a call that a compaction
-// stranded and that are still heads, once the call wrote its change again on
-// what the compaction keeps, or gave up. Left alone, every reader would merge
+// stranded and that are still heads, once the call gave up or wrote its change
+// again before it saw them (a stale listing). Left alone, every reader would merge
 // one without its merge base, so every value it holds differently from the
 // kept heads would come back as a conflict. The replacement merges it in
 // without taking anything from it: it keeps the content of the other heads.
@@ -227,12 +244,7 @@ func (s *session) withdrawStranded(ctx context.Context, resource string, strande
 	if err != nil || len(cur.conflicts) > 0 {
 		return
 	}
-	parents := cur.parents()
-	for _, h := range cur.view.Heads {
-		if stranded[h.Digest] {
-			parents = append(parents, h.Digest)
-		}
-	}
+	parents := append(cur.parents(), strandedHeads(cur.view, stranded)...)
 	if len(parents) == len(cur.heads) {
 		return
 	}
