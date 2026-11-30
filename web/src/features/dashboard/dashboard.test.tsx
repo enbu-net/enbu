@@ -495,14 +495,14 @@ describe("Dashboard", () => {
       queryButton("Pull")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, []);
+    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, [], []);
     expect(openDialog()?.textContent).toContain("Overwrite .env?");
 
     await act(async () => {
       queryButton("Overwrite: Overwrite .env?")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", true, []);
+    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", true, [], []);
     expect(openDialog()).toBeNull();
     expect(container.textContent).toContain("Kept local variables enbu does not store: LOCAL");
   });
@@ -528,14 +528,14 @@ describe("Dashboard", () => {
       queryButton("Pull")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, []);
+    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, [], []);
     expect(container.textContent).toContain("has not saved before: certs/server.pem");
 
     await act(async () => {
       queryButton("Save these files")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, ["certs/server.pem"]);
+    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, ["certs/server.pem"], []);
     expect(container.textContent).toContain("Saved files: certs/server.pem");
   });
 

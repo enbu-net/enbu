@@ -171,9 +171,35 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "mine" {
 		t.Fatalf("bob's file was replaced: %q", got)
 	}
-	// Replace overwrites it; from then on enbu owns it and updates it.
-	if _, err := bob.PullToFolder(bg, "", PullOptions{Replace: true}); err != nil {
+	// A confirmation that wrote nothing is not kept: once Bob's file is gone,
+	// the path is asked about again rather than saved without a question.
+	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
+	}
+	if written, err = bob.PullSecretsToFileWith(bg, "", false); err != nil || !slices.Equal(written.Files.Pending, []string{"config/app.json"}) {
+		t.Fatalf("after the blocker left = %+v, %v", written, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("written without a new confirmation: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Replacing that one file overwrites it and leaves .env's local
+	// variables alone; from then on enbu owns it and updates it.
+	env := filepath.Join(bob.RepositoryDir, ".env")
+	dotenv, err := os.ReadFile(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(env, append(dotenv, "LOCAL_ONLY=1\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.PullToFolder(bg, "", PullOptions{ReplaceFiles: []string{"config/app.json"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(env); !strings.Contains(string(got), "LOCAL_ONLY=") {
+		t.Fatalf("replacing a file dropped local variables:\n%s", got)
 	}
 	if got, _ := os.ReadFile(path); string(got) != `{"k":1}` {
 		t.Fatalf("after replace = %q", got)

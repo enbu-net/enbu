@@ -17,8 +17,7 @@ type LocalConfig struct {
 	Previous string `toml:"previous,omitempty"`
 	// Files are the environment files this person let a pull write in the
 	// workspace's folder, by environment resource and slash-separated path:
-	// the SHA-256 (hex) of what enbu last wrote there, or "" for a path
-	// confirmed but not written yet.
+	// the SHA-256 (hex) of what enbu last wrote there.
 	Files map[string]map[string]string `toml:"files,omitempty"`
 }
 

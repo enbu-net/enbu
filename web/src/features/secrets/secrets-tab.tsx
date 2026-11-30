@@ -57,11 +57,11 @@ export function SecretsTab({
   // confirms, and the pull runs again replacing the file.
   // A file at a path this computer has not saved before waits until the
   // person agrees to it, so a member cannot quietly place files here.
-  async function pull(replace: boolean, confirm: string[] = []) {
+  async function pull(replace: boolean, confirm: string[] = [], replaceFiles: string[] = []) {
     setPullLoading(true);
     try {
       await transfer("pull", async () => {
-        const result = await backend.PullSecrets(env, replace, confirm);
+        const result = await backend.PullSecrets(env, replace, confirm, replaceFiles);
         const files = result.files;
         const notable =
           result.kept.length > 0 ||
@@ -154,7 +154,7 @@ export function SecretsTab({
           result={pullNotice}
           loading={pullLoading}
           onSave={(paths) => void pull(false, paths)}
-          onReplace={() => void pull(true, [])}
+          onReplace={() => void pull(false, [], pullNotice.files.blocked)}
           onDismiss={() => setPullNotice(null)}
         />
       )}
@@ -294,7 +294,7 @@ function PullNotice({
   loading: boolean;
   /** Pulls again, saving the files at these new paths. */
   onSave: (paths: string[]) => void;
-  /** Pulls again, replacing files enbu did not write. */
+  /** Pulls again, replacing the files enbu did not write that were in the way. */
   onReplace: () => void;
   onDismiss: () => void;
 }) {

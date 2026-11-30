@@ -263,10 +263,11 @@ export function Logout(login: string): $CancellablePromise<void> {
  * including a file enbu cannot read (output_unreadable), which a pull
  * otherwise refuses to overwrite, and files enbu did not write are replaced.
  * confirm are the new file paths (WrittenFile.Files.Pending of an earlier
- * pull) the person agreed to save.
+ * pull) the person agreed to save, and replaceFiles the files in the way
+ * (WrittenFile.Files.Blocked) they agreed to have replaced.
  */
-export function PullSecrets(env: string, replace: boolean, confirm: string[]): $CancellablePromise<app$0.WrittenFile> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullSecrets", env, replace, confirm).then(($result: any) => {
+export function PullSecrets(env: string, replace: boolean, confirm: string[], replaceFiles: string[]): $CancellablePromise<app$0.WrittenFile> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullSecrets", env, replace, confirm, replaceFiles).then(($result: any) => {
         return $$createType22($result);
     });
 }

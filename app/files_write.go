@@ -39,6 +39,10 @@ type PullOptions struct {
 	Confirm []string
 	// ConfirmAll agrees to every new file path.
 	ConfirmAll bool
+	// ReplaceFiles are paths (FilesWritten.Blocked of an earlier pull) whose
+	// files enbu did not write the person agreed to have replaced. Unlike
+	// Replace, it leaves the dotenv file's local variables alone.
+	ReplaceFiles []string
 }
 
 // localFiles returns the files this device wrote for resource, by path.
@@ -105,9 +109,12 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	confirmed := map[string]bool{}
+	confirmed, replace := map[string]bool{}, map[string]bool{}
 	for _, p := range opts.Confirm {
 		confirmed[p] = true
+	}
+	for _, p := range opts.ReplaceFiles {
+		confirmed[p], replace[p] = true, true
 	}
 	save := func() error { return a.saveLocalState(workspace, local) }
 	for _, name := range slices.Sorted(maps.Keys(files)) {
@@ -117,14 +124,14 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 		}
 		data := files[name]
 		prev, known := record[name]
-		if !known {
-			if !opts.ConfirmAll && !confirmed[name] {
-				out.Pending = append(out.Pending, name)
-				continue
-			}
-			record[name] = ""
+		// A confirmation counts only once its file is written: a new path
+		// that something blocked is asked about again, not saved later
+		// without a question.
+		if !known && !opts.ConfirmAll && !confirmed[name] {
+			out.Pending = append(out.Pending, name)
+			continue
 		}
-		written, err := writeFile(root, name, data, prev, opts.Replace)
+		written, err := writeFile(root, name, data, prev, opts.Replace || replace[name])
 		if errors.Is(err, errFileInTheWay) {
 			out.Blocked = append(out.Blocked, name)
 			continue

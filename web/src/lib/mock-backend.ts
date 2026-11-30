@@ -395,7 +395,12 @@ export const mockBackend: Backend = {
     mockSecretsByEnv[name] = secretsForEnv(name).filter((s) => s.key !== key);
   },
 
-  async PullSecrets(env: string, _replace: boolean, _confirm: string[]): Promise<WrittenFile> {
+  async PullSecrets(
+    env: string,
+    _replace: boolean,
+    _confirm: string[],
+    _replaceFiles: string[],
+  ): Promise<WrittenFile> {
     return {
       output: ".env",
       count: secretsForEnv(env).length,
