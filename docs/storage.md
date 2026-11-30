@@ -19,9 +19,9 @@ url = "oci://registry.example.com/team/secrets"
 
 `enbu init` defaults to GHCR. It uses the GitHub origin when one is available;
 otherwise it uses the signed-in GitHub account and the folder name. Git is not
-required. `enbu init --storage URL` chooses a different backend. On other
-commands, `--storage URL` overrides the URL for that invocation without migrating
-data. `identity create` and `identity show` use the workspace UUID in `enbu.toml`.
+required. `enbu init --storage URL` chooses a different backend; other commands
+take the storage from `enbu.toml` only, and `enbu storage migrate` moves it.
+`identity show` uses the workspace UUID in `enbu.toml`.
 `doctor` requires no config. OCI (with Docker credentials) and S3 require neither
 Git nor GitHub. The desktop setup suggests the same GHCR location and also
 accepts OCI and S3 settings.

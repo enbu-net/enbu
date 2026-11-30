@@ -290,7 +290,6 @@ There is no file-based fallback. `enbu doctor` reports which case applies.
 
 ```bash
 enbu doctor                  # No authentication or persistent key creation
-enbu identity create         # Create or reuse this workspace's local Identity
 enbu identity show           # Backend, algorithm, recipient and device
 export ENBU_IDENTITY_BACKEND=auto  # Default: hardware if available, otherwise keyring
 # Other choices: hardware (required), keyring (software key in the OS keyring)

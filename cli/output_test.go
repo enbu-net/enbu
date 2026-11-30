@@ -390,3 +390,58 @@ func TestOrdinaryJSONErrorDoesNotLog(t *testing.T) {
 		t.Fatal(stderr.String())
 	}
 }
+
+func TestHelpShowsBooleanFlagsAsSwitches(t *testing.T) {
+	cmd := NewWithApp("test", &app.App{})
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"init", "--help"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	help := stdout.String()
+	if strings.Contains(help, "[=true|false]") {
+		t.Fatalf("help still spells booleans with [=true|false]:\n%s", help)
+	}
+	for _, want := range []string{
+		"      --accept-new-genesis   Trust",
+		"  -h, --help                 help for init",
+		"      --storage string       Storage URL",
+	} {
+		if !strings.Contains(help, want) {
+			t.Fatalf("help lacks aligned line %q:\n%s", want, help)
+		}
+	}
+}
+
+func TestPlainBoolFlagsKeepsContinuationLines(t *testing.T) {
+	in := "  -y, --yes[=true|false]   Skip it\n      --name string       A name\n                          that goes on\n"
+	want := "  -y, --yes           Skip it\n      --name string   A name\n                      that goes on\n"
+	if got := plainBoolFlags(in); got != want {
+		t.Fatalf("plainBoolFlags =\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestStorageOverrideOnlyOnInit: other commands read storage from enbu.toml
+// alone, so a mistyped or pasted --storage cannot point one run elsewhere.
+func TestStorageOverrideOnlyOnInit(t *testing.T) {
+	for _, args := range [][]string{{"pull", "--storage", "oci://example.com/x"}, {"member", "list", "--storage", "oci://example.com/x"}} {
+		_, err := executeJSONResult(t, NewWithApp("test", &app.App{}), append(args, "--json")...)
+		if !apperr.Is(err, apperr.CodeFlagUnknown) {
+			t.Fatalf("%v: error = %v, want flag_unknown", args, err)
+		}
+	}
+}
+
+func TestIdentityCreateIsHidden(t *testing.T) {
+	cmd := NewWithApp("test", &app.App{})
+	var stdout bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetArgs([]string{"identity", "--help"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stdout.String(), "create") {
+		t.Fatalf("identity help lists create:\n%s", stdout.String())
+	}
+}
