@@ -84,11 +84,16 @@ export function FilesPanel({
   const [addLoading, setAddLoading] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const addTrigger = useRef<HTMLButtonElement>(null);
+  // Only the latest read may show: switching environments starts a new one.
+  const request = useRef(0);
 
   const load = useCallback(async () => {
+    const id = ++request.current;
     try {
-      setStatus(await backend.FileStatus(env));
+      const next = await backend.FileStatus(env);
+      if (id === request.current) setStatus(next);
     } catch (err) {
+      if (id !== request.current) return;
       // A conflict or an unreachable storage shows elsewhere on the screen.
       setStatus(null);
       const display = toDisplayError(err);
