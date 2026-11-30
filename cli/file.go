@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/spf13/cobra"
 )
 
@@ -18,16 +19,17 @@ func folderPaths(a *app.App, args []string) ([]string, error) {
 	if folder == "" {
 		folder = "."
 	}
-	root, err := filepath.Abs(folder)
-	if err != nil {
-		return nil, err
-	}
+	// Both sides are spelled the same way, so a folder reached through a
+	// symbolic link (macOS /var is /private/var) is still the workspace. The
+	// file itself is not resolved: a link out of the folder stays outside.
+	root := fsutil.Canonical(folder)
 	out := make([]string, 0, len(args))
 	for _, local := range args {
 		abs, err := filepath.Abs(local)
 		if err != nil {
 			return nil, err
 		}
+		abs = filepath.Join(fsutil.Canonical(filepath.Dir(abs)), filepath.Base(abs))
 		rel, err := filepath.Rel(root, abs)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 			return nil, invalidArgument(fmt.Sprintf("%s is outside the workspace folder %s", local, root), nil)
