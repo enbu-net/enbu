@@ -32,6 +32,9 @@ export function InviteDialog({
       .catch((err: unknown) => current && setError(toDisplayError(err)));
     return () => {
       current = false;
+      // A failure or code from this opening must not show at the next one.
+      setCode("");
+      setError(null);
     };
   }, [open]);
 

@@ -200,6 +200,8 @@ function FoundWorkspace({
     void suggest();
   }, [suggest]);
 
+  // A rejected code is shown at the field it belongs to.
+  const inviteError = action.error?.code === "invite_invalid" ? action.error : null;
   const url = storage.url.trim();
   const needsGitHub =
     status?.authenticated === false && url.toLowerCase().startsWith("oci://ghcr.io/");
@@ -217,7 +219,7 @@ function FoundWorkspace({
     <SetupScreen
       title={m.init_title()}
       description={m.init_foundDescription()}
-      error={action.error}
+      error={inviteError ? null : action.error}
       onDismissError={() => action.setError(null)}
     >
       {deviceName}
@@ -236,10 +238,16 @@ function FoundWorkspace({
           spellCheck={false}
           fontFamily="mono"
           fontSize="sm"
-          onChange={(e) => setInvite(e.target.value)}
+          onChange={(e) => {
+            setInvite(e.target.value);
+            if (inviteError) action.setError(null);
+          }}
+          aria-invalid={inviteError ? true : undefined}
+          aria-describedby={inviteError ? "init-invite-error" : undefined}
           borderColor="border.default"
           borderRadius="md"
         />
+        {inviteError && <ErrorAlert id="init-invite-error" error={inviteError} />}
         <Button
           {...primaryButton}
           loading={action.loading}

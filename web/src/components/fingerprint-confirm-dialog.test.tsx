@@ -51,10 +51,17 @@ describe("FingerprintConfirmDialog", () => {
     const status = () => openDialog()?.querySelector('[role="status"]')?.textContent ?? "";
     act(() => typeInto(input, "1111-22"));
     expect(status()).toBe("");
+    expect(input?.getAttribute("aria-invalid")).toBeNull();
     act(() => typeInto(input, "1111-2222-3333-4444-9999"));
     expect(status()).toContain("Do not approve");
+    expect(input?.getAttribute("aria-invalid")).toBe("true");
+    const described = input?.getAttribute("aria-describedby") ?? "";
+    expect(described && openDialog()?.querySelector(`[id="${described}"]`)?.textContent).toContain(
+      "Do not approve",
+    );
     act(() => typeInto(input, "1111 2222 3333 4444 5555"));
     expect(status()).toBe("The fingerprint matches.");
+    expect(input?.getAttribute("aria-invalid")).toBeNull();
     expect(confirmButton()?.disabled).toBe(false);
   });
 

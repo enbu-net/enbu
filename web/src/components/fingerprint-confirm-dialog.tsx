@@ -48,6 +48,7 @@ export function FingerprintConfirmDialog({
   const titleId = useId();
   const warningId = useId();
   const pasteId = useId();
+  const pasteStatusId = useId();
   const [acknowledged, setAcknowledged] = useState(false);
   const [pasted, setPasted] = useState("");
 
@@ -58,6 +59,9 @@ export function FingerprintConfirmDialog({
     }
   }, [open]);
   const matches = pasted !== "" && sameFingerprint(pasted, fingerprint);
+  // Only once a whole fingerprint is typed, so a slow typist sees no error.
+  const mismatch =
+    !matches && plainFingerprint(pasted).length >= plainFingerprint(fingerprint).length;
   const ready = pasteLabel ? matches : acknowledged;
 
   if (!open) return null;
@@ -103,17 +107,20 @@ export function FingerprintConfirmDialog({
             spellCheck={false}
             fontFamily="mono"
             onChange={(event) => setPasted(event.target.value)}
+            aria-describedby={pasteStatusId}
+            aria-invalid={mismatch || undefined}
             h="auto"
             minH="38px"
             borderColor="border.default"
             borderRadius="md"
           />
-          <Text fontSize="sm" role="status" color={matches ? "fg.default" : "fg.muted"}>
-            {matches
-              ? acknowledgeLabel
-              : plainFingerprint(pasted).length >= plainFingerprint(fingerprint).length
-                ? m.members_fingerprintMismatch()
-                : ""}
+          <Text
+            id={pasteStatusId}
+            fontSize="sm"
+            role="status"
+            color={matches ? "fg.default" : "fg.muted"}
+          >
+            {matches ? acknowledgeLabel : mismatch ? m.members_fingerprintMismatch() : ""}
           </Text>
         </VStack>
       ) : (

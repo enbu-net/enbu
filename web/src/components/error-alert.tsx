@@ -3,10 +3,20 @@ import { Alert, Button, Text } from "./ui";
 import { formatDisplayError, type DisplayError } from "../lib/app-error";
 import { m } from "../paraglide/messages";
 
-export function ErrorAlert({ error, onDismiss }: { error: DisplayError; onDismiss?: () => void }) {
+export function ErrorAlert({
+  error,
+  onDismiss,
+  id,
+}: {
+  error: DisplayError;
+  onDismiss?: () => void;
+  /** Lets a field name this alert as its error message. */
+  id?: string;
+}) {
   const message = formatDisplayError(error);
   return (
     <Alert.Root
+      id={id}
       borderRadius="md"
       borderWidth="1px"
       borderColor="status.danger"

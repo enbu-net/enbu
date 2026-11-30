@@ -148,6 +148,15 @@ describe("RepositorySetup", () => {
     await settle();
     expect(container.textContent).toContain("This is not an enbu invite code.");
     expect(mocked.Initialize).not.toHaveBeenCalled();
+    const field = container.querySelector<HTMLTextAreaElement>("#init-invite");
+    expect(field?.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      container.querySelector(`#${field?.getAttribute("aria-describedby")}`)?.textContent,
+    ).toContain("This is not an enbu invite code.");
+    // Editing the code clears the error about the old one.
+    await act(async () => typeIntoTextarea(field, "enbu1-new"));
+    expect(container.textContent).not.toContain("This is not an enbu invite code.");
+    expect(field?.getAttribute("aria-invalid")).toBeNull();
   });
 
   it("joins the workspace in enbu.toml and reloads", async () => {

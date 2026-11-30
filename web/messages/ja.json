@@ -319,6 +319,7 @@
   "members_nameTaken": "同じ名前のメンバーかリクエストがすでにあります。なりすましでないか、フィンガープリントで確かめてください。",
   "members_claimedName": "端末が名乗った名前",
   "common_copy": "コピー",
+  "common_copyFailed": "コピーできませんでした。文字を選んで自分でコピーしてください。",
   "common_copied": "コピーしました",
   "init_joinWithInvite": "招待コードで参加する",
   "init_inviteHint": "管理者から届いた招待コードを貼り付けてください。",

@@ -87,6 +87,14 @@ func TestInviteCodeRefusesAnotherWorkspaceFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := newEmptyAlice(t)
+	cfg, err := other.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.WorkspaceID = "22222222-2222-4222-8222-222222222222"
+	if err := other.saveProject(cfg); err != nil {
+		t.Fatal(err)
+	}
 	if err := other.AcceptInvite(code); !apperr.Is(err, apperr.CodeInviteOtherWorkspace) {
 		t.Fatalf("accepted into another workspace: %v", err)
 	}
@@ -109,5 +117,58 @@ func TestInviteCodeNeedsAFoundedWorkspace(t *testing.T) {
 	a := &App{RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir()}
 	if _, err := a.InviteCode(); err == nil {
 		t.Fatal("invite without a workspace")
+	}
+}
+
+// An invite naming another trust root for a workspace this device trusts is
+// refused before it writes anything; a device that trusts none takes it, and
+// InitializeRepository decides as on any first join.
+func TestInviteWithAnotherTrustRootIsRefusedWhenPinned(t *testing.T) {
+	alice := newEmptyAlice(t)
+	cfg, err := alice.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := *cfg
+	forgedCfg := *cfg
+	forgedCfg.ControlGenesis = "sha256:" + strings.Repeat("ab", 32)
+	if err := alice.saveProject(&forgedCfg); err != nil {
+		t.Fatal(err)
+	}
+	forged, err := alice.InviteCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.saveProject(&real); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.AcceptInvite(forged); !apperr.Is(err, apperr.CodeTrustRootChanged) {
+		t.Fatalf("forged trust root: %v", err)
+	}
+	if got, _ := alice.loadProject(); got.ControlGenesis != real.ControlGenesis {
+		t.Fatalf("a refused invite rewrote enbu.toml: %s", got.ControlGenesis)
+	}
+	bob := newDevice(t, alice)
+	if err := bob.AcceptInvite(forged); err != nil {
+		t.Fatalf("a device that trusts nothing yet: %v", err)
+	}
+	if got, _ := bob.loadProject(); got.ControlGenesis != forgedCfg.ControlGenesis {
+		t.Fatalf("enbu.toml = %s", got.ControlGenesis)
+	}
+}
+
+// A folder whose enbu.toml cannot be read is not another workspace.
+func TestInviteIntoAnUnreadableConfigIsNotAnotherWorkspace(t *testing.T) {
+	alice := newEmptyAlice(t)
+	code, err := alice.InviteCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob := newDevice(t, alice)
+	if err := os.WriteFile(filepath.Join(bob.RepositoryDir, "enbu.toml"), []byte("not = [toml"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.AcceptInvite(code); err == nil || apperr.Is(err, apperr.CodeInviteOtherWorkspace) {
+		t.Fatalf("unreadable enbu.toml: %v", err)
 	}
 }
