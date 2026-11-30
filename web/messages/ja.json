@@ -321,5 +321,6 @@
   "members_pasteFingerprint": "相手から届いたフィンガープリントを貼り付け",
   "members_fingerprintMismatch": "このリクエストのフィンガープリントではありません。承認しないでください。",
   "error_invite_invalid": "enbu の招待コードではありません。管理者からのメッセージにあるコードを、もう一度全部コピーしてください。",
-  "error_invite_other_workspace": "このフォルダはすでに別のワークスペースで使われています。この招待には別のフォルダを選んでください。"
+  "error_invite_other_workspace": "このフォルダはすでに別のワークスペースで使われています。この招待には別のフォルダを選んでください。",
+  "error_purge_incomplete": "「{name}」は削除しましたが、保存済みのリビジョンが残っています。「保存済みのリビジョンを削除」を押してもう一度お試しください。"
 }

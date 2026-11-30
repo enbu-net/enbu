@@ -321,5 +321,6 @@
   "members_pasteFingerprint": "Paste the fingerprint the person sent you",
   "members_fingerprintMismatch": "This is not the fingerprint of this request. Do not approve it.",
   "error_invite_invalid": "This is not an enbu invite code. Copy the whole code again from the admin's message.",
-  "error_invite_other_workspace": "This folder already belongs to another workspace. Choose another folder for this invite."
+  "error_invite_other_workspace": "This folder already belongs to another workspace. Choose another folder for this invite.",
+  "error_purge_incomplete": "\"{name}\" was deleted, but its stored revisions remain. Press \"Delete stored revisions\" to try again."
 }

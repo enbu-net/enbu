@@ -82,6 +82,27 @@ describe("EnvironmentsTab", () => {
     expect(container.textContent).toContain("Deleted 2 stored revision(s).");
   });
 
+  it("offers to finish a purge that stopped after the deletion", async () => {
+    mocked.DeleteEnvironment.mockRejectedValueOnce(
+      createAppError("purge_incomplete", { name: "staging", incarnation: "inc-3" }),
+    );
+    mocked.PurgeIncarnation.mockResolvedValueOnce(2);
+    await renderAndSettle(<EnvironmentsTab workspace={testWorkspace(environments)} />);
+
+    await act(async () => queryButton("Delete: staging")?.click());
+    await act(async () => container.querySelector<HTMLInputElement>("#purge-environment")?.click());
+    await act(async () => queryButton("Delete: Delete staging?")?.click());
+    await settle();
+    expect(container.textContent).toContain(
+      '"staging" was deleted, but its stored revisions remain.',
+    );
+
+    await act(async () => queryButton("Delete stored revisions")?.click());
+    await settle();
+    expect(mocked.PurgeIncarnation).toHaveBeenCalledWith("inc-3");
+    expect(container.textContent).toContain("Deleted 2 stored revision(s).");
+  });
+
   it("purges an earlier incarnation and keeps the field when it fails", async () => {
     mocked.PurgeIncarnation.mockRejectedValueOnce(createAppError("access_denied"));
     await renderAndSettle(<EnvironmentsTab workspace={testWorkspace(environments)} />);

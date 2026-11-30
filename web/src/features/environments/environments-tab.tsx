@@ -167,7 +167,15 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
         onConfirm={async () => {
           const name = deleting?.name ?? "";
           await run(async () => {
-            const result = await backend.DeleteEnvironment(name, purge);
+            const result = await backend.DeleteEnvironment(name, purge).catch((err: unknown) => {
+              // The environment is gone from the list, so offer to finish the
+              // purge here instead of asking for its incarnation.
+              const shown = toDisplayError(err);
+              if (shown.code === "purge_incomplete" && shown.params.incarnation) {
+                setKept({ name, incarnation: shown.params.incarnation });
+              }
+              throw err;
+            });
             setKept(result.incarnation ? { name, incarnation: result.incarnation } : null);
             setPurged(purge ? result.purged : null);
             await workspace.refresh();

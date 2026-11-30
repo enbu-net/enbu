@@ -382,3 +382,37 @@ func TestUnreadableLocalStateIsReported(t *testing.T) {
 		t.Fatalf("CurrentEnvironment = %q with a broken local state", current)
 	}
 }
+
+// Two enbu processes on one device (the CLI beside the desktop app) each
+// remember names; neither drops what the other wrote.
+func TestNameCacheKeepsWhatAnotherSessionRemembered(t *testing.T) {
+	a := newAlice(t)
+	cfg, err := a.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := a.openSessionWith(bg, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := a.openSessionWith(bg, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	first.loadNames()
+	second.loadNames()
+	first.rememberName("secrets/one", nil, "one", false)
+	second.rememberName("secrets/two", nil, "two", false)
+	fresh, err := a.openSessionWith(bg, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+	for _, resource := range []string{"secrets/one", "secrets/two"} {
+		if _, ok := fresh.cachedName(resource, nil); !ok {
+			t.Fatalf("%s lost from the name cache", resource)
+		}
+	}
+}

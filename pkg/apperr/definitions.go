@@ -19,6 +19,7 @@ var definitions = map[Code]definition{
 	CodeInviteOtherWorkspace:   {message: "This folder already belongs to another workspace. Choose another folder for this invite.", params: []string{}},
 	CodeEnvironmentMissing:     {message: "Environment \"{name}\" does not exist.", params: []string{"name"}},
 	CodeEnvironmentExists:      {message: "Environment \"{name}\" already exists.", params: []string{"name"}},
+	CodePurgeIncomplete:        {message: "\"{name}\" was deleted, but its stored revisions remain. Run enbu switch --purge-incarnation {incarnation} to delete them.", params: []string{"name", "incarnation"}},
 	CodeSecretMissing:          {message: "Secret \"{key}\" does not exist.", params: []string{"key"}},
 	CodeSecretExists:           {message: "Secret \"{key}\" already exists.", params: []string{"key"}},
 	CodeSecretNameInvalid:      {message: "Secret name {key} cannot be written to .env. Use Unicode letters, numbers, marks, and underscores, starting with a letter or underscore. For an existing secret, add its value under a valid name, then delete the old name.", params: []string{"key"}},

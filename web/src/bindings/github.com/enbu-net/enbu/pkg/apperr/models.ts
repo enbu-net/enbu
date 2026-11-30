@@ -35,6 +35,11 @@ export enum Code {
     CodeInviteOtherWorkspace = "invite_other_workspace",
     CodeEnvironmentMissing = "environment_not_found",
     CodeEnvironmentExists = "environment_already_exists",
+
+    /**
+     * an environment was deleted but its stored revisions were not
+     */
+    CodePurgeIncomplete = "purge_incomplete",
     CodeSecretMissing = "secret_not_found",
     CodeSecretExists = "secret_already_exists",
     CodeSecretNameInvalid = "secret_name_invalid",

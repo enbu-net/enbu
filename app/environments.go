@@ -171,11 +171,11 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 		return deletion, err
 	}
 	resource := s.resource(name)
+	deletion.Incarnation = s.cfg.Environments[name].Incarnation
 	if purge {
-		deletion.Purged, err = a.purge(ctx, s, resource, name)
+		deletion.Purged, err = a.purge(ctx, s, resource, name, deletion.Incarnation)
 		return deletion, err
 	}
-	deletion.Incarnation = s.cfg.Environments[name].Incarnation
 	return deletion, a.changeResource(ctx, s, a.openSession, resource, "remove", nil, nil, nil, func(secrets map[string]string) error {
 		secrets[metaName] = name
 		secrets[metaDeleted] = "1"
@@ -188,7 +188,11 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 // replaces the rest, and a compaction removes everything older, so devices
 // that read the environment before accept that it is gone instead of
 // reporting a rollback.
-func (a *App) purge(ctx context.Context, s *session, resource, name string) (int, error) {
+//
+// Once the tombstone is published the environment is off the list, so a
+// failed compaction cannot be retried by name: the error names the
+// incarnation PurgeIncarnation finishes the job with.
+func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation string) (int, error) {
 	if !storage.CanDelete(s.store) {
 		s.Close()
 		return 0, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
@@ -201,14 +205,19 @@ func (a *App) purge(ctx context.Context, s *session, resource, name string) (int
 	}); err != nil {
 		return 0, err
 	}
+	incomplete := func(err error) error {
+		return apperr.Wrap(apperr.CodePurgeIncomplete,
+			fmt.Sprintf("environment %q was deleted, but its stored revisions remain", name), err,
+			apperr.Params{"name": name, "incarnation": incarnation})
+	}
 	s, err := a.openPurgeSession(ctx)
 	if err != nil {
-		return 0, err
+		return 0, incomplete(err)
 	}
 	defer s.Close()
 	result, err := s.compactResource(ctx, resource, 1)
 	if err != nil {
-		return 0, err
+		return 0, incomplete(err)
 	}
 	return result.Removed, nil
 }
@@ -303,7 +312,7 @@ func (a *App) PurgeIncarnation(ctx context.Context, incarnation string) (deleted
 		s.Close()
 		return 0, apperr.New(apperr.CodeInvalidArgument, "storage holds no environment with this incarnation", nil)
 	}
-	return a.purge(ctx, s, resource, name)
+	return a.purge(ctx, s, resource, name, incarnation)
 }
 
 func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) error {

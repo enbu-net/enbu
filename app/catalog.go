@@ -310,15 +310,32 @@ func (s *session) rememberName(resource string, heads []digest.Digest, name stri
 	s.loadNames()
 	sorted := slices.Clone(heads)
 	slices.Sort(sorted)
-	s.names[resource] = nameCacheEntry{Heads: sorted, Name: name, Deleted: deleted}
-	data, err := json.Marshal(s.names)
-	if err != nil {
-		return
-	}
+	entry := nameCacheEntry{Heads: sorted, Name: name, Deleted: deleted}
+	s.names[resource] = entry
 	if err := os.MkdirAll(s.app.checkpointDir(), 0o700); err != nil {
 		return
 	}
-	_ = fsutil.WriteFileAtomic(s.nameCachePath(), data, 0o600)
+	// Another enbu (the CLI beside the desktop app) may have written names
+	// since this session read the file. A lost name makes a hidden environment
+	// stop the whole list instead of reading as a rollback, so merge into what
+	// is on disk now, under a lock.
+	path := s.nameCachePath()
+	lock, err := fsutil.LockFile(path+".lock", true)
+	if err != nil {
+		return
+	}
+	defer func() { _ = lock.Close() }()
+	merged := map[string]nameCacheEntry{}
+	if data, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(data, &merged)
+	}
+	merged[resource] = entry
+	s.names = merged
+	data, err := json.Marshal(merged)
+	if err != nil {
+		return
+	}
+	_ = fsutil.WriteFileAtomic(path, data, 0o600)
 }
 
 func sameDigests(a, b []digest.Digest) bool {

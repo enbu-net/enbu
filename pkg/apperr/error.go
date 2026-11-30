@@ -22,6 +22,7 @@ const (
 	CodeInviteOtherWorkspace Code = "invite_other_workspace" // the folder already belongs to another workspace
 	CodeEnvironmentMissing   Code = "environment_not_found"
 	CodeEnvironmentExists    Code = "environment_already_exists"
+	CodePurgeIncomplete      Code = "purge_incomplete" // an environment was deleted but its stored revisions were not
 	CodeSecretMissing        Code = "secret_not_found"
 	CodeSecretExists         Code = "secret_already_exists"
 	CodeSecretNameInvalid    Code = "secret_name_invalid"

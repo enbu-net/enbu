@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -146,5 +148,48 @@ func TestPurgedEnvironmentIsNoRollbackElsewhere(t *testing.T) {
 	envs, err := bob.ListEnvironments(bg)
 	if err != nil || len(envs) != 1 || envs[0].Name != "default" {
 		t.Fatalf("bob's environments after the purge = %v, %v", envs, err)
+	}
+}
+
+// A purge that publishes the tombstone and then fails to delete takes the
+// environment off the list, so the error names the incarnation that finishes
+// the job.
+func TestPurgeThatStopsAfterTheTombstoneNamesTheIncarnation(t *testing.T) {
+	alice := newAlice(t)
+	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.AddSecret(bg, "dev", "D", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SwitchEnvironment(bg, "default"); err != nil {
+		t.Fatal(err)
+	}
+	incarnation := resourceOf(t, alice, "dev")[len("secrets/"):]
+	real := alice.Storage
+	alice.Storage = storagetest.Wrap(real, storagetest.Hooks{
+		Delete: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) error {
+			return errors.New("storage went away")
+		},
+	})
+	deleted, err := alice.DeleteEnvironment(bg, "dev", true)
+	p := apperr.PayloadOf(err)
+	if p.Code != apperr.CodePurgeIncomplete || p.Params["incarnation"] != incarnation || p.Params["name"] != "dev" {
+		t.Fatalf("payload: %#v", p)
+	}
+	if deleted.Incarnation != incarnation {
+		t.Fatalf("deletion: %+v", deleted)
+	}
+	alice.Storage = real
+	if envs, _ := alice.ListEnvironments(bg); len(envs) != 1 {
+		t.Fatalf("the tombstone did not take it off the list: %+v", envs)
+	}
+	scope := storage.StateScope(mustWorkspace(t, alice), "secrets/"+incarnation)
+	n, err := alice.PurgeIncarnation(bg, incarnation)
+	if err != nil || n == 0 {
+		t.Fatalf("retry by incarnation: %d %v", n, err)
+	}
+	if revs, _ := alice.Storage.Discover(bg, storage.KindState, scope); len(revs) != 1 {
+		t.Fatalf("revisions left: %v", revs)
 	}
 }
