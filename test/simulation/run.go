@@ -14,6 +14,7 @@ type Plan struct {
 	Swarm           string
 	MergeCase       *MergeCase
 	AdminRace       string
+	AccessRace      string
 	Team            *TeamCase
 	Concurrent      *ConcurrentCase
 	Linearizable    *LinearizableCase
@@ -104,6 +105,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	}
 	if plan.AdminRace != "" {
 		if err := w.AdminRace(ctx, plan.AdminRace); err != nil {
+			return err
+		}
+	}
+	if plan.AccessRace != "" {
+		if err := w.AccessRace(ctx, plan.AccessRace); err != nil {
 			return err
 		}
 	}
