@@ -343,9 +343,26 @@ func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) erro
 // compact the resource: deleting is not a right that writing to storage
 // gives. A backend that cannot delete fails the first deletion, before
 // anything is gone.
+//
+// It first refuses a device the policy does not let compact even an ordinary
+// environment, so such a device learns nothing about which environments
+// exist from the error it gets.
 func (a *App) openPurgeSession(ctx context.Context) (*session, error) {
-	return a.openSession(ctx)
+	s, err := a.openSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.mayDelete(anyEnvironment); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
 }
+
+// anyEnvironment is the resource of an environment nobody created, with no
+// labels and no roles: what the policy says about it holds for an ordinary
+// environment.
+const anyEnvironment = config.ResourcePrefix + "00000000-0000-0000-0000-000000000000"
 
 // mayDelete fails unless the policy lets this device remove stored revisions
 // of resource.

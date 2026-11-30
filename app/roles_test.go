@@ -142,3 +142,21 @@ grants contains {"device": d, "action": "member.approve", "target": {}} if {
 		t.Fatal("the policy was not replaced")
 	}
 }
+
+// A device that may compact nothing learns nothing about which environments
+// exist: a missing one and an existing one give the same refusal.
+func TestPurgeRefusalDoesNotTellWhichEnvironmentsExist(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	for _, env := range []string{"default", "nonexistent"} {
+		if _, err := bob.CompactHistory(bg, env, 1); !apperr.Is(err, apperr.CodeAccessDenied) {
+			t.Errorf("compact %s: %v", env, err)
+		}
+		if _, err := bob.DeleteEnvironment(bg, env, true); !apperr.Is(err, apperr.CodeAccessDenied) {
+			t.Errorf("purge %s: %v", env, err)
+		}
+	}
+	if _, err := bob.PurgeIncarnation(bg, "2b7c7c0e-6d55-4d0e-9a52-8f1f3c1b7a10"); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Errorf("purge incarnation: %v", err)
+	}
+}
