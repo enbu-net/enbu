@@ -5,43 +5,19 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/spf13/cobra"
 )
 
 func newInitCommand(a *app.App) *cobra.Command {
-	var settings config.StorageConfig
 	var acceptNewGenesis bool
 	var name, invite string
 	cmd := &cobra.Command{Use: "init", Short: "Initialize or join a workspace", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
-		// The flags write into settings, which enbu.toml then replaces; keep
-		// what was typed so an explicit flag still wins.
-		flags := settings
 		if invite != "" {
 			if err := a.AcceptInvite(invite); err != nil {
 				return err
 			}
 		}
-		cfg, err := config.LoadProjectFrom(a.RepositoryDir)
-		if err == nil {
-			settings = cfg.Storage
-		}
-		if cmd.Flags().Changed("region") {
-			settings.Region = flags.Region
-		}
-		if cmd.Flags().Changed("endpoint") {
-			settings.Endpoint = flags.Endpoint
-		}
-		if cmd.Flags().Changed("path-style") {
-			settings.PathStyle = flags.PathStyle
-		}
-		if cmd.Flags().Changed("plain-http") {
-			settings.PlainHTTP = flags.PlainHTTP
-		}
-		if a.StorageURL != "" {
-			settings.URL = a.StorageURL
-		}
-		result, err := a.InitializeRepository(cmd.Context(), app.InitOptions{Storage: &settings, AcceptNewGenesis: acceptNewGenesis, Name: name})
+		result, err := a.InitializeRepository(cmd.Context(), app.InitOptions{AcceptNewGenesis: acceptNewGenesis, Name: name})
 		if err != nil {
 			return err
 		}
@@ -68,11 +44,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 		}
 		return nil
 	}}
-	cmd.Flags().StringVar(&a.StorageURL, "storage", a.StorageURL, "Storage URL for a new workspace (default: GHCR from the GitHub origin remote)")
-	cmd.Flags().StringVar(&settings.Region, "region", "", "S3 region")
-	cmd.Flags().StringVar(&settings.Endpoint, "endpoint", "", "S3 service endpoint")
-	cmd.Flags().BoolVar(&settings.PathStyle, "path-style", false, "Use S3 path-style addressing")
-	cmd.Flags().BoolVar(&settings.PlainHTTP, "plain-http", false, "Use HTTP for a local OCI registry")
+	cmd.Flags().StringVar(&a.StorageURL, "storage", a.StorageURL, "Storage URL for a new workspace, options in its query: s3://bucket/prefix?region=REGION&endpoint=URL&path_style=true, oci://host/repo?plain_http=true (default: GHCR from the GitHub origin remote)")
 	cmd.Flags().StringVar(&invite, "invite", "", "Join the workspace of an invite code from 'enbu member invite' (writes enbu.toml here)")
 	cmd.Flags().StringVar(&name, "name", "", "Name admins see for this device (default: user@computer)")
 	cmd.Flags().BoolVar(&acceptNewGenesis, "accept-new-genesis", false, "Trust the control_genesis in enbu.toml although this device trusted another one (only after an admin confirms the workspace was re-created)")

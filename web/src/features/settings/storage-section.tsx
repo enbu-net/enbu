@@ -5,7 +5,6 @@ import { ErrorAlert } from "../../components/error-alert";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
-import type { StorageConfig } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { Section } from "./section";
 
@@ -19,35 +18,24 @@ function WorkspaceStorage({
   current,
   onChanged,
 }: {
-  current: StorageConfig;
+  current: string;
   onChanged: () => Promise<void>;
 }) {
   const id = useId();
-  const settings: StorageConfig = {
-    url: current.url ?? "",
-    region: current.region ?? "",
-    endpoint: current.endpoint ?? "",
-    path_style: current.path_style === true,
-    plain_http: current.plain_http === true,
-  };
-  const [storage, setStorage] = useState<StorageConfig | null>(settings);
-  const [original, setOriginal] = useState<StorageConfig | null>(settings);
+  const [storage, setStorage] = useState(current);
+  const [original, setOriginal] = useState(current);
   const [paused, setPaused] = useState(false);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<DisplayError | null>(null);
-  const set = (change: Partial<StorageConfig>) => {
-    setStorage((current) => (current ? { ...current, ...change } : current));
-    setDone(false);
-  };
   async function migrate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!storage || !paused) return;
+    if (!paused) return;
     setSaving(true);
     setError(null);
     setDone(false);
     try {
-      const next = { ...storage, url: storage.url.trim() };
+      const next = storage.trim();
       await backend.ChangeStorage(next);
       setOriginal(next);
       setStorage(next);
@@ -67,52 +55,21 @@ function WorkspaceStorage({
       </Text>
       {error && <ErrorAlert error={error} onDismiss={() => setError(null)} />}
       {done && <Text role="status">{m.storage_done()}</Text>}
-      {storage && (
-        <styled.form onSubmit={(event) => void migrate(event)}>
+      <styled.form onSubmit={(event) => void migrate(event)}>
           <VStack alignItems="stretch" gap="3">
             <styled.label htmlFor={id}>{m.init_storage()}</styled.label>
             <Input
               id={id}
-              value={storage.url}
+              value={storage}
               disabled={saving}
-              onChange={(event) => set({ url: event.target.value })}
+              onChange={(event) => {
+                setStorage(event.target.value);
+                setDone(false);
+              }}
             />
-            {storage.url.startsWith("s3://") && (
-              <>
-                <Input
-                  aria-label={m.init_region()}
-                  value={storage.region}
-                  disabled={saving}
-                  onChange={(event) => set({ region: event.target.value })}
-                />
-                <Input
-                  aria-label={m.init_endpoint()}
-                  value={storage.endpoint}
-                  disabled={saving}
-                  onChange={(event) => set({ endpoint: event.target.value })}
-                />
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={storage.path_style}
-                    disabled={saving}
-                    onChange={(event) => set({ path_style: event.target.checked })}
-                  />{" "}
-                  {m.init_pathStyle()}
-                </label>
-              </>
-            )}
-            {storage.url.startsWith("oci://") && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={storage.plain_http}
-                  disabled={saving}
-                  onChange={(event) => set({ plain_http: event.target.checked })}
-                />{" "}
-                {m.init_plainHttp()}
-              </label>
-            )}
+            <Text fontSize="sm" color="fg.muted">
+              {m.init_storageOptions()}
+            </Text>
             <label>
               <input
                 type="checkbox"
@@ -126,16 +83,13 @@ function WorkspaceStorage({
               type="submit"
               loading={saving}
               disabled={
-                !paused ||
-                !storage.url.trim() ||
-                JSON.stringify(storage) === JSON.stringify(original)
+                !paused || !storage.trim() || storage.trim() === original
               }
             >
               {m.storage_migrate()}
             </Button>
           </VStack>
         </styled.form>
-      )}
     </Section>
   );
 }

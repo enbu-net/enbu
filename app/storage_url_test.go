@@ -1,0 +1,53 @@
+package app
+
+import (
+	"testing"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+)
+
+func TestParseStorageURLOptions(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want storageLocation
+	}{
+		{"oci://ghcr.io/team/app-enbu", storageLocation{Scheme: "oci", Host: "ghcr.io", Path: "/team/app-enbu"}},
+		{"oci://localhost:5000/team/app?plain_http=true", storageLocation{Scheme: "oci", Host: "localhost:5000", Path: "/team/app", PlainHTTP: true}},
+		{"s3://bucket/team?region=ap-northeast-1", storageLocation{Scheme: "s3", Host: "bucket", Path: "/team", Region: "ap-northeast-1"}},
+		{"s3://bucket/team?endpoint=https://minio.example:9000&path_style=true", storageLocation{Scheme: "s3", Host: "bucket", Path: "/team", Endpoint: "https://minio.example:9000", PathStyle: true}},
+	}
+	for _, tt := range tests {
+		got, err := parseStorageURL(tt.raw)
+		if err != nil || got != tt.want {
+			t.Errorf("parseStorageURL(%q) = %+v, %v; want %+v", tt.raw, got, err, tt.want)
+		}
+		if tt.want.Scheme == "oci" && got.ref() != tt.want.Host+tt.want.Path {
+			t.Errorf("ref of %q = %q", tt.raw, got.ref())
+		}
+	}
+}
+
+// TestParseStorageURLRefusesWhatItDoesNotKnow: the URL is shared in enbu.toml
+// and invite codes, so it holds no credentials, and an option a backend does
+// not read is refused rather than silently ignored.
+func TestParseStorageURLRefusesWhatItDoesNotKnow(t *testing.T) {
+	for _, raw := range []string{
+		"s3://key:secret@bucket/team",
+		"s3://bucket/team?access_key=AKIA",
+		"s3://bucket/team?region=a&region=b",
+		"s3://bucket/team?region=",
+		"s3://bucket/team?path_style=yes",
+		"s3://bucket/team?endpoint=ftp://example.com",
+		"s3://bucket/team?endpoint=https://user:pass@example.com",
+		"s3://bucket/team?endpoint=https://example.com?x=1",
+		"s3://bucket/team?plain_http=true",
+		"oci://registry.example/team?region=x",
+		"oci://ghcr.io/team/app?plain_http=true",
+		"oci://registry.example/team#fragment",
+		"local:///tmp/store?x=1",
+	} {
+		if _, err := parseStorageURL(raw); !apperr.Is(err, apperr.CodeInvalidArgument) {
+			t.Errorf("parseStorageURL(%q) error = %v, want invalid_argument", raw, err)
+		}
+	}
+}

@@ -169,7 +169,7 @@ func validateDoctorConfig(cfg *config.ProjectConfig) error {
 }
 
 func (a *App) diagnoseAuth(ctx context.Context, cfg *config.ProjectConfig, r *DoctorReport, validate func(context.Context, string) error) {
-	location := cfg.Storage.URL
+	location := cfg.Storage
 	if a.StorageURL != "" {
 		location = a.StorageURL
 	}

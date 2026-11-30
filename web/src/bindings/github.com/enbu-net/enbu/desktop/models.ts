@@ -13,9 +13,6 @@ import * as app$0 from "../app/models.js";
 import * as apperr$0 from "../pkg/apperr/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as config$0 from "../pkg/config/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as selfupdate$0 from "../pkg/selfupdate/models.js";
 
 export class AuthStatus {
@@ -209,13 +206,13 @@ export class RepoInfo {
     "initialized": boolean;
     "has_remote": boolean;
     "storage_configured": boolean;
-    "storage_draft"?: config$0.StorageConfig | null;
+    "storage_draft"?: string | null;
 
     /**
      * Storage is where a founded workspace keeps its revisions, for the
      * settings that move it.
      */
-    "storage"?: config$0.StorageConfig | null;
+    "storage"?: string | null;
 
     /** Creates a new RepoInfo instance. */
     constructor($$source: Partial<RepoInfo> = {}) {
@@ -236,15 +233,7 @@ export class RepoInfo {
      * Creates a new RepoInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): RepoInfo {
-        const $$createField7_0 = $$createType6;
-        const $$createField8_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("storage_draft" in $$parsedSource) {
-            $$parsedSource["storage_draft"] = $$createField7_0($$parsedSource["storage_draft"]);
-        }
-        if ("storage" in $$parsedSource) {
-            $$parsedSource["storage"] = $$createField8_0($$parsedSource["storage"]);
-        }
         return new RepoInfo($$parsedSource as Partial<RepoInfo>);
     }
 }
@@ -294,7 +283,7 @@ export class SecretsResponse {
      * Creates a new SecretsResponse instance from a string or object.
      */
     static createFrom($$source: any = {}): SecretsResponse {
-        const $$createField1_0 = $$createType8;
+        const $$createField1_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("secrets" in $$parsedSource) {
             $$parsedSource["secrets"] = $$createField1_0($$parsedSource["secrets"]);
@@ -341,9 +330,9 @@ export class WorkspaceResponse {
      * Creates a new WorkspaceResponse instance from a string or object.
      */
     static createFrom($$source: any = {}): WorkspaceResponse {
-        const $$createField1_0 = $$createType10;
-        const $$createField2_0 = $$createType11;
-        const $$createField3_0 = $$createType13;
+        const $$createField1_0 = $$createType8;
+        const $$createField2_0 = $$createType9;
+        const $$createField3_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("environments" in $$parsedSource) {
             $$parsedSource["environments"] = $$createField1_0($$parsedSource["environments"]);
@@ -364,12 +353,10 @@ const $$createType1 = RepoInfo.createFrom;
 const $$createType2 = $Create.Nullable($$createType1);
 const $$createType3 = apperr$0.Payload.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = config$0.StorageConfig.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
-const $$createType7 = SecretItem.createFrom;
+const $$createType5 = SecretItem.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = app$0.EnvInfo.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = app$0.EnvInfo.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = SecretsResponse.createFrom;
-const $$createType12 = app$0.ConflictSet.createFrom;
-const $$createType13 = $Create.Nullable($$createType12);
+const $$createType9 = SecretsResponse.createFrom;
+const $$createType10 = app$0.ConflictSet.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);

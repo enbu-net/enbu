@@ -7,7 +7,7 @@ import { PageCenter } from "../../components/layout";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
-import type { InitResult, RepoInfo, StorageConfig } from "../../lib/types";
+import type { InitResult, RepoInfo } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { AddAccount } from "../auth/add-account";
 
@@ -74,13 +74,7 @@ function SetupScreen({
 }
 
 /** No storage: Initialize suggests one, or joins the one enbu.toml names. */
-const noStorage: StorageConfig = {
-  url: "",
-  region: "",
-  endpoint: "",
-  path_style: false,
-  plain_http: false,
-};
+const noStorage = "";
 
 const primaryButton = {
   bg: "accent.default",
@@ -95,7 +89,7 @@ export function RepositorySetup({
   storageDraft,
 }: {
   step: SetupStep;
-  storageDraft?: StorageConfig;
+  storageDraft?: string;
 }) {
   const { reloadRepo, refresh } = useSession();
   const action = useAction();
@@ -110,7 +104,7 @@ export function RepositorySetup({
 
   if (done) return <InitDone result={done} onContinue={latestRepository} />;
 
-  async function initialize(storage: StorageConfig, acceptNewGenesis: boolean) {
+  async function initialize(storage: string, acceptNewGenesis: boolean) {
     const result = await backend.Initialize(storage, acceptNewGenesis, name.trim());
     // Founding leaves the person something to do first. A device waiting for
     // approval goes on to the dashboard, which waits with it.
@@ -175,25 +169,23 @@ function FoundWorkspace({
   onJoin,
 }: {
   action: ReturnType<typeof useAction>;
-  storageDraft?: StorageConfig;
+  storageDraft?: string;
   deviceName: ReactNode;
   /** Joins the workspace of an invite code instead of founding one. */
   onJoin: (code: string) => Promise<void>;
-  onFound: (storage: StorageConfig) => Promise<void>;
+  onFound: (storage: string) => Promise<void>;
 }) {
   const { reloadRepo, status } = useSession();
-  const [storage, setStorage] = useState<StorageConfig>(storageDraft ?? noStorage);
+  const [storage, setStorage] = useState(storageDraft ?? "");
   const [signingIn, setSigningIn] = useState(false);
   const [invite, setInvite] = useState("");
   // null while asking, "" when no signed-in account can supply a default.
   const [suggested, setSuggested] = useState<string | null>(null);
-  const set = (change: Partial<StorageConfig>) =>
-    setStorage((current) => ({ ...current, ...change }));
 
   const suggest = useCallback(async () => {
     const value = await backend.SuggestStorage().catch(() => "");
     setSuggested(value);
-    setStorage((current) => (current.url ? current : { ...current, url: value }));
+    setStorage((current) => current || value);
   }, []);
 
   useEffect(() => {
@@ -202,7 +194,7 @@ function FoundWorkspace({
 
   // A rejected code is shown at the field it belongs to.
   const inviteError = action.error?.code === "invite_invalid" ? action.error : null;
-  const url = storage.url.trim();
+  const url = storage.trim();
   const needsGitHub =
     status?.authenticated === false && url.toLowerCase().startsWith("oci://ghcr.io/");
   if (signingIn) {
@@ -266,8 +258,8 @@ function FoundWorkspace({
         </styled.label>
         <Input
           id="init-storage"
-          value={storage.url}
-          onChange={(e) => set({ url: e.target.value })}
+          value={storage}
+          onChange={(e) => setStorage(e.target.value)}
           placeholder="oci://ghcr.io/OWNER/REPO-enbu"
           fontFamily="mono"
           h="auto"
@@ -276,47 +268,11 @@ function FoundWorkspace({
           borderRadius="md"
         />
         <Text fontSize="sm" color="fg.muted">
-          {m.init_storageHint()}
+          {m.init_storageHint()} {m.init_storageOptions()}
         </Text>
       </VStack>
-      {url.startsWith("s3://") && (
-        <VStack alignItems="stretch" gap="2">
-          <Input
-            aria-label={m.init_region()}
-            placeholder={m.init_region()}
-            value={storage.region}
-            onChange={(e) => set({ region: e.target.value })}
-            h="auto"
-            minH="38px"
-            borderColor="border.default"
-            borderRadius="md"
-          />
-          <Input
-            aria-label={m.init_endpoint()}
-            placeholder={m.init_endpoint()}
-            value={storage.endpoint}
-            onChange={(e) => set({ endpoint: e.target.value })}
-            h="auto"
-            minH="38px"
-            borderColor="border.default"
-            borderRadius="md"
-          />
-          <Option
-            label={m.init_pathStyle()}
-            checked={storage.path_style}
-            onChange={(path_style) => set({ path_style })}
-          />
-        </VStack>
-      )}
-      {url.startsWith("oci://") && (
-        <Option
-          label={m.init_plainHttp()}
-          checked={storage.plain_http}
-          onChange={(plain_http) => set({ plain_http })}
-        />
-      )}
       {!url && suggested && (
-        <Button variant="outline" onClick={() => set({ url: suggested })}>
+        <Button variant="outline" onClick={() => setStorage(suggested)}>
           {suggested}
         </Button>
       )}
@@ -345,7 +301,7 @@ function FoundWorkspace({
         disabled={!url}
         onClick={() => {
           if (needsGitHub) setSigningIn(true);
-          else void action.run(() => onFound({ ...storage, url }));
+          else void action.run(() => onFound(url));
         }}
       >
         {needsGitHub ? m.auth_connect() : m.init_found()}
@@ -399,23 +355,6 @@ function DeviceNameField({
         {m.init_deviceNameHint()}
       </Text>
     </VStack>
-  );
-}
-
-function Option({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className={hstack({ gap: "2", fontSize: "sm" })}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      {label}
-    </label>
   );
 }
 

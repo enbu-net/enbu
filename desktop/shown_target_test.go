@@ -19,7 +19,7 @@ func secondWorkspace(t *testing.T, s *Service) string {
 	t.Helper()
 	dir, storageDir := t.TempDir(), t.TempDir()
 	cfg := config.NewProject()
-	cfg.Storage = config.StorageConfig{URL: "local:///" + strings.TrimPrefix(filepath.ToSlash(storageDir), "/")}
+	cfg.Storage = "local:///" + strings.TrimPrefix(filepath.ToSlash(storageDir), "/")
 	if err := config.SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)
 	}

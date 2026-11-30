@@ -58,7 +58,7 @@ func TestInviteIntoTheSameWorkspaceFollowsItsStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Storage.URL = "oci://old.example/team"
+	cfg.Storage = "oci://old.example/team"
 	if err := alice.saveProject(cfg); err != nil {
 		t.Fatal(err)
 	}

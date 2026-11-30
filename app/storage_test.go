@@ -17,7 +17,7 @@ func TestStorageURLValidation(t *testing.T) {
 	a := &App{}
 	for _, raw := range []string{"", "https://example.com", "local://host/tmp/store", "local:relative", "local:///tmp/store?x=1", "s3://user:password@bucket", "oci://example.com/repo:tag"} {
 		t.Run(raw, func(t *testing.T) {
-			if _, err := a.openStorage(context.Background(), &config.ProjectConfig{Storage: config.StorageConfig{URL: raw}}); err == nil {
+			if _, err := a.openStorage(context.Background(), &config.ProjectConfig{Storage: raw}); err == nil {
 				t.Fatalf("accepted %q", raw)
 			}
 		})
@@ -26,9 +26,7 @@ func TestStorageURLValidation(t *testing.T) {
 
 func TestS3StorageConfiguration(t *testing.T) {
 	a := &App{}
-	cfg := &config.ProjectConfig{Storage: config.StorageConfig{
-		URL: "s3://enbu-test/team/workspace/", Endpoint: "http://localhost:9000", Region: "us-east-1", PathStyle: true,
-	}}
+	cfg := &config.ProjectConfig{Storage: "s3://enbu-test/team/workspace/?endpoint=http://localhost:9000&region=us-east-1&path_style=true"}
 	store, err := a.openStorage(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +34,7 @@ func TestS3StorageConfiguration(t *testing.T) {
 	if store == nil {
 		t.Fatal("no S3 store")
 	}
-	cfg.Storage.Endpoint = "https://example.com/path"
+	cfg.Storage = "s3://enbu-test/team/workspace/?endpoint=https://example.com/path"
 	if _, err := a.openStorage(context.Background(), cfg); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("invalid S3 endpoint: %v", err)
 	}

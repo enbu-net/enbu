@@ -48,7 +48,7 @@ func (s *Service) GetAuthStatus() AuthStatus {
 	s.repoMu.Unlock()
 	if path != "" {
 		if cfg, err := config.LoadProjectFrom(path); err == nil {
-			status.WorkspaceConfigured = cfg.Storage.URL != "" && !strings.HasPrefix(cfg.Storage.URL, "oci://ghcr.io/")
+			status.WorkspaceConfigured = cfg.Storage != "" && !strings.HasPrefix(cfg.Storage, "oci://ghcr.io/")
 		}
 	}
 	if auth.TokenFromEnvironment() == nil {

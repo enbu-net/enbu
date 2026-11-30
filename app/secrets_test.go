@@ -173,7 +173,7 @@ func prepareApp(t *testing.T, a *App, env string) {
 	}
 	cfg := config.NewProject()
 	cfg.WorkspaceID = testWorkspaceID
-	cfg.Storage.URL = "local:///unused"
+	cfg.Storage = "local:///unused"
 	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}

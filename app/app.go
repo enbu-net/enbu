@@ -99,55 +99,52 @@ func (a *App) WorkspaceID() (id string, err error) {
 }
 
 func (a *App) openStorage(ctx context.Context, cfg *config.ProjectConfig) (storage.Store, error) {
-	settings := cfg.Storage
+	storageURL := cfg.Storage
 	if a.StorageURL != "" {
-		settings.URL = a.StorageURL
+		storageURL = a.StorageURL
 	}
-	store, err := a.openBackend(settings)
-	if err != nil {
-		return nil, err
+	store := a.Storage
+	if store == nil {
+		loc, err := parseStorageURL(storageURL)
+		if err != nil {
+			return nil, err
+		}
+		if store, err = a.openBackend(loc); err != nil {
+			return nil, err
+		}
 	}
-	if ref, ok := strings.CutPrefix(settings.URL, "oci://"); ok {
+	if ref, ok := strings.CutPrefix(storageURL, "oci://"); ok {
+		ref, _, _ = strings.Cut(ref, "?")
 		store = withGHCRAccess(store, ref)
 	}
 	return store, nil
 }
 
-func (a *App) openBackend(settings config.StorageConfig) (storage.Store, error) {
-	if a.Storage != nil {
-		return a.Storage, nil
-	}
-	u, err := url.Parse(settings.URL)
-	if err != nil {
-		return nil, err
-	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, apperr.New(apperr.CodeInvalidArgument, "storage URL cannot contain credentials, query or fragment", nil)
-	}
-	switch u.Scheme {
+func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
+	switch loc.Scheme {
 	case "local":
-		return openLocalStorage(u)
+		return openLocalStorage(&url.URL{Scheme: loc.Scheme, Host: loc.Host, Path: loc.Path})
 	case "s3":
-		if u.Host == "" {
+		if loc.Host == "" {
 			return nil, apperr.New(apperr.CodeInvalidArgument, "S3 storage requires a bucket", nil)
 		}
-		client, err := storage.NewS3Client(settings.Endpoint, settings.Region, settings.PathStyle)
+		client, err := storage.NewS3Client(loc.Endpoint, loc.Region, loc.PathStyle)
 		if err != nil {
 			return nil, apperr.Wrap(apperr.CodeInvalidArgument, "invalid S3 configuration", err, nil)
 		}
-		return storage.NewS3(client, u.Host, strings.Trim(u.Path, "/")), nil
+		return storage.NewS3(client, loc.Host, strings.Trim(loc.Path, "/")), nil
 	case "oci":
 		// ghcr.io uses enbu's GitHub login; any other registry uses the Docker
 		// credential configuration.
-		credential := a.ociCredential(u.Host)
-		if u.Host == "ghcr.io" {
+		credential := a.ociCredential(loc.Host)
+		if loc.Host == "ghcr.io" {
 			// Deleting needs the GitHub Packages API, which the same token can reach.
-			return storage.NewGHCR(u.Host+u.Path, credential, func() (string, error) {
+			return storage.NewGHCR(loc.ref(), credential, func() (string, error) {
 				token, _, err := a.TokenProvider.LoadToken()
 				return token, err
 			})
 		}
-		return storage.NewOCI(u.Host+u.Path, credential, settings.PlainHTTP)
+		return storage.NewOCI(loc.ref(), credential, loc.PlainHTTP)
 	default:
 		return nil, apperr.New(apperr.CodeInvalidArgument, "storage must be specified with oci:// or s3://", nil)
 	}

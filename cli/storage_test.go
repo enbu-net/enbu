@@ -29,7 +29,7 @@ func TestStorageMigrateCopiesAndPersistsDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
-	if err != nil || cfg.Storage.URL != url {
+	if err != nil || cfg.Storage != url {
 		t.Fatalf("config %+v %v", cfg, err)
 	}
 	if !strings.Contains(out.String(), `"ok":true`) {
