@@ -347,6 +347,38 @@ func publishChild(ctx context.Context, store storage.Store, view *ControlView, p
 	return v, nil
 }
 
+// SameMembersSince reports whether the view has one head and every Control
+// from from (excluded) to that head lists the members from lists: they changed
+// only the compactions. A removal undone by a later approval does not count as
+// unchanged.
+func (v *ControlView) SameMembersSince(from digest.Digest) bool {
+	start, ok := v.Get(from)
+	if !ok || v.Forked() {
+		return false
+	}
+	seen := map[digest.Digest]bool{from: true}
+	queue := []*Verified{v.Heads[0]}
+	for len(queue) > 0 {
+		c := queue[0]
+		queue = queue[1:]
+		if seen[c.Digest] {
+			continue
+		}
+		seen[c.Digest] = true
+		if !c.SameMembers(start.Control) || len(c.Parents) == 0 {
+			return false
+		}
+		for _, p := range c.Parents {
+			parent, ok := v.Get(p)
+			if !ok {
+				return false
+			}
+			queue = append(queue, parent)
+		}
+	}
+	return true
+}
+
 // MembershipUnbroken checks that id was never removed between from and head.
 // Absence before a device first joins is not removal. This also lets a device
 // judge whether its own accepted-state checkpoint predates a revocation.

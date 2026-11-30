@@ -313,3 +313,35 @@ func TestFindGenesisRecognisesOnlyTheAuthorsGenesis(t *testing.T) {
 		t.Fatalf("a genesis of another workspace was found: %v %v", v, err)
 	}
 }
+
+func TestSameMembersSince(t *testing.T) {
+	store, alice, genesis := workspace(t)
+	bob := newActor(t, false)
+	from := addMember(t, store, genesis, alice, bob)
+	compacted, err := UpdateControl(context.Background(), store, load(t, store, genesis), alice.signer, func(c *Control) error {
+		c.SetCompactionRecords(testResource, []digest.Digest{digest.FromString("r")})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !load(t, store, genesis).SameMembersSince(from.Digest) {
+		t.Fatal("a compaction-only change moved the members")
+	}
+	removed, err := UpdateControl(context.Background(), store, load(t, store, genesis), alice.signer, func(c *Control) error {
+		c.Principals = c.Principals[:0:0]
+		c.Principals = append(c.Principals, alice.p)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addMember(t, store, genesis, alice, bob)
+	view := load(t, store, genesis)
+	if view.SameMembersSince(from.Digest) || view.SameMembersSince(compacted.Digest) {
+		t.Fatal("a removal undone by an approval did not move the members")
+	}
+	if !removed.SameMembers(Control{Principals: []Principal{alice.p}}) {
+		t.Fatal("SameMembers")
+	}
+}

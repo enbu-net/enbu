@@ -11,7 +11,8 @@ import (
 )
 
 // errControlMoved means the member list changed after the session verified it.
-// A Control that changes only the compactions does not move it.
+// Controls that change only the compactions do not move it; a removal undone
+// by a later approval does.
 // Nothing has been published; the caller reopens the session and tries again.
 var errControlMoved = errors.New("workspace members changed while writing")
 
@@ -24,7 +25,7 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 	if err != nil {
 		return wspError(err)
 	}
-	if view.Forked() || !view.Heads[0].SameMembers(s.head.Control) {
+	if !view.SameMembersSince(s.head.Digest) {
 		return errControlMoved
 	}
 	return nil

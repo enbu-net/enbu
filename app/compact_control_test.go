@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
@@ -169,6 +171,13 @@ func TestPurgeDropsTheRecords(t *testing.T) {
 	if len(records) != 1 {
 		t.Fatalf("records before the purge = %v", records)
 	}
+	junk, err := wsp.EncodeCompaction(wsp.Compaction{Workspace: s.workspace, Resource: resource, Floor: digest.FromString("f"), Removed: []digest.Digest{digest.FromString("r")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindCompaction, Scope: storage.StateScope(s.workspace, resource), Rev: digest.FromBytes(junk), Head: junk}); err != nil {
+		t.Fatal(err)
+	}
 	if err := alice.SwitchEnvironment("default"); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +197,45 @@ func TestPurgeDropsTheRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	left, err := alice.Storage.Discover(bg, storage.KindCompaction, storage.StateScope(cfg.WorkspaceID, resource))
-	if err != nil || slices.Contains(left, records[0]) {
+	if err != nil || len(left) != 0 {
 		t.Fatalf("stored records after the purge = %v, %v", left, err)
 	}
+}
+
+// A Control published right after a compaction's own can list other records,
+// as a fork resolution discarding a removed author's branch does. The
+// compaction then deletes nothing.
+func TestCompactionStopsWhenItsRecordsLeaveForce(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	if err := alice.SetAdmin(bg, mustMember(t, alice, bob).DeviceID, true); err != nil {
+		t.Fatal(err)
+	}
+	editTimes(t, alice, 3)
+	before := revisionsOf(t, alice, "default")
+	done := false
+	alice.Storage = storagetest.Wrap(alice.Storage, storagetest.Hooks{
+		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
+			if err := next.Publish(ctx, o); err != nil || o.Kind != storage.KindControl || done {
+				return err
+			}
+			done = true
+			s, err := bob.openSession(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if err := s.setCompactions(ctx, s.resource("default"), nil, "testing"); err != nil {
+				t.Fatal(err)
+			}
+			return nil
+		},
+	})
+	if _, err := alice.CompactHistory(bg, "default", 1); !apperr.Is(err, apperr.CodeConflict) {
+		t.Fatalf("compaction whose records left force: %v", err)
+	}
+	if after := revisionsOf(t, alice, "default"); len(after) != len(before) {
+		t.Fatalf("revisions %d -> %d", len(before), len(after))
+	}
+	listOK(t, alice)
 }

@@ -201,7 +201,20 @@ func (s *session) setCompactions(ctx context.Context, resource string, records [
 	if err != nil {
 		return wspError(err)
 	}
-	return s.app.acceptControlHead(ctx, v)
+	if err := s.app.acceptControlHead(ctx, v); err != nil {
+		return err
+	}
+	// A concurrent change may have joined this Control into one that lists
+	// other records, such as a fork resolution discarding it because its
+	// author was removed. Nothing may be deleted on records out of force.
+	view, err := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), []digest.Digest{v.Digest})
+	if err != nil {
+		return wspError(err)
+	}
+	if view.Forked() || !slices.Equal(view.Heads[0].CompactionRecords(resource), v.CompactionRecords(resource)) {
+		return apperr.New(apperr.CodeConflict, fmt.Sprintf("the workspace control changed while %s; run it again", doing), nil)
+	}
+	return nil
 }
 
 // compactions returns the records of resource in force: those the newest

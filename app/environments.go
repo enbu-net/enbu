@@ -340,14 +340,20 @@ func (s *session) purgeResource(ctx context.Context, resource string) (deleted i
 		}
 		deleted++
 	}
-	// The resource is gone, and so is what its records excused.
-	if records := s.head.CompactionRecords(resource); len(records) > 0 {
+	// The resource is gone, and so is what its records excused. Records
+	// are deleted only once no Control lists them, and every record in the
+	// scope goes, so a purge run again cleans up after a failed one.
+	if len(s.head.CompactionRecords(resource)) > 0 {
 		if err := s.setCompactions(ctx, resource, nil, "purging"); err != nil {
 			return deleted, err
 		}
-		if err := s.deleteCompactions(ctx, scope, records); err != nil {
-			return deleted, err
-		}
+	}
+	records, err := s.store.Discover(ctx, storage.KindCompaction, scope)
+	if err != nil {
+		return deleted, storageError(err)
+	}
+	if err := s.deleteCompactions(ctx, scope, records); err != nil {
+		return deleted, err
 	}
 	return deleted, nil
 }
