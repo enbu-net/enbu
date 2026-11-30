@@ -63,3 +63,18 @@ func TestParseStorageURLLowercasesTheHost(t *testing.T) {
 		t.Fatalf("location = %+v", loc)
 	}
 }
+
+func TestUsesGitHubLogin(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"oci://ghcr.io/team/app-enbu": true,
+		"oci://GHCR.io/team/app-enbu": true,
+		"oci://registry.example/team": false,
+		"s3://ghcr.io/team":           false,
+		"oci://user:pw@ghcr.io/team":  false,
+		"":                            false,
+	} {
+		if got := UsesGitHubLogin(raw); got != want {
+			t.Errorf("UsesGitHubLogin(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}

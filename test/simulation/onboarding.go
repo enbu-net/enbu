@@ -93,8 +93,18 @@ func (w *World) FirstMember(ctx context.Context) error {
 		if err := w.checkOutput("pending-onboarding-file", localFile, map[string]string{"LOCAL_ONLY": "personal"}); err != nil {
 			return err
 		}
+		// A wait that ends before approval would let `enbu join` say
+		// "approved" for a device the member list does not name.
+		waitCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		if err := d.App.WaitForApproval(waitCtx); !errors.Is(err, context.Canceled) {
+			return fmt.Errorf("unapproved newcomer stopped waiting: %v", err)
+		}
 		if err := founder.App.ApproveMember(ctx, d.ID, ""); err != nil {
 			return err
+		}
+		if err := d.App.WaitForApproval(ctx); err != nil {
+			return fmt.Errorf("approved newcomer still waits: %w", err)
 		}
 		id, err := d.Keys.Load(cfg.WorkspaceID)
 		if err != nil {

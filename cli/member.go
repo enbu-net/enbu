@@ -28,7 +28,7 @@ func newMemberInviteCommand(a *app.App) *cobra.Command {
 				return writeJSON(cmd, map[string]any{"invite": code})
 			}
 			cmd.Println(code)
-			cmd.PrintErrln("Send this code to the new member. They run 'enbu init --invite CODE' (or paste it in the desktop app) and send back the fingerprint enbu shows them; approve with 'enbu member approve' only when it matches.")
+			cmd.PrintErrln("Send this code to the new member. They run 'enbu join CODE' (or paste it in the desktop app) and send back the fingerprint enbu shows them; approve with 'enbu member approve' only when it matches.")
 			return nil
 		}}
 }

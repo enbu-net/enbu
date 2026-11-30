@@ -52,6 +52,7 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 	rootCmd.AddCommand(
 		newAuthCommand(a),
 		newInitCommand(a),
+		newJoinCommand(a),
 		newStorageCommand(a),
 		newIdentityCommand(version, a),
 		newMemberCommand(a),
