@@ -7,8 +7,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,11 +18,15 @@ import (
 	"github.com/enbu-net/enbu/app/apptest"
 	enbucli "github.com/enbu-net/enbu/cli"
 	"github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/dotenv"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 type testUser struct {
+	// svc works in a folder and local state of its own, as each member's
+	// computer does.
 	svc      *enbuapp.App
 	keyPair  *age.KeyPair
 	name     string
@@ -31,6 +37,8 @@ type ScenarioState struct {
 	ctx         context.Context
 	owner       string
 	repo        string
+	workDir     string // holds the enbu.toml every member's folder copies
+	homes       string // holds each member's folder and local state, for the whole scenario
 	registryRef string
 	users       map[string]*testUser
 	// founder created the workspace and is its first admin. Later users join
@@ -70,6 +78,8 @@ func RunScenario(t *testing.T, steps ...Step) {
 		ctx:         context.Background(),
 		owner:       owner,
 		repo:        repo,
+		workDir:     workDir,
+		homes:       t.TempDir(),
 		registryRef: fmt.Sprintf("localhost:5000/%s/%s-enbu", owner, repo),
 		users:       make(map[string]*testUser),
 	}
@@ -89,7 +99,7 @@ func Users(names ...string) Step {
 			if _, ok := s.users[name]; ok {
 				t.Fatalf("duplicate user %q", name)
 			}
-			s.users[name] = setupTestUser(t, s.owner, s.repo, name)
+			s.users[name] = setupTestUser(t, s.workDir, s.homes, s.owner, s.repo, name)
 		}
 	})
 }
@@ -151,6 +161,7 @@ func (s *ScenarioState) register(t *testing.T, u *testUser) {
 			t.Fatalf("%s should have created the workspace", u.name)
 		}
 		s.founder = u
+		s.shareConfig(t)
 		return
 	}
 	if !res.Pending {
@@ -180,35 +191,38 @@ func CreateEnvironments(user string, envs ...string) Step {
 	})
 }
 
+// Add has user set key in the current environment's .env: pull, change the
+// file, send it.
 func Add(user, key, value string) Step {
-	return StepFunc(fmt.Sprintf("%s adds %s", user, key), func(t *testing.T, s *ScenarioState) {
-		addSecret(t, s.ctx, s.user(t, user), key, value)
-	})
+	return AddEnv(user, "", key, value)
 }
 
 func AddEnv(user, env, key, value string) Step {
-	return StepFunc(fmt.Sprintf("%s adds %s to %s", user, key, env), func(t *testing.T, s *ScenarioState) {
-		addSecretEnv(t, s.ctx, s.user(t, user), env, key, value)
+	return StepFunc(fmt.Sprintf("%s sets %s in %q", user, key, env), func(t *testing.T, s *ScenarioState) {
+		u := s.user(t, user)
+		if err := setVariable(s.ctx, u, env, key, value); err != nil {
+			t.Fatalf("%s sets %s: %v", user, key, err)
+		}
 	})
 }
 
 func AddFails(user, key, value string) Step {
-	return StepFunc(fmt.Sprintf("%s add %s fails", user, key), func(t *testing.T, s *ScenarioState) {
-		if err := addSecretExpectFail(t, s.ctx, s.user(t, user), key, value); err == nil {
-			t.Fatalf("expected %s add %s to fail", user, key)
+	return StepFunc(fmt.Sprintf("%s setting %s fails", user, key), func(t *testing.T, s *ScenarioState) {
+		if err := setVariable(s.ctx, s.user(t, user), "", key, value); err == nil {
+			t.Fatalf("expected %s setting %s to fail", user, key)
 		}
 	})
 }
 
 func Edit(user, key, value string) Step {
-	return StepFunc(fmt.Sprintf("%s edits %s", user, key), func(t *testing.T, s *ScenarioState) {
-		editSecret(t, s.ctx, s.user(t, user), key, value)
-	})
+	return Add(user, key, value)
 }
 
 func Delete(user, key string) Step {
 	return StepFunc(fmt.Sprintf("%s deletes %s", user, key), func(t *testing.T, s *ScenarioState) {
-		deleteSecret(t, s.ctx, s.user(t, user), key)
+		if err := deleteVariable(s.ctx, s.user(t, user), "", key); err != nil {
+			t.Fatalf("%s deletes %s: %v", user, key, err)
+		}
 	})
 }
 
@@ -306,15 +320,24 @@ func uniqueRepo(t *testing.T) (owner, repo string) {
 	return "test", fmt.Sprintf("%s-%s", strings.ToLower(t.Name()), hex.EncodeToString(b))
 }
 
-func setupTestUser(t *testing.T, owner, repo, username string) *testUser {
+func setupTestUser(t *testing.T, workDir, homes, owner, repo, username string) *testUser {
 	t.Helper()
+	// A step is a subtest, whose TempDir goes when the step ends.
+	folder := filepath.Join(homes, username, "folder")
+	state := filepath.Join(homes, username, "state")
+	for _, dir := range []string{folder, state} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyConfig(t, workDir, folder)
 
 	kp, err := age.GenerateKeyPair()
 	if err != nil {
 		t.Fatalf("GenerateKeyPair for %s: %v", username, err)
 	}
 
-	cfg, err := config.LoadProject()
+	cfg, err := config.LoadProjectFrom(folder)
 	if err != nil {
 		t.Fatalf("loading scenario workspace: %v", err)
 	}
@@ -330,6 +353,8 @@ func setupTestUser(t *testing.T, owner, repo, username string) *testUser {
 		TokenProvider: &mockTokenProvider{accessToken: "", username: username},
 		Identities:    ks,
 		RepoDetector:  &mockRepoDetector{owner: owner, repo: repo},
+		RepositoryDir: folder,
+		Runtime:       &enbuapp.Runtime{LocalStateDir: state},
 	}
 
 	return &testUser{svc: svc, keyPair: kp, name: username}
@@ -438,37 +463,84 @@ func pullExpectFailEnv(t *testing.T, ctx context.Context, user *testUser, env st
 	return executeCommand(ctx, user.svc, "pull", "--env", env, "--stdout")
 }
 
-func addSecret(t *testing.T, ctx context.Context, user *testUser, key, value string) {
+// copyConfig puts from's enbu.toml into the folder to.
+func copyConfig(t *testing.T, from, to string) {
 	t.Helper()
-	if err := executeCommand(ctx, user.svc, "add", key, value); err != nil {
-		t.Fatalf("%s add %s: %v", user.name, key, err)
+	data, err := os.ReadFile(filepath.Join(from, "enbu.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(to, "enbu.toml"), data, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func addSecretEnv(t *testing.T, ctx context.Context, user *testUser, env, key, value string) {
+// shareConfig hands the founder's enbu.toml to every member, as committing it
+// does.
+func (s *ScenarioState) shareConfig(t *testing.T) {
 	t.Helper()
-	if err := executeCommand(ctx, user.svc, "add", "--env", env, key, value); err != nil {
-		t.Fatalf("%s add %s %s: %v", user.name, env, key, err)
+	copyConfig(t, s.founder.svc.RepositoryDir, s.workDir)
+	for _, u := range s.users {
+		if u != s.founder {
+			copyConfig(t, s.workDir, u.svc.RepositoryDir)
+		}
 	}
 }
 
-func addSecretExpectFail(t *testing.T, ctx context.Context, user *testUser, key, value string) error {
-	t.Helper()
-	return executeCommand(ctx, user.svc, "add", key, value)
+// changeVariables pulls env into user's folder, lets edit change its .env,
+// and sends the file, as a person editing .env and running push does.
+func changeVariables(ctx context.Context, u *testUser, env string, edit func(*dotenv.Document) error) error {
+	args := []string{"pull", "--yes", "--replace"}
+	if env != "" {
+		args = append(args, "--env", env)
+	}
+	// An environment nobody wrote to yet has nothing to pull.
+	if err := executeCommand(ctx, u.svc, args...); err != nil && !apperr.Is(err, apperr.CodeArtifactNotFound) {
+		return err
+	}
+	name := env
+	if name == "" {
+		current, err := u.svc.CurrentEnvironment(ctx)
+		if err != nil {
+			return err
+		}
+		name = current
+	}
+	path := filepath.Join(u.svc.RepositoryDir, config.DefaultOutput(name))
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	existed := err == nil
+	doc, err := dotenv.ParseDocument(data)
+	if err != nil {
+		return err
+	}
+	if err := edit(doc); err != nil {
+		return err
+	}
+	if !existed && len(doc.Keys()) == 0 {
+		return nil
+	}
+	if err := os.WriteFile(path, doc.Bytes(), 0o600); err != nil {
+		return err
+	}
+	args = []string{"add", path}
+	if env != "" {
+		args = append(args, "--env", env)
+	}
+	return executeCommand(ctx, u.svc, args...)
 }
 
-func editSecret(t *testing.T, ctx context.Context, user *testUser, key, value string) {
-	t.Helper()
-	if err := executeCommand(ctx, user.svc, "edit", key, value); err != nil {
-		t.Fatalf("%s edit %s: %v", user.name, key, err)
-	}
+func setVariable(ctx context.Context, u *testUser, env, key, value string) error {
+	return changeVariables(ctx, u, env, func(doc *dotenv.Document) error { return doc.Set(key, value) })
 }
 
-func deleteSecret(t *testing.T, ctx context.Context, user *testUser, key string) {
-	t.Helper()
-	if err := executeCommand(ctx, user.svc, "delete", key); err != nil {
-		t.Fatalf("%s delete %s: %v", user.name, key, err)
-	}
+func deleteVariable(ctx context.Context, u *testUser, env, key string) error {
+	return changeVariables(ctx, u, env, func(doc *dotenv.Document) error {
+		doc.Delete(key)
+		return nil
+	})
 }
 
 func syncSecrets(t *testing.T, ctx context.Context, user *testUser) {
