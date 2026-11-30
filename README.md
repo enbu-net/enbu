@@ -70,7 +70,8 @@ enbu init
 
 GHCR creates the package private to you. So that teammates can join, open the package's
 settings on GitHub, connect the repository and turn on "Inherit access from repository";
-`init` prints this reminder.
+`init` prints this reminder. A teammate whose GitHub account has no access yet is told
+which package to ask an admin about, instead of a bare "access denied".
 
 With more than one GitHub account, such as a work and a personal one, sign in with
 each: `enbu auth login` adds the account and uses it, `enbu auth switch LOGIN` goes

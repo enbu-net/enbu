@@ -1,0 +1,91 @@
+package app
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/opencontainers/go-digest"
+	"oras.land/oras-go/v2/registry/remote/errcode"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/storagetest"
+)
+
+// GHCR answers 403 to a GitHub account the package was not shared with. A
+// teammate joining from an invite code must learn whom to ask, not just that
+// access was denied.
+func TestJoiningAPrivateGHCRPackageSaysWhomToAsk(t *testing.T) {
+	alice := newEmptyAlice(t)
+	code, err := alice.InviteCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob := newDevice(t, alice)
+	if err := os.Remove(filepath.Join(bob.RepositoryDir, "enbu.toml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.AcceptInvite(code); err != nil {
+		t.Fatal(err)
+	}
+	refused := &errcode.ErrorResponse{Method: http.MethodGet, StatusCode: http.StatusForbidden}
+	// The fixture storage stands in for ghcr.io/team/app-enbu.
+	cfg, err := bob.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Storage.URL = "oci://ghcr.io/team/app-enbu"
+	if err := bob.saveProject(cfg); err != nil {
+		t.Fatal(err)
+	}
+	bob.Storage = storagetest.Wrap(bob.Storage, storagetest.Hooks{
+		Publish: func(context.Context, storage.Store, storage.Object) error { return refused },
+		FetchHead: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) ([]byte, error) {
+			return nil, refused
+		},
+		OpenPayload: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) (io.ReadCloser, error) {
+			return nil, refused
+		},
+		Discover: func(context.Context, storage.Store, storage.Kind, string) ([]digest.Digest, error) {
+			return nil, refused
+		},
+	})
+	_, err = bob.InitializeRepository(bg, InitOptions{})
+	payload := apperr.PayloadOf(err)
+	if payload.Code != apperr.CodeGHCRAccessDenied || payload.Params["owner"] != "team" || payload.Params["package"] != "app-enbu" {
+		t.Fatalf("join = %+v (%v)", payload, err)
+	}
+	if apperr.ExitCode(err) != 3 {
+		t.Fatalf("exit code = %d", apperr.ExitCode(err))
+	}
+}
+
+func TestOnlyGHCRRefusalsNameThePackage(t *testing.T) {
+	refused := &errcode.ErrorResponse{StatusCode: http.StatusForbidden}
+	missing := &errcode.ErrorResponse{StatusCode: http.StatusUnauthorized}
+	memory := storagetest.NewMemory()
+	for _, tc := range []struct {
+		ref  string
+		err  error
+		want apperr.Code
+	}{
+		{"ghcr.io/team/app-enbu", refused, apperr.CodeGHCRAccessDenied},
+		{"ghcr.io/team/app-enbu", missing, apperr.CodeInternal},
+		{"registry.example/team/app-enbu", refused, apperr.CodeAccessDenied},
+		{"ghcr.io/team", refused, apperr.CodeAccessDenied},
+	} {
+		store := withGHCRAccess(storagetest.Wrap(memory, storagetest.Hooks{
+			Discover: func(context.Context, storage.Store, storage.Kind, string) ([]digest.Digest, error) {
+				return nil, tc.err
+			},
+		}), tc.ref)
+		_, err := store.Discover(bg, storage.KindState, "secrets/default")
+		if got := apperr.CodeOf(apperr.Normalize(storageError(err))); got != tc.want {
+			t.Errorf("%s %d: code = %s, want %s", tc.ref, tc.err.(*errcode.ErrorResponse).StatusCode, got, tc.want)
+		}
+	}
+}
