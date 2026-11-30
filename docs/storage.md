@@ -140,6 +140,13 @@ existing name; correctness does not depend on it), laid out as the head's length
 (a uvarint), the head, then the payload, so a ranged read reaches either without
 the other.
 
+A key bundle is signed the same way. Its head names the environment, the bundles it
+follows, the Control its author saw, the devices its key is wrapped for and a
+commitment to the key; its payload holds the key age-encrypted for those devices and
+the key of each bundle it follows, sealed with its own key. Each secret revision
+names the bundle whose key sealed it. Storage can therefore see which devices may
+read each environment, but not the key, the content or the environment's name.
+
 Reads are separate on purpose. Finding a resource's heads and merge base needs
 only the small head of every revision, so `FetchHead` never transfers a
 ciphertext, and `OpenPayload` streams the payload of a revision whose content is

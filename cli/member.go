@@ -234,7 +234,7 @@ func memberCandidates(members []app.MemberInfo, includeSelf bool) []memberTarget
 func newMemberRemoveCommand(a *app.App) *cobra.Command {
 	var device string
 	var yes bool
-	cmd := &cobra.Command{Use: "remove", Short: "Remove a member and re-encrypt secrets without them", Args: appArgs(cobra.NoArgs),
+	cmd := &cobra.Command{Use: "remove", Short: "Remove a member and replace the keys they could read", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			members, err := a.ListMembers(cmd.Context())
 			if err != nil {
