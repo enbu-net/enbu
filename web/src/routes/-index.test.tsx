@@ -259,7 +259,7 @@ incarnation = "22222222-2222-4222-8222-222222222222"
     const found = queryButton("Found workspace");
     expect(found).toBeTruthy();
     await act(async () => found!.click());
-    expect(backend.Initialize).toHaveBeenCalledWith(storage, false);
+    expect(backend.Initialize).toHaveBeenCalledWith(storage, false, "test@device");
     const next = queryButton("Continue");
     expect(next).toBeTruthy();
     await act(async () => next!.click());

@@ -57,7 +57,7 @@ func TestReencryptionCoversEnvironmentsMissingFromConfig(t *testing.T) {
 	}
 
 	carol := newDevice(t, alice)
-	if err := alice.ApproveMember(bg, requestJoin(t, carol).DeviceID); err != nil {
+	if err := alice.ApproveMember(bg, requestJoin(t, carol).DeviceID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := readAs(t, carol, qa); err != nil || got["K"] != "only in bob's enbu.toml" {
@@ -101,7 +101,7 @@ func TestReencryptionSkipsScopesWithoutATrustedRevision(t *testing.T) {
 	s.Close()
 
 	bob := newDevice(t, alice)
-	if err := alice.ApproveMember(bg, requestJoin(t, bob).DeviceID); err != nil {
+	if err := alice.ApproveMember(bg, requestJoin(t, bob).DeviceID, ""); err != nil {
 		t.Fatalf("a junk scope failed the approval: %v", err)
 	}
 	revs, err := alice.Storage.Discover(bg, storage.KindState, storage.StateScope(mustWorkspace(t, alice), junk))
@@ -218,7 +218,7 @@ func TestScopeDiscoveryIsBounded(t *testing.T) {
 	// A membership change still re-encrypts what enbu.toml lists, and says
 	// that some scopes were left unexamined instead of hiding it.
 	bob := newDevice(t, alice)
-	err = alice.ApproveMember(bg, requestJoin(t, bob).DeviceID)
+	err = alice.ApproveMember(bg, requestJoin(t, bob).DeviceID, "")
 	if !apperr.Is(err, apperr.CodeReencryptIncomplete) {
 		t.Fatalf("approval with unexamined scopes: %v", err)
 	}

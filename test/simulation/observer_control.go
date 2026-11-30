@@ -149,7 +149,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 			{"promote", func() error { return a.SetAdmin(ctx, w.Devices[2].ID, true) }},
 			{"demote", func() error { return a.SetAdmin(ctx, w.Devices[1].ID, false) }},
 			{"remove", func() error { return a.RemoveMember(ctx, w.Devices[2].ID) }},
-			{"approve", func() error { return a.ApproveMember(ctx, w.Devices[2].ID) }},
+			{"approve", func() error { return a.ApproveMember(ctx, w.Devices[2].ID, "") }},
 			{"import", func() error {
 				result, err := a.ImportSecrets(ctx, "default", map[string]string{"BASE": "control-equivocation-canary"}, true)
 				if result != nil {

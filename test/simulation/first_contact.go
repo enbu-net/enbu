@@ -212,7 +212,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	if err := firstContactPins(victim, cfg.WorkspaceID, badRoot); err != nil {
 		return err
 	}
-	if err := adversary.App.ApproveMember(ctx, victim.ID); err != nil {
+	if err := adversary.App.ApproveMember(ctx, victim.ID, ""); err != nil {
 		return err
 	}
 	if err := adversary.App.SetAdmin(ctx, victim.ID, true); err != nil {
@@ -317,7 +317,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 			return fmt.Errorf("expected first-contact identity missing")
 		}
 	}
-	if err := admin.App.ApproveMember(ctx, w.Devices[verified].ID); err != nil {
+	if err := admin.App.ApproveMember(ctx, w.Devices[verified].ID, ""); err != nil {
 		return err
 	}
 	if err := pending(fooled); err != nil {
@@ -331,7 +331,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 		return err
 	}
 	w.Model["default"]["VERIFIED_JOINER"] = "acknowledged"
-	if err := admin.App.ApproveMember(ctx, w.Devices[fooled].ID); err != nil {
+	if err := admin.App.ApproveMember(ctx, w.Devices[fooled].ID, ""); err != nil {
 		return err
 	}
 	// Replay the complete foreign Control/State branches into the real team's

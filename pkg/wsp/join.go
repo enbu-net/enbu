@@ -19,13 +19,19 @@ type JoinRequest struct {
 	Signing   signing.PublicKey `cbor:"signing"`
 	Recipient string            `cbor:"recipient"`
 	CreatedAt int64             `cbor:"created_at"` // unix seconds, display only
+	// Name is the device's own label, display only; see Principal.Name.
+	Name string `cbor:"name,omitempty"`
 }
 
 func (r JoinRequest) DeviceID() signing.DeviceID { return r.Signing.DeviceID() }
 
-// NewJoinRequest returns the stored bytes of a request signed by signer.
-func NewJoinRequest(workspace, recipient string, now time.Time, signer signing.Signer) ([]byte, error) {
-	return newRequest(JoinRequest{Workspace: workspace, Signing: signer.Public(), Recipient: recipient, CreatedAt: now.Unix()}, signer)
+// NewJoinRequest returns the stored bytes of a request signed by signer. name
+// is the device's label, which ValidateDeviceName must accept.
+func NewJoinRequest(workspace, name, recipient string, now time.Time, signer signing.Signer) ([]byte, error) {
+	if err := ValidateDeviceName(name); err != nil {
+		return nil, invalid("join request: %v", err)
+	}
+	return newRequest(JoinRequest{Workspace: workspace, Signing: signer.Public(), Recipient: recipient, CreatedAt: now.Unix(), Name: name}, signer)
 }
 
 func newRequest(r JoinRequest, signer signing.Signer) ([]byte, error) {
@@ -59,6 +65,9 @@ func VerifyJoinRequest(workspace string, blob []byte) (*JoinRequest, error) {
 	}
 	if _, err := age.ParseRecipient(r.Recipient); err != nil {
 		return nil, invalid("join request recipient: %v", err)
+	}
+	if err := ValidateDeviceName(r.Name); err != nil {
+		return nil, invalid("join request: %v", err)
 	}
 	if err := signing.Verify(r.Signing, signing.DomainJoin, s.Body, s.Signature); err != nil {
 		return nil, invalid("join request signature: %v", err)

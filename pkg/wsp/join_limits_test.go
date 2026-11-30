@@ -74,7 +74,7 @@ func TestInvalidRequestBytesStillConsumeTheReadBudget(t *testing.T) {
 
 func TestJoinRequestBudgetsPermitTheirExactBoundaries(t *testing.T) {
 	actor := newActor(t, false)
-	valid, err := NewJoinRequest(testWorkspace, actor.p.Recipient, time.Unix(1700000000, 0), actor.signer)
+	valid, err := NewJoinRequest(testWorkspace, "", actor.p.Recipient, time.Unix(1700000000, 0), actor.signer)
 	if err != nil {
 		t.Fatal(err)
 	}

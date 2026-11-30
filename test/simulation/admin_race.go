@@ -52,13 +52,13 @@ func (w *World) AdminRace(ctx context.Context, kind string) error {
 	var left, right func(int) error
 	switch kind {
 	case "approve-two":
-		left = func(int) error { return a.ApproveMember(ctx, w.Devices[3].ID) }
-		right = func(int) error { return b.ApproveMember(ctx, w.Devices[4].ID) }
+		left = func(int) error { return a.ApproveMember(ctx, w.Devices[3].ID, "") }
+		right = func(int) error { return b.ApproveMember(ctx, w.Devices[4].ID, "") }
 		expected[w.Devices[3].ID] = false
 		expected[w.Devices[4].ID] = false
 	case "approve-same":
-		left = func(int) error { return a.ApproveMember(ctx, w.Devices[3].ID) }
-		right = func(int) error { return b.ApproveMember(ctx, w.Devices[3].ID) }
+		left = func(int) error { return a.ApproveMember(ctx, w.Devices[3].ID, "") }
+		right = func(int) error { return b.ApproveMember(ctx, w.Devices[3].ID, "") }
 		expected[w.Devices[3].ID] = false
 	case "remove-same":
 		left = func(int) error { return a.RemoveMember(ctx, w.Devices[2].ID) }
@@ -155,7 +155,7 @@ func (w *World) AdminRace(ctx context.Context, kind string) error {
 			if _, err := d.App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 				return err
 			}
-			if err := a.ApproveMember(ctx, d.ID); err != nil {
+			if err := a.ApproveMember(ctx, d.ID, ""); err != nil {
 				return err
 			}
 		}

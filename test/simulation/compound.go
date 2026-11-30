@@ -250,7 +250,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 		if _, err := w.Devices[2].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
 			return err
 		}
-		if err := a.ApproveMember(ctx, w.Devices[2].ID); err != nil {
+		if err := a.ApproveMember(ctx, w.Devices[2].ID, ""); err != nil {
 			return err
 		}
 	}

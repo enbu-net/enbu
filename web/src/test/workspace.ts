@@ -14,5 +14,6 @@ export function testWorkspace(environments: EnvInfo[]): Workspace {
     error: null,
     setError: vi.fn(),
     refresh: vi.fn(async () => {}),
+    recheck: vi.fn(async () => {}),
   };
 }

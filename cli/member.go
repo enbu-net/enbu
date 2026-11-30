@@ -2,7 +2,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -37,7 +36,7 @@ func newMemberListCommand(a *app.App) *cobra.Command {
 				if m.Self {
 					you = "  (you)"
 				}
-				cmd.Printf("%s  %-6s  %s%s\n", m.Fingerprint, role, age.RecipientKind(m.Recipient), you)
+				cmd.Printf("%s  %-6s  %s  %s%s\n", m.Fingerprint, role, age.RecipientKind(m.Recipient), m.Name, you)
 			}
 			return nil
 		}}
@@ -58,7 +57,7 @@ func newMemberRequestsCommand(a *app.App) *cobra.Command {
 				return nil
 			}
 			for _, r := range requests {
-				cmd.Printf("%s  %s  requested %s\n", r.Fingerprint, age.RecipientKind(r.Recipient), r.RequestedAt.Local().Format(time.DateTime))
+				cmd.Printf("%s  %s  requested %s  %s\n", r.Fingerprint, age.RecipientKind(r.Recipient), r.RequestedAt.Local().Format(time.DateTime), r.Name)
 			}
 			return nil
 		}}
@@ -129,6 +128,7 @@ func confirmTarget(cmd *cobra.Command, explicit, yes bool, action string, t memb
 func newMemberApproveCommand(a *app.App) *cobra.Command {
 	var device string
 	var yes bool
+	var name string
 	cmd := &cobra.Command{Use: "approve", Short: "Approve a device that asked to join", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			requests, err := a.ListJoinRequests(cmd.Context())
@@ -138,7 +138,7 @@ func newMemberApproveCommand(a *app.App) *cobra.Command {
 			candidates := make([]memberTarget, len(requests))
 			for i, r := range requests {
 				candidates[i] = memberTarget{deviceID: r.DeviceID, fingerprint: r.Fingerprint,
-					detail: fmt.Sprintf("%s, requested %s", age.RecipientKind(r.Recipient), r.RequestedAt.Local().Format(time.DateTime))}
+					detail: joinDetail(r.Name, age.RecipientKind(r.Recipient), "requested "+r.RequestedAt.Local().Format(time.DateTime))}
 			}
 			if len(candidates) == 0 && device == "" {
 				if jsonEnabled(cmd) {
@@ -154,7 +154,7 @@ func newMemberApproveCommand(a *app.App) *cobra.Command {
 			if err := confirmTarget(cmd, device != "", yes, "Approving gives this device access to every secret.", target); err != nil {
 				return err
 			}
-			if err := a.ApproveMember(cmd.Context(), target.deviceID); err != nil {
+			if err := a.ApproveMember(cmd.Context(), target.deviceID, name); err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {
@@ -164,6 +164,7 @@ func newMemberApproveCommand(a *app.App) *cobra.Command {
 			return nil
 		}}
 	cmd.Flags().StringVar(&device, "device", "", "Device id or fingerprint (skips the list)")
+	cmd.Flags().StringVar(&name, "name", "", "Name for the member (default: the name the device asked under, which it chose itself)")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip the fingerprint confirmation")
 	return cmd
 }
@@ -193,7 +194,7 @@ func memberCandidates(members []app.MemberInfo, includeSelf bool) []memberTarget
 		if m.Admin {
 			role = "admin"
 		}
-		out = append(out, memberTarget{deviceID: m.DeviceID, fingerprint: m.Fingerprint, detail: role + ", " + age.RecipientKind(m.Recipient)})
+		out = append(out, memberTarget{deviceID: m.DeviceID, fingerprint: m.Fingerprint, detail: joinDetail(m.Name, role, age.RecipientKind(m.Recipient))})
 	}
 	return out
 }
@@ -265,4 +266,15 @@ func newMemberAdminCommand(a *app.App) *cobra.Command {
 	cmd.Flags().BoolVar(&revoke, "revoke", false, "Revoke instead of grant")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip the confirmation")
 	return cmd
+}
+
+// joinDetail lists the non-empty parts of a picker entry's detail.
+func joinDetail(parts ...string) string {
+	kept := parts[:0:0]
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, ", ")
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Box, VStack, styled } from "styled-system/jsx";
 import { hstack } from "styled-system/patterns";
 import { Button, Heading, Input, Text } from "../../components/ui";
@@ -101,6 +101,7 @@ export function RepositorySetup({
   const action = useAction();
   const dismiss = () => action.setError(null);
   const [done, setDone] = useState<InitResult | null>(null);
+  const [name, setName] = useDeviceName();
 
   async function latestRepository() {
     await refresh({ force: true, invalidate: true });
@@ -110,9 +111,10 @@ export function RepositorySetup({
   if (done) return <InitDone result={done} onContinue={latestRepository} />;
 
   async function initialize(storage: StorageConfig, acceptNewGenesis: boolean) {
-    const result = await backend.Initialize(storage, acceptNewGenesis);
-    // Founding or waiting for approval leaves the person something to do first.
-    if (result.founded || result.pending || result.replaced_genesis) setDone(result);
+    const result = await backend.Initialize(storage, acceptNewGenesis, name.trim());
+    // Founding leaves the person something to do first. A device waiting for
+    // approval goes on to the dashboard, which waits with it.
+    if (result.founded || result.replaced_genesis) setDone(result);
     else await latestRepository();
   }
 
@@ -120,6 +122,7 @@ export function RepositorySetup({
     <FoundWorkspace
       action={action}
       storageDraft={storageDraft}
+      deviceName={<DeviceNameField value={name} onChange={setName} />}
       onFound={(storage) => initialize(storage, false)}
     />
   ) : (
@@ -129,6 +132,7 @@ export function RepositorySetup({
       error={action.error}
       onDismissError={dismiss}
     >
+      <DeviceNameField value={name} onChange={setName} />
       <Button
         {...primaryButton}
         loading={action.loading}
@@ -162,10 +166,12 @@ export function RepositorySetup({
 function FoundWorkspace({
   action,
   storageDraft,
+  deviceName,
   onFound,
 }: {
   action: ReturnType<typeof useAction>;
   storageDraft?: StorageConfig;
+  deviceName: ReactNode;
   onFound: (storage: StorageConfig) => Promise<void>;
 }) {
   const { reloadRepo, status } = useSession();
@@ -206,6 +212,7 @@ function FoundWorkspace({
       error={action.error}
       onDismissError={() => action.setError(null)}
     >
+      {deviceName}
       <VStack alignItems="stretch" gap="1">
         <styled.label htmlFor="init-storage" fontSize="sm" fontWeight="semibold">
           {m.init_storage()}
@@ -300,6 +307,54 @@ function FoundWorkspace({
   );
 }
 
+/** The name this device asks to join under, starting from the suggested one. */
+function useDeviceName() {
+  const [name, setName] = useState("");
+  const edited = useRef(false);
+  useEffect(() => {
+    void backend
+      .SuggestDeviceName()
+      .then((suggested) => {
+        if (!edited.current) setName(suggested);
+      })
+      .catch(() => {});
+  }, []);
+  const change = (value: string) => {
+    edited.current = true;
+    setName(value);
+  };
+  return [name, change] as const;
+}
+
+function DeviceNameField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <VStack alignItems="stretch" gap="1">
+      <styled.label htmlFor="init-device-name" fontSize="sm" fontWeight="semibold">
+        {m.init_deviceName()}
+      </styled.label>
+      <Input
+        id="init-device-name"
+        value={value}
+        maxLength={64}
+        onChange={(e) => onChange(e.target.value)}
+        h="auto"
+        minH="38px"
+        borderColor="border.default"
+        borderRadius="md"
+      />
+      <Text fontSize="sm" color="fg.muted">
+        {m.init_deviceNameHint()}
+      </Text>
+    </VStack>
+  );
+}
+
 function Option({
   label,
   checked,
@@ -324,13 +379,7 @@ function InitDone({ result, onContinue }: { result: InitResult; onContinue: () =
     : null;
   return (
     <SetupScreen
-      title={
-        result.pending
-          ? m.init_pendingTitle()
-          : result.founded
-            ? m.init_foundedTitle()
-            : m.init_title()
-      }
+      title={result.founded ? m.init_foundedTitle() : m.init_title()}
       error={null}
       onDismissError={() => {}}
     >
@@ -344,7 +393,6 @@ function InitDone({ result, onContinue }: { result: InitResult; onContinue: () =
             : m.init_commitHint()}
         </Text>
       )}
-      {result.pending && <Text>{m.init_pendingHint({ fingerprint: result.fingerprint })}</Text>}
       <Button {...primaryButton} onClick={() => void onContinue()}>
         {m.init_continue()}
       </Button>

@@ -16,6 +16,8 @@ import { DashboardTab, DashboardTabContent } from "./dashboard-tabs";
 import { m } from "../../paraglide/messages";
 import { useTransfer, type RunTransfer } from "./use-transfer";
 import { useWorkspace, type Workspace } from "./use-workspace";
+import { PendingApproval } from "./pending-approval";
+import { JoinRequestsBanner, usePendingJoinRequests } from "./join-requests-banner";
 
 type TabContext = {
   repo: RepoInfo;
@@ -85,6 +87,9 @@ export function Dashboard({ repo }: { repo: RepoInfo }) {
   const workspace = useWorkspace(repo.path ?? "");
   const transfer = useTransfer();
   const [recovery, setRecovery] = useState<string[]>([]);
+  const [tab, setTab] = useState(tabs[0].value);
+  const pending = workspace.error?.code === "not_member";
+  const joinRequests = usePendingJoinRequests(repo.path ?? "", pending);
   const context: TabContext = {
     repo,
     workspace,
@@ -107,27 +112,66 @@ export function Dashboard({ repo }: { repo: RepoInfo }) {
           <RepositoryTitle repo={repo} />
         </Flex>
 
-        {workspace.error && (
-          <Box mb="4">
-            <ErrorAlert error={workspace.error} onDismiss={() => workspace.setError(null)} />
-          </Box>
+        {pending ? (
+          <PendingApproval
+            fingerprint={workspace.error?.params.fingerprint ?? ""}
+            onCheck={workspace.recheck}
+          />
+        ) : (
+          <>
+            {workspace.error && (
+              <Box mb="4">
+                <ErrorAlert error={workspace.error} onDismiss={() => workspace.setError(null)} />
+              </Box>
+            )}
+            {tab !== "members" && (
+              <JoinRequestsBanner count={joinRequests.count} onReview={() => setTab("members")} />
+            )}
+            <DashboardTabs
+              tab={tab}
+              onTabChange={(value) => {
+                // Leaving the member list, the admin may have approved someone.
+                if (tab === "members") void joinRequests.check();
+                setTab(value);
+              }}
+              context={context}
+            />
+          </>
         )}
-
-        <Tabs.Root defaultValue={tabs[0].value} lazyMount unmountOnExit variant="line">
-          <Tabs.List w="full" h="auto" display="flex" gap="0" overflow="hidden">
-            {tabs.map((tab) => (
-              <DashboardTab key={tab.value} value={tab.value} icon={tab.icon} label={tab.label()} />
-            ))}
-          </Tabs.List>
-          {tabs.map((tab) => (
-            <DashboardTabContent key={tab.value} value={tab.value}>
-              {tab.render(context)}
-            </DashboardTabContent>
-          ))}
-        </Tabs.Root>
         {transfer.modal}
       </Box>
     </Box>
+  );
+}
+
+function DashboardTabs({
+  tab,
+  onTabChange,
+  context,
+}: {
+  tab: string;
+  onTabChange: (value: string) => void;
+  context: TabContext;
+}) {
+  return (
+    <Tabs.Root
+      value={tab}
+      onValueChange={(details) => onTabChange(details.value)}
+      lazyMount
+      unmountOnExit
+      variant="line"
+    >
+      <Tabs.List w="full" h="auto" display="flex" gap="0" overflow="hidden">
+        {tabs.map((tab) => (
+          <DashboardTab key={tab.value} value={tab.value} icon={tab.icon} label={tab.label()} />
+        ))}
+      </Tabs.List>
+      {tabs.map((tab) => (
+        <DashboardTabContent key={tab.value} value={tab.value}>
+          {tab.render(context)}
+        </DashboardTabContent>
+      ))}
+    </Tabs.Root>
   );
 }
 

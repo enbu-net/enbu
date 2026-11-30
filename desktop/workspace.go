@@ -54,8 +54,11 @@ func (s *Service) ListJoinRequests() ([]app.JoinRequestInfo, error) {
 
 // ApproveMember is called after the admin has compared the device's
 // fingerprint with the person who owns it.
-func (s *Service) ApproveMember(deviceID string) error {
-	return s.withRepo(func() error { return s.app.ApproveMember(s.context(), deviceID) })
+//
+// name is what the admin calls the member, "" for the name the device asked
+// under.
+func (s *Service) ApproveMember(deviceID, name string) error {
+	return s.withRepo(func() error { return s.app.ApproveMember(s.context(), deviceID, name) })
 }
 
 func (s *Service) RemoveMember(deviceID string) error {
@@ -89,14 +92,21 @@ func (s *Service) SuggestStorage() (string, error) {
 	return withRepoResult(s, func() (string, error) { return s.app.DefaultStorageURL() })
 }
 
+// SuggestDeviceName is the name Initialize gives this device when it is
+// given none.
+func (s *Service) SuggestDeviceName() string {
+	return app.DefaultDeviceName()
+}
+
 // Initialize sets this device up in the selected repository, as `enbu init`
 // does. It founds a workspace in storage, or in SuggestStorage's when
 // storage.URL is empty; with an enbu.toml anchored to an existing Control it joins that
 // workspace, and storage.URL must be empty. acceptNewGenesis is
-// `--accept-new-genesis`.
-func (s *Service) Initialize(storage config.StorageConfig, acceptNewGenesis bool) (app.InitResult, error) {
+// `--accept-new-genesis`, and name is `--name`: what admins see for this
+// device, SuggestDeviceName's when empty.
+func (s *Service) Initialize(storage config.StorageConfig, acceptNewGenesis bool, name string) (app.InitResult, error) {
 	return withRepoResult(s, func() (app.InitResult, error) {
-		opts := app.InitOptions{AcceptNewGenesis: acceptNewGenesis}
+		opts := app.InitOptions{AcceptNewGenesis: acceptNewGenesis, Name: name}
 		if storage.URL != "" {
 			if cfg, err := config.LoadProjectFrom(s.app.RepositoryDir); err == nil && cfg.ControlGenesis != "" {
 				return app.InitResult{}, apperr.New(apperr.CodeInvalidArgument, "enbu.toml already names the storage", nil)

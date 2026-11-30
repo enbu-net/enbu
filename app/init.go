@@ -33,6 +33,8 @@ type InitResult struct {
 	CanDecrypt     *bool  `json:"can_decrypt"`
 	DeviceID       string `json:"device_id"`
 	Fingerprint    string `json:"fingerprint"`
+	// Name is the name this device asked to join, or founded, under.
+	Name string `json:"name"`
 	// Founded is set when this init created the workspace's genesis Control.
 	Founded bool `json:"founded"`
 	// Pending is set when this device is not yet in the workspace Control; an
@@ -53,6 +55,9 @@ type InitOptions struct {
 	// workspace with the one enbu.toml names. Only a person who confirmed the
 	// workspace was re-founded sets it.
 	AcceptNewGenesis bool
+	// Name is what this device calls itself to the admins, shown beside its
+	// fingerprint. "" uses DefaultDeviceName.
+	Name string
 }
 
 // InitializeRepository sets this device up in the repository: it founds a
@@ -99,6 +104,13 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 			return nil, nil, apperr.WithStage("init.default_storage", err)
 		}
 	}
+	name := strings.TrimSpace(opts.Name)
+	if name == "" {
+		name = DefaultDeviceName()
+	}
+	if err := wsp.ValidateDeviceName(name); err != nil {
+		return nil, nil, apperr.WithStage("init.validate_name", apperr.New(apperr.CodeInvalidArgument, err.Error(), nil))
+	}
 	store, err := a.openStorage(ctx, cfg)
 	if err != nil {
 		return nil, nil, apperr.WithStage("init.open_storage", err)
@@ -129,11 +141,11 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	device := signer.Public().DeviceID()
 
 	s := &session{app: a, store: store, cfg: cfg, workspace: cfg.WorkspaceID, id: id, signer: signer, acceptNewGenesis: opts.AcceptNewGenesis}
-	if err := a.ensureControl(ctx, s, wsp.Principal{ID: device, Signing: signer.Public(), Recipient: publicKey, Admin: true}); err != nil {
+	if err := a.ensureControl(ctx, s, wsp.Principal{ID: device, Signing: signer.Public(), Recipient: publicKey, Admin: true, Name: name}); err != nil {
 		return nil, nil, apperr.WithStage("init.load_control", err)
 	}
 	result := &InitResult{PublicKey: publicKey, Username: publicKey, Environment: cfg.CurrentEnvironment(), WorkspaceID: cfg.WorkspaceID, Storage: cfg.Storage.URL,
-		KeyCreated: info.Created, Mode: "initialize", Founded: s.founded, DeviceID: string(device), Fingerprint: device.Fingerprint(),
+		KeyCreated: info.Created, Mode: "initialize", Founded: s.founded, DeviceID: string(device), Fingerprint: device.Fingerprint(), Name: name,
 		ControlGenesis: cfg.ControlGenesis, ReplacedGenesis: string(s.replaced.Genesis)}
 	if warning != "" {
 		result.Warnings = append(result.Warnings, warning)
@@ -158,7 +170,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 				}
 			}
 		}
-		blob, err := wsp.NewJoinRequest(cfg.WorkspaceID, publicKey, a.now(), signer)
+		blob, err := wsp.NewJoinRequest(cfg.WorkspaceID, name, publicKey, a.now(), signer)
 		if err != nil {
 			return nil, nil, apperr.WithStage("init.create_request", err)
 		}

@@ -24,6 +24,7 @@ export function createBackendMock() {
     RemoveRepository: vi.fn(async () => {}),
     Initialize: vi.fn(),
     SuggestStorage: vi.fn(async () => ""),
+    SuggestDeviceName: vi.fn(async () => "test@device"),
     GetWorkspace: vi.fn(async () => ({
       workspace_id: "test-workspace",
       environments: [],

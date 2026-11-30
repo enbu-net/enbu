@@ -496,7 +496,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	if err != nil || init == nil || !init.Pending || init.DeviceID != writer.ID {
 		t.Fatalf("readmission after reauthentication: %v", err)
 	}
-	if err := world.Devices[0].App.ApproveMember(ctx, writer.ID); err != nil {
+	if err := world.Devices[0].App.ApproveMember(ctx, writer.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	want := maps.Clone(world.Model["default"])

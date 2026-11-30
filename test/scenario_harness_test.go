@@ -121,7 +121,7 @@ func Join(user string) Step {
 func Approve(admin, user string) Step {
 	return StepFunc(fmt.Sprintf("%s approves %s", admin, user), func(t *testing.T, s *ScenarioState) {
 		u := s.user(t, user)
-		if err := s.user(t, admin).svc.ApproveMember(s.ctx, u.deviceID); err != nil {
+		if err := s.user(t, admin).svc.ApproveMember(s.ctx, u.deviceID, ""); err != nil {
 			t.Fatalf("%s approves %s: %v", admin, user, err)
 		}
 		if _, err := u.svc.InitializeRepository(s.ctx, enbuapp.InitOptions{}); err != nil {
@@ -156,7 +156,7 @@ func (s *ScenarioState) register(t *testing.T, u *testUser) {
 	if !res.Pending {
 		return
 	}
-	if err := s.founder.svc.ApproveMember(s.ctx, res.DeviceID); err != nil {
+	if err := s.founder.svc.ApproveMember(s.ctx, res.DeviceID, ""); err != nil {
 		t.Fatalf("%s approves %s: %v", s.founder.name, u.name, err)
 	}
 	if res, err = u.svc.InitializeRepository(s.ctx, enbuapp.InitOptions{}); err != nil || res.Pending {

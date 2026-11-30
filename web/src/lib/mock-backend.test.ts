@@ -8,6 +8,7 @@ describe("mockBackend preview user", () => {
       mockBackend.Initialize(
         { url: "", region: "", endpoint: "", path_style: false, plain_http: false },
         false,
+        "",
       ),
       mockBackend.ListMembers(),
     ]);
@@ -24,7 +25,7 @@ describe("mockBackend membership", () => {
     expect(request).toBeDefined();
     if (!request) return;
 
-    await mockBackend.ApproveMember(request.device_id);
+    await mockBackend.ApproveMember(request.device_id, "");
     expect(await mockBackend.ListJoinRequests()).not.toContainEqual(request);
     const approved = (await mockBackend.ListMembers()).find(
       (m) => m.device_id === request.device_id,
@@ -40,7 +41,7 @@ describe("mockBackend membership", () => {
 
 describe("mockBackend membership errors", () => {
   it("rejects unknown devices instead of ignoring them", async () => {
-    await expect(mockBackend.ApproveMember("nobody")).rejects.toBeDefined();
+    await expect(mockBackend.ApproveMember("nobody", "")).rejects.toBeDefined();
     await expect(mockBackend.RemoveMember("nobody")).rejects.toBeDefined();
   });
 });

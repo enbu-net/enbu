@@ -64,7 +64,11 @@ describe("RepositorySetup", () => {
 
     await act(async () => queryButton("Found workspace")?.click());
     await settle();
-    expect(mocked.Initialize).toHaveBeenCalledWith(storage("oci://ghcr.io/octo/app-enbu"), false);
+    expect(mocked.Initialize).toHaveBeenCalledWith(
+      storage("oci://ghcr.io/octo/app-enbu"),
+      false,
+      "test@device",
+    );
     expect(container.textContent).toContain("Inherit access from repository");
     expect(container.textContent).toContain("app-enbu");
     expect(reloadRepo).not.toHaveBeenCalled();
@@ -91,6 +95,7 @@ describe("RepositorySetup", () => {
     expect(mocked.Initialize).toHaveBeenCalledWith(
       { ...storage("s3://bucket/team"), region: "eu-west-1", path_style: true },
       false,
+      "test@device",
     );
     expect(reloadRepo).toHaveBeenCalledTimes(1);
   });
@@ -108,6 +113,7 @@ describe("RepositorySetup", () => {
     expect(mocked.Initialize).toHaveBeenCalledWith(
       { ...storage("oci://localhost:5000/team"), plain_http: true },
       false,
+      "test@device",
     );
   });
 
@@ -123,19 +129,34 @@ describe("RepositorySetup", () => {
     mocked.Initialize.mockResolvedValueOnce(initResult());
     const reloadRepo = vi.fn(async () => {});
     act(() => root.render(withSession(<RepositorySetup step="join" />, { reloadRepo })));
+    await settle();
     await act(async () => queryButton("Set up")?.click());
     await settle();
-    expect(mocked.Initialize).toHaveBeenCalledWith(storage(""), false);
+    expect(mocked.Initialize).toHaveBeenCalledWith(storage(""), false, "test@device");
     expect(reloadRepo).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the fingerprint to compare while waiting for approval", async () => {
+  it("goes on to the dashboard, which waits for approval", async () => {
     mocked.Initialize.mockResolvedValueOnce(initResult({ pending: true }));
-    act(() => root.render(withSession(<RepositorySetup step="join" />)));
+    const reloadRepo = vi.fn(async () => {});
+    act(() => root.render(withSession(<RepositorySetup step="join" />, { reloadRepo })));
+    await settle();
     await act(async () => queryButton("Set up")?.click());
     await settle();
-    expect(container.textContent).toContain("Waiting for approval");
-    expect(container.textContent).toContain("aaaa-bbbb");
+    expect(reloadRepo).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain("Continue");
+  });
+
+  it("asks to join under the name the person gives", async () => {
+    mocked.Initialize.mockResolvedValueOnce(initResult());
+    act(() => root.render(withSession(<RepositorySetup step="join" />)));
+    await settle();
+    const input = container.querySelector<HTMLInputElement>("#init-device-name")!;
+    expect(input.value).toBe("test@device");
+    await act(async () => typeInto(input, "  Kota's PC "));
+    await act(async () => queryButton("Set up")?.click());
+    await settle();
+    expect(mocked.Initialize).toHaveBeenCalledWith(storage(""), false, "Kota's PC");
   });
 
   it("offers to trust a changed root only after trust_root_changed", async () => {
@@ -150,7 +171,7 @@ describe("RepositorySetup", () => {
 
     await act(async () => queryButton("Trust the new root")?.click());
     await settle();
-    expect(mocked.Initialize).toHaveBeenLastCalledWith(storage(""), true);
+    expect(mocked.Initialize).toHaveBeenLastCalledWith(storage(""), true, "test@device");
     expect(container.textContent).toContain("c-old");
     // This device was already a member, so it did not found the workspace.
     expect(container.textContent).not.toContain("Workspace founded");
@@ -187,6 +208,7 @@ function initResult(overrides: Partial<InitResult> = {}): InitResult {
     can_decrypt: null,
     device_id: "d".repeat(64),
     fingerprint: "aaaa-bbbb",
+    name: "",
     pending: false,
     storage: "oci://registry.example/team",
     founded: false,

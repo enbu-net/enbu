@@ -171,7 +171,7 @@ func (w *World) HistorySnapshot(ctx context.Context, operation, change string, c
 		if err := advance("readmission"); err != nil {
 			return err
 		}
-		if err := admin.ApproveMember(ctx, reader.ID); err != nil {
+		if err := admin.ApproveMember(ctx, reader.ID, ""); err != nil {
 			return err
 		}
 		current, err := w.Devices[0].Store.Discover(ctx, storage.KindState, scope)

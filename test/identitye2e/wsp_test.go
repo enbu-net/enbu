@@ -40,7 +40,7 @@ func approveSoftware(t *testing.T, h *cliHarness, x *agecrypto.HybridIdentity) {
 		t.Fatal(err)
 	}
 	signer := signing.NewEd25519Signer(key)
-	request, err := wsp.NewJoinRequest(h.workspaceID, x.Recipient().String(), time.Now(), signer)
+	request, err := wsp.NewJoinRequest(h.workspaceID, "", x.Recipient().String(), time.Now(), signer)
 	if err != nil {
 		t.Fatal(err)
 	}

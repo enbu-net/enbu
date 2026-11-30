@@ -15,8 +15,11 @@ import (
 var maxJoinRequests = 256
 
 type JoinRequestInfo struct {
-	DeviceID    string    `json:"device_id"`
-	Fingerprint string    `json:"fingerprint"`
+	DeviceID    string `json:"device_id"`
+	Fingerprint string `json:"fingerprint"`
+	// Name is what the device calls itself; display only, so an admin still
+	// compares the fingerprint.
+	Name        string    `json:"name"`
 	Recipient   string    `json:"recipient"`
 	Algorithm   string    `json:"algorithm"`
 	RequestedAt time.Time `json:"requested_at"`
@@ -41,7 +44,7 @@ func (a *App) ListJoinRequests(ctx context.Context) (requests []JoinRequestInfo,
 		if len(requests) >= maxJoinRequests {
 			break
 		}
-		requests = append(requests, JoinRequestInfo{DeviceID: string(p.DeviceID()), Fingerprint: p.DeviceID().Fingerprint(), Recipient: p.Recipient,
+		requests = append(requests, JoinRequestInfo{DeviceID: string(p.DeviceID()), Fingerprint: p.DeviceID().Fingerprint(), Name: p.Name, Recipient: p.Recipient,
 			Algorithm: string(p.Signing.Alg), RequestedAt: time.Unix(p.CreatedAt, 0).UTC()})
 	}
 	sort.Slice(requests, func(i, j int) bool {

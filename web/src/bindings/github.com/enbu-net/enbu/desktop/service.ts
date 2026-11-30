@@ -43,9 +43,12 @@ export function AddSecret(repoPath: string, target: app$0.EnvironmentTarget, key
 /**
  * ApproveMember is called after the admin has compared the device's
  * fingerprint with the person who owns it.
+ * 
+ * name is what the admin calls the member, "" for the name the device asked
+ * under.
  */
-export function ApproveMember(deviceID: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ApproveMember", deviceID);
+export function ApproveMember(deviceID: string, name: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ApproveMember", deviceID, name);
 }
 
 export function BrowseRepository(): $CancellablePromise<$models.RepoInfo> {
@@ -167,10 +170,11 @@ export function ImportSecrets(repoPath: string, target: app$0.EnvironmentTarget,
  * does. It founds a workspace in storage, or in SuggestStorage's when
  * storage.URL is empty; with an enbu.toml anchored to an existing Control it joins that
  * workspace, and storage.URL must be empty. acceptNewGenesis is
- * `--accept-new-genesis`.
+ * `--accept-new-genesis`, and name is `--name`: what admins see for this
+ * device, SuggestDeviceName's when empty.
  */
-export function Initialize(storage: config$0.StorageConfig, acceptNewGenesis: boolean): $CancellablePromise<app$0.InitResult> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.Initialize", storage, acceptNewGenesis).then(($result: any) => {
+export function Initialize(storage: config$0.StorageConfig, acceptNewGenesis: boolean, name: string): $CancellablePromise<app$0.InitResult> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.Initialize", storage, acceptNewGenesis, name).then(($result: any) => {
         return $$createType10($result);
     });
 }
@@ -316,6 +320,14 @@ export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
         return $$createType24($result);
     });
+}
+
+/**
+ * SuggestDeviceName is the name Initialize gives this device when it is
+ * given none.
+ */
+export function SuggestDeviceName(): $CancellablePromise<string> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SuggestDeviceName");
 }
 
 /**

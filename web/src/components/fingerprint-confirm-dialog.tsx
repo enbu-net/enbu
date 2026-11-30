@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useId, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useState } from "react";
 import { Box, HStack } from "styled-system/jsx";
 import { hstack } from "styled-system/patterns";
 import { UserCheck } from "lucide-react";
@@ -22,6 +22,7 @@ export function FingerprintConfirmDialog({
   triggerRef,
   onClose,
   onConfirm,
+  children,
 }: {
   open: boolean;
   title: string;
@@ -34,6 +35,8 @@ export function FingerprintConfirmDialog({
   triggerRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onConfirm: () => void | Promise<void>;
+  /** More to decide before confirming, shown below the fingerprint. */
+  children?: ReactNode;
 }) {
   const titleId = useId();
   const warningId = useId();
@@ -69,6 +72,7 @@ export function FingerprintConfirmDialog({
       >
         {fingerprint}
       </Box>
+      {children}
       <Text id={warningId} mt="3" fontSize="sm" color="fg.muted">
         {warning}
       </Text>

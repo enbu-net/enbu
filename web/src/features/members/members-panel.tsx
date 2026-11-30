@@ -1,7 +1,7 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { RefreshCw, Shield, ShieldOff, Trash2 } from "lucide-react";
-import { Box, HStack } from "styled-system/jsx";
-import { Button, Heading, Spinner, Text } from "../../components/ui";
+import { Box, HStack, VStack, styled } from "styled-system/jsx";
+import { Button, Heading, Input, Spinner, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { FingerprintConfirmDialog } from "../../components/fingerprint-confirm-dialog";
 import { ErrorAlert } from "../../components/error-alert";
@@ -28,12 +28,14 @@ export function MembersPanel({
   error: DisplayError | null;
   hasRecoveryTargets?: boolean;
   onSync: () => void | Promise<void>;
-  onApprove: (deviceID: string) => Promise<void>;
+  /** name is what the admin calls the member. */
+  onApprove: (deviceID: string, name: string) => Promise<void>;
   onRemove: (deviceID: string) => Promise<void>;
   onSetAdmin: (deviceID: string, admin: boolean) => Promise<void>;
   onErrorDismiss: () => void;
 }) {
   const [approving, setApproving] = useState<JoinRequestInfo | null>(null);
+  const [approvedName, setApprovedName] = useState("");
   const [removing, setRemoving] = useState<MemberInfo | null>(null);
   const [granting, setGranting] = useState<MemberInfo | null>(null);
   const [busy, setBusy] = useState(false);
@@ -113,6 +115,7 @@ export function MembersPanel({
                     last={index === requests.length - 1}
                     onApprove={(trigger) => {
                       approveTriggerRef.current = trigger;
+                      setApprovedName(request.name);
                       setApproving(request);
                     }}
                   />
@@ -172,11 +175,17 @@ export function MembersPanel({
           const target = approving;
           if (!target) return;
           return run(
-            () => onApprove(target.device_id),
+            () => onApprove(target.device_id, approvedName.trim()),
             () => setApproving(null),
           );
         }}
-      />
+      >
+        <ApprovedNameField
+          value={approvedName}
+          onChange={setApprovedName}
+          taken={nameTaken(approvedName, approving, members, requests)}
+        />
+      </FingerprintConfirmDialog>
       <FingerprintConfirmDialog
         open={granting !== null}
         title={m.members_grantAdminTitle()}
@@ -199,7 +208,7 @@ export function MembersPanel({
       />
       <ConfirmDeleteDialog
         open={removing !== null}
-        title={m.members_removeTitle({ fingerprint: removing?.fingerprint ?? "" })}
+        title={m.members_removeTitle({ name: deviceLabel(removing) })}
         description={m.members_removeHint()}
         cancelLabel={m.members_cancel()}
         confirmLabel={m.members_remove()}
@@ -216,6 +225,100 @@ export function MembersPanel({
         }}
       />
     </>
+  );
+}
+
+type Device = { name: string; fingerprint: string };
+
+/** What people call a device: its own name, or its fingerprint when it has none. */
+export function deviceLabel(device: Device | null): string {
+  return device ? device.name || device.fingerprint : "";
+}
+
+/**
+ * A device's name above its fingerprint. The name is only what the device
+ * calls itself, so the fingerprint stays in view for comparing.
+ */
+function DeviceText({
+  device,
+  detail,
+  claimed = false,
+}: {
+  device: Device;
+  detail: string;
+  /** The name is only the device's own claim, not an admin's. */
+  claimed?: boolean;
+}) {
+  return (
+    <Box minW="0">
+      <Text fontWeight="semibold" fontSize="sm" truncate>
+        {device.name || device.fingerprint}
+        {claimed && device.name && (
+          <styled.span fontWeight="normal" fontSize="2xs" color="fg.muted">
+            {` (${m.members_claimedName()})`}
+          </styled.span>
+        )}
+      </Text>
+      <Text fontSize="2xs" color="fg.muted">
+        {device.name && <styled.span fontFamily="mono">{device.fingerprint}</styled.span>}
+        {device.name && detail ? " · " : ""}
+        {detail}
+      </Text>
+    </Box>
+  );
+}
+
+/**
+ * Whether another member or request goes by name, which is how a device
+ * pretends to be someone the admin knows.
+ */
+function nameTaken(
+  name: string,
+  request: JoinRequestInfo | null,
+  members: MemberInfo[],
+  requests: JoinRequestInfo[],
+): boolean {
+  const wanted = name.trim().toLowerCase();
+  if (!wanted || !request) return false;
+  return [...members, ...requests].some(
+    (other) => other.device_id !== request.device_id && other.name.trim().toLowerCase() === wanted,
+  );
+}
+
+function ApprovedNameField({
+  value,
+  onChange,
+  taken,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  taken: boolean;
+}) {
+  const id = useId();
+  return (
+    <VStack alignItems="stretch" gap="1" mt="4">
+      <styled.label htmlFor={id} fontSize="sm" fontWeight="semibold">
+        {m.members_memberName()}
+      </styled.label>
+      <Input
+        id={id}
+        value={value}
+        maxLength={64}
+        onChange={(event) => onChange(event.target.value)}
+        h="auto"
+        minH="38px"
+        borderColor="border.default"
+        borderRadius="md"
+      />
+      <Text fontSize="sm" color="fg.muted">
+        {m.members_memberNameHint()}
+      </Text>
+      {taken && (
+        <Text fontSize="sm" color="status.danger" role="alert">
+          {m.members_nameTaken()}
+        </Text>
+      )}
+    </VStack>
   );
 }
 
@@ -272,15 +375,7 @@ export function PendingRow({
   return (
     <RowShell last={last}>
       <FingerprintAvatar fingerprint={request.fingerprint} />
-      <Box minW="0">
-        <Text fontWeight="semibold" fontSize="sm" fontFamily="mono">
-          {request.fingerprint}
-        </Text>
-        <Text fontSize="2xs" color="fg.muted">
-          {request.algorithm.toUpperCase()}
-          {time ? ` · ${m.members_requestedAt({ time })}` : ""}
-        </Text>
-      </Box>
+      <DeviceText device={request} claimed detail={time ? m.members_requestedAt({ time }) : ""} />
       <Button size="sm" onClick={(event) => onApprove(event.currentTarget)}>
         {m.members_approve()}
       </Button>
@@ -303,15 +398,7 @@ export function MemberRow({
   return (
     <RowShell last={last}>
       <FingerprintAvatar fingerprint={member.fingerprint} />
-      <Box minW="0">
-        <Text fontWeight="semibold" fontSize="sm" fontFamily="mono">
-          {member.fingerprint}
-        </Text>
-        <Text fontSize="2xs" color="fg.muted">
-          {member.algorithm.toUpperCase()}
-          {member.self ? ` · ${m.members_you()}` : ""}
-        </Text>
-      </Box>
+      <DeviceText device={member} detail={member.self ? m.members_you() : ""} />
       <HStack gap="2">
         <Box
           px="2"
@@ -329,7 +416,7 @@ export function MemberRow({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={`${member.admin ? m.members_revokeAdmin() : m.members_makeAdmin()}: ${member.fingerprint}`}
+            aria-label={`${member.admin ? m.members_revokeAdmin() : m.members_makeAdmin()}: ${deviceLabel(member)}`}
             onClick={(event) => onToggleAdmin(event.currentTarget)}
           >
             {member.admin ? (
@@ -343,7 +430,7 @@ export function MemberRow({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={`${m.members_remove()}: ${member.fingerprint}`}
+            aria-label={`${m.members_remove()}: ${deviceLabel(member)}`}
             onClick={(event) => onRemove(event.currentTarget)}
           >
             <Trash2 size={14} aria-hidden="true" />

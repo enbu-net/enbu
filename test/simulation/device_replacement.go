@@ -83,7 +83,7 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 			return fmt.Errorf("unapproved replacement reads %s: %v", env, err)
 		}
 	}
-	if err := a.ApproveMember(ctx, replacement.DeviceID); err != nil {
+	if err := a.ApproveMember(ctx, replacement.DeviceID, ""); err != nil {
 		return err
 	}
 	if err := a.EditSecret(ctx, "production", "TOKEN", "rotated-after-loss"); err != nil {

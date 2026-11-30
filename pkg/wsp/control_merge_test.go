@@ -362,3 +362,39 @@ func TestMergeCompactionsOfMutualRemovalKeepsTheIntersection(t *testing.T) {
 		t.Fatalf("merged records %v, want %v", got, r1)
 	}
 }
+
+func named(p Principal, name string) Principal {
+	p.Name = name
+	return p
+}
+
+// A merge keeps the name each admin approved a device under, and a resolution
+// may not rename anyone: names are part of what every verifier recomputes.
+func TestMergeKeepsNamesAndRefusesARenamingResolution(t *testing.T) {
+	alice, bob, carol, dave := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false)
+	d, genesis := newDAG(t, alice)
+	base := d.child(genesis, alice, alice.p, named(bob.p, "bob"))
+	a := d.child(base, alice, alice.p, named(bob.p, "bob"), named(carol.p, "carol"))
+	b := d.child(base, bob, alice.p, named(bob.p, "bob"), named(dave.p, "dave"))
+	got, err := d.merge(a, b)
+	requireMerge(t, got, err, alice.p, named(bob.p, "bob"), named(carol.p, "carol"), named(dave.p, "dave"))
+	renamed := slices.Clone(got)
+	for i := range renamed {
+		if renamed[i].ID == carol.p.ID {
+			renamed[i].Name = "admin"
+		}
+	}
+	if _, err := d.resolve(bob, []*Verified{a, b}, renamed...); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a renaming resolution verified: %v", err)
+	}
+	if _, err := d.resolve(bob, []*Verified{a, b}, got...); err != nil {
+		t.Fatalf("the merge does not verify: %v", err)
+	}
+}
+
+func TestControlRefusesAnUnsafeName(t *testing.T) {
+	alice := newActor(t, true)
+	if _, err := SignControl(Control{Workspace: testWorkspace, Principals: []Principal{named(alice.p, "a\nb")}, Author: alice.p.ID}, alice.signer); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("control with an unsafe name signed: %v", err)
+	}
+}

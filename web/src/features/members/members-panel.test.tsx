@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { act } from "react-dom/test-utils";
 import { displayError } from "../../lib/app-error";
-import { container, openDialog, queryButton, root, setupDom } from "../../test/dom";
+import { container, openDialog, queryButton, root, setupDom, typeInto } from "../../test/dom";
 import { MemberAvatar, MemberRow, MembersPanel, PendingRow } from "./members-panel";
 
 setupDom();
@@ -9,6 +9,7 @@ setupDom();
 const sampleMember = {
   device_id: "d".repeat(64),
   fingerprint: "abcd-efgh-ijkl-mnop-qrst",
+  name: "",
   recipient: "age1pq1test",
   algorithm: "p256",
   admin: false,
@@ -123,6 +124,7 @@ describe("MembersPanel approval", () => {
   const request = {
     device_id: "e".repeat(64),
     fingerprint: "1111-2222-3333-4444-5555",
+    name: "",
     recipient: "age1pq1test",
     algorithm: "ed25519",
     requested_at: "2026-10-06T09:30:00Z",
@@ -186,8 +188,35 @@ describe("MembersPanel approval", () => {
       confirm?.click();
       await Promise.resolve();
     });
-    expect(onApprove).toHaveBeenCalledWith(request.device_id);
+    expect(onApprove).toHaveBeenCalledWith(request.device_id, "");
     expect(openDialog()).toBeNull();
+  });
+
+  it("lets the admin name the member and warns about a name already in use", async () => {
+    const onApprove = vi.fn(async () => {});
+    renderPanel({
+      onApprove,
+      members: [{ ...sampleMember, self: true, admin: true, name: "Kota" }],
+      requests: [{ ...request, name: "kota" }],
+    });
+    act(() => queryButton("Approve")?.click());
+    const dialog = openDialog();
+    const input = dialog?.querySelector<HTMLInputElement>("input:not([type])")!;
+    expect(input.value).toBe("kota");
+    expect(dialog?.textContent).toContain("already has this name");
+    await act(async () => typeInto(input, " Sato "));
+    expect(dialog?.textContent).not.toContain("already has this name");
+    await act(async () =>
+      dialog?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(),
+    );
+    const confirm = Array.from(dialog?.querySelectorAll("button") ?? []).find(
+      (b) => b.textContent?.trim() === "Approve",
+    );
+    await act(async () => {
+      confirm?.click();
+      await Promise.resolve();
+    });
+    expect(onApprove).toHaveBeenCalledWith(request.device_id, "Sato");
   });
 
   it("can be cancelled without approving", () => {
@@ -239,7 +268,7 @@ describe("MembersPanel approval", () => {
 });
 
 describe("PendingRow", () => {
-  it("shows the algorithm and request time", () => {
+  it("shows the claimed name above the fingerprint", () => {
     act(() => {
       root.render(
         <>
@@ -247,6 +276,7 @@ describe("PendingRow", () => {
             request={{
               device_id: "f".repeat(64),
               fingerprint: "aaaa-bbbb",
+              name: "suzuki@mac",
               recipient: "age1pq1test",
               algorithm: "p256",
               requested_at: "not a date",
@@ -256,7 +286,8 @@ describe("PendingRow", () => {
         </>,
       );
     });
-    expect(container.textContent).toContain("P256");
+    expect(container.textContent).toContain("suzuki@mac (name given by the device)");
+    expect(container.textContent).toContain("aaaa-bbbb");
     expect(container.textContent).not.toContain("Invalid Date");
   });
 });

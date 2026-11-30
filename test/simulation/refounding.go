@@ -102,7 +102,7 @@ func (w *World) Refounding(ctx context.Context) error {
 	}
 	for i := range w.Devices {
 		if i != 1 {
-			if err := w.Devices[1].App.ApproveMember(ctx, w.Devices[i].ID); err != nil {
+			if err := w.Devices[1].App.ApproveMember(ctx, w.Devices[i].ID, ""); err != nil {
 				return err
 			}
 		}

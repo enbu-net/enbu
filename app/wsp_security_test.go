@@ -48,7 +48,7 @@ func TestJoinApproveAndShareSecrets(t *testing.T) {
 	if err != nil || len(reqs) != 1 || reqs[0].DeviceID != res.DeviceID || reqs[0].Fingerprint != res.Fingerprint {
 		t.Fatalf("requests: %+v %v", reqs, err)
 	}
-	if err := alice.ApproveMember(bg, reqs[0].DeviceID); err != nil {
+	if err := alice.ApproveMember(bg, reqs[0].DeviceID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if reqs, _ = alice.ListJoinRequests(bg); len(reqs) != 0 {
@@ -240,7 +240,7 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 	if _, err := bob.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.ApproveMember(bg, string(bobsID)); err != nil {
+	if err := alice.ApproveMember(bg, string(bobsID), ""); err != nil {
 		t.Fatal(err)
 	}
 	got, err = alice.ListSecrets(bg, "default")
@@ -324,7 +324,7 @@ func TestControlRollbackDetected(t *testing.T) {
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	res := requestJoin(t, bob)
-	if err := alice.ApproveMember(bg, res.DeviceID); err != nil {
+	if err := alice.ApproveMember(bg, res.DeviceID, ""); err != nil {
 		t.Fatal(err)
 	}
 	cur, err := alice.openControl(bg)

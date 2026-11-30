@@ -91,8 +91,8 @@ export function MembersTab({
             setError(toDisplayError(err));
           }
         }}
-        onApprove={async (deviceID) => {
-          await backend.ApproveMember(deviceID);
+        onApprove={async (deviceID, name) => {
+          await backend.ApproveMember(deviceID, name);
           await refresh();
         }}
         onRemove={async (deviceID) => {

@@ -105,7 +105,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 			_, e := a.DeleteEnvironment(ctx, "temporary", true)
 			return e
 		case "approve":
-			return a.ApproveMember(ctx, w.Devices[1].ID)
+			return a.ApproveMember(ctx, w.Devices[1].ID, "")
 		case "remove":
 			return a.RemoveMember(ctx, w.Devices[1].ID)
 		case "admin":
@@ -234,7 +234,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 		if _, e := w.Devices[1].App.InitializeRepository(ctx, app.InitOptions{}); e != nil {
 			return nil, e
 		}
-		if e := a.ApproveMember(ctx, w.Devices[1].ID); e != nil {
+		if e := a.ApproveMember(ctx, w.Devices[1].ID, ""); e != nil {
 			return nil, e
 		}
 	}

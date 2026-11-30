@@ -71,7 +71,7 @@ func (w *World) RequestFlood(ctx context.Context) error {
 		run  func() error
 	}{
 		{"list", func() error { _, err := admin.ListJoinRequests(ctx); return err }},
-		{"approve", func() error { return admin.ApproveMember(ctx, w.Devices[target].ID) }},
+		{"approve", func() error { return admin.ApproveMember(ctx, w.Devices[target].ID, "") }},
 		{"rejoin", func() error { _, err := w.Devices[target].App.InitializeRepository(ctx, app.InitOptions{}); return err }},
 	} {
 		err := op.run()
@@ -124,7 +124,7 @@ func (w *World) RequestFlood(ctx context.Context) error {
 	for i := range w.Devices {
 		w.Restart(i)
 	}
-	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[target].ID); err != nil {
+	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[target].ID, ""); err != nil {
 		return err
 	}
 	if err := w.Check(ctx, "default"); err != nil {
@@ -159,7 +159,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	firstBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, current.Recipient, w.Devices[target].App.Runtime.Clock.Now(), signer)
+	firstBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", current.Recipient, w.Devices[target].App.Runtime.Clock.Now(), signer)
 	if err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 			return err
 		}
 		_ = id.Close()
-		blob, err := wsp.NewJoinRequest(cfg.WorkspaceID, info.Recipient, w.Devices[target].App.Runtime.Clock.Now(), spamSigner)
+		blob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", info.Recipient, w.Devices[target].App.Runtime.Clock.Now(), spamSigner)
 		if err != nil {
 			return err
 		}
@@ -200,7 +200,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 		return err
 	}
 	_ = alternate.Close()
-	secondBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, info.Recipient, w.Devices[target].App.Runtime.Clock.Now(), signer)
+	secondBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", info.Recipient, w.Devices[target].App.Runtime.Clock.Now(), signer)
 	if err != nil {
 		return err
 	}
@@ -232,7 +232,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 			return fmt.Errorf("conflicting request fixture was not hidden")
 		}
 	}
-	if err := requireCode(admin.ApproveMember(ctx, w.Devices[target].ID), apperr.CodeInvalidArgument); err != nil {
+	if err := requireCode(admin.ApproveMember(ctx, w.Devices[target].ID, ""), apperr.CodeInvalidArgument); err != nil {
 		return fmt.Errorf("approval ignored undisplayed conflict: %w", err)
 	}
 	after, err := admin.ListMembers(ctx)
@@ -256,7 +256,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := admin.ApproveMember(ctx, w.Devices[target].ID); err != nil {
+	if err := admin.ApproveMember(ctx, w.Devices[target].ID, ""); err != nil {
 		return err
 	}
 	for i := range w.Devices {

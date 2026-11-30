@@ -187,7 +187,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 		return err
 	}
 	defer func() { _ = requestSigner.Close() }()
-	request, err := wsp.NewJoinRequest(cfg.WorkspaceID, id.Identity.Recipient().String(), a.Runtime.Clock.Now(), requestSigner)
+	request, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", id.Identity.Recipient().String(), a.Runtime.Clock.Now(), requestSigner)
 	if err != nil {
 		return err
 	}
