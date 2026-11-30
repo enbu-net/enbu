@@ -110,6 +110,7 @@ let mockMembers: MemberInfo[] = [
     recipient: "age1pq1demo-self",
     algorithm: "p256",
     admin: true,
+    roles: [{ role: "admin" }, { role: "member" }],
     self: true,
   },
   {
@@ -119,6 +120,7 @@ let mockMembers: MemberInfo[] = [
     recipient: "age1pq1demo-peer",
     algorithm: "ed25519",
     admin: false,
+    roles: [{ role: "member" }],
     self: false,
   },
 ];
@@ -503,6 +505,7 @@ export const mockBackend: Backend = {
         recipient: request.recipient,
         algorithm: request.algorithm,
         admin: false,
+        roles: [{ role: "member" }],
         self: false,
       },
     ];
@@ -516,7 +519,14 @@ export const mockBackend: Backend = {
     if (!mockMembers.some((m) => m.device_id === deviceID))
       throw createAppError("invalid_argument");
     mockMembers = mockMembers.map((m) =>
-      m.device_id === deviceID ? Object.assign({}, m, { admin }) : m,
+      m.device_id === deviceID
+        ? Object.assign({}, m, {
+            admin,
+            roles: admin
+              ? [{ role: "admin" }, ...m.roles.filter((r) => r.role !== "admin")]
+              : m.roles.filter((r) => r.role !== "admin"),
+          })
+        : m,
     );
   },
   async GetIdentity(): Promise<PublicInfo> {

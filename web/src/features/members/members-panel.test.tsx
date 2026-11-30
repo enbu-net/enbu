@@ -13,6 +13,7 @@ const sampleMember = {
   recipient: "age1pq1test",
   algorithm: "p256",
   admin: false,
+  roles: [],
   self: false,
 };
 

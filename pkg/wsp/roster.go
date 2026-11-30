@@ -431,3 +431,20 @@ func (c Control) Decides() bool {
 	_, err := decideControl(c)
 	return err == nil
 }
+
+// SetLabels makes labels the labels of resource, which c must list.
+func (c *Control) SetLabels(resource string, labels []string) {
+	labels = slices.Clone(labels)
+	slices.Sort(labels)
+	labels = slices.Compact(labels)
+	if len(labels) == 0 {
+		labels = nil
+	}
+	envs := cloneEnvs(c.Envs)
+	for i := range envs {
+		if envs[i].Resource == resource {
+			envs[i].Labels = labels
+		}
+	}
+	c.Envs = envs
+}

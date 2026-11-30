@@ -21,7 +21,10 @@ type MemberInfo struct {
 	Recipient string `json:"recipient"`
 	Algorithm string `json:"algorithm"`
 	Admin     bool   `json:"admin"`
-	Self      bool   `json:"self"`
+	// Roles are the roles the member holds; Env is the resource of an
+	// environment-scoped role.
+	Roles []RoleBinding `json:"roles"`
+	Self  bool          `json:"self"`
 }
 
 func (a *App) selfDevice(workspace string) signing.DeviceID {
@@ -44,8 +47,14 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 	}
 	self := a.selfDevice(s.workspace)
 	for _, p := range s.head.Principals {
+		roles := []RoleBinding{}
+		for _, b := range s.head.Bindings {
+			if b.Device == p.ID {
+				roles = append(roles, RoleBinding{Role: b.Role, Env: b.Env})
+			}
+		}
 		members = append(members, MemberInfo{DeviceID: string(p.ID), Fingerprint: p.ID.Fingerprint(), Name: p.Name, Recipient: p.Recipient,
-			Algorithm: string(p.Signing.Alg), Admin: s.head.HasRole(p.ID, adminRole), Self: p.ID == self})
+			Algorithm: string(p.Signing.Alg), Admin: s.head.HasRole(p.ID, adminRole), Roles: roles, Self: p.ID == self})
 	}
 	return members, nil
 }

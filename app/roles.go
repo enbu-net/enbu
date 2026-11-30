@@ -1,0 +1,241 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"slices"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/policy"
+	"github.com/enbu-net/enbu/pkg/signing"
+	"github.com/enbu-net/enbu/pkg/wsp"
+)
+
+// restrictedLabel is the label the default policy reads: a restricted
+// environment belongs only to its viewers and editors.
+const restrictedLabel = "restricted"
+
+// editorRole is the role of the default policy that reads and changes one
+// environment.
+const editorRole = "editor"
+
+// RoleInfo is a role the workspace policy declares.
+type RoleInfo struct {
+	Name string `json:"name"`
+	// Scope is "workspace" or "env": whether the role is given for the whole
+	// workspace or for one environment.
+	Scope       string            `json:"scope"`
+	Title       map[string]string `json:"title"`
+	Description map[string]string `json:"description"`
+}
+
+// RoleBinding is a role a member holds, for one environment when Env names
+// it.
+type RoleBinding struct {
+	Role string `json:"role"`
+	Env  string `json:"env,omitempty"`
+}
+
+// ListRoles returns the roles the workspace policy declares.
+func (a *App) ListRoles(ctx context.Context) (roles []RoleInfo, err error) {
+	defer apperr.NormalizeInto(&err)
+	s, err := a.openControl(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d, err := s.head.Decision()
+	if err != nil {
+		return nil, wspError(err)
+	}
+	for _, r := range d.Roles {
+		roles = append(roles, RoleInfo{Name: r.Name, Scope: string(r.Scope), Title: r.Title, Description: r.Description})
+	}
+	return roles, nil
+}
+
+// SetRole gives a member role, for the environment env when the policy scopes
+// the role to one, or with on false takes it away. The policy decides who may.
+func (a *App) SetRole(ctx context.Context, deviceID, role, env string, on bool) (err error) {
+	defer apperr.NormalizeInto(&err)
+	if !policy.ValidRoleName(role) {
+		return apperr.New(apperr.CodeInvalidArgument, "invalid role name", nil)
+	}
+	resource := ""
+	if env != "" {
+		if resource, err = a.environmentResource(ctx, env); err != nil {
+			return err
+		}
+	}
+	action := policy.RoleUnassign
+	if on {
+		action = policy.RoleAssign
+	}
+	device := signing.DeviceID(deviceID)
+	return a.changeMembers(ctx, false, nil, action, policy.Target{Role: role, Env: resource}, func(s *session, c *wsp.Control) error {
+		if _, member := c.Principal(device); !member {
+			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
+		}
+		if resource != "" {
+			*c = c.WithEnv(resource)
+		}
+		c.SetBinding(wsp.Binding{Device: device, Role: role, Env: resource}, on)
+		return requireAdmin(c)
+	})
+}
+
+// RestrictEnvironment labels env restricted, so in the default policy only its
+// viewers and editors read it, or lifts the label. Restricting makes this
+// device the environment's editor, so it keeps reading it.
+func (a *App) RestrictEnvironment(ctx context.Context, env string, restricted bool) (err error) {
+	defer apperr.NormalizeInto(&err)
+	resource, err := a.environmentResource(ctx, env)
+	if err != nil {
+		return err
+	}
+	return a.changeMembers(ctx, false, nil, policy.EnvConfigure, policy.Target{Env: resource}, func(s *session, c *wsp.Control) error {
+		*c = c.WithEnv(resource)
+		e, _ := c.Env(resource)
+		labels := slices.DeleteFunc(slices.Clone(e.Labels), func(l string) bool { return l == restrictedLabel })
+		if restricted {
+			labels = append(labels, restrictedLabel)
+			c.SetBinding(wsp.Binding{Device: s.self(), Role: editorRole, Env: resource}, true)
+		}
+		c.SetLabels(resource, labels)
+		return requireAdmin(c)
+	})
+}
+
+// environmentResource resolves the name of a listed environment to its
+// resource.
+func (a *App) environmentResource(ctx context.Context, env string) (string, error) {
+	s, err := a.openCatalog(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer s.Close()
+	resolved, err := resolveEnvironment(s.cfg, env)
+	if err != nil {
+		return "", err
+	}
+	return s.resource(resolved.Name), nil
+}
+
+// environmentNames maps each resource the catalog lists to its name.
+func (s *session) environmentNames() map[string]string {
+	names := map[string]string{}
+	for _, e := range s.catalog {
+		if !e.deleted {
+			names[e.resource] = e.name
+		}
+	}
+	return names
+}
+
+// Policy returns the source of the workspace policy.
+func (a *App) Policy(ctx context.Context) (source []byte, err error) {
+	defer apperr.NormalizeInto(&err)
+	s, err := a.openControl(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.Clone(s.head.Policy), nil
+}
+
+// Access is one thing a device may do under a policy, as a person reads it.
+type Access struct {
+	DeviceID    string `json:"device_id"`
+	Fingerprint string `json:"fingerprint"`
+	Name        string `json:"name,omitempty"`
+	Action      string `json:"action"`
+	// Env names the environment the action applies to, or its resource when
+	// this device does not know its name.
+	Env    string `json:"env,omitempty"`
+	Device string `json:"device,omitempty"`
+	Role   string `json:"role,omitempty"`
+}
+
+// PolicyChange is what replacing the workspace policy would change.
+type PolicyChange struct {
+	Gained []Access `json:"gained"`
+	Lost   []Access `json:"lost"`
+}
+
+// CheckPolicy compiles source and reports who would gain or lose what if it
+// replaced the workspace policy, without changing anything.
+func (a *App) CheckPolicy(ctx context.Context, source []byte) (change *PolicyChange, err error) {
+	defer apperr.NormalizeInto(&err)
+	s, err := a.openCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	return s.policyChange(source)
+}
+
+// SetPolicy replaces the workspace policy with source and returns what that
+// changed. The current policy decides who may.
+func (a *App) SetPolicy(ctx context.Context, source []byte) (change *PolicyChange, err error) {
+	defer apperr.NormalizeInto(&err)
+	s, err := a.openCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	change, err = s.policyChange(source)
+	s.Close()
+	if err != nil {
+		return nil, err
+	}
+	err = a.changeMembers(ctx, false, nil, policy.PolicyChange, policy.Target{}, func(_ *session, c *wsp.Control) error {
+		c.Policy = bytes.Clone(source)
+		if !c.Decides() {
+			return apperr.New(apperr.CodeInvalidArgument, "the new policy must let someone change it", nil)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return change, nil
+}
+
+func (s *session) policyChange(source []byte) (*PolicyChange, error) {
+	if _, err := policy.Compile(context.Background(), source); err != nil {
+		return nil, apperr.New(apperr.CodeInvalidArgument, err.Error(), nil)
+	}
+	was, err := s.head.Decision()
+	if err != nil {
+		return nil, wspError(err)
+	}
+	next := s.head.Control
+	next.Policy = source
+	now, err := next.Decision()
+	if err != nil {
+		return nil, apperr.New(apperr.CodeInvalidArgument, err.Error(), nil)
+	}
+	names := s.environmentNames()
+	access := func(g policy.Grant) Access {
+		id := signing.DeviceID(g.Device)
+		p, _ := s.head.Principal(id)
+		env := g.Target.Env
+		if name, ok := names[env]; ok {
+			env = name
+		}
+		out := Access{DeviceID: g.Device, Fingerprint: id.Fingerprint(), Name: p.Name, Action: string(g.Action), Env: env, Role: g.Target.Role}
+		if g.Target.Device != "" {
+			out.Device = signing.DeviceID(g.Target.Device).Fingerprint()
+		}
+		return out
+	}
+	change := &PolicyChange{Gained: []Access{}, Lost: []Access{}}
+	for _, g := range now.Grants {
+		if !was.Allowed(g.Device, g.Action, g.Target) {
+			change.Gained = append(change.Gained, access(g))
+		}
+	}
+	for _, g := range was.Grants {
+		if !now.Allowed(g.Device, g.Action, g.Target) {
+			change.Lost = append(change.Lost, access(g))
+		}
+	}
+	return change, nil
+}

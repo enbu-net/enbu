@@ -15,6 +15,7 @@ export {
     MemberInfo,
     ProgressStep,
     RemovalReview,
+    RoleBinding,
     SecretChoice,
     SecretConflict,
     WrittenFile

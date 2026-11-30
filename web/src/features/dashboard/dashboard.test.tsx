@@ -239,6 +239,7 @@ describe("Dashboard", () => {
       recipient: "r",
       self: true,
       admin: true,
+      roles: [],
     };
     mocked.ListMembers.mockResolvedValue([admin]);
     mocked.ListJoinRequests.mockResolvedValue([
@@ -272,6 +273,7 @@ describe("Dashboard", () => {
         recipient: "r",
         self: true,
         admin: false,
+        roles: [],
       },
     ]);
     mocked.ListJoinRequests.mockResolvedValue([
@@ -320,6 +322,7 @@ describe("Dashboard", () => {
       recipient: "recipient",
       self: false,
       admin: false,
+      roles: [],
     };
     mocked.ListMembers.mockResolvedValue([
       { ...member, device_id: "admin", self: true, admin: true },
