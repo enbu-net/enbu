@@ -53,6 +53,28 @@ func TestCrissCrossMergesChangesOfOneHeadCleanly(t *testing.T) {
 	}
 }
 
+// The bases are merged by variable too. One base removed the only variable,
+// which leaves no .env, while the other added one: as files that is a removal
+// against a change, a conflict, but variable by variable it merges. One head
+// then set K0 again while the other kept the merge, so K0 is set.
+// Found by TestLinearizableSessions/devices-2/seed-1000.
+func TestCrissCrossMergesBasesByVariable(t *testing.T) {
+	alice := newAlice(t)
+	if err := alice.AddSecret(bg, "default", "K0", "a"); err != nil {
+		t.Fatal(err)
+	}
+	crissCross(t, alice,
+		map[string]string{},
+		map[string]string{"K0": "a", "K1": "b"},
+		map[string]string{"K0": "new", "K1": "b"},
+		map[string]string{"K1": "b"},
+	)
+	want := map[string]string{"K0": "new", "K1": "b"}
+	if got := listOK(t, alice); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
 // Bases that conflict among themselves cannot be merged into one. Each key then
 // has to agree against every base, which keeps both values of a key the heads
 // left different.

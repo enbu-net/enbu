@@ -340,6 +340,11 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	if len(contents) == 1 {
 		return contents[0], true, nil
 	}
+	// Merge the bases by variable, as the heads are: a line merge of two
+	// .env files that changed neighbouring variables would conflict.
+	for i := range contents {
+		contents[i] = explode(contents[i])
+	}
 	if len(contents) > merge.MaxFoldHeads {
 		return nil, false, nil
 	}
@@ -354,7 +359,10 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 		if err == nil && !ok {
 			err = errNoVirtualBase
 		}
-		return []map[string]string{base}, err
+		if err != nil {
+			return nil, err
+		}
+		return []map[string]string{explode(base)}, nil
 	}, nil, mergeFileContents)
 	if errors.Is(err, errNoVirtualBase) {
 		return nil, false, nil
@@ -362,6 +370,7 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	if err != nil {
 		return nil, false, err
 	}
+	merged, conflicts = implode(merged, conflicts, contents)
 	return merged, len(conflicts) == 0, nil
 }
 
