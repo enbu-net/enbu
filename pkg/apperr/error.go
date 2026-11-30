@@ -52,6 +52,15 @@ const (
 	CodeAuthBackendConflict Code = "auth_backend_conflict"
 	CodeKeyringLocked       Code = "keyring_locked"    // the OS keyring exists but is locked; the person must unlock it
 	CodeUpdateUnverified    Code = "update_unverified" // a downloaded update failed its signature or checksum and was not installed
+
+	// Command line mistakes. Their parameters are command names, flag names
+	// and usage lines enbu itself defines, never what was typed as a value,
+	// so a secret given in the wrong place does not reach a terminal log.
+	CodeUnknownCommand           Code = "unknown_command"
+	CodeUnknownCommandSuggestion Code = "unknown_command_suggestion"
+	CodeUsageInvalid             Code = "usage_invalid"
+	CodeFlagUnknown              Code = "flag_unknown"
+	CodeFlagInvalid              Code = "flag_invalid"
 )
 
 type Params map[string]string
@@ -184,7 +193,7 @@ func ExitCode(err error) int {
 		return exit.Code
 	}
 	switch CodeOf(err) {
-	case CodeInvalidArgument, CodeSecretNameInvalid, CodeOutputUnreadable:
+	case CodeInvalidArgument, CodeSecretNameInvalid, CodeOutputUnreadable, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid:
 		return 2
 	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied:
 		return 3
