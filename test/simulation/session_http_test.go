@@ -462,7 +462,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	if err := world.Check(ctx, "default"); err != nil {
 		t.Fatal(err)
 	}
-	if err := requireCode(writer.App.SetAdmin(ctx, writer.ID, true), apperr.CodeAccessDenied); err != nil {
+	if err := requireCode(writer.App.SetRole(ctx, writer.ID, "admin", "", true), apperr.CodeAccessDenied); err != nil {
 		t.Fatal(err)
 	}
 	if err := writer.App.SyncSecrets(ctx, "default"); err != nil {

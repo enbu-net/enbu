@@ -1,10 +1,25 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { act } from "react-dom/test-utils";
+import { backend } from "../../lib/backend";
 import { displayError } from "../../lib/app-error";
-import { container, openDialog, queryButton, root, setupDom, typeInto } from "../../test/dom";
+import {
+  container,
+  openDialog,
+  queryButton,
+  root,
+  settle,
+  setupDom,
+  typeInto,
+} from "../../test/dom";
 import { MemberAvatar, MemberRow, MembersPanel, PendingRow } from "./members-panel";
 
+vi.mock("../../lib/backend", async () => ({
+  backend: (await import("../../test/backend-mock")).createBackendMock(),
+}));
+
 setupDom();
+
+const mocked = vi.mocked(backend);
 
 const sampleMember = {
   device_id: "d".repeat(64),
@@ -12,7 +27,7 @@ const sampleMember = {
   name: "",
   recipient: "age1pq1test",
   algorithm: "p256",
-  admin: false,
+  manages_members: false,
   roles: [],
   self: false,
 };
@@ -54,7 +69,12 @@ describe("MemberRow", () => {
         <>
           <MemberRow member={sampleMember} onRemove={onRemove} />
           <MemberRow
-            member={{ ...sampleMember, fingerprint: "self-self", self: true, admin: true }}
+            member={{
+              ...sampleMember,
+              fingerprint: "self-self",
+              self: true,
+              manages_members: true,
+            }}
             onRemove={onRemove}
           />
         </>,
@@ -82,7 +102,7 @@ describe("accessibility: live regions", () => {
             onSync={() => {}}
             onApprove={async () => {}}
             onRemove={async () => {}}
-            onSetAdmin={async () => {}}
+            onRolesChanged={async () => {}}
             onErrorDismiss={() => {}}
           />
         </>,
@@ -108,7 +128,7 @@ describe("MembersPanel actions", () => {
             onSync={onSync}
             onApprove={async () => {}}
             onRemove={async () => {}}
-            onSetAdmin={async () => {}}
+            onRolesChanged={async () => {}}
             onErrorDismiss={onErrorDismiss}
           />
         </>,
@@ -136,14 +156,14 @@ describe("MembersPanel approval", () => {
       root.render(
         <>
           <MembersPanel
-            members={[{ ...sampleMember, self: true, admin: true }, sampleMember]}
+            members={[{ ...sampleMember, self: true, manages_members: true }, sampleMember]}
             requests={[request]}
             loading={false}
             error={null}
             onSync={() => {}}
             onApprove={async () => {}}
             onRemove={async () => {}}
-            onSetAdmin={async () => {}}
+            onRolesChanged={async () => {}}
             onErrorDismiss={() => {}}
             {...props}
           />
@@ -201,7 +221,7 @@ describe("MembersPanel approval", () => {
     const onApprove = vi.fn(async () => {});
     renderPanel({
       onApprove,
-      members: [{ ...sampleMember, self: true, admin: true, name: "Kota" }],
+      members: [{ ...sampleMember, self: true, manages_members: true, name: "Kota" }],
       requests: [{ ...request, name: "kota" }],
     });
     act(() => queryButton("Approve")?.click());
@@ -229,7 +249,7 @@ describe("MembersPanel approval", () => {
   it("offers an admin to invite, and nobody else", () => {
     renderPanel();
     expect(queryButton("Invite")).toBeTruthy();
-    renderPanel({ members: [{ ...sampleMember, self: true, admin: false }] });
+    renderPanel({ members: [{ ...sampleMember, self: true, manages_members: false }] });
     expect(queryButton("Invite")).toBeNull();
   });
 
@@ -311,14 +331,14 @@ describe("MembersPanel removal", () => {
       root.render(
         <>
           <MembersPanel
-            members={[{ ...sampleMember, self: true, admin: true }, sampleMember]}
+            members={[{ ...sampleMember, self: true, manages_members: true }, sampleMember]}
             requests={[]}
             loading={false}
             error={null}
             onSync={() => {}}
             onApprove={async () => {}}
             onRemove={async () => {}}
-            onSetAdmin={async () => {}}
+            onRolesChanged={async () => {}}
             onErrorDismiss={() => {}}
           />
         </>,
@@ -338,8 +358,8 @@ describe("MembersPanel removal", () => {
   });
 });
 
-describe("MembersPanel admin rights", () => {
-  const self = { ...sampleMember, device_id: "s".repeat(64), self: true, admin: true };
+describe("MembersPanel roles", () => {
+  const self = { ...sampleMember, device_id: "s".repeat(64), self: true, manages_members: true };
   const other = { ...sampleMember, fingerprint: "9999-8888-7777-6666-5555" };
 
   function renderPanel(props: Partial<Parameters<typeof MembersPanel>[0]> = {}) {
@@ -354,7 +374,7 @@ describe("MembersPanel admin rights", () => {
             onSync={() => {}}
             onApprove={async () => {}}
             onRemove={async () => {}}
-            onSetAdmin={async () => {}}
+            onRolesChanged={async () => {}}
             onErrorDismiss={() => {}}
             {...props}
           />
@@ -363,37 +383,63 @@ describe("MembersPanel admin rights", () => {
     });
   }
 
-  it("grants admin only after the fingerprint is confirmed", async () => {
-    const onSetAdmin = vi.fn(async () => {});
-    renderPanel({ onSetAdmin });
-    act(() => queryButton(`Make admin: ${other.fingerprint}`)?.click());
+  const roles = [
+    { name: "admin", scope: "workspace", title: { en: "Admin" }, description: {} },
+    { name: "member", scope: "workspace", title: { en: "Member" }, description: {} },
+    { name: "viewer", scope: "env", title: { en: "Viewer" }, description: {} },
+  ];
+
+  function roleBox(dialog: Element, title: string): HTMLInputElement | null {
+    const label = Array.from(dialog.querySelectorAll("label")).find((l) =>
+      l.textContent?.startsWith(title),
+    );
+    return label?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
+  }
+
+  it("gives a workspace role only after the fingerprint is confirmed", async () => {
+    mocked.ListRoles.mockResolvedValue(roles);
+    const onRolesChanged = vi.fn(async () => {});
+    renderPanel({ members: [self, { ...other, roles: [{ role: "member" }] }], onRolesChanged });
+    await act(async () => queryButton(`Roles: ${other.fingerprint}`)?.click());
+    await settle();
 
     const dialog = openDialog()!;
-    expect(dialog.querySelector('[data-testid="fingerprint"]')?.textContent).toBe(
+    expect(dialog.querySelector('[data-testid="roles-fingerprint"]')?.textContent).toBe(
       other.fingerprint,
     );
-    await act(async () =>
-      dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(),
-    );
-    await act(async () => {
-      Array.from(dialog.querySelectorAll("button"))
-        .find((b) => b.textContent?.trim() === "Make admin")
-        ?.click();
-      await Promise.resolve();
+    // Environment roles are given on the environment, not here.
+    expect(roleBox(dialog, "Viewer")).toBeNull();
+    expect(roleBox(dialog, "Member")?.checked).toBe(true);
+    expect(roleBox(dialog, "Admin")?.disabled).toBe(true);
+
+    const confirm = Array.from(dialog.querySelectorAll("label"))
+      .find((l) => l.textContent?.includes("fingerprint"))
+      ?.querySelector<HTMLInputElement>("input");
+    await act(async () => confirm?.click());
+    expect(roleBox(dialog, "Admin")?.disabled).toBe(false);
+    await act(async () => roleBox(dialog, "Admin")?.click());
+    await settle();
+
+    expect(mocked.SetRole).toHaveBeenCalledWith(other.device_id, "admin", "", true);
+    expect(onRolesChanged).toHaveBeenCalled();
+  });
+
+  it("takes a role away without asking for the fingerprint", async () => {
+    mocked.ListRoles.mockResolvedValue(roles);
+    renderPanel({
+      members: [self, { ...other, manages_members: true, roles: [{ role: "admin" }] }],
     });
-    expect(onSetAdmin).toHaveBeenCalledWith(other.device_id, true);
+    await act(async () => queryButton(`Roles: ${other.fingerprint}`)?.click());
+    await settle();
+    const dialog = openDialog()!;
+    await act(async () => roleBox(dialog, "Admin")?.click());
+    await settle();
+    expect(mocked.SetRole).toHaveBeenCalledWith(other.device_id, "admin", "", false);
   });
 
-  it("revokes admin directly", async () => {
-    const onSetAdmin = vi.fn(async () => {});
-    renderPanel({ members: [self, { ...other, admin: true }], onSetAdmin });
-    await act(async () => queryButton(`Revoke admin: ${other.fingerprint}`)?.click());
-    expect(onSetAdmin).toHaveBeenCalledWith(other.device_id, false);
-  });
-
-  it("offers no admin changes to a member that is not an admin", () => {
-    renderPanel({ members: [{ ...self, admin: false }, other] });
-    expect(queryButton(`Make admin: ${other.fingerprint}`)).toBeNull();
+  it("offers no role changes to a device that cannot manage members", () => {
+    renderPanel({ members: [{ ...self, manages_members: false }, other] });
+    expect(queryButton(`Roles: ${other.fingerprint}`)).toBeNull();
   });
 
   it("tells a member that an admin opening enbu joins a member fork", () => {

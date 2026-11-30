@@ -19,7 +19,7 @@ import (
 func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	if err := alice.SetAdmin(bg, mustMember(t, alice, bob).DeviceID, true); err != nil {
+	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	eve := approved(t, alice) // a plain member
@@ -81,7 +81,7 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 	// carol and dave were each approved on one side; the merge keeps both.
 	admins := map[string]bool{}
 	for _, m := range members {
-		admins[m.DeviceID] = m.Admin
+		admins[m.DeviceID] = m.ManagesMembers
 	}
 	want := map[string]bool{
 		mustMember(t, alice, alice).DeviceID: true,
@@ -105,7 +105,7 @@ func TestControlForkStopsAnAdminDemotedOnOneSide(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
-	if err := alice.SetAdmin(bg, bobID, true); err != nil {
+	if err := alice.SetRole(bg, bobID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	dave := newDevice(t, alice)
@@ -153,7 +153,7 @@ func TestControlForkStopsAnAdminDemotedOnOneSide(t *testing.T) {
 		t.Fatalf("members after joining = %+v", members)
 	}
 	for _, m := range members {
-		if m.DeviceID == bobID && m.Admin {
+		if m.DeviceID == bobID && m.ManagesMembers {
 			t.Fatal("the join kept an admin right one side revoked")
 		}
 	}
@@ -166,7 +166,7 @@ func forkDroppingDave(t *testing.T) (alice, dave *App) {
 	t.Helper()
 	alice = newAlice(t)
 	bob := approved(t, alice)
-	if err := alice.SetAdmin(bg, mustMember(t, alice, bob).DeviceID, true); err != nil {
+	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	dave = approved(t, alice)

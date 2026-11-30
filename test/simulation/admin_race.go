@@ -19,7 +19,7 @@ func (w *World) AdminRace(ctx context.Context, kind string) error {
 		return err
 	}
 	w.Model["default"]["ACKNOWLEDGED"] = "kept"
-	if err := a.SetAdmin(ctx, w.Devices[1].ID, true); err != nil {
+	if err := a.SetRole(ctx, w.Devices[1].ID, "admin", "", true); err != nil {
 		return err
 	}
 	if err := w.Check(ctx, "default"); err != nil {
@@ -30,7 +30,7 @@ func (w *World) AdminRace(ctx context.Context, kind string) error {
 		expected[d.ID] = i < 2
 	}
 	if kind == "promote-versus-demote" {
-		if err := a.SetAdmin(ctx, w.Devices[2].ID, true); err != nil {
+		if err := a.SetRole(ctx, w.Devices[2].ID, "admin", "", true); err != nil {
 			return err
 		}
 	}
@@ -65,8 +65,8 @@ func (w *World) AdminRace(ctx context.Context, kind string) error {
 		right = func(int) error { return b.RemoveMember(ctx, w.Devices[2].ID) }
 		delete(expected, w.Devices[2].ID)
 	case "promote-versus-demote":
-		left = func(int) error { return a.SetAdmin(ctx, w.Devices[2].ID, false) }
-		right = func(int) error { return b.SetAdmin(ctx, w.Devices[2].ID, true) }
+		left = func(int) error { return a.SetRole(ctx, w.Devices[2].ID, "admin", "", false) }
+		right = func(int) error { return b.SetRole(ctx, w.Devices[2].ID, "admin", "", true) }
 	case "remove-two":
 		left = func(int) error { return a.RemoveMember(ctx, w.Devices[2].ID) }
 		right = func(int) error { return b.RemoveMember(ctx, w.Devices[3].ID) }
@@ -74,20 +74,20 @@ func (w *World) AdminRace(ctx context.Context, kind string) error {
 		delete(expected, w.Devices[3].ID)
 	case "remove-versus-promote":
 		left = func(int) error { return a.RemoveMember(ctx, w.Devices[2].ID) }
-		right = func(int) error { return b.SetAdmin(ctx, w.Devices[2].ID, true) }
+		right = func(int) error { return b.SetRole(ctx, w.Devices[2].ID, "admin", "", true) }
 		delete(expected, w.Devices[2].ID)
 	case "promote-two":
-		left = func(int) error { return a.SetAdmin(ctx, w.Devices[2].ID, true) }
-		right = func(int) error { return b.SetAdmin(ctx, w.Devices[3].ID, true) }
+		left = func(int) error { return a.SetRole(ctx, w.Devices[2].ID, "admin", "", true) }
+		right = func(int) error { return b.SetRole(ctx, w.Devices[3].ID, "admin", "", true) }
 		expected[w.Devices[2].ID] = true
 		expected[w.Devices[3].ID] = true
 	case "demote-admin":
-		left = func(int) error { return a.SetAdmin(ctx, w.Devices[1].ID, false) }
-		right = func(int) error { return b.SetAdmin(ctx, w.Devices[2].ID, true) }
+		left = func(int) error { return a.SetRole(ctx, w.Devices[1].ID, "admin", "", false) }
+		right = func(int) error { return b.SetRole(ctx, w.Devices[2].ID, "admin", "", true) }
 		expected[w.Devices[1].ID] = false
 	case "remove-admin":
 		left = func(int) error { return a.RemoveMember(ctx, w.Devices[1].ID) }
-		right = func(int) error { return b.SetAdmin(ctx, w.Devices[2].ID, true) }
+		right = func(int) error { return b.SetRole(ctx, w.Devices[2].ID, "admin", "", true) }
 		delete(expected, w.Devices[1].ID)
 	default:
 		return fmt.Errorf("unknown admin race %s", kind)
@@ -139,7 +139,7 @@ func (w *World) AdminRace(ctx context.Context, kind string) error {
 	}
 	actual := map[string]bool{}
 	for _, m := range members {
-		actual[m.DeviceID] = m.Admin
+		actual[m.DeviceID] = m.ManagesMembers
 	}
 	if err := w.Tape.Observe("admin-race", []any{kind, expected}, actual); err != nil {
 		return err

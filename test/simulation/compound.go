@@ -37,7 +37,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 		return err
 	}
 	w.Model["default"] = map[string]string{"K": "original", "UNRELATED": "kept"}
-	if err := a.SetAdmin(ctx, w.Devices[1].ID, true); err != nil {
+	if err := a.SetRole(ctx, w.Devices[1].ID, "admin", "", true); err != nil {
 		return err
 	}
 	if err := w.Check(ctx, "default"); err != nil {
@@ -74,11 +74,11 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 		if c.Control == "remove-writer" {
 			return a.RemoveMember(ctx, w.Devices[2].ID)
 		}
-		return a.SetAdmin(ctx, w.Devices[1].ID, false)
+		return a.SetRole(ctx, w.Devices[1].ID, "admin", "", false)
 	}
 	results, err = w.runBatch(ctx, "publish", []func(int) error{
 		left,
-		func(int) error { return b.SetAdmin(ctx, w.Devices[3].ID, true) },
+		func(int) error { return b.SetRole(ctx, w.Devices[3].ID, "admin", "", true) },
 	})
 	if err != nil {
 		return err
@@ -143,7 +143,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 	}
 	actual, expected := map[string]bool{}, map[string]bool{}
 	for _, member := range members {
-		actual[member.DeviceID] = member.Admin
+		actual[member.DeviceID] = member.ManagesMembers
 	}
 	for i, d := range w.Devices {
 		if i == 2 && c.Control == "remove-writer" {

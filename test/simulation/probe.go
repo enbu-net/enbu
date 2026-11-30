@@ -110,7 +110,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 		case "remove":
 			return a.RemoveMember(ctx, w.Devices[1].ID)
 		case "admin":
-			return a.SetAdmin(ctx, w.Devices[1].ID, true)
+			return a.SetRole(ctx, w.Devices[1].ID, "admin", "", true)
 		default:
 			return fmt.Errorf("unknown probe %s", p.Operation)
 		}
@@ -196,7 +196,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 		present, admin := false, false
 		for _, m := range members {
 			if m.DeviceID == w.Devices[1].ID {
-				present, admin = true, m.Admin
+				present, admin = true, m.ManagesMembers
 			}
 		}
 		switch p.Operation {

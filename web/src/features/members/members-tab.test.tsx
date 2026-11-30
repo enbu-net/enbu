@@ -19,7 +19,7 @@ const member = (fingerprint: string): MemberInfo => ({
   name: "",
   recipient: "age1pq1test",
   algorithm: "p256",
-  admin: false,
+  manages_members: false,
   roles: [],
   self: false,
 });

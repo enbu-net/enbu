@@ -20,7 +20,7 @@ function member(device_id: string, roles: { role: string; env?: string }[], self
     algorithm: "p256",
     recipient: "r",
     self,
-    admin: false,
+    manages_members: false,
     roles,
   };
 }

@@ -335,14 +335,6 @@ export function SelectRepository(path: string): $CancellablePromise<$models.Repo
 }
 
 /**
- * SetAdmin grants or revokes the right to manage members. Granting it is as
- * sensitive as approving a device, so the frontend confirms the fingerprint.
- */
-export function SetAdmin(deviceID: string, admin: boolean): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SetAdmin", deviceID, admin);
-}
-
-/**
  * SetRole gives a member a role, for one environment when env names it, or
  * takes it away. The workspace policy decides who may.
  */

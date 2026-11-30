@@ -169,7 +169,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	case "remove":
 		err = a.RemoveMember(ctx, w.Devices[2].ID)
 	case "admin":
-		err = a.SetAdmin(ctx, w.Devices[2].ID, true)
+		err = a.SetRole(ctx, w.Devices[2].ID, "admin", "", true)
 	default:
 		return fmt.Errorf("unknown state operation %s", c.Operation)
 	}
@@ -214,7 +214,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 		case "members":
 			listed := map[string]bool{}
 			for _, m := range out.([]app.MemberInfo) {
-				listed[m.DeviceID] = m.Admin
+				listed[m.DeviceID] = m.ManagesMembers
 			}
 			if !reflect.DeepEqual(listed, membership) {
 				return fmt.Errorf("listed membership differs from model")
@@ -241,7 +241,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	}
 	gotMembership := map[string]bool{}
 	for _, m := range members {
-		gotMembership[m.DeviceID] = m.Admin
+		gotMembership[m.DeviceID] = m.ManagesMembers
 	}
 	if !reflect.DeepEqual(gotMembership, membership) {
 		return fmt.Errorf("membership differs: got %v want %v", gotMembership, membership)

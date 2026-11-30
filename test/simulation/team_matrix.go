@@ -47,7 +47,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 			return err
 		}
 	case "demote-writer":
-		if err := a.SetAdmin(ctx, w.Devices[1].ID, true); err != nil {
+		if err := a.SetRole(ctx, w.Devices[1].ID, "admin", "", true); err != nil {
 			return err
 		}
 	}
@@ -60,9 +60,9 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 		case "remove-writer":
 			return a.RemoveMember(ctx, w.Devices[1].ID)
 		case "promote-other":
-			return a.SetAdmin(ctx, w.Devices[2].ID, true)
+			return a.SetRole(ctx, w.Devices[2].ID, "admin", "", true)
 		case "demote-writer":
-			return a.SetAdmin(ctx, w.Devices[1].ID, false)
+			return a.SetRole(ctx, w.Devices[1].ID, "admin", "", false)
 		default:
 			return fmt.Errorf("unknown team control %s", c.Control)
 		}
@@ -213,7 +213,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 	}
 	actual := map[string]bool{}
 	for _, member := range members {
-		actual[member.DeviceID] = member.Admin
+		actual[member.DeviceID] = member.ManagesMembers
 	}
 	expected := map[string]bool{}
 	for i, d := range w.Devices {

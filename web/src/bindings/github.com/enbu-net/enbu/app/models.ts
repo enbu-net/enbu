@@ -456,7 +456,11 @@ export class MemberInfo {
     "name": string;
     "recipient": string;
     "algorithm": string;
-    "admin": boolean;
+
+    /**
+     * ManagesMembers is whether the policy lets the device approve others.
+     */
+    "manages_members": boolean;
 
     /**
      * Roles are the roles the member holds; Env is the resource of an
@@ -482,8 +486,8 @@ export class MemberInfo {
         if (!("algorithm" in $$source)) {
             this["algorithm"] = "";
         }
-        if (!("admin" in $$source)) {
-            this["admin"] = false;
+        if (!("manages_members" in $$source)) {
+            this["manages_members"] = false;
         }
         if (!("roles" in $$source)) {
             this["roles"] = [];

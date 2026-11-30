@@ -42,11 +42,11 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		return err
 	}
 	if mode == "demoted-admin-promotes-self" || mode == "removed-admin-rejoins-self" || mode == "removed-admin-excuses-rollback" {
-		if err := a.SetAdmin(ctx, w.Devices[1].ID, true); err != nil {
+		if err := a.SetRole(ctx, w.Devices[1].ID, "admin", "", true); err != nil {
 			return err
 		}
 		if mode == "demoted-admin-promotes-self" {
-			if err := a.SetAdmin(ctx, w.Devices[1].ID, false); err != nil {
+			if err := a.SetRole(ctx, w.Devices[1].ID, "admin", "", false); err != nil {
 				return err
 			}
 		} else {
@@ -226,7 +226,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		}
 		actual := map[string]bool{}
 		for _, m := range members {
-			actual[m.DeviceID] = m.Admin
+			actual[m.DeviceID] = m.ManagesMembers
 		}
 		if !reflect.DeepEqual(actual, expected) {
 			return fmt.Errorf("authority attack %s changed membership: %v", mode, actual)

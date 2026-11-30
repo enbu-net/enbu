@@ -91,24 +91,24 @@ func TestRestoreHistoryRejectsAStaleCheckoutOfTheSameWorkspace(t *testing.T) {
 	}
 }
 
-func TestSetAdminGrantsAndRevokes(t *testing.T) {
+func TestSetRoleGrantsAndRevokesAdmin(t *testing.T) {
 	f := newMembersFixture(t)
 	if err := f.alice.ApproveMember(f.bobDevice, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.alice.SetAdmin(f.bobDevice, true); err != nil {
+	if err := f.alice.SetRole(f.bobDevice, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if !isAdmin(t, f.alice, f.bobDevice) {
 		t.Fatal("bob is not an admin after the grant")
 	}
-	if err := f.bob.SetAdmin(f.bobDevice, false); err != nil {
+	if err := f.bob.SetRole(f.bobDevice, "admin", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if isAdmin(t, f.alice, f.bobDevice) {
 		t.Fatal("bob is still an admin after the revoke")
 	}
-	if err := f.bob.SetAdmin(f.bobDevice, true); !apperr.Is(err, apperr.CodeAccessDenied) {
+	if err := f.bob.SetRole(f.bobDevice, "admin", "", true); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a member made itself an admin: %v", err)
 	}
 }
@@ -121,7 +121,7 @@ func isAdmin(t *testing.T, s *Service, device string) bool {
 	}
 	for _, m := range members {
 		if m.DeviceID == device {
-			return m.Admin
+			return m.ManagesMembers
 		}
 	}
 	t.Fatalf("%s is not a member", device)

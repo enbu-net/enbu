@@ -110,7 +110,7 @@ let mockMembers: MemberInfo[] = [
     name: "you@laptop",
     recipient: "age1pq1demo-self",
     algorithm: "p256",
-    admin: true,
+    manages_members: true,
     roles: [{ role: "admin" }, { role: "member" }],
     self: true,
   },
@@ -120,7 +120,7 @@ let mockMembers: MemberInfo[] = [
     name: "sato@desktop",
     recipient: "age1pq1demo-peer",
     algorithm: "ed25519",
-    admin: false,
+    manages_members: false,
     roles: [{ role: "member" }],
     self: false,
   },
@@ -505,7 +505,7 @@ export const mockBackend: Backend = {
         name: name || request.name,
         recipient: request.recipient,
         algorithm: request.algorithm,
-        admin: false,
+        manages_members: false,
         roles: [{ role: "member" }],
         self: false,
       },
@@ -516,25 +516,21 @@ export const mockBackend: Backend = {
       throw createAppError("invalid_argument");
     mockMembers = mockMembers.filter((m) => m.device_id !== deviceID);
   },
-  async SetAdmin(deviceID: string, admin: boolean): Promise<void> {
-    if (!mockMembers.some((m) => m.device_id === deviceID))
-      throw createAppError("invalid_argument");
-    mockMembers = mockMembers.map((m) =>
-      m.device_id === deviceID
-        ? Object.assign({}, m, {
-            admin,
-            roles: admin
-              ? [{ role: "admin" }, ...m.roles.filter((r) => r.role !== "admin")]
-              : m.roles.filter((r) => r.role !== "admin"),
-          })
-        : m,
-    );
-  },
   async ListRoles(): Promise<RoleInfo[]> {
     return [
-      { name: "admin", scope: "workspace", title: { en: "Admin" }, description: {} },
+      {
+        name: "admin",
+        scope: "workspace",
+        title: { en: "Admin", ja: "管理者" },
+        description: { en: "Approves and removes devices, gives roles and changes the policy." },
+      },
       { name: "editor", scope: "env", title: { en: "Editor" }, description: {} },
-      { name: "member", scope: "workspace", title: { en: "Member" }, description: {} },
+      {
+        name: "member",
+        scope: "workspace",
+        title: { en: "Member", ja: "メンバー" },
+        description: {},
+      },
       { name: "viewer", scope: "env", title: { en: "Viewer" }, description: {} },
     ];
   },
@@ -548,7 +544,7 @@ export const mockBackend: Backend = {
       if (on) roles.push(resource ? { role, env: resource } : { role });
       return Object.assign({}, m, {
         roles,
-        admin: roles.some((r) => r.role === "admin" && !r.env),
+        manages_members: roles.some((r) => r.role === "admin" && !r.env),
       });
     });
   },

@@ -238,7 +238,7 @@ describe("Dashboard", () => {
       algorithm: "p256",
       recipient: "r",
       self: true,
-      admin: true,
+      manages_members: true,
       roles: [],
     };
     mocked.ListMembers.mockResolvedValue([admin]);
@@ -272,7 +272,7 @@ describe("Dashboard", () => {
         algorithm: "p256",
         recipient: "r",
         self: true,
-        admin: false,
+        manages_members: false,
         roles: [],
       },
     ]);
@@ -321,16 +321,16 @@ describe("Dashboard", () => {
       algorithm: "p256",
       recipient: "recipient",
       self: false,
-      admin: false,
+      manages_members: false,
       roles: [],
     };
     mocked.ListMembers.mockResolvedValue([
-      { ...member, device_id: "admin", self: true, admin: true },
+      { ...member, device_id: "admin", self: true, manages_members: true },
     ]);
     // The join request banner and the member list each ask once.
     for (let i = 0; i < 2; i++)
       mocked.ListMembers.mockResolvedValueOnce([
-        { ...member, device_id: "admin", self: true, admin: true },
+        { ...member, device_id: "admin", self: true, manages_members: true },
         member,
       ]);
     mocked.RemoveMember.mockRejectedValueOnce(

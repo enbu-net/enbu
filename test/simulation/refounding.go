@@ -112,7 +112,7 @@ func (w *World) Refounding(ctx context.Context) error {
 		return err
 	}
 	// Previous administrators retain ordinary data access, but no old authority.
-	if err := requireCode(w.Devices[0].App.SetAdmin(ctx, w.Devices[0].ID, true), apperr.CodeAccessDenied); err != nil {
+	if err := requireCode(w.Devices[0].App.SetRole(ctx, w.Devices[0].ID, "admin", "", true), apperr.CodeAccessDenied); err != nil {
 		return err
 	}
 	if err := w.Devices[0].App.AddSecret(ctx, "default", "AFTER_REFOUND", "new workspace"); err != nil {
@@ -130,7 +130,7 @@ func (w *World) Refounding(ctx context.Context) error {
 	}
 	// Subsequent generated workloads reserve device 0 as a continuing admin.
 	// Restore that role only through a new-root admin's explicit delegation.
-	if err := w.Devices[1].App.SetAdmin(ctx, w.Devices[0].ID, true); err != nil {
+	if err := w.Devices[1].App.SetRole(ctx, w.Devices[0].ID, "admin", "", true); err != nil {
 		return err
 	}
 	return w.Check(ctx, "default")

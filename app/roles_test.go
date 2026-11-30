@@ -27,7 +27,7 @@ func TestRolesComeFromThePolicy(t *testing.T) {
 		t.Fatalf("roles = %v", names)
 	}
 	self := mustMember(t, alice, alice)
-	if !self.Admin || !hasRole(self, "admin", "") || !hasRole(self, "member", "") {
+	if !self.ManagesMembers || !hasRole(self, "admin", "") || !hasRole(self, "member", "") {
 		t.Fatalf("founder roles = %+v", self.Roles)
 	}
 }
@@ -79,7 +79,7 @@ func TestAnAdminWhoCannotReadAnEnvironmentGivesNoRoleOnIt(t *testing.T) {
 	alice := newAlice(t)
 	carol := approved(t, alice)
 	carolID := mustMember(t, alice, carol).DeviceID
-	if err := alice.SetAdmin(bg, carolID, true); err != nil {
+	if err := alice.SetRole(bg, carolID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.RestrictEnvironment(bg, "default", true); err != nil {

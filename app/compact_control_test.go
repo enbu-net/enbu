@@ -20,7 +20,7 @@ import (
 func TestARemovedAdminCannotExcuseARollback(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	if err := alice.SetAdmin(bg, mustMember(t, alice, bob).DeviceID, true); err != nil {
+	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	editTimes(t, alice, 2)
@@ -90,7 +90,7 @@ func TestARemovedAdminCannotExcuseARollback(t *testing.T) {
 func TestRecordsOfARemovedAdminStayInForce(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	if err := alice.SetAdmin(bg, mustMember(t, alice, bob).DeviceID, true); err != nil {
+	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	carol := approved(t, alice)
@@ -188,7 +188,7 @@ func TestPurgeKeepsTheRecordsThatExcuseIt(t *testing.T) {
 func TestCompactionStopsWhenItsRecordsLeaveForce(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	if err := alice.SetAdmin(bg, mustMember(t, alice, bob).DeviceID, true); err != nil {
+	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	editTimes(t, alice, 3)

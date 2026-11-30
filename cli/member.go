@@ -14,7 +14,7 @@ import (
 func newMemberCommand(a *app.App) *cobra.Command {
 	cmd := &cobra.Command{Use: "member", Short: "Manage who is trusted in this workspace", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error { return renderHelp(cmd) }}
-	cmd.AddCommand(newMemberInviteCommand(a), newMemberListCommand(a), newMemberRequestsCommand(a), newMemberApproveCommand(a), newMemberRemoveCommand(a), newMemberAdminCommand(a), newMemberRoleCommand(a), newMemberRolesCommand(a))
+	cmd.AddCommand(newMemberInviteCommand(a), newMemberListCommand(a), newMemberRequestsCommand(a), newMemberApproveCommand(a), newMemberRemoveCommand(a), newMemberRoleCommand(a), newMemberRolesCommand(a))
 	return cmd
 }
 
@@ -239,45 +239,6 @@ func newMemberRemoveCommand(a *app.App) *cobra.Command {
 	return cmd
 }
 
-func newMemberAdminCommand(a *app.App) *cobra.Command {
-	var device string
-	var revoke, yes bool
-	cmd := &cobra.Command{Use: "admin", Short: "Grant or revoke the right to manage members", Args: appArgs(cobra.NoArgs),
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			members, err := a.ListMembers(cmd.Context())
-			if err != nil {
-				return err
-			}
-			target, err := choose(cmd, device, "Change which member?", memberCandidates(members, false), selfTarget(members)...)
-			if err != nil {
-				return err
-			}
-			if !revoke {
-				// An admin can approve and remove devices, so granting it is as
-				// sensitive as approving a device.
-				if err := confirmTarget(cmd, device != "", yes, "An admin can approve and remove devices.", target); err != nil {
-					return err
-				}
-			}
-			if err := a.SetAdmin(cmd.Context(), target.deviceID, !revoke); err != nil {
-				return err
-			}
-			if jsonEnabled(cmd) {
-				return writeJSON(cmd, map[string]any{"action": "admin", "device_id": target.deviceID, "admin": !revoke})
-			}
-			if revoke {
-				cmd.Printf("%s is no longer an admin\n", target.fingerprint)
-			} else {
-				cmd.Printf("%s is now an admin\n", target.fingerprint)
-			}
-			return nil
-		}}
-	cmd.Flags().StringVar(&device, "device", "", "Device id or fingerprint (skips the list)")
-	cmd.Flags().BoolVar(&revoke, "revoke", false, "Revoke instead of grant")
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip the confirmation")
-	return cmd
-}
-
 // joinDetail lists the non-empty parts of a picker entry's detail.
 func joinDetail(parts ...string) string {
 	kept := parts[:0:0]
@@ -320,7 +281,9 @@ func newMemberRoleCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			target, err := choose(cmd, device, "Change which member?", memberCandidates(members, true))
+			// The list leaves this device out; --device can still name it, to
+			// take a role on an environment, say.
+			target, err := choose(cmd, device, "Change which member?", memberCandidates(members, device != ""))
 			if err != nil {
 				return err
 			}

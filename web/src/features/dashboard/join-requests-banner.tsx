@@ -25,7 +25,7 @@ export function usePendingJoinRequests(repoPath: string, paused: boolean) {
         backend.ListMembers(),
         backend.ListJoinRequests(),
       ]);
-      next = members.some((member) => member.self && member.admin) ? requests.length : 0;
+      next = members.some((member) => member.self && member.manages_members) ? requests.length : 0;
     } catch {
       // The dashboard shows workspace errors itself; this is only a hint.
     }

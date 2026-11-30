@@ -65,12 +65,6 @@ func (s *Service) RemoveMember(deviceID string) error {
 	return s.withRepo(func() error { return s.app.RemoveMember(s.context(), deviceID) })
 }
 
-// SetAdmin grants or revokes the right to manage members. Granting it is as
-// sensitive as approving a device, so the frontend confirms the fingerprint.
-func (s *Service) SetAdmin(deviceID string, admin bool) error {
-	return s.withRepo(func() error { return s.app.SetAdmin(s.context(), deviceID, admin) })
-}
-
 // ChangeStorage migrates verified history before updating the shared configuration.
 func (s *Service) ChangeStorage(storageURL string) error {
 	return s.withRepo(func() error { return s.app.ChangeStorage(s.context(), storageURL) })
