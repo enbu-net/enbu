@@ -130,11 +130,11 @@ func (w *World) RequestFlood(ctx context.Context) error {
 	if err := w.Check(ctx, "default"); err != nil {
 		return err
 	}
-	if err := w.Devices[target].App.PullSecretsToFile(ctx, "default"); err != nil {
+	// The file here is not one enbu wrote: taking the team's state replaces it.
+	if _, err := w.Devices[target].App.PullSecretsToFileWith(ctx, "default", true); err != nil {
 		return err
 	}
 	expected := clone(w.Model["default"])
-	expected["LOCAL_ONLY"] = "personal"
 	return w.checkOutput("request-flood-recovery", path, expected)
 }
 

@@ -89,7 +89,8 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 			_, e := a.PullSecretsData(ctx, "default")
 			return e
 		case "pull-file":
-			_, err := a.PullSecretsToFileWith(ctx, "default", false)
+			// The file here is not one enbu wrote; replace takes the team's.
+			_, err := a.PullSecretsToFileWith(ctx, "default", true)
 			return err
 		case "history":
 			_, e := a.ListHistory(ctx, "default")
@@ -149,7 +150,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 	store.Arm(Fault{})
 	if p.Operation == "pull-file" {
 		if result == nil {
-			if err := w.checkOutput("successful-pull", filePath, map[string]string{"BASE": "latest", "LOCAL_ONLY": "mine"}); err != nil {
+			if err := w.checkOutput("successful-pull", filePath, map[string]string{"BASE": "latest"}); err != nil {
 				return nil, err
 			}
 		} else {
@@ -247,7 +248,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 		return nil, e
 	}
 	if p.Operation == "pull-file" {
-		if err := w.checkOutput("recovered-pull", filePath, map[string]string{"BASE": "latest", "LOCAL_ONLY": "mine"}); err != nil {
+		if err := w.checkOutput("recovered-pull", filePath, map[string]string{"BASE": "latest"}); err != nil {
 			return nil, err
 		}
 	}

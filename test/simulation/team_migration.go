@@ -33,10 +33,6 @@ func (w *World) TeamMigration(ctx context.Context) error {
 	if err := w.Check(ctx, "staging"); err != nil {
 		return err
 	}
-	output := filepath.Join(b.RepositoryDir, ".env.staging")
-	if err := os.WriteFile(output, []byte("LOCAL_ONLY=developer\n"), 0600); err != nil {
-		return err
-	}
 	if err := b.PullSecretsToFile(ctx, "staging"); err != nil {
 		return err
 	}
@@ -87,16 +83,16 @@ func (w *World) TeamMigration(ctx context.Context) error {
 			return err
 		}
 	}
-	// The developer moves their local file along with the renamed deployment.
-	productionOutput := filepath.Join(b.RepositoryDir, ".env.production")
-	if err := os.Rename(output, productionOutput); err != nil {
-		return err
-	}
-	output = productionOutput
+	// The renamed deployment's file follows its new name; the old one, which
+	// enbu wrote and nobody changed, goes.
+	output := filepath.Join(b.RepositoryDir, ".env.production")
 	if err := b.PullSecretsToFile(ctx, "production"); err != nil {
 		return err
 	}
-	if err := w.checkOutput("migration-file", output, map[string]string{"ENDPOINT": "released-service", "OFFLINE_WORK": "retained", "LOCAL_ONLY": "developer"}); err != nil {
+	if _, err := os.Stat(filepath.Join(b.RepositoryDir, ".env.staging")); !os.IsNotExist(err) {
+		return fmt.Errorf("the renamed environment's old file stayed: %v", err)
+	}
+	if err := w.checkOutput("migration-file", output, map[string]string{"ENDPOINT": "released-service", "OFFLINE_WORK": "retained"}); err != nil {
 		return err
 	}
 	cfg, err := config.LoadProjectFrom(b.RepositoryDir)

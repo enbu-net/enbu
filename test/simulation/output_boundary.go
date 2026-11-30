@@ -98,6 +98,8 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 			before = after // A fresh request must see the peer's complete update.
 		} else if pullErr != nil {
 			return pullErr
+		} else if blocked := written.Files.Blocked; !replace && (len(blocked) != 1 || blocked[0] != ".env") {
+			return fmt.Errorf("pull did not report the file it left alone: %+v", written.Files)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -117,15 +119,17 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 			}
 			values[key] = strings.Trim(value, "\"")
 		}
-		want := map[string]string{"BASE": before["BASE"], "TOKEN": before["TOKEN"]}
-		if !replace {
-			want["LOCAL_ONLY"] = "personal"
+		// A .env enbu did not write is left alone, and replaced only on
+		// request, with one snapshot.
+		want := map[string]string{"LOCAL_ONLY": "personal"}
+		if replace {
+			want = map[string]string{"BASE": before["BASE"], "TOKEN": before["TOKEN"]}
 		}
 		if !reflect.DeepEqual(values, want) {
-			return fmt.Errorf("export mixed snapshots or local variables: got=%v want=%v", values, want)
+			return fmt.Errorf("export mixed snapshots or replaced a file enbu did not write: got=%v want=%v", values, want)
 		}
 		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		if err != nil || !info.Mode().IsRegular() || replace && runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			return fmt.Errorf("pull left an unsafe output entry: %v %v", info, err)
 		}
 		got, err = os.ReadFile(target)
