@@ -44,9 +44,11 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 		s, err := a.openSession(ctx)
 		if err == nil {
 			var ok bool
-			if ok, err = s.canRead(t.resource); err == nil && !ok {
+			if ok, err = s.canRead(t.resource); err != nil || !ok {
 				s.Close()
-				continue
+				if err == nil {
+					continue
+				}
 			}
 		}
 		if err == nil {

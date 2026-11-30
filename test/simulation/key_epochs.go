@@ -167,7 +167,7 @@ func (w *World) checkMembers(ctx context.Context, removed map[int]bool) error {
 			if may, e := w.mayRead(ctx, i, env); e != nil {
 				return e
 			} else if !may {
-				if requireCode(err, apperr.CodeEnvironmentMissing) != nil && requireCode(err, apperr.CodeAccessDenied) != nil {
+				if len(got) != 0 || requireCode(err, apperr.CodeEnvironmentMissing) != nil && requireCode(err, apperr.CodeAccessDenied) != nil {
 					return &Violation{Kind: "check/denied/" + env, Detail: fmt.Errorf("device %d read what the policy denies: %v %v", i, got, err)}
 				}
 				continue

@@ -113,11 +113,25 @@ func (c Control) Principal(id signing.DeviceID) (Principal, bool) {
 }
 
 // SameMembers reports whether c and o list the same principals with the same
-// keys, names and roles under the same policy: whether who may do what is
-// unchanged. They may differ in their environments and compactions.
+// keys, names and roles, the same environment labels and the same policy:
+// whether who may do what is unchanged. They may differ in their compactions
+// and in which unlabeled environments they list, since the policy decides
+// about an unlisted environment as about an unlabeled one.
 func (c Control) SameMembers(o Control) bool {
 	c, o = c.canonical(), o.canonical()
-	return samePrincipals(c.Principals, o.Principals) && slices.Equal(c.Bindings, o.Bindings) && bytes.Equal(c.Policy, o.Policy)
+	return samePrincipals(c.Principals, o.Principals) && slices.Equal(c.Bindings, o.Bindings) && bytes.Equal(c.Policy, o.Policy) && sameLabels(c, o) && sameLabels(o, c)
+}
+
+// sameLabels reports whether every environment c lists has the labels o
+// gives it, none when o does not list it.
+func sameLabels(c, o Control) bool {
+	for _, e := range c.Envs {
+		other, _ := o.Env(e.Resource)
+		if !slices.Equal(e.Labels, other.Labels) {
+			return false
+		}
+	}
+	return true
 }
 
 // Recipients returns the age recipients of every principal. It is the only

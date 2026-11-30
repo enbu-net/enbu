@@ -211,3 +211,28 @@ func TestAViewerAdminRemovesTheHeadAuthor(t *testing.T) {
 		t.Fatalf("carol reads %v, %v", got, err)
 	}
 }
+
+// Revoking env.write from the author of a head the admin has not read yet
+// keeps that head: the admin accepts it before publishing the change, then
+// takes it over.
+func TestRevokingWriteKeepsTheAuthorsUnreadHead(t *testing.T) {
+	alice, bob, dev := restrictedDev(t)
+	bobID := mustMember(t, alice, bob).DeviceID
+	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(revisionsOf(t, alice, "dev"))
+	if err := alice.SetRole(bg, bobID, "editor", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	if after := len(revisionsOf(t, alice, "dev")); after != before+1 {
+		t.Fatalf("the head was not taken over: %d -> %d revisions", before, after)
+	}
+	if got, err := alice.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		t.Fatalf("alice reads %v, %v", got, err)
+	}
+	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
+}

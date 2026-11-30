@@ -162,7 +162,7 @@ func (w *World) Check(ctx context.Context, env string) error {
 			if te := w.Tape.Observe("operation", []any{"check-denied", []any{i, env}}, []any{got, ErrorCode(e)}); te != nil {
 				return te
 			}
-			if requireCode(e, apperr.CodeEnvironmentMissing) != nil && requireCode(e, apperr.CodeAccessDenied) != nil {
+			if len(got) != 0 || requireCode(e, apperr.CodeEnvironmentMissing) != nil && requireCode(e, apperr.CodeAccessDenied) != nil {
 				return &Violation{Kind: "check/denied/" + env, Detail: fmt.Errorf("device %d read what the policy denies: %v %v", i, got, e)}
 			}
 			continue

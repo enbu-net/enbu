@@ -41,6 +41,12 @@ func reachableKeys(ctx context.Context, store storage.Store, view *wsp.ControlVi
 	if err != nil {
 		return nil, err
 	}
+	return reachableKeysIn(ctx, store, bundles, id)
+}
+
+// reachableKeysIn is reachableKeys over bundles already listed, so a caller
+// that picks heads from the same listing checks exactly those.
+func reachableKeysIn(ctx context.Context, store storage.Store, bundles map[digest.Digest]*wsp.VerifiedKeys, id agecrypto.Identity) (map[digest.Digest][]byte, error) {
 	payloads := map[digest.Digest]*wsp.KeysPayload{}
 	keys := map[digest.Digest][]byte{}
 	// Sorted, so the storage requests replay in the same order.
@@ -94,7 +100,7 @@ func requireKeyHeadsClosed(ctx context.Context, store storage.Store, view *wsp.C
 	if len(heads) == 0 {
 		return fmt.Errorf("%s has no key", resource)
 	}
-	reached, err := reachableKeys(ctx, store, view, workspace, resource, id)
+	reached, err := reachableKeysIn(ctx, store, bundles, id)
 	if err != nil {
 		return err
 	}

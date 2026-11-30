@@ -195,6 +195,16 @@ func (a *App) changeMembers(ctx context.Context, finishable bool, removal *membe
 	}
 	if err == nil {
 		v, err = wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
+			// A change may take env.write from the author of a head this
+			// device has not accepted yet; once it is published, that head
+			// would no longer be trusted here and its content would be lost.
+			// Accept what the current Control authorizes first, as a removal
+			// does, so the head is taken over instead.
+			if removal == nil {
+				if err := s.acceptReadable(ctx); err != nil {
+					return err
+				}
+			}
 			if err := mutate(s, c); err != nil {
 				return err
 			}
@@ -298,6 +308,30 @@ func (s *session) acceptCurrentStates(ctx context.Context, removal *memberRemova
 		}
 		if err != nil {
 			return fmt.Errorf("reading %s before removing a member: %w", t.name, err)
+		}
+	}
+	return nil
+}
+
+// acceptReadable records the current heads of every environment this device
+// reads in its checkpoint.
+func (s *session) acceptReadable(ctx context.Context) error {
+	targets, _, err := s.environmentResources(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range targets {
+		if ok, err := s.canRead(t.resource); err != nil {
+			return err
+		} else if !ok {
+			continue
+		}
+		_, err := s.readResourceChecked(ctx, t.resource, nil, true, checkRemovalMetadata)
+		if IsNotFoundError(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("reading %s before changing access: %w", t.name, err)
 		}
 	}
 	return nil

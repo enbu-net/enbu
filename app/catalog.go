@@ -188,6 +188,14 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 				entries = append(entries, catalogEntry{resource: resource})
 				continue
 			case wasAccepted[resource]:
+				// One this device may no longer read stays hidden, whatever
+				// storage does to it.
+				if ok, rerr := s.canRead(resource); rerr != nil {
+					return nil, rerr
+				} else if !ok {
+					entries = append(entries, catalogEntry{resource: resource, hidden: true})
+					continue
+				}
 				// Keep it listed under the name it had when this device
 				// last read it, so reading it reports what is wrong while
 				// the other environments stay usable. Without that name

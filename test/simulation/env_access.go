@@ -132,6 +132,16 @@ func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
 				return &Violation{Kind: "env-access/write-refused", Detail: fmt.Errorf("step %d: device %d may write dev: %w", n, step.Device, werr)}
 			case !m.writes(step.Device) && werr == nil:
 				return &Violation{Kind: "env-access/write-allowed", Detail: fmt.Errorf("step %d: device %d wrote dev against the policy", n, step.Device)}
+			case !m.writes(step.Device):
+				// Refused by the policy, not by anything else: a reader is
+				// denied, and to anyone else dev does not exist.
+				want := apperr.CodeAccessDenied
+				if !m.reads(step.Device) {
+					want = apperr.CodeEnvironmentMissing
+				}
+				if e := requireCode(werr, want); e != nil {
+					return &Violation{Kind: "env-access/write-error", Detail: fmt.Errorf("step %d: device %d: %w", n, step.Device, e)}
+				}
 			case werr == nil:
 				w.Model["dev"]["K"] = value
 			}
@@ -167,10 +177,21 @@ func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
 			if err != nil {
 				return err
 			}
-			added := len(after) - len(before)
+			// Every revision stays; a key-only change adds none, a takeover
+			// exactly one.
+			added := 0
+			for _, r := range after {
+				if !slices.Contains(before, r) {
+					added++
+				}
+			}
+			kept := true
+			for _, r := range before {
+				kept = kept && slices.Contains(after, r)
+			}
 			takeover := !m.writes(lastWriter)
-			if takeover && added != 1 || !takeover && added != 0 {
-				return &Violation{Kind: "env-access/data-rewritten", Detail: fmt.Errorf("step %d %s added %d revisions of dev, the head's author may write: %v", n, step.Op, added, !takeover)}
+			if !kept || takeover && added != 1 || !takeover && added != 0 {
+				return &Violation{Kind: "env-access/data-rewritten", Detail: fmt.Errorf("step %d %s added %d revisions of dev and kept the others: %v; the head's author may write: %v", n, step.Op, added, kept, !takeover)}
 			}
 			if takeover {
 				lastWriter = 0
@@ -222,7 +243,7 @@ func (w *World) envAccessInvariants(ctx context.Context, n int, m *envAccessMode
 			return te
 		}
 		if !m.reads(i) {
-			if requireCode(err, apperr.CodeEnvironmentMissing) != nil && requireCode(err, apperr.CodeAccessDenied) != nil {
+			if len(got) != 0 || requireCode(err, apperr.CodeEnvironmentMissing) != nil && requireCode(err, apperr.CodeAccessDenied) != nil {
 				return &Violation{Kind: "env-access/read-allowed", Detail: fmt.Errorf("step %d: device %d read dev against the policy: %v %v", n, i, got, err)}
 			}
 			// Not even its name.
@@ -270,7 +291,7 @@ func (w *World) envAccessInvariants(ctx context.Context, n int, m *envAccessMode
 		if err != nil {
 			return err
 		}
-		keys, err := reachableKeys(ctx, store, view, cfg.WorkspaceID, resource, id.Identity)
+		keys, err := reachableKeysIn(ctx, store, bundles, id.Identity)
 		_ = id.Close()
 		if err != nil {
 			return err
@@ -312,7 +333,7 @@ func (w *World) plantRevision(ctx context.Context, actor int, resource, name, va
 	if err != nil {
 		return err
 	}
-	keys, err := reachableKeys(ctx, d.Store, view, cfg.WorkspaceID, resource, id.Identity)
+	keys, err := reachableKeysIn(ctx, d.Store, bundles, id.Identity)
 	_ = id.Close()
 	if err != nil {
 		return err
