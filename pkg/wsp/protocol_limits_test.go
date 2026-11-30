@@ -148,12 +148,12 @@ func TestControlDiscoveryOrderDoesNotChangeAncestorReads(t *testing.T) {
 	var leaves []digest.Digest
 	for range 4 {
 		bob := newActor(t, false)
-		parent, err := SignControl(Control{Workspace: testWorkspace, Parents: []digest.Digest{genesis}, Height: 1, Principals: []Principal{alice.p, bob.p}, Author: alice.p.ID}, alice.signer)
+		parent, err := SignControl(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{genesis}, Height: 1, Author: alice.p.ID}, alice.p, bob.p), alice.signer)
 		if err != nil {
 			t.Fatal(err)
 		}
 		publishRaw(t, base, parent)
-		child, err := SignControl(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromBytes(parent)}, Height: 2, Principals: []Principal{alice.p, bob.p}, Author: alice.p.ID}, alice.signer)
+		child, err := SignControl(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromBytes(parent)}, Height: 2, Author: alice.p.ID}, alice.p, bob.p), alice.signer)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -226,7 +226,7 @@ func TestOpenControlDetectsRollback(t *testing.T) {
 	}
 	extra := extraPrincipal(t)
 	v, err := wsp.UpdateControl(bg, s.store, s.view, s.signer, func(c *wsp.Control) error {
-		c.Principals = append(c.Principals, extra)
+		admitEntry(c, extra)
 		return nil
 	})
 	if err != nil {
@@ -264,8 +264,9 @@ func TestOpenControlIgnoresForgedControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	self := wsp.Principal{ID: ms.Public().DeviceID(), Signing: ms.Public(), Recipient: s.head.Principals[0].Recipient, Admin: true}
+	self := wsp.Principal{ID: ms.Public().DeviceID(), Signing: ms.Public(), Recipient: s.head.Principals[0].Recipient}
 	forged, err := wsp.SignControl(wsp.Control{Workspace: s.workspace, Parents: []digest.Digest{s.head.Digest}, Height: s.head.Height + 1, Author: self.ID,
+		Policy: s.head.Policy, Bindings: append(append([]wsp.Binding{}, s.head.Bindings...), wsp.Binding{Device: self.ID, Role: "admin"}),
 		Principals: append(append([]wsp.Principal{}, s.head.Principals...), self)}, ms)
 	if err != nil {
 		t.Fatal(err)
@@ -351,7 +352,7 @@ func TestWriteStateRefusesToPublishAfterTheControlMoved(t *testing.T) {
 	defer other.Close()
 	extra := extraPrincipal(t)
 	if _, err := wsp.UpdateControl(bg, other.store, other.view, other.signer, func(c *wsp.Control) error {
-		c.Principals = append(c.Principals, extra)
+		admitEntry(c, extra)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -411,7 +412,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 	bob := newDevice(t, alice)
 	requestJoin(t, bob)
 	bobsEntry := principalOf(t, bob)
-	changeControl(t, alice, func(c *wsp.Control) { c.Principals = append(c.Principals, bobsEntry) })
+	changeControl(t, alice, func(c *wsp.Control) { admitEntry(c, bobsEntry) })
 
 	ws := mustWorkspace(t, alice)
 	s, err := alice.openSession(bg)
@@ -429,13 +430,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 	s.Close()
 
 	changeControl(t, alice, func(c *wsp.Control) {
-		kept := c.Principals[:0:0]
-		for _, p := range c.Principals {
-			if p.ID != bobsEntry.ID {
-				kept = append(kept, p)
-			}
-		}
-		c.Principals = kept
+		c.RemovePrincipal(bobsEntry.ID)
 	})
 	s, err = alice.openSession(bg)
 	if err != nil {
@@ -465,7 +460,7 @@ func TestSessionSetsAsideAHeadOfAMemberRemovedBeforeItWasAccepted(t *testing.T) 
 	bob := newDevice(t, alice)
 	requestJoin(t, bob)
 	bobsEntry := principalOf(t, bob)
-	changeControl(t, alice, func(c *wsp.Control) { c.Principals = append(c.Principals, bobsEntry) })
+	changeControl(t, alice, func(c *wsp.Control) { admitEntry(c, bobsEntry) })
 	s, err := alice.openSession(bg)
 	if err != nil {
 		t.Fatal(err)
@@ -474,13 +469,7 @@ func TestSessionSetsAsideAHeadOfAMemberRemovedBeforeItWasAccepted(t *testing.T) 
 	publishRevision(t, alice.Storage, bob, mustWorkspace(t, alice), s.resource(stagingEnv), s.head.Digest, raw)
 	s.Close()
 	changeControl(t, alice, func(c *wsp.Control) {
-		kept := c.Principals[:0:0]
-		for _, p := range c.Principals {
-			if p.ID != bobsEntry.ID {
-				kept = append(kept, p)
-			}
-		}
-		c.Principals = kept
+		c.RemovePrincipal(bobsEntry.ID)
 	})
 	s, err = alice.openSession(bg)
 	if err != nil {
@@ -489,5 +478,13 @@ func TestSessionSetsAsideAHeadOfAMemberRemovedBeforeItWasAccepted(t *testing.T) 
 	defer s.Close()
 	if _, err := s.readResource(bg, s.resource(stagingEnv), nil, true); !apperr.Is(err, apperr.CodeUntrusted) {
 		t.Fatalf("a head by a removed member, never accepted: %v", err)
+	}
+}
+
+// admitEntry adds p to c as a member with roles.
+func admitEntry(c *wsp.Control, p wsp.Principal, roles ...string) {
+	c.Principals = append(c.Principals, p)
+	for _, role := range append([]string{memberRole}, roles...) {
+		c.SetBinding(wsp.Binding{Device: p.ID, Role: role}, true)
 	}
 }

@@ -172,7 +172,7 @@ func TestRemovedMemberIsHistoricalButNotCurrent(t *testing.T) {
 	f := newStateFixture(t)
 	blob, rev := signedState(t, f.state(f.bob), f.bob)
 	if _, err := UpdateControl(context.Background(), f.store, f.view, f.alice.signer, func(c *Control) error {
-		c.Principals = []Principal{f.alice.p}
+		keepOnly(c, f.alice.p)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
@@ -388,11 +388,11 @@ func TestLoadStatesCancelsOtherFetchesAfterFailure(t *testing.T) {
 func TestReadmittedMemberCannotReviveOldState(t *testing.T) {
 	f := newStateFixture(t)
 	blob, rev := signedState(t, f.state(f.bob), f.bob)
-	if _, err := UpdateControl(context.Background(), f.store, f.view, f.alice.signer, func(c *Control) error { c.Principals = []Principal{f.alice.p}; return nil }); err != nil {
+	if _, err := UpdateControl(context.Background(), f.store, f.view, f.alice.signer, func(c *Control) error { keepOnly(c, f.alice.p); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	removed := load(t, f.store, f.genesis)
-	if _, err := UpdateControl(context.Background(), f.store, removed, f.alice.signer, func(c *Control) error { c.Principals = append(c.Principals, f.bob.p); return nil }); err != nil {
+	if _, err := UpdateControl(context.Background(), f.store, removed, f.alice.signer, func(c *Control) error { admit(c, f.bob.p); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	view := load(t, f.store, f.genesis)

@@ -1,87 +1,253 @@
 package wsp
 
 import (
+	"bytes"
+	"slices"
+
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/opencontainers/go-digest"
 )
 
-// MergePrincipals computes the principals of the Control that joins heads, a
-// 3-way merge of each head against their common ancestor (the base). get looks
-// up any verified ancestor of the heads.
+// Merge computes the Control that joins heads, a 3-way merge of each head
+// against their common ancestor (the base). get looks up any verified
+// ancestor of the heads. The result holds the principals, role bindings,
+// environments, policy and compactions; the caller fills in the rest.
 //
 // The merge is deterministic, so a resolution is valid only when it lists
-// exactly these principals:
+// exactly this:
 //
 //   - A branch is the Controls an ancestor of its head but not of the base. A
-//     branch whose Controls were signed by an admin of the base that another
-//     head no longer lists as an admin is discarded: its head counts as the
-//     base. An admin that was removed or demoted on one branch cannot change
+//     branch holding a Control whose author another head removed, or whose
+//     role in the base another head took away, is discarded: its head counts
+//     as the base. A device that lost its roles on one branch cannot change
 //     anything through a concurrent branch, even one forked from an older
 //     Control.
-//   - When every branch is discarded, as when two admins removed each other,
-//     the merge keeps only what every head keeps: the principals every head
-//     lists with the same recipient, each an admin only if an admin in every
-//     head.
-//   - A principal of the base stays only if every head still lists it; a
-//     removal on any branch wins. It stays an admin only if every head keeps
-//     it one, and it becomes one if any head made it one.
-//   - A principal that is not in the base is added if any head added it, as
-//     an admin only if every head that added it made it one.
-//   - A principal whose recipient two branches changed differently, or that
-//     two branches added with different recipients, is left out; an admin
-//     approves it again.
+//   - Principals: one of the base stays only if every head still lists it; a
+//     removal on any branch wins. One that is not in the base is added if any
+//     head added it. One whose recipient two branches changed differently, or
+//     that two branches added with different recipients, is left out; it is
+//     approved again.
+//   - Role bindings and environments, and each environment's labels, follow
+//     the same rule: what the base has stays only if every head keeps it, and
+//     what a head added is added. A binding stays only with its device and
+//     environment.
+//   - The policy is the base's, unless the heads that changed it all changed
+//     it to the same module.
+//   - Compactions: see mergeCompactions.
 //
-// The result has at least one admin, or the merge fails.
-func MergePrincipals(heads []*Verified, get func(digest.Digest) (*Verified, bool)) ([]Principal, error) {
+// The joined Control must still decide: its policy evaluates, someone may
+// change the policy, and every device that reads an environment the base had
+// reads it in some head, so no join lets anyone read what no branch allowed.
+// When the merge above breaks that, or every branch is discarded (as when
+// two devices removed each other), the join keeps only what every head
+// keeps. When even that does not decide, the merge fails.
+func Merge(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (Control, error) {
 	base, effective, standing, err := mergeBranches(heads, get)
 	if err != nil {
-		return nil, err
+		return Control{}, err
 	}
-	if standing == 0 {
-		return intersection(heads)
+	if standing > 0 {
+		merged := union(base.Control, effective)
+		if err := checkJoin(base.Control, effective, merged); err == nil {
+			return merged, nil
+		}
 	}
+	all := make([]Control, len(heads))
+	for i, h := range heads {
+		all[i] = h.Control
+	}
+	merged := intersection(base.Control, all)
+	if err := checkJoin(base.Control, all, merged); err != nil {
+		return Control{}, err
+	}
+	return merged, nil
+}
+
+// union merges the standing branches: removals win, additions count.
+func union(base Control, heads []Control) Control {
+	var out Control
 	ids := map[signing.DeviceID]bool{}
-	for _, p := range base.Principals {
-		ids[p.ID] = true
-	}
-	for _, c := range effective {
+	for _, c := range append([]Control{base}, heads...) {
 		for _, p := range c.Principals {
 			ids[p.ID] = true
 		}
 	}
-	var out []Principal
 	for id := range ids {
-		if p, ok := mergePrincipal(id, base.Control, effective); ok {
-			out = append(out, p)
-		}
-	}
-	merged := Control{Principals: out}.canonical()
-	if requireAnAdmin(merged.Principals) != nil {
-		return nil, invalid("the merged control has no admin")
-	}
-	return merged.Principals, nil
-}
-
-// MergeCompactions computes the compactions of the Control that joins heads,
-// on the same branches as MergePrincipals: a discarded branch counts as the
-// base, so a removed or demoted admin cannot put a record in force through a
-// concurrent branch. For each resource, a record of the base stays only if
-// every head still lists it, since a compaction drops only records that the
-// ones it adds replace; a record not in the base is added if any head added
-// it. When every branch is discarded, only the records every head lists stay.
-func MergeCompactions(heads []*Verified, get func(digest.Digest) (*Verified, bool)) ([]CompactionSet, error) {
-	base, effective, standing, err := mergeBranches(heads, get)
-	if err != nil {
-		return nil, err
-	}
-	if standing == 0 {
-		effective = make([]Control, len(heads))
-		for i, h := range heads {
-			effective[i] = h.Control
+		if p, ok := mergePrincipal(id, base, heads); ok {
+			out.Principals = append(out.Principals, p)
 		}
 	}
 	resources := map[string]bool{}
-	for _, c := range append([]Control{base.Control}, effective...) {
+	for _, c := range append([]Control{base}, heads...) {
+		for _, e := range c.Envs {
+			resources[e.Resource] = true
+		}
+	}
+	for r := range resources {
+		if e, ok := mergeEnv(r, base, heads); ok {
+			out.Envs = append(out.Envs, e)
+		}
+	}
+	seen := map[Binding]bool{}
+	for _, c := range append([]Control{base}, heads...) {
+		for _, b := range c.Bindings {
+			if seen[b] {
+				continue
+			}
+			seen[b] = true
+			has := func(h Control) bool { return slices.Contains(h.Bindings, b) }
+			kept := slices.ContainsFunc(heads, has) // an addition counts
+			if slices.Contains(base.Bindings, b) {
+				kept = !slices.ContainsFunc(heads, func(h Control) bool { return !has(h) }) // a removal wins
+			}
+			if kept {
+				out.Bindings = append(out.Bindings, b)
+			}
+		}
+	}
+	out.Policy = base.Policy
+	var changed [][]byte
+	for _, h := range heads {
+		if !bytes.Equal(h.Policy, base.Policy) && !slices.ContainsFunc(changed, func(p []byte) bool { return bytes.Equal(p, h.Policy) }) {
+			changed = append(changed, h.Policy)
+		}
+	}
+	if len(changed) == 1 {
+		out.Policy = changed[0]
+	}
+	out.Compactions = mergeCompactions(base, heads, true)
+	return tidy(out)
+}
+
+// intersection keeps what every head keeps: principals with the same
+// recipient, bindings, environments with the labels every head gives them,
+// the policy when every head has the same one (else the base's), and the
+// compaction records every head lists.
+func intersection(base Control, heads []Control) Control {
+	var out Control
+	for _, p := range heads[0].Principals {
+		kept := true
+		for _, h := range heads[1:] {
+			q, ok := h.Principal(p.ID)
+			kept = kept && ok && q.Recipient == p.Recipient
+			if ok && q.Name < p.Name {
+				p.Name = q.Name
+			}
+		}
+		if kept {
+			out.Principals = append(out.Principals, p)
+		}
+	}
+	for _, e := range heads[0].Envs {
+		kept := true
+		for _, h := range heads[1:] {
+			f, ok := h.Env(e.Resource)
+			kept = kept && ok
+			e.Labels = slices.DeleteFunc(slices.Clone(e.Labels), func(l string) bool { return !slices.Contains(f.Labels, l) })
+		}
+		if kept {
+			out.Envs = append(out.Envs, e)
+		}
+	}
+	for _, b := range heads[0].Bindings {
+		if !slices.ContainsFunc(heads[1:], func(h Control) bool { return !slices.Contains(h.Bindings, b) }) {
+			out.Bindings = append(out.Bindings, b)
+		}
+	}
+	out.Policy = base.Policy
+	if !slices.ContainsFunc(heads[1:], func(h Control) bool { return !bytes.Equal(h.Policy, heads[0].Policy) }) {
+		out.Policy = heads[0].Policy
+	}
+	out.Compactions = mergeCompactions(base, heads, false)
+	return tidy(out)
+}
+
+// tidy drops what lost its principal or environment and sorts the rest.
+func tidy(c Control) Control {
+	c = c.canonical()
+	c.Bindings = slices.DeleteFunc(c.Bindings, func(b Binding) bool {
+		_, member := c.Principal(b.Device)
+		_, env := c.Env(b.Env)
+		return !member || (b.Env != "" && !env)
+	})
+	c.Compactions = slices.DeleteFunc(c.Compactions, func(set CompactionSet) bool {
+		_, ok := c.Env(set.Resource)
+		return !ok
+	})
+	if len(c.Bindings) == 0 {
+		c.Bindings = nil
+	}
+	if len(c.Compactions) == 0 {
+		c.Compactions = nil
+	}
+	return c
+}
+
+// checkJoin requires merged to decide and to let nobody read an environment
+// of the base that no head lets them read.
+func checkJoin(base Control, heads []Control, merged Control) error {
+	if len(merged.Principals) == 0 {
+		return invalid("the merged control has no principal")
+	}
+	now, err := decideControl(merged)
+	if err != nil {
+		return err
+	}
+	decisions := make([]*policy.Decision, len(heads))
+	for i, h := range heads {
+		if decisions[i], err = h.Decision(); err != nil {
+			return err
+		}
+	}
+	for _, g := range now.Grants {
+		if g.Action != policy.EnvRead {
+			continue
+		}
+		if _, ok := base.Env(g.Target.Env); !ok {
+			continue
+		}
+		if !slices.ContainsFunc(decisions, func(d *policy.Decision) bool { return d.Allowed(g.Device, policy.EnvRead, g.Target) }) {
+			return invalid("the merged control lets %s read %s, which no head allows", g.Device, g.Target.Env)
+		}
+	}
+	return nil
+}
+
+func mergeEnv(resource string, base Control, heads []Control) (Env, bool) {
+	b, inBase := base.Env(resource)
+	var listed []Env
+	for _, h := range heads {
+		if e, ok := h.Env(resource); ok {
+			listed = append(listed, e)
+		} else if inBase {
+			return Env{}, false // purged on a branch
+		}
+	}
+	out := Env{Resource: resource}
+	labels := map[string]bool{}
+	for _, e := range listed {
+		for _, l := range e.Labels {
+			labels[l] = true
+		}
+	}
+	for l := range labels {
+		if inBase && slices.Contains(b.Labels, l) && slices.ContainsFunc(listed, func(e Env) bool { return !slices.Contains(e.Labels, l) }) {
+			continue // removed on a branch
+		}
+		out.Labels = append(out.Labels, l)
+	}
+	return out, true
+}
+
+// mergeCompactions merges the compaction records by resource. A record of the
+// base stays only if every head still lists it, since a compaction drops only
+// records that the ones it adds replace; with additions, a record not in the
+// base is added if any head added it. Without, only the records every head
+// lists stay.
+func mergeCompactions(base Control, heads []Control, additions bool) []CompactionSet {
+	resources := map[string]bool{}
+	for _, c := range append([]Control{base}, heads...) {
 		for _, set := range c.Compactions {
 			resources[set.Resource] = true
 		}
@@ -93,21 +259,33 @@ func MergeCompactions(heads []*Verified, get func(digest.Digest) (*Verified, boo
 			inBase[d] = true
 		}
 		listed := map[digest.Digest]int{}
-		for _, c := range effective {
+		for _, c := range heads {
 			for _, d := range c.CompactionRecords(resource) {
 				listed[d]++
 			}
 		}
 		var records []digest.Digest
 		for d, n := range listed {
-			everyHead := n == len(effective)
-			if everyHead || (standing > 0 && !inBase[d]) {
+			if n == len(heads) || (additions && !inBase[d]) {
 				records = append(records, d)
 			}
 		}
 		merged.SetCompactionRecords(resource, records)
 	}
-	return merged.Compactions, nil
+	return merged.Compactions
+}
+
+// sameContent reports whether a and b list the same principals, bindings,
+// environments, policy and compactions.
+func sameContent(a, b Control) bool {
+	a, b = a.canonical(), b.canonical()
+	return samePrincipals(a.Principals, b.Principals) &&
+		slices.Equal(a.Bindings, b.Bindings) &&
+		slices.EqualFunc(a.Envs, b.Envs, sameEnv) &&
+		bytes.Equal(a.Policy, b.Policy) &&
+		slices.EqualFunc(a.Compactions, b.Compactions, func(x, y CompactionSet) bool {
+			return x.Resource == y.Resource && slices.Equal(x.Records, y.Records)
+		})
 }
 
 // mergeBranches finds the base of heads and what each branch counts as: its
@@ -145,25 +323,29 @@ func mergeBranches(heads []*Verified, get func(digest.Digest) (*Verified, bool))
 	return base, effective, standing, nil
 }
 
-// branchStands reports whether the branch of head i counts. Every Control on
-// it was signed by an admin of its parents; one signed by an admin of the base
-// that another head removed or demoted is void, and so is the whole branch,
-// since later Controls on it build on that one.
+// branchStands reports whether the branch of head i counts. A Control on it
+// whose author another head removed, or stripped of a role the author had in
+// the base, is void, and so is the whole branch, since later Controls on it
+// build on that one.
 func branchStands(i int, heads []*Verified, ancestors, baseAncestors map[digest.Digest]*Verified, base *Verified) bool {
 	for d, c := range ancestors {
 		if baseAncestors[d] != nil {
 			continue
 		}
-		author, ok := base.Principal(c.Author)
-		if !ok || !author.Admin {
+		if _, ok := base.Principal(c.Author); !ok {
 			continue
 		}
 		for j, other := range heads {
 			if j == i {
 				continue
 			}
-			if p, ok := other.Principal(c.Author); !ok || !p.Admin {
+			if _, ok := other.Principal(c.Author); !ok {
 				return false
+			}
+			for _, b := range base.Bindings {
+				if b.Device == c.Author && !slices.Contains(other.Bindings, b) {
+					return false
+				}
 			}
 		}
 	}
@@ -208,24 +390,6 @@ func mergePrincipal(id signing.DeviceID, base Control, heads []Control) (Princip
 	}
 	if inBase {
 		out.Name = b.Name
-	}
-	if inBase && b.Admin {
-		out.Admin = true
-		for _, p := range listed {
-			out.Admin = out.Admin && p.Admin // a demotion wins
-		}
-		return out, true
-	}
-	if inBase {
-		out.Admin = false
-		for _, p := range listed {
-			out.Admin = out.Admin || p.Admin // a promotion counts
-		}
-		return out, true
-	}
-	out.Admin = true
-	for _, p := range listed {
-		out.Admin = out.Admin && p.Admin
 	}
 	return out, true
 }
@@ -274,43 +438,14 @@ func controlAncestors(head *Verified, get func(digest.Digest) (*Verified, bool))
 	return out, nil
 }
 
-func intersection(heads []*Verified) ([]Principal, error) {
-	var out []Principal
-	for _, p := range heads[0].Principals {
-		kept := true
-		for _, h := range heads[1:] {
-			q, ok := h.Principal(p.ID)
-			kept = kept && ok && q.Recipient == p.Recipient
-			p.Admin = p.Admin && ok && q.Admin
-		}
-		if kept {
-			out = append(out, p)
-		}
-	}
-	merged := Control{Principals: out}.canonical()
-	if requireAnAdmin(merged.Principals) != nil {
-		return nil, invalid("the merged control has no admin")
-	}
-	return merged.Principals, nil
-}
-
-func requireAnAdmin(ps []Principal) error {
-	for _, p := range ps {
-		if p.Admin {
-			return nil
-		}
-	}
-	return invalid("control has no admin")
-}
-
 // samePrincipals reports whether a and b, both sorted by ID, list the same
-// principals with the same keys and roles.
+// principals with the same keys and names.
 func samePrincipals(a, b []Principal) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
-		if a[i].ID != b[i].ID || a[i].Signing.DeviceID() != b[i].Signing.DeviceID() || a[i].Recipient != b[i].Recipient || a[i].Admin != b[i].Admin || a[i].Name != b[i].Name {
+		if a[i].ID != b[i].ID || a[i].Signing.DeviceID() != b[i].Signing.DeviceID() || a[i].Recipient != b[i].Recipient || a[i].Name != b[i].Name {
 			return false
 		}
 	}

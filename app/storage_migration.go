@@ -10,6 +10,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -28,7 +29,7 @@ func (a *App) ChangeStorage(ctx context.Context, storageURL string) (err error) 
 		return err
 	}
 	defer s.Close()
-	if p, _ := s.head.Principal(s.self()); !p.Admin {
+	if !s.allows(policy.StorageMigrate, policy.Target{}) {
 		return apperr.New(apperr.CodeAccessDenied, "only an admin can migrate storage", nil)
 	}
 	if storageURL == s.cfg.Storage {
