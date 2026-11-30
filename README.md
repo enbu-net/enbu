@@ -175,7 +175,7 @@ over another channel (chat, in person). The admin then picks the request from a 
 enbu member approve     # choose the request, compare the fingerprint, confirm
 enbu member requests    # list devices waiting for approval
 enbu member list        # list members
-enbu member remove      # remove a member; the keys they could read are replaced
+enbu member remove      # remove a member; the keys they could read are replaced (by you, or by the next reader to write)
 ```
 
 Approving hands the new member the key of every environment they may read, so they can
@@ -522,7 +522,7 @@ environment names or contents.
 2. `enbu push` — Sends the files changed here, merged 3-way with changes others made since your last pull, as a new revision. With nothing changed here it still publishes when the environment has several heads to merge, and otherwise replaces a key not wrapped for exactly the current readers
 3. `enbu rm PATH` — Stops sharing a file and publishes a new revision
 4. `enbu pull` — Merges the current revisions, decrypts with your private key, saves the files
-5. `enbu member approve` / `enbu member remove` / `enbu member role` — Change the member list or the roles, then replace the key of every environment whose readers changed. If that stops part way, running the same command again finishes it
+5. `enbu member approve` / `enbu member remove` / `enbu member role` — Change the member list or the roles, then replace the key of every environment whose readers changed and that you may read. An environment you may not read gets its new key the next time one of its readers writes to it. If that stops part way, running the same command again finishes it
 6. `enbu resolve` — Chooses between versions of a variable or a file that two people changed at the same time
 
 ### GitHub authentication & initialization flow
