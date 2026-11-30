@@ -27,11 +27,18 @@ type EnvironmentTarget struct {
 	Incarnation string `json:"incarnation"`
 }
 
+func checkTarget(target EnvironmentTarget) error {
+	if target.WorkspaceID == "" || target.Environment == "" {
+		return apperr.New(apperr.CodeInvalidArgument, "the workspace and environment on screen are required", nil)
+	}
+	return nil
+}
+
 // ImportDotenv adds every variable of a dotenv file to the captured target.
 func (a *App) ImportDotenv(ctx context.Context, target EnvironmentTarget, content []byte, overwrite bool) (result *ImportResult, err error) {
 	defer apperr.NormalizeInto(&err)
-	if target.WorkspaceID == "" || target.Environment == "" {
-		return nil, apperr.New(apperr.CodeInvalidArgument, "an import target is required", nil)
+	if err := checkTarget(target); err != nil {
+		return nil, err
 	}
 	secrets, err := dotenv.Parse(content)
 	if err != nil {
@@ -58,20 +65,11 @@ func (a *App) importSecrets(ctx context.Context, env string, secrets map[string]
 			return nil, err
 		}
 	}
-	s, resolved, err := a.openEnvironment(ctx, env)
+	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
 	if err != nil {
 		return nil, err
 	}
-	if expected != nil && (!s.matchesEnvironment(*expected)) {
-		s.Close()
-		return nil, apperr.New(apperr.CodeConflict, "the import target changed; select the file again", nil)
-	}
 	result := &ImportResult{Environment: resolved.Name, Added: []string{}, Updated: []string{}, Unchanged: []string{}}
-	reopen := a.openSession
-	if expected != nil {
-		cfg := s.cfg
-		reopen = func(ctx context.Context) (*session, error) { return a.openSessionWith(ctx, cfg) }
-	}
 	err = a.changeResource(ctx, s, reopen, s.resource(resolved.Name), "import", nil, nil, nil, func(current map[string]string) error {
 		result.Added, result.Updated, result.Unchanged = result.Added[:0], result.Updated[:0], result.Unchanged[:0]
 		var conflicts []string

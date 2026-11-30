@@ -8,7 +8,7 @@ import { Notice } from "../../components/notice";
 import { SectionHeader } from "../../components/layout";
 import { displayError, toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { ImportResult, RepoInfo, WrittenFile } from "../../lib/types";
+import type { EnvironmentTarget, ImportResult, RepoInfo, WrittenFile } from "../../lib/types";
 import type { RunTransfer } from "../dashboard/use-transfer";
 import type { Workspace } from "../dashboard/use-workspace";
 import { EnvironmentNameModal, EnvironmentSelector } from "./environment-selector";
@@ -27,6 +27,14 @@ export function SecretsTab({
 }) {
   const { currentEnvironment: env, secrets, conflicts, refresh, setError } = workspace;
   const incarnation = workspace.environments.find(({ name }) => env === name)?.incarnation ?? "";
+  // Every change names the repository and environment this screen shows, so a
+  // save from it cannot land in another one selected or re-created meanwhile.
+  const repoPath = repo.path ?? "";
+  const target: EnvironmentTarget = {
+    workspace_id: workspace.workspaceID,
+    environment: env,
+    incarnation,
+  };
   const [pullLoading, setPullLoading] = useState(false);
   const [pullNotice, setPullNotice] = useState<WrittenFile | null>(null);
   const [imported, setImported] = useState<ImportResult | null>(null);
@@ -38,6 +46,12 @@ export function SecretsTab({
   const [environmentCreateLoading, setEnvironmentCreateLoading] = useState(false);
 
   const report = (err: unknown) => setError(toDisplayError(err));
+  // A conflict may mean the screen is out of date: show what is there now.
+  async function reportChange(err: unknown) {
+    const display = toDisplayError(err);
+    if (display.code === "conflict") await refresh();
+    setError(display);
+  }
 
   // A pull refuses to overwrite an output file it cannot read; the person
   // confirms, and the pull runs again replacing the file.
@@ -104,8 +118,8 @@ export function SecretsTab({
       >
         <HStack gap="2">
           <ImportButton
-            repoPath={repo.path ?? ""}
-            target={{ workspace_id: workspace.workspaceID, environment: env, incarnation }}
+            repoPath={repoPath}
+            target={target}
             onError={setError}
             onImported={async (result) => {
               setImported(result);
@@ -189,20 +203,20 @@ export function SecretsTab({
               secretValue={secret.value}
               onEdit={async (value) => {
                 try {
-                  await backend.EditSecret(env, secret.key, value);
+                  await backend.EditSecret(repoPath, target, secret.key, value);
                   await refresh();
                 } catch (err) {
-                  report(err);
+                  await reportChange(err);
                 }
               }}
               onDelete={async () => {
                 try {
                   await transfer("delete", async () => {
-                    await backend.DeleteSecret(env, secret.key);
+                    await backend.DeleteSecret(repoPath, target, secret.key);
                     await refresh();
                   });
                 } catch (err) {
-                  report(err);
+                  await reportChange(err);
                 }
               }}
               deleteLabel={m.dashboard_delete()}
@@ -223,12 +237,12 @@ export function SecretsTab({
           onAdd={async (key, value) => {
             try {
               await transfer("add", async () => {
-                await backend.AddSecret(env, key, value);
+                await backend.AddSecret(repoPath, target, key, value);
                 await refresh();
               });
               return true;
             } catch (err) {
-              report(err);
+              await reportChange(err);
               return false;
             }
           }}

@@ -30,8 +30,14 @@ import * as selfupdate$0 from "../pkg/selfupdate/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
-export function AddSecret(env: string, key: string, value: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AddSecret", env, key, value);
+/**
+ * AddSecret, EditSecret and DeleteSecret change the repository and environment
+ * the frontend showed, named by repoPath and target. If the selected repository
+ * or the environment's incarnation changed since, they write nothing and fail
+ * with CodeConflict, so a screen left over from a switch cannot write elsewhere.
+ */
+export function AddSecret(repoPath: string, target: app$0.EnvironmentTarget, key: string, value: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AddSecret", repoPath, target, key, value);
 }
 
 /**
@@ -84,8 +90,8 @@ export function DeleteEnvironment(name: string, purge: boolean): $CancellablePro
     });
 }
 
-export function DeleteSecret(env: string, key: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteSecret", env, key);
+export function DeleteSecret(repoPath: string, target: app$0.EnvironmentTarget, key: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteSecret", repoPath, target, key);
 }
 
 /**
@@ -104,8 +110,8 @@ export function DiffHistory(env: string, $from: number, to: number): $Cancellabl
     });
 }
 
-export function EditSecret(env: string, key: string, value: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EditSecret", env, key, value);
+export function EditSecret(repoPath: string, target: app$0.EnvironmentTarget, key: string, value: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EditSecret", repoPath, target, key, value);
 }
 
 export function GetAppVersion(): $CancellablePromise<string> {

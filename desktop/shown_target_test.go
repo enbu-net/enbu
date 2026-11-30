@@ -1,0 +1,152 @@
+package desktop
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/app/apptest"
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/storage"
+)
+
+// secondWorkspace founds another workspace that s's device is a member of, in
+// its own repository, the way a person has two projects open in the app.
+func secondWorkspace(t *testing.T, s *Service) string {
+	t.Helper()
+	dir, storageDir := t.TempDir(), t.TempDir()
+	cfg := config.NewProjectWithEnvironment("default")
+	cfg.Storage = config.StorageConfig{URL: "local:///" + strings.TrimPrefix(filepath.ToSlash(storageDir), "/")}
+	if err := config.SaveProjectTo(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := apptest.Control(context.Background(), storage.NewLocal(storageDir), dir, s.app.Identities); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func selectRepo(s *Service, dir string) {
+	s.repoMu.Lock()
+	defer s.repoMu.Unlock()
+	s.repoPath = dir
+	s.app.SetRepositoryDir(dir)
+}
+
+func valueOf(t *testing.T, s *Service, key string) string {
+	t.Helper()
+	got, err := s.ListSecrets("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range got.Secrets {
+		if item.Key == key {
+			return item.Value
+		}
+	}
+	return ""
+}
+
+// The screen of repository A stays up while the selection already moved to B
+// (the reply to SelectRepository has not arrived yet). A save from that screen
+// must not reach B.
+func TestSecretChangesFromAScreenOfAnotherRepositoryWriteNothing(t *testing.T) {
+	f := newMembersFixture(t)
+	s := f.alice
+	a := s.repoPath
+	b := secondWorkspace(t, s)
+	if err := addShown(t, s, "default", "KEY", "original-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := addShown(t, s, "default", "GONE", "kept-a"); err != nil {
+		t.Fatal(err)
+	}
+	repoA, targetA := shown(t, s, "default")
+	selectRepo(s, b)
+	if err := addShown(t, s, "default", "KEY", "original-b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := addShown(t, s, "default", "GONE", "kept-b"); err != nil {
+		t.Fatal(err)
+	}
+	_, targetB := shown(t, s, "default")
+
+	for name, change := range map[string]func(string, app.EnvironmentTarget) error{
+		"add": func(repo string, target app.EnvironmentTarget) error {
+			return s.AddSecret(repo, target, "NEW", "draft")
+		},
+		"edit": func(repo string, target app.EnvironmentTarget) error {
+			return s.EditSecret(repo, target, "KEY", "draft")
+		},
+		"delete": func(repo string, target app.EnvironmentTarget) error { return s.DeleteSecret(repo, target, "GONE") },
+	} {
+		// The stale screen of A, and a repository path that names B with A's workspace.
+		if err := change(repoA, targetA); !apperr.Is(err, apperr.CodeConflict) {
+			t.Fatalf("%s from the screen of A: %v", name, err)
+		}
+		if err := change(b, targetA); !apperr.Is(err, apperr.CodeConflict) {
+			t.Fatalf("%s with A's workspace in B: %v", name, err)
+		}
+	}
+	if got := valueOf(t, s, "KEY"); got != "original-b" {
+		t.Fatalf("B's KEY = %q, want original-b", got)
+	}
+	if got := valueOf(t, s, "GONE"); got != "kept-b" {
+		t.Fatalf("B's GONE = %q, want kept-b", got)
+	}
+	if got := valueOf(t, s, "NEW"); got != "" {
+		t.Fatalf("B got NEW = %q", got)
+	}
+	if err := s.EditSecret(b, targetB, "KEY", "edited-b"); err != nil {
+		t.Fatalf("edit from the screen of B: %v", err)
+	}
+	selectRepo(s, a)
+	if got := valueOf(t, s, "KEY"); got != "original-a" {
+		t.Fatalf("A's KEY = %q, want original-a", got)
+	}
+}
+
+// An environment deleted and created again under the same name is another
+// environment: a save from a screen of the old one must not change the new one.
+func TestSecretChangesToARecreatedEnvironmentWriteNothing(t *testing.T) {
+	f := newMembersFixture(t)
+	s := f.alice
+	if err := s.CreateEnvironment("staging"); err != nil {
+		t.Fatal(err)
+	}
+	if err := addShown(t, s, "staging", "KEY", "old"); err != nil {
+		t.Fatal(err)
+	}
+	repo, old := shown(t, s, "staging")
+	if err := s.SwitchEnvironment("default"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteEnvironment("staging", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateEnvironment("staging"); err != nil {
+		t.Fatal(err)
+	}
+	if err := addShown(t, s, "staging", "KEY", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EditSecret(repo, old, "KEY", "draft-of-old"); !apperr.Is(err, apperr.CodeConflict) {
+		t.Fatalf("edit of the old staging: %v", err)
+	}
+	if err := s.DeleteSecret(repo, old, "KEY"); !apperr.Is(err, apperr.CodeConflict) {
+		t.Fatalf("delete in the old staging: %v", err)
+	}
+	if err := s.AddSecret(repo, old, "OTHER", "draft-of-old"); !apperr.Is(err, apperr.CodeConflict) {
+		t.Fatalf("add to the old staging: %v", err)
+	}
+	got, err := s.ListSecrets("staging")
+	if err != nil || len(got.Secrets) != 1 || got.Secrets[0].Value != "new" {
+		t.Fatalf("new staging = %+v, %v", got, err)
+	}
+	if err := s.EditSecret(repo, app.EnvironmentTarget{}, "KEY", "x"); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("edit without a target: %v", err)
+	}
+}
