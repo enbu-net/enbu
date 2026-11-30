@@ -167,14 +167,14 @@ func (w *World) AccessRace(ctx context.Context, kind string) error {
 	if !reflect.DeepEqual(actual, expected) {
 		return fmt.Errorf("access race %s: roles %v, want %v", kind, actual, expected)
 	}
-	if err := w.accessInvariants(ctx, kind, base, results, expectedPolicy, expectRestricted); err != nil {
+	if err := w.accessInvariants(ctx, kind, expectedPolicy, expectRestricted); err != nil {
 		return err
 	}
 	return w.Check(ctx, "default")
 }
 
 // accessInvariants are what every access race must keep, whatever the merge.
-func (w *World) accessInvariants(ctx context.Context, kind string, base map[string][]string, _ []error, wantPolicy []byte, wantRestricted bool) error {
+func (w *World) accessInvariants(ctx context.Context, kind string, wantPolicy []byte, wantRestricted bool) error {
 	a := w.Devices[0].App
 	source, err := a.Policy(ctx)
 	if err != nil {
