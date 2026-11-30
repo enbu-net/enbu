@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { Box, VStack } from "styled-system/jsx";
+import { CopyField } from "../../components/copy-field";
 import { Heading, Spinner, Text } from "../../components/ui";
-
 import { m } from "../../paraglide/messages";
 
 /** How often a device waiting for approval asks again, in milliseconds. */
@@ -49,19 +49,7 @@ export function PendingApproval({
       </Heading>
       <Text>{m.init_pendingHint()}</Text>
       {children}
-      {fingerprint && (
-        <Box
-          p="3"
-          bg="bg.muted"
-          borderRadius="md"
-          fontFamily="mono"
-          fontSize="lg"
-          textAlign="center"
-          aria-label={m.device_fingerprint()}
-        >
-          {fingerprint}
-        </Box>
-      )}
+      {fingerprint && <CopyField value={fingerprint} label={m.device_fingerprint()} />}
       <Box display="flex" alignItems="center" gap="2" role="status">
         <Spinner size="sm" aria-hidden="true" />
         <Text fontSize="sm" color="fg.muted">

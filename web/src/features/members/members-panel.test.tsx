@@ -179,10 +179,14 @@ describe("MembersPanel approval", () => {
     act(() => confirm?.click());
     expect(onApprove).not.toHaveBeenCalled();
 
-    const checkbox = dialog?.querySelector<HTMLInputElement>('input[type="checkbox"]');
-    await act(async () => {
-      checkbox?.click();
-    });
+    const paste = pasteInput(dialog);
+    // Another device's fingerprint never enables approval.
+    await act(async () => typeInto(paste, "9999-2222-3333-4444-5555"));
+    expect(dialog?.textContent).toContain("Do not approve it.");
+    expect(confirm?.hasAttribute("disabled")).toBe(true);
+    // What a chat app made of the right one does.
+    await act(async () => typeInto(paste, " 1111 2222 3333 4444 5555\n".toUpperCase()));
+    expect(dialog?.textContent).toContain("The fingerprint matches.");
     expect(confirm?.hasAttribute("disabled")).toBe(false);
     await act(async () => {
       confirm?.click();
@@ -202,6 +206,7 @@ describe("MembersPanel approval", () => {
     act(() => queryButton("Approve")?.click());
     const dialog = openDialog();
     const input = dialog?.querySelector<HTMLInputElement>("input:not([type])")!;
+    expect(input).not.toBe(pasteInput(dialog));
     expect(input.value).toBe("kota");
     expect(dialog?.textContent).toContain("already has this name");
     // An empty field keeps the requested name, so the warning stays.
@@ -209,9 +214,7 @@ describe("MembersPanel approval", () => {
     expect(dialog?.textContent).toContain("already has this name");
     await act(async () => typeInto(input, " Sato "));
     expect(dialog?.textContent).not.toContain("already has this name");
-    await act(async () =>
-      dialog?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(),
-    );
+    await act(async () => typeInto(pasteInput(dialog), request.fingerprint));
     const confirm = Array.from(dialog?.querySelectorAll("button") ?? []).find(
       (b) => b.textContent?.trim() === "Approve",
     );
@@ -220,6 +223,13 @@ describe("MembersPanel approval", () => {
       await Promise.resolve();
     });
     expect(onApprove).toHaveBeenCalledWith(request.device_id, "Sato");
+  });
+
+  it("offers an admin to invite, and nobody else", () => {
+    renderPanel();
+    expect(queryButton("Invite")).toBeTruthy();
+    renderPanel({ members: [{ ...sampleMember, self: true, admin: false }] });
+    expect(queryButton("Invite")).toBeNull();
   });
 
   it("can be cancelled without approving", () => {
@@ -257,9 +267,7 @@ describe("MembersPanel approval", () => {
     });
     act(() => queryButton("Approve")?.click());
     const dialog = openDialog();
-    await act(async () => {
-      dialog?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
-    });
+    await act(async () => typeInto(pasteInput(dialog), request.fingerprint));
     await act(async () => {
       Array.from(dialog?.querySelectorAll("button") ?? [])
         .find((b) => b.textContent?.trim() === "Approve")
@@ -392,3 +400,11 @@ describe("MembersPanel admin rights", () => {
     expect(container.textContent).toContain("an admin of both changes opens enbu");
   });
 });
+
+/** The field an admin pastes the fingerprint they were sent into. */
+function pasteInput(dialog: Element | null | undefined): HTMLInputElement | null {
+  const label = Array.from(dialog?.querySelectorAll("label") ?? []).find((l) =>
+    l.textContent?.includes("Paste the fingerprint"),
+  );
+  return label ? (document.getElementById(label.htmlFor) as HTMLInputElement | null) : null;
+}

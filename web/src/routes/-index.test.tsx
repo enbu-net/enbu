@@ -171,7 +171,7 @@ incarnation = "22222222-2222-4222-8222-222222222222"
       status: { authenticated: false, workspace_configured: false },
       repo: repoInfo({ initialized: false, has_remote: false, storage_configured: false }),
     });
-    expect(container.textContent).toContain("This folder has no enbu.toml yet");
+    expect(container.textContent).toContain("Or create a new workspace");
     expect(container.querySelector("#init-storage")).toBeTruthy();
   });
 
@@ -277,6 +277,6 @@ incarnation = "22222222-2222-4222-8222-222222222222"
     });
     expect(backend.GetWorkspace).toHaveBeenCalled();
     expect(container.textContent).not.toContain("Connect with GitHub");
-    expect(container.textContent).not.toContain("This folder has no enbu.toml yet");
+    expect(container.textContent).not.toContain("Or create a new workspace");
   });
 });

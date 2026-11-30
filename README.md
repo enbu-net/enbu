@@ -103,7 +103,7 @@ The first device to run `init` becomes the workspace admin and records `control_
 in `enbu.toml`: the trusted digest every other device verifies the member list against.
 If `init` stops after publishing the genesis, run it again: it recognises the genesis its own
 signing key signed and continues with it.
-Commit and share `enbu.toml`. Each member runs `enbu init` in their own folder.
+To add a member, an admin runs `enbu member invite` (or chooses Invite on the desktop app's Members screen) and sends the code by chat. The member runs `enbu init --invite CODE` in any folder (or pastes the code in the desktop app), which writes `enbu.toml` there (if a folder above it already has an `enbu.toml`, enbu uses that one instead), and sends back the fingerprint enbu shows. The admin approves with `enbu member approve` once that fingerprint matches. Git is not needed; committing `enbu.toml` works too, and then members run `enbu init` without `--invite`.
 The UUID binds local Identity and environment-switch state to the workspace, so
 moving its folder or changing its storage URL does not select a new Identity.
 

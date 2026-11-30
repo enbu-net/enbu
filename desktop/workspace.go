@@ -92,6 +92,18 @@ func (s *Service) SuggestStorage() (string, error) {
 	return withRepoResult(s, func() (string, error) { return s.app.DefaultStorageURL() })
 }
 
+// InviteCode is the line an admin sends a new member: the workspace's
+// enbu.toml, which they open with AcceptInvite.
+func (s *Service) InviteCode() (string, error) {
+	return withRepoResult(s, s.app.InviteCode)
+}
+
+// AcceptInvite writes the enbu.toml of an invite code into the selected
+// folder, so Initialize then joins that workspace.
+func (s *Service) AcceptInvite(code string) error {
+	return s.withRepo(func() error { return s.app.AcceptInvite(code) })
+}
+
 // SuggestDeviceName is the name Initialize gives this device when it is
 // given none.
 func (s *Service) SuggestDeviceName() string {

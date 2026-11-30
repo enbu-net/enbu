@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { RefreshCw, Shield, ShieldOff, Trash2 } from "lucide-react";
+import { RefreshCw, Shield, ShieldOff, Trash2, UserPlus } from "lucide-react";
 import { Box, HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Input, Spinner, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
@@ -7,6 +7,7 @@ import { FingerprintConfirmDialog } from "../../components/fingerprint-confirm-d
 import { ErrorAlert } from "../../components/error-alert";
 import { SectionHeader } from "../../components/layout";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { InviteDialog } from "./invite-dialog";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 
@@ -43,6 +44,8 @@ export function MembersPanel({
   const approveTriggerRef = useRef<HTMLElement | null>(null);
   const removeTriggerRef = useRef<HTMLElement | null>(null);
   const grantTriggerRef = useRef<HTMLElement | null>(null);
+  const inviteTriggerRef = useRef<HTMLElement | null>(null);
+  const [inviting, setInviting] = useState(false);
   // Only an admin can change who is an admin.
   const selfAdmin = members.some((member) => member.self && member.admin);
 
@@ -71,16 +74,30 @@ export function MembersPanel({
   return (
     <>
       <SectionHeader title={m.members_title()}>
-        <Button
-          size="sm"
-          variant="outline"
-          loading={loading}
-          title={m.dashboard_syncDescription()}
-          onClick={() => void onSync()}
-        >
-          <RefreshCw size={14} />
-          {m.dashboard_sync()}
-        </Button>
+        <HStack gap="2">
+          {selfAdmin && (
+            <Button
+              size="sm"
+              onClick={(event) => {
+                inviteTriggerRef.current = event.currentTarget;
+                setInviting(true);
+              }}
+            >
+              <UserPlus size={14} aria-hidden="true" />
+              {m.invite_action()}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            loading={loading}
+            title={m.dashboard_syncDescription()}
+            onClick={() => void onSync()}
+          >
+            <RefreshCw size={14} />
+            {m.dashboard_sync()}
+          </Button>
+        </HStack>
       </SectionHeader>
       {shownError && !recoveryComplete && (
         <Box mb="4">
@@ -166,6 +183,7 @@ export function MembersPanel({
         fingerprint={approving?.fingerprint ?? ""}
         warning={m.members_approveWarning()}
         acknowledgeLabel={m.members_fingerprintMatches()}
+        pasteLabel={m.members_pasteFingerprint()}
         cancelLabel={m.members_cancel()}
         confirmLabel={m.members_approve()}
         loading={busy}
@@ -205,6 +223,11 @@ export function MembersPanel({
             () => setGranting(null),
           );
         }}
+      />
+      <InviteDialog
+        open={inviting}
+        triggerRef={inviteTriggerRef}
+        onClose={() => setInviting(false)}
       />
       <ConfirmDeleteDialog
         open={removing !== null}

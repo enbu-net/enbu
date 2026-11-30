@@ -13,8 +13,24 @@ import (
 func newMemberCommand(a *app.App) *cobra.Command {
 	cmd := &cobra.Command{Use: "member", Short: "Manage who is trusted in this workspace", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error { return renderHelp(cmd) }}
-	cmd.AddCommand(newMemberListCommand(a), newMemberRequestsCommand(a), newMemberApproveCommand(a), newMemberRemoveCommand(a), newMemberAdminCommand(a))
+	cmd.AddCommand(newMemberInviteCommand(a), newMemberListCommand(a), newMemberRequestsCommand(a), newMemberApproveCommand(a), newMemberRemoveCommand(a), newMemberAdminCommand(a))
 	return cmd
+}
+
+func newMemberInviteCommand(a *app.App) *cobra.Command {
+	return &cobra.Command{Use: "invite", Short: "Print an invite code to send to a new member", Args: appArgs(cobra.NoArgs),
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			code, err := a.InviteCode()
+			if err != nil {
+				return err
+			}
+			if jsonEnabled(cmd) {
+				return writeJSON(cmd, map[string]any{"invite": code})
+			}
+			cmd.Println(code)
+			cmd.PrintErrln("Send this code to the new member. They run 'enbu init --invite CODE' (or paste it in the desktop app) and send back the fingerprint enbu shows them; approve with 'enbu member approve' only when it matches.")
+			return nil
+		}}
 }
 
 func newMemberListCommand(a *app.App) *cobra.Command {

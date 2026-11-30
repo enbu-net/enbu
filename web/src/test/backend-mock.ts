@@ -25,6 +25,8 @@ export function createBackendMock() {
     Initialize: vi.fn(),
     SuggestStorage: vi.fn(async () => ""),
     SuggestDeviceName: vi.fn(async () => "test@device"),
+    InviteCode: vi.fn(async () => "enbu1-test"),
+    AcceptInvite: vi.fn(async () => {}),
     GetWorkspace: vi.fn(async () => ({
       workspace_id: "test-workspace",
       environments: [],

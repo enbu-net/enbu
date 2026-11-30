@@ -94,6 +94,24 @@ func (w *World) Share(from int) error {
 	}
 	return w.Tape.Observe("share-config", from, c)
 }
+
+// ShareByInvite hands the founder's workspace to every other device the way a
+// person without Git does: the admin's invite code, pasted on each device.
+func (w *World) ShareByInvite(from int) error {
+	code, e := w.Devices[from].App.InviteCode()
+	if e != nil {
+		return e
+	}
+	for i, d := range w.Devices {
+		if i != from {
+			if e := d.App.AcceptInvite(code); e != nil {
+				return e
+			}
+		}
+	}
+	return w.Tape.Observe("share-invite", from, code)
+}
+
 func (w *World) Bootstrap(ctx context.Context) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	for i, d := range w.Devices {
