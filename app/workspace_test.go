@@ -297,7 +297,7 @@ func TestOpenControlNeedsTrustedGenesis(t *testing.T) {
 	if err := config.SaveProjectTo(alice.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.openControl(bg); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if _, err := alice.openControl(bg); !apperr.Is(err, apperr.CodeNotInitialized) {
 		t.Fatalf("opened without a genesis: %v", err)
 	}
 	cfg.ControlGenesis = "sha256:" + string(bytes.Repeat([]byte("0"), 64))

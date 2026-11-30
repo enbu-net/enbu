@@ -96,7 +96,7 @@ func TestRunRefusesJSONAndNeedsACommand(t *testing.T) {
 	if _, err := runWith(t, nil, "run", "--json", "--", "true"); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("--json accepted: %v", err)
 	}
-	if _, err := runWith(t, nil, "run"); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if _, err := runWith(t, nil, "run"); !apperr.Is(err, apperr.CodeUsageInvalid) {
 		t.Fatalf("no command accepted: %v", err)
 	}
 }

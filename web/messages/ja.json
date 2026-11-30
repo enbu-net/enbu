@@ -260,7 +260,7 @@
   "error_access_denied": "アクセスが拒否されました。",
   "error_ghcr_access_denied": "このワークスペースの保存先 {package} を、あなたの GitHub アカウントでは使えませんでした。管理者に、あなたの GitHub アカウントへ書き込みの権限を付けてもらってから、もう一度お試しください（GitHub → {owner} → Packages → {package} → Package settings → Manage access）。enbu が使っている GitHub アカウントは 設定 → アカウント で確認できます。",
   "error_authentication_expired": "認証セッションの有効期限が切れました。もう一度お試しください。",
-  "error_not_initialized": "先にこのリポジトリでenbuをセットアップしてください。",
+  "error_not_initialized": "先にこのフォルダーでenbuをセットアップしてください。",
   "error_config_protected": "enbu.toml の \"{key}\" はここでは変更できません。ワークスペースが信頼するメンバーや、シークレットの保存先を決める値です。",
   "error_config_not_found": "enbu.tomlが見つかりません。",
   "error_environment_not_found": "環境「{name}」は存在しません。",
@@ -324,5 +324,10 @@
   "members_fingerprintMismatch": "このリクエストのフィンガープリントではありません。承認しないでください。",
   "error_invite_invalid": "enbu の招待コードではありません。管理者からのメッセージにあるコードを、もう一度全部コピーしてください。",
   "error_invite_other_workspace": "このフォルダはすでに別のワークスペースで使われています。この招待には別のフォルダを選んでください。",
-  "error_purge_incomplete": "「{name}」は削除しましたが、保存済みのリビジョンが残っています。「保存済みのリビジョンを削除」を押してもう一度お試しください。"
+  "error_purge_incomplete": "「{name}」は削除しましたが、保存済みのリビジョンが残っています。「保存済みのリビジョンを削除」を押してもう一度お試しください。",
+  "error_unknown_command": "そのようなコマンドはありません。",
+  "error_unknown_command_suggestion": "そのようなコマンドはありません。'{suggestion}' のことですか？",
+  "error_usage_invalid": "このコマンドの引数が正しくありません。使い方: {usage}",
+  "error_flag_unknown": "{command} にそのようなオプションはありません。",
+  "error_flag_invalid": "オプション {flag} には正しい値が必要です。"
 }

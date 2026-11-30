@@ -260,7 +260,7 @@
   "error_access_denied": "Access was denied.",
   "error_ghcr_access_denied": "GitHub did not let your account use {package}, where this workspace is stored. Ask an admin to add your GitHub account with write access (GitHub → {owner} → Packages → {package} → Package settings → Manage access), then try again. Settings → Accounts shows which GitHub account enbu uses.",
   "error_authentication_expired": "The authentication session expired. Try again.",
-  "error_not_initialized": "Set up enbu for this repository first.",
+  "error_not_initialized": "Set up enbu for this folder first.",
   "error_config_protected": "\"{key}\" in enbu.toml cannot be changed here: it decides which members the workspace trusts or where secrets are stored.",
   "error_config_not_found": "enbu.toml was not found.",
   "error_environment_not_found": "Environment \"{name}\" does not exist.",
@@ -324,5 +324,10 @@
   "members_fingerprintMismatch": "This is not the fingerprint of this request. Do not approve it.",
   "error_invite_invalid": "This is not an enbu invite code. Copy the whole code again from the admin's message.",
   "error_invite_other_workspace": "This folder already belongs to another workspace. Choose another folder for this invite.",
-  "error_purge_incomplete": "\"{name}\" was deleted, but its stored revisions remain. Press \"Delete stored revisions\" to try again."
+  "error_purge_incomplete": "\"{name}\" was deleted, but its stored revisions remain. Press \"Delete stored revisions\" to try again.",
+  "error_unknown_command": "There is no such command.",
+  "error_unknown_command_suggestion": "There is no such command. Did you mean '{suggestion}'?",
+  "error_usage_invalid": "The arguments do not fit this command. Usage: {usage}",
+  "error_flag_unknown": "{command} has no such option.",
+  "error_flag_invalid": "Option {flag} needs a valid value."
 }
