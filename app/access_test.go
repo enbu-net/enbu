@@ -1,0 +1,238 @@
+package app
+
+import (
+	"maps"
+	"slices"
+	"testing"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/signing"
+	"github.com/enbu-net/enbu/pkg/wsp"
+)
+
+// requireCurrentKey fails unless resource has one key head, wrapped for
+// exactly the devices the current policy lets read it by a current member,
+// and none of the excluded devices can open it.
+func requireCurrentKey(t *testing.T, a *App, resource string, excluded ...signing.DeviceID) *wsp.VerifiedKeys {
+	t.Helper()
+	s, err := a.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.loadBundles(bg, resource); err != nil {
+		t.Fatal(err)
+	}
+	heads := s.keyHeads(resource)
+	if len(heads) != 1 {
+		t.Fatalf("%s has %d key heads", resource, len(heads))
+	}
+	readers, err := s.readers(resource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := heads[0]
+	if !slices.Equal(h.Readers, readerIDs(readers)) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
+		t.Fatalf("the key of %s is wrapped for %v, not the current readers %v", resource, h.Readers, readerIDs(readers))
+	}
+	for _, d := range excluded {
+		if slices.Contains(h.Readers, d) {
+			t.Fatalf("the key of %s is still wrapped for %s", resource, d)
+		}
+	}
+	return h
+}
+
+// restrictedDev makes alice's restricted environment dev, holding K, and bob,
+// a plain member who cannot read it.
+func restrictedDev(t *testing.T) (alice, bob *App, dev string) {
+	t.Helper()
+	alice = newAlice(t)
+	bob = approved(t, alice)
+	dev = addEnvironmentOn(t, alice, "dev")
+	if err := alice.AddSecret(bg, "dev", "K", "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.RestrictEnvironment(bg, "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	return alice, bob, dev
+}
+
+func TestAViewerReadsButCannotWrite(t *testing.T) {
+	alice, bob, dev := restrictedDev(t)
+	bobID := signing.DeviceID(mustMember(t, alice, bob).DeviceID)
+	requireCurrentKey(t, alice, dev, bobID)
+	if _, err := readAs(t, bob, dev); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("a member reads a restricted environment: %v", err)
+	}
+	// Its name is not listed either, only that there is one.
+	s, err := bob.openCatalog(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, listed := s.cfg.Environments["dev"]; listed || s.hiddenEnvironments != 1 {
+		t.Fatalf("bob sees %v and %d hidden", s.cfg.EnvironmentNames(), s.hiddenEnvironments)
+	}
+	s.Close()
+	if err := alice.SetRole(bg, string(bobID), "viewer", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	// Granting wraps the key for bob; nothing is written again.
+	before := len(revisionsOf(t, alice, "dev"))
+	if got, err := readAs(t, bob, dev); err != nil || got["K"] != "v1" {
+		t.Fatalf("the viewer reads %v, %v", got, err)
+	}
+	if err := bob.AddSecret(bg, "dev", "K", "bob"); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("a viewer wrote: %v", err)
+	}
+	if after := len(revisionsOf(t, alice, "dev")); after != before {
+		t.Fatalf("revisions %d -> %d", before, after)
+	}
+}
+
+// A revision a device without env.write signed is set aside, even when it
+// reaches storage directly.
+func TestARevisionFromAViewerIsSetAside(t *testing.T) {
+	alice, bob, dev := restrictedDev(t)
+	bobID := mustMember(t, alice, bob).DeviceID
+	if err := alice.SetRole(bg, bobID, "viewer", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	bs, err := bob.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := bs.readResource(bg, dev, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets := maps.Clone(read.secrets)
+	secrets["K"] = "planted"
+	// writeState refuses, so publish through the lower layer.
+	if _, err := bs.publishState(bg, dev, secrets, read.parents()); err != nil {
+		t.Fatal(err)
+	}
+	bs.Close()
+	got, err := readAs(t, alice, dev)
+	if err != nil || got["K"] != "v1" {
+		t.Fatalf("alice reads %v, %v", got, err)
+	}
+}
+
+func TestARevokedViewerCannotReadNewValues(t *testing.T) {
+	alice, bob, dev := restrictedDev(t)
+	bobID := mustMember(t, alice, bob).DeviceID
+	if err := alice.SetRole(bg, bobID, "viewer", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readAs(t, bob, dev); err != nil || got["K"] != "v1" {
+		t.Fatalf("the viewer reads %v, %v", got, err)
+	}
+	if err := alice.SetRole(bg, bobID, "viewer", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
+	if err := alice.EditSecret(bg, "dev", "K", "v2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readAs(t, bob, dev); err == nil {
+		t.Fatalf("a revoked viewer reads %v", got)
+	}
+}
+
+// An admin who cannot read an environment still manages members: the
+// environment is left to its readers instead of stopping the change.
+func TestAnAdminWhoCannotReadIsNotBlocked(t *testing.T) {
+	alice, carol, dev := restrictedDev(t)
+	carolID := mustMember(t, alice, carol).DeviceID
+	if err := alice.SetRole(bg, carolID, "admin", "", true); err != nil {
+		t.Fatal(err)
+	}
+	before := requireCurrentKey(t, alice, dev)
+	dave := newDevice(t, alice)
+	// dave becomes a member of default, which carol reads, so carol's
+	// signature is enough.
+	if err := carol.ApproveMember(bg, requestJoin(t, dave).DeviceID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if after := requireCurrentKey(t, alice, dev); after.Digest != before.Digest {
+		t.Fatal("a device that cannot read dev replaced its key")
+	}
+	if got := listOK(t, dave); got == nil {
+		t.Fatal("dave reads nothing")
+	}
+	if _, err := readAs(t, dave, dev); err == nil {
+		t.Fatal("dave reads a restricted environment")
+	}
+	if got, err := readAs(t, alice, dev); err != nil || got["K"] != "v1" {
+		t.Fatalf("alice reads %v, %v", got, err)
+	}
+}
+
+// A reader that may not write cannot take over a head whose author loses
+// write access: readers would set its revision aside, and a writer that never
+// accepted it would drop it. So a viewer admin may not remove that author;
+// a writer of the environment can, and takes the head over.
+func TestAViewerAdminRemovesTheHeadAuthor(t *testing.T) {
+	alice, bob, dev := restrictedDev(t)
+	carol := approved(t, alice)
+	bobID := mustMember(t, alice, bob).DeviceID
+	carolID := mustMember(t, alice, carol).DeviceID
+	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SetRole(bg, carolID, "admin", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		t.Fatalf("carol reads %v, %v", got, err)
+	}
+	if err := carol.RemoveMember(bg, bobID); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("a viewer admin removed the head's author: %v", err)
+	}
+	if err := carol.SetRole(bg, bobID, "editor", "dev", false); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("a viewer admin revoked the head author's write: %v", err)
+	}
+	if members, err := alice.ListMembers(bg); err != nil || len(members) != 3 {
+		t.Fatalf("the refused removal changed the members: %d, %v", len(members), err)
+	}
+	if err := alice.RemoveMember(bg, bobID); err != nil {
+		t.Fatal(err)
+	}
+	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
+	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		t.Fatalf("carol reads %v, %v", got, err)
+	}
+}
+
+// Revoking env.write from the author of a head the admin has not read yet
+// keeps that head: the admin accepts it before publishing the change, then
+// takes it over.
+func TestRevokingWriteKeepsTheAuthorsUnreadHead(t *testing.T) {
+	alice, bob, dev := restrictedDev(t)
+	bobID := mustMember(t, alice, bob).DeviceID
+	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(revisionsOf(t, alice, "dev"))
+	if err := alice.SetRole(bg, bobID, "editor", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	if after := len(revisionsOf(t, alice, "dev")); after != before+1 {
+		t.Fatalf("the head was not taken over: %d -> %d revisions", before, after)
+	}
+	if got, err := alice.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		t.Fatalf("alice reads %v, %v", got, err)
+	}
+	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
+}

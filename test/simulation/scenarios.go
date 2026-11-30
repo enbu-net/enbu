@@ -256,7 +256,8 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 			return e
 		}
 		// Authorization rejection alone is insufficient: the removed key must
-		// also fail to decrypt the current ciphertext directly from storage.
+		// also fail to open the newest key directly from storage, so nothing
+		// written from now on reaches it.
 		cfg, err := config.LoadProjectFrom(a.RepositoryDir)
 		if err != nil {
 			return err
@@ -265,23 +266,27 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
-		states, err := wsp.LoadStates(ctx, w.Devices[0].Store, view, cfg.WorkspaceID, cfg.Resource("default"))
-		if err != nil {
-			return err
-		}
 		id, err := w.Devices[1].Keys.Load(cfg.WorkspaceID)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = id.Close() }()
-		if len(states.Heads) == 0 {
-			return fmt.Errorf("removal left no current encrypted state")
+		if err := requireKeyHeadsClosed(ctx, w.Devices[0].Store, view, cfg.WorkspaceID, cfg.Resource("default"), id.Identity); err != nil {
+			return err
+		}
+		if e := a.AddSecret(ctx, "default", "AFTER_REMOVAL", "value"); e != nil {
+			return e
+		}
+		w.Model["default"]["AFTER_REMOVAL"] = "value"
+		states, err := wsp.LoadStates(ctx, w.Devices[0].Store, view, cfg.WorkspaceID, cfg.Resource("default"))
+		if err != nil {
+			return err
 		}
 		for _, head := range states.Heads {
 			_, err := decryptWith(ctx, w.Devices[0].Store, view, head, id.Identity)
 			var noMatch *agecrypto.NoIdentityMatchError
 			if !errors.As(err, &noMatch) {
-				return fmt.Errorf("removed key could decrypt current ciphertext: %v", err)
+				return fmt.Errorf("removed key could decrypt a value written after the removal: %v", err)
 			}
 		}
 

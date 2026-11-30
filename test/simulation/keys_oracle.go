@@ -41,6 +41,12 @@ func reachableKeys(ctx context.Context, store storage.Store, view *wsp.ControlVi
 	if err != nil {
 		return nil, err
 	}
+	return reachableKeysIn(ctx, store, bundles, id)
+}
+
+// reachableKeysIn is reachableKeys over bundles already listed, so a caller
+// that picks heads from the same listing checks exactly those.
+func reachableKeysIn(ctx context.Context, store storage.Store, bundles map[digest.Digest]*wsp.VerifiedKeys, id agecrypto.Identity) (map[digest.Digest][]byte, error) {
 	payloads := map[digest.Digest]*wsp.KeysPayload{}
 	keys := map[digest.Digest][]byte{}
 	// Sorted, so the storage requests replay in the same order.
@@ -80,4 +86,28 @@ func reachableKeys(ctx context.Context, store storage.Store, view *wsp.ControlVi
 		}
 	}
 	return keys, nil
+}
+
+// requireKeyHeadsClosed fails unless resource has a key head and id reaches
+// none of them: whatever is written from now on is closed to id, although the
+// revisions it read before stay readable with the keys it kept.
+func requireKeyHeadsClosed(ctx context.Context, store storage.Store, view *wsp.ControlView, workspace, resource string, id agecrypto.Identity) error {
+	bundles, err := wsp.LoadKeys(ctx, store, view, workspace, resource)
+	if err != nil {
+		return err
+	}
+	heads := wsp.KeyHeads(bundles)
+	if len(heads) == 0 {
+		return fmt.Errorf("%s has no key", resource)
+	}
+	reached, err := reachableKeysIn(ctx, store, bundles, id)
+	if err != nil {
+		return err
+	}
+	for _, h := range heads {
+		if _, ok := reached[h.Digest]; ok {
+			return fmt.Errorf("the newest key %s of %s still opens for a removed device", h.Digest, resource)
+		}
+	}
+	return nil
 }

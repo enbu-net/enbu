@@ -2,11 +2,9 @@ package simulation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
 
-	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -115,19 +113,8 @@ func (w *World) TeamIncident(ctx context.Context) error {
 	}
 	defer func() { _ = id.Close() }()
 	for _, env := range []string{"default", "production"} {
-		states, err := wsp.LoadStates(ctx, w.Devices[0].Store, view, cfg.WorkspaceID, cfg.Resource(env))
-		if err != nil {
-			return err
-		}
-		if len(states.Heads) == 0 {
-			return fmt.Errorf("no reencrypted heads for %s", env)
-		}
-		for _, head := range states.Heads {
-			_, err := decryptWith(ctx, w.Devices[0].Store, view, head, id.Identity)
-			var noMatch *agecrypto.NoIdentityMatchError
-			if !errors.As(err, &noMatch) {
-				return fmt.Errorf("departed key decrypts %s: %v", env, err)
-			}
+		if err := requireKeyHeadsClosed(ctx, w.Devices[0].Store, view, cfg.WorkspaceID, cfg.Resource(env), id.Identity); err != nil {
+			return fmt.Errorf("departed key: %w", err)
 		}
 		if _, err := w.Devices[2].App.ListSecrets(ctx, env); requireCode(err, apperr.CodeNotMember) != nil {
 			return fmt.Errorf("departed member reads %s: %v", env, err)

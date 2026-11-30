@@ -8,7 +8,6 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/signing"
-	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -200,34 +199,17 @@ func forkDroppingDave(t *testing.T) (alice, dave *App) {
 	return alice, dave
 }
 
-// requireUnreadableBy checks that the current revision of default is signed
-// under the current control and that dave can no longer decrypt it.
+// requireUnreadableBy checks that the key of default is replaced for the
+// current readers and that dave can no longer open it.
 func requireUnreadableBy(t *testing.T, alice, dave *App) {
 	t.Helper()
 	cur, err := alice.openSession(bg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cur.Close()
-	read, err := cur.readResource(bg, cur.resource("default"), nil, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ciphertext, err := storage.ReadPayload(bg, alice.Storage, storage.KindState, read.heads[0].Scope(), read.heads[0].Digest, storage.MaxPayloadBytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d, err := loadDevice(dave.Identities, mustWorkspace(t, dave))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = d.Close() }()
-	if _, err := decryptSecretsObject(ciphertext, d.Identity); err == nil {
-		t.Fatal("the current revision is still encrypted for the member the resolution dropped")
-	}
-	if read.heads[0].Control != cur.head.Digest {
-		t.Fatal("the revision was not re-signed under the resolved control")
-	}
+	resource := cur.resource("default")
+	cur.Close()
+	requireCurrentKey(t, alice, resource, principalOf(t, dave).ID)
 }
 
 // Resolving a fork can drop a member who could read the existing secrets. The

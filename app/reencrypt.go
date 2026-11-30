@@ -14,10 +14,16 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// reencryptAll re-signs and re-encrypts every environment for the recipient set
-// of the current Control: the ones enbu.toml names and any other storage holds,
-// so an environment another member created, whose enbu.toml this device has not
-// pulled, does not stay encrypted for the old members.
+// reencryptAll brings every environment this device may read up to date with
+// the current Control: the ones enbu.toml names and any other storage holds,
+// so an environment another member created, whose enbu.toml this device has
+// not pulled, does not keep a key a removed reader holds. An environment whose
+// readers changed gets a new key wrapped for exactly them; nothing is
+// re-encrypted, since new readers reach the history through the key chain.
+// Only a head a current writer did not sign is published again, under this
+// device's signature, so the others keep reading it (a removed member's last
+// write). An environment this device may not read is left to its readers,
+// whose next write replaces its key.
 func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 	s, err := a.openSession(ctx)
 	if err != nil {
@@ -37,15 +43,24 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 	for _, t := range targets {
 		s, err := a.openSession(ctx)
 		if err == nil {
+			var ok bool
+			if ok, err = s.canRead(t.resource); err != nil || !ok {
+				s.Close()
+				if err == nil {
+					continue
+				}
+			}
+		}
+		if err == nil {
 			var check func(*session, *wsp.StateView) error
 			if removal != nil {
 				check = func(s *session, view *wsp.StateView) error {
 					return s.checkRemovalRace(t, view, removal)
 				}
 			}
-			// errNoChange leaves an environment already encrypted for the
-			// current members as it is, so running this again (a retried
-			// approve or remove) rewrites only what is left.
+			// errNoChange publishes only a new key when the readers changed,
+			// so running this again (a retried approve or remove) finishes
+			// only what is left.
 			err = a.changeResource(ctx, s, a.openSession, t.resource, "sync", nil, nil, check, func(map[string]string) error { return errNoChange })
 		}
 		if err != nil {
@@ -58,18 +73,51 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 	return nil
 }
 
-// encryptedForCurrent reports whether h was encrypted for the recipients of
-// the current Control head: whether every current member, and nobody else,
-// can read it.
-func (s *session) encryptedForCurrent(h *wsp.VerifiedState) bool {
-	c, ok := s.view.Get(h.Control)
-	if !ok || s.head == nil {
-		return false
+// headCurrent reports whether h needs no taking over: its author is a current
+// member the policy lets write it, so every member keeps trusting it.
+func (s *session) headCurrent(h *wsp.VerifiedState) bool {
+	return wsp.AuthorIsCurrent(s.view, s.head, h) == nil && s.authorMayWrite(h)
+}
+
+// keysCurrent reports whether resource has a key wrapped for exactly the
+// devices the current policy lets read it, from a current member. A resource
+// with no key yet has nothing to replace.
+func (s *session) keysCurrent(ctx context.Context, resource string) (bool, error) {
+	if err := s.loadBundles(ctx, resource); err != nil {
+		return false, err
 	}
-	have, want := c.Recipients(), s.head.Recipients()
-	slices.Sort(have)
-	slices.Sort(want)
-	return slices.Equal(slices.Compact(have), slices.Compact(want))
+	heads := s.keyHeads(resource)
+	if len(heads) == 0 {
+		return true, nil
+	}
+	readers, err := s.readers(resource)
+	if err != nil {
+		return false, err
+	}
+	ids := readerIDs(readers)
+	for _, h := range heads {
+		if slices.Equal(h.Readers, ids) && wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// ensureKeys replaces the key of resource when it is not current and this
+// device may read it, and reports whether it published a new one.
+func (s *session) ensureKeys(ctx context.Context, resource string) (bool, error) {
+	current, err := s.keysCurrent(ctx, resource)
+	if err != nil || current {
+		return false, err
+	}
+	if ok, err := s.canRead(resource); err != nil || !ok {
+		return false, err
+	}
+	// No head is current, so this publishes a new key.
+	if _, _, err := s.writeKeys(ctx, resource); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 type memberRemoval struct {

@@ -175,26 +175,39 @@ func (w *World) HistorySnapshot(ctx context.Context, operation, change string, c
 		if err != nil {
 			return err
 		}
+		previousKeys, err := w.Devices[0].Store.Discover(ctx, storage.KindKeys, scope)
+		if err != nil {
+			return err
+		}
 		if err := advance("readmission"); err != nil {
 			return err
 		}
 		if err := admin.ApproveMember(ctx, reader.ID, ""); err != nil {
 			return err
 		}
+		// Readmission wraps a new key for the returning device and rewrites
+		// no data: it reaches every revision through the key chain.
 		current, err := w.Devices[0].Store.Discover(ctx, storage.KindState, scope)
 		if err != nil {
 			return err
 		}
-		for _, rev := range current {
-			if !slices.Contains(previous, rev) {
+		if len(current) != len(previous) {
+			return fmt.Errorf("readmission rewrote the data: %d revisions, then %d", len(previous), len(current))
+		}
+		currentKeys, err := w.Devices[0].Store.Discover(ctx, storage.KindKeys, scope)
+		if err != nil {
+			return err
+		}
+		for _, rev := range currentKeys {
+			if !slices.Contains(previousKeys, rev) {
 				if readmission != "" {
-					return fmt.Errorf("readmission published multiple secret revisions")
+					return fmt.Errorf("readmission published several keys")
 				}
 				readmission = rev
 			}
 		}
 		if readmission == "" {
-			return fmt.Errorf("readmission did not re-encrypt for the returning device")
+			return fmt.Errorf("readmission did not wrap a key for the returning device")
 		}
 	}
 	w.Restart(1)
@@ -203,8 +216,7 @@ func (w *World) HistorySnapshot(ctx context.Context, operation, change string, c
 		return err
 	}
 	// The returning device reads the revision written while it was away
-	// through the key chain, so the readmission's re-encryption repeats
-	// content it can see and is not listed.
+	// through the key chain.
 	wantTags := append(slices.Clone(oldTags), added.Encoded())
 	if change == "compact" {
 		wantTags = []string{added.Encoded()}

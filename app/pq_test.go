@@ -14,7 +14,7 @@ func pqKeys(t *testing.T) *identity.Manager {
 	return &identity.Manager{Dir: t.TempDir(), Mode: "keyring", Vault: identityVault{}}
 }
 
-// stanzas returns the age header that wraps the key of the latest default revision.
+// stanzas returns the age header that wraps the newest key of default.
 func stanzas(t *testing.T, a *App) string {
 	t.Helper()
 	s, err := a.openSession(bg)
@@ -22,15 +22,7 @@ func stanzas(t *testing.T, a *App) string {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource("default"), nil, false)
-	if err != nil || len(read.heads) != 1 {
-		t.Fatalf("read: %v", err)
-	}
-	h := read.heads[0]
-	k, err := s.bundle(bg, h.Resource, h.Keys)
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := requireCurrentKey(t, a, s.resource("default"))
 	p, err := s.keysPayload(bg, k)
 	if err != nil {
 		t.Fatal(err)

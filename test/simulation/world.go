@@ -151,7 +151,22 @@ func (w *World) Check(ctx context.Context, env string) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	want := w.Model[env]
 	for i, d := range w.Devices {
+		may, err := w.mayRead(ctx, i, env)
+		if err != nil {
+			return err
+		}
 		got, e := d.App.ListSecrets(ctx, env)
+		if !may {
+			// The policy keeps this device out: it reads nothing, and the
+			// environment does not exist to it.
+			if te := w.Tape.Observe("operation", []any{"check-denied", []any{i, env}}, []any{got, ErrorCode(e)}); te != nil {
+				return te
+			}
+			if len(got) != 0 || requireCode(e, apperr.CodeEnvironmentMissing) != nil && requireCode(e, apperr.CodeAccessDenied) != nil {
+				return &Violation{Kind: "check/denied/" + env, Detail: fmt.Errorf("device %d read what the policy denies: %v %v", i, got, e)}
+			}
+			continue
+		}
 		if e != nil && len(want) == 0 && app.IsNotFoundError(e) {
 			e = nil
 			got = map[string]string{}

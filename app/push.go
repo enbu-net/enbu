@@ -127,11 +127,28 @@ func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTa
 		return nil, err
 	}
 	result := &PushResult{Pushed: []string{}, Merged: []string{}, Unmerged: []string{}}
-	// With no file to send, a push still merges several heads, or
-	// re-encrypts a head written for an older member list, so a member who
-	// cannot read the environment yet only needs someone to push.
-	outdated := read != nil && (len(read.heads) > 1 || !s.encryptedForCurrent(read.heads[0]))
-	if len(plans) == 0 && !outdated {
+	// With no file to send, a push still merges several heads, takes over a
+	// head no current writer signed, or replaces a key wrapped for other
+	// readers than the policy's, so a member who cannot read the environment
+	// yet only needs a reader to push.
+	keysCurrent := true
+	if read != nil {
+		if keysCurrent, err = s.keysCurrent(ctx, resource); err != nil {
+			s.Close()
+			return nil, err
+		}
+	}
+	single := read != nil && len(read.heads) == 1 && s.headCurrent(read.heads[0])
+	if len(plans) == 0 && single && !keysCurrent {
+		rotated, err := s.ensureKeys(ctx, resource)
+		s.Close()
+		if err != nil {
+			return nil, err
+		}
+		result.Updated = rotated
+		return result, nil
+	}
+	if len(plans) == 0 && (read == nil || single) {
 		s.Close()
 		return result, nil
 	}

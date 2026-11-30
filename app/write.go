@@ -81,6 +81,9 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 	attempts := maxRetries
 	if op == "sync" {
 		attempts = 5
+	} else if err := s.requireWrite(resource); err != nil {
+		// Say so before reading: the change itself may not apply either.
+		return nil, err
 	}
 	var published []digest.Digest // revisions this call made; a stale listing may not show them yet
 	stranded := map[digest.Digest]bool{}
@@ -124,16 +127,35 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 		// of our revisions is already in the trusted result, its mutation has
 		// committed; applying it again would turn a successful add into a
 		// duplicate error or overwrite a later writer's work.
+		keysOnly := false
 		if !publishedInRead(cur, published) {
 			if err := change(secrets); err != nil {
 				// A change that changes nothing still publishes to merge
-				// several heads or to re-encrypt a head written for an older
-				// member list, so every write brings the environment up to date.
-				if err == errNoChange && len(parents) <= 1 && (cur == nil || s.encryptedForCurrent(cur.heads[0])) {
-					a.emitStepProgress(op, "pull_secrets", "done")
-					return parents, nil
+				// several heads or to take over a head no current writer
+				// signed, and replaces a key wrapped for other readers than
+				// the policy's, so every write brings the environment up to
+				// date.
+				// Only a writer merges heads or takes one over: readers set
+				// aside a revision its author may not write. A reader that
+				// may not write replaces the key and leaves the rest to the
+				// next writer.
+				readOnly := false
+				if err == errNoChange && op == "sync" && cur != nil {
+					ok, werr := s.mayWrite(resource)
+					if werr != nil {
+						return nil, werr
+					}
+					readOnly = !ok
 				}
-				if err != errNoChange {
+				if err == errNoChange && (readOnly || len(parents) <= 1 && (cur == nil || s.headCurrent(cur.heads[0]))) {
+					if cur == nil {
+						a.emitStepProgress(op, "pull_secrets", "done")
+						return parents, nil
+					}
+					// The data stays; only the key may need replacing,
+					// after the same last look as a publish.
+					keysOnly = true
+				} else if err != errNoChange {
 					return nil, err
 				}
 			}
@@ -159,6 +181,13 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 				a.emitRetry(attempt+1, attempts)
 				continue
 			}
+		}
+		if keysOnly {
+			if _, err := s.ensureKeys(ctx, resource); err != nil {
+				return nil, err
+			}
+			a.emitStepProgress(op, "pull_secrets", "done")
+			return parents, nil
 		}
 		if latest != nil {
 			// The change written again after a compaction stranded an

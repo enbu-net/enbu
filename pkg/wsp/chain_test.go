@@ -332,6 +332,18 @@ func TestSameMembersSince(t *testing.T) {
 	if !load(t, store, genesis).SameMembersSince(from.Digest) {
 		t.Fatal("a compaction-only change moved the members")
 	}
+	// A label decides who reads, so changing one moves the members.
+	labeled, err := UpdateControl(context.Background(), store, load(t, store, genesis), alice.signer, func(c *Control) error {
+		c.SetLabels(testResource, []string{"restricted"})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if load(t, store, genesis).SameMembersSince(compacted.Digest) || labeled.SameMembers(compacted.Control) {
+		t.Fatal("a label change did not move the members")
+	}
+
 	removed, err := UpdateControl(context.Background(), store, load(t, store, genesis), alice.signer, func(c *Control) error {
 		c.RemovePrincipal(bob.p.ID)
 		return nil
@@ -344,7 +356,9 @@ func TestSameMembersSince(t *testing.T) {
 	if view.SameMembersSince(from.Digest) || view.SameMembersSince(compacted.Digest) {
 		t.Fatal("a removal undone by an approval did not move the members")
 	}
-	if !removed.SameMembers(withPeople(Control{}, alice.p)) {
+	people := withPeople(Control{}, alice.p)
+	people.Envs = removed.Envs
+	if !removed.SameMembers(people) {
 		t.Fatal("SameMembers")
 	}
 }

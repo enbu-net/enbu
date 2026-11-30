@@ -10,6 +10,7 @@ import (
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -231,12 +232,6 @@ func (s *session) children(resource string, rev digest.Digest) []*wsp.VerifiedKe
 	return out
 }
 
-// readers are the devices a new revision of resource is encrypted for.
-// Every member reads every environment until the policy's env.read decides it.
-func (s *session) readers(string) []wsp.Principal {
-	return slices.Clone(s.head.Principals)
-}
-
 // writeKeys returns the bundle a new revision of resource is sealed with, and
 // its key. It reuses a head bundle that is wrapped for exactly the readers
 // and signed by a current member; otherwise it publishes a new one.
@@ -244,7 +239,13 @@ func (s *session) writeKeys(ctx context.Context, resource string) (*wsp.Verified
 	if err := s.loadBundles(ctx, resource); err != nil {
 		return nil, nil, err
 	}
-	readers := s.readers(resource)
+	readers, err := s.readers(resource)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !slices.ContainsFunc(readers, func(p wsp.Principal) bool { return p.ID == s.self() }) {
+		return nil, nil, apperr.New(apperr.CodeAccessDenied, "you may not read this environment", nil)
+	}
 	ids := readerIDs(readers)
 	for _, h := range s.keyHeads(resource) {
 		if !slices.Equal(h.Readers, ids) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {

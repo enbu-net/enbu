@@ -17,6 +17,7 @@ type Plan struct {
 	AdminRace       string
 	AccessRace      string
 	KeyEpoch        string
+	EnvAccess       []EnvAccessStep
 	Team            *TeamCase
 	Concurrent      *ConcurrentCase
 	Linearizable    *LinearizableCase
@@ -116,6 +117,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	}
 	if plan.KeyEpoch != "" {
 		if err := w.KeyEpoch(ctx, plan.KeyEpoch); err != nil {
+			return err
+		}
+	}
+	if len(plan.EnvAccess) > 0 {
+		if err := w.EnvAccess(ctx, plan.EnvAccess); err != nil {
 			return err
 		}
 	}
