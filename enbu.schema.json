@@ -12,9 +12,9 @@
     "version": {
       "type": "string",
       "enum": [
-        "v1alpha2"
+        "v1alpha3"
       ],
-      "description": "Config schema version. Must be \"v1alpha2\"."
+      "description": "Config schema version. Must be \"v1alpha3\"."
     },
     "workspace_id": {
       "type": "string",
@@ -27,35 +27,9 @@
       "description": "Digest of the workspace's first signed member list: the trust root every device verifies against. Written by the first `enbu init`. Never edit it."
     },
     "storage": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "url"
-      ],
-      "description": "Where the signed ciphertext is stored.",
-      "properties": {
-        "url": {
-          "type": "string",
-          "pattern": "^(oci|s3)://",
-          "description": "oci://registry/repository or s3://bucket/prefix."
-        },
-        "plain_http": {
-          "type": "boolean",
-          "description": "Use HTTP for a local OCI registry."
-        },
-        "region": {
-          "type": "string",
-          "description": "S3 region."
-        },
-        "endpoint": {
-          "type": "string",
-          "description": "S3-compatible service endpoint."
-        },
-        "path_style": {
-          "type": "boolean",
-          "description": "Use S3 path-style addressing."
-        }
-      }
+      "type": "string",
+      "pattern": "^(oci|s3)://",
+      "description": "Where the signed ciphertext is stored: oci://registry/repository or s3://bucket/prefix. Backend options go in the query: s3://bucket/prefix?region=REGION&endpoint=URL&path_style=true, oci://host/repository?plain_http=true (not ghcr.io). The URL must not hold credentials."
     }
   }
 }

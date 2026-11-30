@@ -38,7 +38,7 @@ func TestJoiningAPrivateGHCRPackageSaysWhomToAsk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Storage.URL = "oci://ghcr.io/team/app-enbu"
+	cfg.Storage = "oci://ghcr.io/team/app-enbu"
 	if err := bob.saveProject(cfg); err != nil {
 		t.Fatal(err)
 	}

@@ -77,7 +77,7 @@ func ParseInviteCode(code string) (*config.ProjectConfig, error) {
 	if err != nil {
 		return nil, invalid
 	}
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil || cfg.ControlGenesis == "" || cfg.Storage.URL == "" {
+	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil || cfg.ControlGenesis == "" || cfg.Storage == "" {
 		return nil, invalid
 	}
 	return cfg, nil

@@ -108,13 +108,7 @@ describe("HomePage", () => {
       repo: repoInfo({
         initialized: false,
         storage_configured: false,
-        storage_draft: {
-          url: "s3://bucket/team",
-          region: "",
-          endpoint: "",
-          path_style: false,
-          plain_http: false,
-        },
+        storage_draft: "s3://bucket/team",
       }),
     });
     const input = container.querySelector<HTMLInputElement>("#init-storage");
@@ -127,13 +121,8 @@ describe("HomePage", () => {
   });
 
   it("completes an S3 workspace using saved settings without GitHub sign-in", async () => {
-    const storage = {
-      url: "s3://bucket/team",
-      region: "test-region",
-      endpoint: "https://storage.example.test",
-      path_style: true,
-      plain_http: false,
-    };
+    const storage =
+      "s3://bucket/team?region=test-region&endpoint=https://storage.example.test&path_style=true";
     const status = { authenticated: false, workspace_configured: false };
     const repo = repoInfo({
       initialized: false,
@@ -152,11 +141,11 @@ describe("HomePage", () => {
     vi.mocked(backend.Initialize).mockResolvedValue({
       founded: true,
       pending: false,
-      storage: storage.url,
+      storage,
       fingerprint: "test-fingerprint",
     } as Awaited<ReturnType<typeof backend.Initialize>>);
     await renderHome({ status, repo, refresh, reloadRepo });
-    expect(container.querySelector("#init-storage")).toHaveProperty("value", storage.url);
+    expect(container.querySelector("#init-storage")).toHaveProperty("value", storage);
     const found = queryButton("Found workspace");
     expect(found).toBeTruthy();
     await act(async () => found!.click());

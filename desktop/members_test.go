@@ -32,7 +32,7 @@ func newMembersFixture(t *testing.T) *membersFixture {
 	t.Setenv("GITHUB_TOKEN", "")
 	storageDir := t.TempDir()
 	cfg := config.NewProject()
-	cfg.Storage = config.StorageConfig{URL: "local:///" + strings.TrimPrefix(filepath.ToSlash(storageDir), "/")}
+	cfg.Storage = "local:///" + strings.TrimPrefix(filepath.ToSlash(storageDir), "/")
 	newService := func(dir string) (*Service, *app.App) {
 		if err := config.SaveProjectTo(dir, cfg); err != nil {
 			t.Fatal(err)

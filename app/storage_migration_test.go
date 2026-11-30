@@ -47,12 +47,12 @@ func TestMigrateStoragePreservesHistoryAndOldStorage(t *testing.T) {
 	}
 	defer s.Close()
 	next := *s.cfg
-	next.Storage.URL = "s3://new-bucket/team"
+	next.Storage = "s3://new-bucket/team"
 	if err := a.migrateStorage(ctx, s, target, &next); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := a.loadProject()
-	if err != nil || cfg.Storage.URL != next.Storage.URL {
+	if err != nil || cfg.Storage != next.Storage {
 		t.Fatalf("config %+v, %v", cfg, err)
 	}
 	for _, store := range []storage.Store{old, target} {
@@ -77,7 +77,7 @@ func TestMigrateStorageFailureLeavesConfigUnchangedAndCanRetry(t *testing.T) {
 	}
 	defer s.Close()
 	next := *s.cfg
-	next.Storage.URL = "s3://new-bucket/team"
+	next.Storage = "s3://new-bucket/team"
 	target := newMemRegistry()
 	calls := 0
 	failing := storagetest.Wrap(target, storagetest.Hooks{Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
@@ -108,7 +108,7 @@ func TestMigrateStorageRefusesSourceChanges(t *testing.T) {
 	}
 	defer s.Close()
 	next := *s.cfg
-	next.Storage.URL = "s3://new-bucket/team"
+	next.Storage = "s3://new-bucket/team"
 	changed := false
 	target := storagetest.Wrap(newMemRegistry(), storagetest.Hooks{Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
 		if !changed {
@@ -145,7 +145,7 @@ func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 	}
 	defer s.Close()
 	next := *s.cfg
-	next.Storage.URL = "s3://new-bucket/team"
+	next.Storage = "s3://new-bucket/team"
 	scope := storage.StateScope(s.workspace, resourceOf(t, a, "staging"))
 	revisions, err := s.store.Discover(t.Context(), storage.KindState, scope)
 	if err != nil || len(revisions) != 2 {
@@ -191,7 +191,7 @@ func TestMigrateStorageRejectsCorruptCopy(t *testing.T) {
 	}
 	defer s.Close()
 	next := *s.cfg
-	next.Storage.URL = "s3://new-bucket/team"
+	next.Storage = "s3://new-bucket/team"
 	target := storagetest.Wrap(newMemRegistry(), storagetest.Hooks{OpenPayload: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) (io.ReadCloser, error) {
 		return io.NopCloser(bytes.NewReader([]byte("corrupted"))), nil
 	}})
@@ -214,7 +214,7 @@ func TestMigrateStorageRefusesAnotherWorkspace(t *testing.T) {
 	}
 	defer s.Close()
 	next := *s.cfg
-	next.Storage.URL = "s3://new-bucket/team"
+	next.Storage = "s3://new-bucket/team"
 	if err := a.migrateStorage(ctx, s, other.Storage, &next); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("got %v", err)
 	}
@@ -236,7 +236,7 @@ func TestMigrateStorageUpdatesAncestorConfig(t *testing.T) {
 	}
 	defer s.Close()
 	next := *s.cfg
-	next.Storage.URL = "s3://new-bucket/team"
+	next.Storage = "s3://new-bucket/team"
 	if err := a.migrateStorage(ctx, s, newMemRegistry(), &next); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestMigrateStorageRefusesCompactionOnlyDestination(t *testing.T) {
 	}
 	defer s.Close()
 	next := *s.cfg
-	next.Storage.URL = "s3://new-bucket/team"
+	next.Storage = "s3://new-bucket/team"
 	if err := a.migrateStorage(ctx, s, target, &next); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("got %v", err)
 	}
@@ -302,7 +302,7 @@ func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 	}
 	defer s.Close()
 	next := *s.cfg
-	next.Storage.URL = "s3://new-bucket/team"
+	next.Storage = "s3://new-bucket/team"
 	if err := a.migrateStorage(ctx, s, newMemRegistry(), &next); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("got %v", err)
 	}
