@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/enbu-net/enbu/app"
@@ -75,5 +76,12 @@ func confirmPendingFiles(cmd *cobra.Command, a *app.App, env string, replace boo
 	if err != nil || !ok {
 		return written, err
 	}
-	return a.PullToFolder(cmd.Context(), env, app.PullOptions{Replace: replace, Confirm: pending})
+	again, err := a.PullToFolder(cmd.Context(), env, app.PullOptions{Replace: replace, Confirm: pending})
+	if err != nil {
+		return nil, err
+	}
+	// The first pull already removed the files the environment dropped; the
+	// second finds nothing left to remove.
+	again.Files.Removed = append(slices.Clone(written.Files.Removed), again.Files.Removed...)
+	return again, nil
 }

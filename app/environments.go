@@ -91,6 +91,11 @@ func (a *App) SwitchEnvironment(ctx context.Context, name string) (err error) {
 // setCurrent records name as this user's environment. It is personal, so it
 // goes to the local state.
 func (a *App) setCurrent(workspace, name, previous string) error {
+	lock, err := a.lockLocalState(context.Background())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
 	local, err := a.loadLocalState(workspace)
 	if err != nil {
 		return err
@@ -267,6 +272,11 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 		return err
 	}
 	// Follow the rename in this user's own choice too.
+	lock, err := a.lockLocalState(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
 	local, err := a.loadLocalState(workspace)
 	if err != nil {
 		return err

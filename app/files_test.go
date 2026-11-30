@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -281,13 +282,34 @@ func TestFileConflictsAreForAPersonAndRestoreBringsFilesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// entries are newest first: 1 b.txt, 2 a.txt=two, 3 a.txt=one.
-	if err := a.RestoreHistory(bg, "", 3); err != nil {
-		t.Fatalf("restore (%d entries): %v", len(entries), err)
+	// Pick the entry that holds a.txt=one and no b.txt.
+	h, err := a.openHistory(bg, "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	files, err := a.ListFiles(bg, "")
-	if err != nil || len(files) != 1 || files[0].Path != "a.txt" || files[0].Size != 3 {
-		t.Fatalf("after restore = %v, %v", files, err)
+	one, idx := base64.StdEncoding.EncodeToString([]byte("one")), 0
+	for _, e := range entries {
+		content, err := h.contentAt(bg, e.Index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, hasB := content[fileKey("b.txt")]; content[fileKey("a.txt")] == one && !hasB {
+			idx = e.Index
+		}
+	}
+	h.Close()
+	if idx == 0 {
+		t.Fatalf("no entry holds a.txt=one: %+v", entries)
+	}
+	if err := a.RestoreHistory(bg, "", idx); err != nil {
+		t.Fatal(err)
+	}
+	pulled, err := a.PullToFolder(bg, "", PullOptions{ConfirmAll: true})
+	if err != nil || !slices.Equal(pulled.Files.Written, []string{"a.txt"}) {
+		t.Fatalf("pull after restore = %+v, %v", pulled, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(a.RepositoryDir, "a.txt")); err != nil || string(got) != "one" {
+		t.Fatalf("a.txt after restore = %q, %v", got, err)
 	}
 }
 
@@ -317,5 +339,45 @@ func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
 	}
 	if files, err := alice.ListFiles(bg, "default"); err != nil || len(files) != 1 {
 		t.Fatalf("after resolving = %v, %v", files, err)
+	}
+}
+
+func TestFilesOfRefusesWhatEnbuWouldNotStore(t *testing.T) {
+	enc := base64.StdEncoding.EncodeToString
+	decomposed := "café.txt" // "café" in NFD: a second key for café.txt
+	for name, m := range map[string]map[string]string{
+		"not NFC":        {fileKey(decomposed): enc([]byte("x"))},
+		"file too large": {fileKey("big.bin"): enc(make([]byte, MaxFileBytes+1))},
+	} {
+		if _, err := filesOf(m); err == nil {
+			t.Errorf("%s: filesOf accepted it", name)
+		}
+	}
+	many := map[string]string{}
+	for i := range MaxFiles + 1 {
+		many[fileKey(fmt.Sprintf("f%d.txt", i))] = enc([]byte("x"))
+	}
+	if _, err := filesOf(many); !apperr.Is(err, apperr.CodeFileTooLarge) {
+		t.Errorf("too many files = %v", err)
+	}
+}
+
+func TestPullMakesAMatchingFilePrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no permission bits for others")
+	}
+	a := filesApp(t)
+	if err := a.AddFile(bg, "", "a.txt", []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(a.RepositoryDir, "a.txt")
+	if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.PullToFolder(bg, "", PullOptions{ConfirmAll: true}); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v, %v", info.Mode(), err)
 	}
 }

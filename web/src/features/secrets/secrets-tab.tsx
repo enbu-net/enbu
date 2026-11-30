@@ -36,7 +36,13 @@ export function SecretsTab({
     incarnation,
   };
   const [pullLoading, setPullLoading] = useState(false);
-  const [pullNotice, setPullNotice] = useState<WrittenFile | null>(null);
+  // A pull's notice belongs to the environment it pulled: its buttons pull
+  // again, so it is hidden once another environment is shown.
+  const noticeKey = `${repoPath}\n${target.workspace_id}\n${env}\n${incarnation}`;
+  const [pulled, setPulled] = useState<{ key: string; result: WrittenFile } | null>(null);
+  const pullNotice = pulled?.key === noticeKey ? pulled.result : null;
+  const setPullNotice = (result: WrittenFile | null) =>
+    setPulled(result ? { key: noticeKey, result } : null);
   const [imported, setImported] = useState<ImportResult | null>(null);
   const [replaceFile, setReplaceFile] = useState<string | null>(null);
   const [resolveLoading, setResolveLoading] = useState(false);

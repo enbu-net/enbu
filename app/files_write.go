@@ -59,7 +59,12 @@ func localFiles(local *config.LocalConfig, resource string) map[string]string {
 // adoptLocalFile records path as written by enbu when the folder already
 // holds exactly data there: the person who adds a file from its place needs
 // no confirmation to pull it back. It is best effort.
-func (a *App) adoptLocalFile(workspace, resource, name string, data []byte) {
+func (a *App) adoptLocalFile(ctx context.Context, workspace, resource, name string, data []byte) {
+	lock, err := a.lockLocalState(ctx)
+	if err != nil {
+		return
+	}
+	defer func() { _ = lock.Close() }()
 	root, err := os.OpenRoot(a.folder())
 	if err != nil {
 		return
@@ -96,6 +101,20 @@ func (a *App) folder() string {
 // environment are removed if nobody changed them since.
 func (a *App) writeFiles(ctx context.Context, workspace, resource string, files map[string][]byte, opts PullOptions) (*FilesWritten, error) {
 	out := &FilesWritten{Written: []string{}, Pending: []string{}, Blocked: []string{}, Removed: []string{}}
+	lock, err := a.lockLocalState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = lock.Close() }()
+	// Keep every file written so far out of Git, even when a later one fails.
+	defer func() {
+		if len(out.Written) == 0 {
+			return
+		}
+		if err := a.ensureGitignoreFiles(out.Written); err != nil {
+			a.emit(fmt.Sprintf("failed to update .gitignore: %v", err))
+		}
+	}()
 	local, err := a.loadLocalState(workspace)
 	if err != nil {
 		return nil, err
@@ -149,18 +168,19 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 		if _, still := files[name]; still {
 			continue
 		}
-		if removeWritten(root, name, record[name]) {
+		removed, err := removeWritten(root, name, record[name])
+		if err != nil {
+			// Keep the record, so the next pull tries again.
+			a.emit(fmt.Sprintf("failed to remove %s: %v", name, err))
+			continue
+		}
+		if removed {
 			out.Removed = append(out.Removed, name)
 		}
 		delete(record, name)
 	}
 	if err := save(); err != nil {
 		return nil, err
-	}
-	if len(out.Written) > 0 {
-		if err := a.ensureGitignoreFiles(out.Written); err != nil {
-			a.emit(fmt.Sprintf("failed to update .gitignore: %v", err))
-		}
 	}
 	return out, nil
 }
@@ -190,8 +210,10 @@ func writeFile(root *os.Root, name string, data []byte, prev string, replace boo
 		}
 		sum := fileDigest(existing)
 		if sum == fileDigest(data) {
-			if info.Mode().Perm()&0o111 != 0 {
-				_ = root.Chmod(native, 0o600)
+			if info.Mode().Perm() != 0o600 {
+				if err := root.Chmod(native, 0o600); err != nil {
+					return false, err
+				}
 			}
 			return true, nil
 		}
@@ -222,6 +244,11 @@ func writeFile(root *os.Root, name string, data []byte, prev string, replace boo
 	}
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
+	}
+	if werr == nil {
+		// Check the folders once more just before the file appears: a link
+		// put in since stays unused.
+		werr = checkNoLinks(root, name)
 	}
 	if werr == nil {
 		werr = root.Rename(tmp, native)
@@ -262,15 +289,23 @@ func regularFile(root *os.Root, name string) bool {
 }
 
 // removeWritten removes the file enbu wrote at name if it still holds what
-// enbu wrote (digest want), and reports whether it did.
-func removeWritten(root *os.Root, name, want string) bool {
+// enbu wrote (digest want), and reports whether it did. A file that is gone
+// or that someone changed is left alone without an error; an error means the
+// file is still there and a later pull may try again.
+func removeWritten(root *os.Root, name, want string) (bool, error) {
 	if want == "" || !regularFile(root, name) {
-		return false
+		return false, nil
 	}
 	native := filepath.FromSlash(name)
 	existing, err := root.ReadFile(native)
-	if err != nil || fileDigest(existing) != want {
-		return false
+	if err != nil {
+		return false, err
 	}
-	return root.Remove(native) == nil
+	if fileDigest(existing) != want {
+		return false, nil
+	}
+	if err := root.Remove(native); err != nil {
+		return false, err
+	}
+	return true, nil
 }

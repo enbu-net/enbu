@@ -65,19 +65,35 @@ type EnvironmentFile struct {
 // filesOf decodes the files of an environment's content, by path.
 func filesOf(m map[string]string) (map[string][]byte, error) {
 	out := map[string][]byte{}
+	var total int
 	for k, v := range m {
 		path, ok := strings.CutPrefix(k, filePrefix)
 		if !ok {
 			continue
 		}
 		// A member may write anything: a path enbu would refuse to add is
-		// refused here too, before anything is written.
-		if _, err := cleanFilePath(path); err != nil {
+		// refused here too, before anything is written, and so is one that
+		// is not in the form enbu stores (two keys for one file).
+		clean, err := cleanFilePath(path)
+		if err != nil {
 			return nil, err
+		}
+		if clean != path {
+			return nil, apperr.New(apperr.CodeFilePathInvalid, fmt.Sprintf("file path %s: not in NFC", strconv.QuoteToASCII(path)), apperr.Params{"path": clean})
+		}
+		if base64.StdEncoding.DecodedLen(len(v)) > MaxFileBytes+3 {
+			return nil, fileTooLarge(path)
 		}
 		data, err := base64.StdEncoding.DecodeString(v)
 		if err != nil {
 			return nil, fmt.Errorf("decoding file %q: %w", path, err)
+		}
+		if len(data) > MaxFileBytes {
+			return nil, fileTooLarge(path)
+		}
+		total += len(data)
+		if len(out) >= MaxFiles || total > MaxFilesBytes {
+			return nil, fileTooLarge(path)
 		}
 		out[path] = data
 	}
@@ -290,7 +306,7 @@ func (a *App) addFile(ctx context.Context, env string, expected *EnvironmentTarg
 	if err != nil {
 		return err
 	}
-	a.adoptLocalFile(workspace, resource, path, data)
+	a.adoptLocalFile(ctx, workspace, resource, path, data)
 	return nil
 }
 
