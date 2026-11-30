@@ -30,10 +30,10 @@ function setup(handlers: Partial<ClientHandlers> = {}) {
 }
 
 describe("RpcClient", () => {
-  it("rejects an oversized encoded import without disturbing other requests", async () => {
+  it("rejects an oversized encoded file without disturbing other requests", async () => {
     const { client, send, next } = setup();
     await expect(
-      client.request("ImportSecrets", ["default", "\\".repeat(8 << 20), false]),
+      client.request("AddFile", ["/repo", {}, ".env", "\\".repeat(8 << 20)]),
     ).rejects.toMatchObject({ data: { code: "invalid_argument" } });
     const version = client.request("GetAppVersion");
     expect(await next()).toMatchObject({ id: 2, method: "GetAppVersion" });
@@ -44,7 +44,7 @@ describe("RpcClient", () => {
   it("settles every pending call after an error without a request ID", async () => {
     const { client, send, next, toServer } = setup();
     const results = Promise.allSettled([
-      client.request("ImportSecrets"),
+      client.request("AddFile"),
       client.request("GetAppVersion"),
     ]);
     await next();

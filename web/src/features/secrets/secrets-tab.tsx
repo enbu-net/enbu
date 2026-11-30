@@ -2,17 +2,16 @@ import { useId, useRef, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Box, HStack, styled } from "styled-system/jsx";
 import { Button, Input, Spinner, Text } from "../../components/ui";
-import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { ConflictPanel } from "../../components/conflict-panel";
 import { Notice } from "../../components/notice";
 import { SectionHeader } from "../../components/layout";
 import { displayError, toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { EnvironmentTarget, ImportResult, RepoInfo, WrittenFile } from "../../lib/types";
+import type { EnvironmentTarget, RepoInfo, WrittenFile } from "../../lib/types";
 import type { RunTransfer } from "../dashboard/use-transfer";
 import type { Workspace } from "../dashboard/use-workspace";
 import { EnvironmentNameModal, EnvironmentSelector } from "./environment-selector";
-import { ImportButton } from "./import-button";
+import { FilesPanel } from "./files-panel";
 import { SecretRow } from "./secret-row";
 import { m } from "../../paraglide/messages";
 
@@ -36,9 +35,16 @@ export function SecretsTab({
     incarnation,
   };
   const [pullLoading, setPullLoading] = useState(false);
-  const [pullNotice, setPullNotice] = useState<WrittenFile | null>(null);
-  const [imported, setImported] = useState<ImportResult | null>(null);
-  const [replaceFile, setReplaceFile] = useState<string | null>(null);
+  // A pull's notice belongs to the environment it pulled: its buttons pull
+  // again, so it is hidden once another environment is shown.
+  const noticeKey = `${repoPath}\n${target.workspace_id}\n${env}\n${incarnation}`;
+  const [pulled, setPulled] = useState<{ key: string; result: WrittenFile } | null>(null);
+  const pullNotice = pulled?.key === noticeKey ? pulled.result : null;
+  const setPullNotice = (result: WrittenFile | null) =>
+    setPulled(result ? { key: noticeKey, result } : null);
+  // Changes when a pull may have changed the folder, so the file list is
+  // compared again.
+  const [pulls, setPulls] = useState(0);
   const [resolveLoading, setResolveLoading] = useState(false);
   const addEnvironmentTriggerRef = useRef<HTMLButtonElement>(null);
   const [environmentModalOpen, setEnvironmentModalOpen] = useState(false);
@@ -53,27 +59,28 @@ export function SecretsTab({
     setError(display);
   }
 
-  // A pull refuses to overwrite an output file it cannot read; the person
-  // confirms, and the pull runs again replacing the file.
-  async function pull(replace: boolean) {
+  // A file at a path this computer has not saved before waits until the
+  // person agrees to it, so a member cannot quietly place files here, and a
+  // file changed here is replaced only when the person asks.
+  async function pull(replace: boolean, confirm: string[] = [], replaceFiles: string[] = []) {
     setPullLoading(true);
     try {
       await transfer("pull", async () => {
-        const result = await backend.PullSecrets(env, replace);
-        setPullNotice(result.kept.length > 0 || result.removed.length > 0 ? result : null);
+        const result = await backend.PullSecrets(env, replace, confirm, replaceFiles);
+        const files = result.files;
+        const notable =
+          files.written.length > 0 ||
+          files.pending.length > 0 ||
+          files.blocked.length > 0 ||
+          files.removed.length > 0;
+        setPullNotice(notable ? result : null);
         await refresh();
       });
-      setReplaceFile(null);
     } catch (err) {
-      const display = toDisplayError(err);
-      if (display.code === "output_unreadable" && !replace) {
-        setReplaceFile(display.params.file ?? "");
-      } else {
-        setReplaceFile(null);
-        setError(display);
-      }
+      setError(toDisplayError(err));
     } finally {
       setPullLoading(false);
+      setPulls((n) => n + 1);
     }
   }
 
@@ -117,15 +124,6 @@ export function SecretsTab({
         }
       >
         <HStack gap="2">
-          <ImportButton
-            repoPath={repoPath}
-            target={target}
-            onError={setError}
-            onImported={async (result) => {
-              setImported(result);
-              await refresh();
-            }}
-          />
           <Button
             size="sm"
             variant="outline"
@@ -139,27 +137,15 @@ export function SecretsTab({
           </Button>
         </HStack>
       </SectionHeader>
-      {pullNotice && <PullNotice result={pullNotice} onDismiss={() => setPullNotice(null)} />}
-      {imported && (
-        <Notice onDismiss={() => setImported(null)}>
-          {m.import_done({
-            environment: imported.environment,
-            added: imported.added.length,
-            updated: imported.updated.length,
-            unchanged: imported.unchanged.length,
-          })}
-        </Notice>
+      {pullNotice && (
+        <PullNotice
+          result={pullNotice}
+          loading={pullLoading}
+          onSave={(paths) => void pull(false, paths)}
+          onReplace={() => void pull(false, [], pullNotice.files.blocked)}
+          onDismiss={() => setPullNotice(null)}
+        />
       )}
-      <ConfirmDeleteDialog
-        open={replaceFile !== null}
-        title={m.dashboard_pullReplaceTitle({ file: replaceFile ?? "" })}
-        description={m.dashboard_pullReplaceDescription()}
-        cancelLabel={m.config_cancel()}
-        confirmLabel={m.dashboard_pullReplace()}
-        loading={pullLoading}
-        onClose={() => setReplaceFile(null)}
-        onConfirm={() => pull(true)}
-      />
       {/* Only the first load shows the spinner: a refresh keeps the rows, and
           with them the focused input, mounted. */}
       {workspace.loading && !secrets ? (
@@ -248,6 +234,17 @@ export function SecretsTab({
           }}
         />
       )}
+      {env && (
+        <FilesPanel
+          key={JSON.stringify([repoPath, target.workspace_id, env, incarnation])}
+          repoPath={repoPath}
+          target={target}
+          reloadKey={`${pulls}\n${secrets?.secrets.map((secret) => `${secret.key}=${secret.value}`).join("\n") ?? ""}`}
+          transfer={transfer}
+          onChanged={refresh}
+          onError={setError}
+        />
+      )}
       <EnvironmentNameModal
         open={environmentModalOpen}
         value={newEnv}
@@ -265,14 +262,58 @@ export function SecretsTab({
   );
 }
 
-function PullNotice({ result, onDismiss }: { result: WrittenFile; onDismiss: () => void }) {
+function PullNotice({
+  result,
+  loading,
+  onSave,
+  onReplace,
+  onDismiss,
+}: {
+  result: WrittenFile;
+  loading: boolean;
+  /** Pulls again, saving the files at these new paths. */
+  onSave: (paths: string[]) => void;
+  /** Pulls again, replacing the files enbu did not write that were in the way. */
+  onReplace: () => void;
+  onDismiss: () => void;
+}) {
+  const files = result.files;
   return (
     <Notice onDismiss={onDismiss}>
-      {result.removed.length > 0 && (
-        <Text fontSize="sm">{m.dashboard_pullRemoved({ keys: result.removed.join(", ") })}</Text>
+      {files.written.length > 0 && (
+        <Text fontSize="sm">
+          {m.dashboard_pullFilesWritten({ paths: files.written.join(", ") })}
+        </Text>
       )}
-      {result.kept.length > 0 && (
-        <Text fontSize="sm">{m.dashboard_pullKept({ keys: result.kept.join(", ") })}</Text>
+      {files.removed.length > 0 && (
+        <Text fontSize="sm">
+          {m.dashboard_pullFilesRemoved({ paths: files.removed.join(", ") })}
+        </Text>
+      )}
+      {files.pending.length > 0 && (
+        <>
+          <Text fontSize="sm">
+            {m.dashboard_pullFilesPending({ paths: files.pending.join(", ") })}
+          </Text>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={loading}
+            onClick={() => onSave(files.pending)}
+          >
+            {m.dashboard_pullFilesSave()}
+          </Button>
+        </>
+      )}
+      {files.blocked.length > 0 && (
+        <>
+          <Text fontSize="sm">
+            {m.dashboard_pullFilesBlocked({ paths: files.blocked.join(", ") })}
+          </Text>
+          <Button size="sm" variant="outline" loading={loading} onClick={onReplace}>
+            {m.dashboard_pullFilesReplace()}
+          </Button>
+        </>
       )}
     </Notice>
   );

@@ -59,6 +59,17 @@ func (s side) get(key string) Value {
 // caller that can merge the bases into one first (as git's recursive strategy
 // does) should pass that instead.
 func Merge(bases []map[string]string, heads []map[string]string, choices map[string]Choice) (map[string]string, []Conflict) {
+	return MergeWith(bases, heads, choices, nil)
+}
+
+// Contents merges two values of key that both changed base differently, as
+// Text merges a text file. It reports false when it cannot, and the key is a
+// conflict.
+type Contents func(key, base, ours, theirs string) (string, bool)
+
+// MergeWith is Merge that, for a key two heads changed differently against
+// one base, asks contents to merge the values before calling it a conflict.
+func MergeWith(bases []map[string]string, heads []map[string]string, choices map[string]Choice, contents Contents) (map[string]string, []Conflict) {
 	if len(bases) == 0 {
 		bases = []map[string]string{{}}
 	}
@@ -77,6 +88,14 @@ func Merge(bases []map[string]string, heads []map[string]string, choices map[str
 	var conflicts []Conflict
 	for _, k := range slices.Sorted(maps.Keys(keys)) {
 		v, ok := resolveKey(k, bases, heads)
+		if !ok && contents != nil && len(bases) == 1 && len(heads) == 2 {
+			base, ours, theirs := side{bases[0]}.get(k), side{heads[0]}.get(k), side{heads[1]}.get(k)
+			if !base.Deleted && !ours.Deleted && !theirs.Deleted {
+				if text, merged := contents(k, base.Text, ours.Text, theirs.Text); merged {
+					v, ok = Value{Text: text}, true
+				}
+			}
+		}
 		if !ok {
 			if c, picked := choices[k]; picked {
 				if !c.Delete {
@@ -111,6 +130,11 @@ const MaxFoldHeads = 5
 // outcome. Otherwise it conflicts, listing the values of every head, unless
 // choices settles it.
 func Fold(heads []map[string]string, bases func(merged []int, next int) ([]map[string]string, error), choices map[string]Choice) (map[string]string, []Conflict, error) {
+	return FoldWith(heads, bases, choices, nil)
+}
+
+// FoldWith is Fold whose steps merge with MergeWith and contents.
+func FoldWith(heads []map[string]string, bases func(merged []int, next int) ([]map[string]string, error), choices map[string]Choice, contents Contents) (map[string]string, []Conflict, error) {
 	if len(heads) == 0 {
 		return map[string]string{}, nil, nil
 	}
@@ -146,7 +170,7 @@ func Fold(heads []map[string]string, bases func(merged []int, next int) ([]map[s
 			if b, err = baseOf(order[:i], order[i]); err != nil {
 				return false
 			}
-			merged, conflicts := Merge(b, []map[string]string{acc, heads[order[i]]}, nil)
+			merged, conflicts := MergeWith(b, []map[string]string{acc, heads[order[i]]}, nil, contents)
 			for _, c := range conflicts {
 				stepConflicts[c.Key] = true
 			}

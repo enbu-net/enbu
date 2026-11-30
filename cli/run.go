@@ -25,12 +25,14 @@ func newRunCommand(a *app.App) *cobra.Command {
 	var envName string
 	var preserveEnv bool
 	var noMasking bool
+	var file string
 
 	cmd := &cobra.Command{
 		Use:   "run [flags] -- COMMAND [ARGS...]",
 		Short: "Run a command with the secrets in its environment",
-		Long: `Decrypts the environment's secrets and runs COMMAND with them as environment
-variables, without writing a .env file. Secrets replace variables of the same
+		Long: `Decrypts the variables of the environment's .env file (or of the file --file
+names) and runs COMMAND with them as environment variables, without writing
+the file. Secrets replace variables of the same
 name unless --preserve-env is given. The command's exit status is returned.
 
 When stdout or stderr is not a terminal, as in a CI job or a log, secret values
@@ -45,6 +47,15 @@ of 6 characters or more that the command prints there are replaced with
 			result, err := a.PullSecretsData(cmd.Context(), envName)
 			if err != nil {
 				return err
+			}
+			if file != "" {
+				paths, err := folderPaths(a, []string{file})
+				if err != nil {
+					return err
+				}
+				if result.Secrets, err = result.Variables(paths[0]); err != nil {
+					return err
+				}
 			}
 			child := exec.Command(args[0], args[1:]...)
 			release := bindToEnbu(child)
@@ -105,6 +116,7 @@ of 6 characters or more that the command prints there are replaced with
 	cmd.Flags().StringVarP(&envName, "env", "e", "", "Environment to use (overrides current)")
 	cmd.Flags().BoolVar(&preserveEnv, "preserve-env", false, "Keep variables already set in the environment over secrets of the same name")
 	cmd.Flags().BoolVar(&noMasking, "no-masking", false, "Do not conceal secret values in output that is not a terminal")
+	cmd.Flags().StringVar(&file, "file", "", "Take the variables from this .env file of the environment instead of its own .env")
 	return cmd
 }
 

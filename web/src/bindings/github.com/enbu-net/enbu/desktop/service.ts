@@ -36,6 +36,16 @@ export function AcceptInvite(code: string): $CancellablePromise<void> {
 }
 
 /**
+ * AddFile puts content (standard base64) in the environment the frontend
+ * showed as the file at path, relative to the workspace folder. The person
+ * picks a file and where the team's pulls save it; when the folder already
+ * holds that content there, it counts as written by enbu here.
+ */
+export function AddFile(repoPath: string, target: app$0.EnvironmentTarget, path: string, content: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AddFile", repoPath, target, path, content);
+}
+
+/**
  * AddSecret, EditSecret and DeleteSecret change the repository and environment
  * the frontend showed, named by repoPath and target. If the selected repository
  * or the environment's incarnation changed since, they write nothing and fail
@@ -122,13 +132,22 @@ export function EditSecret(repoPath: string, target: app$0.EnvironmentTarget, ke
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EditSecret", repoPath, target, key, value);
 }
 
+/**
+ * FileStatus compares the files in the folder with env's (see app.FileStatus).
+ */
+export function FileStatus(env: string): $CancellablePromise<app$0.FilesStatus> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.FileStatus", env).then(($result: any) => {
+        return $$createType5($result);
+    });
+}
+
 export function GetAppVersion(): $CancellablePromise<string> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAppVersion");
 }
 
 export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAuthStatus").then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -138,13 +157,13 @@ export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
  */
 export function GetIdentity(): $CancellablePromise<identity$0.PublicInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetIdentity").then(($result: any) => {
-        return $$createType6($result);
+        return $$createType7($result);
     });
 }
 
 export function GetOAuthLoginStatus(sessionID: string): $CancellablePromise<$models.OAuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetOAuthLoginStatus", sessionID).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
     });
 }
 
@@ -156,16 +175,6 @@ export function GetRepoStatus(): $CancellablePromise<$models.RepoInfo> {
 
 export function GetWorkspace(repoPath: string): $CancellablePromise<$models.WorkspaceResponse> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetWorkspace", repoPath).then(($result: any) => {
-        return $$createType8($result);
-    });
-}
-
-/**
- * ImportSecrets saves to the workspace and environment that the frontend
- * showed when the person selected the file.
- */
-export function ImportSecrets(repoPath: string, target: app$0.EnvironmentTarget, content: string, overwrite: boolean): $CancellablePromise<app$0.ImportResult> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ImportSecrets", repoPath, target, content, overwrite).then(($result: any) => {
         return $$createType9($result);
     });
 }
@@ -264,12 +273,16 @@ export function Logout(login: string): $CancellablePromise<void> {
 }
 
 /**
- * PullSecrets writes the environment's secrets to its output file. With replace
- * the file's current content is dropped, including a file enbu cannot read
- * (output_unreadable), which a pull otherwise refuses to overwrite.
+ * PullSecrets writes the environment's secrets to its output file and its
+ * files into the folder. With replace the file's current content is dropped,
+ * including a file enbu cannot read (output_unreadable), which a pull
+ * otherwise refuses to overwrite, and files enbu did not write are replaced.
+ * confirm are the new file paths (WrittenFile.Files.Pending of an earlier
+ * pull) the person agreed to save, and replaceFiles the files in the way
+ * (WrittenFile.Files.Blocked) they agreed to have replaced.
  */
-export function PullSecrets(env: string, replace: boolean): $CancellablePromise<app$0.WrittenFile> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullSecrets", env, replace).then(($result: any) => {
+export function PullSecrets(env: string, replace: boolean, confirm: string[], replaceFiles: string[]): $CancellablePromise<app$0.WrittenFile> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullSecrets", env, replace, confirm, replaceFiles).then(($result: any) => {
         return $$createType24($result);
     });
 }
@@ -280,6 +293,25 @@ export function PullSecrets(env: string, replace: boolean): $CancellablePromise<
  */
 export function PurgeIncarnation(incarnation: string): $CancellablePromise<number> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PurgeIncarnation", incarnation);
+}
+
+/**
+ * PushFiles sends the files changed in the folder to the environment the
+ * frontend showed (see app.PushFiles): paths, or every changed file when
+ * empty. force keeps the local version over a change that does not merge.
+ */
+export function PushFiles(repoPath: string, target: app$0.EnvironmentTarget, paths: string[], force: boolean): $CancellablePromise<app$0.PushResult> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PushFiles", repoPath, target, paths, force).then(($result: any) => {
+        return $$createType25($result);
+    });
+}
+
+/**
+ * RemoveFiles removes the files at paths from the environment the frontend
+ * showed; the copies in the folder stay.
+ */
+export function RemoveFiles(repoPath: string, target: app$0.EnvironmentTarget, paths: string[]): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RemoveFiles", repoPath, target, paths);
 }
 
 export function RemoveMember(deviceID: string): $CancellablePromise<void> {
@@ -324,7 +356,7 @@ export function RestrictEnvironment(name: string, restricted: boolean): $Cancell
 
 export function ReviewRemovedRevision(resource: string, revision: string, baseline: string): $CancellablePromise<app$0.RemovalReview> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ReviewRemovedRevision", resource, revision, baseline).then(($result: any) => {
-        return $$createType25($result);
+        return $$createType26($result);
     });
 }
 
@@ -344,7 +376,7 @@ export function SetRole(deviceID: string, role: string, env: string, on: boolean
 
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
-        return $$createType26($result);
+        return $$createType27($result);
     });
 }
 
@@ -385,11 +417,11 @@ const $$createType1 = selfupdate$0.Status.createFrom;
 const $$createType2 = app$0.EnvironmentDeletion.createFrom;
 const $$createType3 = $models.IdentityDiagnosis.createFrom;
 const $$createType4 = app$0.Diff.createFrom;
-const $$createType5 = $models.AuthStatus.createFrom;
-const $$createType6 = identity$0.PublicInfo.createFrom;
-const $$createType7 = $models.OAuthStatus.createFrom;
-const $$createType8 = $models.WorkspaceResponse.createFrom;
-const $$createType9 = app$0.ImportResult.createFrom;
+const $$createType5 = app$0.FilesStatus.createFrom;
+const $$createType6 = $models.AuthStatus.createFrom;
+const $$createType7 = identity$0.PublicInfo.createFrom;
+const $$createType8 = $models.OAuthStatus.createFrom;
+const $$createType9 = $models.WorkspaceResponse.createFrom;
 const $$createType10 = app$0.InitResult.createFrom;
 const $$createType11 = app$0.ConflictSet.createFrom;
 const $$createType12 = app$0.EnvInfo.createFrom;
@@ -405,5 +437,6 @@ const $$createType21 = app$0.RoleInfo.createFrom;
 const $$createType22 = $Create.Array($$createType21);
 const $$createType23 = $models.SecretsResponse.createFrom;
 const $$createType24 = app$0.WrittenFile.createFrom;
-const $$createType25 = app$0.RemovalReview.createFrom;
-const $$createType26 = $models.OAuthStart.createFrom;
+const $$createType25 = app$0.PushResult.createFrom;
+const $$createType26 = app$0.RemovalReview.createFrom;
+const $$createType27 = $models.OAuthStart.createFrom;

@@ -33,7 +33,7 @@ func writeStaging(t *testing.T, s *session, secrets map[string]string, parents .
 
 // encryptForTest encrypts secrets for the recipients of the verified Control.
 func encryptForTest(s *session, secrets map[string]string) ([]byte, error) {
-	return age.EncryptForPublicKeys(encodeSecrets(secrets), s.head.Recipients())
+	return age.EncryptForPublicKeys(encodeSecrets(asEnvContent(secrets)), s.head.Recipients())
 }
 
 func TestSessionStateRoundTrip(t *testing.T) {
@@ -45,12 +45,12 @@ func TestSessionStateRoundTrip(t *testing.T) {
 	defer s.Close()
 	first := writeStaging(t, s, map[string]string{"A": "1"})
 	read, err := s.readResource(bg, s.resource(stagingEnv), nil, true)
-	if err != nil || read.secrets["A"] != "1" || len(read.heads) != 1 || read.heads[0].Digest != first {
+	if err != nil || explode(read.secrets)["A"] != "1" || len(read.heads) != 1 || read.heads[0].Digest != first {
 		t.Fatalf("first read: %+v %v", read, err)
 	}
 	second := writeStaging(t, s, map[string]string{"A": "2"}, first)
 	read, err = s.readResource(bg, s.resource(stagingEnv), nil, true)
-	if err != nil || read.secrets["A"] != "2" || read.heads[0].Digest != second || read.heads[0].Parents[0] != first {
+	if err != nil || explode(read.secrets)["A"] != "2" || read.heads[0].Digest != second || read.heads[0].Parents[0] != first {
 		t.Fatalf("second read: %+v %v", read, err)
 	}
 }
@@ -117,7 +117,7 @@ func TestSessionIgnoresRevisionsWithoutAuthority(t *testing.T) {
 
 	genuine := writeStaging(t, s, map[string]string{"A": "genuine"})
 	read, err := s.readResource(bg, s.resource(stagingEnv), nil, true)
-	if err != nil || read.secrets["A"] != "genuine" || len(read.heads) != 1 || read.heads[0].Digest != genuine {
+	if err != nil || explode(read.secrets)["A"] != "genuine" || len(read.heads) != 1 || read.heads[0].Digest != genuine {
 		t.Fatalf("genuine head not read beside the junk: %+v %v", read, err)
 	}
 }
@@ -199,7 +199,7 @@ func TestSessionDetectsStateRollback(t *testing.T) {
 	}
 	// Seeing it again is not a rollback: a stale listing is temporary.
 	s.store = real
-	if read, err := s.readResource(bg, s.resource(stagingEnv), nil, true); err != nil || read.secrets["A"] != "2" {
+	if read, err := s.readResource(bg, s.resource(stagingEnv), nil, true); err != nil || explode(read.secrets)["A"] != "2" {
 		t.Fatalf("after storage recovered: %v", err)
 	}
 }
@@ -424,7 +424,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	bobsRev := publishRevision(t, alice.Storage, bob, ws, s.resource(stagingEnv), s.head.Digest, raw)
-	if read, err := s.readResource(bg, s.resource(stagingEnv), nil, true); err != nil || read.secrets["A"] != "by bob" {
+	if read, err := s.readResource(bg, s.resource(stagingEnv), nil, true); err != nil || explode(read.secrets)["A"] != "by bob" {
 		t.Fatalf("bob's state while he is a member: %v", err)
 	}
 	s.Close()
@@ -437,7 +437,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if read, err := s.readResource(bg, s.resource(stagingEnv), nil, true); err != nil || read.secrets["A"] != "by bob" {
+	if read, err := s.readResource(bg, s.resource(stagingEnv), nil, true); err != nil || explode(read.secrets)["A"] != "by bob" {
 		t.Fatalf("the state alice already accepted was refused after bob left: %v", err)
 	}
 
@@ -449,7 +449,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 	}
 	publishRevision(t, alice.Storage, bob, ws, s.resource(stagingEnv), oldControl, forged, bobsRev)
 	read, err := s.readResource(bg, s.resource(stagingEnv), nil, true)
-	if err != nil || read.secrets["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Digest != bobsRev {
+	if err != nil || explode(read.secrets)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Digest != bobsRev {
 		t.Fatalf("a revision signed after the removal changed what is read: %+v %v", read, err)
 	}
 }

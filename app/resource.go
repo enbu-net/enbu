@@ -228,6 +228,9 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 	if len(maps) == 1 {
 		r.secrets = maps[0]
 	} else {
+		for i := range maps {
+			maps[i] = explode(maps[i])
+		}
 		if missing := sv.MissingParents(); len(missing) > 0 {
 			return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
 		}
@@ -237,19 +240,27 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 			if err != nil {
 				return nil, err
 			}
-			r.secrets, r.conflicts = merge.Merge(bases, maps, choices)
+			for i := range bases {
+				bases[i] = explode(bases[i])
+			}
+			r.secrets, r.conflicts = merge.MergeWith(bases, maps, explodeChoices(choices, maps), mergeFileContents)
+			r.secrets, r.conflicts = implode(r.secrets, r.conflicts, maps)
 			settleMetaConflicts(r)
 			return r, nil
 		}
 		// Heads are merged one at a time, each against its bases with the
 		// heads merged before it.
-		secrets, conflicts, err := merge.Fold(maps, func(merged []int, next int) ([]map[string]string, error) {
-			return s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(maps, merged), maps[next]))
-		}, choices)
+		secrets, conflicts, err := merge.FoldWith(maps, func(merged []int, next int) ([]map[string]string, error) {
+			bases, err := s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(maps, merged), maps[next]))
+			for i := range bases {
+				bases[i] = explode(bases[i])
+			}
+			return bases, err
+		}, explodeChoices(choices, maps), mergeFileContents)
 		if err != nil {
 			return nil, err
 		}
-		r.secrets, r.conflicts = secrets, conflicts
+		r.secrets, r.conflicts = implode(secrets, conflicts, maps)
 	}
 	settleMetaConflicts(r)
 	return r, nil
@@ -329,12 +340,17 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	if len(contents) == 1 {
 		return contents[0], true, nil
 	}
+	// Merge the bases by variable, as the heads are: a line merge of two
+	// .env files that changed neighbouring variables would conflict.
+	for i := range contents {
+		contents[i] = explode(contents[i])
+	}
 	if len(contents) > merge.MaxFoldHeads {
 		return nil, false, nil
 	}
 	// The bases are merged a ref at a time too, each against its own
 	// bases with the refs merged before it.
-	merged, conflicts, err := merge.Fold(contents, func(done []int, next int) ([]map[string]string, error) {
+	merged, conflicts, err := merge.FoldWith(contents, func(done []int, next int) ([]map[string]string, error) {
 		inner := sv.Graph.MergeBasesBetween(pick(refs, done), refs[next])
 		if len(inner) == 0 {
 			return nil, nil
@@ -343,14 +359,18 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 		if err == nil && !ok {
 			err = errNoVirtualBase
 		}
-		return []map[string]string{base}, err
-	}, nil)
+		if err != nil {
+			return nil, err
+		}
+		return []map[string]string{explode(base)}, nil
+	}, nil, mergeFileContents)
 	if errors.Is(err, errNoVirtualBase) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
+	merged, conflicts = implode(merged, conflicts, contents)
 	return merged, len(conflicts) == 0, nil
 }
 

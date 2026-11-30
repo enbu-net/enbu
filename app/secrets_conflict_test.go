@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/enbu-net/enbu/pkg/dotenv"
 	"io"
 	"testing"
 
@@ -99,8 +100,7 @@ func TestHeadThatAppearsWhileEditingIsMergedBeforePublishing(t *testing.T) {
 				t.Error(err)
 			}
 		}
-		secrets["FROM_ALICE"] = "a"
-		return nil
+		return editVariables(secrets, ".env", func(doc *dotenv.Document) error { return doc.Set("FROM_ALICE", "a") })
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"testing"
@@ -18,21 +17,6 @@ type cancelPullEvents struct {
 	cancel context.CancelFunc
 }
 
-func TestDotenvHistoryCancellationDoesNotRenderOutput(t *testing.T) {
-	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
-		t.Run(cause.Error(), func(t *testing.T) {
-			a := newAlice(t)
-			path := writeOutput(t, a, "LOCAL_ONLY=personal\n")
-			data, kept, removed, err := dotenvWithLocal(path, map[string]string{"KEY": "value"}, false, func() (map[string]bool, error) {
-				return nil, fmt.Errorf("history read: %w", cause)
-			})
-			if !errors.Is(err, cause) || data != nil || kept != nil || removed != nil {
-				t.Fatalf("canceled history rendered output: data=%q kept=%v removed=%v err=%v", data, kept, removed, err)
-			}
-		})
-	}
-}
-
 func (e *cancelPullEvents) OnStepProgress(step ProgressStep) {
 	e.recordingEvents.OnStepProgress(step)
 	if step == (ProgressStep{Op: "pull", Step: "write", Status: "start"}) {
@@ -41,7 +25,7 @@ func (e *cancelPullEvents) OnStepProgress(step ProgressStep) {
 }
 
 func TestCanceledPullPreservesOriginalOutput(t *testing.T) {
-	for _, phase := range []string{"history-list", "history-blob", "write-replace"} {
+	for _, phase := range []string{"write-replace"} {
 		t.Run(phase, func(t *testing.T) {
 			a := newAlice(t)
 			original := "KEY=old\nLOCAL_ONLY=personal\n"

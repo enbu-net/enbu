@@ -2,7 +2,9 @@ package simulation
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 
@@ -193,7 +195,16 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 				return fmt.Errorf("reinitialization changed identity or implicit membership: %+v", result)
 			}
 		case "file-pull":
-			if err := w.checkOutput("state-file-pull", filepath.Join(a.RepositoryDir, ".env"), want); err != nil {
+			path := filepath.Join(a.RepositoryDir, ".env")
+			if len(want) == 0 {
+				// An environment without variables holds no .env file, so
+				// the pull writes none.
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("pull of an environment without variables left a .env: %v", err)
+				}
+				break
+			}
+			if err := w.checkOutput("state-file-pull", path, want); err != nil {
 				return err
 			}
 		case "pull":

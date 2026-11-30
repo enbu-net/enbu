@@ -68,11 +68,11 @@ func (w *World) LockedDevice(ctx context.Context) error {
 		return err
 	}
 	w.Model["default"]["AFTER_UNLOCK"] = "kept"
-	if err := w.Devices[1].App.PullSecretsToFile(ctx, "default"); err != nil {
+	// The file here is not one enbu wrote: taking the team's state replaces it.
+	if _, err := w.Devices[1].App.PullSecretsToFileWith(ctx, "default", true); err != nil {
 		return err
 	}
 	expected := clone(w.Model["default"])
-	expected["LOCAL_ONLY"] = "personal"
 	if err := w.checkOutput("unlocked-file", path, expected); err != nil {
 		return err
 	}

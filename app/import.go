@@ -70,7 +70,26 @@ func (a *App) importSecrets(ctx context.Context, env string, secrets map[string]
 		return nil, err
 	}
 	result := &ImportResult{Environment: resolved.Name, Added: []string{}, Updated: []string{}, Unchanged: []string{}}
-	err = a.changeResource(ctx, s, reopen, s.resource(resolved.Name), "import", nil, nil, nil, func(current map[string]string) error {
+	path := resolved.Output
+	err = a.changeResource(ctx, s, reopen, s.resource(resolved.Name), "import", nil, nil, nil, func(content map[string]string) error {
+		return editVariables(content, path, func(doc *dotenv.Document) error {
+			return importInto(doc, secrets, overwrite, result)
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(result.Added)
+	sort.Strings(result.Updated)
+	sort.Strings(result.Unchanged)
+	return result, nil
+}
+
+// importInto sets secrets in doc, refusing to change a variable to another
+// value unless overwrite is set.
+func importInto(doc *dotenv.Document, secrets map[string]string, overwrite bool, result *ImportResult) error {
+	current := doc.Values()
+	{
 		result.Added, result.Updated, result.Unchanged = result.Added[:0], result.Updated[:0], result.Unchanged[:0]
 		var conflicts []string
 		for key, value := range secrets {
@@ -95,19 +114,14 @@ func (a *App) importSecrets(ctx context.Context, env string, secrets map[string]
 				fmt.Sprintf("%d secret(s) already exist with another value (use --overwrite to replace them): %s", len(conflicts), strings.Join(conflicts, ", ")),
 				apperr.Params{"key": strings.Join(conflicts, ", ")})
 		}
-		for key, value := range secrets {
-			current[key] = value
-		}
 		if len(result.Added)+len(result.Updated) == 0 {
 			return errNoChange
 		}
+		for _, key := range slices.Sorted(maps.Keys(secrets)) {
+			if err := doc.Set(key, secrets[key]); err != nil {
+				return err
+			}
+		}
 		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
-	sort.Strings(result.Added)
-	sort.Strings(result.Updated)
-	sort.Strings(result.Unchanged)
-	return result, nil
 }

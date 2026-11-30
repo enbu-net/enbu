@@ -3,7 +3,6 @@ package simulation
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 
@@ -44,15 +43,10 @@ func (w *World) SecretFormats(ctx context.Context) error {
 			return fmt.Errorf("secret format roundtrip changed device %d values", i)
 		}
 		path := filepath.Join(d.App.RepositoryDir, ".env")
-		if err := os.WriteFile(path, []byte("LOCAL_ONLY=personal\n"), 0600); err != nil {
-			return err
-		}
 		if err := d.App.PullSecretsToFile(ctx, "default"); err != nil {
 			return err
 		}
-		expected := clone(w.Model["default"])
-		expected["LOCAL_ONLY"] = "personal"
-		if err := w.checkOutput("secret-format-file", path, expected); err != nil {
+		if err := w.checkOutput("secret-format-file", path, w.Model["default"]); err != nil {
 			return err
 		}
 	}

@@ -24,14 +24,14 @@ func crissCross(t *testing.T, a *App, x, y, left, right map[string]string) {
 	}
 	var bases []digest.Digest
 	for _, secrets := range []map[string]string{x, y} {
-		st, err := s.writeState(bg, resource, secrets, read.parents())
+		st, err := s.writeState(bg, resource, asEnvContent(secrets), read.parents())
 		if err != nil {
 			t.Fatal(err)
 		}
 		bases = append(bases, st.Digest)
 	}
 	for _, secrets := range []map[string]string{left, right} {
-		if _, err := s.writeState(bg, resource, secrets, bases); err != nil {
+		if _, err := s.writeState(bg, resource, asEnvContent(secrets), bases); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -48,6 +48,28 @@ func TestCrissCrossMergesChangesOfOneHeadCleanly(t *testing.T) {
 		map[string]string{"KEY": "v1", "A": "x", "B": "right"},
 	)
 	want := map[string]string{"KEY": "v1", "A": "left", "B": "right"}
+	if got := listOK(t, alice); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v want %v", got, want)
+	}
+}
+
+// The bases are merged by variable too. One base removed the only variable,
+// which leaves no .env, while the other added one: as files that is a removal
+// against a change, a conflict, but variable by variable it merges. One head
+// then set K0 again while the other kept the merge, so K0 is set.
+// Found by TestLinearizableSessions/devices-2/seed-1000.
+func TestCrissCrossMergesBasesByVariable(t *testing.T) {
+	alice := newAlice(t)
+	if err := alice.AddSecret(bg, "default", "K0", "a"); err != nil {
+		t.Fatal(err)
+	}
+	crissCross(t, alice,
+		map[string]string{},
+		map[string]string{"K0": "a", "K1": "b"},
+		map[string]string{"K0": "new", "K1": "b"},
+		map[string]string{"K1": "b"},
+	)
+	want := map[string]string{"K0": "new", "K1": "b"}
 	if got := listOK(t, alice); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}
@@ -86,7 +108,7 @@ func TestVirtualBaseNeedsEveryBaseReadable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := s.writeState(bg, resource, map[string]string{"KEY": "old"}, read.parents())
+	old, err := s.writeState(bg, resource, asEnvContent(map[string]string{"KEY": "old"}), read.parents())
 	s.Close()
 	if err != nil {
 		t.Fatal(err)

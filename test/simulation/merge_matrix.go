@@ -2,16 +2,18 @@ package simulation
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
 	"slices"
-
-	"encoding/json"
+	"strings"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/dotenv"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -75,6 +77,27 @@ func (w *World) publishMergeNode(ctx context.Context, actor int, values map[stri
 	return w.publishNodeAtControl(ctx, actor, "", values, parents...)
 }
 
+// envContent is what an environment holding values as its variables stores:
+// its .env file with them, beside any reserved keys.
+func envContent(values map[string]string) (map[string]string, error) {
+	out, vars := map[string]string{}, map[string]string{}
+	for k, v := range values {
+		if strings.HasPrefix(k, "enbu:") {
+			out[k] = v
+		} else {
+			vars[k] = v
+		}
+	}
+	if len(vars) > 0 {
+		data, err := dotenv.Format(vars)
+		if err != nil {
+			return nil, err
+		}
+		out[app.FileKeyPrefix+".env"] = base64.StdEncoding.EncodeToString(data)
+	}
+	return out, nil
+}
+
 func (w *World) publishNodeAtControl(ctx context.Context, actor int, epoch digest.Digest, values map[string]string, parents ...digest.Digest) (storage.Object, error) {
 	d := w.Devices[actor]
 	cfg, err := config.LoadProjectFrom(d.App.RepositoryDir)
@@ -89,7 +112,11 @@ func (w *World) publishNodeAtControl(ctx context.Context, actor int, epoch diges
 	if err != nil {
 		return storage.Object{}, err
 	}
-	plaintext, err := json.Marshal(values)
+	content, err := envContent(values)
+	if err != nil {
+		return storage.Object{}, err
+	}
+	plaintext, err := json.Marshal(content)
 	if err != nil {
 		return storage.Object{}, err
 	}

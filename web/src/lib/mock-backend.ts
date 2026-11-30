@@ -9,7 +9,9 @@ import type {
   EnvironmentDeletion,
   HistoryEntry,
   IdentityDiagnosis,
-  ImportResult,
+  FileState,
+  FilesStatus,
+  PushResult,
   EnvironmentTarget,
   InitResult,
   JoinRequestInfo,
@@ -57,6 +59,22 @@ let mockSecretsByEnv: Record<string, { key: string; value: string }[]> = {
     { key: "DATABASE_URL", value: "postgres://staging.example.com:5432/enbu" },
   ],
 };
+
+// The files of each environment and how the preview's folder compares with
+// them: development shows a change to push and one to pull.
+let mockFilesByEnv: Record<string, FileState[]> = {
+  development: [
+    { path: ".env", state: "synced" },
+    { path: "certs/dev.pem", state: "changed" },
+    { path: "config/app.json", state: "outdated" },
+  ],
+  production: [{ path: ".env", state: "synced" }],
+  staging: [{ path: ".env", state: "synced" }],
+};
+
+function filesForEnv(env: string): FileState[] {
+  return (mockFilesByEnv[env || currentEnvName()] ??= []);
+}
 
 // Staging shows what two people editing one secret at the same time looks like.
 let mockConflictsByEnv: Record<string, ConflictSet> = {
@@ -337,12 +355,17 @@ export const mockBackend: Backend = {
       mockSecretsByEnv[newName] = mockSecretsByEnv[name];
       delete mockSecretsByEnv[name];
     }
+    if (mockFilesByEnv[name]) {
+      mockFilesByEnv[newName] = mockFilesByEnv[name];
+      delete mockFilesByEnv[name];
+    }
   },
 
   async DeleteEnvironment(name: string, purge: boolean): Promise<EnvironmentDeletion> {
     if (currentEnvName() === name) throw createAppError("invalid_argument", { name });
     mockEnvs = mockEnvs.filter((e) => e.name !== name);
     delete mockSecretsByEnv[name];
+    delete mockFilesByEnv[name];
     return purge
       ? { purged: mockHistoryByEnv[name]?.length ?? 0 }
       : { purged: 0, incarnation: "0b6f2c1e-6a4d-4c47-9d1e-3f2a7c5b8e90" };
@@ -387,8 +410,96 @@ export const mockBackend: Backend = {
     mockSecretsByEnv[name] = secretsForEnv(name).filter((s) => s.key !== key);
   },
 
-  async PullSecrets(env: string, _replace: boolean): Promise<WrittenFile> {
-    return { output: ".env", count: secretsForEnv(env).length, kept: [], removed: [] };
+  async PullSecrets(
+    env: string,
+    replace: boolean,
+    confirm: string[],
+    replaceFiles: string[],
+  ): Promise<WrittenFile> {
+    const written: string[] = [];
+    const pending: string[] = [];
+    const blocked: string[] = [];
+    const removed: string[] = [];
+    const name = env || currentEnvName();
+    for (const file of filesForEnv(name)) {
+      const take = replace || replaceFiles.includes(file.path);
+      if (file.state === "new" && !confirm.includes(file.path)) pending.push(file.path);
+      else if (
+        (file.state === "changed" || file.state === "diverged" || file.state === "untracked") &&
+        !take
+      )
+        blocked.push(file.path);
+      else if (file.state === "removed") removed.push(file.path);
+      else {
+        if (file.state !== "synced") written.push(file.path);
+        file.state = "synced";
+      }
+    }
+    mockFilesByEnv[name] = filesForEnv(name).filter((file) => file.state !== "removed");
+    return {
+      output: ".env",
+      count: secretsForEnv(name).length,
+      files: { written, pending, blocked, removed },
+    };
+  },
+
+  async FileStatus(env: string): Promise<FilesStatus> {
+    const name = env || currentEnvName();
+    return {
+      environment: name,
+      output: ".env",
+      files: filesForEnv(name).map((file) => ({ path: file.path, state: file.state })),
+    };
+  },
+
+  async AddFile(
+    repoPath: string,
+    target: EnvironmentTarget,
+    path: string,
+    content: string,
+  ): Promise<void> {
+    checkShown(repoPath, target);
+    if (!path || path.startsWith("/") || path.split("/").includes("..")) {
+      throw createAppError("file_path_invalid", { path });
+    }
+    if ((content.length * 3) / 4 > 64 * 1024) {
+      throw createAppError("file_too_large", { path, limit: "64 KiB", total: "1 MiB" });
+    }
+    const files = filesForEnv(target.environment).filter((file) => file.path !== path);
+    files.push({ path, state: "synced" });
+    mockFilesByEnv[target.environment] = files.sort((a, b) => a.path.localeCompare(b.path));
+  },
+
+  async PushFiles(
+    repoPath: string,
+    target: EnvironmentTarget,
+    paths: string[],
+    _force: boolean,
+  ): Promise<PushResult> {
+    checkShown(repoPath, target);
+    const result: PushResult = { pushed: [], merged: [], unmerged: [] };
+    for (const file of filesForEnv(target.environment)) {
+      const send =
+        paths.length > 0
+          ? paths.includes(file.path)
+          : file.state === "changed" || file.state === "diverged";
+      if (!send) continue;
+      result.pushed.push(file.path);
+      if (file.state === "diverged") result.merged.push(file.path);
+      file.state = "synced";
+    }
+    return result;
+  },
+
+  async RemoveFiles(repoPath: string, target: EnvironmentTarget, paths: string[]): Promise<void> {
+    checkShown(repoPath, target);
+    const missing = paths.find(
+      (p) => !filesForEnv(target.environment).some((file) => file.path === p),
+    );
+    if (missing) throw createAppError("file_not_found", { path: missing });
+    mockFilesByEnv[target.environment] = filesForEnv(target.environment).filter(
+      (file) => !paths.includes(file.path),
+    );
   },
 
   async SyncSecrets(_env: string): Promise<void> {
@@ -442,42 +553,6 @@ export const mockBackend: Backend = {
     mockSecretsByEnv[name] = Object.entries(entry.secrets)
       .map(([key, value]) => ({ key, value }))
       .sort((a, b) => a.key.localeCompare(b.key));
-  },
-  async ImportSecrets(
-    repoPath: string,
-    target: EnvironmentTarget,
-    dotenv: string,
-    overwrite: boolean,
-  ): Promise<ImportResult> {
-    checkShown(repoPath, target);
-    const name = target.environment;
-    const secrets = secretsForEnv(name);
-    const result: ImportResult = { environment: name, added: [], updated: [], unchanged: [] };
-    const incoming = dotenv
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith("#") && line.includes("="))
-      .map((line) => {
-        const at = line.indexOf("=");
-        return { key: line.slice(0, at).trim(), value: line.slice(at + 1).replace(/^"|"$/g, "") };
-      });
-    if (incoming.length === 0) throw createAppError("invalid_argument");
-    const changed = incoming.filter((item) =>
-      secrets.some((s) => s.key === item.key && s.value !== item.value),
-    );
-    if (changed.length > 0 && !overwrite) {
-      throw createAppError("secret_already_exists", {
-        keys: changed.map((item) => item.key).join(","),
-      });
-    }
-    for (const item of incoming) {
-      const existing = secrets.find((s) => s.key === item.key);
-      if (!existing) result.added.push(item.key);
-      else if (existing.value === item.value) result.unchanged.push(item.key);
-      else result.updated.push(item.key);
-      setSecret(name, item.key, item.value);
-    }
-    return result;
   },
   async ListRepositories(): Promise<RepoInfo[]> {
     return [...mockRepoHistory];

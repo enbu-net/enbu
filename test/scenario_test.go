@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
 func TestScenario_SingleUserAddPull(t *testing.T) {
@@ -52,12 +54,11 @@ func TestScenario_ThreeUsersSequentialJoin(t *testing.T) {
 	)
 }
 
-func TestScenario_AddRejectsExistingSecretAndEditUpdates(t *testing.T) {
+func TestScenario_EditUpdatesAValue(t *testing.T) {
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),
 		Add("alice", "API_KEY", "old-key"),
-		AddFails("alice", "API_KEY", "new-key"),
 		PullContains("alice", "old-key"),
 		Edit("alice", "API_KEY", "new-key"),
 		PullDoesNotContain("alice", "old-key"),
@@ -191,7 +192,7 @@ func TestScenario_ConcurrentAdds(t *testing.T) {
 					go func() {
 						defer wg.Done()
 						key := fmt.Sprintf("FROM_%s_%d", strings.ToUpper(n), round)
-						errs[i] = executeCommand(s.ctx, s.user(t, n).svc, "add", key, key+"-data")
+						errs[i] = setVariable(s.ctx, s.user(t, n), "", key, key+"-data")
 					}()
 				}
 				wg.Wait()
@@ -222,7 +223,8 @@ func TestScenario_ConcurrentAdds(t *testing.T) {
 }
 
 // Two people changing one key at the same time is the one case that needs a
-// person: both values are kept until someone chooses.
+// person: a push that finds the other change refuses, and pushes that raced
+// keep both values until someone chooses.
 func TestScenario_ConcurrentEditsOfOneKeyNeedAChoice(t *testing.T) {
 	RunScenario(t,
 		Users("alice", "bob"),
@@ -236,14 +238,22 @@ func TestScenario_ConcurrentEditsOfOneKeyNeedAChoice(t *testing.T) {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					errs[i] = executeCommand(s.ctx, s.user(t, n).svc, "edit", "KEY", n+"-value")
+					errs[i] = setVariable(s.ctx, s.user(t, n), "", "KEY", n+"-value")
 				}()
 			}
 			wg.Wait()
+			refused := 0
 			for i, err := range errs {
-				if err != nil {
+				switch {
+				case err == nil:
+				case apperr.Is(err, apperr.CodeFileConflict):
+					refused++
+				default:
 					t.Fatalf("edit %d failed: %v", i, err)
 				}
+			}
+			if refused == 2 {
+				t.Fatal("both pushes were refused")
 			}
 		}),
 		StepFunc("the key waits for a decision and neither value is lost", func(t *testing.T, s *ScenarioState) {
@@ -422,7 +432,7 @@ func TestScenario_EnvironmentIndependentEditsAndDeletes(t *testing.T) {
 		AddEnv("alice", "prod", "API_KEY", "prod-key"),
 		AddEnv("alice", "dev", "EXTRA", "dev-extra"),
 		StepFunc("edit dev does not affect prod", func(t *testing.T, s *ScenarioState) {
-			if err := executeCommand(s.ctx, s.user(t, "alice").svc, "edit", "--env", "dev", "API_KEY", "dev-key-v2"); err != nil {
+			if err := setVariable(s.ctx, s.user(t, "alice"), "dev", "API_KEY", "dev-key-v2"); err != nil {
 				t.Fatalf("edit dev: %v", err)
 			}
 			devOut := pullStdoutEnv(t, s.ctx, s.user(t, "alice"), "dev")
@@ -438,7 +448,7 @@ func TestScenario_EnvironmentIndependentEditsAndDeletes(t *testing.T) {
 			}
 		}),
 		StepFunc("delete from dev does not affect prod", func(t *testing.T, s *ScenarioState) {
-			if err := executeCommand(s.ctx, s.user(t, "alice").svc, "delete", "--env", "dev", "EXTRA"); err != nil {
+			if err := deleteVariable(s.ctx, s.user(t, "alice"), "dev", "EXTRA"); err != nil {
 				t.Fatalf("delete dev EXTRA: %v", err)
 			}
 			devOut := pullStdoutEnv(t, s.ctx, s.user(t, "alice"), "dev")
@@ -561,7 +571,7 @@ func TestScenario_EditInOneEnvDoesNotAffectOther(t *testing.T) {
 		AddEnv("alice", "dev", "SHARED_KEY", "original"),
 		AddEnv("alice", "prod", "SHARED_KEY", "original"),
 		StepFunc("bob edits dev only", func(t *testing.T, s *ScenarioState) {
-			if err := executeCommand(s.ctx, s.user(t, "bob").svc, "edit", "--env", "dev", "SHARED_KEY", "updated-by-bob"); err != nil {
+			if err := setVariable(s.ctx, s.user(t, "bob"), "dev", "SHARED_KEY", "updated-by-bob"); err != nil {
 				t.Fatalf("bob edit dev: %v", err)
 			}
 		}),
@@ -615,10 +625,10 @@ func TestScenario_DeleteAllSecretsInEnvironment(t *testing.T) {
 		AddEnv("alice", "prod", "PROD_KEY", "prod-val"),
 		StepFunc("delete all dev secrets", func(t *testing.T, s *ScenarioState) {
 			alice := s.user(t, "alice")
-			if err := executeCommand(s.ctx, alice.svc, "delete", "--env", "dev", "KEY1"); err != nil {
+			if err := deleteVariable(s.ctx, alice, "dev", "KEY1"); err != nil {
 				t.Fatal(err)
 			}
-			if err := executeCommand(s.ctx, alice.svc, "delete", "--env", "dev", "KEY2"); err != nil {
+			if err := deleteVariable(s.ctx, alice, "dev", "KEY2"); err != nil {
 				t.Fatal(err)
 			}
 		}),

@@ -137,7 +137,8 @@ func TestJSONUserInputErrorsAreInvalidArguments(t *testing.T) {
 		{[]string{"switch", "--delete", "--json"}, apperr.CodeInvalidArgument},
 		{[]string{"switch", "--move", "old", "--json"}, apperr.CodeInvalidArgument},
 		{[]string{"pull", "--stdout", "--json"}, apperr.CodeInvalidArgument},
-		{[]string{"import", "--json"}, apperr.CodeUsageInvalid},
+		{[]string{"add", "--json"}, apperr.CodeUsageInvalid},
+		{[]string{"rm", "--json"}, apperr.CodeUsageInvalid},
 		{[]string{"auth", "login", "--device", "--json"}, apperr.CodeFlagUnknown},
 	}
 
@@ -171,8 +172,8 @@ func TestCommandLineMistakes(t *testing.T) {
 		{[]string{"pul"}, "Error: There is no such command. Did you mean 'enbu pull'?\n"},
 		{[]string{"member", "aprove"}, "Error: There is no such command. Did you mean 'enbu member approve'?\n"},
 		{[]string{"member", secret}, "Error: There is no such command. Run 'enbu member --help' to see the commands.\n"},
-		{[]string{"add"}, "Error: The arguments do not fit this command. Usage: enbu add KEY [VALUE] [flags]\n"},
-		{[]string{"add", "KEY", secret, "extra"}, "Error: The arguments do not fit this command. Usage: enbu add KEY [VALUE] [flags]\n"},
+		{[]string{"add"}, "Error: The arguments do not fit this command. Usage: enbu add PATH... [flags]\n"},
+		{[]string{"status", secret}, "Error: The arguments do not fit this command. Usage: enbu status [flags]\n"},
 		{[]string{"pull", "--" + secret + "=" + secret}, "Error: enbu pull has no such option. Run 'enbu pull --help' to see its options.\n"},
 		{[]string{"pull", "-x" + secret}, "Error: enbu pull has no such option. Run 'enbu pull --help' to see its options.\n"},
 		{[]string{"pull", "--env"}, "Error: Option --env needs a valid value. Run 'enbu pull --help' for details.\n"},

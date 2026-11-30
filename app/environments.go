@@ -99,6 +99,11 @@ func (a *App) SwitchEnvironment(ctx context.Context, name string) (err error) {
 // setCurrent records name as this user's environment. It is personal, so it
 // goes to the local state.
 func (a *App) setCurrent(workspace, name, previous string) error {
+	lock, err := a.lockLocalState(context.Background())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
 	local, err := a.loadLocalState(workspace)
 	if err != nil {
 		return err
@@ -281,11 +286,25 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 	workspace := s.workspace
 	if err := a.changeResource(ctx, s, a.openSession, s.resource(oldName), "rename", nil, nil, nil, func(secrets map[string]string) error {
 		secrets[metaName] = newName
+		// The environment's .env file is named after it, so it moves along.
+		from, to := fileKey(config.DefaultOutput(oldName)), fileKey(config.DefaultOutput(newName))
+		if data, ok := secrets[from]; ok && from != to {
+			if _, taken := secrets[to]; taken {
+				return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("the environment already has a file %s", config.DefaultOutput(newName)), apperr.Params{"name": newName})
+			}
+			secrets[to] = data
+			delete(secrets, from)
+		}
 		return nil
 	}); err != nil {
 		return err
 	}
 	// Follow the rename in this user's own choice too.
+	lock, err := a.lockLocalState(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
 	local, err := a.loadLocalState(workspace)
 	if err != nil {
 		return err

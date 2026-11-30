@@ -23,7 +23,7 @@ IdentityとStorageを選べる、E2E暗号化の `.env` 管理ツール
 
 - **Storageを選べる** OCIレジストリ（GHCR含む）またはS3互換オブジェクトストレージ
 - **E2E暗号化** 復号できるのは各メンバーのローカル秘密鍵のみ  
-- **使いやすいCLI** セットアップを済ませれば `enbu add` と `enbu pull` だけすればいい  
+- **使いやすいCLI** セットアップを済ませれば、ファイルを編集して `enbu push` と `enbu pull` するだけ  
 
 今後の予定は [ROADMAP.md](ROADMAP.md) を参照してください。
 
@@ -103,53 +103,42 @@ S3 互換サービスでは URL に `&endpoint=https://s3.example.com&path_style
 メンバーを加えるには、管理者が `enbu member invite`（デスクトップアプリではメンバー画面の「招待する」）で招待コードを出し、チャットで送ります。メンバーは好きなフォルダで `enbu join CODE` を実行するか、デスクトップアプリにコードを貼り付けます。するとそのフォルダに `enbu.toml` ができ（上の階層のフォルダにすでに `enbu.toml` があれば、そちらを使います）、GHCR のワークスペースなら GitHub へのサインインもその場で進み、フィンガープリントが表示されるので、それを管理者に送り返します。管理者はそのフィンガープリントと一致することを確かめて `enbu member approve` で承認します。`enbu join` は承認されるまで待つので、そのあと `enbu pull` を実行します。git は不要です。`enbu.toml` をコミットして共有することもでき、その場合メンバーはコードなしで `enbu join` を実行します。
 UUID がローカルの Identity と環境の切り替え状態をワークスペースに結び付けるので、フォルダを移動したり storage URL を変えたりしても別の Identity にはなりません。
 
-### 3. シークレットの追加・編集
+### 3. ファイルを共有する
+
+環境はファイルの集まりです。`.env` も、証明書・鍵・設定ファイルなどチームに必要なほかのファイルも
+同じように扱います（1 つ 64 KiB まで、合計 1 MiB まで）。
 
 ```bash
-enbu add DATABASE_URL "postgres://..."
-enbu add API_KEY "sk-..."
-enbu edit API_KEY "sk-new..."
-
-# 環境別シークレット
-enbu add --env dev DATABASE_URL "postgres://dev/..."
-enbu add --env prod DATABASE_URL "postgres://prod/..."
+enbu add .env certs/server.pem   # これらのファイルの共有を始める
+# ...いつもどおり .env や証明書を編集...
+enbu status                      # 手元と環境で変わったファイルを表示
+enbu push                        # 変えたファイルを送る（先に一覧を表示して確認）
+enbu rm certs/server.pem         # 共有をやめる。手元のファイルは残る
 ```
 
-`add` は新規シークレット専用で、同じキーが既にある場合は失敗します。既存シークレットの更新には `edit` を使います。
+ファイルは環境ごとに別々です（`enbu add --env prod .env.prod`）。環境自身の `.env` は、
+`default` なら `.env`、ほかの環境なら `.env.NAME` です。
 
-値を省略するとコマンドラインに残らず、シェル履歴にも載りません。
-`enbu add API_KEY` は端末では非表示プロンプトで値を尋ね、パイプなら stdin から読み、
-`--value-file PATH`（`-` で stdin）でも渡せます。証明書のような複数行の値もこの経路で扱えます。
+前回の pull のあとで誰かが同じファイルを変えていたら、`push` は両方の変更をマージします。
+`.env` は変数ごと、ほかのテキストファイルは行ごとです。マージできない変更は何も送らずにファイル名を示します。
+pull し直すか、`enbu push --force` で自分の版を送ってください。
 
-既存の `.env` をまとめて取り込むには:
+### 4. 取得する
 
 ```bash
-enbu import .env       # ./.env を現在の環境に取り込む
-enbu import app.env    # 任意の dotenv ファイル。"-" で stdin
+enbu pull            # 環境のファイルをこのフォルダに保存
+enbu pull --env dev  # 別の環境
 ```
 
-同じ値で既に存在する変数はそのまま、別の値で存在する変数があると取り込みは止まります。
-置き換えるには `--overwrite` を付けます。
+pull はファイルをフォルダ内のそれぞれの場所に、自分だけが読める権限で保存し、`.gitignore` に足します。
+そのパソコンで初めて見る保存先は、保存する前に確認します（`enbu pull --yes` で確認を省略）。
+チームの誰かが勝手にファイルを置けないようにするためです。`.git` や `.vscode` などのエディタ設定、
+`.envrc` のようにツールがコマンドを実行する場所には書かず、手元で変えたファイルや enbu が書いていないファイルは
+`--replace` なしでは置き換えません。先に自分の変更を push してください。環境から無くなったファイルは、
+手元で変えていなければ消します。
 
-### 4. シークレットの削除
-
-```bash
-enbu delete API_KEY
-```
-
-### 5. シークレットの取得
-
-```bash
-enbu pull # .env ファイルに書き出し
-enbu pull --env dev # dev の設定済み出力先に書き出し
-```
-
-pull はシークレットの後にマーカー行を書きます。マーカーの下にある、
-enbu が保存していない変数（手元だけの `DEBUG=1` など）はそこに残して stderr に一覧を出します。黙って消すことはありません。
-マーカーより上は enbu の領域で、環境から削除したシークレットは次の pull でファイルから消え、削除した変数として一覧に出ます。
-マーカーの無いファイル（古い enbu や手で書いたもの）では、環境の履歴に一度でもあった変数を削除済みのシークレットとして消し、それ以外は残します。
-残した変数は名前順に書き直し、コメントは残りません。
-`enbu pull --replace` でファイルを丸ごと上書きします。dotenv として読めないファイルは `--replace` 無しでは上書きしません。デスクトップアプリでは上書きする前に確認します。
+`enbu pull --stdout` は何も保存せず、環境の `.env` を表示します。
+同時に push された 2 つの変更が同じ変数を別々に変えていたときは、`enbu resolve` で選びます。
 
 秘密をディスクに書かずに使うには、コマンドを enbu 経由で起動します:
 
@@ -162,7 +151,7 @@ enbu run --preserve-env -- make  # シェルで既に設定済みの変数を優
 コマンドの終了コードはそのまま返します。
 出力先が端末でないとき（CIやログファイルなど）は、6文字以上の秘密の値を`<concealed by enbu>`に置き換えます。`--no-masking`で無効にできます。置き換えるのは保存された値そのもの（複数行の値は各行も）だけで、コマンドがbase64やURLエンコードなどで変換した値はそのまま出力されます。
 
-### 6. メンバーの追加
+### 5. メンバーの追加
 
 Storageへ書き込めるだけではメンバーになれません。
 新しいメンバーは、共有された `enbu.toml` があるリポジトリで `enbu init` を実行します。
@@ -212,15 +201,16 @@ control_genesis = "sha256:…"   # 最初の init が書く。編集しない
 storage = "oci://ghcr.io/your-org/your-repo-enbu"
 ```
 
-`add`、`edit`、`delete`、`import`、`run`、`pull`、`sync` で `-e`/`--env` を指定すると現在の環境を一時的に上書きします。recipient は全環境で共有されます。`-e` を省略すると `switch` で設定した環境が使われます。
+`add`、`push`、`rm`、`status`、`run`、`pull`、`sync` で `-e`/`--env` を指定すると現在の環境を一時的に上書きします。recipient は全環境で共有されます。`-e` を省略すると `switch` で設定した環境が使われます。
 
 ### 同時編集と履歴
 
-2人が同時に保存しても、どちらの変更も残ります。同じシークレットを別々の値に変えた場合は、誰かが選ぶまで読み取りが止まります。enbu が勝手に選ぶことはありません:
+2人が同時に push しても、どちらの変更も残ります。同じ変数やファイルの同じ行を別々に変えた場合は、誰かが選ぶまで読み取りが止まります。enbu が勝手に選ぶことはありません:
 
 ```bash
-enbu resolve                               # 競合した値と ID を表示
+enbu resolve                               # 競合した版と ID を表示
 enbu resolve --seen ID API_KEY=sk-new      # 値を指定（--pick KEY=N、--delete KEY も可）
+enbu resolve --seen ID --pick file:certs/server.pem=2   # ファイルは版を 1 つ選ぶ
 ```
 
 デスクトップアプリのシークレット画面でも同じように選べます。
@@ -384,12 +374,12 @@ Storageは信頼しません。名前は場所を示すヒントにすぎず、�
 
 対象外: Storageによるサービス拒否、checkpointのない新規端末に最新revisionを隠すこと、悪意ある管理者、盗まれた管理者の署名鍵。Storageに書き込める削除済みメンバーは、知っていたControlを名乗ってrevisionを置けます。読み取りと履歴はそれを除外しますが、まだ削除を見ていない端末は受け入れます。
 
-1. `enbu add`  - 新規シークレットを検証済みメンバーの公開鍵で暗号化し、署名付きrevisionとして公開  
-2. `enbu edit` - 既存シークレットを更新し、新しいrevisionとして公開  
-3. `enbu delete` - シークレットを削除し、新しいrevisionとして公開  
-4. `enbu pull` - 現在のrevisionをmergeし、検証してから復号して `.env` に書き出し  
+1. `enbu add PATH` - ファイルの共有を始める。環境を検証済みメンバーの公開鍵で暗号化し、署名付きrevisionとして公開  
+2. `enbu push` - 手元で変えたファイルを、前回の pull 以降のほかの人の変更と 3-way マージして新しいrevisionとして公開  
+3. `enbu rm PATH` - ファイルの共有をやめ、新しいrevisionとして公開  
+4. `enbu pull` - 現在のrevisionをmergeし、検証してから復号してファイルを保存  
 5. `enbu sync` - 現在のメンバー一覧で再暗号化・再署名  
-6. `enbu resolve` - 同時に変更された同じシークレットから値を選ぶ  
+6. `enbu resolve` - 同時に変更された同じ変数やファイルから版を選ぶ  
 
 ### 認証・初期化フロー
 
@@ -418,7 +408,7 @@ sequenceDiagram
     CLI-->>User: ✓ Initialized
 ```
 
-### シークレット追加フロー
+### push フロー
 
 ```mermaid
 sequenceDiagram
@@ -426,14 +416,16 @@ sequenceDiagram
     participant CLI as enbu CLI
     participant GHCR as GHCR
 
-    User->>CLI: enbu add KEY VALUE
+    User->>CLI: enbu push
     CLI->>GHCR: Control DAG を取得し署名の連鎖を検証
     GHCR-->>CLI: 検証済みメンバー
+    CLI->>GHCR: 現在のrevisionを取得
+    CLI->>CLI: 変えたファイルを環境のものとマージ
     CLI->>CLI: メンバーの recipient 向けに age で暗号化
     CLI->>CLI: 署名鍵でStateに署名
     CLI->>GHCR: 現在のrevisionの隣に新しいrevisionを公開
     GHCR-->>CLI: 完了
-    CLI-->>User: ✓ Secret added
+    CLI-->>User: ✓ Files sent
 ```
 
 ### メンバー追加フロー

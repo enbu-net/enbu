@@ -59,6 +59,19 @@ func gitignoreLiteral(path string) string {
 // ensureGitignore puts missing defaults before existing rules and adds exact
 // output exclusions after them. Defaults must never unignore an old output.
 func (a *App) ensureGitignore(cfg *config.ProjectConfig) error {
+	return a.ensureGitignoreRules(gitignoreEntries(cfg))
+}
+
+// ensureGitignoreFiles keeps the environment files a pull wrote out of Git.
+func (a *App) ensureGitignoreFiles(paths []string) error {
+	rules := make([]string, len(paths))
+	for i, p := range paths {
+		rules[i] = "/" + gitignoreLiteral(p)
+	}
+	return a.ensureGitignoreRules(rules)
+}
+
+func (a *App) ensureGitignoreRules(rules []string) error {
 	path := filepath.Join(a.RepositoryDir, ".gitignore")
 	perm := os.FileMode(0o644)
 	if info, err := os.Lstat(path); err == nil {
@@ -104,7 +117,7 @@ func (a *App) ensureGitignore(cfg *config.ProjectConfig) error {
 		listed[rule] = true
 	}
 	var outputs []string
-	for _, rule := range gitignoreEntries(cfg) {
+	for _, rule := range rules {
 		if !listed[rule] && (rule != "/.env" || !listed[".env"]) {
 			outputs = append(outputs, rule)
 			listed[rule] = true

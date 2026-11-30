@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"encoding/base64"
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -79,30 +81,56 @@ func printConflicts(cmd *cobra.Command, set *app.ConflictSet) error {
 		return nil
 	}
 	for _, c := range conflicts {
-		cmd.Printf("%s was changed at the same time:\n", c.Key)
+		name := conflictName(c.Key)
+		cmd.Printf("%s was changed at the same time:\n", name)
 		for i, cand := range c.Candidates {
-			if cand.Deleted {
+			switch {
+			case cand.Deleted:
 				cmd.Printf("  %d) (deleted)\n", i+1)
-			} else {
+			case name != c.Key:
+				cmd.Printf("  %d) %s\n", i+1, fileCandidate(cand.Value))
+			default:
 				cmd.Printf("  %d) %s\n", i+1, cand.Value)
 			}
 		}
 	}
-	cmd.Printf("Decide every key, for example: enbu resolve --seen %s KEY=VALUE (or --pick KEY=N, --delete KEY)\n", set.ID)
+	cmd.Printf("Decide every key, for example: enbu resolve --seen %s KEY=VALUE (or --pick KEY=N, --delete KEY; a file takes --pick file:PATH=N)\n", set.ID)
 	return nil
+}
+
+// conflictName is how a conflicted key is shown and named on the command
+// line: a file as file:PATH.
+func conflictName(key string) string {
+	if path, ok := strings.CutPrefix(key, app.FileKeyPrefix); ok {
+		return "file:" + path
+	}
+	return key
+}
+
+// fileCandidate shows one version of a conflicted file: its text, indented,
+// or its size when it is not text.
+func fileCandidate(encoded string) string {
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
+		return fmt.Sprintf("(%d bytes)", len(data))
+	}
+	text := strings.TrimSuffix(string(data), "\n")
+	return "\n      " + strings.ReplaceAll(text, "\n", "\n      ")
 }
 
 func parseChoices(conflicts []app.SecretConflict, values, picks, deletes []string) ([]app.SecretChoice, error) {
 	byKey := map[string]app.SecretConflict{}
 	for _, c := range conflicts {
 		byKey[c.Key] = c
+		byKey[conflictName(c.Key)] = c
 	}
 	var choices []app.SecretChoice
 	set := func(key string, choice app.SecretChoice) error {
-		if _, ok := byKey[key]; !ok {
+		c, ok := byKey[key]
+		if !ok {
 			return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("%s has no conflict to resolve", key), apperr.Params{"key": key})
 		}
-		choice.Key = key
+		choice.Key = c.Key
 		choices = append(choices, choice)
 		return nil
 	}
@@ -110,6 +138,9 @@ func parseChoices(conflicts []app.SecretConflict, values, picks, deletes []strin
 		key, value, ok := strings.Cut(kv, "=")
 		if !ok || key == "" {
 			return nil, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("expected KEY=VALUE, got %q", kv), nil)
+		}
+		if c, ok := byKey[key]; ok && strings.HasPrefix(c.Key, app.FileKeyPrefix) {
+			return nil, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("choose a version of %s with --pick %s=N", key, key), nil)
 		}
 		if err := set(key, app.SecretChoice{Value: value}); err != nil {
 			return nil, err

@@ -4,7 +4,6 @@ package identitye2e
 
 import (
 	"bytes"
-	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -49,10 +48,10 @@ func TestNativeTPMCLI(t *testing.T) {
 	}
 	t.Log("init: created and registered native TPM recipient")
 
-	h.run("add", "DATABASE_URL", "first")
+	h.setVariable("DATABASE_URL", "first")
 	assertSecret(t, h.run("pull"), "first")
 	t.Log("add/pull: native TPM decryption succeeded in a new CLI process")
-	h.run("edit", "DATABASE_URL", "second")
+	h.setVariable("DATABASE_URL", "second")
 
 	// Verify that sync encrypts for both the hardware Identity and an ordinary
 	// software recipient, and that both recover the actual saved secret value.
@@ -63,11 +62,8 @@ func TestNativeTPMCLI(t *testing.T) {
 	approveSoftware(t, h, x)
 	h.run("sync")
 	assertSecret(t, h.run("pull"), "second")
-	plaintext := decryptCurrent(t, h, x)
-	var secrets map[string]string
-	err = json.Unmarshal(plaintext, &secrets)
-	if err != nil || secrets["DATABASE_URL"] != "second" {
-		t.Fatalf("software recipient recovered wrong bundle: %v %v", secrets, err)
+	if secrets := variablesIn(t, decryptCurrent(t, h, x)); secrets["DATABASE_URL"] != "second" {
+		t.Fatalf("software recipient recovered wrong bundle: %v", secrets)
 	}
 	t.Log("sync: both native TPM and software recipients decrypted the saved bundle")
 

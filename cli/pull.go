@@ -9,10 +9,17 @@ func newPullCommand(a *app.App) *cobra.Command {
 	var toStdout bool
 	var replace bool
 	var envName string
+	var yes bool
 
 	cmd := &cobra.Command{
 		Use:   "pull",
-		Short: "Pull and decrypt secrets into .env",
+		Short: "Save the environment's files, its .env among them, in this folder",
+		Long: `Saves each file of the environment at its place in the workspace folder. A file
+at a path this computer has not saved before is saved only after you agree
+(--yes agrees to all). A file you changed here, or one enbu did not write, is
+left alone: send your change with 'enbu push', or take the environment's with
+--replace. A file the environment no longer has is deleted, unless you changed
+it.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if jsonEnabled(cmd) {
 				if toStdout {
@@ -26,6 +33,7 @@ func newPullCommand(a *app.App) *cobra.Command {
 					"environment": result.Environment,
 					"count":       len(result.Secrets),
 					"secrets":     result.Secrets,
+					"files":       result.Files,
 				})
 			}
 
@@ -38,20 +46,27 @@ func newPullCommand(a *app.App) *cobra.Command {
 				return nil
 			}
 
-			written, err := a.PullSecretsToFileWith(cmd.Context(), envName, replace)
+			written, err := a.PullToFolder(cmd.Context(), envName, app.PullOptions{Replace: replace, ConfirmAll: yes})
 			if err != nil {
 				return err
 			}
-			cmd.PrintErrf("✓ Written %s (%d secrets)\n", written.Output, written.Count)
-			for _, message := range written.Messages() {
+			if written, err = confirmPendingFiles(cmd, a, envName, replace, written); err != nil {
+				return err
+			}
+			messages := written.Messages()
+			if len(messages) == 0 {
+				messages = []string{"✓ Everything is up to date"}
+			}
+			for _, message := range messages {
 				cmd.PrintErrln(message)
 			}
 			return nil
 		},
 	}
 
-	cmd.Flags().BoolVar(&toStdout, "stdout", false, "Output to stdout instead of .env file")
-	cmd.Flags().BoolVar(&replace, "replace", false, "Overwrite the output file even if it holds variables enbu does not store")
+	cmd.Flags().BoolVar(&toStdout, "stdout", false, "Print the environment's .env file instead of saving files")
+	cmd.Flags().BoolVar(&replace, "replace", false, "Overwrite files changed here or not written by enbu with the environment's")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Save the environment's files at paths this computer has not saved before without asking")
 	cmd.Flags().StringVarP(&envName, "env", "e", "", "Environment to use (overrides current)")
 	return cmd
 }

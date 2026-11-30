@@ -74,6 +74,8 @@ and allows no escape there.
 | `DeleteEnvironment` with purge, `PurgeIncarnation` | environments, purge operation fault matrix; orphan incarnation reclamation and restartable partial deletion; only admin may delete. |
 | `ListHistory`, `DiffHistory`, `RestoreHistory`, `RestoreHistoryRevision`, `CompactHistory` | history, delete-faults; expected diff and restored state; compaction preserves current content and checkpoints; faults at every observed external call. Existing compaction scenarios cover old offline branches and repeated compactions. |
 | `ReviewRemovedRevision` | team membership and write matrix; an acknowledged write set aside on revocation can be explicitly reviewed, merged, and published for current members. |
+| `AddFile`, `AddFileAt`, `ListFiles`, `DeleteFile`, `DeleteFileAt`, `PullToFolder` | `public-surface`: a protected path and a stale screen are refused, new paths wait for confirmation, a confirmed pull saves them, deleted files leave the folder. App unit tests cover path rules, links, sizes, conflicts and restore. |
+| `PushFiles`, `PushFilesAt`, `RemoveFiles`, `RemoveFilesAt`, `FileStatus` | `public-surface`: a stale screen pushes nothing, a file changed here shows as changed and a push sends it, a removed file stays in the folder; `file-output`: a change here survives a pull and a push merges it with a concurrent change. App unit tests cover conflicts, force, every status. |
 | `PullSecretsToFile`, `PullSecretsToFileWith` | file-output; dotenv output, preservation of local-only variables, deletion with and without markers, repeat pulls, unreadable historical revisions, and explicit replace; file-pull faults verify the original output remains intact on failure and correct after recovery. |
 | `ChangeStorage` | public-surface; unchanged destination is idempotent and an invalid destination leaves configuration unchanged. Copy, retry, history, and source-change behavior is covered by app migration tests. |
 
@@ -103,6 +105,24 @@ sets, including deletions and every writer's distinct value. After resolution
 or a clean merge, every device restarts and concurrently adds another unique
 key; reverse-order sync must preserve all acknowledged changes on every device.
 Unrelated values and each writer's untouched keys are compared with the model.
+
+`TestFileSwarmMatrix` runs the file workflow (`add`, `push`, `pull`, `rm`) with
+2–4 devices, each in its own folder, × three scenes × six seeds: 54
+record/replay cases. In `random`, every device changes only its own variables
+in the shared `.env` and its own files for five rounds, random devices push at
+once and random devices pull; every push must succeed, a pull must leave a file
+changed here byte for byte, and once everyone has pushed and pulled twice every
+folder, file list, variable map and status must match the model (a removed file
+stays only with the device that removed it). In `same-line` every device
+changes one line of one file and pushes at once: exactly the pushes that
+returned published, more than one must show as a conflict holding each of their
+versions, and a refused push leaves the copy here untouched until `--replace`.
+In `rm-edit` one device removes a file another changes and pushes, both with a
+forced fork (even seeds) and a free schedule (odd seeds): the removal wins
+whether the push is refused, removed after it or settled as a conflict, and a
+refused change stays in the editor's folder. Mutation experiments check that
+the matrix fails when a push drops a change made elsewhere, a pull replaces a
+change made here, or `rm` keeps the record of the copy it leaves.
 
 `TestCompoundMultiUserMatrix` crosses two membership changes (remove a writer
 or demote a competing admin), three publication failures (stop before, stop

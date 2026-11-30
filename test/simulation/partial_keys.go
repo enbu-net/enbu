@@ -127,11 +127,11 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 		return err
 	}
 	w.Model["default"]["RECOVERED"] = "explicitly-approved"
-	if err := d.App.PullSecretsToFile(ctx, "default"); err != nil {
+	// The file here is not one enbu wrote: taking the team's state replaces it.
+	if _, err := d.App.PullSecretsToFileWith(ctx, "default", true); err != nil {
 		return err
 	}
 	expected := clone(w.Model["default"])
-	expected["LOCAL_ONLY"] = "personal"
 	if err := w.checkOutput("partial-key-recovery-file", path, expected); err != nil {
 		return err
 	}

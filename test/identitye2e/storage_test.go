@@ -100,9 +100,9 @@ func TestStorageBackendLifecycles(t *testing.T) {
 			alice.env["GITHUB_TOKEN"] = ""
 			alice.env["GITHUB_ACTOR"] = ""
 			alice.run("init")
-			alice.run("add", "DATABASE_URL", "first")
+			alice.setVariable("DATABASE_URL", "first")
 			assertSecret(t, alice.run("pull"), "first")
-			alice.run("edit", "DATABASE_URL", "second")
+			alice.setVariable("DATABASE_URL", "second")
 			alice.run("history", "diff", "1", "2")
 			alice.run("history", "restore", "1")
 			assertSecret(t, alice.run("pull"), "first")
@@ -125,7 +125,8 @@ func TestStorageBackendLifecycles(t *testing.T) {
 			bob.fails("pull")
 			alice.run("member", "approve", "--device", joined["device_id"].(string))
 			assertSecret(t, bob.run("pull"), "first")
-			bob.run("delete", "DATABASE_URL")
+			bob.save()
+			bob.unsetVariable("DATABASE_URL")
 			if data := alice.run("pull"); len(data["secrets"].(map[string]any)) != 0 {
 				t.Fatalf("delete: %+v", data)
 			}

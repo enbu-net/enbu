@@ -5,6 +5,7 @@ package identitye2e
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/dotenv"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/zalando/go-keyring"
 )
@@ -187,9 +189,9 @@ func TestIdentityCLI(t *testing.T) {
 		if result := h.run("init"); result["public_key"] != recipient {
 			t.Fatalf("init changed key: %+v", result)
 		}
-		h.run("add", "DATABASE_URL", "first")
+		h.setVariable("DATABASE_URL", "first")
 		assertSecret(t, h.run("pull"), "first")
-		h.run("edit", "DATABASE_URL", "second")
+		h.setVariable("DATABASE_URL", "second")
 		// Add a real software member through the signed Control.
 		x, err := agecrypto.GenerateHybridIdentity()
 		if err != nil {
@@ -197,8 +199,8 @@ func TestIdentityCLI(t *testing.T) {
 		}
 		approveSoftware(t, h, x)
 		h.run("sync")
-		if plaintext := decryptCurrent(t, h, x); !bytes.Contains(plaintext, []byte("second")) {
-			t.Fatalf("software member recovered the wrong bundle: %s", plaintext)
+		if vars := variablesIn(t, decryptCurrent(t, h, x)); vars["DATABASE_URL"] != "second" {
+			t.Fatalf("software member recovered the wrong bundle: %v", vars)
 		}
 		stop()
 		endpoint, _ = startVTPM(t, state)
@@ -264,7 +266,7 @@ func TestIdentityCLI(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = keyring.Delete("enbu-identity-v1", md.Reference) })
 		h.run("init")
-		h.run("add", "DATABASE_URL", "first")
+		h.setVariable("DATABASE_URL", "first")
 		h.run("sync")
 		assertSecret(t, h.run("pull"), "first")
 		h.env["ENBU_IDENTITY_BACKEND"] = "hardware"
@@ -306,28 +308,39 @@ func TestIdentityCLI(t *testing.T) {
 			t.Fatalf("identity: %+v", created)
 		}
 		h.run("init")
-		// A file named in Japanese, in UTF-16 as Windows PowerShell 5.1 writes it.
-		units := utf16.Encode([]rune("\uFEFFDATABASE_URL=postgres://ユーザー:パス@ホスト/データベース\r\n"))
+		h.setVariable("DATABASE_URL", "postgres://ユーザー:パス@ホスト/データベース")
+		h.setVariable("GREETING", "こんにちは 世界")
+		// A file named in Japanese, in UTF-16 as Windows PowerShell 5.1 writes
+		// it, kept as the bytes it is.
+		units := utf16.Encode([]rune("\uFEFF設定=値\r\n"))
 		file := make([]byte, 0, 2*len(units))
 		for _, u := range units {
 			file = append(file, byte(u), byte(u>>8))
 		}
-		imported := filepath.Join(base, "秘密 ファイル.env")
-		if err := os.WriteFile(imported, file, 0o600); err != nil {
+		named := filepath.Join(repo, "サブ フォルダ", "秘密 ファイル.txt")
+		if err := os.WriteFile(named, file, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		h.run("import", imported)
-		h.run("add", "GREETING", "こんにちは 世界")
+		h.run("add", named)
 		// A subfolder finds the enbu.toml above it.
 		h.dir = filepath.Join(repo, "サブ フォルダ")
 		assertSecret(t, h.run("pull"), "postgres://ユーザー:パス@ホスト/データベース")
 		h.dir = repo
-		if out, stderr, err := h.process("pull"); err != nil {
+		// Both files come back from the environment.
+		for _, p := range []string{filepath.Join(repo, output), named} {
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if out, stderr, err := h.process("pull", "--yes"); err != nil {
 			t.Fatalf("pull: %v\n%s\n%s", err, out, stderr)
 		}
 		got, err := os.ReadFile(filepath.Join(repo, output))
 		if err != nil || !strings.Contains(string(got), `GREETING="こんにちは 世界"`) {
 			t.Fatalf("%s = %q, %v", output, got, err)
+		}
+		if saved, err := os.ReadFile(named); err != nil || !bytes.Equal(saved, file) {
+			t.Fatalf("%s = %q, %v", named, saved, err)
 		}
 	})
 	t.Run("ProductionBuildExcludesSoftwareTransport", func(t *testing.T) {
@@ -340,6 +353,68 @@ func TestIdentityCLI(t *testing.T) {
 			t.Fatal("production build contains test transport")
 		}
 	})
+}
+
+// setVariable sets key in the .env of the folder and sends it, as a person
+// editing .env and running push does.
+func (h *cliHarness) setVariable(key, value string) {
+	h.t.Helper()
+	h.editEnv(func(doc *dotenv.Document) error { return doc.Set(key, value) })
+}
+
+// unsetVariable removes key from the .env of the folder and sends it.
+func (h *cliHarness) unsetVariable(key string) {
+	h.t.Helper()
+	h.editEnv(func(doc *dotenv.Document) error {
+		doc.Unset(key)
+		return nil
+	})
+}
+
+func (h *cliHarness) editEnv(edit func(*dotenv.Document) error) {
+	h.t.Helper()
+	path := filepath.Join(h.dir, ".env")
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		h.t.Fatal(err)
+	}
+	doc, err := dotenv.ParseDocument(data)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if err := edit(doc); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, doc.Bytes(), 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+	h.run("add", ".env")
+}
+
+// save pulls the environment's files into the folder.
+func (h *cliHarness) save() {
+	h.t.Helper()
+	if out, stderr, err := h.process("pull", "--yes", "--replace"); err != nil {
+		h.t.Fatalf("pull: %v\n%s\n%s", err, out, stderr)
+	}
+}
+
+// variablesIn reads the variables of the .env in a decrypted environment.
+func variablesIn(t *testing.T, plaintext []byte) map[string]string {
+	t.Helper()
+	var content map[string]string
+	if err := json.Unmarshal(plaintext, &content); err != nil {
+		t.Fatalf("decrypted content: %v", err)
+	}
+	file, err := base64.StdEncoding.DecodeString(content["enbu:file:.env"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars, err := dotenv.Parse(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return vars
 }
 
 func assertSecret(t *testing.T, data map[string]any, want string) {

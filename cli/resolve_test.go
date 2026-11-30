@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/base64"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/spf13/cobra"
 )
 
 func conflictsFixture() []app.SecretConflict {
@@ -69,5 +72,28 @@ func TestResolveNeedsTheIDOfTheListing(t *testing.T) {
 	// No conflict and no matching id: nothing may be decided blind.
 	if err := cmd.Execute(); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestResolveShowsAndPicksFileVersions(t *testing.T) {
+	conflicts := []app.SecretConflict{{Key: app.FileKeyPrefix + "a.txt", Candidates: []app.ConflictCandidate{
+		{Value: base64.StdEncoding.EncodeToString([]byte("one\ntwo\n"))},
+		{Value: base64.StdEncoding.EncodeToString([]byte{0, 1, 2})},
+	}}}
+	var out bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetOut(&out)
+	if err := printConflicts(cmd, &app.ConflictSet{ID: "id", Conflicts: conflicts}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "file:a.txt was changed") || !strings.Contains(out.String(), "      one\n      two") || !strings.Contains(out.String(), "(3 bytes)") {
+		t.Fatalf("listing:\n%s", out.String())
+	}
+	choices, err := parseChoices(conflicts, nil, []string{"file:a.txt=1"}, nil)
+	if err != nil || len(choices) != 1 || choices[0].Key != app.FileKeyPrefix+"a.txt" || choices[0].Value != conflicts[0].Candidates[0].Value {
+		t.Fatalf("pick = %+v, %v", choices, err)
+	}
+	if _, err := parseChoices(conflicts, []string{"file:a.txt=raw"}, nil, nil); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("a raw value for a file = %v", err)
 	}
 }

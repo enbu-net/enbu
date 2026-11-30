@@ -23,18 +23,31 @@ func TestJSONSecretCommands(t *testing.T) {
 		name    string
 		command string
 		initial map[string]string
+		here    string // the .env in the folder
 		args    []string
 		secrets []string
 	}{
-		{name: "add", command: "add", initial: nil, args: []string{"API_KEY", "secret"}, secrets: []string{"secret"}},
-		{name: "edit", command: "edit", initial: map[string]string{"API_KEY": "old"}, args: []string{"API_KEY", "new"}, secrets: []string{"old", "new"}},
-		{name: "delete", command: "delete", initial: map[string]string{"API_KEY": "secret"}, args: []string{"API_KEY"}, secrets: []string{"secret"}},
+		{name: "add", command: "add", here: "API_KEY=secret\n", args: []string{".env"}, secrets: []string{"secret"}},
+		{name: "push", command: "push", initial: map[string]string{"API_KEY": "old"}, here: "API_KEY=new\n", args: []string{"--yes"}, secrets: []string{"old", "new"}},
+		{name: "rm", command: "rm", initial: map[string]string{"API_KEY": "secret"}, args: []string{".env"}, secrets: []string{"secret"}},
 		{name: "sync", command: "sync", initial: map[string]string{"API_KEY": "secret"}, secrets: []string{"secret"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a, _ := newSeededApp(t, tt.initial)
+			a.Runtime = &app.Runtime{LocalStateDir: t.TempDir()}
+			t.Chdir(a.RepositoryDir)
+			if tt.initial != nil {
+				if _, err := a.PullSecretsToFileWith(context.Background(), "default", false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.here != "" {
+				if err := os.WriteFile(".env", []byte(tt.here), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			commandArgs := append([]string{tt.command, "--json"}, tt.args...)
 			envelope := executeJSON(t, NewWithApp("test", a), commandArgs...)
 			data := objectField(t, envelope, "data")

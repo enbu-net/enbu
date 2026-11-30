@@ -15,6 +15,18 @@ import (
 type LocalConfig struct {
 	Current  string `toml:"current,omitempty"`
 	Previous string `toml:"previous,omitempty"`
+	// Files are the environment files enbu wrote or took from the
+	// workspace's folder, by environment resource and slash-separated path.
+	Files map[string]map[string]FileRecord `toml:"files,omitempty"`
+}
+
+// FileRecord is what enbu last wrote at a path, or took from it.
+type FileRecord struct {
+	// Digest is the SHA-256 (hex) of the content.
+	Digest string `toml:"digest"`
+	// Base are the revisions (digests) that held that content then: what a
+	// push merges a change made here against.
+	Base []string `toml:"base,omitempty"`
 }
 
 // LocalStatePath returns the XDG data dir path for per-project local state.

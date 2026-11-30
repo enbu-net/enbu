@@ -20,7 +20,7 @@ type historyFlags struct {
 	RepeatParent digest.Digest `json:"parent,omitempty"`
 }
 
-const historyIndexVersion = 2
+const historyIndexVersion = 3
 
 type historyIndexFile struct {
 	Version   int                            `json:"version"`

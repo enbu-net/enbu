@@ -75,13 +75,23 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 	if err != nil {
 		return nil, err
 	}
+	// A conflicting variable or file keeps its current value. Variables are
+	// lines of the environment's .env file, so this works on them laid out
+	// as keys.
+	output := envOutput(merged.secrets)
+	exploded, explodedCurrent := explode(merged.secrets), explode(current)
 	kept := make([]string, 0, len(merged.conflicts))
 	for _, conflict := range merged.conflicts {
-		kept = append(kept, conflict.Key)
-		if value, present := current[conflict.Key]; present {
-			merged.secrets[conflict.Key] = value
+		key := conflict.Key
+		if key == fileKey(output) {
+			key = layoutKey
+		}
+		kept = append(kept, displayKey(conflict.Key))
+		if value, present := explodedCurrent[key]; present {
+			exploded[key] = value
 		}
 	}
+	merged.secrets, _ = implode(exploded, nil, nil)
 	if baseline != "" {
 		// A concurrent change after this point is merged as a separate write.
 		// Confirm the preview still names the current heads immediately before writing.
@@ -112,7 +122,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 			return nil, err
 		}
 	}
-	return &RemovalReview{Diff: *diffSecrets(withoutMeta(current), withoutMeta(merged.secrets)), Baseline: version, Kept: kept}, nil
+	return &RemovalReview{Diff: *diffSecrets(displayKeys(withoutEnvMeta(current), output), displayKeys(withoutEnvMeta(merged.secrets), output)), Baseline: version, Kept: kept}, nil
 }
 
 func (a *App) openReviewResource(ctx context.Context, env string) (*session, string, error) {

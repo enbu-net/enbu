@@ -121,6 +121,22 @@ export enum Code {
     CodeUpdateUnverified = "update_unverified",
 
     /**
+     * an environment file's path is outside the folder or a place enbu never writes
+     */
+    CodeFilePathInvalid = "file_path_invalid",
+
+    /**
+     * an environment file, or all of them together, exceed what an environment holds
+     */
+    CodeFileTooLarge = "file_too_large",
+    CodeFileMissing = "file_not_found",
+
+    /**
+     * a file changed here and in the environment in ways that do not merge
+     */
+    CodeFileConflict = "file_conflict",
+
+    /**
      * Command line mistakes. Their parameters are command names, flag names
      * and usage lines enbu itself defines, never what was typed as a value,
      * so a secret given in the wrong place does not reach a terminal log.

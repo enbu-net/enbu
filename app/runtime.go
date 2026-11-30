@@ -1,12 +1,17 @@
 package app
 
 import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/fsutil"
 )
 
 // Runtime isolates clocks, identifiers, encryption and personal state without
@@ -54,4 +59,20 @@ func (a *App) saveLocalState(id string, c *config.LocalConfig) error {
 }
 func (a *App) newProject() *config.ProjectConfig {
 	return config.NewProjectWithIDs(a.newID)
+}
+
+// lockLocalState serializes the read, change and write of the per-user local
+// state, so two enbu processes (a pull in the terminal and the desktop app)
+// do not lose each other's change. Close the returned file to unlock.
+func (a *App) lockLocalState(ctx context.Context) (*os.File, error) {
+	dir := filepath.Join(a.localStateDir(), "state")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("creating state directory: %w", err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return fsutil.LockFileContext(ctx, a.clock(), root, "local.lock")
 }

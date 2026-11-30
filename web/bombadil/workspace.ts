@@ -196,24 +196,36 @@ const secretRoundTrip = registerCustomAction(
   "enbu.secretRoundTrip",
   async (document, window, slot: number, value: string, initial: boolean) => {
     const source = currentEnvironment(panel(document));
-    const file = panel(document)?.querySelector<HTMLInputElement>('[data-testid="import-file"]');
-    if (!source || !file || document.querySelector("dialog[open]")) return;
+    const keyInput = panel(document)?.querySelector<HTMLInputElement>('form input[name="key"]');
+    const valueInput = panel(document)?.querySelector<HTMLInputElement>('form input[name="value"]');
+    if (!source || !keyInput || !valueInput || document.querySelector("dialog[open]")) return;
     const next = Number(document.documentElement.getAttribute(secretCounter) ?? "0") + 1;
     document.documentElement.setAttribute(secretCounter, String(next));
     const key = `PBT_${next}`;
     const menu = (picker: HTMLButtonElement) =>
       document.getElementById(picker.getAttribute("aria-controls") ?? "");
     const option = (picker: HTMLButtonElement, name: string) => button(menu(picker), [name]);
+    // Saving reloads the workspace, and a reload can replace the picker or
+    // close it right after a click: look it up again and click once more.
     const openPicker = async () => {
-      const picker = environmentButton(panel(document));
-      if (!picker) throw new Error("environment picker disappeared");
-      picker.click();
-      await until(
-        window,
-        () => picker.getAttribute("aria-expanded") === "true",
-        "environment picker did not open",
-      );
-      return picker;
+      for (let attempt = 0; ; attempt++) {
+        const picker = environmentButton(panel(document));
+        if (!picker) throw new Error("environment picker disappeared");
+        if (picker.getAttribute("aria-expanded") !== "true") picker.click();
+        try {
+          await until(
+            window,
+            () => {
+              const current = environmentButton(panel(document));
+              return current?.getAttribute("aria-expanded") === "true" && Boolean(menu(current));
+            },
+            "environment picker did not open",
+          );
+          return environmentButton(panel(document)) ?? picker;
+        } catch (err) {
+          if (attempt >= 2) throw err;
+        }
+      }
     };
     const choose = async (picker: HTMLButtonElement, name: string) => {
       await until(window, () => Boolean(option(picker, name)), "environment option did not appear");
@@ -239,14 +251,27 @@ const secretRoundTrip = registerCustomAction(
     };
 
     await observe(document, secretOutcome, async () => {
-      const transfer = new DataTransfer();
-      transfer.items.add(new File([key + '="' + value + '"\n'], "probe.env"));
-      file.files = transfer.files;
-      file.dispatchEvent(new Event("change", { bubbles: true }));
-      await until(window, () => importedField() !== undefined, "imported secret did not appear");
+      // Type into the add form as a person does, and submit it.
+      const valueProperty = Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(keyInput) as object,
+        "value",
+      );
+      for (const [input, text] of [
+        [keyInput, key],
+        [valueInput, value],
+      ] as const) {
+        valueProperty?.set?.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      keyInput.form?.requestSubmit();
+      await until(window, () => importedField() !== undefined, "added secret did not appear");
       checkImported();
       let picker = await openPicker();
-      await until(window, () => Boolean(option(picker, source)), "environment picker did not open");
+      await until(
+        window,
+        () => Boolean(option(picker, source)),
+        "environment option did not appear",
+      );
       const alternatives = [
         ...(menu(picker)?.querySelectorAll<HTMLButtonElement>("button[aria-label]") ?? []),
       ]
@@ -290,7 +315,7 @@ const importReady = extract(({ document }) => {
   const root = panel(document);
   return Boolean(
     secretList(root, currentEnvironment(root)) &&
-    root?.querySelector('[data-testid="import-file"]') &&
+    root?.querySelector('form input[name="key"]') &&
     !root.querySelector("[data-loading], [data-conflict-key]") &&
     !document.querySelector(
       "dialog[open], [data-scope=popover][data-part=content][data-state=open]",
