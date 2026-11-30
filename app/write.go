@@ -19,6 +19,36 @@ func (a *App) changeSecret(ctx context.Context, env, op string, change func(map[
 	return a.changeSecretWith(ctx, env, op, nil, nil, change)
 }
 
+// changeSecretAt is changeSecret that, given expected, first checks that env is
+// still the environment the caller showed and keeps writing to it on a retry.
+func (a *App) changeSecretAt(ctx context.Context, env string, expected *EnvironmentTarget, op string, change func(map[string]string) error) error {
+	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
+	if err != nil {
+		return err
+	}
+	return a.changeResource(ctx, s, reopen, s.resource(resolved.Name), op, nil, nil, nil, change)
+}
+
+// openTarget opens env. With expected it fails with CodeConflict unless env is
+// that workspace and incarnation, and the returned reopen keeps this config, so
+// a retry after the environment was deleted and re-created elsewhere cannot
+// move the write to the new environment of the same name.
+func (a *App) openTarget(ctx context.Context, env string, expected *EnvironmentTarget) (*session, *ResolvedEnvironment, func(context.Context) (*session, error), error) {
+	s, resolved, err := a.openEnvironment(ctx, env)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if expected == nil {
+		return s, resolved, a.openSession, nil
+	}
+	if !s.matchesEnvironment(*expected) {
+		s.Close()
+		return nil, nil, nil, apperr.New(apperr.CodeConflict, "the environment on screen changed; look at it again", nil)
+	}
+	cfg := s.cfg
+	return s, resolved, func(ctx context.Context) (*session, error) { return a.openSessionWith(ctx, cfg) }, nil
+}
+
 // changeSecretWith reads the merged content, applies change, and publishes the
 // result as a new revision whose parents are every head it saw. It never
 // overwrites: if another writer published meanwhile, both revisions exist and

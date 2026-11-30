@@ -48,7 +48,7 @@ func TestGetWorkspaceRejectsAStaleRepository(t *testing.T) {
 	if _, err := f.alice.GetWorkspace(f.bob.repoPath); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("stale repository read: %v", err)
 	}
-	if err := f.alice.AddSecret("default", "KEY", "value"); err != nil {
+	if err := addShown(t, f.alice, "default", "KEY", "value"); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := f.alice.GetWorkspace(f.alice.repoPath)
@@ -64,10 +64,10 @@ func TestGetWorkspaceRejectsAStaleRepository(t *testing.T) {
 
 func TestRestoreHistoryRejectsAStaleCheckoutOfTheSameWorkspace(t *testing.T) {
 	f := newMembersFixture(t)
-	if err := f.alice.AddSecret("default", "KEY", "before"); err != nil {
+	if err := addShown(t, f.alice, "default", "KEY", "before"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.alice.EditSecret("default", "KEY", "after"); err != nil {
+	if err := editShown(t, f.alice, "default", "KEY", "after"); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := f.alice.ListHistory("default")

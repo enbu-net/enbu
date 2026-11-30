@@ -1,6 +1,8 @@
 package wsp
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"reflect"
 	"testing"
 
@@ -76,5 +78,103 @@ func TestGraphMergeBasesBetweenMergedHeadsAndAnother(t *testing.T) {
 	}
 	if got := g.MergeBasesBetween([]digest.Digest{left, middle}, right); !reflect.DeepEqual(got, []digest.Digest{root}) {
 		t.Fatalf("bases of right against left and middle = %v", got)
+	}
+}
+
+// naiveMergeBases is the definition MergeBases implements: common ancestors of
+// every head that are no strict ancestor of another common ancestor.
+func naiveMergeBases(g *Graph, heads []digest.Digest) []digest.Digest {
+	common := g.Ancestors(heads[0])
+	for _, h := range heads[1:] {
+		anc := g.Ancestors(h)
+		for x := range common {
+			if !anc[x] {
+				delete(common, x)
+			}
+		}
+	}
+	var out []digest.Digest
+	for x := range common {
+		lowest := true
+		for y := range common {
+			if y != x && g.Ancestors(y)[x] {
+				lowest = false
+				break
+			}
+		}
+		if lowest {
+			out = append(out, x)
+		}
+	}
+	sortDigests(out)
+	return out
+}
+
+func TestGraphMergeBasesMatchesDefinitionOnRandomDAGs(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	for round := range 300 {
+		g := NewGraph()
+		var nodes []digest.Digest
+		n := 2 + rng.IntN(30)
+		for i := range n {
+			x := d(fmt.Sprintf("%d-%d", round, i))
+			var ps []digest.Digest
+			for range rng.IntN(3) {
+				if len(nodes) > 0 {
+					ps = append(ps, nodes[rng.IntN(len(nodes))])
+				}
+			}
+			if rng.IntN(8) == 0 {
+				ps = append(ps, d(fmt.Sprintf("missing-%d-%d", round, i)))
+			}
+			g.Add(x, ps)
+			nodes = append(nodes, x)
+		}
+		heads := []digest.Digest{nodes[rng.IntN(n)], nodes[rng.IntN(n)]}
+		if rng.IntN(2) == 0 {
+			heads = append(heads, nodes[rng.IntN(n)])
+		}
+		want := naiveMergeBases(g, heads)
+		if got := g.MergeBases(heads); !reflect.DeepEqual(got, want) {
+			t.Fatalf("round %d: MergeBases(%v) = %v, want %v", round, heads, got, want)
+		}
+		if got, want := g.MergeBasesBetween(heads[:1], heads[1]), naiveMergeBases(g, heads[:2]); !reflect.DeepEqual(got, want) {
+			t.Fatalf("round %d: MergeBasesBetween = %v, want %v", round, got, want)
+		}
+	}
+}
+
+// linearFork is n revisions in a line and two heads on top of the last one.
+func linearFork(n int) (*Graph, []digest.Digest) {
+	g := NewGraph()
+	var prev []digest.Digest
+	for i := range n {
+		x := d(fmt.Sprintf("r%d", i))
+		g.Add(x, prev)
+		prev = []digest.Digest{x}
+	}
+	l, r := d("left"), d("right")
+	g.Add(l, prev)
+	g.Add(r, prev)
+	return g, []digest.Digest{l, r}
+}
+
+func TestGraphMergeBasesOfLongHistory(t *testing.T) {
+	// 20,000 revisions is the read limit; the merge base must stay linear in it.
+	g, heads := linearFork(20_000)
+	if got, want := g.MergeBases(heads), []digest.Digest{d("r19999")}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("merge base = %v, want %v", got, want)
+	}
+}
+
+func BenchmarkGraphMergeBasesLinear(b *testing.B) {
+	for _, n := range []int{1_000, 5_000, 20_000} {
+		g, heads := linearFork(n)
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				g.MergeBases(heads)
+			}
+		})
 	}
 }

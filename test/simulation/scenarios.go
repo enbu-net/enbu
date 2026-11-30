@@ -562,6 +562,27 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if _, e := a.ImportDotenv(ctx, target, []byte("BASE=overwrite\n"), false); requireCode(e, apperr.CodeSecretExists) != nil {
 			return fmt.Errorf("dotenv import conflict: %v", e)
 		}
+		// A change from a screen of an environment since re-created writes nothing.
+		stale := target
+		stale.Incarnation = "replaced"
+		if e := requireCode(a.AddSecretAt(ctx, stale, "STALE", "x"), apperr.CodeConflict); e != nil {
+			return e
+		}
+		if e := requireCode(a.EditSecretAt(ctx, stale, "BASE", "x"), apperr.CodeConflict); e != nil {
+			return e
+		}
+		if e := requireCode(a.DeleteSecretAt(ctx, stale, "BASE"), apperr.CodeConflict); e != nil {
+			return e
+		}
+		if e := a.AddSecretAt(ctx, target, "SHOWN", "1"); e != nil {
+			return e
+		}
+		if e := a.EditSecretAt(ctx, target, "SHOWN", "2"); e != nil {
+			return e
+		}
+		if e := a.DeleteSecretAt(ctx, target, "SHOWN"); e != nil {
+			return e
+		}
 		return w.Check(ctx, "default")
 	case "local-corruption":
 		// Personal state corruption must not silently select the team default.
