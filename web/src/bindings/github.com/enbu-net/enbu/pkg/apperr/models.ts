@@ -87,7 +87,7 @@ export enum Code {
     CodeRecoveryPreviewChanged = "recovery_preview_changed",
 
     /**
-     * membership changed but secrets are not re-encrypted yet
+     * access changed but some environment keys are not replaced yet
      */
     CodeReencryptIncomplete = "reencrypt_incomplete",
 
