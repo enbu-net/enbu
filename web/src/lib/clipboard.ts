@@ -35,6 +35,8 @@ async function clearIfUnchanged(value: string) {
   try {
     await writeClipboard("");
   } catch (err) {
-    console.error("clearing the clipboard failed", err);
+    // A browser refuses clipboard writes while the window is not focused, so
+    // this is expected when the person has moved on to another window.
+    console.warn("clearing the clipboard failed", err);
   }
 }

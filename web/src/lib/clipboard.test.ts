@@ -59,4 +59,19 @@ describe("copySecret", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(clears()).toBe(1);
   });
+
+  it("only warns when the clipboard refuses the clear", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    platform.readClipboard.mockResolvedValue("s3cret");
+    platform.writeClipboard.mockImplementation(async (text: string) => {
+      if (text === "") throw new Error("Write permission denied");
+    });
+    await copySecret("s3cret", 1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(error).not.toHaveBeenCalled();
+    warn.mockRestore();
+    error.mockRestore();
+  });
 });
