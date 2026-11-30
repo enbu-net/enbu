@@ -14,6 +14,7 @@ import type {
   InitResult,
   JoinRequestInfo,
   MemberInfo,
+  RoleInfo,
   OAuthStart,
   OAuthStatus,
   PublicInfo,
@@ -320,7 +321,7 @@ export const mockBackend: Backend = {
   },
 
   async SwitchEnvironment(name: string): Promise<void> {
-    mockEnvs = mockEnvs.map((e) => ({ name: e.name, current: e.name === name }));
+    mockEnvs = mockEnvs.map((e) => Object.assign({}, e, { current: e.name === name }));
   },
 
   async RenameEnvironment(name: string, newName: string): Promise<void> {
@@ -331,7 +332,7 @@ export const mockBackend: Backend = {
     if (name === newName || mockEnvs.some(taken)) {
       throw createAppError("environment_already_exists", { name: newName });
     }
-    mockEnvs = mockEnvs.map((e) => (e.name === name ? { name: newName, current: e.current } : e));
+    mockEnvs = mockEnvs.map((e) => (e.name === name ? Object.assign({}, e, { name: newName }) : e));
     if (mockSecretsByEnv[name]) {
       mockSecretsByEnv[newName] = mockSecretsByEnv[name];
       delete mockSecretsByEnv[name];
@@ -528,6 +529,34 @@ export const mockBackend: Backend = {
           })
         : m,
     );
+  },
+  async ListRoles(): Promise<RoleInfo[]> {
+    return [
+      { name: "admin", scope: "workspace", title: { en: "Admin" }, description: {} },
+      { name: "editor", scope: "env", title: { en: "Editor" }, description: {} },
+      { name: "member", scope: "workspace", title: { en: "Member" }, description: {} },
+      { name: "viewer", scope: "env", title: { en: "Viewer" }, description: {} },
+    ];
+  },
+  async SetRole(deviceID: string, role: string, env: string, on: boolean): Promise<void> {
+    if (!mockMembers.some((m) => m.device_id === deviceID))
+      throw createAppError("invalid_argument");
+    const resource = env ? `secrets/${env}` : "";
+    mockMembers = mockMembers.map((m) => {
+      if (m.device_id !== deviceID) return m;
+      const roles = m.roles.filter((r) => !(r.role === role && (r.env ?? "") === resource));
+      if (on) roles.push(resource ? { role, env: resource } : { role });
+      return Object.assign({}, m, {
+        roles,
+        admin: roles.some((r) => r.role === "admin" && !r.env),
+      });
+    });
+  },
+  async RestrictEnvironment(name: string, restricted: boolean): Promise<void> {
+    if (!mockEnvs.some((e) => e.name === name))
+      throw createAppError("environment_not_found", { name });
+    mockEnvs = mockEnvs.map((e) => (e.name === name ? Object.assign({}, e, { restricted }) : e));
+    if (restricted) await mockBackend.SetRole(mockMembers[0].device_id, "editor", name, true);
   },
   async GetIdentity(): Promise<PublicInfo> {
     const self = mockMembers[0];

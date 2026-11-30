@@ -326,5 +326,17 @@
   "error_unknown_command_suggestion": "There is no such command. Did you mean '{suggestion}'?",
   "error_usage_invalid": "The arguments do not fit this command. Usage: {usage}",
   "error_flag_unknown": "{command} has no such option.",
-  "error_flag_invalid": "Option {flag} needs a valid value."
+  "error_flag_invalid": "Option {flag} needs a valid value.",
+  "access_open": "Access",
+  "access_title": "Who can see {name}",
+  "access_description": "Only devices that can see an environment receive its secrets. Admins change this only for environments they can see themselves.",
+  "access_who": "Who can see it",
+  "access_everyone": "Every member",
+  "access_chosen": "Only the members chosen below",
+  "access_none": "No access",
+  "access_viewer": "Can view",
+  "access_editor": "Can view and change",
+  "access_you": "(you)",
+  "access_done": "Done",
+  "environments_restricted": "Restricted"
 }

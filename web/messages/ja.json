@@ -326,5 +326,17 @@
   "error_unknown_command_suggestion": "そのようなコマンドはありません。'{suggestion}' のことですか？",
   "error_usage_invalid": "このコマンドの引数が正しくありません。使い方: {usage}",
   "error_flag_unknown": "{command} にそのようなオプションはありません。",
-  "error_flag_invalid": "オプション {flag} には正しい値が必要です。"
+  "error_flag_invalid": "オプション {flag} には正しい値が必要です。",
+  "access_open": "アクセス",
+  "access_title": "{name} を見られる人",
+  "access_description": "環境を見られる端末だけがその値を受け取ります。管理者が変えられるのは、自分が見られる環境だけです。",
+  "access_who": "見られる人",
+  "access_everyone": "メンバー全員",
+  "access_chosen": "下で選んだメンバーだけ",
+  "access_none": "見られない",
+  "access_viewer": "見るだけ",
+  "access_editor": "見る・変える",
+  "access_you": "(あなた)",
+  "access_done": "閉じる",
+  "environments_restricted": "限定"
 }

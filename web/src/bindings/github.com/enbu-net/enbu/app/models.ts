@@ -133,6 +133,12 @@ export class EnvInfo {
      */
     "incarnation"?: string;
 
+    /**
+     * Restricted means only the environment's viewers and editors may read
+     * it (the default policy's "restricted" label).
+     */
+    "restricted"?: boolean;
+
     /** Creates a new EnvInfo instance. */
     constructor($$source: Partial<EnvInfo> = {}) {
         if (!("name" in $$source)) {
@@ -606,6 +612,55 @@ export class RoleBinding {
 }
 
 /**
+ * RoleInfo is a role the workspace policy declares.
+ */
+export class RoleInfo {
+    "name": string;
+
+    /**
+     * Scope is "workspace" or "env": whether the role is given for the whole
+     * workspace or for one environment.
+     */
+    "scope": string;
+    "title": { [_ in string]?: string };
+    "description": { [_ in string]?: string };
+
+    /** Creates a new RoleInfo instance. */
+    constructor($$source: Partial<RoleInfo> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("scope" in $$source)) {
+            this["scope"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = {};
+        }
+        if (!("description" in $$source)) {
+            this["description"] = {};
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RoleInfo instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RoleInfo {
+        const $$createField2_0 = $$createType6;
+        const $$createField3_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("title" in $$parsedSource) {
+            $$parsedSource["title"] = $$createField2_0($$parsedSource["title"]);
+        }
+        if ("description" in $$parsedSource) {
+            $$parsedSource["description"] = $$createField3_0($$parsedSource["description"]);
+        }
+        return new RoleInfo($$parsedSource as Partial<RoleInfo>);
+    }
+}
+
+/**
  * SecretChoice settles one conflicted key with a value, or by deleting it.
  */
 export class SecretChoice {
@@ -661,7 +716,7 @@ export class SecretConflict {
      * Creates a new SecretConflict instance from a string or object.
      */
     static createFrom($$source: any = {}): SecretConflict {
-        const $$createField1_0 = $$createType7;
+        const $$createField1_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("candidates" in $$parsedSource) {
             $$parsedSource["candidates"] = $$createField1_0($$parsedSource["candidates"]);
@@ -737,5 +792,6 @@ const $$createType2 = $Create.Array($$createType1);
 const $$createType3 = RoleBinding.createFrom;
 const $$createType4 = $Create.Array($$createType3);
 const $$createType5 = Diff.createFrom;
-const $$createType6 = ConflictCandidate.createFrom;
-const $$createType7 = $Create.Array($$createType6);
+const $$createType6 = $Create.Map($Create.Any, $Create.Any);
+const $$createType7 = ConflictCandidate.createFrom;
+const $$createType8 = $Create.Array($$createType7);

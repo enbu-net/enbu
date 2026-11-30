@@ -262,3 +262,20 @@ func (s *Service) ReviewRemovedRevision(resource, revision, baseline string) (ap
 		return *review, nil
 	})
 }
+
+// ListRoles returns the roles the workspace policy declares, for the pickers.
+func (s *Service) ListRoles() ([]app.RoleInfo, error) {
+	return withRepoResult(s, func() ([]app.RoleInfo, error) { return s.app.ListRoles(s.context()) })
+}
+
+// SetRole gives a member a role, for one environment when env names it, or
+// takes it away. The workspace policy decides who may.
+func (s *Service) SetRole(deviceID, role, env string, on bool) error {
+	return s.withRepo(func() error { return s.app.SetRole(s.context(), deviceID, role, env, on) })
+}
+
+// RestrictEnvironment lets only an environment's viewers and editors read
+// it, making this device its editor, or opens it to every member again.
+func (s *Service) RestrictEnvironment(name string, restricted bool) error {
+	return s.withRepo(func() error { return s.app.RestrictEnvironment(s.context(), name, restricted) })
+}
