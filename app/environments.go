@@ -3,12 +3,14 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 type EnvInfo struct {
@@ -18,6 +20,9 @@ type EnvInfo struct {
 	// secrets/{Incarnation}. Keep it if the environment is deleted without
 	// --purge: it is how they are found later.
 	Incarnation string `json:"incarnation,omitempty"`
+	// Restricted means only the environment's viewers and editors may read
+	// it (the default policy's "restricted" label).
+	Restricted bool `json:"restricted,omitempty"`
 }
 
 // ListEnvironments lists the environments storage holds. Only members can
@@ -29,7 +34,7 @@ func (a *App) ListEnvironments(ctx context.Context) (envs []EnvInfo, err error) 
 		return nil, err
 	}
 	defer s.Close()
-	return environmentInfos(s.cfg, s.cfg.CurrentEnvironment()), nil
+	return environmentInfos(s.cfg, s.head.Control, s.cfg.CurrentEnvironment()), nil
 }
 
 // openCatalog opens a session and reads which environments storage holds.
@@ -45,14 +50,16 @@ func (a *App) openCatalog(ctx context.Context) (*session, error) {
 	return s, nil
 }
 
-func environmentInfos(cfg *config.ProjectConfig, current string) []EnvInfo {
+func environmentInfos(cfg *config.ProjectConfig, control wsp.Control, current string) []EnvInfo {
 	names := cfg.EnvironmentNames()
 	envs := make([]EnvInfo, len(names))
 	for i, name := range names {
+		e, _ := control.Env(cfg.Resource(name))
 		envs[i] = EnvInfo{
 			Name:        name,
 			IsCurrent:   name == current,
 			Incarnation: cfg.Environments[name].Incarnation,
+			Restricted:  slices.Contains(e.Labels, restrictedLabel),
 		}
 	}
 	return envs

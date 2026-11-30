@@ -17,6 +17,7 @@ export type {
   ConflictSet,
   Diff,
   RemovalReview,
+  RoleInfo,
   EnvInfo,
   EnvironmentDeletion,
   HistoryEntry,

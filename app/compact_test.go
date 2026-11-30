@@ -334,7 +334,7 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	if err := alice.SetAdmin(bg, mustMember(t, alice, bob).DeviceID, true); err != nil {
+	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	carol := newDevice(t, bob)

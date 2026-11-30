@@ -33,7 +33,7 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 	}
 	env := s.cfg.CurrentEnvironment()
 	snapshot = WorkspaceSnapshot{
-		WorkspaceID: s.workspace, Environments: environmentInfos(s.cfg, env), Environment: env,
+		WorkspaceID: s.workspace, Environments: environmentInfos(s.cfg, s.head.Control, env), Environment: env,
 	}
 	// An invalid explicit default still needs to show available environments
 	// so a person can switch to one. There is no active resource to read.

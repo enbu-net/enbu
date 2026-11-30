@@ -148,7 +148,7 @@ func TestReviewRemovedRevisionRefusesRecoveryIfAdministratorIsDemoted(t *testing
 	alice := newAlice(t)
 	carol := approved(t, alice)
 	bob := approved(t, alice)
-	if err := alice.SetAdmin(bg, mustMember(t, alice, carol).DeviceID, true); err != nil {
+	if err := alice.SetRole(bg, mustMember(t, alice, carol).DeviceID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	aliceID := mustMember(t, carol, alice).DeviceID
@@ -179,7 +179,7 @@ func TestReviewRemovedRevisionRefusesRecoveryIfAdministratorIsDemoted(t *testing
 		OpenPayload: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
 			if !demoted {
 				demoted = true
-				if err := carol.SetAdmin(ctx, aliceID, false); err != nil {
+				if err := carol.SetRole(ctx, aliceID, "admin", "", false); err != nil {
 					return nil, err
 				}
 			}
@@ -357,7 +357,7 @@ func TestRemoveMemberRechecksControlAfterAcceptingStates(t *testing.T) {
 	bob := approved(t, alice)
 	aliceID := mustMember(t, alice, alice).DeviceID
 	bobID := mustMember(t, alice, bob).DeviceID
-	if err := alice.SetAdmin(bg, bobID, true); err != nil {
+	if err := alice.SetRole(bg, bobID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := bob.AddSecret(bg, "default", "LATEST", "bob"); err != nil {
@@ -368,7 +368,7 @@ func TestRemoveMemberRechecksControlAfterAcceptingStates(t *testing.T) {
 		OpenPayload: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
 			if !demoted {
 				demoted = true
-				if err := bob.SetAdmin(ctx, aliceID, false); err != nil {
+				if err := bob.SetRole(ctx, aliceID, "admin", "", false); err != nil {
 					return nil, err
 				}
 			}
@@ -378,7 +378,7 @@ func TestRemoveMemberRechecksControlAfterAcceptingStates(t *testing.T) {
 	if err := alice.RemoveMember(bg, bobID); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("removal did not detect changed Control: %v", err)
 	}
-	if got := mustMember(t, alice, alice); got.Admin {
+	if got := mustMember(t, alice, alice); got.ManagesMembers {
 		t.Fatalf("demotion did not remain the current Control: %+v", got)
 	}
 	_ = mustMember(t, alice, bob)
@@ -428,7 +428,7 @@ func TestMemberCannotApprove(t *testing.T) {
 	if err := bob.ApproveMember(bg, res.DeviceID, ""); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("member approved a device: %v", err)
 	}
-	if err := alice.SetAdmin(bg, mustMember(t, alice, bob).DeviceID, true); err != nil {
+	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := bob.ApproveMember(bg, res.DeviceID, ""); err != nil {
@@ -518,13 +518,13 @@ func TestForgedControlIgnored(t *testing.T) {
 func TestLastAdminCannotBeRemovedOrDemoted(t *testing.T) {
 	alice := newAlice(t)
 	id := mustMember(t, alice, alice).DeviceID
-	if err := alice.SetAdmin(bg, id, false); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if err := alice.SetRole(bg, id, "admin", "", false); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("demoting the last admin: %v", err)
 	}
 	if err := alice.RemoveMember(bg, id); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("removing the last admin: %v", err)
 	}
-	if members, err := alice.ListMembers(bg); err != nil || len(members) != 1 || !members[0].Admin {
+	if members, err := alice.ListMembers(bg); err != nil || len(members) != 1 || !members[0].ManagesMembers {
 		t.Fatalf("members changed: %+v %v", members, err)
 	}
 }
@@ -701,7 +701,7 @@ func TestHistoricalStateOfARemovedAuthorStillVerifies(t *testing.T) {
 
 // Admin only manages membership; it is not a data permission, so the recipient
 // set is unchanged and no secret needs rewriting.
-func TestSetAdminDoesNotReencrypt(t *testing.T) {
+func TestSetRoleDoesNotReencrypt(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	id := mustMember(t, alice, bob).DeviceID
@@ -715,10 +715,10 @@ func TestSetAdminDoesNotReencrypt(t *testing.T) {
 			return next.Publish(ctx, o)
 		},
 	})
-	if err := alice.SetAdmin(bg, id, true); err != nil {
+	if err := alice.SetRole(bg, id, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.SetAdmin(bg, id, false); err != nil {
+	if err := alice.SetRole(bg, id, "admin", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if secretWrites != 0 {

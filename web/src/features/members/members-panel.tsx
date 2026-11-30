@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { RefreshCw, Shield, ShieldOff, Trash2, UserPlus } from "lucide-react";
+import { RefreshCw, Shield, Trash2, UserPlus } from "lucide-react";
 import { Box, HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Input, Spinner, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
@@ -8,6 +8,7 @@ import { ErrorAlert } from "../../components/error-alert";
 import { SectionHeader } from "../../components/layout";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { InviteDialog } from "./invite-dialog";
+import { RolesDialog } from "./roles-dialog";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 
@@ -20,7 +21,7 @@ export function MembersPanel({
   onSync,
   onApprove,
   onRemove,
-  onSetAdmin,
+  onRolesChanged,
   onErrorDismiss,
 }: {
   members: MemberInfo[];
@@ -32,22 +33,25 @@ export function MembersPanel({
   /** name is what the admin calls the member. */
   onApprove: (deviceID: string, name: string) => Promise<void>;
   onRemove: (deviceID: string) => Promise<void>;
-  onSetAdmin: (deviceID: string, admin: boolean) => Promise<void>;
+  /** Called after a member's roles changed, to reload the list. */
+  onRolesChanged: () => Promise<void>;
   onErrorDismiss: () => void;
 }) {
   const [approving, setApproving] = useState<JoinRequestInfo | null>(null);
   const [approvedName, setApprovedName] = useState("");
   const [removing, setRemoving] = useState<MemberInfo | null>(null);
-  const [granting, setGranting] = useState<MemberInfo | null>(null);
+  const [editingRoles, setEditingRoles] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<DisplayError | null>(null);
   const approveTriggerRef = useRef<HTMLElement | null>(null);
   const removeTriggerRef = useRef<HTMLElement | null>(null);
-  const grantTriggerRef = useRef<HTMLElement | null>(null);
+  const rolesTriggerRef = useRef<HTMLElement | null>(null);
   const inviteTriggerRef = useRef<HTMLElement | null>(null);
   const [inviting, setInviting] = useState(false);
-  // Only an admin can change who is an admin.
-  const selfAdmin = members.some((member) => member.self && member.admin);
+  // Only a device the policy lets manage members is offered member changes;
+  // the policy still decides each one.
+  const selfAdmin = members.some((member) => member.self && member.manages_members);
+  const rolesMember = members.find((member) => member.device_id === editingRoles) ?? null;
 
   // The dialog closes whether or not the action worked; a failure is shown in
   // the panel, so the admin starts again from a fresh list instead of retrying
@@ -155,19 +159,11 @@ export function MembersPanel({
                     removeTriggerRef.current = trigger;
                     setRemoving(member);
                   }}
-                  onToggleAdmin={
+                  onEditRoles={
                     selfAdmin
                       ? (trigger) => {
-                          if (member.admin) {
-                            void run(
-                              () => onSetAdmin(member.device_id, false),
-                              () => {},
-                            );
-                            return;
-                          }
-                          // Granting admin is as sensitive as approving a device.
-                          grantTriggerRef.current = trigger;
-                          setGranting(member);
+                          rolesTriggerRef.current = trigger;
+                          setEditingRoles(member.device_id);
                         }
                       : undefined
                   }
@@ -204,26 +200,14 @@ export function MembersPanel({
           taken={nameTaken(approvedName, approving, members, requests)}
         />
       </FingerprintConfirmDialog>
-      <FingerprintConfirmDialog
-        open={granting !== null}
-        title={m.members_grantAdminTitle()}
-        fingerprint={granting?.fingerprint ?? ""}
-        warning={m.members_grantAdminWarning()}
-        acknowledgeLabel={m.members_fingerprintConfirmed()}
-        cancelLabel={m.members_cancel()}
-        confirmLabel={m.members_makeAdmin()}
-        loading={busy}
-        triggerRef={grantTriggerRef}
-        onClose={() => setGranting(null)}
-        onConfirm={() => {
-          const target = granting;
-          if (!target) return;
-          return run(
-            () => onSetAdmin(target.device_id, true),
-            () => setGranting(null),
-          );
-        }}
-      />
+      {rolesMember && (
+        <RolesDialog
+          member={rolesMember}
+          triggerRef={rolesTriggerRef}
+          onChanged={onRolesChanged}
+          onClose={() => setEditingRoles(null)}
+        />
+      )}
       <InviteDialog
         open={inviting}
         triggerRef={inviteTriggerRef}
@@ -421,13 +405,13 @@ export function MemberRow({
   member,
   last = false,
   onRemove,
-  onToggleAdmin,
+  onEditRoles,
 }: {
   member: MemberInfo;
   last?: boolean;
   onRemove?: (trigger: HTMLElement) => void;
-  /** Grants or revokes admin; left out when this device cannot. */
-  onToggleAdmin?: (trigger: HTMLElement) => void;
+  /** Opens the member's roles; left out when this device cannot change them. */
+  onEditRoles?: (trigger: HTMLElement) => void;
 }) {
   return (
     <RowShell last={last}>
@@ -444,20 +428,16 @@ export function MemberRow({
           color="fg.muted"
           fontSize="2xs"
         >
-          {member.admin ? m.members_admin() : m.members_member()}
+          {member.manages_members ? m.members_admin() : m.members_member()}
         </Box>
-        {onToggleAdmin && (
+        {onEditRoles && (
           <Button
             size="sm"
             variant="ghost"
-            aria-label={`${member.admin ? m.members_revokeAdmin() : m.members_makeAdmin()}: ${deviceLabel(member)}`}
-            onClick={(event) => onToggleAdmin(event.currentTarget)}
+            aria-label={`${m.roles_open()}: ${deviceLabel(member)}`}
+            onClick={(event) => onEditRoles(event.currentTarget)}
           >
-            {member.admin ? (
-              <ShieldOff size={14} aria-hidden="true" />
-            ) : (
-              <Shield size={14} aria-hidden="true" />
-            )}
+            <Shield size={14} aria-hidden="true" />
           </Button>
         )}
         {onRemove && !member.self && (

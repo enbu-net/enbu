@@ -108,10 +108,7 @@ export function MembersTab({
             await refresh();
           }
         }}
-        onSetAdmin={async (deviceID, admin) => {
-          await backend.SetAdmin(deviceID, admin);
-          await refresh();
-        }}
+        onRolesChanged={refresh}
         onErrorDismiss={() => setError(null)}
       />
       <DevicePanel repoPath={repoPath} />

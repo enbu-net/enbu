@@ -215,10 +215,10 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	if err := adversary.App.ApproveMember(ctx, victim.ID, ""); err != nil {
 		return err
 	}
-	if err := adversary.App.SetAdmin(ctx, victim.ID, true); err != nil {
+	if err := adversary.App.SetRole(ctx, victim.ID, "admin", "", true); err != nil {
 		return err
 	}
-	if err := victim.App.SetAdmin(ctx, adversary.ID, false); err != nil {
+	if err := victim.App.SetRole(ctx, adversary.ID, "admin", "", false); err != nil {
 		return fmt.Errorf("foreign-root admin fixture has no real authority: %w", err)
 	}
 	if err := victim.App.AddSecret(ctx, "default", "POISON", "foreign-root-publication"); err != nil {
@@ -418,7 +418,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 		}
 		actual := map[string]bool{}
 		for _, member := range members {
-			actual[member.DeviceID] = member.Admin
+			actual[member.DeviceID] = member.ManagesMembers
 		}
 		if len(members) != len(expectedRoles) || !maps.Equal(actual, expectedRoles) {
 			return fmt.Errorf("first-contact membership or roles changed")

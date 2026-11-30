@@ -11,7 +11,7 @@ describe("mockBackend preview user", () => {
 
     expect(status.username).toBe("yashikota");
     expect(initialized.username).toBe("yashikota");
-    expect(members[0]).toMatchObject({ self: true, admin: true });
+    expect(members[0]).toMatchObject({ self: true, manages_members: true });
   });
 });
 
@@ -26,7 +26,11 @@ describe("mockBackend membership", () => {
     const approved = (await mockBackend.ListMembers()).find(
       (m) => m.device_id === request.device_id,
     );
-    expect(approved).toMatchObject({ admin: false, self: false, fingerprint: request.fingerprint });
+    expect(approved).toMatchObject({
+      manages_members: false,
+      self: false,
+      fingerprint: request.fingerprint,
+    });
 
     await mockBackend.RemoveMember(request.device_id);
     expect((await mockBackend.ListMembers()).some((m) => m.device_id === request.device_id)).toBe(

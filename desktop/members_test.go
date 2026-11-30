@@ -100,7 +100,7 @@ func TestMembersApprovalFlow(t *testing.T) {
 		if m.Self {
 			self++
 		}
-		if m.Admin {
+		if m.ManagesMembers {
 			admins++
 		}
 	}

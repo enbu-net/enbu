@@ -65,7 +65,9 @@ export function createBackendMock() {
     ListJoinRequests: vi.fn(async () => []),
     ApproveMember: vi.fn(async () => {}),
     RemoveMember: vi.fn(async () => {}),
-    SetAdmin: vi.fn(async () => {}),
+    ListRoles: vi.fn(async () => []),
+    SetRole: vi.fn(async () => {}),
+    RestrictEnvironment: vi.fn(async () => {}),
     GetIdentity: vi.fn(async () => ({
       backend: "keyring",
       algorithm: "MLKEM768-X25519",

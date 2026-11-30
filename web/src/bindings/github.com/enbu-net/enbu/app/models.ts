@@ -133,6 +133,12 @@ export class EnvInfo {
      */
     "incarnation"?: string;
 
+    /**
+     * Restricted means only the environment's viewers and editors may read
+     * it (the default policy's "restricted" label).
+     */
+    "restricted"?: boolean;
+
     /** Creates a new EnvInfo instance. */
     constructor($$source: Partial<EnvInfo> = {}) {
         if (!("name" in $$source)) {
@@ -450,7 +456,17 @@ export class MemberInfo {
     "name": string;
     "recipient": string;
     "algorithm": string;
-    "admin": boolean;
+
+    /**
+     * ManagesMembers is whether the policy lets the device approve others.
+     */
+    "manages_members": boolean;
+
+    /**
+     * Roles are the roles the member holds; Env is the resource of an
+     * environment-scoped role.
+     */
+    "roles": RoleBinding[];
     "self": boolean;
 
     /** Creates a new MemberInfo instance. */
@@ -470,8 +486,11 @@ export class MemberInfo {
         if (!("algorithm" in $$source)) {
             this["algorithm"] = "";
         }
-        if (!("admin" in $$source)) {
-            this["admin"] = false;
+        if (!("manages_members" in $$source)) {
+            this["manages_members"] = false;
+        }
+        if (!("roles" in $$source)) {
+            this["roles"] = [];
         }
         if (!("self" in $$source)) {
             this["self"] = false;
@@ -484,7 +503,11 @@ export class MemberInfo {
      * Creates a new MemberInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): MemberInfo {
+        const $$createField6_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("roles" in $$parsedSource) {
+            $$parsedSource["roles"] = $$createField6_0($$parsedSource["roles"]);
+        }
         return new MemberInfo($$parsedSource as Partial<MemberInfo>);
     }
 }
@@ -553,7 +576,7 @@ export class RemovalReview {
      * Creates a new RemovalReview instance from a string or object.
      */
     static createFrom($$source: any = {}): RemovalReview {
-        const $$createField0_0 = $$createType3;
+        const $$createField0_0 = $$createType5;
         const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diff" in $$parsedSource) {
@@ -563,6 +586,81 @@ export class RemovalReview {
             $$parsedSource["kept"] = $$createField2_0($$parsedSource["kept"]);
         }
         return new RemovalReview($$parsedSource as Partial<RemovalReview>);
+    }
+}
+
+/**
+ * RoleBinding is a role a member holds, for one environment when Env names
+ * it.
+ */
+export class RoleBinding {
+    "role": string;
+    "env"?: string;
+
+    /** Creates a new RoleBinding instance. */
+    constructor($$source: Partial<RoleBinding> = {}) {
+        if (!("role" in $$source)) {
+            this["role"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RoleBinding instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RoleBinding {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RoleBinding($$parsedSource as Partial<RoleBinding>);
+    }
+}
+
+/**
+ * RoleInfo is a role the workspace policy declares.
+ */
+export class RoleInfo {
+    "name": string;
+
+    /**
+     * Scope is "workspace" or "env": whether the role is given for the whole
+     * workspace or for one environment.
+     */
+    "scope": string;
+    "title": { [_ in string]?: string };
+    "description": { [_ in string]?: string };
+
+    /** Creates a new RoleInfo instance. */
+    constructor($$source: Partial<RoleInfo> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("scope" in $$source)) {
+            this["scope"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = {};
+        }
+        if (!("description" in $$source)) {
+            this["description"] = {};
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RoleInfo instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RoleInfo {
+        const $$createField2_0 = $$createType6;
+        const $$createField3_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("title" in $$parsedSource) {
+            $$parsedSource["title"] = $$createField2_0($$parsedSource["title"]);
+        }
+        if ("description" in $$parsedSource) {
+            $$parsedSource["description"] = $$createField3_0($$parsedSource["description"]);
+        }
+        return new RoleInfo($$parsedSource as Partial<RoleInfo>);
     }
 }
 
@@ -622,7 +720,7 @@ export class SecretConflict {
      * Creates a new SecretConflict instance from a string or object.
      */
     static createFrom($$source: any = {}): SecretConflict {
-        const $$createField1_0 = $$createType5;
+        const $$createField1_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("candidates" in $$parsedSource) {
             $$parsedSource["candidates"] = $$createField1_0($$parsedSource["candidates"]);
@@ -695,6 +793,9 @@ export class WrittenFile {
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = SecretConflict.createFrom;
 const $$createType2 = $Create.Array($$createType1);
-const $$createType3 = Diff.createFrom;
-const $$createType4 = ConflictCandidate.createFrom;
-const $$createType5 = $Create.Array($$createType4);
+const $$createType3 = RoleBinding.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = Diff.createFrom;
+const $$createType6 = $Create.Map($Create.Any, $Create.Any);
+const $$createType7 = ConflictCandidate.createFrom;
+const $$createType8 = $Create.Array($$createType7);

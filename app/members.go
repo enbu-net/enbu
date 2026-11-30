@@ -20,8 +20,12 @@ type MemberInfo struct {
 	Name      string `json:"name"`
 	Recipient string `json:"recipient"`
 	Algorithm string `json:"algorithm"`
-	Admin     bool   `json:"admin"`
-	Self      bool   `json:"self"`
+	// ManagesMembers is whether the policy lets the device approve others.
+	ManagesMembers bool `json:"manages_members"`
+	// Roles are the roles the member holds; Env is the resource of an
+	// environment-scoped role.
+	Roles []RoleBinding `json:"roles"`
+	Self  bool          `json:"self"`
 }
 
 func (a *App) selfDevice(workspace string) signing.DeviceID {
@@ -44,10 +48,21 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 	}
 	self := a.selfDevice(s.workspace)
 	for _, p := range s.head.Principals {
+		roles := []RoleBinding{}
+		for _, b := range s.head.Bindings {
+			if b.Device == p.ID {
+				roles = append(roles, RoleBinding{Role: b.Role, Env: b.Env})
+			}
+		}
 		members = append(members, MemberInfo{DeviceID: string(p.ID), Fingerprint: p.ID.Fingerprint(), Name: p.Name, Recipient: p.Recipient,
-			Algorithm: string(p.Signing.Alg), Admin: s.head.HasRole(p.ID, adminRole), Self: p.ID == self})
+			Algorithm: string(p.Signing.Alg), ManagesMembers: manages(s.head.Control, p.ID), Roles: roles, Self: p.ID == self})
 	}
 	return members, nil
+}
+
+func manages(c wsp.Control, device signing.DeviceID) bool {
+	ok, _ := c.Allows(device, policy.MemberApprove, policy.Target{})
+	return ok
 }
 
 // ApproveMember adds a pending device to the workspace Control as a member,
@@ -130,24 +145,6 @@ func requireAdmin(c *wsp.Control) error {
 		return apperr.New(apperr.CodeInvalidArgument, "the workspace needs at least one admin", nil)
 	}
 	return nil
-}
-
-// SetAdmin gives or takes away the admin role. It does not change which
-// secrets a member can read.
-func (a *App) SetAdmin(ctx context.Context, deviceID string, admin bool) (err error) {
-	defer apperr.NormalizeInto(&err)
-	device := signing.DeviceID(deviceID)
-	action := policy.RoleUnassign
-	if admin {
-		action = policy.RoleAssign
-	}
-	return a.changeMembers(ctx, false, nil, action, policy.Target{Role: adminRole}, func(s *session, c *wsp.Control) error {
-		if _, member := c.Principal(device); !member {
-			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
-		}
-		c.SetBinding(wsp.Binding{Device: device, Role: adminRole}, admin)
-		return requireAdmin(c)
-	})
 }
 
 // changeMembers appends a Control that mutate makes, which needs action on

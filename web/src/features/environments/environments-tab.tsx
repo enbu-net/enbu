@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Layers3, Pencil, Trash2 } from "lucide-react";
+import { Layers3, Lock, Pencil, Trash2, Users } from "lucide-react";
 import { Box, HStack, VStack, styled } from "styled-system/jsx";
 import { Badge, Button, Input, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
@@ -11,16 +11,19 @@ import { backend } from "../../lib/backend";
 import type { EnvInfo } from "../../lib/types";
 import type { Workspace } from "../dashboard/use-workspace";
 import { EnvironmentNameModal } from "../secrets/environment-selector";
+import { AccessDialog } from "./access-dialog";
 import { m } from "../../paraglide/messages";
 
 /**
- * Renames and deletes environments, and deletes stored revisions, as
- * `enbu switch --move`, `--delete [--purge]` and `--purge-incarnation` do.
+ * Renames and deletes environments, deletes stored revisions, and chooses who
+ * can see each one, as `enbu switch --move`, `--delete [--purge]`,
+ * `--purge-incarnation` and `--restrict` do.
  */
 export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
   const [renaming, setRenaming] = useState<EnvInfo | null>(null);
   const [newName, setNewName] = useState("");
   const [deleting, setDeleting] = useState<EnvInfo | null>(null);
+  const [access, setAccess] = useState<string | null>(null);
   const [purge, setPurge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DisplayError | null>(null);
@@ -98,8 +101,26 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
                 {environment.name}
               </Text>
               {environment.current && <Badge size="sm">{m.environments_current()}</Badge>}
+              {environment.restricted && (
+                <Badge size="sm">
+                  <Lock size={12} aria-hidden="true" />
+                  {m.environments_restricted()}
+                </Badge>
+              )}
             </HStack>
             <HStack gap="1">
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`${m.access_open()}: ${environment.name}`}
+                onClick={(event) => {
+                  triggerRef.current = event.currentTarget;
+                  setAccess(environment.name);
+                }}
+              >
+                <Users size={14} aria-hidden="true" />
+                {m.access_open()}
+              </Button>
               <Button
                 size="sm"
                 variant="ghost"
@@ -134,6 +155,19 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
         ))}
       </Box>
       <PurgeEarlier busy={busy} onPurge={purgeIncarnation} />
+      {(() => {
+        const environment = workspace.environments.find((e) => e.name === access);
+        return (
+          environment && (
+            <AccessDialog
+              environment={environment}
+              triggerRef={triggerRef}
+              onChanged={workspace.refresh}
+              onClose={() => setAccess(null)}
+            />
+          )
+        );
+      })()}
       <EnvironmentNameModal
         open={renaming !== null}
         title={m.environments_renameTitle({ name: renaming?.name ?? "" })}

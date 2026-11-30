@@ -239,9 +239,18 @@ export function ListRepositories(): $CancellablePromise<$models.RepoInfo[]> {
     });
 }
 
+/**
+ * ListRoles returns the roles the workspace policy declares, for the pickers.
+ */
+export function ListRoles(): $CancellablePromise<app$0.RoleInfo[]> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRoles").then(($result: any) => {
+        return $$createType22($result);
+    });
+}
+
 export function ListSecrets(env: string): $CancellablePromise<$models.SecretsResponse> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListSecrets", env).then(($result: any) => {
-        return $$createType21($result);
+        return $$createType23($result);
     });
 }
 
@@ -261,7 +270,7 @@ export function Logout(login: string): $CancellablePromise<void> {
  */
 export function PullSecrets(env: string, replace: boolean): $CancellablePromise<app$0.WrittenFile> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullSecrets", env, replace).then(($result: any) => {
-        return $$createType22($result);
+        return $$createType24($result);
     });
 }
 
@@ -305,9 +314,17 @@ export function RestoreHistory(repoPath: string, target: app$0.EnvironmentTarget
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RestoreHistory", repoPath, target, tag);
 }
 
+/**
+ * RestrictEnvironment lets only an environment's viewers and editors read
+ * it, making this device its editor, or opens it to every member again.
+ */
+export function RestrictEnvironment(name: string, restricted: boolean): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RestrictEnvironment", name, restricted);
+}
+
 export function ReviewRemovedRevision(resource: string, revision: string, baseline: string): $CancellablePromise<app$0.RemovalReview> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ReviewRemovedRevision", resource, revision, baseline).then(($result: any) => {
-        return $$createType23($result);
+        return $$createType25($result);
     });
 }
 
@@ -318,16 +335,16 @@ export function SelectRepository(path: string): $CancellablePromise<$models.Repo
 }
 
 /**
- * SetAdmin grants or revokes the right to manage members. Granting it is as
- * sensitive as approving a device, so the frontend confirms the fingerprint.
+ * SetRole gives a member a role, for one environment when env names it, or
+ * takes it away. The workspace policy decides who may.
  */
-export function SetAdmin(deviceID: string, admin: boolean): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SetAdmin", deviceID, admin);
+export function SetRole(deviceID: string, role: string, env: string, on: boolean): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SetRole", deviceID, role, env, on);
 }
 
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
-        return $$createType24($result);
+        return $$createType26($result);
     });
 }
 
@@ -384,7 +401,9 @@ const $$createType17 = $Create.Array($$createType16);
 const $$createType18 = app$0.MemberInfo.createFrom;
 const $$createType19 = $Create.Array($$createType18);
 const $$createType20 = $Create.Array($$createType0);
-const $$createType21 = $models.SecretsResponse.createFrom;
-const $$createType22 = app$0.WrittenFile.createFrom;
-const $$createType23 = app$0.RemovalReview.createFrom;
-const $$createType24 = $models.OAuthStart.createFrom;
+const $$createType21 = app$0.RoleInfo.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = $models.SecretsResponse.createFrom;
+const $$createType24 = app$0.WrittenFile.createFrom;
+const $$createType25 = app$0.RemovalReview.createFrom;
+const $$createType26 = $models.OAuthStart.createFrom;
