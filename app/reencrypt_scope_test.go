@@ -9,27 +9,18 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
 )
 
-// addEnvironmentOn creates env in d's own enbu.toml only, as a member does
-// before committing the change.
+// addEnvironmentOn creates env from d, and returns its storage resource.
 func addEnvironmentOn(t *testing.T, d *App, env string) string {
 	t.Helper()
-	cfg, err := d.loadProject()
-	if err != nil {
+	if err := d.CreateEnvironment(bg, env); err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.AddEnvironment(env); err != nil {
-		t.Fatal(err)
-	}
-	if err := config.SaveProjectTo(d.RepositoryDir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	return cfg.Resource(env)
+	return resourceOf(t, d, env)
 }
 
 func readAs(t *testing.T, d *App, resource string) (map[string]string, error) {

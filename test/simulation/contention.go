@@ -73,10 +73,14 @@ func (w *World) Contention(ctx context.Context, mode string) error {
 		interferences = limit - 1
 	}
 	reads, commits, ownWrites := 0, 0, 0
+	// The first listing only finds the environment by name.
+	found := false
 	base := w.Devices[0].Store.Store
 	w.Devices[0].Store.Store = storagetest.Wrap(base, storagetest.Hooks{
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, s string) ([]digest.Digest, error) {
-			if kind == storage.KindState && s == scope {
+			if kind == storage.KindState && s == scope && !found {
+				found = true
+			} else if kind == storage.KindState && s == scope {
 				reads++
 				// Bound the harness too: a broken infinite retry loop must fail
 				// deterministically without waiting for the test timeout.

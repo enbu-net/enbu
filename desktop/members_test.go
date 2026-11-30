@@ -31,7 +31,7 @@ func newMembersFixture(t *testing.T) *membersFixture {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("GITHUB_TOKEN", "")
 	storageDir := t.TempDir()
-	cfg := config.NewProjectWithEnvironment("default")
+	cfg := config.NewProject()
 	cfg.Storage = config.StorageConfig{URL: "local:///" + strings.TrimPrefix(filepath.ToSlash(storageDir), "/")}
 	newService := func(dir string) (*Service, *app.App) {
 		if err := config.SaveProjectTo(dir, cfg); err != nil {
@@ -183,18 +183,17 @@ func shown(t *testing.T, s *Service, env string) (string, app.EnvironmentTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env == "" {
-		envs, err := s.ListEnvironments()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, e := range envs {
-			if e.IsCurrent {
-				env = e.Name
-			}
+	envs, err := s.ListEnvironments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: env}
+	for _, e := range envs {
+		if e.Name == env || env == "" && e.IsCurrent {
+			target.Environment, target.Incarnation = e.Name, e.Incarnation
 		}
 	}
-	return s.repoPath, app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: env, Incarnation: cfg.Environments[env].Incarnation}
+	return s.repoPath, target
 }
 
 func addShown(t *testing.T, s *Service, env, key, value string) error {

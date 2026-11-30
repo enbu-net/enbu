@@ -2,116 +2,12 @@ package app
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 )
-
-func TestPurgeRefusesAliasedResource(t *testing.T) {
-	alice := newAlice(t)
-	cfg, err := alice.loadProject()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, inc := range []string{cfg.Environments["default"].Incarnation, "default"} {
-		cfg.Environments["default"] = config.EnvironmentConfig{Output: ".env", Incarnation: inc}
-		if inc == "default" {
-			cfg.Environments["default"] = config.EnvironmentConfig{Output: ".env"}
-			delete(cfg.Environments, "scratch")
-			if err := config.SaveProjectTo(alice.RepositoryDir, cfg); err != nil {
-				t.Fatal(err)
-			}
-			if err := alice.AddSecret(bg, "default", "LEGACY", "keep"); err != nil {
-				t.Fatal(err)
-			}
-		}
-		cfg.Environments["scratch"] = config.EnvironmentConfig{Output: "scratch.env", Incarnation: inc}
-		content, err := config.MarshalProject(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		previous, err := alice.ReadConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := alice.WriteConfig(string(content), previous); !apperr.Is(err, apperr.CodeConfigResourceCollision) {
-			t.Fatalf("saving aliased configuration: %v", err)
-		}
-		// An older enbu or a text editor could already have written the file.
-		if err := os.WriteFile(filepath.Join(alice.RepositoryDir, "enbu.toml"), content, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if result, err := alice.DeleteEnvironment(bg, "scratch", true); err == nil || result.Purged != 0 {
-			t.Fatalf("purging aliased revisions: %+v %v", result, err)
-		}
-		scope := storage.StateScope(cfg.WorkspaceID, cfg.Resource("default"))
-		if left, err := alice.Storage.Discover(bg, storage.KindState, scope); err != nil || len(left) == 0 {
-			t.Fatalf("original revisions missing for %s: %v %v", scope, left, err)
-		}
-	}
-}
-
-func TestRepairAliasedConfigRequiresAnExistingDefault(t *testing.T) {
-	a := newAlice(t)
-	cfg, err := a.loadProject()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.DefaultEnv = "scratch"
-	cfg.Environments["scratch"] = config.EnvironmentConfig{
-		Output: "scratch.env", Incarnation: cfg.Environments["default"].Incarnation,
-	}
-	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	previous, err := a.ReadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	delete(cfg.Environments, "scratch")
-	content, err := config.MarshalProject(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.WriteConfig(string(content), previous); !apperr.Is(err, apperr.CodeEnvironmentMissing) {
-		t.Fatalf("repair with a missing default: %v", err)
-	}
-	cfg.DefaultEnv = "default"
-	content, err = config.MarshalProject(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.WriteConfig(string(content), previous); err != nil {
-		t.Fatalf("repair with an existing default: %v", err)
-	}
-}
-
-func TestPurgeIncarnationRefusesLiveLegacyName(t *testing.T) {
-	alice := newAlice(t)
-	const name = "7b26d19e-bb13-4e98-9300-9cbc96403aea"
-	cfg, err := alice.loadProject()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Environments[name] = config.EnvironmentConfig{Output: config.DefaultOutput(name)}
-	if err := config.SaveProjectTo(alice.RepositoryDir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	if err := alice.AddSecret(bg, name, "LEGACY", "keep"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := alice.PurgeIncarnation(bg, name); !apperr.Is(err, apperr.CodeInvalidArgument) {
-		t.Fatalf("purging a live legacy history: %v", err)
-	}
-	if got := mustSecrets(t, alice, name)["LEGACY"]; got != "keep" {
-		t.Fatalf("legacy history changed: %q", got)
-	}
-}
 
 // noDelete is a backend that cannot delete, like a registry without a provider API.
 type noDelete struct{ storage.Store }
@@ -138,13 +34,13 @@ func TestDeleteEnvironmentPurgingChecksEverythingBeforeDeleting(t *testing.T) {
 	}
 
 	// A backend that cannot delete, or a device that may not, also stops it first.
-	if err := alice.CreateEnvironment("dev"); err != nil {
+	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.AddSecret(bg, "dev", "D", "1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.SwitchEnvironment("default"); err != nil {
+	if err := alice.SwitchEnvironment(bg, "default"); err != nil {
 		t.Fatal(err)
 	}
 	real := alice.Storage
@@ -153,7 +49,7 @@ func TestDeleteEnvironmentPurgingChecksEverythingBeforeDeleting(t *testing.T) {
 		t.Fatalf("a backend that cannot delete: %v", err)
 	}
 	alice.Storage = real
-	if envs, _ := alice.ListEnvironments(); len(envs) != 2 {
+	if envs, _ := alice.ListEnvironments(bg); len(envs) != 2 {
 		t.Fatalf("the environment was removed anyway: %+v", envs)
 	}
 	if left := revisionsOf(t, alice, "dev"); len(left) == 0 {
@@ -161,25 +57,26 @@ func TestDeleteEnvironmentPurgingChecksEverythingBeforeDeleting(t *testing.T) {
 	}
 
 	deleted, err = alice.DeleteEnvironment(bg, "dev", true)
-	if err != nil || deleted.Purged != 1 {
+	// The revision that created it and the one that added D.
+	if err != nil || deleted.Purged != 2 {
 		t.Fatalf("deleting with purge: %+v %v", deleted, err)
 	}
-	if envs, _ := alice.ListEnvironments(); len(envs) != 1 {
+	if envs, _ := alice.ListEnvironments(bg); len(envs) != 1 {
 		t.Fatalf("environments = %+v", envs)
 	}
 }
 
-// Deleting an environment without --purge forgets where its revisions are; they
-// can still be reclaimed afterwards through the incarnation.
+// Deleting an environment without --purge only marks it deleted; its
+// revisions can still be reclaimed afterwards through the incarnation.
 func TestPurgeIncarnationReclaimsWhatAPlainDeleteLeft(t *testing.T) {
 	alice := newAlice(t)
-	if err := alice.CreateEnvironment("dev"); err != nil {
+	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.AddSecret(bg, "dev", "D", "1"); err != nil {
 		t.Fatal(err)
 	}
-	envs, _ := alice.ListEnvironments()
+	envs, _ := alice.ListEnvironments(bg)
 	var incarnation string
 	for _, e := range envs {
 		if e.Name == "dev" {
@@ -194,23 +91,60 @@ func TestPurgeIncarnationReclaimsWhatAPlainDeleteLeft(t *testing.T) {
 	if _, err := alice.PurgeIncarnation(bg, incarnation); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("purging the lineage of a live environment: %v", err)
 	}
-	if err := alice.SwitchEnvironment("default"); err != nil {
+	if err := alice.SwitchEnvironment(bg, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := alice.DeleteEnvironment(bg, "dev", false); err != nil {
 		t.Fatal(err)
 	}
-	if revs, _ := alice.Storage.Discover(bg, storage.KindState, scope); len(revs) != 1 {
+	// Created, D added, marked deleted.
+	if revs, _ := alice.Storage.Discover(bg, storage.KindState, scope); len(revs) != 3 {
 		t.Fatalf("the plain delete should leave the revisions: %v", revs)
 	}
 	if _, err := alice.PurgeIncarnation(bg, "not-a-uuid"); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("a malformed incarnation: %v", err)
 	}
 	n, err := alice.PurgeIncarnation(bg, incarnation)
-	if err != nil || n != 1 {
+	if err != nil || n != 3 {
 		t.Fatalf("purge by incarnation: %d %v", n, err)
 	}
-	if revs, _ := alice.Storage.Discover(bg, storage.KindState, scope); len(revs) != 0 {
+	// One revision says it was deleted, so devices that read the environment
+	// accept that it is gone. It holds no secrets.
+	if revs, _ := alice.Storage.Discover(bg, storage.KindState, scope); len(revs) != 1 {
 		t.Fatalf("revisions left: %v", revs)
+	}
+	s, err := alice.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	read, err := s.readResource(bg, "secrets/"+incarnation, nil, false)
+	if err != nil || len(withoutMeta(read.secrets)) != 0 || read.secrets[metaDeleted] == "" {
+		t.Fatalf("what a purge left = %v, %v", read, err)
+	}
+}
+
+// A device that read an environment before an admin purged it carries on.
+func TestPurgedEnvironmentIsNoRollbackElsewhere(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.AddSecret(bg, "dev", "D", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustSecrets(t, bob, "dev"); got["D"] != "1" {
+		t.Fatalf("bob reads %v", got)
+	}
+	if err := alice.SwitchEnvironment(bg, "default"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.DeleteEnvironment(bg, "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	envs, err := bob.ListEnvironments(bg)
+	if err != nil || len(envs) != 1 || envs[0].Name != "default" {
+		t.Fatalf("bob's environments after the purge = %v, %v", envs, err)
 	}
 }

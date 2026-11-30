@@ -41,7 +41,7 @@ func TestInitializeReusesSavedIdentityAfterRegistrationFailure(t *testing.T) {
 	})
 	a := &App{Storage: registry, Identities: manager, TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
 		RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, RepositoryDir: t.TempDir()}
-	cfg := config.NewProjectWithEnvironment("default")
+	cfg := config.NewProject()
 	cfg.WorkspaceID = testWorkspaceID
 	cfg.Storage.URL = "local:///unused"
 	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {

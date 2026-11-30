@@ -46,6 +46,11 @@ type session struct {
 	stranded map[digest.Digest]bool
 	// plain caches decrypted revisions for the life of the session.
 	plain map[digest.Digest]map[string]string
+	// catalog is every environment resource storage holds, once
+	// loadEnvironments has read them into cfg.Environments.
+	catalog []catalogEntry
+	// names caches what environment resources call themselves.
+	names map[string]nameCacheEntry
 }
 
 func (s *session) Close() {
@@ -290,20 +295,20 @@ func (a *App) openSession(ctx context.Context) (*session, error) {
 	return a.openSessionWith(ctx, cfg)
 }
 
-// openEnvironment resolves env from enbu.toml before opening a session on the
-// same config, so an unknown environment is reported from the local file
-// before storage is reached or membership is checked.
+// openEnvironment opens a session, reads which environments storage holds, and
+// resolves env among them.
 func (a *App) openEnvironment(ctx context.Context, env string) (*session, *ResolvedEnvironment, error) {
-	cfg, err := a.loadProject()
+	s, err := a.openSession(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	resolved, err := resolveEnvironment(func() (*config.ProjectConfig, error) { return cfg, nil }, env)
-	if err != nil {
+	if err := s.loadEnvironments(ctx); err != nil {
+		s.Close()
 		return nil, nil, err
 	}
-	s, err := a.openSessionWith(ctx, cfg)
+	resolved, err := resolveEnvironment(s.cfg, env)
 	if err != nil {
+		s.Close()
 		return nil, nil, err
 	}
 	return s, resolved, nil

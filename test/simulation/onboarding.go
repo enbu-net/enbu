@@ -31,7 +31,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 	founder.ID = result.DeviceID
 	for _, env := range []string{"default", "production", "staging"} {
 		if env != "default" {
-			if err := founder.App.CreateEnvironment(env); err != nil {
+			if err := founder.App.CreateEnvironment(ctx, env); err != nil {
 				return err
 			}
 		}
@@ -43,7 +43,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 		}
 		w.Model[env] = map[string]string{"ENDPOINT": env + "-current"}
 	}
-	if err := founder.App.SwitchEnvironment("default"); err != nil {
+	if err := founder.App.SwitchEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	cfg, err := config.LoadProjectFrom(founder.App.RepositoryDir)

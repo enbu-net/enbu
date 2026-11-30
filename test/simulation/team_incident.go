@@ -24,7 +24,7 @@ func (w *World) TeamIncident(ctx context.Context) error {
 		return fmt.Errorf("team incident requires three devices")
 	}
 	a := w.Devices[0].App
-	if err := a.CreateEnvironment("production"); err != nil {
+	if err := a.CreateEnvironment(ctx, "production"); err != nil {
 		return err
 	}
 	if err := w.Share(0); err != nil {
@@ -66,6 +66,9 @@ func (w *World) TeamIncident(ctx context.Context) error {
 	}
 	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
 	if err != nil {
+		return err
+	}
+	if err := withEnvironments(ctx, a, cfg); err != nil {
 		return err
 	}
 	view, err := wsp.LoadControl(ctx, w.Devices[0].Store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)

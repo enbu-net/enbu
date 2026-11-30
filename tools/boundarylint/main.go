@@ -66,10 +66,9 @@ func run(root string) ([]string, error) {
 // Adding a new physical deletion path needs explicit review of its trust and
 // concurrency conditions. Restrict each approved path to its own object kind.
 var deletionKinds = map[string]string{
-	"app/compact.go:CompactHistory":     "KindState",
-	"app/compact.go:deleteCompactions":  "KindCompaction",
-	"app/environments.go:purgeResource": "KindState",
-	"app/init.go:initializeRepository":  "KindRequest",
+	"app/compact.go:compactResource":   "KindState",
+	"app/compact.go:deleteCompactions": "KindCompaction",
+	"app/init.go:initializeRepository": "KindRequest",
 }
 
 func inspect(files *token.FileSet, file *ast.File, layer, path string) []string {

@@ -22,14 +22,14 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	founder := w.Devices[0].App
 	// A second environment must survive every operation, including rejection.
-	if err := founder.CreateEnvironment("sentinel"); err != nil {
+	if err := founder.CreateEnvironment(ctx, "sentinel"); err != nil {
 		return err
 	}
 	if err := founder.AddSecret(ctx, "sentinel", "UNCHANGED", "sentinel"); err != nil {
 		return err
 	}
 	w.Model["sentinel"] = map[string]string{"UNCHANGED": "sentinel"}
-	if err := founder.SwitchEnvironment("default"); err != nil {
+	if err := founder.SwitchEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	if err := w.Share(0); err != nil {

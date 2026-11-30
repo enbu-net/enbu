@@ -75,8 +75,7 @@ func TestJSONPullReturnsSecretsWithoutWritingFile(t *testing.T) {
 }
 
 func TestJSONSwitchOperations(t *testing.T) {
-	enterTempRepository(t)
-	a := &app.App{}
+	a := switchApp(t)
 
 	create := executeJSON(t, NewWithApp("test", a), "switch", "--create", "staging", "--json")
 	if got := stringField(t, objectField(t, create, "data"), "action"); got != "create" {

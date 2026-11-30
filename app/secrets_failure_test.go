@@ -11,8 +11,6 @@ import (
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/dotenv"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
@@ -152,7 +150,7 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 }
 
 func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
-	for _, failure := range []string{"decryption", "invalid dotenv key", "missing output directory"} {
+	for _, failure := range []string{"decryption", "invalid dotenv key"} {
 		t.Run(failure, func(t *testing.T) {
 			a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "new"})
 			if failure == "invalid dotenv key" {
@@ -173,9 +171,6 @@ func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
 				store.Use(testWorkspaceID, other.Identity, nil)
 				a.Identities = store
 			}
-			if failure == "missing output directory" {
-				setSecretTestOutput(t, a, "missing/.env")
-			}
 			if err := a.PullSecretsToFile(context.Background(), "default"); err == nil {
 				t.Fatal("expected failure")
 			}
@@ -187,37 +182,13 @@ func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
 	}
 }
 
-func TestPullSecretsDataUsesRepositoryOutput(t *testing.T) {
-	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
-	setSecretTestOutput(t, a, "custom.env")
-	result, err := a.PullSecretsData(context.Background(), "default")
+func TestPullSecretsDataUsesTheEnvironmentsOutput(t *testing.T) {
+	a := newTestApp(t, "owner", "repo", "staging", mustKeyPair(t), map[string]string{"KEY": "value"})
+	result, err := a.PullSecretsData(context.Background(), "staging")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Environment != "default" || result.Output != "custom.env" || !reflect.DeepEqual(result.Secrets, map[string]string{"KEY": "value"}) {
+	if result.Environment != "staging" || result.Output != ".env.staging" || !reflect.DeepEqual(result.Secrets, map[string]string{"KEY": "value"}) {
 		t.Fatalf("result = %#v", result)
-	}
-	if err := a.PullSecretsToFile(context.Background(), "default"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(filepath.Join(a.RepositoryDir, "custom.env"))
-	want, marshalErr := dotenv.Format(result.Secrets)
-	want = append(want, "\n"+keptMarker+"\n"...)
-	if err != nil || marshalErr != nil || string(got) != string(want) {
-		t.Fatalf("file = %q, %v, want %q", got, err, want)
-	}
-}
-
-func setSecretTestOutput(t *testing.T, a *App, output string) {
-	t.Helper()
-	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := cfg.Environments["default"]
-	env.Output = output
-	cfg.Environments["default"] = env
-	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
-		t.Fatal(err)
 	}
 }

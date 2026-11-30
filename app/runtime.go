@@ -52,6 +52,6 @@ func (a *App) loadLocalState(id string) (*config.LocalConfig, error) {
 func (a *App) saveLocalState(id string, c *config.LocalConfig) error {
 	return config.SaveLocalStateTo(a.localStateDir(), id, c)
 }
-func (a *App) newProject(name string) *config.ProjectConfig {
-	return config.NewProjectWithIDs(name, a.newID)
+func (a *App) newProject() *config.ProjectConfig {
+	return config.NewProjectWithIDs(a.newID)
 }

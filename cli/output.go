@@ -144,11 +144,11 @@ func humanErrorf(cmd *cobra.Command, format string, args ...any) {
 	}
 }
 
-func resolvedEnvironmentName(a *app.App, requested string) string {
+func resolvedEnvironmentName(cmd *cobra.Command, a *app.App, requested string) string {
 	if requested != "" {
 		return requested
 	}
-	current, err := a.CurrentEnvironment()
+	current, err := a.CurrentEnvironment(cmd.Context())
 	if err != nil {
 		return app.DefaultEnvironment
 	}

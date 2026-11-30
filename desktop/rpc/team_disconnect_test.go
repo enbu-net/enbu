@@ -110,7 +110,11 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-						target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: cfg.Environments["default"].Incarnation}
+						envs, err := core.ListEnvironments()
+						if err != nil || len(envs) != 1 {
+							t.Fatalf("environments: %+v %v", envs, err)
+						}
+						target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: envs[0].Incarnation}
 						send(1, "EditSecret", originalDir, target, "BASE", requested)
 					} else {
 						send(1, "RemoveMember", world.Devices[1].ID)

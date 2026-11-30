@@ -87,7 +87,7 @@ func TestJoinRequestCleanupToleratesUnsupportedAndAlreadyDeleted(t *testing.T) {
 func TestFoundingRecoversWhenThePinWriteFails(t *testing.T) {
 	a := newAlice(t)
 	pin := filepath.Join(a.checkpointDir(), "trust.json")
-	cfg := config.NewProjectWithEnvironment("default")
+	cfg := config.NewProject()
 	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestCompletedFoundingNeedsNoWriteAndCannotReroot(t *testing.T) {
 	}
 	// Found another workspace in the same checkout, which moves its pin.
 	a.Storage = storagetest.NewMemory()
-	nextConfig := config.NewProjectWithEnvironment("default")
+	nextConfig := config.NewProject()
 	nextConfig.Storage = original.Storage
 	if err := config.SaveProjectTo(a.RepositoryDir, nextConfig); err != nil {
 		t.Fatal(err)

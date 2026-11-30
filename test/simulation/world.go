@@ -94,6 +94,7 @@ func (w *World) Share(from int) error {
 	}
 	return w.Tape.Observe("share-config", from, c)
 }
+
 // ShareByInvite hands the founder's workspace to every other device the way a
 // person without Git does: the admin's invite code, pasted on each device.
 func (w *World) ShareByInvite(from int) error {

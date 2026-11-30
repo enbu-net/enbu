@@ -18,13 +18,11 @@ export enum Code {
     CodeAuthExpired = "authentication_expired",
     CodeNotInitialized = "not_initialized",
     CodeConfigNotFound = "config_not_found",
-    CodeConfigResourceCollision = "config_resource_collision",
 
     /**
      * an edit would change the trust root or where secrets are stored
      */
     CodeConfigProtected = "config_protected",
-    CodeConfigChanged = "config_changed",
 
     /**
      * the text pasted as an invite code is not one

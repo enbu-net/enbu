@@ -13,8 +13,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// A repository, a data directory and an output whose paths hold Japanese and
-// spaces work like ASCII ones: init, import, pull to the file, .gitignore.
+// A repository and a data directory whose paths hold Japanese and spaces work
+// like ASCII ones: init, import, pull to the file, .gitignore.
 func TestWorkspaceInNonASCIIPaths(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "日本語 フォルダ (テスト)")
 	t.Setenv("XDG_DATA_HOME", filepath.Join(base, "データ 置き場"))
@@ -32,8 +32,7 @@ func TestWorkspaceInNonASCIIPaths(t *testing.T) {
 	}
 	a.Identities.(*apptest.Identities).Use(testWorkspaceID, mustKeyPair(t).Identity, nil)
 	prepareApp(t, a, "default")
-	const output = "本番 環境 (日本語).env"
-	setSecretTestOutput(t, a, output)
+	const output = ".env"
 	if _, err := a.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +55,7 @@ func TestWorkspaceInNonASCIIPaths(t *testing.T) {
 		t.Fatalf("output = %q, %v", got, err)
 	}
 	ignore, err := os.ReadFile(filepath.Join(a.RepositoryDir, ".gitignore"))
-	if err != nil || !strings.Contains(string(ignore), "\n/"+output+"\n") {
+	if err != nil || !strings.Contains(string(ignore), "\n"+output+"\n") {
 		t.Fatalf(".gitignore = %q, %v", ignore, err)
 	}
 }
@@ -69,7 +68,7 @@ func TestRepositoryKeyJoinsSpellingsOfOneRepository(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "サブ"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := config.SaveProjectTo(dir, config.NewProjectWithEnvironment("default")); err != nil {
+	if err := config.SaveProjectTo(dir, config.NewProject()); err != nil {
 		t.Fatal(err)
 	}
 	key := func(repositoryDir string) string { return (&App{RepositoryDir: repositoryDir}).repositoryKey() }

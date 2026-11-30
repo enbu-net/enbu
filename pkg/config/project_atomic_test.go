@@ -11,8 +11,8 @@ import (
 )
 
 func atomicProjectFixture(name string) *ProjectConfig {
-	cfg := NewProjectWithIDs(name, func() string { return "00000000-0000-4000-8000-000000000001" })
-	cfg.Storage.URL = "oci://registry.example/team/secrets"
+	cfg := NewProjectWithIDs(func() string { return "00000000-0000-4000-8000-000000000001" })
+	cfg.Storage.URL = "oci://registry.example/team/" + name
 	return cfg
 }
 

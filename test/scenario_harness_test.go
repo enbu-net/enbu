@@ -61,7 +61,7 @@ func RunScenario(t *testing.T, steps ...Step) {
 	}
 
 	owner, repo := uniqueRepo(t)
-	cfg := config.NewProjectWithEnvironment("default")
+	cfg := config.NewProject()
 	cfg.Storage = config.StorageConfig{URL: "oci://localhost:5000/" + owner + "/" + repo + "-enbu", PlainHTTP: true}
 	if err := config.SaveProjectTo(workDir, cfg); err != nil {
 		t.Fatal(err)
@@ -162,6 +162,22 @@ func (s *ScenarioState) register(t *testing.T, u *testUser) {
 	if res, err = u.svc.InitializeRepository(s.ctx, enbuapp.InitOptions{}); err != nil || res.Pending {
 		t.Fatalf("%s init after approval: pending=%v err=%v", u.name, res != nil && res.Pending, err)
 	}
+}
+
+// CreateEnvironments has user create envs, then switch to the first, as
+// someone setting up a workspace with several environments does.
+func CreateEnvironments(user string, envs ...string) Step {
+	return StepFunc(fmt.Sprintf("%s creates %s", user, strings.Join(envs, ", ")), func(t *testing.T, s *ScenarioState) {
+		u := s.user(t, user)
+		for _, env := range envs {
+			if err := u.svc.CreateEnvironment(s.ctx, env); err != nil {
+				t.Fatalf("%s creates %s: %v", user, env, err)
+			}
+		}
+		if err := u.svc.SwitchEnvironment(s.ctx, envs[0]); err != nil {
+			t.Fatalf("%s switches to %s: %v", user, envs[0], err)
+		}
+	})
 }
 
 func Add(user, key, value string) Step {

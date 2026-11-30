@@ -238,6 +238,7 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 				return nil, err
 			}
 			r.secrets, r.conflicts = merge.Merge(bases, maps, choices)
+			settleMetaConflicts(r)
 			return r, nil
 		}
 		// Heads are merged one at a time, each against its bases with the
@@ -250,6 +251,7 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		}
 		r.secrets, r.conflicts = secrets, conflicts
 	}
+	settleMetaConflicts(r)
 	return r, nil
 }
 

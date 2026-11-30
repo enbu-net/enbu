@@ -2,8 +2,8 @@ package app
 
 import (
 	"bytes"
-	"context"
 	"compress/flate"
+	"context"
 	"encoding/base64"
 	"errors"
 	"io"

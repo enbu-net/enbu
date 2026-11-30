@@ -3,10 +3,11 @@ package desktop
 import (
 	"context"
 	"errors"
+	"testing"
+
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/clock"
-	"testing"
 )
 
 func TestBrowseRepositoryCancellationKeepsTheSelection(t *testing.T) {

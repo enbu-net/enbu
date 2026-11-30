@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { VStack, styled } from "styled-system/jsx";
 import { Button, Input, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
@@ -6,48 +6,36 @@ import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
 import type { StorageConfig } from "../../lib/types";
-import { parseConfigDraft } from "../config/config-draft";
 import { m } from "../../paraglide/messages";
 import { Section } from "./section";
 
 export function StorageSection() {
   const { repo, reloadRepo } = useSession();
-  if (!repo?.initialized) return null;
-  return <WorkspaceStorage key={repo.path} onChanged={reloadRepo} />;
+  if (!repo?.initialized || !repo.storage) return null;
+  return <WorkspaceStorage key={repo.path} current={repo.storage} onChanged={reloadRepo} />;
 }
 
-function WorkspaceStorage({ onChanged }: { onChanged: () => Promise<void> }) {
+function WorkspaceStorage({
+  current,
+  onChanged,
+}: {
+  current: StorageConfig;
+  onChanged: () => Promise<void>;
+}) {
   const id = useId();
-  const [storage, setStorage] = useState<StorageConfig | null>(null);
-  const [original, setOriginal] = useState<StorageConfig | null>(null);
+  const settings: StorageConfig = {
+    url: current.url ?? "",
+    region: current.region ?? "",
+    endpoint: current.endpoint ?? "",
+    path_style: current.path_style === true,
+    plain_http: current.plain_http === true,
+  };
+  const [storage, setStorage] = useState<StorageConfig | null>(settings);
+  const [original, setOriginal] = useState<StorageConfig | null>(settings);
   const [paused, setPaused] = useState(false);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<DisplayError | null>(null);
-  useEffect(() => {
-    let active = true;
-    void backend
-      .ReadConfig()
-      .then((text) => {
-        if (!active) return;
-        const value = parseConfigDraft(text, []).storage;
-        const settings: StorageConfig = {
-          url: typeof value?.url === "string" ? value.url : "",
-          region: typeof value?.region === "string" ? value.region : "",
-          endpoint: typeof value?.endpoint === "string" ? value.endpoint : "",
-          path_style: value?.path_style === true,
-          plain_http: value?.plain_http === true,
-        };
-        setStorage(settings);
-        setOriginal(settings);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(toDisplayError(err));
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
   const set = (change: Partial<StorageConfig>) => {
     setStorage((current) => (current ? { ...current, ...change } : current));
     setDone(false);

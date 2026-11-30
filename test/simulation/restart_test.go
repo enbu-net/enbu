@@ -26,14 +26,14 @@ func TestRestartReconstructsProcessDependenciesFromDurableFixtures(t *testing.T)
 		t.Fatal(err)
 	}
 	w.Model["default"]["DURABLE"] = "value"
-	if err := a.CreateEnvironment("personal"); err != nil {
+	if err := a.CreateEnvironment(ctx, "personal"); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Share(1); err != nil {
 		t.Fatal(err)
 	}
 	w.Model["personal"] = map[string]string{}
-	if err := a.SwitchEnvironment("personal"); err != nil {
+	if err := a.SwitchEnvironment(ctx, "personal"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
@@ -59,7 +59,7 @@ func TestRestartReconstructsProcessDependenciesFromDurableFixtures(t *testing.T)
 	if fresh.Runtime.NewID() == "process-only-poison" {
 		t.Fatal("old Runtime callback survived restart")
 	}
-	if current, err := fresh.CurrentEnvironment(); err != nil || current != "personal" {
+	if current, err := fresh.CurrentEnvironment(ctx); err != nil || current != "personal" {
 		t.Fatalf("personal selection lost: %s %v", current, err)
 	}
 	info, err := w.Devices[1].Keys.Info(cfg.WorkspaceID)

@@ -20,14 +20,14 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	target := len(w.Devices) - 1
 	a := w.Devices[0].App
-	if err := a.CreateEnvironment("production"); err != nil {
+	if err := a.CreateEnvironment(ctx, "production"); err != nil {
 		return err
 	}
 	if err := a.AddSecret(ctx, "production", "TOKEN", "before-loss"); err != nil {
 		return err
 	}
 	w.Model["production"] = map[string]string{"TOKEN": "before-loss"}
-	if err := a.SwitchEnvironment("default"); err != nil {
+	if err := a.SwitchEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	if err := w.Share(0); err != nil {
@@ -41,6 +41,9 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 	}
 	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
 	if err != nil {
+		return err
+	}
+	if err := withEnvironments(ctx, a, cfg); err != nil {
 		return err
 	}
 	view, err := wsp.LoadControl(ctx, w.Devices[0].Store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)

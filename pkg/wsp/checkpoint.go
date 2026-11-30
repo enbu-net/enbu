@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
@@ -159,6 +160,25 @@ func (c *Checkpoints) Control() ([]digest.Digest, error) {
 type StateAcceptance struct {
 	Heads   []digest.Digest `json:"heads"`
 	Control digest.Digest   `json:"control"`
+}
+
+// Resources lists, sorted, the resources this device accepted heads of, so a
+// storage that stops listing one cannot make it disappear unnoticed.
+func (c *Checkpoints) Resources() ([]string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f, err := c.read()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(f.States))
+	for resource, state := range f.States {
+		if len(state.Heads) > 0 {
+			out = append(out, resource)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 // State returns the accepted heads of resource, or nil if none.

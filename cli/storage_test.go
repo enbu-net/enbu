@@ -2,11 +2,12 @@ package cli
 
 import (
 	"bytes"
-	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
 )
 
 func TestStorageMigrateRequiresPausedWrites(t *testing.T) {

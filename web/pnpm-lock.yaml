@@ -29,12 +29,6 @@ importers:
       '@tanstack/react-router':
         specifier: ^1.170.17
         version: 1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@taplo/core':
-        specifier: ^0.2.0
-        version: 0.2.0
-      '@taplo/lsp':
-        specifier: ^0.8.0
-        version: 0.8.0
       '@wailsio/runtime':
         specifier: 3.0.0
         version: 3.0.0
@@ -50,9 +44,6 @@ importers:
       react-dom:
         specifier: ^19.2.7
         version: 19.3.1(react@19.3.1)
-      smol-toml:
-        specifier: ^1.7.0
-        version: 1.9.1
     devDependencies:
       '@antithesishq/bombadil':
         specifier: 0.8.0
@@ -1197,12 +1188,6 @@ packages:
   '@tanstack/virtual-file-routes@1.162.0':
     resolution: {integrity: sha512-uhOeFyxLcU41HzvrxsGpiWdcMbScY1EDgbZ5K7DVRMYInbLYWAC0EA/kx9wXAoSM8q82bUG2hRl8+EAjE6XAbA==}
     engines: {node: '>=20.19'}
-
-  '@taplo/core@0.2.0':
-    resolution: {integrity: sha512-r8bl54Zj1In3QLkiW/ex694bVzpPJ9EhwqT9xkcUVODnVUGirdB1JTsmiIv0o1uwqZiwhi8xNnTOQBRQCpizrQ==}
-
-  '@taplo/lsp@0.8.0':
-    resolution: {integrity: sha512-ddXw9MB8vSEmF0HrzyZESAlGpxKqARlthNqIFnBDplnFyiSX9I5jkWtPulFORfW4J+mmttdPJPiG5UihP6T7+w==}
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -2727,10 +2712,6 @@ packages:
   sisteransi@1.0.5:
     resolution: {integrity: sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg==}
 
-  smol-toml@1.9.1:
-    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
-    engines: {node: '>= 18'}
-
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
@@ -3993,12 +3974,6 @@ snapshots:
   '@tanstack/store@0.11.2': {}
 
   '@tanstack/virtual-file-routes@1.162.0': {}
-
-  '@taplo/core@0.2.0': {}
-
-  '@taplo/lsp@0.8.0':
-    dependencies:
-      '@taplo/core': 0.2.0
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -5937,8 +5912,6 @@ snapshots:
       totalist: 3.0.1
 
   sisteransi@1.0.5: {}
-
-  smol-toml@1.9.1: {}
 
   source-map-js@1.2.2: {}
 

@@ -111,19 +111,18 @@ func (w *World) restoreRecoveryDevice(i int, backup recoveryDevice, cold bool) e
 }
 
 func (w *World) backupRecoveryStore(ctx context.Context) ([]storage.Object, error) {
-	cfg, err := config.LoadProjectFrom(w.Devices[0].App.RepositoryDir)
+	// List storage itself: reading environments would make a device accept
+	// what the backup is about to roll back.
+	s := w.Devices[0].Store
+	stateScopes, err := s.Scopes(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s := w.Devices[0].Store
 	var out []storage.Object
 	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction} {
 		scopes := []string{""}
 		if kind == storage.KindState || kind == storage.KindCompaction {
-			scopes = nil
-			for _, env := range cfg.EnvironmentNames() {
-				scopes = append(scopes, storage.StateScope(cfg.WorkspaceID, cfg.Resource(env)))
-			}
+			scopes = stateScopes
 		}
 		for _, scope := range scopes {
 			revs, err := s.Discover(ctx, kind, scope)
@@ -179,7 +178,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 		return fmt.Errorf("unknown disaster recovery mode %q", mode)
 	}
 	a := w.Devices[0].App
-	if err := a.CreateEnvironment("staging"); err != nil {
+	if err := a.CreateEnvironment(ctx, "staging"); err != nil {
 		return err
 	}
 	if err := w.Share(0); err != nil {
@@ -205,7 +204,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 		if i%2 == 1 {
 			selection = "staging"
 		}
-		if err := d.App.SwitchEnvironment(selection); err != nil {
+		if err := d.App.SwitchEnvironment(ctx, selection); err != nil {
 			return err
 		}
 		backup, err := backupRecoveryDevice(d)
@@ -248,6 +247,9 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 			if err != nil {
 				return err
 			}
+			if err := withEnvironments(ctx, a, cfg); err != nil {
+				return err
+			}
 			scope := storage.StateScope(cfg.WorkspaceID, cfg.Resource(env))
 			for _, kind := range []storage.Kind{storage.KindState, storage.KindCompaction} {
 				refs, err := w.Devices[0].Store.Discover(ctx, kind, scope)
@@ -262,7 +264,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 	}
 	currentDevices := make([]recoveryDevice, len(w.Devices))
 	for i, d := range w.Devices {
-		if err := d.App.SwitchEnvironment("default"); err != nil {
+		if err := d.App.SwitchEnvironment(ctx, "default"); err != nil {
 			return err
 		}
 		backup, err := backupRecoveryDevice(d)
@@ -328,7 +330,14 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 		if i%2 == 1 && mode != "compacted-old-data" {
 			selection = "staging"
 		}
-		if current, err := d.App.CurrentEnvironment(); err != nil || current != selection {
+		// The choice is local; whether it still exists needs storage, which
+		// the restore may have rolled back.
+		cfg, err := config.LoadProjectFrom(d.App.RepositoryDir)
+		if err != nil {
+			return err
+		}
+		local, err := config.LoadLocalStateFrom(d.App.Runtime.LocalStateDir, cfg.WorkspaceID)
+		if current := local.Current; err != nil || current != selection && (current != "" || selection != "default") {
 			return fmt.Errorf("backup restore mixed personal selection for device %d: got %q want %q: %v", i, current, selection, err)
 		}
 		for _, env := range []string{"default", "staging"} {

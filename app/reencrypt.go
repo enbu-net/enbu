@@ -32,7 +32,7 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 	// for the old recipient set, and the error should name all of them.
 	var errs []error
 	if unexamined > 0 {
-		errs = append(errs, fmt.Errorf("storage holds %d more scopes than the %d examined; any environment among them that enbu.toml does not list was not re-encrypted, so add it to enbu.toml and run enbu sync", unexamined, maxExaminedScopes))
+		errs = append(errs, fmt.Errorf("storage holds %d more scopes than the %d examined; environments among them were not re-encrypted", unexamined, maxExaminedScopes))
 	}
 	for _, t := range targets {
 		s, err := a.openSession(ctx)
@@ -108,17 +108,21 @@ type environmentResource struct {
 	resource string
 }
 
-// environmentResources lists the environments enbu.toml names, then any other
+// environmentResources lists the environments storage names, then any other
 // secrets resource storage holds a trusted revision of. A scope that holds only
 // revisions from non-members is skipped: anyone able to write to storage can
 // make one, and it has no content to re-encrypt. At most maxExaminedScopes
 // unlisted scopes are examined; unexamined counts the rest.
 func (s *session) environmentResources(ctx context.Context) (out []environmentResource, unexamined int, err error) {
 	known := map[string]bool{}
-	for _, env := range s.cfg.EnvironmentNames() {
-		r := s.resource(env)
-		out = append(out, environmentResource{name: env, resource: r})
-		known[storage.StateScope(s.workspace, r)] = true
+	// The names are only for reports, and a resource this device cannot
+	// decrypt still needs re-encrypting, so a list that fails is not fatal.
+	if s.loadEnvironments(ctx) == nil {
+		for _, env := range s.cfg.EnvironmentNames() {
+			r := s.resource(env)
+			out = append(out, environmentResource{name: env, resource: r})
+			known[storage.StateScope(s.workspace, r)] = true
+		}
 	}
 	scopes, err := s.store.Scopes(ctx)
 	if err != nil {
@@ -180,7 +184,7 @@ func (s *session) scopeResource(ctx context.Context, scope string) (string, erro
 		return resource, nil
 	}
 	if len(revs) > maxResourceProbes {
-		return "", apperr.New(apperr.CodeInvalidArgument, "an unlisted storage scope could not be fully identified; add its environment to enbu.toml before migrating or syncing", nil)
+		return "", apperr.New(apperr.CodeInvalidArgument, "a storage scope could not be identified: it holds too many revisions that do not belong to this workspace", nil)
 	}
 	return "", nil
 }

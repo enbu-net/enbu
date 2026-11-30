@@ -147,10 +147,12 @@ func TestUnlistedRecordsAreIgnored(t *testing.T) {
 	}
 }
 
-// Purging an environment drops its records from the Control and storage.
-func TestPurgeDropsTheRecords(t *testing.T) {
+// Purging an environment leaves one cleared tombstone revision, and the
+// Control keeps the records that excuse the removed ones, so a device that read
+// the environment before sees no rollback.
+func TestPurgeKeepsTheRecordsThatExcuseIt(t *testing.T) {
 	alice := newAlice(t)
-	if err := alice.CreateEnvironment("staging"); err != nil {
+	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"a", "b", "c"} {
@@ -158,47 +160,24 @@ func TestPurgeDropsTheRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := alice.CompactHistory(bg, "staging", 1); err != nil {
+	resource := resourceOf(t, alice, "staging")
+	if err := alice.SwitchEnvironment(bg, "default"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.DeleteEnvironment(bg, "staging", true); err != nil {
 		t.Fatal(err)
 	}
 	s, err := alice.openSession(bg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resource := s.resource("staging")
-	records := s.head.CompactionRecords(resource)
-	s.Close()
-	if len(records) != 1 {
-		t.Fatalf("records before the purge = %v", records)
-	}
-	junk, err := wsp.EncodeCompaction(wsp.Compaction{Workspace: s.workspace, Resource: resource, Floor: digest.FromString("f"), Removed: []digest.Digest{digest.FromString("r")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindCompaction, Scope: storage.StateScope(s.workspace, resource), Rev: digest.FromBytes(junk), Head: junk}); err != nil {
-		t.Fatal(err)
-	}
-	if err := alice.SwitchEnvironment("default"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := alice.DeleteEnvironment(bg, "staging", true); err != nil {
-		t.Fatal(err)
-	}
-	s, err = alice.openSession(bg)
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer s.Close()
-	if got := s.head.CompactionRecords(resource); len(got) != 0 {
-		t.Fatalf("records after the purge = %v", got)
+	if got := s.head.CompactionRecords(resource); len(got) == 0 {
+		t.Fatal("the purge left no record in force")
 	}
-	cfg, err := alice.loadProject()
-	if err != nil {
-		t.Fatal(err)
-	}
-	left, err := alice.Storage.Discover(bg, storage.KindCompaction, storage.StateScope(cfg.WorkspaceID, resource))
-	if err != nil || len(left) != 0 {
-		t.Fatalf("stored records after the purge = %v, %v", left, err)
+	left, err := alice.Storage.Discover(bg, storage.KindState, storage.StateScope(s.workspace, resource))
+	if err != nil || len(left) != 1 {
+		t.Fatalf("revisions after the purge = %v, %v", left, err)
 	}
 }
 

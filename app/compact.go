@@ -33,16 +33,23 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 	if keep < 1 {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "keep at least one revision", nil)
 	}
-	resolved, err := a.resolveEnvironment(env)
-	if err != nil {
-		return nil, err
-	}
 	s, err := a.openPurgeSession(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer s.Close()
-	resource := s.resource(resolved.Name)
+	if err := s.loadEnvironments(ctx); err != nil {
+		return nil, err
+	}
+	resolved, err := resolveEnvironment(s.cfg, env)
+	if err != nil {
+		return nil, err
+	}
+	return s.compactResource(ctx, s.resource(resolved.Name), keep)
+}
+
+// compactResource is CompactHistory for one storage resource.
+func (s *session) compactResource(ctx context.Context, resource string, keep int) (result *CompactResult, err error) {
 	read, err := s.readResource(ctx, resource, nil, true)
 	if IsNotFoundError(err) {
 		return &CompactResult{}, nil

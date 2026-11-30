@@ -1,4 +1,5 @@
 // @vitest-environment node
+/// <reference types="node" />
 import { createNodeDriver } from "@pandacss/dev/node";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";

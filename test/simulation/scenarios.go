@@ -20,7 +20,7 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-var Scenarios = []string{"disaster-witness-warm", "disaster-witness-cold", "disaster-all-stale-warm", "disaster-all-stale-cold", "disaster-compacted-warm", "disaster-compacted-cold", "disaster-compacted-no-record-warm", "disaster-compacted-no-record-cold", "disaster-compacted-old-data-warm", "disaster-compacted-old-data-cold", "portable-config", "output-boundary-public", "output-boundary-hardlink", "output-boundary-canceled-hardlink", "output-boundary-removed-hardlink", "wire-format-warm", "wire-format-cold", "contention-add-exhausted", "contention-add-yield", "contention-edit-exhausted", "contention-edit-yield", "contention-delete-exhausted", "contention-delete-yield", "contention-import-exhausted", "contention-import-yield", "contention-sync-exhausted", "contention-sync-yield", "environments", "history", "membership", "concurrent-keys", "conflicting-edits", "control-fork", "trust-root", "write-faults", "read-faults", "file-output", "public-surface", "local-corruption", "adversarial-storage", "delete-faults", "partition-recovery", "stale-writer", "concurrent-environments", "concurrent-faults", "forged-state-signature", "team-incident", "team-migration", "locked-device", "rejected-edits", "request-signature-attack", "refounding", "first-member", "secret-formats", "same-user-processes", "lost-device-replacement", "multiple-workspaces", "shared-storage-workspaces", "metadata-control-count", "metadata-state-count", "metadata-compaction-count", "metadata-control-duplicate", "metadata-state-duplicate", "request-flood", "hidden-request-conflict", "git-worktrees", "partial-key-lost"}
+var Scenarios = []string{"disaster-witness-warm", "disaster-witness-cold", "disaster-all-stale-warm", "disaster-all-stale-cold", "disaster-compacted-warm", "disaster-compacted-cold", "disaster-compacted-no-record-warm", "disaster-compacted-no-record-cold", "disaster-compacted-old-data-warm", "disaster-compacted-old-data-cold", "portable-config", "output-boundary-public", "output-boundary-hardlink", "output-boundary-canceled-hardlink", "output-boundary-removed-hardlink", "wire-format-warm", "wire-format-cold", "contention-add-exhausted", "contention-add-yield", "contention-edit-exhausted", "contention-edit-yield", "contention-delete-exhausted", "contention-delete-yield", "contention-import-exhausted", "contention-import-yield", "contention-sync-exhausted", "contention-sync-yield", "environments", "history", "membership", "concurrent-keys", "conflicting-edits", "control-fork", "trust-root", "write-faults", "read-faults", "file-output", "public-surface", "local-corruption", "adversarial-storage", "delete-faults", "partition-recovery", "stale-writer", "concurrent-environments", "concurrent-faults", "forged-state-signature", "team-incident", "team-migration", "locked-device", "rejected-edits", "request-signature-attack", "refounding", "first-member", "secret-formats", "same-user-processes", "lost-device-replacement", "multiple-workspaces", "shared-storage-workspaces", "metadata-control-count", "metadata-state-count", "metadata-compaction-count", "metadata-control-duplicate", "metadata-state-duplicate", "request-flood", "hidden-request-conflict", "partial-key-lost"}
 
 func requireCode(e error, c apperr.Code) error {
 	if ErrorCode(e) != string(c) {
@@ -88,8 +88,6 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		return w.HiddenRequestConflict(ctx)
 	case "request-flood":
 		return w.RequestFlood(ctx)
-	case "git-worktrees":
-		return w.GitWorktrees(ctx)
 	case "multiple-workspaces":
 		return w.MultipleWorkspaces(ctx, false)
 	case "shared-storage-workspaces":
@@ -115,14 +113,14 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 	case "forged-state-signature":
 		return w.StateSignatureAttack(ctx)
 	case "environments":
-		if e := a.CreateEnvironment("staging"); e != nil {
+		if e := a.CreateEnvironment(ctx, "staging"); e != nil {
 			return e
 		}
 		w.Model["staging"] = map[string]string{}
 		if e := w.Share(0); e != nil {
 			return e
 		}
-		if current, e := b.CurrentEnvironment(); e != nil || current != "default" {
+		if current, e := b.CurrentEnvironment(ctx); e != nil || current != "default" {
 			return fmt.Errorf("personal environment leaked: %s %v", current, e)
 		}
 		if e := a.AddSecret(ctx, "staging", "ONLY", "staging"); e != nil {
@@ -135,7 +133,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := w.Check(ctx, "default"); e != nil {
 			return e
 		}
-		if e := a.RenameEnvironment("staging", "renamed"); e != nil {
+		if e := a.RenameEnvironment(ctx, "staging", "renamed"); e != nil {
 			return e
 		}
 		w.Model["renamed"] = w.Model["staging"]
@@ -146,33 +144,33 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := w.Check(ctx, "renamed"); e != nil {
 			return e
 		}
-		if e := a.SwitchEnvironment("default"); e != nil {
+		if e := a.SwitchEnvironment(ctx, "default"); e != nil {
 			return e
 		}
-		if previous, e := a.SwitchPrevious(); e != nil || previous != "renamed" {
+		if previous, e := a.SwitchPrevious(ctx); e != nil || previous != "renamed" {
 			return fmt.Errorf("previous: %s %v", previous, e)
 		}
-		if e := a.SwitchEnvironment("default"); e != nil {
+		if e := a.SwitchEnvironment(ctx, "default"); e != nil {
 			return e
 		}
-		c, e := config.LoadProjectFrom(a.RepositoryDir)
+		inc, e := environmentResource(ctx, a, "renamed")
 		if e != nil {
 			return e
 		}
-		inc := c.Environments["renamed"].Incarnation
+		inc = strings.TrimPrefix(inc, config.ResourcePrefix)
 		if _, e := a.DeleteEnvironment(ctx, "renamed", false); e != nil {
 			return e
 		}
 		delete(w.Model, "renamed")
-		if e := a.CreateEnvironment("renamed"); e != nil {
+		if e := a.CreateEnvironment(ctx, "renamed"); e != nil {
 			return e
 		}
 		w.Model["renamed"] = map[string]string{}
-		c, e = config.LoadProjectFrom(a.RepositoryDir)
+		recreated, e := environmentResource(ctx, a, "renamed")
 		if e != nil {
 			return e
 		}
-		if c.Environments["renamed"].Incarnation == inc {
+		if recreated == config.ResourcePrefix+inc {
 			return fmt.Errorf("recreated environment reused incarnation")
 		}
 		if e := w.Share(0); e != nil {
@@ -184,7 +182,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if _, e := a.PurgeIncarnation(ctx, inc); e != nil {
 			return e
 		}
-		if e := a.SwitchEnvironment("default"); e != nil {
+		if e := a.SwitchEnvironment(ctx, "default"); e != nil {
 			return e
 		}
 		if _, e := a.DeleteEnvironment(ctx, "renamed", true); e != nil {
@@ -469,10 +467,6 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if pe != nil || count != len(w.Model["default"]) || !strings.Contains(string(data), "BASE=") {
 			return fmt.Errorf("pull bytes: count %d error %v", count, pe)
 		}
-		_, e = a.ReadConfig()
-		if e != nil {
-			return e
-		}
 		return w.fileLifecycle(ctx)
 	case "public-surface":
 		migrationApp := *a
@@ -519,22 +513,15 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if _, e := a.IdentityInfo(); e != nil {
 			return e
 		}
-		if _, e := a.ListEnvironments(); e != nil {
-			return e
-		}
-		text, e := a.ReadConfig()
-		if e != nil {
-			return e
-		}
-		if e := a.WriteConfig(text, text); e != nil {
+		if _, e := a.ListEnvironments(ctx); e != nil {
 			return e
 		}
 		cfg, e := config.LoadProjectFrom(a.RepositoryDir)
 		if e != nil {
 			return e
 		}
-		protected := strings.Replace(text, cfg.WorkspaceID, "00000000-0000-4000-8000-000000000000", 1)
-		if e := requireCode(a.WriteConfig(protected, text), apperr.CodeConfigProtected); e != nil {
+		defaultResource, e := environmentResource(ctx, a, "default")
+		if e != nil {
 			return e
 		}
 		if e := requireCode(a.SetAdmin(ctx, w.Devices[0].ID, false), apperr.CodeInvalidArgument); e != nil {
@@ -543,7 +530,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := requireCode(a.RemoveMember(ctx, w.Devices[0].ID), apperr.CodeInvalidArgument); e != nil {
 			return e
 		}
-		if e := requireCode(a.CreateEnvironment("default"), apperr.CodeEnvironmentExists); e != nil {
+		if e := requireCode(a.CreateEnvironment(ctx, "default"), apperr.CodeEnvironmentExists); e != nil {
 			return e
 		}
 		if _, e := a.DeleteEnvironment(ctx, "default", false); requireCode(e, apperr.CodeInvalidArgument) != nil {
@@ -555,7 +542,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if _, e := a.ImportSecrets(ctx, "default", map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
 			return fmt.Errorf("import conflict: %v", e)
 		}
-		target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: cfg.Environments["default"].Incarnation}
+		target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: strings.TrimPrefix(defaultResource, config.ResourcePrefix)}
 		if _, e := a.ImportDotenv(ctx, target, []byte("not a dotenv line"), false); requireCode(e, apperr.CodeInvalidArgument) != nil {
 			return fmt.Errorf("invalid dotenv import: %v", e)
 		}
@@ -604,7 +591,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := os.WriteFile(files[0], []byte("[malformed"), 0600); e != nil {
 			return e
 		}
-		if _, e := a.CurrentEnvironment(); e == nil {
+		if _, e := a.CurrentEnvironment(ctx); e == nil {
 			return fmt.Errorf("corrupt personal state silently accepted")
 		}
 		if e := os.WriteFile(files[0], data, 0600); e != nil {
@@ -732,10 +719,10 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		return w.Check(ctx, "default")
 
 	case "concurrent-environments":
-		if e := a.CreateEnvironment("alpha"); e != nil {
+		if e := a.CreateEnvironment(ctx, "alpha"); e != nil {
 			return e
 		}
-		if e := b.CreateEnvironment("beta"); e != nil {
+		if e := b.CreateEnvironment(ctx, "beta"); e != nil {
 			return e
 		}
 		if e := a.AddSecret(ctx, "alpha", "ALPHA", "a"); e != nil {
@@ -744,23 +731,8 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := b.AddSecret(ctx, "beta", "BETA", "b"); e != nil {
 			return e
 		}
-		// A member update must include scopes absent from this admin's config.
+		// A member update must include environments another member created.
 		if e := a.RemoveMember(ctx, w.Devices[1].ID); e != nil {
-			return e
-		}
-		left, e := config.LoadProjectFrom(a.RepositoryDir)
-		if e != nil {
-			return e
-		}
-		right, e := config.LoadProjectFrom(b.RepositoryDir)
-		if e != nil {
-			return e
-		}
-		left.Environments["beta"] = right.Environments["beta"]
-		if e := config.SaveProjectTo(a.RepositoryDir, left); e != nil {
-			return e
-		}
-		if e := w.Share(0); e != nil {
 			return e
 		}
 		if _, e := b.InitializeRepository(ctx, app.InitOptions{}); e != nil {

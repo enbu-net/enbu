@@ -39,7 +39,7 @@ func TestProjectAndGUIConfigInNonASCIIPaths(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cfg := NewProjectWithEnvironment("default")
+	cfg := NewProject()
 	if err := SaveProjectTo(repo, cfg); err != nil {
 		t.Fatal(err)
 	}

@@ -73,10 +73,17 @@ func (w *World) HistorySnapshot(ctx context.Context, operation, change string, c
 	fired := false
 	var peerErr error
 	var added digest.Digest
+	// The first listing only finds the environment by name; the change lands
+	// right after the history read's own.
+	found := false
 	reader.Store.Store = storagetest.Wrap(base, storagetest.Hooks{Discover: func(c context.Context, next storage.Store, kind storage.Kind, resource string) ([]digest.Digest, error) {
 		refs, err := next.Discover(c, kind, resource)
 		if err != nil || fired || kind != storage.KindState || resource != scope {
 			return refs, err
+		}
+		if !found {
+			found = true
+			return refs, nil
 		}
 		fired = true
 		if peerErr = advance("peer-update"); peerErr != nil {

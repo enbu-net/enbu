@@ -24,14 +24,11 @@
     "@icons-pack/react-simple-icons": "^13.13.0",
     "@park-ui/panda-preset": "^0.43.1",
     "@tanstack/react-router": "^1.170.17",
-    "@taplo/core": "^0.2.0",
-    "@taplo/lsp": "^0.8.0",
     "@wailsio/runtime": "3.0.0",
     "lucide-react": "^1.23.0",
     "monaco-editor": "^0.57.0",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7",
-    "smol-toml": "^1.7.0"
+    "react-dom": "^19.2.7"
   },
   "devDependencies": {
     "@antithesishq/bombadil": "0.8.0",

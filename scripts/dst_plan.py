@@ -218,7 +218,6 @@ def select(paths: list[str], full: bool = False) -> dict:
                     SIM / "portable_config_test.go",
                     SIM / "contention_test.go",
                     SIM / "multi_workspace_test.go",
-                    SIM / "git_worktrees_test.go",
                     SIM / "disaster_recovery_test.go",
                     SIM / "history_snapshot_test.go",
                     SIM / "larger_team_test.go",

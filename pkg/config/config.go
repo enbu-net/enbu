@@ -6,15 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
-	"unicode"
 	"uuid"
 
 	"github.com/BurntSushi/toml"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/fsutil"
-	"golang.org/x/text/unicode/norm"
 )
 
 const currentVersion = "v1alpha2"
@@ -30,29 +26,33 @@ type StorageConfig struct {
 	PlainHTTP bool   `toml:"plain_http,omitempty" json:"plain_http"`
 }
 
+// ProjectConfig is enbu.toml: which workspace, its trust root, and where its
+// storage is. That is all a new device needs, so an invite code carries it.
+// The environments are not in it: each environment names itself inside its
+// own encrypted revisions, and a session fills Environments from storage.
 type ProjectConfig struct {
 	WorkspaceID string `toml:"workspace_id"`
 	// ControlGenesis is the trusted digest of the workspace's first signed
-	// Control. It is the bootstrap anchor shared through the repository.
+	// Control. It is the bootstrap anchor shared through the invite code.
 	ControlGenesis string        `toml:"control_genesis,omitempty"`
 	Storage        StorageConfig `toml:"storage"`
 	Version        string        `toml:"version"`
-	// DefaultEnv is the team's default environment.
-	DefaultEnv   string                       `toml:"default_env,omitempty"`
-	Environments map[string]EnvironmentConfig `toml:"env,omitempty"`
+	// Environments are the environments storage holds, once a session has
+	// read them; never written to enbu.toml.
+	Environments map[string]EnvironmentConfig `toml:"-"`
 	// Current is the environment this user switched to, from the local state.
 	// It is personal, so it is never written to enbu.toml.
 	Current string `toml:"-"`
 }
 
 type EnvironmentConfig struct {
-	Output string `toml:"output"`
-	// Incarnation names this environment's lineage in storage. Creating an
-	// environment draws a new one, so re-creating a deleted name never mixes
-	// with the old revisions, and renaming keeps the lineage. An environment
-	// written by hand without one is stored under its own name; renaming it
-	// records that name here so the lineage stays the same.
-	Incarnation string `toml:"incarnation,omitempty"`
+	// Output is the file a pull writes, derived from the name.
+	Output string
+	// Incarnation names this environment's lineage in storage: its resource is
+	// secrets/{Incarnation}. Creating an environment draws a new one, so
+	// re-creating a deleted name never mixes with the old revisions, and
+	// renaming keeps the lineage.
+	Incarnation string
 }
 
 func LoadProject() (*ProjectConfig, error) {
@@ -80,9 +80,6 @@ func ParseProject(content string) (*ProjectConfig, error) {
 	if cfg.Version != currentVersion {
 		return nil, fmt.Errorf("enbu.toml: unsupported version %q (run 'enbu init' to recreate)", cfg.Version)
 	}
-	if err := ValidateProjectOutputs(&cfg); err != nil {
-		return nil, err
-	}
 	return &cfg, nil
 }
 
@@ -94,59 +91,6 @@ func DecodeProject(content string) (*ProjectConfig, error) {
 		return nil, fmt.Errorf("parsing enbu.toml: %w", err)
 	}
 	return &cfg, nil
-}
-
-func ValidateProjectOutputs(cfg *ProjectConfig) error {
-	names := make([]string, 0, len(cfg.Environments))
-	for name := range cfg.Environments {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	seen := make(map[string]bool, len(names))
-	resources := make(map[string]string, len(names))
-	outputs := make([]string, 0, len(names))
-	for _, name := range names {
-		if !ValidEnvironmentName(name) || seen[strings.ToLower(name)] {
-			return fmt.Errorf("invalid or ambiguous environment name %q", name)
-		}
-		seen[strings.ToLower(name)] = true
-		resource := cfg.Resource(name)
-		if other, exists := resources[resource]; exists {
-			return apperr.New(apperr.CodeConfigResourceCollision, "environments share a storage resource", apperr.Params{"first": other, "second": name})
-		}
-		resources[resource] = name
-		env := cfg.Environments[name]
-		output := strings.TrimSpace(env.Output)
-		// Shared configuration must mean the same relative path on every OS.
-		// Backslashes, drive prefixes, NTFS alternate streams, the other
-		// characters Windows refuses in a name, and control characters are not
-		// portable.
-		if output != env.Output || strings.ContainsAny(output, "\\:<>\"|?*") || strings.ContainsFunc(output, unicode.IsControl) {
-			return fmt.Errorf("environment %q output must use a portable relative path", name)
-		}
-		if output == "" {
-			output = DefaultOutput(name)
-		}
-		clean := filepath.Clean(output)
-		root, _, _ := strings.Cut(filepath.ToSlash(clean), "/")
-		if strings.EqualFold(root, ProjectLockDir) {
-			return fmt.Errorf("environment %q output uses the project lock path", name)
-		}
-		// A leading slash is rooted on Windows even without a drive letter,
-		// where filepath.IsAbs alone would accept a nonportable configuration.
-		if strings.HasPrefix(output, "/") || filepath.IsAbs(output) || clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("environment %q output must stay within the repository", name)
-		}
-		for _, previous := range outputs {
-			// macOS and Windows match names regardless of letter case, and macOS
-			// regardless of Unicode normalization.
-			if strings.EqualFold(norm.NFC.String(previous), norm.NFC.String(clean)) {
-				return fmt.Errorf("environment %q output collides with another environment", name)
-			}
-		}
-		outputs = append(outputs, clean)
-	}
-	return nil
 }
 
 // SaveProjectTo honors an explicit destination. Only an implicit destination
@@ -185,60 +129,34 @@ func WriteProjectFile(path string, content []byte) error {
 	})
 }
 
-// MarshalProject emits the compact, canonical enbu.toml layout. Encoding the
-// environment map directly would add a redundant [env] parent table and indent
-// every [env.<name>] section.
+// MarshalProject emits the compact, canonical enbu.toml layout.
 func MarshalProject(cfg *ProjectConfig) ([]byte, error) {
 	var buf bytes.Buffer
 	header := struct {
 		Version        string `toml:"version"`
-		DefaultEnv     string `toml:"default_env,omitempty"`
 		WorkspaceID    string `toml:"workspace_id,omitempty"`
 		ControlGenesis string `toml:"control_genesis,omitempty"`
-	}{Version: cfg.Version, DefaultEnv: cfg.DefaultEnv, WorkspaceID: cfg.WorkspaceID, ControlGenesis: cfg.ControlGenesis}
+	}{Version: cfg.Version, WorkspaceID: cfg.WorkspaceID, ControlGenesis: cfg.ControlGenesis}
 	if err := toml.NewEncoder(&buf).Encode(header); err != nil {
 		return nil, err
 	}
-
 	if cfg.Storage.URL != "" {
 		buf.WriteString("\n[storage]\n")
 		if err := toml.NewEncoder(&buf).Encode(cfg.Storage); err != nil {
 			return nil, err
 		}
 	}
-	names := make([]string, 0, len(cfg.Environments))
-	for name := range cfg.Environments {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		_, _ = fmt.Fprintf(&buf, "\n[%s]\n", toml.Key{"env", name}.String())
-		if err := toml.NewEncoder(&buf).Encode(cfg.Environments[name]); err != nil {
-			return nil, err
-		}
-	}
 	return buf.Bytes(), nil
 }
 
-func NewProjectWithEnvironment(name string) *ProjectConfig {
-	return NewProjectWithIDs(name, func() string { return uuid.NewV4().String() })
+// NewProject creates the enbu.toml of a new workspace.
+func NewProject() *ProjectConfig {
+	return NewProjectWithIDs(func() string { return uuid.NewV4().String() })
 }
 
 // NewProjectWithIDs creates a project using an instance-owned identifier source.
-func NewProjectWithIDs(name string, newID func() string) *ProjectConfig {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = "default"
-	}
-	envs := map[string]EnvironmentConfig{
-		name: {Output: DefaultOutput(name), Incarnation: newID()},
-	}
-	return &ProjectConfig{
-		Version:      currentVersion,
-		WorkspaceID:  newID(),
-		DefaultEnv:   name,
-		Environments: envs,
-	}
+func NewProjectWithIDs(newID func() string) *ProjectConfig {
+	return &ProjectConfig{Version: currentVersion, WorkspaceID: newID()}
 }
 
 func ProjectConfigPathFrom(dir string) (string, error) {

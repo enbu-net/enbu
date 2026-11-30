@@ -13,14 +13,14 @@ import (
 // Storage wrappers and process objects are distinct; durable keys, per-user
 // selection, checkpoints, and caches are shared exactly as in CLI/GUI use.
 func (w *World) LocalProcesses(ctx context.Context) error {
-	if err := w.Devices[0].App.CreateEnvironment("process-selection"); err != nil {
+	if err := w.Devices[0].App.CreateEnvironment(ctx, "process-selection"); err != nil {
 		return err
 	}
 	if err := w.Devices[0].App.AddSecret(ctx, "process-selection", "SENTINEL", "kept"); err != nil {
 		return err
 	}
 	w.Model["process-selection"] = map[string]string{"SENTINEL": "kept"}
-	if err := w.Devices[0].App.SwitchEnvironment("default"); err != nil {
+	if err := w.Devices[0].App.SwitchEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	if err := w.Share(0); err != nil {
@@ -74,21 +74,21 @@ func (w *World) localProcessPair(ctx context.Context, otherCheckout bool, c Conc
 	if process.CheckpointDir != primary.App.CheckpointDir || process.CacheDir != primary.App.CacheDir || process.Runtime.LocalStateDir != primary.App.Runtime.LocalStateDir {
 		return fmt.Errorf("same-user fixture failed to share durable state")
 	}
-	if current, err := process.CurrentEnvironment(); err != nil || current != "default" {
+	if current, err := process.CurrentEnvironment(ctx); err != nil || current != "default" {
 		return fmt.Errorf("process selection: %s %v", current, err)
 	}
 	// Workspace selection is personal, shared by this user's processes, and
 	// independent of the real teammate's selection.
-	if err := process.SwitchEnvironment("process-selection"); err != nil {
+	if err := process.SwitchEnvironment(ctx, "process-selection"); err != nil {
 		return err
 	}
-	if current, err := primary.App.CurrentEnvironment(); err != nil || current != "process-selection" {
+	if current, err := primary.App.CurrentEnvironment(ctx); err != nil || current != "process-selection" {
 		return fmt.Errorf("same-person selection was not shared: %s %v", current, err)
 	}
-	if current, err := actualTeammate.App.CurrentEnvironment(); err != nil || current != "default" {
+	if current, err := actualTeammate.App.CurrentEnvironment(ctx); err != nil || current != "default" {
 		return fmt.Errorf("selection leaked to teammate: %s %v", current, err)
 	}
-	if err := process.SwitchEnvironment("default"); err != nil {
+	if err := process.SwitchEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	// Keep the real second team member in storage, but use its actor slot for

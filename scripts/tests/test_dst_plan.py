@@ -362,7 +362,6 @@ def test_shared_user_and_workspace_journeys_are_selected(path):
     assert selected(plan, "TestRequestFloodClocks")
     assert selected(plan, "TestMetadataFloodClocks")
     assert selected(plan, "TestMultipleWorkspaceClocks")
-    assert selected(plan, "TestGitWorktreeClocks")
 
 
 def test_shared_concurrent_fixture_selects_restore_and_local_process_users():
@@ -381,12 +380,6 @@ def test_multi_workspace_helper_selects_its_clock_matrix():
 def test_partial_key_helper_selects_recovery_matrix():
     plan = dst_plan.select(["test/simulation/partial_keys.go"])
     assert selected(plan, "TestPartialKeyRecoveryClocks")
-    assert not selected(plan, "TestThreeWayMergeDAGMatrix")
-
-
-def test_git_worktree_helper_selects_its_clock_matrix():
-    plan = dst_plan.select(["test/simulation/git_worktrees.go"])
-    assert selected(plan, "TestGitWorktreeClocks")
     assert not selected(plan, "TestThreeWayMergeDAGMatrix")
 
 

@@ -61,7 +61,7 @@ func (a *App) pullSecretsData(ctx context.Context, env string, emitDone bool) (*
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	secrets := read.secrets
+	secrets := withoutMeta(read.secrets)
 	if emitDone {
 		a.emitStepProgress("pull", "decrypt", "done")
 	}

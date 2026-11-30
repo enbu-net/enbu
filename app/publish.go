@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -59,6 +61,9 @@ func (s *session) writeState(ctx context.Context, resource string, secrets map[s
 	obj := storage.Object{Kind: storage.KindState, Scope: next.Scope(), Rev: rev, Head: blob, Payload: ciphertext}
 	if err := s.store.Publish(ctx, obj); err != nil {
 		return nil, fmt.Errorf("saving encrypted secrets: %w", storageError(err))
+	}
+	if strings.HasPrefix(resource, config.ResourcePrefix) {
+		s.rememberName(resource, []digest.Digest{rev}, secrets[metaName], secrets[metaDeleted] != "")
 	}
 	// Members may have changed while we were publishing. The revision stays, and
 	// the caller publishes again for the new recipient set on top of it.
