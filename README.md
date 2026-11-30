@@ -160,6 +160,25 @@ sorted order without their comments. `enbu pull --replace` overwrites the file
 completely. A file that is not valid dotenv is not overwritten without `--replace`;
 the desktop app asks before overwriting it.
 
+#### Files
+
+An environment can also hold files such as certificates, keys and config files
+(up to 64 KiB each, 1 MiB in all):
+
+```bash
+enbu add --file certs/server.pem               # kept at the same place in the folder
+enbu add --file ~/key.pem --as keys/app.pem    # a file from elsewhere, saved at keys/app.pem
+enbu delete --file certs/server.pem
+```
+
+A pull saves the files next to `.env`, readable only by you. The first time a
+computer sees a path, enbu asks before saving there (`enbu pull --yes` agrees
+without asking), so nobody in the team can quietly place files on your computer.
+It never writes into `.git`, editor settings such as `.vscode`, `.envrc` or other
+places that make tools run commands, and never replaces a file it did not write
+without `--replace`. Saved files are added to `.gitignore`. Two people changing
+the same file at once is a conflict to settle with `enbu resolve`, like a variable.
+
 To use the secrets without writing them to disk at all, run the command through enbu:
 
 ```bash

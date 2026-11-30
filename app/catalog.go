@@ -48,14 +48,15 @@ func withoutMeta(m map[string]string) map[string]string {
 	return out
 }
 
-// settleMetaConflicts decides conflicts on enbu's own keys the same way on
+// settleMetaConflicts decides conflicts on the environment's own keys (not its
+// files, which a person chooses like variables) the same way on
 // every device, so two people renaming an environment at once never stop its
 // secrets from being read: the smaller name wins, and a deletion only when
 // every side deleted.
 func settleMetaConflicts(r *resourceRead) {
 	kept := r.conflicts[:0]
 	for _, c := range r.conflicts {
-		if !isMetaKey(c.Key) {
+		if !isEnvMetaKey(c.Key) {
 			kept = append(kept, c)
 			continue
 		}

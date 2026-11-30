@@ -114,6 +114,17 @@ export enum Code {
      * a downloaded update failed its signature or checksum and was not installed
      */
     CodeUpdateUnverified = "update_unverified",
+
+    /**
+     * an environment file's path is outside the folder or a place enbu never writes
+     */
+    CodeFilePathInvalid = "file_path_invalid",
+
+    /**
+     * an environment file, or all of them together, exceed what an environment holds
+     */
+    CodeFileTooLarge = "file_too_large",
+    CodeFileMissing = "file_not_found",
 };
 
 export type Params = { [_ in string]?: string };

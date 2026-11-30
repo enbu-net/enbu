@@ -1,0 +1,269 @@
+package app
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/enbu-net/enbu/pkg/config"
+)
+
+// FilesWritten is what a pull did with an environment's files.
+type FilesWritten struct {
+	Written []string `json:"written"` // written, or already holding the environment's content
+	// Pending are paths this device has not written before. A pull writes a
+	// file at a new path only after the person confirmed it, so a member
+	// cannot quietly place files on everyone's computer.
+	Pending []string `json:"pending"`
+	// Blocked are paths where a file enbu did not write is in the way; a pull
+	// with replace overwrites them.
+	Blocked []string `json:"blocked"`
+	Removed []string `json:"removed"` // files an earlier pull wrote that the environment no longer has
+}
+
+// PullOptions decide what a pull may write besides the dotenv file.
+type PullOptions struct {
+	// Replace overwrites the dotenv file even if it holds variables enbu does
+	// not store, and files enbu did not write.
+	Replace bool
+	// Confirm are the new file paths the person agreed to have written.
+	Confirm []string
+	// ConfirmAll agrees to every new file path.
+	ConfirmAll bool
+}
+
+// localFiles returns the files this device wrote for resource, by path.
+func localFiles(local *config.LocalConfig, resource string) map[string]string {
+	if local.Files == nil {
+		local.Files = map[string]map[string]string{}
+	}
+	if local.Files[resource] == nil {
+		local.Files[resource] = map[string]string{}
+	}
+	return local.Files[resource]
+}
+
+// adoptLocalFile records path as written by enbu when the folder already
+// holds exactly data there: the person who adds a file from its place needs
+// no confirmation to pull it back. It is best effort.
+func (a *App) adoptLocalFile(workspace, resource, name string, data []byte) {
+	root, err := os.OpenRoot(a.folder())
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	if !regularFile(root, name) {
+		return
+	}
+	existing, err := root.ReadFile(filepath.FromSlash(name))
+	if err != nil || fileDigest(existing) != fileDigest(data) {
+		return
+	}
+	local, err := a.loadLocalState(workspace)
+	if err != nil {
+		return
+	}
+	localFiles(local, resource)[name] = fileDigest(data)
+	_ = a.saveLocalState(workspace, local)
+}
+
+// folder is the workspace's folder, where a pull writes.
+func (a *App) folder() string {
+	if a.RepositoryDir != "" {
+		return a.RepositoryDir
+	}
+	return "."
+}
+
+// writeFiles writes files into the workspace's folder. Every write stays
+// inside it through os.Root, goes through no symbolic link, and creates a
+// private, non-executable file. A path is written only once this device
+// confirmed it, and a file enbu did not write is never replaced without
+// opts.Replace. Files an earlier pull wrote that are no longer in the
+// environment are removed if nobody changed them since.
+func (a *App) writeFiles(ctx context.Context, workspace, resource string, files map[string][]byte, opts PullOptions) (*FilesWritten, error) {
+	out := &FilesWritten{Written: []string{}, Pending: []string{}, Blocked: []string{}, Removed: []string{}}
+	local, err := a.loadLocalState(workspace)
+	if err != nil {
+		return nil, err
+	}
+	record := localFiles(local, resource)
+	if len(files) == 0 && len(record) == 0 {
+		return out, nil
+	}
+	root, err := os.OpenRoot(a.folder())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	confirmed := map[string]bool{}
+	for _, p := range opts.Confirm {
+		confirmed[p] = true
+	}
+	save := func() error { return a.saveLocalState(workspace, local) }
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if err := ctx.Err(); err != nil {
+			_ = save()
+			return nil, err
+		}
+		data := files[name]
+		prev, known := record[name]
+		if !known {
+			if !opts.ConfirmAll && !confirmed[name] {
+				out.Pending = append(out.Pending, name)
+				continue
+			}
+			record[name] = ""
+		}
+		written, err := writeFile(root, name, data, prev, opts.Replace)
+		if errors.Is(err, errFileInTheWay) {
+			out.Blocked = append(out.Blocked, name)
+			continue
+		}
+		if err != nil {
+			_ = save()
+			return nil, fmt.Errorf("writing %s: %w", name, err)
+		}
+		if written {
+			record[name] = fileDigest(data)
+		}
+		out.Written = append(out.Written, name)
+	}
+	for _, name := range slices.Sorted(maps.Keys(record)) {
+		if _, still := files[name]; still {
+			continue
+		}
+		if removeWritten(root, name, record[name]) {
+			out.Removed = append(out.Removed, name)
+		}
+		delete(record, name)
+	}
+	if err := save(); err != nil {
+		return nil, err
+	}
+	if len(out.Written) > 0 {
+		if err := a.ensureGitignoreFiles(out.Written); err != nil {
+			a.emit(fmt.Sprintf("failed to update .gitignore: %v", err))
+		}
+	}
+	return out, nil
+}
+
+var errFileInTheWay = errors.New("a file enbu did not write is in the way")
+
+// writeFile writes data at name unless it is there already. prev is the
+// digest of what enbu last wrote there: anything else in the way, a folder,
+// a link or a file someone changed, is left alone unless replace is set, and
+// a link or folder is never replaced.
+func writeFile(root *os.Root, name string, data []byte, prev string, replace bool) (bool, error) {
+	native := filepath.FromSlash(name)
+	if err := checkNoLinks(root, name); err != nil {
+		return false, err
+	}
+	info, err := root.Lstat(native)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return false, err
+	case !info.Mode().IsRegular():
+		return false, errFileInTheWay
+	default:
+		existing, err := root.ReadFile(native)
+		if err != nil {
+			return false, err
+		}
+		sum := fileDigest(existing)
+		if sum == fileDigest(data) {
+			if info.Mode().Perm()&0o111 != 0 {
+				_ = root.Chmod(native, 0o600)
+			}
+			return true, nil
+		}
+		if sum != prev && !replace {
+			return false, errFileInTheWay
+		}
+	}
+	if dir := path.Dir(name); dir != "." {
+		if err := root.MkdirAll(filepath.FromSlash(dir), 0o755); err != nil {
+			return false, err
+		}
+		// MkdirAll follows a link another process put there meanwhile only
+		// inside the root; still refuse to write through one.
+		if err := checkNoLinks(root, name); err != nil {
+			return false, err
+		}
+	}
+	var suffix [8]byte
+	_, _ = rand.Read(suffix[:])
+	tmp := filepath.FromSlash(path.Join(path.Dir(name), ".enbu-"+hex.EncodeToString(suffix[:])+".tmp"))
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return false, err
+	}
+	_, werr := f.Write(data)
+	if werr == nil {
+		werr = f.Sync()
+	}
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = root.Rename(tmp, native)
+	}
+	if werr != nil {
+		_ = root.Remove(tmp)
+		return false, werr
+	}
+	return true, nil
+}
+
+// checkNoLinks refuses a path whose folders are symbolic links: os.Root keeps
+// a write inside the folder, and enbu also never writes through a link that
+// points elsewhere inside it, such as into .git.
+func checkNoLinks(root *os.Root, name string) error {
+	segments := strings.Split(name, "/")
+	for i := 1; i < len(segments); i++ {
+		info, err := root.Lstat(filepath.FromSlash(strings.Join(segments[:i], "/")))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return errFileInTheWay
+		}
+	}
+	return nil
+}
+
+func regularFile(root *os.Root, name string) bool {
+	if checkNoLinks(root, name) != nil {
+		return false
+	}
+	info, err := root.Lstat(filepath.FromSlash(name))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// removeWritten removes the file enbu wrote at name if it still holds what
+// enbu wrote (digest want), and reports whether it did.
+func removeWritten(root *os.Root, name, want string) bool {
+	if want == "" || !regularFile(root, name) {
+		return false
+	}
+	native := filepath.FromSlash(name)
+	existing, err := root.ReadFile(native)
+	if err != nil || fileDigest(existing) != want {
+		return false
+	}
+	return root.Remove(native) == nil
+}

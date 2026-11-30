@@ -201,12 +201,15 @@ func (s *Service) DeleteSecret(repoPath string, target app.EnvironmentTarget, ke
 	return s.withRepo(s.onShownRepo(repoPath, func() error { return s.app.DeleteSecretAt(s.context(), target, key) }))
 }
 
-// PullSecrets writes the environment's secrets to its output file. With replace
-// the file's current content is dropped, including a file enbu cannot read
-// (output_unreadable), which a pull otherwise refuses to overwrite.
-func (s *Service) PullSecrets(env string, replace bool) (app.WrittenFile, error) {
+// PullSecrets writes the environment's secrets to its output file and its
+// files into the folder. With replace the file's current content is dropped,
+// including a file enbu cannot read (output_unreadable), which a pull
+// otherwise refuses to overwrite, and files enbu did not write are replaced.
+// confirm are the new file paths (WrittenFile.Files.Pending of an earlier
+// pull) the person agreed to save.
+func (s *Service) PullSecrets(env string, replace bool, confirm []string) (app.WrittenFile, error) {
 	return withRepoResult(s, func() (app.WrittenFile, error) {
-		written, err := s.app.PullSecretsToFileWith(s.context(), env, replace)
+		written, err := s.app.PullToFolder(s.context(), env, app.PullOptions{Replace: replace, Confirm: confirm})
 		if err != nil {
 			return app.WrittenFile{}, err
 		}

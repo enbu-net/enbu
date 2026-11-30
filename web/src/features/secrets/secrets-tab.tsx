@@ -55,12 +55,22 @@ export function SecretsTab({
 
   // A pull refuses to overwrite an output file it cannot read; the person
   // confirms, and the pull runs again replacing the file.
-  async function pull(replace: boolean) {
+  // A file at a path this computer has not saved before waits until the
+  // person agrees to it, so a member cannot quietly place files here.
+  async function pull(replace: boolean, confirm: string[] = []) {
     setPullLoading(true);
     try {
       await transfer("pull", async () => {
-        const result = await backend.PullSecrets(env, replace);
-        setPullNotice(result.kept.length > 0 || result.removed.length > 0 ? result : null);
+        const result = await backend.PullSecrets(env, replace, confirm);
+        const files = result.files;
+        const notable =
+          result.kept.length > 0 ||
+          result.removed.length > 0 ||
+          files.written.length > 0 ||
+          files.pending.length > 0 ||
+          files.blocked.length > 0 ||
+          files.removed.length > 0;
+        setPullNotice(notable ? result : null);
         await refresh();
       });
       setReplaceFile(null);
@@ -139,7 +149,15 @@ export function SecretsTab({
           </Button>
         </HStack>
       </SectionHeader>
-      {pullNotice && <PullNotice result={pullNotice} onDismiss={() => setPullNotice(null)} />}
+      {pullNotice && (
+        <PullNotice
+          result={pullNotice}
+          loading={pullLoading}
+          onSave={(paths) => void pull(false, paths)}
+          onReplace={() => void pull(true, [])}
+          onDismiss={() => setPullNotice(null)}
+        />
+      )}
       {imported && (
         <Notice onDismiss={() => setImported(null)}>
           {m.import_done({
@@ -265,7 +283,22 @@ export function SecretsTab({
   );
 }
 
-function PullNotice({ result, onDismiss }: { result: WrittenFile; onDismiss: () => void }) {
+function PullNotice({
+  result,
+  loading,
+  onSave,
+  onReplace,
+  onDismiss,
+}: {
+  result: WrittenFile;
+  loading: boolean;
+  /** Pulls again, saving the files at these new paths. */
+  onSave: (paths: string[]) => void;
+  /** Pulls again, replacing files enbu did not write. */
+  onReplace: () => void;
+  onDismiss: () => void;
+}) {
+  const files = result.files;
   return (
     <Notice onDismiss={onDismiss}>
       {result.removed.length > 0 && (
@@ -273,6 +306,41 @@ function PullNotice({ result, onDismiss }: { result: WrittenFile; onDismiss: () 
       )}
       {result.kept.length > 0 && (
         <Text fontSize="sm">{m.dashboard_pullKept({ keys: result.kept.join(", ") })}</Text>
+      )}
+      {files.written.length > 0 && (
+        <Text fontSize="sm">
+          {m.dashboard_pullFilesWritten({ paths: files.written.join(", ") })}
+        </Text>
+      )}
+      {files.removed.length > 0 && (
+        <Text fontSize="sm">
+          {m.dashboard_pullFilesRemoved({ paths: files.removed.join(", ") })}
+        </Text>
+      )}
+      {files.pending.length > 0 && (
+        <>
+          <Text fontSize="sm">
+            {m.dashboard_pullFilesPending({ paths: files.pending.join(", ") })}
+          </Text>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={loading}
+            onClick={() => onSave(files.pending)}
+          >
+            {m.dashboard_pullFilesSave()}
+          </Button>
+        </>
+      )}
+      {files.blocked.length > 0 && (
+        <>
+          <Text fontSize="sm">
+            {m.dashboard_pullFilesBlocked({ paths: files.blocked.join(", ") })}
+          </Text>
+          <Button size="sm" variant="outline" loading={loading} onClick={onReplace}>
+            {m.dashboard_pullFilesReplace()}
+          </Button>
+        </>
       )}
     </Notice>
   );

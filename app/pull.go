@@ -21,6 +21,10 @@ type PulledSecrets struct {
 	Environment string
 	Output      string
 	Secrets     map[string]string
+	Files       []EnvironmentFile
+
+	workspace, resource string
+	files               map[string][]byte
 }
 
 func (a *App) PullSecretsData(ctx context.Context, env string) (result *PulledSecrets, err error) {
@@ -62,10 +66,17 @@ func (a *App) pullSecretsData(ctx context.Context, env string, emitDone bool) (*
 		return nil, err
 	}
 	secrets := withoutMeta(read.secrets)
+	files, err := filesOf(read.secrets)
+	if err != nil {
+		return nil, err
+	}
 	if emitDone {
 		a.emitStepProgress("pull", "decrypt", "done")
 	}
-	return &PulledSecrets{Environment: resolved.Name, Output: resolved.Output, Secrets: secrets}, nil
+	return &PulledSecrets{
+		Environment: resolved.Name, Output: resolved.Output, Secrets: secrets, Files: fileInfos(files),
+		workspace: s.workspace, resource: s.resource(resolved.Name), files: files,
+	}, nil
 }
 
 func (a *App) PullSecretsToFile(ctx context.Context, env string) (err error) {
@@ -88,6 +99,8 @@ type WrittenFile struct {
 	// Removed are variables an earlier pull wrote that the environment no
 	// longer has; they are not kept, so a deleted secret leaves the file.
 	Removed []string `json:"removed"`
+	// Files is what the pull did with the environment's files.
+	Files FilesWritten `json:"files"`
 }
 
 // Messages tells the user what the pull kept and removed besides the secrets.
@@ -98,6 +111,18 @@ func (w *WrittenFile) Messages() []string {
 	}
 	if len(w.Removed) > 0 {
 		out = append(out, fmt.Sprintf("Removed %d variable(s) no longer in the environment: %s", len(w.Removed), strings.Join(w.Removed, ", ")))
+	}
+	if len(w.Files.Written) > 0 {
+		out = append(out, fmt.Sprintf("Wrote %d file(s): %s", len(w.Files.Written), strings.Join(w.Files.Written, ", ")))
+	}
+	if len(w.Files.Removed) > 0 {
+		out = append(out, fmt.Sprintf("Removed %d file(s) no longer in the environment: %s", len(w.Files.Removed), strings.Join(w.Files.Removed, ", ")))
+	}
+	if len(w.Files.Blocked) > 0 {
+		out = append(out, fmt.Sprintf("Did not replace %d file(s) enbu did not write: %s (pull --replace overwrites them)", len(w.Files.Blocked), strings.Join(w.Files.Blocked, ", ")))
+	}
+	if len(w.Files.Pending) > 0 {
+		out = append(out, fmt.Sprintf("Not written yet, waiting for your confirmation: %s (pull --yes saves them)", strings.Join(w.Files.Pending, ", ")))
 	}
 	return out
 }
@@ -112,6 +137,18 @@ func (w *WrittenFile) Messages() []string {
 // be read as dotenv is not overwritten without replace.
 func (a *App) PullSecretsToFileWith(ctx context.Context, env string, replace bool) (written *WrittenFile, err error) {
 	defer apperr.NormalizeInto(&err)
+	return a.pullToFolder(ctx, env, PullOptions{Replace: replace})
+}
+
+// PullToFolder is PullSecretsToFileWith that also decides which new file
+// paths of the environment may be written (see FilesWritten.Pending).
+func (a *App) PullToFolder(ctx context.Context, env string, opts PullOptions) (written *WrittenFile, err error) {
+	defer apperr.NormalizeInto(&err)
+	return a.pullToFolder(ctx, env, opts)
+}
+
+func (a *App) pullToFolder(ctx context.Context, env string, opts PullOptions) (*WrittenFile, error) {
+	replace := opts.Replace
 
 	result, err := a.pullSecretsData(ctx, env, false)
 	if err != nil {
@@ -137,9 +174,14 @@ func (a *App) PullSecretsToFileWith(ctx context.Context, env string, replace boo
 		return nil, fmt.Errorf("writing %s: %w", result.Output, err)
 	}
 
+	files, err := a.writeFiles(ctx, result.workspace, result.resource, result.files, opts)
+	if err != nil {
+		return nil, err
+	}
+
 	a.emitStepProgress("pull", "write", "done")
 	a.emit(fmt.Sprintf("Written %s (%d secrets)", result.Output, len(result.Secrets)))
-	return &WrittenFile{Output: result.Output, Count: len(result.Secrets), Kept: kept, Removed: removed}, nil
+	return &WrittenFile{Output: result.Output, Count: len(result.Secrets), Kept: kept, Removed: removed, Files: *files}, nil
 }
 
 // storedKeys returns every key that a retained revision of env held, as far as

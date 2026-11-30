@@ -258,12 +258,15 @@ export function Logout(login: string): $CancellablePromise<void> {
 }
 
 /**
- * PullSecrets writes the environment's secrets to its output file. With replace
- * the file's current content is dropped, including a file enbu cannot read
- * (output_unreadable), which a pull otherwise refuses to overwrite.
+ * PullSecrets writes the environment's secrets to its output file and its
+ * files into the folder. With replace the file's current content is dropped,
+ * including a file enbu cannot read (output_unreadable), which a pull
+ * otherwise refuses to overwrite, and files enbu did not write are replaced.
+ * confirm are the new file paths (WrittenFile.Files.Pending of an earlier
+ * pull) the person agreed to save.
  */
-export function PullSecrets(env: string, replace: boolean): $CancellablePromise<app$0.WrittenFile> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullSecrets", env, replace).then(($result: any) => {
+export function PullSecrets(env: string, replace: boolean, confirm: string[]): $CancellablePromise<app$0.WrittenFile> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullSecrets", env, replace, confirm).then(($result: any) => {
         return $$createType22($result);
     });
 }

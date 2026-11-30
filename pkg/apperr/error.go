@@ -51,6 +51,9 @@ const (
 	CodeAuthBackendConflict Code = "auth_backend_conflict"
 	CodeKeyringLocked       Code = "keyring_locked"    // the OS keyring exists but is locked; the person must unlock it
 	CodeUpdateUnverified    Code = "update_unverified" // a downloaded update failed its signature or checksum and was not installed
+	CodeFilePathInvalid     Code = "file_path_invalid" // an environment file's path is outside the folder or a place enbu never writes
+	CodeFileTooLarge        Code = "file_too_large"    // an environment file, or all of them together, exceed what an environment holds
+	CodeFileMissing         Code = "file_not_found"
 )
 
 type Params map[string]string
@@ -183,7 +186,7 @@ func ExitCode(err error) int {
 		return exit.Code
 	}
 	switch CodeOf(err) {
-	case CodeInvalidArgument, CodeSecretNameInvalid, CodeOutputUnreadable:
+	case CodeInvalidArgument, CodeSecretNameInvalid, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge:
 		return 2
 	case CodeNotAuthenticated, CodeAccessDenied:
 		return 3

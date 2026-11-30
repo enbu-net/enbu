@@ -481,7 +481,13 @@ describe("Dashboard", () => {
     mocked.PullSecrets.mockReset();
     mocked.PullSecrets.mockRejectedValueOnce(
       new AppError({ code: "output_unreadable", params: { file: ".env" } }),
-    ).mockResolvedValueOnce({ output: ".env", count: 1, kept: ["LOCAL"], removed: [] });
+    ).mockResolvedValueOnce({
+      output: ".env",
+      count: 1,
+      kept: ["LOCAL"],
+      removed: [],
+      files: { written: [], pending: [], blocked: [], removed: [] },
+    });
     await renderDashboard();
     vi.useFakeTimers();
 
@@ -489,16 +495,48 @@ describe("Dashboard", () => {
       queryButton("Pull")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false);
+    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, []);
     expect(openDialog()?.textContent).toContain("Overwrite .env?");
 
     await act(async () => {
       queryButton("Overwrite: Overwrite .env?")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", true);
+    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", true, []);
     expect(openDialog()).toBeNull();
     expect(container.textContent).toContain("Kept local variables enbu does not store: LOCAL");
+  });
+
+  it("saves files at new paths only after the user agrees", async () => {
+    mocked.PullSecrets.mockReset();
+    mocked.PullSecrets.mockResolvedValueOnce({
+      output: ".env",
+      count: 1,
+      kept: [],
+      removed: [],
+      files: { written: [], pending: ["certs/server.pem"], blocked: [], removed: [] },
+    }).mockResolvedValueOnce({
+      output: ".env",
+      count: 1,
+      kept: [],
+      removed: [],
+      files: { written: ["certs/server.pem"], pending: [], blocked: [], removed: [] },
+    });
+    await renderDashboard();
+    vi.useFakeTimers();
+    await act(async () => {
+      queryButton("Pull")?.click();
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, []);
+    expect(container.textContent).toContain("has not saved before: certs/server.pem");
+
+    await act(async () => {
+      queryButton("Save these files")?.click();
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, ["certs/server.pem"]);
+    expect(container.textContent).toContain("Saved files: certs/server.pem");
   });
 
   it("lets the user choose an environment before offering secret actions", async () => {
@@ -536,7 +574,13 @@ describe("Dashboard", () => {
     const row = container.querySelector('input[aria-label="Value: KEY"]');
     expect(row).not.toBeNull();
 
-    mocked.PullSecrets.mockResolvedValueOnce({ output: ".env", count: 1, kept: [], removed: [] });
+    mocked.PullSecrets.mockResolvedValueOnce({
+      output: ".env",
+      count: 1,
+      kept: [],
+      removed: [],
+      files: { written: [], pending: [], blocked: [], removed: [] },
+    });
     mocked.GetWorkspace.mockClear();
     mocked.GetWorkspace.mockImplementationOnce(() => new Promise(() => {}));
     await act(async () => queryButton("Pull")?.click());
@@ -564,7 +608,13 @@ describe("Dashboard", () => {
       await new Promise<void>((resolve) => {
         finishPull = resolve;
       });
-      return { output: ".env", count: 1, kept: [], removed: [] };
+      return {
+        output: ".env",
+        count: 1,
+        kept: [],
+        removed: [],
+        files: { written: [], pending: [], blocked: [], removed: [] },
+      };
     });
     await renderDashboard();
     await act(async () => queryButton("Pull")?.click());

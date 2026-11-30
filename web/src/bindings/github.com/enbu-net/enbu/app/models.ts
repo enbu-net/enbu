@@ -217,6 +217,76 @@ export class EnvironmentTarget {
     }
 }
 
+/**
+ * FilesWritten is what a pull did with an environment's files.
+ */
+export class FilesWritten {
+    /**
+     * written, or already holding the environment's content
+     */
+    "written": string[];
+
+    /**
+     * Pending are paths this device has not written before. A pull writes a
+     * file at a new path only after the person confirmed it, so a member
+     * cannot quietly place files on everyone's computer.
+     */
+    "pending": string[];
+
+    /**
+     * Blocked are paths where a file enbu did not write is in the way; a pull
+     * with replace overwrites them.
+     */
+    "blocked": string[];
+
+    /**
+     * files an earlier pull wrote that the environment no longer has
+     */
+    "removed": string[];
+
+    /** Creates a new FilesWritten instance. */
+    constructor($$source: Partial<FilesWritten> = {}) {
+        if (!("written" in $$source)) {
+            this["written"] = [];
+        }
+        if (!("pending" in $$source)) {
+            this["pending"] = [];
+        }
+        if (!("blocked" in $$source)) {
+            this["blocked"] = [];
+        }
+        if (!("removed" in $$source)) {
+            this["removed"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FilesWritten instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FilesWritten {
+        const $$createField0_0 = $$createType0;
+        const $$createField1_0 = $$createType0;
+        const $$createField2_0 = $$createType0;
+        const $$createField3_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("written" in $$parsedSource) {
+            $$parsedSource["written"] = $$createField0_0($$parsedSource["written"]);
+        }
+        if ("pending" in $$parsedSource) {
+            $$parsedSource["pending"] = $$createField1_0($$parsedSource["pending"]);
+        }
+        if ("blocked" in $$parsedSource) {
+            $$parsedSource["blocked"] = $$createField2_0($$parsedSource["blocked"]);
+        }
+        if ("removed" in $$parsedSource) {
+            $$parsedSource["removed"] = $$createField3_0($$parsedSource["removed"]);
+        }
+        return new FilesWritten($$parsedSource as Partial<FilesWritten>);
+    }
+}
+
 export class HistoryEntry {
     "index": number;
     "timestamp": string;
@@ -656,6 +726,11 @@ export class WrittenFile {
      */
     "removed": string[];
 
+    /**
+     * Files is what the pull did with the environment's files.
+     */
+    "files": FilesWritten;
+
     /** Creates a new WrittenFile instance. */
     constructor($$source: Partial<WrittenFile> = {}) {
         if (!("output" in $$source)) {
@@ -670,6 +745,9 @@ export class WrittenFile {
         if (!("removed" in $$source)) {
             this["removed"] = [];
         }
+        if (!("files" in $$source)) {
+            this["files"] = (new FilesWritten());
+        }
 
         Object.assign(this, $$source);
     }
@@ -680,12 +758,16 @@ export class WrittenFile {
     static createFrom($$source: any = {}): WrittenFile {
         const $$createField2_0 = $$createType0;
         const $$createField3_0 = $$createType0;
+        const $$createField4_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("kept" in $$parsedSource) {
             $$parsedSource["kept"] = $$createField2_0($$parsedSource["kept"]);
         }
         if ("removed" in $$parsedSource) {
             $$parsedSource["removed"] = $$createField3_0($$parsedSource["removed"]);
+        }
+        if ("files" in $$parsedSource) {
+            $$parsedSource["files"] = $$createField4_0($$parsedSource["files"]);
         }
         return new WrittenFile($$parsedSource as Partial<WrittenFile>);
     }
@@ -698,3 +780,4 @@ const $$createType2 = $Create.Array($$createType1);
 const $$createType3 = Diff.createFrom;
 const $$createType4 = ConflictCandidate.createFrom;
 const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = FilesWritten.createFrom;

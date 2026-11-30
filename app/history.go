@@ -61,16 +61,18 @@ func (h *historyView) Close() {
 	}
 }
 
-// at returns the secrets of a listed entry, counting from 1.
-func (h *historyView) at(ctx context.Context, idx int) (map[string]string, error) {
+// contentAt is content for a listed entry, counting from 1.
+func (h *historyView) contentAt(ctx context.Context, idx int) (map[string]string, error) {
 	if idx < 1 || idx > len(h.entries) {
 		return nil, invalidHistoryIndexError(idx, len(h.entries))
 	}
 	d := digest.NewDigestFromEncoded(digest.SHA256, h.entries[idx-1].Tag)
-	return h.secrets(ctx, d)
+	return h.content(ctx, d)
 }
 
-func (h *historyView) secrets(ctx context.Context, d digest.Digest) (map[string]string, error) {
+// content returns what restoring revision d brings back: its variables and
+// files, without the environment's own name.
+func (h *historyView) content(ctx context.Context, d digest.Digest) (map[string]string, error) {
 	if m, ok := h.plain[d]; ok {
 		return m, nil
 	}
@@ -78,8 +80,7 @@ func (h *historyView) secrets(ctx context.Context, d digest.Digest) (map[string]
 	if err != nil {
 		return nil, err
 	}
-	// History shows variables; a rename is not a change to them.
-	m = withoutMeta(m)
+	m = withoutEnvMeta(m)
 	h.plain[d] = m
 	return m, nil
 }
@@ -127,7 +128,7 @@ func (h *historyView) load(ctx context.Context, resource string) error {
 		if unreadable[d] {
 			return false, nil
 		}
-		_, err := h.secrets(ctx, d)
+		_, err := h.content(ctx, d)
 		var noMatch *agecrypto.NoIdentityMatchError
 		if errors.As(err, &noMatch) {
 			unreadable[d] = true
@@ -184,7 +185,7 @@ func (h *historyView) load(ctx context.Context, resource string) error {
 // of its parents, as a re-encryption does.
 func (h *historyView) flags(ctx context.Context, d digest.Digest, readable func(digest.Digest) (bool, error)) (historyFlags, error) {
 	f := historyFlags{Readable: true}
-	mine, err := h.secrets(ctx, d)
+	mine, err := h.content(ctx, d)
 	if err != nil {
 		return f, err
 	}
@@ -199,7 +200,7 @@ func (h *historyView) flags(ctx context.Context, d digest.Digest, readable func(
 		if !ok {
 			continue
 		}
-		parent, err := h.secrets(ctx, p)
+		parent, err := h.content(ctx, p)
 		if err != nil {
 			return f, err
 		}
@@ -282,15 +283,15 @@ func (a *App) DiffHistory(ctx context.Context, env string, fromIdx, toIdx int) (
 			return nil, invalidHistoryIndexError(idx, len(h.entries))
 		}
 	}
-	from, err := h.at(ctx, fromIdx)
+	from, err := h.contentAt(ctx, fromIdx)
 	if err != nil {
 		return nil, err
 	}
-	to, err := h.at(ctx, toIdx)
+	to, err := h.contentAt(ctx, toIdx)
 	if err != nil {
 		return nil, err
 	}
-	return diffSecrets(from, to), nil
+	return diffSecrets(displayKeys(from), displayKeys(to)), nil
 }
 
 // RestoreHistory publishes the content of a retained revision as a new revision.
@@ -301,7 +302,7 @@ func (a *App) RestoreHistory(ctx context.Context, env string, idx int) (err erro
 		return err
 	}
 	defer h.Close()
-	snapshot, err := h.at(ctx, idx)
+	snapshot, err := h.contentAt(ctx, idx)
 	if err != nil {
 		return err
 	}
@@ -330,7 +331,7 @@ func (a *App) RestoreHistoryRevision(ctx context.Context, target EnvironmentTarg
 	defer h.Close()
 	for _, entry := range h.entries {
 		if entry.Tag == tag {
-			snapshot, err := h.secrets(ctx, d)
+			snapshot, err := h.content(ctx, d)
 			if err != nil {
 				return err
 			}
@@ -348,7 +349,7 @@ func (a *App) restoreHistory(ctx context.Context, h *historyView, snapshot map[s
 	return a.changeResource(ctx, s, reopen, h.resource, "restore", nil, nil, nil, func(current map[string]string) error {
 		// The environment keeps its current name: restoring a revision from
 		// before a rename must not undo the rename.
-		maps.DeleteFunc(current, func(k, _ string) bool { return !isMetaKey(k) })
+		maps.DeleteFunc(current, func(k, _ string) bool { return !isEnvMetaKey(k) })
 		for k, v := range snapshot {
 			current[k] = v
 		}

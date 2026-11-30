@@ -42,5 +42,8 @@ var definitions = map[Code]definition{
 	CodeAuthBackendConflict:    {message: "ENBU_AUTH_BACKEND conflicts with saved GitHub credentials. Run 'enbu doctor' to inspect the store or 'enbu auth migrate' to move keyring accounts to the TPM.", params: []string{}},
 	CodeKeyringLocked:          {message: "The OS keyring is locked. Unlock it (for example by logging in to the desktop) and try again.", params: []string{}},
 	CodeUpdateUnverified:       {message: "The downloaded update failed signature verification and was not installed.", params: []string{}},
+	CodeFilePathInvalid:        {message: "enbu cannot keep a file at {path}. Use a relative path inside this folder with ordinary names, outside .git, editor settings and enbu's own files.", params: []string{"path"}},
+	CodeFileTooLarge:           {message: "{path} is too large: an environment holds files of up to {limit} each, and {total} in all.", params: []string{"path", "limit", "total"}},
+	CodeFileMissing:            {message: "File \"{path}\" is not in this environment.", params: []string{"path"}},
 	CodeOutputUnreadable:       {message: "{file} is not a dotenv file enbu can read. Pull again and overwrite it to replace its content.", params: []string{"file"}},
 }

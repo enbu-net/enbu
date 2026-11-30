@@ -8,6 +8,7 @@ export {
     EnvInfo,
     EnvironmentDeletion,
     EnvironmentTarget,
+    FilesWritten,
     HistoryEntry,
     ImportResult,
     InitResult,

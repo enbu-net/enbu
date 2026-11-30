@@ -570,6 +570,45 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := a.DeleteSecretAt(ctx, target, "SHOWN"); e != nil {
 			return e
 		}
+		// Files: refused paths and a stale screen write nothing; a new path
+		// waits for the person, then a pull saves it and a deletion removes it.
+		if e := requireCode(a.AddFile(ctx, "default", ".git/hooks/pre-commit", []byte("x")), apperr.CodeFilePathInvalid); e != nil {
+			return e
+		}
+		if e := requireCode(a.AddFileAt(ctx, stale, "stale.txt", []byte("x")), apperr.CodeConflict); e != nil {
+			return e
+		}
+		if e := a.AddFileAt(ctx, target, "conf/app.json", []byte("{}")); e != nil {
+			return e
+		}
+		if e := a.AddFile(ctx, "default", "cert.pem", []byte("cert")); e != nil {
+			return e
+		}
+		if files, e := a.ListFiles(ctx, "default"); e != nil || len(files) != 2 {
+			return fmt.Errorf("files = %v, %v", files, e)
+		}
+		pulled, e := a.PullToFolder(ctx, "default", app.PullOptions{})
+		if e != nil {
+			return e
+		}
+		if len(pulled.Files.Pending) != 2 || len(pulled.Files.Written) != 0 {
+			return fmt.Errorf("new paths written without confirmation: %+v", pulled.Files)
+		}
+		if pulled, e = a.PullToFolder(ctx, "default", app.PullOptions{Confirm: pulled.Files.Pending}); e != nil || len(pulled.Files.Written) != 2 {
+			return fmt.Errorf("confirmed pull = %+v, %v", pulled, e)
+		}
+		if e := a.DeleteFileAt(ctx, target, "conf/app.json"); e != nil {
+			return e
+		}
+		if e := a.DeleteFile(ctx, "default", "cert.pem"); e != nil {
+			return e
+		}
+		if e := requireCode(a.DeleteFile(ctx, "default", "cert.pem"), apperr.CodeFileMissing); e != nil {
+			return e
+		}
+		if pulled, e = a.PullToFolder(ctx, "default", app.PullOptions{}); e != nil || len(pulled.Files.Removed) != 2 {
+			return fmt.Errorf("removal pull = %+v, %v", pulled, e)
+		}
 		return w.Check(ctx, "default")
 	case "local-corruption":
 		// Personal state corruption must not silently select the team default.
