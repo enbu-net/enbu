@@ -130,16 +130,16 @@ func TestLinearModel(t *testing.T) {
 	}
 }
 
-// Device 0 compacts while the other device's sessions run. Seeds 1003 and
-// 1013 have a write land below a floor while the compaction deletes what it
-// was built on; seed 1053 has the compaction list a write built on what it
+// Device 0 compacts while the other device's sessions run. Seeds 1158 and
+// 1196 have a write land below a floor while the compaction deletes what it
+// was built on; seed 1013 has the compaction list a write built on what it
 // removes. No schedule has a stale listing, so no write may escape the
 // compaction: the conflicts an escaped write leaves would hide the bugs these
 // seeds found. A change to the compactor's storage calls moves the schedules,
 // so check that the mutants these seeds kill still die.
 func TestLinearizableCompactionRace(t *testing.T) {
 	t.Parallel()
-	for _, seed := range []uint64{1003, 1013, 1053} {
+	for _, seed := range []uint64{1013, 1158, 1196} {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			c := GenerateLinearizable(seed, 2, 4)
 			c.Settled = true
