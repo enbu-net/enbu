@@ -12,6 +12,7 @@ type Plan struct {
 	Clock           string
 	Compound        *CompoundCase
 	Swarm           string
+	Files           *FileSwarmCase
 	MergeCase       *MergeCase
 	AdminRace       string
 	Team            *TeamCase
@@ -94,6 +95,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	}
 	if plan.Swarm != "" {
 		if err := w.Swarm(ctx, plan.Swarm); err != nil {
+			return err
+		}
+	}
+	if plan.Files != nil {
+		if err := w.FileSwarm(ctx, *plan.Files); err != nil {
 			return err
 		}
 	}

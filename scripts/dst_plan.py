@@ -92,7 +92,7 @@ DOMAINS = {
         "linearizability",
     },
     "clock": {"clock", "compound", "compaction_race", "history_race"},
-    "files": {"workload", "state_matrix", "output_boundary"},
+    "files": {"workload", "state_matrix", "output_boundary", "file_swarm"},
     "identity": {"identity", "team_matrix", "compound", "workload"},
 }
 
