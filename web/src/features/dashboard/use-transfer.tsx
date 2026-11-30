@@ -2,7 +2,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { TransferModal } from "../../components/transfer-modal";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 
-export type TransferOperation = "add" | "pull" | "sync" | "delete";
+export type TransferOperation = "add" | "push" | "pull" | "sync" | "delete";
 
 export type RunTransfer = (op: TransferOperation, task: () => Promise<void>) => Promise<void>;
 

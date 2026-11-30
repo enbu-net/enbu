@@ -2,17 +2,16 @@ import { useId, useRef, useState } from "react";
 import { Download, Plus } from "lucide-react";
 import { Box, HStack, styled } from "styled-system/jsx";
 import { Button, Input, Spinner, Text } from "../../components/ui";
-import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { ConflictPanel } from "../../components/conflict-panel";
 import { Notice } from "../../components/notice";
 import { SectionHeader } from "../../components/layout";
 import { displayError, toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { EnvironmentTarget, ImportResult, RepoInfo, WrittenFile } from "../../lib/types";
+import type { EnvironmentTarget, RepoInfo, WrittenFile } from "../../lib/types";
 import type { RunTransfer } from "../dashboard/use-transfer";
 import type { Workspace } from "../dashboard/use-workspace";
 import { EnvironmentNameModal, EnvironmentSelector } from "./environment-selector";
-import { ImportButton } from "./import-button";
+import { FilesPanel } from "./files-panel";
 import { SecretRow } from "./secret-row";
 import { m } from "../../paraglide/messages";
 
@@ -43,8 +42,9 @@ export function SecretsTab({
   const pullNotice = pulled?.key === noticeKey ? pulled.result : null;
   const setPullNotice = (result: WrittenFile | null) =>
     setPulled(result ? { key: noticeKey, result } : null);
-  const [imported, setImported] = useState<ImportResult | null>(null);
-  const [replaceFile, setReplaceFile] = useState<string | null>(null);
+  // Changes when a pull may have changed the folder, so the file list is
+  // compared again.
+  const [pulls, setPulls] = useState(0);
   const [resolveLoading, setResolveLoading] = useState(false);
   const addEnvironmentTriggerRef = useRef<HTMLButtonElement>(null);
   const [environmentModalOpen, setEnvironmentModalOpen] = useState(false);
@@ -59,10 +59,9 @@ export function SecretsTab({
     setError(display);
   }
 
-  // A pull refuses to overwrite an output file it cannot read; the person
-  // confirms, and the pull runs again replacing the file.
   // A file at a path this computer has not saved before waits until the
-  // person agrees to it, so a member cannot quietly place files here.
+  // person agrees to it, so a member cannot quietly place files here, and a
+  // file changed here is replaced only when the person asks.
   async function pull(replace: boolean, confirm: string[] = [], replaceFiles: string[] = []) {
     setPullLoading(true);
     try {
@@ -70,8 +69,6 @@ export function SecretsTab({
         const result = await backend.PullSecrets(env, replace, confirm, replaceFiles);
         const files = result.files;
         const notable =
-          result.kept.length > 0 ||
-          result.removed.length > 0 ||
           files.written.length > 0 ||
           files.pending.length > 0 ||
           files.blocked.length > 0 ||
@@ -79,17 +76,11 @@ export function SecretsTab({
         setPullNotice(notable ? result : null);
         await refresh();
       });
-      setReplaceFile(null);
     } catch (err) {
-      const display = toDisplayError(err);
-      if (display.code === "output_unreadable" && !replace) {
-        setReplaceFile(display.params.file ?? "");
-      } else {
-        setReplaceFile(null);
-        setError(display);
-      }
+      setError(toDisplayError(err));
     } finally {
       setPullLoading(false);
+      setPulls((n) => n + 1);
     }
   }
 
@@ -133,15 +124,6 @@ export function SecretsTab({
         }
       >
         <HStack gap="2">
-          <ImportButton
-            repoPath={repoPath}
-            target={target}
-            onError={setError}
-            onImported={async (result) => {
-              setImported(result);
-              await refresh();
-            }}
-          />
           <Button
             size="sm"
             variant="outline"
@@ -164,26 +146,6 @@ export function SecretsTab({
           onDismiss={() => setPullNotice(null)}
         />
       )}
-      {imported && (
-        <Notice onDismiss={() => setImported(null)}>
-          {m.import_done({
-            environment: imported.environment,
-            added: imported.added.length,
-            updated: imported.updated.length,
-            unchanged: imported.unchanged.length,
-          })}
-        </Notice>
-      )}
-      <ConfirmDeleteDialog
-        open={replaceFile !== null}
-        title={m.dashboard_pullReplaceTitle({ file: replaceFile ?? "" })}
-        description={m.dashboard_pullReplaceDescription()}
-        cancelLabel={m.config_cancel()}
-        confirmLabel={m.dashboard_pullReplace()}
-        loading={pullLoading}
-        onClose={() => setReplaceFile(null)}
-        onConfirm={() => pull(true)}
-      />
       {/* Only the first load shows the spinner: a refresh keeps the rows, and
           with them the focused input, mounted. */}
       {workspace.loading && !secrets ? (
@@ -272,6 +234,17 @@ export function SecretsTab({
           }}
         />
       )}
+      {env && (
+        <FilesPanel
+          key={JSON.stringify([repoPath, target.workspace_id, env, incarnation])}
+          repoPath={repoPath}
+          target={target}
+          reloadKey={`${pulls}\n${secrets?.secrets.map((secret) => `${secret.key}=${secret.value}`).join("\n") ?? ""}`}
+          transfer={transfer}
+          onChanged={refresh}
+          onError={setError}
+        />
+      )}
       <EnvironmentNameModal
         open={environmentModalOpen}
         value={newEnv}
@@ -307,12 +280,6 @@ function PullNotice({
   const files = result.files;
   return (
     <Notice onDismiss={onDismiss}>
-      {result.removed.length > 0 && (
-        <Text fontSize="sm">{m.dashboard_pullRemoved({ keys: result.removed.join(", ") })}</Text>
-      )}
-      {result.kept.length > 0 && (
-        <Text fontSize="sm">{m.dashboard_pullKept({ keys: result.kept.join(", ") })}</Text>
-      )}
       {files.written.length > 0 && (
         <Text fontSize="sm">
           {m.dashboard_pullFilesWritten({ paths: files.written.join(", ") })}

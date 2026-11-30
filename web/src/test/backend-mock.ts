@@ -47,12 +47,14 @@ export function createBackendMock() {
     SyncSecrets: vi.fn(async () => {}),
     ListConflicts: vi.fn(),
     ResolveConflicts: vi.fn(async () => {}),
-    ImportSecrets: vi.fn(async () => ({
-      environment: "default",
-      added: [],
-      updated: [],
-      unchanged: [],
+    FileStatus: vi.fn(async (env: string = "default") => ({
+      environment: env,
+      output: ".env",
+      files: [],
     })),
+    AddFile: vi.fn(async () => {}),
+    PushFiles: vi.fn(async () => ({ pushed: [], merged: [], unmerged: [] })),
+    RemoveFiles: vi.fn(async () => {}),
     ListHistory: vi.fn(async () => []),
     DiffHistory: vi.fn(async () => ({ added: [], removed: [], modified: [] })),
     ReviewRemovedRevision: vi.fn(async () => ({

@@ -41,15 +41,15 @@ describe("in a VS Code webview", () => {
   it("calls the desktop service methods by name with the desktop app's arguments", async () => {
     posted.length = 0;
     const target = { workspace_id: "workspace-a", environment: "default", incarnation: "" };
-    const call = backend.ImportSecrets("/repo", target, "A=1\n", true);
+    const call = backend.PushFiles("/repo", target, [".env"], true);
     await Promise.resolve();
     expect(posted.at(-1)).toMatchObject({
       type: "call",
-      method: "ImportSecrets",
-      params: ["/repo", target, "A=1\n", true],
+      method: "PushFiles",
+      params: ["/repo", target, [".env"], true],
     });
-    reply({ type: "result", result: { environment: "default" } });
-    await expect(call).resolves.toMatchObject({ environment: "default", added: [] });
+    reply({ type: "result", result: { pushed: [".env"] } });
+    await expect(call).resolves.toMatchObject({ pushed: [".env"], merged: [] });
   });
 
   it("builds results like the generated bindings, so Go's null lists become empty", async () => {

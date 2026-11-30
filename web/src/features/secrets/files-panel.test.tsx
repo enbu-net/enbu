@@ -1,0 +1,92 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+import { act } from "react-dom/test-utils";
+import { backend } from "../../lib/backend";
+import { container, openDialog, queryButton, root, setupDom } from "../../test/dom";
+import { changedFiles, FilesPanel, toBase64 } from "./files-panel";
+
+vi.mock("../../lib/backend", async () => ({
+  backend: (await import("../../test/backend-mock")).createBackendMock(),
+}));
+
+setupDom();
+
+const mocked = vi.mocked(backend);
+const target = { workspace_id: "w", environment: "default", incarnation: "i" };
+
+async function renderPanel(onError = vi.fn()) {
+  await act(async () => {
+    root.render(
+      <FilesPanel
+        repoPath="/repo"
+        target={target}
+        reloadKey="0"
+        transfer={async (_op, task) => task()}
+        onChanged={async () => {}}
+        onError={onError}
+      />,
+    );
+  });
+  return onError;
+}
+
+describe("files panel", () => {
+  it("encodes bytes as standard base64, in chunks", () => {
+    expect(toBase64(new Uint8Array([0, 255, 1]))).toBe("AP8B");
+    expect(toBase64(new Uint8Array(0x10001)).length).toBe(Math.ceil(0x10001 / 3) * 4);
+  });
+
+  it("sends only the files changed here", () => {
+    expect(
+      changedFiles({
+        environment: "default",
+        output: ".env",
+        files: [
+          { path: "a", state: "changed" },
+          { path: "b", state: "outdated" },
+          { path: "c", state: "diverged" },
+        ],
+      }),
+    ).toEqual(["a", "c"]);
+    expect(changedFiles(null)).toEqual([]);
+  });
+
+  it("adds a chosen file where the person says the team saves it", async () => {
+    await renderPanel();
+    expect(container.textContent).toContain("No files yet.");
+    const input = container.querySelector<HTMLInputElement>('[data-testid="add-file-input"]');
+    const file = new File([new Uint8Array([104, 105])], "server.pem");
+    Object.defineProperty(input, "files", { value: [file] });
+    await act(async () => {
+      input?.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const path = openDialog()?.querySelector<HTMLInputElement>("input");
+    expect(path?.value).toBe("server.pem");
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(path, "certs/server.pem");
+      path?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      const dialog = openDialog();
+      if (dialog) queryButton("Add", dialog)?.click();
+    });
+    expect(mocked.AddFile).toHaveBeenCalledWith("/repo", target, "certs/server.pem", "aGk=");
+  });
+
+  it("stops sharing a file after confirmation", async () => {
+    mocked.FileStatus.mockResolvedValue({
+      environment: "default",
+      output: ".env",
+      files: [{ path: ".env", state: "synced" }],
+    });
+    await renderPanel();
+    await act(async () => queryButton("Stop sharing .env")?.click());
+    expect(openDialog()?.textContent).toContain("The copy in this folder stays");
+    await act(async () => {
+      const dialog = openDialog();
+      if (dialog) queryButton("Stop sharing", dialog)?.click();
+    });
+    expect(mocked.RemoveFiles).toHaveBeenCalledWith("/repo", target, [".env"]);
+  });
+});

@@ -477,34 +477,47 @@ describe("Dashboard", () => {
     expect(container.querySelector('input[aria-label="Value: KEY"]')).not.toBeNull();
   });
 
-  it("asks before overwriting an output file it cannot read, then reports what it kept", async () => {
-    mocked.PullSecrets.mockReset();
-    mocked.PullSecrets.mockRejectedValueOnce(
-      new AppError({ code: "output_unreadable", params: { file: ".env" } }),
-    ).mockResolvedValueOnce({
+  it("lists the files and sends the changed ones, keeping mine on a conflict", async () => {
+    mocked.FileStatus.mockResolvedValue({
+      environment: "default",
       output: ".env",
-      count: 1,
-      kept: ["LOCAL"],
-      removed: [],
-      files: { written: [], pending: [], blocked: [], removed: [] },
+      files: [
+        { path: ".env", state: "synced" },
+        { path: "certs/server.pem", state: "changed" },
+      ],
     });
+    mocked.PushFiles.mockReset();
+    mocked.PushFiles.mockRejectedValueOnce(
+      new AppError({ code: "file_conflict", params: { paths: "certs/server.pem" } }),
+    ).mockResolvedValueOnce({ pushed: ["certs/server.pem"], merged: [], unmerged: [] });
     await renderDashboard();
+    await settle();
+    expect(container.querySelector('[data-testid="file-list"]')?.textContent).toContain(
+      "Changed here: send it",
+    );
     vi.useFakeTimers();
-
     await act(async () => {
-      queryButton("Pull")?.click();
-      await vi.advanceTimersByTimeAsync(3000);
+      queryButton("Send changes (1)")?.click();
+      await vi.advanceTimersByTimeAsync(5000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, [], []);
-    expect(openDialog()?.textContent).toContain("Overwrite .env?");
-
+    expect(mocked.PushFiles).toHaveBeenLastCalledWith(
+      "/a",
+      expect.objectContaining({ environment: "default" }),
+      ["certs/server.pem"],
+      false,
+    );
+    expect(container.textContent).toContain("Nothing was sent");
     await act(async () => {
-      queryButton("Overwrite: Overwrite .env?")?.click();
-      await vi.advanceTimersByTimeAsync(3000);
+      queryButton("Keep my version")?.click();
+      await vi.advanceTimersByTimeAsync(5000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", true, [], []);
-    expect(openDialog()).toBeNull();
-    expect(container.textContent).toContain("Kept local variables enbu does not store: LOCAL");
+    expect(mocked.PushFiles).toHaveBeenLastCalledWith(
+      "/a",
+      expect.objectContaining({ environment: "default" }),
+      ["certs/server.pem"],
+      true,
+    );
+    expect(container.textContent).toContain("Sent: certs/server.pem");
   });
 
   it("saves files at new paths only after the user agrees", async () => {
@@ -512,14 +525,10 @@ describe("Dashboard", () => {
     mocked.PullSecrets.mockResolvedValueOnce({
       output: ".env",
       count: 1,
-      kept: [],
-      removed: [],
       files: { written: [], pending: ["certs/server.pem"], blocked: [], removed: [] },
     }).mockResolvedValueOnce({
       output: ".env",
       count: 1,
-      kept: [],
-      removed: [],
       files: { written: ["certs/server.pem"], pending: [], blocked: [], removed: [] },
     });
     await renderDashboard();
@@ -577,8 +586,6 @@ describe("Dashboard", () => {
     mocked.PullSecrets.mockResolvedValueOnce({
       output: ".env",
       count: 1,
-      kept: [],
-      removed: [],
       files: { written: [], pending: [], blocked: [], removed: [] },
     });
     mocked.GetWorkspace.mockClear();
@@ -611,8 +618,6 @@ describe("Dashboard", () => {
       return {
         output: ".env",
         count: 1,
-        kept: [],
-        removed: [],
         files: { written: [], pending: [], blocked: [], removed: [] },
       };
     });

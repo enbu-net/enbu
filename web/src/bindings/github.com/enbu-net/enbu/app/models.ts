@@ -218,6 +218,74 @@ export class EnvironmentTarget {
 }
 
 /**
+ * FileState is how one file here compares with the environment.
+ */
+export class FileState {
+    "path": string;
+    "state": string;
+
+    /** Creates a new FileState instance. */
+    constructor($$source: Partial<FileState> = {}) {
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FileState instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FileState {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FileState($$parsedSource as Partial<FileState>);
+    }
+}
+
+/**
+ * FilesStatus is how the files here compare with an environment.
+ */
+export class FilesStatus {
+    "environment": string;
+
+    /**
+     * the environment's .env file
+     */
+    "output": string;
+    "files": FileState[];
+
+    /** Creates a new FilesStatus instance. */
+    constructor($$source: Partial<FilesStatus> = {}) {
+        if (!("environment" in $$source)) {
+            this["environment"] = "";
+        }
+        if (!("output" in $$source)) {
+            this["output"] = "";
+        }
+        if (!("files" in $$source)) {
+            this["files"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FilesStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FilesStatus {
+        const $$createField2_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("files" in $$parsedSource) {
+            $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
+        }
+        return new FilesStatus($$parsedSource as Partial<FilesStatus>);
+    }
+}
+
+/**
  * FilesWritten is what a pull did with an environment's files.
  */
 export class FilesWritten {
@@ -313,54 +381,6 @@ export class HistoryEntry {
     static createFrom($$source: any = {}): HistoryEntry {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new HistoryEntry($$parsedSource as Partial<HistoryEntry>);
-    }
-}
-
-/**
- * ImportResult names what one import did to an environment.
- */
-export class ImportResult {
-    "environment": string;
-    "added": string[];
-    "updated": string[];
-    "unchanged": string[];
-
-    /** Creates a new ImportResult instance. */
-    constructor($$source: Partial<ImportResult> = {}) {
-        if (!("environment" in $$source)) {
-            this["environment"] = "";
-        }
-        if (!("added" in $$source)) {
-            this["added"] = [];
-        }
-        if (!("updated" in $$source)) {
-            this["updated"] = [];
-        }
-        if (!("unchanged" in $$source)) {
-            this["unchanged"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ImportResult instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ImportResult {
-        const $$createField1_0 = $$createType0;
-        const $$createField2_0 = $$createType0;
-        const $$createField3_0 = $$createType0;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("added" in $$parsedSource) {
-            $$parsedSource["added"] = $$createField1_0($$parsedSource["added"]);
-        }
-        if ("updated" in $$parsedSource) {
-            $$parsedSource["updated"] = $$createField2_0($$parsedSource["updated"]);
-        }
-        if ("unchanged" in $$parsedSource) {
-            $$parsedSource["unchanged"] = $$createField3_0($$parsedSource["unchanged"]);
-        }
-        return new ImportResult($$parsedSource as Partial<ImportResult>);
     }
 }
 
@@ -599,6 +619,63 @@ export class ProgressStep {
     }
 }
 
+/**
+ * PushResult is what a push did.
+ */
+export class PushResult {
+    /**
+     * files whose change went up
+     */
+    "pushed": string[];
+
+    /**
+     * Merged are pushed files that also took changes someone else made: the
+     * copy here was updated to the merged content.
+     */
+    "merged": string[];
+
+    /**
+     * Unmerged are merged files whose copy here changed again during the
+     * push and so was not updated; a pull brings the merged content.
+     */
+    "unmerged": string[];
+
+    /** Creates a new PushResult instance. */
+    constructor($$source: Partial<PushResult> = {}) {
+        if (!("pushed" in $$source)) {
+            this["pushed"] = [];
+        }
+        if (!("merged" in $$source)) {
+            this["merged"] = [];
+        }
+        if (!("unmerged" in $$source)) {
+            this["unmerged"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PushResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PushResult {
+        const $$createField0_0 = $$createType0;
+        const $$createField1_0 = $$createType0;
+        const $$createField2_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("pushed" in $$parsedSource) {
+            $$parsedSource["pushed"] = $$createField0_0($$parsedSource["pushed"]);
+        }
+        if ("merged" in $$parsedSource) {
+            $$parsedSource["merged"] = $$createField1_0($$parsedSource["merged"]);
+        }
+        if ("unmerged" in $$parsedSource) {
+            $$parsedSource["unmerged"] = $$createField2_0($$parsedSource["unmerged"]);
+        }
+        return new PushResult($$parsedSource as Partial<PushResult>);
+    }
+}
+
 export class RemovalReview {
     "diff": Diff;
     "baseline": string;
@@ -623,7 +700,7 @@ export class RemovalReview {
      * Creates a new RemovalReview instance from a string or object.
      */
     static createFrom($$source: any = {}): RemovalReview {
-        const $$createField0_0 = $$createType3;
+        const $$createField0_0 = $$createType5;
         const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diff" in $$parsedSource) {
@@ -692,7 +769,7 @@ export class SecretConflict {
      * Creates a new SecretConflict instance from a string or object.
      */
     static createFrom($$source: any = {}): SecretConflict {
-        const $$createField1_0 = $$createType5;
+        const $$createField1_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("candidates" in $$parsedSource) {
             $$parsedSource["candidates"] = $$createField1_0($$parsedSource["candidates"]);
@@ -706,28 +783,18 @@ export class SecretConflict {
  */
 export class WrittenFile {
     /**
-     * the file, as configured for the environment
+     * the environment's .env file
      */
     "output": string;
 
     /**
-     * secrets written
+     * its variables
      */
     "count": number;
 
     /**
-     * variables of the previous file that enbu does not store
-     */
-    "kept": string[];
-
-    /**
-     * Removed are variables an earlier pull wrote that the environment no
-     * longer has; they are not kept, so a deleted secret leaves the file.
-     */
-    "removed": string[];
-
-    /**
-     * Files is what the pull did with the environment's files.
+     * Files is what the pull did with the environment's files, its .env
+     * file among them.
      */
     "files": FilesWritten;
 
@@ -738,12 +805,6 @@ export class WrittenFile {
         }
         if (!("count" in $$source)) {
             this["count"] = 0;
-        }
-        if (!("kept" in $$source)) {
-            this["kept"] = [];
-        }
-        if (!("removed" in $$source)) {
-            this["removed"] = [];
         }
         if (!("files" in $$source)) {
             this["files"] = (new FilesWritten());
@@ -756,18 +817,10 @@ export class WrittenFile {
      * Creates a new WrittenFile instance from a string or object.
      */
     static createFrom($$source: any = {}): WrittenFile {
-        const $$createField2_0 = $$createType0;
-        const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType6;
+        const $$createField2_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("kept" in $$parsedSource) {
-            $$parsedSource["kept"] = $$createField2_0($$parsedSource["kept"]);
-        }
-        if ("removed" in $$parsedSource) {
-            $$parsedSource["removed"] = $$createField3_0($$parsedSource["removed"]);
-        }
         if ("files" in $$parsedSource) {
-            $$parsedSource["files"] = $$createField4_0($$parsedSource["files"]);
+            $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
         }
         return new WrittenFile($$parsedSource as Partial<WrittenFile>);
     }
@@ -777,7 +830,9 @@ export class WrittenFile {
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = SecretConflict.createFrom;
 const $$createType2 = $Create.Array($$createType1);
-const $$createType3 = Diff.createFrom;
-const $$createType4 = ConflictCandidate.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = FilesWritten.createFrom;
+const $$createType3 = FileState.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = Diff.createFrom;
+const $$createType6 = ConflictCandidate.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = FilesWritten.createFrom;
