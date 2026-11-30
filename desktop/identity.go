@@ -4,7 +4,6 @@ import (
 	"log/slog"
 
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/identity"
 )
 
@@ -48,7 +47,7 @@ func (s *Service) DiagnoseIdentity() IdentityDiagnosis {
 func (s *Service) ImportSecrets(repoPath string, target app.EnvironmentTarget, content string, overwrite bool) (app.ImportResult, error) {
 	return withRepoResult(s, func() (app.ImportResult, error) {
 		if !s.matchesSelectedRepository(repoPath) {
-			return app.ImportResult{}, apperr.New(apperr.CodeConflict, "the import target changed; select the file again", nil)
+			return app.ImportResult{}, errRepositoryChanged()
 		}
 		result, err := s.app.ImportDotenv(s.context(), target, []byte(content), overwrite)
 		if err != nil {

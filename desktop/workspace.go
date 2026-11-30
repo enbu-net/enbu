@@ -24,7 +24,7 @@ type WorkspaceResponse struct {
 func (s *Service) GetWorkspace(repoPath string) (WorkspaceResponse, error) {
 	return withRepoResult(s, func() (WorkspaceResponse, error) {
 		if !s.matchesSelectedRepository(repoPath) {
-			return WorkspaceResponse{}, apperr.New(apperr.CodeConflict, "the selected repository changed", nil)
+			return WorkspaceResponse{}, errRepositoryChanged()
 		}
 		snapshot, err := s.app.ReadWorkspace(s.context())
 		if err != nil {
@@ -174,16 +174,20 @@ func secretItems(secrets map[string]string) []SecretItem {
 	return items
 }
 
-func (s *Service) AddSecret(env, key, value string) error {
-	return s.withRepo(func() error { return s.app.AddSecret(s.context(), env, key, value) })
+// AddSecret, EditSecret and DeleteSecret change the repository and environment
+// the frontend showed, named by repoPath and target. If the selected repository
+// or the environment's incarnation changed since, they write nothing and fail
+// with CodeConflict, so a screen left over from a switch cannot write elsewhere.
+func (s *Service) AddSecret(repoPath string, target app.EnvironmentTarget, key, value string) error {
+	return s.withRepo(s.onShownRepo(repoPath, func() error { return s.app.AddSecretAt(s.context(), target, key, value) }))
 }
 
-func (s *Service) EditSecret(env, key, value string) error {
-	return s.withRepo(func() error { return s.app.EditSecret(s.context(), env, key, value) })
+func (s *Service) EditSecret(repoPath string, target app.EnvironmentTarget, key, value string) error {
+	return s.withRepo(s.onShownRepo(repoPath, func() error { return s.app.EditSecretAt(s.context(), target, key, value) }))
 }
 
-func (s *Service) DeleteSecret(env, key string) error {
-	return s.withRepo(func() error { return s.app.DeleteSecret(s.context(), env, key) })
+func (s *Service) DeleteSecret(repoPath string, target app.EnvironmentTarget, key string) error {
+	return s.withRepo(s.onShownRepo(repoPath, func() error { return s.app.DeleteSecretAt(s.context(), target, key) }))
 }
 
 // PullSecrets writes the environment's secrets to its output file. With replace
@@ -235,12 +239,7 @@ func (s *Service) DiffHistory(env string, from, to int) (app.Diff, error) {
 }
 
 func (s *Service) RestoreHistory(repoPath string, target app.EnvironmentTarget, tag string) error {
-	return s.withRepo(func() error {
-		if !s.matchesSelectedRepository(repoPath) {
-			return apperr.New(apperr.CodeConflict, "the selected repository changed", nil)
-		}
-		return s.app.RestoreHistoryRevision(s.context(), target, tag)
-	})
+	return s.withRepo(s.onShownRepo(repoPath, func() error { return s.app.RestoreHistoryRevision(s.context(), target, tag) }))
 }
 
 func (s *Service) ReviewRemovedRevision(resource, revision, baseline string) (app.RemovalReview, error) {

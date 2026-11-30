@@ -165,6 +165,31 @@ const mockSignInAccount = "mona";
 let mockSignIn: { session: string; polls: number } | null = null;
 let mockSignInCount = 0;
 
+/** Rejects a change made on the screen of another repository or environment, as desktop.Service does. */
+function checkShown(repoPath: string, target: EnvironmentTarget) {
+  const repo = mockRepoHistory.find((entry) => entry.path === mockSelectedRepoPath);
+  const env = mockEnvs.find((entry) => entry.name === target.environment);
+  if (
+    repo?.path !== repoPath ||
+    repo.workspace_id !== target.workspace_id ||
+    !env ||
+    (env.incarnation ?? "") !== target.incarnation
+  ) {
+    throw createAppError("conflict");
+  }
+}
+
+function setSecret(env: string, key: string, value: string) {
+  const secrets = secretsForEnv(env);
+  const idx = secrets.findIndex((s) => s.key === key);
+  if (idx >= 0) {
+    secrets[idx].value = value;
+  } else {
+    secrets.push({ key, value });
+    secrets.sort((a, b) => a.key.localeCompare(b.key));
+  }
+}
+
 export const mockBackend: Backend = {
   async GetAuthStatus(): Promise<AuthStatus> {
     return {
@@ -319,26 +344,31 @@ export const mockBackend: Backend = {
     return { environment: name, secrets: [...secretsForEnv(name)] };
   },
 
-  async AddSecret(env: string, key: string, value: string): Promise<void> {
-    const secrets = secretsForEnv(env);
-    const idx = secrets.findIndex((s) => s.key === key);
-    if (idx >= 0) {
-      secrets[idx].value = value;
-    } else {
-      secrets.push({ key, value });
-      secrets.sort((a, b) => a.key.localeCompare(b.key));
-    }
+  async AddSecret(
+    repoPath: string,
+    target: EnvironmentTarget,
+    key: string,
+    value: string,
+  ): Promise<void> {
+    checkShown(repoPath, target);
+    setSecret(target.environment, key, value);
   },
 
-  async EditSecret(env: string, key: string, value: string): Promise<void> {
-    const secrets = secretsForEnv(env);
-    const s = secrets.find((s) => s.key === key);
+  async EditSecret(
+    repoPath: string,
+    target: EnvironmentTarget,
+    key: string,
+    value: string,
+  ): Promise<void> {
+    checkShown(repoPath, target);
+    const s = secretsForEnv(target.environment).find((s) => s.key === key);
     if (s) s.value = value;
   },
 
-  async DeleteSecret(env: string, key: string): Promise<void> {
-    const name = env || currentEnvName();
-    mockSecretsByEnv[name] = secretsForEnv(env).filter((s) => s.key !== key);
+  async DeleteSecret(repoPath: string, target: EnvironmentTarget, key: string): Promise<void> {
+    checkShown(repoPath, target);
+    const name = target.environment;
+    mockSecretsByEnv[name] = secretsForEnv(name).filter((s) => s.key !== key);
   },
 
   async PullSecrets(env: string, _replace: boolean): Promise<WrittenFile> {
@@ -387,17 +417,8 @@ export const mockBackend: Backend = {
     throw createAppError("conflict");
   },
   async RestoreHistory(repoPath: string, target: EnvironmentTarget, tag: string): Promise<void> {
-    const repo = mockRepoHistory.find((entry) => entry.path === mockSelectedRepoPath);
+    checkShown(repoPath, target);
     const name = target.environment;
-    const env = mockEnvs.find((entry) => entry.name === name);
-    if (
-      repo?.path !== repoPath ||
-      repo.workspace_id !== target.workspace_id ||
-      !env ||
-      (env.incarnation ?? "") !== target.incarnation
-    ) {
-      throw createAppError("conflict");
-    }
     const history = mockHistoryByEnv[name] ?? [];
     const entry = history.find((_, index) => `mock-revision-${index + 1}` === tag);
     if (!entry) throw createAppError("conflict");
@@ -412,12 +433,7 @@ export const mockBackend: Backend = {
     dotenv: string,
     overwrite: boolean,
   ): Promise<ImportResult> {
-    if (
-      repoPath !== mockSelectedRepoPath ||
-      target.workspace_id !== mockRepoHistory[0]?.workspace_id
-    ) {
-      throw createAppError("conflict");
-    }
+    checkShown(repoPath, target);
     const name = target.environment;
     const secrets = secretsForEnv(name);
     const result: ImportResult = { environment: name, added: [], updated: [], unchanged: [] };
@@ -443,7 +459,7 @@ export const mockBackend: Backend = {
       if (!existing) result.added.push(item.key);
       else if (existing.value === item.value) result.unchanged.push(item.key);
       else result.updated.push(item.key);
-      await mockBackend.AddSecret(name, item.key, item.value);
+      setSecret(name, item.key, item.value);
     }
     return result;
   },

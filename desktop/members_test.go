@@ -174,3 +174,37 @@ func TestOnlyAnAdminCanChangeMembers(t *testing.T) {
 		t.Fatalf("a member cannot see the members: %+v %v", seen, err)
 	}
 }
+
+// shown is what the frontend sends with a change on s's screen of env ("" is
+// the current one): the repository and the environment as it read them.
+func shown(t *testing.T, s *Service, env string) (string, app.EnvironmentTarget) {
+	t.Helper()
+	cfg, err := config.LoadProjectFrom(s.repoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env == "" {
+		envs, err := s.ListEnvironments()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range envs {
+			if e.IsCurrent {
+				env = e.Name
+			}
+		}
+	}
+	return s.repoPath, app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: env, Incarnation: cfg.Environments[env].Incarnation}
+}
+
+func addShown(t *testing.T, s *Service, env, key, value string) error {
+	t.Helper()
+	repo, target := shown(t, s, env)
+	return s.AddSecret(repo, target, key, value)
+}
+
+func editShown(t *testing.T, s *Service, env, key, value string) error {
+	t.Helper()
+	repo, target := shown(t, s, env)
+	return s.EditSecret(repo, target, key, value)
+}

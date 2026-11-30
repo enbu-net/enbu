@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
 	gitprovider "github.com/enbu-net/enbu/pkg/provider/git"
@@ -164,6 +165,21 @@ func withRepoPathResult[T any](s *Service, path string, fn func() (T, error)) (T
 	}
 	s.app.SetRepositoryDir(path)
 	return fn()
+}
+
+// onShownRepo wraps, for withRepo, a change the frontend made on the screen of
+// repoPath: it fails with CodeConflict when another repository is selected now.
+func (s *Service) onShownRepo(repoPath string, fn func() error) func() error {
+	return func() error {
+		if !s.matchesSelectedRepository(repoPath) {
+			return errRepositoryChanged()
+		}
+		return fn()
+	}
+}
+
+func errRepositoryChanged() error {
+	return apperr.New(apperr.CodeConflict, "the selected repository changed; look at it again", nil)
 }
 
 // matchesSelectedRepository is called inside withRepoResult's lock.

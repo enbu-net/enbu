@@ -106,7 +106,12 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
 						}
 					}
 					if op == "edit" {
-						send(1, "EditSecret", "default", "BASE", requested)
+						cfg, err := config.LoadProjectFrom(originalDir)
+						if err != nil {
+							t.Fatal(err)
+						}
+						target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: cfg.Environments["default"].Incarnation}
+						send(1, "EditSecret", originalDir, target, "BASE", requested)
 					} else {
 						send(1, "RemoveMember", world.Devices[1].ID)
 					}

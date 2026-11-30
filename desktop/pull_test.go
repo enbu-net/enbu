@@ -13,7 +13,7 @@ import (
 // enbu cannot read, which the CLI does with --replace.
 func TestDesktopPullReportsAndCanReplace(t *testing.T) {
 	f := newMembersFixture(t)
-	if err := f.alice.AddSecret("", "KEY", "v1"); err != nil {
+	if err := addShown(t, f.alice, "", "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(f.alice.repoPath, ".env")

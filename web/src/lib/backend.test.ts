@@ -44,8 +44,9 @@ describe("serviceBackend", () => {
     const AddSecret = vi.fn(async () => {});
     const GetAppVersion = vi.fn(async () => "1.2.3");
     const backend = service({ AddSecret, GetAppVersion });
-    await backend.AddSecret("default", "TOKEN", "secret");
-    expect(AddSecret).toHaveBeenCalledWith("default", "TOKEN", "secret");
+    const target = { workspace_id: "w", environment: "default", incarnation: "i" };
+    await backend.AddSecret("/repo", target, "TOKEN", "secret");
+    expect(AddSecret).toHaveBeenCalledWith("/repo", target, "TOKEN", "secret");
     await expect(backend.GetAppVersion()).resolves.toBe("1.2.3");
   });
 

@@ -17,7 +17,7 @@ func TestDeleteEnvironmentKeepsRevisionsUntilPurged(t *testing.T) {
 	if err := f.alice.CreateEnvironment("staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.alice.AddSecret("staging", "KEY", "v1"); err != nil {
+	if err := addShown(t, f.alice, "staging", "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.alice.SwitchEnvironment("default"); err != nil {
@@ -44,7 +44,7 @@ func TestDeleteEnvironmentCanPurgeRevisions(t *testing.T) {
 	if err := f.alice.CreateEnvironment("staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.alice.AddSecret("staging", "KEY", "v1"); err != nil {
+	if err := addShown(t, f.alice, "staging", "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.alice.DeleteEnvironment("staging", true); !apperr.Is(err, apperr.CodeInvalidArgument) {

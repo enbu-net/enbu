@@ -9,6 +9,7 @@ import {
   labelledInput,
   openDialog,
   queryButton,
+  queryInput,
   root,
   settle,
   setupDom,
@@ -204,8 +205,42 @@ describe("Dashboard", () => {
       key?.form?.requestSubmit();
       await vi.advanceTimersByTimeAsync(1000);
     });
-    expect(mocked.AddSecret).toHaveBeenCalledWith("default", "NEW", "v");
+    expect(mocked.AddSecret).toHaveBeenCalledWith(
+      "/a",
+      { workspace_id: "workspace-a", environment: "default", incarnation: "" },
+      "NEW",
+      "v",
+    );
     expect(key?.value).toBe("");
+  });
+
+  // A save names the repository and environment lineage the screen showed, so
+  // the backend can refuse it after a switch or a re-created environment.
+  it("saves and deletes in the repository and environment it shows", async () => {
+    mocked.GetWorkspace.mockResolvedValue({
+      ...snapshot,
+      environments: [{ name: "default", current: true, incarnation: "inc-a" }],
+    });
+    await renderDashboard();
+    const target = { workspace_id: "workspace-a", environment: "default", incarnation: "inc-a" };
+    typeInto(queryInput("value"), "changed");
+    await act(async () => queryButton("Save")?.click());
+    expect(mocked.EditSecret).toHaveBeenCalledWith("/a", target, "KEY", "changed");
+    await act(async () => queryButton("Delete")?.click());
+    await act(async () => queryButton("Delete", openDialog() ?? container)?.click());
+    await settle();
+    expect(mocked.DeleteSecret).toHaveBeenCalledWith("/a", target, "KEY");
+  });
+
+  it("reloads the workspace when a save is refused because the screen changed", async () => {
+    await renderDashboard();
+    const loads = mocked.GetWorkspace.mock.calls.length;
+    mocked.EditSecret.mockRejectedValueOnce(createAppError("conflict"));
+    typeInto(queryInput("value"), "draft");
+    await act(async () => queryButton("Save")?.click());
+    await settle();
+    expect(mocked.GetWorkspace.mock.calls.length).toBeGreaterThan(loads);
+    expect(container.textContent).toContain("Try again");
   });
 
   it("shows a workspace that cannot load as a display error", async () => {

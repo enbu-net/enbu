@@ -18,7 +18,7 @@ func conflictFixture(t *testing.T) *membersFixture {
 	if err := f.alice.ApproveMember(f.bobDevice); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.alice.AddSecret("", "KEY", "base"); err != nil {
+	if err := addShown(t, f.alice, "", "KEY", "base"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.bob.ListSecrets(""); err != nil {
@@ -29,14 +29,14 @@ func conflictFixture(t *testing.T) *membersFixture {
 		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
 			if o.Kind == storage.KindState && !raced {
 				raced = true
-				if err := f.bob.EditSecret("", "KEY", "bob's"); err != nil {
+				if err := editShown(t, f.bob, "", "KEY", "bob's"); err != nil {
 					t.Error(err)
 				}
 			}
 			return next.Publish(ctx, o)
 		},
 	})
-	if err := f.alice.EditSecret("", "KEY", "alice's"); err != nil {
+	if err := editShown(t, f.alice, "", "KEY", "alice's"); err != nil {
 		t.Fatal(err)
 	}
 	return f
