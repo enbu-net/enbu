@@ -22,19 +22,16 @@ func editTimes(t *testing.T, a *App, n int) {
 
 func compactionRecords(t *testing.T, a *App) []digest.Digest {
 	t.Helper()
-	cfg, err := a.loadProject()
+	s, err := a.openSession(bg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	revs, err := a.Storage.Discover(bg, storage.KindCompaction, storage.StateScope(cfg.WorkspaceID, cfg.Resource("default")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return revs
+	defer s.Close()
+	return s.head.CompactionRecords(s.resource("default"))
 }
 
 // A device that accepted a revision the compaction removed reads on: the
-// signed record excuses the revision storage no longer shows.
+// record in force excuses the revision storage no longer shows.
 func TestCompactionKeepsTheLatestAndOtherDevicesAccept(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
@@ -474,11 +471,17 @@ func TestCompactionRefusesToLeaveTooManyRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	resource := s.resource("default")
+	var records []digest.Digest
 	for _, name := range []string{"a", "b"} {
 		gone := digest.FromString("floor-" + name)
-		if _, err := s.publishCompaction(bg, resource, gone, []digest.Digest{digest.FromString("removed-" + name)}); err != nil {
+		published, err := s.publishCompaction(bg, resource, gone, []digest.Digest{digest.FromString("removed-" + name)})
+		if err != nil {
 			t.Fatal(err)
 		}
+		records = append(records, published...)
+	}
+	if err := s.setCompactions(bg, resource, records, "testing"); err != nil {
+		t.Fatal(err)
 	}
 	s.Close()
 	before := revisionsOf(t, alice, "default")

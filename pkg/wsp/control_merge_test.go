@@ -2,6 +2,7 @@ package wsp
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/opencontainers/go-digest"
@@ -240,5 +241,124 @@ func TestMergeFailsWithoutAnAdmin(t *testing.T) {
 	b := d.child(base, bob, alice.p, member(bob.p))
 	if _, err := d.merge(a, b); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a merge without an admin: %v", err)
+	}
+}
+
+// compacted signs and verifies a successor of parent listing principals and
+// records for resource "env".
+func (d *testDAG) compacted(parent *Verified, by actor, records []digest.Digest, principals ...Principal) *Verified {
+	d.t.Helper()
+	c := Control{Workspace: testWorkspace, Parents: []digest.Digest{parent.Digest}, Height: parent.Height + 1, Principals: principals, Author: by.p.ID}
+	c.SetCompactionRecords("env", records)
+	blob, err := SignControl(c, by.signer)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	v, err := VerifyChild([]*Verified{parent}, blob, d.get)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	d.m[v.Digest], d.blobs[v.Digest] = v, blob
+	return v
+}
+
+func (d *testDAG) mergeCompactions(heads ...*Verified) []digest.Digest {
+	d.t.Helper()
+	heads = append([]*Verified(nil), heads...)
+	sortVerified(heads)
+	sets, err := MergeCompactions(heads, d.get)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return Control{Compactions: sets}.CompactionRecords("env")
+}
+
+// resolveCompactions signs a resolution of heads listing principals and
+// records, and verifies it.
+func (d *testDAG) resolveCompactions(by actor, heads []*Verified, records []digest.Digest, principals ...Principal) error {
+	d.t.Helper()
+	ds := make([]digest.Digest, len(heads))
+	var h uint64
+	for i, p := range heads {
+		ds[i] = p.Digest
+		h = max(h, p.Height)
+	}
+	sortDigests(ds)
+	c := Control{Workspace: testWorkspace, Parents: ds, Height: h + 1, Principals: principals, Author: by.p.ID}
+	c.SetCompactionRecords("env", records)
+	blob, err := SignControl(c, by.signer)
+	if err != nil {
+		return err
+	}
+	_, err = VerifyChild(heads, blob, d.get)
+	return err
+}
+
+func sortedDigests(ds ...digest.Digest) []digest.Digest {
+	ds = append([]digest.Digest(nil), ds...)
+	sortDigests(ds)
+	return ds
+}
+
+// A compaction replaces the records it covers and another adds its own; the
+// merge keeps the new records of both and none that a branch replaced.
+func TestMergeCompactionsKeepsAdditionsAndReplacements(t *testing.T) {
+	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
+	r1, r2, r3 := digest.FromString("r1"), digest.FromString("r2"), digest.FromString("r3")
+	d, genesis := newDAG(t, alice)
+	base := d.compacted(genesis, alice, []digest.Digest{r1}, alice.p, bob.p)
+	a := d.compacted(base, alice, []digest.Digest{r2}, alice.p, bob.p)
+	b := d.compacted(base, bob, []digest.Digest{r1, r3}, alice.p, bob.p, carol.p)
+	want := sortedDigests(r2, r3)
+	if got := d.mergeCompactions(a, b); !slices.Equal(got, want) {
+		t.Fatalf("merged records %v, want %v", got, want)
+	}
+	principals, err := d.merge(a, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.resolveCompactions(alice, []*Verified{a, b}, want, principals...); err != nil {
+		t.Fatalf("the merge does not verify: %v", err)
+	}
+	if err := d.resolveCompactions(alice, []*Verified{a, b}, []digest.Digest{r1, r2, r3}, principals...); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a resolution keeping a replaced record verified: %v", err)
+	}
+	if err := d.resolveCompactions(alice, []*Verified{a, b}, nil, principals...); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a resolution dropping the records verified: %v", err)
+	}
+}
+
+// An admin removed on one branch cannot put a record in force, or drop one,
+// through a branch it forked from an older Control: that is the attack of a
+// revoked admin deleting newer revisions under a record it signs afterwards.
+func TestMergeCompactionsDiscardsTheBranchOfARemovedAdmin(t *testing.T) {
+	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
+	r1, forged := digest.FromString("r1"), digest.FromString("forged")
+	d, genesis := newDAG(t, alice)
+	base := d.compacted(genesis, alice, []digest.Digest{r1}, alice.p, bob.p)
+	removed := d.compacted(base, alice, []digest.Digest{r1}, alice.p, carol.p)
+	forked := d.compacted(base, bob, []digest.Digest{forged}, alice.p, bob.p)
+	if got := d.mergeCompactions(removed, forked); !slices.Equal(got, []digest.Digest{r1}) {
+		t.Fatalf("merged records %v, want only %v", got, r1)
+	}
+	principals, err := d.merge(removed, forked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.resolveCompactions(alice, []*Verified{removed, forked}, sortedDigests(r1, forged), principals...); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a resolution keeping the removed admin's record verified: %v", err)
+	}
+}
+
+// When every branch is discarded only the records every head lists stay.
+func TestMergeCompactionsOfMutualRemovalKeepsTheIntersection(t *testing.T) {
+	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, true)
+	r1, r2, r3 := digest.FromString("r1"), digest.FromString("r2"), digest.FromString("r3")
+	d, genesis := newDAG(t, alice)
+	base := d.compacted(genesis, alice, []digest.Digest{r1}, alice.p, bob.p, carol.p)
+	a := d.compacted(base, alice, []digest.Digest{r1, r2}, alice.p, carol.p)
+	b := d.compacted(base, bob, []digest.Digest{r1, r3}, bob.p, carol.p)
+	if got := d.mergeCompactions(a, b); !slices.Equal(got, []digest.Digest{r1}) {
+		t.Fatalf("merged records %v, want %v", got, r1)
 	}
 }

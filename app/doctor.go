@@ -253,7 +253,7 @@ func (s *session) diagnoseEnvironment(ctx context.Context, name string, r *Docto
 		return
 	}
 	if len(sv.MissingParents()) > 0 {
-		r.add("history", name, "fail", "History has missing ancestors without a signed compaction record.", wspError(wsp.ErrRollback))
+		r.add("history", name, "fail", "History has missing ancestors without a compaction record.", wspError(wsp.ErrRollback))
 		return
 	}
 	// Read every retained ciphertext to detect missing or corrupted old blobs too.

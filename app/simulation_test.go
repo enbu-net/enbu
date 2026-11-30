@@ -52,7 +52,7 @@ func TestMissingAcceptedHeadsNeverBecomeEmptyEnvironment(t *testing.T) {
 
 // A device without a checkpoint that finds a head's ciphertext gone and then
 // the head itself must not read what is left as the environment: only a
-// signed compaction record excuses the loss.
+// compaction record excuses the loss.
 func TestVanishingHeadWithoutCheckpointIsRollback(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)

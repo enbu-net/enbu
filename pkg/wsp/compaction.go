@@ -3,45 +3,47 @@ package wsp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 
-	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 )
 
-// Compaction is an admin's signed record that revisions of one resource were
-// removed from storage. Removing revisions would otherwise look like a rollback
-// to every device that accepted one of them, and leave the parents of the
-// oldest kept revisions missing.
+// Compaction is a record that revisions of one resource were removed from
+// storage. Removing revisions would otherwise look like a rollback to every
+// device that accepted one of them, and leave the parents of the oldest kept
+// revisions missing.
+//
+// A record carries no signature: its authority is the Control. An admin
+// publishes the record, then a Control that lists its digest under the
+// resource (Control.Compactions), and deletes only after that. A device
+// counts only the records the current Control head lists, fetched by name, so
+// an admin who was removed or demoted cannot excuse anything: a Control it
+// signs after that is on a branch the merge discards (MergeCompactions).
 //
 // Everything removed is outside Floor: Floor and the revisions descending from
 // it were kept. A device excuses an accepted revision that storage no longer
-// shows only when a verified record lists it and the record's floor is still
+// shows only when a listed record lists it and the record's floor is still
 // shown (or was itself removed by a later record whose floor is shown), so the
 // view always holds a descendant of what it excuses.
 type Compaction struct {
-	Workspace string           `cbor:"workspace"`
-	Resource  string           `cbor:"resource"`
-	Floor     digest.Digest    `cbor:"floor"`
-	Removed   []digest.Digest  `cbor:"removed"` // sorted, unique
-	Control   digest.Digest    `cbor:"control"` // Control revision the author saw
-	Author    signing.DeviceID `cbor:"author"`
-	CreatedAt int64            `cbor:"created_at"` // display only
+	Workspace string          `cbor:"workspace"`
+	Resource  string          `cbor:"resource"`
+	Floor     digest.Digest   `cbor:"floor"`
+	Removed   []digest.Digest `cbor:"removed"` // sorted, unique
 }
 
 // MaxCompactionRemoved bounds the revisions one record lists. A compaction
 // that removes more publishes several records with the same floor.
 const MaxCompactionRemoved = 4000
 
-// MaxCompactions bounds how many records of one resource a load reads. A
-// compaction replaces the records it read (Consolidate), so they stay about
-// one per MaxCompactionRemoved revisions ever removed, and it refuses to leave
-// more than this.
+// MaxCompactions bounds how many records of one resource a compaction leaves
+// in the Control. A compaction replaces the records it read (Consolidate), so
+// they stay about one per MaxCompactionRemoved revisions ever removed, and it
+// refuses to leave more than this.
 var MaxCompactions = 1000
 
-// VerifiedCompaction is a record whose author was an admin of the Control it names.
+// VerifiedCompaction is a record the Control head lists.
 type VerifiedCompaction struct {
 	Compaction
 	Digest digest.Digest
@@ -68,53 +70,30 @@ func (c Compaction) validate() error {
 			return invalid("compaction removes its floor")
 		}
 	}
-	if err := validDigest(c.Control); err != nil {
-		return invalid("compaction control: %v", err)
-	}
-	if err := c.Author.Validate(); err != nil {
-		return invalid("compaction author: %v", err)
-	}
 	return nil
 }
 
 // Scope is the storage listing bucket of the record, the scope of its resource.
 func (c Compaction) Scope() string { return storage.StateScope(c.Workspace, c.Resource) }
 
-// SignCompaction signs c, whose Author must be signer, and returns the stored bytes.
-func SignCompaction(c Compaction, signer signing.Signer) ([]byte, error) {
+// EncodeCompaction returns the stored bytes of c. Its digest is what a Control lists.
+func EncodeCompaction(c Compaction) ([]byte, error) {
 	c.Removed = append([]digest.Digest(nil), c.Removed...)
 	sortDigests(c.Removed)
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	if signer.Public().DeviceID() != c.Author {
-		return nil, invalid("signer is not the compaction author")
-	}
-	body, err := encMode.Marshal(c)
-	if err != nil {
-		return nil, err
-	}
-	sig, err := signer.Sign(signing.DomainCompact, body)
-	if err != nil {
-		return nil, err
-	}
-	return Signed{Body: body, Signature: sig}.Encode()
+	return encMode.Marshal(c)
 }
 
-// VerifyCompaction checks a stored record of workspace and resource. Its author
-// must be an admin of the Control it names, which must be part of the verified
-// DAG. Like a revision, it stays valid after its author stops being an admin:
-// it only excuses revisions it lists, and only while its floor is shown.
-func VerifyCompaction(view *ControlView, workspace, resource string, rev digest.Digest, blob []byte) (*VerifiedCompaction, error) {
+// DecodeCompaction checks a stored record of workspace and resource that was
+// fetched as rev.
+func DecodeCompaction(workspace, resource string, rev digest.Digest, blob []byte) (*VerifiedCompaction, error) {
 	if digest.FromBytes(blob) != rev {
 		return nil, invalid("compaction does not match its revision %s", rev)
 	}
-	signed, err := DecodeSigned(blob)
-	if err != nil {
-		return nil, err
-	}
 	var c Compaction
-	if err := decodeCanonical(signed.Body, &c); err != nil {
+	if err := decodeCanonical(blob, &c); err != nil {
 		return nil, err
 	}
 	if err := c.validate(); err != nil {
@@ -123,45 +102,25 @@ func VerifyCompaction(view *ControlView, workspace, resource string, rev digest.
 	if c.Workspace != workspace || c.Resource != resource {
 		return nil, invalid("compaction is for %s/%s, not %s/%s", c.Workspace, c.Resource, workspace, resource)
 	}
-	written, ok := view.Get(c.Control)
-	if !ok {
-		return nil, fmt.Errorf("%w: compaction names control %s that storage does not show", ErrRollback, c.Control)
-	}
-	author, ok := written.Principal(c.Author)
-	if !ok || !author.Admin {
-		return nil, invalid("compaction author %s is not an admin of the control it names", c.Author)
-	}
-	if err := signing.Verify(author.Signing, signing.DomainCompact, signed.Body, signed.Signature); err != nil {
-		return nil, invalid("compaction signature: %v", err)
-	}
 	return &VerifiedCompaction{Compaction: c, Digest: rev}, nil
 }
 
-// LoadCompactions reads and verifies every compaction record of a resource.
-// Records that are damaged or unauthorized carry no authority and are skipped.
-func LoadCompactions(ctx context.Context, store storage.Store, view *ControlView, workspace, resource string) ([]*VerifiedCompaction, error) {
+// LoadCompactions fetches, by name, the records of a resource that head lists.
+// A record storage does not serve, or serves damaged, excuses nothing: it may
+// have been replaced and deleted after a newer Control than head.
+func LoadCompactions(ctx context.Context, store storage.Store, head *Verified, workspace, resource string) ([]*VerifiedCompaction, error) {
 	scope := storage.StateScope(workspace, resource)
-	revs, err := store.Discover(ctx, storage.KindCompaction, scope)
-	if err != nil {
-		return nil, err
-	}
-	if len(revs) > MaxCompactions {
-		return nil, invalid("resource has too many compaction records")
-	}
 	var out []*VerifiedCompaction
-	for _, rev := range revs {
-		head, err := store.FetchHead(ctx, storage.KindCompaction, scope, rev)
+	for _, rev := range head.CompactionRecords(resource) {
+		blob, err := store.FetchHead(ctx, storage.KindCompaction, scope, rev)
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
 			continue
 		case err != nil:
 			return nil, err
 		}
-		c, err := VerifyCompaction(view, workspace, resource, rev, head)
+		c, err := DecodeCompaction(workspace, resource, rev, blob)
 		if err != nil {
-			if errors.Is(err, ErrRollback) {
-				return nil, err
-			}
 			continue
 		}
 		out = append(out, c)
@@ -245,13 +204,13 @@ func countedRecords(records []*VerifiedCompaction, g *Graph) []bool {
 	return applied
 }
 
-// Consolidate is what a compaction of g publishes in place of the records it
-// read, so records do not pile up with every compaction. list is everything it
+// Consolidate is what a compaction of g publishes in place of the records the
+// Control lists, so records do not pile up with every compaction. list is everything it
 // lists: what it removes now and every revision a counted record lists that it
 // does not keep. Its records then excuse all the records it replaces did, for
 // a device offline across any number of compactions. replaced are the records
-// it may delete once its own are published: every counted record that lists
-// nothing it keeps. A record that does not count, or one that lists a revision
+// its Control drops, deleted once that Control is published: every counted
+// record that lists nothing it keeps. A record that does not count, or one that lists a revision
 // this compaction keeps (written by a concurrent compaction with a higher
 // floor, whose deletions may still be running), stays.
 func Consolidate(records []*VerifiedCompaction, g *Graph, kept map[digest.Digest]bool, removed []digest.Digest) (list, replaced []digest.Digest) {

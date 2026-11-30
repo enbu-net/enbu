@@ -159,7 +159,7 @@ func (w *World) CompactionRace(ctx context.Context, c CompactionRaceCase) error 
 		w.Model["default"] = lateValues
 	}
 	// Restart everyone, including the observer with the old checkpoint, before
-	// retrying. Signed records must make partially completed deletion readable.
+	// retrying. Compaction records must make partially completed deletion readable.
 	for i := range w.Devices {
 		w.Restart(i)
 	}

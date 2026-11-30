@@ -11,13 +11,13 @@ import (
 	digest "github.com/opencontainers/go-digest"
 )
 
-func (f stateFixture) compaction(by actor, floor digest.Digest, removed ...digest.Digest) Compaction {
-	return Compaction{Workspace: testWorkspace, Resource: testResource, Floor: floor, Removed: removed, Control: f.headHash, Author: by.p.ID}
+func (f stateFixture) compaction(floor digest.Digest, removed ...digest.Digest) Compaction {
+	return Compaction{Workspace: testWorkspace, Resource: testResource, Floor: floor, Removed: removed}
 }
 
-func (f stateFixture) publishCompaction(t *testing.T, c Compaction, by actor) digest.Digest {
+func (f stateFixture) publishCompaction(t *testing.T, c Compaction) digest.Digest {
 	t.Helper()
-	blob, err := SignCompaction(c, by.signer)
+	blob, err := EncodeCompaction(c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,22 +28,49 @@ func (f stateFixture) publishCompaction(t *testing.T, c Compaction, by actor) di
 	return rev
 }
 
-func TestCompactionNeedsAnAdmin(t *testing.T) {
+// listCompactions publishes the Control by which lists records for resource.
+func (f stateFixture) listCompactions(t *testing.T, by actor, resource string, records ...digest.Digest) (*Verified, error) {
+	t.Helper()
+	return UpdateControl(context.Background(), f.store, load(t, f.store, f.genesis), by.signer, func(c *Control) error {
+		c.SetCompactionRecords(resource, records)
+		return nil
+	})
+}
+
+func TestCompactionsComeFromTheControl(t *testing.T) {
 	f := newStateFixture(t)
 	a, b := digest.FromString("a"), digest.FromString("b")
-	f.publishCompaction(t, f.compaction(f.alice, a, b), f.alice)
-	f.publishCompaction(t, f.compaction(f.bob, a, digest.FromString("c")), f.bob)
-	records, err := LoadCompactions(context.Background(), f.store, f.view, testWorkspace, testResource)
+	listed := f.publishCompaction(t, f.compaction(a, b))
+	f.publishCompaction(t, f.compaction(a, digest.FromString("c")))
+	head, _ := f.view.Head()
+	if records, err := LoadCompactions(context.Background(), f.store, head, testWorkspace, testResource); err != nil || len(records) != 0 {
+		t.Fatalf("records no Control lists = %v, %v", records, err)
+	}
+	// A member cannot put a record in force.
+	if _, err := f.listCompactions(t, f.bob, testResource, listed); err == nil {
+		t.Fatal("a member listed a compaction record")
+	}
+	head, err := f.listCompactions(t, f.alice, testResource, listed, digest.FromString("deleted"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 1 || records[0].Author != f.alice.p.ID {
-		t.Fatalf("records = %+v, want only alice's", records)
+	records, err := LoadCompactions(context.Background(), f.store, head, testWorkspace, testResource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A listed record storage no longer serves excuses nothing.
+	if len(records) != 1 || records[0].Digest != listed || records[0].Removed[0] != b {
+		t.Fatalf("records = %+v, want only the listed one", records)
 	}
 	// Another resource's records are not this one's.
-	other, err := LoadCompactions(context.Background(), f.store, f.view, testWorkspace, "secrets/other")
+	other, err := LoadCompactions(context.Background(), f.store, head, testWorkspace, "secrets/other")
 	if err != nil || len(other) != 0 {
 		t.Fatalf("other resource records = %v, %v", other, err)
+	}
+	// Ordinary Control changes keep the records in force.
+	carol := newActor(t, false)
+	if next := addMember(t, f.store, f.genesis, f.alice, carol); !slices.Equal(next.CompactionRecords(testResource), head.CompactionRecords(testResource)) {
+		t.Fatalf("records after a member change = %v", next.CompactionRecords(testResource))
 	}
 }
 
@@ -51,26 +78,58 @@ func TestCompactionValidation(t *testing.T) {
 	f := newStateFixture(t)
 	a, b := digest.FromString("a"), digest.FromString("b")
 	for name, c := range map[string]Compaction{
-		"nothing removed": f.compaction(f.alice, a),
-		"removes floor":   f.compaction(f.alice, a, a),
-		"duplicate":       f.compaction(f.alice, a, b, b),
+		"nothing removed": f.compaction(a),
+		"removes floor":   f.compaction(a, a),
+		"duplicate":       f.compaction(a, b, b),
 	} {
-		if _, err := SignCompaction(c, f.alice.signer); !errors.Is(err, ErrInvalid) {
+		if _, err := EncodeCompaction(c); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := SignCompaction(f.compaction(f.bob, a, b), f.alice.signer); !errors.Is(err, ErrInvalid) {
-		t.Errorf("signed by someone else: %v", err)
-	}
-	blob, err := SignCompaction(f.compaction(f.alice, a, b), f.alice.signer)
+	blob, err := EncodeCompaction(f.compaction(a, b))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyCompaction(f.view, testWorkspace, "secrets/other", digest.FromBytes(blob), blob); !errors.Is(err, ErrInvalid) {
+	if _, err := DecodeCompaction(testWorkspace, "secrets/other", digest.FromBytes(blob), blob); !errors.Is(err, ErrInvalid) {
 		t.Errorf("record of another resource: %v", err)
 	}
-	if _, err := VerifyCompaction(f.view, testWorkspace, testResource, digest.FromString("x"), blob); !errors.Is(err, ErrInvalid) {
+	if _, err := DecodeCompaction(testWorkspace, testResource, digest.FromString("x"), blob); !errors.Is(err, ErrInvalid) {
 		t.Errorf("record under another name: %v", err)
+	}
+	if _, err := DecodeCompaction(testWorkspace, testResource, digest.FromBytes(blob), blob); err != nil {
+		t.Errorf("valid record: %v", err)
+	}
+}
+
+func TestControlCompactionsValidation(t *testing.T) {
+	f := newStateFixture(t)
+	head, _ := f.view.Head()
+	a, b := digest.FromString("a"), digest.FromString("b")
+	for name, sets := range map[string][]CompactionSet{
+		"no resource": {{Records: []digest.Digest{a}}},
+		"no records":  {{Resource: testResource}},
+		"unsorted":    {{Resource: testResource, Records: []digest.Digest{max(a, b), min(a, b)}}},
+		"duplicate":   {{Resource: testResource, Records: []digest.Digest{a, a}}},
+		"resources":   {{Resource: "z", Records: []digest.Digest{a}}, {Resource: "a", Records: []digest.Digest{a}}},
+		"bad digest":  {{Resource: testResource, Records: []digest.Digest{"sha256:nope"}}},
+	} {
+		c := head.Control
+		c.Compactions = sets
+		if err := c.Validate(); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	var c Control
+	c.SetCompactionRecords("z", []digest.Digest{b, a, a})
+	c.SetCompactionRecords("a", []digest.Digest{a})
+	c.SetCompactionRecords("m", nil)
+	if len(c.Compactions) != 2 || c.Compactions[0].Resource != "a" || len(c.CompactionRecords("z")) != 2 {
+		t.Fatalf("compactions = %+v", c.Compactions)
+	}
+	c.SetCompactionRecords("a", nil)
+	c.SetCompactionRecords("z", nil)
+	if c.Compactions != nil {
+		t.Fatalf("compactions after removing all = %+v", c.Compactions)
 	}
 }
 
@@ -259,7 +318,7 @@ func TestPublishedStatePreservesCompactionFloor(t *testing.T) {
 	sv.Graph.Add(late, lateState.Parents)
 	after := sv.With(&VerifiedState{Digest: next, State: State{Parents: []digest.Digest{floor}}})
 	if !after.Compacted.Excuses(removed) {
-		t.Fatal("published view lost the signed deletion record")
+		t.Fatal("published view lost the compaction record")
 	}
 	if after.Compacted.AboveFloors(after.Graph, late) {
 		t.Fatal("published view trusts a late head below the compaction floor")

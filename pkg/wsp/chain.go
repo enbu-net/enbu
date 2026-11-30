@@ -271,7 +271,7 @@ func CreateControl(ctx context.Context, store storage.Store, workspace string, f
 }
 
 // UpdateControl signs and publishes the successor of the view's only head.
-// mutate edits the principal list. signer must be an admin of the head;
+// mutate edits the principal list or the compactions. signer must be an admin of the head;
 // otherwise the result could never verify, so it is refused before anything is
 // published. Storage has no compare-and-swap, so after publishing it loads the
 // DAG again: if another admin published at the same time the result is a
@@ -283,6 +283,7 @@ func UpdateControl(ctx context.Context, store storage.Store, view *ControlView, 
 	}
 	next := head.Control
 	next.Principals = append([]Principal(nil), head.Principals...)
+	next.Compactions = cloneCompactions(head.Compactions)
 	next.Parents = []digest.Digest{head.Digest}
 	next.Height = head.Height + 1
 	next.Author = signer.Public().DeviceID()
@@ -296,7 +297,7 @@ func UpdateControl(ctx context.Context, store storage.Store, view *ControlView, 
 }
 
 // ResolveFork publishes the Control that joins every head of a forked view: the
-// 3-way merge of MergePrincipals. signer must be an admin of every head.
+// 3-way merge of MergePrincipals and MergeCompactions. signer must be an admin of every head.
 func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, signer signing.Signer) (*Verified, error) {
 	if !view.Forked() {
 		return nil, errors.New("the workspace control is not forked")
@@ -318,6 +319,9 @@ func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, si
 		return nil, err
 	}
 	next.Principals = principals
+	if next.Compactions, err = MergeCompactions(view.Heads, view.Get); err != nil {
+		return nil, err
+	}
 	return publishChild(ctx, store, view, view.Heads, next, signer)
 }
 
