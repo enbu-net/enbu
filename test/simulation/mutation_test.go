@@ -101,7 +101,7 @@ func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 
 var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"reuse-key-after-removal", "app/keys.go", "if !slices.Equal(h.Readers, ids) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {", "if len(ids) == 0 || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {", "TestKeyEpochSmoke/crash-after-rotation"},
-	{"rotation-drops-history", "app/keys.go", "		if parent == nil {\n", "		if true {\n", "TestKeyEpochSmoke/rejoin"},
+	{"rotation-drops-history", "app/keys.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
 	{"discard-accepted-retired-branch", "app/resource.go", "slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken", "false && slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken", "TestRetainedObserverSmoke"},
 	{"contact-fetches-before-root-check", "pkg/wsp/trust.go", "pinned != (Root{}) && pinned != root {", "false && pinned != (Root{}) && pinned != root {", "TestFirstContactSmoke"},
 	{"control-view-forgets-checkpoint-witness", "pkg/wsp/checkpoint.go", "return f, nil", "f.Control = nil\n\treturn f, nil", "TestObserverControlEquivocationSmoke"},

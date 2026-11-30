@@ -1,10 +1,15 @@
 package app
 
 import (
+	"bytes"
 	"fmt"
 	"reflect"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/signing"
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -58,5 +63,56 @@ func TestHistoryPreservesAncestryAcrossUnreadableRevisions(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A revision this device could not read is not remembered as unreadable: once
+// a later bundle chains its key to this device, the history shows it.
+func TestHistoryShowsARevisionOnceItsKeyIsChained(t *testing.T) {
+	currentKey, historicalKey := mustKeyPair(t), mustKeyPair(t)
+	a := newTestApp(t, "owner", "repo", "default", currentKey, nil)
+	s, err := a.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, resource, control := mustWorkspace(t, a), s.resource("default"), s.head.Digest
+	s.Close()
+	first := publishRevision(t, a.Storage, a, workspace, resource, control,
+		sealFor(t, a.Storage, a, workspace, resource, control, encodeSecrets(asEnvContent(map[string]string{"A": "1"})), currentKey.PublicKey))
+	hidden := sealFor(t, a.Storage, a, workspace, resource, control, encodeSecrets(asEnvContent(map[string]string{"A": "2"})), historicalKey.PublicKey)
+	publishRevision(t, a.Storage, a, workspace, resource, control, hidden, first)
+	if entries, err := a.ListHistory(bg, "default"); err != nil || len(entries) != 1 {
+		t.Fatalf("before the chain: %v %v", entries, err)
+	}
+	// Someone who reads the hidden revision passes its key on.
+	signer, err := loadSigner(a, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = signer.Close() }()
+	key := bytes.Repeat([]byte{9}, wsp.KeySize)
+	chained, err := wsp.SealParent(key, hidden.key, hidden.keys, bytes.Repeat([]byte{1}, wsp.NonceSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped, err := age.EncryptForPublicKeys(key, []string{currentKey.PublicKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapped, Chain: []wsp.ChainedKey{{Parent: hidden.keys, Sealed: chained}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := wsp.Keys{Workspace: workspace, Resource: resource, Parents: []digest.Digest{hidden.keys}, Control: control,
+		Readers: []signing.DeviceID{signer.Public().DeviceID()}, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+	blob, err := wsp.SignKeys(k, signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := a.ListHistory(bg, "default"); err != nil || len(entries) != 2 {
+		t.Fatalf("after the chain: %v %v", entries, err)
 	}
 }

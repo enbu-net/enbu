@@ -51,7 +51,7 @@ func reachableKeys(ctx context.Context, store storage.Store, view *wsp.ControlVi
 			return nil, err
 		}
 		payloads[d] = p
-		if key, err := age.Decrypt(p.Wrapped, id); err == nil {
+		if key, err := age.Decrypt(p.Wrapped, id); err == nil && k.Opens(key) {
 			keys[d] = key
 		}
 	}
@@ -69,6 +69,11 @@ func reachableKeys(ctx context.Context, store storage.Store, view *wsp.ControlVi
 				parent, err := wsp.OpenParent(key, c)
 				if err != nil {
 					return nil, err
+				}
+				// Only the key the parent bundle commits to counts, whoever
+				// chained it.
+				if pb, ok := bundles[c.Parent]; !ok || !pb.Opens(parent) {
+					continue
 				}
 				keys[c.Parent], changed = parent, true
 			}

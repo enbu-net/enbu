@@ -127,7 +127,16 @@ func (w *World) publishNodeAtControl(ctx context.Context, actor int, epoch diges
 	}
 	defer func() { _ = signer.Close() }()
 	resource := cfg.Resource("default")
-	keys, cipher, err := sealNode(ctx, d, signer, control, cfg.WorkspaceID, resource, plaintext)
+	// A writer at an older epoch signs its bundle under that Control too, so
+	// the bundle verifies and only the epoch of the revision can reject it.
+	sealedAt := control
+	if epoch != "" {
+		var ok bool
+		if sealedAt, ok = view.Get(epoch); !ok {
+			return storage.Object{}, fmt.Errorf("epoch %s is not in the Control view", epoch)
+		}
+	}
+	keys, cipher, err := sealNode(ctx, d, signer, sealedAt, cfg.WorkspaceID, resource, plaintext)
 	if err != nil {
 		return storage.Object{}, err
 	}

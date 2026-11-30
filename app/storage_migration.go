@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -89,6 +90,43 @@ func migrationRefs(ctx context.Context, s *session) ([]migrationRef, error) {
 		bundles, err := wsp.LoadKeys(ctx, s.store, s.view, s.workspace, resource.resource)
 		if err != nil {
 			return nil, wspError(err)
+		}
+		// A listing may be stale: the bundle every revision names is copied
+		// too, or the copy could not be opened, and so is every parent bundle
+		// storage still holds.
+		type want struct {
+			rev      digest.Digest
+			required bool
+		}
+		var wanted []want
+		for _, st := range sv.States {
+			wanted = append(wanted, want{st.Keys, true})
+		}
+		for _, k := range bundles {
+			for _, p := range k.Parents {
+				wanted = append(wanted, want{p, false})
+			}
+		}
+		for len(wanted) > 0 {
+			w := wanted[len(wanted)-1]
+			wanted = wanted[:len(wanted)-1]
+			if _, ok := bundles[w.rev]; ok {
+				continue
+			}
+			k, err := wsp.FetchKeys(ctx, s.store, s.view, s.workspace, resource.resource, w.rev)
+			if errors.Is(err, storage.ErrNotFound) && !w.required {
+				continue
+			}
+			if errors.Is(err, storage.ErrNotFound) {
+				return nil, wspError(fmt.Errorf("%w: key bundle %s is missing: %w", wsp.ErrRollback, w.rev, err))
+			}
+			if err != nil {
+				return nil, wspError(err)
+			}
+			bundles[w.rev] = k
+			for _, p := range k.Parents {
+				wanted = append(wanted, want{p, false})
+			}
 		}
 		for rev := range bundles {
 			refs = append(refs, migrationRef{storage.KindKeys, scope, rev})

@@ -168,8 +168,10 @@ func (h *historyView) load(ctx context.Context, resource string) error {
 				if f, err = h.flags(ctx, d, readable); err != nil {
 					return err
 				}
+				known[d] = f
 			}
-			known[d] = f
+			// An unreadable revision is not remembered: a key bundle written
+			// later can chain its key to this device.
 		}
 		if !f.Readable {
 			continue

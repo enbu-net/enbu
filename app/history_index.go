@@ -15,12 +15,12 @@ import (
 // historyFlags is what listing history learns about one revision by decrypting
 // it. The repeated parent is retained so removing that parent invalidates the flag.
 type historyFlags struct {
-	Readable     bool          `json:"r,omitempty"` // this device can decrypt it
+	Readable     bool          `json:"r,omitempty"` // this device can decrypt it (always, in a saved index)
 	Repeats      bool          `json:"p,omitempty"` // its content equals a parent's (a re-encryption)
 	RepeatParent digest.Digest `json:"parent,omitempty"`
 }
 
-const historyIndexVersion = 3
+const historyIndexVersion = 4
 
 type historyIndexFile struct {
 	Version   int                            `json:"version"`
@@ -28,7 +28,8 @@ type historyIndexFile struct {
 }
 
 // historyIndex caches display flags, not content or protocol authority. It is
-// keyed by the complete set of loaded decryption identities. These local flags
+// keyed by the device's identity and holds only revisions it could read: what
+// it cannot read now, a later key bundle may chain to it. These local flags
 // are trusted as written: editing them can hide entries and change the indices
 // used by diff and restore. A cache can never add an unverified revision.
 // Missing, malformed, or obsolete files are ignored and rebuilt by decrypting.

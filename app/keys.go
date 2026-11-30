@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	agecrypto "filippo.io/age"
@@ -58,12 +60,19 @@ func (s *session) bundle(ctx context.Context, resource string, rev digest.Digest
 	return k, nil
 }
 
+// keysPayload returns nil without an error when the payload is one its
+// author signed but nobody can use (it does not chain the parents the bundle
+// names): any principal, a removed one too, can sign such a bundle, so it
+// closes that route instead of stopping every read and write of the resource.
 func (s *session) keysPayload(ctx context.Context, k *wsp.VerifiedKeys) (*wsp.KeysPayload, error) {
 	r := s.ring()
 	if p, ok := r.payloads[k.Digest]; ok {
 		return p, nil
 	}
 	p, err := wsp.ReadKeysPayload(ctx, s.store, k)
+	if errors.Is(err, wsp.ErrInvalid) && !errors.Is(err, storage.ErrCorrupt) {
+		p, err = nil, nil
+	}
 	if err != nil {
 		return nil, wspError(err)
 	}
@@ -143,6 +152,9 @@ func (s *session) openKey(ctx context.Context, resource string, rev digest.Diges
 		if err != nil {
 			return nil, err
 		}
+		if p == nil {
+			continue
+		}
 		for _, c := range p.Chain {
 			if c.Parent != rev {
 				continue
@@ -162,22 +174,41 @@ func (s *session) openKey(ctx context.Context, resource string, rev digest.Diges
 }
 
 // unwrap opens the key wrapped for this device, or returns nil when the
-// bundle's author listed this device without wrapping a key for it. The
-// caller checks it is the key the bundle commits to.
+// bundle's author listed this device without wrapping a usable key for it.
+// The caller checks it is the key the bundle commits to.
 func (s *session) unwrap(ctx context.Context, k *wsp.VerifiedKeys) ([]byte, error) {
 	p, err := s.keysPayload(ctx, k)
-	if err != nil {
+	if err != nil || p == nil {
 		return nil, err
 	}
 	key, err := age.Decrypt(p.Wrapped, s.id)
 	var noMatch *agecrypto.NoIdentityMatchError
-	if errors.As(err, &noMatch) {
+	switch {
+	case err == nil:
+		return key, nil
+	case errors.As(err, &noMatch):
 		return nil, nil
-	}
-	if err != nil {
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case !s.authorIsCurrent(k), !wellFormedAge(p.Wrapped):
+		// Its author wrapped nothing this identity can use: a removed member
+		// cannot stop anyone with a bundle, and a malformed wrap is the
+		// author's doing, not this device's. A current member's well-formed
+		// wrap that fails is this device's identity failing, so it stops.
+		return nil, nil
+	default:
 		return nil, err
 	}
-	return key, nil
+}
+
+func (s *session) authorIsCurrent(k *wsp.VerifiedKeys) bool {
+	return s.head != nil && wsp.KeysAuthorIsCurrent(s.view, s.head, k)
+}
+
+// wellFormedAge reports whether b starts with an age header that parses.
+func wellFormedAge(b []byte) bool {
+	_, err := agecrypto.ExtractHeader(bytes.NewReader(b))
+	return err == nil
 }
 
 // children lists the bundles of resource in the ring that name rev as a parent.
@@ -250,6 +281,29 @@ func (s *session) keyHeads(resource string) []*wsp.VerifiedKeys {
 	return wsp.KeyHeads(all)
 }
 
+// openableHeads are the newest bundles of resource this device can open: the
+// heads of the bundles it opens, so a head it cannot open (another reader
+// set, or one a removed member planted) does not cut the history off the new
+// key. A device that reads such a head may pass its history on later.
+func (s *session) openableHeads(ctx context.Context, resource string) ([]*wsp.VerifiedKeys, error) {
+	r := s.ring()
+	open := map[digest.Digest]*wsp.VerifiedKeys{}
+	for _, d := range slices.Sorted(maps.Keys(r.bundles)) {
+		k := r.bundles[d]
+		if k.Resource != resource {
+			continue
+		}
+		key, err := s.openKey(ctx, resource, d, map[digest.Digest]bool{})
+		if err != nil {
+			return nil, err
+		}
+		if key != nil {
+			open[d] = k
+		}
+	}
+	return wsp.KeyHeads(open), nil
+}
+
 // rotateKeys publishes a new bundle of resource with a fresh key wrapped for
 // readers. It carries the key of every head bundle this device can open, so
 // whoever reads the new key can read everything before it.
@@ -265,16 +319,12 @@ func (s *session) rotateKeys(ctx context.Context, resource string, readers []wsp
 	next := wsp.Keys{Workspace: s.workspace, Resource: resource, Control: s.head.Digest, Readers: readerIDs(readers),
 		KeyCommit: wsp.KeyCommitment(key), Author: s.self()}
 	var payload wsp.KeysPayload
-	for _, h := range s.keyHeads(resource) {
-		parent, err := s.openKey(ctx, resource, h.Digest, map[digest.Digest]bool{})
-		if err != nil {
-			return nil, nil, err
-		}
-		if parent == nil {
-			// Nobody gets this history through the new key; a device that
-			// reads the head may still pass it on later.
-			continue
-		}
+	opened, err := s.openableHeads(ctx, resource)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, h := range opened {
+		parent := s.ring().keys[h.Digest]
 		nonce, err := s.app.random(wsp.NonceSize)
 		if err != nil {
 			return nil, nil, err

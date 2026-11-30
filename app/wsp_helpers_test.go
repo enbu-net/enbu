@@ -20,6 +20,7 @@ import (
 type sealed struct {
 	keys       digest.Digest
 	ciphertext []byte
+	key        []byte // the bundle's key, when the test sealed it
 }
 
 // rawPayload is a payload that no key bundle sealed, such as junk or a replay.
@@ -68,7 +69,7 @@ func sealFor(t *testing.T, store storage.Store, author *App, workspace, resource
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sealed{keys: rev, ciphertext: ciphertext}
+	return sealed{keys: rev, ciphertext: ciphertext, key: key}
 }
 
 // publishRevision signs a State as author and publishes it with the given

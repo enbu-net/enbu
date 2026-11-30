@@ -307,3 +307,34 @@ func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// A stale listing that leaves out key bundles still copies the bundle every
+// revision names, so the copy opens.
+func TestMigrateStorageCopiesBundlesTheListingMissed(t *testing.T) {
+	a := migrationApp(t)
+	ctx := context.Background()
+	old := a.Storage
+	a.Storage = storagetest.Wrap(old, storagetest.Hooks{
+		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
+			if kind == storage.KindKeys {
+				return nil, nil
+			}
+			return next.Discover(ctx, kind, scope)
+		},
+	})
+	target := newMemRegistry()
+	s, err := a.openSession(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	next := *s.cfg
+	next.Storage = "s3://new-bucket/team"
+	if err := a.migrateStorage(ctx, s, target, &next); err != nil {
+		t.Fatal(err)
+	}
+	a.Storage = target
+	if secrets, err := a.ListSecrets(ctx, "default"); err != nil || secrets["KEY"] != "second" {
+		t.Fatalf("secrets %v, %v", secrets, err)
+	}
+}

@@ -381,3 +381,72 @@ func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
 		t.Fatalf("history after a forged chain entry: %v %v", got, err)
 	}
 }
+
+// A removed member can still sign bundles that verify (its old ones must, for
+// history), so it can plant ones nobody can use: a wrap that does not parse,
+// or a payload that does not chain the parents it names. Neither stops a
+// write, the history read, or a newcomer reading the history.
+func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	bobs, err := bob.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	knew := bobs.head.Digest
+	bobs.Close()
+	if err := alice.RemoveMember(bg, selfID(t, bob)); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.EditSecret(bg, "default", "KEY", "after-removal"); err != nil {
+		t.Fatal(err)
+	}
+	head := headState(t, alice, "default")
+	ws := mustWorkspace(t, alice)
+	signer, err := loadSigner(bob, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = signer.Close() }()
+	readers := []signing.DeviceID{signer.Public().DeviceID(), signing.DeviceID(selfID(t, alice))}
+	slices.Sort(readers)
+	plant := func(payload wsp.KeysPayload) {
+		t.Helper()
+		data, err := wsp.EncodeKeysPayload(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := make([]byte, wsp.KeySize)
+		k := wsp.Keys{Workspace: ws, Resource: head.Resource, Parents: []digest.Digest{head.Keys}, Control: knew,
+			Readers: readers, Payload: digest.FromBytes(data), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+		blob, err := wsp.SignKeys(k, signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.FromBytes(blob), Head: blob, Payload: data}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sealed := make([]byte, 64)
+	plant(wsp.KeysPayload{Wrapped: []byte("not an age file"), Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: sealed}}})
+	plant(wsp.KeysPayload{Wrapped: []byte("chains nothing")})
+
+	if err := alice.EditSecret(bg, "default", "KEY", "after-planting"); err != nil {
+		t.Fatalf("write with planted bundles: %v", err)
+	}
+	if history, err := alice.ListHistory(bg, "default"); err != nil || len(history) == 0 {
+		t.Fatalf("history with planted bundles: %v %v", history, err)
+	}
+	carol := approved(t, alice)
+	history, err := carol.ListHistory(bg, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := alice.ListHistory(bg, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != len(want) {
+		t.Fatalf("the newcomer reads %d revisions of the history, want %d", len(history), len(want))
+	}
+}
