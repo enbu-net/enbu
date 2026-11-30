@@ -196,6 +196,40 @@ describe("Dashboard", () => {
     expect(container.textContent).not.toContain("Waiting for approval");
   });
 
+  it("never starts a second check while a slow one is still running", async () => {
+    let answer: (snapshot: Awaited<ReturnType<typeof mocked.GetWorkspace>>) => void = () => {};
+    const snapshot = await mocked.GetWorkspace("");
+    mocked.GetWorkspace.mockClear();
+    mocked.GetWorkspace.mockRejectedValueOnce(
+      createAppError("not_member", { fingerprint: "1234-5678" }),
+    ).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    vi.useFakeTimers();
+    try {
+      await renderDashboard();
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5000);
+        });
+      }
+      expect(mocked.GetWorkspace).toHaveBeenCalledTimes(2);
+      expect(container.textContent).toContain("Waiting for approval");
+      await act(async () => {
+        answer(snapshot);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await settle();
+    expect(mocked.GetWorkspace).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain("Waiting for approval");
+  });
+
   it("tells an admin that devices wait to join and opens the member list", async () => {
     const admin = {
       device_id: "admin",
