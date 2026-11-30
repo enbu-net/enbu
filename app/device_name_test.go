@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -105,5 +106,43 @@ func TestApprovingAdminNamesTheMember(t *testing.T) {
 		if m.DeviceID == requests[0].DeviceID && m.Name != "mallory" {
 			t.Fatalf("member name = %q, want the admin's", m.Name)
 		}
+	}
+}
+
+// A device that asks again under another name, with the same keys, shows the
+// newest name, whatever order storage lists the requests in.
+func TestNewestJoinRequestNameWins(t *testing.T) {
+	alice := newEmptyAlice(t)
+	bob := newDevice(t, alice)
+	if _, err := bob.InitializeRepository(bg, InitOptions{Name: "old name"}); err != nil {
+		t.Fatal(err)
+	}
+	workspace := mustWorkspace(t, bob)
+	d, err := bob.Identities.Load(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipient := d.Identity.Recipient().String()
+	signer := d.Signer
+	_ = d.Close()
+	for _, name := range []string{"newest", "aaa older"} {
+		at := time.Now().Add(time.Hour)
+		if name != "newest" {
+			at = time.Now().Add(-time.Hour)
+		}
+		blob, err := wsp.NewJoinRequest(workspace, name, recipient, at, signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := wsp.PublishJoinRequest(bg, bob.Storage, blob); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requests, err := alice.ListJoinRequests(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(requests) != 1 || requests[0].Name != "newest" {
+		t.Fatalf("requests = %+v", requests)
 	}
 }

@@ -209,6 +209,9 @@ describe("MembersPanel approval", () => {
     expect(input).not.toBe(pasteInput(dialog));
     expect(input.value).toBe("kota");
     expect(dialog?.textContent).toContain("already has this name");
+    // An empty field keeps the requested name, so the warning stays.
+    await act(async () => typeInto(input, "  "));
+    expect(dialog?.textContent).toContain("already has this name");
     await act(async () => typeInto(input, " Sato "));
     expect(dialog?.textContent).not.toContain("already has this name");
     await act(async () => typeInto(pasteInput(dialog), request.fingerprint));
@@ -245,6 +248,7 @@ describe("MembersPanel approval", () => {
       `button[aria-label^="Remove: ${sampleMember.fingerprint}"]`,
     );
     act(() => trigger?.click());
+    expect(openDialog()?.textContent).toContain(sampleMember.fingerprint);
     expect(onRemove).not.toHaveBeenCalled();
     await act(async () => {
       container

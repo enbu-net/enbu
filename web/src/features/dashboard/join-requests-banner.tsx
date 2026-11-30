@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { UserPlus } from "lucide-react";
 import { Alert, Button } from "../../components/ui";
 import { backend } from "../../lib/backend";
@@ -14,17 +14,22 @@ export const joinRequestPollInterval = 30000;
  */
 export function usePendingJoinRequests(repoPath: string, paused: boolean) {
   const [count, setCount] = useState(0);
+  // Only the newest check may set the count, and none after the dashboard
+  // leaves the repository or pauses.
+  const latest = useRef(0);
   const check = useCallback(async () => {
+    const id = ++latest.current;
+    let next = 0;
     try {
       const [members, requests] = await Promise.all([
         backend.ListMembers(),
         backend.ListJoinRequests(),
       ]);
-      setCount(members.some((member) => member.self && member.admin) ? requests.length : 0);
+      next = members.some((member) => member.self && member.admin) ? requests.length : 0;
     } catch {
       // The dashboard shows workspace errors itself; this is only a hint.
-      setCount(0);
     }
+    if (id === latest.current) setCount(next);
   }, []);
   useEffect(() => {
     if (!repoPath || paused) return;
@@ -35,6 +40,7 @@ export function usePendingJoinRequests(repoPath: string, paused: boolean) {
     return () => {
       clearInterval(timer);
       window.removeEventListener("focus", onFocus);
+      latest.current++;
     };
   }, [repoPath, paused, check]);
   return { count, check };

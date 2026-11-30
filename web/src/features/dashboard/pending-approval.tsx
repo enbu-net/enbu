@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Box, VStack } from "styled-system/jsx";
 import { CopyField } from "../../components/copy-field";
 import { Heading, Spinner, Text } from "../../components/ui";
@@ -15,13 +15,32 @@ export const approvalPollInterval = 5000;
 export function PendingApproval({
   fingerprint,
   onCheck,
+  children,
 }: {
   fingerprint: string;
   onCheck: () => void | Promise<void>;
+  /** A failed check, shown while the device keeps waiting. */
+  children?: ReactNode;
 }) {
   useEffect(() => {
-    const timer = setInterval(() => void onCheck(), approvalPollInterval);
-    return () => clearInterval(timer);
+    // The next check waits for the previous answer, so a slow storage never
+    // has two checks in flight.
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        try {
+          await onCheck();
+        } finally {
+          if (!stopped) schedule();
+        }
+      }, approvalPollInterval);
+    };
+    schedule();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [onCheck]);
   return (
     <VStack gap="4" alignItems="stretch" maxW="540px" mx="auto" py="8">
@@ -29,6 +48,7 @@ export function PendingApproval({
         {m.init_pendingTitle()}
       </Heading>
       <Text>{m.init_pendingHint()}</Text>
+      {children}
       {fingerprint && <CopyField value={fingerprint} label={m.device_fingerprint()} />}
       <Box display="flex" alignItems="center" gap="2" role="status">
         <Spinner size="sm" aria-hidden="true" />
