@@ -407,10 +407,6 @@ export function SwitchEnvironment(name: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SwitchEnvironment", name);
 }
 
-export function SyncSecrets(env: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SyncSecrets", env);
-}
-
 // Private type creation functions
 const $$createType0 = $models.RepoInfo.createFrom;
 const $$createType1 = selfupdate$0.Status.createFrom;

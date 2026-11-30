@@ -492,7 +492,12 @@ describe("Dashboard", () => {
     mocked.PushFiles.mockReset();
     mocked.PushFiles.mockRejectedValueOnce(
       new AppError({ code: "file_conflict", params: { paths: "certs/server.pem" } }),
-    ).mockResolvedValueOnce({ pushed: ["certs/server.pem"], merged: [], unmerged: [] });
+    ).mockResolvedValueOnce({
+      pushed: ["certs/server.pem"],
+      merged: [],
+      unmerged: [],
+      updated: false,
+    });
     await renderDashboard();
     await settle();
     expect(container.querySelector('[data-testid="file-list"]')?.textContent).toContain(

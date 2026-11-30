@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
-import type { RunTransfer } from "../dashboard/use-transfer";
 import { DevicePanel } from "./device-panel";
 import { RemovalRecovery } from "./removal-recovery";
 import { MembersPanel } from "./members-panel";
@@ -46,16 +45,11 @@ export function useMembers(repoPath: string) {
 
 export function MembersTab({
   repoPath,
-  environment,
-  transfer,
   recoveryTargets,
   rememberRecovery,
   clearRecovery,
 }: {
   repoPath: string;
-  /** The environment a sync re-encrypts and merges. */
-  environment: string;
-  transfer: RunTransfer;
   recoveryTargets: string;
   rememberRecovery: (targets: string) => void;
   clearRecovery: (target: string) => void;
@@ -81,16 +75,7 @@ export function MembersTab({
         loading={loading}
         error={error}
         hasRecoveryTargets={Boolean(recoveryTargets)}
-        onSync={async () => {
-          try {
-            await transfer("sync", async () => {
-              await backend.SyncSecrets(environment);
-              await refresh();
-            });
-          } catch (err) {
-            setError(toDisplayError(err));
-          }
-        }}
+        onRefresh={refresh}
         onApprove={async (deviceID, name) => {
           await backend.ApproveMember(deviceID, name);
           await refresh();

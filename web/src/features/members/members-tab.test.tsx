@@ -24,16 +24,12 @@ const member = (fingerprint: string): MemberInfo => ({
   self: false,
 });
 
-const runTransfer = async (_op: string, task: () => Promise<void>) => task();
-
-function renderTab(repoPath: string, transfer = runTransfer) {
+function renderTab(repoPath: string) {
   act(() => {
     root.render(
       <>
         <MembersTab
           repoPath={repoPath}
-          environment="default"
-          transfer={transfer}
           recoveryTargets=""
           rememberRecovery={vi.fn()}
           clearRecovery={vi.fn()}
@@ -65,31 +61,17 @@ describe("MembersTab", () => {
     expect(container.textContent).not.toContain("old-key");
   });
 
-  it("syncs the current environment and reloads the members", async () => {
+  it("reloads the members on Refresh", async () => {
     mocked.ListMembers.mockResolvedValue([]);
-    const transfer = vi.fn(runTransfer);
-    renderTab("/a", transfer);
-    await settle();
-    mocked.ListMembers.mockClear();
-
-    await act(async () => queryButton("Sync")?.click());
-    await settle();
-
-    expect(transfer).toHaveBeenCalledWith("sync", expect.any(Function));
-    expect(mocked.SyncSecrets).toHaveBeenCalledWith("default");
-    expect(mocked.ListMembers).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows a failed sync as a display error", async () => {
-    mocked.ListMembers.mockResolvedValue([]);
-    mocked.SyncSecrets.mockRejectedValueOnce(new Error("registry down"));
     renderTab("/a");
     await settle();
+    mocked.ListMembers.mockClear();
+    mocked.ListJoinRequests.mockClear();
 
-    await act(async () => queryButton("Sync")?.click());
+    await act(async () => queryButton("Refresh")?.click());
     await settle();
 
-    expect(container.textContent).toContain("An unexpected error occurred");
-    expect(container.textContent).not.toContain("registry down");
+    expect(mocked.ListMembers).toHaveBeenCalledTimes(1);
+    expect(mocked.ListJoinRequests).toHaveBeenCalledTimes(1);
   });
 });

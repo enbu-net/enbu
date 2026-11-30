@@ -534,8 +534,9 @@ func TestMembershipChangeReportsIncompleteReencryption(t *testing.T) {
 		t.Run(op, func(t *testing.T) {
 			alice := newAlice(t)
 			var target string
+			var bob *App
 			if op == "approve" {
-				bob := newDevice(t, alice)
+				bob = newDevice(t, alice)
 				target = requestJoin(t, bob).DeviceID
 			} else {
 				target = mustMember(t, alice, approved(t, alice)).DeviceID
@@ -565,9 +566,31 @@ func TestMembershipChangeReportsIncompleteReencryption(t *testing.T) {
 			if len(members) != want {
 				t.Fatalf("members = %d, want %d", len(members), want)
 			}
-			// Sync finishes the job the error asked for.
-			if err := alice.SyncSecrets(bg, "default"); err != nil {
-				t.Fatal(err)
+			// Running the same change again finishes the job the error asked
+			// for, and once nothing is left it publishes nothing.
+			again := func() error {
+				if op == "approve" {
+					return alice.ApproveMember(bg, target, "")
+				}
+				return alice.RemoveMember(bg, target)
+			}
+			if err := again(); err != nil {
+				t.Fatalf("running %s again: %v", op, err)
+			}
+			if !encryptedForCurrent(t, alice, "default") {
+				t.Fatal("the environment is still encrypted for the old member list")
+			}
+			if bob != nil {
+				if _, err := bob.ListSecrets(bg, "default"); err != nil {
+					t.Fatalf("approved member cannot read: %v", err)
+				}
+			}
+			revs := revisionsOf(t, alice, "default")
+			if err := again(); err != nil {
+				t.Fatalf("running %s a third time: %v", op, err)
+			}
+			if got := revisionsOf(t, alice, "default"); len(got) != len(revs) {
+				t.Fatalf("revisions = %d, want %d: nothing was left to re-encrypt", len(got), len(revs))
 			}
 		})
 	}
@@ -577,8 +600,13 @@ func TestMemberChangeKeepsValidationCode(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	id := mustMember(t, alice, bob).DeviceID
-	if err := alice.ApproveMember(bg, id, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	// Approving a member again only finishes its re-encryption.
+	revs := revisionsOf(t, alice, "default")
+	if err := alice.ApproveMember(bg, id, ""); err != nil {
 		t.Fatalf("approving an existing member: %v", err)
+	}
+	if got := revisionsOf(t, alice, "default"); len(got) != len(revs) {
+		t.Fatalf("approving again published: %d revisions, want %d", len(got), len(revs))
 	}
 	if err := alice.RemoveMember(bg, strings.Repeat("0", 64)); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("removing a stranger: %v", err)
@@ -740,4 +768,79 @@ func failStatePublishes(base storage.Store, attempted map[string]int) storage.St
 			return errors.New("storage unavailable")
 		},
 	})
+}
+
+// encryptedForCurrent reports whether every head of env is encrypted for the
+// current member list.
+func encryptedForCurrent(t *testing.T, a *App, env string) bool {
+	t.Helper()
+	s, err := a.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	read, err := s.readResource(bg, s.resource(env), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(read.heads) == 1 && s.encryptedForCurrent(read.heads[0])
+}
+
+// A member who cannot read an environment, because it was last written for
+// an older member list, only needs someone to push: a push with no file
+// changed re-encrypts it, and publishes nothing once it is up to date.
+func TestPushWithNothingChangedReencryptsForCurrentMembers(t *testing.T) {
+	alice := newAlice(t)
+	bob := newDevice(t, alice)
+	target := requestJoin(t, bob).DeviceID
+	base := alice.Storage
+	alice.Storage = failStatePublishes(base, nil)
+	if err := alice.ApproveMember(bg, target, ""); !apperr.Is(err, apperr.CodeReencryptIncomplete) {
+		t.Fatalf("error = %v, want reencrypt_incomplete", err)
+	}
+	alice.Storage = base
+	// The key bundle for bob may have landed before the State publish failed,
+	// and it chains the old key, so bob reading already is fine: what is left
+	// is a head written for the old member list.
+	if encryptedForCurrent(t, alice, "default") {
+		t.Fatal("the failed re-encryption left the environment up to date")
+	}
+
+	result, err := alice.PushFiles(bg, "default", PushOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Updated || len(result.Pushed) != 0 {
+		t.Fatalf("result = %+v, want an update with no file pushed", result)
+	}
+	if got, err := bob.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" {
+		t.Fatalf("bob reads %v, %v", got, err)
+	}
+
+	revs := revisionsOf(t, alice, "default")
+	result, err = alice.PushFiles(bg, "default", PushOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Updated {
+		t.Fatalf("result = %+v, want nothing to do", result)
+	}
+	if got := revisionsOf(t, alice, "default"); len(got) != len(revs) {
+		t.Fatalf("revisions = %d, want %d", len(got), len(revs))
+	}
+}
+
+// Running a removal again is for an admin only, and only for a device some
+// Control listed.
+func TestRemovingAgainNeedsAnAdmin(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	carol := approved(t, alice)
+	id := mustMember(t, alice, carol).DeviceID
+	if err := alice.RemoveMember(bg, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.RemoveMember(bg, id); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("a member finishing a removal: %v", err)
+	}
 }

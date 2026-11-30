@@ -65,7 +65,6 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 		newPullCommand(a),
 		newRmCommand(a),
 		newRunCommand(a),
-		newSyncCommand(a),
 		newResolveCommand(a),
 		newHistoryCommand(a),
 		newRPCCommand(version, a),

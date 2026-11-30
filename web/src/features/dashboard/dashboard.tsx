@@ -54,11 +54,9 @@ const tabs: DashboardTabDefinition[] = [
     value: "members",
     label: m.members_title,
     icon: <Users size={16} />,
-    render: ({ repo, workspace, transfer, recoveryTargets, rememberRecovery, clearRecovery }) => (
+    render: ({ repo, recoveryTargets, rememberRecovery, clearRecovery }) => (
       <MembersTab
         repoPath={repo.path ?? ""}
-        environment={workspace.currentEnvironment}
-        transfer={transfer}
         recoveryTargets={recoveryTargets}
         rememberRecovery={rememberRecovery}
         clearRecovery={clearRecovery}

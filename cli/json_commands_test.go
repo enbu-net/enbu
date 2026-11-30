@@ -30,7 +30,6 @@ func TestJSONSecretCommands(t *testing.T) {
 		{name: "add", command: "add", here: "API_KEY=secret\n", args: []string{".env"}, secrets: []string{"secret"}},
 		{name: "push", command: "push", initial: map[string]string{"API_KEY": "old"}, here: "API_KEY=new\n", args: []string{"--yes"}, secrets: []string{"old", "new"}},
 		{name: "rm", command: "rm", initial: map[string]string{"API_KEY": "secret"}, args: []string{".env"}, secrets: []string{"secret"}},
-		{name: "sync", command: "sync", initial: map[string]string{"API_KEY": "secret"}, secrets: []string{"secret"}},
 	}
 
 	for _, tt := range tests {
