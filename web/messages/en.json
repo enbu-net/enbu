@@ -307,6 +307,7 @@
   "members_nameTaken": "A member or another request already has this name. Make sure by the fingerprint that nobody is impersonating them.",
   "members_claimedName": "name given by the device",
   "common_copy": "Copy",
+  "common_copyFailed": "Could not copy. Select the text and copy it yourself.",
   "common_copied": "Copied",
   "init_joinWithInvite": "Join with an invite code",
   "init_inviteHint": "Paste the code an admin sent you.",

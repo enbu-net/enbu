@@ -14,6 +14,9 @@ func newInitCommand(a *app.App) *cobra.Command {
 	var acceptNewGenesis bool
 	var name, invite string
 	cmd := &cobra.Command{Use: "init", Short: "Initialize or join a workspace", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
+		// The flags write into settings, which enbu.toml then replaces; keep
+		// what was typed so an explicit flag still wins.
+		flags := settings
 		if invite != "" {
 			if err := a.AcceptInvite(invite); err != nil {
 				return err
@@ -24,16 +27,16 @@ func newInitCommand(a *app.App) *cobra.Command {
 			settings = cfg.Storage
 		}
 		if cmd.Flags().Changed("region") {
-			settings.Region, _ = cmd.Flags().GetString("region")
+			settings.Region = flags.Region
 		}
 		if cmd.Flags().Changed("endpoint") {
-			settings.Endpoint, _ = cmd.Flags().GetString("endpoint")
+			settings.Endpoint = flags.Endpoint
 		}
 		if cmd.Flags().Changed("path-style") {
-			settings.PathStyle, _ = cmd.Flags().GetBool("path-style")
+			settings.PathStyle = flags.PathStyle
 		}
 		if cmd.Flags().Changed("plain-http") {
-			settings.PlainHTTP, _ = cmd.Flags().GetBool("plain-http")
+			settings.PlainHTTP = flags.PlainHTTP
 		}
 		if a.StorageURL != "" {
 			settings.URL = a.StorageURL

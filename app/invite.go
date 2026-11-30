@@ -5,13 +5,14 @@ import (
 	"compress/flate"
 	"context"
 	"encoding/base64"
-	"errors"
 	"io"
 	"strings"
 	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
 )
 
 // invitePrefix starts every invite code, so a pasted code is recognizable and
@@ -102,18 +103,29 @@ func (a *App) AcceptInvite(code string) (err error) {
 	current, err := config.LoadProjectFrom(a.RepositoryDir)
 	switch {
 	case err == nil:
-		if current.WorkspaceID != invite.WorkspaceID || current.ControlGenesis != invite.ControlGenesis {
+		if current.WorkspaceID != invite.WorkspaceID {
 			return apperr.New(apperr.CodeInviteOtherWorkspace, "the folder belongs to another workspace", nil)
 		}
 		current.Storage = invite.Storage
+		current.ControlGenesis = invite.ControlGenesis
 		invite = current
 	case apperr.Is(err, apperr.CodeConfigNotFound):
 	default:
-		var appErr *apperr.Error
-		if errors.As(err, &appErr) {
-			return err
-		}
-		return apperr.Wrap(apperr.CodeInviteOtherWorkspace, "the folder holds an enbu.toml enbu cannot read", err, nil)
+		return err
+	}
+	// An invite naming another trust root for a workspace this device already
+	// trusts is refused before anything is written, so a forged invite cannot
+	// leave the folder pointing at it. A device with no pin decides at
+	// InitializeRepository, like any first join.
+	pinned, err := a.trust().Pinned(invite.WorkspaceID)
+	if err != nil {
+		return wspError(err)
+	}
+	if pinned != (wsp.Root{}) && string(pinned.Genesis) != invite.ControlGenesis {
+		return wspError(&wsp.TrustRootChangedError{
+			Pinned:     pinned,
+			Configured: wsp.Root{Workspace: invite.WorkspaceID, Genesis: digest.Digest(invite.ControlGenesis)},
+		})
 	}
 	return config.SaveProjectTo(a.RepositoryDir, invite)
 }
