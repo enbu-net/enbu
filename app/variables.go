@@ -187,7 +187,7 @@ func implode(merged map[string]string, conflicts []merge.Conflict, heads []map[s
 	}
 	for _, k := range layout.Keys() {
 		if _, ok := vars[k]; !ok {
-			layout.Delete(k)
+			layout.Unset(k)
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(vars)) {

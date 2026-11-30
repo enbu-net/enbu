@@ -145,8 +145,8 @@ func (d *Document) Set(key, value string) error {
 	return nil
 }
 
-// Delete removes key from d.
-func (d *Document) Delete(key string) {
+// Unset removes key from d.
+func (d *Document) Unset(key string) {
 	for i, e := range d.entries {
 		if e.Key == key {
 			d.entries = append(d.entries[:i], d.entries[i+1:]...)

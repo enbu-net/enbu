@@ -65,5 +65,3 @@ func asEnvContentFor(path string, m map[string]string) map[string]string {
 	return out
 }
 
-// dotenvKey is the key of the default environment's .env file.
-var dotenvKey = fileKey(".env")

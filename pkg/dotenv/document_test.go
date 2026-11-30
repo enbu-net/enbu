@@ -26,7 +26,7 @@ func TestDocumentKeepsLayout(t *testing.T) {
 	if err := doc.Set("ADDED", "x"); err != nil {
 		t.Fatal(err)
 	}
-	doc.Delete("MULTI")
+	doc.Unset("MULTI")
 	want := "# database\nDB_URL=postgres://x # local\n\nTOKEN=\"new\"\nLAST=1\nADDED=\"x\"\n"
 	if got := string(doc.Bytes()); got != want {
 		t.Fatalf("after edits = %q, want %q", got, want)

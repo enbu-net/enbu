@@ -160,7 +160,7 @@ func (a *App) deleteSecret(ctx context.Context, env string, expected *Environmen
 		if _, ok := vars[key]; !ok {
 			return errNoChange
 		}
-		doc.Delete(key)
+		doc.Unset(key)
 		return nil
 	})
 }

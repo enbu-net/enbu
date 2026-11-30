@@ -538,7 +538,7 @@ func setVariable(ctx context.Context, u *testUser, env, key, value string) error
 
 func deleteVariable(ctx context.Context, u *testUser, env, key string) error {
 	return changeVariables(ctx, u, env, func(doc *dotenv.Document) error {
-		doc.Delete(key)
+		doc.Unset(key)
 		return nil
 	})
 }

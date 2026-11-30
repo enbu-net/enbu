@@ -104,13 +104,6 @@ func (r *stateRecorder) reset() {
 	r.puts = nil
 }
 
-// secretPuts returns the State revisions published since the last reset.
-func (r *stateRecorder) secretPuts() []putRecord {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]putRecord(nil), r.puts...)
-}
-
 // bootstrapCLIApp points a at store and creates the workspace the way the first
 // device does: signing key and genesis Control. Writes made
 // during setup are not recorded.
