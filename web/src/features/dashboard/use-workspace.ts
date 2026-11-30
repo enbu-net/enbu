@@ -15,6 +15,8 @@ export function resolveWorkspaceEnvironment(requested: string, environments: Env
 export type Workspace = {
   workspaceID: string;
   environments: EnvInfo[];
+  /** How many environments the policy does not let this device read. */
+  hiddenEnvironments: number;
   currentEnvironment: string;
   secrets: SecretsResponse | null;
   /** Set while concurrent edits stop reading until someone chooses a value. */
@@ -34,8 +36,23 @@ export type Workspace = {
 /** The environments and secrets of the selected repository. */
 export function useWorkspace(repoPath: string): Workspace {
   const [data, setData] = useState<
-    Pick<Workspace, "workspaceID" | "environments" | "currentEnvironment" | "secrets" | "conflicts">
-  >({ workspaceID: "", environments: [], currentEnvironment: "", secrets: null, conflicts: null });
+    Pick<
+      Workspace,
+      | "workspaceID"
+      | "environments"
+      | "hiddenEnvironments"
+      | "currentEnvironment"
+      | "secrets"
+      | "conflicts"
+    >
+  >({
+    workspaceID: "",
+    environments: [],
+    hiddenEnvironments: 0,
+    currentEnvironment: "",
+    secrets: null,
+    conflicts: null,
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<DisplayError | null>(null);
   const request = useRef(0);
@@ -56,6 +73,7 @@ export function useWorkspace(repoPath: string): Workspace {
         setData({
           workspaceID: snapshot.workspace_id,
           environments: [...snapshot.environments].sort((a, b) => a.name.localeCompare(b.name)),
+          hiddenEnvironments: snapshot.hidden_environments,
           currentEnvironment: snapshot.secrets.environment,
           secrets: snapshot.secrets,
           conflicts: snapshot.conflicts,

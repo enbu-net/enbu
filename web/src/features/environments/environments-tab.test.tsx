@@ -42,6 +42,16 @@ describe("EnvironmentsTab", () => {
     expect(workspace.refresh).toHaveBeenCalled();
   });
 
+  it("counts the environments this device may not read", async () => {
+    await renderAndSettle(<EnvironmentsTab workspace={testWorkspace(environments)} />);
+    expect(container.querySelector('[data-testid="hidden-environments"]')).toBeNull();
+
+    await renderAndSettle(<EnvironmentsTab workspace={testWorkspace(environments, 2)} />);
+    expect(container.querySelector('[data-testid="hidden-environments"]')?.textContent).toContain(
+      "2 more environment(s) are hidden",
+    );
+  });
+
   it("keeps the current environment from being deleted", async () => {
     await renderAndSettle(<EnvironmentsTab workspace={testWorkspace(environments)} />);
     const current = container.querySelector('[data-testid="environment-row"][aria-current="true"]');

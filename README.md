@@ -205,7 +205,8 @@ switch, enbu uses `default`, or the first environment when there is no `default`
 
 Environment names live inside each environment's encrypted data in storage, not in
 `enbu.toml`, so creating, renaming or deleting one needs no Git commit and every member sees
-it on their next command. Storage sees only random IDs. `enbu pull` writes `default` to `.env`
+it on their next command. Storage sees only random IDs. An environment you may not read is
+left out of the list; `enbu switch -l` and the app only say how many are hidden. `enbu pull` writes `default` to `.env`
 and any other environment to `.env.NAME`.
 
 `enbu.toml` only says where the workspace is:

@@ -25,16 +25,35 @@ type EnvInfo struct {
 	Restricted bool `json:"restricted,omitempty"`
 }
 
+// EnvCatalog is what this device knows of the environments storage holds.
+type EnvCatalog struct {
+	Environments []EnvInfo `json:"environments"`
+	// Hidden counts the environments the policy does not let this device
+	// read: their names stay inside revisions it cannot open.
+	Hidden int `json:"hidden"`
+}
+
 // ListEnvironments lists the environments storage holds. Only members can
 // read them: each environment names itself inside its encrypted revisions.
 func (a *App) ListEnvironments(ctx context.Context) (envs []EnvInfo, err error) {
 	defer apperr.NormalizeInto(&err)
+	c, err := a.EnvironmentCatalog(ctx)
+	return c.Environments, err
+}
+
+// EnvironmentCatalog lists the environments this device may read and counts
+// the others.
+func (a *App) EnvironmentCatalog(ctx context.Context) (c EnvCatalog, err error) {
+	defer apperr.NormalizeInto(&err)
 	s, err := a.openCatalog(ctx)
 	if err != nil {
-		return nil, err
+		return EnvCatalog{}, err
 	}
 	defer s.Close()
-	return environmentInfos(s.cfg, s.head.Control, s.cfg.CurrentEnvironment()), nil
+	return EnvCatalog{
+		Environments: environmentInfos(s.cfg, s.head.Control, s.cfg.CurrentEnvironment()),
+		Hidden:       s.hiddenEnvironments,
+	}, nil
 }
 
 // openCatalog opens a session and reads which environments storage holds.

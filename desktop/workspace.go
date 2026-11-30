@@ -15,10 +15,12 @@ type SecretsResponse struct {
 }
 
 type WorkspaceResponse struct {
-	WorkspaceID  string           `json:"workspace_id"`
-	Environments []app.EnvInfo    `json:"environments"`
-	Secrets      SecretsResponse  `json:"secrets"`
-	Conflicts    *app.ConflictSet `json:"conflicts"`
+	WorkspaceID  string        `json:"workspace_id"`
+	Environments []app.EnvInfo `json:"environments"`
+	// HiddenEnvironments counts the environments this device may not read.
+	HiddenEnvironments int              `json:"hidden_environments"`
+	Secrets            SecretsResponse  `json:"secrets"`
+	Conflicts          *app.ConflictSet `json:"conflicts"`
 }
 
 func (s *Service) GetWorkspace(repoPath string) (WorkspaceResponse, error) {
@@ -31,10 +33,11 @@ func (s *Service) GetWorkspace(repoPath string) (WorkspaceResponse, error) {
 			return WorkspaceResponse{}, err
 		}
 		return WorkspaceResponse{
-			WorkspaceID:  snapshot.WorkspaceID,
-			Environments: snapshot.Environments,
-			Secrets:      SecretsResponse{Environment: snapshot.Environment, Secrets: secretItems(snapshot.Secrets)},
-			Conflicts:    snapshot.Conflicts,
+			WorkspaceID:        snapshot.WorkspaceID,
+			Environments:       snapshot.Environments,
+			HiddenEnvironments: snapshot.HiddenEnvironments,
+			Secrets:            SecretsResponse{Environment: snapshot.Environment, Secrets: secretItems(snapshot.Secrets)},
+			Conflicts:          snapshot.Conflicts,
 		}, nil
 	})
 }
