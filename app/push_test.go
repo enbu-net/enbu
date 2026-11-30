@@ -219,3 +219,21 @@ func TestFileStatusNamesEveryState(t *testing.T) {
 		t.Errorf("status = %v", got)
 	}
 }
+
+// A .env that is not one enbu can read is still a file: a pull saves it, and
+// only reading its variables fails.
+func TestPullSavesAnEnvFileItCannotRead(t *testing.T) {
+	a := filesApp(t)
+	if err := a.AddFile(bg, "", ".env", []byte("not a variable\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.PullSecretsToFileWith(bg, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if readHere(t, a, ".env") != "not a variable\n" {
+		t.Fatal("the file was not saved as it is")
+	}
+	if _, err := a.PullSecretsData(bg, ""); !apperr.Is(err, apperr.CodeOutputUnreadable) {
+		t.Fatalf("reading its variables = %v", err)
+	}
+}

@@ -1,19 +1,23 @@
 package desktop
 
 import (
+	"encoding/base64"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
-func TestImportSecretsFromDotenvContent(t *testing.T) {
+func TestDesktopFilesAddPushStatusAndRemove(t *testing.T) {
 	f := newMembersFixture(t)
 	envs, err := f.alice.ListEnvironments()
 	if err != nil || len(envs) != 1 {
 		t.Fatalf("listing environments: %v %v", envs, err)
 	}
 	target := app.EnvironmentTarget{WorkspaceID: f.workspace, Environment: "default", Incarnation: envs[0].Incarnation}
+	content := base64.StdEncoding.EncodeToString([]byte("A=1\n"))
 	for _, stale := range []struct {
 		path   string
 		target app.EnvironmentTarget
@@ -22,24 +26,42 @@ func TestImportSecretsFromDotenvContent(t *testing.T) {
 		{f.alice.repoPath, app.EnvironmentTarget{WorkspaceID: "different", Environment: "default", Incarnation: target.Incarnation}},
 		{f.alice.repoPath, app.EnvironmentTarget{WorkspaceID: f.workspace, Environment: "default", Incarnation: "replaced"}},
 	} {
-		if _, err := f.alice.ImportSecrets(stale.path, stale.target, "LEAK=value\n", false); !apperr.Is(err, apperr.CodeConflict) {
-			t.Fatalf("stale import: %v", err)
+		if err := f.alice.AddFile(stale.path, stale.target, ".env", content); !apperr.Is(err, apperr.CodeConflict) {
+			t.Fatalf("stale add: %v", err)
+		}
+		if _, err := f.alice.PushFiles(stale.path, stale.target, nil, false); !apperr.Is(err, apperr.CodeConflict) {
+			t.Fatalf("stale push: %v", err)
 		}
 	}
-	result, err := f.alice.ImportSecrets(f.alice.repoPath, target, "A=1\nB=2\n", false)
-	if err != nil || len(result.Added) != 2 || result.Environment != "default" {
-		t.Fatalf("import: %+v %v", result, err)
+	if err := f.alice.AddFile(f.alice.repoPath, target, ".env", "not base64!"); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("bad content: %v", err)
 	}
-	// Another value stops the import unless overwrite is set, as with --overwrite.
-	if _, err := f.alice.ImportSecrets(f.alice.repoPath, target, "A=changed\nB=2\n", false); !apperr.Is(err, apperr.CodeSecretExists) {
-		t.Fatalf("changed value without overwrite: %v", err)
+	if err := f.alice.AddFile(f.alice.repoPath, target, ".env", content); err != nil {
+		t.Fatal(err)
 	}
-	result, err = f.alice.ImportSecrets(f.alice.repoPath, target, "A=changed\nB=2\n", true)
-	if err != nil || len(result.Updated) != 1 || len(result.Unchanged) != 1 {
-		t.Fatalf("overwrite: %+v %v", result, err)
+	if _, err := f.alice.PullSecrets("", false, []string{".env"}, nil); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := f.alice.ImportSecrets(f.alice.repoPath, target, "not dotenv", false); !apperr.Is(err, apperr.CodeInvalidArgument) {
-		t.Fatalf("invalid content: %v", err)
+	if err := os.WriteFile(filepath.Join(f.alice.repoPath, ".env"), []byte("A=2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	status, err := f.alice.FileStatus("")
+	if err != nil || len(status.Files) != 1 || status.Files[0].State != app.FileChanged {
+		t.Fatalf("status = %+v %v", status, err)
+	}
+	pushed, err := f.alice.PushFiles(f.alice.repoPath, target, nil, false)
+	if err != nil || len(pushed.Pushed) != 1 {
+		t.Fatalf("push = %+v %v", pushed, err)
+	}
+	secrets, err := f.alice.ListSecrets("")
+	if err != nil || len(secrets.Secrets) != 1 || secrets.Secrets[0].Value != "2" {
+		t.Fatalf("secrets = %+v %v", secrets, err)
+	}
+	if err := f.alice.RemoveFiles(f.alice.repoPath, target, []string{".env"}); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := f.alice.FileStatus(""); err != nil || len(status.Files) != 0 {
+		t.Fatalf("status after remove = %+v %v", status, err)
 	}
 }
 

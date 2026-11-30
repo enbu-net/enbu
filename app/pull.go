@@ -19,6 +19,7 @@ type PulledSecrets struct {
 	workspace, resource string
 	files               map[string][]byte
 	heads               []digest.Digest // the revisions that hold files
+	secretsErr          error           // why Secrets is empty: the .env is not one enbu can read
 }
 
 // Variables are the variables of the environment's .env file at path.
@@ -33,7 +34,14 @@ func (p *PulledSecrets) Variables(path string) (map[string]string, error) {
 func (a *App) PullSecretsData(ctx context.Context, env string) (result *PulledSecrets, err error) {
 	defer apperr.NormalizeInto(&err)
 
-	return a.pullSecretsData(ctx, env, true)
+	result, err = a.pullSecretsData(ctx, env, true)
+	if err == nil {
+		err = result.secretsErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // PullSecrets returns env's .env file as the environment holds it.
@@ -41,6 +49,9 @@ func (a *App) PullSecrets(ctx context.Context, env string) (data []byte, output 
 	defer apperr.NormalizeInto(&err)
 
 	result, err := a.pullSecretsData(ctx, env, true)
+	if err == nil {
+		err = result.secretsErr
+	}
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -66,16 +77,15 @@ func (a *App) pullSecretsData(ctx context.Context, env string, emitDone bool) (*
 	if err != nil {
 		return nil, err
 	}
-	secrets, err := variablesOf(read.secrets, resolved.Output)
-	if err != nil {
-		return nil, err
-	}
+	// A .env that is not one enbu can read has no variables, and a pull
+	// still saves it as the file it is.
+	secrets, secretsErr := variablesOf(read.secrets, resolved.Output)
 	if emitDone {
 		a.emitStepProgress("pull", "decrypt", "done")
 	}
 	return &PulledSecrets{
 		Environment: resolved.Name, Output: resolved.Output, Secrets: secrets, Files: fileInfos(files),
-		workspace: s.workspace, resource: s.resource(resolved.Name), files: files, heads: read.parents(),
+		workspace: s.workspace, resource: s.resource(resolved.Name), files: files, heads: read.parents(), secretsErr: secretsErr,
 	}, nil
 }
 
