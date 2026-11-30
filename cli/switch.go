@@ -174,10 +174,11 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 }
 
 func runSwitchList(cmd *cobra.Command, a *app.App) error {
-	envs, err := a.ListEnvironments(cmd.Context())
+	catalog, err := a.EnvironmentCatalog(cmd.Context())
 	if err != nil {
 		return err
 	}
+	envs := catalog.Environments
 
 	sort.Slice(envs, func(i, j int) bool { return envs[i].Name < envs[j].Name })
 
@@ -185,6 +186,7 @@ func runSwitchList(cmd *cobra.Command, a *app.App) error {
 		return writeJSON(cmd, map[string]any{
 			"action":       "list",
 			"environments": envs,
+			"hidden":       catalog.Hidden,
 		})
 	}
 
@@ -194,6 +196,13 @@ func runSwitchList(cmd *cobra.Command, a *app.App) error {
 		} else {
 			cmd.Printf("  %s\n", env.Name)
 		}
+	}
+	switch catalog.Hidden {
+	case 0:
+	case 1:
+		cmd.Println("1 more environment is hidden: you may not read it. An admin can give you access.")
+	default:
+		cmd.Printf("%d more environments are hidden: you may not read them. An admin can give you access.\n", catalog.Hidden)
 	}
 	return nil
 }

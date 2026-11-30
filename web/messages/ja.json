@@ -358,6 +358,7 @@
   "access_editor": "見る・変える",
   "access_you": "(あなた)",
   "access_done": "閉じる",
+  "environments_hidden": "読む権限のない環境があと {count} 個あります。見るには管理者に権限をもらってください。",
   "environments_restricted": "限定",
   "roles_open": "ロール",
   "roles_title": "{name} のロール",

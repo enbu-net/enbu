@@ -246,12 +246,18 @@ func (w *World) envAccessInvariants(ctx context.Context, n int, m *envAccessMode
 			if len(got) != 0 || requireCode(err, apperr.CodeEnvironmentMissing) != nil && requireCode(err, apperr.CodeAccessDenied) != nil {
 				return &Violation{Kind: "env-access/read-allowed", Detail: fmt.Errorf("step %d: device %d read dev against the policy: %v %v", n, i, got, err)}
 			}
-			// Not even its name.
-			envs, err := d.App.ListEnvironments(ctx)
+			// Not even its name: only that there is one.
+			catalog, err := d.App.EnvironmentCatalog(ctx)
 			if err != nil {
 				return err
 			}
-			for _, e := range envs {
+			if te := w.Tape.Observe("operation", []any{"env-access-hidden", []any{n, i}}, catalog.Hidden); te != nil {
+				return te
+			}
+			if catalog.Hidden != 1 {
+				return &Violation{Kind: "env-access/hidden-count", Detail: fmt.Errorf("step %d: device %d counts %d hidden environments, want 1", n, i, catalog.Hidden)}
+			}
+			for _, e := range catalog.Environments {
 				if te := w.Tape.Observe("operation", []any{"env-access-list", []any{n, i}}, e.Name); te != nil {
 					return te
 				}

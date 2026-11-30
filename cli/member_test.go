@@ -320,3 +320,38 @@ func TestFinishMemberChangeNamesTheCommand(t *testing.T) {
 		t.Fatalf("hint for another error: %q", out.String())
 	}
 }
+
+// A member who may not read an environment sees how many are hidden, not
+// their names.
+func TestSwitchListCountsHiddenEnvironments(t *testing.T) {
+	ctx := context.Background()
+	alice := newFounder(t)
+	bob := newJoiner(t, alice)
+	deviceID, _ := requestJoin(t, bob)
+	if err := alice.ApproveMember(ctx, deviceID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.CreateEnvironment(ctx, "prod"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.RestrictEnvironment(ctx, "prod", true); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(bob.RepositoryDir)
+	out, _, err := run(t, bob, "", "switch", "--list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "prod") || !strings.Contains(out, "1 more environment is hidden") {
+		t.Fatalf("bob's list:\n%s", out)
+	}
+	data := objectField(t, executeJSON(t, NewWithApp("test", bob), "switch", "--list", "--json"), "data")
+	if hidden, _ := data["hidden"].(float64); hidden != 1 {
+		t.Fatalf("hidden = %v", data["hidden"])
+	}
+	// alice reads prod, so nothing is hidden from her.
+	t.Chdir(alice.RepositoryDir)
+	if out, _, err := run(t, alice, "", "switch", "--list"); err != nil || !strings.Contains(out, "prod") || strings.Contains(out, "hidden") {
+		t.Fatalf("alice's list: %v\n%s", err, out)
+	}
+}

@@ -30,6 +30,7 @@ export function createBackendMock() {
     GetWorkspace: vi.fn(async () => ({
       workspace_id: "test-workspace",
       environments: [],
+      hidden_environments: 0,
       secrets: { environment: "", secrets: [] },
       conflicts: null,
     })),

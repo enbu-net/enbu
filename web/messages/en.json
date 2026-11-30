@@ -358,6 +358,7 @@
   "access_editor": "Can view and change",
   "access_you": "(you)",
   "access_done": "Done",
+  "environments_hidden": "{count} more environment(s) are hidden because you may not read them. An admin can give you access.",
   "environments_restricted": "Restricted",
   "roles_open": "Roles",
   "roles_title": "Roles of {name}",

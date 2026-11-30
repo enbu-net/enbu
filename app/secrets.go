@@ -17,9 +17,11 @@ var errNoChange = fmt.Errorf("secret unchanged")
 type WorkspaceSnapshot struct {
 	WorkspaceID  string
 	Environments []EnvInfo
-	Environment  string
-	Secrets      map[string]string
-	Conflicts    *ConflictSet
+	// HiddenEnvironments counts the environments this device may not read.
+	HiddenEnvironments int
+	Environment        string
+	Secrets            map[string]string
+	Conflicts          *ConflictSet
 }
 
 func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, err error) {
@@ -35,6 +37,7 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 	env := s.cfg.CurrentEnvironment()
 	snapshot = WorkspaceSnapshot{
 		WorkspaceID: s.workspace, Environments: environmentInfos(s.cfg, s.head.Control, env), Environment: env,
+		HiddenEnvironments: s.hiddenEnvironments,
 	}
 	// An invalid explicit default still needs to show available environments
 	// so a person can switch to one. There is no active resource to read.

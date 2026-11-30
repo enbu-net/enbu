@@ -3,10 +3,11 @@ import type { Workspace } from "../features/dashboard/use-workspace";
 import type { EnvInfo } from "../lib/types";
 
 /** A loaded workspace whose refresh is a mock. */
-export function testWorkspace(environments: EnvInfo[]): Workspace {
+export function testWorkspace(environments: EnvInfo[], hiddenEnvironments = 0): Workspace {
   return {
     workspaceID: "test-workspace",
     environments,
+    hiddenEnvironments,
     currentEnvironment: environments.find((env) => env.current)?.name ?? "",
     secrets: null,
     conflicts: null,

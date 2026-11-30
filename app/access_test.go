@@ -75,6 +75,12 @@ func TestAViewerReadsButCannotWrite(t *testing.T) {
 		t.Fatalf("bob sees %v and %d hidden", s.cfg.EnvironmentNames(), s.hiddenEnvironments)
 	}
 	s.Close()
+	if c, err := bob.EnvironmentCatalog(bg); err != nil || c.Hidden != 1 || slices.ContainsFunc(c.Environments, func(e EnvInfo) bool { return e.Name == "dev" }) {
+		t.Fatalf("bob's catalog %+v, %v", c, err)
+	}
+	if w, err := bob.ReadWorkspace(bg); err != nil || w.HiddenEnvironments != 1 {
+		t.Fatalf("bob's workspace hides %d, %v", w.HiddenEnvironments, err)
+	}
 	if err := alice.SetRole(bg, string(bobID), "viewer", "dev", true); err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +91,9 @@ func TestAViewerReadsButCannotWrite(t *testing.T) {
 	}
 	if err := bob.AddSecret(bg, "dev", "K", "bob"); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a viewer wrote: %v", err)
+	}
+	if c, err := bob.EnvironmentCatalog(bg); err != nil || c.Hidden != 0 {
+		t.Fatalf("the viewer's catalog %+v, %v", c, err)
 	}
 	if after := len(revisionsOf(t, alice, "dev")); after != before {
 		t.Fatalf("revisions %d -> %d", before, after)

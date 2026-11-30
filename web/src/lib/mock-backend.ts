@@ -320,6 +320,7 @@ export const mockBackend: Backend = {
     return {
       workspace_id: repo.workspace_id ?? "",
       environments: [...mockEnvs],
+      hidden_environments: 0,
       secrets: { environment, secrets },
       conflicts,
     };

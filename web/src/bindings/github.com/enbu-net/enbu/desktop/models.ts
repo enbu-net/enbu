@@ -305,6 +305,11 @@ export type UpdateStatus = selfupdate$0.Status;
 export class WorkspaceResponse {
     "workspace_id": string;
     "environments": app$0.EnvInfo[];
+
+    /**
+     * HiddenEnvironments counts the environments this device may not read.
+     */
+    "hidden_environments": number;
     "secrets": SecretsResponse;
     "conflicts": app$0.ConflictSet | null;
 
@@ -315,6 +320,9 @@ export class WorkspaceResponse {
         }
         if (!("environments" in $$source)) {
             this["environments"] = [];
+        }
+        if (!("hidden_environments" in $$source)) {
+            this["hidden_environments"] = 0;
         }
         if (!("secrets" in $$source)) {
             this["secrets"] = (new SecretsResponse());
@@ -331,17 +339,17 @@ export class WorkspaceResponse {
      */
     static createFrom($$source: any = {}): WorkspaceResponse {
         const $$createField1_0 = $$createType8;
-        const $$createField2_0 = $$createType9;
-        const $$createField3_0 = $$createType11;
+        const $$createField3_0 = $$createType9;
+        const $$createField4_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("environments" in $$parsedSource) {
             $$parsedSource["environments"] = $$createField1_0($$parsedSource["environments"]);
         }
         if ("secrets" in $$parsedSource) {
-            $$parsedSource["secrets"] = $$createField2_0($$parsedSource["secrets"]);
+            $$parsedSource["secrets"] = $$createField3_0($$parsedSource["secrets"]);
         }
         if ("conflicts" in $$parsedSource) {
-            $$parsedSource["conflicts"] = $$createField3_0($$parsedSource["conflicts"]);
+            $$parsedSource["conflicts"] = $$createField4_0($$parsedSource["conflicts"]);
         }
         return new WorkspaceResponse($$parsedSource as Partial<WorkspaceResponse>);
     }

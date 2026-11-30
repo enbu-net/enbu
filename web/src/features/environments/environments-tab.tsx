@@ -154,6 +154,11 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
           </HStack>
         ))}
       </Box>
+      {workspace.hiddenEnvironments > 0 && (
+        <Text mt="2" fontSize="sm" color="fg.muted" data-testid="hidden-environments">
+          {m.environments_hidden({ count: String(workspace.hiddenEnvironments) })}
+        </Text>
+      )}
       <PurgeEarlier busy={busy} onPurge={purgeIncarnation} />
       {(() => {
         const environment = workspace.environments.find((e) => e.name === access);
