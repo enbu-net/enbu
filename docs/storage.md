@@ -202,6 +202,17 @@ lacks a parent or an accepted revision, and writers after every write, so an
 environment that was never compacted costs a reader nothing extra. Devices older than compaction see a rollback after one and
 must be updated.
 
+A read accepts at most 1000 records per environment, so records must not pile
+up with every compaction. A compaction's records list, besides what it removes,
+every revision an earlier record that counts lists and this compaction does not
+keep, and it deletes those earlier records after its own deletions. Its records
+alone then excuse everything for a device offline across any number of
+compactions, and an environment holds about one record per 4000 revisions ever
+removed. A record that does not count, or that lists a revision this compaction
+keeps (a concurrent compaction may still be deleting it), stays. A compaction
+that would leave more than 1000 records is refused before it publishes
+anything.
+
 `enbu switch --delete NAME --purge`
 (admin only) deletes an environment's revisions where the backend can, and only
 after checking that the environment itself can be deleted. An environment deleted

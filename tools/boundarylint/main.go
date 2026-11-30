@@ -67,6 +67,7 @@ func run(root string) ([]string, error) {
 // concurrency conditions. Restrict each approved path to its own object kind.
 var deletionKinds = map[string]string{
 	"app/compact.go:CompactHistory":     "KindState",
+	"app/compact.go:deleteCompactions":  "KindCompaction",
 	"app/environments.go:purgeResource": "KindState",
 	"app/init.go:initializeRepository":  "KindRequest",
 }

@@ -139,7 +139,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"skip-project-save-validation", "app/app.go", "if err := config.ValidateProjectOutputs(cfg); err != nil {", "if err := config.ValidateProjectOutputs(cfg); err != nil && false {", "TestScenarios/portable-config"},
 	{"control-rejected-ref-dedup", "pkg/wsp/chain.go", "if tried[rev] {", "if tried[rev] && false {", "TestScenarios/metadata-control-duplicate"},
 	{"state-work-limit", "pkg/wsp/state.go", "if len(revs) > maxRevisions {", "if len(revs) > maxRevisions && false {", "TestScenarios/metadata-state-count"},
-	{"compaction-work-limit", "pkg/wsp/compaction.go", "if len(revs) > maxCompactions {", "if len(revs) > maxCompactions && false {", "TestScenarios/metadata-compaction-count"},
+	{"compaction-work-limit", "pkg/wsp/compaction.go", "if len(revs) > MaxCompactions {", "if len(revs) > MaxCompactions && false {", "TestScenarios/metadata-compaction-count"},
 	{"join-request-work-limit", "pkg/wsp/join.go", "if len(revs) > maxJoinRequestRefs {", "if len(revs) > maxJoinRequestRefs && false {", "TestScenarios/request-flood"},
 	{"request-conflict-display-cap", "app/join_requests.go", "out = append(out, p)", "out = append(out, p); if len(out) >= maxJoinRequests { break }", "TestScenarios/hidden-request-conflict"},
 	{"join-request-signature", "pkg/wsp/join.go", "if err := signing.Verify(r.Signing, signing.DomainJoin, s.Body, s.Signature); err != nil {", "if err := signing.Verify(r.Signing, signing.DomainJoin, s.Body, s.Signature); err != nil && false {", "TestScenarios/request-signature-attack"},
