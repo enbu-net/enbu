@@ -31,6 +31,14 @@ import * as selfupdate$0 from "../pkg/selfupdate/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AcceptInvite writes the enbu.toml of an invite code into the selected
+ * folder, so Initialize then joins that workspace.
+ */
+export function AcceptInvite(code: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AcceptInvite", code);
+}
+
+/**
  * AddSecret, EditSecret and DeleteSecret change the repository and environment
  * the frontend showed, named by repoPath and target. If the selected repository
  * or the environment's incarnation changed since, they write nothing and fail
@@ -188,6 +196,14 @@ export function InstallUpdate(): $CancellablePromise<$models.UpdateStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InstallUpdate").then(($result: any) => {
         return $$createType1($result);
     });
+}
+
+/**
+ * InviteCode is the line an admin sends a new member: the workspace's
+ * enbu.toml, which they open with AcceptInvite.
+ */
+export function InviteCode(): $CancellablePromise<string> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InviteCode");
 }
 
 export function ListConflicts(env: string): $CancellablePromise<app$0.ConflictSet> {

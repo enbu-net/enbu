@@ -12,8 +12,13 @@ import (
 func newInitCommand(a *app.App) *cobra.Command {
 	var settings config.StorageConfig
 	var acceptNewGenesis bool
-	var name string
+	var name, invite string
 	cmd := &cobra.Command{Use: "init", Short: "Initialize or join a workspace", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
+		if invite != "" {
+			if err := a.AcceptInvite(invite); err != nil {
+				return err
+			}
+		}
 		cfg, err := config.LoadProjectFrom(a.RepositoryDir)
 		if err == nil {
 			settings = cfg.Storage
@@ -50,8 +55,11 @@ func newInitCommand(a *app.App) *cobra.Command {
 		if hint := ghcrAccessHint(result); hint != "" {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), hint)
 		}
+		if result.Founded {
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "To add a teammate, send them the code from 'enbu member invite'.")
+		}
 		if result.Pending {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Waiting for approval. Ask an admin to run 'enbu member approve' and confirm this fingerprint:\n  %s\n", result.Fingerprint)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Waiting for approval. Send this fingerprint to the admin who invited you (by chat or in person); they approve once it matches:\n  %s\n", result.Fingerprint)
 		} else if result.CanDecrypt != nil && !*result.CanDecrypt {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Ask an existing member to run 'enbu sync', then run 'enbu pull'.")
 		}
@@ -61,6 +69,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 	cmd.Flags().StringVar(&settings.Endpoint, "endpoint", "", "S3 service endpoint")
 	cmd.Flags().BoolVar(&settings.PathStyle, "path-style", false, "Use S3 path-style addressing")
 	cmd.Flags().BoolVar(&settings.PlainHTTP, "plain-http", false, "Use HTTP for a local OCI registry")
+	cmd.Flags().StringVar(&invite, "invite", "", "Join the workspace of an invite code from 'enbu member invite' (writes enbu.toml here)")
 	cmd.Flags().StringVar(&name, "name", "", "Name admins see for this device (default: user@computer)")
 	cmd.Flags().BoolVar(&acceptNewGenesis, "accept-new-genesis", false, "Trust the control_genesis in enbu.toml although this device trusted another one (only after an admin confirms the workspace was re-created)")
 	return cmd

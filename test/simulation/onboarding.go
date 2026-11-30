@@ -65,7 +65,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := w.Share(0); err != nil {
+	if err := w.ShareByInvite(0); err != nil {
 		return err
 	}
 	for i := 1; i < len(w.Devices); i++ {

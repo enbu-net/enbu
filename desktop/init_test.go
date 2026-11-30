@@ -100,3 +100,29 @@ func TestSuggestStorageFromGitHubOrigin(t *testing.T) {
 		t.Fatalf("suggest: %q %v", got, err)
 	}
 }
+
+// A second person joins with only the invite code the founder sends.
+func TestInviteCodeJoinsWithoutSharingFiles(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("GITHUB_TOKEN", "")
+	url := "local:///" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")
+	alice := newInitService(t, t.TempDir())
+	if _, err := alice.Initialize(config.StorageConfig{URL: url}, false, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	code, err := alice.InviteCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob := newInitService(t, t.TempDir())
+	if err := bob.AcceptInvite("not a code"); !apperr.Is(err, apperr.CodeInviteInvalid) {
+		t.Fatalf("garbage accepted: %v", err)
+	}
+	if err := bob.AcceptInvite(code); err != nil {
+		t.Fatal(err)
+	}
+	joined, err := bob.Initialize(config.StorageConfig{}, false, "bob")
+	if err != nil || !joined.Pending || joined.Storage != url {
+		t.Fatalf("join: %+v %v", joined, err)
+	}
+}

@@ -1,8 +1,9 @@
 import { type ReactNode, type RefObject, useEffect, useId, useState } from "react";
-import { Box, HStack } from "styled-system/jsx";
+import { Box, HStack, VStack, styled } from "styled-system/jsx";
 import { hstack } from "styled-system/patterns";
 import { UserCheck } from "lucide-react";
-import { Button, Heading, Text } from "./ui";
+import { Button, Heading, Input, Text } from "./ui";
+import { m } from "../paraglide/messages";
 import { ModalDialog } from "./modal-dialog";
 
 /**
@@ -23,6 +24,7 @@ export function FingerprintConfirmDialog({
   onClose,
   onConfirm,
   children,
+  pasteLabel,
 }: {
   open: boolean;
   title: string;
@@ -37,14 +39,26 @@ export function FingerprintConfirmDialog({
   onConfirm: () => void | Promise<void>;
   /** More to decide before confirming, shown below the fingerprint. */
   children?: ReactNode;
+  /**
+   * Set when the admin pastes the fingerprint the device's owner sent them
+   * instead of ticking acknowledgeLabel: enbu compares, not the eye.
+   */
+  pasteLabel?: string;
 }) {
   const titleId = useId();
   const warningId = useId();
+  const pasteId = useId();
   const [acknowledged, setAcknowledged] = useState(false);
+  const [pasted, setPasted] = useState("");
 
   useEffect(() => {
-    if (!open) setAcknowledged(false);
+    if (!open) {
+      setAcknowledged(false);
+      setPasted("");
+    }
   }, [open]);
+  const matches = pasted !== "" && sameFingerprint(pasted, fingerprint);
+  const ready = pasteLabel ? matches : acknowledged;
 
   if (!open) return null;
   return (
@@ -76,15 +90,39 @@ export function FingerprintConfirmDialog({
       <Text id={warningId} mt="3" fontSize="sm" color="fg.muted">
         {warning}
       </Text>
-      <label className={hstack({ mt: "4", gap: "2", alignItems: "start", fontSize: "sm" })}>
-        <input
-          type="checkbox"
-          checked={acknowledged}
-          disabled={loading}
-          onChange={(event) => setAcknowledged(event.target.checked)}
-        />
-        {acknowledgeLabel}
-      </label>
+      {pasteLabel ? (
+        <VStack alignItems="stretch" gap="1" mt="4">
+          <styled.label htmlFor={pasteId} fontSize="sm" fontWeight="semibold">
+            {pasteLabel}
+          </styled.label>
+          <Input
+            id={pasteId}
+            value={pasted}
+            disabled={loading}
+            autoComplete="off"
+            spellCheck={false}
+            fontFamily="mono"
+            onChange={(event) => setPasted(event.target.value)}
+            h="auto"
+            minH="38px"
+            borderColor="border.default"
+            borderRadius="md"
+          />
+          <Text fontSize="sm" role="status" color={matches ? "fg.default" : "fg.muted"}>
+            {pasted === "" ? "" : matches ? acknowledgeLabel : m.members_fingerprintMismatch()}
+          </Text>
+        </VStack>
+      ) : (
+        <label className={hstack({ mt: "4", gap: "2", alignItems: "start", fontSize: "sm" })}>
+          <input
+            type="checkbox"
+            checked={acknowledged}
+            disabled={loading}
+            onChange={(event) => setAcknowledged(event.target.checked)}
+          />
+          {acknowledgeLabel}
+        </label>
+      )}
       <HStack justify="end" gap="2" mt="6">
         <Button type="button" variant="ghost" disabled={loading} onClick={onClose}>
           {cancelLabel}
@@ -94,7 +132,7 @@ export function FingerprintConfirmDialog({
           bg="accent.default"
           color="accent.fg"
           loading={loading}
-          disabled={!acknowledged}
+          disabled={!ready}
           onClick={() => void onConfirm()}
         >
           <UserCheck size={15} aria-hidden="true" />
@@ -103,4 +141,10 @@ export function FingerprintConfirmDialog({
       </HStack>
     </ModalDialog>
   );
+}
+
+/** Fingerprints match whatever case, spaces or dashes a chat app added. */
+export function sameFingerprint(a: string, b: string): boolean {
+  const plain = (value: string) => value.toLowerCase().replace(/[^0-9a-z]/g, "");
+  return plain(a) !== "" && plain(a) === plain(b);
 }

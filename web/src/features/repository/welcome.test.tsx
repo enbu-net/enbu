@@ -167,9 +167,9 @@ describe("Welcome", () => {
     expect(steps().map((step) => step.open)).toEqual([false, true, false, false]);
   });
 
-  it("tells a joiner to pass the fingerprint over another channel", async () => {
+  it("tells a joiner to send the fingerprint to the admin", async () => {
     await renderWelcome();
-    expect(steps()[3].textContent).toContain("over another channel");
+    expect(steps()[3].textContent).toContain("Send it to the admin");
   });
 
   it("shows the device code of the sign-in in place of the welcome", async () => {

@@ -20,6 +20,8 @@ const (
 	CodeConfigResourceCollision Code = "config_resource_collision"
 	CodeConfigProtected         Code = "config_protected" // an edit would change the trust root or where secrets are stored
 	CodeConfigChanged           Code = "config_changed"
+	CodeInviteInvalid           Code = "invite_invalid"         // the text pasted as an invite code is not one
+	CodeInviteOtherWorkspace    Code = "invite_other_workspace" // the folder already belongs to another workspace
 	CodeEnvironmentMissing      Code = "environment_not_found"
 	CodeEnvironmentExists       Code = "environment_already_exists"
 	CodeSecretMissing           Code = "secret_not_found"

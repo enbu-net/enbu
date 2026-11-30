@@ -125,6 +125,31 @@ describe("RepositorySetup", () => {
     expect(container.textContent).toContain("Could not suggest a GHCR location");
   });
 
+  it("joins with an invite code from a folder without enbu.toml", async () => {
+    mocked.Initialize.mockResolvedValueOnce(initResult({ pending: true }));
+    const reloadRepo = vi.fn(async () => {});
+    act(() => root.render(withSession(<RepositorySetup step="found" />, { reloadRepo })));
+    await settle();
+    expect(queryButton("Join")?.hasAttribute("disabled")).toBe(true);
+    await act(async () => typeIntoTextarea(container.querySelector("#init-invite"), "enbu1-abc\n"));
+    await act(async () => queryButton("Join")?.click());
+    await settle();
+    expect(mocked.AcceptInvite).toHaveBeenCalledWith("enbu1-abc\n");
+    expect(mocked.Initialize).toHaveBeenCalledWith(storage(""), false, "test@device");
+    expect(reloadRepo).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows why an invite code was refused", async () => {
+    mocked.AcceptInvite.mockRejectedValueOnce(createAppError("invite_invalid"));
+    act(() => root.render(withSession(<RepositorySetup step="found" />)));
+    await settle();
+    await act(async () => typeIntoTextarea(container.querySelector("#init-invite"), "hello"));
+    await act(async () => queryButton("Join")?.click());
+    await settle();
+    expect(container.textContent).toContain("This is not an enbu invite code.");
+    expect(mocked.Initialize).not.toHaveBeenCalled();
+  });
+
   it("joins the workspace in enbu.toml and reloads", async () => {
     mocked.Initialize.mockResolvedValueOnce(initResult());
     const reloadRepo = vi.fn(async () => {});
@@ -214,4 +239,13 @@ function initResult(overrides: Partial<InitResult> = {}): InitResult {
     founded: false,
     ...overrides,
   };
+}
+
+function typeIntoTextarea(textarea: HTMLTextAreaElement | null, value: string) {
+  if (!textarea) return;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+    textarea,
+    value,
+  );
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
 }

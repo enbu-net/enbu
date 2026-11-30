@@ -25,6 +25,16 @@ export enum Code {
      */
     CodeConfigProtected = "config_protected",
     CodeConfigChanged = "config_changed",
+
+    /**
+     * the text pasted as an invite code is not one
+     */
+    CodeInviteInvalid = "invite_invalid",
+
+    /**
+     * the folder already belongs to another workspace
+     */
+    CodeInviteOtherWorkspace = "invite_other_workspace",
     CodeEnvironmentMissing = "environment_not_found",
     CodeEnvironmentExists = "environment_already_exists",
     CodeSecretMissing = "secret_not_found",

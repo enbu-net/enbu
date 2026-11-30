@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Box, VStack, styled } from "styled-system/jsx";
 import { hstack } from "styled-system/patterns";
-import { Button, Heading, Input, Text } from "../../components/ui";
+import { Button, Heading, Input, Text, Textarea } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { PageCenter } from "../../components/layout";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
@@ -124,6 +124,10 @@ export function RepositorySetup({
       storageDraft={storageDraft}
       deviceName={<DeviceNameField value={name} onChange={setName} />}
       onFound={(storage) => initialize(storage, false)}
+      onJoin={async (code) => {
+        await backend.AcceptInvite(code);
+        await initialize(noStorage, false);
+      }}
     />
   ) : (
     <SetupScreen
@@ -168,15 +172,19 @@ function FoundWorkspace({
   storageDraft,
   deviceName,
   onFound,
+  onJoin,
 }: {
   action: ReturnType<typeof useAction>;
   storageDraft?: StorageConfig;
   deviceName: ReactNode;
+  /** Joins the workspace of an invite code instead of founding one. */
+  onJoin: (code: string) => Promise<void>;
   onFound: (storage: StorageConfig) => Promise<void>;
 }) {
   const { reloadRepo, status } = useSession();
   const [storage, setStorage] = useState<StorageConfig>(storageDraft ?? noStorage);
   const [signingIn, setSigningIn] = useState(false);
+  const [invite, setInvite] = useState("");
   // null while asking, "" when no signed-in account can supply a default.
   const [suggested, setSuggested] = useState<string | null>(null);
   const set = (change: Partial<StorageConfig>) =>
@@ -213,6 +221,37 @@ function FoundWorkspace({
       onDismissError={() => action.setError(null)}
     >
       {deviceName}
+      <VStack alignItems="stretch" gap="2" as="section" aria-labelledby="init-join-heading">
+        <Heading as="h2" id="init-join-heading" size="md" fontWeight="bold">
+          {m.init_joinWithInvite()}
+        </Heading>
+        <styled.label htmlFor="init-invite" fontSize="sm" color="fg.muted">
+          {m.init_inviteHint()}
+        </styled.label>
+        <Textarea
+          id="init-invite"
+          value={invite}
+          rows={3}
+          autoComplete="off"
+          spellCheck={false}
+          fontFamily="mono"
+          fontSize="sm"
+          onChange={(e) => setInvite(e.target.value)}
+          borderColor="border.default"
+          borderRadius="md"
+        />
+        <Button
+          {...primaryButton}
+          loading={action.loading}
+          disabled={invite.trim() === ""}
+          onClick={() => void action.run(() => onJoin(invite))}
+        >
+          {m.init_join()}
+        </Button>
+      </VStack>
+      <Heading as="h2" size="md" fontWeight="bold" mt="2">
+        {m.init_foundNew()}
+      </Heading>
       <VStack alignItems="stretch" gap="1">
         <styled.label htmlFor="init-storage" fontSize="sm" fontWeight="semibold">
           {m.init_storage()}
@@ -390,7 +429,7 @@ function InitDone({ result, onContinue }: { result: InitResult; onContinue: () =
         <Text>
           {ghcr && ghcr.length >= 2
             ? m.init_ghcrHint({ owner: ghcr[0], pkg: ghcr.slice(1).join("/") })
-            : m.init_commitHint()}
+            : m.init_inviteNext()}
         </Text>
       )}
       <Button {...primaryButton} onClick={() => void onContinue()}>

@@ -255,6 +255,14 @@ export const mockBackend: Backend = {
     return mockBackend.GetRepoStatus();
   },
 
+  async InviteCode(): Promise<string> {
+    return "enbu1-demo-invite-code";
+  },
+
+  async AcceptInvite(code: string): Promise<void> {
+    if (!code.trim().startsWith("enbu1-")) throw createAppError("invite_invalid");
+  },
+
   async SuggestDeviceName(): Promise<string> {
     return "you@laptop";
   },

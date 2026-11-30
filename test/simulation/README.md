@@ -60,6 +60,7 @@ and allows no escape there.
 
 | Application operations | Scenarios, rejection, concurrency, faults and recovery |
 | --- | --- |
+| `InviteCode`, `AcceptInvite` | first-member onboarding: late joiners get the workspace only from the founder's invite code, then join, are approved and read; unit tests cover garbage, wrapped and foreign-workspace codes. |
 | `InitializeRepository` | Bootstrap, founding faults at every external-call occurrence, lost-reply and digest-mismatch tests; founder and joiner paths; retry exact signed Control. |
 | `CreateIdentity`, `IdentityInfo`, `DiagnoseIdentity`, `Diagnose` | public-surface; synthetic software identities. Healthy workspace diagnosis must succeed without storage writes and replay its report; OS/hardware failure stays in identity E2E. |
 | `DefaultStorageURL`, `SetRepositoryDir`, `WorkspaceID` | public-surface; fixture repository; shared workspace identifiers and per-device paths. |
