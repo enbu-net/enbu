@@ -338,9 +338,21 @@ roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description
 		})
 	}
 
-	p := compile(t, head+"allow_change := \"yes\"\n")
-	if _, err := p.AllowChange(t.Context(), team(), Change{Required: []Request{{Action: MemberApprove}}, Signers: []string{"admin"}}); !errors.Is(err, ErrInvalidDecision) {
-		t.Errorf("allow_change not a boolean: err = %v, want ErrInvalidDecision", err)
+	approve := Change{Required: []Request{{Action: MemberApprove}}, Signers: []string{"admin"}}
+	for name, src := range map[string]string{
+		"allow_change not a boolean": head + "allow_change := \"yes\"\n",
+		"allow_change null":          head + "allow_change := null\n",
+		"malformed grants":           head + "grants := 1\n\nallow_change := true\n",
+		"no roles":                   "package enbu\n\nallow_change := true\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := compile(t, src).AllowChange(t.Context(), team(), approve); !errors.Is(err, ErrInvalidDecision) {
+				t.Errorf("err = %v, want ErrInvalidDecision", err)
+			}
+		})
+	}
+	if ok, err := compile(t, head+"allow_change := true\n").AllowChange(t.Context(), team(), approve); err != nil || !ok {
+		t.Errorf("a valid decision: allowed=%v err=%v, want allowed", ok, err)
 	}
 }
 

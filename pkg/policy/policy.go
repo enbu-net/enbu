@@ -123,14 +123,19 @@ func (p *Policy) AllowChange(ctx context.Context, roster Roster, change Change) 
 	if err != nil {
 		return false, err
 	}
+	// A policy whose grants or roles are malformed decides nothing, a change
+	// included.
+	if _, err := decide(roster, out); err != nil {
+		return false, err
+	}
 	if out.AllowChange == nil {
 		return false, nil
 	}
-	var allowed bool
-	if err := json.Unmarshal(out.AllowChange, &allowed); err != nil {
+	var allowed *bool
+	if err := json.Unmarshal(out.AllowChange, &allowed); err != nil || allowed == nil {
 		return false, fmt.Errorf("%w: allow_change is not a boolean", ErrInvalidDecision)
 	}
-	return allowed, nil
+	return *allowed, nil
 }
 
 type input struct {
