@@ -84,10 +84,8 @@ func ParseInviteCode(code string) (*config.ProjectConfig, error) {
 
 // AcceptInvite writes the enbu.toml of an invite code into the repository
 // folder, so `InitializeRepository` can then ask to join. A folder that
-// already belongs to the same workspace keeps its own environments and takes
-// only the invite's storage, which may have moved since; nothing tells an
-// older invite from a newer one, so it never drops what the folder lists. A
-// folder of another workspace is refused.
+// already belongs to the same workspace takes the invite's storage, which may
+// have moved since; one of another workspace is refused.
 // Trust is unchanged: the trust root this device pinned for the workspace
 // still has to match, or InitializeRepository stops with trust_root_changed.
 func (a *App) AcceptInvite(code string) (err error) {
