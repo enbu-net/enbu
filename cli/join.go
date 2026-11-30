@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"strings"
-
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
@@ -55,7 +53,7 @@ is safe: run 'enbu join' again to keep waiting.`,
 			if cfg.ControlGenesis == "" {
 				return apperr.New(apperr.CodeNotInitialized, "enbu.toml names no workspace to join", nil)
 			}
-			if strings.HasPrefix(cfg.Storage, "oci://ghcr.io/") && !deps.signedIn() {
+			if app.UsesGitHubLogin(cfg.Storage) && !deps.signedIn() {
 				humanErrorf(cmd, "This workspace is on GHCR. Sign in to GitHub first.\n")
 				if _, err := signInWithDeviceFlow(cmd, deps.authLoginDeps); err != nil {
 					return err

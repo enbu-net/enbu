@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,7 +16,9 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/jonboulle/clockwork"
+	"github.com/opencontainers/go-digest"
 )
 
 func noLogin(t *testing.T) joinDeps {
@@ -40,7 +43,8 @@ func TestJoinWaitsForApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := clockwork.NewFakeClock()
-	bob := &app.App{Storage: alice.Storage, TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{},
+	flaky := &flakyStore{Store: alice.Storage}
+	bob := &app.App{Storage: flaky, TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{},
 		Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir(), Runtime: &app.Runtime{Clock: fake}}
 
 	cmd := newJoinCommandWithDeps(bob, noLogin(t))
@@ -69,6 +73,8 @@ func TestJoinWaitsForApproval(t *testing.T) {
 	if err := alice.ApproveMember(context.Background(), requests[0].DeviceID, ""); err != nil {
 		t.Fatal(err)
 	}
+	// One dropped connection while waiting must not end the wait.
+	flaky.failures.Store(1)
 	for {
 		_ = fake.BlockUntilContext(t.Context(), 1)
 		fake.Advance(app.ApprovalPollInterval)
@@ -143,4 +149,59 @@ func TestJoinSignsInForGHCR(t *testing.T) {
 	if err := cmd.Execute(); !errors.Is(err, stop) || !called {
 		t.Fatalf("join = %v, signed in %v", err, called)
 	}
+}
+
+// flakyStore fails the next failures discoveries the way a dropped
+// connection does: with an error no code classifies.
+type flakyStore struct {
+	storage.Store
+	failures atomic.Int32
+}
+
+func (f *flakyStore) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
+	if f.failures.Add(-1) >= 0 {
+		return nil, errors.New("connection reset by peer")
+	}
+	f.failures.Store(0)
+	return f.Store.Discover(ctx, kind, scope)
+}
+
+// A device that is already a member finishes at once, and --json says so.
+func TestJoinWhenAlreadyAMember(t *testing.T) {
+	alice := newFounder(t)
+	for _, args := range [][]string{nil, {"--json"}} {
+		cmd := newJoinCommandWithDeps(alice, noLogin(t))
+		cmd.PersistentFlags().Bool("json", false, "") // the root command's flag
+		var stdout bytes.Buffer
+		cmd.SetOut(&stdout)
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(args)
+		if err := cmd.ExecuteContext(t.Context()); err != nil {
+			t.Fatalf("join %v: %v", args, err)
+		}
+		if args == nil && !strings.Contains(stdout.String(), "already a member") {
+			t.Fatalf("stdout = %q", stdout.String())
+		}
+		if args != nil && !strings.Contains(stdout.String(), `"approved":true`) {
+			t.Fatalf("json = %q", stdout.String())
+		}
+	}
+}
+
+// A device already signed in to GitHub does not sign in again on every join.
+func TestJoinDoesNotSignInAgain(t *testing.T) {
+	alice := newFounder(t)
+	a := &app.App{Storage: alice.Storage, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir()}
+	cfg := config.NewProject()
+	cfg.Storage = "oci://GHCR.io/team/app-enbu"
+	cfg.ControlGenesis = "sha256:" + strings.Repeat("0", 64)
+	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	deps := noLogin(t)
+	deps.signedIn = func() bool { return true }
+	cmd := newJoinCommandWithDeps(a, deps)
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs(nil)
+	_ = cmd.ExecuteContext(t.Context()) // fails later on the made-up genesis
 }
