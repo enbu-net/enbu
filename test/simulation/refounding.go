@@ -34,7 +34,7 @@ func (w *World) Refounding(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = key.Close() }()
-	genesis, root, err := wsp.NewGenesis(old.WorkspaceID, wsp.Principal{ID: signer.Public().DeviceID(), Signing: signer.Public(), Recipient: key.Identity.Recipient().String(), Admin: true}, signer)
+	genesis, root, err := wsp.NewGenesis(old.WorkspaceID, wsp.Principal{ID: signer.Public().DeviceID(), Signing: signer.Public(), Recipient: key.Identity.Recipient().String()}, signer)
 	if err != nil {
 		return err
 	}

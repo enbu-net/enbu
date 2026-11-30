@@ -7,6 +7,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
@@ -200,6 +201,10 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 // failed compaction cannot be retried by name: the error names the
 // incarnation PurgeIncarnation finishes the job with.
 func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation string) (int, error) {
+	if err := s.mayDelete(resource); err != nil {
+		s.Close()
+		return 0, err
+	}
 	if !storage.CanDelete(s.store) {
 		s.Close()
 		return 0, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
@@ -345,18 +350,20 @@ func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) erro
 	return nil
 }
 
-// openPurgeSession opens a session and checks that this device may delete
-// before anything is deleted. Deleting is not a right that writing to storage
+// openPurgeSession opens a session for deleting stored revisions. Before
+// anything is deleted, mayDelete checks that the policy lets this device
+// compact the resource: deleting is not a right that writing to storage
 // gives. A backend that cannot delete fails the first deletion, before
 // anything is gone.
 func (a *App) openPurgeSession(ctx context.Context) (*session, error) {
-	s, err := a.openSession(ctx)
-	if err != nil {
-		return nil, err
+	return a.openSession(ctx)
+}
+
+// mayDelete fails unless the policy lets this device remove stored revisions
+// of resource.
+func (s *session) mayDelete(resource string) error {
+	if !s.allows(policy.HistoryCompact, policy.Target{Env: resource}) {
+		return apperr.New(apperr.CodeAccessDenied, "only a workspace admin can delete stored revisions", nil)
 	}
-	if p, _ := s.head.Principal(s.self()); !p.Admin {
-		s.Close()
-		return nil, apperr.New(apperr.CodeAccessDenied, "only a workspace admin can delete stored revisions", nil)
-	}
-	return s, nil
+	return nil
 }

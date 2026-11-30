@@ -81,12 +81,11 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 	if !ok {
 		return fmt.Errorf("observer missing from bootstrap")
 	}
-	observer.Admin = c.Admin
 	if c.Admin {
 		old, err = w.changeFixtureControl(ctx, func(next *wsp.Control) error {
 			for i := range next.Principals {
 				if next.Principals[i].ID == observer.ID {
-					next.Principals[i].Admin = true
+					next.SetBinding(wsp.Binding{Device: next.Principals[i].ID, Role: "admin"}, true)
 				}
 			}
 			return nil
@@ -116,13 +115,7 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 	}
 	remove := func(id string) func(*wsp.Control) error {
 		return func(next *wsp.Control) error {
-			kept := next.Principals[:0:0]
-			for _, p := range next.Principals {
-				if string(p.ID) != id {
-					kept = append(kept, p)
-				}
-			}
-			next.Principals = kept
+			next.RemovePrincipal(signing.DeviceID(id))
 			return nil
 		}
 	}
@@ -135,7 +128,14 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 	if err := requireCode(w.Devices[1].App.AddSecret(ctx, "prod", "DENIED", "x"), apperr.CodeNotMember); err != nil {
 		return err
 	}
-	if _, err := w.changeFixtureControl(ctx, func(next *wsp.Control) error { next.Principals = append(next.Principals, observer); return nil }); err != nil {
+	if _, err := w.changeFixtureControl(ctx, func(next *wsp.Control) error {
+		next.Principals = append(next.Principals, observer)
+		next.SetBinding(wsp.Binding{Device: observer.ID, Role: "member"}, true)
+		if c.Admin {
+			next.SetBinding(wsp.Binding{Device: observer.ID, Role: "admin"}, true)
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	if c.AfterReadmission {

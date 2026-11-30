@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
@@ -19,8 +21,13 @@ var (
 )
 
 // ErrControlFork marks a Control DAG with more than one head. Nothing proceeds
-// until an admin of every head publishes a resolution Control.
+// until a device that may change the policy of every head publishes a
+// resolution Control.
 var ErrControlFork = errors.New("workspace control forked")
+
+// ErrNotAllowed marks a Control change the head's policy does not let the
+// signer make.
+var ErrNotAllowed = errors.New("the workspace policy does not allow this change")
 
 // ForkError carries the competing heads so an admin can resolve them.
 type ForkError struct{ Heads []*Verified }
@@ -196,13 +203,19 @@ func sortVerified(vs []*Verified) {
 	}
 }
 
-// NewGenesis signs the genesis Control for a workspace founded by founder and
-// returns its stored bytes and digest, without publishing anything. A caller
+// FounderRoles are the roles the founder gets in the default policy.
+var FounderRoles = []string{"admin", "member"}
+
+// NewGenesis signs the genesis Control for a workspace founded by founder,
+// with the default policy and FounderRoles, and returns its stored bytes and digest, without publishing anything. A caller
 // that must record the digest locally can do that first and publish afterwards,
 // so a failure to record it never leaves a published control nobody trusts.
 func NewGenesis(workspace string, founder Principal, signer signing.Signer) ([]byte, digest.Digest, error) {
-	founder.Admin = true
-	blob, err := SignControl(Control{Workspace: workspace, Principals: []Principal{founder}, Author: founder.ID}, signer)
+	c := Control{Workspace: workspace, Principals: []Principal{founder}, Author: founder.ID, Policy: policy.DefaultSource()}
+	for _, role := range FounderRoles {
+		c.Bindings = append(c.Bindings, Binding{Device: founder.ID, Role: role})
+	}
+	blob, err := SignControl(c, signer)
 	if err != nil {
 		return nil, "", err
 	}
@@ -271,9 +284,10 @@ func CreateControl(ctx context.Context, store storage.Store, workspace string, f
 }
 
 // UpdateControl signs and publishes the successor of the view's only head.
-// mutate edits the principal list or the compactions. signer must be an admin of the head;
-// otherwise the result could never verify, so it is refused before anything is
-// published. Storage has no compare-and-swap, so after publishing it loads the
+// mutate edits it. The head's policy must allow the change, signed by signer;
+// otherwise the result could never verify, so it is refused with
+// ErrNotAllowed before anything is published. A mutation that changes
+// nothing publishes nothing and returns the head. Storage has no compare-and-swap, so after publishing it loads the
 // DAG again: if another admin published at the same time the result is a
 // *ForkError and the caller must not treat the update as settled.
 func UpdateControl(ctx context.Context, store storage.Store, view *ControlView, signer signing.Signer, mutate func(*Control) error) (*Verified, error) {
@@ -284,20 +298,37 @@ func UpdateControl(ctx context.Context, store storage.Store, view *ControlView, 
 	next := head.Control
 	next.Principals = append([]Principal(nil), head.Principals...)
 	next.Compactions = cloneCompactions(head.Compactions)
+	next.Bindings = slices.Clone(head.Bindings)
+	next.Envs = cloneEnvs(head.Envs)
+	next.Policy = slices.Clone(head.Policy)
 	next.Parents = []digest.Digest{head.Digest}
 	next.Height = head.Height + 1
 	next.Author = signer.Public().DeviceID()
-	if a, ok := head.Principal(next.Author); !ok || !a.Admin {
-		return nil, errors.New("only an admin can change the workspace control")
+	if _, ok := head.Principal(next.Author); !ok {
+		return nil, ErrNotAllowed
 	}
 	if err := mutate(&next); err != nil {
+		return nil, err
+	}
+	next = next.canonical()
+	if err := next.Validate(); err != nil {
+		return nil, err
+	}
+	if len(requiredActions(head.Control, next)) == 0 {
+		return head, nil // nothing to change, so nothing to publish
+	}
+	if err := authorizeChild(head.Control, next); err != nil {
+		if errors.Is(err, ErrInvalid) {
+			return nil, fmt.Errorf("%w: %w", ErrNotAllowed, err)
+		}
 		return nil, err
 	}
 	return publishChild(ctx, store, view, []*Verified{head}, next, signer)
 }
 
-// ResolveFork publishes the Control that joins every head of a forked view: the
-// 3-way merge of MergePrincipals and MergeCompactions. signer must be an admin of every head.
+// ResolveFork publishes the Control that joins every head of a forked view:
+// their 3-way Merge. signer must be allowed to change the policy of every
+// head (CanResolve).
 func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, signer signing.Signer) (*Verified, error) {
 	if !view.Forked() {
 		return nil, errors.New("the workspace control is not forked")
@@ -305,24 +336,42 @@ func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, si
 	author := signer.Public().DeviceID()
 	next := Control{Workspace: view.Workspace, Author: author}
 	var maxHeight uint64
+	if !view.CanResolve(author) {
+		return nil, ErrNotAllowed
+	}
 	for _, h := range view.Heads {
-		if a, ok := h.Principal(author); !ok || !a.Admin {
-			return nil, errors.New("only an admin of every competing control can resolve the fork")
-		}
 		next.Parents = append(next.Parents, h.Digest)
 		maxHeight = max(maxHeight, h.Height)
 	}
 	sortDigests(next.Parents)
 	next.Height = maxHeight + 1
-	principals, err := MergePrincipals(view.Heads, view.Get)
+	merged, err := Merge(view.Heads, view.Get)
 	if err != nil {
 		return nil, err
 	}
-	next.Principals = principals
-	if next.Compactions, err = MergeCompactions(view.Heads, view.Get); err != nil {
-		return nil, err
-	}
+	next.Principals, next.Bindings, next.Envs, next.Policy, next.Compactions = merged.Principals, merged.Bindings, merged.Envs, merged.Policy, merged.Compactions
 	return publishChild(ctx, store, view, view.Heads, next, signer)
+}
+
+// CanResolve reports whether author may join the heads of a forked view.
+func (v *ControlView) CanResolve(author signing.DeviceID) bool {
+	for _, h := range v.Heads {
+		if !mayResolve(h.Control, author) {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneEnvs(envs []Env) []Env {
+	if envs == nil {
+		return nil
+	}
+	out := make([]Env, len(envs))
+	for i, e := range envs {
+		out[i] = Env{Resource: e.Resource, Labels: slices.Clone(e.Labels)}
+	}
+	return out
 }
 
 func publishChild(ctx context.Context, store storage.Store, view *ControlView, parents []*Verified, next Control, signer signing.Signer) (*Verified, error) {

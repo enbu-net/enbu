@@ -16,7 +16,7 @@ func workspace(t *testing.T) (storage.Store, actor, digest.Digest) {
 	t.Helper()
 	store := storagetest.NewMemory()
 	alice := newActor(t, true)
-	v, err := CreateControl(context.Background(), store, testWorkspace, alice.p, alice.signer)
+	v, err := CreateControl(context.Background(), store, testWorkspace, alice.p.Principal, alice.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func load(t *testing.T, store storage.Store, genesis digest.Digest) *ControlView
 func addMember(t *testing.T, store storage.Store, genesis digest.Digest, by, who actor) *Verified {
 	t.Helper()
 	v, err := UpdateControl(context.Background(), store, load(t, store, genesis), by.signer, func(c *Control) error {
-		c.Principals = append(c.Principals, who.p)
+		admit(c, who.p)
 		return nil
 	})
 	if err != nil {
@@ -74,14 +74,14 @@ func TestControlsWithoutAuthorityAreIgnored(t *testing.T) {
 	mallory, bob := newActor(t, true), newActor(t, false)
 	g := load(t, store, genesis).Heads[0]
 
-	forged, err := SignControl(Control{Workspace: testWorkspace, Parents: []digest.Digest{g.Digest}, Height: 1, Principals: []Principal{alice.p, mallory.p}, Author: mallory.p.ID}, mallory.signer)
+	forged, err := SignControl(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{g.Digest}, Height: 1, Author: mallory.p.ID}, alice.p, mallory.p), mallory.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	publishRaw(t, store, forged)
-	member, _ := SignControl(Control{Workspace: testWorkspace, Parents: []digest.Digest{g.Digest}, Height: 1, Principals: []Principal{alice.p, bob.p}, Author: alice.p.ID}, alice.signer)
+	member, _ := SignControl(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{g.Digest}, Height: 1, Author: alice.p.ID}, alice.p, bob.p), alice.signer)
 	_ = member
-	orphan, _ := SignControl(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("nowhere")}, Height: 1, Principals: []Principal{alice.p}, Author: alice.p.ID}, alice.signer)
+	orphan, _ := SignControl(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("nowhere")}, Height: 1, Author: alice.p.ID}, alice.p), alice.signer)
 	publishRaw(t, store, orphan)
 
 	view := load(t, store, genesis)
@@ -98,7 +98,10 @@ func TestMemberCannotChangeControl(t *testing.T) {
 	store, alice, genesis := workspace(t)
 	bob := newActor(t, false)
 	addMember(t, store, genesis, alice, bob)
-	_, err := UpdateControl(context.Background(), store, load(t, store, genesis), bob.signer, func(c *Control) error { return nil })
+	_, err := UpdateControl(context.Background(), store, load(t, store, genesis), bob.signer, func(c *Control) error {
+		c.SetBinding(Binding{Device: bob.p.ID, Role: "admin"}, true)
+		return nil
+	})
 	if err == nil {
 		t.Fatal("a member published a control")
 	}
@@ -130,13 +133,13 @@ func TestConcurrentUpdateForksAndIsResolvedByAnAdmin(t *testing.T) {
 
 	stale := load(t, store, genesis)
 	if _, err := UpdateControl(ctx, store, stale, alice.signer, func(c *Control) error {
-		c.Principals = append(c.Principals, carol.p)
+		admit(c, carol.p)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := UpdateControl(ctx, store, stale, bob.signer, func(c *Control) error {
-		c.Principals = append(c.Principals, dave.p)
+		admit(c, dave.p)
 		return nil
 	})
 	var fork *ForkError
@@ -266,7 +269,7 @@ func TestLastAdminCannotBeRemoved(t *testing.T) {
 	bob := newActor(t, false)
 	addMember(t, store, genesis, alice, bob)
 	_, err = UpdateControl(context.Background(), store, load(t, store, genesis), alice.signer, func(c *Control) error {
-		c.Principals = []Principal{bob.p}
+		keepOnly(c, bob.p)
 		return nil
 	})
 	if !errors.Is(err, ErrInvalid) {
@@ -278,7 +281,7 @@ func TestGenesisCanBePreparedBeforeItIsPublished(t *testing.T) {
 	ctx := context.Background()
 	store := storagetest.NewMemory()
 	alice := newActor(t, true)
-	blob, d, err := NewGenesis(testWorkspace, alice.p, alice.signer)
+	blob, d, err := NewGenesis(testWorkspace, alice.p.Principal, alice.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,6 +322,7 @@ func TestSameMembersSince(t *testing.T) {
 	bob := newActor(t, false)
 	from := addMember(t, store, genesis, alice, bob)
 	compacted, err := UpdateControl(context.Background(), store, load(t, store, genesis), alice.signer, func(c *Control) error {
+		*c = c.WithEnv(testResource)
 		c.SetCompactionRecords(testResource, []digest.Digest{digest.FromString("r")})
 		return nil
 	})
@@ -329,8 +333,7 @@ func TestSameMembersSince(t *testing.T) {
 		t.Fatal("a compaction-only change moved the members")
 	}
 	removed, err := UpdateControl(context.Background(), store, load(t, store, genesis), alice.signer, func(c *Control) error {
-		c.Principals = c.Principals[:0:0]
-		c.Principals = append(c.Principals, alice.p)
+		c.RemovePrincipal(bob.p.ID)
 		return nil
 	})
 	if err != nil {
@@ -341,7 +344,7 @@ func TestSameMembersSince(t *testing.T) {
 	if view.SameMembersSince(from.Digest) || view.SameMembersSince(compacted.Digest) {
 		t.Fatal("a removal undone by an approval did not move the members")
 	}
-	if !removed.SameMembers(Control{Principals: []Principal{alice.p}}) {
+	if !removed.SameMembers(withPeople(Control{}, alice.p)) {
 		t.Fatal("SameMembers")
 	}
 }

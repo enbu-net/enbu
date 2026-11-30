@@ -35,7 +35,7 @@ func Control(ctx context.Context, store storage.Store, repoDir string, ids KeySt
 	}
 	defer func() { _ = d.Close() }()
 	id, signer := d.Identity, d.Signer
-	founder := wsp.Principal{ID: signer.Public().DeviceID(), Signing: signer.Public(), Recipient: id.Recipient().String(), Admin: true}
+	founder := wsp.Principal{ID: signer.Public().DeviceID(), Signing: signer.Public(), Recipient: id.Recipient().String()}
 	v, err := wsp.CreateControl(ctx, store, cfg.WorkspaceID, founder, signer)
 	if err != nil {
 		return err

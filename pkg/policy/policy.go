@@ -169,6 +169,11 @@ func (p *Policy) eval(ctx context.Context, in input) (*output, error) {
 	if err != nil {
 		return nil, fmt.Errorf("evaluate policy: %w", err)
 	}
+	// OPA checks for cancellation only now and then, so a quick evaluation
+	// can finish after its context ended. Such a result is never a decision.
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("evaluate policy: %w", err)
+	}
 	if len(rs) != 1 || len(rs[0].Expressions) != 1 {
 		return nil, fmt.Errorf("%w: the policy produced no document", ErrInvalidDecision)
 	}
@@ -233,3 +238,7 @@ var roleName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // ValidRoleName reports whether name may name a role.
 func ValidRoleName(name string) bool { return roleName.MatchString(name) }
+
+// ValidLabel reports whether label may label an environment. Labels follow
+// the rule of role names.
+func ValidLabel(label string) bool { return roleName.MatchString(label) }

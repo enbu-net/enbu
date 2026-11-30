@@ -32,9 +32,9 @@ func (d *testDAG) get(x digest.Digest) (*Verified, bool) {
 }
 
 // child signs and verifies a successor of parent listing principals.
-func (d *testDAG) child(parent *Verified, by actor, principals ...Principal) *Verified {
+func (d *testDAG) child(parent *Verified, by actor, people ...person) *Verified {
 	d.t.Helper()
-	blob := nextOf(d.t, parent, by, principals...)
+	blob := nextOf(d.t, parent, by, people...)
 	v, err := VerifyChild([]*Verified{parent}, blob, d.get)
 	if err != nil {
 		d.t.Fatal(err)
@@ -44,7 +44,7 @@ func (d *testDAG) child(parent *Verified, by actor, principals ...Principal) *Ve
 }
 
 // resolve signs a resolution of heads listing principals and verifies it.
-func (d *testDAG) resolve(by actor, heads []*Verified, principals ...Principal) (*Verified, error) {
+func (d *testDAG) resolve(by actor, heads []*Verified, people ...person) (*Verified, error) {
 	d.t.Helper()
 	ds := make([]digest.Digest, len(heads))
 	var h uint64
@@ -53,7 +53,12 @@ func (d *testDAG) resolve(by actor, heads []*Verified, principals ...Principal) 
 		h = max(h, p.Height)
 	}
 	sortDigests(ds)
-	blob, err := SignControl(Control{Workspace: testWorkspace, Parents: ds, Height: h + 1, Principals: principals, Author: by.p.ID}, by.signer)
+	merged, err := Merge(sortedHeads(heads), d.get)
+	if err != nil {
+		return nil, err
+	}
+	c := withPeople(Control{Workspace: testWorkspace, Parents: ds, Height: h + 1, Author: by.p.ID, Envs: merged.Envs, Compactions: merged.Compactions, Policy: merged.Policy}, people...)
+	blob, err := SignControl(c, by.signer)
 	if err != nil {
 		return nil, err
 	}
@@ -65,23 +70,34 @@ func (d *testDAG) resolve(by actor, heads []*Verified, principals ...Principal) 
 	return v, nil
 }
 
-func (d *testDAG) merge(heads ...*Verified) ([]Principal, error) {
+func sortedHeads(heads []*Verified) []*Verified {
 	heads = append([]*Verified(nil), heads...)
 	sortVerified(heads)
-	return MergePrincipals(heads, d.get)
+	return heads
 }
 
-func requireMerge(t *testing.T, got []Principal, err error, want ...Principal) {
+func (d *testDAG) merge(heads ...*Verified) ([]person, error) {
+	c, err := Merge(sortedHeads(heads), d.get)
+	if err != nil {
+		return nil, err
+	}
+	return peopleOf(c), nil
+}
+
+func requireMerge(t *testing.T, got []person, err error, want ...person) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := (Control{Principals: want}).canonical().Principals; !samePrincipals(got, w) {
+	w := peopleOf(withPeople(Control{}, want...).canonical())
+	if !slices.EqualFunc(got, w, func(a, b person) bool {
+		return a.Admin == b.Admin && samePrincipals([]Principal{a.Principal}, []Principal{b.Principal})
+	}) {
 		t.Fatalf("merged %v, want %v", ids(got), ids(w))
 	}
 }
 
-func ids(ps []Principal) []string {
+func ids(ps []person) []string {
 	out := make([]string, len(ps))
 	for i, p := range ps {
 		out[i] = p.ID.Fingerprint()
@@ -92,12 +108,12 @@ func ids(ps []Principal) []string {
 	return out
 }
 
-func admin(p Principal) Principal {
+func admin(p person) person {
 	p.Admin = true
 	return p
 }
 
-func member(p Principal) Principal {
+func member(p person) person {
 	p.Admin = false
 	return p
 }
@@ -157,15 +173,15 @@ func TestMergeLeavesOutConflictingChanges(t *testing.T) {
 }
 
 // A device added as an admin on one branch and as a member on another joins
-// as a member.
-func TestMergeAddsAsAMemberWhenTheBranchesDisagree(t *testing.T) {
+// as an admin: a role one branch gave counts, as any addition does.
+func TestMergeKeepsARoleOneBranchGave(t *testing.T) {
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
 	a := d.child(base, alice, alice.p, bob.p, admin(carol.p))
 	b := d.child(base, bob, alice.p, bob.p, carol.p)
 	got, err := d.merge(a, b)
-	requireMerge(t, got, err, alice.p, bob.p, carol.p)
+	requireMerge(t, got, err, alice.p, bob.p, admin(carol.p))
 }
 
 // An admin removed on one branch still signs children of the Controls that
@@ -246,9 +262,9 @@ func TestMergeFailsWithoutAnAdmin(t *testing.T) {
 
 // compacted signs and verifies a successor of parent listing principals and
 // records for resource "env".
-func (d *testDAG) compacted(parent *Verified, by actor, records []digest.Digest, principals ...Principal) *Verified {
+func (d *testDAG) compacted(parent *Verified, by actor, records []digest.Digest, people ...person) *Verified {
 	d.t.Helper()
-	c := Control{Workspace: testWorkspace, Parents: []digest.Digest{parent.Digest}, Height: parent.Height + 1, Principals: principals, Author: by.p.ID}
+	c := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{parent.Digest}, Height: parent.Height + 1, Author: by.p.ID, Envs: parent.Envs, Compactions: parent.Compactions, Policy: parent.Policy}, people...).WithEnv("env")
 	c.SetCompactionRecords("env", records)
 	blob, err := SignControl(c, by.signer)
 	if err != nil {
@@ -266,16 +282,16 @@ func (d *testDAG) mergeCompactions(heads ...*Verified) []digest.Digest {
 	d.t.Helper()
 	heads = append([]*Verified(nil), heads...)
 	sortVerified(heads)
-	sets, err := MergeCompactions(heads, d.get)
+	merged, err := Merge(heads, d.get)
 	if err != nil {
 		d.t.Fatal(err)
 	}
-	return Control{Compactions: sets}.CompactionRecords("env")
+	return merged.CompactionRecords("env")
 }
 
 // resolveCompactions signs a resolution of heads listing principals and
 // records, and verifies it.
-func (d *testDAG) resolveCompactions(by actor, heads []*Verified, records []digest.Digest, principals ...Principal) error {
+func (d *testDAG) resolveCompactions(by actor, heads []*Verified, records []digest.Digest, people ...person) error {
 	d.t.Helper()
 	ds := make([]digest.Digest, len(heads))
 	var h uint64
@@ -284,7 +300,7 @@ func (d *testDAG) resolveCompactions(by actor, heads []*Verified, records []dige
 		h = max(h, p.Height)
 	}
 	sortDigests(ds)
-	c := Control{Workspace: testWorkspace, Parents: ds, Height: h + 1, Principals: principals, Author: by.p.ID}
+	c := withPeople(Control{Workspace: testWorkspace, Parents: ds, Height: h + 1, Author: by.p.ID, Envs: []Env{{Resource: "env"}}}, people...)
 	c.SetCompactionRecords("env", records)
 	blob, err := SignControl(c, by.signer)
 	if err != nil {
@@ -363,7 +379,7 @@ func TestMergeCompactionsOfMutualRemovalKeepsTheIntersection(t *testing.T) {
 	}
 }
 
-func named(p Principal, name string) Principal {
+func named(p person, name string) person {
 	p.Name = name
 	return p
 }
@@ -394,7 +410,7 @@ func TestMergeKeepsNamesAndRefusesARenamingResolution(t *testing.T) {
 
 func TestControlRefusesAnUnsafeName(t *testing.T) {
 	alice := newActor(t, true)
-	if _, err := SignControl(Control{Workspace: testWorkspace, Principals: []Principal{named(alice.p, "a\nb")}, Author: alice.p.ID}, alice.signer); !errors.Is(err, ErrInvalid) {
+	if _, err := SignControl(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, named(alice.p, "a\nb")), alice.signer); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("control with an unsafe name signed: %v", err)
 	}
 }

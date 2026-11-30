@@ -101,8 +101,9 @@ func TestRecipientInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	self := wsp.Principal{ID: ms.Public().DeviceID(), Signing: ms.Public(), Recipient: attacker.PublicKey, Admin: true}
+	self := wsp.Principal{ID: ms.Public().DeviceID(), Signing: ms.Public(), Recipient: attacker.PublicKey}
 	forged, err := wsp.SignControl(wsp.Control{Workspace: ws, Parents: []digest.Digest{s.head.Digest}, Height: s.head.Height + 1, Author: self.ID,
+		Policy: s.head.Policy, Bindings: append(append([]wsp.Binding{}, s.head.Bindings...), wsp.Binding{Device: self.ID, Role: "admin"}),
 		Principals: append(append([]wsp.Principal{}, s.head.Principals...), self)}, ms)
 	if err != nil {
 		t.Fatal(err)
@@ -631,7 +632,7 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 				} else {
 					defer s.Close()
 					if _, err := wsp.UpdateControl(ctx, base, s.view, s.signer, func(c *wsp.Control) error {
-						c.Principals = append(c.Principals, extra)
+						admitEntry(c, extra)
 						return nil
 					}); err != nil {
 						t.Error(err)
@@ -714,7 +715,7 @@ func TestWriteGivesUpWithAConflictWhenTheMembersKeepChanging(t *testing.T) {
 					defer s.Close()
 					extra := extraPrincipal(t)
 					if _, err := wsp.UpdateControl(ctx, base, s.view, s.signer, func(c *wsp.Control) error {
-						c.Principals = append(c.Principals, extra)
+						admitEntry(c, extra)
 						return nil
 					}); err != nil {
 						t.Error(err)

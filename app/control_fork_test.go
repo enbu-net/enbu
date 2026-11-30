@@ -7,6 +7,7 @@ import (
 	"github.com/enbu-net/enbu/app/apptest"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
@@ -38,14 +39,14 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 	}
 	defer bs.Close()
 	if _, err := wsp.UpdateControl(bg, as.store, as.view, as.signer, func(c *wsp.Control) error {
-		c.Principals = append(c.Principals, carolEntry)
+		admitEntry(c, carolEntry)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	// bob still works from the head before alice's change.
 	if _, err := wsp.UpdateControl(bg, bs.store, bs.view, bs.signer, func(c *wsp.Control) error {
-		c.Principals = append(c.Principals, daveEntry)
+		admitEntry(c, daveEntry)
 		return nil
 	}); !apperr.Is(wspError(err), apperr.CodeControlForked) {
 		t.Fatalf("the second concurrent change must report the fork: %v", err)
@@ -124,7 +125,7 @@ func TestControlForkStopsAnAdminDemotedOnOneSide(t *testing.T) {
 	if _, err := wsp.UpdateControl(bg, as.store, as.view, as.signer, func(c *wsp.Control) error {
 		for i := range c.Principals {
 			if string(c.Principals[i].ID) == bobID {
-				c.Principals[i].Admin = false
+				c.SetBinding(wsp.Binding{Device: c.Principals[i].ID, Role: "admin"}, false)
 			}
 		}
 		return nil
@@ -132,7 +133,7 @@ func TestControlForkStopsAnAdminDemotedOnOneSide(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := wsp.UpdateControl(bg, bs.store, bs.view, bs.signer, func(c *wsp.Control) error {
-		c.Principals = append(c.Principals, daveEntry)
+		admitEntry(c, daveEntry)
 		return nil
 	}); !apperr.Is(wspError(err), apperr.CodeControlForked) {
 		t.Fatalf("the second concurrent change must report the fork: %v", err)
@@ -185,19 +186,13 @@ func forkDroppingDave(t *testing.T) (alice, dave *App) {
 	}
 	defer bs.Close()
 	if _, err := wsp.UpdateControl(bg, as.store, as.view, as.signer, func(c *wsp.Control) error {
-		c.Principals = append(c.Principals, carolEntry)
+		admitEntry(c, carolEntry)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := wsp.UpdateControl(bg, bs.store, bs.view, bs.signer, func(c *wsp.Control) error {
-		kept := c.Principals[:0:0]
-		for _, p := range c.Principals {
-			if string(p.ID) != daveID {
-				kept = append(kept, p)
-			}
-		}
-		c.Principals = kept
+		c.RemovePrincipal(signing.DeviceID(daveID))
 		return nil
 	}); !apperr.Is(wspError(err), apperr.CodeControlForked) {
 		t.Fatalf("the concurrent change must report the fork: %v", err)

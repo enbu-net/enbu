@@ -11,6 +11,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/identity"
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -113,6 +114,8 @@ func wspError(err error) error {
 				"pinned_workspace": changed.Pinned.Workspace, "configured_workspace": changed.Configured.Workspace})
 	case errors.As(err, &fork):
 		return apperr.Wrap(apperr.CodeControlForked, "two admins changed the members at the same time; it is resolved when an admin of both changes opens enbu", err, apperr.Params{"heads": fmt.Sprint(len(fork.Heads))})
+	case errors.Is(err, wsp.ErrNotAllowed):
+		return apperr.Wrap(apperr.CodeAccessDenied, "the workspace policy does not allow this change", err, nil)
 	case errors.Is(err, wsp.ErrRollback):
 		return apperr.Wrap(apperr.CodeRollback, "storage shows less than this device already accepted", err, nil)
 	case errors.Is(err, wsp.ErrInvalid), errors.Is(err, wsp.ErrUnknownStateControl), errors.Is(err, storage.ErrCorrupt):
@@ -177,10 +180,8 @@ func (a *App) resolveFork(ctx context.Context, s *session) (bool, error) {
 	defer func() { _ = d.Close() }()
 	signer := d.Signer
 	author := signer.Public().DeviceID()
-	for _, h := range s.view.Heads {
-		if p, ok := h.Principal(author); !ok || !p.Admin {
-			return false, nil
-		}
+	if !s.view.CanResolve(author) {
+		return false, nil
 	}
 	v, err := wsp.ResolveFork(ctx, s.store, s.view, signer)
 	var fork *wsp.ForkError
@@ -338,5 +339,12 @@ func (a *App) openSessionWith(ctx context.Context, cfg *config.ProjectConfig) (*
 }
 
 func (s *session) self() signing.DeviceID { return s.signer.Public().DeviceID() }
+
+// allows reports whether the head's policy lets this device take action on
+// target. A policy that fails to decide allows nothing.
+func (s *session) allows(action policy.Action, target policy.Target) bool {
+	ok, err := s.head.Allows(s.self(), action, target)
+	return err == nil && ok
+}
 
 func (s *session) resource(env string) string { return s.cfg.Resource(env) }

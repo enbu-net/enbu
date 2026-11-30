@@ -367,7 +367,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := a.SetAdmin(ctx, w.Devices[1].ID, true); e != nil {
 			return e
 		}
-		if e := w.Batch(ctx, "publish", []func(int) error{func(int) error { return allowFork(a.SetAdmin(ctx, w.Devices[2].ID, true)) }, func(int) error { return allowFork(b.SetAdmin(ctx, w.Devices[2].ID, false)) }}); e != nil {
+		if e := w.Batch(ctx, "publish", []func(int) error{func(int) error { return allowFork(a.SetAdmin(ctx, w.Devices[2].ID, true)) }, func(int) error { return allowFork(b.SetAdmin(ctx, w.Devices[1].ID, false)) }}); e != nil {
 			return e
 		}
 		if _, e := w.Devices[2].App.ListSecrets(ctx, "default"); requireCode(e, apperr.CodeControlForked) != nil {

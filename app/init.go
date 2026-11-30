@@ -141,7 +141,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	device := signer.Public().DeviceID()
 
 	s := &session{app: a, store: store, cfg: cfg, workspace: cfg.WorkspaceID, id: id, signer: signer, acceptNewGenesis: opts.AcceptNewGenesis}
-	if err := a.ensureControl(ctx, s, wsp.Principal{ID: device, Signing: signer.Public(), Recipient: publicKey, Admin: true, Name: name}); err != nil {
+	if err := a.ensureControl(ctx, s, wsp.Principal{ID: device, Signing: signer.Public(), Recipient: publicKey, Name: name}); err != nil {
 		return nil, nil, apperr.WithStage("init.load_control", err)
 	}
 	result := &InitResult{PublicKey: publicKey, Username: publicKey, Environment: cfg.CurrentEnvironment(), WorkspaceID: cfg.WorkspaceID, Storage: cfg.Storage,

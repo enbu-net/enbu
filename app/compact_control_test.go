@@ -60,6 +60,7 @@ func TestARemovedAdminCannotExcuseARollback(t *testing.T) {
 	}
 	forged := old.Control
 	forged.Parents, forged.Height, forged.Author = []digest.Digest{old.Digest}, old.Height+1, signer.Public().DeviceID()
+	forged = forged.WithEnv(resource)
 	forged.SetCompactionRecords(resource, []digest.Digest{rev})
 	control, err := wsp.SignControl(forged, signer)
 	if err != nil {

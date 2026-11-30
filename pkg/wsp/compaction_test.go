@@ -32,6 +32,7 @@ func (f stateFixture) publishCompaction(t *testing.T, c Compaction) digest.Diges
 func (f stateFixture) listCompactions(t *testing.T, by actor, resource string, records ...digest.Digest) (*Verified, error) {
 	t.Helper()
 	return UpdateControl(context.Background(), f.store, load(t, f.store, f.genesis), by.signer, func(c *Control) error {
+		*c = c.WithEnv(resource)
 		c.SetCompactionRecords(resource, records)
 		return nil
 	})

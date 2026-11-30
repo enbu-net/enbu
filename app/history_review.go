@@ -8,6 +8,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
@@ -32,7 +33,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 		return nil, err
 	}
 	defer s.Close()
-	if p, _ := s.head.Principal(s.self()); !p.Admin {
+	if !s.allows(policy.HistoryCompact, policy.Target{Env: resource}) {
 		return nil, apperr.New(apperr.CodeAccessDenied, "only a workspace admin can review set-aside revisions", nil)
 	}
 	view, err := s.loadResource(ctx, resource)

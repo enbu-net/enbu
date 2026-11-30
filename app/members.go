@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -44,7 +45,7 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 	self := a.selfDevice(s.workspace)
 	for _, p := range s.head.Principals {
 		members = append(members, MemberInfo{DeviceID: string(p.ID), Fingerprint: p.ID.Fingerprint(), Name: p.Name, Recipient: p.Recipient,
-			Algorithm: string(p.Signing.Alg), Admin: p.Admin, Self: p.ID == self})
+			Algorithm: string(p.Signing.Alg), Admin: s.head.HasRole(p.ID, adminRole), Self: p.ID == self})
 	}
 	return members, nil
 }
@@ -64,7 +65,7 @@ func (a *App) ApproveMember(ctx context.Context, deviceID, name string) (err err
 	if err := wsp.ValidateDeviceName(name); err != nil {
 		return apperr.New(apperr.CodeInvalidArgument, err.Error(), nil)
 	}
-	return a.changeMembers(ctx, true, nil, func(s *session, c *wsp.Control) error {
+	return a.changeMembers(ctx, true, nil, policy.MemberApprove, policy.Target{}, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); member {
 			return apperr.New(apperr.CodeInvalidArgument, "device is already a member", nil)
 		}
@@ -76,6 +77,7 @@ func (a *App) ApproveMember(ctx context.Context, deviceID, name string) (err err
 			name = req.Name
 		}
 		c.Principals = append(c.Principals, wsp.Principal{ID: device, Signing: req.Signing, Recipient: req.Recipient, Name: name})
+		c.SetBinding(wsp.Binding{Device: device, Role: memberRole}, true)
 		return nil
 	})
 }
@@ -86,17 +88,11 @@ func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	device := signing.DeviceID(deviceID)
 	removal := &memberRemoval{device: device, observed: map[string][]digest.Digest{}}
-	return a.changeMembers(ctx, true, removal, func(s *session, c *wsp.Control) error {
-		kept := c.Principals[:0:0]
-		for _, p := range c.Principals {
-			if p.ID != device {
-				kept = append(kept, p)
-			}
-		}
-		if len(kept) == len(c.Principals) {
+	return a.changeMembers(ctx, true, removal, policy.MemberRemove, policy.Target{Device: deviceID}, func(s *session, c *wsp.Control) error {
+		if _, member := c.Principal(device); !member {
 			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
 		}
-		c.Principals = kept
+		c.RemovePrincipal(device)
 		if err := requireAdmin(c); err != nil {
 			return err
 		}
@@ -120,42 +116,54 @@ func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 	})
 }
 
-// requireAdmin keeps the workspace manageable: a Control with no admin could
-// never be changed again.
+// The roles of the default policy that enbu itself hands out: every approved
+// device is a member, and the founder an admin too (wsp.FounderRoles).
+const (
+	adminRole  = "admin"
+	memberRole = "member"
+)
+
+// requireAdmin keeps the workspace manageable: a Control whose policy lets
+// nobody change it could never be changed again.
 func requireAdmin(c *wsp.Control) error {
-	for _, p := range c.Principals {
-		if p.Admin {
-			return nil
-		}
+	if !c.Decides() {
+		return apperr.New(apperr.CodeInvalidArgument, "the workspace needs at least one admin", nil)
 	}
-	return apperr.New(apperr.CodeInvalidArgument, "the workspace needs at least one admin", nil)
+	return nil
 }
 
-// SetAdmin grants or revokes the membership-admin flag. It does not change
-// which secrets a member can read.
+// SetAdmin gives or takes away the admin role. It does not change which
+// secrets a member can read.
 func (a *App) SetAdmin(ctx context.Context, deviceID string, admin bool) (err error) {
 	defer apperr.NormalizeInto(&err)
 	device := signing.DeviceID(deviceID)
-	return a.changeMembers(ctx, false, nil, func(s *session, c *wsp.Control) error {
-		for i := range c.Principals {
-			if c.Principals[i].ID == device {
-				c.Principals[i].Admin = admin
-				return requireAdmin(c)
-			}
+	action := policy.RoleUnassign
+	if admin {
+		action = policy.RoleAssign
+	}
+	return a.changeMembers(ctx, false, nil, action, policy.Target{Role: adminRole}, func(s *session, c *wsp.Control) error {
+		if _, member := c.Principal(device); !member {
+			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
 		}
-		return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
+		c.SetBinding(wsp.Binding{Device: device, Role: adminRole}, admin)
+		return requireAdmin(c)
 	})
 }
 
-// changeMembers appends an admin-signed Control. When reencrypt is set it then
-// re-encrypts every environment for the new recipient set. Changing who is an
-// admin does not change the recipients, so it passes false.
-func (a *App) changeMembers(ctx context.Context, reencrypt bool, removal *memberRemoval, mutate func(*session, *wsp.Control) error) error {
+// changeMembers appends a Control that mutate makes, which needs action on
+// target. When reencrypt is set it then re-encrypts every environment for
+// the new recipient set. Changing who is an admin does not change the
+// recipients, so it passes false.
+func (a *App) changeMembers(ctx context.Context, reencrypt bool, removal *memberRemoval, action policy.Action, target policy.Target, mutate func(*session, *wsp.Control) error) error {
 	s, err := a.openSession(ctx)
 	if err != nil {
 		return err
 	}
-	if p, _ := s.head.Principal(s.self()); !p.Admin {
+	if _, member := s.head.Principal(signing.DeviceID(target.Device)); target.Device != "" && !member {
+		s.Close()
+		return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
+	}
+	if !s.allows(action, target) {
 		s.Close()
 		return apperr.New(apperr.CodeAccessDenied, "only a workspace admin can change members", nil)
 	}
