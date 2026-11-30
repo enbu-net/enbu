@@ -18,6 +18,8 @@ export {
     ProgressStep,
     PushResult,
     RemovalReview,
+    RoleBinding,
+    RoleInfo,
     SecretChoice,
     SecretConflict,
     WrittenFile

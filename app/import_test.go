@@ -122,7 +122,7 @@ func TestImportRetryKeepsTheCapturedIncarnation(t *testing.T) {
 				if writes == 1 {
 					admin := *alice
 					admin.Storage = next
-					if err := admin.SetAdmin(ctx, bobID, true); err != nil {
+					if err := admin.SetRole(ctx, bobID, "admin", "", true); err != nil {
 						return err
 					}
 					// Someone gives the name to another environment.

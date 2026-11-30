@@ -225,7 +225,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 		}
 		w.Model[env] = latest
 	}
-	if err := a.SetAdmin(ctx, w.Devices[1].ID, true); err != nil {
+	if err := a.SetRole(ctx, w.Devices[1].ID, "admin", "", true); err != nil {
 		return err
 	}
 	for _, env := range []string{"default", "staging"} {

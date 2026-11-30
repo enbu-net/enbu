@@ -206,7 +206,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold, deleteChoice bool) e
 		}
 		actualMembers := map[string]bool{}
 		for _, member := range members {
-			actualMembers[member.DeviceID] = member.Admin
+			actualMembers[member.DeviceID] = member.ManagesMembers
 		}
 		if !reflect.DeepEqual(actualMembers, expectedMembers) {
 			return fmt.Errorf("retained branch changed membership or admin roles")

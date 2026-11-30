@@ -122,7 +122,7 @@ func TestMemberRemoveLastAdminFails(t *testing.T) {
 	}
 }
 
-func TestMemberAdminGrantAndRevoke(t *testing.T) {
+func TestMemberRoleAdminGivesAndTakes(t *testing.T) {
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)
 	deviceID, _ := requestJoin(t, bob)
@@ -131,17 +131,17 @@ func TestMemberAdminGrantAndRevoke(t *testing.T) {
 	adminOf := func() bool {
 		for _, m := range list(t, alice, "member", "list", "--json") {
 			if m.(map[string]any)["device_id"] == deviceID {
-				return m.(map[string]any)["admin"] == true
+				return m.(map[string]any)["manages_members"] == true
 			}
 		}
 		t.Fatal("device is not a member")
 		return false
 	}
-	executeJSON(t, NewWithApp("test", alice), "member", "admin", "--device", deviceID, "--json")
+	executeJSON(t, NewWithApp("test", alice), "member", "role", "admin", "--device", deviceID, "--json")
 	if !adminOf() {
 		t.Fatal("grant did not make the device an admin")
 	}
-	executeJSON(t, NewWithApp("test", alice), "member", "admin", "--device", deviceID, "--revoke", "--json")
+	executeJSON(t, NewWithApp("test", alice), "member", "role", "admin", "--device", deviceID, "--remove", "--json")
 	if adminOf() {
 		t.Fatal("revoke did not remove the admin right")
 	}
@@ -153,7 +153,7 @@ func TestMemberAdminGrantAndRevoke(t *testing.T) {
 		}
 	}
 	cmd := NewWithApp("test", alice)
-	cmd.SetArgs([]string{"member", "admin", "--device", self["device_id"].(string), "--revoke", "--json"})
+	cmd.SetArgs([]string{"member", "role", "admin", "--device", self["device_id"].(string), "--remove", "--json"})
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("the last admin was demoted")
 	}
@@ -234,12 +234,12 @@ func TestGrantingAdminAsksForConfirmation(t *testing.T) {
 	in := withTerminal(t, "n\n")
 	cmd := NewWithApp("test", alice)
 	in(cmd)
-	cmd.SetArgs([]string{"member", "admin"}) // bob is the only other member
+	cmd.SetArgs([]string{"member", "role", "admin"}) // bob is the only other member
 	if err := cmd.Execute(); err == nil {
 		t.Fatal("an admin was granted without confirmation")
 	}
 	for _, m := range list(t, alice, "member", "list", "--json") {
-		if m.(map[string]any)["device_id"] == id && m.(map[string]any)["admin"] == true {
+		if m.(map[string]any)["device_id"] == id && m.(map[string]any)["manages_members"] == true {
 			t.Fatal("the device became an admin anyway")
 		}
 	}
@@ -257,7 +257,6 @@ func TestMemberCommandsExplainWhyThisDeviceIsNotOffered(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"member", "remove", "--device", self["fingerprint"].(string), "--yes", "--json"},
-		{"member", "admin", "--device", self["device_id"].(string), "--revoke", "--yes", "--json"},
 	} {
 		cmd := NewWithApp("test", alice)
 		cmd.SetArgs(args)

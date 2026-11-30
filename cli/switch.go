@@ -17,6 +17,8 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 		moveOld          string
 		moveNew          string
 		doMove           bool
+		restrict         string
+		unrestrict       string
 	)
 
 	cmd := &cobra.Command{
@@ -26,6 +28,25 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if list {
 				return runSwitchList(cmd, a)
+			}
+
+			if restrict != "" || unrestrict != "" {
+				name, on := restrict, true
+				if unrestrict != "" {
+					name, on = unrestrict, false
+				}
+				if err := a.RestrictEnvironment(cmd.Context(), name, on); err != nil {
+					return err
+				}
+				if jsonEnabled(cmd) {
+					return writeJSON(cmd, map[string]any{"action": "restrict", "environment": name, "restricted": on})
+				}
+				if on {
+					cmd.Printf("Restricted '%s': only its viewers and editors may read it. You are its editor; give others access with 'enbu member role viewer --env %s'\n", name, name)
+				} else {
+					cmd.Printf("'%s' is open to every member again\n", name)
+				}
+				return nil
 			}
 
 			if purgeIncarnation != "" {
@@ -134,6 +155,9 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 	cmd.Flags().BoolVar(&purge, "purge", false, "With --delete, also delete the environment's stored revisions (admin only)")
 	cmd.Flags().BoolVarP(&list, "list", "l", false, "List all environments")
 	cmd.Flags().StringVarP(&moveOld, "move", "m", "", "Rename an environment (old name)")
+	cmd.Flags().StringVar(&restrict, "restrict", "", "Let only an environment's viewers and editors read it (admin only)")
+	cmd.Flags().StringVar(&unrestrict, "unrestrict", "", "Open a restricted environment to every member again")
+	cmd.MarkFlagsMutuallyExclusive("restrict", "unrestrict")
 
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
 		if moveOld != "" {

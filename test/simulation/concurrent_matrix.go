@@ -31,7 +31,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 		return fmt.Errorf("invalid concurrent devices %v", devices)
 	}
 	if c.Right == "compact" {
-		if err := w.Devices[0].App.SetAdmin(ctx, w.Devices[devices[1]].ID, true); err != nil {
+		if err := w.Devices[0].App.SetRole(ctx, w.Devices[devices[1]].ID, "admin", "", true); err != nil {
 			return err
 		}
 	}

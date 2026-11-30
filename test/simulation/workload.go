@@ -62,7 +62,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 	}
 	membership := map[string]bool{}
 	for _, member := range initialMembers {
-		membership[member.DeviceID] = member.Admin
+		membership[member.DeviceID] = member.ManagesMembers
 	}
 	// written holds environments this workload has successfully written, so a
 	// later empty history is a lost revision rather than an expected absence.
@@ -255,7 +255,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			out, e = a.ListMembers(ctx)
 		case "role":
 			target := 1 + op.Device%(len(w.Devices)-1)
-			e = w.Devices[0].App.SetAdmin(ctx, w.Devices[target].ID, op.Admin)
+			e = w.Devices[0].App.SetRole(ctx, w.Devices[target].ID, "admin", "", op.Admin)
 			membership[w.Devices[target].ID] = op.Admin
 		case "rejoin":
 			target := 1 + op.Device%(len(w.Devices)-1)
@@ -292,7 +292,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				}
 				actual := map[string]bool{}
 				for _, member := range members {
-					actual[member.DeviceID] = member.Admin
+					actual[member.DeviceID] = member.ManagesMembers
 				}
 				if !reflect.DeepEqual(actual, membership) {
 					return &Violation{Kind: "membership/" + op.Kind, Detail: fmt.Errorf("got %v want %v", actual, membership)}

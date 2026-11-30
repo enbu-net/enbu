@@ -159,7 +159,7 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 		}
 		if member.DeviceID == replacement.DeviceID {
 			seenNew = true
-			if member.Admin {
+			if member.ManagesMembers {
 				return fmt.Errorf("replacement silently became admin")
 			}
 		}

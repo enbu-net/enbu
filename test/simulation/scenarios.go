@@ -20,7 +20,7 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-var Scenarios = []string{"disaster-witness-warm", "disaster-witness-cold", "disaster-all-stale-warm", "disaster-all-stale-cold", "disaster-compacted-warm", "disaster-compacted-cold", "disaster-compacted-no-record-warm", "disaster-compacted-no-record-cold", "disaster-compacted-old-data-warm", "disaster-compacted-old-data-cold", "portable-config", "output-boundary-public", "output-boundary-hardlink", "output-boundary-canceled-hardlink", "output-boundary-removed-hardlink", "wire-format-warm", "wire-format-cold", "contention-add-exhausted", "contention-add-yield", "contention-edit-exhausted", "contention-edit-yield", "contention-delete-exhausted", "contention-delete-yield", "contention-import-exhausted", "contention-import-yield", "contention-sync-exhausted", "contention-sync-yield", "environments", "history", "membership", "concurrent-keys", "conflicting-edits", "control-fork", "trust-root", "write-faults", "read-faults", "file-output", "public-surface", "local-corruption", "adversarial-storage", "delete-faults", "partition-recovery", "stale-writer", "concurrent-environments", "concurrent-faults", "forged-state-signature", "team-incident", "team-migration", "locked-device", "rejected-edits", "request-signature-attack", "refounding", "first-member", "secret-formats", "same-user-processes", "lost-device-replacement", "multiple-workspaces", "shared-storage-workspaces", "metadata-control-count", "metadata-state-count", "metadata-compaction-count", "metadata-control-duplicate", "metadata-state-duplicate", "request-flood", "hidden-request-conflict", "partial-key-lost"}
+var Scenarios = []string{"disaster-witness-warm", "disaster-witness-cold", "disaster-all-stale-warm", "disaster-all-stale-cold", "disaster-compacted-warm", "disaster-compacted-cold", "disaster-compacted-no-record-warm", "disaster-compacted-no-record-cold", "disaster-compacted-old-data-warm", "disaster-compacted-old-data-cold", "portable-config", "output-boundary-public", "output-boundary-hardlink", "output-boundary-canceled-hardlink", "output-boundary-removed-hardlink", "wire-format-warm", "wire-format-cold", "contention-add-exhausted", "contention-add-yield", "contention-edit-exhausted", "contention-edit-yield", "contention-delete-exhausted", "contention-delete-yield", "contention-import-exhausted", "contention-import-yield", "contention-sync-exhausted", "contention-sync-yield", "environments", "history", "membership", "concurrent-keys", "conflicting-edits", "control-fork", "trust-root", "write-faults", "read-faults", "file-output", "public-surface", "local-corruption", "adversarial-storage", "delete-faults", "partition-recovery", "stale-writer", "concurrent-environments", "concurrent-faults", "forged-state-signature", "team-incident", "team-migration", "locked-device", "rejected-edits", "request-signature-attack", "refounding", "first-member", "secret-formats", "same-user-processes", "lost-device-replacement", "multiple-workspaces", "shared-storage-workspaces", "metadata-control-count", "metadata-state-count", "metadata-compaction-count", "metadata-control-duplicate", "metadata-state-duplicate", "request-flood", "hidden-request-conflict", "partial-key-lost", "access-policy"}
 
 func requireCode(e error, c apperr.Code) error {
 	if ErrorCode(e) != string(c) {
@@ -36,6 +36,9 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		return e
 	}
 	w.Model["default"]["BASE"] = "original"
+	if name == "access-policy" {
+		return w.AccessPolicy(ctx)
+	}
 	if strings.HasPrefix(name, "retained-observer-") {
 		parts := strings.Split(strings.TrimPrefix(name, "retained-observer-"), "-")
 		if len(parts) != 2 || parts[0] != "value" && parts[0] != "delete" || parts[1] != "warm" && parts[1] != "cold" {
@@ -238,16 +241,16 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		}
 		return w.Check(ctx, "default")
 	case "membership":
-		if e := requireCode(b.SetAdmin(ctx, w.Devices[0].ID, false), apperr.CodeAccessDenied); e != nil {
+		if e := requireCode(b.SetRole(ctx, w.Devices[0].ID, "admin", "", false), apperr.CodeAccessDenied); e != nil {
 			return e
 		}
 		if e := requireCode(b.RemoveMember(ctx, w.Devices[0].ID), apperr.CodeAccessDenied); e != nil {
 			return e
 		}
-		if e := a.SetAdmin(ctx, w.Devices[1].ID, true); e != nil {
+		if e := a.SetRole(ctx, w.Devices[1].ID, "admin", "", true); e != nil {
 			return e
 		}
-		if e := b.SetAdmin(ctx, w.Devices[1].ID, false); e != nil {
+		if e := b.SetRole(ctx, w.Devices[1].ID, "admin", "", false); e != nil {
 			return e
 		}
 		if e := a.RemoveMember(ctx, w.Devices[1].ID); e != nil {
@@ -364,10 +367,10 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if len(w.Devices) < 3 {
 			return fmt.Errorf("control fork needs three devices")
 		}
-		if e := a.SetAdmin(ctx, w.Devices[1].ID, true); e != nil {
+		if e := a.SetRole(ctx, w.Devices[1].ID, "admin", "", true); e != nil {
 			return e
 		}
-		if e := w.Batch(ctx, "publish", []func(int) error{func(int) error { return allowFork(a.SetAdmin(ctx, w.Devices[2].ID, true)) }, func(int) error { return allowFork(b.SetAdmin(ctx, w.Devices[1].ID, false)) }}); e != nil {
+		if e := w.Batch(ctx, "publish", []func(int) error{func(int) error { return allowFork(a.SetRole(ctx, w.Devices[2].ID, "admin", "", true)) }, func(int) error { return allowFork(b.SetRole(ctx, w.Devices[1].ID, "admin", "", false)) }}); e != nil {
 			return e
 		}
 		if _, e := w.Devices[2].App.ListSecrets(ctx, "default"); requireCode(e, apperr.CodeControlForked) != nil {
@@ -529,7 +532,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e != nil {
 			return e
 		}
-		if e := requireCode(a.SetAdmin(ctx, w.Devices[0].ID, false), apperr.CodeInvalidArgument); e != nil {
+		if e := requireCode(a.SetRole(ctx, w.Devices[0].ID, "admin", "", false), apperr.CodeInvalidArgument); e != nil {
 			return e
 		}
 		if e := requireCode(a.RemoveMember(ctx, w.Devices[0].ID), apperr.CodeInvalidArgument); e != nil {

@@ -140,7 +140,7 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 		return err
 	}
 	for _, member := range members {
-		if member.DeviceID == d.ID && member.Admin {
+		if member.DeviceID == d.ID && member.ManagesMembers {
 			return fmt.Errorf("recovery silently granted admin")
 		}
 	}

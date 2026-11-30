@@ -53,7 +53,7 @@ func (w *World) CompactionRace(ctx context.Context, c CompactionRaceCase) error 
 	var late storage.Object
 	// The new-control revision can only be signed once its Control is published.
 	if c.Publication == "new-control" {
-		if err := w.Devices[0].App.SetAdmin(ctx, w.Devices[1].ID, true); err != nil {
+		if err := w.Devices[0].App.SetRole(ctx, w.Devices[1].ID, "admin", "", true); err != nil {
 			return err
 		}
 	} else {
@@ -83,7 +83,7 @@ func (w *World) CompactionRace(ctx context.Context, c CompactionRaceCase) error 
 					if c.Publication == "new-control" {
 						// The compactor's store holds its lock while listing.
 						// Publish via the other device's independent store.
-						if err := w.Devices[1].App.SetAdmin(ctx, w.Devices[2].ID, true); err != nil {
+						if err := w.Devices[1].App.SetRole(ctx, w.Devices[2].ID, "admin", "", true); err != nil {
 							return nil, err
 						}
 						late, err = w.publishMergeNode(ctx, 1, lateValues, latest.Rev)

@@ -65,12 +65,6 @@ func (s *Service) RemoveMember(deviceID string) error {
 	return s.withRepo(func() error { return s.app.RemoveMember(s.context(), deviceID) })
 }
 
-// SetAdmin grants or revokes the right to manage members. Granting it is as
-// sensitive as approving a device, so the frontend confirms the fingerprint.
-func (s *Service) SetAdmin(deviceID string, admin bool) error {
-	return s.withRepo(func() error { return s.app.SetAdmin(s.context(), deviceID, admin) })
-}
-
 // ChangeStorage migrates verified history before updating the shared configuration.
 func (s *Service) ChangeStorage(storageURL string) error {
 	return s.withRepo(func() error { return s.app.ChangeStorage(s.context(), storageURL) })
@@ -265,4 +259,21 @@ func (s *Service) ReviewRemovedRevision(resource, revision, baseline string) (ap
 		}
 		return *review, nil
 	})
+}
+
+// ListRoles returns the roles the workspace policy declares, for the pickers.
+func (s *Service) ListRoles() ([]app.RoleInfo, error) {
+	return withRepoResult(s, func() ([]app.RoleInfo, error) { return s.app.ListRoles(s.context()) })
+}
+
+// SetRole gives a member a role, for one environment when env names it, or
+// takes it away. The workspace policy decides who may.
+func (s *Service) SetRole(deviceID, role, env string, on bool) error {
+	return s.withRepo(func() error { return s.app.SetRole(s.context(), deviceID, role, env, on) })
+}
+
+// RestrictEnvironment lets only an environment's viewers and editors read
+// it, making this device its editor, or opens it to every member again.
+func (s *Service) RestrictEnvironment(name string, restricted bool) error {
+	return s.withRepo(func() error { return s.app.RestrictEnvironment(s.context(), name, restricted) })
 }

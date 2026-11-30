@@ -321,7 +321,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 	if err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.SetAdmin(ctx, w.Devices[1].ID, true); err != nil {
+	if err := w.Devices[0].App.SetRole(ctx, w.Devices[1].ID, "admin", "", true); err != nil {
 		return err
 	}
 	if err := checkBoth(); err != nil {

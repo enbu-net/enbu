@@ -19,7 +19,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 	if len(w.Devices) < 4 {
 		return fmt.Errorf("control equivocation needs four devices")
 	}
-	if err := w.Devices[0].App.SetAdmin(ctx, w.Devices[1].ID, true); err != nil {
+	if err := w.Devices[0].App.SetRole(ctx, w.Devices[1].ID, "admin", "", true); err != nil {
 		return err
 	}
 	if err := w.Check(ctx, "default"); err != nil {
@@ -75,14 +75,14 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 		}
 		actual := map[string]bool{}
 		for _, member := range members {
-			actual[member.DeviceID] = member.Admin
+			actual[member.DeviceID] = member.ManagesMembers
 		}
 		if len(members) != len(want) || !reflect.DeepEqual(actual, want) {
 			return fmt.Errorf("reader %d accepted unexpected principals or roles: got %v want %v", i, actual, want)
 		}
 		return requireMetadataOnlyStorage(w.Tape.Recording.Entries[start:])
 	}
-	if err := w.Devices[0].App.SetAdmin(ctx, w.Devices[2].ID, true); err != nil {
+	if err := w.Devices[0].App.SetRole(ctx, w.Devices[2].ID, "admin", "", true); err != nil {
 		return err
 	}
 	left, err := nextControl()
@@ -92,7 +92,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 	if err := setView(1, left); err != nil {
 		return err
 	}
-	if err := w.Devices[1].App.SetAdmin(ctx, w.Devices[3].ID, true); err != nil {
+	if err := w.Devices[1].App.SetRole(ctx, w.Devices[3].ID, "admin", "", true); err != nil {
 		return err
 	}
 	right, err := nextControl()
@@ -146,8 +146,8 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 			{"sync", func() error { return a.SyncSecrets(ctx, "default") }},
 			{"resolve secrets", func() error { return a.ResolveSecrets(ctx, "default", slices.Clone(seen.Heads), nil) }},
 			{"restore history", func() error { return a.RestoreHistory(ctx, "default", 1) }},
-			{"promote", func() error { return a.SetAdmin(ctx, w.Devices[2].ID, true) }},
-			{"demote", func() error { return a.SetAdmin(ctx, w.Devices[1].ID, false) }},
+			{"promote", func() error { return a.SetRole(ctx, w.Devices[2].ID, "admin", "", true) }},
+			{"demote", func() error { return a.SetRole(ctx, w.Devices[1].ID, "admin", "", false) }},
 			{"remove", func() error { return a.RemoveMember(ctx, w.Devices[2].ID) }},
 			{"approve", func() error { return a.ApproveMember(ctx, w.Devices[2].ID, "") }},
 			{"import", func() error {
@@ -263,7 +263,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 	}
 	// After the merge, an explicit new change is allowed. This produces the
 	// same role map as the earlier left branch, with new ancestry.
-	if err := w.Devices[1].App.SetAdmin(ctx, w.Devices[3].ID, false); err != nil {
+	if err := w.Devices[1].App.SetRole(ctx, w.Devices[3].ID, "admin", "", false); err != nil {
 		return err
 	}
 	grant, err := nextControl()
