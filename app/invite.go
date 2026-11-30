@@ -2,8 +2,8 @@ package app
 
 import (
 	"bytes"
-	"context"
 	"compress/flate"
+	"context"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -84,8 +84,10 @@ func ParseInviteCode(code string) (*config.ProjectConfig, error) {
 
 // AcceptInvite writes the enbu.toml of an invite code into the repository
 // folder, so `InitializeRepository` can then ask to join. A folder that
-// already belongs to the same workspace takes the invite's enbu.toml (a newer
-// invite lists newer environments); one of another workspace is refused.
+// already belongs to the same workspace keeps its own environments and takes
+// only the invite's storage, which may have moved since; nothing tells an
+// older invite from a newer one, so it never drops what the folder lists. A
+// folder of another workspace is refused.
 // Trust is unchanged: the trust root this device pinned for the workspace
 // still has to match, or InitializeRepository stops with trust_root_changed.
 func (a *App) AcceptInvite(code string) (err error) {
@@ -105,6 +107,8 @@ func (a *App) AcceptInvite(code string) (err error) {
 		if current.WorkspaceID != invite.WorkspaceID || current.ControlGenesis != invite.ControlGenesis {
 			return apperr.New(apperr.CodeInviteOtherWorkspace, "the folder belongs to another workspace", nil)
 		}
+		current.Storage = invite.Storage
+		invite = current
 	case apperr.Is(err, apperr.CodeConfigNotFound):
 	default:
 		var appErr *apperr.Error

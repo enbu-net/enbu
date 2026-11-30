@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { FingerprintConfirmDialog } from "./fingerprint-confirm-dialog";
-import { clickBackdrop, openDialog, pressEscape } from "../test/dom";
+import { clickBackdrop, openDialog, pressEscape, typeInto } from "../test/dom";
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -45,6 +45,19 @@ const confirmButton = () =>
   Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Approve");
 
 describe("FingerprintConfirmDialog", () => {
+  it("warns of a mismatch only once a whole fingerprint is pasted", () => {
+    renderDialog({ pasteLabel: "Reply code" });
+    const input = openDialog()?.querySelector<HTMLInputElement>("input") ?? null;
+    const status = () => openDialog()?.querySelector('[role="status"]')?.textContent ?? "";
+    act(() => typeInto(input, "1111-22"));
+    expect(status()).toBe("");
+    act(() => typeInto(input, "1111-2222-3333-4444-9999"));
+    expect(status()).toContain("Do not approve");
+    act(() => typeInto(input, "1111 2222 3333 4444 5555"));
+    expect(status()).toBe("The fingerprint matches.");
+    expect(confirmButton()?.disabled).toBe(false);
+  });
+
   it("renders nothing while closed", () => {
     renderDialog({ open: false });
     expect(openDialog()).toBeNull();
