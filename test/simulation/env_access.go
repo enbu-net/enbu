@@ -52,6 +52,32 @@ func GenerateEnvAccess(seed uint64, devices, n int) []EnvAccessStep {
 type envAccessModel struct {
 	restricted             bool
 	member, viewer, editor map[int]bool
+	// values are the values K of dev took, oldest first; readUpTo[i] is how
+	// many of them device i could read (a reader reads the whole history
+	// through the key chain), 0 for a device that never read dev.
+	values   []string
+	readUpTo map[int]int
+}
+
+// noteReaders records that each current reader read every value so far.
+func (m *envAccessModel) noteReaders(devices int) {
+	for i := range devices {
+		if m.reads(i) {
+			m.readUpTo[i] = len(m.values)
+		}
+	}
+}
+
+// exposedTo lists the devices that may not read dev now but read the value
+// K holds now while they could.
+func (m *envAccessModel) exposedTo(devices int) []int {
+	var out []int
+	for i := range devices {
+		if !m.reads(i) && slices.Contains(m.values[:m.readUpTo[i]], m.values[len(m.values)-1]) {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 func (m *envAccessModel) reads(i int) bool {
@@ -76,10 +102,11 @@ func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
 		return err
 	}
 	w.Model["dev"] = map[string]string{"K": "v0"}
-	m := &envAccessModel{member: map[int]bool{}, viewer: map[int]bool{}, editor: map[int]bool{}}
+	m := &envAccessModel{member: map[int]bool{}, viewer: map[int]bool{}, editor: map[int]bool{}, values: []string{"v0"}, readUpTo: map[int]int{}}
 	for i := range w.Devices {
 		m.member[i] = true
 	}
+	m.noteReaders(len(w.Devices))
 	resource, err := w.resourceOf(ctx, a, "dev")
 	if err != nil {
 		return err
@@ -144,6 +171,7 @@ func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
 				}
 			case werr == nil:
 				w.Model["dev"]["K"] = value
+				m.values = append(m.values, value)
 			}
 		case "plant":
 			// A device that reads dev but may not write it signs a revision
@@ -158,6 +186,7 @@ func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
 			}
 			if m.writes(step.Device) {
 				w.Model["dev"]["K"] = value
+				m.values = append(m.values, value)
 				lastWriter = step.Device
 			}
 		default:
@@ -199,9 +228,41 @@ func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
 		} else if m.writes(step.Device) {
 			lastWriter = step.Device
 		}
+		m.noteReaders(len(w.Devices))
 		if err := w.envAccessInvariants(ctx, n, m, resource); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkExposed requires the values device 0 lists as exposed to be exactly
+// what the model says the devices that lost access to dev read.
+func (w *World) checkExposed(ctx context.Context, n int, m *envAccessModel) error {
+	values, err := w.Devices[0].App.ExposedValues(ctx, "dev")
+	if err != nil {
+		return err
+	}
+	var got []string
+	for _, v := range values {
+		if v.File != config.DefaultOutput("dev") || v.Variable != "K" {
+			return &Violation{Kind: "env-access/exposed-other", Detail: fmt.Errorf("step %d: %s %s is exposed, dev holds only K", n, v.File, v.Variable)}
+		}
+		for _, d := range v.Devices {
+			got = append(got, d.DeviceID)
+		}
+	}
+	slices.Sort(got)
+	var want []string
+	for _, i := range m.exposedTo(len(w.Devices)) {
+		want = append(want, w.Devices[i].ID)
+	}
+	slices.Sort(want)
+	if te := w.Tape.Observe("operation", []any{"env-access-exposed", n}, got); te != nil {
+		return te
+	}
+	if !slices.Equal(got, want) {
+		return &Violation{Kind: "env-access/exposed", Detail: fmt.Errorf("step %d: K is exposed to %v, the model says %v (values %v, read up to %v)", n, got, want, m.values, m.readUpTo)}
 	}
 	return nil
 }
@@ -235,6 +296,9 @@ func (w *World) envAccessInvariants(ctx context.Context, n int, m *envAccessMode
 	slices.Sort(want)
 	if !slices.Equal(readers, want) {
 		return &Violation{Kind: "env-access/policy", Detail: fmt.Errorf("step %d: the policy lets %v read dev, the model %v", n, readers, want)}
+	}
+	if err := w.checkExposed(ctx, n, m); err != nil {
+		return err
 	}
 	// Each device reads exactly what the model allows.
 	for i, d := range w.Devices {

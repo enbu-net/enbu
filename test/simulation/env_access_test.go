@@ -27,4 +27,10 @@ func TestEnvAccessSmoke(t *testing.T) {
 		steps = append(steps, EnvAccessStep{Op: op, Device: 1})
 	}
 	exercise(t, 54, Plan{Devices: 4, EnvAccess: steps})
+	// Device 1 reads a value written while it could not, through the key
+	// chain, then loses access: that value is exposed to it.
+	exercise(t, 55, Plan{Devices: 4, EnvAccess: []EnvAccessStep{
+		{Op: "restrict", Device: 1}, {Op: "grant-editor", Device: 2}, {Op: "write", Device: 2},
+		{Op: "unrestrict", Device: 1}, {Op: "revoke-member", Device: 1},
+	}})
 }

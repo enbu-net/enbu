@@ -39,6 +39,39 @@ describe("HistoryTab", () => {
     expect(queryButton("Restore: Revision 1")).not.toBeNull();
   });
 
+  it("lists the values a device that lost access could read when asked", async () => {
+    mocked.ListHistory.mockResolvedValue(entries);
+    mocked.ExposedValues.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        file: ".env",
+        variable: "API_KEY",
+        devices: [{ device_id: "d1", fingerprint: "aaaa-bbbb", name: "bob-laptop", member: false }],
+      },
+      {
+        file: "certs/ca.pem",
+        devices: [{ device_id: "d2", fingerprint: "cccc-dddd", member: true }],
+      },
+    ]);
+    await renderAndSettle(
+      <HistoryTab repoPath="/workspace" workspace={testWorkspace(environments)} />,
+    );
+    // Reading the whole history waits for the button.
+    expect(mocked.ExposedValues).not.toHaveBeenCalled();
+
+    await act(async () => queryButton("Check")?.click());
+    await settle();
+    expect(mocked.ExposedValues).toHaveBeenCalledWith("default");
+    expect(container.querySelector('[data-testid="exposed-none"]')).not.toBeNull();
+
+    await act(async () => queryButton("Check")?.click());
+    await settle();
+    const list = container.querySelector('[data-testid="exposed-values"]')?.textContent ?? "";
+    expect(list).toContain(".env  API_KEY");
+    expect(list).toContain("bob-laptop aaaa-bbbb (removed)");
+    expect(list).toContain("certs/ca.pem");
+    expect(list).toContain("cccc-dddd (may no longer read)");
+  });
+
   it("renders a single revision without restore or comparison controls", async () => {
     mocked.ListHistory.mockResolvedValue(entries.slice(0, 1));
     await renderAndSettle(
