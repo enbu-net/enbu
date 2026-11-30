@@ -97,14 +97,16 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	switch {
 	case c.Operation == "resolve-empty":
 		expected = string(apperr.CodeInvalidArgument)
-	case c.State == "missing-environment" && !controlOperation:
-		expected = string(apperr.CodeEnvironmentMissing)
 	case c.Operation == "members" || c.Operation == "requests" || c.Operation == "initialize":
 		// Control metadata is public, including for pending and removed devices.
 	case c.Role == "pending" || c.Role == "removed":
+		// The environment list lives in storage only members can read, so
+		// membership is decided before an environment name is looked up.
 		expected = string(apperr.CodeNotMember)
 	case (c.Operation == "compact" || c.Operation == "approve" || c.Operation == "remove" || c.Operation == "admin") && c.Role == "member":
 		expected = string(apperr.CodeAccessDenied)
+	case c.State == "missing-environment" && !controlOperation:
+		expected = string(apperr.CodeEnvironmentMissing)
 	case c.Operation == "resolve-stale":
 		expected = string(apperr.CodeConflict)
 		if c.State == "empty" {
