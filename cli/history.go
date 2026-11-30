@@ -250,6 +250,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 				}
 				cmd.Printf("  %s  (%s)\n", what, strings.Join(devices, ", "))
 			}
+			cmd.Println("Only the retained history was checked: a value seen only in revisions removed by compaction is not listed.")
 			return nil
 		},
 	}
