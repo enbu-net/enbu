@@ -103,8 +103,8 @@ func (a *App) folder() string {
 }
 
 // writeFiles writes files into the workspace's folder. Every write stays
-// inside it through os.Root, goes through no symbolic link, and creates a
-// private, non-executable file. A path is written only once this device
+// inside it through os.Root, refuses a path whose folders are symbolic links
+// (checkNoLinks), and creates a private, non-executable file. A path is written only once this device
 // confirmed it, and a file enbu did not write is never replaced without
 // opts.Replace. Files an earlier pull wrote that are no longer in the
 // environment are removed if nobody changed them since. base are the
@@ -271,8 +271,12 @@ func writeFile(root *os.Root, name string, data []byte, prev string, replace boo
 }
 
 // checkNoLinks refuses a path whose folders are symbolic links: os.Root keeps
-// a write inside the folder, and enbu also never writes through a link that
-// points elsewhere inside it, such as into .git.
+// a write inside the folder, and this keeps a path a member wrote into the
+// environment from reaching through a link elsewhere inside it, such as into
+// .git. It checks before the write and again just before the rename, not
+// atomically: a local process that swaps a folder for a link in between can
+// still redirect the write inside the folder. Such a process can already
+// write there, so the guard is against shared paths, not local processes.
 func checkNoLinks(root *os.Root, name string) error {
 	segments := strings.Split(name, "/")
 	for i := 1; i < len(segments); i++ {
