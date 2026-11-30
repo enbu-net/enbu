@@ -60,14 +60,6 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 			return err
 		}
 		injected = &object
-	} else if mode == "compaction-count" {
-		// A valid, unaccepted root without the accepted ancestor forces the reader
-		// to inspect deletion excuses. None of the flood's records may be trusted.
-		object, err := w.publishNodeAtControl(ctx, 0, "", clone(w.Model["default"]))
-		if err != nil {
-			return err
-		}
-		injected = &object
 	}
 	var refs []digest.Digest
 	if !duplicate {
@@ -81,9 +73,6 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 	base := w.Devices[0].Store.Store
 	attack := storagetest.Wrap(base, storagetest.Hooks{
 		Discover: func(ctx context.Context, next storage.Store, k storage.Kind, s string) ([]digest.Digest, error) {
-			if mode == "compaction-count" && k == storage.KindState && s == scope {
-				return []digest.Digest{injected.Rev}, nil
-			}
 			if k == kind && (k == storage.KindControl || s == scope) {
 				if duplicate {
 					found, err := next.Discover(ctx, k, s)
@@ -143,6 +132,16 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 		}
 		if badReads != 1 || badBlobs != 0 {
 			return fmt.Errorf("duplicate metadata reads=%d, ciphertext opens=%d", badReads, badBlobs)
+		}
+	} else if mode == "compaction-count" {
+		// Records are fetched by the names the Control lists, so a flood of
+		// listed ones is never read and changes nothing.
+		got, err := a.ListSecrets(ctx, "default")
+		if err != nil || !reflect.DeepEqual(got, w.Model["default"]) {
+			return fmt.Errorf("compaction flood changed accepted data: %v", err)
+		}
+		if headReads[kind] != 0 || writes != 0 || deletes != 0 {
+			return fmt.Errorf("compaction flood work: heads=%d writes=%d deletes=%d", headReads[kind], writes, deletes)
 		}
 	} else {
 		for _, op := range []struct {

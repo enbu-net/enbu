@@ -11,6 +11,8 @@ import (
 )
 
 // errControlMoved means the member list changed after the session verified it.
+// Controls that change only the compactions do not move it; a removal undone
+// by a later approval does.
 // Nothing has been published; the caller reopens the session and tries again.
 var errControlMoved = errors.New("workspace members changed while writing")
 
@@ -23,7 +25,7 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 	if err != nil {
 		return wspError(err)
 	}
-	if view.Forked() || view.Heads[0].Digest != s.head.Digest {
+	if !view.SameMembersSince(s.head.Digest) {
 		return errControlMoved
 	}
 	return nil
@@ -70,9 +72,10 @@ func (s *session) writeState(ctx context.Context, resource string, secrets map[s
 // revision accepted before publishing must not disappear during the write.
 //
 // A compaction that read the heads before st was published may be deleting
-// what st was built on. Its signed record comes before the deletions, so a
-// revision below its floor reports errStranded, and the caller writes again on
-// top of the floor instead of acknowledging a write readers will set aside.
+// what st was built on. The Control listing its record comes before the
+// deletions, so a revision below its floor reports errStranded, and the caller
+// writes again on top of the floor instead of acknowledging a write readers
+// will set aside.
 func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.VerifiedState) error {
 	for attempt := 0; ; attempt++ {
 		sv, err := s.loadResource(ctx, resource, st.Digest)
@@ -80,9 +83,9 @@ func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.
 			return err
 		}
 		if sv.Compacted.Removed == nil {
-			records, err := wsp.LoadCompactions(ctx, s.store, s.view, s.workspace, resource)
+			records, err := s.compactions(ctx, resource)
 			if err != nil {
-				return wspError(err)
+				return err
 			}
 			sv.Compacted = wsp.Compute(records, sv.Graph)
 		}

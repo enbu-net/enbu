@@ -176,22 +176,28 @@ revision found late needs its merge base.
 `enbu history compact --keep N` (admin only) deletes an environment's revisions
 older than the latest N. The revision N-1 steps behind the head, following first
 parents, becomes the *floor*: it and every revision descending from it stay, and
-everything else is deleted. Before deleting, the admin publishes a signed
-compaction record listing what goes. A device that accepted one of those revisions
-would otherwise report a rollback; it accepts the deletion when a verified record
+everything else is deleted. Before deleting, the admin publishes a compaction
+record listing what goes, then a Control that lists the record's digest under the
+environment. A record has no signature of its own: the Control is its authority,
+and a device counts only the records the Control head lists, fetched by name. An
+admin who was removed or demoted cannot put a record in force: a Control it signs
+on an older Control is a branch the 3-way merge discards, so its records stay out
+of the merge, and records an admin put in force before its removal stay in force.
+A device that accepted one of those revisions
+would otherwise report a rollback; it accepts the deletion when a record in force
 lists the revision and the record's floor is still shown (or was removed by a later
 record whose floor is). A head that does not descend from a shown floor was built on
 removed history. A record that lists it makes it history too, and reads set it
 aside. A floor that a later record removes no longer counts. Writes can race a
 compaction, because storage has no atomic update: the admin lists the revisions
-again after publishing the record, and deletes nothing if one it did not read was
+again after publishing the Control, and deletes nothing if one it did not read was
 built on what the record removes. Until then such a revision still has its history
 and is merged like any other head. A writer whose revision lands below a floor
 writes its change again above it, since the compaction may have listed before it
 published, and then publishes a revision that merges the stranded one in without
 taking anything from it. Both checks read listings,
 and a registry's tag list promises no bound on how far it lags, so a write can
-escape both: its author did not see the record, and the admin's
+escape both: its author did not see the Control, and the admin's
 listing did not show the write. Its merge base may then be gone. No record lists
 it, so it is still merged, against every head as a possible base: each key the
 heads hold differently is a conflict for `enbu resolve`, and no acknowledged
@@ -202,16 +208,22 @@ lacks a parent or an accepted revision, and writers after every write, so an
 environment that was never compacted costs a reader nothing extra. Devices older than compaction see a rollback after one and
 must be updated.
 
-A read accepts at most 1000 records per environment, so records must not pile
-up with every compaction. A compaction's records list, besides what it removes,
-every revision an earlier record that counts lists and this compaction does not
-keep, and it deletes those earlier records after its own deletions. Its records
+Records must not pile up in the Control with every compaction. A compaction's
+records list, besides what it removes, every revision an earlier record that
+counts lists and this compaction does not keep; its Control lists them in place of
+those earlier records, which it deletes after its own deletions. Its records
 alone then excuse everything for a device offline across any number of
 compactions, and an environment holds about one record per 4000 revisions ever
 removed. A record that does not count, or that lists a revision this compaction
 keeps (a concurrent compaction may still be deleting it), stays. A compaction
 that would leave more than 1000 records is refused before it publishes
-anything.
+anything. Two compactions, or a compaction and a member change, at the same time
+fork the Control: the compaction then stops before deleting anything, and the
+next operation of an admin of both heads joins them. The merge keeps a record of
+the common ancestor only if every head still lists it, since a compaction drops
+only records that its own replace, and adds every record a head added. Records no
+Control lists, however many, are never read. Purging an environment drops its
+records from the Control and deletes them.
 
 `enbu switch --delete NAME --purge`
 (admin only) deletes an environment's revisions where the backend can, and only

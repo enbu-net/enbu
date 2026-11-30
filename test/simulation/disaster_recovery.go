@@ -292,7 +292,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 	if mode == "compacted-old-data" {
 		// The restored store keeps the latest signed Control and compaction logs,
 		// but its ciphertext and State DAG come from an older backup. The current
-		// trusted checkpoints must still reject this mixture: a signed compaction
+		// trusted checkpoints must still reject this mixture: a compaction
 		// can excuse missing ancestors only while its retained floor is present.
 		var mixed []storage.Object
 		for _, object := range currentStore {

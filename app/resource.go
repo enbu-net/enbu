@@ -59,11 +59,11 @@ func (s *session) loadResourceWith(ctx context.Context, resource string, checkUn
 			}
 			return sv, storageError(storage.ErrNotFound)
 		}
-		// Load signed deletion records only when something is missing.
+		// Load compaction records only when something is missing.
 		if (checkUnavailable && len(sv.Unavailable) > 0) || len(sv.Graph.Missing()) > 0 || s.cps.CheckStates(resource, sv.Graph, nil) != nil {
-			records, err := wsp.LoadCompactions(ctx, s.store, s.view, s.workspace, resource)
+			records, err := s.compactions(ctx, resource)
 			if err != nil {
-				return nil, wspError(err)
+				return nil, err
 			}
 			sv.Compacted = wsp.Compute(records, sv.Graph)
 		}
@@ -141,7 +141,7 @@ func (s *session) readResourceChecked(ctx context.Context, resource string, choi
 		sv, err := s.loadResourceWith(ctx, resource, check != nil, also...)
 		if len(gone) > 0 {
 			// A revision whose ciphertext went missing may be left out only
-			// when a signed record removes it.
+			// when a record in force removes it.
 			if err = s.checkGone(ctx, resource, sv, err, gone); err != nil {
 				return nil, err
 			}
@@ -157,7 +157,7 @@ func (s *session) readResourceChecked(ctx context.Context, resource string, choi
 		r, err := s.mergeResource(ctx, resource, sv, choices)
 		if g := (ciphertextGone{}); errors.As(err, &g) && attempt < acceptedRetries {
 			// A compaction may have deleted a revision after the listing
-			// above showed it. Read again: its signed record then excuses
+			// above showed it. Read again: its record then excuses
 			// the revision, and only a real loss stays a rollback.
 			gone = append(gone, g.rev)
 			continue
@@ -178,7 +178,7 @@ func (s *session) readResourceChecked(ctx context.Context, resource string, choi
 }
 
 // checkGone fails a read again after a ciphertext went missing unless a
-// signed compaction record removes every such revision that the new listing
+// compaction record in force removes every such revision that the new listing
 // no longer shows, so a device without a checkpoint does not take the loss for
 // an older or empty environment.
 func (s *session) checkGone(ctx context.Context, resource string, sv *wsp.StateView, loadErr error, gone []digest.Digest) error {
@@ -190,9 +190,9 @@ func (s *session) checkGone(ctx context.Context, resource string, sv *wsp.StateV
 		return loadErr
 	}
 	if sv.Compacted.Removed == nil {
-		records, err := wsp.LoadCompactions(ctx, s.store, s.view, s.workspace, resource)
+		records, err := s.compactions(ctx, resource)
 		if err != nil {
-			return wspError(err)
+			return err
 		}
 		sv.Compacted = wsp.Compute(records, sv.Graph)
 	}

@@ -24,9 +24,9 @@ type CompactResult struct {
 //
 // The revision keep-1 steps behind the current one (following each revision's
 // first parent) becomes the floor: it and every revision descending from it
-// stay. Everything else is deleted, after a signed record listing it is
-// published, so other devices accept that those revisions are gone instead of
-// reporting a rollback. The environment must have one head; concurrent heads
+// stay. Everything else is deleted, after a record listing it is published and
+// a Control puts that record in force, so other devices accept that those
+// revisions are gone instead of reporting a rollback. The environment must have one head; concurrent heads
 // are merged with sync first.
 func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result *CompactResult, err error) {
 	defer apperr.NormalizeInto(&err)
@@ -69,8 +69,9 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 	slices.Sort(removed)
 	scope := storage.StateScope(s.workspace, resource)
 	result = &CompactResult{Kept: len(kept)}
-	// Publish the records before deleting anything: a device must never see a
-	// revision it accepted gone without the record that excuses it.
+	// Publish the records and the Control listing them before deleting
+	// anything: a device must never see a revision it accepted gone without
+	// the record that excuses it.
 	var replaced []digest.Digest
 	if len(removed) > 0 {
 		if !storage.CanDelete(s.store) {
@@ -86,6 +87,9 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 		}
 		// A record identical to one published now is not replaced by it.
 		replaced = slices.DeleteFunc(replaced, func(d digest.Digest) bool { return slices.Contains(published, d) })
+		if err := s.registerCompaction(ctx, resource, replaced, published); err != nil {
+			return nil, err
+		}
 	}
 	// List after the records. A revision published since the read above may
 	// be built on what they remove: its author writes again above the floor
@@ -149,26 +153,98 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 	return result, nil
 }
 
-// consolidate reads the records of resource and returns what this compaction
-// lists in their place and which of them it replaces (wsp.Consolidate). It
-// refuses a compaction that would leave more records than a read accepts, so
-// a compaction never makes the environment unreadable.
+// consolidate reads the records of resource in force and returns what this
+// compaction lists in their place and which of them it replaces
+// (wsp.Consolidate). It refuses a compaction that would leave more than
+// wsp.MaxCompactions records in the Control.
 func (s *session) consolidate(ctx context.Context, resource string, g *wsp.Graph, kept map[digest.Digest]bool, removed []digest.Digest) (list, replaced []digest.Digest, err error) {
-	scope := storage.StateScope(s.workspace, resource)
-	listed, err := s.store.Discover(ctx, storage.KindCompaction, scope)
-	if err != nil {
-		return nil, nil, storageError(err)
-	}
-	records, err := wsp.LoadCompactions(ctx, s.store, s.view, s.workspace, resource)
+	records, err := wsp.LoadCompactions(ctx, s.store, s.head, s.workspace, resource)
 	if err != nil {
 		return nil, nil, wspError(err)
 	}
 	list, replaced = wsp.Consolidate(records, g, kept, removed)
-	if left := len(listed) - len(replaced) + wsp.RecordsFor(len(list)); left > wsp.MaxCompactions {
+	if left := len(s.head.CompactionRecords(resource)) - len(replaced) + wsp.RecordsFor(len(list)); left > wsp.MaxCompactions {
 		return nil, nil, apperr.New(apperr.CodeInvalidArgument,
-			fmt.Sprintf("compacting would leave %d compaction records, more than the %d a read accepts", left, wsp.MaxCompactions), nil)
+			fmt.Sprintf("compacting would leave %d compaction records, more than the %d a compaction may leave", left, wsp.MaxCompactions), nil)
 	}
 	return list, replaced, nil
+}
+
+// registerCompaction publishes the Control that puts the published records of
+// resource in force in place of the replaced ones. Only the records the
+// Control head lists excuse anything, so nothing is deleted before this
+// Control is accepted. A concurrent Control change forks the DAG: the
+// compaction then stops, and the next operation of an admin of every head
+// joins them, keeping these records (wsp.MergeCompactions).
+func (s *session) registerCompaction(ctx context.Context, resource string, replaced, published []digest.Digest) error {
+	current := s.head.CompactionRecords(resource)
+	records := slices.DeleteFunc(slices.Clone(current), func(d digest.Digest) bool { return slices.Contains(replaced, d) })
+	records = append(records, published...)
+	slices.Sort(records)
+	records = slices.Compact(records)
+	if slices.Equal(records, current) {
+		return nil // a compaction run again after it registered these records
+	}
+	return s.setCompactions(ctx, resource, records, "compacting")
+}
+
+// setCompactions publishes a Control listing records for resource and accepts it.
+func (s *session) setCompactions(ctx context.Context, resource string, records []digest.Digest, doing string) error {
+	v, err := wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
+		c.SetCompactionRecords(resource, records)
+		return nil
+	})
+	var fork *wsp.ForkError
+	if errors.As(err, &fork) {
+		return apperr.Wrap(apperr.CodeConflict, fmt.Sprintf("the workspace control changed while %s; run it again", doing), err, nil)
+	}
+	if err != nil {
+		return wspError(err)
+	}
+	if err := s.app.acceptControlHead(ctx, v); err != nil {
+		return err
+	}
+	// A concurrent change may have joined this Control into one that lists
+	// other records, such as a fork resolution discarding it because its
+	// author was removed. Nothing may be deleted on records out of force.
+	view, err := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), []digest.Digest{v.Digest})
+	if err != nil {
+		return wspError(err)
+	}
+	if view.Forked() || !slices.Equal(view.Heads[0].CompactionRecords(resource), v.CompactionRecords(resource)) {
+		return apperr.New(apperr.CodeConflict, fmt.Sprintf("the workspace control changed while %s; run it again", doing), nil)
+	}
+	return nil
+}
+
+// compactions returns the records of resource in force: those the newest
+// Control head lists. It reads the Control again, since an admin may have
+// compacted since this session read it. While that Control is forked, the
+// session's own head decides.
+func (s *session) compactions(ctx context.Context, resource string) ([]*wsp.VerifiedCompaction, error) {
+	cp, err := s.cps.Control()
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range s.view.Heads {
+		cp = append(cp, h.Digest)
+	}
+	view, err := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), cp)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	head := s.head
+	if !view.Forked() {
+		head = view.Heads[0]
+	}
+	if head == nil {
+		return nil, wspError(&wsp.ForkError{Heads: view.Heads})
+	}
+	records, err := wsp.LoadCompactions(ctx, s.store, head, s.workspace, resource)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	return records, nil
 }
 
 // deleteCompactions deletes records that this compaction's records replace.
@@ -258,8 +334,8 @@ func compactionFloor(sv *wsp.StateView, head digest.Digest, keep int) digest.Dig
 	return floor
 }
 
-// publishCompaction signs and publishes the records of one compaction, as
-// many as the removed list needs.
+// publishCompaction publishes the records of one compaction, as many as the
+// removed list needs.
 func (s *session) publishCompaction(ctx context.Context, resource string, floor digest.Digest, removed []digest.Digest) ([]digest.Digest, error) {
 	if len(removed) == 0 {
 		return nil, nil
@@ -268,16 +344,12 @@ func (s *session) publishCompaction(ctx context.Context, resource string, floor 
 	slices.Sort(removed)
 	for start := 0; start < len(removed); start += wsp.MaxCompactionRemoved {
 		end := min(start+wsp.MaxCompactionRemoved, len(removed))
-		c := wsp.Compaction{Workspace: s.workspace, Resource: resource, Floor: floor, Removed: removed[start:end],
-			Control: s.head.Digest, Author: s.self(), CreatedAt: s.app.now().Unix()}
-		blob, err := wsp.SignCompaction(c, s.signer)
+		c := wsp.Compaction{Workspace: s.workspace, Resource: resource, Floor: floor, Removed: removed[start:end]}
+		blob, err := wsp.EncodeCompaction(c)
 		if err != nil {
 			return nil, err
 		}
 		rev := digest.FromBytes(blob)
-		if _, err := wsp.VerifyCompaction(s.view, s.workspace, resource, rev, blob); err != nil {
-			return nil, err
-		}
 		obj := storage.Object{Kind: storage.KindCompaction, Scope: c.Scope(), Rev: rev, Head: blob}
 		if err := s.store.Publish(ctx, obj); err != nil {
 			return nil, fmt.Errorf("saving the compaction record: %w", storageError(err))

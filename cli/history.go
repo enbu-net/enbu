@@ -185,8 +185,8 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 		Short: "Delete stored revisions older than the latest N (admin only)",
 		Long: "Delete the stored revisions of an environment older than the latest N, so storage\n" +
 			"and reads stop growing with its history. The deleted versions leave the history.\n" +
-			"Other devices accept the deletion through a signed record. Admin only, and only on\n" +
-			"storage that can delete.",
+			"Other devices accept the deletion through a record the workspace control lists.\n" +
+			"Admin only, and only on storage that can delete.",
 		Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("keep") {

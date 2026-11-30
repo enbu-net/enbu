@@ -78,7 +78,7 @@ func migrationRefs(ctx context.Context, s *session) ([]migrationRef, error) {
 		for rev := range sv.States {
 			refs = append(refs, migrationRef{storage.KindState, scope, rev})
 		}
-		records, err := wsp.LoadCompactions(ctx, s.store, s.view, s.workspace, resource.resource)
+		records, err := wsp.LoadCompactions(ctx, s.store, s.head, s.workspace, resource.resource)
 		if err != nil {
 			return nil, wspError(err)
 		}

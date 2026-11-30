@@ -16,7 +16,7 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-var AuthorityAttacks = []string{"member-promotes-self", "member-removes-admin", "demoted-admin-promotes-self", "removed-admin-rejoins-self", "member-excuses-rollback", "fork-promotes-member", "fork-swaps-recipient"}
+var AuthorityAttacks = []string{"member-promotes-self", "member-removes-admin", "demoted-admin-promotes-self", "removed-admin-rejoins-self", "member-excuses-rollback", "removed-admin-excuses-rollback", "fork-promotes-member", "fork-swaps-recipient"}
 
 // AuthorityAttack publishes canonical objects signed by real retained keys.
 // These objects pass structural and cryptographic checks; parent authority or
@@ -41,7 +41,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 	if err := w.Check(ctx, "default"); err != nil {
 		return err
 	}
-	if mode == "demoted-admin-promotes-self" || mode == "removed-admin-rejoins-self" {
+	if mode == "demoted-admin-promotes-self" || mode == "removed-admin-rejoins-self" || mode == "removed-admin-excuses-rollback" {
 		if err := a.SetAdmin(ctx, w.Devices[1].ID, true); err != nil {
 			return err
 		}
@@ -52,6 +52,18 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		} else {
 			if err := a.RemoveMember(ctx, w.Devices[1].ID); err != nil {
 				return err
+			}
+		}
+		if mode == "removed-admin-excuses-rollback" {
+			// Everyone left accepts the re-encryption the removal made; it is
+			// the revision the removed admin then deletes.
+			for i, d := range w.Devices {
+				if i == 1 {
+					continue
+				}
+				if _, err := d.App.ListSecrets(ctx, "default"); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -76,7 +88,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		return err
 	}
 	defer func() { _ = signer.Close() }()
-	if mode == "member-excuses-rollback" {
+	if mode == "member-excuses-rollback" || mode == "removed-admin-excuses-rollback" {
 		states, err := wsp.LoadStates(ctx, w.Devices[0].Store, view, cfg.WorkspaceID, cfg.Resource("default"))
 		if err != nil {
 			return err
@@ -90,13 +102,34 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		if err != nil {
 			return err
 		}
-		record := wsp.Compaction{Workspace: cfg.WorkspaceID, Resource: cfg.Resource("default"), Floor: floor.Rev, Removed: []digest.Digest{current.Digest}, Control: head.Digest, Author: signer.Public().DeviceID()}
-		signed, err := wsp.SignCompaction(record, signer)
+		// A member can publish a record, but no Control it may sign lists it.
+		record := wsp.Compaction{Workspace: cfg.WorkspaceID, Resource: cfg.Resource("default"), Floor: floor.Rev, Removed: []digest.Digest{current.Digest}}
+		signed, err := wsp.EncodeCompaction(record)
 		if err != nil {
 			return err
 		}
 		if err := w.Devices[1].Store.Publish(ctx, storage.Object{Kind: storage.KindCompaction, Scope: record.Scope(), Rev: digest.FromBytes(signed), Head: signed}); err != nil {
 			return err
+		}
+		if mode == "removed-admin-excuses-rollback" {
+			// The removed admin lists its record in a Control it signs on
+			// the Control where it was still an admin. Device 0 stays an
+			// admin there, so it joins the fork; the merge discards the
+			// branch, record included.
+			old, ok := view.Get(head.Parents[0])
+			if !ok {
+				return fmt.Errorf("the removal has no parent")
+			}
+			forged := old.Control
+			forged.Parents, forged.Height, forged.Author = []digest.Digest{old.Digest}, old.Height+1, signer.Public().DeviceID()
+			forged.SetCompactionRecords(record.Resource, []digest.Digest{digest.FromBytes(signed)})
+			control, err := wsp.SignControl(forged, signer)
+			if err != nil {
+				return err
+			}
+			if err := w.Devices[1].Store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(control), Head: control}); err != nil {
+				return err
+			}
 		}
 		blob, err := wsp.ReadCiphertext(ctx, w.Devices[0].Store, current)
 		if err != nil {
@@ -110,10 +143,18 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 			return err
 		}
 		for i := range w.Devices {
+			if i == 1 && mode == "removed-admin-excuses-rollback" {
+				continue // no longer a member
+			}
 			w.Restart(i)
 			d := w.Devices[i]
-			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeRollback) != nil {
-				return fmt.Errorf("unauthorized compaction excused rollback: %v", err)
+			_, err := d.App.ListSecrets(ctx, "default")
+			if apperr.Is(err, apperr.CodeReencryptIncomplete) {
+				// Joining the fork re-encrypts, which meets the rollback first.
+				_, err = d.App.ListSecrets(ctx, "default")
+			}
+			if requireCode(err, apperr.CodeRollback) != nil {
+				return fmt.Errorf("unauthorized compaction excused rollback on device %d: %v", i, err)
 			}
 		}
 		if err := w.Devices[0].Store.Publish(ctx, storage.Object{Kind: storage.KindState, Scope: current.Scope(), Rev: current.Digest, Head: signedState, Payload: blob}); err != nil {
@@ -190,7 +231,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 			return fmt.Errorf("authority attack %s changed membership: %v", mode, actual)
 		}
 	}
-	if mode == "removed-admin-rejoins-self" {
+	if mode == "removed-admin-rejoins-self" || mode == "removed-admin-excuses-rollback" {
 		if _, err := w.Devices[1].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
 			return fmt.Errorf("removed attacker regained access: %v", err)
 		}

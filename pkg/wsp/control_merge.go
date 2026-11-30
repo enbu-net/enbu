@@ -33,34 +33,9 @@ import (
 //
 // The result has at least one admin, or the merge fails.
 func MergePrincipals(heads []*Verified, get func(digest.Digest) (*Verified, bool)) ([]Principal, error) {
-	if len(heads) < 2 {
-		return nil, invalid("a merge needs at least two heads")
-	}
-	ancestors := make([]map[digest.Digest]*Verified, len(heads))
-	for i, h := range heads {
-		a, err := controlAncestors(h, get)
-		if err != nil {
-			return nil, err
-		}
-		ancestors[i] = a
-	}
-	base := mergeBase(ancestors)
-	if base == nil {
-		return nil, invalid("the competing controls share no ancestor")
-	}
-	baseAncestors, err := controlAncestors(base, get)
+	base, effective, standing, err := mergeBranches(heads, get)
 	if err != nil {
 		return nil, err
-	}
-	effective := make([]Control, len(heads))
-	standing := 0
-	for i, h := range heads {
-		effective[i] = h.Control
-		if branchStands(i, heads, ancestors[i], baseAncestors, base) {
-			standing++
-		} else {
-			effective[i] = base.Control
-		}
 	}
 	if standing == 0 {
 		return intersection(heads)
@@ -85,6 +60,89 @@ func MergePrincipals(heads []*Verified, get func(digest.Digest) (*Verified, bool
 		return nil, invalid("the merged control has no admin")
 	}
 	return merged.Principals, nil
+}
+
+// MergeCompactions computes the compactions of the Control that joins heads,
+// on the same branches as MergePrincipals: a discarded branch counts as the
+// base, so a removed or demoted admin cannot put a record in force through a
+// concurrent branch. For each resource, a record of the base stays only if
+// every head still lists it, since a compaction drops only records that the
+// ones it adds replace; a record not in the base is added if any head added
+// it. When every branch is discarded, only the records every head lists stay.
+func MergeCompactions(heads []*Verified, get func(digest.Digest) (*Verified, bool)) ([]CompactionSet, error) {
+	base, effective, standing, err := mergeBranches(heads, get)
+	if err != nil {
+		return nil, err
+	}
+	if standing == 0 {
+		effective = make([]Control, len(heads))
+		for i, h := range heads {
+			effective[i] = h.Control
+		}
+	}
+	resources := map[string]bool{}
+	for _, c := range append([]Control{base.Control}, effective...) {
+		for _, set := range c.Compactions {
+			resources[set.Resource] = true
+		}
+	}
+	var merged Control
+	for resource := range resources {
+		inBase := map[digest.Digest]bool{}
+		for _, d := range base.CompactionRecords(resource) {
+			inBase[d] = true
+		}
+		listed := map[digest.Digest]int{}
+		for _, c := range effective {
+			for _, d := range c.CompactionRecords(resource) {
+				listed[d]++
+			}
+		}
+		var records []digest.Digest
+		for d, n := range listed {
+			everyHead := n == len(effective)
+			if everyHead || (standing > 0 && !inBase[d]) {
+				records = append(records, d)
+			}
+		}
+		merged.SetCompactionRecords(resource, records)
+	}
+	return merged.Compactions, nil
+}
+
+// mergeBranches finds the base of heads and what each branch counts as: its
+// head, or the base when the branch is discarded. standing is how many count.
+func mergeBranches(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (*Verified, []Control, int, error) {
+	if len(heads) < 2 {
+		return nil, nil, 0, invalid("a merge needs at least two heads")
+	}
+	ancestors := make([]map[digest.Digest]*Verified, len(heads))
+	for i, h := range heads {
+		a, err := controlAncestors(h, get)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		ancestors[i] = a
+	}
+	base := mergeBase(ancestors)
+	if base == nil {
+		return nil, nil, 0, invalid("the competing controls share no ancestor")
+	}
+	baseAncestors, err := controlAncestors(base, get)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	effective := make([]Control, len(heads))
+	standing := 0
+	for i, h := range heads {
+		effective[i] = h.Control
+		if branchStands(i, heads, ancestors[i], baseAncestors, base) {
+			standing++
+		} else {
+			effective[i] = base.Control
+		}
+	}
+	return base, effective, standing, nil
 }
 
 // branchStands reports whether the branch of head i counts. Every Control on
