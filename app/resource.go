@@ -237,15 +237,15 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 			if err != nil {
 				return nil, err
 			}
-			r.secrets, r.conflicts = merge.Merge(bases, maps, choices)
+			r.secrets, r.conflicts = merge.MergeWith(bases, maps, choices, mergeFileContents)
 			settleMetaConflicts(r)
 			return r, nil
 		}
 		// Heads are merged one at a time, each against its bases with the
 		// heads merged before it.
-		secrets, conflicts, err := merge.Fold(maps, func(merged []int, next int) ([]map[string]string, error) {
+		secrets, conflicts, err := merge.FoldWith(maps, func(merged []int, next int) ([]map[string]string, error) {
 			return s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(maps, merged), maps[next]))
-		}, choices)
+		}, choices, mergeFileContents)
 		if err != nil {
 			return nil, err
 		}
@@ -334,7 +334,7 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	}
 	// The bases are merged a ref at a time too, each against its own
 	// bases with the refs merged before it.
-	merged, conflicts, err := merge.Fold(contents, func(done []int, next int) ([]map[string]string, error) {
+	merged, conflicts, err := merge.FoldWith(contents, func(done []int, next int) ([]map[string]string, error) {
 		inner := sv.Graph.MergeBasesBetween(pick(refs, done), refs[next])
 		if len(inner) == 0 {
 			return nil, nil
@@ -344,7 +344,7 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 			err = errNoVirtualBase
 		}
 		return []map[string]string{base}, err
-	}, nil)
+	}, nil, mergeFileContents)
 	if errors.Is(err, errNoVirtualBase) {
 		return nil, false, nil
 	}

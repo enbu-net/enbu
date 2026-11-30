@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/merge"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -335,4 +337,36 @@ func (a *App) deleteFile(ctx context.Context, env string, expected *EnvironmentT
 		delete(secrets, fileKey(path))
 		return nil
 	})
+}
+
+// mergeFileContents merges a file two people changed differently, line by line
+// like Git (merge.Text), and a .env that way fails for variable by variable
+// (dotenv.Merge): changes that do not touch the same lines or variables merge;
+// anything else stays a conflict for a person.
+func mergeFileContents(key, base, ours, theirs string) (string, bool) {
+	if !isFileKey(key) {
+		return "", false
+	}
+	decode := func(v string) (string, bool) {
+		b, err := base64.StdEncoding.DecodeString(v)
+		return string(b), err == nil
+	}
+	b, okB := decode(base)
+	o, okO := decode(ours)
+	t, okT := decode(theirs)
+	if !okB || !okO || !okT {
+		return "", false
+	}
+	merged, ok := merge.Text(b, o, t)
+	if !ok {
+		// Two people adding a variable each at the end of a .env touch the
+		// same place; read as variables, they do not conflict.
+		var m []byte
+		m, ok = dotenv.Merge([]byte(b), []byte(o), []byte(t))
+		merged = string(m)
+	}
+	if !ok || len(merged) > MaxFileBytes {
+		return "", false
+	}
+	return base64.StdEncoding.EncodeToString([]byte(merged)), true
 }
