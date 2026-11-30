@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -37,7 +38,6 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 	}
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	rootCmd.SetFlagErrorFunc(flagError)
-	rootCmd.PersistentFlags().StringVar(&a.StorageURL, "storage", a.StorageURL, "Storage URL (overrides enbu.toml)")
 	rootCmd.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Output one JSON response")
 	rootCmd.Flags().BoolVarP(&showVersion, "version", "v", false, "version for enbu")
 	defaultHelp := rootCmd.HelpFunc()
@@ -70,8 +70,45 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 		newCompletionCommand(rootCmd),
 	)
 	rejectUnknownSubcommands(rootCmd)
+	// pflag spells every boolean flag "--name[=true|false]"; the flags are
+	// switches, so help shows them as such.
+	rootCmd.SetUsageTemplate(strings.ReplaceAll(rootCmd.UsageTemplate(), "FlagUsages |", "FlagUsages | plainBoolFlags |"))
 
 	return rootCmd
+}
+
+func init() { cobra.AddTemplateFunc("plainBoolFlags", plainBoolFlags) }
+
+// plainBoolFlags drops pflag's "[=true|false]" from boolean flags and lines
+// the descriptions up again. Each line of pflag's listing is a 6-column
+// shorthand part, the flag, at least three spaces, then the description;
+// a line whose flag part is blank continues the description above.
+func plainBoolFlags(usages string) string {
+	if !strings.Contains(usages, "[=true|false]") {
+		return usages
+	}
+	type row struct{ flag, usage string }
+	lines := strings.Split(strings.TrimRight(usages, "\n"), "\n")
+	rows := make([]row, 0, len(lines))
+	width := 0
+	for _, line := range lines {
+		if len(line) < 6 || strings.HasPrefix(line[6:], " ") {
+			rows = append(rows, row{usage: strings.TrimLeft(line, " ")})
+			continue
+		}
+		flag, usage, _ := strings.Cut(line[6:], "   ")
+		flag = line[:6] + strings.Replace(flag, "[=true|false]", "", 1)
+		rows = append(rows, row{flag: flag, usage: strings.TrimLeft(usage, " ")})
+		width = max(width, len(flag))
+	}
+	var b strings.Builder
+	for _, r := range rows {
+		b.WriteString(r.flag)
+		b.WriteString(strings.Repeat(" ", width-len(r.flag)+3))
+		b.WriteString(r.usage)
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func appArgs(validate cobra.PositionalArgs) cobra.PositionalArgs {

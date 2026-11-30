@@ -68,6 +68,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 		}
 		return nil
 	}}
+	cmd.Flags().StringVar(&a.StorageURL, "storage", a.StorageURL, "Storage URL for a new workspace (default: GHCR from the GitHub origin remote)")
 	cmd.Flags().StringVar(&settings.Region, "region", "", "S3 region")
 	cmd.Flags().StringVar(&settings.Endpoint, "endpoint", "", "S3 service endpoint")
 	cmd.Flags().BoolVar(&settings.PathStyle, "path-style", false, "Use S3 path-style addressing")
