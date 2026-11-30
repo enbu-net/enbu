@@ -258,6 +258,7 @@
   "error_invalid_argument": "The input is invalid.",
   "error_not_authenticated": "Sign in with GitHub to continue.",
   "error_access_denied": "Access was denied.",
+  "error_ghcr_access_denied": "GitHub did not let your account use {package}, where this workspace is stored. Ask an admin to add your GitHub account with write access (GitHub → {owner} → Packages → {package} → Package settings → Manage access), then try again. Settings → Accounts shows which GitHub account enbu uses.",
   "error_authentication_expired": "The authentication session expired. Try again.",
   "error_not_initialized": "Set up enbu for this repository first.",
   "error_config_protected": "\"{key}\" in enbu.toml cannot be changed here: it decides which members the workspace trusts or where secrets are stored.",

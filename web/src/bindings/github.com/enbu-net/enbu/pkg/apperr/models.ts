@@ -15,6 +15,11 @@ export enum Code {
     CodeInvalidArgument = "invalid_argument",
     CodeNotAuthenticated = "not_authenticated",
     CodeAccessDenied = "access_denied",
+
+    /**
+     * ghcr.io refused this GitHub account; an admin must grant it the package
+     */
+    CodeGHCRAccessDenied = "ghcr_access_denied",
     CodeAuthExpired = "authentication_expired",
     CodeNotInitialized = "not_initialized",
     CodeConfigNotFound = "config_not_found",

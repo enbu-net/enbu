@@ -11,6 +11,7 @@ var definitions = map[Code]definition{
 	CodeInvalidArgument:        {message: "The input is invalid.", params: []string{}},
 	CodeNotAuthenticated:       {message: "Sign in with GitHub to continue.", params: []string{}},
 	CodeAccessDenied:           {message: "Access was denied.", params: []string{}},
+	CodeGHCRAccessDenied:       {message: "GitHub did not let your account use {package}, where this workspace is stored. Ask an admin to add your GitHub account with write access (GitHub → {owner} → Packages → {package} → Package settings → Manage access), then run the command again. 'enbu auth status' shows which account enbu uses.", params: []string{"owner", "package"}},
 	CodeAuthExpired:            {message: "The authentication session expired. Try again.", params: []string{}},
 	CodeNotInitialized:         {message: "Set up enbu for this repository first.", params: []string{}},
 	CodeConfigNotFound:         {message: "enbu.toml was not found.", params: []string{}},
