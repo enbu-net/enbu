@@ -258,7 +258,7 @@ func newMemberRemoveCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := confirmTarget(cmd, device != "", yes, "Removing gives every environment you read a new key this device cannot open; the others get one when their readers next write. Secrets it already read cannot be revoked; rotate them.", target); err != nil {
+			if err := confirmTarget(cmd, device != "", yes, "Removing replaces the key of each environment this device could read: now for those you read, and for the others when their readers next write. Secrets it already read cannot be revoked; rotate them.", target); err != nil {
 				return err
 			}
 			if err := finishMemberChange(cmd, "remove", target.deviceID, a.RemoveMember(cmd.Context(), target.deviceID)); err != nil {
