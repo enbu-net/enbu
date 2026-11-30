@@ -147,7 +147,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"accept-revision-from-viewer", "app/access.go", "if err != nil || !d.Allowed(string(st.Author), policy.EnvWrite, policy.Target{Env: st.Resource}) {", "if err != nil || !d.Allowed(string(st.Author), policy.EnvWrite, policy.Target{Env: st.Resource}) && false {", "TestEnvAccessSmoke"},
 	{"write-without-env-write", "app/access.go", "return d.Allowed(string(s.self()), policy.EnvWrite, policy.Target{Env: resource}), nil", "return d.Allowed(string(s.self()), policy.EnvWrite, policy.Target{Env: resource}) || true, nil", "TestEnvAccessSmoke"},
 	{"list-hidden-environment", "app/catalog.go", "\t} else if !ok {\n\t\te.hidden = true", "\t} else if false && !ok {\n\t\te.hidden = true", "TestEnvAccessSmoke"},
-	{"exposed-forgets-values", "app/exposed.go", "if len(devices) != 0 {", "if len(devices) != 0 && false {", "TestEnvAccessSmoke"},
+	{"exposed-forgets-values", "app/exposed.go", "exposedTo[at][id] = true", "_ = exposedTo[at]", "TestEnvAccessSmoke"},
 	{"exposed-ignores-key-chain", "app/exposed.go", "queue = append(queue, parent.Parents...)", "_ = parent", "TestEnvAccessSmoke"},
 	{"join-request-signature", "pkg/wsp/join.go", "if err := signing.Verify(r.Signing, signing.DomainJoin, s.Body, s.Signature); err != nil {", "if err := signing.Verify(r.Signing, signing.DomainJoin, s.Body, s.Signature); err != nil && false {", "TestScenarios/request-signature-attack"},
 }
