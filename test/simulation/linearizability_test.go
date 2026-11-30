@@ -137,8 +137,8 @@ func TestLinearModel(t *testing.T) {
 // listing, so no write may escape the compaction: the conflicts an escaped
 // write leaves would hide the bugs these seeds found. A change to the
 // compactor's or the session's storage calls moves the schedules (seed 1013
-// stopped stranding a write after environment names moved into each
-// environment), so check that the mutants these seeds kill still die.
+// had stopped stranding a write on main by e5fb8a0), so check that the
+// mutants these seeds kill still die.
 func TestLinearizableCompactionRace(t *testing.T) {
 	t.Parallel()
 	for _, seed := range []uint64{1009, 1158, 1196} {
