@@ -174,6 +174,13 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 	if err != nil {
 		return deletion, err
 	}
+	if purge {
+		// Before saying whether the name exists.
+		if err := s.mayDelete(s.resource(name)); err != nil {
+			s.Close()
+			return deletion, err
+		}
+	}
 	if err := checkDeletable(s.cfg, name); err != nil {
 		s.Close()
 		return deletion, err
@@ -312,6 +319,10 @@ func (a *App) PurgeIncarnation(ctx context.Context, incarnation string) (deleted
 		return 0, err
 	}
 	resource := config.ResourcePrefix + incarnation
+	if err := s.mayDelete(resource); err != nil {
+		s.Close()
+		return 0, err
+	}
 	if err := checkPurgeResource(s.cfg, resource, ""); err != nil {
 		s.Close()
 		return 0, err
@@ -343,6 +354,10 @@ func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) erro
 // compact the resource: deleting is not a right that writing to storage
 // gives. A backend that cannot delete fails the first deletion, before
 // anything is gone.
+//
+// Callers check mayDelete on the resource a name stands for before they say
+// whether the name exists, so a device without the right learns nothing
+// about which environments exist from the error it gets.
 func (a *App) openPurgeSession(ctx context.Context) (*session, error) {
 	return a.openSession(ctx)
 }
