@@ -64,4 +64,3 @@ func asEnvContentFor(path string, m map[string]string) map[string]string {
 	}
 	return out
 }
-
