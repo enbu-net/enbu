@@ -115,12 +115,16 @@ func (g *Graph) MergeBasesBetween(left []digest.Digest, right digest.Digest) []d
 }
 
 // lowest keeps the members of common that are no ancestor of another member.
+// Both callers pass a set closed under ancestors (an intersection of ancestor
+// sets), so a member is a strict ancestor of another exactly when some member
+// names it as a parent: one pass over the members' parents, O(V+E), finds them
+// without walking each member's ancestors again.
 func (g *Graph) lowest(common map[digest.Digest]bool) []digest.Digest {
 	shadowed := map[digest.Digest]bool{}
 	for d := range common {
-		for a := range g.Ancestors(d) {
-			if a != d {
-				shadowed[a] = true
+		for _, p := range g.parents[d] {
+			if p != d && common[p] {
+				shadowed[p] = true
 			}
 		}
 	}
