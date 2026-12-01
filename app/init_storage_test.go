@@ -32,7 +32,7 @@ func (failingRepoDetector) LoadRepo() (string, string, error) {
 func newFreshApp(t *testing.T, detector RepoDetector) *App {
 	t.Helper()
 	return &App{Storage: newMemRegistry(), Identities: &apptest.Identities{}, RepoDetector: detector,
-		RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir()}
+		RepositoryDir: t.TempDir(), DataDir: t.TempDir()}
 }
 
 // A new workspace in a GitHub repository needs no storage flag: it is stored

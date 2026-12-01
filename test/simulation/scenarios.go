@@ -426,7 +426,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		return w.Check(ctx, "default")
 	case "read-faults":
 		for _, f := range []Fault{{"head", 1, "before"}, {"head", 1, "corrupt"}, {"head", 1, "missing"}, {"blob", 1, "short"}, {"blob", 1, "corrupt"}, {"blob", 1, "missing"}, {"discover", 1, "before"}, {"discover", 1, "stale"}} {
-			if e := os.RemoveAll(a.CacheDir); e != nil {
+			if e := os.RemoveAll(a.CacheDir()); e != nil {
 				return e
 			}
 			w.Devices[0].Store.Arm(f)
@@ -656,10 +656,10 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e != nil {
 			return e
 		}
-		if e := config.SaveLocalStateTo(a.Runtime.LocalStateDir, id, &config.LocalConfig{}); e != nil {
+		if e := config.SaveLocalStateTo(a.LocalStateDir(), id, &config.LocalConfig{}); e != nil {
 			return e
 		}
-		files, e := filepath.Glob(filepath.Join(a.Runtime.LocalStateDir, "state", "*"))
+		files, e := filepath.Glob(filepath.Join(a.LocalStateDir(), "state", "*"))
 		if e != nil || len(files) != 1 {
 			return fmt.Errorf("state file missing: %v", e)
 		}
@@ -677,7 +677,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 			return e
 		}
 		// A corrupt optimization cache must be discarded and rebuilt.
-		_ = filepath.WalkDir(a.CacheDir, func(path string, entry os.DirEntry, err error) error {
+		_ = filepath.WalkDir(a.CacheDir(), func(path string, entry os.DirEntry, err error) error {
 			if err == nil && !entry.IsDir() {
 				return os.WriteFile(path, []byte("damaged"), 0600)
 			}

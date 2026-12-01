@@ -35,21 +35,29 @@ type App struct {
 	Git           gitprovider.Client
 	Events        EventHandler
 	RepositoryDir string
-	// CheckpointDir holds the local rollback checkpoints. Empty means the
-	// per-user data directory.
-	CheckpointDir string
-	// CacheDir holds what this device keeps to avoid fetching again: heads of
-	// stored revisions and the history index. Empty means the per-user data
-	// directory. Nothing in it is trusted or secret.
-	CacheDir string
+	// DataDir holds what this user keeps on this device: the local state,
+	// the rollback checkpoints and the cache. Empty means the per-user data
+	// directory (config.DataDir).
+	DataDir string
 }
 
-func (a *App) cacheDir() string {
-	if a.CacheDir != "" {
-		return a.CacheDir
+// dataDir is DataDir, or the per-user data directory.
+func (a *App) dataDir() string {
+	if a.DataDir != "" {
+		return a.DataDir
 	}
-	return filepath.Join(config.DataDir(), "cache")
+	return config.DataDir()
 }
+
+// CacheDir holds what this device keeps to avoid fetching again: heads of
+// stored revisions and the history index. Nothing in it is trusted or secret.
+func (a *App) CacheDir() string { return filepath.Join(a.dataDir(), "cache") }
+
+// CheckpointDir holds the local rollback checkpoints and the trust pins.
+func (a *App) CheckpointDir() string { return filepath.Join(a.dataDir(), "checkpoints") }
+
+// LocalStateDir holds the per-user local state (config.LoadLocalStateFrom).
+func (a *App) LocalStateDir() string { return a.dataDir() }
 
 func (a *App) SetRepositoryDir(dir string) {
 	a.RepositoryDir = dir
@@ -184,7 +192,7 @@ func (a *App) workspaceStorage(ctx context.Context, cfg *config.ProjectConfig) (
 	if err != nil {
 		return nil, err
 	}
-	return storage.WithHeadCache(store, filepath.Join(a.cacheDir(), "heads")), nil
+	return storage.WithHeadCache(store, filepath.Join(a.CacheDir(), "heads")), nil
 }
 
 func storageError(err error) error {

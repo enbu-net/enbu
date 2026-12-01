@@ -34,9 +34,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 		d, person := other.Devices[i], w.Devices[i]
 		d.Keys.workspaces = person.Keys.workspaces
 		d.App.Identities = d.Keys
-		d.App.CheckpointDir = person.App.CheckpointDir
-		d.App.CacheDir = person.App.CacheDir
-		d.App.Runtime.LocalStateDir = person.App.Runtime.LocalStateDir
+		d.App.DataDir = person.App.DataDir
 		d.App.Runtime.Clock = person.App.Runtime.Clock
 		d.App.Runtime.NewID = person.App.Runtime.NewID
 		d.App.StorageURL = "oci://simulation.invalid/second-workspace"
@@ -208,7 +206,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 			}
 			// Cold-cache recovery must agree with the warm-cache observers while
 			// retaining trust pins, checkpoints and per-workspace key slots.
-			if err := os.RemoveAll(writer.Devices[0].App.CacheDir); err != nil {
+			if err := os.RemoveAll(writer.Devices[0].App.CacheDir()); err != nil {
 				return err
 			}
 			w.Restart(0)

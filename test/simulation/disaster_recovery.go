@@ -101,7 +101,7 @@ func (w *World) restoreRecoveryDevice(i int, backup recoveryDevice, cold bool) e
 		}
 	}
 	if cold {
-		if err := os.RemoveAll(d.App.CacheDir); err != nil {
+		if err := os.RemoveAll(d.App.CacheDir()); err != nil {
 			return err
 		}
 	}
@@ -336,7 +336,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 		if err != nil {
 			return err
 		}
-		local, err := config.LoadLocalStateFrom(d.App.Runtime.LocalStateDir, cfg.WorkspaceID)
+		local, err := config.LoadLocalStateFrom(d.App.LocalStateDir(), cfg.WorkspaceID)
 		if current := local.Current; err != nil || current != selection && (current != "" || selection != "default") {
 			return fmt.Errorf("backup restore mixed personal selection for device %d: got %q want %q: %v", i, current, selection, err)
 		}

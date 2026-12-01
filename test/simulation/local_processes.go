@@ -71,7 +71,7 @@ func (w *World) localProcessPair(ctx context.Context, otherCheckout bool, c Conc
 	if process == primary.App || process.Runtime == primary.App.Runtime || store == primary.Store || keys == primary.Keys {
 		return fmt.Errorf("same-user fixture reused process objects")
 	}
-	if process.CheckpointDir != primary.App.CheckpointDir || process.CacheDir != primary.App.CacheDir || process.Runtime.LocalStateDir != primary.App.Runtime.LocalStateDir {
+	if process.CheckpointDir() != primary.App.CheckpointDir() || process.CacheDir() != primary.App.CacheDir() || process.LocalStateDir() != primary.App.LocalStateDir() {
 		return fmt.Errorf("same-user fixture failed to share durable state")
 	}
 	if current, err := process.CurrentEnvironment(ctx); err != nil || current != "default" {

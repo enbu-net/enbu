@@ -111,7 +111,7 @@ func bootstrapCLIApp(t *testing.T, a *app.App, store storage.Store) *stateRecord
 	t.Helper()
 	rec := &stateRecorder{}
 	a.Storage = storagetest.Wrap(store, rec.hooks())
-	a.CheckpointDir = t.TempDir()
+	a.DataDir = t.TempDir()
 	prepareCLIApp(t, a)
 	if _, err := a.InitializeRepository(context.Background(), app.InitOptions{}); err != nil {
 		t.Fatalf("initialize workspace: %v", err)

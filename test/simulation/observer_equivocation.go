@@ -161,7 +161,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 	// independently varied; the network view belongs to the attacker, not App.
 	for i, d := range w.Devices {
 		if cold {
-			if err := os.RemoveAll(d.App.CacheDir); err != nil {
+			if err := os.RemoveAll(d.App.CacheDir()); err != nil {
 				return err
 			}
 		}
@@ -216,7 +216,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 	}
 	rejectRollback := func(i int) error {
 		if cold {
-			if err := os.RemoveAll(w.Devices[i].App.CacheDir); err != nil {
+			if err := os.RemoveAll(w.Devices[i].App.CacheDir()); err != nil {
 				return err
 			}
 			w.Restart(i)

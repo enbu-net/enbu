@@ -47,7 +47,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 		} else if err := os.Link(target, path); err != nil {
 			return err
 		}
-		if err := os.RemoveAll(a.CacheDir); err != nil {
+		if err := os.RemoveAll(a.CacheDir()); err != nil {
 			return err
 		}
 		callCtx, cancel := context.WithCancel(ctx)

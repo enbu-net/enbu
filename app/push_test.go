@@ -16,7 +16,7 @@ func pushPair(t *testing.T) (alice, bob *App) {
 	t.Helper()
 	alice, bob = sharedWorkspace(t)
 	for _, a := range []*App{alice, bob} {
-		a.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+		a.DataDir = t.TempDir()
 		if _, err := a.PullSecretsToFileWith(bg, "default", false); err != nil {
 			t.Fatal(err)
 		}

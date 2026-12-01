@@ -79,11 +79,11 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 		if err != nil {
 			return err
 		}
-		local, err := config.LoadLocalStateFrom(d.App.Runtime.LocalStateDir, cfg.WorkspaceID)
+		local, err := config.LoadLocalStateFrom(d.App.LocalStateDir(), cfg.WorkspaceID)
 		if err != nil {
 			return err
 		}
-		selected[d.App.Runtime.LocalStateDir] = local.Current
+		selected[d.App.LocalStateDir()] = local.Current
 	}
 	current := func(person string) string {
 		if name := selected[person]; name != "" {
@@ -197,7 +197,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				w.Model[env] = map[string]string{}
 				// Re-creating a name starts a new incarnation with no history.
 				delete(written, env)
-				selected[d.App.Runtime.LocalStateDir] = env
+				selected[d.App.LocalStateDir()] = env
 			}
 			if e == nil {
 				e = w.Share(op.Device)
@@ -207,7 +207,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			if !present {
 				expected = string(apperr.CodeEnvironmentMissing)
 			} else if e == nil {
-				selected[d.App.Runtime.LocalStateDir] = env
+				selected[d.App.LocalStateDir()] = env
 			}
 		case "rename-env":
 			target := env + "_renamed"
@@ -224,8 +224,8 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				written[target] = written[env]
 				delete(written, env)
 				// Only the renaming user's own choice follows the rename.
-				if selected[d.App.Runtime.LocalStateDir] == env {
-					selected[d.App.Runtime.LocalStateDir] = target
+				if selected[d.App.LocalStateDir()] == env {
+					selected[d.App.LocalStateDir()] = target
 				}
 				e = w.Share(op.Device)
 			}
@@ -234,7 +234,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			if err != nil {
 				return err
 			}
-			if want := current(d.App.Runtime.LocalStateDir); actual != want {
+			if want := current(d.App.LocalStateDir()); actual != want {
 				return &Violation{Kind: "environment/current", Detail: fmt.Errorf("step %d: device %d is on %q want %q", step, op.Device, actual, want)}
 			}
 			_, e = a.DeleteEnvironment(ctx, env, false)

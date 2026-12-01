@@ -264,7 +264,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 			}
 			for _, d := range w.Devices {
 				if cold {
-					if err := os.RemoveAll(d.App.CacheDir); err != nil {
+					if err := os.RemoveAll(d.App.CacheDir()); err != nil {
 						return err
 					}
 				}

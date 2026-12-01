@@ -60,7 +60,7 @@ func (w *World) HistorySnapshot(ctx context.Context, operation, change string, c
 		return err
 	}
 	if cold {
-		if err := os.RemoveAll(reader.App.CacheDir); err != nil {
+		if err := os.RemoveAll(reader.App.CacheDir()); err != nil {
 			return err
 		}
 	} else if _, err := reader.App.ListHistory(ctx, "default"); err != nil {

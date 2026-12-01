@@ -42,8 +42,7 @@ func newTestApp(t *testing.T, owner, repo, env string, kp *age.KeyPair, secrets 
 		TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
 		RepoDetector:  &staticRepoDetector{owner: owner, repo: repo},
 		Identities:    ks,
-		CheckpointDir: t.TempDir(),
-		CacheDir:      t.TempDir(),
+		DataDir:       t.TempDir(),
 	}
 
 	prepareApp(t, a, env)
@@ -168,8 +167,8 @@ func prepareApp(t *testing.T, a *App, env string) {
 	}
 	// Every test shares testWorkspaceID, so each device needs its own trust
 	// root and checkpoints.
-	if a.CheckpointDir == "" {
-		a.CheckpointDir = t.TempDir()
+	if a.DataDir == "" {
+		a.DataDir = t.TempDir()
 	}
 	cfg := config.NewProject()
 	cfg.WorkspaceID = testWorkspaceID

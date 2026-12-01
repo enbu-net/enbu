@@ -305,7 +305,7 @@ func TestHistoryRepeatBecomesVisibleWhenParentDisappears(t *testing.T) {
 	if err != nil || len(warm) != 1 || warm[0].Tag == entries[0].Tag {
 		t.Fatalf("warm history = %v, %v", warm, err)
 	}
-	a.CacheDir = t.TempDir()
+	a.DataDir = t.TempDir()
 	cold, err := a.ListHistory(context.Background(), "default")
 	if err != nil || !reflect.DeepEqual(cold, warm) {
 		t.Fatalf("cold = %v, %v; warm = %v", cold, err, warm)

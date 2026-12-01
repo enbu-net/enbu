@@ -387,7 +387,7 @@ func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
 	if err != nil || len(warm) != 1 {
 		t.Fatalf("warm history = %v, %v", warm, err)
 	}
-	a.CacheDir = t.TempDir()
+	a.DataDir = t.TempDir()
 	cold, err := a.ListHistory(bg, "default")
 	if err != nil || len(cold) != 1 || warm[0].Tag != cold[0].Tag {
 		t.Fatalf("cold history = %v, %v; warm = %v", cold, err, warm)

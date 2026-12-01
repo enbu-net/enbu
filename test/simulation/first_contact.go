@@ -28,7 +28,7 @@ func firstContactPins(d *Device, workspace string, want wsp.Root) error {
 	// Repository pins use canonical paths; macOS temporary directories commonly
 	// pass through /var -> /private/var, so Abs alone reads a different pin.
 	path = fsutil.Canonical(path)
-	trust := wsp.OpenTrust(d.App.CheckpointDir, d.App.Runtime.Clock)
+	trust := wsp.OpenTrust(d.App.CheckpointDir(), d.App.Runtime.Clock)
 	for _, pinned := range []func() (wsp.Root, error){
 		func() (wsp.Root, error) { return trust.Pinned(workspace) },
 		func() (wsp.Root, error) { return trust.Repository(path) },
@@ -120,7 +120,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	}
 	restart := func(index int) error {
 		if cold {
-			if err := os.RemoveAll(w.Devices[index].App.CacheDir); err != nil {
+			if err := os.RemoveAll(w.Devices[index].App.CacheDir()); err != nil {
 				return err
 			}
 		}

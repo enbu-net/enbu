@@ -35,7 +35,7 @@ func TestJSONSecretCommands(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a, _ := newSeededApp(t, tt.initial)
-			a.Runtime = &app.Runtime{LocalStateDir: t.TempDir()}
+			a.DataDir = t.TempDir()
 			t.Chdir(a.RepositoryDir)
 			if tt.initial != nil {
 				if _, err := a.PullSecretsToFileWith(context.Background(), "default", false); err != nil {
@@ -243,7 +243,7 @@ func TestJSONInitJoinWithoutIdentityUpdatesGitignore(t *testing.T) {
 		RepoDetector:  &deleteTestRepoDetector{},
 		Identities:    &apptest.Identities{},
 		Git:           &jsonInitGit{root: dir},
-		CheckpointDir: t.TempDir(),
+		DataDir:       t.TempDir(),
 	}
 	a.RepositoryDir = dir
 	envelope := executeJSON(t, NewWithApp("test", a), "init", "--json")
@@ -328,7 +328,7 @@ func TestJSONInitAcceptNewGenesis(t *testing.T) {
 	checkpoints := t.TempDir()
 	run := func(args ...string) (map[string]any, error) {
 		a := newApp()
-		a.CheckpointDir = checkpoints
+		a.DataDir = checkpoints
 		return executeJSONResult(t, NewWithApp("test", a), args...)
 	}
 	if err := config.SaveProjectTo(dir, trusted); err != nil {

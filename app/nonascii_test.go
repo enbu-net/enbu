@@ -24,8 +24,7 @@ func TestWorkspaceInNonASCIIPaths(t *testing.T) {
 		RepoDetector:  &staticRepoDetector{owner: "owner", repo: "repo"},
 		Identities:    &apptest.Identities{},
 		RepositoryDir: filepath.Join(base, "マイ リポジトリ"),
-		CheckpointDir: filepath.Join(base, "チェックポイント"),
-		CacheDir:      filepath.Join(base, "キャッシュ"),
+		DataDir:       filepath.Join(base, "チェックポイント"),
 	}
 	if err := os.MkdirAll(a.RepositoryDir, 0o700); err != nil {
 		t.Fatal(err)

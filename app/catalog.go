@@ -301,7 +301,7 @@ type nameCacheEntry struct {
 
 func (s *session) nameCachePath() string {
 	sum := sha256.Sum256([]byte(s.workspace + "\x00" + s.cfg.ControlGenesis))
-	return filepath.Join(s.app.checkpointDir(), hex.EncodeToString(sum[:])+".names.json")
+	return filepath.Join(s.app.CheckpointDir(), hex.EncodeToString(sum[:])+".names.json")
 }
 
 func (s *session) loadNames() {
@@ -334,7 +334,7 @@ func (s *session) rememberName(resource string, heads []digest.Digest, name stri
 	slices.Sort(sorted)
 	entry := nameCacheEntry{Heads: sorted, Name: name, Deleted: deleted}
 	s.names[resource] = entry
-	if err := os.MkdirAll(s.app.checkpointDir(), 0o700); err != nil {
+	if err := os.MkdirAll(s.app.CheckpointDir(), 0o700); err != nil {
 		return
 	}
 	// Another enbu (the CLI beside the desktop app) may have written names

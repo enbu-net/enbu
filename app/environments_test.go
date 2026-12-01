@@ -54,7 +54,7 @@ func readEnbuToml(t *testing.T, a *App) string {
 func TestEnvironmentsLiveInStorage(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	bob.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	bob.DataDir = t.TempDir()
 	before := readEnbuToml(t, alice)
 	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
@@ -303,7 +303,7 @@ func TestHiddenEnvironmentWithoutAKnownNameStopsTheList(t *testing.T) {
 		t.Fatal(err)
 	}
 	hidden := storage.StateScope(mustWorkspace(t, a), resourceOf(t, a, "staging"))
-	names, err := filepath.Glob(filepath.Join(a.CheckpointDir, "*.names.json"))
+	names, err := filepath.Glob(filepath.Join(a.CheckpointDir(), "*.names.json"))
 	if err != nil || len(names) != 1 {
 		t.Fatalf("name cache: %v %v", names, err)
 	}
@@ -341,7 +341,7 @@ func TestSwitchEnvironmentRejectsInvalidName(t *testing.T) {
 func TestSwitchingIsPersonal(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	bob.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	bob.DataDir = t.TempDir()
 	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
@@ -368,13 +368,12 @@ func TestSwitchingIsPersonal(t *testing.T) {
 // A local state that cannot be read must stop commands, not send them to
 // another environment without a word.
 func TestUnreadableLocalStateIsReported(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	a := newAlice(t)
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
 	ws := mustWorkspace(t, a)
-	path := config.LocalStatePath(ws)
+	path := config.LocalStatePath(a.LocalStateDir(), ws)
 	if err := os.WriteFile(path, []byte("current = [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

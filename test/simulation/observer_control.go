@@ -104,7 +104,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 	}
 	for i, d := range w.Devices {
 		if cold {
-			if err := os.RemoveAll(d.App.CacheDir); err != nil {
+			if err := os.RemoveAll(d.App.CacheDir()); err != nil {
 				return err
 			}
 		}
@@ -121,7 +121,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 	}
 	reject := func(i int, code apperr.Code) error {
 		if cold {
-			if err := os.RemoveAll(w.Devices[i].App.CacheDir); err != nil {
+			if err := os.RemoveAll(w.Devices[i].App.CacheDir()); err != nil {
 				return err
 			}
 			w.Restart(i)

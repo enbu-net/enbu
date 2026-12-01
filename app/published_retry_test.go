@@ -29,7 +29,7 @@ func TestPublishedAddSurvivesMembershipRetry(t *testing.T) {
 					return nil
 				}
 				moved = true
-				observer := &App{Storage: base, Identities: alice.Identities, CheckpointDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}
+				observer := &App{Storage: base, Identities: alice.Identities, DataDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}
 				s, err := observer.openSession(ctx)
 				if err != nil {
 					return err

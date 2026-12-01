@@ -134,7 +134,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold, deleteChoice bool) e
 		}
 	}
 	if cold {
-		if err := os.RemoveAll(w.Devices[1].App.CacheDir); err != nil {
+		if err := os.RemoveAll(w.Devices[1].App.CacheDir()); err != nil {
 			return err
 		}
 		w.Restart(1)

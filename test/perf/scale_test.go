@@ -84,9 +84,7 @@ func (w *world) newDevice(i int) *device {
 // appFor is a new process of d: nothing in memory but what its files keep.
 func (w *world) appFor(d *device) *app.App {
 	return &app.App{Storage: w.store, Identities: d.ids, RepositoryDir: d.dir,
-		CheckpointDir: filepath.Join(d.dir, "checkpoints"), CacheDir: filepath.Join(d.dir, "cache"),
-		StorageURL: "oci://perf.invalid/workspace", RepoDetector: repoDetector{}, TokenProvider: tokenProvider{},
-		Runtime: &app.Runtime{LocalStateDir: filepath.Join(d.dir, "local")}}
+		DataDir: filepath.Join(d.dir, "data"), StorageURL: "oci://perf.invalid/workspace", RepoDetector: repoDetector{}, TokenProvider: tokenProvider{}}
 }
 
 // measure runs op, records how long it took and what it asked of storage,

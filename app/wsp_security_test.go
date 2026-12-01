@@ -322,7 +322,7 @@ func TestStateRollbackDetected(t *testing.T) {
 	}
 	// A device with no checkpoint cannot tell; that limitation is documented.
 	fresh := newDevice(t, alice)
-	fresh.Identities, fresh.CheckpointDir, fresh.Storage = alice.Identities, t.TempDir(), alice.Storage
+	fresh.Identities, fresh.DataDir, fresh.Storage = alice.Identities, t.TempDir(), alice.Storage
 	if got, err := fresh.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" {
 		t.Fatalf("fresh client: %v %v", got, err)
 	}
@@ -376,7 +376,7 @@ func TestBootstrapRequiresTrustedGenesis(t *testing.T) {
 func TestIncompatibleStorageRejected(t *testing.T) {
 	t.Run("storage already holds a workspace", func(t *testing.T) {
 		alice := newAlice(t)
-		other := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, CheckpointDir: t.TempDir()}
+		other := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, DataDir: t.TempDir()}
 		prepareApp(t, other, "default")
 		if _, err := other.InitializeRepository(bg, InitOptions{}); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
 			t.Fatalf("a workspace without a trusted genesis was adopted: %v", err)
@@ -384,7 +384,7 @@ func TestIncompatibleStorageRejected(t *testing.T) {
 	})
 	t.Run("genesis expected but storage empty", func(t *testing.T) {
 		alice := newAlice(t)
-		other := &App{Storage: newMemRegistry(), Identities: &apptest.Identities{}, CheckpointDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}
+		other := &App{Storage: newMemRegistry(), Identities: &apptest.Identities{}, DataDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}
 		if _, err := other.InitializeRepository(bg, InitOptions{}); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
 			t.Fatalf("trust root silently replaced: %v", err)
 		}
@@ -416,7 +416,7 @@ func TestSigningKeyIsNotStoredInWorkspaceStorage(t *testing.T) {
 // genesis control goes through publish, so a test can watch or fail the moment.
 func foundingApp(t *testing.T, publish func(ctx context.Context, data []byte) error) *App {
 	t.Helper()
-	a := &App{Identities: &apptest.Identities{}, CheckpointDir: t.TempDir()}
+	a := &App{Identities: &apptest.Identities{}, DataDir: t.TempDir()}
 	a.Storage = storagetest.Wrap(newMemRegistry(), storagetest.Hooks{
 		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
 			if o.Kind == storage.KindControl && publish != nil {
@@ -445,7 +445,7 @@ func genesisInConfig(t *testing.T, a *App) string {
 // instead of refusing the storage or founding a second workspace.
 func TestLostPublishReplyAdoptsTheOwnGenesisOnRetry(t *testing.T) {
 	lose := true
-	a := &App{Identities: &apptest.Identities{}, CheckpointDir: t.TempDir()}
+	a := &App{Identities: &apptest.Identities{}, DataDir: t.TempDir()}
 	a.Storage = storagetest.Wrap(newMemRegistry(), storagetest.Hooks{
 		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
 			if err := next.Publish(ctx, o); err != nil {
@@ -633,7 +633,7 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
 			if kind == storage.KindState && !moved {
 				moved = true
-				s, err := (&App{Storage: base, Identities: alice.Identities, CheckpointDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}).openSession(ctx)
+				s, err := (&App{Storage: base, Identities: alice.Identities, DataDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}).openSession(ctx)
 				if err != nil {
 					t.Error(err)
 				} else {
@@ -715,7 +715,7 @@ func TestWriteGivesUpWithAConflictWhenTheMembersKeepChanging(t *testing.T) {
 	alice.Storage = storagetest.Wrap(base, storagetest.Hooks{
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
 			if kind == storage.KindState {
-				s, err := (&App{Storage: base, Identities: alice.Identities, CheckpointDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}).openSession(ctx)
+				s, err := (&App{Storage: base, Identities: alice.Identities, DataDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}).openSession(ctx)
 				if err != nil {
 					t.Error(err)
 				} else {

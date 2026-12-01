@@ -43,7 +43,7 @@ func TestCleanFilePathRefusesWhatEscapesOrRunsCode(t *testing.T) {
 func filesApp(t *testing.T) *App {
 	t.Helper()
 	a := newAlice(t)
-	a.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	a.DataDir = t.TempDir()
 	return a
 }
 
@@ -148,7 +148,7 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	bob := approved(t, alice)
-	bob.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	bob.DataDir = t.TempDir()
 	path := filepath.Join(bob.RepositoryDir, "config", "app.json")
 
 	written, err := bob.PullToFolder(bg, "", PullOptions{})
@@ -416,7 +416,7 @@ func TestConcurrentEditsOfDifferentLinesMerge(t *testing.T) {
 	if set, err := alice.ListConflicts(bg, "default"); err != nil || len(set.Conflicts) != 0 {
 		t.Fatalf("conflicts = %+v, %v", set, err)
 	}
-	alice.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	alice.DataDir = t.TempDir()
 	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {
 		t.Fatal(err)
 	}

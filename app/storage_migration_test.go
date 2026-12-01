@@ -286,7 +286,7 @@ func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 	}
 	scope := storage.StateScope(cfg.WorkspaceID, resourceOf(t, a, "prod"))
 	// A device that has never read prod finds it only by listing storage.
-	a.CheckpointDir = t.TempDir()
+	a.DataDir = t.TempDir()
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, bucket string) ([]digest.Digest, error) {
 		revs, err := next.Discover(ctx, kind, bucket)
 		if err != nil || kind != storage.KindState || bucket != scope {

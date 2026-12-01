@@ -86,7 +86,7 @@ func TestJoinRequestCleanupToleratesUnsupportedAndAlreadyDeleted(t *testing.T) {
 // repository pin and publishes nothing again.
 func TestFoundingRecoversWhenThePinWriteFails(t *testing.T) {
 	a := newAlice(t)
-	pin := filepath.Join(a.checkpointDir(), "trust.json")
+	pin := filepath.Join(a.CheckpointDir(), "trust.json")
 	cfg := config.NewProject()
 	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
