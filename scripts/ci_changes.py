@@ -36,14 +36,20 @@ SHARED = re.compile(
 #            selected by the packages that behave differently per OS (Linux
 #            runs Identity E2E every time, and Core runs app/ and desktop/ on
 #            macOS and Windows on every pull request)
+#   macos: the whole macOS job (core tests included), whose runners are the
+#          scarcest: a pull request waited over an hour for one. It runs
+#          when the desktop or identity areas run, or a Go file built only
+#          for some systems (_darwin, _unix, _other, _bsd) changes; the
+#          nightly run on main covers everything else on macOS.
 #   web: the GUI properties exploration of the browser preview
 #   renovate: the Renovate configuration
+DESKTOP = r"desktop/.*|web/.*|packaging/.*|tools/wails3/.*|pkg/selfupdate/.*"
+IDENTITY = r"pkg/(identity|keystore|auth|winbridge|signing|age|storage|process|fsutil|clock|config)/.*|test/identitye2e/.*"
 AREAS = {
-    "desktop": re.compile(
-        r"desktop/.*|web/.*|packaging/.*|tools/wails3/.*|pkg/selfupdate/.*"
-    ),
-    "identity": re.compile(
-        r"pkg/(identity|keystore|auth|winbridge|signing|age|storage|process|fsutil|clock|config)/.*|test/identitye2e/.*"
+    "desktop": re.compile(DESKTOP),
+    "identity": re.compile(IDENTITY),
+    "macos": re.compile(
+        rf"{DESKTOP}|{IDENTITY}|.*_(darwin|unix|other|bsd)(_test)?\.go"
     ),
     "web": re.compile(r"web/.*"),
     "renovate": re.compile(r"renovate\.json"),

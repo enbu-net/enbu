@@ -7,6 +7,12 @@ inputs:
   cache:
     description: Restore and save the Go caches; "false" builds from nothing
     default: "true"
+  skip-vet:
+    description: >-
+      "true" skips go test's vet on Linux pull requests. Only for jobs whose go
+      test builds just the files golangci-lint checks (tags: fixture), whose
+      govet in the Lint job already covers them.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -15,11 +21,12 @@ runs:
         go-version-file: go.mod
         cache: false
 
-    # Windows runners mount D: as ReFS, where extracting the caches and the
-    # tests' temporary files are several times faster than on the NTFS C:
-    # (an 800 MB cache took 80 s to unpack there). The workspace and
-    # RUNNER_TEMP are on D: already. (Defender real-time scanning is off on
-    # the runner images already.)
+    # Windows runners have a local temporary disk at D: (NTFS or ReFS,
+    # depending on the image) and a slower OS disk at C:. On D:, unpacking the
+    # caches took 12 s instead of 50 s and the core tests 39 s instead of
+    # 124 s (median of three runs each). The workspace and RUNNER_TEMP are on
+    # D: already. Defender real-time scanning, the search indexer and SysMain
+    # are off on the runner images already.
     - name: Keep Go caches and temporary files on the D drive
       if: runner.os == 'Windows'
       shell: bash
@@ -60,6 +67,24 @@ runs:
           echo "::warning::Temporary files stay on disk"
         fi
 
+    # go test vets every package it tests, which golangci-lint's govet in the
+    # Lint job already does for Linux files tagged fixture. Jobs that test only
+    # those skip that second pass on pull requests (skip-vet); jobs with other
+    # tags (scenario, e2e), macOS, Windows and main keep it. Spotlight on the macOS runners indexes every file
+    # the cache restore and the builds write, so it is turned off.
+    - name: Drop work the runner does twice
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        SKIP_VET: ${{ inputs.skip-vet }}
+      run: |
+        if [ "$SKIP_VET" = true ] && [ "$RUNNER_OS" = Linux ] && [ "$EVENT" = pull_request ]; then
+          echo "GOFLAGS=-vet=off" >> "$GITHUB_ENV"
+        fi
+        if [ "$RUNNER_OS" = macOS ]; then
+          sudo mdutil -a -i off >/dev/null || echo "::warning::Spotlight stays on"
+        fi
+
     # Native, race, instrumented and desktop builds each keep their own cache
     # (the scope), so one workload's packages never push out another's.
     - name: Locate the Go caches
@@ -92,6 +117,7 @@ runs:
         path: |
           ${{ steps.go.outputs.build }}
           ${{ steps.go.outputs.modules }}
+          !${{ steps.go.outputs.modules }}/cache/download/**/*.zip
         key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
     - name: Restore the Go caches
       if: inputs.cache == 'true' && github.ref != 'refs/heads/main'
@@ -100,6 +126,7 @@ runs:
         path: |
           ${{ steps.go.outputs.build }}
           ${{ steps.go.outputs.modules }}
+          !${{ steps.go.outputs.modules }}/cache/download/**/*.zip
         key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
           ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-
