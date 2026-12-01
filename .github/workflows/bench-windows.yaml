@@ -32,9 +32,10 @@ jobs:
       - name: Defender
         shell: pwsh
         run: |
-          if ('${{ matrix.defender }}' -eq 'off') {
-            Set-MpPreference -DisableRealtimeMonitoring $true
-            Add-MpPreference -ExclusionPath "D:\", $env:RUNNER_TOOL_CACHE, $env:LOCALAPPDATA
+          # The image ships with real-time scanning off; "on" turns it on to
+          # show what it would cost.
+          if ('${{ matrix.defender }}' -eq 'on') {
+            Set-MpPreference -DisableRealtimeMonitoring $false
           }
           Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled, AMRunningMode | Format-List
           Get-Volume -DriveLetter C, D | Format-Table DriveLetter, FileSystemType, Size
@@ -47,7 +48,7 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: |
-          t() { local s=$(date +%s.%N); "$@" > /dev/null 2>&1 || { echo "FAILED: $*"; exit 1; }; printf '%s %.1f\n' "$label" "$(echo "$(date +%s.%N) - $s" | bc)" | tee -a "$RUNNER_TEMP/times"; }
+          t() { local s=$(date +%s.%N); "$@" > /dev/null 2>&1 || { echo "FAILED: $*"; exit 1; }; awk -v l="$label" -v s="$s" -v e="$(date +%s.%N)" 'BEGIN { printf "%s %.1f\n", l, e - s }' | tee -a "$RUNNER_TEMP/times"; }
           label=mod-download t go mod download
           label=cold-build t go build ./...
           label=core-test t go test -count=1 -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
