@@ -161,8 +161,7 @@ func fakeXDGMime(t *testing.T, current string) (log string) {
 	return log
 }
 
-func TestSetDefaultHandler(t *testing.T) {
-	t.Parallel()
+func TestSetDefaultHandler(t *testing.T) { //nolint:paralleltest // fakeXDGMime sets PATH
 	for _, tt := range []struct {
 		current string
 		want    string
