@@ -19,10 +19,12 @@ import { SidebarResizer, useSidebarWidth } from "./sidebar-resizer";
  * with the way to the settings at the bottom. While the settings are open,
  * picking a repository, the current one included, closes them.
  */
+function noop(): void {}
+
 export function Sidebar({
   settingsOpen = false,
-  onOpenSettings = () => {},
-  onCloseSettings = () => {},
+  onOpenSettings = noop,
+  onCloseSettings = noop,
 }: {
   settingsOpen?: boolean;
   onOpenSettings?: () => void;

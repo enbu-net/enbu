@@ -6,6 +6,10 @@ import { ListRow } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { getLocale } from "../../paraglide/runtime";
 
+function formatTime(timestamp: string): string {
+  return new Date(timestamp).toLocaleString(getLocale());
+}
+
 /** One revision of the list; every revision but the latest can be restored. */
 export function RevisionRow({
   entry,
@@ -18,7 +22,6 @@ export function RevisionRow({
   busy: boolean;
   onRestore: () => void;
 }) {
-  const formatTime = (timestamp: string) => new Date(timestamp).toLocaleString(getLocale());
   return (
     <ListRow data-testid="history-revision">
       <HStack gap="2" minW="0">

@@ -75,7 +75,7 @@ function HistoryContent({
   const [range, setRange] = useState<RevisionRange | null>(null);
   const { from, to } = revisionRange(entries?.length ?? 0, range);
 
-  const newestFirst = [...(entries ?? [])].reverse();
+  const newestFirst = (entries ?? []).toReversed();
 
   return (
     <>

@@ -41,7 +41,7 @@ export const fileMethods = {
     }
     const files = filesForEnv(target.environment).filter((file) => file.path !== path);
     files.push({ path, state: "synced" });
-    mock.filesByEnv[target.environment] = files.sort((a, b) => a.path.localeCompare(b.path));
+    mock.filesByEnv[target.environment] = files.toSorted((a, b) => a.path.localeCompare(b.path));
   },
 
   async PushFiles(
@@ -91,7 +91,7 @@ export const fileMethods = {
     for (const choice of choices) {
       if (!choice.delete) secrets.push({ key: choice.key, value: choice.value });
     }
-    mock.secretsByEnv[name] = secrets.sort((a, b) => a.key.localeCompare(b.key));
+    mock.secretsByEnv[name] = secrets.toSorted((a, b) => a.key.localeCompare(b.key));
     const { [name]: _resolved, ...rest } = mock.conflictsByEnv;
     mock.conflictsByEnv = rest;
   },
@@ -126,7 +126,7 @@ export const fileMethods = {
     history.push({ timestamp: new Date().toISOString(), secrets: { ...entry.secrets } });
     mock.secretsByEnv[name] = Object.entries(entry.secrets)
       .map(([key, value]) => ({ key, value }))
-      .sort((a, b) => a.key.localeCompare(b.key));
+      .toSorted((a, b) => a.key.localeCompare(b.key));
   },
   async ListMembers(): Promise<MemberInfo[]> {
     return [...mock.members];

@@ -159,9 +159,9 @@ async function observe(
   }
 }
 
-function pick(select: HTMLSelectElement, value: string) {
-  select.value = value;
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+function pick(field: HTMLSelectElement, value: string) {
+  field.value = value;
+  field.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 const secretOutcome = "data-bombadil-secret-round-trip";

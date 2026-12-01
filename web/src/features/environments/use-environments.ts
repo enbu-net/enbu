@@ -32,6 +32,8 @@ export function useEnvironmentAccess(environment: EnvInfo, onChanged: () => Prom
       if (steps.length === 0) return;
       await change(async () => {
         for (const { role, on } of steps) {
+          // One Control change after another: changes sent at once would fork it.
+          // oxlint-disable-next-line no-await-in-loop -- see above
           await backend.SetRole(member.device_id, role, environment.name, on);
         }
       });

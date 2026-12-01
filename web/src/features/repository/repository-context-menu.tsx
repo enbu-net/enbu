@@ -9,12 +9,14 @@ import { m } from "../../paraglide/messages";
  * WebKit releases the right button after contextmenu; later outside presses
  * and Escape dismiss it. The context menu key and Shift+F10 also open it.
  */
+function noop(): void {}
+
 export function RepositoryContextMenu({
   x,
   y,
   removing,
   returnFocusRef,
-  onDismiss = () => {},
+  onDismiss = noop,
   onRemove,
 }: {
   x: number;
