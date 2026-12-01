@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
   id-token: write
 
 jobs:
@@ -41,8 +42,9 @@ jobs:
           echo "AWS_ROLE_ARN=$TEST_ROLE_ARN" >> "$GITHUB_ENV"
       - name: Test conditional writes against AWS S3
         run: go test -v -race -count=1 -tags=storagee2e ./pkg/storage -run TestRemoteStorage/S3
-      - name: Install Secret Service
-        run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
+      - uses: $/.github/actions/apt-packages
+        with:
+          set: keyring
       - name: Test shared CLI lifecycle against AWS S3
         run: |
           dbus-run-session -- sh -eu -c '

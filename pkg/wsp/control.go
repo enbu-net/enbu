@@ -55,7 +55,15 @@ type Control struct {
 	// right only when the Control that took it away lists the head, so
 	// every device decides alike whatever it had seen (session.trustedHeads).
 	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"` // sorted by unique resource
+	// Storage is the storage URL the workspace lives in once an admin moved
+	// it (storage.migrate); empty means the one enbu.toml names. A device
+	// that finds this Control in other storage moves there, so a device
+	// still holding an old enbu.toml stops writing where nobody reads.
+	Storage string `cbor:"storage,omitempty"`
 }
+
+// maxStorageURL bounds Control.Storage.
+const maxStorageURL = 2048
 
 // TakeoverSet lists the heads of one resource a Control vouches for.
 type TakeoverSet struct {
@@ -215,6 +223,9 @@ func validatePrincipal(p Principal) error {
 func (c Control) validateStructure() error {
 	if c.Workspace == "" {
 		return invalid("control has no workspace")
+	}
+	if len(c.Storage) > maxStorageURL {
+		return invalid("control storage URL is too long")
 	}
 	if len(c.Parents) == 0 {
 		if c.Height != 0 {

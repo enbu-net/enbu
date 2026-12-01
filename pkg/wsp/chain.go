@@ -406,7 +406,7 @@ func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, si
 	if err != nil {
 		return nil, err
 	}
-	next.Principals, next.Bindings, next.Envs, next.Policy, next.Compactions = merged.Principals, merged.Bindings, merged.Envs, merged.Policy, merged.Compactions
+	next.Principals, next.Bindings, next.Envs, next.Policy, next.Compactions, next.Storage = merged.Principals, merged.Bindings, merged.Envs, merged.Policy, merged.Compactions, merged.Storage
 	return publishChild(ctx, store, view, view.Heads, next, signer)
 }
 
