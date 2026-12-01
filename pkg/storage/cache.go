@@ -101,7 +101,12 @@ type memoryKey struct {
 	rev digest.Digest
 }
 
-// maxMemoryHeadBytes bounds memoryHeads; when full it starts over.
+// maxMemoryHeadBytes bounds memoryHeads; when full it starts over, for every
+// directory at once. The mirror outlives the files: a long-lived process (the
+// desktop app, enbu rpc) keeps answering from memory after its cache
+// directory is removed. That is harmless, since heads are named by their
+// digest and verified by their readers, and the listing still decides what
+// may be answered.
 const maxMemoryHeadBytes = 64 << 20
 
 func (c *headCache) remember(rev digest.Digest, head []byte) {

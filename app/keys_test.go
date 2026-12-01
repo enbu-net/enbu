@@ -560,3 +560,22 @@ func (c *countingStore) FetchHead(ctx context.Context, kind storage.Kind, scope 
 	c.heads[kind]++
 	return c.Store.FetchHead(ctx, kind, scope, rev)
 }
+
+// Readers worked out before an extension's base was loaded are not kept: once
+// the base is in the ring, the extension counts its readers too.
+func TestExtensionReadersAreWorkedOutAgainOnceItsBaseIsLoaded(t *testing.T) {
+	const resource = "secrets/x"
+	alice, bob := signing.DeviceID("alice"), signing.DeviceID("bob")
+	base := &wsp.VerifiedKeys{Digest: digest.FromString("base"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{alice}, Author: alice}}
+	ext := &wsp.VerifiedKeys{Digest: digest.FromString("ext"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{bob},
+		Author: alice, Extends: base.Digest, Parents: []digest.Digest{base.Digest}}}
+	s := &session{}
+	s.ring().bundles[ext.Digest] = ext
+	if got := s.effectiveReaders(ext); got != nil {
+		t.Fatalf("readers without the base: %v", got)
+	}
+	s.ring().bundles[base.Digest] = base
+	if got := s.effectiveReaders(ext); !slices.Equal(got, []signing.DeviceID{alice, bob}) {
+		t.Fatalf("readers once the base is loaded: %v", got)
+	}
+}

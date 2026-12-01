@@ -305,31 +305,40 @@ func (s *session) writeKeys(ctx context.Context, resource string) (*wsp.Verified
 
 // effectiveReaders lists, sorted, the devices a bundle's key is wrapped for:
 // its own readers and, for an extension, those of the bundles it extends.
-// An extension of a bundle this session does not hold counts nobody.
+// An extension of a bundle this session does not hold counts nobody, and that
+// answer is not kept, so it is worked out again once the bundle is loaded.
 func (s *session) effectiveReaders(k *wsp.VerifiedKeys) []signing.DeviceID {
+	ids, _ := s.effectiveReadersOf(k, map[digest.Digest]bool{})
+	return ids
+}
+
+func (s *session) effectiveReadersOf(k *wsp.VerifiedKeys, visiting map[digest.Digest]bool) ([]signing.DeviceID, bool) {
 	r := s.ring()
 	if ids, ok := r.readers[k.Digest]; ok {
-		return ids
+		return ids, true
 	}
-	ids := k.Readers
-	if k.Extends != "" {
-		ids = nil
-		if base, ok := r.bundles[k.Extends]; ok && base.Resource == k.Resource {
-			r.readers[k.Digest] = nil // a cycle cannot form, but never recurse forever
-			ids = s.effectiveReaders(base)
-			// Only a device that reads the key can hand it on. Any member
-			// can sign an extension, so one from a device that does not read
-			// the key adds nobody, and writers do not count its readers as
-			// served.
-			if _, reads := slices.BinarySearch(ids, k.Author); reads {
-				ids = slices.Concat(k.Readers, ids)
-				slices.Sort(ids)
-				ids = slices.Compact(ids)
-			}
-		}
+	if k.Extends == "" {
+		r.readers[k.Digest] = k.Readers
+		return k.Readers, true
 	}
-	r.readers[k.Digest] = ids
-	return ids
+	base, ok := r.bundles[k.Extends]
+	if !ok || base.Resource != k.Resource || visiting[k.Digest] {
+		return nil, false
+	}
+	visiting[k.Digest] = true
+	ids, complete := s.effectiveReadersOf(base, visiting)
+	// Only a device that reads the key can hand it on. Any member can sign
+	// an extension, so one from a device that does not read the key adds
+	// nobody, and writers do not count its readers as served.
+	if _, reads := slices.BinarySearch(ids, k.Author); reads {
+		ids = slices.Concat(k.Readers, ids)
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+	}
+	if complete {
+		r.readers[k.Digest] = ids
+	}
+	return ids, complete
 }
 
 // addedReaders returns the readers that ids lacks, when readers lists every
