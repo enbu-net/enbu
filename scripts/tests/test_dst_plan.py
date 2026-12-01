@@ -229,26 +229,21 @@ def test_mutation_change_cannot_silently_skip_the_mutation_suite():
     assert not selected(plan, "TestOracleMutationExperiments")
 
 
-def test_later_push_keeps_tests_from_the_cancelled_push(monkeypatch):
-    def output(command, **kwargs):
-        if kwargs.get("text"):
-            assert command == ["git", "merge-base", "new", "refs/remotes/origin/main"]
-            return "base\n"
+def test_pull_request_diff_covers_every_push_of_it(monkeypatch):
+    def output(command, **_kwargs):
         assert command == [
             "git",
             "diff",
             "--no-renames",
             "--name-only",
             "-z",
-            "base",
-            "new",
+            "HEAD^1",
+            "HEAD",
         ]
         return b"app/secrets.go\0pkg/auth/token.go\0path with spaces\0"
 
     monkeypatch.setattr(dst_plan.subprocess, "check_output", output)
-    paths = dst_plan.changed(
-        {"before": "old", "after": "new", "repository": {"default_branch": "main"}}
-    )
+    paths = dst_plan.changed({"pull_request": {"number": 1}})
     assert paths == [
         "app/secrets.go",
         "pkg/auth/token.go",
@@ -256,34 +251,15 @@ def test_later_push_keeps_tests_from_the_cancelled_push(monkeypatch):
     ]
     plan = dst_plan.select(paths)
     assert selected(plan, "TestConcurrentOperationMatrix")
-    assert plan["mutation"]
+    assert not plan["mutation"]
 
 
-def test_first_push_uses_default_branch_merge_base(monkeypatch):
-    calls = []
-
-    def output(command, **kwargs):
-        calls.append(command)
-        if kwargs.get("text"):
-            return "base\n"
-        return b"app/history.go\0"
-
-    monkeypatch.setattr(dst_plan.subprocess, "check_output", output)
-    assert dst_plan.changed(
-        {"before": "0" * 40, "after": "new", "repository": {"default_branch": "main"}}
-    ) == ["app/history.go"]
-    assert calls[0] == ["git", "merge-base", "new", "refs/remotes/origin/main"]
-    assert calls[1][-2:] == ["base", "new"]
-
-
-def test_missing_old_commit_never_skips_coverage(monkeypatch):
+def test_missing_merge_parent_never_skips_coverage(monkeypatch):
     def output(command, **_kwargs):
         raise subprocess.CalledProcessError(1, command)
 
     monkeypatch.setattr(dst_plan.subprocess, "check_output", output)
-    assert dst_plan.changed(
-        {"after": "new", "repository": {"default_branch": "main"}}
-    ) == ["go.mod"]
+    assert dst_plan.changed({"pull_request": {"number": 1}}) == ["go.mod"]
 
 
 @pytest.mark.parametrize("path", ["app/members.go", "pkg/wsp/checkpoint.go"])
@@ -421,7 +397,7 @@ def test_native_test_only_changes_do_not_repeat_dst(path):
 def test_native_test_changes_do_not_hide_implementation_changes_or_full_runs():
     paths = ["pkg/storage/stream_cancellation_test.go", "app/secrets.go"]
     plan = dst_plan.select(paths)
-    assert plan["run"] and plan["mutation"]
+    assert plan["run"]
     assert selected(plan, "TestContentionClocks")
     plan = dst_plan.select([paths[0]], full=True)
     assert plan["run"] and plan["mutation"] and plan["merge"]
@@ -473,7 +449,7 @@ def test_config_changes_select_portable_team_configuration():
 @pytest.mark.parametrize("path", ["pkg/apperr/error.go", "pkg/new_dependency/new.go"])
 def test_unclassified_dependencies_select_all_simulations(path):
     plan = dst_plan.select([path])
-    assert plan["run"] and plan["mutation"]
+    assert plan["run"]
     for source in dst_plan.SIM.glob("*_test.go"):
         for name in dst_plan.names(source) - {"TestOracleMutationExperiments"}:
             assert selected(plan, name)
@@ -608,3 +584,15 @@ def test_missing_mapped_test_broadens_selection(monkeypatch, tmp_path):
     assert selected(plan, "TestRenamed")
     assert selected(plan, "TestUntouched")
     assert plan["mutation"]
+
+
+@pytest.mark.parametrize(
+    "path", ["app/secrets.go", "pkg/wsp/control.go", "pkg/age/age.go"]
+)
+def test_pushes_leave_mutation_experiments_to_the_nightly_unless_the_simulation_changes(
+    path,
+):
+    assert not dst_plan.select([path])["mutation"]
+    assert dst_plan.select([path], full=True)["mutation"]
+    assert dst_plan.select([path, "test/simulation/oracle.go"])["mutation"]
+    assert dst_plan.select([path, "go.sum"])["mutation"]

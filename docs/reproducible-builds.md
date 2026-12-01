@@ -48,7 +48,11 @@ Wails CLI by `tools/wails3/go.mod`, and dmgbuild by hash in
 `tools/release-darwin/requirements.txt`. The Linux desktop app links GTK 4 and
 WebKitGTK 6.0, so it is built in a container whose base image and Go are pinned
 by digest and whose Ubuntu packages come from a fixed date of
-[snapshot.ubuntu.com](https://snapshot.ubuntu.com). The macOS app is built with
+[snapshot.ubuntu.com](https://snapshot.ubuntu.com). The `Toolchain images`
+workflow publishes that image on GHCR from main, named by the hash of its
+Dockerfile, and attests it; a build uses the published image only when its
+attestation names that workflow on main, and otherwise builds the same
+Dockerfile itself. The macOS app is built with
 the Xcode that `XCODE_VERSION` in the workflows names. Times come from the
 commit (`SOURCE_DATE_EPOCH`), never from the clock.
 
