@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/enbu-net/enbu/app"
 	"io/fs"
 	"maps"
 	"os"
@@ -189,7 +190,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 	for _, env := range []string{"default", "staging"} {
 		old := maps.Clone(w.Model[env])
 		old["A"], old["B"] = env+"-old-a", env+"-old-b"
-		if _, err := a.ImportSecrets(ctx, env, old, true); err != nil {
+		if _, err := a.ImportSecrets(ctx, app.Env(env), old, true); err != nil {
 			return err
 		}
 		w.Model[env] = old
@@ -220,7 +221,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 	for _, env := range []string{"default", "staging"} {
 		latest := maps.Clone(w.Model[env])
 		latest["A"], latest["B"] = env+"-latest-a", env+"-latest-b"
-		if _, err := w.Devices[1].App.ImportSecrets(ctx, env, latest, true); err != nil {
+		if _, err := w.Devices[1].App.ImportSecrets(ctx, app.Env(env), latest, true); err != nil {
 			return err
 		}
 		w.Model[env] = latest
@@ -350,7 +351,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 				if got != nil {
 					return fmt.Errorf("rollback rejection exposed partial secrets")
 				}
-				if err := requireCode(d.App.AddSecret(ctx, env, "MUST_NOT_WRITE", "recovery-canary"), apperr.CodeRollback); err != nil {
+				if err := requireCode(d.App.AddSecret(ctx, app.Env(env), "MUST_NOT_WRITE", "recovery-canary"), apperr.CodeRollback); err != nil {
 					return err
 				}
 			} else {
@@ -374,7 +375,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 		if err := w.Check(ctx, env); err != nil {
 			return err
 		}
-		if err := w.Devices[len(w.Devices)-1].App.AddSecret(ctx, env, "RECOVERED", "acknowledged-after-recovery"); err != nil {
+		if err := w.Devices[len(w.Devices)-1].App.AddSecret(ctx, app.Env(env), "RECOVERED", "acknowledged-after-recovery"); err != nil {
 			return err
 		}
 		w.Model[env]["RECOVERED"] = "acknowledged-after-recovery"

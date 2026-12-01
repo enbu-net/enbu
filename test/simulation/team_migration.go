@@ -3,6 +3,7 @@ package simulation
 import (
 	"context"
 	"fmt"
+	"github.com/enbu-net/enbu/app"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -23,10 +24,10 @@ func (w *World) TeamMigration(ctx context.Context) error {
 	if err := b.SwitchEnvironment(ctx, "staging"); err != nil {
 		return err
 	}
-	if err := a.AddSecret(ctx, "staging", "ENDPOINT", "old-service"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("staging"), "ENDPOINT", "old-service"); err != nil {
 		return err
 	}
-	if err := a.AddSecret(ctx, "staging", "RETIRED", "remove-me"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("staging"), "RETIRED", "remove-me"); err != nil {
 		return err
 	}
 	w.Model["staging"] = map[string]string{"ENDPOINT": "old-service", "RETIRED": "remove-me"}
@@ -44,13 +45,13 @@ func (w *World) TeamMigration(ctx context.Context) error {
 	if err := a.CreateEnvironment(ctx, "staging"); err != nil {
 		return err
 	}
-	if err := a.AddSecret(ctx, "staging", "ENDPOINT", "new-sandbox"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("staging"), "ENDPOINT", "new-sandbox"); err != nil {
 		return err
 	}
-	if err := a.EditSecret(ctx, "production", "ENDPOINT", "released-service"); err != nil {
+	if err := a.EditSecret(ctx, app.Env("production"), "ENDPOINT", "released-service"); err != nil {
 		return err
 	}
-	if err := a.DeleteSecret(ctx, "production", "RETIRED"); err != nil {
+	if err := a.DeleteSecret(ctx, app.Env("production"), "RETIRED"); err != nil {
 		return err
 	}
 	// Do not compact yet: returning developers need history to classify .env keys
@@ -71,7 +72,7 @@ func (w *World) TeamMigration(ctx context.Context) error {
 			return fmt.Errorf("returning device read a stale %s: %v", env, got)
 		}
 	}
-	if err := b.AddSecret(ctx, "production", "OFFLINE_WORK", "retained"); err != nil {
+	if err := b.AddSecret(ctx, app.Env("production"), "OFFLINE_WORK", "retained"); err != nil {
 		return err
 	}
 	w.Model["production"]["OFFLINE_WORK"] = "retained"

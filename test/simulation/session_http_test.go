@@ -303,7 +303,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	if err := world.Bootstrap(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := world.Devices[0].App.AddSecret(ctx, "default", "BASE", "private-initial-canary"); err != nil {
+	if err := world.Devices[0].App.AddSecret(ctx, app.Env("default"), "BASE", "private-initial-canary"); err != nil {
 		t.Fatal(err)
 	}
 	world.Model["default"] = map[string]string{"BASE": "private-initial-canary"}
@@ -317,7 +317,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	registry.armed = true
 	registry.mu.Unlock()
 	result := make(chan error, 1)
-	go func() { result <- writer.App.AddSecret(ctx, "default", "OWN", "private-own-canary") }()
+	go func() { result <- writer.App.AddSecret(ctx, app.Env("default"), "OWN", "private-own-canary") }()
 	released := false
 	joined := false
 	defer func() {
@@ -337,7 +337,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 		t.Fatal("writer did not reach authenticated HTTP publication")
 	}
 	world.timeline.Advance(time.Second)
-	if err := world.Devices[0].App.AddSecret(ctx, "default", "PEER_ACK", "private-peer-canary"); err != nil {
+	if err := world.Devices[0].App.AddSecret(ctx, app.Env("default"), "PEER_ACK", "private-peer-canary"); err != nil {
 		t.Fatal(err)
 	}
 	world.Model["default"]["PEER_ACK"] = "private-peer-canary"
@@ -403,7 +403,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	if mode == "pull-only" {
 		// Storage write access and workspace membership are independent. The
 		// denied member can still read peers' new acknowledged publications.
-		if err := world.Devices[0].App.AddSecret(ctx, "default", "PEER_DURING_READ_ONLY", "acknowledged-without-writer-access"); err != nil {
+		if err := world.Devices[0].App.AddSecret(ctx, app.Env("default"), "PEER_DURING_READ_ONLY", "acknowledged-without-writer-access"); err != nil {
 			t.Fatal(err)
 		}
 		world.Model["default"]["PEER_DURING_READ_ONLY"] = "acknowledged-without-writer-access"
@@ -413,7 +413,9 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 		}
 		beforeBlocked := registry.stateCount()
 		for _, call := range []func() error{
-			func() error { return writer.App.AddSecret(ctx, "default", "MUST_NOT_ACK_READ_ONLY", "blocked") },
+			func() error {
+				return writer.App.AddSecret(ctx, app.Env("default"), "MUST_NOT_ACK_READ_ONLY", "blocked")
+			},
 			func() error { return writer.App.SyncSecrets(ctx, "default") },
 		} {
 			var denied *errcode.ErrorResponse
@@ -469,11 +471,11 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 		t.Fatal(err)
 	}
 	if _, exists := world.Model["default"]["OWN"]; exists {
-		if err := requireCode(writer.App.AddSecret(ctx, "default", "OWN", "private-own-canary"), apperr.CodeSecretExists); err != nil {
+		if err := requireCode(writer.App.AddSecret(ctx, app.Env("default"), "OWN", "private-own-canary"), apperr.CodeSecretExists); err != nil {
 			t.Fatal(err)
 		}
 	} else {
-		if err := writer.App.AddSecret(ctx, "default", "OWN", "private-own-canary"); err != nil {
+		if err := writer.App.AddSecret(ctx, app.Env("default"), "OWN", "private-own-canary"); err != nil {
 			t.Fatal(err)
 		}
 		world.Model["default"]["OWN"] = "private-own-canary"
@@ -481,7 +483,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	if err := world.Devices[0].App.RemoveMember(ctx, writer.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := world.Devices[0].App.AddSecret(ctx, "default", "AFTER_REMOVE_ACK", "private-after-remove-canary"); err != nil {
+	if err := world.Devices[0].App.AddSecret(ctx, app.Env("default"), "AFTER_REMOVE_ACK", "private-after-remove-canary"); err != nil {
 		t.Fatal(err)
 	}
 	world.Model["default"]["AFTER_REMOVE_ACK"] = "private-after-remove-canary"
@@ -489,7 +491,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	if requireCode(err, apperr.CodeNotMember) != nil || got != nil {
 		t.Fatalf("valid storage account bypassed removal: %v", err)
 	}
-	if err := requireCode(writer.App.AddSecret(ctx, "default", "MUST_NOT_WRITE", "removed-canary"), apperr.CodeNotMember); err != nil {
+	if err := requireCode(writer.App.AddSecret(ctx, app.Env("default"), "MUST_NOT_WRITE", "removed-canary"), apperr.CodeNotMember); err != nil {
 		t.Fatal(err)
 	}
 	init, err := writer.App.InitializeRepository(ctx, app.InitOptions{})
@@ -508,7 +510,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 			t.Fatalf("restarted device %d lost acknowledged team writes: %v", i, err)
 		}
 		key := fmt.Sprintf("AFTER_SESSION_%d", i)
-		if err := world.Devices[i].App.AddSecret(ctx, "default", key, "acknowledged"); err != nil {
+		if err := world.Devices[i].App.AddSecret(ctx, app.Env("default"), key, "acknowledged"); err != nil {
 			t.Fatal(err)
 		}
 		world.Model["default"][key] = "acknowledged"

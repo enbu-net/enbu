@@ -82,51 +82,29 @@ func (a *App) ListSecrets(ctx context.Context, env string) (result map[string]st
 	return variablesOf(read.secrets, resolved.Output)
 }
 
-func (a *App) AddSecret(ctx context.Context, env, key, value string) (err error) {
+// AddSecret adds the variable key to target's .env. A target a frontend
+// showed fails with CodeConflict, writing nothing, when it is no longer that
+// environment (see openTarget).
+func (a *App) AddSecret(ctx context.Context, target EnvironmentTarget, key, value string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.addSecret(ctx, env, nil, key, value)
-}
-
-// AddSecretAt is AddSecret for the environment a frontend showed: it fails with
-// CodeConflict, writing nothing, when target is no longer that environment.
-func (a *App) AddSecretAt(ctx context.Context, target EnvironmentTarget, key, value string) (err error) {
-	defer apperr.NormalizeInto(&err)
-	if err := checkTarget(target); err != nil {
-		return err
-	}
-	return a.addSecret(ctx, target.Environment, &target, key, value)
-}
-
-func (a *App) addSecret(ctx context.Context, env string, expected *EnvironmentTarget, key, value string) error {
 	if err := validateSecretName(key); err != nil {
 		return err
 	}
-	return a.changeVariables(ctx, env, expected, opAdd, func(vars map[string]string, doc *dotenv.Document) error {
+	return a.changeVariables(ctx, target, opAdd, func(vars map[string]string, doc *dotenv.Document) error {
 		if _, ok := vars[key]; ok {
 			return apperr.New(apperr.CodeSecretExists, fmt.Sprintf("secret %s already exists", key), apperr.Params{"key": key})
 		}
 		return doc.Set(key, value)
 	})
 }
-func (a *App) EditSecret(ctx context.Context, env, key, value string) (err error) {
-	defer apperr.NormalizeInto(&err)
-	return a.editSecret(ctx, env, nil, key, value)
-}
 
-// EditSecretAt is EditSecret for the environment a frontend showed (see AddSecretAt).
-func (a *App) EditSecretAt(ctx context.Context, target EnvironmentTarget, key, value string) (err error) {
+// EditSecret changes the value of the variable key in target's .env.
+func (a *App) EditSecret(ctx context.Context, target EnvironmentTarget, key, value string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	if err := checkTarget(target); err != nil {
-		return err
-	}
-	return a.editSecret(ctx, target.Environment, &target, key, value)
-}
-
-func (a *App) editSecret(ctx context.Context, env string, expected *EnvironmentTarget, key, value string) error {
 	if err := validateSecretName(key); err != nil {
 		return err
 	}
-	return a.changeVariables(ctx, env, expected, opEdit, func(vars map[string]string, doc *dotenv.Document) error {
+	return a.changeVariables(ctx, target, opEdit, func(vars map[string]string, doc *dotenv.Document) error {
 		old, ok := vars[key]
 		if !ok {
 			return apperr.New(apperr.CodeSecretMissing, fmt.Sprintf("secret %s does not exist", key), apperr.Params{"key": key})
@@ -144,22 +122,11 @@ func validateSecretName(key string) error {
 	}
 	return nil
 }
-func (a *App) DeleteSecret(ctx context.Context, env, key string) (err error) {
-	defer apperr.NormalizeInto(&err)
-	return a.deleteSecret(ctx, env, nil, key)
-}
 
-// DeleteSecretAt is DeleteSecret for the environment a frontend showed (see AddSecretAt).
-func (a *App) DeleteSecretAt(ctx context.Context, target EnvironmentTarget, key string) (err error) {
+// DeleteSecret removes the variable key from target's .env.
+func (a *App) DeleteSecret(ctx context.Context, target EnvironmentTarget, key string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	if err := checkTarget(target); err != nil {
-		return err
-	}
-	return a.deleteSecret(ctx, target.Environment, &target, key)
-}
-
-func (a *App) deleteSecret(ctx context.Context, env string, expected *EnvironmentTarget, key string) error {
-	return a.changeVariables(ctx, env, expected, opDelete, func(vars map[string]string, doc *dotenv.Document) error {
+	return a.changeVariables(ctx, target, opDelete, func(vars map[string]string, doc *dotenv.Document) error {
 		if _, ok := vars[key]; !ok {
 			return errNoChange
 		}
@@ -169,5 +136,5 @@ func (a *App) deleteSecret(ctx context.Context, env string, expected *Environmen
 }
 func (a *App) SyncSecrets(ctx context.Context, env string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.changeSecret(ctx, env, opSync, func(map[string]string) error { return nil })
+	return a.changeSecret(ctx, Env(env), opSync, nil, nil, func(map[string]string) error { return nil })
 }

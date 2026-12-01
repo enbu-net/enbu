@@ -124,11 +124,7 @@ func (h *historyView) load(ctx context.Context, resource string) error {
 	if err != nil {
 		return err
 	}
-	accepted, err := s.cps.Accepted(resource)
-	if err != nil {
-		return err
-	}
-	h.states = historyStates(sv, s.trustedHeads(sv, accepted))
+	h.states = historyStates(sv, s.trustedHeads(sv))
 	index := s.app.openHistoryIndex(s, resource)
 	known := index.load()
 	// unreadable notes revisions found unreadable in this call before their

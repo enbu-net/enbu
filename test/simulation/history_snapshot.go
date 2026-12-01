@@ -89,7 +89,7 @@ func (w *World) HistorySnapshot(ctx context.Context, operation, change string, c
 		if peerErr = advance("peer-update"); peerErr != nil {
 			return refs, nil
 		}
-		_, peerErr = admin.ImportSecrets(ctx, "default", after, true)
+		_, peerErr = admin.ImportSecrets(ctx, app.Env("default"), after, true)
 		if peerErr != nil {
 			return refs, nil
 		}
