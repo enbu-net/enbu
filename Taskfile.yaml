@@ -58,7 +58,10 @@ tasks:
     deps:
       - gui/build/frontend
     cmds:
-      - go test -v -shuffle=on -race -timeout=55m -tags=fixture $(go list -tags=fixture ./... | grep -v '/test/simulation$')
+      # A failing go list must fail the task, not leave go test with no packages.
+      - |
+        packages=$(go list -tags=fixture ./...) || exit 1
+        go test -v -shuffle=on -race -timeout=55m -tags=fixture $(echo "$packages" | grep -v '/test/simulation$')
 
   # CI splits the simulation's tests over runners: SHARD=i SHARDS=n runs every
   # n-th test (scripts/test_shard.py).
@@ -68,7 +71,10 @@ tasks:
       SHARD: '{{.SHARD | default "0"}}'
       SHARDS: '{{.SHARDS | default "1"}}'
     cmds:
-      - go test -v -shuffle=on -race -timeout=55m -tags=fixture -run "$(python3 scripts/test_shard.py test/simulation {{.SHARD}} {{.SHARDS}})" ./test/simulation
+      # An invalid shard must fail, not run every test with an empty -run.
+      - |
+        pattern=$(python3 scripts/test_shard.py test/simulation {{.SHARD}} {{.SHARDS}}) || exit 1
+        go test -v -shuffle=on -race -timeout=55m -tags=fixture -run "$pattern" ./test/simulation
 
   cli/test/scenario:
     desc: Run scenario tests

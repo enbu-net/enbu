@@ -140,9 +140,11 @@ try {
             (await opener.getAttribute("aria-label")) ?? (await opener.innerText())
           ).trim();
           if (opened.has(label)) continue;
-          opened.add(label);
           await opener.click();
+          // Audit the open popover or dialog, not the page before it renders.
+          await page.locator("dialog[open], :popover-open").first().waitFor();
           await page.waitForTimeout(300);
+          opened.add(label);
           violations.push(...(await audit(page, `${run}: ${name} > ${label}`)));
           audits++;
           await page.keyboard.press("Escape");

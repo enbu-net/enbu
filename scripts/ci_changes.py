@@ -61,9 +61,10 @@ def select(paths: list[str]) -> dict[str, bool]:
 def changed() -> list[str]:
     # actions/checkout of a pull request checks out its merge commit, whose
     # first parent is the base branch tip: the diff is what the merge brings.
+    # A rename lists both paths, so moving a file out of an area selects it.
     try:
         data = subprocess.check_output(
-            ["git", "diff", "--name-only", "-z", "HEAD^1", "HEAD"], cwd=ROOT
+            ["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"], cwd=ROOT
         )
     except subprocess.CalledProcessError:
         # An unreadable diff must run everything, never silently skip it.
