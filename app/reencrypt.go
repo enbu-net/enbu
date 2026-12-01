@@ -122,6 +122,10 @@ func (s *session) ensureKeys(ctx context.Context, resource string) (bool, error)
 
 type memberRemoval struct {
 	device signing.DeviceID
+	// before is the Control head the removal was published on. Only a head
+	// that Control still trusted can have raced the removal: one an earlier
+	// change already set aside stays set aside without review.
+	before digest.Digest
 }
 
 type removalWriteRace struct {
@@ -144,6 +148,7 @@ func (s *session) checkRemovalRace(target environmentResource, view *wsp.StateVi
 	var races []error
 	for _, head := range view.Heads {
 		if head.Author == removal.device && !s.vouched(head) &&
+			s.mayWriteBetween(head.Control, removal.before, head.Author, head.Resource) &&
 			view.Compacted.AboveFloors(view.Graph, head.Digest) {
 			races = append(races, &removalWriteRace{resource: target.resource, revision: head.Digest})
 		}

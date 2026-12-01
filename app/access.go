@@ -98,11 +98,17 @@ func (s *session) authorMayWrite(st *wsp.VerifiedState) bool {
 // mayWriteSince reports whether every Control from control to the current one
 // lets device write resource.
 func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, resource string) bool {
-	key := writerKey{control, s.head.Digest, device, resource}
+	return s.mayWriteBetween(control, s.head.Digest, device, resource)
+}
+
+// mayWriteBetween reports whether every Control from control to head lets
+// device write resource.
+func (s *session) mayWriteBetween(control, head digest.Digest, device signing.DeviceID, resource string) bool {
+	key := writerKey{control, head, device, resource}
 	if may, ok := s.writers[key]; ok {
 		return may
 	}
-	controls := s.view.Since(control, s.head.Digest)
+	controls := s.view.Since(control, head)
 	may := len(controls) > 0
 	for _, c := range controls {
 		d, err := s.decisionAt(c, resource)

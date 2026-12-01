@@ -324,3 +324,39 @@ func TestAVouchSurvivesAForkedControl(t *testing.T) {
 		}
 	}
 }
+
+// A write that raced one removal stays set aside when its author, readmitted
+// later, is removed again: the second removal has nothing new to review.
+func TestASecondRemovalIgnoresAWriteTheFirstSetAside(t *testing.T) {
+	alice, bob := sharedWorkspace(t)
+	if err := alice.EditSecret(bg, "default", "KEY", "before"); err != nil {
+		t.Fatal(err)
+	}
+	if got := listOK(t, bob); got["KEY"] != "before" {
+		t.Fatalf("bob reads %v", got)
+	}
+	bobID := mustMember(t, alice, bob).DeviceID
+	raceOnControl(alice, func() {
+		if err := bob.EditSecret(bg, "default", "KEY", "raced the removal"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := alice.RemoveMember(bg, bobID); !apperr.Is(err, apperr.CodeRemovalWriteRace) {
+		t.Fatalf("first removal: %v", err)
+	}
+	if err := alice.RemoveMember(bg, bobID); err != nil {
+		t.Fatalf("finishing the first removal: %v", err)
+	}
+	if _, err := bob.InitializeRepository(bg, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.ApproveMember(bg, bobID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.RemoveMember(bg, bobID); err != nil {
+		t.Fatalf("second removal: %v", err)
+	}
+	if got := listOK(t, alice); got["KEY"] != "before" {
+		t.Fatalf("alice reads %v", got)
+	}
+}

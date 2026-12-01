@@ -233,6 +233,9 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 			}
 			return s.listTakeovers(ctx, c)
 		})
+		if removal != nil {
+			removal.before = s.head.Digest
+		}
 	}
 	s.Close()
 	if errors.Is(err, errAlreadyChanged) && !kept {
