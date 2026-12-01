@@ -30,8 +30,8 @@ SHARED = re.compile(
 
 # Jobs a pull request runs only when it changes what they check; the nightly
 # run on main runs them all.
-#   desktop: the desktop app on macOS and Windows (Linux builds it every time,
-#            and Core compiles desktop/ on every OS)
+#   desktop: the desktop app on macOS (Linux builds it, and cross-builds the
+#            Windows one, every time; Core compiles desktop/ on every OS)
 #   identity: OS keyrings, TPM and the storage race tests on macOS and Windows,
 #            selected by the packages that behave differently per OS (Linux
 #            runs Identity E2E every time, and Core runs app/ and desktop/ on

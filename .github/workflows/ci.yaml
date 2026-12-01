@@ -447,9 +447,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS and Windows only when the pull request touches the desktop app
-        # or its frontend (scripts/ci_changes.py); the nightly run builds all three.
-        runner: ${{ fromJSON(needs.frontend.outputs.desktop == 'true' && '["ubuntu-26.04","windows-2025","macos-15"]' || '["ubuntu-26.04"]') }}
+        # The Windows app uses no cgo, so the Linux job cross-builds it as the
+        # release does. macOS links WebKit with cgo and needs its own runner,
+        # only when the pull request touches the desktop app or its frontend
+        # (scripts/ci_changes.py); the nightly run builds it every time.
+        runner: ${{ fromJSON(needs.frontend.outputs.desktop == 'true' && '["ubuntu-26.04","macos-15"]' || '["ubuntu-26.04"]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -496,6 +498,16 @@ jobs:
       - name: Package desktop app as .deb and .rpm
         if: runner.os == 'Linux'
         run: task gui/package/linux
+
+      - name: Cross-build the Windows desktop app
+        if: runner.os == 'Linux'
+        working-directory: desktop/wails
+        env:
+          CGO_ENABLED: '0'
+          GOOS: windows
+        run: |
+          GOARCH=amd64 go build -tags production -o "$RUNNER_TEMP/enbu-desktop-amd64.exe" .
+          GOARCH=arm64 go build -tags production -o "$RUNNER_TEMP/enbu-desktop-arm64.exe" .
 
   # ./test builds neither the desktop app nor the frontend, so the job starts
   # without waiting for them.
