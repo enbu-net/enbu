@@ -33,16 +33,25 @@ func TestGoCacheSeparatesWorkloadsAndIncludesNestedModules(t *testing.T) {
 	t.Parallel()
 	root := readYAML(t, "../../.github/actions/setup-go/action.yaml")
 	steps := field(field(root, "runs"), "steps")
-	script := field(steps.Content[1], "run").Value
+	locate := -1
+	for i, step := range steps.Content {
+		if id := field(step, "id"); id != nil && id.Value == "go" {
+			locate = i
+		}
+	}
+	if locate < 0 {
+		t.Fatal("no step locates the Go caches")
+	}
+	script := field(steps.Content[locate], "run").Value
 	for _, scope := range []string{"$RUNNER_OS", "$RUNNER_ARCH", "$CACHE_SCOPE"} {
 		if !strings.Contains(script, scope) {
 			t.Fatalf("Go cache prefix omits %s", scope)
 		}
 	}
-	if field(field(steps.Content[1], "env"), "CACHE_SCOPE").Value != "${{ inputs.cache-scope }}" {
+	if field(field(steps.Content[locate], "env"), "CACHE_SCOPE").Value != "${{ inputs.cache-scope }}" {
 		t.Fatal("independent build populations would share one cache")
 	}
-	for _, step := range steps.Content[2:] {
+	for _, step := range steps.Content[locate+1:] {
 		key := field(field(step, "with"), "key").Value
 		for _, required := range []string{"steps.go.outputs.prefix", "go.sum", "tools/wails3/go.sum", "github.run_id"} {
 			if !strings.Contains(key, required) {
@@ -64,11 +73,18 @@ func TestOnlyMainSavesTheGoCaches(t *testing.T) {
 		"actions/cache@":         "inputs.cache == 'true' && github.ref == 'refs/heads/main'",
 		"actions/cache/restore@": "inputs.cache == 'true' && github.ref != 'refs/heads/main'",
 	}
-	for _, step := range steps.Content[2:] {
-		uses := field(step, "uses").Value
+	for _, step := range steps.Content[1:] {
+		node := field(step, "uses")
+		if node == nil {
+			continue
+		}
+		uses := node.Value
 		action := uses[:strings.Index(uses, "@")+1]
 		if field(step, "if").Value != want[action] {
 			t.Fatalf("%s runs where it must not: %s", uses, field(step, "if").Value)
+		}
+		if action == "actions/cache@" && field(field(step, "with"), "restore-keys") != nil {
+			t.Fatal("main restores an older entry, so its caches keep every version of the last days")
 		}
 		delete(want, action)
 	}
@@ -182,7 +198,7 @@ func TestFullDSTRunnerGroupsCoverEveryLogicalLaneOnce(t *testing.T) {
 	if len(arrays) != 2 {
 		t.Fatalf("expected full and incremental groups: %s", expression)
 	}
-	for index, size := range []int{32, 4} {
+	for index, size := range []int{32, 8} {
 		var groups []struct {
 			ID    int   `json:"id"`
 			Lanes []int `json:"lanes"`
@@ -241,22 +257,34 @@ func TestFullDSTRunnerGroupsCoverEveryLogicalLaneOnce(t *testing.T) {
 
 func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *testing.T) {
 	t.Parallel()
-	root := readYAML(t, "../../.github/workflows/ci.yaml")
-	jobs := field(root, "jobs")
-	producer := field(jobs, "frontend")
+	bundle := readYAML(t, "../../.github/actions/frontend-dist/action.yaml")
 	sharedRoutes := false
-	for _, step := range field(producer, "steps").Content {
-		if uses := field(step, "uses"); uses != nil && strings.HasPrefix(uses.Value, "actions/upload-artifact@") {
+	for _, step := range field(field(bundle, "runs"), "steps").Content {
+		if uses := field(step, "uses"); uses != nil && strings.HasPrefix(uses.Value, "actions/cache/restore@") {
 			sharedRoutes = strings.Contains(field(field(step, "with"), "path").Value, "web/src/routeTree.gen.ts")
 		}
 	}
 	if !sharedRoutes {
 		t.Fatal("prebuilt GUI readers lack the generated router types")
 	}
-	for _, name := range []string{"lint", "test", "desktop", "scenario"} {
+	root := readYAML(t, "../../.github/workflows/ci.yaml")
+	jobs := field(root, "jobs")
+	if field(jobs, "frontend") != nil {
+		t.Fatal("a separate frontend job makes its readers queue twice")
+	}
+	for _, name := range []string{"lint", "lint-web", "test", "desktop", "native"} {
 		job := field(jobs, name)
-		if needs := field(job, "needs"); needs == nil || len(needs.Content) != 1 || needs.Content[0].Value != "frontend" {
-			t.Fatalf("%s may read frontend output before its producer finishes", name)
+		restored := false
+		for _, step := range field(job, "steps").Content {
+			if uses := field(step, "uses"); uses != nil && uses.Value == "$/.github/actions/frontend-dist" {
+				restored = true
+			}
+			if run := field(step, "run"); run != nil && strings.Contains(run.Value, "task ") && !restored {
+				t.Fatalf("%s runs a task before the frontend bundles exist", name)
+			}
+		}
+		if !restored {
+			t.Fatalf("%s reads frontend bundles it never restores", name)
 		}
 		if field(field(job, "env"), "ENBU_FRONTEND_PREBUILT").Value != "1" {
 			t.Fatalf("%s rebuilds shared output", name)
@@ -364,7 +392,7 @@ func TestWindowsCompositeSetupIsSerialAndUnixSetupRunsOnce(t *testing.T) {
 	t.Parallel()
 	root := readYAML(t, "../../.github/workflows/ci.yaml")
 	jobs := field(root, "jobs")
-	for _, jobName := range []string{"core-native", "identity-e2e", "desktop"} {
+	for _, jobName := range []string{"native"} {
 		job := field(jobs, jobName)
 		for _, osName := range []string{"Windows", "Linux", "macOS"} {
 			counts := map[string]int{}
@@ -382,6 +410,8 @@ func TestWindowsCompositeSetupIsSerialAndUnixSetupRunsOnce(t *testing.T) {
 					return osName == "Linux"
 				case "runner.os != 'Linux'":
 					return osName != "Linux"
+				case "env.DESKTOP == 'true'":
+					return true
 				default:
 					t.Fatalf("unsupported setup guard %s", condition.Value)
 					return false
@@ -485,7 +515,7 @@ func TestScenarioTargetsCoverEveryScenarioTaggedPackage(t *testing.T) {
 // and a newer push must replace the run of the push before it.
 func TestPullRequestChecksDoNotRunAgainOnMainAndCancelSupersededRuns(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"ci.yaml", "preview.yaml", "actionlint.yaml"} {
+	for _, name := range []string{"ci.yaml", "preview.yaml", "actionlint.yaml", "simulation.yaml"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -553,14 +583,11 @@ func TestClosingAPullRequestCancelsItsRunsWithoutARunner(t *testing.T) {
 	const notClosed = "github.event.action != 'closed'"
 	const prOnly = "${{ github.event_name == 'pull_request' }}"
 	// The group is what does the cancelling: the closed run must land in the
-	// same group as the runs of its pull request (DST: its branch's push runs).
+	// same group as the runs of its pull request.
 	concurrency := map[string][2]string{
-		"ci.yaml":      {"ci-${{ github.event.pull_request.number || github.ref }}", prOnly},
-		"preview.yaml": {"preview-${{ github.event.pull_request.number || github.ref }}", "true"},
-		"simulation.yaml": {
-			"simulation-${{ github.event_name == 'pull_request' && format('push-refs/heads/{0}', github.head_ref) || format('{0}-{1}', github.event_name, github.ref) }}",
-			"${{ github.event_name == 'push' || github.event_name == 'pull_request' }}",
-		},
+		"ci.yaml":         {"ci-${{ github.event.pull_request.number || github.ref }}", prOnly},
+		"preview.yaml":    {"preview-${{ github.event.pull_request.number || github.ref }}", "true"},
+		"simulation.yaml": {"simulation-${{ github.event.pull_request.number || github.ref }}", prOnly},
 	}
 	for name, want := range concurrency {
 		t.Run(name, func(t *testing.T) {

@@ -110,6 +110,9 @@ func TestAssetName(t *testing.T) {
 	if _, ok := AssetName("v0.9.0", "freebsd", "amd64"); ok {
 		t.Error("freebsd has no desktop release")
 	}
+	if _, ok := AssetName("v0.9.0", "darwin", "amd64"); ok {
+		t.Error("Intel Macs have no desktop release")
+	}
 	if _, ok := AssetName("v0.9.0", "linux", "386"); ok {
 		t.Error("386 has no desktop release")
 	}

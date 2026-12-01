@@ -122,6 +122,38 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 	}
 }
 
+func TestCIStatusFailsStackedPullRequests(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("the workflow shell is unavailable")
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("the workflow JSON tool is unavailable")
+	}
+	job := statusJob(t, "ci.yaml", "status-check")
+	script := field(field(job, "steps").Content[0], "run").Value
+	results := `RESULTS={"changes":{"result":"skipped"},"other":{"result":"skipped"}}`
+	for _, tc := range []struct {
+		name, event, base string
+	}{
+		{"stacked", "pull_request", "claude/feature"},
+		{"main", "pull_request", "main"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-o", "pipefail", "-c", script)
+			cmd.Env = append(os.Environ(), results, "GITHUB_EVENT_NAME="+tc.event, "BASE="+tc.base)
+			out, err := cmd.CombinedOutput()
+			// A skipped selection never passes, stacked or not; a stacked one says why.
+			if err == nil {
+				t.Fatalf("status passed without CI: %s", out)
+			}
+			if stacked := strings.Contains(string(out), "title=Stacked pull request"); stacked != (tc.name == "stacked") {
+				t.Fatalf("stacked message %v for %s: %s", stacked, tc.name, out)
+			}
+		})
+	}
+}
+
 func TestSimulationTimeoutLeavesRoomForMutationAndArtifacts(t *testing.T) {
 	t.Parallel()
 	job := statusJob(t, "simulation.yaml", "simulation")
