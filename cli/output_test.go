@@ -36,6 +36,8 @@ func TestJSONMetadataCommands(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			envelope := executeJSON(t, NewWithApp("test-version", &app.App{DataDir: t.TempDir()}), tt.args...)
 			data := objectField(t, envelope, "data")
 			if got := stringField(t, data, tt.key); got != tt.want {
@@ -75,6 +77,8 @@ func TestJSONExecutionErrorsUseOneStdoutObject(t *testing.T) {
 
 	for _, args := range tests {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+
 			envelope, err := executeJSONResult(t, NewWithApp("test", &app.App{DataDir: t.TempDir()}), args...)
 			if err == nil {
 				t.Fatal("execution unexpectedly succeeded")
@@ -150,6 +154,8 @@ func TestJSONUserInputErrorsAreInvalidArguments(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			t.Parallel()
+
 			envelope, err := executeJSONResult(t, NewWithApp("test", &app.App{DataDir: t.TempDir()}), tt.args...)
 			if !apperr.Is(err, tt.code) {
 				t.Fatalf("error = %v, want %s", err, tt.code)
@@ -188,6 +194,8 @@ func TestCommandLineMistakes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			t.Parallel()
+
 			cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 			var stdout, stderr bytes.Buffer
 			cmd.SetOut(&stdout)
@@ -235,6 +243,8 @@ func TestCompletionNoDescriptions(t *testing.T) {
 
 	for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {
 		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+
 			withDescriptions := generate(t, shell, false)
 			withoutDescriptions := generate(t, shell, true)
 			if withDescriptions == withoutDescriptions {

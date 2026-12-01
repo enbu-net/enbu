@@ -45,6 +45,8 @@ func TestParseChoicesRejectsWhatItCannotMean(t *testing.T) {
 		"delete not on list": {deletes: []string{"C"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			_, err := parseChoices(conflictsFixture(), tc.values, tc.picks, tc.deletes)
 			if !apperr.Is(err, apperr.CodeInvalidArgument) {
 				t.Fatalf("error = %v", err)

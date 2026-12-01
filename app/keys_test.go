@@ -188,6 +188,8 @@ func TestWriterReplacesABundleItCannotTrust(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []string{"not wrapped for the writer", "signed by a removed member"} {
 		t.Run(tc, func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			bob := approved(t, alice)
 			s, err := alice.openSession(bg)

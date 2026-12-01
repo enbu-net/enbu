@@ -194,6 +194,8 @@ func TestDoctorChecksGitHubTokenAndRedactsProviderErrors(t *testing.T) {
 	t.Parallel()
 	for _, valid := range []bool{true, false} {
 		t.Run(map[bool]string{true: "valid", false: "invalid"}[valid], func(t *testing.T) {
+			t.Parallel()
+
 			a := newAlice(t)
 			a.StorageURL = "oci://ghcr.io/owner/repo"
 			calls := 0
@@ -325,6 +327,8 @@ func TestDoctorUsesCallerBudgetAndReportsHistoryDeadline(t *testing.T) {
 	t.Parallel()
 	for _, limited := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unlimited", true: "caller-deadline"}[limited], func(t *testing.T) {
+			t.Parallel()
+
 			a := newAlice(t)
 			fake := clockwork.NewFakeClock()
 			ctx := bg

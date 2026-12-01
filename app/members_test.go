@@ -51,8 +51,14 @@ func TestRemoveMemberStopsWhenLatestValueCannotBeAccepted(t *testing.T) {
 
 func TestRemoveMemberDoesNotRepublishAncestorAfterConcurrentWrite(t *testing.T) {
 	t.Parallel()
-	t.Run("visible at first sync read", func(t *testing.T) { checkConcurrentRemovalWrite(t, false) })
-	t.Run("visible at final sync read", func(t *testing.T) { checkConcurrentRemovalWrite(t, true) })
+	t.Run("visible at first sync read", func(t *testing.T) {
+		t.Parallel()
+		checkConcurrentRemovalWrite(t, false)
+	})
+	t.Run("visible at final sync read", func(t *testing.T) {
+		t.Parallel()
+		checkConcurrentRemovalWrite(t, true)
+	})
 }
 
 func checkConcurrentRemovalWrite(t *testing.T, late bool) {
@@ -544,6 +550,8 @@ func TestMembershipChangeReportsIncompleteReencryption(t *testing.T) {
 	t.Parallel()
 	for _, op := range []string{"approve", "remove"} {
 		t.Run(op, func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			var target string
 			var bob *App

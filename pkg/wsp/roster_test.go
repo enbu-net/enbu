@@ -101,6 +101,8 @@ func TestRequiredActions(t *testing.T) {
 		"policy": {func(c *Control) { c.Policy = []byte("package enbu\n") }, []policy.Request{{Action: policy.PolicyChange}}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			next := base
 			next.Principals = slices.Clone(base.Principals)
 			next.Bindings = slices.Clone(base.Bindings)

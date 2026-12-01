@@ -30,6 +30,8 @@ func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
 	for _, backend := range []string{"oci", "s3"} {
 		for _, mode := range []string{"boundary", "overflow", "duplicate-overflow", "state-overflow"} {
 			t.Run(backend+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+
 				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 				defer cancel()
 				kind, scope := KindRequest, ""

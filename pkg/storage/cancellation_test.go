@@ -27,6 +27,8 @@ func TestRemoteCancellationWhileWaiting(t *testing.T) {
 				continue // OCI physical deletion uses a separate provider API.
 			}
 			t.Run(backend+"/"+op, func(t *testing.T) {
+				t.Parallel()
+
 				watchdog, stop := context.WithTimeout(t.Context(), 10*time.Second)
 				defer stop()
 				entered, disconnected, release := make(chan struct{}), make(chan struct{}), make(chan struct{})

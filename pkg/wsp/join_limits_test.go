@@ -88,6 +88,8 @@ func TestJoinRequestBudgetsPermitTheirExactBoundaries(t *testing.T) {
 		count, size int
 	}{{"reference-count", 10000, 0}, {"aggregate-bytes", 33, 1 << 20}} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			refs := make([]digest.Digest, tc.count)
 			for i := range refs {
 				refs[i] = digest.FromString(fmt.Sprintf("boundary-%d", i))

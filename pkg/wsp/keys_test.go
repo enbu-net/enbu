@@ -101,6 +101,8 @@ func TestKeysVerificationRejectsWhatCarriesNoAuthority(t *testing.T) {
 		}(), by: f.bob, signErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			blob, err := SignKeys(tc.keys, tc.by.signer)
 			if tc.signErr {
 				if !errors.Is(err, ErrInvalid) {

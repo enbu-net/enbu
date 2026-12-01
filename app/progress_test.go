@@ -22,10 +22,14 @@ func (*recordingEvents) OnConflictRetry(int, int) {}
 func TestEmitStepProgress(t *testing.T) {
 	t.Parallel()
 	t.Run("nil handler", func(t *testing.T) {
+		t.Parallel()
+
 		(&App{DataDir: t.TempDir()}).emitStepProgress("pull", "decrypt", "done")
 	})
 
 	t.Run("forwards exact step", func(t *testing.T) {
+		t.Parallel()
+
 		events := &recordingEvents{}
 		a := &App{DataDir: t.TempDir(), Events: events}
 		a.emitStepProgress("sync", "push", "done")
@@ -50,6 +54,8 @@ func TestProgressStepJSONContract(t *testing.T) {
 func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
 	t.Parallel()
 	t.Run("direct pull", func(t *testing.T) {
+		t.Parallel()
+
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 		events := &recordingEvents{}
 		a.Events = events
@@ -60,6 +66,8 @@ func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
 	})
 
 	t.Run("delete absent secret", func(t *testing.T) {
+		t.Parallel()
+
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 		events := &recordingEvents{}
 		a.Events = events
@@ -70,6 +78,8 @@ func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
 	})
 
 	t.Run("sync without secrets", func(t *testing.T) {
+		t.Parallel()
+
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
 		events := &recordingEvents{}
 		a.Events = events

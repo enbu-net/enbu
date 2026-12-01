@@ -35,6 +35,8 @@ func TestCanonicalDecoderResourceBoundaries(t *testing.T) {
 		{"map-over", mapOf(65), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			data, err := encMode.Marshal(tc.value)
 			if err != nil {
 				t.Fatal(err)

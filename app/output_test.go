@@ -12,6 +12,8 @@ func TestOutputPublicationFailurePreservesExistingEntry(t *testing.T) {
 	t.Parallel()
 	for _, failure := range []string{"canceled", "rename"} {
 		t.Run(failure, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			path := filepath.Join(dir, "output")
 			ctx, cancel := context.WithCancel(t.Context())
