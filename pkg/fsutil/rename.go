@@ -33,7 +33,9 @@ func Rename(oldpath, newpath string) error {
 	if err := renameRetrying(oldpath, newpath); err != nil {
 		return err
 	}
-	_ = syncRenamed(oldpath, newpath)
+	if !skipSync.Load() {
+		_ = syncRenamed(oldpath, newpath)
+	}
 	return nil
 }
 

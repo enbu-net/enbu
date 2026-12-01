@@ -70,8 +70,12 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool) (ociStor
 	}
 	// Each store keeps its own connections, so closing another client's idle
 	// connections (httptest.Server.Close does it to the default transport)
-	// never breaks a request in flight here.
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// never breaks a request in flight here. A default transport that is not
+	// an *http.Transport (the simulation routes requests) is used as it is.
+	var transport http.RoundTripper = http.DefaultTransport
+	if t, ok := transport.(*http.Transport); ok {
+		transport = t.Clone()
+	}
 	r.Client = &auth.Client{Client: &http.Client{Transport: retry.NewTransport(transport)}, Credential: credential, Cache: auth.NewCache()}
 	r.PlainHTTP = plainHTTP
 	return ociStore{repo: r}, nil

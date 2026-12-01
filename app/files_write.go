@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -250,7 +251,7 @@ func writeFile(root *os.Root, name string, data []byte, prev string, replace boo
 	}
 	_, werr := f.Write(data)
 	if werr == nil {
-		werr = f.Sync()
+		werr = fsutil.Sync(f)
 	}
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
