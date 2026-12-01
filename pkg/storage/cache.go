@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/opencontainers/go-digest"
@@ -89,54 +90,72 @@ func (c *headCache) FetchHead(ctx context.Context, kind Kind, scope string, rev 
 // memoryHeads mirrors in memory the heads this process read from or wrote to
 // each cache directory, so an operation that walks every Control and key
 // bundle does not read a file for each one again. It is keyed by directory
-// as well, so it answers exactly what that directory would.
+// and answers only while the file it mirrors is still there unchanged (same
+// size and modification time), so it answers exactly what that directory
+// would: a removed or damaged file is never answered from memory, and whether
+// an entry was evicted never changes what a read returns or fetches.
 var memoryHeads = struct {
 	sync.Mutex
-	heads map[memoryKey][]byte
+	heads map[memoryKey]memoryHead
 	bytes int
-}{heads: map[memoryKey][]byte{}}
+}{heads: map[memoryKey]memoryHead{}}
 
 type memoryKey struct {
 	dir string
 	rev digest.Digest
 }
 
+type memoryHead struct {
+	head []byte
+	size int64
+	mod  time.Time
+}
+
 // maxMemoryHeadBytes bounds memoryHeads; when full it starts over, for every
-// directory at once. The mirror outlives the files: a long-lived process (the
-// desktop app, enbu rpc) keeps answering from memory after its cache
-// directory is removed. That is harmless, since heads are named by their
-// digest and verified by their readers, and the listing still decides what
-// may be answered.
+// directory at once.
 const maxMemoryHeadBytes = 64 << 20
 
+// remember mirrors head, which the file at its path holds now.
 func (c *headCache) remember(rev digest.Digest, head []byte) {
+	info, err := os.Stat(c.path(rev))
+	if err != nil || info.Size() != int64(len(head)) {
+		return
+	}
 	memoryHeads.Lock()
 	defer memoryHeads.Unlock()
 	key := memoryKey{c.dir, rev}
-	if _, ok := memoryHeads.heads[key]; ok {
-		return
+	if old, ok := memoryHeads.heads[key]; ok {
+		memoryHeads.bytes -= len(old.head)
 	}
 	if memoryHeads.bytes+len(head) > maxMemoryHeadBytes {
 		clear(memoryHeads.heads)
 		memoryHeads.bytes = 0
 	}
-	memoryHeads.heads[key] = slices.Clone(head)
+	memoryHeads.heads[key] = memoryHead{head: slices.Clone(head), size: info.Size(), mod: info.ModTime()}
 	memoryHeads.bytes += len(head)
 }
 
 func (c *headCache) recall(rev digest.Digest) ([]byte, bool) {
 	memoryHeads.Lock()
-	defer memoryHeads.Unlock()
-	head, ok := memoryHeads.heads[memoryKey{c.dir, rev}]
-	return slices.Clone(head), ok
+	m, ok := memoryHeads.heads[memoryKey{c.dir, rev}]
+	memoryHeads.Unlock()
+	if !ok {
+		return nil, false
+	}
+	info, err := os.Stat(c.path(rev))
+	if err != nil || info.Size() != m.size || !info.ModTime().Equal(m.mod) {
+		c.forget(rev)
+		return nil, false
+	}
+	return slices.Clone(m.head), true
 }
 
 func (c *headCache) forget(rev digest.Digest) {
 	memoryHeads.Lock()
 	defer memoryHeads.Unlock()
 	key := memoryKey{c.dir, rev}
-	if head, ok := memoryHeads.heads[key]; ok {
-		memoryHeads.bytes -= len(head)
+	if m, ok := memoryHeads.heads[key]; ok {
+		memoryHeads.bytes -= len(m.head)
 		delete(memoryHeads.heads, key)
 	}
 }
@@ -172,19 +191,22 @@ func (c *headCache) readFile(rev digest.Digest) ([]byte, bool) {
 }
 
 // write stores a head. It is best effort: a cache that cannot be written only
-// means the next run fetches the head again.
+// means the next run fetches the head again. A file already there is left to
+// read, which checks it.
 func (c *headCache) write(rev digest.Digest, head []byte) {
 	if digest.FromBytes(head) != rev {
 		return
 	}
-	c.remember(rev, head)
 	if _, err := os.Stat(c.path(rev)); err == nil {
 		return
 	}
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return
 	}
-	_ = fsutil.WriteFileAtomicWith(c.path(rev), head, 0o600, fsutil.AtomicOptions{NoSync: true})
+	if err := fsutil.WriteFileAtomicWith(c.path(rev), head, 0o600, fsutil.AtomicOptions{NoSync: true}); err != nil {
+		return
+	}
+	c.remember(rev, head)
 }
 
 // Publish keeps the head of what this device published, which it reads next.
