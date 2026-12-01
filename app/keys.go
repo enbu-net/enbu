@@ -40,8 +40,12 @@ func (s *session) ring() *keyRing {
 // reader of the bundle or of any bundle above it. It is the error decrypting
 // for someone else gave before resources had keys, so callers that treat an
 // unreadable revision as "not shared with this device yet" keep doing so.
+// An operation that needs the content fails with CodeKeyNotShared: the policy
+// may already let this device read, while no reader has wrapped the key for
+// it yet.
 func errNoKey(rev digest.Digest) error {
-	return fmt.Errorf("no key of this device opens key bundle %s: %w", rev, &agecrypto.NoIdentityMatchError{})
+	return apperr.Wrap(apperr.CodeKeyNotShared, "the key of this environment is not shared with this device yet",
+		fmt.Errorf("no key of this device opens key bundle %s: %w", rev, &agecrypto.NoIdentityMatchError{}), nil)
 }
 
 func (s *session) bundle(ctx context.Context, resource string, rev digest.Digest) (*wsp.VerifiedKeys, error) {

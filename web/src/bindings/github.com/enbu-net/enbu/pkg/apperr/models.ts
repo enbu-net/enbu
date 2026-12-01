@@ -92,6 +92,11 @@ export enum Code {
     CodeReencryptIncomplete = "reencrypt_incomplete",
 
     /**
+     * this device may read an environment, but no reader has wrapped its key for it yet
+     */
+    CodeKeyNotShared = "key_not_shared",
+
+    /**
      * enbu.toml names a genesis other than the one this device pinned
      */
     CodeTrustRootChanged = "trust_root_changed",

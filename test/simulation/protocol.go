@@ -146,6 +146,10 @@ type protocolInput struct {
 	// right to write that environment away: readers set aside a revision
 	// whose author may no longer write it, so the write may be lost.
 	Revoked bool
+	// Granted is set for an operation that overlaps a change letting its
+	// device read that environment: until the change has wrapped the key
+	// for it, the device may read but not open the environment.
+	Granted bool
 	Barrier bool
 }
 
@@ -166,6 +170,11 @@ type protocolState struct {
 	// to write away. Until that change, readers may see such a write; the
 	// change may then set it aside, unless a writer built on it since.
 	Shadows []shadow
+	// Unshared are the environments, by device, whose key a change that
+	// let the device read them may not have wrapped for it: one that ended
+	// with reencrypt_incomplete. The next write of the environment or
+	// completed Control change by a reader wraps it.
+	Unshared map[int][]string
 }
 
 // shadow is a write by Device to Env that took Env from Pre to the state
@@ -175,6 +184,25 @@ type shadow struct {
 	Env    string
 	Pre    linearState
 	Post   string
+}
+
+// share records that every reader of env holds its key.
+func (s protocolState) share(env string) {
+	for d, envs := range s.Unshared {
+		if envs = slices.DeleteFunc(envs, func(e string) bool { return e == env }); len(envs) == 0 {
+			delete(s.Unshared, d)
+		} else {
+			s.Unshared[d] = envs
+		}
+	}
+}
+
+// grantedEnv is the environment role lets its device read.
+func grantedEnv(role string) string {
+	if role == "member" {
+		return defaultEnv
+	}
+	return vaultEnv
 }
 
 func (s protocolState) removed(d int) bool { return slices.Contains(s.Removed, d) }
@@ -206,6 +234,10 @@ func (s protocolState) clone() protocolState {
 	}
 	out.Removed = slices.Clone(s.Removed)
 	out.Shadows = slices.Clone(s.Shadows)
+	out.Unshared = make(map[int][]string, len(s.Unshared))
+	for d, envs := range s.Unshared {
+		out.Unshared[d] = slices.Clone(envs)
+	}
 	return out
 }
 
@@ -224,6 +256,9 @@ func (s protocolState) String() string {
 		b.WriteByte(' ')
 	}
 	fmt.Fprintf(&b, "removed%v forked=%v@%d", s.Removed, s.Forked, s.ControlUntil)
+	for _, d := range slices.Sorted(maps.Keys(s.Unshared)) {
+		fmt.Fprintf(&b, " unshared(%d %s)", d, strings.Join(s.Unshared[d], ","))
+	}
 	for _, sh := range s.Shadows {
 		fmt.Fprintf(&b, " shadow(%d %s %s -> %s)", sh.Device, sh.Env, sh.Pre.String(), sh.Post)
 	}
@@ -407,6 +442,14 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 	if denied(out.Code) {
 		return nil
 	}
+	if out.Code == string(apperr.CodeKeyNotShared) {
+		// Nothing was read or published. Only a device whose key a grant
+		// may not have wrapped yet sees this.
+		if in.Granted || slices.Contains(s.Unshared[actor], env) {
+			return merged([]protocolState{s})
+		}
+		return nil
+	}
 	lin := linearOf(in)
 	es := s.Envs[env]
 	var envStates []any
@@ -428,6 +471,10 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 	for _, e := range envStates {
 		st := s.clone()
 		st.Envs[env] = e.(linearState)
+		if write && in.Kind != "compact" && out.Code == "" {
+			// A write wraps its key for every current reader.
+			st.share(env)
+		}
 		if in.Kind == "compact" {
 			// A compaction publishes a Control that lists its record, even
 			// one that then fails, so it may fork the Control like a role
@@ -478,12 +525,24 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		roles = append(roles, in.Role)
 		slices.Sort(roles)
 		next.Roles[in.Target] = roles
+		if env := grantedEnv(in.Role); out.Code != "" && !s.reads(in.Target, env) && next.reads(in.Target, env) {
+			next.Unshared[in.Target] = append(next.Unshared[in.Target], env)
+		}
 	case "revoke":
 		next.Roles[in.Target] = roles
 	case "remove":
 		delete(next.Roles, in.Target)
 		next.Removed = append(next.Removed, in.Target)
 		slices.Sort(next.Removed)
+	}
+	if out.Code == "" {
+		// A completed change wraps the key of every environment its author
+		// reads for every reader.
+		for _, env := range []string{defaultEnv, vaultEnv} {
+			if next.reads(actor, env) {
+				next.share(env)
+			}
+		}
 	}
 	states := controlChanged(next, in)
 	// The change may set aside a write of the device it is about that
@@ -682,6 +741,9 @@ func markProtocol(history []porcupine.Operation) {
 			if cin.Target == op.ClientId && changedAccess(c.Output.(linearOutput).Code) && (cin.Kind == "remove" ||
 				cin.Kind == "revoke" && (cin.Role == "member" && in.Env == defaultEnv || cin.Role == "editor" && in.Env == vaultEnv)) {
 				in.Revoked = true
+			}
+			if cin.Target == op.ClientId && cin.Kind == "grant" && changedAccess(c.Output.(linearOutput).Code) && grantedEnv(cin.Role) == in.Env {
+				in.Granted = true
 			}
 		}
 		history[i].Input = in

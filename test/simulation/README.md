@@ -77,7 +77,10 @@ crash. `protocolModel` keeps one `linearModel` state per environment plus the
 roles of every device: a device the roles keep from reading an environment
 must get `environment_not_found`, a reader that may not write `access_denied`
 (or the environment missing), a removed device a denial, and a non-admin
-`control_forked` while two Control changes are unmerged. A write that races
+`control_forked` while two Control changes are unmerged. A device a grant
+lets read gets `key_not_shared`, and nothing happens, only while that grant
+runs or after it ended with `reencrypt_incomplete` and before a reader wrote
+the environment or completed a Control change. A write that races
 the revocation of its author's right may be set aside, and the model lets it
 come back only while that author's right is current. After the last round
 each environment is resolved and sealed, and a confidentiality oracle checks
