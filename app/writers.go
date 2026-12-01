@@ -56,7 +56,9 @@ func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource 
 	if may, ok := lookupWriter(dir, c.Digest, key); ok {
 		return may
 	}
-	d, err := s.decisionAt(c, resource)
+	// Evaluated here and not kept: a device that has not seen the history
+	// walks every Control, and a decision is as large as the team.
+	d, err := c.WithEnv(resource).Decision()
 	if err != nil {
 		return false // not cached: an error is not a decision
 	}
@@ -64,7 +66,18 @@ func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource 
 	if s.diagnostic {
 		return may // a diagnosis writes nothing
 	}
-	storeWriter(dir, c.Digest, key, may)
+	answers := map[writerAnswer]bool{key: may}
+	if _, listed := c.Env(resource); listed {
+		// The same decision answers for every environment c lists, which
+		// the walks of the other environments ask next.
+		for _, e := range c.Envs {
+			if e.Resource == resource {
+				continue
+			}
+			answers[writerAnswer{device, e.Resource}] = d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: e.Resource})
+		}
+	}
+	storeWriters(dir, c.Digest, answers)
 	return may
 }
 
@@ -100,9 +113,15 @@ func rememberWriter(f writerFile, key writerAnswer, may bool) {
 }
 
 func storeWriter(dir string, control digest.Digest, key writerAnswer, may bool) {
+	storeWriters(dir, control, map[writerAnswer]bool{key: may})
+}
+
+func storeWriters(dir string, control digest.Digest, answers map[writerAnswer]bool) {
 	f := writerFile{dir, control}
 	writerCache.Lock()
-	rememberWriter(f, key, may)
+	for key, may := range answers {
+		rememberWriter(f, key, may)
+	}
 	file := writersFile{}
 	for k, v := range writerCache.answers[f] {
 		file.Answers = append(file.Answers, writerEntry{Device: k.device, Resource: k.resource, May: v})

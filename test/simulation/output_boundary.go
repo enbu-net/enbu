@@ -77,7 +77,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 		store.Store = base
 		cancel()
 		if !fired || peerErr != nil {
-			return fmt.Errorf("team output boundary not reached: fired=%t peer=%v", fired, peerErr)
+			return fmt.Errorf("team output boundary not reached: fired=%t peer=%v pull=%v", fired, peerErr, pullErr)
 		}
 		w.Model["default"] = after
 		got, err := os.ReadFile(target)
