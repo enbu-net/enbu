@@ -21,11 +21,12 @@ runs:
         go-version-file: go.mod
         cache: false
 
-    # Windows runners mount D: as ReFS, where extracting the caches and the
-    # tests' temporary files are several times faster than on the NTFS C:
-    # (an 800 MB cache took 80 s to unpack there). The workspace and
-    # RUNNER_TEMP are on D: already. (Defender real-time scanning is off on
-    # the runner images already.)
+    # Windows runners have a local temporary disk at D: (NTFS or ReFS,
+    # depending on the image) and a slower OS disk at C:. On D:, unpacking the
+    # caches took 12 s instead of 50 s and the core tests 39 s instead of
+    # 124 s (median of three runs each). The workspace and RUNNER_TEMP are on
+    # D: already. Defender real-time scanning, the search indexer and SysMain
+    # are off on the runner images already.
     - name: Keep Go caches and temporary files on the D drive
       if: runner.os == 'Windows'
       shell: bash
