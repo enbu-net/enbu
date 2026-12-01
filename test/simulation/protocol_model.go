@@ -311,11 +311,20 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		// A reader that may not write is refused or, by its name, not
 		// found.
 		hidden := out.Code == string(apperr.CodeEnvironmentMissing)
-		refused := s.reads(actor, env) && out.Code == string(apperr.CodeAccessDenied)
+		// A write that raced the change is refused by name: it found the
+		// environment before the change hid it.
+		refused := (s.reads(actor, env) || in.Revoked) && out.Code == string(apperr.CodeAccessDenied)
 		if hidden || refused || out.Code == "crash" {
 			return merged([]protocolState{s})
 		}
 		return nil
+	}
+	if in.Revoked && write && out.Code == string(apperr.CodeAccessDenied) {
+		// The write may have landed beside the change that took its right
+		// away, which did not vouch for it: readers may see it until the
+		// change, which then sets it aside. Model it as a revoked write
+		// that may not have taken effect.
+		out = linearOutput{}
 	}
 	if denied(out.Code) {
 		return nil

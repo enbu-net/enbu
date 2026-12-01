@@ -152,10 +152,10 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 	if _, err := w.Devices[2].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
 		return fmt.Errorf("removed author read: %v", err)
 	}
+	// The fixture removes the author without vouching for its head
+	// (Control.Takeovers), so every device sets the head aside, whatever it
+	// had accepted and whenever.
 	want := map[string]string{"BASE": "kept"}
-	if c.AfterReadmission {
-		want = values
-	}
 	if err := checkObserver(want); err != nil {
 		return err
 	}
