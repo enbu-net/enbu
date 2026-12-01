@@ -58,7 +58,7 @@ export function displayError(code: ErrorCode, params: Record<string, string> = {
 
 export function formatDisplayError(error: DisplayError, locale: Locale = getLocale()): string {
   // Every error_* message takes string params; their generated types differ only by name.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, import/namespace -- see above
   const format = m[`error_${error.code}`] as (
     inputs: Readonly<Record<string, string>>,
     options: { locale: Locale },

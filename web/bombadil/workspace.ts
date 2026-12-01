@@ -150,12 +150,26 @@ async function observe(
   property: string,
   run: () => Promise<typeof sourceOnly | void>,
 ) {
+  // Bombadil may go back or follow a link while the action still waits, and
+  // a client-side navigation leaves this script running on another screen:
+  // what happens there says nothing about the round trip, so it is dropped.
+  // Chromium's Navigation API reports every one, going back included.
+  let navigations = 0;
+  const onNavigate = () => {
+    navigations++;
+  };
+  const navigation: unknown = Reflect.get(document.defaultView ?? {}, "navigation");
+  const target = navigation instanceof EventTarget ? navigation : null;
+  target?.addEventListener("navigate", onNavigate);
   try {
     const result = await run();
     document.documentElement.setAttribute(property, result ?? "ok");
   } catch (error) {
+    if (navigations > 0) return;
     // oxlint-disable-next-line enbu/no-raw-error-display -- This test diagnostic is read by Bombadil's trace, never rendered.
     document.documentElement.setAttribute(property, String(error));
+  } finally {
+    target?.removeEventListener("navigate", onNavigate);
   }
 }
 
@@ -197,7 +211,17 @@ const secretRoundTrip = registerCustomAction(
     const source = currentEnvironment(panel(document));
     const keyInput = panel(document)?.querySelector<HTMLInputElement>('form input[name="key"]');
     const valueInput = panel(document)?.querySelector<HTMLInputElement>('form input[name="value"]');
-    if (!source || !keyInput || !valueInput || document.querySelector("dialog[open]")) return;
+    // Bombadil checked that the page was ready when it chose this action, but
+    // a switch still under way may have landed since: check again.
+    if (
+      !source ||
+      !keyInput ||
+      !valueInput ||
+      !secretList(panel(document), source) ||
+      panel(document)?.querySelector("[data-loading], [data-conflict-key]") ||
+      document.querySelector("dialog[open]")
+    )
+      return;
     const next = Number(document.documentElement.getAttribute(secretCounter) ?? "0") + 1;
     document.documentElement.setAttribute(secretCounter, String(next));
     const key = `PBT_${next}`;
