@@ -65,8 +65,7 @@ func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-c", script)
-			// CI runs these tests in a pull_request job; the script must not see it as stacked.
-			cmd.Env = append(os.Environ(), "PLAN_RESULT="+tc.plan, "SHOULD_RUN="+tc.selected, "RESULT="+tc.result, "GITHUB_EVENT_NAME=")
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=", "PLAN_RESULT="+tc.plan, "SHOULD_RUN="+tc.selected, "RESULT="+tc.result)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.ok {
 				t.Fatalf("actual status script: %v, output %s", err, out)
@@ -101,8 +100,7 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 	} {
 		t.Run(tc.changes+"-"+tc.other, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-o", "pipefail", "-c", script)
-			// CI runs these tests in a pull_request job; the script must not see it as stacked.
-			cmd.Env = append(os.Environ(), `RESULTS={"changes":{"result":"`+tc.changes+`"},"passed":{"result":"success"},"other":{"result":"`+tc.other+`"}}`, "GITHUB_EVENT_NAME=")
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=", `RESULTS={"changes":{"result":"`+tc.changes+`"},"passed":{"result":"success"},"other":{"result":"`+tc.other+`"}}`)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.ok {
 				t.Fatalf("actual status script: %v, output %s", err, out)
