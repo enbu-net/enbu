@@ -50,14 +50,34 @@ tasks:
   cli/test/unit:
     desc: Run unit tests
     deps:
+      - cli/test/unit/packages
+      - simulation/test/race
+
+  cli/test/unit/packages:
+    desc: Run unit tests of every package but the deterministic simulation (simulation/test/race)
+    deps:
       - gui/build/frontend
     cmds:
-      - go test -v -shuffle=on -race -timeout=55m -tags=fixture ./...
+      # A failing go list must fail the task, not leave go test with no packages.
+      - |
+        packages=$(go list -tags=fixture ./...) || exit 1
+        go test -v -shuffle=on -race -timeout=55m -tags=fixture $(echo "$packages" | grep -v '/test/simulation$')
+
+  # CI splits the simulation's tests over runners: SHARD=i SHARDS=n runs every
+  # n-th test (scripts/test_shard.py).
+  simulation/test/race:
+    desc: Run the deterministic simulation's tests with the race detector (SHARD, SHARDS split them)
+    vars:
+      SHARD: '{{.SHARD | default "0"}}'
+      SHARDS: '{{.SHARDS | default "1"}}'
+    cmds:
+      # An invalid shard must fail, not run every test with an empty -run.
+      - |
+        pattern=$(python3 scripts/test_shard.py test/simulation {{.SHARD}} {{.SHARDS}}) || exit 1
+        go test -v -shuffle=on -race -timeout=55m -tags=fixture -run "$pattern" ./test/simulation
 
   cli/test/scenario:
     desc: Run scenario tests
-    deps:
-      - gui/build/frontend
     cmds:
       - docker compose up -d --wait
       - defer: docker compose down
@@ -299,13 +319,26 @@ tasks:
 
   gui/check:
     desc: Format and lint GUI code, scan it for legacy web patterns, and check the generated bindings are current
+    cmds:
+      - task: gui/check/bindings
+      - task: gui/check/web
+
+  # CI runs the two halves in separate jobs: the bindings need Go and the
+  # desktop build dependencies, the rest only the frontend toolchain.
+  gui/check/bindings:
+    desc: Check the generated bindings (web/src/bindings) are current
     deps:
-      - gui/install
       - gui/build/frontend
     cmds:
       - task: gui/bindings
       - git diff --exit-code -- web/src/bindings
       - test -z "$(git status --porcelain -- web/src/bindings)"
+
+  gui/check/web:
+    desc: Format and lint GUI code, scan it for legacy web patterns, then run gui/a11y
+    deps:
+      - gui/install
+    cmds:
       - cd web && vp check
       # Modern Web Guidance's legacy-pattern scan (web/scripts/legacy-scan.mjs).
       - cd web && node scripts/legacy-scan.mjs

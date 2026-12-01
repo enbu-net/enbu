@@ -256,6 +256,16 @@ def select(paths: list[str], full: bool = False) -> dict:
             "TestStateSignatureAttackSmoke",
             "TestEveryAppOperationHasSimulationDriver",
         }
+    # The mutation experiments check that the simulation's oracle still
+    # catches injected faults. They took over half of every lane, so a push
+    # runs them only when it changes the simulation itself or a dependency;
+    # the nightly full exploration runs them every time.
+    if not full and not any(
+        path in {"go.mod", "go.sum"}
+        or (path.startswith("test/simulation/") and not path.endswith(".md"))
+        for path in paths
+    ):
+        mutation = False
     return {
         "run": bool(tests or mutation or merge),
         "mode": "full" if full else "incremental",

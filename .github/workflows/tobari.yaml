@@ -107,7 +107,7 @@ jobs:
       - uses: $/.github/actions/setup-coverage
 
       - name: Install Secret Service
-        run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends -o DPkg::Options::=--force-unsafe-io gnome-keyring dbus-x11
 
       - name: Collect Identity E2E coverage
         run: |

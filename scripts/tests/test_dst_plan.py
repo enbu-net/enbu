@@ -256,7 +256,7 @@ def test_later_push_keeps_tests_from_the_cancelled_push(monkeypatch):
     ]
     plan = dst_plan.select(paths)
     assert selected(plan, "TestConcurrentOperationMatrix")
-    assert plan["mutation"]
+    assert not plan["mutation"]
 
 
 def test_first_push_uses_default_branch_merge_base(monkeypatch):
@@ -421,7 +421,7 @@ def test_native_test_only_changes_do_not_repeat_dst(path):
 def test_native_test_changes_do_not_hide_implementation_changes_or_full_runs():
     paths = ["pkg/storage/stream_cancellation_test.go", "app/secrets.go"]
     plan = dst_plan.select(paths)
-    assert plan["run"] and plan["mutation"]
+    assert plan["run"]
     assert selected(plan, "TestContentionClocks")
     plan = dst_plan.select([paths[0]], full=True)
     assert plan["run"] and plan["mutation"] and plan["merge"]
@@ -473,7 +473,7 @@ def test_config_changes_select_portable_team_configuration():
 @pytest.mark.parametrize("path", ["pkg/apperr/error.go", "pkg/new_dependency/new.go"])
 def test_unclassified_dependencies_select_all_simulations(path):
     plan = dst_plan.select([path])
-    assert plan["run"] and plan["mutation"]
+    assert plan["run"]
     for source in dst_plan.SIM.glob("*_test.go"):
         for name in dst_plan.names(source) - {"TestOracleMutationExperiments"}:
             assert selected(plan, name)
@@ -608,3 +608,15 @@ def test_missing_mapped_test_broadens_selection(monkeypatch, tmp_path):
     assert selected(plan, "TestRenamed")
     assert selected(plan, "TestUntouched")
     assert plan["mutation"]
+
+
+@pytest.mark.parametrize(
+    "path", ["app/secrets.go", "pkg/wsp/control.go", "pkg/age/age.go"]
+)
+def test_pushes_leave_mutation_experiments_to_the_nightly_unless_the_simulation_changes(
+    path,
+):
+    assert not dst_plan.select([path])["mutation"]
+    assert dst_plan.select([path], full=True)["mutation"]
+    assert dst_plan.select([path, "test/simulation/oracle.go"])["mutation"]
+    assert dst_plan.select([path, "go.sum"])["mutation"]

@@ -68,8 +68,10 @@ jobs:
         # Each runner still owns only four native parallel steps. With four
         # runners, every Windows lane hit the 330m limit at about 56 of its 64
         # seeds (run 42446542441), since FlushFileBuffers dominates there.
-        # Incremental keeps one runner per OS to avoid queue/setup overhead.
-        group: ${{ fromJSON(needs.plan.outputs.mode == 'full' && '[{"id":0,"lanes":[0,1,2,3]},{"id":1,"lanes":[4,5,6,7]},{"id":2,"lanes":[8,9,10,11]},{"id":3,"lanes":[12,13,14,15]},{"id":4,"lanes":[16,17,18,19]},{"id":5,"lanes":[20,21,22,23]},{"id":6,"lanes":[24,25,26,27]},{"id":7,"lanes":[28,29,30,31]}]' || '[{"id":0,"lanes":[0,1,2,3]}]') }}
+        # Incremental splits the same seeds over two Linux runners: on one,
+        # each of its four lanes took 16 minutes when a change selected every
+        # test (run 46710980669).
+        group: ${{ fromJSON(needs.plan.outputs.mode == 'full' && '[{"id":0,"lanes":[0,1,2,3]},{"id":1,"lanes":[4,5,6,7]},{"id":2,"lanes":[8,9,10,11]},{"id":3,"lanes":[12,13,14,15]},{"id":4,"lanes":[16,17,18,19]},{"id":5,"lanes":[20,21,22,23]},{"id":6,"lanes":[24,25,26,27]},{"id":7,"lanes":[28,29,30,31]}]' || '[{"id":0,"lanes":[0,1,2,3]},{"id":1,"lanes":[4,5,6,7]}]') }}
         # scripts/dst_plan.py picks the platforms: linux-amd64 for a push, both
         # Linux platforms and one of macOS / Windows x64 / Windows ARM64 in turn
         # each night, and all five for a manual run.
@@ -79,9 +81,9 @@ jobs:
       ENBU_SIM_EXPLORE: '1'
       ENBU_SIM_EXHAUSTIVE: ${{ needs.plan.outputs.mode == 'full' && '1' || '0' }}
       ENBU_SIM_CASE_STRIDE: ${{ needs.plan.outputs.mode == 'full' && '1' || '8' }}
-      ENBU_SIM_SEEDS: ${{ needs.plan.outputs.mode == 'full' && '32' || '2' }}
+      ENBU_SIM_SEEDS: ${{ needs.plan.outputs.mode == 'full' && '32' || '1' }}
       ENBU_SIM_STEPS: ${{ needs.plan.outputs.mode == 'full' && '256' || '32' }}
-      ENBU_SIM_SHARDS: ${{ needs.plan.outputs.mode == 'full' && '32' || '4' }}
+      ENBU_SIM_SHARDS: ${{ needs.plan.outputs.mode == 'full' && '32' || '8' }}
       ENBU_SIM_ARTIFACTS: ${{ github.workspace }}/.tmp/simulation
       DST_TESTS: ${{ needs.plan.outputs.tests }}
       DST_MUTATION: ${{ needs.plan.outputs.mutation }}

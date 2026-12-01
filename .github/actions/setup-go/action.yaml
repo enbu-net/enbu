@@ -15,6 +15,24 @@ runs:
         go-version-file: go.mod
         cache: false
 
+    # Windows runners mount D: as ReFS, where extracting the caches and the
+    # tests' temporary files are several times faster than on the NTFS C:
+    # (an 800 MB cache took 80 s to unpack there). The workspace and
+    # RUNNER_TEMP are on D: already. (Defender real-time scanning is off on
+    # the runner images already.)
+    - name: Keep Go caches and temporary files on the D drive
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        root=$(cygpath -w "$RUNNER_TEMP")
+        mkdir -p "$RUNNER_TEMP/go-build" "$RUNNER_TEMP/go-mod" "$RUNNER_TEMP/tmp"
+        {
+          echo "GOCACHE=$root\\go-build"
+          echo "GOMODCACHE=$root\\go-mod"
+          echo "TMP=$root\\tmp"
+          echo "TEMP=$root\\tmp"
+        } >> "$GITHUB_ENV"
+
     # Native, race, instrumented and desktop builds each keep their own cache
     # (the scope), so one workload's packages never push out another's.
     - name: Locate the Go caches
@@ -35,8 +53,12 @@ runs:
     # main's nightly and manual runs save a new entry each time instead, and
     # every other run restores the newest one without saving: pull requests
     # all start from last night's main, and their entries do not crowd main's
-    # out of the repository's cache space.
-    - name: Restore and save the Go caches on main
+    # out of the repository's cache space. main builds from an empty cache, so
+    # the entry holds one night's packages instead of every version of the
+    # last few days, and pull requests unpack less (time that dominated the
+    # Windows and macOS jobs). The key is new on every run, so the restore
+    # misses and the post step saves what this run built.
+    - name: Save the Go caches on main
       if: inputs.cache == 'true' && github.ref == 'refs/heads/main'
       uses: actions/cache@v6.1.0
       with:
@@ -44,9 +66,6 @@ runs:
           ${{ steps.go.outputs.build }}
           ${{ steps.go.outputs.modules }}
         key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: |
-          ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-
-          ${{ steps.go.outputs.prefix }}
     - name: Restore the Go caches
       if: inputs.cache == 'true' && github.ref != 'refs/heads/main'
       uses: actions/cache/restore@v6.1.0
