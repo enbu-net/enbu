@@ -284,3 +284,48 @@ func TestFingerprintOfAShortIDIsNotTruncated(t *testing.T) {
 		t.Fatalf("fingerprint = %q", got)
 	}
 }
+
+// A remembered valid signature must never vouch for anything else: another
+// body, domain, key or signature still fails, and a valid one keeps verifying.
+func TestRememberedSignaturesVouchOnlyForTheirInputs(t *testing.T) {
+	t.Parallel()
+	all := signers(t)
+	for name, s := range all {
+		t.Run(name, func(t *testing.T) {
+			sig, err := s.Sign(DomainState, []byte("body"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 2 { // the second call is answered from memory
+				if err := Verify(s.Public(), DomainState, []byte("body"), sig); err != nil {
+					t.Fatal(err)
+				}
+			}
+			flipped := append([]byte(nil), sig...)
+			flipped[len(flipped)-1] ^= 1
+			other := all["ed25519"]
+			if name == "ed25519" {
+				other = all["p256"]
+			}
+			for label, err := range map[string]error{
+				"body":      Verify(s.Public(), DomainState, []byte("body2"), sig),
+				"domain":    Verify(s.Public(), DomainControl, []byte("body"), sig),
+				"key":       Verify(other.Public(), DomainState, []byte("body"), sig),
+				"signature": Verify(s.Public(), DomainState, []byte("body"), flipped),
+			} {
+				if err == nil {
+					t.Errorf("another %s verified after a valid signature was remembered", label)
+				}
+			}
+		})
+	}
+}
+
+func TestVerifiedKeyFramesEachInput(t *testing.T) {
+	t.Parallel()
+	pk := PublicKey{Alg: Ed25519, Bytes: []byte("ab")}
+	shifted := PublicKey{Alg: Ed25519, Bytes: []byte("a")}
+	if verifiedKey(pk, []byte("c"), []byte("d")) == verifiedKey(shifted, []byte("bc"), []byte("d")) {
+		t.Fatal("moving a byte between inputs kept the key")
+	}
+}

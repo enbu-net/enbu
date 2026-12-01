@@ -405,9 +405,9 @@ func rememberJoinRequest(d digest.Digest, r *JoinRequest) {
 	joinRequests[d] = r
 }
 
-// ClearCaches forgets every compiled policy, decision and verified object of
-// this process, so the next load costs what it costs a process that just
-// started. Performance tests use it to measure a new device.
+// ClearCaches forgets every compiled policy, decision, verified object and
+// verified signature of this process, so the next load costs what it costs a
+// process that just started. Performance tests use it to measure a new device.
 func ClearCaches() {
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
@@ -416,6 +416,7 @@ func ClearCaches() {
 	clear(controls)
 	clear(keyBundles)
 	clear(joinRequests)
+	signing.ForgetVerified()
 }
 
 type decisionResult struct {
