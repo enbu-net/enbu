@@ -44,6 +44,9 @@ type controlBody struct {
 	// Policy is the new policy, omitted when it is unchanged. The genesis
 	// always names one.
 	Policy []byte `cbor:"policy,omitempty"`
+	// Takeovers are the Control's own (Control.Takeovers): no parent has
+	// them, so they are stored whole.
+	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"`
 }
 
 // diffControl is the body that turns base into c. base is nil for a genesis.
@@ -106,6 +109,7 @@ func diffControl(base *Control, c Control) controlBody {
 	if base == nil || !bytes.Equal(from.Policy, c.Policy) {
 		b.Policy = c.Policy
 	}
+	b.Takeovers = c.Takeovers
 	return b
 }
 
@@ -272,6 +276,7 @@ func applyControl(base *Control, b controlBody) (Control, error) {
 	if len(c.Compactions) == 0 {
 		c.Compactions = nil
 	}
+	c.Takeovers = b.Takeovers // validated with the rest of the structure
 	return c, nil
 }
 

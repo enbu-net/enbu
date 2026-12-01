@@ -112,11 +112,11 @@ var parametricScenarios = []struct {
 	parse  func(rest []string) (scenario, bool)
 }{
 	{"retained-observer-", func(p []string) (scenario, bool) {
-		if len(p) != 2 || !oneOf(p[0], "value", "delete") || !oneOf(p[1], "warm", "cold") {
+		if len(p) != 1 || !oneOf(p[0], "warm", "cold") {
 			return nil, false
 		}
 		return func(w *World, ctx context.Context) error {
-			return w.RetainedObserver(ctx, p[1] == "cold", p[0] == "delete")
+			return w.RetainedObserver(ctx, p[0] == "cold")
 		}, true
 	}},
 	{"observer-control-", func(p []string) (scenario, bool) {

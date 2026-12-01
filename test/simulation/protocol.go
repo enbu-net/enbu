@@ -96,23 +96,6 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 				sessions[d] = append(sessions[d], op)
 			}
 		}
-		// A write racing a change that takes its author's right to write
-		// away may be set aside by every reader but one that accepted it,
-		// which keeps it until it writes and so brings it back for all:
-		// readers then disagree, which this model cannot express. Such a
-		// device only reads while that change runs.
-		for _, ops := range sessions {
-			for _, op := range ops {
-				if op.Kind != "remove" && (op.Kind != "revoke" || op.Role == "viewer") {
-					continue
-				}
-				for i, t := range sessions[op.Target] {
-					if t.Kind != "read" && t.Kind != "restart" && (op.Kind == "remove" || (op.Role == "member") == (t.Env == defaultEnv)) {
-						sessions[op.Target][i] = ProtocolOp{Kind: "read", Env: t.Env}
-					}
-				}
-			}
-		}
 		c.Rounds = append(c.Rounds, sessions)
 		hold := ""
 		if r.IntN(2) == 0 {

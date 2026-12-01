@@ -45,54 +45,14 @@ type Control struct {
 	Envs []Env `cbor:"envs,omitempty"` // sorted by unique resource
 	// Policy is the Rego module (package enbu) that decides.
 	Policy []byte `cbor:"policy"`
-}
-
-// CompactionSet lists the records in force for one resource.
-type CompactionSet struct {
-	Resource string          `cbor:"resource"`
-	Records  []digest.Digest `cbor:"records"` // sorted, unique, not empty
-}
-
-// maxCompactionSet bounds the records one resource lists, beyond the
-// MaxCompactions a compaction leaves, so a fork resolution joining several
-// compactions still fits.
-const maxCompactionSet = 4096
-
-// CompactionRecords returns the records c lists for resource.
-func (c Control) CompactionRecords(resource string) []digest.Digest {
-	for _, set := range c.Compactions {
-		if set.Resource == resource {
-			return set.Records
-		}
-	}
-	return nil
-}
-
-// SetCompactionRecords makes records the records of resource; none removes it.
-func (c *Control) SetCompactionRecords(resource string, records []digest.Digest) {
-	records = append([]digest.Digest(nil), records...)
-	sortDigests(records)
-	records = slices.Compact(records)
-	sets := slices.DeleteFunc(cloneCompactions(c.Compactions), func(set CompactionSet) bool { return set.Resource == resource })
-	if len(records) > 0 {
-		sets = append(sets, CompactionSet{Resource: resource, Records: records})
-	}
-	slices.SortFunc(sets, func(a, b CompactionSet) int { return strings.Compare(a.Resource, b.Resource) })
-	if len(sets) == 0 {
-		sets = nil
-	}
-	c.Compactions = sets
-}
-
-func cloneCompactions(sets []CompactionSet) []CompactionSet {
-	if sets == nil {
-		return nil
-	}
-	out := make([]CompactionSet, len(sets))
-	for i, set := range sets {
-		out[i] = CompactionSet{Resource: set.Resource, Records: slices.Clone(set.Records)}
-	}
-	return out
+	// Takeovers are the heads, by resource, that this Control's author
+	// vouches for when the Control takes away their author's right to write
+	// that resource. Unlike everything above, they belong to this Control
+	// alone: a child does not inherit them. Readers keep a head only from
+	// someone the policy lets write it, and a head whose author lost that
+	// right only when the Control that took it away lists the head, so
+	// every device decides alike whatever it had seen (session.trustedHeads).
+	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"` // sorted by unique resource
 }
 
 // Verified is a Control whose signature chain has been checked. Digest is the
@@ -197,13 +157,8 @@ func (c Control) validateStructure() error {
 	if len(c.Parents) > MaxPrincipals {
 		return invalid("control has too many parents")
 	}
-	for i, p := range c.Parents {
-		if err := validDigest(p); err != nil {
-			return invalid("control parent: %v", err)
-		}
-		if i > 0 && c.Parents[i-1] >= p {
-			return invalid("control parents must be sorted and unique")
-		}
+	if err := validDigests(c.Parents, "control parent"); err != nil {
+		return err
 	}
 	if err := c.Author.Validate(); err != nil {
 		return invalid("control author: %v", err)
@@ -216,24 +171,11 @@ func (c Control) validateStructure() error {
 			return invalid("principals must be sorted by unique device id")
 		}
 	}
-	for i, set := range c.Compactions {
-		if set.Resource == "" {
-			return invalid("compactions name no resource")
-		}
-		if i > 0 && c.Compactions[i-1].Resource >= set.Resource {
-			return invalid("compactions must be sorted by unique resource")
-		}
-		if n := len(set.Records); n == 0 || n > maxCompactionSet {
-			return invalid("compactions of %s must list 1..%d records", set.Resource, maxCompactionSet)
-		}
-		for j, d := range set.Records {
-			if err := validDigest(d); err != nil {
-				return invalid("compaction record: %v", err)
-			}
-			if j > 0 && set.Records[j-1] >= d {
-				return invalid("compaction records must be sorted and unique")
-			}
-		}
+	if err := validResourceSets(c.Compactions, compactionSets); err != nil {
+		return err
+	}
+	if err := validResourceSets(c.Takeovers, takeoverSets); err != nil {
+		return err
 	}
 	return c.validateRoster()
 }
