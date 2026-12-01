@@ -37,6 +37,7 @@ var definitions = map[Code]definition{
 	CodeRemovalWriteRace:         {message: "The member was removed. For each resource and revision below, run enbu history review --env RESOURCE REVISION. Sync any other environment that could not be re-encrypted.\n{targets}", params: []string{"targets"}},
 	CodeRecoveryPreviewChanged:   {message: "The workspace changed since the recovery preview. Review the revision again.", params: []string{}},
 	CodeReencryptIncomplete:      {message: "Membership changed, but some secrets are not re-encrypted yet. Run sync to finish.", params: []string{}},
+	CodeStorageMoved:             {message: "An admin moved this workspace to {storage}, and this device could not move there. Check that this device can reach that storage and has access to it, then run the command again.", params: []string{"storage"}},
 	CodeKeyNotShared:             {message: "This device may read this environment now, but its key has not been shared with it yet. It is shared the next time someone who can read the environment sends changes to it.", params: []string{}},
 	CodeTrustRootChanged:         {message: "enbu.toml names a different trust root (control_genesis) than this device trusts for this workspace. Do not continue unless an admin confirms out of band that they re-created the workspace; then accept the new root ('enbu init --accept-new-genesis').", params: []string{}},
 	CodeIdentityUnavailable:      {message: "No usable identity backend on this device. Run 'enbu doctor' for details.", params: []string{}},

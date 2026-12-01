@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -74,21 +73,14 @@ func (s *session) Close() {
 	}
 }
 
-func (a *App) checkpointDir() string {
-	if a.CheckpointDir != "" {
-		return a.CheckpointDir
-	}
-	return filepath.Join(config.DataDir(), "checkpoints")
-}
-
 func (a *App) checkpoints(workspace, genesis string) *wsp.Checkpoints {
-	return wsp.OpenCheckpoints(a.checkpointDir(), workspace, digest.Digest(genesis), a.clock())
+	return wsp.OpenCheckpoints(a.CheckpointDir(), workspace, digest.Digest(genesis), a.clock())
 }
 
 // trust holds the roots this device pinned on first use, per workspace and
 // per repository.
 func (a *App) trust() *wsp.Trust {
-	return wsp.OpenTrust(a.checkpointDir(), a.clock())
+	return wsp.OpenTrust(a.CheckpointDir(), a.clock())
 }
 
 // repositoryKey is the canonical path of the repository's enbu.toml, which
@@ -154,13 +146,19 @@ func (a *App) openControl(ctx context.Context) (*session, error) {
 
 // openControlWith is openControl on an enbu.toml already loaded.
 func (a *App) openControlWith(ctx context.Context, cfg *config.ProjectConfig) (*session, error) {
+	return a.openControlHops(ctx, cfg, 0)
+}
+
+// openControlHops opens the workspace, having followed hops storage moves
+// already (followStorage).
+func (a *App) openControlHops(ctx context.Context, cfg *config.ProjectConfig, hops int) (*session, error) {
 	for attempt := 0; ; attempt++ {
 		s, err := a.openControlViewWith(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
 		if s.head != nil {
-			return s, nil
+			return a.followStorage(ctx, s, hops)
 		}
 		resolved := false
 		if attempt < forkRetries {

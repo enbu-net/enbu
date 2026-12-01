@@ -288,6 +288,7 @@
   "error_file_path_invalid": "enbu cannot keep a file at {path}. Use a relative path inside this folder with ordinary names, outside .git, editor settings and enbu's own files.",
   "error_file_too_large": "{path} is too large: an environment holds files of up to {limit} each, and {total} in all.",
   "error_file_not_found": "File \"{path}\" is not in this environment.",
+  "error_storage_moved": "An admin moved this workspace to {storage}, and this device could not move there. Check that this device can reach that storage and has access to it, then try again.",
   "error_key_not_shared": "This device may read this environment now, but its key has not been shared with it yet. It is shared the next time someone who can read the environment sends changes to it.",
   "error_trust_root_changed": "enbu.toml names a different trust root (control_genesis) than this device trusts for this workspace. Do not continue unless an admin confirms out of band that they re-created the workspace; then accept the new root ('enbu init --accept-new-genesis').",
   "error_import_conflict": "{count} secrets already have different values: {keys}. Use --overwrite to replace them.",

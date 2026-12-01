@@ -102,6 +102,11 @@ export enum Code {
     CodeKeyNotShared = "key_not_shared",
 
     /**
+     * an admin moved the workspace to storage this device cannot use yet
+     */
+    CodeStorageMoved = "storage_moved",
+
+    /**
      * enbu.toml names a genesis other than the one this device pinned
      */
     CodeTrustRootChanged = "trust_root_changed",

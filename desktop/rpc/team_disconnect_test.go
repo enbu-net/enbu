@@ -49,7 +49,7 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
 					const requested = "private-unacknowledged-canary"
 					const peer = "private-peer-canary"
 					a := world.Devices[0].App
-					if err := a.AddSecret(ctx, "default", "BASE", initial); err != nil {
+					if err := a.AddSecret(ctx, app.Env("default"), "BASE", initial); err != nil {
 						t.Fatal(err)
 					}
 					world.Model["default"] = map[string]string{"BASE": initial}
@@ -130,7 +130,7 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
 						t.Fatal("RPC publication boundary not reached")
 					}
 					// The real teammate commits while the RPC writer is paused.
-					if err := world.Devices[2].App.AddSecret(ctx, "default", "PEER", peer); err != nil {
+					if err := world.Devices[2].App.AddSecret(ctx, app.Env("default"), "PEER", peer); err != nil {
 						t.Fatal(err)
 					}
 					send(2, "SelectRepository", other)
@@ -179,7 +179,7 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
 					if err := world.Check(ctx, "default"); err != nil {
 						t.Fatal(err)
 					}
-					if err := a.EditSecret(ctx, "default", "BASE", "after-reconnect"); err != nil {
+					if err := a.EditSecret(ctx, app.Env("default"), "BASE", "after-reconnect"); err != nil {
 						t.Fatal(err)
 					}
 					world.Model["default"]["BASE"] = "after-reconnect"

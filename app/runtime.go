@@ -15,7 +15,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/fsutil"
 )
 
-// Runtime isolates clocks, identifiers, encryption and personal state without
+// Runtime isolates clocks, identifiers and encryption without
 // changing process globals. Unset dependencies retain production behavior.
 // Encryption injection never bypasses decryption or protocol verification.
 type Runtime struct {
@@ -23,8 +23,7 @@ type Runtime struct {
 	NewID   func() string
 	Encrypt func([]byte, []string) ([]byte, error)
 	// Random returns n random bytes, for resource keys and nonces.
-	Random        func(n int) ([]byte, error)
-	LocalStateDir string
+	Random func(n int) ([]byte, error)
 }
 
 func (a *App) now() time.Time {
@@ -58,17 +57,11 @@ func (a *App) random(n int) ([]byte, error) {
 	}
 	return b, nil
 }
-func (a *App) localStateDir() string {
-	if a.Runtime != nil && a.Runtime.LocalStateDir != "" {
-		return a.Runtime.LocalStateDir
-	}
-	return config.DataDir()
-}
 func (a *App) loadLocalState(id string) (*config.LocalConfig, error) {
-	return config.LoadLocalStateFrom(a.localStateDir(), id)
+	return config.LoadLocalStateFrom(a.LocalStateDir(), id)
 }
 func (a *App) saveLocalState(id string, c *config.LocalConfig) error {
-	return config.SaveLocalStateTo(a.localStateDir(), id, c)
+	return config.SaveLocalStateTo(a.LocalStateDir(), id, c)
 }
 func (a *App) newProject() *config.ProjectConfig {
 	return config.NewProjectWithIDs(a.newID)
@@ -78,7 +71,7 @@ func (a *App) newProject() *config.ProjectConfig {
 // state, so two enbu processes (a pull in the terminal and the desktop app)
 // do not lose each other's change. Close the returned file to unlock.
 func (a *App) lockLocalState(ctx context.Context) (*os.File, error) {
-	dir := filepath.Join(a.localStateDir(), "state")
+	dir := filepath.Join(a.LocalStateDir(), "state")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("creating state directory: %w", err)
 	}

@@ -44,6 +44,7 @@ const (
 	CodeRecoveryPreviewChanged Code = "recovery_preview_changed"
 	CodeReencryptIncomplete    Code = "reencrypt_incomplete" // access changed but some environment keys are not replaced yet
 	CodeKeyNotShared           Code = "key_not_shared"       // this device may read an environment, but no reader has wrapped its key for it yet
+	CodeStorageMoved           Code = "storage_moved"        // an admin moved the workspace to storage this device cannot use yet
 	CodeTrustRootChanged       Code = "trust_root_changed"   // enbu.toml names a genesis other than the one this device pinned
 
 	// Local device.

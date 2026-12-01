@@ -58,7 +58,15 @@ type Control struct {
 	// the merge would discard them (MergeKeeping): the branch its author's
 	// device accepted first. Like Takeovers they belong to this Control alone.
 	Kept []digest.Digest `cbor:"kept,omitempty"` // sorted, unique, a subset of Parents
+	// Storage is the storage URL the workspace lives in once an admin moved
+	// it (storage.migrate); empty means the one enbu.toml names. A device
+	// that finds this Control in other storage moves there, so a device
+	// still holding an old enbu.toml stops writing where nobody reads.
+	Storage string `cbor:"storage,omitempty"`
 }
+
+// maxStorageURL bounds Control.Storage.
+const maxStorageURL = 2048
 
 // TakeoverSet lists the heads of one resource a Control vouches for.
 type TakeoverSet struct {
@@ -218,6 +226,9 @@ func validatePrincipal(p Principal) error {
 func (c Control) validateStructure() error {
 	if c.Workspace == "" {
 		return invalid("control has no workspace")
+	}
+	if len(c.Storage) > maxStorageURL {
+		return invalid("control storage URL is too long")
 	}
 	if len(c.Parents) == 0 {
 		if c.Height != 0 {

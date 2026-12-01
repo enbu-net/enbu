@@ -45,7 +45,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 	if c.Left == "restore" || c.Right == "restore" {
 		historical := clone(base)
 		historical["K0"] = "historical"
-		if _, err := w.Devices[0].App.ImportSecrets(ctx, "default", historical, true); err != nil {
+		if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), historical, true); err != nil {
 			return err
 		}
 		// Earlier workflow steps may already have history. Restore the snapshot
@@ -59,7 +59,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 		}
 		restoreIndex = history[len(history)-1].Index
 	}
-	if _, err := w.Devices[0].App.ImportSecrets(ctx, "default", base, true); err != nil {
+	if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), base, true); err != nil {
 		return err
 	}
 	w.Model["default"] = clone(base)
@@ -86,13 +86,13 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 			a := w.Devices[actor].App
 			switch kind {
 			case "add":
-				return a.AddSecret(ctx, "default", keys[i], values[i])
+				return a.AddSecret(ctx, app.Env("default"), keys[i], values[i])
 			case "edit":
-				return a.EditSecret(ctx, "default", keys[i], values[i])
+				return a.EditSecret(ctx, app.Env("default"), keys[i], values[i])
 			case "delete":
-				return a.DeleteSecret(ctx, "default", keys[i])
+				return a.DeleteSecret(ctx, app.Env("default"), keys[i])
 			case "import":
-				_, err := a.ImportSecrets(ctx, "default", map[string]string{keys[i]: values[i]}, true)
+				_, err := a.ImportSecrets(ctx, app.Env("default"), map[string]string{keys[i]: values[i]}, true)
 				return err
 			case "sync":
 				return a.SyncSecrets(ctx, "default")

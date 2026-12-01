@@ -25,7 +25,7 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 	if err := admin.CreateEnvironment(ctx, "production"); err != nil {
 		return err
 	}
-	if err := admin.AddSecret(ctx, "production", "TOKEN", "before-recovery"); err != nil {
+	if err := admin.AddSecret(ctx, app.Env("production"), "TOKEN", "before-recovery"); err != nil {
 		return err
 	}
 	w.Model["production"] = map[string]string{"TOKEN": "before-recovery"}
@@ -47,7 +47,7 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 	}
 	// Teammates continue publishing while the affected device is offline.
 	advanceTeam := func() error {
-		if err := admin.EditSecret(ctx, "production", "TOKEN", "teammate-during-recovery"); err != nil {
+		if err := admin.EditSecret(ctx, app.Env("production"), "TOKEN", "teammate-during-recovery"); err != nil {
 			return err
 		}
 		w.Model["production"]["TOKEN"] = "teammate-during-recovery"
@@ -56,7 +56,7 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 	denied := func(code apperr.Code) error {
 		for _, run := range []func() error{
 			func() error { _, err := d.App.ListSecrets(ctx, "default"); return err },
-			func() error { return d.App.EditSecret(ctx, "default", "BASE", "must-not-commit") },
+			func() error { return d.App.EditSecret(ctx, app.Env("default"), "BASE", "must-not-commit") },
 			func() error { return d.App.PullSecretsToFile(ctx, "default") },
 			func() error { return d.App.SyncSecrets(ctx, "default") },
 		} {
@@ -87,7 +87,7 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 			return fmt.Errorf("recovery bypassed approval: %+v", result)
 		}
 		d.ID = result.DeviceID
-		if err := requireCode(d.App.AddSecret(ctx, "default", "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(d.App.AddSecret(ctx, app.Env("default"), "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
 			return err
 		}
 		return admin.ApproveMember(ctx, d.ID, "")
@@ -123,7 +123,7 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 	if err := w.Check(ctx, "production"); err != nil {
 		return err
 	}
-	if err := d.App.AddSecret(ctx, "default", "RECOVERED", "explicitly-approved"); err != nil {
+	if err := d.App.AddSecret(ctx, app.Env("default"), "RECOVERED", "explicitly-approved"); err != nil {
 		return err
 	}
 	w.Model["default"]["RECOVERED"] = "explicitly-approved"
