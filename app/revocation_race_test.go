@@ -272,3 +272,44 @@ func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
 		})
 	}
 }
+
+// A vouch survives a fork: the revoking Control stays in the history of the
+// resolution, which carries no takeovers of its own, so the head it vouched
+// for is still kept once the fork is joined.
+func TestAVouchSurvivesAForkedControl(t *testing.T) {
+	alice, bob, _ := restrictedDev(t)
+	carol := approved(t, alice)
+	dave := approved(t, alice)
+	bobID := mustMember(t, alice, bob).DeviceID
+	carolID := mustMember(t, alice, carol).DeviceID
+	daveID := mustMember(t, alice, dave).DeviceID
+	for _, r := range []struct{ id, role, env string }{{bobID, "editor", "dev"}, {carolID, "admin", ""}, {carolID, "viewer", "dev"}} {
+		if err := alice.SetRole(bg, r.id, r.role, r.env, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := alice.EditSecret(bg, "dev", "K", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		t.Fatalf("carol reads %v, %v", got, err)
+	}
+	// Carol, who may not write dev, revokes bob while alice changes
+	// another role: the Control forks, and alice's next operation joins it.
+	raceOnControl(carol, func() {
+		if err := alice.SetRole(bg, daveID, "viewer", "dev", true); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := carol.SetRole(bg, bobID, "editor", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	for name, d := range map[string]*App{"alice": alice, "carol": carol, "dave": dave} {
+		if got, err := d.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+			t.Fatalf("after the fork %s reads %v, %v", name, got, err)
+		}
+	}
+}
