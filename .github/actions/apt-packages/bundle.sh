@@ -10,5 +10,4 @@ case "${1:-}" in
   *) echo "unknown package set: ${1:-}" >&2; exit 1 ;;
 esac
 key=$(printf '%s %s %s %s' "${ImageOS:?}" "${ImageVersion:?}" "$(dpkg --print-architecture)" "$packages" | sha256sum | cut -c1-32)
-echo "packages=$packages"
-echo "image=ghcr.io/enbu-net/enbu-apt:$key"
+printf 'packages=%q\nimage=%q\n' "$packages" "ghcr.io/enbu-net/enbu-apt:$key"
