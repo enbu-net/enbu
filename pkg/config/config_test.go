@@ -68,14 +68,7 @@ func TestParseGitHubRemoteRejectsOthers(t *testing.T) {
 
 func TestLoadProjectConfig(t *testing.T) {
 	dir := t.TempDir()
-	origDir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(origDir) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 
 	content := `version = "v1alpha3"` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), []byte(content), 0o644); err != nil {
@@ -150,16 +143,9 @@ func TestCurrentEnvironmentFallsBackToDefaultThenTheFirst(t *testing.T) {
 
 func TestLoadProjectConfigNotFound(t *testing.T) {
 	dir := t.TempDir()
-	origDir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(origDir) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 
-	_, err = LoadProject()
+	_, err := LoadProject()
 	if err == nil {
 		t.Fatal("expected error when enbu.toml not found")
 	}
@@ -170,19 +156,12 @@ func TestLoadProjectUnsupportedVersion(t *testing.T) {
 	for _, v := range versions {
 		t.Run(v, func(t *testing.T) {
 			dir := t.TempDir()
-			origDir, err := os.Getwd()
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.Chdir(origDir) })
-			if err := os.Chdir(dir); err != nil {
-				t.Fatal(err)
-			}
+			t.Chdir(dir)
 			content := fmt.Sprintf("version = %q\n", v)
 			if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			_, err = LoadProject()
+			_, err := LoadProject()
 			if err == nil {
 				t.Fatalf("expected error for version %q", v)
 			}
@@ -192,14 +171,7 @@ func TestLoadProjectUnsupportedVersion(t *testing.T) {
 
 func TestSaveProject(t *testing.T) {
 	dir := t.TempDir()
-	origDir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(origDir) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 
 	cfg := NewProject()
 	if err := SaveProjectTo("", cfg); err != nil {

@@ -910,12 +910,12 @@ func (w *World) checkSealed(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		mayRead, err := w.readers(ctx, env)
+		if err != nil {
+			return err
+		}
 		for i, d := range w.Devices {
-			may, err := w.mayRead(ctx, i, env)
-			if err != nil || may {
-				if err != nil {
-					return err
-				}
+			if mayRead(i) {
 				continue
 			}
 			id, err := d.Keys.Load(cfg.WorkspaceID)

@@ -67,7 +67,6 @@ func TestJSONSecretCommands(t *testing.T) {
 }
 
 func TestJSONPullReturnsSecretsWithoutWritingFile(t *testing.T) {
-	t.Parallel()
 	dir := enterTempRepository(t)
 	a, _ := newSeededApp(t, map[string]string{
 		"API_KEY":   "secret",
@@ -119,7 +118,6 @@ func TestJSONSwitchOperations(t *testing.T) {
 }
 
 func TestJSONHistoryCommands(t *testing.T) {
-	t.Parallel()
 	enterTempRepository(t)
 	a, _ := newSeededApp(t, nil)
 	ctx := context.Background()
@@ -174,14 +172,7 @@ func TestJSONHistoryCommands(t *testing.T) {
 
 func TestJSONInit(t *testing.T) {
 	dir := t.TempDir()
-	original, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(original) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 
 	store := storagetest.NewMemory()
 	a := &app.App{DataDir: t.TempDir(),
@@ -214,14 +205,7 @@ func TestJSONInit(t *testing.T) {
 
 func TestJSONInitJoinWithoutIdentityUpdatesGitignore(t *testing.T) {
 	dir := t.TempDir()
-	original, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(original) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 
 	// Another device already created the workspace and stored a secret. Its
 	// enbu.toml, with the trusted genesis, is what the repository shares.
@@ -269,14 +253,7 @@ func TestJSONInitJoinWithoutIdentityUpdatesGitignore(t *testing.T) {
 func enterTempRepository(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	original, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(original) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 	content := `version = "v1alpha3"
 default_env = "default"
 
@@ -300,7 +277,6 @@ func (g *jsonInitGit) Inspect(context.Context, string) (gitprovider.Repository, 
 // A device that trusts one genesis refuses an enbu.toml naming another until
 // init runs with --accept-new-genesis, which reports what it replaced.
 func TestJSONInitAcceptNewGenesis(t *testing.T) {
-	t.Parallel()
 	dir := enterTempRepository(t)
 	store := storagetest.NewMemory()
 	founder := &app.App{DataDir: t.TempDir(), TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{}, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir()}
