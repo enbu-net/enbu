@@ -136,7 +136,7 @@ func (w *World) Bootstrap(ctx context.Context) error {
 			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
 				return fmt.Errorf("pending device could read: %v", err)
 			}
-			if err := requireCode(d.App.AddSecret(ctx, "default", "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
+			if err := requireCode(d.App.AddSecret(ctx, app.Env("default"), "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
 				return err
 			}
 			e := w.Devices[0].App.ApproveMember(ctx, d.ID, "")

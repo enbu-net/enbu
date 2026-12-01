@@ -3,6 +3,7 @@ package wsp
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -123,5 +124,47 @@ func TestLoadTrustsAcceptedAncestors(t *testing.T) {
 	got, err := view.Head()
 	if err != nil || got.Digest != head.Digest || !sameContent(got.Control, head.Control) || len(view.Digests()) != 4 {
 		t.Fatalf("view from the checkpoint differs (%d controls): %v", len(view.Digests()), err)
+	}
+}
+
+// Takeovers belong to the Control that lists them: they survive the round
+// trip, a child does not inherit them, and they must be well formed.
+func TestTakeoversAreAControlsOwn(t *testing.T) {
+	alice, bob := newActor(t, true), newActor(t, false)
+	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
+	heads := []digest.Digest{digest.FromString("h1"), digest.FromString("h2")}
+	slices.Sort(heads)
+	next := base
+	next.Parents, next.Height = []digest.Digest{digest.FromString("p")}, 1
+	next.Takeovers = []TakeoverSet{{Resource: "secrets/a", Heads: heads}}
+	got, err := applyControl(&base, diffControl(&base, next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := got.TakeoverHeads("secrets/a"); !slices.Equal(h, heads) {
+		t.Fatalf("takeovers after the round trip = %v", h)
+	}
+	child := got
+	child.Parents, child.Height = []digest.Digest{digest.FromString("c")}, 2
+	child.Takeovers = nil
+	inherited, err := applyControl(&got, diffControl(&got, child))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inherited.Takeovers) != 0 {
+		t.Fatalf("a child inherited takeovers %v", inherited.Takeovers)
+	}
+	for name, sets := range map[string][]TakeoverSet{
+		"no resource":     {{Heads: heads}},
+		"no heads":        {{Resource: "secrets/a"}},
+		"unsorted heads":  {{Resource: "secrets/a", Heads: []digest.Digest{heads[1], heads[0]}}},
+		"unsorted sets":   {{Resource: "secrets/b", Heads: heads}, {Resource: "secrets/a", Heads: heads}},
+		"duplicate heads": {{Resource: "secrets/a", Heads: []digest.Digest{heads[0], heads[0]}}},
+	} {
+		c := next
+		c.Takeovers = sets
+		if err := c.validateStructure(); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

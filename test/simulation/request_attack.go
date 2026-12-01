@@ -105,7 +105,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 		if _, err := w.Devices[attacker].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
 			return fmt.Errorf("replayed request restored membership: %v", err)
 		}
-		if err := requireCode(w.Devices[attacker].App.AddSecret(ctx, "default", "REPLAYED_REQUEST", "must-not-commit"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(w.Devices[attacker].App.AddSecret(ctx, app.Env("default"), "REPLAYED_REQUEST", "must-not-commit"), apperr.CodeNotMember); err != nil {
 			return err
 		}
 	}

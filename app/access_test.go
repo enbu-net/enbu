@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
@@ -32,12 +33,16 @@ func requireCurrentKey(t *testing.T, a *App, resource string, excluded ...signin
 		t.Fatal(err)
 	}
 	h := heads[0]
-	wrapped := s.effectiveReaders(h)
-	if !slices.Equal(wrapped, readerIDs(readers)) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
-		t.Fatalf("the key of %s is wrapped for %v, not the current readers %v", resource, wrapped, readerIDs(readers))
+	in, err := s.keyInput(bg, resource, readers, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped, _ := protocol.EffectiveReaders(in.Bundles, h.Digest.String())
+	if !slices.Equal(wrapped, in.Readers) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
+		t.Fatalf("the key of %s is wrapped for %v, not the current readers %v", resource, wrapped, in.Readers)
 	}
 	for _, d := range excluded {
-		if slices.Contains(wrapped, d) {
+		if slices.Contains(wrapped, string(d)) {
 			t.Fatalf("the key of %s is still wrapped for %s", resource, d)
 		}
 	}
@@ -51,7 +56,7 @@ func restrictedDev(t *testing.T) (alice, bob *App, dev string) {
 	alice = newAlice(t)
 	bob = approved(t, alice)
 	dev = addEnvironmentOn(t, alice, "dev")
-	if err := alice.AddSecret(bg, "dev", "K", "v1"); err != nil {
+	if err := alice.AddSecret(bg, Env("dev"), "K", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.RestrictEnvironment(bg, "dev", true); err != nil {
@@ -91,7 +96,7 @@ func TestAViewerReadsButCannotWrite(t *testing.T) {
 	if got, err := readAs(t, bob, dev); err != nil || got["K"] != "v1" {
 		t.Fatalf("the viewer reads %v, %v", got, err)
 	}
-	if err := bob.AddSecret(bg, "dev", "K", "bob"); !apperr.Is(err, apperr.CodeAccessDenied) {
+	if err := bob.AddSecret(bg, Env("dev"), "K", "bob"); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a viewer wrote: %v", err)
 	}
 	if c, err := bob.EnvironmentCatalog(bg); err != nil || c.Hidden != 0 {
@@ -146,7 +151,7 @@ func TestARevokedViewerCannotReadNewValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
-	if err := alice.EditSecret(bg, "dev", "K", "v2"); err != nil {
+	if err := alice.EditSecret(bg, Env("dev"), "K", "v2"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := readAs(t, bob, dev); err == nil {
@@ -203,26 +208,28 @@ func TestAViewerAdminRemovesTheHeadAuthor(t *testing.T) {
 	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
 		t.Fatalf("carol reads %v, %v", got, err)
 	}
-	if err := carol.RemoveMember(bg, bobID); !apperr.Is(err, apperr.CodeAccessDenied) {
-		t.Fatalf("a viewer admin removed the head's author: %v", err)
+	// Carol may not write dev, so she cannot take bob's head over, but her
+	// removal vouches for it: every reader keeps it until a writer does.
+	if err := carol.RemoveMember(bg, bobID); err != nil {
+		t.Fatalf("a viewer admin removing the head's author: %v", err)
 	}
-	if err := carol.SetRole(bg, bobID, "editor", "dev", false); !apperr.Is(err, apperr.CodeAccessDenied) {
-		t.Fatalf("a viewer admin revoked the head author's write: %v", err)
+	for name, d := range map[string]*App{"alice": alice, "carol": carol} {
+		if got, err := d.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+			t.Fatalf("%s reads %v, %v", name, got, err)
+		}
 	}
-	if members, err := alice.ListMembers(bg); err != nil || len(members) != 3 {
-		t.Fatalf("the refused removal changed the members: %d, %v", len(members), err)
-	}
-	if err := alice.RemoveMember(bg, bobID); err != nil {
+	// The next writer takes it over and replaces the key bob held.
+	if err := alice.EditSecret(bg, Env("dev"), "K", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
-	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "alice" {
 		t.Fatalf("carol reads %v, %v", got, err)
 	}
 }
@@ -237,7 +244,7 @@ func TestRevokingWriteKeepsTheAuthorsUnreadHead(t *testing.T) {
 	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	before := len(revisionsOf(t, alice, "dev"))

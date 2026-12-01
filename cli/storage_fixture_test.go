@@ -131,7 +131,7 @@ func newSeededApp(t *testing.T, secrets map[string]string) (*app.App, *stateReco
 	}
 	rec := bootstrapCLIApp(t, a, storagetest.NewMemory())
 	for k, v := range secrets {
-		if err := a.AddSecret(context.Background(), "default", k, v); err != nil {
+		if err := a.AddSecret(context.Background(), app.Env("default"), k, v); err != nil {
 			t.Fatal(err)
 		}
 	}

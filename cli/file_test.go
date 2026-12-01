@@ -112,7 +112,7 @@ func TestRunTakesVariablesFromANamedFile(t *testing.T) {
 	a, _ := newSeededApp(t, map[string]string{"FROM_ENV": "default"})
 	a.DataDir = t.TempDir()
 	t.Chdir(a.RepositoryDir)
-	if err := a.AddFile(context.Background(), "default", ".env.local", []byte("FROM_LOCAL=yes\n")); err != nil {
+	if err := a.AddFile(context.Background(), app.Env("default"), ".env.local", []byte("FROM_LOCAL=yes\n")); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := run(t, a, "", "run", "--file", ".env.missing", "--", "true"); !apperr.Is(err, apperr.CodeFileMissing) {
@@ -131,7 +131,7 @@ func TestRunTakesVariablesFromANamedFile(t *testing.T) {
 func TestPullAsksOnATerminalBeforeSavingNewFiles(t *testing.T) {
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
-	if err := a.AddFile(context.Background(), "default", "config/app.json", []byte("{}")); err != nil {
+	if err := a.AddFile(context.Background(), app.Env("default"), "config/app.json", []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
 	old := stdioIsTerminal

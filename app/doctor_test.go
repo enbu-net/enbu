@@ -60,7 +60,7 @@ func doctorFiles(t *testing.T, dir string) map[string]string {
 func TestDoctorHealthyWorkspaceIsReadOnlyAndRedactsSecrets(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)
-	if err := a.AddSecret(bg, "default", "DOCTOR_PRIVATE_KEY_NAME", "DOCTOR_PRIVATE_VALUE"); err != nil {
+	if err := a.AddSecret(bg, Env("default"), "DOCTOR_PRIVATE_KEY_NAME", "DOCTOR_PRIVATE_VALUE"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.CreateEnvironment(bg, "empty"); err != nil {
@@ -240,7 +240,7 @@ func TestDoctorDetectsMissingAncestorEvenOnANewDevice(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)
 	old := revisionsOf(t, a, "default")
-	if err := a.AddSecret(bg, "default", "NEXT", "value"); err != nil {
+	if err := a.AddSecret(bg, Env("default"), "NEXT", "value"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ := a.loadProject()

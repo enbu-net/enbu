@@ -115,7 +115,7 @@ func (w *World) Refounding(ctx context.Context) error {
 	if err := requireCode(w.Devices[0].App.SetRole(ctx, w.Devices[0].ID, "admin", "", true), apperr.CodeAccessDenied); err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.AddSecret(ctx, "default", "AFTER_REFOUND", "new workspace"); err != nil {
+	if err := w.Devices[0].App.AddSecret(ctx, app.Env("default"), "AFTER_REFOUND", "new workspace"); err != nil {
 		return err
 	}
 	w.Model["default"]["AFTER_REFOUND"] = "new workspace"

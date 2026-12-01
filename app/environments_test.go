@@ -60,7 +60,7 @@ func TestEnvironmentsLiveInStorage(t *testing.T) {
 	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "staging", "TOKEN", "s"); err != nil {
+	if err := alice.AddSecret(bg, Env("staging"), "TOKEN", "s"); err != nil {
 		t.Fatal(err)
 	}
 	if got := envNames(t, bob); !sameNames(got, "default", "staging") {
@@ -100,7 +100,7 @@ func TestRenameKeepsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"1", "2"} {
-		if err := a.AddSecret(bg, "staging", "K"+v, v); err != nil {
+		if err := a.AddSecret(bg, Env("staging"), "K"+v, v); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,7 +133,7 @@ func TestDeleteKeepsRevisionsUntilPurged(t *testing.T) {
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(bg, "staging", "TOKEN", "kept"); err != nil {
+	if err := a.AddSecret(bg, Env("staging"), "TOKEN", "kept"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.DeleteEnvironment(bg, "staging", false); !apperr.Is(err, apperr.CodeInvalidArgument) {
@@ -178,7 +178,7 @@ func TestEnvironmentNameIsNotASecret(t *testing.T) {
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(bg, "staging", "TOKEN", "v"); err != nil {
+	if err := a.AddSecret(bg, Env("staging"), "TOKEN", "v"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := a.ListSecrets(bg, "staging")
@@ -199,7 +199,7 @@ func TestEnvironmentNameIsNotASecret(t *testing.T) {
 	if err != nil || len(snapshot.Secrets) != 1 {
 		t.Fatalf("snapshot = %+v, %v", snapshot, err)
 	}
-	if err := a.AddSecret(bg, "staging", metaName, "x"); !apperr.Is(err, apperr.CodeSecretNameInvalid) {
+	if err := a.AddSecret(bg, Env("staging"), metaName, "x"); !apperr.Is(err, apperr.CodeSecretNameInvalid) {
 		t.Fatalf("a secret took enbu's key: %v", err)
 	}
 }
@@ -272,7 +272,7 @@ func TestHiddenEnvironmentIsARollback(t *testing.T) {
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(bg, "staging", "TOKEN", "v"); err != nil {
+	if err := a.AddSecret(bg, Env("staging"), "TOKEN", "v"); err != nil {
 		t.Fatal(err)
 	}
 	hidden := storage.StateScope(mustWorkspace(t, a), resourceOf(t, a, "staging"))
