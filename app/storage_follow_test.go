@@ -5,18 +5,28 @@ package app
 import (
 	"context"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/enbu-net/enbu/app/apptest"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 )
 
 func localStorageURL(t *testing.T) string {
 	t.Helper()
-	path := "/" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")
-	return (&url.URL{Scheme: "local", Path: path}).String()
+	u, _ := localStorage(t)
+	return u
+}
+
+// localStorage returns a local:// URL and the directory it names.
+func localStorage(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	path := "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/")
+	return (&url.URL{Scheme: "local", Path: path}).String(), dir
 }
 
 // localDevice is a device that opens storage by the URL in its enbu.toml.
@@ -105,5 +115,67 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 	}
 	if got := listOK(t, alice); got["KEY"] != "v1" || got["BOB"] != "bob" || got["LATE"] != "carol" {
 		t.Fatalf("alice reads %v", got)
+	}
+}
+
+// A device that cannot reach the new storage says where the workspace moved,
+// keeps its enbu.toml, and follows once the storage is reachable. A storage
+// override keeps a device where it is.
+func TestADeviceThatCannotFollowSaysWhereTheWorkspaceMoved(t *testing.T) {
+	ctx := context.Background()
+	oldURL := localStorageURL(t)
+	newURL, dir := localStorage(t)
+	alice := localDevice(t, nil)
+	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &oldURL}); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.AddSecret(ctx, "default", "KEY", "v1"); err != nil {
+		t.Fatal(err)
+	}
+	bob := localDevice(t, alice)
+	if _, err := bob.InitializeRepository(ctx, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := bob.WorkspaceID()
+	if err := alice.ApproveMember(ctx, string(bob.selfDevice(ws)), ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.ChangeStorage(ctx, newURL); err != nil {
+		t.Fatal(err)
+	}
+
+	bob.StorageURL = oldURL
+	if got := listOK(t, bob); got["KEY"] != "v1" {
+		t.Fatalf("bob reads %v through the override", got)
+	}
+	bob.StorageURL = ""
+	if got := storageOf(t, bob); got != oldURL {
+		t.Fatalf("an override moved bob to %s", got)
+	}
+
+	if err := os.Rename(dir, dir+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := bob.ListSecrets(ctx, "default")
+	if !apperr.Is(err, apperr.CodeStorageMoved) || apperr.PayloadOf(err).Params["storage"] != newURL {
+		t.Fatalf("unreachable new storage: %v", err)
+	}
+	if got := storageOf(t, bob); got != oldURL {
+		t.Fatalf("a failed move changed bob's storage to %s", got)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir+".away", dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := listOK(t, bob); got["KEY"] != "v1" {
+		t.Fatalf("bob reads %v after following", got)
+	}
+	if got := storageOf(t, bob); got != newURL {
+		t.Fatalf("bob did not follow: %s", got)
 	}
 }

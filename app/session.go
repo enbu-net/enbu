@@ -147,13 +147,19 @@ func (a *App) openControl(ctx context.Context) (*session, error) {
 
 // openControlWith is openControl on an enbu.toml already loaded.
 func (a *App) openControlWith(ctx context.Context, cfg *config.ProjectConfig) (*session, error) {
+	return a.openControlHops(ctx, cfg, 0)
+}
+
+// openControlHops opens the workspace, having followed hops storage moves
+// already (followStorage).
+func (a *App) openControlHops(ctx context.Context, cfg *config.ProjectConfig, hops int) (*session, error) {
 	for attempt := 0; ; attempt++ {
 		s, err := a.openControlViewWith(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
 		if s.head != nil {
-			return a.followStorage(ctx, s)
+			return a.followStorage(ctx, s, hops)
 		}
 		resolved := false
 		if attempt < forkRetries {

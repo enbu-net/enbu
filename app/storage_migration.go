@@ -336,20 +336,34 @@ func copyRefs(ctx context.Context, s *session, target storage.Store, refs []migr
 // the migration copied it, then saves the new URL to enbu.toml and opens the
 // workspace there. A device whose storage is fixed (a storage override, or a
 // store handed in) stays where it is.
-func (a *App) followStorage(ctx context.Context, s *session) (*session, error) {
+func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session, error) {
 	to := s.head.Storage
 	if to == "" || to == s.cfg.Storage || a.StorageURL != "" || a.Storage != nil {
 		return s, nil
 	}
+	defer s.Close()
+	// Each move is signed by an admin, but a Control that names storage
+	// whose head names other storage again must not move this device
+	// around forever.
+	if hops >= maxStorageHops {
+		return nil, apperr.New(apperr.CodeStorageMoved, "the workspace's storage keeps moving", apperr.Params{"storage": to})
+	}
 	next := *s.cfg
 	next.Storage = to
 	moved, err := a.moveTo(ctx, s, &next)
-	s.Close()
 	if err != nil {
-		return nil, err
+		// GitHub's refusal already says what to ask for; anything else is
+		// named as the move this device could not follow.
+		if apperr.Is(err, apperr.CodeGHCRAccessDenied) {
+			return nil, err
+		}
+		return nil, apperr.Wrap(apperr.CodeStorageMoved, "could not follow the workspace to its new storage", err, apperr.Params{"storage": to})
 	}
-	return a.openControlWith(ctx, moved)
+	return a.openControlHops(ctx, moved, hops+1)
 }
+
+// maxStorageHops bounds how many storage moves one open follows.
+const maxStorageHops = 4
 
 func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig) (*config.ProjectConfig, error) {
 	target, err := a.workspaceStorage(ctx, next)
