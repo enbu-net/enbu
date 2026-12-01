@@ -142,7 +142,13 @@ try {
           if (opened.has(label)) continue;
           await opener.click();
           // Audit the open popover or dialog, not the page before it renders.
-          await page.locator("dialog[open], :popover-open").first().waitFor();
+          // Some openers show neither (a menu item that navigates), so a short
+          // wait that gives up keeps them from stalling the run.
+          await page
+            .locator("dialog[open], :popover-open")
+            .first()
+            .waitFor({ state: "attached", timeout: 5000 })
+            .catch(() => {});
           await page.waitForTimeout(300);
           opened.add(label);
           violations.push(...(await audit(page, `${run}: ${name} > ${label}`)));
