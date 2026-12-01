@@ -28,9 +28,9 @@ func TestMixedEnvironmentLifecycle(t *testing.T) {
 	}})
 }
 
-// Each device's environment choice is modelled independently of the app: the
+// Each device's environment choice is modeled independently of the app: the
 // renaming device follows its rename, another device's stale choice falls back
-// to the default, and deleting the modelled current environment is refused.
+// to the default, and deleting the modeled current environment is refused.
 func TestWorkloadModelsEachDevicesEnvironment(t *testing.T) {
 	t.Parallel()
 	exercise(t, 813, Plan{Devices: 2, Actions: []Action{

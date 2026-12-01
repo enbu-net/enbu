@@ -22,6 +22,7 @@ import (
 )
 
 func noLogin(t *testing.T) joinDeps {
+	t.Helper()
 	return joinDeps{
 		login: func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
 			t.Error("join signed in although the workspace is not on GHCR")

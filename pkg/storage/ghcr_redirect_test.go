@@ -124,7 +124,7 @@ func TestGHCRPackagesPreservesCallerRedirectPolicy(t *testing.T) {
 		return policyError
 	}
 	g := GHCRPackages{BaseURL: server.URL, Client: client, Token: func() (string, error) { return "fixture", nil }}
-	if _, err := g.do(t.Context(), http.MethodGet, "/api", nil); err != nil {
+	if err := g.do(t.Context(), http.MethodGet, "/api", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.Get(server.URL + "/redirect"); !errors.Is(err, policyError) {

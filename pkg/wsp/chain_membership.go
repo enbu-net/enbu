@@ -6,7 +6,7 @@ import (
 )
 
 // SameMembersSince reports whether the view has one head and every Control
-// from from (excluded) to that head lists the members from lists: they changed
+// from (excluded) to that head lists the members from lists: they changed
 // only the compactions. A removal undone by a later approval does not count as
 // unchanged.
 func (v *ControlView) SameMembersSince(from digest.Digest) bool {

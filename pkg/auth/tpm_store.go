@@ -30,7 +30,7 @@ var errCorruptStore = errors.New("GitHub TPM store is corrupt; run 'enbu auth re
 type tpmKeys interface {
 	ProbeECDH() error
 	CreateECDH() ([]byte, identity.TPMObject, identity.HardwareKey, error)
-	LoadECDH([]byte, identity.TPMObject) (identity.HardwareKey, error)
+	LoadECDH(parent []byte, obj identity.TPMObject) (identity.HardwareKey, error)
 }
 
 type tpmStore struct {

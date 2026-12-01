@@ -180,6 +180,7 @@ func TestConcurrentUpdateForksAndIsResolvedByAnAdmin(t *testing.T) {
 }
 
 func head2view(t *testing.T, store storage.Store, genesis digest.Digest) *ControlView {
+	t.Helper()
 	return load(t, store, genesis)
 }
 

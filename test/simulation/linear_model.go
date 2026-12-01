@@ -466,7 +466,7 @@ func (s linearState) escaped(in linearInput) []any {
 	return out
 }
 
-// sawCandidates reports whether a listed conflict holds every modelled
+// sawCandidates reports whether a listed conflict holds every modeled
 // candidate and otherwise only earlier values of the key.
 func sawCandidates(k linearKey, seen []string) bool {
 	for _, c := range k.Candidates {

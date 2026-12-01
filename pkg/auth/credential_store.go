@@ -40,7 +40,7 @@ var (
 
 type credentialStore interface {
 	load() (storedAccounts, error)
-	save(storedAccounts) error
+	save(accounts storedAccounts) error
 	reset() error
 	diagnose() CredentialDiagnosis
 }
@@ -65,7 +65,7 @@ func localStores() credentialStores {
 }
 
 func (s credentialStores) hasTPMStore() (bool, error) {
-	if _, err := privateDirectory(filepath.Dir(s.path)); err != nil {
+	if err := checkPrivateDirectory(filepath.Dir(s.path)); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, nil
 		}
@@ -94,15 +94,15 @@ func markBackend(dir, name string) error {
 	return fsutil.WriteFileAtomic(filepath.Join(dir, name), nil, 0o600)
 }
 
-func privateDirectory(path string) (os.FileInfo, error) {
+func checkPrivateDirectory(path string) error {
 	fi, err := os.Lstat(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !fi.IsDir() || insecurePermissions(fi) {
-		return nil, errors.New("GitHub credential directory must be a private directory")
+		return errors.New("GitHub credential directory must be a private directory")
 	}
-	return fi, nil
+	return nil
 }
 
 func insecurePermissions(fi os.FileInfo) bool {
@@ -115,7 +115,7 @@ func (s credentialStores) lock() (*os.File, error) {
 	if err := fsutil.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	if _, err := privateDirectory(dir); err != nil {
+	if err := checkPrivateDirectory(dir); err != nil {
 		return nil, err
 	}
 	lock := filepath.Join(dir, "accounts.lock")

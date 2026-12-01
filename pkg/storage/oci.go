@@ -112,12 +112,12 @@ func manifestFor(o Object) (blobs []ociBlob, body []byte, desc ocispec.Descripto
 		blobs = append(blobs, ociBlob{blobDescriptor(ociPayloadMediaType, o.Payload), o.Payload})
 	}
 	layers := make([]ocispec.Descriptor, 0, maxOCILayers)
-	for _, b := range blobs[1:] {
-		layers = append(layers, b.desc)
+	for i := range blobs[1:] {
+		layers = append(layers, blobs[1+i].desc)
 	}
 	body, err = json.Marshal(ocispec.Manifest{SchemaVersion: 2, MediaType: ocispec.MediaTypeImageManifest, Config: blobs[0].desc, Layers: layers})
 	desc = blobDescriptor(ocispec.MediaTypeImageManifest, body)
-	return
+	return blobs, body, desc, err
 }
 
 func (s ociStore) pushBlob(ctx context.Context, desc ocispec.Descriptor, data []byte) error {
@@ -190,8 +190,8 @@ func (s ociStore) publishOnce(ctx context.Context, name string, o Object) error 
 	case err != nil && !errors.Is(err, errdef.ErrNotFound):
 		return remoteError(err)
 	}
-	for _, b := range blobs {
-		if err := s.pushBlob(ctx, b.desc, b.data); err != nil {
+	for i := range blobs {
+		if err := s.pushBlob(ctx, blobs[i].desc, blobs[i].data); err != nil {
 			return err
 		}
 	}
@@ -210,7 +210,8 @@ func (s ociStore) publishOnce(ctx context.Context, name string, o Object) error 
 	if back.Digest != md.Digest {
 		return fmt.Errorf("%w: tag %s changed while publishing", ErrCorrupt, name)
 	}
-	for _, b := range blobs {
+	for i := range blobs {
+		b := &blobs[i]
 		ok, err := s.repo.Blobs().Exists(ctx, b.desc)
 		if err != nil {
 			return remoteError(err)

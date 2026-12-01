@@ -2,6 +2,7 @@ package policy
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -272,7 +273,7 @@ type Change struct {
 
 func (c Change) validate() error {
 	if len(c.Required) == 0 {
-		return fmt.Errorf("a change needs at least one action")
+		return errors.New("a change needs at least one action")
 	}
 	for _, r := range c.Required {
 		if err := r.validate(); err != nil {
@@ -280,7 +281,7 @@ func (c Change) validate() error {
 		}
 	}
 	if len(c.Signers) == 0 {
-		return fmt.Errorf("a change needs at least one signer")
+		return errors.New("a change needs at least one signer")
 	}
 	return nil
 }

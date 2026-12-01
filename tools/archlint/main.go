@@ -149,10 +149,10 @@ func check(files []file) []string {
 	seenLong := map[string]bool{}
 	for _, f := range files {
 		checkImports(f, emit)
-		if max, ok := longFiles[f.path]; ok {
+		if held, ok := longFiles[f.path]; ok {
 			seenLong[f.path] = true
-			if f.codeLines > max {
-				emit(f, 1, "%d lines of code, more than the %d it is held to (tools/archlint/rules.go longFiles): split it", f.codeLines, max)
+			if f.codeLines > held {
+				emit(f, 1, "%d lines of code, more than the %d it is held to (tools/archlint/rules.go longFiles): split it", f.codeLines, held)
 			} else if f.codeLines <= limit(f) {
 				emit(f, 1, "%d lines of code, within the limit of %d: remove it from longFiles in tools/archlint/rules.go", f.codeLines, limit(f))
 			}

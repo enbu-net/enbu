@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
 	"strconv"
@@ -111,7 +112,7 @@ func conflictName(key string) string {
 // or its size when it is not text.
 func fileCandidate(encoded string) string {
 	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
+	if err != nil || !utf8.Valid(data) || bytes.ContainsRune(data, 0) {
 		return fmt.Sprintf("(%d bytes)", len(data))
 	}
 	text := strings.TrimSuffix(string(data), "\n")
@@ -128,7 +129,7 @@ func parseChoices(conflicts []app.SecretConflict, values, picks, deletes []strin
 	set := func(key string, choice app.SecretChoice) error {
 		c, ok := byKey[key]
 		if !ok {
-			return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("%s has no conflict to resolve", key), apperr.Params{"key": key})
+			return apperr.New(apperr.CodeInvalidArgument, key+" has no conflict to resolve", apperr.Params{"key": key})
 		}
 		choice.Key = c.Key
 		choices = append(choices, choice)

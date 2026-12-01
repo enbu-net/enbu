@@ -35,7 +35,7 @@ func newTPMBackend(t *testing.T) *TPMBackend {
 	return &TPMBackend{Device: "test", plainSessions: true, Open: virtualOpener(newVirtualTPM(t))}
 }
 
-func virtualOpener(v interface{ Execute([]byte) []byte }) func() (transport.TPMCloser, error) {
+func virtualOpener(v interface{ Execute(command []byte) []byte }) func() (transport.TPMCloser, error) {
 	return func() (transport.TPMCloser, error) { return &funcTransport{v.Execute}, nil }
 }
 

@@ -13,30 +13,53 @@ linters:
     - asasalint
     - bidichk
     - bodyclose
+    - copyloopvar
+    - dupword
     - durationcheck
+    - errchkjson
     - errorlint
     - exhaustive
+    - fatcontext
     - forcetypeassert
     - gocheckcompilerdirectives
     - gochecknoinits
     - gocritic
+    - makezero
+    - mirror
+    - musttag
+    - nakedret
     - nilerr
     - nilnesserr
+    - nilnil
     - noctx
+    - predeclared
     - reassign
     - unconvert
+    - unparam
+    - usestdlibvars
     - wastedassign
+    # Test helpers report the caller's line.
+    - thelper
     # Security.
     - gosec
     - forbidigo
     # Hard-coded strings.
     - goconst
-    # Size of a function.
+    # Size and shape of a function.
     - funlen
     - gocognit
+    - nestif
     # Housekeeping.
+    - errname
+    - exptostd
+    - inamedparam
+    - intrange
+    - misspell
     - modernize
     - nolintlint
+    # Performance.
+    - perfsprint
+    - prealloc
 
   settings:
     govet:
@@ -53,7 +76,7 @@ linters:
       # Error codes are an open set; a switch picks the few it handles.
       ignore-types: 'apperr\.Code$'
     gocritic:
-      enabled-tags: [diagnostic]
+      enabled-tags: [diagnostic, performance]
       disabled-checks:
         # Style, or false positives on `if err := check(err); err != nil`.
         - ifElseChain
@@ -62,6 +85,13 @@ linters:
         # filepath.Join cleans "a/b" on every OS.
         - filepathJoin
         - uncheckedInlineErr
+      settings:
+        # Two cache lines copy faster than a pointer is chased; beyond them,
+        # pass a pointer.
+        hugeParam:
+          sizeThreshold: 128
+        rangeValCopy:
+          sizeThreshold: 128
     gosec:
       excludes:
         # Paths come from the repository or the user's own arguments; pulls
@@ -83,6 +113,8 @@ linters:
           msg: return an error; only main decides the exit code
         - pattern: '^panic$'
           msg: return an error
+        - pattern: '^http\.(DefaultClient|Get|Head|Post|PostForm)$'
+          msg: the default client never times out; build an http.Client with a Timeout
     goconst:
       # A string written three times, or a literal that repeats an existing
       # constant, becomes (or uses) a named constant.
@@ -97,11 +129,19 @@ linters:
         - '^err$'
         - '^[ %:,.()\[\]\n\t]*(%[-+# 0-9.]*[a-zA-Z][ %:,.()\[\]\n\t]*)+$'
     funlen:
-      lines: 100
+      lines: 60
       statements: -1
       ignore-comments: true
     gocognit:
-      min-complexity: 40
+      min-complexity: 25
+    nestif:
+      min-complexity: 5
+    nakedret:
+      max-func-lines: 0
+    misspell:
+      locale: US
+      # GitHub Actions spells it so: `cancelled()`, a run's conclusion.
+      ignore-rules: [cancelled, cancelling]
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -122,6 +162,16 @@ linters:
           - gocognit
           - goconst
           - gosec
+          - errchkjson
+          - errname
+          - fatcontext
+          - makezero
+          - musttag
+          - nestif
+          - nilnil
+          - perfsprint
+          - prealloc
+          - unparam
           - noctx
           - nilerr
       - path: '(_test\.go$|^test/)'
@@ -129,7 +179,7 @@ linters:
         text: 'non-wrapping format verb'
       - path: '(_test\.go$|^test/)'
         linters: [gocritic]
-        text: '^(deferInLoop|exitAfterDefer):'
+        text: '^(deferInLoop|exitAfterDefer|hugeParam|rangeValCopy|stringXbytes|zeroByteRepeat|preferFprint|indexAlloc):'
       # A process may outlive the call that started it (`enbu run`, the
       # Windows bridge, a relaunch). tools/archlint pins which files may
       # start one.
@@ -147,6 +197,24 @@ linters:
       # the refactor of app/; remove this entry when it lands.
       - path: '^(app|cli)/'
         linters: [goconst]
+      # The same for the checks added after it, in app/ only.
+      - path: '^app/'
+        linters: [errchkjson, errname, inamedparam, intrange, makezero, misspell, nestif, predeclared, thelper, unparam]
+      - path: '^app/'
+        linters: [gocognit]
+        text: "`(\\(\\*session\\)\\.(checkTakeovers|environmentCatalog|openableHeads|readResourceChecked|loadResourceWith|trustedHeads)|cleanFilePath|\\(\\*App\\)\\.(writeFiles|ensureGitignoreRules|ReviewRemovedRevision|changeMembersOnce)|writeFile|\\(\\*historyView\\)\\.load)`"
+      - path: '^app/'
+        linters: [funlen]
+        text: "'(environmentCatalog|writeFiles|writeFile|ensureGitignoreRules|load|ReviewRemovedRevision)'"
+
+      # Known debt: wsp.Control and wsp.Keys travel by value; they move to
+      # pointers once the open pkg/wsp changes land. Never add a path.
+      - path: '^(app|pkg/wsp)/'
+        linters: [gocritic]
+        text: '^(hugeParam|rangeValCopy):'
+      - path: '^app/'
+        linters: [perfsprint, gocritic]
+        text: '(string-format|integer-format|error-format|^equalFold):'
 
       # Known debt: functions over the size limits. Remove an entry when its
       # function is split; never add one.

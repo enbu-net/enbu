@@ -19,7 +19,7 @@ type Store interface {
 	Create(workspaceID string) (*identity.Device, identity.PublicInfo, string, error)
 	Load(workspaceID string) (*identity.Device, error)
 	Info(workspaceID string) (identity.PublicInfo, error)
-	Doctor(context.Context) identity.Diagnosis
+	Doctor(ctx context.Context) identity.Diagnosis
 }
 
 // Server answers one WSL enbu on r and w. Loaded identities and signers stay

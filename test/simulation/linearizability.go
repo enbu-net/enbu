@@ -45,7 +45,7 @@ type LinearOp struct {
 
 var linearKinds = []string{"set", "set", "add", "edit", "edit", "delete", "read", "read", "sync"}
 
-// GenerateLinearizable draws a case of rounds rounds for devices actors.
+// GenerateLinearizable draws a case of rounds for devices actors.
 func GenerateLinearizable(seed uint64, devices, rounds int) LinearizableCase {
 	r := rand.New(rand.NewPCG(seed, 0x4c494e))
 	c := LinearizableCase{}

@@ -13,9 +13,9 @@ func TestFirstContactThroughSymlink(t *testing.T) {
 	for _, cache := range []string{"warm", "cold"} {
 		t.Run(cache, func(t *testing.T) {
 			t.Parallel()
-			real := t.TempDir()
+			target := t.TempDir()
 			alias := filepath.Join(t.TempDir(), "world")
-			if err := os.Symlink(real, alias); err != nil {
+			if err := os.Symlink(target, alias); err != nil {
 				t.Skipf("directory symlinks unavailable: %v", err)
 			}
 			tape, err := Prepare(367, revision(t), Plan{Devices: 5, Clock: "frozen", Scenario: "first-contact-" + cache})

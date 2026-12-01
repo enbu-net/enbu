@@ -19,7 +19,7 @@ func (c *Client) Create(workspaceID string) (*identity.Device, identity.PublicIn
 	if err != nil {
 		return nil, identity.PublicInfo{}, "", err
 	}
-	d, err := c.device(gen, r)
+	d, err := c.device(gen, &r)
 	if err != nil {
 		return nil, identity.PublicInfo{}, "", err
 	}
@@ -33,7 +33,7 @@ func (c *Client) Load(workspaceID string) (*identity.Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.device(gen, r)
+	return c.device(gen, &r)
 }
 
 func (c *Client) Info(workspaceID string) (identity.PublicInfo, error) {
@@ -68,7 +68,7 @@ func (c *Client) Doctor(ctx context.Context) identity.Diagnosis {
 	return d
 }
 
-func (c *Client) device(gen uint64, r deviceResult) (*identity.Device, error) {
+func (c *Client) device(gen uint64, r *deviceResult) (*identity.Device, error) {
 	signer := &remoteSigner{c: c, gen: gen, handle: r.Signer, public: r.Public}
 	parsed, err := enbuage.ParseRecipient(r.Recipient)
 	recipient, ok := parsed.(identity.Recipient)

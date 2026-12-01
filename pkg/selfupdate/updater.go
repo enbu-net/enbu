@@ -55,7 +55,9 @@ func (u *Updater) client() *http.Client {
 	if u.Client != nil {
 		return u.Client
 	}
-	return http.DefaultClient
+	// An update downloads an archive of tens of megabytes; a stalled server
+	// still ends.
+	return &http.Client{Timeout: 10 * time.Minute}
 }
 
 // Looks reports whether a method looks for releases at all: editor

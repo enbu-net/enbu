@@ -59,7 +59,7 @@ func newDoctorCommand(a *app.App) *cobra.Command {
 				if exe == "" {
 					exe = "(not found)"
 				}
-				cmd.Printf("WSL: keys are kept in Windows\nWindows enbu: %s", exe)
+				cmd.Printf("WSL: keys are kept in Windows\nenbu: %s", exe)
 				if d.WSL.Version != "" {
 					cmd.Printf(" (%s)", d.WSL.Version)
 				}

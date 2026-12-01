@@ -1,6 +1,7 @@
 package wsp
 
 import (
+	"errors"
 	"fmt"
 	"unicode"
 	"unicode/utf8"
@@ -21,7 +22,7 @@ func ValidateDeviceName(name string) error {
 		return fmt.Errorf("device name is longer than %d bytes", MaxDeviceNameBytes)
 	}
 	if !utf8.ValidString(name) {
-		return fmt.Errorf("device name is not UTF-8")
+		return errors.New("device name is not UTF-8")
 	}
 	for _, r := range name {
 		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
@@ -29,7 +30,7 @@ func ValidateDeviceName(name string) error {
 		}
 	}
 	if name[0] == ' ' || name[len(name)-1] == ' ' {
-		return fmt.Errorf("device name starts or ends with a space")
+		return errors.New("device name starts or ends with a space")
 	}
 	return nil
 }

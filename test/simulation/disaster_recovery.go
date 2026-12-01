@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -37,8 +38,8 @@ func requireReadOnlyStorage(entries []Entry) error {
 			return err
 		}
 		switch request.Method {
-		case "discover", "scopes", "head", "blob":
-		case "publish", "delete":
+		case "discover", "scopes", http.MethodHead, "blob":
+		case "publish", http.MethodDelete:
 			return fmt.Errorf("recovery probe changed remote storage")
 		default:
 			return fmt.Errorf("unknown recorded storage request %q", request.Method)
@@ -50,9 +51,9 @@ func requireReadOnlyStorage(entries []Entry) error {
 func copyRecoveryKeys(src map[string]*keyMaterial) map[string]*keyMaterial {
 	out := make(map[string]*keyMaterial, len(src))
 	for name, material := range src {
-		copy := *material
-		copy.signing = bytes.Clone(material.signing)
-		out[name] = &copy
+		clone := *material
+		clone.signing = bytes.Clone(material.signing)
+		out[name] = &clone
 	}
 	return out
 }

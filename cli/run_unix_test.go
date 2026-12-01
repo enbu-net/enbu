@@ -16,7 +16,7 @@ import (
 // TestRunSignalHelperProcess is the child of the signal tests. With
 // ENBU_TEST_SIGINT_SELF it sends itself SIGINT, which ends it unless SIGINT
 // was ignored when it started. With ENBU_TEST_READY it creates that file and
-// waits to be signalled.
+// waits to be signaled.
 func TestRunSignalHelperProcess(t *testing.T) {
 	if os.Getenv("ENBU_TEST_HELPER") != "1" {
 		return

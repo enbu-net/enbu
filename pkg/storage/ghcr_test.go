@@ -23,6 +23,7 @@ type fakeVersion struct {
 }
 
 func (f *fakeAPI) handler(t *testing.T) http.Handler {
+	t.Helper()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer tok" {
 			t.Errorf("missing token on %s %s", r.Method, r.URL.Path)

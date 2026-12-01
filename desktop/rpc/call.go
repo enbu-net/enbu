@@ -63,7 +63,10 @@ func (s *Server) call(ctx context.Context, method string, params any, result any
 		s.callMu.Unlock()
 	}()
 
-	rawID, _ := json.Marshal(id)
+	rawID, err := json.Marshal(id)
+	if err != nil {
+		return err
+	}
 	s.write(message{JSONRPC: "2.0", ID: rawID, Method: method, Params: data})
 	select {
 	case <-ctx.Done():
