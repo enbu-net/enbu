@@ -1,0 +1,70 @@
+name: Protocol model
+
+on:
+  # Only changes to the model or to the code it describes; spec/README.md lists
+  # which files that is.
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths:
+      - spec/**
+      - pkg/wsp/control.go
+      - pkg/wsp/control_merge.go
+      - pkg/wsp/roster.go
+      - pkg/wsp/chain.go
+      - pkg/policy/default.rego
+      - .github/workflows/spec.yaml
+      - Taskfile.yaml
+  schedule:
+    # After the nightly CI (23:07) and before the simulation (00:07 JST).
+    - cron: '37 14 * * *' # 23:37 Asia/Tokyo
+  workflow_dispatch:
+    inputs:
+      length:
+        description: Steps to check
+        default: '4'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spec-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  QUINT_VERSION: 0.35.0
+  APALACHE_VERSION: 0.63.0
+  APALACHE_SHA256: 0d135c7a5756a0bb47174a6767ca05dbebbc6ad3e2254f0f19fa574ea86d4da8
+
+jobs:
+  model:
+    name: Protocol model (Quint, Apalache)
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-26.04
+    # Three steps take about 10 minutes on a runner, four about an hour.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 300 }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-tools
+      - name: Install Quint and Apalache
+        run: |
+          npm install -g "@informalsystems/quint@${QUINT_VERSION}"
+          curl -fsSL -o /tmp/apalache.tgz "https://github.com/apalache-mc/apalache/releases/download/v${APALACHE_VERSION}/apalache.tgz"
+          echo "${APALACHE_SHA256}  /tmp/apalache.tgz" | sha256sum -c -
+          tar -xzf /tmp/apalache.tgz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/apalache/bin" >> "$GITHUB_PATH"
+          java -version
+      - name: Typecheck and run the examples
+        run: task spec/test
+      - name: Bounded model checking
+        env:
+          LENGTH: ${{ github.event_name == 'pull_request' && '3' || inputs.length || '4' }}
+        run: task spec/bmc LENGTH="$LENGTH" INVARIANT=safety
+      - name: Upload the counterexample
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: spec-counterexample
+          path: .tmp/spec/**/violation*
+          if-no-files-found: ignore

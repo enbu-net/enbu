@@ -1,0 +1,83 @@
+# Protocol model
+
+`control.qnt` is a [Quint](https://quint-lang.org) model of the workspace
+Control DAG (`pkg/wsp`). Apalache checks it by bounded model checking: every
+history of up to N steps, from every valid genesis, with every change the
+policy accepts. `control_test.qnt` runs the examples of
+`pkg/wsp/control_merge_test.go` on the model, so the model and the Go code
+agree on the same histories.
+
+```bash
+task spec/test                       # typecheck, run the examples
+task spec/bmc                        # safety, 3 steps (about 10 minutes)
+task spec/bmc LENGTH=4 INVARIANT=forkResolvable
+```
+
+Both need `quint` (`npm install -g @informalsystems/quint`) and
+`apalache-mc` (a release of apalache-mc/apalache, Java 17 or later) on `PATH`.
+A violation leaves the trace in `.tmp/spec/INVARIANT/_apalache-out/`, as TLA+
+and as ITF JSON.
+
+CI (`.github/workflows/spec.yaml`) runs both on pull requests that change the
+model or the files below, with 3 steps, and every night with 4.
+
+## What the model covers
+
+| Model | Go |
+| --- | --- |
+| `Content` | `wsp.Control`: principals, bindings, one environment and its `restricted` label |
+| `reads`, `writes`, `isAdmin` | `pkg/policy/default.rego` |
+| `decides` | `Control.Validate`, `validateRoster`, `decideControl` |
+| `authorized` | `authorizeChild`: `requiredActions`, `allow_change`, `policy.CheckWidening` |
+| `change` | `UpdateControl`, and any Control a principal signs: `LoadControl` accepts a child of any verified Control, so a stale or removed device publishes the same way |
+| `resolve`, `mayResolve` | `ResolveFork`, `ControlView.CanResolve` |
+| `merge`, `mergeBase`, `branchStands`, `unionJoin`, `intersectJoin`, `joinOK` | `Merge`, `mergeBase`, `branchStands`, `union`, `intersection`, `checkJoin` |
+
+Left out: signatures and digests (ids stand for digests; the merge base breaks
+height ties by the smaller id), recipients (no operation changes a principal's
+key), device names, policy changes, more than one environment, environment
+creation and purge, compactions, and SignedStates and key bundles. They come
+next (see Next).
+
+## Properties
+
+`safety` holds for every history checked:
+
+- `governed`: every Control has an admin, so someone may change the policy.
+- `membersApproved`: every principal was approved by an admin on some path
+  from genesis; a join brings nobody in.
+- `readersGranted`: every reader was let in by a device that already read.
+- `joinNoWider`: a join gives nobody read access, admin or membership that no
+  head gave them.
+- `removalWins`: a principal or admin a standing branch removed is not in the
+  join.
+- `revokedChangesNothing`: while some branch stands, everything a join adds or
+  removes comes from a standing branch, so a device removed or demoted on one
+  branch changes nothing through another, even a fork it publishes from an
+  older Control after its removal.
+
+Two properties fail, and the traces are kept as examples in
+`control_test.qnt`:
+
+- `forkResolvable` (`mutualRemovalLocksTheWorkspaceTest`): when the only two
+  admins remove each other, no device is an admin of both heads and the merge
+  is empty, so every device stops with `control_forked` for good. Because
+  storage accepts late forks, a removed admin can cause this at any time after
+  its removal by publishing, from the Control before its removal, one that
+  removes its remover.
+- `revokedChangesNothingEvenMutual` (`removedAdminTakesItsRemoverOutTest`):
+  when every branch is discarded, the merge keeps what every head keeps. With a
+  third admin, a removed admin's late fork removing its remover then takes the
+  remover out: the guarantee in the `Merge` doc, "cannot change anything
+  through a concurrent branch, even one forked from an older Control", holds
+  only while some branch stands.
+
+## Next
+
+1. SignedStates, key bundles and compactions in the model, replayed against
+   the Go code from ITF traces (the pure `pkg/protocol` key plan and write
+   decision).
+2. A Tamarin model of join requests, approval by fingerprint, key wrapping and
+   the genesis trust root against an attacker who controls storage.
+3. Checking the histories of the deterministic simulation (`test/simulation`)
+   against the model.

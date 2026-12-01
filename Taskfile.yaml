@@ -39,6 +39,25 @@ tasks:
     cmds:
       - go test -count=1 -timeout=55m ./pkg/merge ./test/simulation
 
+  spec/test:
+    desc: Typecheck the Quint protocol model (spec/) and run its examples
+    dir: spec
+    cmds:
+      - quint typecheck control.qnt
+      - quint typecheck control_test.qnt
+      - quint test --backend typescript control_test.qnt
+
+  spec/bmc:
+    desc: Bounded model checking of spec/control.qnt with Apalache to LENGTH steps (3; CI nightly 4) for INVARIANT (safety)
+    vars:
+      LENGTH: '{{.LENGTH | default "3"}}'
+      INVARIANT: '{{.INVARIANT | default "safety"}}'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec/{{.INVARIANT}}'
+    cmds:
+      - mkdir -p '{{.OUT}}'
+      - quint compile --target tlaplus spec/control.qnt > '{{.OUT}}/control.tla'
+      - cd '{{.OUT}}' && apalache-mc check --init=init --next=step --inv={{.INVARIANT}} --length={{.LENGTH}} control.tla
+
   cli/test:
     desc: Run all CLI tests
     deps:
