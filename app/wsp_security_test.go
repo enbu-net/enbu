@@ -20,6 +20,7 @@ import (
 )
 
 func TestJoinApproveAndShareSecrets(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	res, err := bob.InitializeRepository(bg, InitOptions{})
@@ -84,6 +85,7 @@ func TestJoinApproveAndShareSecrets(t *testing.T) {
 // Storage write access alone must not make anyone a recipient: only the signed
 // Control lists them, so objects planted in storage change nothing.
 func TestRecipientInjection(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	attacker := mustKeyPair(t)
 	ws := mustWorkspace(t, alice)
@@ -137,6 +139,7 @@ func TestRecipientInjection(t *testing.T) {
 // A fake secret is a state somebody else made up. Without a member's signature
 // it is skipped, and it does not stop the real secrets from being read or written.
 func TestFakeSecretRejected(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	attacker := newDevice(t, alice)
 	requestJoin(t, attacker)
@@ -201,6 +204,7 @@ func TestFakeSecretRejected(t *testing.T) {
 }
 
 func TestRemovedMemberCannotWrite(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	// Bob keeps a copy of his own authority from before the removal.
@@ -253,6 +257,7 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 }
 
 func TestRemoveMemberReencryptsWithoutThem(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	id := mustMember(t, alice, bob).DeviceID
@@ -297,6 +302,7 @@ func TestRemoveMemberReencryptsWithoutThem(t *testing.T) {
 }
 
 func TestStateRollbackDetected(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	oldRevs := revisionsOf(t, alice, "default")
 	if err := alice.EditSecret(bg, "default", "KEY", "v2"); err != nil {
@@ -329,6 +335,7 @@ func TestStateRollbackDetected(t *testing.T) {
 }
 
 func TestControlRollbackDetected(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	res := requestJoin(t, bob)
@@ -351,6 +358,7 @@ func TestControlRollbackDetected(t *testing.T) {
 }
 
 func TestBootstrapRequiresTrustedGenesis(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	cfg, _ := bob.loadProject()
@@ -374,6 +382,7 @@ func TestBootstrapRequiresTrustedGenesis(t *testing.T) {
 }
 
 func TestIncompatibleStorageRejected(t *testing.T) {
+	t.Parallel()
 	t.Run("storage already holds a workspace", func(t *testing.T) {
 		alice := newAlice(t)
 		other := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, DataDir: t.TempDir()}
@@ -384,7 +393,7 @@ func TestIncompatibleStorageRejected(t *testing.T) {
 	})
 	t.Run("genesis expected but storage empty", func(t *testing.T) {
 		alice := newAlice(t)
-		other := &App{Storage: newMemRegistry(), Identities: &apptest.Identities{}, DataDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}
+		other := &App{DataDir: t.TempDir(), Storage: newMemRegistry(), Identities: &apptest.Identities{}, RepositoryDir: alice.RepositoryDir}
 		if _, err := other.InitializeRepository(bg, InitOptions{}); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
 			t.Fatalf("trust root silently replaced: %v", err)
 		}
@@ -392,6 +401,7 @@ func TestIncompatibleStorageRejected(t *testing.T) {
 }
 
 func TestSigningKeyIsNotStoredInWorkspaceStorage(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	ws := mustWorkspace(t, alice)
 	signer, err := loadSigner(alice, ws)
@@ -444,6 +454,7 @@ func genesisInConfig(t *testing.T, a *App) string {
 // The retry recognises the genesis by this device's signature and adopts it
 // instead of refusing the storage or founding a second workspace.
 func TestLostPublishReplyAdoptsTheOwnGenesisOnRetry(t *testing.T) {
+	t.Parallel()
 	lose := true
 	a := &App{Identities: &apptest.Identities{}, DataDir: t.TempDir()}
 	a.Storage = storagetest.Wrap(newMemRegistry(), storagetest.Hooks{
@@ -483,6 +494,7 @@ func TestLostPublishReplyAdoptsTheOwnGenesisOnRetry(t *testing.T) {
 
 // A publish that failed stored nothing, so the retry simply founds again.
 func TestFailedPublishFoundsAgainOnRetry(t *testing.T) {
+	t.Parallel()
 	fail := true
 	a := foundingApp(t, func(context.Context, []byte) error {
 		if fail {
@@ -509,6 +521,7 @@ func TestFailedPublishFoundsAgainOnRetry(t *testing.T) {
 // Another device's genesis of the same workspace ID in storage is not this
 // device's lost founding, so founding refuses the storage.
 func TestFoundingRefusesAnotherDevicesGenesis(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	setGenesis(t, bob, "")
@@ -530,6 +543,7 @@ func TestFoundingRefusesAnotherDevicesGenesis(t *testing.T) {
 // A device with no pin for the genesis enbu.toml names, signed by someone
 // else, has not founded it: its repository pin must not move to it.
 func TestAnotherDevicesConfiguredGenesisIsNotAdopted(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	shared := alice.Storage
 	bob := newDevice(t, alice)
@@ -567,6 +581,7 @@ func TestAnotherDevicesConfiguredGenesisIsNotAdopted(t *testing.T) {
 // A storage failure while looking for this device's own genesis is returned,
 // even when the next read would succeed, and pins nothing.
 func TestConfiguredGenesisLookupFailureIsReturned(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	failed := false
@@ -589,6 +604,7 @@ func TestConfiguredGenesisLookupFailureIsReturned(t *testing.T) {
 
 // History written by a member who has since been removed is still history.
 func TestHistoryByARemovedMemberCanBeDiffedAndRestored(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := bob.AddSecret(bg, "default", "BOB", "from bob"); err != nil {
@@ -625,6 +641,7 @@ func TestHistoryByARemovedMemberCanBeDiffedAndRestored(t *testing.T) {
 // If an admin changes the members while a write is in flight, the write must
 // restart on the new list instead of encrypting for the old one.
 func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	base := alice.Storage
 	extra := extraPrincipal(t)
@@ -633,7 +650,7 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
 			if kind == storage.KindState && !moved {
 				moved = true
-				s, err := (&App{Storage: base, Identities: alice.Identities, DataDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}).openSession(ctx)
+				s, err := (&App{DataDir: t.TempDir(), Storage: base, Identities: alice.Identities, RepositoryDir: alice.RepositoryDir}).openSession(ctx)
 				if err != nil {
 					t.Error(err)
 				} else {
@@ -667,6 +684,7 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 }
 
 func TestFoundingNewWorkspaceRetriesAfterVerificationDisconnect(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	cfg := config.NewProject()
 	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
@@ -710,12 +728,13 @@ func TestFoundingNewWorkspaceRetriesAfterVerificationDisconnect(t *testing.T) {
 // Members that keep changing exhaust the write's retries. That used to leave
 // as an unclassified internal error; it is a conflict the caller can retry.
 func TestWriteGivesUpWithAConflictWhenTheMembersKeepChanging(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	base := alice.Storage
 	alice.Storage = storagetest.Wrap(base, storagetest.Hooks{
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
 			if kind == storage.KindState {
-				s, err := (&App{Storage: base, Identities: alice.Identities, DataDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}).openSession(ctx)
+				s, err := (&App{DataDir: t.TempDir(), Storage: base, Identities: alice.Identities, RepositoryDir: alice.RepositoryDir}).openSession(ctx)
 				if err != nil {
 					t.Error(err)
 				} else {

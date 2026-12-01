@@ -20,6 +20,7 @@ import (
 // teammate joining from an invite code must learn whom to ask, not just that
 // access was denied.
 func TestJoiningAPrivateGHCRPackageSaysWhomToAsk(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	code, err := alice.InviteCode()
 	if err != nil {
@@ -65,6 +66,7 @@ func TestJoiningAPrivateGHCRPackageSaysWhomToAsk(t *testing.T) {
 }
 
 func TestOnlyGHCRRefusalsNameThePackage(t *testing.T) {
+	t.Parallel()
 	refused := &errcode.ErrorResponse{StatusCode: http.StatusForbidden}
 	missing := &errcode.ErrorResponse{StatusCode: http.StatusUnauthorized}
 	memory := storagetest.NewMemory()

@@ -16,6 +16,7 @@ import (
 )
 
 func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, operation := range []struct {
 		name string
@@ -102,6 +103,7 @@ func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
 }
 
 func TestSecretWritesRejectUntrustedControl(t *testing.T) {
+	t.Parallel()
 	for _, operation := range []struct {
 		name string
 		run  func(*App) error
@@ -145,6 +147,7 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 }
 
 func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"decryption"} {
 		t.Run(failure, func(t *testing.T) {
 			a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "new"})
@@ -170,6 +173,7 @@ func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
 }
 
 func TestPullSecretsDataUsesTheEnvironmentsOutput(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "staging", mustKeyPair(t), map[string]string{"KEY": "value"})
 	result, err := a.PullSecretsData(context.Background(), "staging")
 	if err != nil {

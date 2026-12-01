@@ -70,7 +70,9 @@ func TestRepositoryKeyJoinsSpellingsOfOneRepository(t *testing.T) {
 	if err := config.SaveProjectTo(dir, config.NewProject()); err != nil {
 		t.Fatal(err)
 	}
-	key := func(repositoryDir string) string { return (&App{RepositoryDir: repositoryDir}).repositoryKey() }
+	key := func(repositoryDir string) string {
+		return (&App{DataDir: t.TempDir(), RepositoryDir: repositoryDir}).repositoryKey()
+	}
 	want := key(dir)
 	if want == "" {
 		t.Fatal("no key")

@@ -19,10 +19,11 @@ import (
 )
 
 func TestLocalStorageNativePath(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "objects with spaces")
 	path := "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/")
 	raw := (&url.URL{Scheme: "local", Path: path}).String()
-	a := &App{}
+	a := &App{DataDir: t.TempDir()}
 	store, err := a.openStorage(context.Background(), &config.ProjectConfig{Storage: raw})
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +39,7 @@ func TestLocalStorageNativePath(t *testing.T) {
 }
 
 func TestLocalWorkspaceWithoutGitHub(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := &App{RepositoryDir: t.TempDir(), Identities: &apptest.Identities{}, DataDir: t.TempDir()}
 	path := "/" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")

@@ -10,6 +10,7 @@ import (
 )
 
 func TestImportSecretsAddsUpdatesAndKeepsTheRest(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t) // KEY=v1
 	res, err := alice.ImportSecrets(bg, "default", map[string]string{"KEY": "v1", "NEW": "n"}, false)
 	if err != nil {
@@ -37,6 +38,7 @@ func TestImportSecretsAddsUpdatesAndKeepsTheRest(t *testing.T) {
 }
 
 func TestImportSecretsIntoAnEmptyEnvironmentIsOneWrite(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)
@@ -53,6 +55,7 @@ func TestImportSecretsIntoAnEmptyEnvironmentIsOneWrite(t *testing.T) {
 }
 
 func TestImportSecretsRejectsNothing(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	if _, err := alice.ImportSecrets(bg, "default", nil, false); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("empty import: %v", err)
@@ -60,6 +63,7 @@ func TestImportSecretsRejectsNothing(t *testing.T) {
 }
 
 func TestImportConflictPublicPayloadListsAllKeys(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	if err := alice.AddSecret(bg, "default", "OTHER", "old"); err != nil {
 		t.Fatal(err)
@@ -79,6 +83,7 @@ func TestImportConflictPublicPayloadListsAllKeys(t *testing.T) {
 }
 
 func TestImportDotenvParsesTheFile(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	if _, err := alice.ImportDotenv(bg, EnvironmentTarget{}, []byte("UNSCOPED=value\n"), false); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("unscoped import: %v", err)
@@ -102,6 +107,7 @@ func importTestTarget(t *testing.T, a *App) EnvironmentTarget {
 }
 
 func TestImportRetryKeepsTheCapturedIncarnation(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID

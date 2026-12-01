@@ -154,7 +154,7 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 		if known[scope] {
 			continue
 		}
-		if examined >= maxExaminedScopes {
+		if examined >= s.app.Limits.examinedScopes() {
 			break
 		}
 		examined++

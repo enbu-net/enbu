@@ -20,6 +20,7 @@ func writeOutput(t *testing.T, a *App, content string) string {
 }
 
 func TestPullWritesAndReadsJapaneseSecretName(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	if err := alice.AddSecret(bg, "default", "こんにちは", "Hello"); err != nil {
 		t.Fatal(err)

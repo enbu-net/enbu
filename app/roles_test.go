@@ -14,6 +14,7 @@ func hasRole(m MemberInfo, role, env string) bool {
 }
 
 func TestRolesComeFromThePolicy(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	roles, err := alice.ListRoles(bg)
 	if err != nil {
@@ -33,6 +34,7 @@ func TestRolesComeFromThePolicy(t *testing.T) {
 }
 
 func TestRestrictingAnEnvironmentKeepsItsEditorOnly(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
@@ -77,6 +79,7 @@ func TestRestrictingAnEnvironmentKeepsItsEditorOnly(t *testing.T) {
 }
 
 func TestAnAdminWhoCannotReadAnEnvironmentGivesNoRoleOnIt(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	carol := approved(t, alice)
 	carolID := mustMember(t, alice, carol).DeviceID
@@ -95,6 +98,7 @@ func TestAnAdminWhoCannotReadAnEnvironmentGivesNoRoleOnIt(t *testing.T) {
 }
 
 func TestSetPolicyShowsWhoGainsAndLoses(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
@@ -147,6 +151,7 @@ grants contains {"device": d, "action": "member.approve", "target": {}} if {
 // A device that may compact nothing learns nothing about which environments
 // exist: a missing one and an existing one give the same refusal.
 func TestPurgeRefusalDoesNotTellWhichEnvironmentsExist(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	for _, env := range []string{"default", "nonexistent"} {
@@ -165,6 +170,7 @@ func TestPurgeRefusalDoesNotTellWhichEnvironmentsExist(t *testing.T) {
 // A role given on one environment can open compaction of that environment
 // alone; the early refusal must not stop it.
 func TestEnvironmentRoleCanOpenCompaction(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
@@ -193,6 +199,7 @@ grants contains {"device": d, "action": "history.compact", "target": {"env": e.i
 // resolving the name asks about that environment itself. (A policy can name
 // only environments the Control lists: its decision must name roster envs.)
 func TestPolicyNamingOneEnvironmentCanOpenCompaction(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.CreateEnvironment(bg, "staging"); err != nil {

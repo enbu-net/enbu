@@ -169,7 +169,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if err != nil {
 		return storageError(err)
 	}
-	if len(scopes) > maxExaminedScopes {
+	if len(scopes) > a.Limits.examinedScopes() {
 		return apperr.New(apperr.CodeInvalidArgument, "destination has too many scopes to inspect safely", nil)
 	}
 	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction, storage.KindKeys} {

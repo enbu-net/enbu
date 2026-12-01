@@ -19,6 +19,7 @@ import (
 )
 
 func TestRemoveMemberStopsWhenLatestValueCannotBeAccepted(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	target := mustMember(t, alice, bob).DeviceID
@@ -49,6 +50,7 @@ func TestRemoveMemberStopsWhenLatestValueCannotBeAccepted(t *testing.T) {
 }
 
 func TestRemoveMemberDoesNotRepublishAncestorAfterConcurrentWrite(t *testing.T) {
+	t.Parallel()
 	t.Run("visible at first sync read", func(t *testing.T) { checkConcurrentRemovalWrite(t, false) })
 	t.Run("visible at final sync read", func(t *testing.T) { checkConcurrentRemovalWrite(t, true) })
 }
@@ -145,6 +147,7 @@ func checkConcurrentRemovalWrite(t *testing.T, late bool) {
 }
 
 func TestReviewRemovedRevisionRefusesRecoveryIfAdministratorIsDemoted(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	carol := approved(t, alice)
 	bob := approved(t, alice)
@@ -209,6 +212,7 @@ func TestReviewRemovedRevisionRefusesRecoveryIfAdministratorIsDemoted(t *testing
 }
 
 func TestReviewRemovedRevisionRecoversAllReportedResources(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := bob.CreateEnvironment(bg, "qa"); err != nil {
@@ -277,6 +281,7 @@ func TestReviewRemovedRevisionRecoversAllReportedResources(t *testing.T) {
 }
 
 func TestRemovalReadFailureReportsIncompleteReEncryption(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	target := mustMember(t, alice, bob).DeviceID
@@ -303,6 +308,7 @@ func TestRemovalReadFailureReportsIncompleteReEncryption(t *testing.T) {
 }
 
 func TestRemoveMemberRejectsUnavailableRevisionMetadata(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	target := mustMember(t, alice, bob).DeviceID
@@ -353,6 +359,7 @@ func TestRemoveMemberRejectsUnavailableRevisionMetadata(t *testing.T) {
 }
 
 func TestRemoveMemberRechecksControlAfterAcceptingStates(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	aliceID := mustMember(t, alice, alice).DeviceID
@@ -421,6 +428,7 @@ func mustRecipient(t *testing.T, a *App) string {
 }
 
 func TestMemberCannotApprove(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	bob := approved(t, alice)
 	carol := newDevice(t, alice)
@@ -439,6 +447,7 @@ func TestMemberCannotApprove(t *testing.T) {
 // A request carries no authority. Anything in the request namespace that is not
 // a validly self-signed request of this workspace is only noise.
 func TestForgedJoinRequestsAreIgnored(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	mallory, victim := newDevice(t, alice), newDevice(t, alice)
 	mRes := requestJoin(t, mallory)
@@ -492,6 +501,7 @@ func TestForgedJoinRequestsAreIgnored(t *testing.T) {
 }
 
 func TestForgedControlIgnored(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	mallory := newDevice(t, alice)
 	requestJoin(t, mallory)
@@ -516,6 +526,7 @@ func TestForgedControlIgnored(t *testing.T) {
 }
 
 func TestLastAdminCannotBeRemovedOrDemoted(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	id := mustMember(t, alice, alice).DeviceID
 	if err := alice.SetRole(bg, id, "admin", "", false); !apperr.Is(err, apperr.CodeInvalidArgument) {
@@ -530,6 +541,7 @@ func TestLastAdminCannotBeRemovedOrDemoted(t *testing.T) {
 }
 
 func TestMembershipChangeReportsIncompleteReencryption(t *testing.T) {
+	t.Parallel()
 	for _, op := range []string{"approve", "remove"} {
 		t.Run(op, func(t *testing.T) {
 			alice := newAlice(t)
@@ -607,6 +619,7 @@ func TestMembershipChangeReportsIncompleteReencryption(t *testing.T) {
 }
 
 func TestMemberChangeKeepsValidationCode(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	id := mustMember(t, alice, bob).DeviceID
@@ -636,13 +649,13 @@ func newEmptyAlice(t *testing.T) *App {
 }
 
 func TestPendingRequestsAreNotCrowdedOutByExistingMembers(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	// Two members whose requests are still in storage, then one genuinely pending device.
 	approved(t, alice)
 	approved(t, alice)
 	pending := requestJoin(t, newDevice(t, alice))
-	defer func(old int) { maxJoinRequests = old }(maxJoinRequests)
-	maxJoinRequests = 1
+	alice.Limits.JoinRequests = 1
 	got, err := alice.ListJoinRequests(bg)
 	if err != nil {
 		t.Fatal(err)
@@ -653,12 +666,12 @@ func TestPendingRequestsAreNotCrowdedOutByExistingMembers(t *testing.T) {
 }
 
 func TestJoinRequestListIsCapped(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	for range 3 {
 		requestJoin(t, newDevice(t, alice))
 	}
-	defer func(old int) { maxJoinRequests = old }(maxJoinRequests)
-	maxJoinRequests = 2
+	alice.Limits.JoinRequests = 2
 	got, err := alice.ListJoinRequests(bg)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("requests = %d %v, want 2", len(got), err)
@@ -666,6 +679,7 @@ func TestJoinRequestListIsCapped(t *testing.T) {
 }
 
 func TestReencryptionTriesEveryEnvironment(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)
@@ -702,6 +716,7 @@ func TestReencryptionTriesEveryEnvironment(t *testing.T) {
 // though the environment is missing from the admin's enbu.toml: re-encryption
 // finds it in storage and publishes it again under the new member list.
 func TestHistoricalStateOfARemovedAuthorStillVerifies(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	bob := approved(t, alice)
 	bs, err := bob.openSession(bg)
@@ -740,6 +755,7 @@ func TestHistoricalStateOfARemovedAuthorStillVerifies(t *testing.T) {
 // Admin only manages membership; it is not a data permission, so the recipient
 // set is unchanged and no secret needs rewriting.
 func TestSetRoleDoesNotReencrypt(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	id := mustMember(t, alice, bob).DeviceID
@@ -804,6 +820,7 @@ func encryptedForCurrent(t *testing.T, a *App, env string) bool {
 // an older member list, only needs someone to push: a push with no file
 // changed re-encrypts it, and publishes nothing once it is up to date.
 func TestPushWithNothingChangedReencryptsForCurrentMembers(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	target := requestJoin(t, bob).DeviceID
@@ -847,6 +864,7 @@ func TestPushWithNothingChangedReencryptsForCurrentMembers(t *testing.T) {
 // Running a removal again is for an admin only, and only for a device some
 // Control listed.
 func TestRemovingAgainNeedsAnAdmin(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	carol := approved(t, alice)

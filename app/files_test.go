@@ -14,6 +14,7 @@ import (
 )
 
 func TestCleanFilePathRefusesWhatEscapesOrRunsCode(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{
 		"", "/etc/passwd", "../outside", "a/../../b", "./a", "a//b", "a/",
 		".git/hooks/pre-commit", ".GIT/config", "sub/.git/config", ".vscode/tasks.json",
@@ -48,6 +49,7 @@ func filesApp(t *testing.T) *App {
 }
 
 func TestAddFileAndPullItBack(t *testing.T) {
+	t.Parallel()
 	a := filesApp(t)
 	dir := a.RepositoryDir
 	cert := []byte("-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n\x00\xff")
@@ -114,6 +116,7 @@ func TestAddFileAndPullItBack(t *testing.T) {
 }
 
 func TestAddFileRefusesBadPathsAndSizes(t *testing.T) {
+	t.Parallel()
 	a := filesApp(t)
 	if err := a.AddFile(bg, "", ".git/hooks/pre-commit", []byte("#!/bin/sh\n")); !apperr.Is(err, apperr.CodeFilePathInvalid) {
 		t.Fatalf("protected path = %v", err)
@@ -143,6 +146,7 @@ func TestAddFileRefusesBadPathsAndSizes(t *testing.T) {
 }
 
 func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
+	t.Parallel()
 	alice := filesApp(t)
 	if err := alice.AddFile(bg, "", "config/app.json", []byte(`{"k":1}`)); err != nil {
 		t.Fatal(err)
@@ -237,6 +241,7 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 }
 
 func TestPullRefusesPlantedPathsAndLinks(t *testing.T) {
+	t.Parallel()
 	alice := filesApp(t)
 	// A member writing the reserved key directly, past AddFile's checks.
 	err := alice.changeSecret(bg, "", "add", func(secrets map[string]string) error {
@@ -277,6 +282,7 @@ func TestPullRefusesPlantedPathsAndLinks(t *testing.T) {
 }
 
 func TestFileConflictsAreForAPersonAndRestoreBringsFilesBack(t *testing.T) {
+	t.Parallel()
 	a := filesApp(t)
 	if err := a.AddFile(bg, "", "a.txt", []byte("one")); err != nil {
 		t.Fatal(err)
@@ -324,6 +330,7 @@ func TestFileConflictsAreForAPersonAndRestoreBringsFilesBack(t *testing.T) {
 }
 
 func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	if err := alice.AddFile(bg, "default", "a.txt", []byte("base")); err != nil {
 		t.Fatal(err)
@@ -361,6 +368,7 @@ func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
 }
 
 func TestFilesOfRefusesWhatEnbuWouldNotStore(t *testing.T) {
+	t.Parallel()
 	enc := base64.StdEncoding.EncodeToString
 	decomposed := "café.txt" // "café" in NFD: a second key for café.txt
 	for name, m := range map[string]map[string]string{
@@ -381,6 +389,7 @@ func TestFilesOfRefusesWhatEnbuWouldNotStore(t *testing.T) {
 }
 
 func TestPullMakesAMatchingFilePrivate(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no permission bits for others")
 	}
@@ -401,6 +410,7 @@ func TestPullMakesAMatchingFilePrivate(t *testing.T) {
 }
 
 func TestConcurrentEditsOfDifferentLinesMerge(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	if err := alice.AddFile(bg, "default", "app.conf", []byte("A=1\nB=2\nC=3\n")); err != nil {
 		t.Fatal(err)

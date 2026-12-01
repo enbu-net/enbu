@@ -79,6 +79,7 @@ func mustKeyPair(t *testing.T) *age.KeyPair {
 // --- tests ---
 
 func TestListSecrets_ReturnsStoredSecrets(t *testing.T) {
+	t.Parallel()
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, map[string]string{"FOO": "bar", "BAZ": "qux"})
 
@@ -92,6 +93,7 @@ func TestListSecrets_ReturnsStoredSecrets(t *testing.T) {
 }
 
 func TestSecretNamesSupportUnicodeLetters(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	for _, name := range []string{"", "BAD-NAME", "1START", "BAD\nKEY"} {
 		if err := alice.AddSecret(context.Background(), "default", name, "value"); !apperr.Is(err, apperr.CodeSecretNameInvalid) {
@@ -116,6 +118,7 @@ func TestSecretNamesSupportUnicodeLetters(t *testing.T) {
 }
 
 func TestListSecrets_ReturnsEmptyMapWhenNoSecrets(t *testing.T) {
+	t.Parallel()
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, nil)
 
@@ -129,6 +132,7 @@ func TestListSecrets_ReturnsEmptyMapWhenNoSecrets(t *testing.T) {
 }
 
 func TestPullSecrets_ReturnsDotEnvBytes(t *testing.T) {
+	t.Parallel()
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, map[string]string{"KEY": "value"})
 
@@ -145,6 +149,7 @@ func TestPullSecrets_ReturnsDotEnvBytes(t *testing.T) {
 }
 
 func TestPullSecrets_ErrorWhenWrongKey(t *testing.T) {
+	t.Parallel()
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, map[string]string{"KEY": "value"})
 

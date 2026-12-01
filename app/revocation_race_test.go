@@ -30,6 +30,7 @@ func raceOnControl(a *App, other func()) {
 // aside when the author may write again: readers dropped it long ago, and
 // bringing it back would undo whatever they did since.
 func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	if err := alice.EditSecret(bg, "default", "KEY", "before"); err != nil {
 		t.Fatal(err)
@@ -66,6 +67,7 @@ func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 // change landed second published it, and joins the fork itself, so its
 // change took effect: it must not be reported as failed.
 func TestConcurrentRoleChangesOfTwoAdminsBothSucceed(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	carol := approved(t, alice)
 	bob := approved(t, alice)
@@ -101,6 +103,7 @@ func TestConcurrentRoleChangesOfTwoAdminsBothSucceed(t *testing.T) {
 // A session that reloads the Control answers mayWriteSince against the new
 // head, not from what it found under the old one.
 func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	bobID := mustMember(t, alice, bob).DeviceID
 	s, err := alice.openSession(bg)
@@ -127,6 +130,7 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 // that takes its author's right to write and the takeover of the head: a
 // reader that never wrote takes nothing over, so it has nothing to lose.
 func TestAViewerKeepsAnAcceptedHeadBeforeItsTakeover(t *testing.T) {
+	t.Parallel()
 	alice, bob, _ := restrictedDev(t)
 	carol := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID

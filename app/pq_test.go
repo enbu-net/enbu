@@ -42,6 +42,7 @@ func mustRead(t *testing.T, a *App, key, want string) {
 // A workspace stores only post-quantum stanzas, one per member, and every
 // member reads every revision with the real identity store.
 func TestWorkspaceIsPostQuantumEndToEnd(t *testing.T) {
+	t.Parallel()
 	alice := &App{Storage: newMemRegistry(), Identities: pqKeys(t), DataDir: t.TempDir(),
 		TokenProvider: &staticTokenProvider{token: "tok", username: "alice"}, RepoDetector: &staticRepoDetector{owner: "owner", repo: "repo"}}
 	prepareApp(t, alice, "default")

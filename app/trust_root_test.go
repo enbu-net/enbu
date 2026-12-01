@@ -48,6 +48,7 @@ func foundRival(t *testing.T, alice *App) string {
 // A commit that points enbu.toml at another genesis must not re-root this
 // device's trust: every operation stops until a person accepts the new genesis.
 func TestChangedGenesisStopsEveryOperation(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	trusted := genesisOf(t, alice)
 	rival := foundRival(t, alice)
@@ -79,6 +80,7 @@ func TestChangedGenesisStopsEveryOperation(t *testing.T) {
 // After an admin confirms out of band that the workspace was re-founded, the
 // new genesis can be accepted explicitly, and it then replaces the old one.
 func TestAcceptNewGenesisReplacesThePin(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	trusted := genesisOf(t, alice)
 	rival := foundRival(t, alice)
@@ -114,6 +116,7 @@ func TestAcceptNewGenesisReplacesThePin(t *testing.T) {
 // found a new workspace under the same ID. A device that already trusts a
 // genesis refuses before publishing anything.
 func TestPinnedDeviceDoesNotFoundTheWorkspaceAgain(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	trusted := genesisOf(t, alice)
 	setGenesis(t, alice, "")
@@ -147,6 +150,7 @@ func TestPinnedDeviceDoesNotFoundTheWorkspaceAgain(t *testing.T) {
 // Only a genesis that verified against storage is pinned, so a mistyped or
 // unreachable genesis on the first run does not become the trust root.
 func TestUnverifiedGenesisIsNotPinned(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	trusted := genesisOf(t, bob)
@@ -167,12 +171,13 @@ func TestUnverifiedGenesisIsNotPinned(t *testing.T) {
 // fields and point at a workspace the device has never pinned. The
 // repository's own pin still stops it.
 func TestChangedWorkspaceAndGenesisStillStops(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	trusted := genesisOf(t, alice)
 	original := mustWorkspace(t, alice)
 
 	// Mallory founds a workspace of their own and commits its enbu.toml.
-	mallory := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, DataDir: t.TempDir(), RepositoryDir: t.TempDir()}
+	mallory := &App{DataDir: t.TempDir(), Storage: alice.Storage, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir()}
 	cfg, err := alice.loadProject()
 	if err != nil {
 		t.Fatal(err)
@@ -211,6 +216,7 @@ func TestChangedWorkspaceAndGenesisStillStops(t *testing.T) {
 // Founding a workspace hands trust to nobody else, so a checkout that founds a
 // new one moves its repository pin without --accept-new-genesis.
 func TestFoundingAgainInTheSameCheckoutMovesThePin(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	cfg, err := alice.loadProject()
 	if err != nil {

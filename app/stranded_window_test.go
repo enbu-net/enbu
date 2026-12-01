@@ -13,6 +13,7 @@ import (
 // replaces the stranded one, so a device that reads as soon as it lands sees
 // no conflict, and no withdrawal follows.
 func TestARewrittenWriteReplacesTheStrandedOne(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	n := 0
@@ -53,6 +54,7 @@ func TestARewrittenWriteReplacesTheStrandedOne(t *testing.T) {
 // A call that gives up after a compaction stranded its write withdraws the
 // stranded revision, so other devices read no conflict from it.
 func TestAGivenUpWriteWithdrawsTheStrandedOne(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	n := 0

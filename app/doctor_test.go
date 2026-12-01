@@ -58,6 +58,7 @@ func doctorFiles(t *testing.T, dir string) map[string]string {
 }
 
 func TestDoctorHealthyWorkspaceIsReadOnlyAndRedactsSecrets(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.AddSecret(bg, "default", "DOCTOR_PRIVATE_KEY_NAME", "DOCTOR_PRIVATE_VALUE"); err != nil {
 		t.Fatal(err)
@@ -98,6 +99,7 @@ func TestDoctorHealthyWorkspaceIsReadOnlyAndRedactsSecrets(t *testing.T) {
 }
 
 func TestDoctorDetectsChangedTrustRoot(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	setGenesis(t, a, foundRival(t, a))
 	r := a.Diagnose(bg)
@@ -108,6 +110,7 @@ func TestDoctorDetectsChangedTrustRoot(t *testing.T) {
 }
 
 func TestDoctorDetectsMissingAcceptedHistory(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	cfg, _ := a.loadProject()
 	for _, rev := range revisionsOf(t, a, "default") {
@@ -129,6 +132,7 @@ func (s doctorCorruptStore) OpenPayload(context.Context, storage.Kind, string, d
 }
 
 func TestDoctorDetectsCorruptCiphertext(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	a.Storage = doctorCorruptStore{a.Storage}
 	r := a.Diagnose(bg)
@@ -139,6 +143,7 @@ func TestDoctorDetectsCorruptCiphertext(t *testing.T) {
 }
 
 func TestDoctorFindsConflictsWithoutAcceptingHeads(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	cfg, _ := a.loadProject()
 	parents := revisionsOf(t, a, "default")
@@ -161,6 +166,7 @@ func TestDoctorFindsConflictsWithoutAcceptingHeads(t *testing.T) {
 }
 
 func TestDoctorUnapprovedDeviceStillVerifiesHistory(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	other := newDevice(t, a)
 	requestJoin(t, other)
@@ -171,7 +177,8 @@ func TestDoctorUnapprovedDeviceStillVerifiesHistory(t *testing.T) {
 }
 
 func TestDoctorReportsMissingAndMalformedConfig(t *testing.T) {
-	a := &App{RepositoryDir: t.TempDir()}
+	t.Parallel()
+	a := &App{DataDir: t.TempDir(), RepositoryDir: t.TempDir()}
 	doctorCheck(t, a.Diagnose(bg), "config", "", "skip")
 	if err := os.WriteFile(filepath.Join(a.RepositoryDir, "enbu.toml"), []byte("broken = ["), 0600); err != nil {
 		t.Fatal(err)
@@ -184,6 +191,7 @@ func TestDoctorReportsMissingAndMalformedConfig(t *testing.T) {
 }
 
 func TestDoctorChecksGitHubTokenAndRedactsProviderErrors(t *testing.T) {
+	t.Parallel()
 	for _, valid := range []bool{true, false} {
 		t.Run(map[bool]string{true: "valid", false: "invalid"}[valid], func(t *testing.T) {
 			a := newAlice(t)
@@ -218,6 +226,7 @@ func TestDoctorChecksGitHubTokenAndRedactsProviderErrors(t *testing.T) {
 }
 
 func TestDoctorHonorsCancelledContext(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	ctx, cancel := context.WithCancel(bg)
 	cancel()
@@ -228,6 +237,7 @@ func TestDoctorHonorsCancelledContext(t *testing.T) {
 }
 
 func TestDoctorDetectsMissingAncestorEvenOnANewDevice(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	old := revisionsOf(t, a, "default")
 	if err := a.AddSecret(bg, "default", "NEXT", "value"); err != nil {
@@ -253,6 +263,7 @@ func (s doctorOfflineStore) Discover(context.Context, storage.Kind, string) ([]d
 	return nil, errors.New("PRIVATE_STORAGE_RESPONSE")
 }
 func TestDoctorStorageFailureDoesNotExposeResponse(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	a.Storage = doctorOfflineStore{a.Storage}
 	r := a.Diagnose(bg)
@@ -264,6 +275,7 @@ func TestDoctorStorageFailureDoesNotExposeResponse(t *testing.T) {
 }
 
 func TestDoctorGHCRWithoutTokenProviderDoesNotPanic(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	a.TokenProvider = nil
 	a.StorageURL = "oci://ghcr.io/owner/repo"
@@ -298,7 +310,8 @@ func TestDoctorReportsEnvironmentAuthenticationSeparatelyFromCredentialStorage(t
 }
 
 func TestDoctorWithoutIdentityStoreDoesNotInventBackendFailure(t *testing.T) {
-	a := &App{RepositoryDir: t.TempDir()}
+	t.Parallel()
+	a := &App{DataDir: t.TempDir(), RepositoryDir: t.TempDir()}
 	r := a.Diagnose(bg)
 	doctorCheck(t, r, "config", "", "skip")
 	for _, c := range r.Checks {
@@ -309,6 +322,7 @@ func TestDoctorWithoutIdentityStoreDoesNotInventBackendFailure(t *testing.T) {
 }
 
 func TestDoctorUsesCallerBudgetAndReportsHistoryDeadline(t *testing.T) {
+	t.Parallel()
 	for _, limited := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unlimited", true: "caller-deadline"}[limited], func(t *testing.T) {
 			a := newAlice(t)
@@ -358,6 +372,7 @@ type doctorKeys struct {
 func (s doctorKeys) Load(string) (*identity.Device, error) { return s.device, nil }
 
 func TestDoctorChecksApprovedEncryptionRecipientWithoutHistory(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
 	cfg, err := a.loadProject()
 	if err != nil {
@@ -388,6 +403,7 @@ func (s *doctorContextKeys) Doctor(ctx context.Context) identity.Diagnosis {
 	return identity.Diagnosis{FallbackAvailable: true}
 }
 func TestDoctorPassesContextToIdentityProbe(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	keys := &doctorContextKeys{IdentityStore: a.Identities}
 	a.Identities = keys
