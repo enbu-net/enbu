@@ -1,12 +1,12 @@
 package app
 
 import (
-	"github.com/enbu-net/enbu/pkg/protocol"
 	"maps"
 	"slices"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
