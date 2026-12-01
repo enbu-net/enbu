@@ -15,7 +15,7 @@ var AdminRaces = []string{"approve-two", "remove-two", "remove-versus-promote", 
 func (w *World) AdminRace(ctx context.Context, kind string) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
-	if err := a.AddSecret(ctx, "default", "ACKNOWLEDGED", "kept"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("default"), "ACKNOWLEDGED", "kept"); err != nil {
 		return err
 	}
 	w.Model["default"]["ACKNOWLEDGED"] = "kept"
@@ -121,7 +121,7 @@ func (w *World) AdminRace(ctx context.Context, kind string) error {
 			if err := requireCode(err, apperr.CodeControlForked); err != nil {
 				return fmt.Errorf("fork did not stop reads: %w", err)
 			}
-			if err := requireCode(d.App.AddSecret(ctx, "default", "FORBIDDEN", "x"), apperr.CodeControlForked); err != nil {
+			if err := requireCode(d.App.AddSecret(ctx, app.Env("default"), "FORBIDDEN", "x"), apperr.CodeControlForked); err != nil {
 				return err
 			}
 		}
@@ -149,7 +149,7 @@ func (w *World) AdminRace(ctx context.Context, kind string) error {
 	}
 	for _, d := range w.Devices {
 		if _, ok := expected[d.ID]; !ok {
-			if err := requireCode(d.App.AddSecret(ctx, "default", "REMOVED", "x"), apperr.CodeNotMember); err != nil {
+			if err := requireCode(d.App.AddSecret(ctx, app.Env("default"), "REMOVED", "x"), apperr.CodeNotMember); err != nil {
 				return err
 			}
 			if _, err := d.App.InitializeRepository(ctx, app.InitOptions{}); err != nil {

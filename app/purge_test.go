@@ -39,7 +39,7 @@ func TestDeleteEnvironmentPurgingChecksEverythingBeforeDeleting(t *testing.T) {
 	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "dev", "D", "1"); err != nil {
+	if err := alice.AddSecret(bg, Env("dev"), "D", "1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.SwitchEnvironment(bg, "default"); err != nil {
@@ -75,7 +75,7 @@ func TestPurgeIncarnationReclaimsWhatAPlainDeleteLeft(t *testing.T) {
 	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "dev", "D", "1"); err != nil {
+	if err := alice.AddSecret(bg, Env("dev"), "D", "1"); err != nil {
 		t.Fatal(err)
 	}
 	envs, _ := alice.ListEnvironments(bg)
@@ -133,7 +133,7 @@ func TestPurgedEnvironmentIsNoRollbackElsewhere(t *testing.T) {
 	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "dev", "D", "1"); err != nil {
+	if err := alice.AddSecret(bg, Env("dev"), "D", "1"); err != nil {
 		t.Fatal(err)
 	}
 	if got := mustSecrets(t, bob, "dev"); got["D"] != "1" {
@@ -159,7 +159,7 @@ func TestPurgeThatStopsAfterTheTombstoneNamesTheIncarnation(t *testing.T) {
 	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "dev", "D", "1"); err != nil {
+	if err := alice.AddSecret(bg, Env("dev"), "D", "1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.SwitchEnvironment(bg, "default"); err != nil {

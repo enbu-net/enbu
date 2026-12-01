@@ -107,7 +107,7 @@ func TestWritesReuseTheKeyWhileTheReadersStay(t *testing.T) {
 	alice := newAlice(t)
 	before := len(bundlesOf(t, alice, "default"))
 	for _, v := range []string{"v2", "v3"} {
-		if err := alice.EditSecret(bg, "default", "KEY", v); err != nil {
+		if err := alice.EditSecret(bg, Env("default"), "KEY", v); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -153,7 +153,7 @@ func TestRemovedMemberCannotReachTheNewKey(t *testing.T) {
 	if err := alice.RemoveMember(bg, string(selfID(t, bob))); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.EditSecret(bg, "default", "KEY", "after-removal"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "after-removal"); err != nil {
 		t.Fatal(err)
 	}
 	now := headState(t, alice, "default")
@@ -205,7 +205,7 @@ func TestWriterReplacesABundleItCannotTrust(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := alice.EditSecret(bg, "default", "KEY", "v2"); err != nil {
+			if err := alice.EditSecret(bg, Env("default"), "KEY", "v2"); err != nil {
 				t.Fatal(err)
 			}
 			head := headState(t, alice, "default")
@@ -414,7 +414,7 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	if err := alice.RemoveMember(bg, selfID(t, bob)); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.EditSecret(bg, "default", "KEY", "after-removal"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "after-removal"); err != nil {
 		t.Fatal(err)
 	}
 	head := headState(t, alice, "default")
@@ -469,7 +469,7 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	}
 	plant(opened, wsp.KeysPayload{Wrapped: wrapped, Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: wrong}}})
 
-	if err := alice.EditSecret(bg, "default", "KEY", "after-planting"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "after-planting"); err != nil {
 		t.Fatalf("write with planted bundles: %v", err)
 	}
 	if history, err := alice.ListHistory(bg, "default"); err != nil || len(history) == 0 {
@@ -499,7 +499,7 @@ func TestExtensionChainsReadThroughTheHeadCache(t *testing.T) {
 	for range 4 {
 		approved(t, alice)
 	}
-	if err := alice.EditSecret(bg, "default", "KEY", "v2"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "v2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := first.ListSecrets(bg, "default"); err != nil {

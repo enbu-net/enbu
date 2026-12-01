@@ -27,7 +27,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	if err := founder.CreateEnvironment(ctx, "sentinel"); err != nil {
 		return err
 	}
-	if err := founder.AddSecret(ctx, "sentinel", "UNCHANGED", "sentinel"); err != nil {
+	if err := founder.AddSecret(ctx, app.Env("sentinel"), "UNCHANGED", "sentinel"); err != nil {
 		return err
 	}
 	w.Model["sentinel"] = map[string]string{"UNCHANGED": "sentinel"}
@@ -38,13 +38,13 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 		return err
 	}
 	if c.State == "populated" || c.State == "deleted" {
-		if err := founder.AddSecret(ctx, "default", "BASE", "original"); err != nil {
+		if err := founder.AddSecret(ctx, app.Env("default"), "BASE", "original"); err != nil {
 			return err
 		}
 		w.Model["default"]["BASE"] = "original"
 	}
 	if c.State == "deleted" {
-		if err := founder.DeleteSecret(ctx, "default", "BASE"); err != nil {
+		if err := founder.DeleteSecret(ctx, app.Env("default"), "BASE"); err != nil {
 			return err
 		}
 		delete(w.Model["default"], "BASE")
@@ -139,13 +139,13 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	case "file-pull":
 		err = a.PullSecretsToFile(ctx, env)
 	case "add":
-		err = a.AddSecret(ctx, env, "BASE", "changed")
+		err = a.AddSecret(ctx, app.Env(env), "BASE", "changed")
 	case "edit":
-		err = a.EditSecret(ctx, env, "BASE", "changed")
+		err = a.EditSecret(ctx, app.Env(env), "BASE", "changed")
 	case "delete":
-		err = a.DeleteSecret(ctx, env, "BASE")
+		err = a.DeleteSecret(ctx, app.Env(env), "BASE")
 	case "import":
-		out, err = a.ImportSecrets(ctx, env, map[string]string{"BASE": "changed"}, true)
+		out, err = a.ImportSecrets(ctx, app.Env(env), map[string]string{"BASE": "changed"}, true)
 	case "read":
 		out, err = a.ListSecrets(ctx, env)
 	case "pull":
