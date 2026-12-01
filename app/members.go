@@ -324,9 +324,7 @@ func (s *session) acceptCurrentStates(ctx context.Context) error {
 		} else if !ok {
 			continue
 		}
-		_, err := s.readResourceChecked(ctx, t.resource, nil, true, func(view *wsp.StateView) error {
-			return checkRemovalMetadata(view)
-		})
+		_, err := s.readResourceChecked(ctx, t.resource, nil, true, checkRemovalMetadata)
 		if IsNotFoundError(err) {
 			continue // An environment without revisions has nothing to preserve.
 		}
