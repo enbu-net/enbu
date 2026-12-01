@@ -168,3 +168,44 @@ func TestFoldMergesNearerHeadsFirst(t *testing.T) {
 		t.Fatal("every order should conflict on K1, or the test no longer shows the case")
 	}
 }
+
+// TestOrdersMergeNearerHeadsFirst pins which orders FoldWith counts for a
+// hand-built Nearer: heads in groups, where heads of one group share more
+// history with each other than with the rest, and group 0 most.
+func TestOrdersMergeNearerHeadsFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		group []int // group of each head; a lower group is nearer
+		want  [][]int
+	}{
+		{"equal nearness counts every order", []int{0, 0, 0}, [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}},
+		{"the nearest pair comes first", []int{0, 0, 1}, [][]int{{0, 1, 2}, {1, 0, 2}}},
+		{"no head starts outside the nearest pair", []int{1, 0, 0}, [][]int{{1, 2, 0}, {2, 1, 0}}},
+		{"each next head is the nearest left", []int{0, 2, 0, 1}, [][]int{{0, 2, 3, 1}, {2, 0, 3, 1}}},
+		{"two heads have one order each way", []int{0, 1}, [][]int{{0, 1}, {1, 0}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The history a set shares with the next head is the history
+			// of the farthest group among them.
+			shared := func(merged []int, next int) int {
+				g := tc.group[next]
+				for _, m := range merged {
+					g = max(g, tc.group[m])
+				}
+				return g
+			}
+			nearer := func(merged []int, x int, other []int, y int) bool {
+				return shared(merged, x) < shared(other, y)
+			}
+			var got [][]int
+			orders(len(tc.group), nearer, func(order []int) bool {
+				got = append(got, slices.Clone(order))
+				return true
+			})
+			slices.SortFunc(got, slices.Compare)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("orders = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

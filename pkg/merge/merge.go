@@ -319,7 +319,6 @@ func pickKeys(m map[string]string, keys map[string]bool) map[string]string {
 	return out
 }
 
-// permute calls visit with every order of 0..n-1 until visit returns false.
 // orders visits the orders of n heads that merge nearer heads first: the
 // first pair shares no less history than any other pair, and each next head
 // no less with those merged than another remaining head. Without nearer it
@@ -384,6 +383,7 @@ func nearest(n int, nearer Nearer, order []int, x int, used []bool) bool {
 	return true
 }
 
+// permute calls visit with every order of 0..n-1 until visit returns false.
 func permute(n int, visit func([]int) bool) {
 	order := make([]int, n)
 	for i := range order {

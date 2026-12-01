@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
@@ -93,5 +95,30 @@ func TestConcurrentRoleChangesOfTwoAdminsBothSucceed(t *testing.T) {
 		if len(roles) != 1 || roles[0].Role != adminRole {
 			t.Fatalf("%s sees bob with %+v, want only admin", name, roles)
 		}
+	}
+}
+
+// A session that reloads the Control answers mayWriteSince against the new
+// head, not from what it found under the old one.
+func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
+	alice, bob := sharedWorkspace(t)
+	bobID := mustMember(t, alice, bob).DeviceID
+	s, err := alice.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	named := s.head.Digest
+	if !s.mayWriteSince(named, signing.DeviceID(bobID), config.ResourcePrefix+config.DefaultEnvironment) {
+		t.Fatal("bob may not write before the revocation")
+	}
+	if err := alice.SetRole(bg, bobID, memberRole, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.verifyControl(bg, s); err != nil {
+		t.Fatal(err)
+	}
+	if s.mayWriteSince(named, signing.DeviceID(bobID), config.ResourcePrefix+config.DefaultEnvironment) {
+		t.Fatal("after the reload bob still may write since the Control before his revocation")
 	}
 }

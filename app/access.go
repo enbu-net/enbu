@@ -98,7 +98,7 @@ func (s *session) authorMayWrite(st *wsp.VerifiedState) bool {
 // mayWriteSince reports whether every Control from control to the current one
 // lets device write resource.
 func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, resource string) bool {
-	key := writerKey{control, device, resource}
+	key := writerKey{control, s.head.Digest, device, resource}
 	if may, ok := s.writers[key]; ok {
 		return may
 	}
@@ -118,8 +118,11 @@ func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, 
 	return may
 }
 
+// writerKey names an answer of mayWriteSince: it walks from control up to
+// head, which a session that reloads the Control moves.
 type writerKey struct {
 	control  digest.Digest
+	head     digest.Digest
 	author   signing.DeviceID
 	resource string
 }
