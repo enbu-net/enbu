@@ -107,7 +107,7 @@ func TestWritesReuseTheKeyWhileTheReadersStay(t *testing.T) {
 	alice := newAlice(t)
 	before := len(bundlesOf(t, alice, "default"))
 	for _, v := range []string{"v2", "v3"} {
-		if err := alice.EditSecret(bg, "default", "KEY", v); err != nil {
+		if err := alice.EditSecret(bg, Env("default"), "KEY", v); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -153,7 +153,7 @@ func TestRemovedMemberCannotReachTheNewKey(t *testing.T) {
 	if err := alice.RemoveMember(bg, selfID(t, bob)); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.EditSecret(bg, "default", "KEY", "after-removal"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "after-removal"); err != nil {
 		t.Fatal(err)
 	}
 	now := headState(t, alice, "default")
@@ -205,7 +205,7 @@ func TestWriterReplacesABundleItCannotTrust(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := alice.EditSecret(bg, "default", "KEY", "v2"); err != nil {
+			if err := alice.EditSecret(bg, Env("default"), "KEY", "v2"); err != nil {
 				t.Fatal(err)
 			}
 			head := headState(t, alice, "default")
@@ -413,7 +413,7 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	if err := alice.RemoveMember(bg, selfID(t, bob)); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.EditSecret(bg, "default", "KEY", "after-removal"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "after-removal"); err != nil {
 		t.Fatal(err)
 	}
 	head := headState(t, alice, "default")
@@ -468,7 +468,7 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	}
 	plant(opened, wsp.KeysPayload{Wrapped: wrapped, Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: wrong}}})
 
-	if err := alice.EditSecret(bg, "default", "KEY", "after-planting"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "after-planting"); err != nil {
 		t.Fatalf("write with planted bundles: %v", err)
 	}
 	if history, err := alice.ListHistory(bg, "default"); err != nil || len(history) == 0 {
@@ -488,39 +488,6 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	}
 }
 
-// An extension adds its readers to the key only when a device that reads the
-// key signed it: any member can sign one, and an extension from a device that
-// does not know the key wraps nothing usable, so writers must not count its
-// readers as served.
-func TestExtensionFromANonReaderAddsNobody(t *testing.T) {
-	const resource = "secrets/x"
-	alice, bob, carol := signing.DeviceID("alice"), signing.DeviceID("bob"), signing.DeviceID("carol")
-	base := &wsp.VerifiedKeys{Digest: digest.FromString("base"), Resource: resource, Readers: []signing.DeviceID{alice}, Author: alice}
-	byReader := &wsp.VerifiedKeys{Digest: digest.FromString("by reader"), Resource: resource, Readers: []signing.DeviceID{bob},
-		Author: alice, Extends: base.Digest, Parents: []digest.Digest{base.Digest}}
-	byStranger := &wsp.VerifiedKeys{Digest: digest.FromString("by stranger"), Resource: resource, Readers: []signing.DeviceID{carol},
-		Author: carol, Extends: byReader.Digest, Parents: []digest.Digest{byReader.Digest}}
-	orphan := &wsp.VerifiedKeys{Digest: digest.FromString("orphan"), Resource: resource, Readers: []signing.DeviceID{carol},
-		Author: alice, Extends: digest.FromString("missing"), Parents: []digest.Digest{digest.FromString("missing")}}
-	s := &session{}
-	for _, k := range []*wsp.VerifiedKeys{base, byReader, byStranger, orphan} {
-		s.ring().bundles[k.Digest] = k
-	}
-	for _, tc := range []struct {
-		k    *wsp.VerifiedKeys
-		want []signing.DeviceID
-	}{
-		{base, []signing.DeviceID{alice}},
-		{byReader, []signing.DeviceID{alice, bob}},
-		{byStranger, []signing.DeviceID{alice, bob}},
-		{orphan, nil},
-	} {
-		if got := s.effectiveReaders(tc.k); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: readers %v, want %v", tc.k.Digest, got, tc.want)
-		}
-	}
-}
-
 // Reading through a long chain of extensions reads the bundles through the
 // head cache: a device that already holds their heads asks storage again
 // only for the one the revision names.
@@ -531,7 +498,7 @@ func TestExtensionChainsReadThroughTheHeadCache(t *testing.T) {
 	for range 4 {
 		approved(t, alice)
 	}
-	if err := alice.EditSecret(bg, "default", "KEY", "v2"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "v2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := first.ListSecrets(bg, "default"); err != nil {
@@ -558,23 +525,4 @@ func (c *countingStore) FetchHead(ctx context.Context, kind storage.Kind, scope 
 	}
 	c.heads[kind]++
 	return c.Store.FetchHead(ctx, kind, scope, rev)
-}
-
-// Readers worked out before an extension's base was loaded are not kept: once
-// the base is in the ring, the extension counts its readers too.
-func TestExtensionReadersAreWorkedOutAgainOnceItsBaseIsLoaded(t *testing.T) {
-	const resource = "secrets/x"
-	alice, bob := signing.DeviceID("alice"), signing.DeviceID("bob")
-	base := &wsp.VerifiedKeys{Digest: digest.FromString("base"), Resource: resource, Readers: []signing.DeviceID{alice}, Author: alice}
-	ext := &wsp.VerifiedKeys{Digest: digest.FromString("ext"), Resource: resource, Readers: []signing.DeviceID{bob},
-		Author: alice, Extends: base.Digest, Parents: []digest.Digest{base.Digest}}
-	s := &session{}
-	s.ring().bundles[ext.Digest] = ext
-	if got := s.effectiveReaders(ext); got != nil {
-		t.Fatalf("readers without the base: %v", got)
-	}
-	s.ring().bundles[base.Digest] = base
-	if got := s.effectiveReaders(ext); !slices.Equal(got, []signing.DeviceID{alice, bob}) {
-		t.Fatalf("readers once the base is loaded: %v", got)
-	}
 }

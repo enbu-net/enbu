@@ -100,7 +100,7 @@ func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 }
 
 var mutationCases = []struct{ name, file, old, new, scenario string }{
-	{"reuse-key-after-removal", "app/keys.go", "if !slices.Equal(s.effectiveReaders(h), ids) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {", "if len(ids) == 0 || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {", "TestKeyEpochSmoke/crash-after-rotation"},
+	{"reuse-key-after-removal", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers)", "return complete && in.Bundles[head].AuthorCurrent && len(ids) > 0", "TestKeyEpochSmoke/crash-after-rotation"},
 	{"rotation-drops-history", "app/keys.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
 	{"discard-vouched-head", "app/resource.go", "|| s.vouched(h) ||", "|| false && s.vouched(h) ||", "TestEnvAccessSmoke"},
 	{"contact-fetches-before-root-check", "pkg/wsp/trust.go", "pinned != (Root{}) && pinned != root {", "false && pinned != (Root{}) && pinned != root {", "TestFirstContactSmoke"},
@@ -113,7 +113,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"delete-under-late-write", "app/compact.go", "if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "if false && slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "TestLinearizableCompactionRace"},
 	{"fold-every-order", "app/resource.go", "}, nearerHeads(sv.Graph, refs), explodeChoices(choices, maps), mergeFileContents)", "}, nil, explodeChoices(choices, maps), mergeFileContents)", "TestLinearizableManyDevices"},
 	{"overwrite-seen-stranded", "app/resource.go", "if s.stranded[h.Digest] && !parentsPresent(sv, h) {", "if s.stranded[h.Digest] {", "TestLinearizableManyDevices"},
-	{"fail-committed-write", "app/write.go", "if publishedInRead(cur, published) {\n\t\t\t\t\tif _, err := s.ensureKeys(ctx, resource)", "if false && publishedInRead(cur, published) {\n\t\t\t\t\tif _, err := s.ensureKeys(ctx, resource)", "TestLinearizableManyDevices"},
+	{"fail-committed-write", "pkg/protocol/write.go", "case in.Conflicted && in.Committed:", "case false && in.Conflicted && in.Committed:", "TestLinearizableManyDevices"},
 	{"unmerged-criss-cross-bases", "app/resource.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
 	{"missed-conflict", "app/conflicts.go", "func conflictError(cs []merge.Conflict) error {", "func conflictError(cs []merge.Conflict) error { return nil;", "TestScenarios/conflicting-edits"},
 	{"privilege-escalation", "app/members.go", "if !kept && !s.allows(action, target) {", "if !kept && !s.allows(action, target) && false {", "TestScenarios/membership"},
@@ -146,7 +146,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"state-work-limit", "pkg/wsp/state.go", "if len(revs) > maxRevisions {", "if len(revs) > maxRevisions && false {", "TestScenarios/metadata-state-count"},
 	{"join-request-work-limit", "pkg/wsp/join.go", "if len(revs) > maxJoinRequestRefs {", "if len(revs) > maxJoinRequestRefs && false {", "TestScenarios/request-flood"},
 	{"request-conflict-display-cap", "app/join_requests.go", "out = append(out, p)", "out = append(out, p); if len(out) >= maxJoinRequests { break }", "TestScenarios/hidden-request-conflict"},
-	{"push-drops-others-change", "app/push.go", "next = merged", "next = local", "TestFileSwarmMatrix"},
+	{"push-drops-others-change", "app/push_apply.go", "return mergeFileContents(key, plan.base, local, current)", "_, ok := mergeFileContents(key, plan.base, local, current); return local, ok", "TestFileSwarmMatrix"},
 	{"pull-replaces-change-here", "app/files_write.go", "if sum != prev && !replace {", "if sum != prev && !replace && false {", "TestFileSwarmMatrix"},
 	{"rm-keeps-written-record", "app/push.go", "\t\tdelete(record, p)", "\t\t_, _ = record, p", "TestFileSwarmMatrix"},
 	{"readers-ignore-policy", "app/access.go", "if d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "if true || d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "TestEnvAccessSmoke"},

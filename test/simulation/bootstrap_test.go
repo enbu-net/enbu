@@ -56,7 +56,7 @@ func TestFoundingRetriesExactControlAfterLostReply(t *testing.T) {
 			if after, e := d.Store.Discover(ctx, storage.KindControl, ""); e != nil || len(after) != 1 {
 				t.Fatalf("retry published another genesis: %v %v", after, e)
 			}
-			if e := d.App.AddSecret(ctx, "default", "AFTER", "ok"); e != nil {
+			if e := d.App.AddSecret(ctx, app.Env("default"), "AFTER", "ok"); e != nil {
 				t.Fatal(e)
 			}
 		})

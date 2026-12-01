@@ -155,7 +155,7 @@ func (w *World) fileSetup(ctx context.Context, path, content string) error {
 	if err := w.writeFolder(0, path, content); err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.AddFile(ctx, fileEnv, path, []byte(content)); err != nil {
+	if err := w.Devices[0].App.AddFile(ctx, app.Env(fileEnv), path, []byte(content)); err != nil {
 		return err
 	}
 	for i := range w.Devices {
@@ -199,7 +199,7 @@ func (w *World) fileRandom(ctx context.Context, rounds int) error {
 		ops := make([]func(int) error, len(devices))
 		for k := range devices {
 			ops[k] = func(actor int) error {
-				_, err := w.Devices[actor].App.PushFiles(ctx, fileEnv, app.PushOptions{})
+				_, err := w.Devices[actor].App.PushFiles(ctx, app.Env(fileEnv), app.PushOptions{})
 				return err
 			}
 		}
@@ -233,7 +233,7 @@ func (w *World) fileRandom(ctx context.Context, rounds int) error {
 	// before another's push must still end with both changes.
 	for range 2 {
 		for i := range owners {
-			if _, err := w.Devices[i].App.PushFiles(ctx, fileEnv, app.PushOptions{}); err != nil {
+			if _, err := w.Devices[i].App.PushFiles(ctx, app.Env(fileEnv), app.PushOptions{}); err != nil {
 				return &Violation{Kind: "file/final-push-failed/" + ErrorCode(err), Detail: fmt.Errorf("device %d: %w", i, err)}
 			}
 			clear(owners[i].dirty)
@@ -289,7 +289,7 @@ func (w *World) fileLocalStep(ctx context.Context, rng *rand.Rand, i int, o *fil
 		if err := w.writeFolder(i, path, content); err != nil {
 			return err
 		}
-		if err := a.AddFile(ctx, fileEnv, path, []byte(content)); err != nil {
+		if err := a.AddFile(ctx, app.Env(fileEnv), path, []byte(content)); err != nil {
 			return &Violation{Kind: "file/add-failed/" + ErrorCode(err), Detail: err}
 		}
 		o.files[path] = content
@@ -313,12 +313,12 @@ func (w *World) fileLocalStep(ctx context.Context, rng *rand.Rand, i int, o *fil
 		path := files[rng.IntN(len(files))]
 		// rm sends nothing of the copy here: push a change first.
 		if o.dirty[path] {
-			if _, err := a.PushFiles(ctx, fileEnv, app.PushOptions{Paths: []string{path}}); err != nil {
+			if _, err := a.PushFiles(ctx, app.Env(fileEnv), app.PushOptions{Paths: []string{path}}); err != nil {
 				return &Violation{Kind: "file/push-before-rm/" + ErrorCode(err), Detail: err}
 			}
 			delete(o.dirty, path)
 		}
-		if err := a.RemoveFiles(ctx, fileEnv, []string{path}); err != nil {
+		if err := a.RemoveFiles(ctx, app.Env(fileEnv), []string{path}); err != nil {
 			return &Violation{Kind: "file/rm-failed/" + ErrorCode(err), Detail: err}
 		}
 		o.removed[path] = o.files[path]
@@ -528,7 +528,7 @@ func (w *World) fileSameLine(ctx context.Context) error {
 	ops := make([]func(int) error, len(w.Devices))
 	for i := range ops {
 		ops[i] = func(actor int) error {
-			_, err := w.Devices[actor].App.PushFiles(ctx, fileEnv, app.PushOptions{})
+			_, err := w.Devices[actor].App.PushFiles(ctx, app.Env(fileEnv), app.PushOptions{})
 			return err
 		}
 	}
@@ -594,9 +594,9 @@ func (w *World) fileRemoveEdit(ctx context.Context) error {
 		return err
 	}
 	ops := []func(int) error{
-		func(int) error { return w.Devices[0].App.RemoveFiles(ctx, fileEnv, []string{path}) },
+		func(int) error { return w.Devices[0].App.RemoveFiles(ctx, app.Env(fileEnv), []string{path}) },
 		func(int) error {
-			_, err := w.Devices[1].App.PushFiles(ctx, fileEnv, app.PushOptions{})
+			_, err := w.Devices[1].App.PushFiles(ctx, app.Env(fileEnv), app.PushOptions{})
 			return err
 		},
 	}

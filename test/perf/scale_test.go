@@ -84,9 +84,7 @@ func (w *world) newDevice(i int) *device {
 // appFor is a new process of d: nothing in memory but what its files keep.
 func (w *world) appFor(d *device) *app.App {
 	return &app.App{Storage: w.store, Identities: d.ids, RepositoryDir: d.dir,
-		CheckpointDir: filepath.Join(d.dir, "checkpoints"), CacheDir: filepath.Join(d.dir, "cache"),
-		StorageURL: "oci://perf.invalid/workspace", RepoDetector: repoDetector{}, TokenProvider: tokenProvider{},
-		Runtime: &app.Runtime{LocalStateDir: filepath.Join(d.dir, "local")}}
+		DataDir: filepath.Join(d.dir, "data"), StorageURL: "oci://perf.invalid/workspace", RepoDetector: repoDetector{}, TokenProvider: tokenProvider{}}
 }
 
 // measure runs op, records how long it took and what it asked of storage,
@@ -211,7 +209,7 @@ func TestWorkspaceAtScale(t *testing.T) {
 			w.measure("create an environment", func() error { return founder.app.CreateEnvironment(w.ctx, env) })
 		}
 		w.measure("import 20 values into "+env, func() error {
-			_, err := founder.app.ImportSecrets(w.ctx, env, data[env], true)
+			_, err := founder.app.ImportSecrets(w.ctx, app.Env(env), data[env], true)
 			return err
 		})
 	}
@@ -260,12 +258,12 @@ func TestWorkspaceAtScale(t *testing.T) {
 	writers := []*device{w.devices[1], w.devices[members/2], w.devices[members-2]}
 	for i, d := range writers {
 		key, value := fmt.Sprintf("WRITE_%d", i), fmt.Sprintf("by-writer-%d", i)
-		w.measure("write one value (idle since joining)", func() error { return d.app.AddSecret(w.ctx, "default", key, value) })
+		w.measure("write one value (idle since joining)", func() error { return d.app.AddSecret(w.ctx, app.Env("default"), key, value) })
 		data["default"][key] = value
 	}
 	for i, d := range writers {
 		key, value := fmt.Sprintf("WRITE_AGAIN_%d", i), fmt.Sprintf("by-writer-%d", i)
-		w.measure("write one value (up to date)", func() error { return d.app.AddSecret(w.ctx, "default", key, value) })
+		w.measure("write one value (up to date)", func() error { return d.app.AddSecret(w.ctx, app.Env("default"), key, value) })
 		data["default"][key] = value
 	}
 	w.measure("read after writes", func() error {
@@ -283,7 +281,7 @@ func TestWorkspaceAtScale(t *testing.T) {
 				// A writer whose environment kept changing while it saved
 				// is told so and tries again, as a person would.
 				for range 5 {
-					errs[i] = d.app.AddSecret(w.ctx, "default", fmt.Sprintf("CONCURRENT_%d", i), "v")
+					errs[i] = d.app.AddSecret(w.ctx, app.Env("default"), fmt.Sprintf("CONCURRENT_%d", i), "v")
 					if !apperr.Is(errs[i], apperr.CodeConflict) {
 						return
 					}
@@ -324,7 +322,7 @@ func TestWorkspaceAtScale(t *testing.T) {
 	for _, d := range removed {
 		w.measure("remove a member", func() error { return w.admin().app.RemoveMember(w.ctx, d.id) })
 	}
-	w.measure("write after removals", func() error { return w.admin().app.AddSecret(w.ctx, "default", "AFTER_REMOVAL", "secret") })
+	w.measure("write after removals", func() error { return w.admin().app.AddSecret(w.ctx, app.Env("default"), "AFTER_REMOVAL", "secret") })
 	data["default"]["AFTER_REMOVAL"] = "secret"
 	w.measure("removed devices read nothing new", func() error {
 		for _, d := range removed {
@@ -338,7 +336,7 @@ func TestWorkspaceAtScale(t *testing.T) {
 
 	// History: many revisions, then compaction down to the latest.
 	for i := range 20 {
-		if err := w.admin().app.AddSecret(w.ctx, "default", fmt.Sprintf("HISTORY_%02d", i), "h"); err != nil {
+		if err := w.admin().app.AddSecret(w.ctx, app.Env("default"), fmt.Sprintf("HISTORY_%02d", i), "h"); err != nil {
 			t.Fatal(err)
 		}
 		data["default"][fmt.Sprintf("HISTORY_%02d", i)] = "h"

@@ -124,7 +124,6 @@ var longFiles = map[string]int{
 	"app/environments.go":                    331,
 	"app/history.go":                         343,
 	"app/keys.go":                            460,
-	"app/keys_test.go":                       511,
 	"app/members_test.go":                    790,
 	"app/push.go":                            442,
 	"app/resource.go":                        390,
@@ -153,5 +152,4 @@ var longFiles = map[string]int{
 	"test/simulation/protocol.go":            813,
 	"test/simulation/scenarios.go":           859,
 	"tools/apperrlint/main.go":               352,
-	"tools/workflowlint/cache_test.go":       596,
 }

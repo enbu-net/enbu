@@ -26,7 +26,7 @@ func TestInitReportsAnUnusableIdentityBackend(t *testing.T) {
 	for name, store := range unusableBackends() {
 		t.Run(name, func(t *testing.T) {
 			a := &App{Storage: newMemRegistry(), TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
-				RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: store, CheckpointDir: t.TempDir()}
+				RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: store, DataDir: t.TempDir()}
 			prepareApp(t, a, "default")
 			_, err := a.InitializeRepository(bg, InitOptions{})
 			if !apperr.Is(err, apperr.CodeIdentityUnavailable) {
@@ -97,7 +97,7 @@ func (lostBackend) Info(string) (identity.PublicInfo, error) {
 func TestLoadingAnUnreachableIdentityReportsWhy(t *testing.T) {
 	keys := &apptest.Identities{}
 	a := &App{Storage: newMemRegistry(), TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
-		RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: keys, CheckpointDir: t.TempDir()}
+		RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: keys, DataDir: t.TempDir()}
 	prepareApp(t, a, "default")
 	if _, err := a.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)

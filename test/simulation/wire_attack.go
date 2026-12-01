@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/enbu-net/enbu/app"
+
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -264,7 +266,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 			}
 			for _, d := range w.Devices {
 				if cold {
-					if err := os.RemoveAll(d.App.CacheDir); err != nil {
+					if err := os.RemoveAll(d.App.CacheDir()); err != nil {
 						return err
 					}
 				}
@@ -302,7 +304,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 			}
 		}
 	}
-	if err := w.Devices[1].App.EditSecret(ctx, "default", "BASE", "team-after-wire-attacks"); err != nil {
+	if err := w.Devices[1].App.EditSecret(ctx, app.Env("default"), "BASE", "team-after-wire-attacks"); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "team-after-wire-attacks"

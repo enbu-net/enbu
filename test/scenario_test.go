@@ -184,16 +184,14 @@ func TestScenario_ConcurrentAdds(t *testing.T) {
 	steps = append(steps, Add("alice", "SEED", "initial"))
 	steps = append(steps,
 		StepFunc("everyone adds distinct keys at the same time, three rounds", func(t *testing.T, s *ScenarioState) {
-			for round := 0; round < 3; round++ {
+			for round := range 3 {
 				var wg sync.WaitGroup
 				errs := make([]error, len(names))
 				for i, n := range names {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
+					wg.Go(func() {
 						key := fmt.Sprintf("FROM_%s_%d", strings.ToUpper(n), round)
 						errs[i] = setVariable(s.ctx, s.user(t, n), "", key, key+"-data")
-					}()
+					})
 				}
 				wg.Wait()
 				for i, err := range errs {
@@ -210,7 +208,7 @@ func TestScenario_ConcurrentAdds(t *testing.T) {
 					t.Fatalf("%s lost SEED: %s", reader, output)
 				}
 				for _, n := range names {
-					for round := 0; round < 3; round++ {
+					for round := range 3 {
 						if key := fmt.Sprintf("FROM_%s_%d", strings.ToUpper(n), round); !strings.Contains(output, key) {
 							t.Fatalf("%s does not see %s: %s", reader, key, output)
 						}
@@ -235,11 +233,9 @@ func TestScenario_ConcurrentEditsOfOneKeyNeedAChoice(t *testing.T) {
 			var wg sync.WaitGroup
 			errs := make([]error, 2)
 			for i, n := range []string{"alice", "bob"} {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					errs[i] = setVariable(s.ctx, s.user(t, n), "", "KEY", n+"-value")
-				}()
+				})
 			}
 			wg.Wait()
 			refused := 0

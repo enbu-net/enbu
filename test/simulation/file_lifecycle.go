@@ -28,7 +28,7 @@ func (w *World) fileLifecycle(ctx context.Context) error {
 	if err := os.WriteFile(path, []byte("BASE=original\nLOCAL=mine\n"), 0600); err != nil {
 		return err
 	}
-	if err := b.AddSecret(ctx, "default", "TOKEN", "shared"); err != nil {
+	if err := b.AddSecret(ctx, app.Env("default"), "TOKEN", "shared"); err != nil {
 		return err
 	}
 	written, err := a.PullSecretsToFileWith(ctx, "default", false)
@@ -42,7 +42,7 @@ func (w *World) fileLifecycle(ctx context.Context) error {
 		return err
 	}
 	// A push merges both changes, here and in the environment.
-	pushed, err := a.PushFiles(ctx, "default", app.PushOptions{})
+	pushed, err := a.PushFiles(ctx, app.Env("default"), app.PushOptions{})
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func (w *World) fileLifecycle(ctx context.Context) error {
 	}
 	w.Model["default"] = merged
 	// Without a change here, a pull follows the environment.
-	if err := b.DeleteSecret(ctx, "default", "TOKEN"); err != nil {
+	if err := b.DeleteSecret(ctx, app.Env("default"), "TOKEN"); err != nil {
 		return err
 	}
 	delete(merged, "TOKEN")

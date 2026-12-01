@@ -109,7 +109,7 @@ func TestParseInviteCodeRefusesGarbage(t *testing.T) {
 }
 
 func TestInviteCodeNeedsAFoundedWorkspace(t *testing.T) {
-	a := &App{RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir()}
+	a := &App{RepositoryDir: t.TempDir(), DataDir: t.TempDir()}
 	if _, err := a.InviteCode(); err == nil {
 		t.Fatal("invite without a workspace")
 	}

@@ -221,13 +221,13 @@ func (w *World) linearCall(ctx context.Context, device int, op LinearOp) linearO
 	var err error
 	switch op.Kind {
 	case "set":
-		_, err = a.ImportSecrets(ctx, "default", map[string]string{op.Key: op.Value}, true)
+		_, err = a.ImportSecrets(ctx, app.Env("default"), map[string]string{op.Key: op.Value}, true)
 	case "add":
-		err = a.AddSecret(ctx, "default", op.Key, op.Value)
+		err = a.AddSecret(ctx, app.Env("default"), op.Key, op.Value)
 	case "edit":
-		err = a.EditSecret(ctx, "default", op.Key, op.Value)
+		err = a.EditSecret(ctx, app.Env("default"), op.Key, op.Value)
 	case "delete":
-		err = a.DeleteSecret(ctx, "default", op.Key)
+		err = a.DeleteSecret(ctx, app.Env("default"), op.Key)
 	case "sync":
 		err = a.SyncSecrets(ctx, "default")
 	case "compact":

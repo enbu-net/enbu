@@ -29,10 +29,10 @@ func migrationApp(t *testing.T) *App {
 	if _, err := a.InitializeRepository(context.Background(), InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(context.Background(), "default", "KEY", "first"); err != nil {
+	if err := a.AddSecret(context.Background(), Env("default"), "KEY", "first"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.EditSecret(context.Background(), "default", "KEY", "second"); err != nil {
+	if err := a.EditSecret(context.Background(), Env("default"), "KEY", "second"); err != nil {
 		t.Fatal(err)
 	}
 	return a
@@ -115,7 +115,7 @@ func TestMigrateStorageRefusesSourceChanges(t *testing.T) {
 	target := storagetest.Wrap(newMemRegistry(), storagetest.Hooks{Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
 		if !changed {
 			changed = true
-			if err := a.EditSecret(ctx, "default", "KEY", "third"); err != nil {
+			if err := a.EditSecret(ctx, Env("default"), "KEY", "third"); err != nil {
 				return err
 			}
 		}
@@ -135,7 +135,7 @@ func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(t.Context(), "staging", "KEY", "copy"); err != nil {
+	if err := a.AddSecret(t.Context(), Env("staging"), "KEY", "copy"); err != nil {
 		t.Fatal(err)
 	}
 	fake := clockwork.NewFakeClock()
@@ -277,7 +277,7 @@ func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 	if err := a.CreateEnvironment(bg, "prod"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(ctx, "prod", "KEY", "hidden"); err != nil {
+	if err := a.AddSecret(ctx, Env("prod"), "KEY", "hidden"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := a.loadProject()
@@ -286,7 +286,7 @@ func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 	}
 	scope := storage.StateScope(cfg.WorkspaceID, resourceOf(t, a, "prod"))
 	// A device that has never read prod finds it only by listing storage.
-	a.CheckpointDir = t.TempDir()
+	a.DataDir = t.TempDir()
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, bucket string) ([]digest.Digest, error) {
 		revs, err := next.Discover(ctx, kind, bucket)
 		if err != nil || kind != storage.KindState || bucket != scope {

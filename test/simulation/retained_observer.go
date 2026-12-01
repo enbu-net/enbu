@@ -31,7 +31,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	list := func() ([]digest.Digest, error) { return w.Devices[2].Store.Discover(ctx, storage.KindState, scope) }
 	before := maps.Clone(w.Model["default"])
 	before["K0"], before["K1"], before["UNRELATED"] = "resolved", "original", "kept"
-	if _, err := w.Devices[0].App.ImportSecrets(ctx, "default", before, true); err != nil {
+	if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), before, true); err != nil {
 		return err
 	}
 	w.Model["default"] = maps.Clone(before)
@@ -44,7 +44,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	}
 	// The retired branch changes K0 itself. A branch that only carried a
 	// value forward would merge cleanly, so it could not compete.
-	if err := w.Devices[2].App.EditSecret(ctx, "default", "K0", "retained"); err != nil {
+	if err := w.Devices[2].App.EditSecret(ctx, app.Env("default"), "K0", "retained"); err != nil {
 		return err
 	}
 	after, err := list()
@@ -86,7 +86,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[2].ID, ""); err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.EditSecret(ctx, "default", "K0", "original"); err != nil {
+	if err := w.Devices[0].App.EditSecret(ctx, app.Env("default"), "K0", "original"); err != nil {
 		return err
 	}
 	refs, err = list()
@@ -94,9 +94,9 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 		return err
 	}
 	results, err := w.runDeviceBatch(ctx, "publish", []int{0, 2}, []func(int) error{
-		func(i int) error { return w.Devices[i].App.DeleteSecret(ctx, "default", "K0") },
+		func(i int) error { return w.Devices[i].App.DeleteSecret(ctx, app.Env("default"), "K0") },
 		func(i int) error {
-			_, err := w.Devices[i].App.ImportSecrets(ctx, "default", map[string]string{"K1": "right"}, true)
+			_, err := w.Devices[i].App.ImportSecrets(ctx, app.Env("default"), map[string]string{"K1": "right"}, true)
 			return err
 		},
 	})
@@ -125,7 +125,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	delete(want, "K0")
 	want["K1"] = "right"
 	if cold {
-		if err := os.RemoveAll(w.Devices[1].App.CacheDir); err != nil {
+		if err := os.RemoveAll(w.Devices[1].App.CacheDir()); err != nil {
 			return err
 		}
 		w.Restart(1)
@@ -140,7 +140,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	for i := range w.Devices {
 		w.Restart(i)
 		key := fmt.Sprintf("AFTER_RETAINED_%d", i)
-		if err := w.Devices[i].App.AddSecret(ctx, "default", key, "acknowledged"); err != nil {
+		if err := w.Devices[i].App.AddSecret(ctx, app.Env("default"), key, "acknowledged"); err != nil {
 			return err
 		}
 		w.Model["default"][key] = "acknowledged"

@@ -127,10 +127,10 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 	left, right := maps.Clone(w.Model["default"]), maps.Clone(w.Model["default"])
 	if conflict {
 		left["BASE"], right["BASE"] = "left", "right"
-		err = w.Devices[0].App.EditSecret(ctx, "default", "BASE", "left")
+		err = w.Devices[0].App.EditSecret(ctx, app.Env("default"), "BASE", "left")
 	} else {
 		left["LEFT"], right["RIGHT"] = "acknowledged-left", "acknowledged-right"
-		err = w.Devices[0].App.AddSecret(ctx, "default", "LEFT", left["LEFT"])
+		err = w.Devices[0].App.AddSecret(ctx, app.Env("default"), "LEFT", left["LEFT"])
 	}
 	if err != nil {
 		return err
@@ -143,9 +143,9 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 		return err
 	}
 	if conflict {
-		err = w.Devices[1].App.EditSecret(ctx, "default", "BASE", "right")
+		err = w.Devices[1].App.EditSecret(ctx, app.Env("default"), "BASE", "right")
 	} else {
-		err = w.Devices[1].App.AddSecret(ctx, "default", "RIGHT", right["RIGHT"])
+		err = w.Devices[1].App.AddSecret(ctx, app.Env("default"), "RIGHT", right["RIGHT"])
 	}
 	if err != nil {
 		return err
@@ -161,7 +161,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 	// independently varied; the network view belongs to the attacker, not App.
 	for i, d := range w.Devices {
 		if cold {
-			if err := os.RemoveAll(d.App.CacheDir); err != nil {
+			if err := os.RemoveAll(d.App.CacheDir()); err != nil {
 				return err
 			}
 		}
@@ -216,7 +216,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 	}
 	rejectRollback := func(i int) error {
 		if cold {
-			if err := os.RemoveAll(w.Devices[i].App.CacheDir); err != nil {
+			if err := os.RemoveAll(w.Devices[i].App.CacheDir()); err != nil {
 				return err
 			}
 			w.Restart(i)
@@ -226,7 +226,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 		if e := requireCode(err, apperr.CodeRollback); e != nil || got != nil {
 			return fmt.Errorf("reader %d accepted a view hiding its acknowledged head: %v", i, err)
 		}
-		if err := requireCode(w.Devices[i].App.AddSecret(ctx, "default", "MUST_NOT_WRITE", "equivocation-canary"), apperr.CodeRollback); err != nil {
+		if err := requireCode(w.Devices[i].App.AddSecret(ctx, app.Env("default"), "MUST_NOT_WRITE", "equivocation-canary"), apperr.CodeRollback); err != nil {
 			return err
 		}
 		if err := requireCode(w.Devices[i].App.SyncSecrets(ctx, "default"), apperr.CodeRollback); err != nil {
@@ -288,7 +288,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 	}
 	for i, d := range w.Devices {
 		key := fmt.Sprintf("AFTER_VIEW_%d", i)
-		if err := d.App.AddSecret(ctx, "default", key, "acknowledged"); err != nil {
+		if err := d.App.AddSecret(ctx, app.Env("default"), key, "acknowledged"); err != nil {
 			return err
 		}
 		w.Model["default"][key] = "acknowledged"
