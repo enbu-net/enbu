@@ -21,13 +21,13 @@ func (*recordingEvents) OnConflictRetry(int, int) {}
 
 func TestEmitStepProgress(t *testing.T) {
 	t.Run("nil handler", func(t *testing.T) {
-		(&App{}).emitStepProgress("pull", "decrypt", "done")
+		(&App{}).emitStepProgress(opPull, stepDecrypt, statusDone)
 	})
 
 	t.Run("forwards exact step", func(t *testing.T) {
 		events := &recordingEvents{}
 		a := &App{Events: events}
-		a.emitStepProgress("sync", "push", "done")
+		a.emitStepProgress(opSync, stepPush, statusDone)
 		want := []ProgressStep{{Op: "sync", Step: "push", Status: "done"}}
 		if !reflect.DeepEqual(events.steps, want) {
 			t.Fatalf("steps = %#v, want %#v", events.steps, want)

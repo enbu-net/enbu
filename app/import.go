@@ -71,7 +71,7 @@ func (a *App) importSecrets(ctx context.Context, env string, secrets map[string]
 	}
 	result := &ImportResult{Environment: resolved.Name, Added: []string{}, Updated: []string{}, Unchanged: []string{}}
 	path := resolved.Output
-	err = a.changeResource(ctx, s, reopen, s.resource(resolved.Name), "import", nil, nil, nil, func(content map[string]string) error {
+	err = a.changeResource(ctx, s, reopen, s.resource(resolved.Name), opImport, nil, nil, nil, func(content map[string]string) error {
 		return editVariables(content, path, func(doc *dotenv.Document) error {
 			return importInto(doc, secrets, overwrite, result)
 		})

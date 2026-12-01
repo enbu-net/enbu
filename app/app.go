@@ -217,12 +217,12 @@ func (a *App) emitRetry(attempt, max int) {
 	}
 }
 
-func (a *App) emitStepProgress(op, step, status string) {
+func (a *App) emitStepProgress(op writeOp, step progressStep, status progressStatus) {
 	if a.Events != nil {
 		a.Events.OnStepProgress(ProgressStep{
-			Op:     op,
-			Step:   step,
-			Status: status,
+			Op:     string(op),
+			Step:   string(step),
+			Status: string(status),
 		})
 	}
 }

@@ -67,7 +67,7 @@ pkg/config/              → enbu.toml (shared), per-user local state, XDG data 
 pkg/storage/             → untrusted Storage: OCI (oras-go) and S3 backends, Local test fixture
 pkg/wsp/                 → workspace security protocol: signed Control DAG, SignedState DAG, join requests, local checkpoints
 pkg/merge/               → 3-way merge of concurrent revisions, conflicts
-pkg/protocol/            → protocol decisions as pure functions of plain data (opaque string IDs, sorted outputs, no I/O): which key a write seals with (PlanKeys, EffectiveReaders); the app gathers inputs and carries out the answer; property-based tests with rapid
+pkg/protocol/            → protocol decisions as pure functions of plain data (opaque string IDs, sorted outputs, no I/O): which key a write seals with (PlanKeys, EffectiveReaders) and what each attempt of a write does (DecideRead, DecideChange); the app gathers inputs and carries out the answer; property-based tests with rapid
 pkg/policy/              → Rego access policy (OPA): fixed actions, roles declared by the policy, deterministic evaluation, the embedded default policy (default.rego)
 pkg/identity/            → device Identity: hardware P-256 (TPM / Secure Enclave) or a software key in the OS keyring, plus the signing key
 pkg/signing/             → signing keys (P-256 / Ed25519), canonical signatures, DeviceID derivation

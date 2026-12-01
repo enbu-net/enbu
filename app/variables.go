@@ -69,7 +69,7 @@ func editVariables(secrets map[string]string, path string, edit func(*dotenv.Doc
 }
 
 // changeVariables is changeSecretAt for the variables of env.
-func (a *App) changeVariables(ctx context.Context, env string, expected *EnvironmentTarget, op string, edit func(vars map[string]string, doc *dotenv.Document) error) error {
+func (a *App) changeVariables(ctx context.Context, env string, expected *EnvironmentTarget, op writeOp, edit func(vars map[string]string, doc *dotenv.Document) error) error {
 	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
 	if err != nil {
 		return err

@@ -104,7 +104,7 @@ func (a *App) ResolveSecrets(ctx context.Context, env string, seen []string, cho
 		return apperr.New(apperr.CodeInvalidArgument, "resolving needs the heads of the conflicts that were listed", nil)
 	}
 	slices.Sort(seen)
-	return a.changeSecretWith(ctx, env, "resolve", picked, seen, func(map[string]string) error { return nil })
+	return a.changeSecretWith(ctx, env, opResolve, picked, seen, func(map[string]string) error { return nil })
 }
 
 // checkFileChoice refuses a value for a file that is not a file as enbu stores

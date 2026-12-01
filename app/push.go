@@ -153,7 +153,7 @@ func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTa
 		return result, nil
 	}
 	final := map[string][]byte{}
-	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, "push", nil, nil, nil, func(secrets map[string]string) error {
+	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, opPush, nil, nil, nil, func(secrets map[string]string) error {
 		clear(final)
 		result.Pushed, result.Merged = []string{}, []string{}
 		var conflicts []string
@@ -382,7 +382,7 @@ func (a *App) removeFiles(ctx context.Context, env string, expected *Environment
 		return err
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
-	err = a.changeResource(ctx, s, reopen, resource, "delete", nil, nil, nil, func(secrets map[string]string) error {
+	err = a.changeResource(ctx, s, reopen, resource, opDelete, nil, nil, nil, func(secrets map[string]string) error {
 		for _, p := range paths {
 			if _, ok := secrets[fileKey(p)]; !ok {
 				return apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", strconv.QuoteToASCII(p)), apperr.Params{"path": p})

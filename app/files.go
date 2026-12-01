@@ -311,7 +311,7 @@ func (a *App) addFile(ctx context.Context, env string, expected *EnvironmentTarg
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
 	encoded := base64.StdEncoding.EncodeToString(data)
-	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, "add", nil, nil, nil, func(secrets map[string]string) error {
+	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, opAdd, nil, nil, nil, func(secrets map[string]string) error {
 		if current, ok := secrets[fileKey(path)]; ok && current == encoded {
 			return errNoChange
 		}
@@ -343,7 +343,7 @@ func (a *App) DeleteFileAt(ctx context.Context, target EnvironmentTarget, path s
 
 func (a *App) deleteFile(ctx context.Context, env string, expected *EnvironmentTarget, path string) error {
 	path = norm.NFC.String(path)
-	return a.changeSecretAt(ctx, env, expected, "delete", func(secrets map[string]string) error {
+	return a.changeSecretAt(ctx, env, expected, opDelete, func(secrets map[string]string) error {
 		if _, ok := secrets[fileKey(path)]; !ok {
 			return apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", strconv.QuoteToASCII(path)), apperr.Params{"path": path})
 		}
