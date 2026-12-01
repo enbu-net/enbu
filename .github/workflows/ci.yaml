@@ -182,12 +182,18 @@ jobs:
             shell: bash
             run: task gui/build
 
-  identity-e2e:
-    name: Identity E2E (Linux)
+  # Identity E2E, the storage contracts, the scenario tests and the scale
+  # check each held a runner, with its own queue wait and setup, for a few
+  # minutes of work. One runner runs them side by side: their registries
+  # listen on different ports, and the two keyring suites take turns because
+  # they share the user's keyrings. Linux runs the identity package tests in
+  # the Unit job, and macOS and Windows run Identity E2E in their own jobs.
+  integration:
+    name: Integration (Linux)
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ github.event_name == 'schedule' && 150 || 65 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -199,14 +205,24 @@ jobs:
             with:
               set: keyring
 
-      # Linux runs the identity package tests in the Unit and component tests
-      # job, and macOS and Windows run Identity E2E in their own jobs (native).
-      - name: Identity E2E with unlocked Linux keyring
-        run: |
-          dbus-run-session -- sh -eu -c '
-            printf "\n" | gnome-keyring-daemon --unlock --components=secrets
-            task identity/test/e2e
-          '
+      - parallel:
+          - name: Identity and storage E2E with unlocked Linux keyring
+            run: |
+              dbus-run-session -- sh -eu -c '
+                printf "\n" | gnome-keyring-daemon --unlock --components=secrets
+                task identity/test/e2e
+                task storage/test/e2e
+              '
+          - name: Scenario tests
+            run: task cli/test/scenario
+          - name: Measure a workspace of ${{ github.event_name == 'schedule' && '1000' || '100' }} devices
+            env:
+              CGO_ENABLED: '0'
+              ENBU_PERF_MEMBERS: ${{ github.event_name == 'schedule' && '1000' || '100' }}
+              ENBU_PERF_BUDGET: ${{ github.event_name == 'schedule' && '1m' || '15s' }}
+              ENBU_PERF_REPORT: ${{ github.step_summary }}
+            run: task perf/test
+
       # Locks the keyring at the end, so it runs after the steps that need it unlocked.
       - name: Secret Service probe (unlocked, then locked)
         run: |
@@ -219,30 +235,6 @@ jobs:
           conf="$RUNNER_TEMP/no-services.conf"
           printf '%s' '<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' > "$conf"
           dbus-run-session --config-file="$conf" -- env ENBU_TEST_SECRET_SERVICE=absent go test -count=1 -v -run SecretService ./pkg/keystore
-
-  storage-e2e:
-    name: Storage E2E (OCI / RustFS)
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - parallel:
-          - uses: $/.github/actions/setup-go
-          - uses: $/.github/actions/setup-tools
-
-          - uses: $/.github/actions/apt-packages
-            with:
-              set: keyring
-      - name: Storage E2E with unlocked keyring
-        run: |
-          dbus-run-session -- sh -eu -c '
-            printf "\n" | gnome-keyring-daemon --unlock --components=secrets
-            task storage/test/e2e
-          '
 
   # Go and web checks run side by side: neither waits for the other's
   # toolchain, and the a11y browser run no longer follows golangci-lint.
@@ -387,28 +379,6 @@ jobs:
   # nightly run. Each operation must finish within ENBU_PERF_BUDGET and keep
   # storage objects within their limits; the table of timings and requests
   # goes to the run summary.
-  perf:
-    name: Performance at scale
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: ${{ github.event_name == 'schedule' && 150 || 20 }}
-    env:
-      CGO_ENABLED: '0'
-      ENBU_PERF_MEMBERS: ${{ github.event_name == 'schedule' && '1000' || '100' }}
-      ENBU_PERF_BUDGET: ${{ github.event_name == 'schedule' && '1m' || '15s' }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - parallel:
-          - uses: $/.github/actions/setup-go
-          - uses: $/.github/actions/setup-tools
-      - name: Measure a workspace of ${{ env.ENBU_PERF_MEMBERS }} devices
-        env:
-          ENBU_PERF_REPORT: ${{ github.step_summary }}
-        run: task perf/test
-
   test:
     name: Unit and component tests
     needs: [frontend]
@@ -517,27 +487,6 @@ jobs:
           GOARCH=amd64 go build -tags production -o "$RUNNER_TEMP/enbu-desktop-amd64.exe" .
           GOARCH=arm64 go build -tags production -o "$RUNNER_TEMP/enbu-desktop-arm64.exe" .
 
-  # ./test builds neither the desktop app nor the frontend, so the job starts
-  # without waiting for them.
-  scenario:
-    name: Scenario tests
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 65
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - parallel:
-          - uses: $/.github/actions/setup-go
-
-          - uses: $/.github/actions/setup-tools
-
-      - name: Scenario tests
-        run: task cli/test/scenario
-
   # The required status check of the main ruleset. It keeps the name "Check"
   # so the ruleset needs no change: a PR (Renovate included) merges only after
   # every job above has passed or was left out by the changes job. always()
@@ -548,7 +497,7 @@ jobs:
   status-check:
     name: Check
     if: always() && github.event.action != 'closed'
-    needs: [changes, frontend, core-native, native, identity-e2e, storage-e2e, lint, lint-web, gui-properties, perf, test, simulation-race, desktop, scenario, renovate-config]
+    needs: [changes, frontend, core-native, native, integration, lint, lint-web, gui-properties, test, simulation-race, desktop, renovate-config]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

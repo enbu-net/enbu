@@ -275,18 +275,15 @@ def select(paths: list[str], full: bool = False) -> dict:
     }
 
 
-def changed(event: dict) -> list[str]:
-    head = event.get("after") or "HEAD"
-    branch = event["repository"]["default_branch"]
+def changed(_event: dict) -> list[str]:
+    # actions/checkout of a pull request checks out its merge commit, whose
+    # first parent is the base branch tip: the diff is everything the pull
+    # request brings, so a newer push that cancelled an older run still
+    # selects the older push's tests.
     try:
-        # A later push cancels the previous run. Include the earlier changes.
-        before = subprocess.check_output(
-            ["git", "merge-base", head, "refs/remotes/origin/" + branch],
-            cwd=ROOT,
-            text=True,
-        ).strip()
         data = subprocess.check_output(
-            ["git", "diff", "--no-renames", "--name-only", "-z", before, head], cwd=ROOT
+            ["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"],
+            cwd=ROOT,
         )
     except subprocess.CalledProcessError:
         # An unavailable base or head must broaden coverage.

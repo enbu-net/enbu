@@ -1,11 +1,14 @@
 name: Deterministic simulation
 
 on:
-  # main gets the nightly full exploration instead; branch pushes already ran
-  # the affected DST before merging.
-  push:
-    branches-ignore:
-      - main
+  # Pull requests run the affected DST, like CI; main gets the nightly full
+  # exploration instead. Branch pushes without a pull request (work in
+  # progress, often several a minute) used to run it too, and their lanes
+  # were the largest share of the runners every pull request waits for.
+  pull_request:
+    # closed joins the pull request's concurrency group with a run whose jobs
+    # all skip, so GitHub cancels its DST without a runner.
+    types: [opened, synchronize, reopened, closed]
     # Documentation never selects a simulation (same list as scripts/ci_changes.py).
     paths-ignore:
       - '*.md'
@@ -13,10 +16,6 @@ on:
       - LICENSE
       - .coderabbit.yaml
       - .github/pull_request_template.md
-  # Closing a pull request joins its branch's push group (below) with a run
-  # whose jobs all skip, so GitHub cancels the branch's DST without a runner.
-  pull_request:
-    types: [closed]
   schedule:
     # Off the hour, which GitHub delays by hours when every schedule fires,
     # and after the nightly CI (23:07) and Coverage (23:37) runs.
@@ -26,10 +25,11 @@ on:
 permissions:
   contents: read
 
-# Scheduled full exploration must not be cancelled by an incremental push.
+# A newer push to a pull request replaces its run; the scheduled full
+# exploration and a manual run are never cancelled.
 concurrency:
-  group: simulation-${{ github.event_name == 'pull_request' && format('push-refs/heads/{0}', github.head_ref) || format('{0}-{1}', github.event_name, github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+  group: simulation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   plan:
