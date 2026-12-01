@@ -57,7 +57,8 @@ module control {
   pure val GENESIS: int = 0
 
   // The bound: how many Controls may exist, genesis included. Four steps
-  // publish at most four more.
+  // publish at most four more; `task spec/bmc` and `task spec/simulate` check
+  // a copy bounded at one per step they take.
   pure val MAX_CONTROLS: int = 5
 
   pure val EMPTY: Content = {

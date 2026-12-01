@@ -32,7 +32,7 @@ task cli/test/scenario  # Scenario tests
 task perf/test          # Grow one workspace to ENBU_PERF_MEMBERS devices (100; CI: 100 per PR, 1000 nightly) and measure each operation (test/perf/README.md)
 task cli/check          # Format and lint CLI code
 task spec/test          # Typecheck the Quint protocol model (spec/) and run its examples; needs quint
-task spec/bmc           # Bounded model checking of spec/control.qnt with Apalache (LENGTH=3, INVARIANT=safety; MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety for kept branches; CI: per PR touching spec/ or the Control code, and nightly with `task spec/simulate`); needs quint and apalache-mc
+task spec/bmc           # Bounded model checking of spec/control.qnt with Apalache (LENGTH=3, INVARIANT=safety; MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety for kept branches; SERVER=host:port when checks run at once; CI: per PR touching spec/ or the Control code, and nightly with `task spec/simulate`); needs quint and apalache-mc
 task spec/simulate      # Random simulation of spec/control.qnt (STEPS=10, SAMPLES=1000; CI nightly: 12 steps, 20000 samples)
 task gui/build          # Build GUI desktop app (desktop/wails/build/bin)
 task gui/run            # Run the desktop app against the Vite dev server

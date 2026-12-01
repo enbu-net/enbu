@@ -23,8 +23,10 @@ and as ITF JSON. Without network access to GitHub, where Quint fetches its Rust
 evaluator, pass `BACKEND=typescript` to `spec/simulate`.
 
 CI (`.github/workflows/spec.yaml`) runs the examples and bounded checking on
-pull requests that change the model or the files below (about 7 minutes), and
-every night adds the simulation. Four steps of bounded checking need more than
+pull requests that change the model or the files below, both bounded checks at
+once (each on its own Apalache server, `SERVER=`), in about 3 minutes, and every
+night adds the simulation. `spec/bmc` checks a copy of the model bounded at one
+Control per step, which halves the time without losing a history. Four steps of bounded checking need more than
 the 16 GB of a runner.
 
 ## What the model covers
