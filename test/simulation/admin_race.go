@@ -96,8 +96,13 @@ func (w *World) AdminRace(ctx context.Context, kind string) error {
 	if err != nil {
 		return err
 	}
-	for _, result := range results {
+	for i, result := range results {
 		code := ErrorCode(result)
+		// A promotion that re-checks storage after the removal published
+		// finds the device gone: it runs after the removal, so there is no fork.
+		if kind == "remove-versus-promote" && i == 1 && code == string(apperr.CodeInvalidArgument) {
+			continue
+		}
 		if code != "" && code != string(apperr.CodeControlForked) && code != string(apperr.CodeReencryptIncomplete) {
 			return fmt.Errorf("admin race %s: %w", kind, result)
 		}
