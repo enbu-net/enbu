@@ -61,7 +61,7 @@ tasks:
       # A failing go list must fail the task, not leave go test with no packages.
       - |
         packages=$(go list -tags=fixture ./...) || exit 1
-        go test -v -shuffle=on -race -timeout=55m -tags=fixture $(echo "$packages" | grep -v '/test/simulation$')
+        go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -race -timeout=55m -tags=fixture $(echo "$packages" | grep -v '/test/simulation$')
 
   # CI splits the simulation's tests over runners: SHARD=i SHARDS=n runs every
   # n-th test (scripts/test_shard.py).
@@ -74,7 +74,7 @@ tasks:
       # An invalid shard must fail, not run every test with an empty -run.
       - |
         pattern=$(python3 scripts/test_shard.py test/simulation {{.SHARD}} {{.SHARDS}}) || exit 1
-        go test -v -shuffle=on -race -timeout=55m -tags=fixture -run "$pattern" ./test/simulation
+        go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -race -timeout=55m -tags=fixture -run "$pattern" ./test/simulation
 
   cli/test/scenario:
     desc: Run scenario tests
@@ -139,7 +139,7 @@ tasks:
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go test -v -shuffle=on -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
+      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
 
   identity/test/e2e:
     desc: Run Identity CLI E2E with local OCI and persistent vTPM (real OS keyring required)

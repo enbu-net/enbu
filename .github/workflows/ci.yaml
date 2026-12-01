@@ -23,6 +23,12 @@ permissions:
 
 env:
   AQUA_GITHUB_TOKEN: ${{ github.token }}
+  # go test caches a package's result when nothing it builds from or reads
+  # changed, and the nightly run on main saves those results with the Go
+  # cache, so a pull request runs only the tests its change can affect.
+  # -shuffle would make every package run again; the nightly coverage run
+  # (tobari.yaml) shuffles every package instead.
+  ENBU_TEST_SHUFFLE: ""
 
 # A newer push supersedes the run of the same pull request.
 concurrency:
@@ -61,6 +67,7 @@ jobs:
     # Hands the changes selection on to the jobs that wait for this one.
     outputs:
       desktop: ${{ needs.changes.outputs.desktop }}
+      identity: ${{ needs.changes.outputs.identity }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -83,110 +90,131 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # linux-amd64 is the Unit and component tests job, which runs these
+  # packages and every other one with the race detector; this is the second
+  # Linux architecture.
   core-native:
-    name: Core (${{ matrix.target }})
+    name: Core (linux-arm64)
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        # linux-amd64 is the Unit and component tests job, which runs these
-        # packages and every other one with the race detector. Pull requests
-        # test one runner per OS and the second architecture of Linux; Windows
-        # ARM64 runs the same Go code as Windows x64 and fails only where the
-        # architecture differs, so the nightly run on main tests it.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"target":"linux-arm64","runner":"ubuntu-26.04-arm"},{"target":"windows-amd64","runner":"windows-2025"},{"target":"darwin-arm64","runner":"macos-15"}]' || '[{"target":"linux-arm64","runner":"ubuntu-26.04-arm"},{"target":"windows-amd64","runner":"windows-2025"},{"target":"windows-arm64","runner":"windows-11-arm"},{"target":"darwin-arm64","runner":"macos-15"}]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      # Concurrent composite preparation races the runner's event.json on
-      # Windows (run 42394154896 / job 128467827950). Keep Windows setup serial
-      # until the runner fixes that shared-file lock; Unix setup remains parallel.
       - parallel:
           - uses: $/.github/actions/setup-go
-            if: runner.os != 'Windows'
 
           - uses: $/.github/actions/setup-tools
-            if: runner.os != 'Windows'
-
-      - uses: $/.github/actions/setup-go
-        if: runner.os == 'Windows'
-
-      - uses: $/.github/actions/setup-tools
-        if: runner.os == 'Windows'
 
       - name: Test core
         run: task core/test
 
-  identity-e2e:
-    name: Identity E2E (${{ matrix.runner }})
-    needs: [changes]
-    if: needs.changes.outputs.code == 'true'
+  # macOS and Windows runners are the scarcest (the organization runs only a
+  # few at once, so a pull request's jobs queued for minutes behind other
+  # pull requests') and the slowest to prepare. Each OS gets one job that
+  # prepares once and runs that OS's checks side by side: the core packages
+  # every time; Identity E2E with the native keyring and the storage race
+  # tests when the pull request touches them (scripts/ci_changes.py); and on
+  # macOS the desktop app, which links WebKit with cgo, when it touches that
+  # (Linux cross-builds the Windows app). Windows ARM64 runs the same Go code
+  # as Windows x64 and fails only where the architecture differs, so the
+  # nightly run on main tests its core packages.
+  native:
+    name: ${{ matrix.name }}
+    needs: [frontend]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      ENBU_FRONTEND_PREBUILT: "1"
+      IDENTITY: ${{ matrix.identity && needs.frontend.outputs.identity == 'true' }}
+      DESKTOP: ${{ matrix.desktop && needs.frontend.outputs.desktop == 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        # macOS and Windows only when the pull request touches what they check
-        # (scripts/ci_changes.py); the nightly run tests all three.
-        runner: ${{ fromJSON(needs.changes.outputs.identity == 'true' && '["ubuntu-26.04","windows-2025","macos-15"]' || '["ubuntu-26.04"]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"Windows (x64)","runner":"windows-2025","identity":true,"desktop":false},{"name":"macOS (arm64)","runner":"macos-15","identity":true,"desktop":true}]' || '[{"name":"Windows (x64)","runner":"windows-2025","identity":true,"desktop":false},{"name":"Windows (arm64)","runner":"windows-11-arm","identity":false,"desktop":false},{"name":"macOS (arm64)","runner":"macos-15","identity":true,"desktop":true}]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+
       # Concurrent composite preparation races the runner's event.json on
       # Windows (run 42394154896 / job 128467827950). Keep Windows setup serial
       # until the runner fixes that shared-file lock; Unix setup remains parallel.
       - parallel:
           - uses: $/.github/actions/setup-go
             if: runner.os != 'Windows'
+
           - uses: $/.github/actions/setup-tools
             if: runner.os != 'Windows'
 
-          - uses: $/.github/actions/apt-packages
-            if: runner.os == 'Linux'
+          - uses: actions/download-artifact@v8.0.2
+            if: runner.os != 'Windows' && env.DESKTOP == 'true'
             with:
-              set: keyring
+              name: ci-frontend
+              path: web
+
       - uses: $/.github/actions/setup-go
         if: runner.os == 'Windows'
+
       - uses: $/.github/actions/setup-tools
         if: runner.os == 'Windows'
 
-      - name: Identity E2E with unlocked Linux keyring
-        if: runner.os == 'Linux'
-        run: |
-          dbus-run-session -- sh -eu -c '
-            printf "\n" | gnome-keyring-daemon --unlock --components=secrets
-            task identity/test/e2e
-          '
-      # The storage tests touch no keyring, so they run beside the identity
-      # tests; the identity tests share the OS keyring and stay in order.
+      # The identity tests share the OS keyring and stay in order; nothing
+      # else here touches it.
       - parallel:
-          # Linux runs the identity package tests in the Unit and component tests job.
+          - name: Test core
+            run: task core/test
           - name: Identity E2E and package tests with native OS keyring
-            if: runner.os != 'Linux'
+            if: env.IDENTITY == 'true'
             shell: bash
             run: |
               task identity/test/e2e
               go test -v ./pkg/identity
           # Core runs pkg/storage without cgo, so the race detector covers it here.
           - name: Storage race tests
-            if: runner.os != 'Linux'
+            if: env.IDENTITY == 'true'
             run: go test -v -race ./pkg/storage
+          - name: Build desktop app
+            if: env.DESKTOP == 'true'
+            shell: bash
+            run: task gui/build
+
+  identity-e2e:
+    name: Identity E2E (Linux)
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - parallel:
+          - uses: $/.github/actions/setup-go
+          - uses: $/.github/actions/setup-tools
+          - uses: $/.github/actions/apt-packages
+            with:
+              set: keyring
+
+      # Linux runs the identity package tests in the Unit and component tests
+      # job, and macOS and Windows run Identity E2E in their own jobs (native).
+      - name: Identity E2E with unlocked Linux keyring
+        run: |
+          dbus-run-session -- sh -eu -c '
+            printf "\n" | gnome-keyring-daemon --unlock --components=secrets
+            task identity/test/e2e
+          '
       # Locks the keyring at the end, so it runs after the steps that need it unlocked.
       - name: Secret Service probe (unlocked, then locked)
-        if: runner.os == 'Linux'
         run: |
           dbus-run-session -- sh -eu -c '
             printf "\n" | gnome-keyring-daemon --unlock --components=secrets
             ENBU_TEST_SECRET_SERVICE=unlocked go test -count=1 -v -run SecretService ./pkg/keystore
           '
       - name: Secret Service probe (no Secret Service on the bus)
-        if: runner.os == 'Linux'
         run: |
           conf="$RUNNER_TEMP/no-services.conf"
           printf '%s' '<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>' > "$conf"
@@ -446,38 +474,26 @@ jobs:
       - name: Simulation tests with the race detector
         run: task simulation/test/race SHARD=${{ matrix.shard }} SHARDS=2
 
+  # The Linux app, its packages and the Windows app (no cgo, cross-built as
+  # the release does); macOS builds its app in its native job.
   desktop:
-    name: Desktop build (${{ matrix.runner }})
+    name: Desktop build
     needs: [frontend]
     env:
       ENBU_FRONTEND_PREBUILT: "1"
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # The Windows app uses no cgo, so the Linux job cross-builds it as the
-        # release does. macOS links WebKit with cgo and needs its own runner,
-        # only when the pull request touches the desktop app or its frontend
-        # (scripts/ci_changes.py); the nightly run builds it every time.
-        runner: ${{ fromJSON(needs.frontend.outputs.desktop == 'true' && '["ubuntu-26.04","macos-15"]' || '["ubuntu-26.04"]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      # Concurrent composite preparation races the runner's event.json on
-      # Windows (run 42394154896 / job 128467827950). Keep Windows setup serial
-      # until the runner fixes that shared-file lock; Unix setup remains parallel.
       - parallel:
           - uses: $/.github/actions/setup-go
-            if: runner.os != 'Windows'
 
           - uses: $/.github/actions/setup-tools
-            if: runner.os != 'Windows'
 
           - uses: actions/download-artifact@v8.0.2
-            if: runner.os != 'Windows'
             with:
               name: ci-frontend
               path: web
@@ -485,35 +501,14 @@ jobs:
           - uses: $/.github/actions/apt-packages
             with:
               set: desktop
-            if: runner.os != 'Windows'
-
-      - uses: $/.github/actions/setup-go
-        if: runner.os == 'Windows'
-
-      - uses: $/.github/actions/setup-tools
-        if: runner.os == 'Windows'
-
-      - uses: actions/download-artifact@v8.0.2
-        if: runner.os == 'Windows'
-        with:
-          name: ci-frontend
-          path: web
-
-      - uses: $/.github/actions/apt-packages
-        with:
-          set: desktop
-        if: runner.os == 'Windows'
 
       - name: Build desktop app
-        shell: bash
         run: task gui/build
 
       - name: Package desktop app as .deb and .rpm
-        if: runner.os == 'Linux'
         run: task gui/package/linux
 
       - name: Cross-build the Windows desktop app
-        if: runner.os == 'Linux'
         working-directory: desktop/wails
         env:
           CGO_ENABLED: '0'
@@ -553,7 +548,7 @@ jobs:
   status-check:
     name: Check
     if: always() && github.event.action != 'closed'
-    needs: [changes, frontend, core-native, identity-e2e, storage-e2e, lint, lint-web, gui-properties, perf, test, simulation-race, desktop, scenario, renovate-config]
+    needs: [changes, frontend, core-native, native, identity-e2e, storage-e2e, lint, lint-web, gui-properties, perf, test, simulation-race, desktop, scenario, renovate-config]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
