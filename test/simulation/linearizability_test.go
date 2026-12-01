@@ -41,7 +41,7 @@ func TestLinearizableSessions(t *testing.T) {
 			continue
 		}
 		seed := uint64(1000 + i)
-		devices := 2 + i%2
+		devices := 2 + i%4
 		t.Run(fmt.Sprintf("devices-%d/seed-%d", devices, seed), func(t *testing.T) {
 			exercise(t, seed, Plan{Devices: devices, Linearizable: new(GenerateLinearizable(seed, devices, 4))})
 		})
@@ -148,6 +148,25 @@ func TestLinearizableCompactionRace(t *testing.T) {
 			c := GenerateLinearizable(seed, 2, 4)
 			c.Settled = true
 			exercise(t, seed, Plan{Devices: 2, Linearizable: &c})
+		})
+	}
+}
+
+// Four and five devices fork the default environment while device 0's
+// compactions fail on sibling heads, which strands writes below the floor of
+// a compaction that deleted nothing. Seed 1015 (five devices) had the writer
+// write its change again over a conflict other devices had already seen, so
+// the conflict vanished unresolved (overwrite-seen-stranded); seed 1094 (four
+// devices) had it report a write whose revision readers merge as failed
+// (fail-committed-write).
+func TestLinearizableManyDevices(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		seed    uint64
+		devices int
+	}{{1015, 5}, {1094, 4}, {1081, 3}} {
+		t.Run(fmt.Sprintf("devices-%d/seed-%d", tc.devices, tc.seed), func(t *testing.T) {
+			exercise(t, tc.seed, Plan{Devices: tc.devices, Linearizable: new(GenerateLinearizable(tc.seed, tc.devices, 4))})
 		})
 	}
 }

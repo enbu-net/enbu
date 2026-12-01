@@ -566,6 +566,16 @@ func TestMembershipChangeReportsIncompleteReencryption(t *testing.T) {
 			if len(members) != want {
 				t.Fatalf("members = %d, want %d", len(members), want)
 			}
+			if bob != nil {
+				// Bob may read now, but nobody has wrapped the key for him:
+				// he is told so rather than shown an internal error.
+				if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeKeyNotShared) {
+					t.Fatalf("reading before the key is shared: %v, want key_not_shared", err)
+				}
+				if err := bob.AddSecret(bg, "default", "BOB", "1"); !apperr.Is(err, apperr.CodeKeyNotShared) {
+					t.Fatalf("writing before the key is shared: %v, want key_not_shared", err)
+				}
+			}
 			// Running the same change again finishes the job the error asked
 			// for, and once nothing is left it publishes nothing.
 			again := func() error {

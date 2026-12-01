@@ -173,6 +173,24 @@ func requireAdmin(c *wsp.Control) error {
 // no longer a member means a removal that stopped part way, and running it
 // again only finishes the re-encryption.
 func (a *App) changeMembers(ctx context.Context, finishable bool, removal *memberRemoval, action policy.Action, target policy.Target, mutate func(*session, *wsp.Control) error) error {
+	err := a.changeMembersOnce(ctx, finishable, false, removal, action, target, mutate)
+	if apperr.Is(err, apperr.CodeControlForked) {
+		// The change may be published beside another admin's, which forked
+		// the Control after it was checked. An admin of both heads joins
+		// them when it opens the workspace again. If the join kept the
+		// change, it is finished as usual, re-encryption included, instead
+		// of reported as failed although it took effect. A change the join
+		// left out (two different policies) is not made again over the
+		// other admin's: the fork stays the answer. Anyone who is not an
+		// admin of both heads still sees the fork.
+		if again := a.changeMembersOnce(ctx, finishable, true, removal, action, target, mutate); !errors.Is(again, wsp.ErrNotKept) {
+			err = again
+		}
+	}
+	return err
+}
+
+func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, removal *memberRemoval, action policy.Action, target policy.Target, mutate func(*session, *wsp.Control) error) error {
 	s, err := a.openSession(ctx)
 	if err != nil {
 		return err
@@ -193,7 +211,13 @@ func (a *App) changeMembers(ctx context.Context, finishable bool, removal *membe
 		s.Close()
 		return apperr.New(apperr.CodeAccessDenied, "only a workspace admin can change members", nil)
 	}
-	if err == nil {
+	if err == nil && kept {
+		_, err = wsp.CheckControlKept(s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) })
+		if errors.Is(err, wsp.ErrNotKept) {
+			s.Close()
+			return err
+		}
+	} else if err == nil {
 		v, err = wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
 			// A change may take env.write from the author of a head this
 			// device has not accepted yet; once it is published, that head
@@ -212,12 +236,14 @@ func (a *App) changeMembers(ctx context.Context, finishable bool, removal *membe
 		})
 	}
 	s.Close()
-	if errors.Is(err, errAlreadyChanged) {
+	if errors.Is(err, errAlreadyChanged) && !kept {
 		// The change is already in the Control, so only the re-encryption
 		// it started may be left. Rewrite what is still encrypted for the
-		// old member list.
+		// old member list. A removal joined from a fork in this same call
+		// keeps what it observed, so a write the removed device raced in
+		// is still reviewed.
 		removal = nil
-	} else if err != nil {
+	} else if err != nil && !errors.Is(err, errAlreadyChanged) {
 		var appErr *apperr.Error
 		if errors.As(err, &appErr) {
 			return err // validation from mutate keeps its own code

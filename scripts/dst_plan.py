@@ -60,6 +60,7 @@ DOMAINS = {
         "state_matrix",
         "workload",
         "linearizability",
+        "protocol",
     },
     "history": {
         "history_race",
@@ -67,6 +68,7 @@ DOMAINS = {
         "merge_matrix",
         "state_matrix",
         "linearizability",
+        "protocol",
     },
     "members": {
         "team_matrix",
@@ -75,6 +77,7 @@ DOMAINS = {
         "workload",
         "state_matrix",
         "acceptance_matrix",
+        "protocol",
     },
     "trust": {
         "bootstrap",
@@ -90,9 +93,10 @@ DOMAINS = {
         "swarm",
         "generated_groups",
         "linearizability",
+        "protocol",
     },
     "clock": {"clock", "compound", "compaction_race", "history_race"},
-    "files": {"workload", "state_matrix", "output_boundary", "file_swarm"},
+    "files": {"workload", "state_matrix", "output_boundary", "file_swarm", "protocol"},
     "identity": {"identity", "team_matrix", "compound", "workload"},
 }
 

@@ -268,7 +268,7 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 				bases[i] = explode(bases[i])
 			}
 			return bases, err
-		}, explodeChoices(choices, maps), mergeFileContents)
+		}, nearerHeads(sv.Graph, refs), explodeChoices(choices, maps), mergeFileContents)
 		if err != nil {
 			return nil, err
 		}
@@ -320,6 +320,41 @@ func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []di
 		bases = append(bases, m)
 	}
 	return bases, nil
+}
+
+// nearerHeads compares, for merge.FoldWith, how much history a head at refs
+// shares with heads already merged: by their common ancestors, so a head that
+// only carried a value forward from a revision another head built on is merged
+// with that head first, against that revision.
+func nearerHeads(g *wsp.Graph, refs []digest.Digest) merge.Nearer {
+	ancestors := make([]map[digest.Digest]bool, len(refs))
+	for i, r := range refs {
+		ancestors[i] = g.Ancestors(r)
+	}
+	common := func(merged []int, next int) map[digest.Digest]bool {
+		out := map[digest.Digest]bool{}
+		for d := range ancestors[next] {
+			for _, m := range merged {
+				if ancestors[m][d] {
+					out[d] = true
+					break
+				}
+			}
+		}
+		return out
+	}
+	return func(merged []int, x int, other []int, y int) bool {
+		near, far := common(merged, x), common(other, y)
+		if len(near) <= len(far) {
+			return false
+		}
+		for d := range far {
+			if !near[d] {
+				return false
+			}
+		}
+		return true
+	}
 }
 
 // pick returns the elements of xs at indices.
@@ -375,7 +410,7 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 			return nil, err
 		}
 		return []map[string]string{explode(base)}, nil
-	}, nil, mergeFileContents)
+	}, nearerHeads(sv.Graph, refs), nil, mergeFileContents)
 	if errors.Is(err, errNoVirtualBase) {
 		return nil, false, nil
 	}
@@ -386,6 +421,16 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	return merged, len(conflicts) == 0, nil
 }
 
+// parentsPresent reports whether storage still holds every parent of h.
+func parentsPresent(sv *wsp.StateView, h *wsp.VerifiedState) bool {
+	for _, p := range h.Parents {
+		if _, ok := sv.States[p]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // trustedHeads picks the heads this device may read as current. A head must be
 // written by a current member, or be one this device accepted while its author
 // was a member (so an admin can take over what a since-removed member last
@@ -394,7 +439,12 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 // it neither injects content nor blocks reading.
 func (s *session) trustedHeads(sv *wsp.StateView, accepted wsp.StateAcceptance) []*wsp.VerifiedState {
 	trusted := func(h *wsp.VerifiedState) bool {
-		if s.stranded[h.Digest] {
+		// A revision this call published below a compaction floor is
+		// written again above it, so it is set aside here, unless its
+		// history is still there: then every reader merges it as an
+		// ordinary head and may already have seen it, so the write again
+		// must merge it too instead of overwriting what it conflicts with.
+		if s.stranded[h.Digest] && !parentsPresent(sv, h) {
 			return false
 		}
 		// A revision a compaction record removes is history, even while
@@ -408,8 +458,13 @@ func (s *session) trustedHeads(sv *wsp.StateView, accepted wsp.StateAcceptance) 
 		// over a revision it accepted before the author's removal.
 		// A revision counts only from someone the policy let write it, when
 		// they wrote it and now: a viewer's signature adds nothing.
+		// A device that could write when it accepted the head and lost
+		// that right in between may not keep it: it would bring back, as
+		// its own, a revision the change set aside for every other reader.
+		// A reader that never wrote keeps what it accepted.
 		return wsp.AuthorIsCurrent(s.view, s.head, h) == nil && s.authorMayWrite(h) ||
-			slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken(s.head.Digest, accepted.Control, s.self())
+			slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken(s.head.Digest, accepted.Control, s.self()) &&
+				!s.lostWriteSince(accepted.Control, s.self(), h.Resource)
 	}
 	var heads []*wsp.VerifiedState
 	seen := map[digest.Digest]bool{}

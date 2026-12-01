@@ -343,6 +343,14 @@ func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
 	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); !apperr.Is(err, apperr.CodeSecretConflict) {
 		t.Fatalf("pull during a conflict = %v", err)
 	}
+	// A value typed for a file, not one of its stored versions, would leave
+	// every reader unable to decode the environment.
+	for _, bad := range []string{"typed text", base64.StdEncoding.EncodeToString(make([]byte, MaxFileBytes+1))} {
+		err := alice.ResolveSecrets(bg, "default", set.Heads, []SecretChoice{{Key: fileKey("a.txt"), Value: bad}})
+		if !apperr.Is(err, apperr.CodeInvalidArgument) && !apperr.Is(err, apperr.CodeFileTooLarge) {
+			t.Fatalf("resolving a file with a value that is not one = %v", err)
+		}
+	}
 	pick := set.Conflicts[0].Candidates[0].Value
 	if err := alice.ResolveSecrets(bg, "default", set.Heads, []SecretChoice{{Key: fileKey("a.txt"), Value: pick}}); err != nil {
 		t.Fatal(err)

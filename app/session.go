@@ -51,6 +51,7 @@ type session struct {
 	keys *keyRing
 	// decisions caches what each Control's policy decided, per resource.
 	decisions map[decisionKey]*policy.Decision
+	writers   map[writerKey]bool // mayWriteSince, by writerKey
 	// catalog is every environment resource storage holds, once
 	// loadEnvironments has read them into cfg.Environments.
 	catalog []catalogEntry

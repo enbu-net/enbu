@@ -1,6 +1,7 @@
 package simulation
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"hash/fnv"
@@ -11,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -84,6 +86,9 @@ type linearInput struct {
 	// Racing is set for an operation that overlaps another device's
 	// compaction, Escaping when that compaction deleted what it removes.
 	Racing, Escaping bool
+	// Barrier is set for an operation that runs alone: every later
+	// operation starts after it returns.
+	Barrier bool
 }
 
 type linearOutput struct {
@@ -113,18 +118,18 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 		now++
 		return now
 	}
-	record := func(client int, op LinearOp, run func() linearOutput) error {
+	record := func(client int, op LinearOp, barrier bool, run func() linearOutput) error {
 		call := tick()
 		out := run()
 		mu.Lock()
 		now++
-		history = append(history, porcupine.Operation{ClientId: client, Input: linearInput{LinearOp: op, Call: call, Return: now}, Call: call, Output: out, Return: now})
+		history = append(history, porcupine.Operation{ClientId: client, Input: linearInput{LinearOp: op, Call: call, Return: now, Barrier: barrier}, Call: call, Output: out, Return: now})
 		mu.Unlock()
 		return w.Tape.Observe("linearizable-op", []any{client, op}, out)
 	}
 	sequential := func(device int, op LinearOp) (linearOutput, error) {
 		var out linearOutput
-		err := record(device, op, func() linearOutput { out = w.linearCall(ctx, device, op); return out })
+		err := record(device, op, true, func() linearOutput { out = w.linearCall(ctx, device, op); return out })
 		return out, err
 	}
 	// Edits need an existing revision; start from one known state.
@@ -147,7 +152,7 @@ func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) er
 			devices[d] = d
 			jobs[d] = func(device int) error {
 				for _, op := range session {
-					if err := record(device, op, func() linearOutput { return w.linearCall(ctx, device, op) }); err != nil {
+					if err := record(device, op, false, func() linearOutput { return w.linearCall(ctx, device, op) }); err != nil {
 						return err
 					}
 				}
@@ -271,6 +276,9 @@ func (w *World) checkLinearizable(history []porcupine.Operation) error {
 		if path, err := saveVisualization(model, info, w.Tape.Recording.Seed); err == nil {
 			detail = fmt.Errorf("%w; visualization: %s", detail, path)
 		}
+		if path, err := saveHistory(model, history, w.Tape.Recording.Seed); err == nil {
+			detail = fmt.Errorf("%w; history: %s", detail, path)
+		}
 		return &Violation{Kind: "linearizability/default", Detail: detail}
 	default:
 		return fmt.Errorf("linearizability check of %d operations did not finish", len(history))
@@ -304,12 +312,34 @@ func stuck(model porcupine.Model, history []porcupine.Operation, info porcupine.
 	return fmt.Sprintf(" (linearized %d; first left out: device %d %s)", len(longest), first.ClientId, model.DescribeOperation(first.Input, first.Output))
 }
 
-func saveVisualization(model porcupine.Model, info porcupine.LinearizationInfo, seed uint64) (string, error) {
+// saveHistory writes the operations in call order, one per line, which is
+// easier to diff and to quote than the visualization.
+func saveHistory(model porcupine.Model, history []porcupine.Operation, seed uint64) (string, error) {
+	dir, err := artifactDir()
+	if err != nil {
+		return "", err
+	}
+	ordered := slices.Clone(history)
+	slices.SortFunc(ordered, func(a, b porcupine.Operation) int { return cmp.Compare(a.Call, b.Call) })
+	var b strings.Builder
+	for _, op := range ordered {
+		fmt.Fprintf(&b, "[%d,%d] device %d: %s\n", op.Call, op.Return, op.ClientId, model.DescribeOperation(op.Input, op.Output))
+	}
+	path := filepath.Join(dir, fmt.Sprintf("%d-linearizability.txt", seed))
+	return path, os.WriteFile(path, []byte(b.String()), 0600)
+}
+
+func artifactDir() (string, error) {
 	dir := os.Getenv("ENBU_SIM_ARTIFACTS")
 	if dir == "" {
 		dir = filepath.Join(os.TempDir(), "enbu-simulation-failures")
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	return dir, os.MkdirAll(dir, 0700)
+}
+
+func saveVisualization(model porcupine.Model, info porcupine.LinearizationInfo, seed uint64) (string, error) {
+	dir, err := artifactDir()
+	if err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, fmt.Sprintf("%d-linearizability.html", seed))
@@ -331,8 +361,11 @@ func saveVisualization(model porcupine.Model, info porcupine.LinearizationInfo, 
 type linearKey struct {
 	Candidates []string
 	Earlier    []linearVersion
-	Bases      []string
-	Until      int64
+	// Older are values replaced before a barrier (see settle): no later
+	// writer can have seen them, but a conflict may still list one.
+	Older []string
+	Bases []string
+	Until int64
 }
 
 // fork is k after a write of value that may have missed the latest writes:
@@ -357,7 +390,7 @@ type linearVersion struct {
 
 // next is k after a write of value; fork keeps the current candidates too.
 func (k linearKey) next(value string, fork bool, until int64) linearKey {
-	n := linearKey{Candidates: []string{value}, Earlier: slices.Clone(k.Earlier), Until: max(k.Until, until)}
+	n := linearKey{Candidates: []string{value}, Earlier: slices.Clone(k.Earlier), Older: k.Older, Until: max(k.Until, until)}
 	if fork {
 		n.Candidates = append(slices.Clone(k.Candidates), value)
 	}
@@ -373,7 +406,7 @@ func (k linearKey) next(value string, fork bool, until int64) linearKey {
 	slices.Sort(n.Candidates)
 	n.Candidates = slices.Compact(n.Candidates)
 	slices.SortFunc(n.Earlier, func(a, b linearVersion) int {
-		return strings.Compare(fmt.Sprint(a), fmt.Sprint(b))
+		return cmp.Or(strings.Compare(a.Value, b.Value), cmp.Compare(a.Replaced, b.Replaced))
 	})
 	n.Earlier = slices.Compact(n.Earlier)
 	return n
@@ -438,20 +471,96 @@ func (s linearState) with(key string, k linearKey) linearState {
 }
 
 func (s linearState) String() string {
-	keys := make([]string, 0, len(s))
-	for key := range s {
-		keys = append(keys, key)
+	keys := slices.Sorted(maps.Keys(s))
+	var b strings.Builder
+	b.WriteByte('{')
+	show := func(v string) {
+		if v == deleted {
+			v = "<deleted>"
+		}
+		b.WriteString(v)
 	}
-	sort.Strings(keys)
-	parts := make([]string, 0, len(keys))
-	for _, key := range keys {
-		candidates := strings.ReplaceAll(strings.Join(s[key].Candidates, "|"), deleted, "<deleted>")
-		earlier := strings.ReplaceAll(fmt.Sprint(s[key].Earlier), deleted, "<deleted>")
-		bases := strings.ReplaceAll(strings.Join(s[key].Bases, "|"), deleted, "<deleted>")
-		parts = append(parts, fmt.Sprintf("%s=%s@%d(earlier %s bases %s)", key, candidates, s[key].Until, earlier, bases))
+	for i, key := range keys {
+		k := s[key]
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(key)
+		b.WriteByte('=')
+		for j, c := range k.Candidates {
+			if j > 0 {
+				b.WriteByte('|')
+			}
+			show(c)
+		}
+		b.WriteByte('@')
+		b.WriteString(strconv.FormatInt(k.Until, 10))
+		b.WriteString("(earlier [")
+		for j, v := range k.Earlier {
+			if j > 0 {
+				b.WriteByte(' ')
+			}
+			b.WriteByte('{')
+			show(v.Value)
+			b.WriteByte(' ')
+			b.WriteString(strconv.FormatInt(v.Replaced, 10))
+			b.WriteByte('}')
+		}
+		b.WriteString("] older ")
+		for j, v := range k.Older {
+			if j > 0 {
+				b.WriteByte('|')
+			}
+			show(v)
+		}
+		b.WriteString(" bases ")
+		for j, v := range k.Bases {
+			if j > 0 {
+				b.WriteByte('|')
+			}
+			show(v)
+		}
+		b.WriteByte(')')
 	}
-	return "{" + strings.Join(parts, " ") + "}"
+	b.WriteByte('}')
+	return b.String()
 }
+
+// settle drops what no later operation can use once a barrier, an operation
+// that runs alone, returned at ret: every later operation starts after it, so
+// it saw every value replaced before and every write that returned before.
+// Their values stay in Older, which a listed conflict may still carry forward.
+// Without this, the state of a long history keeps every value it ever held
+// with its time, and states that differ only there multiply.
+func (s linearState) settle(ret int64) linearState {
+	out := make(linearState, len(s))
+	for key, k := range s {
+		n := linearKey{Candidates: k.Candidates, Bases: k.Bases, Until: k.Until, Older: slices.Clone(k.Older)}
+		if n.Until <= ret {
+			n.Until = 0
+		}
+		for _, v := range k.Earlier {
+			if v.Replaced > ret {
+				n.Earlier = append(n.Earlier, v)
+			} else {
+				n.Older = append(n.Older, v.Value)
+			}
+		}
+		slices.Sort(n.Older)
+		n.Older = slices.Compact(n.Older)
+		out[key] = n
+	}
+	return out
+}
+
+// linearNode is a model state with its canonical text, which Equal and Hash
+// compare instead of rendering the state every time.
+type linearNode struct {
+	state linearState
+	key   string
+}
+
+func node(s linearState) linearNode { return linearNode{state: s, key: s.String()} }
 
 // linearModel is the sequential specification of one environment as the
 // application promises it. A write that finished before another started is
@@ -462,14 +571,29 @@ func (s linearState) String() string {
 // saw the other is accepted as an ordinary overwrite.
 func linearModel() porcupine.Model {
 	m := porcupine.NondeterministicModel{
-		Init: func() []any { return []any{linearState{}} },
+		Init: func() []any { return []any{node(linearState{})} },
 		Step: func(state, input, output any) []any {
-			return linearStep(state.(linearState), input.(linearInput), output.(linearOutput))
+			in := input.(linearInput)
+			next := linearStep(state.(linearNode).state, in, output.(linearOutput))
+			nodes := make([]any, 0, len(next))
+			seen := map[string]bool{}
+			for _, st := range next {
+				s := st.(linearState)
+				if in.Barrier {
+					s = s.settle(in.Return)
+				}
+				n := node(s)
+				if !seen[n.key] {
+					seen[n.key] = true
+					nodes = append(nodes, n)
+				}
+			}
+			return nodes
 		},
-		Equal: func(a, b any) bool { return a.(linearState).String() == b.(linearState).String() },
+		Equal: func(a, b any) bool { return a.(linearNode).key == b.(linearNode).key },
 		Hash: func(state any) uint64 {
 			h := fnv.New64a()
-			_, _ = h.Write([]byte(state.(linearState).String()))
+			_, _ = h.Write([]byte(state.(linearNode).key))
 			return h.Sum64()
 		},
 		DescribeOperation: func(input, output any) string {
@@ -491,7 +615,7 @@ func linearModel() porcupine.Model {
 			}
 			return text
 		},
-		DescribeState: func(state any) string { return state.(linearState).String() },
+		DescribeState: func(state any) string { return state.(linearNode).key },
 	}
 	return m.ToModel()
 }
@@ -685,7 +809,7 @@ func sawCandidates(k linearKey, seen []string) bool {
 		}
 	}
 	for _, c := range seen {
-		if !slices.Contains(k.Candidates, c) && !slices.ContainsFunc(k.Earlier, func(v linearVersion) bool { return v.Value == c }) {
+		if !slices.Contains(k.Candidates, c) && !slices.Contains(k.Older, c) && !slices.ContainsFunc(k.Earlier, func(v linearVersion) bool { return v.Value == c }) {
 			return false
 		}
 	}
