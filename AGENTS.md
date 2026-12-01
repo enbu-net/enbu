@@ -32,6 +32,9 @@ task cli/test/unit      # Unit tests (cli/test/unit/packages, plus simulation/te
 task cli/test/scenario  # Scenario tests
 task perf/test          # Grow one workspace to ENBU_PERF_MEMBERS devices (100; CI: 100 per PR, 1000 nightly) and measure each operation (test/perf/README.md)
 task cli/check          # Format and lint CLI code
+task spec/test          # Typecheck the Quint protocol model (spec/) and run its examples; needs quint
+task spec/bmc           # Bounded model checking of spec/control.qnt with Apalache (LENGTH=3, INVARIANT=safety; CI: per PR touching spec/ or the Control code, and nightly with `task spec/simulate`); needs quint and apalache-mc
+task spec/simulate      # Random simulation of spec/control.qnt (STEPS=10, SAMPLES=1000; CI nightly: 12 steps, 20000 samples)
 task gui/build          # Build GUI desktop app (desktop/wails/build/bin)
 task gui/run            # Run the desktop app against the Vite dev server
 task gui/bindings       # Regenerate web/src/bindings after changing desktop.Service or its types
@@ -84,6 +87,7 @@ pkg/fsutil/              → atomic file replacement (WriteFileAtomic) and a ren
 pkg/clock/               → injectable clock for timeouts and timestamps
 pkg/apperr/              → application error type, codes, and normalization helpers
 pkg/selfupdate/          → desktop app updates: who updates an installation (Detect), the newest GitHub release, Sigstore verification of checksums.txt, replacing the binary or .app, relaunch
+spec/                    → Quint model of the Control DAG (control.qnt), its examples (control_test.qnt) and what it covers and found (README.md)
 test/                    → scenario tests (build tag: scenario); test/simulation the deterministic simulation; test/perf performance at scale
 ```
 

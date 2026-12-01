@@ -39,6 +39,42 @@ tasks:
     cmds:
       - go test -count=1 -timeout=55m ./pkg/merge ./test/simulation
 
+  spec/test:
+    desc: Typecheck the Quint protocol model (spec/) and run its examples
+    dir: spec
+    cmds:
+      - quint typecheck control.qnt
+      - quint typecheck control_test.qnt
+      - quint test --backend typescript control_test.qnt
+
+  spec/bmc:
+    desc: Bounded model checking of spec/control.qnt with Apalache to LENGTH steps (3) for INVARIANT (safety)
+    vars:
+      LENGTH: '{{.LENGTH | default "3"}}'
+      INVARIANT: '{{.INVARIANT | default "safety"}}'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec/{{.INVARIANT}}'
+    cmds:
+      - mkdir -p '{{.OUT}}'
+      - quint compile --target tlaplus spec/control.qnt > '{{.OUT}}/control.tla'
+      - cd '{{.OUT}}' && apalache-mc check --init=init --next=step --inv={{.INVARIANT}} --length={{.LENGTH}} control.tla
+
+  spec/simulate:
+    desc: Random simulation of spec/control.qnt, SAMPLES histories (1000) of up to STEPS steps (10), checking INVARIANT (safety) with the Quint BACKEND (rust)
+    vars:
+      STEPS: '{{.STEPS | default "10"}}'
+      SAMPLES: '{{.SAMPLES | default "1000"}}'
+      INVARIANT: '{{.INVARIANT | default "safety"}}'
+      BACKEND: '{{.BACKEND | default "rust"}}'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec/simulate'
+    cmds:
+      # The model publishes at most MAX_CONTROLS - 1 Controls after genesis;
+      # a copy allows one per step so deeper histories are reachable.
+      - mkdir -p '{{.OUT}}'
+      - |
+        sed 's/pure val MAX_CONTROLS: int = [0-9]*/pure val MAX_CONTROLS: int = {{add .STEPS 1}}/' spec/control.qnt > '{{.OUT}}/control.qnt'
+        grep -q 'MAX_CONTROLS: int = {{add .STEPS 1}}$' '{{.OUT}}/control.qnt'
+      - quint run '{{.OUT}}/control.qnt' --backend={{.BACKEND}} --invariant={{.INVARIANT}} --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+
   cli/test:
     desc: Run all CLI tests
     deps:
