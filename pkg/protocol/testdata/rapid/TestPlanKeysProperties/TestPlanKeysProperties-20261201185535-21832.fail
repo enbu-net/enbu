@@ -1,0 +1,61 @@
+# 2026/12/01 18:55:35.512234 [TestPlanKeysProperties] [rapid] draw readers: []string{}
+# 2026/12/01 18:55:35.512243 [TestPlanKeysProperties] [rapid] draw bundles: 4
+# 2026/12/01 18:55:35.512244 [TestPlanKeysProperties] [rapid] draw bundle readers: []string{}
+# 2026/12/01 18:55:35.512246 [TestPlanKeysProperties] [rapid] draw author: "d0"
+# 2026/12/01 18:55:35.512247 [TestPlanKeysProperties] [rapid] draw current: false
+# 2026/12/01 18:55:35.512248 [TestPlanKeysProperties] [rapid] draw head: false
+# 2026/12/01 18:55:35.512249 [TestPlanKeysProperties] [rapid] draw bundle readers: []string{}
+# 2026/12/01 18:55:35.512250 [TestPlanKeysProperties] [rapid] draw author: "d0"
+# 2026/12/01 18:55:35.512250 [TestPlanKeysProperties] [rapid] draw current: false
+# 2026/12/01 18:55:35.512250 [TestPlanKeysProperties] [rapid] draw extension: true
+# 2026/12/01 18:55:35.512251 [TestPlanKeysProperties] [rapid] draw base: 1
+# 2026/12/01 18:55:35.512252 [TestPlanKeysProperties] [rapid] draw head: false
+# 2026/12/01 18:55:35.512252 [TestPlanKeysProperties] [rapid] draw bundle readers: []string{}
+# 2026/12/01 18:55:35.512253 [TestPlanKeysProperties] [rapid] draw author: "d0"
+# 2026/12/01 18:55:35.512253 [TestPlanKeysProperties] [rapid] draw current: false
+# 2026/12/01 18:55:35.512253 [TestPlanKeysProperties] [rapid] draw extension: false
+# 2026/12/01 18:55:35.512254 [TestPlanKeysProperties] [rapid] draw head: false
+# 2026/12/01 18:55:35.512254 [TestPlanKeysProperties] [rapid] draw bundle readers: []string{}
+# 2026/12/01 18:55:35.512255 [TestPlanKeysProperties] [rapid] draw author: "d0"
+# 2026/12/01 18:55:35.512256 [TestPlanKeysProperties] [rapid] draw current: true
+# 2026/12/01 18:55:35.512257 [TestPlanKeysProperties] [rapid] draw extension: true
+# 2026/12/01 18:55:35.512257 [TestPlanKeysProperties] [rapid] draw base: 1
+# 2026/12/01 18:55:35.512257 [TestPlanKeysProperties] [rapid] draw head: true
+# 2026/12/01 18:55:35.512258 [TestPlanKeysProperties] [rapid] draw opens: true
+# 2026/12/01 18:55:35.512259 [TestPlanKeysProperties] kept "b3" without knowing who reads it
+# 
+v0.4.8#1120427459574106876
+0x0
+0x0
+0x6b74f03291620
+0x4
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x1
+0x0
+0x0
+0x1
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x1
+0x1
+0x0
+0x0
+0x1
+0x1
+0x1

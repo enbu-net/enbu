@@ -489,39 +489,6 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	}
 }
 
-// An extension adds its readers to the key only when a device that reads the
-// key signed it: any member can sign one, and an extension from a device that
-// does not know the key wraps nothing usable, so writers must not count its
-// readers as served.
-func TestExtensionFromANonReaderAddsNobody(t *testing.T) {
-	const resource = "secrets/x"
-	alice, bob, carol := signing.DeviceID("alice"), signing.DeviceID("bob"), signing.DeviceID("carol")
-	base := &wsp.VerifiedKeys{Digest: digest.FromString("base"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{alice}, Author: alice}}
-	byReader := &wsp.VerifiedKeys{Digest: digest.FromString("by reader"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{bob},
-		Author: alice, Extends: base.Digest, Parents: []digest.Digest{base.Digest}}}
-	byStranger := &wsp.VerifiedKeys{Digest: digest.FromString("by stranger"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{carol},
-		Author: carol, Extends: byReader.Digest, Parents: []digest.Digest{byReader.Digest}}}
-	orphan := &wsp.VerifiedKeys{Digest: digest.FromString("orphan"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{carol},
-		Author: alice, Extends: digest.FromString("missing"), Parents: []digest.Digest{digest.FromString("missing")}}}
-	s := &session{}
-	for _, k := range []*wsp.VerifiedKeys{base, byReader, byStranger, orphan} {
-		s.ring().bundles[k.Digest] = k
-	}
-	for _, tc := range []struct {
-		k    *wsp.VerifiedKeys
-		want []signing.DeviceID
-	}{
-		{base, []signing.DeviceID{alice}},
-		{byReader, []signing.DeviceID{alice, bob}},
-		{byStranger, []signing.DeviceID{alice, bob}},
-		{orphan, nil},
-	} {
-		if got := s.effectiveReaders(tc.k); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: readers %v, want %v", tc.k.Digest, got, tc.want)
-		}
-	}
-}
-
 // Reading through a long chain of extensions reads the bundles through the
 // head cache: a device that already holds their heads asks storage again
 // only for the one the revision names.
@@ -559,23 +526,4 @@ func (c *countingStore) FetchHead(ctx context.Context, kind storage.Kind, scope 
 	}
 	c.heads[kind]++
 	return c.Store.FetchHead(ctx, kind, scope, rev)
-}
-
-// Readers worked out before an extension's base was loaded are not kept: once
-// the base is in the ring, the extension counts its readers too.
-func TestExtensionReadersAreWorkedOutAgainOnceItsBaseIsLoaded(t *testing.T) {
-	const resource = "secrets/x"
-	alice, bob := signing.DeviceID("alice"), signing.DeviceID("bob")
-	base := &wsp.VerifiedKeys{Digest: digest.FromString("base"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{alice}, Author: alice}}
-	ext := &wsp.VerifiedKeys{Digest: digest.FromString("ext"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{bob},
-		Author: alice, Extends: base.Digest, Parents: []digest.Digest{base.Digest}}}
-	s := &session{}
-	s.ring().bundles[ext.Digest] = ext
-	if got := s.effectiveReaders(ext); got != nil {
-		t.Fatalf("readers without the base: %v", got)
-	}
-	s.ring().bundles[base.Digest] = base
-	if got := s.effectiveReaders(ext); !slices.Equal(got, []signing.DeviceID{alice, bob}) {
-		t.Fatalf("readers once the base is loaded: %v", got)
-	}
 }

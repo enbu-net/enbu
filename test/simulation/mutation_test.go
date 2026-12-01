@@ -100,7 +100,7 @@ func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 }
 
 var mutationCases = []struct{ name, file, old, new, scenario string }{
-	{"reuse-key-after-removal", "app/keys.go", "if !slices.Equal(s.effectiveReaders(h), ids) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {", "if len(ids) == 0 || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {", "TestKeyEpochSmoke/crash-after-rotation"},
+	{"reuse-key-after-removal", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers)", "return complete && in.Bundles[head].AuthorCurrent && len(ids) > 0", "TestKeyEpochSmoke/crash-after-rotation"},
 	{"rotation-drops-history", "app/keys.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
 	{"discard-accepted-retired-branch", "app/resource.go", "slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken", "false && slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken", "TestRetainedObserverSmoke"},
 	{"contact-fetches-before-root-check", "pkg/wsp/trust.go", "pinned != (Root{}) && pinned != root {", "false && pinned != (Root{}) && pinned != root {", "TestFirstContactSmoke"},

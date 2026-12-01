@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"maps"
 	"slices"
 	"testing"
@@ -32,12 +33,16 @@ func requireCurrentKey(t *testing.T, a *App, resource string, excluded ...signin
 		t.Fatal(err)
 	}
 	h := heads[0]
-	wrapped := s.effectiveReaders(h)
-	if !slices.Equal(wrapped, readerIDs(readers)) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
-		t.Fatalf("the key of %s is wrapped for %v, not the current readers %v", resource, wrapped, readerIDs(readers))
+	in, err := s.keyInput(bg, resource, readers, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped, _ := protocol.EffectiveReaders(in.Bundles, h.Digest.String())
+	if !slices.Equal(wrapped, in.Readers) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
+		t.Fatalf("the key of %s is wrapped for %v, not the current readers %v", resource, wrapped, in.Readers)
 	}
 	for _, d := range excluded {
-		if slices.Contains(wrapped, d) {
+		if slices.Contains(wrapped, string(d)) {
 			t.Fatalf("the key of %s is still wrapped for %s", resource, d)
 		}
 	}
