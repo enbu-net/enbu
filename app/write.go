@@ -185,11 +185,7 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 			if err != nil {
 				return nil, err
 			}
-			accepted, err := s.cps.Accepted(resource)
-			if err != nil {
-				return nil, err
-			}
-			if !sameHeads(s.trustedHeads(latest, accepted), cur.heads) {
+			if !sameHeads(s.trustedHeads(latest), cur.heads) {
 				a.emitRetry(attempt+1, attempts)
 				continue
 			}
@@ -226,6 +222,20 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 					return published, nil
 				}
 				return nil, err
+			}
+			if st != nil && !s.headCurrent(st) {
+				// The change took this device's right to write away. The
+				// revision took effect if readers keep it: the change
+				// vouched for it, or a writer built on it in time.
+				// Otherwise every reader sets it aside.
+				kept, err := s.revisionKept(ctx, resource, st.Digest)
+				if err != nil {
+					return nil, err
+				}
+				if kept {
+					return published, nil
+				}
+				return nil, apperr.New(apperr.CodeAccessDenied, "you may no longer change this environment; the change was set aside", nil)
 			}
 			if attempt == attempts-1 {
 				return nil, apperr.Wrap(apperr.CodeConflict, "workspace members kept changing while saving; try again", errControlMoved, nil)
@@ -310,4 +320,19 @@ func (s *session) withdrawStranded(ctx context.Context, resource string, strande
 	if st, err := s.writeState(ctx, resource, cur.secrets, parents); err == nil {
 		_ = s.acceptPublished(ctx, resource, st)
 	}
+}
+
+// revisionKept reports whether a head readers trust in resource is rev or
+// descends from it.
+func (s *session) revisionKept(ctx context.Context, resource string, rev digest.Digest) (bool, error) {
+	sv, err := s.loadResource(ctx, resource)
+	if err != nil {
+		return false, err
+	}
+	for _, h := range s.trustedHeads(sv) {
+		if h.Digest == rev || sv.Graph.Ancestors(h.Digest)[rev] {
+			return true, nil
+		}
+	}
+	return false, nil
 }

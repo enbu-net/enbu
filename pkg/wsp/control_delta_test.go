@@ -3,6 +3,8 @@ package wsp
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -118,5 +120,108 @@ func TestLoadTrustsAcceptedAncestors(t *testing.T) {
 	got, err := view.Head()
 	if err != nil || got.Digest != head.Digest || !sameContent(got.Control, head.Control) || len(view.Digests()) != 4 {
 		t.Fatalf("view from the checkpoint differs (%d controls): %v", len(view.Digests()), err)
+	}
+}
+
+// Takeovers belong to the Control that lists them: they survive the round
+// trip, a child does not inherit them, and they must be well formed.
+func TestTakeoversAreAControlsOwn(t *testing.T) {
+	alice, bob := newActor(t, true), newActor(t, false)
+	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
+	heads := []digest.Digest{digest.FromString("h1"), digest.FromString("h2")}
+	slices.Sort(heads)
+	next := base
+	next.Parents, next.Height = []digest.Digest{digest.FromString("p")}, 1
+	next.Takeovers = []TakeoverSet{{Resource: "secrets/a", Heads: heads}}
+	got, err := applyControl(&base, diffControl(&base, next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := got.TakeoverHeads("secrets/a"); !slices.Equal(h, heads) {
+		t.Fatalf("takeovers after the round trip = %v", h)
+	}
+	child := got
+	child.Parents, child.Height = []digest.Digest{digest.FromString("c")}, 2
+	child.Takeovers = nil
+	inherited, err := applyControl(&got, diffControl(&got, child))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inherited.Takeovers) != 0 {
+		t.Fatalf("a child inherited takeovers %v", inherited.Takeovers)
+	}
+	for name, sets := range map[string][]TakeoverSet{
+		"no resource":     {{Heads: heads}},
+		"no heads":        {{Resource: "secrets/a"}},
+		"unsorted heads":  {{Resource: "secrets/a", Heads: []digest.Digest{heads[1], heads[0]}}},
+		"unsorted sets":   {{Resource: "secrets/b", Heads: heads}, {Resource: "secrets/a", Heads: heads}},
+		"duplicate heads": {{Resource: "secrets/a", Heads: []digest.Digest{heads[0], heads[0]}}},
+	} {
+		c := next
+		c.Takeovers = sets
+		if err := c.validateStructure(); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A Control's storage is inherited, round-trips through the delta only when
+// it changes, moves in a merge only where the branches that moved it agree,
+// and is bounded.
+func TestStorageIsInheritedAndMergedLikeThePolicy(t *testing.T) {
+	alice, bob := newActor(t, true), newActor(t, false)
+	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
+	next := base
+	next.Parents, next.Height = []digest.Digest{digest.FromString("p")}, 1
+	next.Storage = "s3://bucket/next"
+	moved, err := applyControl(&base, diffControl(&base, next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Storage != next.Storage {
+		t.Fatalf("storage after the round trip = %q", moved.Storage)
+	}
+	child := moved
+	child.Parents, child.Height = []digest.Digest{digest.FromString("c")}, 2
+	child.Bindings = append(slices.Clone(child.Bindings), Binding{Device: bob.p.ID, Role: "admin"})
+	body := diffControl(&moved, child)
+	if body.Storage != "" {
+		t.Fatalf("an unchanged storage is stored again: %q", body.Storage)
+	}
+	inherited, err := applyControl(&moved, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inherited.Storage != next.Storage {
+		t.Fatalf("a child lost the storage: %q", inherited.Storage)
+	}
+	body.Storage = moved.Storage
+	if _, err := applyControl(&moved, body); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a child naming its unchanged storage: %v", err)
+	}
+
+	other := base
+	other.Storage = "s3://bucket/other"
+	for name, tc := range map[string]struct {
+		heads []Control
+		want  string
+	}{
+		"one branch moves":     {[]Control{next, base}, next.Storage},
+		"both move alike":      {[]Control{next, next}, next.Storage},
+		"branches disagree":    {[]Control{next, other}, ""},
+		"neither branch moves": {[]Control{base, base}, ""},
+	} {
+		if got := union(base, tc.heads).Storage; got != tc.want {
+			t.Errorf("%s: union storage %q, want %q", name, got, tc.want)
+		}
+	}
+	if got := intersection(base, []Control{next, other}).Storage; got != "" {
+		t.Errorf("intersection of disagreeing branches moved to %q", got)
+	}
+
+	long := next
+	long.Storage = "s3://" + strings.Repeat("b", maxStorageURL)
+	if err := long.validateStructure(); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an overlong storage URL: %v", err)
 	}
 }

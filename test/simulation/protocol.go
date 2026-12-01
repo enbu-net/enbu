@@ -107,23 +107,6 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 				sessions[d] = append(sessions[d], op)
 			}
 		}
-		// A write racing a change that takes its author's right to write
-		// away may be set aside by every reader but one that accepted it,
-		// which keeps it until it writes and so brings it back for all:
-		// readers then disagree, which this model cannot express. Such a
-		// device only reads while that change runs.
-		for _, ops := range sessions {
-			for _, op := range ops {
-				if op.Kind != "remove" && (op.Kind != "revoke" || op.Role == "viewer") {
-					continue
-				}
-				for i, t := range sessions[op.Target] {
-					if t.Kind != "read" && t.Kind != "restart" && (op.Kind == "remove" || (op.Role == "member") == (t.Env == defaultEnv)) {
-						sessions[op.Target][i] = ProtocolOp{Kind: "read", Env: t.Env}
-					}
-				}
-			}
-		}
 		c.Rounds = append(c.Rounds, sessions)
 		hold := ""
 		if r.IntN(2) == 0 {
@@ -433,11 +416,20 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		// A reader that may not write is refused or, by its name, not
 		// found.
 		hidden := out.Code == string(apperr.CodeEnvironmentMissing)
-		refused := s.reads(actor, env) && out.Code == string(apperr.CodeAccessDenied)
+		// A write that raced the change is refused by name: it found the
+		// environment before the change hid it.
+		refused := (s.reads(actor, env) || in.Revoked) && out.Code == string(apperr.CodeAccessDenied)
 		if hidden || refused || out.Code == "crash" {
 			return merged([]protocolState{s})
 		}
 		return nil
+	}
+	if in.Revoked && write && out.Code == string(apperr.CodeAccessDenied) {
+		// The write may have landed beside the change that took its right
+		// away, which did not vouch for it: readers may see it until the
+		// change, which then sets it aside. Model it as a revoked write
+		// that may not have taken effect.
+		out = linearOutput{}
 	}
 	if denied(out.Code) {
 		return nil
