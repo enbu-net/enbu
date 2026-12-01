@@ -79,11 +79,11 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 		if err != nil {
 			return err
 		}
-		local, err := config.LoadLocalStateFrom(d.App.Runtime.LocalStateDir, cfg.WorkspaceID)
+		local, err := config.LoadLocalStateFrom(d.App.LocalStateDir(), cfg.WorkspaceID)
 		if err != nil {
 			return err
 		}
-		selected[d.App.Runtime.LocalStateDir] = local.Current
+		selected[d.App.LocalStateDir()] = local.Current
 	}
 	current := func(person string) string {
 		if name := selected[person]; name != "" {
@@ -143,7 +143,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				e = w.Devices[0].App.SyncSecrets(ctx, "default")
 			}
 		case "add":
-			e = a.AddSecret(ctx, env, op.Key, op.Value)
+			e = a.AddSecret(ctx, app.Env(env), op.Key, op.Value)
 			if exists {
 				expected = string(apperr.CodeSecretExists)
 			} else {
@@ -151,7 +151,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				written[env] = written[env] || e == nil
 			}
 		case "edit":
-			e = a.EditSecret(ctx, env, op.Key, op.Value)
+			e = a.EditSecret(ctx, app.Env(env), op.Key, op.Value)
 			if !exists {
 				expected = string(apperr.CodeSecretMissing)
 				if !hasRevision {
@@ -162,10 +162,10 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				written[env] = written[env] || e == nil
 			}
 		case "delete":
-			e = a.DeleteSecret(ctx, env, op.Key)
+			e = a.DeleteSecret(ctx, app.Env(env), op.Key)
 			delete(m, op.Key)
 		case "import":
-			out, e = a.ImportSecrets(ctx, env, map[string]string{op.Key: op.Value}, true)
+			out, e = a.ImportSecrets(ctx, app.Env(env), map[string]string{op.Key: op.Value}, true)
 			m[op.Key] = op.Value
 			written[env] = written[env] || e == nil
 		case "read":
@@ -197,7 +197,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				w.Model[env] = map[string]string{}
 				// Re-creating a name starts a new incarnation with no history.
 				delete(written, env)
-				selected[d.App.Runtime.LocalStateDir] = env
+				selected[d.App.LocalStateDir()] = env
 			}
 			if e == nil {
 				e = w.Share(op.Device)
@@ -207,7 +207,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			if !present {
 				expected = string(apperr.CodeEnvironmentMissing)
 			} else if e == nil {
-				selected[d.App.Runtime.LocalStateDir] = env
+				selected[d.App.LocalStateDir()] = env
 			}
 		case "rename-env":
 			target := env + "_renamed"
@@ -224,8 +224,8 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				written[target] = written[env]
 				delete(written, env)
 				// Only the renaming user's own choice follows the rename.
-				if selected[d.App.Runtime.LocalStateDir] == env {
-					selected[d.App.Runtime.LocalStateDir] = target
+				if selected[d.App.LocalStateDir()] == env {
+					selected[d.App.LocalStateDir()] = target
 				}
 				e = w.Share(op.Device)
 			}
@@ -234,7 +234,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			if err != nil {
 				return err
 			}
-			if want := current(d.App.Runtime.LocalStateDir); actual != want {
+			if want := current(d.App.LocalStateDir()); actual != want {
 				return &Violation{Kind: "environment/current", Detail: fmt.Errorf("step %d: device %d is on %q want %q", step, op.Device, actual, want)}
 			}
 			_, e = a.DeleteEnvironment(ctx, env, false)

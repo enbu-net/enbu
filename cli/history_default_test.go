@@ -3,13 +3,14 @@ package cli
 import (
 	"bytes"
 	"context"
+	"github.com/enbu-net/enbu/app"
 	"strings"
 	"testing"
 )
 
 func TestHistoryWithoutASubcommandLists(t *testing.T) {
 	a, _ := newSeededApp(t, nil)
-	if err := a.AddSecret(context.Background(), "default", "A", "1"); err != nil {
+	if err := a.AddSecret(context.Background(), app.Env("default"), "A", "1"); err != nil {
 		t.Fatal(err)
 	}
 	list := executeJSON(t, NewWithApp("test", a), "history", "--json")

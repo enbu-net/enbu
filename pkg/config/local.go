@@ -29,14 +29,15 @@ type FileRecord struct {
 	Base []string `toml:"base,omitempty"`
 }
 
-// LocalStatePath returns the XDG data dir path for per-project local state.
-func LocalStatePath(workspaceID string) string {
-	return filepath.Join(DataDir(), "state", uuidOrHash(workspaceID)+".toml")
+// LocalStatePath is the file of the local state of a workspace in the data
+// directory dir.
+func LocalStatePath(dir, workspaceID string) string {
+	return filepath.Join(dir, "state", uuidOrHash(workspaceID)+".toml")
 }
 
 // LoadLocalStateFrom reads local state for one explicitly selected device.
 func LoadLocalStateFrom(dir, workspaceID string) (*LocalConfig, error) {
-	path := filepath.Join(dir, "state", uuidOrHash(workspaceID)+".toml")
+	path := LocalStatePath(dir, workspaceID)
 	var cfg LocalConfig
 	if _, err := toml.DecodeFile(path, &cfg); err != nil {
 		if os.IsNotExist(err) {
@@ -49,7 +50,7 @@ func LoadLocalStateFrom(dir, workspaceID string) (*LocalConfig, error) {
 
 // SaveLocalStateTo persists local state for one explicitly selected device.
 func SaveLocalStateTo(dir, workspaceID string, cfg *LocalConfig) error {
-	path := filepath.Join(dir, "state", uuidOrHash(workspaceID)+".toml")
+	path := LocalStatePath(dir, workspaceID)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("creating state directory: %w", err)
 	}

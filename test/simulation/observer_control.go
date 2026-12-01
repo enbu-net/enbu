@@ -3,6 +3,7 @@ package simulation
 import (
 	"context"
 	"fmt"
+	"github.com/enbu-net/enbu/app"
 	"maps"
 	"os"
 	"reflect"
@@ -104,7 +105,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 	}
 	for i, d := range w.Devices {
 		if cold {
-			if err := os.RemoveAll(d.App.CacheDir); err != nil {
+			if err := os.RemoveAll(d.App.CacheDir()); err != nil {
 				return err
 			}
 		}
@@ -121,7 +122,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 	}
 	reject := func(i int, code apperr.Code) error {
 		if cold {
-			if err := os.RemoveAll(w.Devices[i].App.CacheDir); err != nil {
+			if err := os.RemoveAll(w.Devices[i].App.CacheDir()); err != nil {
 				return err
 			}
 			w.Restart(i)
@@ -140,9 +141,11 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 			name string
 			run  func() error
 		}{
-			{"add", func() error { return a.AddSecret(ctx, "default", "MUST_NOT_WRITE", "control-equivocation-canary") }},
-			{"edit", func() error { return a.EditSecret(ctx, "default", "BASE", "control-equivocation-canary") }},
-			{"delete", func() error { return a.DeleteSecret(ctx, "default", "BASE") }},
+			{"add", func() error {
+				return a.AddSecret(ctx, app.Env("default"), "MUST_NOT_WRITE", "control-equivocation-canary")
+			}},
+			{"edit", func() error { return a.EditSecret(ctx, app.Env("default"), "BASE", "control-equivocation-canary") }},
+			{"delete", func() error { return a.DeleteSecret(ctx, app.Env("default"), "BASE") }},
 			{"sync", func() error { return a.SyncSecrets(ctx, "default") }},
 			{"resolve secrets", func() error { return a.ResolveSecrets(ctx, "default", slices.Clone(seen.Heads), nil) }},
 			{"restore history", func() error { return a.RestoreHistory(ctx, "default", 1) }},
@@ -151,7 +154,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 			{"remove", func() error { return a.RemoveMember(ctx, w.Devices[2].ID) }},
 			{"approve", func() error { return a.ApproveMember(ctx, w.Devices[2].ID, "") }},
 			{"import", func() error {
-				result, err := a.ImportSecrets(ctx, "default", map[string]string{"BASE": "control-equivocation-canary"}, true)
+				result, err := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "control-equivocation-canary"}, true)
 				if result != nil {
 					return fmt.Errorf("rejected import returned a result")
 				}
@@ -292,7 +295,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 			return err
 		}
 		key := fmt.Sprintf("AFTER_CONTROL_VIEW_%d", i)
-		if err := d.App.AddSecret(ctx, "default", key, "acknowledged"); err != nil {
+		if err := d.App.AddSecret(ctx, app.Env("default"), key, "acknowledged"); err != nil {
 			return err
 		}
 		w.Model["default"][key] = "acknowledged"
