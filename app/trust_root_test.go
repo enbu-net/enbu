@@ -56,7 +56,7 @@ func TestChangedGenesisStopsEveryOperation(t *testing.T) {
 
 	ops := map[string]func() error{
 		"list":    func() error { _, err := alice.ListSecrets(bg, "default"); return err },
-		"add":     func() error { return alice.AddSecret(bg, "default", "NEW", "leaked") },
+		"add":     func() error { return alice.AddSecret(bg, Env("default"), "NEW", "leaked") },
 		"members": func() error { _, err := alice.ListMembers(bg); return err },
 		"history": func() error { _, err := alice.ListHistory(bg, "default"); return err },
 		"init":    func() error { _, err := alice.InitializeRepository(bg, InitOptions{}); return err },
@@ -172,7 +172,7 @@ func TestChangedWorkspaceAndGenesisStillStops(t *testing.T) {
 	original := mustWorkspace(t, alice)
 
 	// Mallory founds a workspace of their own and commits its enbu.toml.
-	mallory := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, CheckpointDir: t.TempDir(), RepositoryDir: t.TempDir()}
+	mallory := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, DataDir: t.TempDir(), RepositoryDir: t.TempDir()}
 	cfg, err := alice.loadProject()
 	if err != nil {
 		t.Fatal(err)

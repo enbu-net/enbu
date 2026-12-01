@@ -24,14 +24,14 @@ var AuthorityAttacks = []string{"member-promotes-self", "member-removes-admin", 
 func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	a := w.Devices[0].App
-	if err := a.AddSecret(ctx, "default", "BASE", "accepted"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("default"), "BASE", "accepted"); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "accepted"
 	if err := a.CreateEnvironment(ctx, "sentinel"); err != nil {
 		return err
 	}
-	if err := a.AddSecret(ctx, "sentinel", "SENTINEL", "kept"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("sentinel"), "SENTINEL", "kept"); err != nil {
 		return err
 	}
 	w.Model["sentinel"] = map[string]string{"SENTINEL": "kept"}
@@ -247,7 +247,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		if err := w.Check(ctx, env); err != nil {
 			return err
 		}
-		if err := w.Devices[0].App.AddSecret(ctx, env, "AFTER_ATTACK", "legitimate"); err != nil {
+		if err := w.Devices[0].App.AddSecret(ctx, app.Env(env), "AFTER_ATTACK", "legitimate"); err != nil {
 			return err
 		}
 		w.Model[env]["AFTER_ATTACK"] = "legitimate"

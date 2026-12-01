@@ -53,7 +53,7 @@ func (w *World) FoundingProbe(ctx context.Context, fault Fault) (map[string]int,
 	if err := w.Tape.Observe("founding-recovery", []string{before.WorkspaceID, before.ControlGenesis}, result); err != nil {
 		return nil, err
 	}
-	if err := d.App.AddSecret(ctx, "default", "AFTER", "kept"); err != nil {
+	if err := d.App.AddSecret(ctx, app.Env("default"), "AFTER", "kept"); err != nil {
 		return nil, err
 	}
 	got, err := d.App.ListSecrets(ctx, "default")
