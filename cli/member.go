@@ -234,7 +234,7 @@ func memberCandidates(members []app.MemberInfo, includeSelf bool) []memberTarget
 func newMemberRemoveCommand(a *app.App) *cobra.Command {
 	var device string
 	var yes bool
-	cmd := &cobra.Command{Use: "remove", Short: "Remove a member and re-encrypt secrets without them", Args: appArgs(cobra.NoArgs),
+	cmd := &cobra.Command{Use: "remove", Short: "Remove a member and replace the keys they could read", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			members, err := a.ListMembers(cmd.Context())
 			if err != nil {
@@ -251,14 +251,14 @@ func newMemberRemoveCommand(a *app.App) *cobra.Command {
 				if jsonEnabled(cmd) {
 					return writeJSON(cmd, map[string]any{"action": "remove", "device_id": device, "fingerprint": signing.DeviceID(device).Fingerprint()})
 				}
-				cmd.Printf("%s was already removed; secrets are re-encrypted without it\n", signing.DeviceID(device).Fingerprint())
+				cmd.Printf("%s was already removed; the environments you read now have keys it cannot open\n", signing.DeviceID(device).Fingerprint())
 				return nil
 			}
 			target, err := choose(cmd, device, "Remove which member?", candidates, selfTarget(members)...)
 			if err != nil {
 				return err
 			}
-			if err := confirmTarget(cmd, device != "", yes, "Removing re-encrypts every environment without this device. Secrets it already read cannot be revoked; rotate them.", target); err != nil {
+			if err := confirmTarget(cmd, device != "", yes, "Removing replaces the key of each environment this device could read: now for those you read, and for the others when their readers next write. Secrets it already read cannot be revoked; rotate them.", target); err != nil {
 				return err
 			}
 			if err := finishMemberChange(cmd, "remove", target.deviceID, a.RemoveMember(cmd.Context(), target.deviceID)); err != nil {

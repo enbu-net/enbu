@@ -175,10 +175,11 @@ over another channel (chat, in person). The admin then picks the request from a 
 enbu member approve     # choose the request, compare the fingerprint, confirm
 enbu member requests    # list devices waiting for approval
 enbu member list        # list members
-enbu member remove      # remove a member and re-encrypt without them
+enbu member remove      # remove a member; the keys they could read are replaced (by you, or by the next reader to write)
 ```
 
-Approving re-encrypts every environment, so the new member can `enbu pull` right away.
+Approving hands the new member the key of every environment they may read, so they can
+`enbu pull` right away.
 In scripts, pass `--device <fingerprint-or-device-id>` (and `--yes` to skip the prompt).
 The desktop app has the same approval list on its Members screen.
 
@@ -220,7 +221,52 @@ control_genesis = "sha256:…"   # written by the first init; never edit it
 storage = "oci://ghcr.io/your-org/your-repo-enbu"
 ```
 
-Use `-e`/`--env` with `add`, `push`, `rm`, `status`, `run`, and `pull` to override the current environment. Recipients are shared across all environments — Without `-e`, enbu uses the environment set by `switch`.
+Use `-e`/`--env` with `add`, `push`, `rm`, `status`, `run`, and `pull` to override the current environment. Without `-e`, enbu uses the environment set by `switch`.
+
+### Who can read and write
+
+By default every member reads and writes every environment, and an admin manages members.
+To keep an environment such as `prod` to a few people, restrict it and give those people a
+role on it:
+
+```bash
+enbu switch --restrict prod             # only prod's viewers and editors read it (you become its editor)
+enbu member role editor --env prod      # pick a member who may read and change prod
+enbu member role viewer --env prod      # pick a member who may only read prod
+enbu member role viewer --env prod --remove   # take that away again
+enbu member roles                       # the roles there are, and what each allows
+enbu switch --unrestrict prod           # open prod to every member again
+```
+
+| Role | What it allows |
+|---|---|
+| `admin` | Approve and remove members, give and take roles, restrict environments, change the policy. It reads nothing by itself |
+| `member` | Read and write every environment that is not restricted |
+| `viewer` (per environment) | Read that environment |
+| `editor` (per environment) | Read and write that environment |
+
+The desktop app has the same choices: the Members screen gives roles, and each environment's
+access dialog lists who may read it. Someone who may not read an environment does not see its
+name; they see only how many environments are hidden.
+
+The rules are enforced with keys, not by trusting the app:
+
+- Each environment has its own key, wrapped only for the devices that may read it. Giving
+  someone access wraps the current key for them; they can then read the environment's history
+  too. Nothing is written again.
+- Taking access away replaces the key, so the device cannot read anything written afterwards.
+  It keeps what it already read: change those values where they come from. `enbu history
+  exposed --env NAME` (or the History tab) lists them.
+- A change that lets someone read an environment must come from a device that can already read
+  it, so an admin cannot give themselves or anyone else access to an environment they cannot read.
+- A viewer's revision is set aside by every reader, even when it reaches storage directly.
+
+Who may do what is decided by a policy written in [Rego](https://www.openpolicyagent.org/docs/policy-language)
+that the signed member list carries. The built-in one gives the roles above. To change it,
+`enbu policy show` prints it, `enbu policy check FILE` shows who would gain or lose access
+without changing anything, and `enbu policy set FILE` replaces it after showing the same list.
+Every device evaluates the policy the same way, and a policy that leaves nobody able to change
+it is refused.
 
 ### Concurrent edits and history
 
@@ -424,6 +470,7 @@ for local commands and report usage.
 Storage (OCI registry / S3 prefix)
 ├── c-{digest}                          ← Signed member list (each one names its parent)
 ├── r-{digest}                          ← A device asking to join (carries no authority)
+├── e-{scope}-{digest}                  ← A signed key bundle: an environment's key, wrapped for its readers
 └── s-{scope}-{digest}                  ← A revision of one environment: signed state + ciphertext
 ```
 
@@ -433,15 +480,20 @@ Storage is untrusted. A name is only a locator; signatures are the authority:
   people saving at the same time publish side by side and neither update is lost. The next
   reader merges them like Git: different secrets combine, and a secret changed in two ways
   stops until someone runs `enbu resolve`.
-- **Signed Control** lists the trusted devices, their signing keys and age recipients. Each new
-  Control is signed by an admin of its parent, starting from the genesis digest in `enbu.toml`.
+- **Signed Control** lists the trusted devices, their signing keys and age recipients, the roles
+  given to them, the environments' labels (such as restricted) and the policy. Each new Control
+  is signed by a device the policy of its parent allows to make that change, starting from the
+  genesis digest in `enbu.toml`.
   If two admins change the members at once, the Control forks and everything waits until an
   admin of both changes runs enbu. That joins them with a 3-way merge: approvals and promotions
   from both sides are kept, a removal or demotion wins, and the concurrent changes of an admin
   the other side removed or demoted are discarded.
-- **Signed State** binds a ciphertext digest and its parent revisions to the device that wrote
-  it. Readers verify the author and signature before decrypting, and set aside anything a
-  non-member published.
+- **Signed State** binds a ciphertext digest, its parent revisions and its key bundle to the
+  device that wrote it. Readers verify the author and signature before decrypting, and set aside
+  anything published by a non-member or by a device the policy does not let write the environment.
+- **Key bundles** hold each environment's key, age-encrypted for exactly the devices the policy
+  lets read it, plus the keys of the bundles before it, so a reader of the newest key reads the
+  whole history and a device that lost access reads nothing newer.
 - **Local checkpoints** remember the Control and State heads this device accepted, so storage
   cannot silently hide them. A delayed listing is retried, not treated as lost data.
 - **Pinned trust root.** Each device remembers, in one local `trust.json`, the first
@@ -459,11 +511,18 @@ checkpoint, a malicious admin, and stolen admin keys. A removed member who can s
 storage can publish a revision that claims the control they knew; reads and history set it aside,
 but a device that has not yet seen the removal still accepts it.
 
-1. `enbu add PATH` — Starts sharing a file: encrypts the environment for the verified members, signs a new revision, and publishes it
-2. `enbu push` — Sends the files changed here, merged 3-way with changes others made since your last pull, as a new revision. With nothing changed here it still publishes when the environment has several heads to merge or was last encrypted for an older member list
+Per-environment access does not cover: what a device read before it lost access (change those
+values), a viewer copying what it reads, an admin who cannot read an environment removing every
+member who can (they cannot read it, but nobody can then), and a policy that says more than you
+meant (it is enforced as written; `enbu policy check` shows its effect first). Storage sees the
+policy, the roles, the labels and which devices each environment's key is wrapped for, but not
+environment names or contents.
+
+1. `enbu add PATH` — Starts sharing a file: encrypts the environment with its key (wrapped for the devices that may read it), signs a new revision, and publishes it
+2. `enbu push` — Sends the files changed here, merged 3-way with changes others made since your last pull, as a new revision. With nothing changed here it still publishes when the environment has several heads to merge, and otherwise replaces a key not wrapped for exactly the current readers
 3. `enbu rm PATH` — Stops sharing a file and publishes a new revision
 4. `enbu pull` — Merges the current revisions, decrypts with your private key, saves the files
-5. `enbu member approve` / `enbu member remove` — Change the member list and re-encrypt every environment for it. If re-encryption stops part way, running the same command again finishes it
+5. `enbu member approve` / `enbu member remove` / `enbu member role` — Change the member list or the roles, then replace the key of every environment whose readers changed and that you may read. An environment you may not read gets its new key the next time one of its readers writes to it. If that stops part way, running the same command again finishes it
 6. `enbu resolve` — Chooses between versions of a variable or a file that two people changed at the same time
 
 ### GitHub authentication & initialization flow
@@ -532,7 +591,7 @@ sequenceDiagram
     CLI->>GHCR: List requests, show the fingerprint
     Admin->>CLI: Confirm the fingerprint matches
     CLI->>GHCR: Append a Control signed by the admin
-    CLI->>GHCR: Re-encrypt and re-sign every environment
+    CLI->>GHCR: Wrap the keys of the environments the new member may read
 
     New->>CLI: enbu pull
     CLI->>GHCR: Verify Control and State
