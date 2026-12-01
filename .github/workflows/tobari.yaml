@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -40,7 +41,9 @@ jobs:
           name: coverage-embed
           path: web
 
-      - uses: $/.github/actions/desktop-deps
+      - uses: $/.github/actions/apt-packages
+        with:
+          set: desktop
 
       - name: Collect Go unit coverage
         run: task cli/test/coverage
@@ -65,6 +68,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -77,7 +81,9 @@ jobs:
           name: coverage-embed
           path: web
 
-      - uses: $/.github/actions/desktop-deps
+      - uses: $/.github/actions/apt-packages
+        with:
+          set: desktop
 
       - name: Collect Go scenario coverage
         run: task cli/test/coverage/scenario
@@ -99,6 +105,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -106,8 +113,9 @@ jobs:
 
       - uses: $/.github/actions/setup-coverage
 
-      - name: Install Secret Service
-        run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
+      - uses: $/.github/actions/apt-packages
+        with:
+          set: keyring
 
       - name: Collect Identity E2E coverage
         run: |

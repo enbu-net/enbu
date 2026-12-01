@@ -286,6 +286,7 @@
   "error_file_path_invalid": "{path} にはファイルを置けません。このフォルダの中の相対パスで、.git・エディタの設定・enbu 自身のファイル以外の場所を選んでください。",
   "error_file_too_large": "{path} が大きすぎます。1 つの環境に入れられるファイルは 1 つ {limit} まで、合計 {total} までです。",
   "error_file_not_found": "ファイル「{path}」はこの環境にありません。",
+  "error_storage_moved": "管理者がこのワークスペースを {storage} に移しましたが、この端末は移れませんでした。この端末からそのストレージに接続でき、アクセス権があることを確かめてから、もう一度試してください。",
   "error_key_not_shared": "この端末はこの環境を読めるようになりましたが、まだ鍵が共有されていません。この環境を読める人が次に変更を送信すると共有されます。",
   "error_trust_root_changed": "enbu.toml の信頼の根 (control_genesis) が、このデバイスがこのワークスペースで信頼しているものと異なります。管理者がワークスペースを作り直したことを別経路で確認できるまで続けないでください。確認できたら新しい信頼の根を受け入れてください ('enbu init --accept-new-genesis')。",
   "error_import_conflict": "{count} 個のシークレットに異なる値が保存されています: {keys}。置き換えるには --overwrite を指定してください。",

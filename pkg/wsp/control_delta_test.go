@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -166,5 +167,66 @@ func TestTakeoversAreAControlsOwn(t *testing.T) {
 		if err := c.validateStructure(); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// A Control's storage is inherited, round-trips through the delta only when
+// it changes, moves in a merge only where the branches that moved it agree,
+// and is bounded.
+func TestStorageIsInheritedAndMergedLikeThePolicy(t *testing.T) {
+	alice, bob := newActor(t, true), newActor(t, false)
+	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
+	next := base
+	next.Parents, next.Height = []digest.Digest{digest.FromString("p")}, 1
+	next.Storage = "s3://bucket/next"
+	moved, err := applyControl(&base, diffControl(&base, next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Storage != next.Storage {
+		t.Fatalf("storage after the round trip = %q", moved.Storage)
+	}
+	child := moved
+	child.Parents, child.Height = []digest.Digest{digest.FromString("c")}, 2
+	child.Bindings = append(slices.Clone(child.Bindings), Binding{Device: bob.p.ID, Role: "admin"})
+	body := diffControl(&moved, child)
+	if body.Storage != "" {
+		t.Fatalf("an unchanged storage is stored again: %q", body.Storage)
+	}
+	inherited, err := applyControl(&moved, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inherited.Storage != next.Storage {
+		t.Fatalf("a child lost the storage: %q", inherited.Storage)
+	}
+	body.Storage = moved.Storage
+	if _, err := applyControl(&moved, body); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a child naming its unchanged storage: %v", err)
+	}
+
+	other := base
+	other.Storage = "s3://bucket/other"
+	for name, tc := range map[string]struct {
+		heads []Control
+		want  string
+	}{
+		"one branch moves":     {[]Control{next, base}, next.Storage},
+		"both move alike":      {[]Control{next, next}, next.Storage},
+		"branches disagree":    {[]Control{next, other}, ""},
+		"neither branch moves": {[]Control{base, base}, ""},
+	} {
+		if got := union(base, tc.heads).Storage; got != tc.want {
+			t.Errorf("%s: union storage %q, want %q", name, got, tc.want)
+		}
+	}
+	if got := intersection(base, []Control{next, other}).Storage; got != "" {
+		t.Errorf("intersection of disagreeing branches moved to %q", got)
+	}
+
+	long := next
+	long.Storage = "s3://" + strings.Repeat("b", maxStorageURL)
+	if err := long.validateStructure(); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an overlong storage URL: %v", err)
 	}
 }

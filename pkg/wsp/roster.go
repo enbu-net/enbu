@@ -242,6 +242,9 @@ func requiredActions(parent, child Control) []policy.Request {
 	if !bytes.Equal(parent.Policy, child.Policy) {
 		add(policy.PolicyChange, policy.Target{})
 	}
+	if parent.Storage != child.Storage {
+		add(policy.StorageMigrate, policy.Target{})
+	}
 	resources := map[string]bool{}
 	for _, set := range append(slices.Clone(parent.Compactions), child.Compactions...) {
 		resources[set.Resource] = true
