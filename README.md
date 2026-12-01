@@ -493,7 +493,8 @@ Storage is untrusted. A name is only a locator; signatures are the authority:
   anything published by a non-member or by a device the policy does not let write the environment.
 - **Key bundles** hold each environment's key, age-encrypted for exactly the devices the policy
   lets read it, plus the keys of the bundles before it, so a reader of the newest key reads the
-  whole history and a device that lost access reads nothing newer.
+  whole history and a device that lost access reads nothing newer. Adding a reader stores only
+  that reader's wrap of the same key; removing one replaces the key.
 - **Local checkpoints** remember the Control and State heads this device accepted, so storage
   cannot silently hide them. A delayed listing is retried, not treated as lost data.
 - **Pinned trust root.** Each device remembers, in one local `trust.json`, the first

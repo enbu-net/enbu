@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/enbu-net/enbu/pkg/fsutil"
@@ -85,9 +86,70 @@ func (c *headCache) FetchHead(ctx context.Context, kind Kind, scope string, rev 
 	return head, nil
 }
 
+// memoryHeads mirrors in memory the heads this process read from or wrote to
+// each cache directory, so an operation that walks every Control and key
+// bundle does not read a file for each one again. It is keyed by directory
+// as well, so it answers exactly what that directory would.
+var memoryHeads = struct {
+	sync.Mutex
+	heads map[memoryKey][]byte
+	bytes int
+}{heads: map[memoryKey][]byte{}}
+
+type memoryKey struct {
+	dir string
+	rev digest.Digest
+}
+
+// maxMemoryHeadBytes bounds memoryHeads; when full it starts over.
+const maxMemoryHeadBytes = 64 << 20
+
+func (c *headCache) remember(rev digest.Digest, head []byte) {
+	memoryHeads.Lock()
+	defer memoryHeads.Unlock()
+	key := memoryKey{c.dir, rev}
+	if _, ok := memoryHeads.heads[key]; ok {
+		return
+	}
+	if memoryHeads.bytes+len(head) > maxMemoryHeadBytes {
+		clear(memoryHeads.heads)
+		memoryHeads.bytes = 0
+	}
+	memoryHeads.heads[key] = slices.Clone(head)
+	memoryHeads.bytes += len(head)
+}
+
+func (c *headCache) recall(rev digest.Digest) ([]byte, bool) {
+	memoryHeads.Lock()
+	defer memoryHeads.Unlock()
+	head, ok := memoryHeads.heads[memoryKey{c.dir, rev}]
+	return slices.Clone(head), ok
+}
+
+func (c *headCache) forget(rev digest.Digest) {
+	memoryHeads.Lock()
+	defer memoryHeads.Unlock()
+	key := memoryKey{c.dir, rev}
+	if head, ok := memoryHeads.heads[key]; ok {
+		memoryHeads.bytes -= len(head)
+		delete(memoryHeads.heads, key)
+	}
+}
+
 // read returns a cached head that still matches its digest. Anything else is
 // treated as absent and removed, so a damaged file costs one fetch.
 func (c *headCache) read(rev digest.Digest) ([]byte, bool) {
+	if head, ok := c.recall(rev); ok {
+		return head, true
+	}
+	head, ok := c.readFile(rev)
+	if ok {
+		c.remember(rev, head)
+	}
+	return head, ok
+}
+
+func (c *headCache) readFile(rev digest.Digest) ([]byte, bool) {
 	file, err := os.Open(c.path(rev))
 	if err != nil {
 		return nil, false
@@ -110,6 +172,7 @@ func (c *headCache) write(rev digest.Digest, head []byte) {
 	if digest.FromBytes(head) != rev {
 		return
 	}
+	c.remember(rev, head)
 	if _, err := os.Stat(c.path(rev)); err == nil {
 		return
 	}
@@ -132,6 +195,7 @@ func (c *headCache) Delete(ctx context.Context, kind Kind, scope string, rev dig
 	err := c.Store.Delete(ctx, kind, scope, rev)
 	if err == nil || errors.Is(err, ErrNotFound) {
 		_ = os.Remove(c.path(rev))
+		c.forget(rev)
 		c.mu.Lock()
 		delete(c.listed[listing{kind, scope}], rev)
 		c.mu.Unlock()

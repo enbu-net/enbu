@@ -94,14 +94,24 @@ func malformedWire(enc cbor.EncMode, blob []byte, mode, domain string, kind stor
 		domain += ".future"
 	case "future-recipient", "future-signing-key":
 		if kind == storage.KindControl {
-			var c wsp.Control
-			if err = cbor.Unmarshal(s.Body, &c); err == nil {
+			// A Control is stored as its changes; the fixture puts one principal.
+			var fields map[string]cbor.RawMessage
+			var put []wsp.Principal
+			if err = cbor.Unmarshal(s.Body, &fields); err == nil {
+				err = cbor.Unmarshal(fields["put"], &put)
+			}
+			if err == nil && len(put) != 1 {
+				err = fmt.Errorf("wire fixture puts %d principals, want 1", len(put))
+			}
+			if err == nil {
 				if mode == "future-recipient" {
-					c.Principals[1].Recipient = "age1unsupportedfuturealgorithm"
+					put[0].Recipient = "age1unsupportedfuturealgorithm"
 				} else {
-					c.Principals[1].Signing.Alg = "future-signing-algorithm"
+					put[0].Signing.Alg = "future-signing-algorithm"
 				}
-				s.Body, err = enc.Marshal(c)
+				if fields["put"], err = enc.Marshal(put); err == nil {
+					s.Body, err = enc.Marshal(fields)
+				}
 			}
 		} else {
 			var r wsp.JoinRequest
@@ -161,11 +171,14 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 	for i := range next.Principals {
 		if string(next.Principals[i].ID) == w.Devices[1].ID {
 			next.SetBinding(wsp.Binding{Device: next.Principals[i].ID, Role: "admin"}, true)
+			// Renaming it too puts the principal in the stored change, where
+			// the future-key attacks replace its keys.
+			next.Principals[i].Name = "promoted"
 		}
 	}
 	next.Parents, next.Height = []digest.Digest{head.Digest}, head.Height+1
 	next.Author = signer.Public().DeviceID()
-	control, err := wsp.SignControl(next, signer)
+	control, err := wsp.SignControl(&head.Control, next, signer)
 	if err != nil {
 		return err
 	}

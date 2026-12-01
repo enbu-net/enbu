@@ -25,6 +25,13 @@ import (
 // every bundle below it, so a device that may read now also reads the history
 // (the reason a bundle names its parents at all).
 //
+// A bundle that Extends its only parent keeps the parent's key and wraps it
+// only for the devices it adds: letting one more device read costs one wrap,
+// not one for every reader, which for a team of a thousand would make every
+// approval a megabyte per environment. Its readers are its own and those of
+// the bundle it extends, and its payload chains nothing, since the key is the
+// same. A removal needs a new key, so it is always a full bundle.
+//
 // A bundle carries the authority of its signature only: the author must be a
 // principal of the Control it names. Storage cannot add a bundle, and a
 // bundle cannot make a revision readable by anyone its author could not
@@ -41,6 +48,9 @@ type Keys struct {
 	// signed for: a wrap or chain entry that yields another key is refused.
 	KeyCommit []byte           `cbor:"key_commit"`
 	Author    signing.DeviceID `cbor:"author"`
+	// Extends names the only parent when this bundle adds readers to its key
+	// (KeyCommit is then the parent's); Readers lists only the added devices.
+	Extends digest.Digest `cbor:"extends,omitempty"`
 }
 
 // KeysPayload is the stored payload of a bundle.
@@ -81,7 +91,8 @@ func (k Keys) Opens(key []byte) bool {
 	return len(key) == KeySize && subtle.ConstantTimeCompare(KeyCommitment(key), k.KeyCommit) == 1
 }
 
-// Reads reports whether the key is wrapped for device.
+// Reads reports whether the key is wrapped for device in this bundle. A
+// device may also read a bundle that extends one wrapped for it.
 func (k Keys) Reads(device signing.DeviceID) bool {
 	_, ok := slices.BinarySearch(k.Readers, device)
 	return ok
@@ -124,6 +135,14 @@ func (k Keys) validate() error {
 	}
 	if err := k.Author.Validate(); err != nil {
 		return invalid("keys author: %v", err)
+	}
+	if k.Extends != "" {
+		// The author already reads the key it extends, so it need not be
+		// among the devices it adds.
+		if len(k.Parents) != 1 || k.Parents[0] != k.Extends {
+			return invalid("keys extend a bundle that is not their only parent")
+		}
+		return nil
 	}
 	if !k.Reads(k.Author) {
 		return invalid("keys author is not a reader")
@@ -256,8 +275,25 @@ func LoadKeys(ctx context.Context, store storage.Store, view *ControlView, works
 		return nil, invalid("resource has too many key bundles")
 	}
 	out := map[digest.Digest]*VerifiedKeys{}
+	scope := storage.StateScope(workspace, resource)
+	heads := newHeadBatches(store, storage.KindKeys, scope, revs)
 	for _, rev := range revs {
-		k, err := FetchKeys(ctx, store, view, workspace, resource, rev)
+		blob, err := heads.fetch(ctx, rev, len(revs), nil)
+		var k *VerifiedKeys
+		if err == nil {
+			// A bundle this process verified is not checked again; its
+			// Control must still be in this view.
+			if c := cachedKeys(rev); c != nil && c.Workspace == workspace && c.Resource == resource {
+				if _, ok := view.Get(c.Control); ok {
+					k = c
+				}
+			}
+			if k == nil {
+				if k, err = VerifyKeys(view, workspace, resource, rev, blob); err == nil {
+					rememberKeys(k)
+				}
+			}
+		}
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt), errors.Is(err, ErrInvalid), errors.Is(err, ErrUnknownStateControl):
 			continue
@@ -304,6 +340,12 @@ func ReadKeysPayload(ctx context.Context, store storage.Store, k *VerifiedKeys) 
 	var p KeysPayload
 	if err := decodeCanonical(data, &p); err != nil {
 		return nil, err
+	}
+	if k.Extends != "" {
+		if len(p.Chain) != 0 {
+			return nil, invalid("key payload of an extension chains a key")
+		}
+		return &p, nil
 	}
 	if len(p.Chain) != len(k.Parents) {
 		return nil, invalid("key payload does not carry every parent key")

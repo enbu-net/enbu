@@ -1,0 +1,40 @@
+# Performance at scale
+
+`TestWorkspaceAtScale` grows one workspace device by device and runs every
+operation whose cost grows with the team: approving and removing members,
+re-keying environments for their readers, reads and writes by devices that were
+idle and by devices that are up to date, concurrent writes and the read that
+merges them, per-environment roles, and compaction. It runs the real
+application on in-memory storage and counts what each operation asks of
+storage, so the numbers do not depend on a network. It fails when an operation
+takes longer than the budget or a stored object outgrows its limit.
+
+```sh
+task perf/test                         # 100 devices
+ENBU_PERF_MEMBERS=1000 ENBU_PERF_BUDGET=1m task perf/test
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ENBU_PERF_MEMBERS` | 6 (`task perf/test`: 100) | devices in the workspace, at most `wsp.MaxPrincipals` |
+| `ENBU_PERF_ENVS` | 4 | environments, each with 20 values |
+| `ENBU_PERF_BUDGET` | 2m | longest any one operation may take |
+| `ENBU_PERF_REPORT` | | file the Markdown table of results is appended to |
+
+CI runs 100 devices on every pull request that changes code and 1000 in the
+nightly run, and puts the table in the run summary.
+
+## What grows with the team
+
+- A Control stores only its change, so approving a member costs the same at
+  any size; a device verifies each Control once and trusts the ancestors of
+  the heads it accepted.
+- Approving a member or giving a role extends each environment's key bundle
+  with one wrap for the new reader. Removing a reader replaces the key, wrapped
+  for every remaining reader (about 1.2 KiB per reader).
+- Storage is a list of immutable objects, so a device fetches the head of
+  every Control and key bundle published since it last ran, once; the head
+  cache keeps them. A device idle while 1000 members joined fetches about
+  5000 small heads on its next operation, and about 20 on the one after.
+- A device that has never seen the workspace verifies every Control, each
+  against its parent's policy: about half a minute at 1000 members.

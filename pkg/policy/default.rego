@@ -47,88 +47,91 @@ devices := {d.id | some d in input.roster.devices}
 
 restricted(env) if "restricted" in env.labels
 
-has(device, role) if {
+# The roles of the roster, indexed once so every rule below looks them up
+# instead of scanning the bindings: a workspace of a thousand devices would
+# otherwise take seconds to decide.
+workspace_holders[role] contains b.device if {
 	some b in input.roster.bindings
-	b.device == device
-	b.role == role
 	not b.env
+	role := b.role
 }
 
-has_env(device, role, env_id) if {
+env_holders[env_id][role] contains b.device if {
 	some b in input.roster.bindings
-	b.device == device
-	b.role == role
-	b.env == env_id
+	b.env
+	env_id := b.env
+	role := b.role
 }
 
-reads(device, env) if {
-	not restricted(env)
-	has(device, "member")
-}
+has(device, role) if device in workspace_holders[role]
 
-reads(device, env) if has_env(device, "viewer", env.id)
+admins := object.get(workspace_holders, "admin", set())
 
-reads(device, env) if has_env(device, "editor", env.id)
+members := object.get(workspace_holders, "member", set())
 
-writes(device, env) if {
-	not restricted(env)
-	has(device, "member")
-}
+env_role(role, env_id) := object.get(env_holders, [env_id, role], set())
 
-writes(device, env) if has_env(device, "editor", env.id)
+has_env(device, role, env_id) if device in env_role(role, env_id)
+
+# The devices that read or change an environment.
+readers(env) := members | env_role("viewer", env.id) | env_role("editor", env.id) if not restricted(env)
+
+readers(env) := env_role("viewer", env.id) | env_role("editor", env.id) if restricted(env)
+
+writers(env) := members | env_role("editor", env.id) if not restricted(env)
+
+writers(env) := env_role("editor", env.id) if restricted(env)
+
+reads(device, env) if device in readers(env)
+
+writes(device, env) if device in writers(env)
 
 env_actions_of_writer := {"env.write", "env.rename", "env.delete"}
 
 workspace_actions_of_admin := {"member.approve", "policy.change", "storage.migrate"}
 
 grants contains {"device": d, "action": "env.read", "target": {"env": e.id}} if {
-	some d in devices
 	some e in input.roster.envs
-	reads(d, e)
+	some d in readers(e)
+	d in devices
 }
 
 grants contains {"device": d, "action": a, "target": {"env": e.id}} if {
-	some d in devices
 	some e in input.roster.envs
-	writes(d, e)
+	some d in writers(e)
+	d in devices
 	some a in env_actions_of_writer
 }
 
 # An admin purges, compacts and relabels only environments they can change.
 grants contains {"device": d, "action": a, "target": {"env": e.id}} if {
-	some d in devices
-	has(d, "admin")
 	some e in input.roster.envs
-	writes(d, e)
+	some d in writers(e) & admins
+	d in devices
 	some a in {"env.purge", "history.compact", "env.configure"}
 }
 
 grants contains {"device": d, "action": "env.create", "target": {}} if {
-	some d in devices
-	has(d, "member")
-}
-
-grants contains {"device": d, "action": "env.create", "target": {}} if {
-	some d in devices
-	has(d, "admin")
+	some d in members | admins
+	d in devices
 }
 
 grants contains {"device": d, "action": a, "target": {}} if {
-	some d in devices
-	has(d, "admin")
+	some d in admins
+	d in devices
 	some a in workspace_actions_of_admin
 }
 
 grants contains {"device": d, "action": a, "target": {"device": t}} if {
-	some d in devices
-	has(d, "admin")
+	some d in admins
+	d in devices
 	some t in devices
 	some a in {"member.remove", "member.rename"}
 }
 
 grants contains {"device": d, "action": a, "target": {"role": r}} if {
-	some d in devices
-	has(d, "admin")
+	some d in admins
+	d in devices
 	some r, role in roles
 	role.scope == "workspace"
 	some a in {"role.assign", "role.unassign"}
@@ -137,10 +140,9 @@ grants contains {"device": d, "action": a, "target": {"role": r}} if {
 # An environment's roles are handed out only by an admin who can read it,
 # which is also the only device that could hand over its key.
 grants contains {"device": d, "action": a, "target": {"role": r, "env": e.id}} if {
-	some d in devices
-	has(d, "admin")
 	some e in input.roster.envs
-	reads(d, e)
+	some d in readers(e) & admins
+	d in devices
 	some r, role in roles
 	role.scope == "env"
 	some a in {"role.assign", "role.unassign"}

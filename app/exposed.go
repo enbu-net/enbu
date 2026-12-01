@@ -111,6 +111,12 @@ func (h *historyView) formerReaders(ctx context.Context) (map[signing.DeviceID]*
 				if parent, ok := bundles[b]; ok {
 					queue = append(queue, parent.Parents...)
 				}
+				// An extension has the same key as the bundle it extends.
+				for _, e := range h.s.children(h.resource, b) {
+					if e.Extends == b {
+						queue = append(queue, e.Digest)
+					}
+				}
 			}
 		}
 	}

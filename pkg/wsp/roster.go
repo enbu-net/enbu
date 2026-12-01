@@ -12,6 +12,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
+	"github.com/opencontainers/go-digest"
 )
 
 const (
@@ -343,7 +344,79 @@ var (
 	cacheMu   sync.Mutex
 	compiled  = map[[32]byte]*policy.Policy{}
 	decisions = map[[32]byte]decisionResult{}
+	// controls are the Controls this process verified, with their content.
+	// A Control names its parents by digest, so whether it verifies on them,
+	// and what it lists, never changes: a desktop app or a test of many
+	// devices that loads the same DAG again neither fetches nor checks them.
+	// Nobody may change a Verified's content; every edit works on a copy.
+	controls = map[digest.Digest]*Verified{}
+	// keyBundles are the key bundles this process verified, likewise.
+	keyBundles = map[digest.Digest]*VerifiedKeys{}
+	// joinRequests are the join requests this process verified, likewise.
+	joinRequests = map[digest.Digest]*JoinRequest{}
 )
+
+// maxCachedObjects bounds the Controls, the key bundles and the join
+// requests a process remembers, each.
+const maxCachedObjects = 1 << 14
+
+func cachedControl(d digest.Digest) *Verified {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	return controls[d]
+}
+
+func rememberControl(v *Verified) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	if len(controls) >= maxCachedObjects {
+		clear(controls)
+	}
+	controls[v.Digest] = v
+}
+
+func cachedKeys(d digest.Digest) *VerifiedKeys {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	return keyBundles[d]
+}
+
+func rememberKeys(k *VerifiedKeys) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	if len(keyBundles) >= maxCachedObjects {
+		clear(keyBundles)
+	}
+	keyBundles[k.Digest] = k
+}
+
+func cachedJoinRequest(d digest.Digest) *JoinRequest {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	return joinRequests[d]
+}
+
+func rememberJoinRequest(d digest.Digest, r *JoinRequest) {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	if len(joinRequests) >= maxCachedObjects {
+		clear(joinRequests)
+	}
+	joinRequests[d] = r
+}
+
+// ClearCaches forgets every compiled policy, decision and verified object of
+// this process, so the next load costs what it costs a process that just
+// started. Performance tests use it to measure a new device.
+func ClearCaches() {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	clear(compiled)
+	clear(decisions)
+	clear(controls)
+	clear(keyBundles)
+	clear(joinRequests)
+}
 
 type decisionResult struct {
 	d   *policy.Decision

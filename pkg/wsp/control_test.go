@@ -12,7 +12,7 @@ import (
 // genesisOf signs a one-admin genesis Control and returns its stored bytes and digest.
 func genesisOf(t *testing.T, founder actor) ([]byte, digest.Digest) {
 	t.Helper()
-	blob, err := SignControl(withPeople(Control{Workspace: testWorkspace, Author: founder.p.ID}, founder.p), founder.signer)
+	blob, err := SignControl(nil, withPeople(Control{Workspace: testWorkspace, Author: founder.p.ID}, founder.p), founder.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func nextOf(t *testing.T, prev *Verified, by actor, people ...person) []byte {
 	t.Helper()
 	c := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{prev.Digest}, Height: prev.Height + 1,
 		Author: by.p.ID, Envs: prev.Envs, Compactions: prev.Compactions, Policy: prev.Policy}, people...)
-	blob, err := SignControl(c, by.signer)
+	blob, err := SignControl(&prev.Control, c, by.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,12 +97,12 @@ func TestControlTampering(t *testing.T) {
 		"replace policy":   func(c *Control) { c.Policy = []byte("package enbu\n") },
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, err := decodeControl(signed.Body)
+			c, err := decodeControl(signed.Body, &genesis.Control)
 			if err != nil {
 				t.Fatal(err)
 			}
 			mutate(&c)
-			body, _ := encMode.Marshal(c.canonical())
+			body, _ := encMode.Marshal(diffControl(&genesis.Control, c.canonical()))
 			if string(body) == string(signed.Body) {
 				t.Fatal("mutation did not change the body")
 			}
@@ -159,21 +159,21 @@ func TestSuccessorMustFollowItsPredecessor(t *testing.T) {
 
 func TestGenesisAuthorMustBeAllowedToChangeThePolicy(t *testing.T) {
 	alice, bob := newActor(t, true), newActor(t, false)
-	blob, err := SignControl(withPeople(Control{Workspace: testWorkspace, Author: bob.p.ID}, alice.p, bob.p), bob.signer)
+	blob, err := SignControl(nil, withPeople(Control{Workspace: testWorkspace, Author: bob.p.ID}, alice.p, bob.p), bob.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := VerifyGenesis(testWorkspace, blob, digest.FromBytes(blob)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("genesis signed by a member: %v", err)
 	}
-	blob, err = SignControl(withPeople(Control{Workspace: testWorkspace, Author: bob.p.ID}, bob.p), bob.signer)
+	blob, err = SignControl(nil, withPeople(Control{Workspace: testWorkspace, Author: bob.p.ID}, bob.p), bob.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := VerifyGenesis(testWorkspace, blob, digest.FromBytes(blob)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("genesis nobody may change: %v", err)
 	}
-	if _, err := SignControl(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p), bob.signer); !errors.Is(err, ErrInvalid) {
+	if _, err := SignControl(nil, withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p), bob.signer); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("signer other than author: %v", err)
 	}
 }

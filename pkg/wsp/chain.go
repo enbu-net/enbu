@@ -75,8 +75,9 @@ func (v *ControlView) Head() (*Verified, error) {
 }
 
 type pendingControl struct {
-	blob []byte
-	c    Control
+	blob   []byte
+	body   controlBody
+	cached *Verified // a Control this process verified before
 }
 
 // LoadControl reads and verifies the Control DAG of a workspace.
@@ -116,6 +117,7 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 	tried := map[digest.Digest]bool{genesis: true}
 	queue := append([]digest.Digest(nil), revs...)
 	sortDigests(queue)
+	heads := newHeadBatches(store, storage.KindControl, "", queue)
 	// Traverse once in a stable order. Rejected/missing refs consume the work
 	// budget too, and must not be fetched again through another parent edge.
 	for len(queue) > 0 {
@@ -128,7 +130,7 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 			return nil, invalid("control DAG is too large")
 		}
 		tried[rev] = true
-		blob, err := store.FetchHead(ctx, storage.KindControl, "", rev)
+		blob, err := heads.fetch(ctx, rev, maxControls-len(tried)+1, func(d digest.Digest) bool { return tried[d] })
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
 			continue // listed but damaged/unavailable: it carries no authority
@@ -139,25 +141,49 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 			return nil, invalid("control DAG is too large")
 		}
 		total += len(blob)
+		// Storage still shows every Control a load uses, so it reads the
+		// same; only checking again what this process verified is skipped.
+		if v := cachedControl(rev); v != nil && v.Workspace == workspace {
+			pending[rev] = pendingControl{body: controlBody{Parents: v.Parents}, cached: v}
+			queue = append(queue, v.Parents...)
+			continue
+		}
 		s, err := DecodeSigned(blob)
 		if err != nil {
 			continue
 		}
-		c, err := decodeControl(s.Body)
-		if err != nil || c.Workspace != workspace {
+		b, err := decodeBody(s.Body)
+		if err != nil || b.Workspace != workspace || len(b.Parents) == 0 || !sortedUnique(b.Parents, compareDigests) {
 			continue
 		}
-		pending[rev] = pendingControl{blob: blob, c: c}
+		pending[rev] = pendingControl{blob: blob, body: b}
 		// Parents omitted by discovery can still be fetched by their digest.
-		queue = append(queue, c.Parents...)
+		queue = append(queue, b.Parents...)
+	}
+	// This device verified every Control up to the heads it accepted before:
+	// checking them again on every load would cost a policy evaluation per
+	// Control, which a team of a thousand makes minutes. They are the same
+	// bytes, since storage returns a head only under its digest, so only
+	// their content is rebuilt.
+	accepted := map[digest.Digest]bool{}
+	for walk := slices.Clone(cp); len(walk) > 0; {
+		d := walk[len(walk)-1]
+		walk = walk[:len(walk)-1]
+		if accepted[d] {
+			continue
+		}
+		accepted[d] = true
+		if p, ok := pending[d]; ok {
+			walk = append(walk, p.body.Parents...)
+		}
 	}
 	// Accept Controls whose parents are all accepted, until nothing changes.
 	for progress := true; progress; {
 		progress = false
 		for rev, p := range pending {
-			parents := make([]*Verified, 0, len(p.c.Parents))
-			ready := len(p.c.Parents) > 0
-			for _, parent := range p.c.Parents {
+			parents := make([]*Verified, 0, len(p.body.Parents))
+			ready := true
+			for _, parent := range p.body.Parents {
 				pv, ok := view.verified[parent]
 				if !ok {
 					ready = false
@@ -170,8 +196,21 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 			}
 			delete(pending, rev)
 			progress = true
+			if p.cached != nil {
+				view.verified[rev] = p.cached
+				continue
+			}
+			if accepted[rev] {
+				if c, err := applyControl(&parents[0].Control, p.body); err == nil {
+					v := &Verified{Control: c, Digest: rev}
+					view.verified[rev] = v
+					rememberControl(v)
+					continue
+				}
+			}
 			if v, err := VerifyChild(parents, p.blob, view.Get); err == nil && v.Digest == rev {
 				view.verified[rev] = v
+				rememberControl(v)
 			}
 		}
 	}
@@ -215,7 +254,7 @@ func NewGenesis(workspace string, founder Principal, signer signing.Signer) ([]b
 	for _, role := range FounderRoles {
 		c.Bindings = append(c.Bindings, Binding{Device: founder.ID, Role: role})
 	}
-	blob, err := SignControl(c, signer)
+	blob, err := SignControl(nil, c, signer)
 	if err != nil {
 		return nil, "", err
 	}
@@ -375,7 +414,13 @@ func cloneEnvs(envs []Env) []Env {
 }
 
 func publishChild(ctx context.Context, store storage.Store, view *ControlView, parents []*Verified, next Control, signer signing.Signer) (*Verified, error) {
-	blob, err := SignControl(next, signer)
+	base := parents[0]
+	for _, p := range parents {
+		if p.Digest < base.Digest {
+			base = p
+		}
+	}
+	blob, err := SignControl(&base.Control, next, signer)
 	if err != nil {
 		return nil, err
 	}

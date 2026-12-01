@@ -104,12 +104,12 @@ func TestSetPolicyShowsWhoGainsAndLoses(t *testing.T) {
 	}
 	// Admins approve; members also do under the new policy.
 	open := bytes.Replace(source, []byte(`grants contains {"device": d, "action": a, "target": {}} if {
-	some d in devices
-	has(d, "admin")
+	some d in admins
+	d in devices
 	some a in workspace_actions_of_admin
 }`), []byte(`grants contains {"device": d, "action": a, "target": {}} if {
-	some d in devices
-	has(d, "admin")
+	some d in admins
+	d in devices
 	some a in workspace_actions_of_admin
 }
 

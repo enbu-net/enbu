@@ -64,6 +64,18 @@ func reachableKeysIn(ctx context.Context, store storage.Store, bundles map[diges
 	for changed := true; changed; {
 		changed = false
 		for d, p := range payloads {
+			// An extension has the key of the bundle it extends, both ways,
+			// when the key is the one both commit to.
+			if base := bundles[d].Extends; base != "" {
+				bk, baseKnown := keys[base]
+				ek, known := keys[d]
+				switch {
+				case !known && baseKnown && bundles[d].Opens(bk):
+					keys[d], changed = bk, true
+				case known && !baseKnown && bundles[base] != nil && bundles[base].Opens(ek):
+					keys[base], changed = ek, true
+				}
+			}
 			key, ok := keys[d]
 			if !ok {
 				continue

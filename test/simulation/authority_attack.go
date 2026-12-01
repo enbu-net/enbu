@@ -124,7 +124,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 			forged.Parents, forged.Height, forged.Author = []digest.Digest{old.Digest}, old.Height+1, signer.Public().DeviceID()
 			forged = forged.WithEnv(record.Resource)
 			forged.SetCompactionRecords(record.Resource, []digest.Digest{digest.FromBytes(signed)})
-			control, err := wsp.SignControl(forged, signer)
+			control, err := wsp.SignControl(&old.Control, forged, signer)
 			if err != nil {
 				return err
 			}
@@ -207,7 +207,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		default:
 			return fmt.Errorf("unknown authority attack %q", mode)
 		}
-		signed, err := wsp.SignControl(next, signer)
+		signed, err := wsp.SignControl(&head.Control, next, signer)
 		if err != nil {
 			return err
 		}
@@ -270,6 +270,7 @@ func (w *World) forkResolutionAttack(ctx context.Context, mode string, cfg *conf
 	}
 	defer func() { _ = signer.Close() }()
 	var parents []digest.Digest
+	children := map[digest.Digest]wsp.Control{}
 	for _, admin := range []bool{false, true} {
 		child := head.Control
 		child.Parents = []digest.Digest{head.Digest}
@@ -287,7 +288,7 @@ func (w *World) forkResolutionAttack(ctx context.Context, mode string, cfg *conf
 				}
 			}
 		}
-		signed, err := wsp.SignControl(child, signer)
+		signed, err := wsp.SignControl(&head.Control, child, signer)
 		if err != nil {
 			return err
 		}
@@ -296,6 +297,7 @@ func (w *World) forkResolutionAttack(ctx context.Context, mode string, cfg *conf
 			return err
 		}
 		parents = append(parents, rev)
+		children[rev] = child
 	}
 	slices.Sort(parents)
 	malicious := head.Control
@@ -315,7 +317,8 @@ func (w *World) forkResolutionAttack(ctx context.Context, mode string, cfg *conf
 			}
 		}
 	}
-	signed, err := wsp.SignControl(malicious, signer)
+	base := children[parents[0]]
+	signed, err := wsp.SignControl(&base, malicious, signer)
 	if err != nil {
 		return err
 	}

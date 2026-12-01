@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -105,12 +106,19 @@ type Env struct {
 	Labels []string `json:"labels"`
 }
 
-func (r Roster) device(id string) bool {
-	return slices.ContainsFunc(r.Devices, func(d Device) bool { return d.ID == id })
-}
+// rosterIndex answers whether a roster lists a device or an environment in
+// constant time, for checks that run once per grant.
+type rosterIndex struct{ devices, envs map[string]bool }
 
-func (r Roster) env(id string) bool {
-	return slices.ContainsFunc(r.Envs, func(e Env) bool { return e.ID == id })
+func (r Roster) index() rosterIndex {
+	ix := rosterIndex{devices: make(map[string]bool, len(r.Devices)), envs: make(map[string]bool, len(r.Envs))}
+	for _, d := range r.Devices {
+		ix.devices[d.ID] = true
+	}
+	for _, e := range r.Envs {
+		ix.envs[e.ID] = true
+	}
+	return ix
 }
 
 func (r Roster) validate() error {
@@ -179,8 +187,8 @@ type Grant struct {
 	Target Target `json:"target"`
 }
 
-func (g Grant) validate(roster Roster, d *Decision) error {
-	if !roster.device(g.Device) {
+func (g Grant) validate(roster rosterIndex, d *Decision) error {
+	if !roster.devices[g.Device] {
 		return fmt.Errorf("%w: a grant names device %q, which is not in the roster", ErrInvalidDecision, g.Device)
 	}
 	if err := (Request{Action: g.Action, Target: g.Target}).validate(); err != nil {
@@ -189,11 +197,11 @@ func (g Grant) validate(roster Roster, d *Decision) error {
 	t := g.Target
 	switch actionKinds[g.Action] {
 	case targetEnv:
-		if !roster.env(t.Env) {
+		if !roster.envs[t.Env] {
 			return fmt.Errorf("%w: %s names environment %q, which is not in the roster", ErrInvalidDecision, g.Action, t.Env)
 		}
 	case targetDevice:
-		if !roster.device(t.Device) {
+		if !roster.devices[t.Device] {
 			return fmt.Errorf("%w: %s names device %q, which is not in the roster", ErrInvalidDecision, g.Action, t.Device)
 		}
 	case targetRole:
@@ -204,19 +212,24 @@ func (g Grant) validate(roster Roster, d *Decision) error {
 		if (role.Scope == ScopeEnv) != (t.Env != "") {
 			return fmt.Errorf("%w: %s of %s role %q names environment %q", ErrInvalidDecision, g.Action, role.Scope, t.Role, t.Env)
 		}
-		if t.Env != "" && !roster.env(t.Env) {
+		if t.Env != "" && !roster.envs[t.Env] {
 			return fmt.Errorf("%w: %s names environment %q, which is not in the roster", ErrInvalidDecision, g.Action, t.Env)
 		}
 	}
 	return nil
 }
 
+// compareGrants orders grants by device, action, then target. It compares
+// field by field, without building a key, since a decision of a thousand
+// devices sorts and searches tens of thousands of grants.
 func compareGrants(a, b Grant) int {
-	return strings.Compare(a.key(), b.key())
-}
-
-func (g Grant) key() string {
-	return strings.Join([]string{g.Device, string(g.Action), g.Target.Env, g.Target.Device, g.Target.Role}, "\x00")
+	return cmp.Or(
+		strings.Compare(a.Device, b.Device),
+		strings.Compare(string(a.Action), string(b.Action)),
+		strings.Compare(a.Target.Env, b.Target.Env),
+		strings.Compare(a.Target.Device, b.Target.Device),
+		strings.Compare(a.Target.Role, b.Target.Role),
+	)
 }
 
 // Request is one action a change needs.
@@ -316,8 +329,9 @@ func (d *Decision) Readers(env string) []string {
 // the key. An environment the roster did not have before is exempt: its
 // creator makes its first key.
 func CheckWidening(before Roster, was, now *Decision, signers []string) error {
+	listed := before.index().envs
 	for _, g := range now.Grants {
-		if g.Action != EnvRead || !before.env(g.Target.Env) || was.Allowed(g.Device, EnvRead, g.Target) {
+		if g.Action != EnvRead || !listed[g.Target.Env] || was.Allowed(g.Device, EnvRead, g.Target) {
 			continue
 		}
 		readers := was.Readers(g.Target.Env)

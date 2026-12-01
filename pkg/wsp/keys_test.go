@@ -91,6 +91,12 @@ func TestKeysVerificationRejectsWhatCarriesNoAuthority(t *testing.T) {
 		"no readers":          {keys: func() Keys { k := f.keys(f.bob); k.Readers = nil; return k }(), by: f.bob, signErr: true},
 		"no key commitment":   {keys: func() Keys { k := f.keys(f.bob); k.KeyCommit = nil; return k }(), by: f.bob, signErr: true},
 		"signed by another":   {keys: f.keys(f.bob), by: f.alice, signErr: true},
+		"extends no parent":   {keys: func() Keys { k := f.keys(f.bob); k.Extends = digest.FromString("base"); return k }(), by: f.bob, signErr: true},
+		"extends one of two": {keys: func() Keys {
+			k := f.keys(f.bob, digest.FromString("base"), digest.FromString("other"))
+			k.Extends = digest.FromString("base")
+			return k
+		}(), by: f.bob, signErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			blob, err := SignKeys(tc.keys, tc.by.signer)
@@ -246,5 +252,54 @@ func TestKeyCommitmentNamesOneKey(t *testing.T) {
 	k := Keys{KeyCommit: KeyCommitment(key)}
 	if !k.Opens(key) || k.Opens(bytes.Repeat([]byte{5}, KeySize)) || k.Opens(key[:8]) {
 		t.Fatal("the commitment does not name exactly its key")
+	}
+}
+
+// An extension keeps its parent's key and wraps it for the devices it adds,
+// so its author need not be among them, and its payload chains no key.
+func TestKeyExtensionShape(t *testing.T) {
+	f := newStateFixture(t)
+	ctx := context.Background()
+	key := bytes.Repeat([]byte{1}, KeySize)
+	base := f.publishKeys(t, f.alice, key, nil)
+	publish := func(p KeysPayload) *VerifiedKeys {
+		t.Helper()
+		data, err := EncodeKeysPayload(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := f.keys(f.alice, base.Digest)
+		k.Extends, k.Readers, k.KeyCommit, k.Payload = base.Digest, []signing.DeviceID{f.bob.p.ID}, KeyCommitment(key), digest.FromBytes(data)
+		blob, err := SignKeys(k, f.alice.signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev := digest.FromBytes(blob)
+		if err := f.store.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: data}); err != nil {
+			t.Fatal(err)
+		}
+		vk, err := VerifyKeys(f.view, testWorkspace, testResource, rev, blob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return vk
+	}
+	ext := publish(KeysPayload{Wrapped: []byte("wrapped for bob")})
+	if ext.Reads(f.alice.p.ID) || !ext.Opens(key) {
+		t.Fatalf("extension: %+v", ext.Keys)
+	}
+	if _, err := ReadKeysPayload(ctx, f.store, ext); err != nil {
+		t.Fatal(err)
+	}
+	if heads := KeyHeads(map[digest.Digest]*VerifiedKeys{base.Digest: base, ext.Digest: ext}); len(heads) != 1 || heads[0].Digest != ext.Digest {
+		t.Fatalf("the extension does not hide its base: %v", heads)
+	}
+	sealed, err := SealParent(key, key, base.Digest, bytes.Repeat([]byte{2}, NonceSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chaining := publish(KeysPayload{Wrapped: []byte("w"), Chain: []ChainedKey{{Parent: base.Digest, Sealed: sealed}}})
+	if _, err := ReadKeysPayload(ctx, f.store, chaining); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an extension chaining a key: %v", err)
 	}
 }

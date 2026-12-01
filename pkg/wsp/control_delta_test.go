@@ -1,0 +1,122 @@
+package wsp
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/enbu-net/enbu/pkg/signing"
+	"github.com/opencontainers/go-digest"
+)
+
+// A Control stores only what it changes, so its size does not grow with the
+// team: approving the twentieth member costs what approving the second did.
+func TestControlSizeDoesNotGrowWithMembers(t *testing.T) {
+	store, alice, genesis := workspace(t)
+	var first, last int
+	for i := range 20 {
+		v := addMember(t, store, genesis, alice, newActor(t, false))
+		blob, err := store.FetchHead(context.Background(), "control", "", v.Digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = len(blob)
+		}
+		last = len(blob)
+	}
+	if last > first+first/4 {
+		t.Fatalf("approving the 20th member stores %d bytes, the 1st %d", last, first)
+	}
+	head := load(t, store, genesis).Heads[0]
+	if len(head.Principals) != 21 {
+		t.Fatalf("head lists %d principals, want 21", len(head.Principals))
+	}
+}
+
+// Applying the change of a Control to its parent gives back the Control.
+func TestControlChangeRoundTrips(t *testing.T) {
+	alice, bob, carol := newActor(t, true), newActor(t, false), newActor(t, false)
+	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).WithEnv("secrets/a").WithEnv("secrets/b")
+	base.SetCompactionRecords("secrets/a", []digest.Digest{digest.FromString("r1")})
+	base = base.canonical()
+	next := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("p")}, Height: 1, Author: alice.p.ID,
+		Envs: base.Envs, Compactions: base.Compactions, Policy: []byte("package enbu\n")}, alice.p, named(carol.p, "carol"))
+	next.Envs = []Env{{Resource: "secrets/a", Labels: []string{"restricted"}}}
+	next.SetCompactionRecords("secrets/a", []digest.Digest{digest.FromString("r2")})
+	next.SetBinding(Binding{Device: carol.p.ID, Role: "editor", Env: "secrets/a"}, true)
+	next = next.canonical()
+	got, err := applyControl(&base, diffControl(&base, next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameContent(got, next) || got.Author != next.Author || got.Height != next.Height {
+		t.Fatalf("round trip lost the change:\n got %+v\nwant %+v", got, next)
+	}
+	// Every kind of change appears in the body.
+	b := diffControl(&base, next)
+	if len(b.Put) != 1 || len(b.Drop) != 1 || len(b.Bind) == 0 || len(b.Unbind) == 0 || len(b.PutEnvs) != 1 || len(b.DropEnvs) != 1 || len(b.PutCompactions) != 1 || b.Policy == nil {
+		t.Fatalf("body = %+v", b)
+	}
+}
+
+// A change has one encoding: naming what does not change, or what is not
+// there, is refused.
+func TestControlChangeMustBeMinimal(t *testing.T) {
+	alice, bob := newActor(t, true), newActor(t, false)
+	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p).canonical()
+	parent := []digest.Digest{digest.FromString("p")}
+	for name, b := range map[string]controlBody{
+		"unchanged principal": {Put: []Principal{alice.p.Principal}},
+		"drop a stranger":     {Drop: []signing.DeviceID{bob.p.ID}},
+		"bind what is bound":  {Bind: []Binding{{Device: alice.p.ID, Role: "member"}}},
+		"unbind what is not":  {Unbind: []Binding{{Device: alice.p.ID, Role: "viewer", Env: "secrets/x"}}},
+		"unchanged policy":    {Policy: base.Policy},
+		"drop unknown env":    {DropEnvs: []string{"secrets/x"}},
+		"unsorted":            {Put: []Principal{bob.p.Principal, alice.p.Principal}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b.Workspace, b.Parents, b.Height, b.Author = testWorkspace, parent, 1, alice.p.ID
+			if _, err := applyControl(&base, b); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("accepted: %v", err)
+			}
+		})
+	}
+	// A principal added through a change is checked like one in a genesis.
+	bad := bob.p.Principal
+	bad.Recipient = "age1notarecipient"
+	b := controlBody{Workspace: testWorkspace, Parents: parent, Height: 1, Author: alice.p.ID, Put: []Principal{bad}}
+	if _, err := applyControl(&base, b); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a bad recipient was accepted: %v", err)
+	}
+}
+
+// Dropping a principal without unbinding its roles leaves a binding to
+// nobody, which does not validate.
+func TestControlDropNeedsItsBindingsDropped(t *testing.T) {
+	alice, bob := newActor(t, true), newActor(t, false)
+	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
+	b := controlBody{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("p")}, Height: 1, Author: alice.p.ID, Drop: []signing.DeviceID{bob.p.ID}}
+	if _, err := materialize(b, &base); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a dangling binding was accepted: %v", err)
+	}
+}
+
+// A device that accepted a head loads the same view without verifying its
+// ancestors again, in a process that remembers nothing.
+func TestLoadTrustsAcceptedAncestors(t *testing.T) {
+	store, alice, genesis := workspace(t)
+	for range 3 {
+		addMember(t, store, genesis, alice, newActor(t, false))
+	}
+	head := load(t, store, genesis).Heads[0]
+	ClearCaches()
+	view, err := LoadControl(context.Background(), store, testWorkspace, genesis, []digest.Digest{head.Digest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := view.Head()
+	if err != nil || got.Digest != head.Digest || !sameContent(got.Control, head.Control) || len(view.Digests()) != 4 {
+		t.Fatalf("view from the checkpoint differs (%d controls): %v", len(view.Digests()), err)
+	}
+}

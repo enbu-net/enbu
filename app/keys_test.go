@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"maps"
 	"slices"
@@ -75,6 +76,15 @@ func keysFor(t *testing.T, observer, holder *App, env string) map[digest.Digest]
 	for changed := true; changed; {
 		changed = false
 		for rev, p := range payloads {
+			// An extension has the key of the bundle it extends.
+			if base := all[rev].Extends; base != "" {
+				switch {
+				case keys[rev] == nil && keys[base] != nil && all[rev].Opens(keys[base]):
+					keys[rev], changed = keys[base], true
+				case keys[rev] != nil && keys[base] == nil:
+					keys[base], changed = keys[rev], true
+				}
+			}
 			if keys[rev] == nil {
 				continue
 			}
@@ -106,15 +116,16 @@ func TestWritesReuseTheKeyWhileTheReadersStay(t *testing.T) {
 	}
 }
 
-// Approving a member wraps a new key for every reader and chains the old one,
-// so the new member reads the revisions from before its approval.
+// Approving a member wraps the key for the new member alone, in a bundle that
+// extends the old one, so the new member reads the revisions from before its
+// approval and storage grows by one wrap, not one per reader.
 func TestApprovalChainsTheHistoryForTheNewMember(t *testing.T) {
 	alice := newAlice(t)
 	old := headState(t, alice, "default")
 	bob := approved(t, alice)
 	all := bundlesOf(t, alice, "default")
 	heads := wsp.KeyHeads(all)
-	if len(all) != 2 || len(heads) != 1 || !slices.Contains(heads[0].Parents, old.Keys) || len(heads[0].Readers) != 2 {
+	if len(all) != 2 || len(heads) != 1 || heads[0].Extends != old.Keys || !slices.Equal(heads[0].Readers, []signing.DeviceID{signing.DeviceID(selfID(t, bob))}) {
 		t.Fatalf("approval did not chain the old key: %d bundles, heads %+v", len(all), heads)
 	}
 	keys := keysFor(t, alice, bob, "default")
@@ -476,4 +487,76 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	if len(history) != len(want) {
 		t.Fatalf("the newcomer reads %d revisions of the history, want %d", len(history), len(want))
 	}
+}
+
+// An extension adds its readers to the key only when a device that reads the
+// key signed it: any member can sign one, and an extension from a device that
+// does not know the key wraps nothing usable, so writers must not count its
+// readers as served.
+func TestExtensionFromANonReaderAddsNobody(t *testing.T) {
+	const resource = "secrets/x"
+	alice, bob, carol := signing.DeviceID("alice"), signing.DeviceID("bob"), signing.DeviceID("carol")
+	base := &wsp.VerifiedKeys{Digest: digest.FromString("base"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{alice}, Author: alice}}
+	byReader := &wsp.VerifiedKeys{Digest: digest.FromString("by reader"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{bob},
+		Author: alice, Extends: base.Digest, Parents: []digest.Digest{base.Digest}}}
+	byStranger := &wsp.VerifiedKeys{Digest: digest.FromString("by stranger"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{carol},
+		Author: carol, Extends: byReader.Digest, Parents: []digest.Digest{byReader.Digest}}}
+	orphan := &wsp.VerifiedKeys{Digest: digest.FromString("orphan"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{carol},
+		Author: alice, Extends: digest.FromString("missing"), Parents: []digest.Digest{digest.FromString("missing")}}}
+	s := &session{}
+	for _, k := range []*wsp.VerifiedKeys{base, byReader, byStranger, orphan} {
+		s.ring().bundles[k.Digest] = k
+	}
+	for _, tc := range []struct {
+		k    *wsp.VerifiedKeys
+		want []signing.DeviceID
+	}{
+		{base, []signing.DeviceID{alice}},
+		{byReader, []signing.DeviceID{alice, bob}},
+		{byStranger, []signing.DeviceID{alice, bob}},
+		{orphan, nil},
+	} {
+		if got := s.effectiveReaders(tc.k); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: readers %v, want %v", tc.k.Digest, got, tc.want)
+		}
+	}
+}
+
+// Reading through a long chain of extensions reads the bundles through the
+// head cache: a device that already holds their heads asks storage again
+// only for the one the revision names.
+func TestExtensionChainsReadThroughTheHeadCache(t *testing.T) {
+	alice := newAlice(t)
+	// The first member's key is wrapped at the far end of the chain.
+	first := approved(t, alice)
+	for range 4 {
+		approved(t, alice)
+	}
+	if err := alice.EditSecret(bg, "default", "KEY", "v2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.ListSecrets(bg, "default"); err != nil {
+		t.Fatal(err)
+	}
+	counted := &countingStore{Store: first.Storage}
+	first.Storage = counted
+	if _, err := first.ListSecrets(bg, "default"); err != nil {
+		t.Fatal(err)
+	}
+	if n := counted.heads[storage.KindKeys]; n > 1 {
+		t.Fatalf("a second read fetched %d key bundle heads again", n)
+	}
+}
+
+type countingStore struct {
+	storage.Store
+	heads map[storage.Kind]int
+}
+
+func (c *countingStore) FetchHead(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
+	if c.heads == nil {
+		c.heads = map[storage.Kind]int{}
+	}
+	c.heads[kind]++
+	return c.Store.FetchHead(ctx, kind, scope, rev)
 }
