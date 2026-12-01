@@ -14,6 +14,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 	"golang.org/x/text/unicode/norm"
@@ -410,16 +411,16 @@ func (a *App) removeFiles(ctx context.Context, env string, expected *Environment
 	return a.saveLocalState(workspace, local)
 }
 
-// File states FileStatus reports.
+// File states FileStatus reports (see protocol.FileState).
 const (
-	FileSynced   = "synced"    // the same here and in the environment
-	FileChanged  = "changed"   // changed here: push sends it
-	FileOutdated = "outdated"  // changed in the environment: pull brings it
-	FileDiverged = "diverged"  // changed here and in the environment: push merges them
-	FileNew      = "new"       // in the environment, not here yet: pull asks before writing it
-	FileMissing  = "missing"   // written here before and gone since: pull writes it again
-	FileBlocked  = "untracked" // a file enbu did not write is in the way: pull --replace overwrites it, push sends it
-	FileRemoved  = "removed"   // no longer in the environment: pull removes the copy here if nobody changed it
+	FileSynced   = string(protocol.FileSynced)
+	FileChanged  = string(protocol.FileChanged)
+	FileOutdated = string(protocol.FileOutdated)
+	FileDiverged = string(protocol.FileDiverged)
+	FileNew      = string(protocol.FileNew)
+	FileMissing  = string(protocol.FileMissing)
+	FileBlocked  = string(protocol.FileBlocked)
+	FileRemoved  = string(protocol.FileRemoved)
 )
 
 // FileState is how one file here compares with the environment.
@@ -480,35 +481,19 @@ func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, 
 	return out, nil
 }
 
+// fileState looks at path here and asks protocol.ClassifyFile.
 func fileState(root *os.Root, path string, files map[string][]byte, record map[string]config.FileRecord) string {
-	there, inEnv := files[path]
-	rec, known := record[path]
-	if !inEnv {
-		return FileRemoved
+	f := protocol.FileFacts{Recorded: record[path].Digest}
+	if there, ok := files[path]; ok {
+		f.There = fileDigest(there)
 	}
-	if _, err := root.Lstat(filepath.FromSlash(path)); errors.Is(err, os.ErrNotExist) {
-		if known {
-			return FileMissing
+	if _, err := root.Lstat(filepath.FromSlash(path)); !errors.Is(err, os.ErrNotExist) {
+		f.Local = protocol.LocalBlocked
+		if regularFile(root, path) {
+			if here, err := root.ReadFile(filepath.FromSlash(path)); err == nil {
+				f.Local, f.Here = protocol.LocalFile, fileDigest(here)
+			}
 		}
-		return FileNew
 	}
-	if !regularFile(root, path) {
-		return FileBlocked
-	}
-	here, err := root.ReadFile(filepath.FromSlash(path))
-	if err != nil {
-		return FileBlocked
-	}
-	switch h, t := fileDigest(here), fileDigest(there); {
-	case h == t:
-		return FileSynced
-	case !known:
-		return FileBlocked
-	case h == rec.Digest:
-		return FileOutdated
-	case t == rec.Digest:
-		return FileChanged
-	default:
-		return FileDiverged
-	}
+	return string(protocol.ClassifyFile(f))
 }
