@@ -9,15 +9,14 @@ permissions:
 
 jobs:
   bench:
-    name: Bench (defender ${{ matrix.defender }}, ${{ matrix.drive }}:, run ${{ matrix.rep }})
+    name: Bench (${{ matrix.drive }}:, run ${{ matrix.rep }})
     runs-on: windows-2025
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        defender: [on, off]
         drive: [C, D]
-        rep: [1, 2]
+        rep: [1, 2, 3]
     defaults:
       run:
         shell: bash
@@ -29,16 +28,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Defender
+      - name: Volumes
         shell: pwsh
-        run: |
-          # The image ships with real-time scanning off; "on" turns it on to
-          # show what it would cost.
-          if ('${{ matrix.defender }}' -eq 'on') {
-            Set-MpPreference -DisableRealtimeMonitoring $false
-          }
-          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled, AMRunningMode | Format-List
-          Get-Volume -DriveLetter C, D | Format-Table DriveLetter, FileSystemType, Size
+        run: Get-Volume -DriveLetter C, D | Format-Table DriveLetter, FileSystemType, Size
       - name: Locate
         run: |
           if [ "${{ matrix.drive }}" = C ]; then root="$LOCALAPPDATA\\bench"; else root="$(cygpath -w "$RUNNER_TEMP")\\bench"; fi
@@ -48,9 +40,9 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: |
-          t() { local s=$(date +%s.%N); "$@" > /dev/null 2>&1 || { echo "FAILED: $*"; exit 1; }; awk -v l="$label" -v s="$s" -v e="$(date +%s.%N)" 'BEGIN { printf "%s %.1f\n", l, e - s }' | tee -a "$RUNNER_TEMP/times"; }
+          t() { local s=$(date +%s.%N); "$@" > "$RUNNER_TEMP/out" 2>&1 || { echo "FAILED: $*"; tail -40 "$RUNNER_TEMP/out"; label="$label(failed)"; }; awk -v l="$label" -v s="$s" -v e="$(date +%s.%N)" 'BEGIN { printf "%s %.1f\n", l, e - s }' | tee -a "$RUNNER_TEMP/times"; }
           label=mod-download t go mod download
-          label=cold-build t go build ./...
+          label=cold-build t go build -o "$RUNNER_TEMP/enbu.exe" .
           label=core-test t go test -count=1 -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
           root=$(cygpath -u "$BENCH_ROOT")
           label=tar-create t tar -C "$root" -cf "$RUNNER_TEMP/cache.tar" go-build go-mod
