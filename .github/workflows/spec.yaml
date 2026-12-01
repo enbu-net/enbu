@@ -49,7 +49,9 @@ jobs:
       - uses: $/.github/actions/setup-tools
       - name: Install Quint and Apalache
         run: |
-          npm install -g "@informalsystems/quint@${QUINT_VERSION}"
+          # The runner's global npm prefix is not on the PATH Task sees.
+          npm install -g --prefix "$RUNNER_TEMP/quint" "@informalsystems/quint@${QUINT_VERSION}"
+          echo "$RUNNER_TEMP/quint/bin" >> "$GITHUB_PATH"
           curl -fsSL -o /tmp/apalache.tgz "https://github.com/apalache-mc/apalache/releases/download/v${APALACHE_VERSION}/apalache.tgz"
           echo "${APALACHE_SHA256}  /tmp/apalache.tgz" | sha256sum -c -
           tar -xzf /tmp/apalache.tgz -C "$RUNNER_TEMP"
