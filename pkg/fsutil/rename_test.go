@@ -2,6 +2,7 @@ package fsutil
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -108,5 +109,19 @@ func TestSyncDirOfMissingDirectoryFails(t *testing.T) {
 	}
 	if err := syncDir(filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Fatal("syncDir of a missing directory succeeded")
+	}
+}
+
+func TestReadFileReadsAndReportsMissingFiles(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "file")
+	if _, err := ReadFile(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing file: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := ReadFile(path); err != nil || string(b) != "content" {
+		t.Fatalf("ReadFile = %q, %v", b, err)
 	}
 }
