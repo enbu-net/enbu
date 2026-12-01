@@ -30,7 +30,10 @@ jobs:
           cache: false
       - name: Volumes
         shell: pwsh
-        run: Get-Volume -DriveLetter C, D | Format-Table DriveLetter, FileSystemType, Size
+        run: |
+          Get-Volume -DriveLetter C, D | Format-Table DriveLetter, FileSystemType, Size
+          Get-Service WSearch, wuauserv, SysMain, DiagTrack, WinDefend -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType
+          Get-MpComputerStatus -ErrorAction SilentlyContinue | Format-List RealTimeProtectionEnabled
       - name: Locate
         run: |
           if [ "${{ matrix.drive }}" = C ]; then root="$LOCALAPPDATA\\bench"; else root="$(cygpath -w "$RUNNER_TEMP")\\bench"; fi
@@ -45,9 +48,10 @@ jobs:
           label=cold-build t go build -o "$RUNNER_TEMP/enbu.exe" .
           label=core-test t go test -count=1 -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
           root=$(cygpath -u "$BENCH_ROOT")
-          label=tar-create t tar -C "$root" -cf "$RUNNER_TEMP/cache.tar" go-build go-mod
-          ls -la "$RUNNER_TEMP/cache.tar"
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          label=tar-create t tar -C "$root" -cf "$tmp/cache.tar" go-build go-mod
+          ls -la "$tmp/cache.tar"
           chmod -R u+w "$root/go-mod"; rm -rf "$root/go-build" "$root/go-mod"
-          label=tar-extract t tar -C "$root" -xf "$RUNNER_TEMP/cache.tar"
+          label=tar-extract t tar -C "$root" -xf "$tmp/cache.tar"
           label=warm-test t go test -count=1 -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
           { echo '```'; cat "$RUNNER_TEMP/times"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
