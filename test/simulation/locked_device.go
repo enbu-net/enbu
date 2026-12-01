@@ -36,7 +36,7 @@ func (w *World) LockedDevice(ctx context.Context) error {
 	}{
 		{"init", func() error { _, err := d.App.InitializeRepository(ctx, app.InitOptions{}); return err }},
 		{"read", func() error { _, err := d.App.ListSecrets(ctx, "default"); return err }},
-		{"write", func() error { return d.App.EditSecret(ctx, "default", "BASE", "must-not-commit") }},
+		{"write", func() error { return d.App.EditSecret(ctx, app.Env("default"), "BASE", "must-not-commit") }},
 		{"pull", func() error { return d.App.PullSecretsToFile(ctx, "default") }},
 		{"sync", func() error { return d.App.SyncSecrets(ctx, "default") }},
 	} {
@@ -55,7 +55,7 @@ func (w *World) LockedDevice(ctx context.Context) error {
 	if string(got) != string(original) {
 		return fmt.Errorf("locked pull modified local file")
 	}
-	if err := w.Devices[0].App.EditSecret(ctx, "default", "BASE", "teammate-while-locked"); err != nil {
+	if err := w.Devices[0].App.EditSecret(ctx, app.Env("default"), "BASE", "teammate-while-locked"); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "teammate-while-locked"
@@ -64,7 +64,7 @@ func (w *World) LockedDevice(ctx context.Context) error {
 	if err := w.Check(ctx, "default"); err != nil {
 		return err
 	}
-	if err := w.Devices[1].App.AddSecret(ctx, "default", "AFTER_UNLOCK", "kept"); err != nil {
+	if err := w.Devices[1].App.AddSecret(ctx, app.Env("default"), "AFTER_UNLOCK", "kept"); err != nil {
 		return err
 	}
 	w.Model["default"]["AFTER_UNLOCK"] = "kept"

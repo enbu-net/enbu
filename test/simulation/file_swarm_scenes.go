@@ -115,7 +115,7 @@ func (w *World) fileSameLine(ctx context.Context) error {
 	ops := make([]func(int) error, len(w.Devices))
 	for i := range ops {
 		ops[i] = func(actor int) error {
-			_, err := w.Devices[actor].App.PushFiles(ctx, fileEnv, app.PushOptions{})
+			_, err := w.Devices[actor].App.PushFiles(ctx, app.Env(fileEnv), app.PushOptions{})
 			return err
 		}
 	}
@@ -181,9 +181,9 @@ func (w *World) fileRemoveEdit(ctx context.Context) error {
 		return err
 	}
 	ops := []func(int) error{
-		func(int) error { return w.Devices[0].App.RemoveFiles(ctx, fileEnv, []string{path}) },
+		func(int) error { return w.Devices[0].App.RemoveFiles(ctx, app.Env(fileEnv), []string{path}) },
 		func(int) error {
-			_, err := w.Devices[1].App.PushFiles(ctx, fileEnv, app.PushOptions{})
+			_, err := w.Devices[1].App.PushFiles(ctx, app.Env(fileEnv), app.PushOptions{})
 			return err
 		},
 	}

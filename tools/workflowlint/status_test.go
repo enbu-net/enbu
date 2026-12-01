@@ -65,7 +65,7 @@ func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-c", script)
-			cmd.Env = append(os.Environ(), "PLAN_RESULT="+tc.plan, "SHOULD_RUN="+tc.selected, "RESULT="+tc.result)
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=", "PLAN_RESULT="+tc.plan, "SHOULD_RUN="+tc.selected, "RESULT="+tc.result)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.ok {
 				t.Fatalf("actual status script: %v, output %s", err, out)
@@ -100,7 +100,7 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 	} {
 		t.Run(tc.changes+"-"+tc.other, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-o", "pipefail", "-c", script)
-			cmd.Env = append(os.Environ(), `RESULTS={"changes":{"result":"`+tc.changes+`"},"passed":{"result":"success"},"other":{"result":"`+tc.other+`"}}`)
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=", `RESULTS={"changes":{"result":"`+tc.changes+`"},"passed":{"result":"success"},"other":{"result":"`+tc.other+`"}}`)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.ok {
 				t.Fatalf("actual status script: %v, output %s", err, out)
@@ -108,6 +108,38 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 			// The check's page cannot link to the failed job, so it must name it.
 			if !tc.ok && !strings.Contains(string(out), "::error title=CI job ") {
 				t.Fatalf("status script does not name the failed job: %s", out)
+			}
+		})
+	}
+}
+
+func TestCIStatusFailsStackedPullRequests(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("the workflow shell is unavailable")
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("the workflow JSON tool is unavailable")
+	}
+	job := statusJob(t, "ci.yaml", "status-check")
+	script := field(field(job, "steps").Content[0], "run").Value
+	results := `RESULTS={"changes":{"result":"skipped"},"other":{"result":"skipped"}}`
+	for _, tc := range []struct {
+		name, event, base string
+	}{
+		{"stacked", "pull_request", "claude/feature"},
+		{"main", "pull_request", "main"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-o", "pipefail", "-c", script)
+			cmd.Env = append(os.Environ(), results, "GITHUB_EVENT_NAME="+tc.event, "BASE="+tc.base)
+			out, err := cmd.CombinedOutput()
+			// A skipped selection never passes, stacked or not; a stacked one says why.
+			if err == nil {
+				t.Fatalf("status passed without CI: %s", out)
+			}
+			if stacked := strings.Contains(string(out), "title=Stacked pull request"); stacked != (tc.name == "stacked") {
+				t.Fatalf("stacked message %v for %s: %s", stacked, tc.name, out)
 			}
 		})
 	}

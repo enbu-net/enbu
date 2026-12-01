@@ -1,0 +1,41 @@
+name: Frontend bundles
+description: Restore the desktop and VS Code frontend bundles of these web sources, or build and cache them
+# Runs after setup-tools. The bundles depend only on the web sources and the
+# pinned tools, so pull requests that leave web/ alone restore what main or an
+# earlier run built, and the jobs that read them no longer wait for a separate
+# build job: every job that waits for another queues a second time for the
+# organization's shared runners (20 jobs at once). A pull request that changes
+# web/ builds in the first job to get there and caches the result for its
+# later runs; jobs that start before that cache exists build their own copy.
+runs:
+  using: composite
+  steps:
+    - name: Restore the frontend bundles
+      id: restore
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: |
+          web/dist
+          web/dist-vscode
+          web/src/routeTree.gen.ts
+        key: frontend-dist-${{ hashFiles('web/**', 'aqua.yaml', 'Taskfile.yaml') }}
+
+    - uses: $/.github/actions/setup-frontend
+      if: steps.restore.outputs.cache-hit != 'true'
+
+    # Both modes clean styled-system, so they build one after the other.
+    - name: Build the desktop and VS Code frontend modes
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: task frontend/build
+
+    - name: Cache the frontend bundles
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6.1.0
+      continue-on-error: true
+      with:
+        path: |
+          web/dist
+          web/dist-vscode
+          web/src/routeTree.gen.ts
+        key: ${{ steps.restore.outputs.cache-primary-key }}

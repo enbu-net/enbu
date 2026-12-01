@@ -78,7 +78,7 @@ func TestScenarioTargetsCoverEveryScenarioTaggedPackage(t *testing.T) {
 // Pull requests are the checks; a merge must not queue the same jobs again,
 // and a newer push must replace the run of the push before it.
 func TestPullRequestChecksDoNotRunAgainOnMainAndCancelSupersededRuns(t *testing.T) {
-	for _, name := range []string{"ci.yaml", "preview.yaml", "actionlint.yaml"} {
+	for _, name := range []string{"ci.yaml", "preview.yaml", "actionlint.yaml", "simulation.yaml"} {
 		t.Run(name, func(t *testing.T) {
 			root := readYAML(t, "../../.github/workflows/"+name)
 			if field(field(root, "on"), "push") != nil {
@@ -142,14 +142,11 @@ func TestClosingAPullRequestCancelsItsRunsWithoutARunner(t *testing.T) {
 	const notClosed = "github.event.action != 'closed'"
 	const prOnly = "${{ github.event_name == 'pull_request' }}"
 	// The group is what does the cancelling: the closed run must land in the
-	// same group as the runs of its pull request (DST: its branch's push runs).
+	// same group as the runs of its pull request.
 	concurrency := map[string][2]string{
-		"ci.yaml":      {"ci-${{ github.event.pull_request.number || github.ref }}", prOnly},
-		"preview.yaml": {"preview-${{ github.event.pull_request.number || github.ref }}", "true"},
-		"simulation.yaml": {
-			"simulation-${{ github.event_name == 'pull_request' && format('push-refs/heads/{0}', github.head_ref) || format('{0}-{1}', github.event_name, github.ref) }}",
-			"${{ github.event_name == 'push' || github.event_name == 'pull_request' }}",
-		},
+		"ci.yaml":         {"ci-${{ github.event.pull_request.number || github.ref }}", prOnly},
+		"preview.yaml":    {"preview-${{ github.event.pull_request.number || github.ref }}", "true"},
+		"simulation.yaml": {"simulation-${{ github.event.pull_request.number || github.ref }}", prOnly},
 	}
 	for name, want := range concurrency {
 		t.Run(name, func(t *testing.T) {

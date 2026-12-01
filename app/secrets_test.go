@@ -42,8 +42,7 @@ func newTestApp(t *testing.T, owner, repo, env string, kp *age.KeyPair, secrets 
 		TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
 		RepoDetector:  &staticRepoDetector{owner: owner, repo: repo},
 		Identities:    ks,
-		CheckpointDir: t.TempDir(),
-		CacheDir:      t.TempDir(),
+		DataDir:       t.TempDir(),
 	}
 
 	prepareApp(t, a, env)
@@ -60,7 +59,7 @@ func newTestApp(t *testing.T, owner, repo, env string, kp *age.KeyPair, secrets 
 
 	// pre-populate secrets if provided
 	for k, v := range secrets {
-		if err := a.AddSecret(context.Background(), env, k, v); err != nil {
+		if err := a.AddSecret(context.Background(), Env(env), k, v); err != nil {
 			t.Fatalf("AddSecret %s: %v", k, err)
 		}
 	}
@@ -95,19 +94,19 @@ func TestListSecrets_ReturnsStoredSecrets(t *testing.T) {
 func TestSecretNamesSupportUnicodeLetters(t *testing.T) {
 	alice := newAlice(t)
 	for _, name := range []string{"", "BAD-NAME", "1START", "BAD\nKEY"} {
-		if err := alice.AddSecret(context.Background(), "default", name, "value"); !apperr.Is(err, apperr.CodeSecretNameInvalid) {
+		if err := alice.AddSecret(context.Background(), Env("default"), name, "value"); !apperr.Is(err, apperr.CodeSecretNameInvalid) {
 			t.Errorf("AddSecret(%q) = %v", name, err)
 		} else if payload := apperr.PayloadOf(err); payload.Params["key"] != strconv.QuoteToASCII(name) || !strings.Contains(payload.Message, payload.Params["key"]) {
 			t.Errorf("AddSecret(%q) payload = %+v", name, payload)
 		}
 	}
-	if err := alice.AddSecret(context.Background(), "default", "こんにちは", "Hello"); err != nil {
+	if err := alice.AddSecret(context.Background(), Env("default"), "こんにちは", "Hello"); err != nil {
 		t.Fatalf("AddSecret(Japanese) = %v", err)
 	}
-	if err := alice.EditSecret(context.Background(), "default", "こんにちは", "こんにちは"); err != nil {
+	if err := alice.EditSecret(context.Background(), Env("default"), "こんにちは", "こんにちは"); err != nil {
 		t.Fatalf("EditSecret(Japanese) = %v", err)
 	}
-	if _, err := alice.ImportSecrets(context.Background(), "default", map[string]string{"GOOD": "value", "日本語_2": "value"}, false); err != nil {
+	if _, err := alice.ImportSecrets(context.Background(), Env("default"), map[string]string{"GOOD": "value", "日本語_2": "value"}, false); err != nil {
 		t.Fatalf("ImportSecrets(Japanese) = %v", err)
 	}
 	secrets, err := alice.ListSecrets(context.Background(), "default")
@@ -168,8 +167,8 @@ func prepareApp(t *testing.T, a *App, env string) {
 	}
 	// Every test shares testWorkspaceID, so each device needs its own trust
 	// root and checkpoints.
-	if a.CheckpointDir == "" {
-		a.CheckpointDir = t.TempDir()
+	if a.DataDir == "" {
+		a.DataDir = t.TempDir()
 	}
 	cfg := config.NewProject()
 	cfg.WorkspaceID = testWorkspaceID

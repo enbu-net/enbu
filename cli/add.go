@@ -23,7 +23,7 @@ After that, change the files here and send the changes with 'enbu push'.`,
 			if err != nil {
 				return err
 			}
-			result, err := a.PushFiles(cmd.Context(), envName, app.PushOptions{Paths: paths})
+			result, err := a.PushFiles(cmd.Context(), app.Env(envName), app.PushOptions{Paths: paths})
 			if err != nil {
 				return err
 			}

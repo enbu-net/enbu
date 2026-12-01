@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 
+	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/dotenv"
 )
 
@@ -22,7 +23,7 @@ func (w *World) SecretFormats(ctx context.Context) error {
 		"COMMENT_EQUALS":    "#literal=value # still literal",
 		"QUOTES":            "single' double\" backslash\\",
 	}
-	if _, err := w.Devices[0].App.ImportSecrets(ctx, "default", values, true); err != nil {
+	if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), values, true); err != nil {
 		return err
 	}
 	maps.Copy(w.Model["default"], values)

@@ -43,7 +43,7 @@ func TestJoinWaitsForApproval(t *testing.T) {
 	fake := clockwork.NewFakeClock()
 	flaky := &flakyStore{Store: alice.Storage}
 	bob := &app.App{Storage: flaky, TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{},
-		Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir(), Runtime: &app.Runtime{Clock: fake}}
+		Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Runtime: &app.Runtime{Clock: fake}}
 
 	cmd := newJoinCommandWithDeps(bob, noLogin(t))
 	var stdout, stderr bytes.Buffer
@@ -107,7 +107,7 @@ func TestJoinWaitsForApproval(t *testing.T) {
 // join never founds a workspace: without a trust root there is nothing to
 // join, and founding one would split the team.
 func TestJoinNeedsAWorkspaceToJoin(t *testing.T) {
-	a := &app.App{Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir()}
+	a := &app.App{Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), DataDir: t.TempDir()}
 	cmd := newJoinCommandWithDeps(a, noLogin(t))
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetArgs(nil)
@@ -130,7 +130,7 @@ func TestJoinNeedsAWorkspaceToJoin(t *testing.T) {
 // A GHCR workspace needs a GitHub account before the join request can be
 // written, so join signs in first instead of failing.
 func TestJoinSignsInForGHCR(t *testing.T) {
-	a := &app.App{Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir()}
+	a := &app.App{Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), DataDir: t.TempDir()}
 	cfg := config.NewProject()
 	cfg.Storage = "oci://ghcr.io/team/app-enbu"
 	cfg.ControlGenesis = "sha256:" + strings.Repeat("0", 64)
@@ -195,7 +195,7 @@ func TestJoinWhenAlreadyAMember(t *testing.T) {
 // A device already signed in to GitHub does not sign in again on every join.
 func TestJoinDoesNotSignInAgain(t *testing.T) {
 	alice := newFounder(t)
-	a := &app.App{Storage: alice.Storage, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir()}
+	a := &app.App{Storage: alice.Storage, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), DataDir: t.TempDir()}
 	cfg := config.NewProject()
 	cfg.Storage = "oci://GHCR.io/team/app-enbu"
 	cfg.ControlGenesis = "sha256:" + strings.Repeat("0", 64)

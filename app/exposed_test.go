@@ -37,11 +37,11 @@ func TestRemovingAMemberExposesWhatItRead(t *testing.T) {
 	bob := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
 	for k, v := range map[string]string{"A": "1", "B": "2"} {
-		if err := alice.AddSecret(bg, "default", k, v); err != nil {
+		if err := alice.AddSecret(bg, Env("default"), k, v); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := alice.AddFile(bg, "default", "certs/ca.pem", []byte("ca")); err != nil {
+	if err := alice.AddFile(bg, Env("default"), "certs/ca.pem", []byte("ca")); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.RemoveMember(bg, bobID); err != nil {
@@ -59,13 +59,13 @@ func TestRemovingAMemberExposesWhatItRead(t *testing.T) {
 	}
 	// A changed value is no longer exposed, and one added after the removal
 	// never was.
-	if err := alice.EditSecret(bg, "default", "A", "rotated"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "A", "rotated"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "default", "C", "new"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "C", "new"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddFile(bg, "default", "certs/ca.pem", []byte("ca2")); err != nil {
+	if err := alice.AddFile(bg, Env("default"), "certs/ca.pem", []byte("ca2")); err != nil {
 		t.Fatal(err)
 	}
 	want = map[string][]string{".env:KEY": {fp}, ".env:B": {fp}}
@@ -73,7 +73,7 @@ func TestRemovingAMemberExposesWhatItRead(t *testing.T) {
 		t.Fatalf("after the changes exposed %v, want %v", got, want)
 	}
 	// Setting a value back to one bob read exposes it again.
-	if err := alice.EditSecret(bg, "default", "A", "1"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "A", "1"); err != nil {
 		t.Fatal(err)
 	}
 	if got := exposedNames(t, alice, "default"); len(got[".env:A"]) != 1 {
@@ -87,7 +87,7 @@ func TestLosingReadAccessExposesWhatWasRead(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	addEnvironmentOn(t, alice, "dev")
-	if err := alice.AddSecret(bg, "dev", "K", "v1"); err != nil {
+	if err := alice.AddSecret(bg, Env("dev"), "K", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.RestrictEnvironment(bg, "dev", true); err != nil {
@@ -139,10 +139,10 @@ func TestExposedValuesDuringAConflict(t *testing.T) {
 	carol := approved(t, alice)
 	carolID := mustMember(t, alice, carol).DeviceID
 	for _, kv := range [][2]string{{"K", "x"}, {"B", "kept"}, {"K", "base"}} {
-		if err := alice.AddSecret(bg, "default", kv[0], kv[1]); err != nil && !apperr.Is(err, apperr.CodeSecretExists) {
+		if err := alice.AddSecret(bg, Env("default"), kv[0], kv[1]); err != nil && !apperr.Is(err, apperr.CodeSecretExists) {
 			t.Fatal(err)
 		}
-		if err := alice.EditSecret(bg, "default", kv[0], kv[1]); err != nil {
+		if err := alice.EditSecret(bg, Env("default"), kv[0], kv[1]); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -150,11 +150,11 @@ func TestExposedValuesDuringAConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	raceOnPublish(alice, func() {
-		if err := bob.EditSecret(bg, "default", "K", "x"); err != nil {
+		if err := bob.EditSecret(bg, Env("default"), "K", "x"); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := alice.EditSecret(bg, "default", "K", "y"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "K", "y"); err != nil {
 		t.Fatal(err)
 	}
 	if set, err := alice.ListConflicts(bg, "default"); err != nil || set == nil || len(set.Conflicts) != 1 {
@@ -171,22 +171,22 @@ func TestExposedValuesDuringAConflict(t *testing.T) {
 func TestExposedValuesFollowTheValue(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	if err := alice.AddSecret(bg, "default", "TOKEN_OLD", "secret"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "TOKEN_OLD", "secret"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddFile(bg, "default", "a.pem", []byte("pem")); err != nil {
+	if err := alice.AddFile(bg, Env("default"), "a.pem", []byte("pem")); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.RemoveMember(bg, mustMember(t, alice, bob).DeviceID); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.DeleteSecret(bg, "default", "TOKEN_OLD"); err != nil {
+	if err := alice.DeleteSecret(bg, Env("default"), "TOKEN_OLD"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "default", "TOKEN_NEW", "secret"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "TOKEN_NEW", "secret"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddFile(bg, "default", "b.pem", []byte("pem")); err != nil {
+	if err := alice.AddFile(bg, Env("default"), "b.pem", []byte("pem")); err != nil {
 		t.Fatal(err)
 	}
 	got := exposedNames(t, alice, "default")
