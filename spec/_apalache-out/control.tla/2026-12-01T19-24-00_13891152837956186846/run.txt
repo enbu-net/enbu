@@ -1,1 +1,0 @@
- check --init=init --next=step --inv=revokedAddsNothing --length=3 control.tla
