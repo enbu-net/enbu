@@ -283,10 +283,12 @@ func (w *World) scenarioControlFork(ctx context.Context, a, b *app.App) error {
 	if e := w.Batch(ctx, "publish", []func(int) error{func(int) error { return allowFork(a.SetRole(ctx, w.Devices[2].ID, "admin", "", true)) }, func(int) error { return allowFork(b.SetRole(ctx, w.Devices[1].ID, "admin", "", false)) }}); e != nil {
 		return e
 	}
-	if _, e := w.Devices[2].App.ListSecrets(ctx, "default"); requireCode(e, apperr.CodeControlForked) != nil {
-		return fmt.Errorf("forked read accepted: %v", e)
+	// a is an admin of both heads, so a change of a's that forked joins
+	// the heads at once when the join keeps it; otherwise everyone else
+	// sees the fork until a's next operation joins them.
+	if _, e := w.Devices[2].App.ListSecrets(ctx, "default"); e != nil && requireCode(e, apperr.CodeControlForked) != nil {
+		return fmt.Errorf("forked read: %v", e)
 	}
-	// a is an admin of both heads, so its next operation joins them.
 	if _, e := a.ListSecrets(ctx, "default"); e != nil {
 		return e
 	}

@@ -245,11 +245,7 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 	if err != nil {
 		return e, false, err
 	}
-	accepted, err := s.cps.Accepted(resource)
-	if err != nil {
-		return e, false, err
-	}
-	heads := s.trustedHeads(sv, accepted)
+	heads := s.trustedHeads(sv)
 	if len(heads) == 0 {
 		return e, false, nil
 	}

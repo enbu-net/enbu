@@ -202,7 +202,7 @@ func checkResolution(parents []*Verified, c Control, get func(digest.Digest) (*V
 	if err != nil {
 		return err
 	}
-	if !sameContent(c, want) {
+	if !sameContent(c, want) || len(c.Takeovers) != 0 {
 		return invalid("resolution does not list the merge of its parents")
 	}
 	return nil
