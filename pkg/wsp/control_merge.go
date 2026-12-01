@@ -106,16 +106,10 @@ func union(base Control, heads []Control) Control {
 			}
 		}
 	}
-	out.Policy = base.Policy
-	var changed [][]byte
-	for _, h := range heads {
-		if !bytes.Equal(h.Policy, base.Policy) && !slices.ContainsFunc(changed, func(p []byte) bool { return bytes.Equal(p, h.Policy) }) {
-			changed = append(changed, h.Policy)
-		}
-	}
-	if len(changed) == 1 {
-		out.Policy = changed[0]
-	}
+	// The policy and the storage move only when the branches that changed
+	// them agree on where to.
+	out.Policy = agreedChange(base, heads, policyOf, bytes.Equal)
+	out.Storage = agreedChange(base, heads, storageOf, sameString)
 	out.Compactions = mergeCompactions(base, heads, true)
 	return tidy(out)
 }
@@ -155,10 +149,8 @@ func intersection(base Control, heads []Control) Control {
 			out.Bindings = append(out.Bindings, b)
 		}
 	}
-	out.Policy = base.Policy
-	if !slices.ContainsFunc(heads[1:], func(h Control) bool { return !bytes.Equal(h.Policy, heads[0].Policy) }) {
-		out.Policy = heads[0].Policy
-	}
+	out.Policy = commonValue(base, heads, policyOf, bytes.Equal)
+	out.Storage = commonValue(base, heads, storageOf, sameString)
 	out.Compactions = mergeCompactions(base, heads, false)
 	return tidy(out)
 }
@@ -282,7 +274,7 @@ func sameContent(a, b Control) bool {
 	return samePrincipals(a.Principals, b.Principals) &&
 		slices.Equal(a.Bindings, b.Bindings) &&
 		slices.EqualFunc(a.Envs, b.Envs, sameEnv) &&
-		bytes.Equal(a.Policy, b.Policy) &&
+		bytes.Equal(a.Policy, b.Policy) && a.Storage == b.Storage &&
 		slices.EqualFunc(a.Compactions, b.Compactions, func(x, y CompactionSet) bool {
 			return x.Resource == y.Resource && slices.Equal(x.Records, y.Records)
 		})
