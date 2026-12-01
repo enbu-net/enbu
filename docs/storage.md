@@ -60,11 +60,18 @@ success. It never decrypts the ciphertext or deletes the source. A failed copy
 leaves the old configuration active; retrying can reuse its partial copy.
 The URL takes the same query options as `enbu init --storage`.
 
-Share the updated `enbu.toml` with every member before resuming writes. OCI and S3
-provide no lock across locations: a write to the old location after migration
-will not appear in the new one. Source changes observed during copying abort the
-switch, but the team must still pause writes. Editing storage through the config
-editor is refused for an established workspace; use the migration operation.
+The migration records the new URL in the signed Control, in the old storage and
+the new. Every other device finds it on its next operation and follows: it
+copies to the new storage whatever it can verify there that is missing (a write
+that landed in the old storage after the copy included), saves the new URL to
+its `enbu.toml`, and works there from then on. Nobody has to share the updated
+`enbu.toml`, and a device that joined with an invite code moves too. Keep the old
+storage readable until every device has run enbu once since the migration.
+Only a device the policy allows `storage.migrate` (an admin, in the default
+policy) can move the workspace, so storage write access cannot redirect anyone.
+Source changes observed during copying abort the switch. Editing storage through
+the config editor is refused for an established workspace; use the migration
+operation.
 
 ### OCI
 
@@ -174,7 +181,7 @@ Listing the names still grows with the history, and so does verifying every head
 Fetching the heads does not: each device keeps the heads it has fetched or
 published in its data directory (`cache/heads`, one file per digest) and fetches
 only heads it has not seen, several at a time; a running process also keeps them
-in memory, by a token the directory holds (a removed directory gets a new one) and
+in memory, by a generation the directory holds (a removed directory gets a new one) and
 digest, so walking every Control and key bundle does not read a file each time. A head is named by its digest and
 never changes, so the cache needs no trust or expiry, and every head is verified
 again on each read. It answers only for revisions the latest listing showed, so it

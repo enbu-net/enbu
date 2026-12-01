@@ -18,7 +18,7 @@ func newInitService(t *testing.T, dir string) *Service {
 	t.Helper()
 	a := app.New(clock.New())
 	a.Identities = &apptest.Identities{}
-	a.CheckpointDir = t.TempDir()
+	a.DataDir = t.TempDir()
 	s := NewService(a)
 	s.repoPath = dir
 	return s

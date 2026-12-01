@@ -47,6 +47,9 @@ type controlBody struct {
 	// Takeovers are the Control's own (Control.Takeovers): no parent has
 	// them, so they are stored whole.
 	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"`
+	// Storage is the new storage URL, omitted when it is unchanged. Once
+	// set it is never cleared.
+	Storage string `cbor:"storage,omitempty"`
 }
 
 // diffControl is the body that turns base into c. base is nil for a genesis.
@@ -110,6 +113,9 @@ func diffControl(base *Control, c Control) controlBody {
 		b.Policy = c.Policy
 	}
 	b.Takeovers = c.Takeovers
+	if base == nil || from.Storage != c.Storage {
+		b.Storage = c.Storage
+	}
 	return b
 }
 
@@ -177,7 +183,7 @@ func applyControl(base *Control, b controlBody) (Control, error) {
 		!sortedUnique(b.PutCompactions, compareCompactionSets) || !sortedUnique(b.DropCompactions, strings.Compare) {
 		return Control{}, invalid("control changes must be sorted and unique")
 	}
-	c := Control{Workspace: b.Workspace, Parents: b.Parents, Height: b.Height, Author: b.Author, Policy: from.Policy}
+	c := Control{Workspace: b.Workspace, Parents: b.Parents, Height: b.Height, Author: b.Author, Policy: from.Policy, Storage: from.Storage}
 
 	principals := make(map[signing.DeviceID]Principal, len(from.Principals)+len(b.Put))
 	for _, p := range from.Principals {
@@ -266,6 +272,12 @@ func applyControl(base *Control, b controlBody) (Control, error) {
 			return Control{}, invalid("control names its unchanged policy")
 		}
 		c.Policy = b.Policy
+	}
+	if b.Storage != "" {
+		if base != nil && b.Storage == from.Storage {
+			return Control{}, invalid("control names its unchanged storage")
+		}
+		c.Storage = b.Storage
 	}
 	if len(c.Bindings) == 0 {
 		c.Bindings = nil

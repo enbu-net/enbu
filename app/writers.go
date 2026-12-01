@@ -51,7 +51,7 @@ const maxWriterAnswers = 1 << 20
 
 // mayWriteAt reports whether Control c lets device write resource.
 func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource string) bool {
-	dir := filepath.Join(s.app.checkpointDir(), writersDir)
+	dir := filepath.Join(s.app.CheckpointDir(), writersDir)
 	key := writerAnswer{device, resource}
 	if may, ok := lookupWriter(dir, c.Digest, key); ok {
 		return may

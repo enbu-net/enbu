@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"testing"
 
 	"github.com/enbu-net/enbu/app/apptest"
@@ -47,11 +48,11 @@ func TestHistoryOrdersRapidUpdates(t *testing.T) {
 	if _, err := a.InitializeRepository(ctx, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(ctx, "default", "KEY", "0"); err != nil {
+	if err := a.AddSecret(ctx, Env("default"), "KEY", "0"); err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 5; i++ {
-		if err := a.EditSecret(ctx, "default", "KEY", fmt.Sprint(i)); err != nil {
+		if err := a.EditSecret(ctx, Env("default"), "KEY", fmt.Sprint(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -82,7 +83,9 @@ func TestInitializeRejectsCorruptControl(t *testing.T) {
 	genesis := digest.Digest(cfg.ControlGenesis)
 	// The genesis object now holds bytes that are not that control, read by
 	// a device that has not cached it.
-	a.CacheDir = t.TempDir()
+	if err := os.RemoveAll(a.CacheDir()); err != nil {
+		t.Fatal(err)
+	}
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{
 		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
 			if kind == storage.KindControl && rev == genesis {

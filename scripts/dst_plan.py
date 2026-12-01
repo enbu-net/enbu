@@ -256,6 +256,16 @@ def select(paths: list[str], full: bool = False) -> dict:
             "TestStateSignatureAttackSmoke",
             "TestEveryAppOperationHasSimulationDriver",
         }
+    # The mutation experiments check that the simulation's oracle still
+    # catches injected faults. They took over half of every lane, so a push
+    # runs them only when it changes the simulation itself or a dependency;
+    # the nightly full exploration runs them every time.
+    if not full and not any(
+        path in {"go.mod", "go.sum"}
+        or (path.startswith("test/simulation/") and not path.endswith(".md"))
+        for path in paths
+    ):
+        mutation = False
     return {
         "run": bool(tests or mutation or merge),
         "mode": "full" if full else "incremental",
@@ -265,18 +275,15 @@ def select(paths: list[str], full: bool = False) -> dict:
     }
 
 
-def changed(event: dict) -> list[str]:
-    head = event.get("after") or "HEAD"
-    branch = event["repository"]["default_branch"]
+def changed(_event: dict) -> list[str]:
+    # actions/checkout of a pull request checks out its merge commit, whose
+    # first parent is the base branch tip: the diff is everything the pull
+    # request brings, so a newer push that cancelled an older run still
+    # selects the older push's tests.
     try:
-        # A later push cancels the previous run. Include the earlier changes.
-        before = subprocess.check_output(
-            ["git", "merge-base", head, "refs/remotes/origin/" + branch],
-            cwd=ROOT,
-            text=True,
-        ).strip()
         data = subprocess.check_output(
-            ["git", "diff", "--no-renames", "--name-only", "-z", before, head], cwd=ROOT
+            ["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"],
+            cwd=ROOT,
         )
     except subprocess.CalledProcessError:
         # An unavailable base or head must broaden coverage.

@@ -271,10 +271,8 @@ func TestLoadLocalState_Missing(t *testing.T) {
 
 func TestLocalStatePath(t *testing.T) {
 	data := t.TempDir()
-	t.Setenv("XDG_DATA_HOME", data)
-
-	path := LocalStatePath("MyOrg/MyRepo")
-	want := filepath.Join(data, "enbu", "state", uuidOrHash("MyOrg/MyRepo")+".toml")
+	path := LocalStatePath(data, "MyOrg/MyRepo")
+	want := filepath.Join(data, "state", uuidOrHash("MyOrg/MyRepo")+".toml")
 	if path != want {
 		t.Errorf("LocalStatePath = %q, want %q", path, want)
 	}

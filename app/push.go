@@ -14,6 +14,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 	"golang.org/x/text/unicode/norm"
@@ -79,22 +80,9 @@ type pushPlan struct {
 	hasBase bool
 }
 
-// PushFiles sends the files changed here to env.
-func (a *App) PushFiles(ctx context.Context, env string, opts PushOptions) (result *PushResult, err error) {
+// PushFiles sends the files changed here to target.
+func (a *App) PushFiles(ctx context.Context, target EnvironmentTarget, opts PushOptions) (result *PushResult, err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.pushFiles(ctx, env, nil, opts)
-}
-
-// PushFilesAt is PushFiles for the environment a frontend showed (see AddSecretAt).
-func (a *App) PushFilesAt(ctx context.Context, target EnvironmentTarget, opts PushOptions) (result *PushResult, err error) {
-	defer apperr.NormalizeInto(&err)
-	if err := checkTarget(target); err != nil {
-		return nil, err
-	}
-	return a.pushFiles(ctx, target.Environment, &target, opts)
-}
-
-func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTarget, opts PushOptions) (*PushResult, error) {
 	explicit := map[string]bool{}
 	for _, p := range opts.Paths {
 		clean, err := cleanFilePath(p)
@@ -103,7 +91,7 @@ func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTa
 		}
 		explicit[clean] = true
 	}
-	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
+	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +114,7 @@ func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTa
 		s.Close()
 		return nil, err
 	}
-	result := &PushResult{Pushed: []string{}, Merged: []string{}, Unmerged: []string{}}
+	result = &PushResult{Pushed: []string{}, Merged: []string{}, Unmerged: []string{}}
 	// With no file to send, a push still merges several heads, takes over a
 	// head no current writer signed, or replaces a key wrapped for other
 	// readers than the policy's, so a member who cannot read the environment
@@ -153,7 +141,7 @@ func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTa
 		return result, nil
 	}
 	final := map[string][]byte{}
-	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, "push", nil, nil, nil, func(secrets map[string]string) error {
+	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, opPush, nil, nil, nil, func(secrets map[string]string) error {
 		clear(final)
 		result.Pushed, result.Merged = []string{}, []string{}
 		var conflicts []string
@@ -353,36 +341,23 @@ func (a *App) recordPushed(ctx context.Context, workspace, resource string, plan
 	return unmerged, a.saveLocalState(workspace, local)
 }
 
-// RemoveFiles removes the files at paths from env. The copies here stay, and
-// enbu forgets it wrote them; other devices' next pull removes theirs, unless
-// someone changed them there.
-func (a *App) RemoveFiles(ctx context.Context, env string, paths []string) (err error) {
+// RemoveFiles removes the files at paths from target. The copies here stay,
+// and enbu forgets it wrote them; other devices' next pull removes theirs,
+// unless someone changed them there.
+func (a *App) RemoveFiles(ctx context.Context, target EnvironmentTarget, paths []string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.removeFiles(ctx, env, nil, paths)
-}
-
-// RemoveFilesAt is RemoveFiles for the environment a frontend showed (see AddSecretAt).
-func (a *App) RemoveFilesAt(ctx context.Context, target EnvironmentTarget, paths []string) (err error) {
-	defer apperr.NormalizeInto(&err)
-	if err := checkTarget(target); err != nil {
-		return err
-	}
-	return a.removeFiles(ctx, target.Environment, &target, paths)
-}
-
-func (a *App) removeFiles(ctx context.Context, env string, expected *EnvironmentTarget, paths []string) error {
 	if len(paths) == 0 {
 		return apperr.New(apperr.CodeInvalidArgument, "name the files to remove", nil)
 	}
 	for i, p := range paths {
 		paths[i] = norm.NFC.String(p)
 	}
-	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
+	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return err
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
-	err = a.changeResource(ctx, s, reopen, resource, "delete", nil, nil, nil, func(secrets map[string]string) error {
+	err = a.changeResource(ctx, s, reopen, resource, opDelete, nil, nil, nil, func(secrets map[string]string) error {
 		for _, p := range paths {
 			if _, ok := secrets[fileKey(p)]; !ok {
 				return apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", strconv.QuoteToASCII(p)), apperr.Params{"path": p})
@@ -410,16 +385,16 @@ func (a *App) removeFiles(ctx context.Context, env string, expected *Environment
 	return a.saveLocalState(workspace, local)
 }
 
-// File states FileStatus reports.
+// File states FileStatus reports (see protocol.FileState).
 const (
-	FileSynced   = "synced"    // the same here and in the environment
-	FileChanged  = "changed"   // changed here: push sends it
-	FileOutdated = "outdated"  // changed in the environment: pull brings it
-	FileDiverged = "diverged"  // changed here and in the environment: push merges them
-	FileNew      = "new"       // in the environment, not here yet: pull asks before writing it
-	FileMissing  = "missing"   // written here before and gone since: pull writes it again
-	FileBlocked  = "untracked" // a file enbu did not write is in the way: pull --replace overwrites it, push sends it
-	FileRemoved  = "removed"   // no longer in the environment: pull removes the copy here if nobody changed it
+	FileSynced   = string(protocol.FileSynced)
+	FileChanged  = string(protocol.FileChanged)
+	FileOutdated = string(protocol.FileOutdated)
+	FileDiverged = string(protocol.FileDiverged)
+	FileNew      = string(protocol.FileNew)
+	FileMissing  = string(protocol.FileMissing)
+	FileBlocked  = string(protocol.FileBlocked)
+	FileRemoved  = string(protocol.FileRemoved)
 )
 
 // FileState is how one file here compares with the environment.
@@ -480,35 +455,19 @@ func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, 
 	return out, nil
 }
 
+// fileState looks at path here and asks protocol.ClassifyFile.
 func fileState(root *os.Root, path string, files map[string][]byte, record map[string]config.FileRecord) string {
-	there, inEnv := files[path]
-	rec, known := record[path]
-	if !inEnv {
-		return FileRemoved
+	f := protocol.FileFacts{Recorded: record[path].Digest}
+	if there, ok := files[path]; ok {
+		f.There = fileDigest(there)
 	}
-	if _, err := root.Lstat(filepath.FromSlash(path)); errors.Is(err, os.ErrNotExist) {
-		if known {
-			return FileMissing
+	if _, err := root.Lstat(filepath.FromSlash(path)); !errors.Is(err, os.ErrNotExist) {
+		f.Local = protocol.LocalBlocked
+		if regularFile(root, path) {
+			if here, err := root.ReadFile(filepath.FromSlash(path)); err == nil {
+				f.Local, f.Here = protocol.LocalFile, fileDigest(here)
+			}
 		}
-		return FileNew
 	}
-	if !regularFile(root, path) {
-		return FileBlocked
-	}
-	here, err := root.ReadFile(filepath.FromSlash(path))
-	if err != nil {
-		return FileBlocked
-	}
-	switch h, t := fileDigest(here), fileDigest(there); {
-	case h == t:
-		return FileSynced
-	case !known:
-		return FileBlocked
-	case h == rec.Digest:
-		return FileOutdated
-	case t == rec.Digest:
-		return FileChanged
-	default:
-		return FileDiverged
-	}
+	return string(protocol.ClassifyFile(f))
 }
