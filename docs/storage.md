@@ -174,8 +174,8 @@ Listing the names still grows with the history, and so does verifying every head
 Fetching the heads does not: each device keeps the heads it has fetched or
 published in its data directory (`cache/heads`, one file per digest) and fetches
 only heads it has not seen, several at a time; a running process also keeps them
-in memory, by directory and digest, so walking every Control and key bundle does not
-read a file each time. A head is named by its digest and
+in memory, by a token the directory holds (a removed directory gets a new one) and
+digest, so walking every Control and key bundle does not read a file each time. A head is named by its digest and
 never changes, so the cache needs no trust or expiry, and every head is verified
 again on each read. It answers only for revisions the latest listing showed, so it
 never brings back a revision that storage deleted.
@@ -190,7 +190,8 @@ lacks; a chain is at most four packs long. A session that fetched at least 64
 heads of a scope one by one adds, as it closes, a pack of the listed heads the
 newest chain lacks (or packs everything again when the chain is full); a reader
 that has fetched 8 heads of a scope one by one and still lacks 64 loads the most
-complete chain once per process, and takes from it only listed heads it lacks.
+complete chain once, keeps its heads in the head cache, and answers from them
+only for listed heads it lacks.
 A pack carries no authority and changes nothing a reader trusts: each copy is
 named by its digest and verified as if fetched alone, the listing still decides
 which revisions exist, so a pack never brings back a deleted revision, and a

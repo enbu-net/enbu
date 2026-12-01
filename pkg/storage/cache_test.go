@@ -226,4 +226,16 @@ func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
 	if _, err := other.FetchHead(ctx, storage.KindControl, "", rev); err != nil || counting.fetches != 3 {
 		t.Fatalf("another directory answered from memory: fetches = %d, %v", counting.fetches, err)
 	}
+	// A directory removed and created again starts empty in memory too, so
+	// a process requests what a new one would.
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	fresh := storage.WithHeadCache(counting, dir)
+	if _, err := fresh.Discover(ctx, storage.KindControl, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fresh.FetchHead(ctx, storage.KindControl, "", rev); err != nil || counting.fetches != 4 {
+		t.Fatalf("a removed directory answered from memory: fetches = %d, %v", counting.fetches, err)
+	}
 }

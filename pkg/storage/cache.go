@@ -2,7 +2,9 @@ package storage
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -40,6 +42,10 @@ type headCache struct {
 	misses map[string]int
 	// packMu lets one fetch at a time look for a pack.
 	packMu sync.Mutex
+	// memoryOnce finds memory, the key of this directory's heads in
+	// memoryHeads.
+	memoryOnce sync.Once
+	memory     string
 }
 
 type listing struct {
@@ -113,8 +119,11 @@ func (c *headCache) FetchHead(ctx context.Context, kind Kind, scope string, rev 
 
 // memoryHeads mirrors in memory the heads this process read from or wrote to
 // each cache directory, so an operation that walks every Control and key
-// bundle does not read a file for each one again. It is keyed by directory
-// as well, so it answers exactly what that directory would.
+// bundle does not read a file for each one again. It is keyed by the token
+// the directory holds (memoryToken), not by its path: a directory that was
+// removed, and created again, holds a new token, so the mirror answers
+// exactly what the directory would, and a process makes the same requests
+// whatever it kept from earlier directories.
 var memoryHeads = struct {
 	sync.Mutex
 	heads map[memoryKey][]byte
@@ -122,22 +131,62 @@ var memoryHeads = struct {
 }{heads: map[memoryKey][]byte{}}
 
 type memoryKey struct {
-	dir string
-	rev digest.Digest
+	token string
+	rev   digest.Digest
 }
 
 // maxMemoryHeadBytes bounds memoryHeads; when full it starts over, for every
-// directory at once. The mirror outlives the files: a long-lived process (the
-// desktop app, enbu rpc) keeps answering from memory after its cache
-// directory is removed. That is harmless, since heads are named by their
-// digest and verified by their readers, and the listing still decides what
-// may be answered.
+// directory at once. That only costs reading the files again.
 const maxMemoryHeadBytes = 64 << 20
 
+// memoryTokenFile names the token in a cache directory; heads are named by
+// their hex digest, so it never names a head.
+const memoryTokenFile = "memory-token"
+
+// memoryKeyOf returns the key of this directory's heads in memoryHeads, or ""
+// when the directory holds no token it can read or write, which keeps nothing
+// in memory.
+func (c *headCache) memoryKeyOf() string {
+	c.memoryOnce.Do(func() { c.memory = memoryToken(c.dir) })
+	return c.memory
+}
+
+func memoryToken(dir string) string {
+	path := filepath.Join(dir, memoryTokenFile)
+	if b, err := os.ReadFile(path); err == nil && validToken(string(b)) {
+		return string(b)
+	}
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return ""
+	}
+	token := hex.EncodeToString(raw[:])
+	if os.MkdirAll(dir, 0o700) != nil || fsutil.WriteFileAtomicWith(path, []byte(token), 0o600, fsutil.AtomicOptions{NoSync: true}) != nil {
+		return ""
+	}
+	// Another store may have written its own at once: use whichever stayed.
+	if b, err := os.ReadFile(path); err == nil && validToken(string(b)) {
+		return string(b)
+	}
+	return ""
+}
+
+func validToken(s string) bool {
+	if len(s) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
 func (c *headCache) remember(rev digest.Digest, head []byte) {
+	token := c.memoryKeyOf()
+	if token == "" {
+		return
+	}
 	memoryHeads.Lock()
 	defer memoryHeads.Unlock()
-	key := memoryKey{c.dir, rev}
+	key := memoryKey{token, rev}
 	if _, ok := memoryHeads.heads[key]; ok {
 		return
 	}
@@ -150,16 +199,24 @@ func (c *headCache) remember(rev digest.Digest, head []byte) {
 }
 
 func (c *headCache) recall(rev digest.Digest) ([]byte, bool) {
+	token := c.memoryKeyOf()
+	if token == "" {
+		return nil, false
+	}
 	memoryHeads.Lock()
 	defer memoryHeads.Unlock()
-	head, ok := memoryHeads.heads[memoryKey{c.dir, rev}]
+	head, ok := memoryHeads.heads[memoryKey{token, rev}]
 	return slices.Clone(head), ok
 }
 
 func (c *headCache) forget(rev digest.Digest) {
+	token := c.memoryKeyOf()
+	if token == "" {
+		return
+	}
 	memoryHeads.Lock()
 	defer memoryHeads.Unlock()
-	key := memoryKey{c.dir, rev}
+	key := memoryKey{token, rev}
 	if head, ok := memoryHeads.heads[key]; ok {
 		memoryHeads.bytes -= len(head)
 		delete(memoryHeads.heads, key)
@@ -203,6 +260,11 @@ func (c *headCache) write(rev digest.Digest, head []byte) {
 		return
 	}
 	c.remember(rev, head)
+	c.writeFile(rev, head)
+}
+
+// writeFile stores a head the caller verified on disk only.
+func (c *headCache) writeFile(rev digest.Digest, head []byte) {
 	if _, err := os.Stat(c.path(rev)); err == nil {
 		return
 	}
@@ -262,10 +324,7 @@ func (c *headCache) listedIn(packScope string) map[Kind][]digest.Digest {
 
 // cached reports whether the head of rev is in memory or on disk.
 func (c *headCache) cached(rev digest.Digest) bool {
-	memoryHeads.Lock()
-	_, ok := memoryHeads.heads[memoryKey{c.dir, rev}]
-	memoryHeads.Unlock()
-	if ok {
+	if _, ok := c.recall(rev); ok {
 		return true
 	}
 	_, err := os.Stat(c.path(rev))
@@ -291,12 +350,6 @@ func (c *headCache) packFor(ctx context.Context, kind Kind, scope string) *loade
 	if done {
 		return p
 	}
-	if p := c.sharedPack(ps); p != nil {
-		c.mu.Lock()
-		c.packs[ps] = p
-		c.mu.Unlock()
-		return p
-	}
 	c.mu.Lock()
 	gen, fetched := c.gen, c.misses[ps]
 	c.mu.Unlock()
@@ -320,15 +373,32 @@ func (c *headCache) packFor(ctx context.Context, kind Kind, scope string) *loade
 		c.mu.Unlock()
 		return nil
 	}
-	p, err := loadPacks(ctx, c, ps)
+	p, err := c.loadPacks(ctx, ps)
 	if err != nil {
 		p = nil // fetched one by one, as without packs
 	}
 	c.mu.Lock()
 	c.packs[ps] = p
 	c.mu.Unlock()
-	c.share(ps, p)
 	return p
+}
+
+// loadPacks loads the newest pack chain of the pack scope and keeps its heads
+// on disk, so the next store over the directory (one operation opens several,
+// and so does the next process) reads them there instead of loading the chain
+// again. A pack carries no authority: the heads are named by their digest,
+// and the cache still answers only for listed ones.
+func (c *headCache) loadPacks(ctx context.Context, ps string) (*loadedPack, error) {
+	p, err := loadPacks(ctx, c, ps)
+	if err != nil || p == nil {
+		return p, err
+	}
+	for rev, e := range p.heads {
+		if digest.FromBytes(e.head) == rev {
+			c.writeFile(rev, e.head)
+		}
+	}
+	return p, nil
 }
 
 // lookedFor returns the pack chain of the pack scope and true once this cache
@@ -341,46 +411,6 @@ func (c *headCache) lookedFor(ps string) (*loadedPack, bool) {
 	}
 	gen, ok := c.skipped[ps]
 	return nil, ok && gen == c.gen
-}
-
-// sharedPacks keeps, per cache directory and pack scope, the pack chain this
-// process last loaded or published, so the next store over the directory
-// (one operation opens several) reads from it at once instead of fetching
-// heads one by one again. A pack carries no authority: an older chain only
-// answers for fewer heads.
-var sharedPacks = struct {
-	sync.Mutex
-	chains map[packKey]*loadedPack
-	bytes  int
-}{chains: map[packKey]*loadedPack{}}
-
-type packKey struct{ dir, scope string }
-
-// maxSharedPackBytes bounds sharedPacks; when full it starts over.
-const maxSharedPackBytes = 64 << 20
-
-func (c *headCache) sharedPack(ps string) *loadedPack {
-	sharedPacks.Lock()
-	defer sharedPacks.Unlock()
-	return sharedPacks.chains[packKey{c.dir, ps}]
-}
-
-func (c *headCache) share(ps string, p *loadedPack) {
-	if p == nil {
-		return
-	}
-	sharedPacks.Lock()
-	defer sharedPacks.Unlock()
-	key := packKey{c.dir, ps}
-	if old := sharedPacks.chains[key]; old != nil {
-		sharedPacks.bytes -= old.bytes
-	}
-	if sharedPacks.bytes+p.bytes > maxSharedPackBytes {
-		clear(sharedPacks.chains)
-		sharedPacks.bytes = 0
-	}
-	sharedPacks.chains[key] = p
-	sharedPacks.bytes += p.bytes
 }
 
 // MaintainPacks adds a pack for each scope in which this cache fetched at
@@ -433,7 +463,7 @@ func (c *headCache) maintainPack(ctx context.Context, ps string) error {
 		return nil
 	}
 	// Extend the newest chain, not one this process loaded earlier.
-	p, err := loadPacks(ctx, c, ps)
+	p, err := c.loadPacks(ctx, ps)
 	if err != nil {
 		return err
 	}
@@ -468,7 +498,6 @@ func (c *headCache) maintainPack(ctx context.Context, ps string) error {
 	c.mu.Lock()
 	c.packs[ps] = next
 	c.mu.Unlock()
-	c.share(ps, next)
 	return nil
 }
 

@@ -190,7 +190,6 @@ type loadedPack struct {
 	rev   digest.Digest
 	total uint64
 	depth int
-	bytes int // of the payloads
 	heads map[digest.Digest]packEntry
 }
 
@@ -280,7 +279,6 @@ func loadChain(ctx context.Context, s Store, scope string, top digest.Digest, he
 		if sha256.Sum256(data) != h.payload {
 			return nil, errBadPack
 		}
-		p.bytes += len(data)
 		entries, err := decodePackPayload(data, scope, h.count)
 		if err != nil {
 			return nil, err
@@ -316,7 +314,7 @@ func publishPack(ctx context.Context, s Store, scope string, base *loadedPack, e
 	p := &loadedPack{heads: map[digest.Digest]packEntry{}, depth: 1}
 	if base != nil {
 		h.base, h.total = base.rev, base.total+h.count
-		p.depth, p.bytes = base.depth+1, base.bytes
+		p.depth = base.depth + 1
 		for d, e := range base.heads {
 			p.heads[d] = e
 		}
@@ -325,7 +323,6 @@ func publishPack(ctx context.Context, s Store, scope string, base *loadedPack, e
 	}
 	head := h.encode()
 	p.rev, p.total = digest.FromBytes(head), h.total
-	p.bytes += len(payload)
 	for _, e := range entries {
 		p.heads[e.rev] = e
 	}

@@ -220,7 +220,7 @@ func TestPackEncodingIsStrict(t *testing.T) {
 
 // The heads of one operation are fetched concurrently and through several
 // stores over one cache directory: the pack chain is read once.
-func TestPacksLoadOncePerProcess(t *testing.T) {
+func TestPacksLoadOncePerDirectory(t *testing.T) {
 	ctx := context.Background()
 	s := newCountingLocal(t)
 	publishControls(t, s, 0, minPackHeads+packAfterMisses)
@@ -253,8 +253,8 @@ func TestPacksLoadOncePerProcess(t *testing.T) {
 	if payloads.Load() != 1 {
 		t.Fatalf("concurrent fetches read %d pack payloads", payloads.Load())
 	}
-	// A second store over the same directory reads the rest from the chain
-	// this process already holds.
+	// A second store over the same directory reads the rest from the heads
+	// the first kept on disk from the chain.
 	clear(s.heads)
 	second := WithHeadCache(counted, dir)
 	if _, err := second.Discover(ctx, KindControl, ""); err != nil {
