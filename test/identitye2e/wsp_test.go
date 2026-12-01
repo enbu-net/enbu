@@ -75,7 +75,8 @@ func decryptCurrent(t *testing.T, h *cliHarness, x *agecrypto.HybridIdentity) []
 	}
 	state := sv.Heads[0]
 	// A new member is wrapped only the newest key and reaches the key the
-	// revision was sealed with through the chain: approving rewrites no data.
+	// revision was sealed with through the chain: approving rewrites no data,
+	// and adds an extension that wraps the same key for the new member alone.
 	bundles, err := wsp.LoadKeys(ctx, store, view, h.workspaceID, state.Resource)
 	if err != nil {
 		t.Fatalf("key bundles: %v", err)
@@ -102,7 +103,7 @@ func decryptCurrent(t *testing.T, h *cliHarness, x *agecrypto.HybridIdentity) []
 		if bundle.Digest == state.Keys {
 			break
 		}
-		next := (*wsp.VerifiedKeys)(nil)
+		next := bundles[bundle.Extends] // an extension has its base's key
 		for _, c := range payload.Chain {
 			if b, ok := bundles[c.Parent]; ok && next == nil {
 				if key, err = wsp.OpenParent(key, c); err != nil {
