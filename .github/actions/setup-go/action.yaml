@@ -46,8 +46,13 @@ runs:
           dir=/mnt/enbu-tmp
           sudo mkdir -p "$dir" && sudo mount -t tmpfs -o size=8g,mode=1777 tmpfs "$dir" || dir=
         else
+          # macOS mounts a new volume with ownership ignored (every file reads
+          # as the user and group staff), which the tests of shared-file
+          # ownership catch, so the RAM disk turns ownership on.
           dev=$(hdiutil attach -nomount ram://4194304 | awk '{print $1}') &&
-            diskutil erasevolume HFS+ enbu-tmp "$dev" >/dev/null && dir=/Volumes/enbu-tmp || dir=
+            diskutil erasevolume HFS+ enbu-tmp "$dev" >/dev/null &&
+            sudo diskutil enableOwnership /Volumes/enbu-tmp >/dev/null &&
+            sudo chmod 1777 /Volumes/enbu-tmp && dir=/Volumes/enbu-tmp || dir=
         fi
         if [ -n "$dir" ]; then
           echo "TMPDIR=$dir" >> "$GITHUB_ENV"
