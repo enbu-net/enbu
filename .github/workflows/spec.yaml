@@ -1,0 +1,72 @@
+name: Protocol model
+
+on:
+  # Only changes to the model or to the code it describes; spec/README.md lists
+  # which files that is.
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths:
+      - spec/**
+      - pkg/wsp/control.go
+      - pkg/wsp/control_merge.go
+      - pkg/wsp/roster.go
+      - pkg/wsp/chain.go
+      - pkg/policy/default.rego
+      - .github/workflows/spec.yaml
+      - Taskfile.yaml
+  schedule:
+    # After the nightly CI (23:07) and before the simulation (00:07 JST).
+    - cron: '37 14 * * *' # 23:37 Asia/Tokyo
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spec-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  QUINT_VERSION: 0.35.0
+  APALACHE_VERSION: 0.63.0
+  APALACHE_SHA256: 0d135c7a5756a0bb47174a6767ca05dbebbc6ad3e2254f0f19fa574ea86d4da8
+
+jobs:
+  model:
+    name: Protocol model (Quint, Apalache)
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-26.04
+    # Bounded checking takes about 4 minutes; the nightly simulation adds up
+    # to an hour.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-tools
+      - name: Install Quint and Apalache
+        run: |
+          # The runner's global npm prefix is not on the PATH Task sees.
+          npm install -g --prefix "$RUNNER_TEMP/quint" "@informalsystems/quint@${QUINT_VERSION}"
+          echo "$RUNNER_TEMP/quint/bin" >> "$GITHUB_PATH"
+          curl -fsSL -o /tmp/apalache.tgz "https://github.com/apalache-mc/apalache/releases/download/v${APALACHE_VERSION}/apalache.tgz"
+          echo "${APALACHE_SHA256}  /tmp/apalache.tgz" | sha256sum -c -
+          tar -xzf /tmp/apalache.tgz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/apalache/bin" >> "$GITHUB_PATH"
+          java -version
+      - name: Typecheck and run the examples
+        run: task spec/test
+      # Every history of three steps. Four do not fit in a runner's memory.
+      - name: Bounded model checking
+        run: task spec/bmc LENGTH=3 INVARIANT=safety
+      # Deeper histories, sampled rather than exhaustive.
+      - name: Random simulation
+        if: github.event_name != 'pull_request'
+        run: task spec/simulate STEPS=12 SAMPLES=20000
+      - name: Upload the counterexample
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: spec-counterexample
+          path: .tmp/spec/**/violation*
+          if-no-files-found: ignore
