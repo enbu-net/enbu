@@ -109,9 +109,10 @@ func (a *App) ResolveSecrets(ctx context.Context, env string, seen []string, cho
 
 // checkFileChoice refuses a value for a file that is not a file as enbu stores
 // it. Every reader decodes every file of an environment, so one undecodable
-// value would leave the environment unreadable for everyone.
+// value would leave the environment unreadable for everyone. A deletion
+// carries no value, which decodes as an empty file.
 func checkFileChoice(c SecretChoice) error {
-	if c.Delete || !isFileKey(c.Key) {
+	if !isFileKey(c.Key) {
 		return nil
 	}
 	path := strings.TrimPrefix(c.Key, filePrefix)
