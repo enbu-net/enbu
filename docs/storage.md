@@ -142,8 +142,10 @@ the other.
 
 A key bundle is signed the same way. Its head names the environment, the bundles it
 follows, the Control its author saw, the devices its key is wrapped for and a
-commitment to the key; its payload holds the key age-encrypted for those devices and
-the key of each bundle it follows, sealed with its own key. Each secret revision
+commitment to the key; its payload holds the key age-encrypted for each of those
+devices on its own, in the order the head lists them, so a device decrypts only its
+own wrap instead of trying one for every reader, and the key of each bundle it
+follows, sealed with its own key. Each secret revision
 names the bundle whose key sealed it. Storage can therefore see which devices may
 read each environment, but not the key, the content or the environment's name.
 

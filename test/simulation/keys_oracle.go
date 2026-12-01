@@ -57,7 +57,7 @@ func reachableKeysIn(ctx context.Context, store storage.Store, bundles map[diges
 			return nil, err
 		}
 		payloads[d] = p
-		if key, err := age.Decrypt(p.Wrapped, id); err == nil && k.Opens(key) {
+		if key, err := age.DecryptAny(p.Wrapped, id); err == nil && k.Opens(key) {
 			keys[d] = key
 		}
 	}
