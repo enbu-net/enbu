@@ -6,6 +6,7 @@ import (
 )
 
 func TestFrontendSetupPreventsParallelViteConfigWrites(t *testing.T) {
+	t.Parallel()
 	setup := readYAML(t, "../../.github/actions/setup-frontend/action.yaml")
 	steps := field(field(setup, "runs"), "steps").Content
 	toolchain := field(steps[0], "with")
@@ -28,6 +29,7 @@ func TestFrontendSetupPreventsParallelViteConfigWrites(t *testing.T) {
 }
 
 func TestCIConfiguresViteBeforeParallelFrontendTests(t *testing.T) {
+	t.Parallel()
 	workflow := readYAML(t, "../../.github/workflows/ci.yaml")
 	job := field(field(workflow, "jobs"), "test")
 	steps := field(job, "steps")

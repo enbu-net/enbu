@@ -181,8 +181,8 @@ Listing the names still grows with the history, and so does verifying every head
 Fetching the heads does not: each device keeps the heads it has fetched or
 published in its data directory (`cache/heads`, one file per digest) and fetches
 only heads it has not seen, several at a time; a running process also keeps them
-in memory, by a generation the directory holds (a removed directory gets a new one) and
-digest, so walking every Control and key bundle does not read a file each time. A head is named by its digest and
+in memory, by directory and digest, answering only while the file is unchanged, so
+walking every Control and key bundle does not read a file each time. A head is named by its digest and
 never changes, so the cache needs no trust or expiry, and every head is verified
 again on each read. It answers only for revisions the latest listing showed, so it
 never brings back a revision that storage deleted.

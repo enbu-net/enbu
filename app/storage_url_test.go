@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseStorageURLOptions(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		raw  string
 		want storageLocation
@@ -31,6 +32,7 @@ func TestParseStorageURLOptions(t *testing.T) {
 // and invite codes, so it holds no credentials, and an option a backend does
 // not read is refused rather than silently ignored.
 func TestParseStorageURLRefusesWhatItDoesNotKnow(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{
 		"s3://key:secret@bucket/team",
 		"s3://bucket/team?access_key=AKIA",
@@ -55,6 +57,7 @@ func TestParseStorageURLRefusesWhatItDoesNotKnow(t *testing.T) {
 
 // Host names are case-insensitive, so GHCR.io must get ghcr.io's handling.
 func TestParseStorageURLLowercasesTheHost(t *testing.T) {
+	t.Parallel()
 	loc, err := parseStorageURL("oci://GHCR.io/Team/App")
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +68,7 @@ func TestParseStorageURLLowercasesTheHost(t *testing.T) {
 }
 
 func TestUsesGitHubLogin(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string]bool{
 		"oci://ghcr.io/team/app-enbu": true,
 		"oci://GHCR.io/team/app-enbu": true,

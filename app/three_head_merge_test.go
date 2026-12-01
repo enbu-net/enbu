@@ -42,6 +42,7 @@ func threeHeads(t *testing.T, a *App, x, left, middle, right map[string]string) 
 // shared parent. Against the common base of all three heads both would look
 // like changes; merged a head at a time, only the change counts.
 func TestThreeHeadsTakeAChangeOverAValueCarriedForward(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	threeHeads(t, alice,
 		map[string]string{"KEY": "a"},
@@ -58,6 +59,7 @@ func TestThreeHeadsTakeAChangeOverAValueCarriedForward(t *testing.T) {
 // Two heads that changed a key differently still conflict, and the conflict
 // lists every head's value.
 func TestThreeHeadsKeepARealConflict(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	threeHeads(t, alice,
 		map[string]string{"KEY": "a"},
@@ -78,6 +80,7 @@ func TestThreeHeadsKeepARealConflict(t *testing.T) {
 // changed KEY again after a sibling base only kept the earlier change, so the
 // heads' bases agree on that later value and one head's deletion is clean.
 func TestThreeMergeBasesMergeOneAtATime(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 )
 
 func TestExportedOperationNormalizesUnknownError(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("backend failed")
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
 	if err := os.RemoveAll(a.CacheDir()); err != nil { // nothing cached: every head comes from storage

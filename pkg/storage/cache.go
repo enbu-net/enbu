@@ -2,15 +2,14 @@ package storage
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/opencontainers/go-digest"
@@ -42,16 +41,7 @@ type headCache struct {
 	misses map[string]int
 	// packMu lets one fetch at a time look for a pack.
 	packMu sync.Mutex
-	// generation names what the directory holds for memoryHeads; empty until
-	// read from, or written to, the directory's generationFile.
-	generation string
 }
-
-// generationFile holds a random name the directory is given when it is made,
-// so a directory removed and made again starts with an empty memory mirror,
-// as it starts with no files. It is not a digest's hex form, so no head
-// overwrites it.
-const generationFile = ".generation"
 
 type listing struct {
 	kind  Kind
@@ -124,102 +114,73 @@ func (c *headCache) FetchHead(ctx context.Context, kind Kind, scope string, rev 
 
 // memoryHeads mirrors in memory the heads this process read from or wrote to
 // each cache directory, so an operation that walks every Control and key
-// bundle does not read a file for each one again. It is keyed by the
-// directory's generation, so it answers what that directory would: never a
-// head of a directory that was removed since.
+// bundle does not read a file for each one again. It is keyed by directory
+// and answers only while the file it mirrors is still there unchanged (same
+// size and modification time), so it answers exactly what that directory
+// would: a removed or damaged file is never answered from memory, and whether
+// an entry was evicted never changes what a read returns or fetches.
 var memoryHeads = struct {
 	sync.Mutex
-	heads map[memoryKey][]byte
+	heads map[memoryKey]memoryHead
 	bytes int
-}{heads: map[memoryKey][]byte{}}
+}{heads: map[memoryKey]memoryHead{}}
 
 type memoryKey struct {
-	generation string
-	rev        digest.Digest
+	dir string
+	rev digest.Digest
 }
 
-// memoryGeneration returns the directory's generation, reading it once; empty
-// means the directory has none yet, and memory is not used.
-func (c *headCache) memoryGeneration() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.generation == "" {
-		if b, err := os.ReadFile(filepath.Join(c.dir, generationFile)); err == nil && len(b) == 2*generationBytes {
-			c.generation = string(b)
-		}
-	}
-	return c.generation
-}
-
-const generationBytes = 16
-
-// ensureGeneration gives the existing directory a generation if it has none.
-// It is best effort, like every write of the cache.
-func (c *headCache) ensureGeneration() {
-	if c.memoryGeneration() != "" {
-		return
-	}
-	var b [generationBytes]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return
-	}
-	generation := hex.EncodeToString(b[:])
-	if fsutil.WriteFileAtomicWith(filepath.Join(c.dir, generationFile), []byte(generation), 0o600, fsutil.AtomicOptions{NoSync: true}) != nil {
-		return
-	}
-	c.mu.Lock()
-	c.generation = generation
-	c.mu.Unlock()
+type memoryHead struct {
+	head []byte
+	size int64
+	mod  time.Time
 }
 
 // maxMemoryHeadBytes bounds memoryHeads; when full it starts over, for every
-// directory at once. The mirror outlives the files: a long-lived process (the
-// desktop app, enbu rpc) keeps answering from memory after its cache
-// directory loses a file. That is harmless, since heads are named by their
-// digest and verified by their readers, and the listing still decides what
-// may be answered. A removed directory takes its generation with it.
+// directory at once.
 const maxMemoryHeadBytes = 64 << 20
 
+// remember mirrors head, which the file at its path holds now.
 func (c *headCache) remember(rev digest.Digest, head []byte) {
-	generation := c.memoryGeneration()
-	if generation == "" {
+	info, err := os.Stat(c.path(rev))
+	if err != nil || info.Size() != int64(len(head)) {
 		return
 	}
 	memoryHeads.Lock()
 	defer memoryHeads.Unlock()
-	key := memoryKey{generation, rev}
-	if _, ok := memoryHeads.heads[key]; ok {
-		return
+	key := memoryKey{c.dir, rev}
+	if old, ok := memoryHeads.heads[key]; ok {
+		memoryHeads.bytes -= len(old.head)
 	}
 	if memoryHeads.bytes+len(head) > maxMemoryHeadBytes {
 		clear(memoryHeads.heads)
 		memoryHeads.bytes = 0
 	}
-	memoryHeads.heads[key] = slices.Clone(head)
+	memoryHeads.heads[key] = memoryHead{head: slices.Clone(head), size: info.Size(), mod: info.ModTime()}
 	memoryHeads.bytes += len(head)
 }
 
 func (c *headCache) recall(rev digest.Digest) ([]byte, bool) {
-	generation := c.memoryGeneration()
-	if generation == "" {
+	memoryHeads.Lock()
+	m, ok := memoryHeads.heads[memoryKey{c.dir, rev}]
+	memoryHeads.Unlock()
+	if !ok {
 		return nil, false
 	}
-	memoryHeads.Lock()
-	defer memoryHeads.Unlock()
-	head, ok := memoryHeads.heads[memoryKey{generation, rev}]
-	return slices.Clone(head), ok
+	info, err := os.Stat(c.path(rev))
+	if err != nil || info.Size() != m.size || !info.ModTime().Equal(m.mod) {
+		c.forget(rev)
+		return nil, false
+	}
+	return slices.Clone(m.head), true
 }
 
 func (c *headCache) forget(rev digest.Digest) {
-	generation := c.memoryGeneration()
-	if generation == "" {
-		return
-	}
 	memoryHeads.Lock()
 	defer memoryHeads.Unlock()
-	key := memoryKey{generation, rev}
-	if head, ok := memoryHeads.heads[key]; ok {
-		memoryHeads.bytes -= len(head)
+	key := memoryKey{c.dir, rev}
+	if m, ok := memoryHeads.heads[key]; ok {
+		memoryHeads.bytes -= len(m.head)
 		delete(memoryHeads.heads, key)
 	}
 }
@@ -255,30 +216,22 @@ func (c *headCache) readFile(rev digest.Digest) ([]byte, bool) {
 }
 
 // write stores a head. It is best effort: a cache that cannot be written only
-// means the next run fetches the head again.
+// means the next run fetches the head again. A file already there is left to
+// read, which checks it.
 func (c *headCache) write(rev digest.Digest, head []byte) {
 	if digest.FromBytes(head) != rev {
 		return
 	}
-	if c.memoryGeneration() == "" {
-		if err := os.MkdirAll(c.dir, 0o700); err != nil {
-			return
-		}
-		c.ensureGeneration()
-	}
-	c.remember(rev, head)
-	c.writeFile(rev, head)
-}
-
-// writeFile stores a head the caller verified on disk only.
-func (c *headCache) writeFile(rev digest.Digest, head []byte) {
 	if _, err := os.Stat(c.path(rev)); err == nil {
 		return
 	}
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return
 	}
-	_ = fsutil.WriteFileAtomicWith(c.path(rev), head, 0o600, fsutil.AtomicOptions{NoSync: true})
+	if err := fsutil.WriteFileAtomicWith(c.path(rev), head, 0o600, fsutil.AtomicOptions{NoSync: true}); err != nil {
+		return
+	}
+	c.remember(rev, head)
 }
 
 // Publish keeps the head of what this device published, which it reads next.
@@ -402,7 +355,7 @@ func (c *headCache) loadPacks(ctx context.Context, ps string) (*loadedPack, erro
 	}
 	for rev, e := range p.heads {
 		if digest.FromBytes(e.head) == rev {
-			c.writeFile(rev, e.head)
+			c.write(rev, e.head)
 		}
 	}
 	return p, nil

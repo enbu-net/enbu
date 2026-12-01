@@ -33,6 +33,7 @@ func statusJob(t *testing.T, file, name string) *yaml.Node {
 // !cancelled() would let a cancelled run merge. always() makes it fail instead;
 // it skips only in the run a closed pull request starts to cancel the others.
 func TestStatusJobsFailCancelledWorkflows(t *testing.T) {
+	t.Parallel()
 	for file, name := range map[string]string{"ci.yaml": "status-check", "simulation.yaml": "simulation-status"} {
 		t.Run(file, func(t *testing.T) {
 			condition := field(statusJob(t, file, name), "if")
@@ -44,6 +45,7 @@ func TestStatusJobsFailCancelledWorkflows(t *testing.T) {
 }
 
 func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("the workflow shell is unavailable")
@@ -75,6 +77,7 @@ func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
 }
 
 func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("the workflow shell is unavailable")
@@ -146,6 +149,7 @@ func TestCIStatusFailsStackedPullRequests(t *testing.T) {
 }
 
 func TestSimulationTimeoutLeavesRoomForMutationAndArtifacts(t *testing.T) {
+	t.Parallel()
 	job := statusJob(t, "simulation.yaml", "simulation")
 	// Read both full/incremental values from the workflow so a timeout change
 	// cannot leave Go running until Actions kills the job before artifact upload.

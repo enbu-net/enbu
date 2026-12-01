@@ -283,6 +283,9 @@ func sortedScopes(names []string) []string {
 }
 
 func ValidateDigest(d digest.Digest) error {
+	if IsSHA256(d) {
+		return nil
+	}
 	// Validate first: Algorithm panics on a digest without a separator.
 	if err := d.Validate(); err != nil {
 		return err
@@ -291,6 +294,23 @@ func ValidateDigest(d digest.Digest) error {
 		return fmt.Errorf("unsupported digest %q", d)
 	}
 	return nil
+}
+
+// IsSHA256 reports whether d is a well-formed SHA-256 digest: "sha256:" and 64
+// lowercase hex digits, exactly what digest.Validate accepts for it. Every
+// reference is checked on every read, and Validate runs a regexp.
+func IsSHA256(d digest.Digest) bool {
+	const prefix = "sha256:"
+	s := string(d)
+	if len(s) != len(prefix)+64 || s[:len(prefix)] != prefix {
+		return false
+	}
+	for i := len(prefix); i < len(s); i++ {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // A single-file backend (S3, local) stores an object as

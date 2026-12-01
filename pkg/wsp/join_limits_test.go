@@ -16,6 +16,7 @@ import (
 // The work budget counts every listed/fetched object, not just requests whose
 // signatures and workspace happen to verify. Otherwise junk bypasses the cap.
 func TestJoinRequestFloodStopsBeforeFetching(t *testing.T) {
+	t.Parallel()
 	refs := make([]digest.Digest, 10001)
 	for i := range refs {
 		refs[i] = digest.FromString(fmt.Sprintf("junk-%d", i))
@@ -37,6 +38,7 @@ func TestJoinRequestFloodStopsBeforeFetching(t *testing.T) {
 }
 
 func TestJoinRequestDiscoveryBudgetIsUntrusted(t *testing.T) {
+	t.Parallel()
 	store := storagetest.Wrap(storagetest.NewMemory(), storagetest.Hooks{
 		Discover: func(context.Context, storage.Store, storage.Kind, string) ([]digest.Digest, error) {
 			return nil, storage.ErrDiscoveryLimit
@@ -49,6 +51,7 @@ func TestJoinRequestDiscoveryBudgetIsUntrusted(t *testing.T) {
 }
 
 func TestInvalidRequestBytesStillConsumeTheReadBudget(t *testing.T) {
+	t.Parallel()
 	refs := make([]digest.Digest, 40)
 	for i := range refs {
 		refs[i] = digest.FromString(fmt.Sprintf("large-junk-%d", i))
@@ -73,6 +76,7 @@ func TestInvalidRequestBytesStillConsumeTheReadBudget(t *testing.T) {
 }
 
 func TestJoinRequestBudgetsPermitTheirExactBoundaries(t *testing.T) {
+	t.Parallel()
 	actor := newActor(t, false)
 	valid, err := NewJoinRequest(testWorkspace, "", actor.p.Recipient, time.Unix(1700000000, 0), actor.signer)
 	if err != nil {

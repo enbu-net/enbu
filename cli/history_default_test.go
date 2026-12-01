@@ -9,6 +9,7 @@ import (
 )
 
 func TestHistoryWithoutASubcommandLists(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, nil)
 	if err := a.AddSecret(context.Background(), app.Env("default"), "A", "1"); err != nil {
 		t.Fatal(err)

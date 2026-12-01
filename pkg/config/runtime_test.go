@@ -3,6 +3,7 @@ package config
 import "testing"
 
 func TestExplicitDeviceStateDirectoriesAreIndependent(t *testing.T) {
+	t.Parallel()
 	a, b := t.TempDir(), t.TempDir()
 	const ws = "00000000-0000-4000-8000-000000000001"
 	if err := SaveLocalStateTo(a, ws, &LocalConfig{Current: "production", Previous: "staging"}); err != nil {
@@ -24,6 +25,7 @@ func TestExplicitDeviceStateDirectoriesAreIndependent(t *testing.T) {
 	}
 }
 func TestProjectUsesSuppliedIdentifiers(t *testing.T) {
+	t.Parallel()
 	cfg := NewProjectWithIDs(func() string { return "workspace" })
 	if cfg.WorkspaceID != "workspace" {
 		t.Fatalf("unexpected identifiers: %+v", cfg)

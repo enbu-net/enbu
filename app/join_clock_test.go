@@ -10,6 +10,7 @@ import (
 )
 
 func TestJoinRequestHelperUsesInjectedClock(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	c := clockwork.NewFakeClockAt(time.Unix(1234567890, 0))

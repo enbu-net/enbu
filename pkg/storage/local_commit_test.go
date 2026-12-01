@@ -9,6 +9,7 @@ import (
 )
 
 func TestCommitLocalFile(t *testing.T) {
+	t.Parallel()
 	syncFailure := errors.New("directory sync failed")
 	for _, tc := range []struct {
 		name        string

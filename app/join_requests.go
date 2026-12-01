@@ -10,10 +10,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
-// maxJoinRequests caps the number of distinct pending requests displayed.
-// The protocol loader separately bounds listed refs and fetched bytes.
-var maxJoinRequests = 256
-
 type JoinRequestInfo struct {
 	DeviceID    string `json:"device_id"`
 	Fingerprint string `json:"fingerprint"`
@@ -41,7 +37,7 @@ func (a *App) ListJoinRequests(ctx context.Context) (requests []JoinRequestInfo,
 		return nil, err
 	}
 	for _, p := range pending {
-		if len(requests) >= maxJoinRequests {
+		if len(requests) >= a.Limits.joinRequests() {
 			break
 		}
 		requests = append(requests, JoinRequestInfo{DeviceID: string(p.DeviceID()), Fingerprint: p.DeviceID().Fingerprint(), Name: p.Name, Recipient: p.Recipient,
