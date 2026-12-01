@@ -1,6 +1,7 @@
 // archlint enforces the architecture rules golangci-lint cannot express: the
 // pinned package graph and its layers, packages that stay free of side
-// effects, the files that may start a process or use unsafe, and file length.
+// effects, the files that may start a process, use unsafe or read the
+// environment, and file length.
 // The rules live in rules.go.
 //
 // It reads every .go file whatever its build constraints, so one run covers
@@ -9,6 +10,7 @@ package main
 
 import (
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/scanner"
 	"go/token"
@@ -49,6 +51,7 @@ type file struct {
 	pkg       string // its directory, "." for the root
 	test      bool   // a _test.go file
 	imports   []importAt
+	envReads  []int // lines that read the process environment
 	codeLines int
 }
 
@@ -103,17 +106,34 @@ func load(root string) ([]file, error) {
 
 func parseFile(rel string, src []byte) (file, error) {
 	fset := token.NewFileSet()
-	parsed, err := parser.ParseFile(fset, rel, src, parser.ImportsOnly)
+	parsed, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
 	if err != nil {
 		return file{}, err
 	}
 	f := file{path: rel, pkg: path.Dir(rel), test: strings.HasSuffix(rel, "_test.go"), codeLines: codeLines(src)}
+	osName := ""
 	for _, spec := range parsed.Imports {
 		p, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
 			return file{}, err
 		}
 		f.imports = append(f.imports, importAt{path: p, line: fset.Position(spec.Pos()).Line})
+		if p == osPackage {
+			osName = osPackage
+			if spec.Name != nil {
+				osName = spec.Name.Name
+			}
+		}
+	}
+	if osName != "" {
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && envReaders[sel.Sel.Name] {
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == osName {
+					f.envReads = append(f.envReads, fset.Position(sel.Pos()).Line)
+				}
+			}
+			return true
+		})
 	}
 	return f, nil
 }
@@ -146,9 +166,15 @@ func check(files []file) []string {
 	emit := func(f file, line int, format string, args ...any) {
 		violations = append(violations, fmt.Sprintf("%s:%d: %s", f.path, line, fmt.Sprintf(format, args...)))
 	}
-	seenLong := map[string]bool{}
+	seenLong, seenEnv := map[string]bool{}, map[string]bool{}
 	for _, f := range files {
 		checkImports(f, emit)
+		if len(f.envReads) > 0 && !f.test && rank(f.pkg) < rank(testDir) {
+			seenEnv[f.path] = true
+			if envFiles[f.path] == "" {
+				emit(f, f.envReads[0], "reads the environment: only the files in envFiles (tools/archlint/rules.go) may; take the value as a parameter")
+			}
+		}
 		if held, ok := longFiles[f.path]; ok {
 			seenLong[f.path] = true
 			if f.codeLines > held {
@@ -165,8 +191,19 @@ func check(files []file) []string {
 			violations = append(violations, fmt.Sprintf("tools/archlint/rules.go: longFiles lists %s, which does not exist", p))
 		}
 	}
+	for _, p := range sortedKeys(envFiles) {
+		if !seenEnv[p] {
+			violations = append(violations, fmt.Sprintf("tools/archlint/rules.go: envFiles lists %s, which reads no environment variable", p))
+		}
+	}
 	return append(violations, checkGraph()...)
 }
+
+// osPackage is the import path, and default name, of package os.
+const osPackage = "os"
+
+// envReaders are the functions of os that read the process environment.
+var envReaders = map[string]bool{"Getenv": true, "LookupEnv": true, "Environ": true}
 
 func limit(f file) int {
 	if f.test || hasPathPrefix(f.pkg, testDir) {

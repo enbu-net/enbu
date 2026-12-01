@@ -48,7 +48,7 @@ const (
 
 var protocolKinds = []string{"set", "set", "delete", "file", "file", "unfile", "read", "read"}
 
-// GenerateProtocol draws a case of rounds for devices devices.
+// GenerateProtocol draws a case of `rounds` rounds for `devices` devices.
 func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 	r := rand.New(rand.NewPCG(seed, 0x50524f54))
 	c := ProtocolCase{Admins: 1}

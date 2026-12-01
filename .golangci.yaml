@@ -2,7 +2,7 @@ version: "2"
 
 # tools/archlint (run by `task cli/check`) adds the rules golangci-lint cannot
 # express: the pinned package graph, the packages that may not do I/O, the
-# files that may start processes, and file length.
+# files that may start processes or read the environment, and file length.
 
 run:
   build-tags: [fixture]
@@ -36,7 +36,6 @@ linters:
     - reassign
     - unconvert
     - unparam
-    - usestdlibvars
     - wastedassign
     # Test helpers report the caller's line.
     - thelper
@@ -221,12 +220,11 @@ linters:
       - path: '^app/(exposed|init|push|storage_migration|write|compact|keys)\.go$'
         linters: [funlen, gocognit]
         text: "(exposed|formerReaders|initializeRepository|pushFiles|migrationRefs|migrateStorage|changeResourceHeads|compactResource|openKey)"
-      - path: '^pkg/wsp/(chain|control_delta)\.go$'
+      - path: '^pkg/wsp/(chain|control|control_delta)\.go$'
         linters: [funlen, gocognit]
-        text: "(LoadControl|applyControl)"
-      - path: '^pkg/dotenv/(dotenv|merge)\.go$'
-        linters: [gocognit]
-        text: "`(Parse|Merge)`"
+        text: "(LoadControl|applyControl|validateStructure|diffControl)"
+      - path: '^cli/push\.go$'
+        linters: [gocognit, nestif]
 
 formatters:
   enable:

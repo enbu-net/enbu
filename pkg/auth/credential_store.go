@@ -212,32 +212,8 @@ func (s credentialStores) migrate(store credentialStore) error {
 	sum := sha256.Sum256(legacy)
 	digest := hex.EncodeToString(sum[:])
 	if current.Migration != migrationPending {
-		accounts, err := parseAccounts(legacy)
-		if err != nil {
+		if current, err = importLegacy(store, current, legacy, digest); err != nil {
 			return err
-		}
-		seen := make(map[int64]bool, len(current.Accounts))
-		for _, token := range current.Accounts {
-			seen[token.UserID] = true
-		}
-		merged := accounts[:0]
-		for _, token := range accounts {
-			if !seen[token.UserID] {
-				merged = append(merged, token)
-			}
-		}
-		current.Accounts = append(merged, current.Accounts...)
-		current.Migration, current.LegacyDigest = migrationPending, digest
-		if err := store.save(current); err != nil {
-			return err
-		}
-		verified, err := store.load()
-		if err != nil {
-			return err
-		}
-		if verified.Migration != current.Migration || verified.LegacyDigest != current.LegacyDigest ||
-			!slices.Equal(verified.Accounts, current.Accounts) {
-			return errors.New("verifying GitHub credential migration failed")
 		}
 	} else if digest != current.LegacyDigest {
 		return errors.New("the legacy GitHub entry changed after migration; its credentials were kept")
@@ -247,6 +223,41 @@ func (s credentialStores) migrate(store credentialStore) error {
 	}
 	current.Migration, current.LegacyDigest = migrationComplete, ""
 	return store.save(current)
+}
+
+// importLegacy adds the legacy entry's accounts the store lacks, marks the
+// migration pending under the entry's digest, and reads the store back to
+// check it kept them, before the legacy entry may be deleted. It returns
+// what it saved.
+func importLegacy(store credentialStore, current storedAccounts, legacy []byte, digest string) (storedAccounts, error) {
+	accounts, err := parseAccounts(legacy)
+	if err != nil {
+		return storedAccounts{}, err
+	}
+	seen := make(map[int64]bool, len(current.Accounts))
+	for _, token := range current.Accounts {
+		seen[token.UserID] = true
+	}
+	merged := accounts[:0]
+	for _, token := range accounts {
+		if !seen[token.UserID] {
+			merged = append(merged, token)
+		}
+	}
+	current.Accounts = append(merged, current.Accounts...)
+	current.Migration, current.LegacyDigest = migrationPending, digest
+	if err := store.save(current); err != nil {
+		return storedAccounts{}, err
+	}
+	verified, err := store.load()
+	if err != nil {
+		return storedAccounts{}, err
+	}
+	if verified.Migration != current.Migration || verified.LegacyDigest != current.LegacyDigest ||
+		!slices.Equal(verified.Accounts, current.Accounts) {
+		return storedAccounts{}, errors.New("verifying GitHub credential migration failed")
+	}
+	return current, nil
 }
 
 func (s storedAccounts) validMigration() bool {

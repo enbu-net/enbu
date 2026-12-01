@@ -54,49 +54,9 @@ func newDoctorCommand(a *app.App) *cobra.Command {
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, d)
 			}
-			if d.WSL != nil {
-				exe := d.WSL.Exe
-				if exe == "" {
-					exe = "(not found)"
-				}
-				cmd.Printf("WSL: keys are kept in Windows\nenbu: %s", exe)
-				if d.WSL.Version != "" {
-					cmd.Printf(" (%s)", d.WSL.Version)
-				}
-				cmd.Println()
-				if d.WSL.Error != "" {
-					cmd.Printf("Windows enbu error: %s\n", d.WSL.Error)
-				}
-			}
-			cmd.Printf("Hardware: %s\nDevice: %s\nAvailable: %t\n", d.Backend, d.Device, d.Available)
-			if d.Reason != "" {
-				cmd.Printf("Reason: %s\n", d.Reason)
-			}
-			cmd.Printf("OS keyring available: %t\n", d.KeyringAvailable)
-			if d.KeyringReason != "" {
-				cmd.Printf("OS keyring reason: %s\n", d.KeyringReason)
-			}
-			if d.KeyringLocked {
-				cmd.Printf("OS keyring locked: true\n")
-			}
-			if d.Denied {
-				cmd.Printf("Hardware access denied: true\n")
-			}
-			cmd.Printf("Software fallback available: %t\n", d.FallbackAvailable)
-			if d.FallbackReason != "" {
-				cmd.Printf("Fallback: %s\n", d.FallbackReason)
-			}
-			auth := d.GitHubCredentials
-			cmd.Printf("GitHub credentials: %s (%s)\n", auth.Backend, auth.State)
-			if auth.TPM != "" {
-				cmd.Printf("GitHub credential TPM: %s\n", auth.TPM)
-			}
-			if auth.Environment {
-				cmd.Println("GitHub authentication: using GITHUB_TOKEN")
-			}
-			if auth.Migration != "" {
-				cmd.Printf("GitHub credential migration: %s\n", auth.Migration)
-			}
+			printWSL(cmd, &d)
+			printBackends(cmd, &d)
+			printCredentials(cmd, &d)
 			for _, check := range d.Checks {
 				name := check.Name
 				if check.Environment != "" {
@@ -111,4 +71,61 @@ func newDoctorCommand(a *app.App) *cobra.Command {
 			cmd.Printf("Healthy: %t\n", d.Healthy)
 			return nil
 		}}
+}
+
+// printWSL says, inside WSL, which Windows enbu.exe keeps the keys.
+func printWSL(cmd *cobra.Command, d *app.DoctorReport) {
+	if d.WSL == nil {
+		return
+	}
+	exe := d.WSL.Exe
+	if exe == "" {
+		exe = "(not found)"
+	}
+	cmd.Println("WSL: keys are kept in Windows")
+	cmd.Printf("Windows enbu: %s", exe)
+	if d.WSL.Version != "" {
+		cmd.Printf(" (%s)", d.WSL.Version)
+	}
+	cmd.Println()
+	if d.WSL.Error != "" {
+		cmd.Printf("Windows enbu error: %s\n", d.WSL.Error)
+	}
+}
+
+// printBackends describes the hardware, the OS keyring and the fallback.
+func printBackends(cmd *cobra.Command, d *app.DoctorReport) {
+	cmd.Printf("Hardware: %s\nDevice: %s\nAvailable: %t\n", d.Backend, d.Device, d.Available)
+	if d.Reason != "" {
+		cmd.Printf("Reason: %s\n", d.Reason)
+	}
+	cmd.Printf("OS keyring available: %t\n", d.KeyringAvailable)
+	if d.KeyringReason != "" {
+		cmd.Printf("OS keyring reason: %s\n", d.KeyringReason)
+	}
+	if d.KeyringLocked {
+		cmd.Printf("OS keyring locked: true\n")
+	}
+	if d.Denied {
+		cmd.Printf("Hardware access denied: true\n")
+	}
+	cmd.Printf("Software fallback available: %t\n", d.FallbackAvailable)
+	if d.FallbackReason != "" {
+		cmd.Printf("Fallback: %s\n", d.FallbackReason)
+	}
+}
+
+// printCredentials describes where the GitHub credentials are kept.
+func printCredentials(cmd *cobra.Command, d *app.DoctorReport) {
+	auth := d.GitHubCredentials
+	cmd.Printf("GitHub credentials: %s (%s)\n", auth.Backend, auth.State)
+	if auth.TPM != "" {
+		cmd.Printf("GitHub credential TPM: %s\n", auth.TPM)
+	}
+	if auth.Environment {
+		cmd.Println("GitHub authentication: using GITHUB_TOKEN")
+	}
+	if auth.Migration != "" {
+		cmd.Printf("GitHub credential migration: %s\n", auth.Migration)
+	}
 }

@@ -66,58 +66,99 @@ func Merge(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (Contro
 
 // union merges the standing branches: removals win, additions count.
 func union(base Control, heads []Control) Control {
-	var out Control
+	all := append([]Control{base}, heads...)
+	out := Control{
+		Principals:  unionPrincipals(all, base, heads),
+		Envs:        unionEnvs(all, base, heads),
+		Bindings:    unionBindings(all, heads),
+		Policy:      unionPolicy(base, heads),
+		Compactions: mergeCompactions(base, heads, true),
+	}
+	return tidy(out)
+}
+
+func unionPrincipals(all []Control, base Control, heads []Control) []Principal {
 	ids := map[signing.DeviceID]bool{}
-	for _, c := range append([]Control{base}, heads...) {
-		for _, p := range c.Principals {
+	for i := range all {
+		for _, p := range all[i].Principals {
 			ids[p.ID] = true
 		}
 	}
+	var out []Principal
 	for id := range ids {
 		if p, ok := mergePrincipal(id, base, heads); ok {
-			out.Principals = append(out.Principals, p)
+			out = append(out, p)
 		}
 	}
+	return out
+}
+
+func unionEnvs(all []Control, base Control, heads []Control) []Env {
 	resources := map[string]bool{}
-	for _, c := range append([]Control{base}, heads...) {
-		for _, e := range c.Envs {
+	for i := range all {
+		for _, e := range all[i].Envs {
 			resources[e.Resource] = true
 		}
 	}
+	var out []Env
 	for r := range resources {
 		if e, ok := mergeEnv(r, base, heads); ok {
-			out.Envs = append(out.Envs, e)
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// unionBindings keeps a binding the base held only while every head still
+// holds it (a removal wins), and a new one some head added.
+func unionBindings(all []Control, heads []Control) []Binding {
+	held := make([]map[Binding]bool, len(all)) // all[0] is the base
+	for i := range all {
+		held[i] = make(map[Binding]bool, len(all[i].Bindings))
+		for _, b := range all[i].Bindings {
+			held[i][b] = true
 		}
 	}
 	seen := map[Binding]bool{}
-	for _, c := range append([]Control{base}, heads...) {
-		for _, b := range c.Bindings {
+	var out []Binding
+	for i := range all {
+		for _, b := range all[i].Bindings {
 			if seen[b] {
 				continue
 			}
 			seen[b] = true
-			has := func(h Control) bool { return slices.Contains(h.Bindings, b) }
-			kept := slices.ContainsFunc(heads, has) // an addition counts
-			if slices.Contains(base.Bindings, b) {
-				kept = !slices.ContainsFunc(heads, func(h Control) bool { return !has(h) }) // a removal wins
+			inHeads := 0
+			for h := 1; h < len(held); h++ {
+				if held[h][b] {
+					inHeads++
+				}
+			}
+			kept := inHeads > 0
+			if held[0][b] {
+				kept = inHeads == len(heads)
 			}
 			if kept {
-				out.Bindings = append(out.Bindings, b)
+				out = append(out, b)
 			}
 		}
 	}
-	out.Policy = base.Policy
+	return out
+}
+
+// unionPolicy is the one policy the heads changed the base's to, or the
+// base's when none or several.
+func unionPolicy(base Control, heads []Control) []byte {
 	var changed [][]byte
-	for _, h := range heads {
-		if !bytes.Equal(h.Policy, base.Policy) && !slices.ContainsFunc(changed, func(p []byte) bool { return bytes.Equal(p, h.Policy) }) {
-			changed = append(changed, h.Policy)
+	for i := range heads {
+		p := heads[i].Policy
+		if !bytes.Equal(p, base.Policy) && !slices.ContainsFunc(changed, func(c []byte) bool { return bytes.Equal(c, p) }) {
+			changed = append(changed, p)
 		}
 	}
 	if len(changed) == 1 {
-		out.Policy = changed[0]
+		return changed[0]
 	}
-	out.Compactions = mergeCompactions(base, heads, true)
-	return tidy(out)
+	return base.Policy
 }
 
 // intersection keeps what every head keeps: principals with the same

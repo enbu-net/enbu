@@ -130,67 +130,68 @@ func (c *deviceFlowClient) login(
 	expiresAt := c.clock.Now().Add(time.Duration(device.ExpiresIn) * time.Second)
 	ctx, cancel := clock.WithDeadline(parent, c.clock, expiresAt)
 	defer cancel()
+	accessToken, err := c.poll(ctx, parent, clientID, device.DeviceCode, time.Duration(device.Interval)*time.Second, expiresAt)
+	if err != nil {
+		return nil, err
+	}
+	return storeDeviceToken(ctx, accessToken)
+}
 
-	interval := time.Duration(device.Interval) * time.Second
+// poll asks for the token every interval, as long as GitHub says to, until
+// the person approves the code, refuses it, or it expires at expiresAt.
+func (c *deviceFlowClient) poll(ctx, parent context.Context, clientID, deviceCode string, interval time.Duration, expiresAt time.Time) (string, error) {
 	for {
 		if err := c.wait(ctx, interval); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) && parent.Err() == nil {
-				return nil, apperr.New(
-					apperr.CodeAuthExpired,
-					msgDeviceCodeExpired,
-					nil,
-				)
+				return "", apperr.New(apperr.CodeAuthExpired, msgDeviceCodeExpired, nil)
 			}
-			return nil, fmt.Errorf("waiting for device authorization: %w", err)
+			return "", fmt.Errorf("waiting for device authorization: %w", err)
 		}
-
 		if !c.clock.Now().Before(expiresAt) && parent.Err() == nil {
-			return nil, apperr.New(apperr.CodeAuthExpired, msgDeviceCodeExpired, nil)
+			return "", apperr.New(apperr.CodeAuthExpired, msgDeviceCodeExpired, nil)
 		}
-
-		response, err := c.requestToken(ctx, clientID, device.DeviceCode)
+		response, err := c.requestToken(ctx, clientID, deviceCode)
 		if err != nil {
-			return nil, err
+			return "", err
 		}
-		switch response.Error {
-		case "":
+		if response.Error == "" {
 			if err := validateToken(*response); err != nil {
-				return nil, fmt.Errorf("validating device token: %w", err)
+				return "", fmt.Errorf("validating device token: %w", err)
 			}
-			return storeDeviceToken(ctx, response.AccessToken)
-		case "authorization_pending":
-			continue
-		case "slow_down":
-			interval += 5 * time.Second
-			if response.Interval > 0 {
-				serverInterval := time.Duration(response.Interval) * time.Second
-				if serverInterval > interval && serverInterval <= 5*time.Minute {
-					interval = serverInterval
-				}
-			}
-		case "expired_token", "token_expired":
-			return nil, apperr.New(
-				apperr.CodeAuthExpired,
-				msgDeviceCodeExpired,
-				nil,
-			)
-		case "access_denied":
-			return nil, apperr.New(apperr.CodeAccessDenied, "access denied by user", nil)
-		case "device_flow_disabled":
-			return nil, errors.New("GitHub Device Flow is not enabled for this OAuth app")
-		case "incorrect_client_credentials":
-			return nil, errors.New("invalid GitHub OAuth client ID")
-		case "incorrect_device_code":
-			return nil, errors.New("invalid GitHub device code")
-		case "unsupported_grant_type":
-			return nil, errors.New("GitHub rejected the Device Flow grant type")
-		default:
-			return nil, fmt.Errorf(
-				"device authorization failed: %q (%q)",
-				response.Error,
-				response.ErrorDescription,
-			)
+			return response.AccessToken, nil
 		}
+		if interval, err = nextPoll(response, interval); err != nil {
+			return "", err
+		}
+	}
+}
+
+// nextPoll reads a refusal of the token request: the interval to ask again
+// after, or the error that ends the login.
+func nextPoll(response *deviceTokenResponse, interval time.Duration) (time.Duration, error) {
+	switch response.Error {
+	case "authorization_pending":
+		return interval, nil
+	case "slow_down":
+		interval += 5 * time.Second
+		if server := time.Duration(response.Interval) * time.Second; server > interval && server <= 5*time.Minute {
+			interval = server
+		}
+		return interval, nil
+	case "expired_token", "token_expired":
+		return 0, apperr.New(apperr.CodeAuthExpired, msgDeviceCodeExpired, nil)
+	case "access_denied":
+		return 0, apperr.New(apperr.CodeAccessDenied, "access denied by user", nil)
+	case "device_flow_disabled":
+		return 0, errors.New("GitHub Device Flow is not enabled for this OAuth app")
+	case "incorrect_client_credentials":
+		return 0, errors.New("invalid GitHub OAuth client ID")
+	case "incorrect_device_code":
+		return 0, errors.New("invalid GitHub device code")
+	case "unsupported_grant_type":
+		return 0, errors.New("GitHub rejected the Device Flow grant type")
+	default:
+		return 0, fmt.Errorf("device authorization failed: %q (%q)", response.Error, response.ErrorDescription)
 	}
 }
 

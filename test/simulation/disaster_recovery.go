@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -38,8 +37,8 @@ func requireReadOnlyStorage(entries []Entry) error {
 			return err
 		}
 		switch request.Method {
-		case "discover", "scopes", http.MethodHead, "blob":
-		case "publish", http.MethodDelete:
+		case "discover", "scopes", "head", "blob":
+		case "publish", "delete":
 			return fmt.Errorf("recovery probe changed remote storage")
 		default:
 			return fmt.Errorf("unknown recorded storage request %q", request.Method)

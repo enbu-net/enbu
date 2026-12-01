@@ -34,46 +34,14 @@ func (m *Manager) Create(workspaceID string) (d *Device, info PublicInfo, warnin
 	}
 	defer func() { _ = lock.Close() }()
 	if _, err := os.Stat(path); err == nil {
-		d, err := m.Load(workspaceID)
-		if err != nil {
-			return nil, info, "", err
-		}
-		md, err := m.read(workspaceID)
-		if err != nil {
-			_ = d.Close()
-			return nil, info, "", err
-		}
-		return d, md.info(), "", nil
+		d, info, err := m.loadSaved(workspaceID)
+		return d, info, "", err
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, info, "", err
 	}
-	var md *Metadata
-	if mode != modeKeyring {
-		probe := Diagnosis{Reason: "hardware backend unavailable"}
-		if m.Hardware != nil {
-			probe = m.Hardware.Probe()
-		}
-		if probe.Available {
-			if d, md, err = m.createHardware(); err != nil {
-				return nil, info, "", err
-			}
-		} else {
-			if mode == modeHardware {
-				return nil, info, "", unavailable("hardware identity unavailable: "+probe.Reason, nil)
-			}
-			if probe.Denied {
-				return nil, info, "", deniedHardware("hardware identity", probe.Reason)
-			}
-			warning = "Hardware identity unavailable: " + probe.Reason
-		}
-	}
-	if d == nil {
-		if d, md, err = m.createSoftware(); err != nil {
-			return nil, info, warning, err
-		}
-		if warning != "" {
-			warning += "; using " + softwareName(md.Backend) + "."
-		}
+	d, md, warning, err := m.createKeys(mode)
+	if err != nil {
+		return nil, info, warning, err
 	}
 	if err := saveJSON(path, md); err != nil {
 		_ = d.Close()
@@ -85,6 +53,50 @@ func (m *Manager) Create(workspaceID string) (d *Device, info PublicInfo, warnin
 	info = md.info()
 	info.Created = true
 	return d, info, warning, nil
+}
+
+// loadSaved returns the keys of workspaceID saved before.
+func (m *Manager) loadSaved(workspaceID string) (*Device, PublicInfo, error) {
+	d, err := m.Load(workspaceID)
+	if err != nil {
+		return nil, PublicInfo{}, err
+	}
+	md, err := m.read(workspaceID)
+	if err != nil {
+		_ = d.Close()
+		return nil, PublicInfo{}, err
+	}
+	return d, md.info(), nil
+}
+
+// createKeys creates keys in hardware when mode allows and it is available,
+// else in software with a warning that says why.
+func (m *Manager) createKeys(mode string) (*Device, *Metadata, string, error) {
+	warning := ""
+	if mode != modeKeyring {
+		probe := Diagnosis{Reason: "hardware backend unavailable"}
+		if m.Hardware != nil {
+			probe = m.Hardware.Probe()
+		}
+		switch {
+		case probe.Available:
+			d, md, err := m.createHardware()
+			return d, md, "", err
+		case mode == modeHardware:
+			return nil, nil, "", unavailable("hardware identity unavailable: "+probe.Reason, nil)
+		case probe.Denied:
+			return nil, nil, "", deniedHardware("hardware identity", probe.Reason)
+		}
+		warning = "Hardware identity unavailable: " + probe.Reason
+	}
+	d, md, err := m.createSoftware()
+	if err != nil {
+		return nil, nil, warning, err
+	}
+	if warning != "" {
+		warning += "; using " + softwareName(md.Backend) + "."
+	}
+	return d, md, warning, nil
 }
 
 func (m *Manager) createHardware() (*Device, *Metadata, error) {

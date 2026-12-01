@@ -66,65 +66,86 @@ func ServeGitHubAuth(_ context.Context, operation string, raw json.RawMessage) (
 }
 
 func (s credentialStores) execute(operation string, request accountRequest) (accountResult, error) {
-	var result accountResult
 	store, _, err := s.choose(false)
 	if err != nil {
-		return result, err
+		return accountResult{}, err
 	}
 	stored, err := store.load()
 	if err != nil {
-		return result, authStoreError(err)
+		return accountResult{}, authStoreError(err)
 	}
-	accounts := stored.Accounts
-	i := currentIndex(accounts, request.Active)
 	switch operation {
 	case opSave:
-		if err := validateStoredToken(request.Token); err != nil {
-			return result, err
+		return accountResult{}, saveAccount(store, stored, request)
+	case opDelete:
+		return accountResult{}, deleteAccount(store, stored, request)
+	case opSwitch:
+		i := indexOf(stored.Accounts, request.Login)
+		if i < 0 {
+			return accountResult{}, notSignedInAs(request.Login)
 		}
-		kept := accounts[:0]
-		for _, account := range accounts {
-			if account.UserID != request.Token.UserID {
-				kept = append(kept, account)
-			}
-		}
-		kept = append(kept, *request.Token)
-		stored.Accounts = kept
-		save := func() error { return authStoreError(store.save(stored)) }
-		if request.selectLocally {
-			return result, saveWithSelection(request.Token.UserID, save)
-		}
-		return result, save()
-	case opDelete, opSwitch:
-		if operation == opSwitch || request.Login != "" {
-			if i = indexOf(accounts, request.Login); i < 0 {
-				return result, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("not signed in as %q: run 'enbu auth login' to add the account", request.Login), nil)
-			}
-		}
-		if operation == opDelete {
-			if i < 0 {
-				return result, nil
-			}
-			stored.Accounts = slices.Concat(accounts[:i], accounts[i+1:])
-			return result, authStoreError(store.save(stored))
-		}
+		return accountResult{Token: &stored.Accounts[i]}, nil
 	case opList:
-		for _, account := range accounts {
-			result.Logins = append(result.Logins, account.Username)
-		}
-		if i >= 0 {
-			result.Current = accounts[i].Username
-		}
-		return result, nil
+		return listAccounts(stored.Accounts, currentIndex(stored.Accounts, request.Active)), nil
 	case opLoad:
+		if i := currentIndex(stored.Accounts, request.Active); i >= 0 {
+			return accountResult{Token: &stored.Accounts[i]}, nil
+		}
+		return accountResult{}, notLoggedInError()
 	default:
-		return result, errors.New("unknown GitHub credential operation")
+		return accountResult{}, errors.New("unknown GitHub credential operation")
+	}
+}
+
+// saveAccount stores the request's token in place of any of the same user.
+func saveAccount(store credentialStore, stored storedAccounts, request accountRequest) error {
+	if err := validateStoredToken(request.Token); err != nil {
+		return err
+	}
+	kept := stored.Accounts[:0]
+	for _, account := range stored.Accounts {
+		if account.UserID != request.Token.UserID {
+			kept = append(kept, account)
+		}
+	}
+	kept = append(kept, *request.Token)
+	stored.Accounts = kept
+	save := func() error { return authStoreError(store.save(stored)) }
+	if request.selectLocally {
+		return saveWithSelection(request.Token.UserID, save)
+	}
+	return save()
+}
+
+// deleteAccount removes the named account, or the active one without a name.
+func deleteAccount(store credentialStore, stored storedAccounts, request accountRequest) error {
+	accounts := stored.Accounts
+	i := currentIndex(accounts, request.Active)
+	if request.Login != "" {
+		if i = indexOf(accounts, request.Login); i < 0 {
+			return notSignedInAs(request.Login)
+		}
 	}
 	if i < 0 {
-		return result, notLoggedInError()
+		return nil
 	}
-	result.Token = &accounts[i]
-	return result, nil
+	stored.Accounts = slices.Concat(accounts[:i], accounts[i+1:])
+	return authStoreError(store.save(stored))
+}
+
+func listAccounts(accounts []StoredToken, current int) accountResult {
+	var result accountResult
+	for _, account := range accounts {
+		result.Logins = append(result.Logins, account.Username)
+	}
+	if current >= 0 {
+		result.Current = accounts[current].Username
+	}
+	return result
+}
+
+func notSignedInAs(login string) error {
+	return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("not signed in as %q: run 'enbu auth login' to add the account", login), nil)
 }
 
 func indexOf(accounts []StoredToken, login string) int {

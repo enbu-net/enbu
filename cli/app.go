@@ -49,7 +49,18 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 		defaultHelp(cmd, nil)
 	})
 
-	rootCmd.AddCommand(
+	rootCmd.AddCommand(subcommands(version, a, rootCmd)...)
+	rejectUnknownSubcommands(rootCmd)
+	// pflag spells every boolean flag "--name[=true|false]"; the flags are
+	// switches, so help shows them as such.
+	rootCmd.SetUsageTemplate(strings.ReplaceAll(rootCmd.UsageTemplate(), "FlagUsages |", "FlagUsages | plainBoolFlags |"))
+
+	return rootCmd
+}
+
+// subcommands are the commands of enbu, in the order help lists them.
+func subcommands(version string, a *app.App, root *cobra.Command) []*cobra.Command {
+	return []*cobra.Command{
 		newAuthCommand(a),
 		newInitCommand(a),
 		newJoinCommand(a),
@@ -68,14 +79,8 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 		newResolveCommand(a),
 		newHistoryCommand(a),
 		newRPCCommand(version, a),
-		newCompletionCommand(rootCmd),
-	)
-	rejectUnknownSubcommands(rootCmd)
-	// pflag spells every boolean flag "--name[=true|false]"; the flags are
-	// switches, so help shows them as such.
-	rootCmd.SetUsageTemplate(strings.ReplaceAll(rootCmd.UsageTemplate(), "FlagUsages |", "FlagUsages | plainBoolFlags |"))
-
-	return rootCmd
+		newCompletionCommand(root),
+	}
 }
 
 func init() { cobra.AddTemplateFunc("plainBoolFlags", plainBoolFlags) } //nolint:gochecknoinits // cobra template functions are global; registering once avoids a race between commands.

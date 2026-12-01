@@ -122,21 +122,27 @@ func codeLiterals(file *ast.File) iter.Seq2[string, *ast.BasicLit] {
 			}
 			for _, spec := range gen.Specs {
 				valueSpec, ok := spec.(*ast.ValueSpec)
-				if !ok {
-					continue
-				}
-				for index, name := range valueSpec.Names {
-					if !strings.HasPrefix(name.Name, "Code") || len(valueSpec.Values) <= index {
-						continue
-					}
-					literal, ok := valueSpec.Values[index].(*ast.BasicLit)
-					if ok && literal.Kind == token.STRING && !yield(name.Name, literal) {
-						return
-					}
+				if ok && !yieldCodeLiterals(valueSpec, yield) {
+					return
 				}
 			}
 		}
 	}
+}
+
+// yieldCodeLiterals yields the Code* names of spec given string literals;
+// false when yield asked to stop.
+func yieldCodeLiterals(spec *ast.ValueSpec, yield func(string, *ast.BasicLit) bool) bool {
+	for index, name := range spec.Names {
+		if !strings.HasPrefix(name.Name, "Code") || len(spec.Values) <= index {
+			continue
+		}
+		literal, ok := spec.Values[index].(*ast.BasicLit)
+		if ok && literal.Kind == token.STRING && !yield(name.Name, literal) {
+			return false
+		}
+	}
+	return true
 }
 
 // goFileInspection collects what one Go file breaks, and which codes it uses.

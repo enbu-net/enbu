@@ -205,87 +205,95 @@ func newAuthStatusCommandWithDeps(a *app.App, deps authStatusDeps) *cobra.Comman
 		Use:   "status",
 		Short: "Show authentication and environment status",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			token, err := deps.loadToken()
-			if err != nil {
-				if !apperr.Is(err, apperr.CodeNotAuthenticated) {
-					return err
-				}
-				if jsonEnabled(cmd) {
-					return writeJSON(cmd, map[string]any{
-						"authenticated":      false,
-						"username":           nil,
-						"repository":         nil,
-						"public_key":         nil,
-						"config_initialized": nil,
-					})
-				}
-				cmd.Println("Auth: not logged in")
-				cmd.Println("  Run 'enbu auth login' to authenticate with GitHub")
-				return nil
-			}
-			humanPrintf(cmd, "Auth: logged in as %s\n", token.Username)
-			accounts := []string{}
-			if deps.accounts != nil && auth.TokenFromEnvironment() == nil {
-				if logins, _, err := deps.accounts(); err == nil && logins != nil {
-					accounts = logins
-				}
-			}
-			if len(accounts) > 1 {
-				humanPrintf(cmd, "Accounts: %s (switch with 'enbu auth switch LOGIN')\n", strings.Join(accounts, ", "))
-			}
-
-			owner, repo, err := a.RepoDetector.LoadRepo()
-			if err != nil {
-				if jsonEnabled(cmd) {
-					return writeJSON(cmd, map[string]any{
-						"authenticated":      true,
-						"username":           token.Username,
-						"accounts":           accounts,
-						"repository":         nil,
-						"public_key":         nil,
-						"config_initialized": nil,
-					})
-				}
-				cmd.Println("Repo: not in a git repository")
-				return nil
-			}
-			humanPrintf(cmd, "Repo: %s/%s\n", owner, repo)
-
-			var publicKey any
-			if deps.identityStore != nil {
-				workspaceID, _ := a.WorkspaceID()
-				info, err := deps.identityStore.Info(workspaceID)
-				if err == nil {
-					publicKey = info.Recipient
-					humanPrintf(cmd, "Identity: %s\nKey: %s\n", info.Backend, info.Recipient)
-				} else {
-					humanPrintf(cmd, "Identity: not initialized (%v)\n", err)
-				}
-			}
-
-			configInitialized := false
-			if _, err := config.LoadProject(); err == nil {
-				configInitialized = true
-				humanPrintf(cmd, "Config: enbu.toml found\n")
-			} else {
-				humanPrintf(cmd, "Config: not initialized\n")
-			}
-
-			if jsonEnabled(cmd) {
-				return writeJSON(cmd, map[string]any{
-					"authenticated": true,
-					"username":      token.Username,
-					"accounts":      accounts,
-					"repository": map[string]string{
-						"owner": owner,
-						"name":  repo,
-					},
-					"public_key":         publicKey,
-					"config_initialized": configInitialized,
-				})
-			}
-
-			return nil
+			return deps.run(cmd, a)
 		},
 	}
+}
+
+func (deps authStatusDeps) run(cmd *cobra.Command, a *app.App) error {
+	token, err := deps.loadToken()
+	if apperr.Is(err, apperr.CodeNotAuthenticated) {
+		return notLoggedIn(cmd)
+	}
+	if err != nil {
+		return err
+	}
+	humanPrintf(cmd, "Auth: logged in as %s\n", token.Username)
+	accounts := deps.savedAccounts()
+	if len(accounts) > 1 {
+		humanPrintf(cmd, "Accounts: %s (switch with 'enbu auth switch LOGIN')\n", strings.Join(accounts, ", "))
+	}
+	status := map[string]any{
+		"authenticated":      true,
+		"username":           token.Username,
+		"accounts":           accounts,
+		"repository":         nil,
+		"public_key":         nil,
+		"config_initialized": nil,
+	}
+	owner, repo, err := a.RepoDetector.LoadRepo()
+	if err != nil {
+		if jsonEnabled(cmd) {
+			return writeJSON(cmd, status)
+		}
+		cmd.Println("Repo: not in a git repository")
+		return nil
+	}
+	humanPrintf(cmd, "Repo: %s/%s\n", owner, repo)
+	status["repository"] = map[string]string{"owner": owner, "name": repo}
+	status["public_key"] = deps.identityKey(cmd, a)
+	_, err = config.LoadProject()
+	status["config_initialized"] = err == nil
+	if err == nil {
+		humanPrintf(cmd, "Config: enbu.toml found\n")
+	} else {
+		humanPrintf(cmd, "Config: not initialized\n")
+	}
+	if jsonEnabled(cmd) {
+		return writeJSON(cmd, status)
+	}
+	return nil
+}
+
+func notLoggedIn(cmd *cobra.Command) error {
+	if jsonEnabled(cmd) {
+		return writeJSON(cmd, map[string]any{
+			"authenticated":      false,
+			"username":           nil,
+			"repository":         nil,
+			"public_key":         nil,
+			"config_initialized": nil,
+		})
+	}
+	cmd.Println("Auth: not logged in")
+	cmd.Println("  Run 'enbu auth login' to authenticate with GitHub")
+	return nil
+}
+
+// savedAccounts lists the signed-in accounts, none while GITHUB_TOKEN
+// overrides them.
+func (deps authStatusDeps) savedAccounts() []string {
+	if deps.accounts == nil || auth.TokenFromEnvironment() != nil {
+		return []string{}
+	}
+	if logins, _, err := deps.accounts(); err == nil && logins != nil {
+		return logins
+	}
+	return []string{}
+}
+
+// identityKey prints this device's identity and returns its recipient, or
+// nil without one.
+func (deps authStatusDeps) identityKey(cmd *cobra.Command, a *app.App) any {
+	if deps.identityStore == nil {
+		return nil
+	}
+	workspaceID, _ := a.WorkspaceID()
+	info, err := deps.identityStore.Info(workspaceID)
+	if err != nil {
+		humanPrintf(cmd, "Identity: not initialized (%v)\n", err)
+		return nil
+	}
+	humanPrintf(cmd, "Identity: %s\nKey: %s\n", info.Backend, info.Recipient)
+	return info.Recipient
 }

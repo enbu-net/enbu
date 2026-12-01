@@ -165,23 +165,25 @@ func (f *folding) agree(key string, v Value) {
 // memoBases asks bases once per set of merged heads and next head: every
 // order of the heads asks for the same few again.
 func memoBases(bases func(merged []int, next int) ([]map[string]string, error)) func(merged []int, next int) ([]map[string]string, error) {
-	memo := map[string][]map[string]string{}
+	type key struct {
+		merged uint // a bit per head
+		next   int
+	}
+	memo := map[key][]map[string]string{}
 	return func(merged []int, next int) ([]map[string]string, error) {
-		set := slices.Sorted(slices.Values(merged))
-		// At most MaxFoldHeads heads: one byte names each.
-		key := make([]byte, 0, len(set)+1)
-		for _, i := range set {
-			key = append(key, byte(i))
+		k := key{next: next}
+		for _, i := range merged {
+			k.merged |= 1 << i
 		}
-		key = append(key, byte(next))
-		if b, ok := memo[string(key)]; ok {
+		if b, ok := memo[k]; ok {
 			return b, nil
 		}
+		set := slices.Sorted(slices.Values(merged))
 		b, err := bases(set, next)
 		if err != nil {
 			return nil, err
 		}
-		memo[string(key)] = b
+		memo[k] = b
 		return b, nil
 	}
 }
