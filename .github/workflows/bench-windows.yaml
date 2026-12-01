@@ -1,0 +1,60 @@
+name: Bench Windows (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-3d5eoi-bench]
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Bench (defender ${{ matrix.defender }}, ${{ matrix.drive }}:, run ${{ matrix.rep }})
+    runs-on: windows-2025
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        defender: [on, off]
+        drive: [C, D]
+        rep: [1, 2]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Defender
+        shell: pwsh
+        run: |
+          if ('${{ matrix.defender }}' -eq 'off') {
+            Set-MpPreference -DisableRealtimeMonitoring $true
+            Add-MpPreference -ExclusionPath "D:\", $env:RUNNER_TOOL_CACHE, $env:LOCALAPPDATA
+          }
+          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled, AMRunningMode | Format-List
+          Get-Volume -DriveLetter C, D | Format-Table DriveLetter, FileSystemType, Size
+      - name: Locate
+        run: |
+          if [ "${{ matrix.drive }}" = C ]; then root="$LOCALAPPDATA\\bench"; else root="$(cygpath -w "$RUNNER_TEMP")\\bench"; fi
+          mkdir -p "$(cygpath -u "$root")/tmp"
+          { echo "GOCACHE=$root\\go-build"; echo "GOMODCACHE=$root\\go-mod"; echo "TMP=$root\\tmp"; echo "TEMP=$root\\tmp"; echo "BENCH_ROOT=$root"; } >> "$GITHUB_ENV"
+      - name: Measure
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          t() { local s=$(date +%s.%N); "$@" > /dev/null 2>&1 || { echo "FAILED: $*"; exit 1; }; printf '%s %.1f\n' "$label" "$(echo "$(date +%s.%N) - $s" | bc)" | tee -a "$RUNNER_TEMP/times"; }
+          label=mod-download t go mod download
+          label=cold-build t go build ./...
+          label=core-test t go test -count=1 -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
+          root=$(cygpath -u "$BENCH_ROOT")
+          label=tar-create t tar -C "$root" -cf "$RUNNER_TEMP/cache.tar" go-build go-mod
+          ls -la "$RUNNER_TEMP/cache.tar"
+          chmod -R u+w "$root/go-mod"; rm -rf "$root/go-build" "$root/go-mod"
+          label=tar-extract t tar -C "$root" -xf "$RUNNER_TEMP/cache.tar"
+          label=warm-test t go test -count=1 -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
+          { echo '```'; cat "$RUNNER_TEMP/times"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
