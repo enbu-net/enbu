@@ -124,6 +124,7 @@ func updateControl(ctx context.Context, store storage.Store, view *ControlView, 
 	next.Bindings = slices.Clone(head.Bindings)
 	next.Envs = cloneEnvs(head.Envs)
 	next.Policy = slices.Clone(head.Policy)
+	next.Takeovers = nil // a Control's own, never inherited
 	next.Parents = []digest.Digest{head.Digest}
 	next.Height = head.Height + 1
 	next.Author = signer.Public().DeviceID()

@@ -217,11 +217,7 @@ func (s *session) checkGone(ctx context.Context, resource string, sv *wsp.StateV
 }
 
 func (s *session) mergeResource(ctx context.Context, resource string, sv *wsp.StateView, choices map[string]merge.Choice) (*resourceRead, error) {
-	accepted, err := s.cps.Accepted(resource)
-	if err != nil {
-		return nil, err
-	}
-	return s.mergeResourceHeads(ctx, resource, sv, s.trustedHeads(sv, accepted), choices)
+	return s.mergeResourceHeads(ctx, resource, sv, s.trustedHeads(sv), choices)
 }
 
 func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *wsp.StateView, heads []*wsp.VerifiedState, choices map[string]merge.Choice) (*resourceRead, error) {
@@ -435,7 +431,7 @@ func parentsPresent(sv *wsp.StateView, h *wsp.VerifiedState) bool {
 // wrote). A head failing both is not an error, because anyone able to write to
 // storage can publish one; it is set aside and its parents stand in for it, so
 // it neither injects content nor blocks reading.
-func (s *session) trustedHeads(sv *wsp.StateView, accepted wsp.StateAcceptance) []*wsp.VerifiedState {
+func (s *session) trustedHeads(sv *wsp.StateView) []*wsp.VerifiedState {
 	trusted := func(h *wsp.VerifiedState) bool {
 		// A revision this call published below a compaction floor is
 		// written again above it, so it is set aside here, unless its
@@ -451,18 +447,13 @@ func (s *session) trustedHeads(sv *wsp.StateView, accepted wsp.StateAcceptance) 
 		if !sv.Compacted.Mergeable(h.Digest) {
 			return false
 		}
-		// A returning device cannot carry its old accepted branches across
-		// its own removal. A continuously present observer may still take
-		// over a revision it accepted before the author's removal.
 		// A revision counts only from someone the policy let write it, when
-		// they wrote it and now: a viewer's signature adds nothing.
-		// A device that could write when it accepted the head and lost
-		// that right in between may not keep it: it would bring back, as
-		// its own, a revision the change set aside for every other reader.
-		// A reader that never wrote keeps what it accepted.
-		return wsp.AuthorIsCurrent(s.view, s.head, h) == nil && s.authorMayWrite(h) ||
-			slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken(s.head.Digest, accepted.Control, s.self()) &&
-				!s.lostWriteSince(accepted.Control, s.self(), h.Resource)
+		// they wrote it and ever since: a viewer's signature adds nothing.
+		// One whose author lost that right counts only when the Control
+		// that took it away vouched for it, so what a device had seen or
+		// accepted changes nothing. A compaction's floor stands for the
+		// history it removed.
+		return wsp.AuthorIsCurrent(s.view, s.head, h) == nil && s.authorMayWrite(h) || s.vouched(h) || s.keptByCompaction(sv, h)
 	}
 	var heads []*wsp.VerifiedState
 	seen := map[digest.Digest]bool{}

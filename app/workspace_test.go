@@ -429,8 +429,11 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 	}
 	s.Close()
 
+	// The removal vouches for bob's head (listTakeovers does this for an
+	// app change), so it stays.
 	changeControl(t, alice, func(c *wsp.Control) {
 		c.RemovePrincipal(bobsEntry.ID)
+		c.Takeovers = []wsp.TakeoverSet{{Resource: s.resource(stagingEnv), Heads: []digest.Digest{bobsRev}}}
 	})
 	s, err = alice.openSession(bg)
 	if err != nil {

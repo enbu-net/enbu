@@ -283,15 +283,37 @@ tasks:
 
   cli/check:
     desc: Format and lint CLI code
+    # The linters run side by side; golangci-lint also applies the formatters
+    # .golangci.yaml lists, so a formatting change shows up in the diff below.
+    deps:
+      - cli/check/golangci
+      - cli/check/apperrlint
+      - cli/check/boundarylint
+      - cli/check/archlint
+    cmds:
+      - git diff --exit-code -- '*.go'
+
+  cli/check/golangci:
+    internal: true
     deps:
       - gui/build/frontend
     cmds:
-      - go run ./tools/apperrlint .
-      - go run ./tools/boundarylint .
-      - go run ./tools/archlint .
       - golangci-lint run --fix --build-tags fixture ./...
-      - golangci-lint fmt ./...
-      - git diff --exit-code -- '*.go'
+
+  cli/check/apperrlint:
+    internal: true
+    cmds:
+      - go run ./tools/apperrlint .
+
+  cli/check/boundarylint:
+    internal: true
+    cmds:
+      - go run ./tools/boundarylint .
+
+  cli/check/archlint:
+    internal: true
+    cmds:
+      - go run ./tools/archlint .
 
   cli/vuln:
     desc: Scan Go dependencies and the standard library for known vulnerabilities
