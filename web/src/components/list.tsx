@@ -6,9 +6,15 @@ import { m } from "../paraglide/messages";
 type DataAttributes = { [key: `data-${string}`]: string | undefined };
 
 /** A bordered, rounded list of rows, the shape every list of the dashboard takes. */
-export function List({ children }: { children: ReactNode }) {
+export function List({ children, ...attributes }: { children: ReactNode } & DataAttributes) {
   return (
-    <Box overflow="hidden" borderWidth="1px" borderColor="border.default" borderRadius="xl">
+    <Box
+      {...attributes}
+      overflow="hidden"
+      borderWidth="1px"
+      borderColor="border.default"
+      borderRadius="xl"
+    >
       {children}
     </Box>
   );

@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useRef, useState } from "react";
 import { Check, Copy, Eye, EyeOff, Save, Trash2 } from "lucide-react";
 import { Box, HStack, styled } from "styled-system/jsx";
 import { Button, Input, Textarea } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { copySecret } from "../../lib/clipboard";
 import { m } from "../../paraglide/messages";
-import { textareaValue, applyTextareaEdit } from "./textarea-edit";
+import { CopyStatus, useCopied } from "./copy-status";
+import { textareaValue, useSecretDraft } from "./secret-draft";
 
 export function SecretRow({
   secretKey,
@@ -21,72 +22,18 @@ export function SecretRow({
   deleteLabel: string;
 }) {
   const [visible, setVisible] = useState(false);
-  const [copied, setCopied] = useState<"key" | "value" | null>(null);
+  const { copied, showCopied } = useCopied<"key" | "value">(secretValue);
   const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleteConfirmationOpen, setDeleteConfirmationOpen] = useState(false);
-  const [editValue, setEditValue] = useState(secretValue);
-  const editHistory = useRef({ values: [secretValue], index: 0 });
+  const draft = useSecretDraft(secretValue);
   const deleteTriggerRef = useRef<HTMLButtonElement>(null);
-  const multiline = /[\r\n]/.test(editValue);
-  const valueLabel = `${m.dashboard_value()}: ${secretKey}`;
-
-  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  useEffect(() => {
-    setEditValue(secretValue);
-    editHistory.current = { values: [secretValue], index: 0 };
-    setCopied(null);
-  }, [secretValue]);
-
-  useEffect(() => () => clearTimeout(copiedTimer.current), []);
-
-  // The check mark and the status message last a moment; a new copy restarts them.
-  function showCopied(what: "key" | "value") {
-    clearTimeout(copiedTimer.current);
-    setCopied(what);
-    copiedTimer.current = setTimeout(() => setCopied(null), 2000);
-  }
-
-  function editTextarea(event: ChangeEvent<HTMLTextAreaElement>) {
-    const { value, selectionStart } = event.target;
-    const { inputType } = event.nativeEvent as InputEvent;
-    const step = inputType === "historyUndo" ? -1 : inputType === "historyRedo" ? 1 : 0;
-    const history = editHistory.current;
-    if (step !== 0) {
-      // The native undo stack restores the visible text, which has already
-      // lost the original CR and CRLF bytes.
-      for (let i = history.index + step; i >= 0 && i < history.values.length; i += step) {
-        if (textareaValue(history.values[i]) === value) {
-          history.index = i;
-          setEditValue(history.values[i]);
-          return;
-        }
-      }
-      if (textareaValue(secretValue) === value) {
-        setEditValue(secretValue);
-        editHistory.current = { values: [secretValue], index: 0 };
-        return;
-      }
-      // The browser may retain more undo steps than the raw-value history.
-      // Keep the current draft if a mixed-newline snapshot cannot be restored.
-      if (editValue.includes("\r") || history.values.length > 1) return;
-    }
-
-    const updated = applyTextareaEdit(editValue, value, step === 0 ? selectionStart : value.length);
-    if (updated === editValue) return;
-    if (editValue.includes("\r") || history.values.length > 1) {
-      const values = [...history.values.slice(0, history.index + 1), updated].slice(-16);
-      editHistory.current = { values, index: values.length - 1 };
-    }
-    setEditValue(updated);
-  }
 
   async function saveValue() {
-    if (saving || editValue === secretValue) return;
+    if (saving || draft.value === secretValue) return;
     setSaving(true);
     try {
-      await onEdit(editValue);
+      await onEdit(draft.value);
     } finally {
       setSaving(false);
     }
@@ -122,100 +69,28 @@ export function SecretRow({
         gridColumn={{ base: "1", lg: "auto" }}
         gridRow={{ base: "1", lg: "auto" }}
       >
-        <styled.button
-          type="button"
-          minW="0"
-          maxW="full"
-          overflow="hidden"
-          textOverflow="ellipsis"
-          whiteSpace="nowrap"
-          textAlign="left"
-          fontFamily="mono"
-          fontSize="sm"
-          fontWeight="bold"
-          color={copied === "key" ? "status.success" : "fg.default"}
-          cursor="pointer"
-          _hover={{ textDecoration: "underline" }}
-          aria-label={`${m.dashboard_copyKey()}: ${secretKey}`}
-          title={copied === "key" ? m.dashboard_keyCopied() : m.dashboard_copyKey()}
-          onClick={async () => {
+        <SecretKeyButton
+          secretKey={secretKey}
+          copied={copied === "key"}
+          onCopy={async () => {
             await navigator.clipboard.writeText(secretKey);
             showCopied("key");
           }}
-        >
-          {secretKey}
-        </styled.button>
+        />
       </HStack>
-      <Box
-        position="relative"
-        gridColumn={{ base: "1 / -1", lg: "auto" }}
-        gridRow={{ base: "2", lg: "auto" }}
-      >
-        {visible ? (
-          <Textarea
-            aria-label={valueLabel}
-            value={textareaValue(editValue)}
-            disabled={saving}
-            rows={multiline ? 4 : 1}
-            w="full"
-            minH="38px"
-            px="3"
-            py="2"
-            pr="10"
-            resize="vertical"
-            fontSize="sm"
-            bg="bg.surface"
-            borderWidth="1px"
-            borderRadius="md"
-            onChange={editTextarea}
-          />
-        ) : (
-          <Input
-            aria-label={valueLabel}
-            value={multiline ? "********" : editValue}
-            disabled={saving}
-            type="password"
-            readOnly={multiline}
-            h="auto"
-            minH="38px"
-            pr="10"
-            borderRadius="md"
-            onChange={(event) => setEditValue(event.target.value)}
-            onKeyDown={(e) => {
-              // WebKit may report isComposing=false on the Enter that commits an IME candidate.
-              if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) {
-                e.preventDefault();
-              }
-            }}
-          />
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          position="absolute"
-          right="1"
-          top="50%"
-          transform="translateY(-50%)"
-          w="30px"
-          h="30px"
-          p={0}
-          color={copied === "value" ? "status.success" : "fg.muted"}
-          aria-label={m.dashboard_copyValue()}
-          title={copied === "value" ? m.dashboard_valueCopied() : m.dashboard_copyValue()}
-          onClick={async () => {
-            await copySecret(editValue);
-            showCopied("value");
-          }}
-        >
-          {copied === "value" ? (
-            <Check size={16} aria-hidden="true" />
-          ) : (
-            <Copy size={16} aria-hidden="true" />
-          )}
-        </Button>
-      </Box>
+      <SecretValueField
+        draft={draft}
+        visible={visible}
+        saving={saving}
+        label={`${m.dashboard_value()}: ${secretKey}`}
+        copied={copied === "value"}
+        onCopy={async () => {
+          await copySecret(draft.value);
+          showCopied("value");
+        }}
+      />
       <HStack gap="1" gridColumn={{ base: "2", lg: "auto" }} gridRow={{ base: "1", lg: "auto" }}>
-        {editValue !== secretValue && (
+        {draft.value !== secretValue && (
           <Button
             type="submit"
             variant="ghost"
@@ -238,7 +113,7 @@ export function SecretRow({
           color="fg.muted"
           aria-label={visible ? m.dashboard_hideValue() : m.dashboard_showValue()}
           onClick={() => {
-            editHistory.current = { values: [editValue], index: 0 };
+            draft.restartHistory();
             setVisible((v) => !v);
           }}
         >
@@ -259,30 +134,7 @@ export function SecretRow({
           <Trash2 size={15} />
         </Button>
       </HStack>
-      <styled.span srOnly role="status">
-        {copied ? copyStatus : ""}
-      </styled.span>
-      {copied && (
-        <styled.div
-          data-toast=""
-          aria-hidden="true"
-          position="fixed"
-          right="4"
-          bottom="4"
-          zIndex="2001"
-          px="4"
-          py="3"
-          bg="bg.surface"
-          color="fg.default"
-          borderWidth="1px"
-          borderColor="border.default"
-          borderRadius="md"
-          boxShadow="dropdown"
-          pointerEvents="none"
-        >
-          {copyStatus}
-        </styled.div>
-      )}
+      <CopyStatus message={copied && copyStatus} />
       <ConfirmDeleteDialog
         open={deleteConfirmationOpen}
         title={m.dashboard_deleteSecretConfirm({ key: secretKey })}
@@ -302,5 +154,122 @@ export function SecretRow({
         }}
       />
     </styled.form>
+  );
+}
+
+/** The value: masked, or in a textarea while shown; the copy button copies the draft. */
+function SecretValueField({
+  draft,
+  visible,
+  saving,
+  label,
+  copied,
+  onCopy,
+}: {
+  draft: ReturnType<typeof useSecretDraft>;
+  visible: boolean;
+  saving: boolean;
+  label: string;
+  copied: boolean;
+  onCopy: () => void;
+}) {
+  const multiline = /[\r\n]/.test(draft.value);
+
+  return (
+    <Box
+      position="relative"
+      gridColumn={{ base: "1 / -1", lg: "auto" }}
+      gridRow={{ base: "2", lg: "auto" }}
+    >
+      {visible ? (
+        <Textarea
+          aria-label={label}
+          value={textareaValue(draft.value)}
+          disabled={saving}
+          rows={multiline ? 4 : 1}
+          w="full"
+          minH="38px"
+          px="3"
+          py="2"
+          pr="10"
+          resize="vertical"
+          fontSize="sm"
+          bg="bg.surface"
+          borderWidth="1px"
+          borderRadius="md"
+          onChange={draft.editTextarea}
+        />
+      ) : (
+        <Input
+          aria-label={label}
+          value={multiline ? "********" : draft.value}
+          disabled={saving}
+          type="password"
+          readOnly={multiline}
+          h="auto"
+          minH="38px"
+          pr="10"
+          borderRadius="md"
+          onChange={(event) => draft.setValue(event.target.value)}
+          onKeyDown={(e) => {
+            // WebKit may report isComposing=false on the Enter that commits an IME candidate.
+            if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+              e.preventDefault();
+            }
+          }}
+        />
+      )}
+      <Button
+        type="button"
+        variant="ghost"
+        position="absolute"
+        right="1"
+        top="50%"
+        transform="translateY(-50%)"
+        w="30px"
+        h="30px"
+        p={0}
+        color={copied ? "status.success" : "fg.muted"}
+        aria-label={m.dashboard_copyValue()}
+        title={copied ? m.dashboard_valueCopied() : m.dashboard_copyValue()}
+        onClick={onCopy}
+      >
+        {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+      </Button>
+    </Box>
+  );
+}
+
+/** The key, which copies itself when pressed. */
+function SecretKeyButton({
+  secretKey,
+  copied,
+  onCopy,
+}: {
+  secretKey: string;
+  copied: boolean;
+  onCopy: () => void;
+}) {
+  return (
+    <styled.button
+      type="button"
+      minW="0"
+      maxW="full"
+      overflow="hidden"
+      textOverflow="ellipsis"
+      whiteSpace="nowrap"
+      textAlign="left"
+      fontFamily="mono"
+      fontSize="sm"
+      fontWeight="bold"
+      color={copied ? "status.success" : "fg.default"}
+      cursor="pointer"
+      _hover={{ textDecoration: "underline" }}
+      aria-label={`${m.dashboard_copyKey()}: ${secretKey}`}
+      title={copied ? m.dashboard_keyCopied() : m.dashboard_copyKey()}
+      onClick={onCopy}
+    >
+      {secretKey}
+    </styled.button>
   );
 }

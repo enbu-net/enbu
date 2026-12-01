@@ -167,19 +167,6 @@ export default defineConfig(({ mode }) => ({
         },
       },
       {
-        // Known debt: over the size limits today. Remove a file once it is
-        // split; never add one.
-        files: [
-          "src/features/secrets/files-panel.tsx",
-          "src/features/secrets/secret-row.tsx",
-          "src/features/secrets/secrets-tab.tsx",
-        ],
-        rules: {
-          "max-lines-per-function": "off",
-          complexity: "off",
-        },
-      },
-      {
         files: ["**/*.test.ts", "**/*.test.tsx"],
         rules: {
           "typescript/no-unsafe-assignment": "off",
