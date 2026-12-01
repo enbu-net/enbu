@@ -1,0 +1,39 @@
+name: Cancel closed pull request runs
+
+# A closed pull request's pull_request runs should stop at once: CI and the
+# DST join their concurrency group with a closed run whose jobs all skip. GitHub
+# does not start pull_request workflows for a pull request that conflicts with
+# its base, though, so a pull request closed after its base moved (a stack
+# folded into another pull request, a superseded branch) kept every queued and
+# running job, and those held runners every open pull request waited for.
+# pull_request_target runs from the base branch whatever the head holds, so
+# this cancels the head branch's unfinished runs itself. It checks out nothing
+# and runs no code from the pull request.
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+
+jobs:
+  cancel:
+    # Forks' runs are not this repository's to cancel by branch name.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Cancel the head branch's unfinished runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          for status in queued in_progress waiting pending requested; do
+            gh api -X GET "repos/$GITHUB_REPOSITORY/actions/runs" \
+              -f branch="$BRANCH" -f status="$status" -F per_page=100 \
+              --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID and .head_repository.full_name == \"$GITHUB_REPOSITORY\") | .id"
+          done | sort -u | while read -r id; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel" >/dev/null \
+              && echo "cancelled $id" || echo "::warning::run $id did not cancel"
+          done
