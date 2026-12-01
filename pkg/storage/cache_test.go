@@ -241,6 +241,7 @@ func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
 // that keeps running sees the cold cache a fresh process would: what it asks
 // storage for does not depend on what else the process did before.
 func TestHeadCacheForgetsARemovedDirectory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	counting := &countingStore{Store: storagetest.NewMemory()}
 	rev := publishControl(t, counting, "control of a removed directory")
