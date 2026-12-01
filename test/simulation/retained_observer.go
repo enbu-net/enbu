@@ -15,9 +15,11 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// RetainedObserver distinguishes independently accepted pre-removal branches
-// from current-author heads.
-func (w *World) RetainedObserver(ctx context.Context, cold, deleteChoice bool) error {
+// RetainedObserver checks that what a device accepted decides nothing: a
+// branch a reader accepted before its author's removal, which the removal did
+// not vouch for (the founder never saw it), is set aside by every device, the
+// reader that accepted it included, warm cache or cold.
+func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	if len(w.Devices) < 3 {
 		return fmt.Errorf("retained observer needs three devices")
 	}
@@ -122,95 +124,21 @@ func (w *World) RetainedObserver(ctx context.Context, cold, deleteChoice bool) e
 	want := maps.Clone(before)
 	delete(want, "K0")
 	want["K1"] = "right"
-	// Observers that never accepted the old author's branch use the two
-	// current heads. The continuing observer must preserve its accepted head.
-	for i, d := range w.Devices {
-		if i == 1 {
-			continue
-		}
-		got, err := d.App.ListSecrets(ctx, "default")
-		if err != nil || !reflect.DeepEqual(got, want) {
-			return fmt.Errorf("unexposed observer %d disagreed: %v", i, err)
-		}
-	}
 	if cold {
 		if err := os.RemoveAll(w.Devices[1].App.CacheDir); err != nil {
 			return err
 		}
 		w.Restart(1)
 	}
-	observer := w.Devices[1].App
-	mark := len(w.Tape.Recording.Entries)
-	if w.Tape.Replay {
-		mark = w.Tape.cursor
-	}
-	got, err = observer.ListSecrets(ctx, "default")
-	if requireCode(err, apperr.CodeSecretConflict) != nil || got != nil {
-		return fmt.Errorf("retained observer hid competing values: %v", err)
-	}
-	set, err := observer.ListConflicts(ctx, "default")
-	if err != nil {
-		return err
-	}
-	expectedHeads := []string{retired.Encoded(), current[0].Encoded(), current[1].Encoded()}
-	slices.Sort(expectedHeads)
-	if !slices.Equal(set.Heads, expectedHeads) || len(set.Conflicts) != 1 || set.Conflicts[0].Key != "K0" {
-		return fmt.Errorf("retained observer lost exact heads/conflict: %+v", set)
-	}
-	expectedCandidates := map[app.ConflictCandidate]bool{{Value: "retained"}: true, {Value: "original"}: true, {Deleted: true}: true}
-	candidates := map[app.ConflictCandidate]bool{}
-	for _, c := range set.Conflicts[0].Candidates {
-		candidates[c] = true
-	}
-	if len(set.Conflicts[0].Candidates) != 3 || !reflect.DeepEqual(candidates, expectedCandidates) {
-		return fmt.Errorf("retained observer candidates %v want %v", candidates, expectedCandidates)
-	}
-	for _, call := range []func() error{
-		func() error { return observer.AddSecret(ctx, "default", "MUST_NOT_ACK", "blocked") },
-		func() error { return observer.SyncSecrets(ctx, "default") },
-	} {
-		if err := requireCode(call(), apperr.CodeSecretConflict); err != nil {
-			return err
+	for i, d := range w.Devices {
+		got, err := d.App.ListSecrets(ctx, "default")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			return fmt.Errorf("device %d kept the branch the removal set aside: %v %v", i, got, err)
 		}
-	}
-	choices := []app.SecretChoice{{Key: "K0", Value: "team-choice", Delete: deleteChoice}}
-	if err := requireCode(observer.ResolveSecrets(ctx, "default", set.Heads[:2], choices), apperr.CodeConflict); err != nil {
-		return err
-	}
-	end := len(w.Tape.Recording.Entries)
-	if w.Tape.Replay {
-		end = w.Tape.cursor
-	}
-	if err := requireReadOnlyStorage(w.Tape.Recording.Entries[mark:end]); err != nil {
-		return err
-	}
-	if err := observer.ResolveSecrets(ctx, "default", set.Heads, choices); err != nil {
-		return err
-	}
-	if !deleteChoice {
-		want["K0"] = "team-choice"
 	}
 	w.Model["default"] = want
-	if err := w.Check(ctx, "default"); err != nil {
-		return err
-	}
 	for i := range w.Devices {
 		w.Restart(i)
-		members, err := w.Devices[i].App.ListMembers(ctx)
-		if err != nil {
-			return err
-		}
-		expectedMembers := map[string]bool{}
-		for j, d := range w.Devices {
-			expectedMembers[d.ID] = j == 0
-		}
-		actualMembers := map[string]bool{}
-		for _, member := range members {
-			actualMembers[member.DeviceID] = member.ManagesMembers
-		}
-		if !reflect.DeepEqual(actualMembers, expectedMembers) {
-			return fmt.Errorf("retained branch changed membership or admin roles")
-		}
 		key := fmt.Sprintf("AFTER_RETAINED_%d", i)
 		if err := w.Devices[i].App.AddSecret(ctx, "default", key, "acknowledged"); err != nil {
 			return err

@@ -97,7 +97,8 @@ func TestRequiredActions(t *testing.T) {
 			{Action: policy.EnvPurge, Target: policy.Target{Env: prod}}}},
 		"compact": {func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.FromString("s")}) }, []policy.Request{
 			{Action: policy.HistoryCompact, Target: policy.Target{Env: prod}}}},
-		"policy": {func(c *Control) { c.Policy = []byte("package enbu\n") }, []policy.Request{{Action: policy.PolicyChange}}},
+		"policy":  {func(c *Control) { c.Policy = []byte("package enbu\n") }, []policy.Request{{Action: policy.PolicyChange}}},
+		"storage": {func(c *Control) { c.Storage = "s3://bucket/next" }, []policy.Request{{Action: policy.StorageMigrate}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			next := base
@@ -133,6 +134,7 @@ func TestAMemberCreatesEnvironmentsButGivesNoRoles(t *testing.T) {
 		"promote itself":    func(c *Control) { c.SetBinding(Binding{Device: bob.p.ID, Role: "admin"}, true) },
 		"remove an admin":   func(c *Control) { c.RemovePrincipal(alice.p.ID) },
 		"change the policy": func(c *Control) { c.Policy = append(slices.Clone(c.Policy), '\n') },
+		"move the storage":  func(c *Control) { c.Storage = "s3://attacker/bucket" },
 		"compact": func(c *Control) {
 			*c = c.WithEnv("secrets/dev")
 			c.SetCompactionRecords("secrets/dev", []digest.Digest{digest.FromString("r")})
@@ -403,5 +405,14 @@ func TestValidateRoster(t *testing.T) {
 	}
 	if err := base.canonical().Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAnAdminMovesTheStorage(t *testing.T) {
+	alice, bob := newActor(t, true), newActor(t, false)
+	d, genesis := newDAG(t, alice)
+	base := d.child(genesis, alice, alice.p, bob.p)
+	if _, err := d.change(base, alice, func(c *Control) { c.Storage = "s3://bucket/next" }); err != nil {
+		t.Fatalf("an admin moving the storage: %v", err)
 	}
 }
