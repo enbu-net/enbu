@@ -98,6 +98,7 @@ func TestRequiredActions(t *testing.T) {
 		"compact": {func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.FromString("s")}) }, []policy.Request{
 			{Action: policy.HistoryCompact, Target: policy.Target{Env: prod}}}},
 		"policy": {func(c *Control) { c.Policy = []byte("package enbu\n") }, []policy.Request{{Action: policy.PolicyChange}}},
+		"storage": {func(c *Control) { c.Storage = "s3://bucket/next" }, []policy.Request{{Action: policy.StorageMigrate}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			next := base
