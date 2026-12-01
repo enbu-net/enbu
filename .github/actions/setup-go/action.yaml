@@ -55,6 +55,23 @@ runs:
           echo "::warning::Temporary files stay on disk"
         fi
 
+    # go test vets every package it tests, which golangci-lint's govet in the
+    # Lint job already does for Linux. Pull requests skip that second pass on
+    # Linux; macOS and Windows keep it for their OS-specific files, and main
+    # keeps it everywhere. Spotlight on the macOS runners indexes every file
+    # the cache restore and the builds write, so it is turned off.
+    - name: Drop work the runner does twice
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+      run: |
+        if [ "$RUNNER_OS" = Linux ] && [ "$EVENT" = pull_request ]; then
+          echo "GOFLAGS=-vet=off" >> "$GITHUB_ENV"
+        fi
+        if [ "$RUNNER_OS" = macOS ]; then
+          sudo mdutil -a -i off >/dev/null || echo "::warning::Spotlight stays on"
+        fi
+
     # Native, race, instrumented and desktop builds each keep their own cache
     # (the scope), so one workload's packages never push out another's.
     - name: Locate the Go caches
@@ -87,6 +104,7 @@ runs:
         path: |
           ${{ steps.go.outputs.build }}
           ${{ steps.go.outputs.modules }}
+          !${{ steps.go.outputs.modules }}/cache/download/**/*.zip
         key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
     - name: Restore the Go caches
       if: inputs.cache == 'true' && github.ref != 'refs/heads/main'
@@ -95,6 +113,7 @@ runs:
         path: |
           ${{ steps.go.outputs.build }}
           ${{ steps.go.outputs.modules }}
+          !${{ steps.go.outputs.modules }}/cache/download/**/*.zip
         key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
           ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-

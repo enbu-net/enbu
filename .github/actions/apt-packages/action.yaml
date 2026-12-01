@@ -30,6 +30,9 @@ runs:
         eval "$("$GITHUB_ACTION_PATH/bundle.sh" "$SET")"
         dir="$RUNNER_TEMP/apt-$SET"
         rm -rf "$dir" && mkdir -p "$dir"
+        # man-db rebuilds its whole index after every install (seconds of
+        # each job), and nothing here reads a manual page.
+        sudo rm -f /var/lib/man-db/auto-update
         install_bundle() {
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin >/dev/null 2>&1 || true
           docker pull --quiet "$image" >/dev/null || return 1
