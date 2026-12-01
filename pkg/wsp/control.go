@@ -53,7 +53,15 @@ type Control struct {
 	// right only when the Control that took it away lists the head, so
 	// every device decides alike whatever it had seen (session.trustedHeads).
 	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"` // sorted by unique resource
+	// Storage is the storage URL the workspace lives in once an admin moved
+	// it (storage.migrate); empty means the one enbu.toml names. A device
+	// that finds this Control in other storage moves there, so a device
+	// still holding an old enbu.toml stops writing where nobody reads.
+	Storage string `cbor:"storage,omitempty"`
 }
+
+// maxStorageURL bounds Control.Storage.
+const maxStorageURL = 2048
 
 // Verified is a Control whose signature chain has been checked. Digest is the
 // digest of the stored SignedControl bytes.
@@ -147,6 +155,9 @@ func (c Control) validateStructure() error {
 	if c.Workspace == "" {
 		return invalid("control has no workspace")
 	}
+	if len(c.Storage) > maxStorageURL {
+		return invalid("control storage URL is too long")
+	}
 	if len(c.Parents) == 0 {
 		if c.Height != 0 {
 			return invalid("genesis control has a height")
@@ -178,16 +189,6 @@ func (c Control) validateStructure() error {
 		return err
 	}
 	return c.validateRoster()
-}
-
-func validDigest(d digest.Digest) error {
-	if err := d.Validate(); err != nil {
-		return err
-	}
-	if d.Algorithm() != digest.SHA256 {
-		return invalid("unsupported digest algorithm")
-	}
-	return nil
 }
 
 // Canonical sorts principals so equal sets share one encoding.
