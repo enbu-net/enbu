@@ -33,10 +33,10 @@ func (w *World) FirstMember(ctx context.Context) error {
 				return err
 			}
 		}
-		if err := founder.App.AddSecret(ctx, env, "ENDPOINT", env+"-initial"); err != nil {
+		if err := founder.App.AddSecret(ctx, app.Env(env), "ENDPOINT", env+"-initial"); err != nil {
 			return err
 		}
-		if err := founder.App.EditSecret(ctx, env, "ENDPOINT", env+"-current"); err != nil {
+		if err := founder.App.EditSecret(ctx, app.Env(env), "ENDPOINT", env+"-current"); err != nil {
 			return err
 		}
 		w.Model[env] = map[string]string{"ENDPOINT": env + "-current"}
@@ -116,7 +116,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("approved newcomer cannot read the history: %w", err)
 		}
-		if err := d.App.AddSecret(ctx, "production", fmt.Sprintf("NEWCOMER_%d", i), "acknowledged"); err != nil {
+		if err := d.App.AddSecret(ctx, app.Env("production"), fmt.Sprintf("NEWCOMER_%d", i), "acknowledged"); err != nil {
 			return err
 		}
 		w.Model["production"][fmt.Sprintf("NEWCOMER_%d", i)] = "acknowledged"

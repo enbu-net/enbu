@@ -279,33 +279,20 @@ func (a *App) ListFiles(ctx context.Context, env string) (files []EnvironmentFil
 	return fileInfos(decoded), nil
 }
 
-// AddFile puts data in env as the file at path, replacing the file there.
+// AddFile puts data in target as the file at path, replacing the file there.
 // path is relative to the workspace's folder. If that folder already holds
 // exactly data at path, this device treats it as written by enbu, so the next
 // pull neither asks about it nor refuses to replace it.
-func (a *App) AddFile(ctx context.Context, env, path string, data []byte) (err error) {
+func (a *App) AddFile(ctx context.Context, target EnvironmentTarget, path string, data []byte) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.addFile(ctx, env, nil, path, data)
-}
-
-// AddFileAt is AddFile for the environment a frontend showed (see AddSecretAt).
-func (a *App) AddFileAt(ctx context.Context, target EnvironmentTarget, path string, data []byte) (err error) {
-	defer apperr.NormalizeInto(&err)
-	if err := checkTarget(target); err != nil {
-		return err
-	}
-	return a.addFile(ctx, target.Environment, &target, path, data)
-}
-
-func (a *App) addFile(ctx context.Context, env string, expected *EnvironmentTarget, path string, data []byte) error {
-	path, err := cleanFilePath(path)
+	path, err = cleanFilePath(path)
 	if err != nil {
 		return err
 	}
 	if len(data) > MaxFileBytes {
 		return fileTooLarge(path)
 	}
-	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
+	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return err
 	}
@@ -323,33 +310,6 @@ func (a *App) addFile(ctx context.Context, env string, expected *EnvironmentTarg
 	}
 	a.adoptLocalFile(ctx, workspace, resource, path, data, heads)
 	return nil
-}
-
-// DeleteFile removes the file at path from env. A later pull removes the
-// copy it wrote, unless someone changed it since.
-func (a *App) DeleteFile(ctx context.Context, env, path string) (err error) {
-	defer apperr.NormalizeInto(&err)
-	return a.deleteFile(ctx, env, nil, path)
-}
-
-// DeleteFileAt is DeleteFile for the environment a frontend showed (see AddSecretAt).
-func (a *App) DeleteFileAt(ctx context.Context, target EnvironmentTarget, path string) (err error) {
-	defer apperr.NormalizeInto(&err)
-	if err := checkTarget(target); err != nil {
-		return err
-	}
-	return a.deleteFile(ctx, target.Environment, &target, path)
-}
-
-func (a *App) deleteFile(ctx context.Context, env string, expected *EnvironmentTarget, path string) error {
-	path = norm.NFC.String(path)
-	return a.changeSecretAt(ctx, env, expected, "delete", func(secrets map[string]string) error {
-		if _, ok := secrets[fileKey(path)]; !ok {
-			return apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", strconv.QuoteToASCII(path)), apperr.Params{"path": path})
-		}
-		delete(secrets, fileKey(path))
-		return nil
-	})
 }
 
 // mergeFileContents merges a file two people changed differently, line by line

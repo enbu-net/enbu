@@ -63,7 +63,7 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 	if err := w.Share(0); err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.AddSecret(ctx, "prod", "SENTINEL", "unchanged"); err != nil {
+	if err := w.Devices[0].App.AddSecret(ctx, app.Env("prod"), "SENTINEL", "unchanged"); err != nil {
 		return err
 	}
 	w.Model["prod"] = map[string]string{"SENTINEL": "unchanged"}
@@ -125,7 +125,7 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 	if _, err := w.Devices[1].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
 		return fmt.Errorf("removed observer read: %v", err)
 	}
-	if err := requireCode(w.Devices[1].App.AddSecret(ctx, "prod", "DENIED", "x"), apperr.CodeNotMember); err != nil {
+	if err := requireCode(w.Devices[1].App.AddSecret(ctx, app.Env("prod"), "DENIED", "x"), apperr.CodeNotMember); err != nil {
 		return err
 	}
 	if _, err := w.changeFixtureControl(ctx, func(next *wsp.Control) error {
@@ -152,10 +152,10 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 	if _, err := w.Devices[2].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
 		return fmt.Errorf("removed author read: %v", err)
 	}
+	// The fixture removes the author without vouching for its head
+	// (Control.Takeovers), so every device sets the head aside, whatever it
+	// had accepted and whenever.
 	want := map[string]string{"BASE": "kept"}
-	if c.AfterReadmission {
-		want = values
-	}
 	if err := checkObserver(want); err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 	if err := w.Check(ctx, "prod"); err != nil {
 		return err
 	}
-	if err := w.Devices[2].App.AddSecret(ctx, "default", "FRESH", "new epoch"); err != nil {
+	if err := w.Devices[2].App.AddSecret(ctx, app.Env("default"), "FRESH", "new epoch"); err != nil {
 		return err
 	}
 	w.Model["default"]["FRESH"] = "new epoch"

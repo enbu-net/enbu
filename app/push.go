@@ -79,22 +79,9 @@ type pushPlan struct {
 	hasBase bool
 }
 
-// PushFiles sends the files changed here to env.
-func (a *App) PushFiles(ctx context.Context, env string, opts PushOptions) (result *PushResult, err error) {
+// PushFiles sends the files changed here to target.
+func (a *App) PushFiles(ctx context.Context, target EnvironmentTarget, opts PushOptions) (result *PushResult, err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.pushFiles(ctx, env, nil, opts)
-}
-
-// PushFilesAt is PushFiles for the environment a frontend showed (see AddSecretAt).
-func (a *App) PushFilesAt(ctx context.Context, target EnvironmentTarget, opts PushOptions) (result *PushResult, err error) {
-	defer apperr.NormalizeInto(&err)
-	if err := checkTarget(target); err != nil {
-		return nil, err
-	}
-	return a.pushFiles(ctx, target.Environment, &target, opts)
-}
-
-func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTarget, opts PushOptions) (*PushResult, error) {
 	explicit := map[string]bool{}
 	for _, p := range opts.Paths {
 		clean, err := cleanFilePath(p)
@@ -103,7 +90,7 @@ func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTa
 		}
 		explicit[clean] = true
 	}
-	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
+	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +113,7 @@ func (a *App) pushFiles(ctx context.Context, env string, expected *EnvironmentTa
 		s.Close()
 		return nil, err
 	}
-	result := &PushResult{Pushed: []string{}, Merged: []string{}, Unmerged: []string{}}
+	result = &PushResult{Pushed: []string{}, Merged: []string{}, Unmerged: []string{}}
 	// With no file to send, a push still merges several heads, takes over a
 	// head no current writer signed, or replaces a key wrapped for other
 	// readers than the policy's, so a member who cannot read the environment
@@ -353,31 +340,18 @@ func (a *App) recordPushed(ctx context.Context, workspace, resource string, plan
 	return unmerged, a.saveLocalState(workspace, local)
 }
 
-// RemoveFiles removes the files at paths from env. The copies here stay, and
-// enbu forgets it wrote them; other devices' next pull removes theirs, unless
-// someone changed them there.
-func (a *App) RemoveFiles(ctx context.Context, env string, paths []string) (err error) {
+// RemoveFiles removes the files at paths from target. The copies here stay,
+// and enbu forgets it wrote them; other devices' next pull removes theirs,
+// unless someone changed them there.
+func (a *App) RemoveFiles(ctx context.Context, target EnvironmentTarget, paths []string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.removeFiles(ctx, env, nil, paths)
-}
-
-// RemoveFilesAt is RemoveFiles for the environment a frontend showed (see AddSecretAt).
-func (a *App) RemoveFilesAt(ctx context.Context, target EnvironmentTarget, paths []string) (err error) {
-	defer apperr.NormalizeInto(&err)
-	if err := checkTarget(target); err != nil {
-		return err
-	}
-	return a.removeFiles(ctx, target.Environment, &target, paths)
-}
-
-func (a *App) removeFiles(ctx context.Context, env string, expected *EnvironmentTarget, paths []string) error {
 	if len(paths) == 0 {
 		return apperr.New(apperr.CodeInvalidArgument, "name the files to remove", nil)
 	}
 	for i, p := range paths {
 		paths[i] = norm.NFC.String(p)
 	}
-	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
+	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return err
 	}

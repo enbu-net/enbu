@@ -15,33 +15,29 @@ import (
 
 const maxRetries = 3
 
-func (a *App) changeSecret(ctx context.Context, env, op string, change func(map[string]string) error) error {
-	return a.changeSecretWith(ctx, env, op, nil, nil, change)
-}
+// Env names an environment for a caller that showed no particular one, such
+// as the CLI: the write goes to whatever environment has that name now, with
+// no screen check. A frontend that shows an environment must pass the full
+// EnvironmentTarget it showed and refuse one without a workspace ID (as
+// desktop.Service does with requireShown), or a stale screen could write to
+// another environment of the same name.
+func Env(name string) EnvironmentTarget { return EnvironmentTarget{Environment: name} }
 
-// changeSecretAt is changeSecret that, given expected, first checks that env is
-// still the environment the caller showed and keeps writing to it on a retry.
-func (a *App) changeSecretAt(ctx context.Context, env string, expected *EnvironmentTarget, op string, change func(map[string]string) error) error {
-	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
-	if err != nil {
-		return err
-	}
-	return a.changeResource(ctx, s, reopen, s.resource(resolved.Name), op, nil, nil, nil, change)
-}
-
-// openTarget opens env. With expected it fails with CodeConflict unless env is
-// that workspace and incarnation, and the returned reopen keeps this config, so
-// a retry after the environment was deleted and re-created elsewhere cannot
-// move the write to the new environment of the same name.
-func (a *App) openTarget(ctx context.Context, env string, expected *EnvironmentTarget) (*session, *ResolvedEnvironment, func(context.Context) (*session, error), error) {
-	s, resolved, err := a.openEnvironment(ctx, env)
+// openTarget opens target's environment. A target with a workspace ID is the
+// environment a frontend showed: unless it is still that workspace and
+// incarnation, openTarget fails with CodeConflict, and the returned reopen
+// keeps this config, so a retry after the environment was deleted and
+// re-created elsewhere cannot move the write to the new environment of the
+// same name.
+func (a *App) openTarget(ctx context.Context, target EnvironmentTarget) (*session, *ResolvedEnvironment, func(context.Context) (*session, error), error) {
+	s, resolved, err := a.openEnvironment(ctx, target.Environment)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if expected == nil {
+	if target.WorkspaceID == "" {
 		return s, resolved, a.openSession, nil
 	}
-	if !s.matchesEnvironment(*expected) {
+	if !s.matchesEnvironment(target) {
 		s.Close()
 		return nil, nil, nil, apperr.New(apperr.CodeConflict, "the environment on screen changed; look at it again", nil)
 	}
@@ -49,20 +45,21 @@ func (a *App) openTarget(ctx context.Context, env string, expected *EnvironmentT
 	return s, resolved, func(ctx context.Context) (*session, error) { return a.openSessionWith(ctx, cfg) }, nil
 }
 
-// changeSecretWith reads the merged content, applies change, and publishes the
-// result as a new revision whose parents are every head it saw. It never
-// overwrites: if another writer published meanwhile, both revisions exist and
-// whichever reads next merges them. Before publishing it looks once more, so a
-// head that appeared during the edit is merged now rather than left for later.
-func (a *App) changeSecretWith(ctx context.Context, env, op string, choices map[string]merge.Choice, seen []string, change func(map[string]string) error) error {
-	s, resolved, err := a.openEnvironment(ctx, env)
+// changeSecret reads the merged content of target, applies change, and
+// publishes the result as a new revision whose parents are every head it saw.
+// It never overwrites: if another writer published meanwhile, both revisions
+// exist and whichever reads next merges them. Before publishing it looks once
+// more, so a head that appeared during the edit is merged now rather than left
+// for later.
+func (a *App) changeSecret(ctx context.Context, target EnvironmentTarget, op string, choices map[string]merge.Choice, seen []string, change func(map[string]string) error) error {
+	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return err
 	}
-	return a.changeResource(ctx, s, a.openSession, s.resource(resolved.Name), op, choices, seen, nil, change)
+	return a.changeResource(ctx, s, reopen, s.resource(resolved.Name), op, choices, seen, nil, change)
 }
 
-// changeResource is changeSecretWith for one storage resource. It takes over s
+// changeResource is changeSecret for one storage resource. It takes over s
 // and closes it.
 func (a *App) changeResource(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource, op string, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) error {
 	_, err := a.changeResourceHeads(ctx, s, reopen, resource, op, choices, seen, check, change)
@@ -185,11 +182,7 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 			if err != nil {
 				return nil, err
 			}
-			accepted, err := s.cps.Accepted(resource)
-			if err != nil {
-				return nil, err
-			}
-			if !sameHeads(s.trustedHeads(latest, accepted), cur.heads) {
+			if !sameHeads(s.trustedHeads(latest), cur.heads) {
 				a.emitRetry(attempt+1, attempts)
 				continue
 			}
@@ -226,6 +219,20 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 					return published, nil
 				}
 				return nil, err
+			}
+			if st != nil && !s.headCurrent(st) {
+				// The change took this device's right to write away. The
+				// revision took effect if readers keep it: the change
+				// vouched for it, or a writer built on it in time.
+				// Otherwise every reader sets it aside.
+				kept, err := s.revisionKept(ctx, resource, st.Digest)
+				if err != nil {
+					return nil, err
+				}
+				if kept {
+					return published, nil
+				}
+				return nil, apperr.New(apperr.CodeAccessDenied, "you may no longer change this environment; the change was set aside", nil)
 			}
 			if attempt == attempts-1 {
 				return nil, apperr.Wrap(apperr.CodeConflict, "workspace members kept changing while saving; try again", errControlMoved, nil)
@@ -310,4 +317,19 @@ func (s *session) withdrawStranded(ctx context.Context, resource string, strande
 	if st, err := s.writeState(ctx, resource, cur.secrets, parents); err == nil {
 		_ = s.acceptPublished(ctx, resource, st)
 	}
+}
+
+// revisionKept reports whether a head readers trust in resource is rev or
+// descends from it.
+func (s *session) revisionKept(ctx context.Context, resource string, rev digest.Digest) (bool, error) {
+	sv, err := s.loadResource(ctx, resource)
+	if err != nil {
+		return false, err
+	}
+	for _, h := range s.trustedHeads(sv) {
+		if h.Digest == rev || sv.Graph.Ancestors(h.Digest)[rev] {
+			return true, nil
+		}
+	}
+	return false, nil
 }

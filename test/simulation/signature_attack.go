@@ -3,6 +3,7 @@ package simulation
 import (
 	"context"
 	"fmt"
+	"github.com/enbu-net/enbu/app"
 
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -87,7 +88,7 @@ func (w *World) StateSignatureAttack(ctx context.Context) error {
 			return err
 		}
 		key := fmt.Sprintf("VALID_AFTER_ATTACK_%d", index)
-		if err := w.Devices[(index+1)%len(w.Devices)].App.AddSecret(ctx, "default", key, "accepted"); err != nil {
+		if err := w.Devices[(index+1)%len(w.Devices)].App.AddSecret(ctx, app.Env("default"), key, "accepted"); err != nil {
 			return err
 		}
 		w.Model["default"][key] = "accepted"

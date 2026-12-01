@@ -102,7 +102,7 @@ func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"reuse-key-after-removal", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers)", "return complete && in.Bundles[head].AuthorCurrent && len(ids) > 0", "TestKeyEpochSmoke/crash-after-rotation"},
 	{"rotation-drops-history", "app/keys.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
-	{"discard-accepted-retired-branch", "app/resource.go", "slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken", "false && slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken", "TestRetainedObserverSmoke"},
+	{"discard-vouched-head", "app/resource.go", "|| s.vouched(h) ||", "|| false && s.vouched(h) ||", "TestEnvAccessSmoke"},
 	{"contact-fetches-before-root-check", "pkg/wsp/trust.go", "pinned != (Root{}) && pinned != root {", "false && pinned != (Root{}) && pinned != root {", "TestFirstContactSmoke"},
 	{"control-view-forgets-checkpoint-witness", "pkg/wsp/checkpoint.go", "return f, nil", "f.Control = nil\n\treturn f, nil", "TestObserverControlEquivocationSmoke"},
 	{"decrypt-before-checkpoint-check", "app/resource.go", "err = s.cps.CheckStates(resource, sv.Graph, sv.Compacted.Excuses)", "err = nil", "TestObserverEquivocationSmoke/disjoint"},
@@ -116,14 +116,17 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"fail-committed-write", "app/write.go", "if publishedInRead(cur, published) {\n\t\t\t\t\tif _, err := s.ensureKeys(ctx, resource)", "if false && publishedInRead(cur, published) {\n\t\t\t\t\tif _, err := s.ensureKeys(ctx, resource)", "TestLinearizableManyDevices"},
 	{"unmerged-criss-cross-bases", "app/resource.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
 	{"missed-conflict", "app/conflicts.go", "func conflictError(cs []merge.Conflict) error {", "func conflictError(cs []merge.Conflict) error { return nil;", "TestScenarios/conflicting-edits"},
-	{"privilege-escalation", "app/members.go", "if !s.allows(action, target) {", "if !s.allows(action, target) && false {", "TestScenarios/membership"},
+	{"privilege-escalation", "app/members.go", "if !kept && !s.allows(action, target) {", "if !kept && !s.allows(action, target) && false {", "TestScenarios/membership"},
 	{"missed-rollback", "app/resource.go", "return nil, wspError(fmt.Errorf(\"%w: all previously accepted revisions are missing\", wsp.ErrRollback))", "return nil,storageError(storage.ErrNotFound)", "TestScenarios/adversarial-storage"},
 	{"restored-store-misses-witness", "pkg/wsp/checkpoint.go", "return f, nil", "return checkpointFile{Version: checkpointVersion}, nil", "TestDisasterRecoverySmoke/witness"},
 	{"delete-late-valid-state", "app/compact.go", "return st, errors.Is(err, wsp.ErrInvalid), nil", "return st, true, nil", "TestCompactionLatePublicationAndCrashRecovery"},
 	{"delete-state-with-unknown-control", "app/compact.go", "st, err = wsp.VerifyRevision(view, s.workspace, resource, rev, head)", "return nil, view != nil, nil", "TestCompactionKeepsStateUnderNewControl"},
 	{"delete-temporarily-unreachable-state", "app/compact.go", "case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):\n\t\treturn nil, false, nil", "case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):\n\t\treturn nil, true, nil", "TestCompactionLatePublicationAndCrashRecovery"},
-	{"wrong-observer-acceptance-epoch", "app/resource.go", "s.view.MembershipUnbroken(s.head.Digest, accepted.Control, s.self())", "s.view.MembershipUnbroken(s.head.Digest, h.Control, s.self())", "TestAcceptanceEpochSmoke"},
-	{"revive-revoked-author", "pkg/wsp/state.go", "if !view.MembershipUnbroken(head.Digest, st.Control, st.Author) {", "if false && !view.MembershipUnbroken(head.Digest, st.Control, st.Author) {", "TestAcceptanceEpochSmoke"},
+	// No mutant drops MembershipUnbroken from wsp.AuthorIsCurrent: app's
+	// authorMayWrite also requires the author to have written under every
+	// Control since, which a removal breaks, so the two guard readmission
+	// alike and dropping either alone is equivalent. pkg/wsp's
+	// TestReadmittedMemberCannotReviveOldState covers AuthorIsCurrent itself.
 	{"skip-state-signature-verification", "pkg/wsp/state.go", "if err := signing.Verify(author.Signing, signing.DomainState, signed.Body, signed.Signature); err != nil {", "if err := signing.Verify(author.Signing, signing.DomainState, signed.Body, signed.Signature); err != nil && false {", "TestScenarios/forged-state-signature"},
 	{"merge-takes-a-disputed-policy", "pkg/wsp/control_merge.go", "if len(changed) == 1 {\n\t\tout.Policy = changed[0]", "if len(changed) >= 1 {\n\t\tout.Policy = changed[0]", "TestAccessRaceSmoke/policy-two-different"},
 	{"control-parent-admin-check", "pkg/wsp/control.go", "if err := authorizeChild(parents[0].Control, c); err != nil {", "if err := authorizeChild(parents[0].Control, c); err != nil && false {", "TestAuthorityAttackSmoke/member-promotes-self"},
@@ -131,7 +134,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"compaction-merge-authority", "pkg/wsp/control_merge.go", "if branchStands(i, heads, ancestors[i], baseAncestors, base) {", "if true || branchStands(i, heads, ancestors[i], baseAncestors, base) {", "TestAuthorityAttackSmoke/removed-admin-excuses-rollback"},
 	{"fork-resolution-authority", "pkg/wsp/control.go", "if err := checkResolution(parents, c, get); err != nil {", "if err := checkResolution(parents, c, get); err != nil && false {", "TestAuthorityAttackSmoke/fork-promotes-member"},
 	{"control-work-limit", "pkg/wsp/chain.go", "if len(revs) > maxControls {", "if len(revs) > maxControls && false {", "TestScenarios/metadata-control-count"},
-	{"skip-head-recheck", "app/write.go", "if !sameHeads(s.trustedHeads(latest, accepted), cur.heads) {", "if false && !sameHeads(s.trustedHeads(latest, accepted), cur.heads) {", "TestScenarios/contention-edit-exhausted"},
+	{"skip-head-recheck", "app/write.go", "if !sameHeads(s.trustedHeads(latest), cur.heads) {", "if false && !sameHeads(s.trustedHeads(latest), cur.heads) {", "TestScenarios/contention-edit-exhausted"},
 	{"premature-retry-exhaustion", "app/write.go", "const maxRetries = 3", "const maxRetries = 1", "TestScenarios/contention-edit-yield"},
 	{"unbounded-retries", "app/write.go", "attempt < attempts", "true", "TestScenarios/contention-edit-exhausted"},
 	{"discard-pull-context", "app/pull.go", "func (a *App) PullSecretsToFileWith(ctx context.Context, env string, replace bool) (written *WrittenFile, err error) {", "func (a *App) PullSecretsToFileWith(ctx context.Context, env string, replace bool) (written *WrittenFile, err error) { ctx = context.Background();", "TestActualContextCancellationRecovery/pull-file/blob-context-before"},

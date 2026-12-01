@@ -107,7 +107,7 @@ func newHistoryTestApp(t *testing.T) (*App, []digest.Digest) {
 func TestRestoreHistoryRevisionUsesDisplayedDigestAfterCompaction(t *testing.T) {
 	a := newAlice(t)
 	for _, value := range []string{"v2", "v3"} {
-		if err := a.EditSecret(bg, "default", "KEY", value); err != nil {
+		if err := a.EditSecret(bg, Env("default"), "KEY", value); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -19,7 +19,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 	for i := range w.Devices {
 		base[fmt.Sprintf("OWN_%d", i)] = "original"
 	}
-	if _, err := w.Devices[0].App.ImportSecrets(ctx, "default", base, true); err != nil {
+	if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), base, true); err != nil {
 		return err
 	}
 	w.Model["default"] = clone(base)
@@ -85,17 +85,17 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 			a := w.Devices[actor].App
 			switch kind {
 			case "add":
-				return a.AddSecret(ctx, "default", key, value)
+				return a.AddSecret(ctx, app.Env("default"), key, value)
 			case "edit":
-				return a.EditSecret(ctx, "default", key, value)
+				return a.EditSecret(ctx, app.Env("default"), key, value)
 			case "delete":
-				return a.DeleteSecret(ctx, "default", key)
+				return a.DeleteSecret(ctx, app.Env("default"), key)
 			case "import":
 				values := map[string]string{key: value}
 				if scene == "conflicting-import" {
 					values["L"] = "second-" + value
 				}
-				_, err := a.ImportSecrets(ctx, "default", values, true)
+				_, err := a.ImportSecrets(ctx, app.Env("default"), values, true)
 				return err
 			default:
 				return a.SyncSecrets(ctx, "default")
@@ -161,7 +161,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 		key := fmt.Sprintf("AFTER_%d", i)
 		want[key] = "acknowledged"
 		ops[i] = func(actor int) error {
-			return w.Devices[actor].App.AddSecret(ctx, "default", key, "acknowledged")
+			return w.Devices[actor].App.AddSecret(ctx, app.Env("default"), key, "acknowledged")
 		}
 	}
 	if err := w.Batch(ctx, "publish", ops); err != nil {
