@@ -17,6 +17,7 @@ func abs(t *testing.T, p string) string {
 }
 
 func TestDataDirIsAlwaysAbsolute(t *testing.T) {
+	t.Parallel()
 	homePath := abs(t, "/home/kota")
 	home := func() string { return homePath }
 	env := func(vars map[string]string) func(string) string {
@@ -54,6 +55,7 @@ func TestDataDirIsAlwaysAbsolute(t *testing.T) {
 }
 
 func TestUnresolvedHomeIsAbsolute(t *testing.T) {
+	t.Parallel()
 	if !filepath.IsAbs(unresolvedHome) {
 		t.Fatalf("unresolvedHome = %q, want an absolute path", unresolvedHome)
 	}

@@ -6,6 +6,7 @@ import (
 )
 
 func TestValidateDeviceName(t *testing.T) {
+	t.Parallel()
 	for _, ok := range []string{"", "kota@MacBook-Pro", "こたの MacBook", "Bob's laptop 2"} {
 		if err := ValidateDeviceName(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)

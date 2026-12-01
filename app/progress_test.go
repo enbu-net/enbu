@@ -20,13 +20,14 @@ func (r *recordingEvents) OnStepProgress(step ProgressStep) {
 func (*recordingEvents) OnConflictRetry(int, int) {}
 
 func TestEmitStepProgress(t *testing.T) {
+	t.Parallel()
 	t.Run("nil handler", func(t *testing.T) {
-		(&App{}).emitStepProgress(opPull, stepDecrypt, statusDone)
+		(&App{DataDir: t.TempDir()}).emitStepProgress(opPull, stepDecrypt, statusDone)
 	})
 
 	t.Run("forwards exact step", func(t *testing.T) {
 		events := &recordingEvents{}
-		a := &App{Events: events}
+		a := &App{DataDir: t.TempDir(), Events: events}
 		a.emitStepProgress(opSync, stepPush, statusDone)
 		want := []ProgressStep{{Op: "sync", Step: "push", Status: "done"}}
 		if !reflect.DeepEqual(events.steps, want) {
@@ -36,6 +37,7 @@ func TestEmitStepProgress(t *testing.T) {
 }
 
 func TestProgressStepJSONContract(t *testing.T) {
+	t.Parallel()
 	got, err := json.Marshal(ProgressStep{Op: "add", Step: "encrypt", Status: "start"})
 	if err != nil {
 		t.Fatal(err)
@@ -46,6 +48,7 @@ func TestProgressStepJSONContract(t *testing.T) {
 }
 
 func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
+	t.Parallel()
 	t.Run("direct pull", func(t *testing.T) {
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 		events := &recordingEvents{}

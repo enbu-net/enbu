@@ -26,6 +26,7 @@ import (
 // The limit must stop discovery itself, not only reject its complete result.
 // A third page is deliberately available after the first excess request ref.
 func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
+	t.Parallel()
 	for _, backend := range []string{"oci", "s3"} {
 		for _, mode := range []string{"boundary", "overflow", "duplicate-overflow", "state-overflow"} {
 			t.Run(backend+"/"+mode, func(t *testing.T) {
@@ -123,6 +124,7 @@ func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
 }
 
 func TestLocalRequestDiscoveryBudget(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	revisions := filepath.Join(dir, revisionDir)
 	if err := os.MkdirAll(revisions, 0o700); err != nil {

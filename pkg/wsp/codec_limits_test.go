@@ -7,6 +7,7 @@ import (
 )
 
 func TestCanonicalDecoderResourceBoundaries(t *testing.T) {
+	t.Parallel()
 	nested := func(depth int) any {
 		var value any = uint64(0)
 		for range depth {
@@ -48,6 +49,7 @@ func TestCanonicalDecoderResourceBoundaries(t *testing.T) {
 }
 
 func TestSignedEnvelopeSizeBoundary(t *testing.T) {
+	t.Parallel()
 	// Determine the exact body budget from the fixed envelope overhead rather
 	// than assuming the byte-string header width at the one-megabyte boundary.
 	body := bytes.Repeat([]byte{0}, MaxSignedBytes)

@@ -15,6 +15,7 @@ import (
 )
 
 func TestGHCRAccessHint(t *testing.T) {
+	t.Parallel()
 	founded := &app.InitResult{Storage: "oci://ghcr.io/enbu-net/app-enbu", Founded: true}
 	if hint := ghcrAccessHint(founded); !strings.Contains(hint, "app-enbu") || !strings.Contains(hint, "Inherit access from repository") {
 		t.Fatalf("hint for a new GHCR workspace: %q", hint)
@@ -31,6 +32,7 @@ func TestGHCRAccessHint(t *testing.T) {
 }
 
 func TestInitWithoutGitDefaultsToSignedInGHCR(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, nil)
 	a.RepositoryDir = filepath.Join(t.TempDir(), "project")
 	if err := os.MkdirAll(a.RepositoryDir, 0700); err != nil {
@@ -57,6 +59,7 @@ func (noGitRepo) LoadRepo() (string, string, error) { return "", "", errors.New(
 // A flag typed on the command line wins over what enbu.toml says, also when
 // it sets a value back to its default.
 func TestInitKeepsExplicitStorageFlags(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, nil)
 	a.RepositoryDir = filepath.Join(t.TempDir(), "project")
 	if err := os.MkdirAll(a.RepositoryDir, 0700); err != nil {

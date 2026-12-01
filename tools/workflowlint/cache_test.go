@@ -30,6 +30,7 @@ func readYAML(t *testing.T, path string) *yaml.Node {
 }
 
 func TestGoCacheSeparatesWorkloadsAndIncludesNestedModules(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../.github/actions/setup-go/action.yaml")
 	steps := field(field(root, "runs"), "steps")
 	locate := -1
@@ -63,6 +64,7 @@ func TestGoCacheSeparatesWorkloadsAndIncludesNestedModules(t *testing.T) {
 // A cache key fixed by go.sum is saved once and restored unchanged forever.
 // main saves a new entry on every run; every other run only restores.
 func TestOnlyMainSavesTheGoCaches(t *testing.T) {
+	t.Parallel()
 	steps := field(field(readYAML(t, "../../.github/actions/setup-go/action.yaml"), "runs"), "steps")
 	if field(field(steps.Content[0], "with"), "cache").Value != "false" {
 		t.Fatal("actions/setup-go saves its own immutable cache")
@@ -92,6 +94,7 @@ func TestOnlyMainSavesTheGoCaches(t *testing.T) {
 }
 
 func TestAquaCacheUsesTheSameIsolatedRootOnWindowsAndUnix(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../.github/actions/setup-tools/action.yaml")
 	steps := field(field(root, "runs"), "steps")
 	script := field(steps.Content[0], "run").Value
@@ -165,6 +168,7 @@ func requireOneDelayedRetry(t *testing.T, path, action, versionKey string, check
 }
 
 func TestAquaInstallSkipsCachedAquaAndRetriesOnce(t *testing.T) {
+	t.Parallel()
 	requireOneDelayedRetry(t, "../../.github/actions/setup-tools/action.yaml", "aquaproj/aqua-installer", "aqua_version", func(with *yaml.Node) {
 		// aqua-installer skips only when aqua is already on PATH, so a cold
 		// cache still installs it.
@@ -175,10 +179,12 @@ func TestAquaInstallSkipsCachedAquaAndRetriesOnce(t *testing.T) {
 }
 
 func TestTobariInstallRetriesOnce(t *testing.T) {
+	t.Parallel()
 	requireOneDelayedRetry(t, "../../.github/actions/setup-coverage/action.yaml", "goccy/tobari-action/setup", "version", nil)
 }
 
 func TestFullDSTRunnerGroupsCoverEveryLogicalLaneOnce(t *testing.T) {
+	t.Parallel()
 	job := statusJob(t, "simulation.yaml", "simulation")
 	matrix := field(field(job, "strategy"), "matrix")
 	expression := field(matrix, "group").Value
@@ -250,6 +256,7 @@ func TestFullDSTRunnerGroupsCoverEveryLogicalLaneOnce(t *testing.T) {
 }
 
 func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *testing.T) {
+	t.Parallel()
 	bundle := readYAML(t, "../../.github/actions/frontend-dist/action.yaml")
 	sharedRoutes := false
 	for _, step := range field(field(bundle, "runs"), "steps").Content {
@@ -312,6 +319,7 @@ func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *test
 }
 
 func TestPrebuiltFrontendRequiresBothFlagAndExpectedArtifacts(t *testing.T) {
+	t.Parallel()
 	task, err := exec.LookPath("task")
 	if err != nil {
 		t.Skip("task is not installed")
@@ -379,6 +387,7 @@ func TestPrebuiltFrontendRequiresBothFlagAndExpectedArtifacts(t *testing.T) {
 }
 
 func TestWindowsCompositeSetupIsSerialAndUnixSetupRunsOnce(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../.github/workflows/ci.yaml")
 	jobs := field(root, "jobs")
 	for _, jobName := range []string{"native"} {
@@ -439,6 +448,7 @@ func TestWindowsCompositeSetupIsSerialAndUnixSetupRunsOnce(t *testing.T) {
 // Any newly tagged package must be added explicitly, even if its tagged file is
 // only a helper/init function: it could change the behavior of ordinary tests.
 func TestScenarioTargetsCoverEveryScenarioTaggedPackage(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../Taskfile.yaml")
 	target := field(field(root, "tasks"), "cli/test/scenario")
 	packages := map[string]bool{}

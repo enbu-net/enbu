@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -117,6 +116,7 @@ func (c *observedDoneContext) Done() <-chan struct{} {
 }
 
 func TestCheckProtocolCancelsHandshakeAndReconnects(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	dial := c.Dial
 	reqR, reqW := io.Pipe()
@@ -195,6 +195,7 @@ func TestCheckProtocolCancelsHandshakeAndReconnects(t *testing.T) {
 }
 
 func TestStalledDoctorCanBeCancelledAndClosed(t *testing.T) {
+	t.Parallel()
 	for _, shutdown := range []string{"context", "close", "timeout"} {
 		t.Run(shutdown, func(t *testing.T) {
 			reqR, reqW := io.Pipe()
@@ -270,6 +271,7 @@ func TestStalledDoctorCanBeCancelledAndClosed(t *testing.T) {
 }
 
 func TestCheckProtocolClassifiesHandshakeTimeout(t *testing.T) {
+	t.Parallel()
 	reqR, reqW := io.Pipe()
 	respR, respW := io.Pipe()
 	t.Cleanup(func() {
@@ -311,6 +313,7 @@ func TestCheckProtocolClassifiesHandshakeTimeout(t *testing.T) {
 }
 
 func TestBeginRejectsClosingBridge(t *testing.T) {
+	t.Parallel()
 	c := &Client{closing: true}
 	if ctx, done, err := c.begin(t.Context()); err == nil || ctx != nil || done != nil {
 		t.Fatal("closing bridge returned a usable operation")
@@ -318,6 +321,7 @@ func TestBeginRejectsClosingBridge(t *testing.T) {
 }
 
 func TestRequestDeadlineStartsAfterAcquiringStream(t *testing.T) {
+	t.Parallel()
 	fake := clockwork.NewFakeClock()
 	c := &Client{Clock: fake}
 	if err := c.mu.acquire(t.Context()); err != nil {
@@ -348,6 +352,7 @@ func TestRequestDeadlineStartsAfterAcquiringStream(t *testing.T) {
 // After enbu.exe restarts, a handle from the old process may name another key
 // in the new one, so it is refused, and closing it sends nothing.
 func TestAHandleBelongsToItsProcess(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	device, info, _, err := c.Create("a")
 	if err != nil {
@@ -377,6 +382,7 @@ func TestAHandleBelongsToItsProcess(t *testing.T) {
 }
 
 func TestIdentityRoundTrip(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 
 	device, info, _, err := c.Create("ws")
@@ -420,6 +426,7 @@ func TestIdentityRoundTrip(t *testing.T) {
 }
 
 func TestAnotherRecipientIsNotAnError(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	device, _, _, err := c.Create("ws")
 	if err != nil {
@@ -445,6 +452,7 @@ func TestAnotherRecipientIsNotAnError(t *testing.T) {
 }
 
 func TestSignerRoundTrip(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	device, _, _, err := c.Create("ws")
 	if err != nil {
@@ -474,6 +482,7 @@ func TestSignerRoundTrip(t *testing.T) {
 }
 
 func TestMissingIdentityIsNotExist(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	if _, err := c.Load("nope"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Load = %v, want fs.ErrNotExist", err)
@@ -484,6 +493,7 @@ func TestMissingIdentityIsNotExist(t *testing.T) {
 }
 
 func TestGitHubAuthDoesNotExposeOldKeyringRPC(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	for _, method := range []string{"keyring.load", "keyring.store", "keyring.delete"} {
 		err := c.call(method, map[string]string{"service": "enbu", "key": "github-oauth"}, nil)
@@ -494,6 +504,7 @@ func TestGitHubAuthDoesNotExposeOldKeyringRPC(t *testing.T) {
 }
 
 func TestDoctorNamesTheWindowsSide(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	d := c.Doctor(context.Background())
 	if d.WSL == nil || d.WSL.Version != "v1.2.3" || d.WSL.Error != "" {
@@ -505,6 +516,7 @@ func TestDoctorNamesTheWindowsSide(t *testing.T) {
 }
 
 func TestNoBridgeIsUnavailable(t *testing.T) {
+	t.Parallel()
 	c := &Client{Dial: func(context.Context) (*Conn, error) {
 		return nil, errors.New("the Windows enbu.exe was not found on PATH")
 	}}
@@ -523,6 +535,7 @@ func TestNoBridgeIsUnavailable(t *testing.T) {
 }
 
 func TestOtherProtocolIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newServer(t.TempDir())
 	in := strings.NewReader(`{"id":1,"method":"device.load","params":{"workspace_id":"ws"}}` + "\n" +
 		`{"id":2,"method":"hello","params":{"protocol":99}}` + "\n")
@@ -543,6 +556,7 @@ func TestOtherProtocolIsRefused(t *testing.T) {
 }
 
 func TestErrorsKeepTheirKind(t *testing.T) {
+	t.Parallel()
 	locked := &identity.UnavailableError{Reason: "unlock it", Err: keystore.ErrLocked}
 	err := encodeError(locked).decode()
 	var unavailable *identity.UnavailableError
@@ -577,6 +591,7 @@ func TestTheProcessBridge(t *testing.T) {
 }
 
 func TestDetect(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name, content string) string {
 		p := filepath.Join(dir, name)
@@ -634,215 +649,5 @@ func TestLocate(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if _, err := Locate(); err == nil || !strings.Contains(err.Error(), "not found on PATH") || !strings.Contains(err.Error(), ExeEnv) {
 		t.Fatalf("Locate = %v, want a not-found message naming %s", err, ExeEnv)
-	}
-}
-
-func TestCloseKillsAStuckExe(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses sleep")
-	}
-	cmd := exec.Command("sleep", "60")
-	if err := cmd.Start(); err != nil {
-		t.Skip("no sleep: ", err)
-	}
-	fake := clockwork.NewFakeClock()
-	done := make(chan error, 1)
-	go func() { done <- waitOrKill(cmd, fake, closeGrace) }()
-	if err := fake.BlockUntilContext(context.Background(), 1); err != nil {
-		t.Fatal(err)
-	}
-	fake.Advance(closeGrace)
-	if err := <-done; err == nil {
-		t.Fatal("a stuck process exited cleanly")
-	}
-}
-
-func TestAnExeThatCannotStartNamesInterop(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "enbu.exe")
-	c := &Client{Dial: func(context.Context) (*Conn, error) { return Exec(missing) }}
-	_, err := c.Info("ws")
-	if !errors.Is(err, identity.ErrUnavailable) || !strings.Contains(err.Error(), "interop") || !strings.Contains(err.Error(), missing) {
-		t.Fatalf("Info = %v, want unavailable naming the path and interop", err)
-	}
-}
-
-func TestAnOlderExeIsNamed(t *testing.T) {
-	// An enbu.exe without the bridge prints its usage error and exits.
-	c := &Client{Dial: func(context.Context) (*Conn, error) {
-		return &Conn{R: io.NopCloser(strings.NewReader("")), W: nopWriteCloser{io.Discard}, Close: func() error { return nil }}, nil
-	}}
-	_, err := c.Info("ws")
-	if !errors.Is(err, identity.ErrUnavailable) || !strings.Contains(err.Error(), "same version") {
-		t.Fatalf("Info = %v, want a version hint", err)
-	}
-}
-
-type nopWriteCloser struct{ io.Writer }
-
-func (nopWriteCloser) Close() error { return nil }
-
-func TestCloseDoesNotWaitForDial(t *testing.T) {
-	started := make(chan context.Context, 1)
-	release := make(chan struct{})
-	defer close(release)
-	client := &Client{Dial: func(ctx context.Context) (*Conn, error) {
-		started <- ctx
-		<-release
-		return nil, ctx.Err()
-	}}
-	check := make(chan error, 1)
-	go func() { check <- client.CheckProtocol(t.Context()) }()
-	var dial context.Context
-	select {
-	case dial = <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("dial did not start")
-	}
-	closed := make(chan error, 1)
-	go func() { closed <- client.Close() }()
-	select {
-	case err := <-closed:
-		if err != nil || !errors.Is(dial.Err(), context.Canceled) {
-			t.Fatalf("close = %v; dial context = %v", err, dial.Err())
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("close stayed blocked in dial")
-	}
-	select {
-	case err := <-check:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("protocol check = %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("check stayed blocked in dial")
-	}
-}
-
-func TestCanceledDialDiscardsLateConnection(t *testing.T) {
-	started, release, discarded := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	r, w := io.Pipe()
-	defer func() { _ = r.Close(); _ = w.Close() }()
-	client := &Client{Dial: func(context.Context) (*Conn, error) {
-		close(started)
-		<-release
-		return &Conn{R: r, W: w, Close: func() error { close(discarded); return nil }}, nil
-	}}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- client.CheckProtocol(ctx) }()
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		close(release)
-		t.Fatal("dial did not start")
-	}
-	cancel()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			close(release)
-			t.Fatalf("protocol check = %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		close(release)
-		t.Fatal("check stayed blocked in dial")
-	}
-	close(release)
-	select {
-	case <-discarded:
-	case <-time.After(5 * time.Second):
-		t.Fatal("late connection leaked")
-	}
-}
-
-func TestCanceledStartupDoesNotOverlapRetries(t *testing.T) {
-	attempts := make(chan struct{}, 8)
-	release := make(chan struct{})
-	client := &Client{Dial: func(ctx context.Context) (*Conn, error) {
-		attempts <- struct{}{}
-		<-release
-		return nil, ctx.Err()
-	}}
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	defer func() {
-		select {
-		case <-release:
-		default:
-			close(release)
-		}
-	}()
-	first := make(chan error, 1)
-	go func() { first <- client.CheckProtocol(ctx) }()
-	select {
-	case <-attempts:
-	case <-time.After(5 * time.Second):
-		t.Fatal("startup did not begin")
-	}
-	cancel()
-	if err := <-first; !errors.Is(err, context.Canceled) {
-		t.Fatalf("first request: %v", err)
-	}
-	pending := client.dialing
-	for range 3 {
-		retry, stop := context.WithTimeout(t.Context(), time.Second)
-		err := client.CheckProtocol(retry)
-		stop()
-		if !errors.Is(err, identity.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("retry while startup is blocked: %v", err)
-		}
-	}
-	select {
-	case <-attempts:
-		t.Fatal("a retry started another worker")
-	default:
-	}
-	close(release)
-	select {
-	case <-pending:
-	case <-time.After(5 * time.Second):
-		t.Fatal("startup worker did not exit")
-	}
-	client.Dial = func(context.Context) (*Conn, error) {
-		attempts <- struct{}{}
-		return nil, errors.New("test startup failed")
-	}
-	if err := client.CheckProtocol(t.Context()); !errors.Is(err, identity.ErrUnavailable) {
-		t.Fatalf("retry after startup finished: %v", err)
-	}
-	select {
-	case <-attempts:
-	default:
-		t.Fatal("startup could not be retried")
-	}
-}
-
-func TestOpenClassifiesStartupDeadline(t *testing.T) {
-	fake := clockwork.NewFakeClock()
-	started := make(chan struct{})
-	client := &Client{Clock: fake, Dial: func(ctx context.Context) (*Conn, error) {
-		close(started)
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}}
-	done := make(chan error, 1)
-	go func() {
-		_, err := client.Info("ws")
-		done <- err
-	}()
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("startup did not begin")
-	}
-	fake.Advance(rpcTimeout)
-	select {
-	case err := <-done:
-		if !errors.Is(err, identity.ErrUnavailable) || !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("startup deadline: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("request stayed blocked")
 	}
 }

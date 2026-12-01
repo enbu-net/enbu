@@ -10,6 +10,7 @@ import (
 // Pull requests are the checks; a merge must not queue the same jobs again,
 // and a newer push must replace the run of the push before it.
 func TestPullRequestChecksDoNotRunAgainOnMainAndCancelSupersededRuns(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ci.yaml", "preview.yaml", "actionlint.yaml", "simulation.yaml"} {
 		t.Run(name, func(t *testing.T) {
 			root := readYAML(t, "../../.github/workflows/"+name)
@@ -53,6 +54,7 @@ func jobNeeds(job *yaml.Node) []string {
 // A job that starts without needs must wait for the changes job, or a
 // docs-only pull request runs it anyway.
 func TestCIJobsFollowTheChangesSelection(t *testing.T) {
+	t.Parallel()
 	jobs := field(readYAML(t, "../../.github/workflows/ci.yaml"), "jobs")
 	for i := 0; i < len(jobs.Content); i += 2 {
 		name, job := jobs.Content[i].Value, jobs.Content[i+1]
@@ -71,6 +73,7 @@ func TestCIJobsFollowTheChangesSelection(t *testing.T) {
 // job would wait in the same jammed queue as the runs it cancels. A closed
 // event joins the PR's concurrency group with a run whose jobs all skip.
 func TestClosingAPullRequestCancelsItsRunsWithoutARunner(t *testing.T) {
+	t.Parallel()
 	const notClosed = "github.event.action != 'closed'"
 	const prOnly = "${{ github.event_name == 'pull_request' }}"
 	// The group is what does the cancelling: the closed run must land in the
@@ -115,6 +118,7 @@ func TestClosingAPullRequestCancelsItsRunsWithoutARunner(t *testing.T) {
 // CI already runs every coverage suite on each pull request, so coverage must
 // not run them a second time there: it is a nightly report, also run by hand.
 func TestCoverageRunsOnlyNightlyAndByHand(t *testing.T) {
+	t.Parallel()
 	on := field(readYAML(t, "../../.github/workflows/tobari.yaml"), "on")
 	for i := 0; i < len(on.Content); i += 2 {
 		if event := on.Content[i].Value; event != "schedule" && event != "workflow_dispatch" {
@@ -135,6 +139,7 @@ func TestCoverageRunsOnlyNightlyAndByHand(t *testing.T) {
 }
 
 func TestGoCoverageDoesNotDependOnReactTestResults(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../.github/workflows/tobari.yaml")
 	jobs := field(root, "jobs")
 	for _, name := range []string{"unit", "scenario", "frontend"} {

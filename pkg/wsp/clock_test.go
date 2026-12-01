@@ -10,6 +10,7 @@ import (
 )
 
 func TestLockTimeoutUsesInjectedClock(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "checkpoint")
 	release, err := lockFile(path, clock.New())
 	if err != nil {
@@ -35,6 +36,7 @@ func TestLockTimeoutUsesInjectedClock(t *testing.T) {
 }
 
 func TestLockWithNilClock(t *testing.T) {
+	t.Parallel()
 	release, err := lockFile(filepath.Join(t.TempDir(), "checkpoint"), nil)
 	if err != nil {
 		t.Fatal(err)

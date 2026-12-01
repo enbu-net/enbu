@@ -11,6 +11,7 @@ import (
 )
 
 func TestGHCRPackagesRejectsRedirectedAPICalls(t *testing.T) {
+	t.Parallel()
 	for _, owner := range []string{"User", "Organization"} {
 		for _, phase := range []string{"owner", "versions", "delete"} {
 			for _, code := range []int{301, 302, 303, 307, 308} {
@@ -105,6 +106,7 @@ func TestGHCRPackagesRejectsRedirectedAPICalls(t *testing.T) {
 }
 
 func TestGHCRPackagesPreservesCallerRedirectPolicy(t *testing.T) {
+	t.Parallel()
 	var policyCalls atomic.Int32
 	policyError := errors.New("caller redirect policy")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -27,6 +27,7 @@ func membershipHistory(n int) (*ControlView, digest.Digest, digest.Digest, signi
 	return v, previous, first, id
 }
 func TestMembershipMemoPreservesConcurrentResults(t *testing.T) {
+	t.Parallel()
 	v, head, from, id := membershipHistory(100)
 	var wg sync.WaitGroup
 	for range 20 {

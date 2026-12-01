@@ -7,6 +7,7 @@ import (
 )
 
 func TestBrowserCommandPreservesOAuthURL(t *testing.T) {
+	t.Parallel()
 	url := "https://github.com/login/oauth/authorize?client_id=id&state=state&code_challenge=challenge"
 	tests := []struct {
 		goos string

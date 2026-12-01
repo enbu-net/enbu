@@ -11,6 +11,7 @@ import (
 )
 
 func TestStorageMigrateRequiresPausedWrites(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, map[string]string{"KEY": "secret"})
 	cmd := NewWithApp("test", a)
 	cmd.SetArgs([]string{"storage", "migrate", "s3://bucket/team"})
@@ -19,6 +20,7 @@ func TestStorageMigrateRequiresPausedWrites(t *testing.T) {
 	}
 }
 func TestStorageMigrateCopiesAndPersistsDestination(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, map[string]string{"KEY": "secret"})
 	url := "local:///" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")
 	cmd := NewWithApp("test", a)
