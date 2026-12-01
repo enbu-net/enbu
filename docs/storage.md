@@ -117,6 +117,8 @@ writer's update and no compare-and-swap is needed:
 | Join request | `r-{digest}` | `{prefix}/revisions/r-{digest}` |
 | Compaction record | `k-{scope}-{digest}` | `{prefix}/revisions/k-{scope}-{digest}` |
 | Key bundle | `e-{scope}-{digest}` | `{prefix}/revisions/e-{scope}-{digest}` |
+| Pack of Controls and join requests | `p-{digest}` | `{prefix}/revisions/p-{digest}` |
+| Pack of an environment's objects | `p-{scope}-{digest}` | `{prefix}/revisions/p-{scope}-{digest}` |
 
 `scope` is the first 128 bits of a hash of the workspace and the environment's
 resource name; `digest` is the SHA-256 of the signed bytes. A fetch re-derives the
@@ -176,7 +178,27 @@ in memory, by directory and digest, so walking every Control and key bundle does
 read a file each time. A head is named by its digest and
 never changes, so the cache needs no trust or expiry, and every head is verified
 again on each read. It answers only for revisions the latest listing showed, so it
-never brings back a revision that storage deleted. `enbu history` likewise keeps,
+never brings back a revision that storage deleted.
+
+A device that has not seen many heads (a new device, or one idle while the team
+grew) would still fetch each of them, one request apiece (two on OCI). *Packs*
+copy many heads into one object, as git packs objects. A pack belongs to one
+scope: `p-{digest}` holds Controls and join requests, `p-{scope}-{digest}` an
+environment's revisions, compaction records and key bundles. It either holds
+every head it was made from or extends a base pack with the heads the base
+lacks; a chain is at most four packs long. A session that fetched at least 64
+heads of a scope one by one adds, as it closes, a pack of the listed heads the
+newest chain lacks (or packs everything again when the chain is full); a reader
+that has fetched 8 heads of a scope one by one and still lacks 64 loads the most
+complete chain once per process, and takes from it only listed heads it lacks.
+A pack carries no authority and changes nothing a reader trusts: each copy is
+named by its digest and verified as if fetched alone, the listing still decides
+which revisions exist, so a pack never brings back a deleted revision, and a
+pack that is damaged, lies about its contents or holds heads of another kind or
+scope is set aside, and the heads are fetched one by one as before. Anyone who
+may write to storage can publish a pack, as they can publish anything; the worst
+a made-up pack does is cost the requests it was meant to save. Packs are never
+deleted automatically. `enbu history` likewise keeps,
 per revision, whether this device can decrypt it and whether it only repeats a
 parent (a re-encryption), so a later listing decrypts only new revisions, and
 `enbu history diff` / `restore` decrypt only the versions they name. This display
@@ -187,7 +209,10 @@ editing them can hide entries and change the numeric indices used by diff and
 restore. They cannot add a revision outside the verified history.
 
 `Discover` lists names: OCI `tags/list` (about 100 tags a page on GHCR; a listing
-of 1000 tags took about 3 seconds), S3 `ListObjects`. A listing may be stale and
+of 1000 tags took about 3 seconds), S3 `ListObjects`. S3 lists one kind and scope by prefix; OCI
+pages through every tag of the repository (1000 a page where the registry allows),
+because a registry may drop the first tag after a `last` that is not itself a tag
+(distribution does), so a listing cannot safely start part way. A listing may be stale and
 never names an object that does not exist. Referrers are not used: GHCR does not
 support them, and a registry that does not would force a racy fallback index.
 

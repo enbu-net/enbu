@@ -14,6 +14,7 @@ import (
 func TestExportedOperationNormalizesUnknownError(t *testing.T) {
 	cause := errors.New("backend failed")
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
+	a.CacheDir = t.TempDir() // nothing cached: every head comes from storage
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{
 		FetchHead: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) ([]byte, error) {
 			return nil, cause

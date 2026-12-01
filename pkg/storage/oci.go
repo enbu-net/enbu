@@ -69,6 +69,7 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool) (ociStor
 	}
 	r.Client = &auth.Client{Credential: credential, Cache: auth.NewCache()}
 	r.PlainHTTP = plainHTTP
+	r.TagListPageSize = tagListPageSize
 	return ociStore{repo: r}, nil
 }
 
@@ -342,6 +343,12 @@ func repositoryUnknown(err error) bool {
 	var resp *errcode.ErrorResponse
 	return errors.As(err, &resp) && resp.StatusCode == http.StatusNotFound
 }
+
+// tagListPageSize asks the registry for this many tags a page, so a listing
+// takes fewer requests; a registry may answer with fewer (GHCR about 100).
+// Listings do not start part way with "last": a registry may drop the first
+// tag after a "last" that is not itself a tag (distribution does).
+const tagListPageSize = 1000
 
 func (s ociStore) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error) {
 	prefix, err := namePrefix(kind, scope)

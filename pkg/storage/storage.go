@@ -51,6 +51,10 @@ const (
 	// wrapped for the devices that read it, and the keys it replaced. It is
 	// scoped like the resource's states.
 	KindKeys Kind = "keys"
+	// KindPack holds copies of the heads of many objects of one scope, or of
+	// the Controls and join requests when it has none (pack.go). It carries no
+	// authority.
+	KindPack Kind = "pack"
 )
 
 // scoped reports whether objects of the kind belong to a state scope.
@@ -68,6 +72,8 @@ func (k Kind) letter() (string, bool) {
 		return "k", true
 	case KindKeys:
 		return "e", true
+	case KindPack:
+		return "p", true
 	}
 	return "", false
 }
@@ -148,7 +154,10 @@ func StateScope(workspace, resource string) string {
 }
 
 func validScope(kind Kind, scope string) error {
-	if !kind.scoped() {
+	if kind == KindPack && scope == "" {
+		return nil // a pack of the workspace-wide objects
+	}
+	if !kind.scoped() && kind != KindPack {
 		if scope != "" {
 			return fmt.Errorf("%s objects have no scope", kind)
 		}
@@ -194,13 +203,13 @@ func ValidateObject(o Object) error {
 }
 
 // Name is the flat tag or file name of a revision: s-<scope>-<rev>,
-// k-<scope>-<rev>, e-<scope>-<rev>, c-<rev>, r-<rev>.
+// k-<scope>-<rev>, e-<scope>-<rev>, p-<scope>-<rev>, c-<rev>, r-<rev>, p-<rev>.
 func Name(kind Kind, scope string, rev digest.Digest) (string, error) {
 	if err := validateRef(kind, scope, rev); err != nil {
 		return "", err
 	}
 	l, _ := kind.letter()
-	if kind.scoped() {
+	if scope != "" {
 		return l + "-" + scope + "-" + rev.Encoded(), nil
 	}
 	return l + "-" + rev.Encoded(), nil
@@ -215,7 +224,7 @@ func namePrefix(kind Kind, scope string) (string, error) {
 		return "", err
 	}
 	l, _ := kind.letter()
-	if kind.scoped() {
+	if scope != "" {
 		return l + "-" + scope + "-", nil
 	}
 	return l + "-", nil

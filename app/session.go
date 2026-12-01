@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/identity"
@@ -63,12 +65,27 @@ type session struct {
 }
 
 func (s *session) Close() {
+	if s.store != nil && s.app != nil {
+		s.app.maintainPacks(s.store)
+	}
 	if s.id != nil {
 		_ = s.id.Close()
 	}
 	if s.signer != nil {
 		_ = s.signer.Close()
 	}
+}
+
+// packTimeout bounds how long closing a session may spend packing heads.
+const packTimeout = 30 * time.Second
+
+// maintainPacks packs the heads a session fetched one by one, when there were
+// many, for the next device. It is best effort and bounded: a failure only
+// leaves later reads as slow as this one.
+func (a *App) maintainPacks(store storage.Store) {
+	ctx, cancel := clock.WithTimeout(context.Background(), a.clock(), packTimeout)
+	defer cancel()
+	_ = storage.MaintainPacks(ctx, store)
 }
 
 func (a *App) checkpointDir() string {
