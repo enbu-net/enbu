@@ -30,8 +30,11 @@ type session struct {
 	view      *wsp.ControlView
 	head      *wsp.Verified // the only head; nil while the Control is forked
 	cps       *wsp.Checkpoints
-	id        identity.Identity
-	signer    signing.Signer
+	// accepted are the Control heads this device accepted before this
+	// session, which a fork resolution keeps (wsp.KeepAccepted).
+	accepted []digest.Digest
+	id       identity.Identity
+	signer   signing.Signer
 	// acceptNewGenesis replaces a different pinned trust root instead of failing.
 	acceptNewGenesis bool
 	// founded is set when this device founded the workspace and has not pinned
@@ -120,6 +123,10 @@ func wspError(err error) error {
 				changed.Configured.Workspace, configured, changed.Pinned.Workspace, changed.Pinned.Genesis),
 			err, apperr.Params{"pinned": string(changed.Pinned.Genesis), "configured": configured,
 				"pinned_workspace": changed.Pinned.Workspace, "configured_workspace": changed.Configured.Workspace})
+	case errors.As(err, &fork) && fork.Unjoinable:
+		return apperr.Wrap(apperr.CodeControlUnjoinable, "no device may join the competing member changes, as when the only two admins removed each other; "+
+			"an admin creates the workspace again (delete enbu.toml, run 'enbu init --storage NEW_LOCATION'), "+
+			"and every other device joins it after running 'enbu init --accept-new-genesis' with the new enbu.toml", err, apperr.Params{"heads": fmt.Sprint(len(fork.Heads))})
 	case errors.As(err, &fork):
 		return apperr.Wrap(apperr.CodeControlForked, "two admins changed the members at the same time; it is resolved when an admin of both changes opens enbu", err, apperr.Params{"heads": fmt.Sprint(len(fork.Heads))})
 	case errors.Is(err, wsp.ErrNotAllowed):
@@ -162,7 +169,7 @@ func (a *App) openControlWith(ctx context.Context, cfg *config.ProjectConfig) (*
 			}
 		}
 		if !resolved {
-			return nil, wspError(&wsp.ForkError{Heads: s.view.Heads})
+			return nil, wspError(&wsp.ForkError{Heads: s.view.Heads, Unjoinable: s.view.Unjoinable()})
 		}
 	}
 }
@@ -172,7 +179,7 @@ func (a *App) openControlWith(ctx context.Context, cfg *config.ProjectConfig) (*
 const forkRetries = 3
 
 // resolveFork publishes the 3-way merge of the competing heads (see
-// wsp.MergePrincipals). It reports false, publishing nothing, when this device
+// wsp.Merge), keeping the branch this device accepted first. It reports false, publishing nothing, when this device
 // is not an admin of every head.
 func (a *App) resolveFork(ctx context.Context, s *session) (bool, error) {
 	if a.Identities == nil {
@@ -191,7 +198,9 @@ func (a *App) resolveFork(ctx context.Context, s *session) (bool, error) {
 	if !s.view.CanResolve(author) {
 		return false, nil
 	}
-	v, err := wsp.ResolveFork(ctx, s.store, s.view, signer)
+	// Keep the branch this device accepted first, so a device that lost its
+	// role cannot void it by forking from an older Control (wsp.KeepAccepted).
+	v, err := wsp.ResolveFork(ctx, s.store, s.view, signer, s.view.KeepAccepted(s.accepted))
 	var fork *wsp.ForkError
 	if errors.As(err, &fork) {
 		return true, nil // another admin joined it at the same time; join again
@@ -262,6 +271,7 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if err != nil {
 		return err
 	}
+	s.accepted = cp
 	view, err := wsp.LoadControl(ctx, s.store, s.workspace, genesis, cp)
 	if errors.Is(err, storage.ErrNotFound) {
 		return apperr.Wrap(apperr.CodeIncompatibleStorage, "storage has no workspace control; use an empty location", err, nil)

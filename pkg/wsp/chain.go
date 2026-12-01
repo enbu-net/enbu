@@ -30,9 +30,16 @@ var ErrControlFork = errors.New("workspace control forked")
 var ErrNotAllowed = errors.New("the workspace policy does not allow this change")
 
 // ForkError carries the competing heads so an admin can resolve them.
-type ForkError struct{ Heads []*Verified }
+// Unjoinable reports that no principal may resolve them (ControlView.Unjoinable).
+type ForkError struct {
+	Heads      []*Verified
+	Unjoinable bool
+}
 
 func (e *ForkError) Error() string {
+	if e.Unjoinable {
+		return fmt.Sprintf("%v: %d competing heads that no principal may join", ErrControlFork, len(e.Heads))
+	}
 	return fmt.Sprintf("%v: %d competing heads; an admin must resolve the fork", ErrControlFork, len(e.Heads))
 }
 
@@ -45,6 +52,7 @@ type ControlView struct {
 	Heads      []*Verified // sorted by digest
 	verified   map[digest.Digest]*Verified
 	membership sync.Map // immutable view: membershipQuery -> bool
+	counted    sync.Map // resolution digest -> []digest.Digest (countedParents)
 }
 
 // Get returns a verified Control of the DAG by digest.
@@ -69,7 +77,7 @@ func (v *ControlView) Forked() bool { return len(v.Heads) > 1 }
 // Head returns the single head, or a *ForkError when the DAG forked.
 func (v *ControlView) Head() (*Verified, error) {
 	if v.Forked() {
-		return nil, &ForkError{Heads: v.Heads}
+		return nil, &ForkError{Heads: v.Heads, Unjoinable: v.Unjoinable()}
 	}
 	return v.Heads[0], nil
 }
@@ -355,6 +363,7 @@ func updateControl(ctx context.Context, store storage.Store, view *ControlView, 
 	next.Envs = cloneEnvs(head.Envs)
 	next.Policy = slices.Clone(head.Policy)
 	next.Takeovers = nil // a Control's own, never inherited
+	next.Kept = nil
 	next.Parents = []digest.Digest{head.Digest}
 	next.Height = head.Height + 1
 	next.Author = signer.Public().DeviceID()
@@ -381,33 +390,6 @@ func updateControl(ctx context.Context, store storage.Store, view *ControlView, 
 		return nil, err
 	}
 	return publishChild(ctx, store, view, []*Verified{head}, next, signer)
-}
-
-// ResolveFork publishes the Control that joins every head of a forked view:
-// their 3-way Merge. signer must be allowed to change the policy of every
-// head (CanResolve).
-func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, signer signing.Signer) (*Verified, error) {
-	if !view.Forked() {
-		return nil, errors.New("the workspace control is not forked")
-	}
-	author := signer.Public().DeviceID()
-	next := Control{Workspace: view.Workspace, Author: author}
-	var maxHeight uint64
-	if !view.CanResolve(author) {
-		return nil, ErrNotAllowed
-	}
-	for _, h := range view.Heads {
-		next.Parents = append(next.Parents, h.Digest)
-		maxHeight = max(maxHeight, h.Height)
-	}
-	sortDigests(next.Parents)
-	next.Height = maxHeight + 1
-	merged, err := Merge(view.Heads, view.Get)
-	if err != nil {
-		return nil, err
-	}
-	next.Principals, next.Bindings, next.Envs, next.Policy, next.Compactions = merged.Principals, merged.Bindings, merged.Envs, merged.Policy, merged.Compactions
-	return publishChild(ctx, store, view, view.Heads, next, signer)
 }
 
 // CanResolve reports whether author may join the heads of a forked view.
@@ -493,7 +475,8 @@ func (v *ControlView) SameMembersSince(from digest.Digest) bool {
 
 // Since returns from and every Control of head's history that from does not
 // precede: the Controls in force at some point after from, up to head. A
-// Control on a fork branch from never saw counts too. It returns nil when the
+// Control on a fork branch from never saw counts too, unless the resolution
+// discarded that branch (countedParents). It returns nil when the
 // view lacks from, head or a Control between them.
 func (v *ControlView) Since(from, head digest.Digest) []*Verified {
 	start, ok := v.Get(from)
@@ -530,7 +513,7 @@ func (v *ControlView) Since(from, head digest.Digest) []*Verified {
 			return nil
 		}
 		out = append(out, c)
-		queue = append(queue, c.Parents...)
+		queue = append(queue, v.countedParents(c)...)
 	}
 	return out
 }
@@ -538,7 +521,8 @@ func (v *ControlView) Since(from, head digest.Digest) []*Verified {
 // MembershipUnbroken checks that id was never removed between from and head.
 // Absence before a device first joins is not removal. This also lets a device
 // judge whether its own accepted-state checkpoint predates a revocation.
-// Fork branches are checked until they meet the ancestors of from.
+// Fork branches are checked until they meet the ancestors of from, except
+// the branches a resolution discarded (countedParents).
 type membershipQuery struct {
 	head, from digest.Digest
 	id         signing.DeviceID
@@ -600,7 +584,7 @@ func (v *ControlView) membershipUnbroken(head, from digest.Digest, id signing.De
 				}
 			}
 		}
-		queue = append(queue, c.Parents...)
+		queue = append(queue, v.countedParents(c)...)
 	}
 	return reached
 }

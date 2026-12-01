@@ -20,9 +20,10 @@ import (
 //   - A branch is the Controls an ancestor of its head but not of the base. A
 //     branch holding a Control whose author another head removed, or whose
 //     role in the base another head took away, is discarded: its head counts
-//     as the base. A device that lost its roles on one branch cannot change
-//     anything through a concurrent branch, even one forked from an older
-//     Control.
+//     as the base. Signatures cannot tell a concurrent change from one a
+//     device forked from an older Control after it lost its role, so both
+//     are discarded alike; MergeKeeping lets the resolver keep the branch its
+//     device accepted first.
 //   - Principals: one of the base stays only if every head still lists it; a
 //     removal on any branch wins. One that is not in the base is added if any
 //     head added it. One whose recipient two branches changed differently, or
@@ -43,25 +44,7 @@ import (
 // two devices removed each other), the join keeps only what every head
 // keeps. When even that does not decide, the merge fails.
 func Merge(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (Control, error) {
-	base, effective, standing, err := mergeBranches(heads, get)
-	if err != nil {
-		return Control{}, err
-	}
-	if standing > 0 {
-		merged := union(base.Control, effective)
-		if err := checkJoin(base.Control, effective, merged); err == nil {
-			return merged, nil
-		}
-	}
-	all := make([]Control, len(heads))
-	for i, h := range heads {
-		all[i] = h.Control
-	}
-	merged := intersection(base.Control, all)
-	if err := checkJoin(base.Control, all, merged); err != nil {
-		return Control{}, err
-	}
-	return merged, nil
+	return MergeKeeping(heads, get, nil)
 }
 
 // union merges the standing branches: removals win, additions count.
@@ -289,38 +272,35 @@ func sameContent(a, b Control) bool {
 }
 
 // mergeBranches finds the base of heads and what each branch counts as: its
-// head, or the base when the branch is discarded. standing is how many count.
-func mergeBranches(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (*Verified, []Control, int, error) {
-	if len(heads) < 2 {
-		return nil, nil, 0, invalid("a merge needs at least two heads")
-	}
-	ancestors := make([]map[digest.Digest]*Verified, len(heads))
-	for i, h := range heads {
-		a, err := controlAncestors(h, get)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-		ancestors[i] = a
-	}
-	base := mergeBase(ancestors)
-	if base == nil {
-		return nil, nil, 0, invalid("the competing controls share no ancestor")
-	}
-	baseAncestors, err := controlAncestors(base, get)
+// head, or the base when the branch is discarded. The branches of keep count
+// although they would be discarded; keep naming any other head is an error,
+// so one merge has one encoding. stands tells which branches count.
+func mergeBranches(heads []*Verified, get func(digest.Digest) (*Verified, bool), keep []digest.Digest) (*Verified, []Control, []bool, error) {
+	ancestors, base, baseAncestors, err := branches(heads, get)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, nil, err
 	}
 	effective := make([]Control, len(heads))
-	standing := 0
+	stands := make([]bool, len(heads))
+	kept := 0
 	for i, h := range heads {
 		effective[i] = h.Control
-		if branchStands(i, heads, ancestors[i], baseAncestors, base) {
-			standing++
-		} else {
+		stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)
+		if slices.Contains(keep, h.Digest) {
+			if stands[i] {
+				return nil, nil, nil, invalid("kept head %s is not discarded", h.Digest)
+			}
+			stands[i] = true
+			kept++
+		}
+		if !stands[i] {
 			effective[i] = base.Control
 		}
 	}
-	return base, effective, standing, nil
+	if kept != len(keep) {
+		return nil, nil, nil, invalid("a kept head is not one of the joined heads")
+	}
+	return base, effective, stands, nil
 }
 
 // branchStands reports whether the branch of head i counts. A Control on it

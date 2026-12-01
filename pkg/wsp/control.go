@@ -54,6 +54,10 @@ type Control struct {
 	// right only when the Control that took it away lists the head, so
 	// every device decides alike whatever it had seen (session.trustedHeads).
 	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"` // sorted by unique resource
+	// Kept are the parents of a resolution whose branches it keeps although
+	// the merge would discard them (MergeKeeping): the branch its author's
+	// device accepted first. Like Takeovers they belong to this Control alone.
+	Kept []digest.Digest `cbor:"kept,omitempty"` // sorted, unique, a subset of Parents
 }
 
 // TakeoverSet lists the heads of one resource a Control vouches for.
@@ -282,7 +286,32 @@ func (c Control) validateStructure() error {
 			}
 		}
 	}
+	if err := c.validateKept(); err != nil {
+		return err
+	}
 	return c.validateRoster()
+}
+
+// validateKept requires Kept to be sorted, unique parents of a resolution.
+func (c Control) validateKept() error {
+	if len(c.Kept) == 0 {
+		return nil
+	}
+	if len(c.Parents) < 2 {
+		return invalid("only a resolution keeps branches")
+	}
+	for i, d := range c.Kept {
+		if i > 0 && c.Kept[i-1] >= d {
+			return invalid("kept heads must be sorted and unique")
+		}
+		if !slices.Contains(c.Parents, d) {
+			return invalid("kept head %s is not a parent", d)
+		}
+	}
+	if len(c.Kept) == len(c.Parents) {
+		return invalid("a resolution cannot keep every parent")
+	}
+	return nil
 }
 
 func validDigest(d digest.Digest) error {
@@ -505,15 +534,16 @@ func mayResolve(head Control, author signing.DeviceID) bool {
 }
 
 // checkResolution requires a resolution to list exactly the 3-way merge of its
-// parents, so whoever signs it decides nothing: every device that may join
-// all heads would publish the same Control.
+// parents, keeping the branches it names (Kept), so whoever signs it decides
+// only which discarded branches stand, a choice any admin of every head could
+// make with an ordinary change anyway.
 func checkResolution(parents []*Verified, c Control, get func(digest.Digest) (*Verified, bool)) error {
 	if get == nil {
 		return invalid("resolution cannot be checked without its ancestors")
 	}
 	heads := append([]*Verified(nil), parents...)
 	sortVerified(heads)
-	want, err := Merge(heads, get)
+	want, err := MergeKeeping(heads, get, c.Kept)
 	if err != nil {
 		return err
 	}
