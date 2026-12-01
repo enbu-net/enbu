@@ -113,6 +113,7 @@ jobs:
       dry-run: ${{ inputs.dry_run == true }}
     permissions:
       contents: read
+      packages: read
       id-token: write
       attestations: write
 

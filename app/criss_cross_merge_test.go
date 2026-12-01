@@ -60,7 +60,7 @@ func TestCrissCrossMergesChangesOfOneHeadCleanly(t *testing.T) {
 // Found by TestLinearizableSessions/devices-2/seed-1000.
 func TestCrissCrossMergesBasesByVariable(t *testing.T) {
 	alice := newAlice(t)
-	if err := alice.AddSecret(bg, "default", "K0", "a"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "K0", "a"); err != nil {
 		t.Fatal(err)
 	}
 	crissCross(t, alice,

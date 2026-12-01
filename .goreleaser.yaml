@@ -23,6 +23,10 @@ builds:
     goarch:
       - amd64
       - arm64
+    # macOS runs on Apple silicon only; Intel Macs are not supported.
+    ignore:
+      - goos: darwin
+        goarch: amd64
 
 archives:
   - formats:

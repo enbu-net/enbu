@@ -157,7 +157,7 @@ func TestPurgeKeepsTheRecordsThatExcuseIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"a", "b", "c"} {
-		if err := alice.AddSecret(bg, "staging", "K"+v, v); err != nil {
+		if err := alice.AddSecret(bg, Env("staging"), "K"+v, v); err != nil {
 			t.Fatal(err)
 		}
 	}

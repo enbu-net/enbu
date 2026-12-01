@@ -28,6 +28,39 @@ type ProgressStep struct {
 	Status string `json:"status"` // "start" | "done"
 }
 
+// writeOp names an operation in progress events, and what a write does to a
+// resource with no trusted revision (onMissing).
+type writeOp string
+
+const (
+	opAdd     writeOp = "add"
+	opEdit    writeOp = "edit"
+	opDelete  writeOp = "delete"
+	opRemove  writeOp = "remove"
+	opImport  writeOp = "import"
+	opPush    writeOp = "push"
+	opPull    writeOp = "pull"
+	opResolve writeOp = "resolve"
+	opSync    writeOp = "sync"
+)
+
+type progressStep string
+
+const (
+	stepPullSecrets progressStep = "pull_secrets"
+	stepEncrypt     progressStep = "encrypt"
+	stepPush        progressStep = "push"
+	stepDecrypt     progressStep = "decrypt"
+	stepWrite       progressStep = "write"
+)
+
+type progressStatus string
+
+const (
+	statusStart progressStatus = "start"
+	statusDone  progressStatus = "done"
+)
+
 type EventHandler interface {
 	OnProgress(msg string)
 	OnStepProgress(step ProgressStep)

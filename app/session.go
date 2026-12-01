@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -71,21 +70,14 @@ func (s *session) Close() {
 	}
 }
 
-func (a *App) checkpointDir() string {
-	if a.CheckpointDir != "" {
-		return a.CheckpointDir
-	}
-	return filepath.Join(config.DataDir(), "checkpoints")
-}
-
 func (a *App) checkpoints(workspace, genesis string) *wsp.Checkpoints {
-	return wsp.OpenCheckpoints(a.checkpointDir(), workspace, digest.Digest(genesis), a.clock())
+	return wsp.OpenCheckpoints(a.CheckpointDir(), workspace, digest.Digest(genesis), a.clock())
 }
 
 // trust holds the roots this device pinned on first use, per workspace and
 // per repository.
 func (a *App) trust() *wsp.Trust {
-	return wsp.OpenTrust(a.checkpointDir(), a.clock())
+	return wsp.OpenTrust(a.CheckpointDir(), a.clock())
 }
 
 // repositoryKey is the canonical path of the repository's enbu.toml, which

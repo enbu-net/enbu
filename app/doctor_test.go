@@ -59,7 +59,7 @@ func doctorFiles(t *testing.T, dir string) map[string]string {
 
 func TestDoctorHealthyWorkspaceIsReadOnlyAndRedactsSecrets(t *testing.T) {
 	a := newAlice(t)
-	if err := a.AddSecret(bg, "default", "DOCTOR_PRIVATE_KEY_NAME", "DOCTOR_PRIVATE_VALUE"); err != nil {
+	if err := a.AddSecret(bg, Env("default"), "DOCTOR_PRIVATE_KEY_NAME", "DOCTOR_PRIVATE_VALUE"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.CreateEnvironment(bg, "empty"); err != nil {
@@ -67,8 +67,11 @@ func TestDoctorHealthyWorkspaceIsReadOnlyAndRedactsSecrets(t *testing.T) {
 	}
 	revisions := revisionsOf(t, a, "default")
 	// A new local checkpoint directory proves diagnosis does not TOFU-pin.
-	a.CheckpointDir = t.TempDir()
-	before := doctorFiles(t, a.CheckpointDir)
+	a.DataDir = t.TempDir()
+	if err := os.MkdirAll(a.CheckpointDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before := doctorFiles(t, a.CheckpointDir())
 	r := a.Diagnose(bg)
 	if !r.Healthy {
 		t.Fatalf("report: %+v", r)
@@ -80,7 +83,7 @@ func TestDoctorHealthyWorkspaceIsReadOnlyAndRedactsSecrets(t *testing.T) {
 		doctorCheck(t, r, name, "default", "ok")
 	}
 	doctorCheck(t, r, "history", "empty", "ok")
-	if after := doctorFiles(t, a.CheckpointDir); !reflect.DeepEqual(before, after) {
+	if after := doctorFiles(t, a.CheckpointDir()); !reflect.DeepEqual(before, after) {
 		t.Fatal("diagnosis modified checkpoints or trust pins")
 	}
 	if !reflect.DeepEqual(revisions, revisionsOf(t, a, "default")) {
@@ -149,10 +152,10 @@ func TestDoctorFindsConflictsWithoutAcceptingHeads(t *testing.T) {
 		ciphertext := sealFor(t, a.Storage, a, cfg.WorkspaceID, cfg.Resource("default"), control, []byte("{\"KEY\":\""+value+"\"}"), s.head.Recipients()...)
 		publishRevision(t, a.Storage, a, cfg.WorkspaceID, cfg.Resource("default"), control, ciphertext, parents...)
 	}
-	before := doctorFiles(t, a.CheckpointDir)
+	before := doctorFiles(t, a.CheckpointDir())
 	r := a.Diagnose(bg)
 	doctorCheck(t, r, "conflicts", "default", "fail")
-	if !reflect.DeepEqual(before, doctorFiles(t, a.CheckpointDir)) {
+	if !reflect.DeepEqual(before, doctorFiles(t, a.CheckpointDir())) {
 		t.Fatal("diagnosis accepted conflicting heads")
 	}
 }
@@ -227,7 +230,7 @@ func TestDoctorHonorsCancelledContext(t *testing.T) {
 func TestDoctorDetectsMissingAncestorEvenOnANewDevice(t *testing.T) {
 	a := newAlice(t)
 	old := revisionsOf(t, a, "default")
-	if err := a.AddSecret(bg, "default", "NEXT", "value"); err != nil {
+	if err := a.AddSecret(bg, Env("default"), "NEXT", "value"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ := a.loadProject()
@@ -236,7 +239,7 @@ func TestDoctorDetectsMissingAncestorEvenOnANewDevice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.CheckpointDir = t.TempDir()
+	a.DataDir = t.TempDir()
 	r := a.Diagnose(bg)
 	c := doctorCheck(t, r, "history", "default", "fail")
 	if c.Code != apperr.CodeRollback {

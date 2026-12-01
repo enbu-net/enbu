@@ -239,7 +239,7 @@ Identityはすべてハイブリッド鍵で、古典鍵だけのIdentityには�
 |----|--------------|---------------------|
 | Linux | TPM 2.0（`/dev/tpmrm0`） | Secret Service（GNOME Keyring / KWallet） |
 | Windows | TBS経由のTPM 2.0 | Credential Manager |
-| macOS | Secure Enclave（Apple silicon、またはT2チップのIntel Mac） | Keychain |
+| macOS（Apple silicon） | Secure Enclave | Keychain |
 | WSL | Windows の enbu.exe 経由で Windows の TPM（[WSL](#wsl)） | Windows の Credential Manager |
 
 `auto`ではハードウェアが使えないとき（ない、または必要なコマンドに対応していないTPM）にfallbackします。fallbackさせないときは`ENBU_IDENTITY_BACKEND=hardware`を設定します。権限がなくて開けないハードウェアをソフトウェア鍵で置き換えることはしません。Linuxの多くのディストリビューションでは`/dev/tpmrm0`を`tss`グループしか開けません。グループ外のユーザーにはソフトウェア鍵を作らずエラーを返すので、権限の設定ミスで保護が弱くなることはありません。`sudo usermod -aG tss $USER`のあと再ログインするとTPMを使えます。それでもOS keyringを使うときは`ENBU_IDENTITY_BACKEND=keyring`を設定します。

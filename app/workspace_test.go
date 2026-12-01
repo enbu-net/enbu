@@ -334,7 +334,7 @@ func TestOpenSessionRequiresMembership(t *testing.T) {
 
 func TestOpenControlWithoutControlIsIncompatible(t *testing.T) {
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
-	other := &App{Storage: newMemRegistry(), Identities: a.Identities, CheckpointDir: t.TempDir(), RepositoryDir: a.RepositoryDir}
+	other := &App{Storage: newMemRegistry(), Identities: a.Identities, DataDir: t.TempDir(), RepositoryDir: a.RepositoryDir}
 	if _, err := other.openControl(bg); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
 		t.Fatalf("storage without a control: %v", err)
 	}

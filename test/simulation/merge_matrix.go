@@ -248,7 +248,7 @@ func (w *World) MergeCase(ctx context.Context, c MergeCase) error {
 			return err
 		}
 		for i, d := range w.Devices {
-			if err := os.RemoveAll(d.App.CacheDir); err != nil {
+			if err := os.RemoveAll(d.App.CacheDir()); err != nil {
 				return err
 			}
 			if err := w.Tape.Observe("erase-fixture-cache", i, nil); err != nil {
