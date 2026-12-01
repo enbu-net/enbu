@@ -255,6 +255,7 @@ func TestTPMCredentialsRejectSymlink(t *testing.T) {
 // This child exits just as the legacy entry would be deleted, after verifying
 // the new TPM data. A fresh process must be able to finish cleanup.
 func TestTPMMigrationInterruptedProcess(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("ENBU_TEST_AUTH_MIGRATION_CHILD")
 	if dir == "" {
 		return
@@ -290,6 +291,7 @@ func fixedSeedMigrationStores(t *testing.T, dir string, ring keystore.Backend) c
 }
 
 func TestTPMMigrationResumesAfterProcessExit(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "github-auth")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

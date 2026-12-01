@@ -9,6 +9,7 @@ import (
 )
 
 func TestExecuteCommandPreservesError(t *testing.T) {
+	t.Parallel()
 	want := errors.New("command failure")
 	command := &cobra.Command{
 		Use: "enbu", SilenceErrors: true, SilenceUsage: true,

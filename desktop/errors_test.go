@@ -19,6 +19,7 @@ import (
 )
 
 func TestPublicErrorKeepsStructuredAppError(t *testing.T) {
+	t.Parallel()
 	err := publicError(fmt.Errorf("wrapped: %w", apperr.New(apperr.CodeEnvironmentMissing, "environment missing", apperr.Params{"name": "dev"})))
 	if !apperr.Is(err, apperr.CodeEnvironmentMissing) {
 		t.Fatalf("code lost: %v", err)
@@ -32,6 +33,7 @@ func TestPublicErrorKeepsStructuredAppError(t *testing.T) {
 }
 
 func TestPublicErrorHidesInternalCause(t *testing.T) {
+	t.Parallel()
 	err := publicError(errors.New("token=secret"))
 	if strings.Contains(err.Error(), "secret") {
 		t.Fatalf("error message leaks the cause: %q", err.Error())

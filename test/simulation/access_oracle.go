@@ -63,11 +63,13 @@ func (w *World) readersOf(ctx context.Context, env string) (readers []string, ok
 	return out, true, nil
 }
 
-// mayRead reports whether device i may read env under the current policy.
-func (w *World) mayRead(ctx context.Context, i int, env string) (bool, error) {
+// readers decides once who may read env under the current policy and returns
+// the answer per device index, for checks that walk every device: reads do not
+// change the Control, so one decision serves the whole walk.
+func (w *World) readers(ctx context.Context, env string) (func(i int) bool, error) {
 	readers, ok, err := w.readersOf(ctx, env)
 	if err != nil {
-		return false, fmt.Errorf("deciding who reads %s: %w", env, err)
+		return nil, fmt.Errorf("deciding who reads %s: %w", env, err)
 	}
-	return !ok || slices.Contains(readers, w.Devices[i].ID), nil
+	return func(i int) bool { return !ok || slices.Contains(readers, w.Devices[i].ID) }, nil
 }

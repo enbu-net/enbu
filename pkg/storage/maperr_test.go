@@ -34,6 +34,7 @@ func (refusing) Delete(context.Context, storage.Kind, string, digest.Digest) err
 func (refusing) CanDelete() bool { return false }
 
 func TestMapErrorsRewordsEveryOperation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	reworded := errors.New("reworded")
 	store := storage.MapErrors(refusing{}, func(err error) error {
@@ -73,6 +74,7 @@ func TestMapErrorsRewordsEveryOperation(t *testing.T) {
 }
 
 func TestMapErrorsLeavesSuccessAlone(t *testing.T) {
+	t.Parallel()
 	store := storage.MapErrors(storagetest.NewMemory(), func(err error) error {
 		t.Fatalf("mapped %v on success", err)
 		return err

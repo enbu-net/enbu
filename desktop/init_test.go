@@ -58,6 +58,7 @@ func TestInitializeFoundsAndJoinsWorkspace(t *testing.T) {
 
 // Without a GitHub origin or login there is no storage to suggest.
 func TestSuggestStorageNeedsGitHubOriginOrLogin(t *testing.T) {
+	t.Parallel()
 	s := newInitService(t, t.TempDir())
 	s.app.TokenProvider = nil
 	if _, err := s.SuggestStorage(); !apperr.Is(err, apperr.CodeInvalidArgument) {
@@ -94,6 +95,7 @@ func TestInitializeForwardsAcceptNewGenesis(t *testing.T) {
 
 // With a GitHub origin the suggestion is the GHCR package `enbu init` picks.
 func TestSuggestStorageFromGitHubOrigin(t *testing.T) {
+	t.Parallel()
 	s := newInitService(t, newGitRepo(t))
 	if got, err := s.SuggestStorage(); err != nil || got != "oci://ghcr.io/octo/hello-enbu" {
 		t.Fatalf("suggest: %q %v", got, err)

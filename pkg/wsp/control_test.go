@@ -32,6 +32,7 @@ func nextOf(t *testing.T, prev *Verified, by actor, people ...person) []byte {
 }
 
 func TestControlGrowsOnlyThroughSignedSuccessors(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	blob, d := genesisOf(t, alice)
 	genesis, err := VerifyGenesis(testWorkspace, blob, d)
@@ -51,6 +52,7 @@ func TestControlGrowsOnlyThroughSignedSuccessors(t *testing.T) {
 }
 
 func TestOutsiderCannotSignControl(t *testing.T) {
+	t.Parallel()
 	alice, mallory := newActor(t, true), newActor(t, true)
 	blob, d := genesisOf(t, alice)
 	genesis, _ := VerifyGenesis(testWorkspace, blob, d)
@@ -61,6 +63,7 @@ func TestOutsiderCannotSignControl(t *testing.T) {
 }
 
 func TestMemberCannotSignControl(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	blob, d := genesisOf(t, alice)
 	genesis, _ := VerifyGenesis(testWorkspace, blob, d)
@@ -74,6 +77,7 @@ func TestMemberCannotSignControl(t *testing.T) {
 }
 
 func TestControlTampering(t *testing.T) {
+	t.Parallel()
 	alice, bob, mallory := newActor(t, true), newActor(t, false), newActor(t, false)
 	blob, d := genesisOf(t, alice)
 	genesis, _ := VerifyGenesis(testWorkspace, blob, d)
@@ -115,6 +119,7 @@ func TestControlTampering(t *testing.T) {
 }
 
 func TestWrongKeyRejected(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	bad := bob.p.Principal
 	bad.ID = alice.p.ID // claims alice's device id with bob's key
@@ -131,6 +136,7 @@ func TestWrongKeyRejected(t *testing.T) {
 }
 
 func TestVerifyGenesisChecksTrustedDigest(t *testing.T) {
+	t.Parallel()
 	alice := newActor(t, true)
 	blob, d := genesisOf(t, alice)
 	if _, err := VerifyGenesis(testWorkspace, blob, digest.FromString("other")); !errors.Is(err, ErrInvalid) {
@@ -142,6 +148,7 @@ func TestVerifyGenesisChecksTrustedDigest(t *testing.T) {
 }
 
 func TestSuccessorMustFollowItsPredecessor(t *testing.T) {
+	t.Parallel()
 	alice := newActor(t, true)
 	blob, d := genesisOf(t, alice)
 	genesis, _ := VerifyGenesis(testWorkspace, blob, d)
@@ -158,6 +165,7 @@ func TestSuccessorMustFollowItsPredecessor(t *testing.T) {
 }
 
 func TestGenesisAuthorMustBeAllowedToChangeThePolicy(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	blob, err := SignControl(nil, withPeople(Control{Workspace: testWorkspace, Author: bob.p.ID}, alice.p, bob.p), bob.signer)
 	if err != nil {
@@ -186,6 +194,7 @@ type looseSigned struct {
 }
 
 func TestNonCanonicalEncodingRejected(t *testing.T) {
+	t.Parallel()
 	alice := newActor(t, true)
 	blob, _ := genesisOf(t, alice)
 	if _, err := DecodeSigned(blob); err != nil {
@@ -213,6 +222,7 @@ func TestNonCanonicalEncodingRejected(t *testing.T) {
 }
 
 func TestOversizedObjectsAreRejectedBeforeParsing(t *testing.T) {
+	t.Parallel()
 	if _, err := DecodeSigned(make([]byte, MaxSignedBytes+1)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("oversized object: %v", err)
 	}
@@ -232,6 +242,7 @@ func forkedControls(t *testing.T, alice, bob, carol actor) (*testDAG, *Verified,
 }
 
 func TestResolutionMustListExactlyTheMerge(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, mallory := newActor(t, true), newActor(t, false), newActor(t, false), newActor(t, false)
 	d, a, b := forkedControls(t, alice, bob, carol)
 	heads := []*Verified{a, b}
@@ -260,6 +271,7 @@ func TestResolutionMustListExactlyTheMerge(t *testing.T) {
 }
 
 func TestResolutionNeedsAnAdminOfEveryHead(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, false), newActor(t, false)
 	d, a, b := forkedControls(t, alice, bob, carol)
 	// bob is an admin on a but only a member on b.
@@ -271,6 +283,7 @@ func TestResolutionNeedsAnAdminOfEveryHead(t *testing.T) {
 }
 
 func TestResolutionMustNameAllItsParents(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, false), newActor(t, false)
 	d, a, b := forkedControls(t, alice, bob, carol)
 	adminBob := bob.p

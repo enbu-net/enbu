@@ -36,17 +36,48 @@ type App struct {
 	Events        EventHandler
 	RepositoryDir string
 	// DataDir holds what this user keeps on this device: the local state,
-	// the rollback checkpoints and the cache. Empty means the per-user data
+	// the rollback checkpoints and the cache. New sets the per-user data
 	// directory (config.DataDir).
 	DataDir string
+	// Limits bound the work storage can make this device do. Zero fields
+	// use the defaults; a negative one allows nothing.
+	Limits Limits
 }
 
-// dataDir is DataDir, or the per-user data directory.
-func (a *App) dataDir() string {
-	if a.DataDir != "" {
-		return a.DataDir
+// Limits bound the work anyone able to write to storage can make an
+// operation do.
+type Limits struct {
+	// JoinRequests caps the distinct pending join requests listed (256).
+	JoinRequests int
+	// ExaminedScopes caps the scopes missing from enbu.toml examined for an
+	// environment, trusted or not (256): examining one lists and fetches
+	// revisions, and anyone able to write to storage can create scopes.
+	ExaminedScopes int
+}
+
+func (l Limits) joinRequests() int { return orDefault(l.JoinRequests, 256) }
+
+func (l Limits) examinedScopes() int { return orDefault(l.ExaminedScopes, 256) }
+
+func orDefault(n, def int) int {
+	switch {
+	case n < 0:
+		return 0
+	case n == 0:
+		return def
+	default:
+		return n
 	}
-	return config.DataDir()
+}
+
+// dataDir is DataDir. An App without one is a programming error: falling
+// back to a process-wide directory would let two Apps share trust pins and
+// checkpoints.
+func (a *App) dataDir() string {
+	if a.DataDir == "" {
+		panic("app: App.DataDir is empty")
+	}
+	return a.DataDir
 }
 
 // CacheDir holds what this device keeps to avoid fetching again: heads of
@@ -243,6 +274,7 @@ func New(c clock.Clock) *App {
 		Identities:    identityStore(c),
 		RepoDetector:  &defaultRepoDetector{git: gitClient},
 		Git:           gitClient,
+		DataDir:       config.DataDir(),
 	}
 }
 

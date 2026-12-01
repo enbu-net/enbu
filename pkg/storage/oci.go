@@ -19,6 +19,7 @@ import (
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/credentials"
 	"oras.land/oras-go/v2/registry/remote/errcode"
+	"oras.land/oras-go/v2/registry/remote/retry"
 )
 
 type ociStore struct {
@@ -67,7 +68,15 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool) (ociStor
 		}
 		credential = credentials.Credential(store)
 	}
-	r.Client = &auth.Client{Credential: credential, Cache: auth.NewCache()}
+	// Each store keeps its own connections, so closing another client's idle
+	// connections (httptest.Server.Close does it to the default transport)
+	// never breaks a request in flight here. A default transport that is not
+	// an *http.Transport (the simulation routes requests) is used as it is.
+	transport := http.DefaultTransport
+	if t, ok := transport.(*http.Transport); ok {
+		transport = t.Clone()
+	}
+	r.Client = &auth.Client{Client: &http.Client{Transport: retry.NewTransport(transport)}, Credential: credential, Cache: auth.NewCache()}
 	r.PlainHTTP = plainHTTP
 	return ociStore{repo: r}, nil
 }

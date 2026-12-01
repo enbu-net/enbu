@@ -124,7 +124,7 @@ func bootstrapCLIApp(t *testing.T, a *app.App, store storage.Store) *stateRecord
 // holds secrets (none if nil), plus the recorder of its State publishes.
 func newSeededApp(t *testing.T, secrets map[string]string) (*app.App, *stateRecorder) {
 	t.Helper()
-	a := &app.App{
+	a := &app.App{DataDir: t.TempDir(),
 		TokenProvider: &deleteTestTokenProvider{},
 		RepoDetector:  &deleteTestRepoDetector{},
 		Identities:    &apptest.Identities{},

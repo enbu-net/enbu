@@ -8,7 +8,8 @@ import (
 )
 
 func TestIdentityInfoReportsTheDeviceFingerprint(t *testing.T) {
-	a := &App{Storage: newMemRegistry(), Identities: &apptest.Identities{}}
+	t.Parallel()
+	a := &App{DataDir: t.TempDir(), Storage: newMemRegistry(), Identities: &apptest.Identities{}}
 	prepareApp(t, a, "default")
 	created, _, err := a.CreateIdentity()
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -297,6 +298,9 @@ func (c Control) validateStructure() error {
 }
 
 func validDigest(d digest.Digest) error {
+	if storage.IsSHA256(d) {
+		return nil
+	}
 	if err := d.Validate(); err != nil {
 		return err
 	}

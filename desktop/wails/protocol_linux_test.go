@@ -14,6 +14,7 @@ import (
 )
 
 func TestRegisterLinuxProtocolHandler(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	called := 0
 	setDefault := func() error {
@@ -64,6 +65,7 @@ func TestRegisterLinuxProtocolHandler(t *testing.T) {
 }
 
 func TestSystemEntryInstalled(t *testing.T) {
+	t.Parallel()
 	system := t.TempDir()
 	empty := t.TempDir()
 	dirs := "relative:" + empty + string(os.PathListSeparator) + system
@@ -83,6 +85,7 @@ func TestSystemEntryInstalled(t *testing.T) {
 
 // The packaged entry names the binary the package installs and the same ID.
 func TestPackagedDesktopEntry(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("packaging", "linux", "net.enbu.desktop.desktop"))
 	if err != nil {
 		t.Fatal(err)
@@ -95,6 +98,7 @@ func TestPackagedDesktopEntry(t *testing.T) {
 }
 
 func TestRemoveUserEntry(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	if err := registerLinuxProtocolHandler(dataDir, "/old/place/enbu-desktop", func() error { return nil }); err != nil {
 		t.Fatal(err)
@@ -157,7 +161,7 @@ func fakeXDGMime(t *testing.T, current string) (log string) {
 	return log
 }
 
-func TestSetDefaultHandler(t *testing.T) {
+func TestSetDefaultHandler(t *testing.T) { //nolint:paralleltest // fakeXDGMime sets PATH
 	for _, tt := range []struct {
 		current string
 		want    string

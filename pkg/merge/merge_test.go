@@ -9,6 +9,7 @@ import (
 type m = map[string]string
 
 func TestDifferentKeysMergeAutomatically(t *testing.T) {
+	t.Parallel()
 	base := m{"A": "1", "B": "1"}
 	got, conflicts := Merge([]m{base}, []m{{"A": "2", "B": "1"}, {"A": "1", "B": "2"}}, nil)
 	if len(conflicts) != 0 || !reflect.DeepEqual(got, m{"A": "2", "B": "2"}) {
@@ -17,6 +18,7 @@ func TestDifferentKeysMergeAutomatically(t *testing.T) {
 }
 
 func TestSameKeyDifferentValuesConflicts(t *testing.T) {
+	t.Parallel()
 	base := m{"K": "1"}
 	got, conflicts := Merge([]m{base}, []m{{"K": "2"}, {"K": "3"}}, nil)
 	if len(conflicts) != 1 || conflicts[0].Key != "K" || len(conflicts[0].Candidates) != 2 {
@@ -28,6 +30,7 @@ func TestSameKeyDifferentValuesConflicts(t *testing.T) {
 }
 
 func TestSameKeySameValueIsNotAConflict(t *testing.T) {
+	t.Parallel()
 	got, conflicts := Merge([]m{{"K": "1"}}, []m{{"K": "2"}, {"K": "2"}}, nil)
 	if len(conflicts) != 0 || got["K"] != "2" {
 		t.Fatalf("got %v %v", got, conflicts)
@@ -35,6 +38,7 @@ func TestSameKeySameValueIsNotAConflict(t *testing.T) {
 }
 
 func TestDeleteAgainstModifyConflicts(t *testing.T) {
+	t.Parallel()
 	_, conflicts := Merge([]m{{"K": "1"}}, []m{{}, {"K": "2"}}, nil)
 	if len(conflicts) != 1 {
 		t.Fatalf("conflicts = %+v", conflicts)
@@ -50,6 +54,7 @@ func TestDeleteAgainstModifyConflicts(t *testing.T) {
 }
 
 func TestNoBaseMeansEmptyBase(t *testing.T) {
+	t.Parallel()
 	got, conflicts := Merge(nil, []m{{"A": "1"}, {"B": "2"}}, nil)
 	if len(conflicts) != 0 || !reflect.DeepEqual(got, m{"A": "1", "B": "2"}) {
 		t.Fatalf("got %v %v", got, conflicts)
@@ -61,6 +66,7 @@ func TestNoBaseMeansEmptyBase(t *testing.T) {
 }
 
 func TestThreeHeads(t *testing.T) {
+	t.Parallel()
 	base := m{"A": "0"}
 	got, conflicts := Merge([]m{base}, []m{{"A": "0", "B": "1"}, {"A": "0", "C": "2"}, {"A": "9"}}, nil)
 	if len(conflicts) != 0 || !reflect.DeepEqual(got, m{"A": "9", "B": "1", "C": "2"}) {
@@ -73,6 +79,7 @@ func TestThreeHeads(t *testing.T) {
 }
 
 func TestCrissCrossIsCautious(t *testing.T) {
+	t.Parallel()
 	// Two bases disagree about K, so even a one-sided change is not taken silently.
 	bases := []m{{"K": "1"}, {"K": "2"}}
 	_, conflicts := Merge(bases, []m{{"K": "3"}, {"K": "2"}}, nil)
@@ -87,6 +94,7 @@ func TestCrissCrossIsCautious(t *testing.T) {
 }
 
 func TestChoicesSettleOnlyConflicts(t *testing.T) {
+	t.Parallel()
 	base := m{"K": "1", "X": "1"}
 	heads := []m{{"K": "2", "X": "2"}, {"K": "3", "X": "1"}}
 	got, conflicts := Merge([]m{base}, heads, map[string]Choice{"K": {Value: "chosen"}, "X": {Value: "ignored"}})
@@ -102,6 +110,7 @@ func TestChoicesSettleOnlyConflicts(t *testing.T) {
 // Property: merging never loses a value that exactly one side changed, and the
 // result does not depend on the order of the heads.
 func TestMergeIsOrderIndependentAndKeepsOneSidedChanges(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(1, 2))
 	keys := []string{"A", "B", "C", "D"}
 	vals := []string{"", "x", "y", "z"}
@@ -221,6 +230,7 @@ func (g dag) fold(t *testing.T, heads []string, choices map[string]Choice) (m, [
 // A head that only carried a change forward from its parent does not compete
 // with a head that changed the key again.
 func TestFoldTakesAChangeOverAValueCarriedForward(t *testing.T) {
+	t.Parallel()
 	g := dag{
 		content: map[string]m{"root": {"K": "v"}, "x": {"K": "a"}, "left": {"K": "b"}, "middle": {"K": "a", "L": "1"}, "right": {"K": "v", "M": "1"}},
 		parents: map[string][]string{"x": {"root"}, "left": {"x"}, "middle": {"x"}, "right": {"root"}},
@@ -238,6 +248,7 @@ func TestFoldTakesAChangeOverAValueCarriedForward(t *testing.T) {
 // like the base of a head that changed the key after x. Another order shows
 // the revert competing with that change, so the key conflicts in every order.
 func TestFoldConflictsWhenAnOrderHidesAChange(t *testing.T) {
+	t.Parallel()
 	g := dag{
 		content: map[string]m{"root": {"K": "v"}, "x": {"K": "a"}, "revert": {"K": "v"}, "same": {"K": "a", "L": "1"}, "change": {"K": "b"}},
 		parents: map[string][]string{"x": {"root"}, "revert": {"x"}, "same": {"root"}, "change": {"x"}},
@@ -255,6 +266,7 @@ func TestFoldConflictsWhenAnOrderHidesAChange(t *testing.T) {
 
 // A choice settles a key that conflicts.
 func TestFoldTakesAChoice(t *testing.T) {
+	t.Parallel()
 	g := dag{
 		content: map[string]m{"root": {"K": "v"}, "a": {"K": "a"}, "b": {"K": "b"}, "c": {"K": "v", "L": "1"}},
 		parents: map[string][]string{"a": {"root"}, "b": {"root"}, "c": {"root"}},
@@ -267,6 +279,7 @@ func TestFoldTakesAChoice(t *testing.T) {
 
 // Two heads fold to exactly what one Merge against their bases gives.
 func TestFoldOfTwoHeadsIsMerge(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(7, 7))
 	for range 200 {
 		base, a, b := randomMap(r), randomMap(r), randomMap(r)

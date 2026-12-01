@@ -8,6 +8,7 @@ import (
 )
 
 func TestSecureEnclaveConstantsAreCached(t *testing.T) {
+	t.Parallel()
 	a, err := loadSecurity()
 	if err != nil {
 		t.Fatal(err)
@@ -22,6 +23,7 @@ func TestSecureEnclaveConstantsAreCached(t *testing.T) {
 }
 
 func TestSecureEnclaveRefusesMetadataWithoutKeyData(t *testing.T) {
+	t.Parallel()
 	b := &enclaveBackend{}
 	if _, _, err := b.Load(&Metadata{Backend: "secure-enclave", Algorithm: algHardware}); err == nil {
 		t.Fatal("loaded metadata without key data")
@@ -29,6 +31,7 @@ func TestSecureEnclaveRefusesMetadataWithoutKeyData(t *testing.T) {
 }
 
 func TestSecureEnclaveNativeLifecycle(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_TEST_NATIVE_IDENTITY") != "1" {
 		t.Skip("set ENBU_TEST_NATIVE_IDENTITY=1 on a Secure Enclave device")
 	}

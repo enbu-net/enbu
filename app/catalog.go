@@ -154,7 +154,7 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 		if known[scope] {
 			continue
 		}
-		if examined >= maxExaminedScopes {
+		if examined >= s.app.Limits.examinedScopes() {
 			break
 		}
 		examined++
@@ -329,6 +329,9 @@ func (s *session) rememberName(resource string, heads []digest.Digest, name stri
 	sorted := slices.Clone(heads)
 	slices.Sort(sorted)
 	entry := nameCacheEntry{Heads: sorted, Name: name, Deleted: deleted}
+	if prev, ok := s.names[resource]; ok && prev.Name == name && prev.Deleted == deleted && slices.Equal(prev.Heads, sorted) {
+		return // already on disk: names are read from it for every session
+	}
 	s.names[resource] = entry
 	if err := os.MkdirAll(s.app.CheckpointDir(), 0o700); err != nil {
 		return

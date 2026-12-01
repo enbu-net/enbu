@@ -6,6 +6,7 @@ import (
 )
 
 func TestDocumentKeepsLayout(t *testing.T) {
+	t.Parallel()
 	src := "# database\nDB_URL=postgres://x # local\n\nexport TOKEN='a b'\nMULTI=\"line1\nline2\"\nLAST=1"
 	doc, err := ParseDocument([]byte(src))
 	if err != nil {
@@ -40,12 +41,14 @@ func TestDocumentKeepsLayout(t *testing.T) {
 }
 
 func TestParseDocumentRefusesWhatParseRefuses(t *testing.T) {
+	t.Parallel()
 	if _, err := ParseDocument([]byte("not an assignment\n")); err == nil {
 		t.Fatal("accepted an invalid file")
 	}
 }
 
 func TestMerge(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, base, ours, theirs, want string
 		ok                             bool

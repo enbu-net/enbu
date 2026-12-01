@@ -12,6 +12,7 @@ import (
 const nonASCIIDir = "日本語 フォルダ (テスト)"
 
 func TestDataDirInNonASCIIHome(t *testing.T) {
+	t.Parallel()
 	home := abs(t, "/Users/山田 太郎")
 	local := abs(t, "/Users/山田 太郎/AppData/Local")
 	for goos, want := range map[string]string{

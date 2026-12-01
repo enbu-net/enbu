@@ -41,6 +41,7 @@ func encryptForTest(s *session, resource string, secrets map[string]string) (sea
 }
 
 func TestSessionStateRoundTrip(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -61,6 +62,7 @@ func TestSessionStateRoundTrip(t *testing.T) {
 
 // The ciphertext is only readable by the members of the verified Control.
 func TestSessionEncryptsForControlMembersOnly(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -92,6 +94,7 @@ func TestSessionEncryptsForControlMembersOnly(t *testing.T) {
 // member carries no authority. It is skipped, so it neither injects secrets nor
 // stops genuine ones from being read.
 func TestSessionIgnoresRevisionsWithoutAuthority(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	attacker := newDevice(t, alice)
 	requestJoin(t, attacker)
@@ -127,6 +130,7 @@ func TestSessionIgnoresRevisionsWithoutAuthority(t *testing.T) {
 }
 
 func TestSessionRejectsStateOfAnotherResource(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -183,6 +187,7 @@ func hide(base storage.Store, hidden ...digest.Digest) storage.Store {
 }
 
 func TestSessionDetectsStateRollback(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -223,6 +228,7 @@ func extraPrincipal(t *testing.T) wsp.Principal {
 }
 
 func TestOpenControlDetectsRollback(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -255,6 +261,7 @@ func TestOpenControlDetectsRollback(t *testing.T) {
 // A Control signed by someone who is not an admin is not part of the DAG, so
 // publishing one changes nothing for anybody.
 func TestOpenControlIgnoresForgedControl(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	mallory := newDevice(t, alice)
 	requestJoin(t, mallory)
@@ -292,6 +299,7 @@ func TestOpenControlIgnoresForgedControl(t *testing.T) {
 
 // WorkspaceID alone is not enough to bootstrap a client.
 func TestOpenControlNeedsTrustedGenesis(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	cfg, err := alice.loadProject()
 	if err != nil {
@@ -324,6 +332,7 @@ func TestOpenControlNeedsTrustedGenesis(t *testing.T) {
 }
 
 func TestOpenSessionRequiresMembership(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	requestJoin(t, bob)
@@ -333,8 +342,9 @@ func TestOpenSessionRequiresMembership(t *testing.T) {
 }
 
 func TestOpenControlWithoutControlIsIncompatible(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
-	other := &App{Storage: newMemRegistry(), Identities: a.Identities, DataDir: t.TempDir(), RepositoryDir: a.RepositoryDir}
+	other := &App{DataDir: t.TempDir(), Storage: newMemRegistry(), Identities: a.Identities, RepositoryDir: a.RepositoryDir}
 	if _, err := other.openControl(bg); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
 		t.Fatalf("storage without a control: %v", err)
 	}
@@ -343,6 +353,7 @@ func TestOpenControlWithoutControlIsIncompatible(t *testing.T) {
 // An admin removing a member between "session opened" and "ciphertext
 // published" must not result in new ciphertext for the removed recipient.
 func TestWriteStateRefusesToPublishAfterTheControlMoved(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -412,6 +423,7 @@ func changeControl(t *testing.T, a *App, mutate func(*wsp.Control)) {
 // them, so a revision this device accepted stays acceptable. A revision the
 // removed member signs afterwards was never accepted and is set aside.
 func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	requestJoin(t, bob)
@@ -463,6 +475,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 
 // A removed member whose only revision this device never accepted cannot be read.
 func TestSessionSetsAsideAHeadOfAMemberRemovedBeforeItWasAccepted(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	requestJoin(t, bob)

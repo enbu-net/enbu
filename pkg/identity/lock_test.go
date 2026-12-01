@@ -8,9 +8,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/enbu-net/enbu/pkg/fsutil"
 )
 
 func TestCreationLockProcess(t *testing.T) {
+	t.Parallel()
 	path := os.Getenv("ENBU_TEST_CREATION_LOCK")
 	if path == "" {
 		return
@@ -26,6 +29,7 @@ func TestCreationLockProcess(t *testing.T) {
 }
 
 func TestCreationLockReleasedAfterProcessDeath(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "identity.lockfile")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCreationLockProcess$")
 	cmd.Env = append(os.Environ(), "ENBU_TEST_CREATION_LOCK="+path)
@@ -54,7 +58,7 @@ func TestCreationLockReleasedAfterProcessDeath(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for lock holder")
 	}
-	if f, err := acquireCreationLock(path); err == nil {
+	if f, err := fsutil.LockFile(path, false); err == nil {
 		_ = f.Close()
 		t.Fatal("acquired another process's lock")
 	}

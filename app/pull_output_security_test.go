@@ -11,6 +11,7 @@ import (
 )
 
 func TestPullReplacesOutputWithoutFollowingLinks(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"regular", "hardlink", "symlink"} {
 		for _, replace := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/replace-%t", kind, replace), func(t *testing.T) {
