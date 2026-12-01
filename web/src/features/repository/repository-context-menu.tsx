@@ -4,13 +4,13 @@ import { Box } from "styled-system/jsx";
 import { Button } from "../../components/ui";
 import { m } from "../../paraglide/messages";
 
+function noop(): void {}
+
 /**
  * The right-click menu of a repository. A manual popover stays open when
  * WebKit releases the right button after contextmenu; later outside presses
  * and Escape dismiss it. The context menu key and Shift+F10 also open it.
  */
-function noop(): void {}
-
 export function RepositoryContextMenu({
   x,
   y,
