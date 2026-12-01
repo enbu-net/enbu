@@ -276,7 +276,6 @@ func TestJSONAuthLogout(t *testing.T) {
 }
 
 func TestJSONAuthStatus(t *testing.T) {
-	t.Parallel()
 	enterTempRepository(t)
 	keyPair, err := age.GenerateKeyPair()
 	if err != nil {
