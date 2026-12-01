@@ -33,6 +33,33 @@ runs:
           echo "TEMP=$root\\tmp"
         } >> "$GITHUB_ENV"
 
+    # The tests write and fsync many small files in temporary directories,
+    # which took most of their time on disk (F_FULLFSYNC on macOS above all).
+    # A runner is thrown away after the job, so those files go to memory:
+    # tmpfs on Linux, a RAM disk on macOS. Best effort: a runner that refuses
+    # keeps its disk.
+    - name: Keep temporary files in memory
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then
+          dir=/mnt/enbu-tmp
+          sudo mkdir -p "$dir" && sudo mount -t tmpfs -o size=8g,mode=1777 tmpfs "$dir" || dir=
+        else
+          # macOS mounts a new volume with ownership ignored (every file reads
+          # as the user and group staff), which the tests of shared-file
+          # ownership catch, so the RAM disk turns ownership on.
+          dev=$(hdiutil attach -nomount ram://4194304 | awk '{print $1}') &&
+            diskutil erasevolume HFS+ enbu-tmp "$dev" >/dev/null &&
+            sudo diskutil enableOwnership /Volumes/enbu-tmp >/dev/null &&
+            sudo chmod 1777 /Volumes/enbu-tmp && dir=/Volumes/enbu-tmp || dir=
+        fi
+        if [ -n "$dir" ]; then
+          echo "TMPDIR=$dir" >> "$GITHUB_ENV"
+        else
+          echo "::warning::Temporary files stay on disk"
+        fi
+
     # Native, race, instrumented and desktop builds each keep their own cache
     # (the scope), so one workload's packages never push out another's.
     - name: Locate the Go caches

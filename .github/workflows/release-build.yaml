@@ -36,6 +36,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -79,7 +80,9 @@ jobs:
             with:
               cache: "true"
 
-          - uses: $/.github/actions/desktop-deps
+          - uses: $/.github/actions/apt-packages
+            with:
+              set: desktop
 
       - name: Select the pinned Xcode
         if: runner.os == 'macOS'
@@ -91,9 +94,19 @@ jobs:
           fi
           echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"
 
+      # The Linux desktop app builds in the release toolchain image on GHCR
+      # (task release/desktop/linux), which gh checks the attestation of.
+      - name: Log in to GHCR
+        if: runner.os == 'Linux'
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
       - name: Build reproducible assets
         env:
           VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: task release/build VERSION="$VERSION"
 
       - name: Select the assets this runner publishes
@@ -144,6 +157,7 @@ jobs:
     needs: [build]
     permissions:
       contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -187,7 +201,9 @@ jobs:
             with:
               cache: "false"
 
-          - uses: $/.github/actions/desktop-deps
+          - uses: $/.github/actions/apt-packages
+            with:
+              set: desktop
 
       - name: Select the pinned Xcode
         if: runner.os == 'macOS'
@@ -201,9 +217,19 @@ jobs:
 
       # A fresh clone in another directory, so nothing of the checkout above
       # (paths, file times) can make the two builds agree by accident.
+      # The Linux desktop app builds in the release toolchain image on GHCR
+      # (task release/desktop/linux), which gh checks the attestation of.
+      - name: Log in to GHCR
+        if: runner.os == 'Linux'
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
       - name: Rebuild reproducible assets
         env:
           VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git clone --quiet --no-local "$GITHUB_WORKSPACE" "$RUNNER_TEMP/rebuild/enbu"
           cd "$RUNNER_TEMP/rebuild/enbu"

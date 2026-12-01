@@ -1,0 +1,58 @@
+name: Install Ubuntu packages
+description: Install a named set of Ubuntu packages from a verified GHCR bundle, or from the Ubuntu archive when there is none
+
+inputs:
+  set:
+    description: "desktop (GTK 4 and WebKitGTK 6.0 headers) or keyring (the Secret Service)"
+    required: true
+
+# The Ubuntu mirrors fail often enough to fail jobs, and apt-get update alone
+# took 10 to 20 s. The toolchain workflow downloads each set on the same
+# runner image and publishes the .deb files as an image on GHCR, tagged by the
+# runner image version, the architecture and the package list, and attests
+# it. A job pulls that image, checks the attestation names the toolchain
+# workflow on main (so a pull request that pushed an image of its own cannot
+# get it installed), and installs the files without downloading anything.
+# Without a bundle (a runner image newer than the last publish) or when any
+# of that fails, apt installs from the archive as before.
+runs:
+  using: composite
+  steps:
+    - name: Install the ${{ inputs.set }} packages
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        SET: ${{ inputs.set }}
+        GH_TOKEN: ${{ github.token }}
+        ACTOR: ${{ github.actor }}
+      run: |
+        set -euo pipefail
+        eval "$("$GITHUB_ACTION_PATH/bundle.sh" "$SET")"
+        dir="$RUNNER_TEMP/apt-$SET"
+        rm -rf "$dir" && mkdir -p "$dir"
+        install_bundle() {
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin >/dev/null 2>&1 || true
+          docker pull --quiet "$image" >/dev/null || return 1
+          ref=$(docker inspect --format '{{index .RepoDigests 0}}' "$image") || return 1
+          gh attestation verify "oci://$ref" --repo enbu-net/enbu \
+            --signer-workflow enbu-net/enbu/.github/workflows/toolchain.yaml \
+            --source-ref refs/heads/main >/dev/null || return 1
+          id=$(docker create "$image" none) || return 1
+          docker cp "$id:/debs/." "$dir" || return 1
+          docker rm "$id" >/dev/null
+          debs=("$dir"/*.deb)
+          [ -e "${debs[0]}" ] || return 0
+          # dpkg syncs every unpacked file to disk; on a throwaway runner that
+          # only costs time.
+          sudo apt-get install -y --no-download --no-install-recommends \
+            -o DPkg::Options::=--force-unsafe-io "${debs[@]}"
+        }
+        if install_bundle; then
+          echo "Installed $SET from $image"
+          exit 0
+        fi
+        echo "::notice::No verified $SET bundle for this runner image; installing from the Ubuntu archive"
+        sudo apt-get update -o Acquire::Retries=3
+        # shellcheck disable=SC2086
+        sudo apt-get install -y --no-install-recommends \
+          -o DPkg::Options::=--force-unsafe-io -o Acquire::Retries=3 $packages

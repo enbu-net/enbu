@@ -229,26 +229,21 @@ def test_mutation_change_cannot_silently_skip_the_mutation_suite():
     assert not selected(plan, "TestOracleMutationExperiments")
 
 
-def test_later_push_keeps_tests_from_the_cancelled_push(monkeypatch):
-    def output(command, **kwargs):
-        if kwargs.get("text"):
-            assert command == ["git", "merge-base", "new", "refs/remotes/origin/main"]
-            return "base\n"
+def test_pull_request_diff_covers_every_push_of_it(monkeypatch):
+    def output(command, **_kwargs):
         assert command == [
             "git",
             "diff",
             "--no-renames",
             "--name-only",
             "-z",
-            "base",
-            "new",
+            "HEAD^1",
+            "HEAD",
         ]
         return b"app/secrets.go\0pkg/auth/token.go\0path with spaces\0"
 
     monkeypatch.setattr(dst_plan.subprocess, "check_output", output)
-    paths = dst_plan.changed(
-        {"before": "old", "after": "new", "repository": {"default_branch": "main"}}
-    )
+    paths = dst_plan.changed({"pull_request": {"number": 1}})
     assert paths == [
         "app/secrets.go",
         "pkg/auth/token.go",
@@ -259,31 +254,12 @@ def test_later_push_keeps_tests_from_the_cancelled_push(monkeypatch):
     assert not plan["mutation"]
 
 
-def test_first_push_uses_default_branch_merge_base(monkeypatch):
-    calls = []
-
-    def output(command, **kwargs):
-        calls.append(command)
-        if kwargs.get("text"):
-            return "base\n"
-        return b"app/history.go\0"
-
-    monkeypatch.setattr(dst_plan.subprocess, "check_output", output)
-    assert dst_plan.changed(
-        {"before": "0" * 40, "after": "new", "repository": {"default_branch": "main"}}
-    ) == ["app/history.go"]
-    assert calls[0] == ["git", "merge-base", "new", "refs/remotes/origin/main"]
-    assert calls[1][-2:] == ["base", "new"]
-
-
-def test_missing_old_commit_never_skips_coverage(monkeypatch):
+def test_missing_merge_parent_never_skips_coverage(monkeypatch):
     def output(command, **_kwargs):
         raise subprocess.CalledProcessError(1, command)
 
     monkeypatch.setattr(dst_plan.subprocess, "check_output", output)
-    assert dst_plan.changed(
-        {"after": "new", "repository": {"default_branch": "main"}}
-    ) == ["go.mod"]
+    assert dst_plan.changed({"pull_request": {"number": 1}}) == ["go.mod"]
 
 
 @pytest.mark.parametrize("path", ["app/members.go", "pkg/wsp/checkpoint.go"])
