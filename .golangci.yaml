@@ -220,9 +220,9 @@ linters:
       - path: '^app/(exposed|init|push|storage_migration|write|compact|keys)\.go$'
         linters: [funlen, gocognit]
         text: "(exposed|formerReaders|initializeRepository|pushFiles|migrationRefs|migrateStorage|changeResourceHeads|compactResource|openKey)"
-      - path: '^pkg/wsp/(chain|control|control_delta)\.go$'
+      - path: '^pkg/wsp/(chain|control_delta)\.go$'
         linters: [funlen, gocognit]
-        text: "(LoadControl|applyControl|validateStructure|diffControl)"
+        text: "(LoadControl|applyControl|diffControl)"
       - path: '^cli/push\.go$'
         linters: [gocognit, nestif]
 

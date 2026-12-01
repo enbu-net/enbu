@@ -221,22 +221,7 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 			return err
 		}
 	} else if err == nil {
-		v, err = wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
-			// A change may take env.write from the author of a head this
-			// device has not accepted yet; once it is published, that head
-			// would no longer be trusted here and its content would be lost.
-			// Accept what the current Control authorizes first, as a removal
-			// does, so the head is taken over instead.
-			if removal == nil {
-				if err := s.acceptReadable(ctx); err != nil {
-					return err
-				}
-			}
-			if err := mutate(s, c); err != nil {
-				return err
-			}
-			return s.listTakeovers(ctx, c)
-		})
+		v, err = s.publishMemberChange(ctx, removal == nil, mutate)
 		if removal != nil {
 			removal.before = s.head.Digest
 		}
@@ -275,6 +260,26 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		return apperr.Wrap(apperr.CodeReencryptIncomplete, "access changed but re-encryption is incomplete; run the same command again to finish", err, nil)
 	}
 	return nil
+}
+
+// publishMemberChange publishes mutate's change to the Control head with the
+// takeovers it needs. A change may take env.write from the author of a head
+// this device has not accepted yet; once it is published, that head would no
+// longer be trusted here and its content would be lost. Unless the change is
+// a removal (accept false), which does so itself, what the current Control
+// authorizes is accepted first, so the head is taken over instead.
+func (s *session) publishMemberChange(ctx context.Context, accept bool, mutate func(*session, *wsp.Control) error) (*wsp.Verified, error) {
+	return wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
+		if accept {
+			if err := s.acceptReadable(ctx); err != nil {
+				return err
+			}
+		}
+		if err := mutate(s, c); err != nil {
+			return err
+		}
+		return s.listTakeovers(ctx, c)
+	})
 }
 
 func removalReviewTargets(err error) []string {
