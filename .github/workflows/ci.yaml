@@ -18,6 +18,8 @@ on:
 
 permissions:
   contents: read
+  # Ubuntu package bundles on GHCR (.github/actions/apt-packages).
+  packages: read
 
 env:
   AQUA_GITHUB_TOKEN: ${{ github.token }}
@@ -145,9 +147,10 @@ jobs:
           - uses: $/.github/actions/setup-tools
             if: runner.os != 'Windows'
 
-          - name: Install Linux Secret Service
+          - uses: $/.github/actions/apt-packages
             if: runner.os == 'Linux'
-            run: sudo apt-get update && sudo apt-get install -y --no-install-recommends -o DPkg::Options::=--force-unsafe-io gnome-keyring dbus-x11
+            with:
+              set: keyring
       - uses: $/.github/actions/setup-go
         if: runner.os == 'Windows'
       - uses: $/.github/actions/setup-tools
@@ -203,8 +206,9 @@ jobs:
           - uses: $/.github/actions/setup-go
           - uses: $/.github/actions/setup-tools
 
-          - name: Install Secret Service
-            run: sudo apt-get update && sudo apt-get install -y --no-install-recommends -o DPkg::Options::=--force-unsafe-io gnome-keyring dbus-x11
+          - uses: $/.github/actions/apt-packages
+            with:
+              set: keyring
       - name: Storage E2E with unlocked keyring
         run: |
           dbus-run-session -- sh -eu -c '
@@ -223,6 +227,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -250,7 +255,9 @@ jobs:
               name: ci-frontend
               path: web
 
-          - uses: $/.github/actions/desktop-deps
+          - uses: $/.github/actions/apt-packages
+            with:
+              set: desktop
 
       - parallel:
           - name: Go checks
@@ -396,7 +403,9 @@ jobs:
               name: ci-frontend
               path: web
 
-          - uses: $/.github/actions/desktop-deps
+          - uses: $/.github/actions/apt-packages
+            with:
+              set: desktop
 
           # Dependencies and code generation finish before parallel readers start.
       - uses: $/.github/actions/setup-frontend
@@ -473,7 +482,9 @@ jobs:
               name: ci-frontend
               path: web
 
-          - uses: $/.github/actions/desktop-deps
+          - uses: $/.github/actions/apt-packages
+            with:
+              set: desktop
             if: runner.os != 'Windows'
 
       - uses: $/.github/actions/setup-go
@@ -488,7 +499,9 @@ jobs:
           name: ci-frontend
           path: web
 
-      - uses: $/.github/actions/desktop-deps
+      - uses: $/.github/actions/apt-packages
+        with:
+          set: desktop
         if: runner.os == 'Windows'
 
       - name: Build desktop app

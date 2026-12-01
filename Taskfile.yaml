@@ -550,7 +550,8 @@ tasks:
     deps:
       - gui/build/frontend
     vars:
-      IMAGE: enbu-release-linux
+      IMAGE:
+        sh: tools/release-linux/image.sh
       STAGE: .tmp/release/linux_{{ARCH}}
       GOMODCACHE:
         sh: go env GOMODCACHE
@@ -558,7 +559,19 @@ tasks:
       SOURCE_DATE_EPOCH:
         sh: git log -1 --format=%ct
     cmds:
-      - docker build --progress=plain --tag {{.IMAGE}} tools/release-linux
+      # The toolchain workflow publishes this image on GHCR, so a release does
+      # not depend on the Ubuntu snapshot service answering. It is used only
+      # when its attestation names that workflow on main; otherwise (no
+      # image yet, no gh sign-in, a fork) the same Dockerfile builds it here.
+      - |
+        if docker pull --quiet {{.IMAGE}} >/dev/null 2>&1 &&
+          gh attestation verify "oci://$(docker inspect --format '{{"{{"}}index .RepoDigests 0{{"}}"}}' {{.IMAGE}})" \
+            --repo enbu-net/enbu --signer-workflow enbu-net/enbu/.github/workflows/toolchain.yaml \
+            --source-ref refs/heads/main >/dev/null; then
+          echo "Using the published {{.IMAGE}}"
+        else
+          docker build --progress=plain --tag {{.IMAGE}} tools/release-linux
+        fi
       - rm -rf {{.STAGE}} && mkdir -p {{.STAGE}} dist "{{.GOMODCACHE}}"
       - >-
         docker run --rm --user "$(id -u):$(id -g)"
