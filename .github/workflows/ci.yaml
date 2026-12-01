@@ -80,6 +80,8 @@ jobs:
 
       - parallel:
           - uses: $/.github/actions/setup-go
+            with:
+              skip-vet: "true"
 
           - uses: $/.github/actions/setup-tools
 
@@ -362,6 +364,8 @@ jobs:
 
       - parallel:
           - uses: $/.github/actions/setup-go
+            with:
+              skip-vet: "true"
 
           - uses: $/.github/actions/setup-tools
 
@@ -406,6 +410,8 @@ jobs:
           persist-credentials: false
       - parallel:
           - uses: $/.github/actions/setup-go
+            with:
+              skip-vet: "true"
           - uses: $/.github/actions/setup-tools
       - name: Simulation tests with the race detector
         run: task simulation/test/race SHARD=${{ matrix.shard }} SHARDS=2

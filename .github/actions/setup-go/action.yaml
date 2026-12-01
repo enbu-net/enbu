@@ -7,6 +7,12 @@ inputs:
   cache:
     description: Restore and save the Go caches; "false" builds from nothing
     default: "true"
+  skip-vet:
+    description: >-
+      "true" skips go test's vet on Linux pull requests. Only for jobs whose go
+      test builds just the files golangci-lint checks (tags: fixture), whose
+      govet in the Lint job already covers them.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -56,16 +62,17 @@ runs:
         fi
 
     # go test vets every package it tests, which golangci-lint's govet in the
-    # Lint job already does for Linux. Pull requests skip that second pass on
-    # Linux; macOS and Windows keep it for their OS-specific files, and main
-    # keeps it everywhere. Spotlight on the macOS runners indexes every file
+    # Lint job already does for Linux files tagged fixture. Jobs that test only
+    # those skip that second pass on pull requests (skip-vet); jobs with other
+    # tags (scenario, e2e), macOS, Windows and main keep it. Spotlight on the macOS runners indexes every file
     # the cache restore and the builds write, so it is turned off.
     - name: Drop work the runner does twice
       shell: bash
       env:
         EVENT: ${{ github.event_name }}
+        SKIP_VET: ${{ inputs.skip-vet }}
       run: |
-        if [ "$RUNNER_OS" = Linux ] && [ "$EVENT" = pull_request ]; then
+        if [ "$SKIP_VET" = true ] && [ "$RUNNER_OS" = Linux ] && [ "$EVENT" = pull_request ]; then
           echo "GOFLAGS=-vet=off" >> "$GITHUB_ENV"
         fi
         if [ "$RUNNER_OS" = macOS ]; then
