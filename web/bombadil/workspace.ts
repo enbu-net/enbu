@@ -251,7 +251,13 @@ const secretRoundTrip = registerCustomAction(
 
     await observe(document, secretOutcome, async () => {
       // Type into the add form as a person does, and submit it.
-      const valueProperty = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      // The page's own prototype: the spec runs in another realm, whose
+      // HTMLInputElement setter the page's inputs would refuse.
+      const prototype: unknown = Object.getPrototypeOf(keyInput);
+      const valueProperty =
+        typeof prototype === "object" && prototype !== null
+          ? Object.getOwnPropertyDescriptor(prototype, "value")
+          : undefined;
       for (const [input, text] of [
         [keyInput, key],
         [valueInput, value],
