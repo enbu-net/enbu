@@ -21,6 +21,7 @@ type Plan struct {
 	Team            *TeamCase
 	Concurrent      *ConcurrentCase
 	Linearizable    *LinearizableCase
+	Protocol        *ProtocolCase
 	StateCase       *StateCase
 	FoundingFault   *Fault
 	Probe           *Probe
@@ -142,6 +143,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	}
 	if plan.Concurrent != nil {
 		if err := w.ConcurrentCase(ctx, *plan.Concurrent); err != nil {
+			return err
+		}
+	}
+	if plan.Protocol != nil {
+		if err := w.ProtocolSessions(ctx, *plan.Protocol); err != nil {
 			return err
 		}
 	}

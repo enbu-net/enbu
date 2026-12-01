@@ -44,7 +44,11 @@ recording and names the first operation it could not linearize.
 
 `TestLinearizableSessionsSmoke` and `TestLinearizableCrissCross` run in ordinary
 tests; `TestLinearizableSessions` explores more seeds under `ENBU_SIM_EXPLORE=1`
-(`ENBU_SIM_LINEAR_SEEDS`, 64 by default) on two and three devices. Device 0
+(`ENBU_SIM_LINEAR_SEEDS`, 64 by default) on two to five devices, and
+`TestLinearizableManyDevices` replays the four- and five-device seeds that
+found bugs. A sequential operation (resolve, the final reads) is a barrier:
+the model forgets the times of values replaced before it, since every later
+call saw them, which keeps the check of a five-device history within seconds. Device 0
 compacts both between rounds and racing the other sessions. A write that
 races a compaction, lands below its floor and then meets a conflict writing
 again above it reports `secret_conflict`, yet its first revision stays when the
@@ -55,6 +59,31 @@ merge base. Readers merge it against every head as a possible base, so the
 model lets a key's value from after the write started come back as a conflict
 candidate. `TestLinearizableCompactionRace` checks seeds without stale listings
 and allows no escape there.
+
+Three or more heads merge with `merge.FoldWith` in the orders that merge the
+heads sharing the most history first (`nearerHeads`): a head that carried a
+value forward from a revision another head has since built on is merged with
+that head first, so the value it only carried does not read as a change of
+its own.
+
+## Protocol check
+
+`protocol.go` widens the linearizability check from one environment to the
+workspace. Up to five devices, with one or two admins, run rounds of
+concurrent operations on two environments, `default` and a restricted
+`vault`: set, delete, add and remove a file, read, compact, give and take
+`member`, `viewer` and `editor` (on `vault`), remove a member, restart and
+crash. `protocolModel` keeps one `linearModel` state per environment plus the
+roles of every device: a device the roles keep from an environment must get
+`environment_not_found`, a removed device a denial, and a non-admin
+`control_forked` while two Control changes are unmerged. A write that races
+the revocation of its author's right may be set aside, and the model lets it
+come back only while that author's right is current. After the last round
+each environment is resolved and sealed, and a confidentiality oracle checks
+that no device outside the readers of `vault` can decrypt its heads.
+`TestProtocolSessionsSmoke` runs in ordinary tests; `TestProtocolSessions`
+explores `ENBU_SIM_PROTOCOL_SEEDS` (48 by default) seeds on two to five
+devices under `ENBU_SIM_EXPLORE=1`.
 
 ## Operation coverage
 
