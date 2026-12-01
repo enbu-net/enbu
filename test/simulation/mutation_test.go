@@ -128,7 +128,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	// alike and dropping either alone is equivalent. pkg/wsp's
 	// TestReadmittedMemberCannotReviveOldState covers AuthorIsCurrent itself.
 	{"skip-state-signature-verification", "pkg/wsp/state.go", "if err := signing.Verify(author.Signing, signing.DomainState, signed.Body, signed.Signature); err != nil {", "if err := signing.Verify(author.Signing, signing.DomainState, signed.Body, signed.Signature); err != nil && false {", "TestScenarios/forged-state-signature"},
-	{"merge-takes-a-disputed-policy", "pkg/wsp/control_merge.go", "if len(changed) == 1 {\n\t\treturn changed[0]", "if len(changed) >= 1 {\n\t\treturn changed[0]", "TestAccessRaceSmoke/policy-two-different"},
+	{"merge-takes-a-disputed-policy", "pkg/wsp/control_merge_values.go", "if len(changed) == 1 {\n\t\treturn changed[0]", "if len(changed) >= 1 {\n\t\treturn changed[0]", "TestAccessRaceSmoke/policy-two-different"},
 	{"control-parent-admin-check", "pkg/wsp/control_verify.go", "if err := authorizeChild(parents[0].Control, c); err != nil {", "if err := authorizeChild(parents[0].Control, c); err != nil && false {", "TestAuthorityAttackSmoke/member-promotes-self"},
 	{"compaction-listed-only", "pkg/wsp/compaction.go", "for _, rev := range head.CompactionRecords(resource) {", "revs, _ := store.Discover(ctx, storage.KindCompaction, scope); for _, rev := range revs {", "TestAuthorityAttackSmoke/member-excuses-rollback"},
 	{"compaction-merge-authority", "pkg/wsp/control_merge_branches.go", "if branchStands(i, heads, ancestors[i], baseAncestors, base) {", "if true || branchStands(i, heads, ancestors[i], baseAncestors, base) {", "TestAuthorityAttackSmoke/removed-admin-excuses-rollback"},

@@ -117,3 +117,13 @@ func validResourceSets[S resourceSet](sets []S, kind setKind) error {
 	}
 	return nil
 }
+
+func validDigest(d digest.Digest) error {
+	if err := d.Validate(); err != nil {
+		return err
+	}
+	if d.Algorithm() != digest.SHA256 {
+		return invalid("unsupported digest algorithm")
+	}
+	return nil
+}

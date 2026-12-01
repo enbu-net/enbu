@@ -1,0 +1,34 @@
+package wsp
+
+import "slices"
+
+func policyOf(c Control) []byte   { return c.Policy }
+func storageOf(c Control) string  { return c.Storage }
+func sameString(a, b string) bool { return a == b }
+
+// agreedChange is base's value of get unless the heads that changed it agree
+// on one new value.
+func agreedChange[T any](base Control, heads []Control, get func(Control) T, equal func(a, b T) bool) T {
+	was := get(base)
+	var changed []T
+	for _, h := range heads {
+		v := get(h)
+		if !equal(v, was) && !slices.ContainsFunc(changed, func(c T) bool { return equal(c, v) }) {
+			changed = append(changed, v)
+		}
+	}
+	if len(changed) == 1 {
+		return changed[0]
+	}
+	return was
+}
+
+// commonValue is the heads' value of get when every head has the same one,
+// else base's.
+func commonValue[T any](base Control, heads []Control, get func(Control) T, equal func(a, b T) bool) T {
+	first := get(heads[0])
+	if slices.ContainsFunc(heads[1:], func(h Control) bool { return !equal(get(h), first) }) {
+		return get(base)
+	}
+	return first
+}

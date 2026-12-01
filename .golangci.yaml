@@ -219,7 +219,7 @@ linters:
       # function is split; never add one.
       - path: '^app/(exposed|init|push|storage_migration|write|compact|keys)\.go$'
         linters: [funlen, gocognit]
-        text: "(exposed|formerReaders|initializeRepository|pushFiles|migrationRefs|migrateStorage|changeResourceHeads|compactResource|openKey)"
+        text: "(exposed|formerReaders|initializeRepository|pushFiles|migrateStorage|changeResourceHeads|compactResource|openKey)"
       - path: '^pkg/wsp/(chain|control_delta)\.go$'
         linters: [funlen, gocognit]
         text: "(LoadControl|applyControl|diffControl)"

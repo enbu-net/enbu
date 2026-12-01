@@ -19,6 +19,9 @@ func requiredActions(parent, child Control) []policy.Request {
 	if !bytes.Equal(parent.Policy, child.Policy) {
 		r.add(policy.PolicyChange, policy.Target{})
 	}
+	if parent.Storage != child.Storage {
+		r.add(policy.StorageMigrate, policy.Target{})
+	}
 	r.compactions(parent, child)
 	return r.out
 }
