@@ -22,8 +22,6 @@ type RepoDetector interface {
 	LoadRepo() (owner, repo string, err error)
 }
 
-// ProgressStep reports a step of an operation: Op is a writeOp, Step a
-// progressStep and Status a progressStatus.
 type ProgressStep struct {
 	Op     string `json:"op"`     // "add" | "pull" | "sync" | "delete"
 	Step   string `json:"step"`   // "encrypt" | "push" | "pull_secrets" | "pull_recipients" | "reencrypt" | "decrypt" | "write"
