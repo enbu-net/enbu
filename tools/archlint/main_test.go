@@ -114,7 +114,7 @@ func TestFileLength(t *testing.T) {
 		name, path, source, diagnostic string
 	}{
 		{name: "comments and blank lines do not count", path: "pkg/x/x.go", source: commented},
-		{name: "production code over the limit", path: "pkg/x/x.go", source: "package x\n" + long, diagnostic: "more than 500"},
+		{name: "production code over the limit", path: "pkg/x/x.go", source: "package x\n" + long, diagnostic: "more than 300"},
 		{name: "a test has a higher limit", path: "pkg/x/x_test.go", source: "package x\n" + long},
 		{name: "simulation code is test code", path: "test/simulation/x.go", source: "package simulation\n" + long},
 	} {

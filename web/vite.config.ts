@@ -148,7 +148,7 @@ export default defineConfig(({ mode }) => ({
         // Size limits for the app's code; tests get a longer file limit below.
         files: ["src/**/*.ts", "src/**/*.tsx"],
         rules: {
-          "max-lines": ["error", { max: 500, skipBlankLines: true, skipComments: true }],
+          "max-lines": ["error", { max: 300, skipBlankLines: true, skipComments: true }],
           "max-lines-per-function": [
             "error",
             { max: 150, skipBlankLines: true, skipComments: true },
@@ -160,7 +160,7 @@ export default defineConfig(({ mode }) => ({
       {
         files: ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test/**"],
         rules: {
-          "max-lines": ["error", { max: 800, skipBlankLines: true, skipComments: true }],
+          "max-lines": ["error", { max: 500, skipBlankLines: true, skipComments: true }],
           "max-lines-per-function": "off",
           complexity: "off",
           "react/jsx-no-literals": "off",
@@ -186,7 +186,20 @@ export default defineConfig(({ mode }) => ({
         },
       },
       {
-        files: ["src/lib/mock-backend.ts"],
+        // Known debt: files over the line limit.
+        files: [
+          "src/features/dashboard/dashboard.test.tsx",
+          "src/features/history/history-tab.tsx",
+          "src/features/members/members-panel.tsx",
+          "src/features/repository/repository-setup.tsx",
+          "src/features/repository/sidebar.tsx",
+          "src/features/repository/welcome.tsx",
+          "src/features/secrets/files-panel.tsx",
+          "src/features/secrets/secret-row.tsx",
+          "src/features/secrets/secrets-tab.tsx",
+          "src/features/settings/settings-page.tsx",
+          "src/lib/mock-backend.ts",
+        ],
         rules: {
           "max-lines": "off",
         },
