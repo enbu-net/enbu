@@ -1,0 +1,222 @@
+package simulation
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
+)
+
+func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error {
+	migrationApp := *a
+	migrationApp.StorageURL = ""
+	migrationCfg, e := config.LoadProjectFrom(a.RepositoryDir)
+	if e != nil {
+		return e
+	}
+	if e := migrationApp.ChangeStorage(ctx, migrationCfg.Storage); e != nil {
+		return fmt.Errorf("unchanged storage: %w", e)
+	}
+	if e := requireCode(migrationApp.ChangeStorage(ctx, "invalid://destination"), apperr.CodeInvalidArgument); e != nil {
+		return e
+	}
+	after, e := config.LoadProjectFrom(a.RepositoryDir)
+	if e != nil || after.Storage != migrationCfg.Storage {
+		return fmt.Errorf("failed migration changed config: %v", e)
+	}
+	a.SetRepositoryDir(a.RepositoryDir)
+	if _, e := a.WorkspaceID(); e != nil {
+		return e
+	}
+	if got, e := a.DefaultStorageURL(); e != nil || got != "oci://ghcr.io/team/workspace-enbu" {
+		return fmt.Errorf("default storage: %s %v", got, e)
+	}
+	if _, _, e := a.CreateIdentity(); e != nil {
+		return e
+	}
+	if _, e := a.IdentityInfo(); e != nil {
+		return e
+	}
+	a.DiagnoseIdentity(ctx)
+	start := len(w.Tape.Recording.Entries)
+	report := a.Diagnose(ctx)
+	if !report.Healthy {
+		return fmt.Errorf("healthy workspace failed diagnosis: %+v", report.Checks)
+	}
+	if err := requireReadOnlyStorage(w.Tape.Recording.Entries[start:]); err != nil {
+		return fmt.Errorf("diagnosis mutated storage: %w", err)
+	}
+	if err := w.Observe("diagnose", nil, report, nil); err != nil {
+		return err
+	}
+	if _, e := a.IdentityInfo(); e != nil {
+		return e
+	}
+	if _, e := a.ListEnvironments(ctx); e != nil {
+		return e
+	}
+	cfg, e := config.LoadProjectFrom(a.RepositoryDir)
+	if e != nil {
+		return e
+	}
+	defaultResource, e := environmentResource(ctx, a, "default")
+	if e != nil {
+		return e
+	}
+	if e := requireCode(a.SetRole(ctx, w.Devices[0].ID, "admin", "", false), apperr.CodeInvalidArgument); e != nil {
+		return e
+	}
+	if e := requireCode(a.RemoveMember(ctx, w.Devices[0].ID), apperr.CodeInvalidArgument); e != nil {
+		return e
+	}
+	if e := requireCode(a.CreateEnvironment(ctx, "default"), apperr.CodeEnvironmentExists); e != nil {
+		return e
+	}
+	if _, e := a.DeleteEnvironment(ctx, "default", false); requireCode(e, apperr.CodeInvalidArgument) != nil {
+		return fmt.Errorf("deleted the current environment: %v", e)
+	}
+	if e := requireCode(a.ApproveMember(ctx, "bad-id", ""), apperr.CodeInvalidArgument); e != nil {
+		return e
+	}
+	if _, e := a.ImportSecrets(ctx, "default", map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+		return fmt.Errorf("import conflict: %v", e)
+	}
+	target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: strings.TrimPrefix(defaultResource, config.ResourcePrefix)}
+	if _, e := a.ImportDotenv(ctx, target, []byte("not a dotenv line"), false); requireCode(e, apperr.CodeInvalidArgument) != nil {
+		return fmt.Errorf("invalid dotenv import: %v", e)
+	}
+	if _, e := a.ImportDotenv(ctx, target, []byte("BASE=overwrite\n"), false); requireCode(e, apperr.CodeSecretExists) != nil {
+		return fmt.Errorf("dotenv import conflict: %v", e)
+	}
+	// A change from a screen of an environment since re-created writes nothing.
+	stale := target
+	stale.Incarnation = "replaced"
+	if e := requireCode(a.AddSecretAt(ctx, stale, "STALE", "x"), apperr.CodeConflict); e != nil {
+		return e
+	}
+	if e := requireCode(a.EditSecretAt(ctx, stale, "BASE", "x"), apperr.CodeConflict); e != nil {
+		return e
+	}
+	if e := requireCode(a.DeleteSecretAt(ctx, stale, "BASE"), apperr.CodeConflict); e != nil {
+		return e
+	}
+	if e := a.AddSecretAt(ctx, target, "SHOWN", "1"); e != nil {
+		return e
+	}
+	if e := a.EditSecretAt(ctx, target, "SHOWN", "2"); e != nil {
+		return e
+	}
+	if e := a.DeleteSecretAt(ctx, target, "SHOWN"); e != nil {
+		return e
+	}
+	// Files: refused paths and a stale screen write nothing; a new path
+	// waits for the person, then a pull saves it and a deletion removes it.
+	if e := requireCode(a.AddFile(ctx, "default", ".git/hooks/pre-commit", []byte("x")), apperr.CodeFilePathInvalid); e != nil {
+		return e
+	}
+	if e := requireCode(a.AddFileAt(ctx, stale, "stale.txt", []byte("x")), apperr.CodeConflict); e != nil {
+		return e
+	}
+	if e := a.AddFileAt(ctx, target, "conf/app.json", []byte("{}")); e != nil {
+		return e
+	}
+	if e := a.AddFile(ctx, "default", "cert.pem", []byte("cert")); e != nil {
+		return e
+	}
+	if files, e := a.ListFiles(ctx, "default"); e != nil || len(files) != 3 || files[0].Path != ".env" {
+		return fmt.Errorf("files = %v, %v", files, e)
+	}
+	// The .env, never pulled here, waits like the other new paths.
+	pulled, e := a.PullToFolder(ctx, "default", app.PullOptions{})
+	if e != nil {
+		return e
+	}
+	if len(pulled.Files.Pending) != 3 || len(pulled.Files.Written) != 0 {
+		return fmt.Errorf("new paths written without confirmation: %+v", pulled.Files)
+	}
+	if pulled, e = a.PullToFolder(ctx, "default", app.PullOptions{Confirm: pulled.Files.Pending}); e != nil || len(pulled.Files.Written) != 3 {
+		return fmt.Errorf("confirmed pull = %+v, %v", pulled, e)
+	}
+	// A change here shows in the status; a stale screen sends nothing, and
+	// a push sends it.
+	if e := os.WriteFile(filepath.Join(a.RepositoryDir, "conf", "app.json"), []byte(`{"k":1}`), 0o600); e != nil {
+		return e
+	}
+	status, e := a.FileStatus(ctx, "default")
+	if e != nil || len(status.Files) != 3 || status.Files[2].Path != "conf/app.json" || status.Files[2].State != app.FileChanged {
+		return fmt.Errorf("status = %+v, %v", status, e)
+	}
+	if _, e := a.PushFilesAt(ctx, stale, app.PushOptions{}); requireCode(e, apperr.CodeConflict) != nil {
+		return fmt.Errorf("stale push: %v", e)
+	}
+	if pushed, e := a.PushFilesAt(ctx, target, app.PushOptions{}); e != nil || len(pushed.Pushed) != 1 {
+		return fmt.Errorf("push = %+v, %v", pushed, e)
+	}
+	if _, e := a.PushFiles(ctx, "default", app.PushOptions{Paths: []string{"cert.pem"}}); e != nil {
+		return e
+	}
+	// Removing keeps the copy here, and only a removal of a held file works.
+	if e := requireCode(a.RemoveFilesAt(ctx, stale, []string{"cert.pem"}), apperr.CodeConflict); e != nil {
+		return e
+	}
+	if e := a.AddFile(ctx, "default", "gone.txt", []byte("x")); e != nil {
+		return e
+	}
+	if e := a.RemoveFilesAt(ctx, target, []string{"gone.txt"}); e != nil {
+		return e
+	}
+	if e := requireCode(a.RemoveFiles(ctx, "default", []string{"gone.txt"}), apperr.CodeFileMissing); e != nil {
+		return e
+	}
+	if e := a.DeleteFileAt(ctx, target, "conf/app.json"); e != nil {
+		return e
+	}
+	if e := a.DeleteFile(ctx, "default", "cert.pem"); e != nil {
+		return e
+	}
+	if e := requireCode(a.DeleteFile(ctx, "default", "cert.pem"), apperr.CodeFileMissing); e != nil {
+		return e
+	}
+	if pulled, e = a.PullToFolder(ctx, "default", app.PullOptions{}); e != nil || len(pulled.Files.Removed) != 2 {
+		return fmt.Errorf("removal pull = %+v, %v", pulled, e)
+	}
+	return w.Check(ctx, "default")
+}
+
+func (w *World) scenarioFileOutput(ctx context.Context, a, b *app.App) error {
+	if e := a.PullSecretsToFile(ctx, "default"); e != nil {
+		return e
+	}
+	path := filepath.Join(a.RepositoryDir, ".env")
+	data, e := os.ReadFile(path)
+	if e != nil {
+		return e
+	}
+	if !strings.Contains(string(data), "BASE=") {
+		return fmt.Errorf("pull output missing BASE")
+	}
+	if e := os.WriteFile(path, []byte("invalid dotenv !!!"), 0600); e != nil {
+		return e
+	}
+	// A file changed here is left alone, whatever it holds.
+	kept, e := a.PullSecretsToFileWith(ctx, "default", false)
+	if e != nil {
+		return e
+	}
+	if got, _ := os.ReadFile(path); string(got) != "invalid dotenv !!!" || len(kept.Files.Blocked) != 1 {
+		return fmt.Errorf("pull replaced a file changed here: %+v", kept.Files)
+	}
+	if _, e := a.PullSecretsToFileWith(ctx, "default", true); e != nil {
+		return e
+	}
+	data, _, count, pe := a.PullSecrets(ctx, "default")
+	if pe != nil || count != len(w.Model["default"]) || !strings.Contains(string(data), "BASE=") {
+		return fmt.Errorf("pull bytes: count %d error %v", count, pe)
+	}
+	return w.fileLifecycle(ctx)
+}
