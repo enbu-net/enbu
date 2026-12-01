@@ -48,7 +48,7 @@ tasks:
       - quint test --backend typescript control_test.qnt
 
   spec/bmc:
-    desc: Bounded model checking of spec/control.qnt with Apalache to LENGTH steps (3; CI nightly 4) for INVARIANT (safety)
+    desc: Bounded model checking of spec/control.qnt with Apalache to LENGTH steps (3) for INVARIANT (safety)
     vars:
       LENGTH: '{{.LENGTH | default "3"}}'
       INVARIANT: '{{.INVARIANT | default "safety"}}'
@@ -57,6 +57,16 @@ tasks:
       - mkdir -p '{{.OUT}}'
       - quint compile --target tlaplus spec/control.qnt > '{{.OUT}}/control.tla'
       - cd '{{.OUT}}' && apalache-mc check --init=init --next=step --inv={{.INVARIANT}} --length={{.LENGTH}} control.tla
+
+  spec/simulate:
+    desc: Random simulation of spec/control.qnt, SAMPLES histories (1000) of up to STEPS steps (10), checking INVARIANT (safety) with the Quint BACKEND (rust)
+    vars:
+      STEPS: '{{.STEPS | default "10"}}'
+      SAMPLES: '{{.SAMPLES | default "1000"}}'
+      INVARIANT: '{{.INVARIANT | default "safety"}}'
+      BACKEND: '{{.BACKEND | default "rust"}}'
+    cmds:
+      - quint run spec/control.qnt --backend={{.BACKEND}} --invariant={{.INVARIANT}} --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
   cli/test:
     desc: Run all CLI tests

@@ -9,17 +9,21 @@ agree on the same histories.
 
 ```bash
 task spec/test                       # typecheck, run the examples
-task spec/bmc                        # safety, 3 steps (about 10 minutes)
-task spec/bmc LENGTH=4 INVARIANT=forkResolvable
+task spec/bmc                        # every history of 3 steps, safety
+task spec/bmc INVARIANT=forkResolvable
+task spec/simulate STEPS=12 SAMPLES=20000   # deeper histories, sampled
 ```
 
 Both need `quint` (`npm install -g @informalsystems/quint`) and
 `apalache-mc` (a release of apalache-mc/apalache, Java 17 or later) on `PATH`.
 A violation leaves the trace in `.tmp/spec/INVARIANT/_apalache-out/`, as TLA+
-and as ITF JSON.
+and as ITF JSON. Without network access to GitHub, where Quint fetches its Rust
+evaluator, pass `BACKEND=typescript` to `spec/simulate`.
 
-CI (`.github/workflows/spec.yaml`) runs both on pull requests that change the
-model or the files below, with 3 steps, and every night with 4.
+CI (`.github/workflows/spec.yaml`) runs the examples and bounded checking on
+pull requests that change the model or the files below (about 4 minutes), and
+every night adds the simulation. Four steps of bounded checking need more than
+the 16 GB of a runner.
 
 ## What the model covers
 

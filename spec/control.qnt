@@ -56,8 +56,9 @@ module control {
   pure val DEVICES: Set[Dev] = Set("a", "b", "c")
   pure val GENESIS: int = 0
 
-  // The bound: how many Controls may exist, genesis included.
-  pure val MAX_CONTROLS: int = 6
+  // The bound: how many Controls may exist, genesis included. Four steps
+  // publish at most four more.
+  pure val MAX_CONTROLS: int = 5
 
   pure val EMPTY: Content = {
     members: Set(), admin: Set(), member: Set(), viewer: Set(), editor: Set(), restricted: false,

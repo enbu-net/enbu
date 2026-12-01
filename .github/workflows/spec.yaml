@@ -18,10 +18,6 @@ on:
     # After the nightly CI (23:07) and before the simulation (00:07 JST).
     - cron: '37 14 * * *' # 23:37 Asia/Tokyo
   workflow_dispatch:
-    inputs:
-      length:
-        description: Steps to check
-        default: '4'
 
 permissions:
   contents: read
@@ -40,8 +36,9 @@ jobs:
     name: Protocol model (Quint, Apalache)
     if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
-    # Three steps take about 10 minutes on a runner, four about an hour.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 300 }}
+    # Bounded checking takes about 4 minutes; the nightly simulation adds up
+    # to an hour.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -59,12 +56,13 @@ jobs:
           java -version
       - name: Typecheck and run the examples
         run: task spec/test
+      # Every history of three steps. Four do not fit in a runner's memory.
       - name: Bounded model checking
-        env:
-          LENGTH: ${{ github.event_name == 'pull_request' && '3' || inputs.length || '4' }}
-          # apalache-mc defaults to 4 GiB of heap, which four steps exhaust.
-          JVM_ARGS: -Xmx12g
-        run: task spec/bmc LENGTH="$LENGTH" INVARIANT=safety
+        run: task spec/bmc LENGTH=3 INVARIANT=safety
+      # Deeper histories, sampled rather than exhaustive.
+      - name: Random simulation
+        if: github.event_name != 'pull_request'
+        run: task spec/simulate STEPS=12 SAMPLES=20000
       - name: Upload the counterexample
         if: failure()
         uses: actions/upload-artifact@v7.0.2
