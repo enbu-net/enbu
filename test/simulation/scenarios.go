@@ -3,13 +3,168 @@ package simulation
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
-var Scenarios = []string{"disaster-witness-warm", "disaster-witness-cold", "disaster-all-stale-warm", "disaster-all-stale-cold", "disaster-compacted-warm", "disaster-compacted-cold", "disaster-compacted-no-record-warm", "disaster-compacted-no-record-cold", "disaster-compacted-old-data-warm", "disaster-compacted-old-data-cold", "portable-config", "output-boundary-public", "output-boundary-hardlink", "output-boundary-canceled-hardlink", "output-boundary-removed-hardlink", "wire-format-warm", "wire-format-cold", "contention-add-exhausted", "contention-add-yield", "contention-edit-exhausted", "contention-edit-yield", "contention-delete-exhausted", "contention-delete-yield", "contention-import-exhausted", "contention-import-yield", "contention-sync-exhausted", "contention-sync-yield", "environments", "history", "membership", "concurrent-keys", "conflicting-edits", "control-fork", "trust-root", "write-faults", "read-faults", "file-output", "public-surface", "local-corruption", "adversarial-storage", "delete-faults", "partition-recovery", "stale-writer", "concurrent-environments", "concurrent-faults", "forged-state-signature", "team-incident", "team-migration", "locked-device", "rejected-edits", "request-signature-attack", "refounding", "first-member", "secret-formats", "same-user-processes", "lost-device-replacement", "multiple-workspaces", "shared-storage-workspaces", "metadata-control-count", "metadata-state-count", "metadata-compaction-count", "metadata-control-duplicate", "metadata-state-duplicate", "request-flood", "hidden-request-conflict", "partial-key-lost", "access-policy"}
+// scenario plays one story against a World whose devices already share an
+// acknowledged revision.
+type scenario func(w *World, ctx context.Context) error
+
+type namedScenario struct {
+	name string
+	run  scenario // nil for a scenario run.go plays before the shared revision exists
+}
+
+// scenarioTable is every scenario a seed may pick. A seed names its scenario
+// by index, so a new one goes at the end, and an old seed keeps its story.
+func scenarioTable() []namedScenario {
+	var table []namedScenario
+	add := func(name string, run scenario) { table = append(table, namedScenario{name, run}) }
+	cache := map[bool]string{false: "warm", true: "cold"}
+	for _, mode := range []string{"witness", "all-stale", "compacted", "compacted-no-record", "compacted-old-data"} {
+		for _, cold := range []bool{false, true} {
+			add("disaster-"+mode+"-"+cache[cold], func(w *World, ctx context.Context) error { return w.DisasterRecovery(ctx, mode, cold) })
+		}
+	}
+	add("portable-config", (*World).PortableConfig)
+	for _, kind := range []string{"public", "hardlink", "canceled-hardlink", "removed-hardlink"} {
+		add("output-boundary-"+kind, func(w *World, ctx context.Context) error { return w.OutputBoundary(ctx, kind) })
+	}
+	for _, cold := range []bool{false, true} {
+		add("wire-format-"+cache[cold], func(w *World, ctx context.Context) error { return w.WireAttacks(ctx, cold) })
+	}
+	for _, op := range []string{"add", "edit", "delete", "import", "sync"} {
+		for _, outcome := range []string{"exhausted", "yield"} {
+			mode := op + "-" + outcome
+			add("contention-"+mode, func(w *World, ctx context.Context) error { return w.Contention(ctx, mode) })
+		}
+	}
+	for _, s := range []struct {
+		name string
+		run  func(*World, context.Context, *app.App, *app.App) error
+	}{
+		{"environments", (*World).scenarioEnvironments},
+		{"history", (*World).scenarioHistory},
+		{"membership", (*World).scenarioMembership},
+		{"concurrent-keys", (*World).scenarioConcurrentKeys},
+		{"conflicting-edits", (*World).scenarioConflictingEdits},
+		{"control-fork", (*World).scenarioControlFork},
+		{"trust-root", (*World).scenarioTrustRoot},
+		{"write-faults", (*World).scenarioWriteFaults},
+		{"read-faults", (*World).scenarioReadFaults},
+		{"file-output", (*World).scenarioFileOutput},
+		{"public-surface", (*World).scenarioPublicSurface},
+		{"local-corruption", (*World).scenarioLocalCorruption},
+		{"adversarial-storage", (*World).scenarioAdversarialStorage},
+		{"delete-faults", (*World).scenarioDeleteFaults},
+		{"partition-recovery", (*World).scenarioPartitionRecovery},
+		{"stale-writer", (*World).scenarioStaleWriter},
+		{"concurrent-environments", (*World).scenarioConcurrentEnvironments},
+		{"concurrent-faults", (*World).scenarioConcurrentFaults},
+	} {
+		add(s.name, func(w *World, ctx context.Context) error {
+			return s.run(w, ctx, w.Devices[0].App, w.Devices[1].App)
+		})
+	}
+	add("forged-state-signature", (*World).StateSignatureAttack)
+	add("team-incident", (*World).TeamIncident)
+	add("team-migration", (*World).TeamMigration)
+	add("locked-device", (*World).LockedDevice)
+	add("rejected-edits", (*World).RejectedEdits)
+	add("request-signature-attack", (*World).RequestSignatureAttack)
+	add("refounding", (*World).Refounding)
+	add("first-member", nil)
+	add("secret-formats", (*World).SecretFormats)
+	add("same-user-processes", (*World).LocalProcesses)
+	add("lost-device-replacement", (*World).DeviceReplacement)
+	for _, shared := range []bool{false, true} {
+		name := map[bool]string{false: "multiple-workspaces", true: "shared-storage-workspaces"}[shared]
+		add(name, func(w *World, ctx context.Context) error { return w.MultipleWorkspaces(ctx, shared) })
+	}
+	for _, mode := range []string{"control-count", "state-count", "compaction-count", "control-duplicate", "state-duplicate"} {
+		add("metadata-"+mode, func(w *World, ctx context.Context) error { return w.MetadataFlood(ctx, mode) })
+	}
+	add("request-flood", (*World).RequestFlood)
+	add("hidden-request-conflict", (*World).HiddenRequestConflict)
+	add("partial-key-lost", func(w *World, ctx context.Context) error { return w.PartialKeys(ctx, "lost") })
+	add("access-policy", (*World).AccessPolicy)
+	return table
+}
+
+// Scenarios names the scenarios of scenarioTable, in its order.
+var Scenarios = func() []string {
+	var names []string
+	for _, s := range scenarioTable() {
+		names = append(names, s.name)
+	}
+	return names
+}()
+
+// parametricScenarios are the families the targeted tests name with their
+// parameters in the name; no seed picks them.
+var parametricScenarios = []struct {
+	prefix string
+	parse  func(rest []string) (scenario, bool)
+}{
+	{"retained-observer-", func(p []string) (scenario, bool) {
+		if len(p) != 2 || !oneOf(p[0], "value", "delete") || !oneOf(p[1], "warm", "cold") {
+			return nil, false
+		}
+		return func(w *World, ctx context.Context) error {
+			return w.RetainedObserver(ctx, p[1] == "cold", p[0] == "delete")
+		}, true
+	}},
+	{"observer-control-", func(p []string) (scenario, bool) {
+		if len(p) != 1 || !oneOf(p[0], "warm", "cold") {
+			return nil, false
+		}
+		return func(w *World, ctx context.Context) error { return w.ObserverControlEquivocation(ctx, p[0] == "cold") }, true
+	}},
+	{"observer-state-", func(p []string) (scenario, bool) {
+		if len(p) != 2 || !oneOf(p[0], "conflict", "disjoint") || !oneOf(p[1], "warm", "cold") {
+			return nil, false
+		}
+		return func(w *World, ctx context.Context) error {
+			return w.ObserverStateEquivocation(ctx, p[0] == "conflict", p[1] == "cold")
+		}, true
+	}},
+	{"history-snapshot-", func(p []string) (scenario, bool) {
+		if len(p) != 3 || !oneOf(p[2], "warm", "cold") {
+			return nil, false
+		}
+		return func(w *World, ctx context.Context) error { return w.HistorySnapshot(ctx, p[0], p[1], p[2] == "cold") }, true
+	}},
+}
+
+func oneOf(s string, options ...string) bool {
+	return slices.Contains(options, s)
+}
+
+// lookupScenario finds the scenario a name stands for.
+func lookupScenario(name string) (scenario, error) {
+	for _, s := range scenarioTable() {
+		if s.name == name {
+			if s.run == nil {
+				return nil, fmt.Errorf("scenario %q is played during onboarding, not after it", name)
+			}
+			return s.run, nil
+		}
+	}
+	for _, family := range parametricScenarios {
+		if rest, ok := strings.CutPrefix(name, family.prefix); ok {
+			if run, ok := family.parse(strings.Split(rest, "-")); ok {
+				return run, nil
+			}
+			return nil, fmt.Errorf("invalid %sscenario %q", family.prefix, name)
+		}
+	}
+	return nil, fmt.Errorf("unknown scenario %q", name)
+}
 
 func requireCode(e error, c apperr.Code) error {
 	if ErrorCode(e) != string(c) {
@@ -17,132 +172,20 @@ func requireCode(e error, c apperr.Code) error {
 	}
 	return nil
 }
+
+// Scenario plays the named scenario after the devices share a first
+// acknowledged revision.
 func (w *World) Scenario(ctx context.Context, name string) error {
+	run, err := lookupScenario(name)
+	if err != nil {
+		return err
+	}
 	ctx = wsp.WithSerialHeadReads(ctx)
-	a, b := w.Devices[0].App, w.Devices[1].App
-	// Every scenario starts with a real acknowledged revision.
-	if e := a.AddSecret(ctx, "default", "BASE", "original"); e != nil {
+	if e := w.Devices[0].App.AddSecret(ctx, "default", "BASE", "original"); e != nil {
 		return e
 	}
 	w.Model["default"]["BASE"] = "original"
-	if name == "access-policy" {
-		return w.AccessPolicy(ctx)
-	}
-	if after, ok0 := strings.CutPrefix(name, "retained-observer-"); ok0 {
-		parts := strings.Split(after, "-")
-		if len(parts) != 2 || parts[0] != "value" && parts[0] != "delete" || parts[1] != "warm" && parts[1] != "cold" {
-			return fmt.Errorf("invalid retained observer scenario %q", name)
-		}
-		return w.RetainedObserver(ctx, parts[1] == "cold", parts[0] == "delete")
-	}
-	if name == "observer-control-cold" || name == "observer-control-warm" {
-		return w.ObserverControlEquivocation(ctx, name == "observer-control-cold")
-	}
-	if after, ok0 := strings.CutPrefix(name, "observer-state-"); ok0 {
-		parts := strings.Split(after, "-")
-		if len(parts) != 2 || parts[0] != "conflict" && parts[0] != "disjoint" || parts[1] != "warm" && parts[1] != "cold" {
-			return fmt.Errorf("invalid observer state scenario %q", name)
-		}
-		return w.ObserverStateEquivocation(ctx, parts[0] == "conflict", parts[1] == "cold")
-	}
-	if after, ok0 := strings.CutPrefix(name, "history-snapshot-"); ok0 {
-		parts := strings.Split(after, "-")
-		if len(parts) != 3 || parts[2] != "warm" && parts[2] != "cold" {
-			return fmt.Errorf("invalid history snapshot scenario %q", name)
-		}
-		return w.HistorySnapshot(ctx, parts[0], parts[1], parts[2] == "cold")
-	}
-	if after, ok0 := strings.CutPrefix(name, "disaster-"); ok0 {
-		mode := after
-		cold := strings.HasSuffix(mode, "-cold")
-		mode = strings.TrimSuffix(strings.TrimSuffix(mode, "-cold"), "-warm")
-		return w.DisasterRecovery(ctx, mode, cold)
-	}
-	if after, ok0 := strings.CutPrefix(name, "metadata-"); ok0 {
-		return w.MetadataFlood(ctx, after)
-	}
-	if after, ok0 := strings.CutPrefix(name, "contention-"); ok0 {
-		return w.Contention(ctx, after)
-	}
-	if after, ok0 := strings.CutPrefix(name, "output-boundary-"); ok0 {
-		return w.OutputBoundary(ctx, after)
-	}
-	if strings.HasPrefix(name, "wire-format-") {
-		return w.WireAttacks(ctx, name == "wire-format-cold")
-	}
-	if after, ok0 := strings.CutPrefix(name, "partial-key-"); ok0 {
-		return w.PartialKeys(ctx, after)
-	}
-	switch name {
-	case "portable-config":
-		return w.PortableConfig(ctx)
-	case "hidden-request-conflict":
-		return w.HiddenRequestConflict(ctx)
-	case "request-flood":
-		return w.RequestFlood(ctx)
-	case "multiple-workspaces":
-		return w.MultipleWorkspaces(ctx, false)
-	case "shared-storage-workspaces":
-		return w.MultipleWorkspaces(ctx, true)
-	case "lost-device-replacement":
-		return w.DeviceReplacement(ctx)
-	case "same-user-processes":
-		return w.LocalProcesses(ctx)
-	case "secret-formats":
-		return w.SecretFormats(ctx)
-	case "refounding":
-		return w.Refounding(ctx)
-	case "request-signature-attack":
-		return w.RequestSignatureAttack(ctx)
-	case "rejected-edits":
-		return w.RejectedEdits(ctx)
-	case "locked-device":
-		return w.LockedDevice(ctx)
-	case "team-migration":
-		return w.TeamMigration(ctx)
-	case "team-incident":
-		return w.TeamIncident(ctx)
-	case "forged-state-signature":
-		return w.StateSignatureAttack(ctx)
-	case "environments":
-		return w.scenarioEnvironments(ctx, a, b)
-	case "history":
-		return w.scenarioHistory(ctx, a, b)
-	case "membership":
-		return w.scenarioMembership(ctx, a, b)
-	case "concurrent-keys":
-		return w.scenarioConcurrentKeys(ctx, a, b)
-	case "conflicting-edits":
-		return w.scenarioConflictingEdits(ctx, a, b)
-	case "control-fork":
-		return w.scenarioControlFork(ctx, a, b)
-	case "trust-root":
-		return w.scenarioTrustRoot(ctx, a, b)
-	case "write-faults":
-		return w.scenarioWriteFaults(ctx, a, b)
-	case "read-faults":
-		return w.scenarioReadFaults(ctx, a, b)
-	case "file-output":
-		return w.scenarioFileOutput(ctx, a, b)
-	case "public-surface":
-		return w.scenarioPublicSurface(ctx, a, b)
-	case "local-corruption":
-		return w.scenarioLocalCorruption(ctx, a, b)
-	case "adversarial-storage":
-		return w.scenarioAdversarialStorage(ctx, a, b)
-	case "delete-faults":
-		return w.scenarioDeleteFaults(ctx, a, b)
-	case "partition-recovery":
-		return w.scenarioPartitionRecovery(ctx, a, b)
-	case "stale-writer":
-		return w.scenarioStaleWriter(ctx, a, b)
-	case "concurrent-environments":
-		return w.scenarioConcurrentEnvironments(ctx, a, b)
-	case "concurrent-faults":
-		return w.scenarioConcurrentFaults(ctx, a, b)
-	default:
-		return fmt.Errorf("unknown scenario %q", name)
-	}
+	return run(w, ctx)
 }
 
 func allowFork(e error) error {
