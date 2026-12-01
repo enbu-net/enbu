@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -193,6 +194,19 @@ func (s *session) environmentResources(ctx context.Context) (out []environmentRe
 	for _, e := range s.head.Envs {
 		if scope := storage.StateScope(s.workspace, e.Resource); !known[scope] {
 			out = append(out, environmentResource{name: e.Resource, resource: e.Resource})
+			known[scope] = true
+		}
+	}
+	// So is every resource this device accepted, a deleted one among them:
+	// the names above leave deleted environments out, and a head of one
+	// still needs taking over.
+	accepted, err := s.cps.Resources()
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, r := range accepted {
+		if scope := storage.StateScope(s.workspace, r); strings.HasPrefix(r, config.ResourcePrefix) && !known[scope] {
+			out = append(out, environmentResource{name: r, resource: r})
 			known[scope] = true
 		}
 	}

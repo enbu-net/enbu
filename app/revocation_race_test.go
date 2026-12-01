@@ -360,3 +360,44 @@ func TestASecondRemovalIgnoresAWriteTheFirstSetAside(t *testing.T) {
 		t.Fatalf("alice reads %v", got)
 	}
 }
+
+// A removal vouches for a head of an environment this device accepted even
+// when the environment is deleted, unregistered, and past the scope budget:
+// otherwise readers fall back to the head before the deletion and the
+// environment comes back.
+func TestARemovalVouchesForADeletionPastTheScanBudget(t *testing.T) {
+	alice, bob := sharedWorkspace(t)
+	if err := bob.CreateEnvironment(bg, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.AddSecret(bg, "gone", "K", "v"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.EditSecret(bg, "gone", "K", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := bob.ListSecrets(bg, "gone"); err != nil || got["K"] != "alice" {
+		t.Fatalf("bob reads %v, %v", got, err)
+	}
+	if err := bob.SwitchEnvironment(bg, "default"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.DeleteEnvironment(bg, "gone", false); err != nil {
+		t.Fatal(err)
+	}
+	prev := maxExaminedScopes
+	maxExaminedScopes = 0
+	t.Cleanup(func() { maxExaminedScopes = prev })
+	if err := alice.RemoveMember(bg, mustMember(t, alice, bob).DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	envs, err := alice.ListEnvironments(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range envs {
+		if e.Name == "gone" {
+			t.Fatalf("the deleted environment came back: %+v", envs)
+		}
+	}
+}
