@@ -10,5 +10,6 @@ func newHTTPTestServer(t *testing.T, handler http.Handler) (*httptest.Server, *h
 	t.Helper()
 	server := httptest.NewTestServer(t, handler)
 	// Client starts the in-memory network and initializes Server.URL.
-	return server, server.Client()
+	client := server.Client()
+	return server, client
 }

@@ -23,14 +23,12 @@ import (
 
 func noLogin(t *testing.T) joinDeps {
 	return joinDeps{
-		authLoginDeps: authLoginDeps{
-			login: func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
-				t.Error("join signed in although the workspace is not on GHCR")
-				return nil, errors.New("unexpected sign-in")
-			},
-			openBrowser: func(string) error { return nil },
+		login: func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
+			t.Error("join signed in although the workspace is not on GHCR")
+			return nil, errors.New("unexpected sign-in")
 		},
-		signedIn: func() bool { return false },
+		openBrowser: func(string) error { return nil },
+		signedIn:    func() bool { return false },
 	}
 }
 
@@ -142,14 +140,12 @@ func TestJoinSignsInForGHCR(t *testing.T) {
 	stop := errors.New("stop after sign-in")
 	called := false
 	deps := joinDeps{
-		authLoginDeps: authLoginDeps{
-			login: func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
-				called = true
-				return nil, stop
-			},
-			openBrowser: func(string) error { return nil },
+		login: func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
+			called = true
+			return nil, stop
 		},
-		signedIn: func() bool { return false },
+		openBrowser: func(string) error { return nil },
+		signedIn:    func() bool { return false },
 	}
 	cmd := newJoinCommandWithDeps(a, deps)
 	cmd.SetErr(&bytes.Buffer{})

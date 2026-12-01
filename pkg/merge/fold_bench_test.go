@@ -16,10 +16,10 @@ import (
 // as text.
 func foldCase(n, keys, lines int, text bool) (base map[string]string, heads []map[string]string) {
 	base = map[string]string{}
-	for k := 0; k < keys; k++ {
+	for k := range keys {
 		if text {
 			var b strings.Builder
-			for l := 0; l < lines; l++ {
+			for l := range lines {
 				fmt.Fprintf(&b, "line %d of file %d\n", l, k)
 			}
 			base[fmt.Sprintf("F%04d", k)] = b.String()
@@ -27,11 +27,9 @@ func foldCase(n, keys, lines int, text bool) (base map[string]string, heads []ma
 			base[fmt.Sprintf("K%04d", k)] = fmt.Sprintf("value-%d", k)
 		}
 	}
-	for h := 0; h < n; h++ {
+	for h := range n {
 		head := make(map[string]string, len(base))
-		for k, v := range base {
-			head[k] = v
-		}
+		maps.Copy(head, base)
 		if text {
 			lines := strings.SplitAfter(head["F0000"], "\n")
 			lines[h*2] = fmt.Sprintf("changed by head %d\n", h)
@@ -92,7 +90,7 @@ func TestFoldWithMatchesFoldingEveryKey(t *testing.T) {
 		}
 		return m
 	}
-	for i := 0; i < 2000; i++ {
+	for i := range 2000 {
 		n := 2 + r.IntN(MaxFoldHeads-1)
 		heads := make([]map[string]string, n)
 		for h := range heads {
@@ -142,12 +140,7 @@ func TestFoldMergesNearerHeadsFirst(t *testing.T) {
 	const b = 2 // heads: d, x, b
 	heads := []m{{"K0": "v"}, {"K0": "w", "K1": "a"}, {"K0": "v", "K1": "b"}}
 	near := func(set []int, next int) bool {
-		for _, i := range append(slices.Clone(set), next) {
-			if i == b {
-				return false
-			}
-		}
-		return true
+		return !slices.Contains(append(slices.Clone(set), next), b)
 	}
 	bases := func(merged []int, next int) ([]m, error) {
 		if near(merged, next) {

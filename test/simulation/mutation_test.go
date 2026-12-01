@@ -220,7 +220,7 @@ func TestOracleMutationExperiments(t *testing.T) {
 				t.Fatalf("mutant survived:\n%s", out)
 			}
 			killed := false
-			for _, line := range bytes.Split(out, []byte("\n")) {
+			for line := range bytes.SplitSeq(out, []byte("\n")) {
 				var event struct{ Action, Test string }
 				if json.Unmarshal(line, &event) == nil && event.Action == "fail" && event.Test == tc.scenario {
 					killed = true

@@ -40,14 +40,14 @@ func DiagnoseCredentials() CredentialDiagnosis {
 func (s credentialStores) diagnose() CredentialDiagnosis {
 	store, tpm, err := s.choose(false)
 	if err != nil {
-		d := CredentialDiagnosis{Backend: "tpm", TPM: tpm, State: tpm}
+		d := CredentialDiagnosis{Backend: backendTPM, TPM: tpm, State: tpm}
 		switch {
 		case apperr.Is(err, apperr.CodeAuthBackendConflict):
 			d.State = "configuration_conflict"
 		case apperr.Is(err, apperr.CodeInvalidArgument):
 			d.State = "invalid_configuration"
 		case d.State == "":
-			d.State = "unavailable"
+			d.State = stateUnavailable
 		}
 		return d
 	}
@@ -59,7 +59,7 @@ func (s credentialStores) diagnose() CredentialDiagnosis {
 }
 
 func (s keyringStore) diagnose() CredentialDiagnosis {
-	d := CredentialDiagnosis{Backend: "keyring", State: "available"}
+	d := CredentialDiagnosis{Backend: backendKeyring, State: stateAvailable}
 	stored, err := s.load()
 	if err != nil {
 		d.State = keyringStatus(err)
@@ -69,7 +69,7 @@ func (s keyringStore) diagnose() CredentialDiagnosis {
 }
 
 func (s tpmStore) diagnose() CredentialDiagnosis {
-	d := CredentialDiagnosis{Backend: "tpm", TPM: "available", State: "available"}
+	d := CredentialDiagnosis{Backend: backendTPM, TPM: stateAvailable, State: stateAvailable}
 	stored, err := s.load()
 	if err != nil {
 		d.State = tpmStatus(err)
@@ -93,15 +93,15 @@ func keyringStatus(err error) string {
 	case errors.Is(err, keystore.ErrNoKeyring), errors.Is(err, fs.ErrNotExist):
 		return "keyring_missing"
 	default:
-		return "unavailable"
+		return stateUnavailable
 	}
 }
 
 // MigrateCredentials moves legacy keyring accounts to the TPM store.
-func MigrateCredentials() error { return maintainCredentials("migrate") }
+func MigrateCredentials() error { return maintainCredentials(opMigrate) }
 
 // ResetCredentials resets the selected credential store without changing Workspace Identity.
-func ResetCredentials() error { return maintainCredentials("reset") }
+func ResetCredentials() error { return maintainCredentials(opReset) }
 
 func maintainCredentials(operation string) error {
 	if winbridge.InWSL() {
@@ -112,14 +112,14 @@ func maintainCredentials(operation string) error {
 
 func (s credentialStores) maintain(operation string) error {
 	return s.withLock(func() error {
-		if operation == "reset" && s.mode == "keyring" {
+		if operation == opReset && s.mode == backendKeyring {
 			return s.resetToKeyring()
 		}
-		store, _, err := s.choose(operation == "migrate")
+		store, _, err := s.choose(operation == opMigrate)
 		if err != nil {
 			return err
 		}
-		if operation == "migrate" {
+		if operation == opMigrate {
 			return authStoreError(s.migrate(store))
 		}
 		return authStoreError(store.reset())

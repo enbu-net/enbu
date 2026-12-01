@@ -4,10 +4,11 @@ package fsutil
 
 import (
 	"context"
-	"github.com/enbu-net/enbu/pkg/clock"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/enbu-net/enbu/pkg/clock"
 )
 
 // renameAttempts and renameBackoff bound how long Rename keeps retrying: seven

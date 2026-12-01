@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/enbu-net/enbu/pkg/config"
 	"maps"
 	"slices"
 	"sort"
@@ -12,6 +11,7 @@ import (
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
@@ -142,8 +142,7 @@ func (h *historyView) load(ctx context.Context, resource string) error {
 			return false, nil
 		}
 		_, err := h.content(ctx, d)
-		var noMatch *agecrypto.NoIdentityMatchError
-		if errors.As(err, &noMatch) {
+		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok {
 			unreadable[d] = true
 			return false, nil
 		}
@@ -371,9 +370,7 @@ func (a *App) restoreHistory(ctx context.Context, h *historyView, snapshot map[s
 		// The environment keeps its current name: restoring a revision from
 		// before a rename must not undo the rename.
 		maps.DeleteFunc(current, func(k, _ string) bool { return !isEnvMetaKey(k) })
-		for k, v := range snapshot {
-			current[k] = v
-		}
+		maps.Copy(current, snapshot)
 		return nil
 	})
 }

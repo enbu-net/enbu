@@ -104,7 +104,6 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("approved replacement cannot read the history: %w", err)
 	}
-	var noMatch *agecrypto.NoIdentityMatchError
 	oldKey, err := retiredKeys.Load(cfg.WorkspaceID)
 	if err != nil {
 		return err
@@ -124,7 +123,7 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 	}
 	for _, head := range current.Heads {
 		_, err := decryptWith(ctx, w.Devices[0].Store, view, head, oldKey.Identity)
-		if !errors.As(err, &noMatch) {
+		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
 			return fmt.Errorf("lost laptop decrypted rotated ciphertext: %v", err)
 		}
 	}

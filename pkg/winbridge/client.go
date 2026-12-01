@@ -244,8 +244,7 @@ func (c *Client) connect(ctx context.Context) error {
 			return ctx.Err()
 		}
 		c.reset()
-		var remote *remoteError
-		if errors.As(err, &remote) {
+		if _, ok := errors.AsType[*remoteError](err); ok {
 			return unavailable(err)
 		}
 		return unavailable(fmt.Errorf("the Windows %s did not answer the bridge (is it an older enbu? install the same version in Windows and in WSL): %w", exe, err))

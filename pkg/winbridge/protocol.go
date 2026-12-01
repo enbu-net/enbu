@@ -126,12 +126,10 @@ func encodeError(err error) *wireError {
 		NoKeyring:         errors.Is(err, keystore.ErrNoKeyring),
 		IncorrectIdentity: errors.Is(err, age.ErrIncorrectIdentity),
 	}
-	var unavailable *identity.UnavailableError
-	if errors.As(err, &unavailable) {
+	if unavailable, ok := errors.AsType[*identity.UnavailableError](err); ok {
 		w.Unavailable, w.Reason = true, unavailable.Reason
 	}
-	var appErr *apperr.Error
-	if errors.As(err, &appErr) {
+	if appErr, ok := errors.AsType[*apperr.Error](err); ok {
 		w.Code = appErr.Code()
 	}
 	return w

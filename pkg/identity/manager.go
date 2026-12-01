@@ -29,6 +29,14 @@ const (
 	algHardware = "MLKEM768-P256"
 
 	backendKeyring = "keyring"
+	backendTPM     = "tpm"
+)
+
+// Values of the identity backend mode.
+const (
+	modeAuto     = "auto"
+	modeHardware = "hardware"
+	modeKeyring  = "keyring"
 )
 
 // Device holds this device's keys for one workspace: the age identity it
@@ -156,9 +164,9 @@ func New(c clock.Clock) *Manager {
 
 func (m *Manager) mode() (string, error) {
 	switch m.Mode {
-	case "", "auto":
-		return "auto", nil
-	case "hardware", "keyring":
+	case "", modeAuto:
+		return modeAuto, nil
+	case modeHardware, modeKeyring:
 		return m.Mode, nil
 	default:
 		return "", fmt.Errorf("invalid ENBU_IDENTITY_BACKEND %q (supported: auto, hardware, keyring)", m.Mode)
@@ -245,7 +253,7 @@ func (m *Manager) Load(workspaceID string) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	if mode == "hardware" && softwareBackend(md.Backend) || mode == "keyring" && !softwareBackend(md.Backend) {
+	if mode == modeHardware && softwareBackend(md.Backend) || mode == modeKeyring && !softwareBackend(md.Backend) {
 		return nil, fmt.Errorf("saved identity backend %s does not satisfy %s", md.Backend, mode)
 	}
 	var d *Device
@@ -354,7 +362,7 @@ func (m *Manager) Create(workspaceID string) (d *Device, info PublicInfo, warnin
 		return nil, info, "", err
 	}
 	var md *Metadata
-	if mode != "keyring" {
+	if mode != modeKeyring {
 		probe := Diagnosis{Reason: "hardware backend unavailable"}
 		if m.Hardware != nil {
 			probe = m.Hardware.Probe()
@@ -364,7 +372,7 @@ func (m *Manager) Create(workspaceID string) (d *Device, info PublicInfo, warnin
 				return nil, info, "", err
 			}
 		} else {
-			if mode == "hardware" {
+			if mode == modeHardware {
 				return nil, info, "", unavailable("hardware identity unavailable: "+probe.Reason, nil)
 			}
 			if probe.Denied {
@@ -485,7 +493,9 @@ func (m *Manager) Doctor(ctx context.Context) Diagnosis {
 	case d.Denied:
 		d.FallbackReason = "the hardware exists but this user may not use it, so a new key will not fall back to the OS keyring; set ENBU_IDENTITY_BACKEND=keyring to use it anyway"
 	case keyringErr != nil:
-		d.FallbackReason = keyringUnavailable(keyringErr).(*UnavailableError).Reason
+		if u, ok := keyringUnavailable(keyringErr).(*UnavailableError); ok {
+			d.FallbackReason = u.Reason
+		}
 	}
 	return d
 }

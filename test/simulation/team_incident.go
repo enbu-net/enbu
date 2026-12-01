@@ -133,12 +133,12 @@ func (w *World) TeamIncident(ctx context.Context) error {
 		if err := w.Devices[2].Store.Publish(ctx, obj); err != nil {
 			return err
 		}
-		for i, d := range w.Devices {
+		for i := range w.Devices {
 			if i == 2 {
 				continue
 			}
 			w.Restart(i)
-			d = w.Devices[i]
+			d := w.Devices[i]
 			for _, env := range []string{"default", "production"} {
 				got, err := d.App.ListSecrets(ctx, env)
 				if err != nil {

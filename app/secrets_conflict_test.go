@@ -3,11 +3,11 @@ package app
 import (
 	"context"
 	"errors"
-	"github.com/enbu-net/enbu/pkg/dotenv"
 	"io"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/dotenv"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
@@ -309,7 +309,7 @@ func TestResolveRefusesWhenAValueAppearedAfterTheListing(t *testing.T) {
 // so the cost does not grow with the length of the history.
 func TestReadingOpensOnlyTheCiphertextsItUses(t *testing.T) {
 	alice, bob := sharedWorkspace(t)
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		if err := alice.EditSecret(bg, "default", "KEY", "v"+string(rune('2'+i))); err != nil {
 			t.Fatal(err)
 		}

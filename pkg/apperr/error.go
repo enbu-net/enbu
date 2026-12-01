@@ -3,8 +3,10 @@ package apperr
 import (
 	"errors"
 	"fmt"
-	"github.com/newmo-oss/ergo"
+	"maps"
 	"strings"
+
+	"github.com/newmo-oss/ergo"
 )
 
 type Code string
@@ -193,8 +195,7 @@ type ExitError struct{ Code int }
 func (e *ExitError) Error() string { return fmt.Sprintf("command exited with status %d", e.Code) }
 
 func ExitCode(err error) int {
-	var exit *ExitError
-	if errors.As(err, &exit) {
+	if exit, ok := errors.AsType[*ExitError](err); ok {
 		return exit.Code
 	}
 	switch CodeOf(err) {
@@ -215,8 +216,6 @@ func ExitCode(err error) int {
 
 func cloneParams(params Params) Params {
 	cloned := make(Params, len(params))
-	for key, value := range params {
-		cloned[key] = value
-	}
+	maps.Copy(cloned, params)
 	return cloned
 }

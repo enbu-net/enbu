@@ -54,9 +54,9 @@ func TestSchedulerReplaysExactInterleaving(t *testing.T) {
 	run := func(tape *Tape) []string {
 		var trace []string
 		var jobs []func(*Actor) error
-		for i := 0; i < 4; i++ {
+		for i := range 4 {
 			jobs = append(jobs, func(a *Actor) error {
-				for j := 0; j < 4; j++ {
+				for range 4 {
 					if e := a.Boundary("io", func() error { trace = append(trace, string(rune('a'+i))); return nil }); e != nil {
 						return e
 					}
@@ -79,7 +79,7 @@ func TestSchedulerReplaysExactInterleaving(t *testing.T) {
 		return trace
 	}
 	want := run(tape)
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		replay := &Tape{Recording: tape.Recording, Replay: true}
 		if got := run(replay); !reflect.DeepEqual(got, want) {
 			t.Fatalf("trace changed: %v %v", want, got)

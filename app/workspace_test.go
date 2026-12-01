@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"slices"
 	"testing"
 
 	agecrypto "filippo.io/age"
@@ -155,12 +156,7 @@ func TestSessionRejectsStateOfAnotherResource(t *testing.T) {
 
 func hide(base storage.Store, hidden ...digest.Digest) storage.Store {
 	is := func(d digest.Digest) bool {
-		for _, h := range hidden {
-			if h == d {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(hidden, d)
 	}
 	return storagetest.Wrap(base, storagetest.Hooks{
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {

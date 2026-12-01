@@ -77,7 +77,7 @@ func checkConcurrentRemovalWrite(t *testing.T, late bool) {
 			return next.OpenPayload(ctx, kind, scope, rev)
 		},
 		Publish: func(ctx context.Context, next storage.Store, object storage.Object) error {
-			switch object.Kind {
+			switch object.Kind { //nolint:exhaustive // only these kinds race with the removal.
 			case storage.KindControl:
 				if err := bob.AddSecret(ctx, "default", "LATEST", "bob"); err != nil {
 					return err

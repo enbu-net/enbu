@@ -403,8 +403,7 @@ func TestManagerRefusesIdentityFromOlderEnbu(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, _, err := m.Create("o/r")
-	var unavailableErr *UnavailableError
-	if !errors.As(err, &unavailableErr) {
+	if _, ok := errors.AsType[*UnavailableError](err); !ok {
 		t.Fatalf("Create() error = %v, want UnavailableError", err)
 	}
 	if !strings.Contains(err.Error(), m.Path("o/r")) {

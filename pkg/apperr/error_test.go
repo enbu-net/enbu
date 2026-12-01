@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/newmo-oss/ergo"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/newmo-oss/ergo"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 )
 
@@ -51,7 +51,7 @@ func TestNormalize(t *testing.T) {
 	}
 
 	known := New(CodeConflict, "changed", nil)
-	if got := Normalize(known); got != known {
+	if got := Normalize(known); !errors.Is(got, known) {
 		t.Fatal("Normalize changed a direct AppError")
 	}
 

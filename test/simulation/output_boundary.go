@@ -106,7 +106,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 			return err
 		}
 		values := map[string]string{}
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue
 			}

@@ -115,8 +115,82 @@ export default defineConfig(({ mode }) => ({
       "typescript/no-floating-promises": "error",
       "typescript/no-unsafe-assignment": "warn",
       "vite-plus/prefer-vite-plus-imports": "error",
+      // Code that runs strings or HTML.
+      "no-eval": "error",
+      "no-new-func": "error",
+      "no-script-url": "error",
+      "typescript/no-implied-eval": "error",
+      "react/no-danger": "error",
+      "typescript/no-explicit-any": "error",
+      // Logs go through console.warn and console.error only.
+      "no-console": ["error", { allow: ["warn", "error"] }],
+      // UI text comes from web/messages through m.<key>(); only names and
+      // symbols that no language translates stay literal.
+      "react/jsx-no-literals": [
+        "error",
+        {
+          allowedStrings: [
+            "enbu",
+            "💃",
+            "GitHub",
+            "settings.json",
+            "Ctrl/Cmd + S",
+            "+",
+            "-",
+            "~",
+            "·",
+          ],
+        },
+      ],
     },
     overrides: [
+      {
+        // Size limits for the app's code; tests get a longer file limit below.
+        files: ["src/**/*.ts", "src/**/*.tsx"],
+        rules: {
+          "max-lines": ["error", { max: 500, skipBlankLines: true, skipComments: true }],
+          "max-lines-per-function": [
+            "error",
+            { max: 150, skipBlankLines: true, skipComments: true },
+          ],
+          complexity: ["error", { max: 20 }],
+          "max-depth": ["error", { max: 4 }],
+        },
+      },
+      {
+        files: ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test/**"],
+        rules: {
+          "max-lines": ["error", { max: 800, skipBlankLines: true, skipComments: true }],
+          "max-lines-per-function": "off",
+          complexity: "off",
+          "react/jsx-no-literals": "off",
+        },
+      },
+      {
+        // Known debt: over the size limits today. Remove a file once it is
+        // split; never add one.
+        files: [
+          "src/components/transfer-modal.tsx",
+          "src/features/environments/environments-tab.tsx",
+          "src/features/history/history-tab.tsx",
+          "src/features/members/members-panel.tsx",
+          "src/features/repository/sidebar.tsx",
+          "src/features/secrets/files-panel.tsx",
+          "src/features/secrets/secret-row.tsx",
+          "src/features/secrets/secrets-tab.tsx",
+          "src/features/settings/update-section.tsx",
+        ],
+        rules: {
+          "max-lines-per-function": "off",
+          complexity: "off",
+        },
+      },
+      {
+        files: ["src/lib/mock-backend.ts"],
+        rules: {
+          "max-lines": "off",
+        },
+      },
       {
         files: ["**/*.test.ts", "**/*.test.tsx"],
         rules: {
@@ -129,6 +203,8 @@ export default defineConfig(({ mode }) => ({
         files: ["scripts/**/*.mjs"],
         rules: {
           "typescript/no-unsafe-assignment": "off",
+          // Command-line scripts report on stdout.
+          "no-console": "off",
         },
       },
       {

@@ -3,12 +3,12 @@ package app
 import (
 	"context"
 	"fmt"
-	"github.com/enbu-net/enbu/pkg/config"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/opencontainers/go-digest"
 )
 

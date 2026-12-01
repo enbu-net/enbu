@@ -75,7 +75,7 @@ func Compile(ctx context.Context, source []byte) (*Policy, error) {
 	}
 	module, err := ast.ParseModuleWithOpts("policy.rego", string(source), ast.ParserOptions{RegoVersion: ast.RegoV1})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidPolicy, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
 	}
 	if got := module.Package.Path.String(); got != "data."+Package {
 		return nil, fmt.Errorf("%w: the policy declares %s, not package %s", ErrInvalidPolicy, strings.TrimPrefix(got, "data."), Package)
@@ -94,7 +94,7 @@ func Compile(ctx context.Context, source []byte) (*Policy, error) {
 		rego.EnablePrintStatements(false),
 	).PrepareForEval(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidPolicy, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
 	}
 	return &Policy{source: bytes.Clone(source), query: prepared, clock: clock.New(), timeout: Timeout}, nil
 }
@@ -179,11 +179,11 @@ func (p *Policy) eval(ctx context.Context, in input) (*output, error) {
 	}
 	raw, err = json.Marshal(rs[0].Expressions[0].Value)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidDecision, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDecision, err)
 	}
 	var out output
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidDecision, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDecision, err)
 	}
 	return &out, nil
 }
@@ -195,7 +195,7 @@ func decide(roster Roster, out *output) (*Decision, error) {
 	}
 	var roles map[string]Role
 	if err := strictUnmarshal(out.Roles, &roles); err != nil {
-		return nil, fmt.Errorf("%w: roles: %v", ErrInvalidDecision, err)
+		return nil, fmt.Errorf("%w: roles: %w", ErrInvalidDecision, err)
 	}
 	if len(roles) > maxRoles {
 		return nil, fmt.Errorf("%w: the policy declares %d roles, more than %d", ErrInvalidDecision, len(roles), maxRoles)
@@ -212,7 +212,7 @@ func decide(roster Roster, out *output) (*Decision, error) {
 	if out.Grants != nil {
 		var grants []Grant
 		if err := strictUnmarshal(out.Grants, &grants); err != nil {
-			return nil, fmt.Errorf("%w: grants: %v", ErrInvalidDecision, err)
+			return nil, fmt.Errorf("%w: grants: %w", ErrInvalidDecision, err)
 		}
 		if len(grants) > maxGrants {
 			return nil, fmt.Errorf("%w: the policy returned %d grants, more than %d", ErrInvalidDecision, len(grants), maxGrants)

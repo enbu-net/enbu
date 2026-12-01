@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -66,7 +66,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 		for i := 0; i < count; i++ {
 			refs = append(refs, digest.FromString(fmt.Sprintf("%s-garbage-%d", mode, i)))
 		}
-		sort.Slice(refs, func(i, j int) bool { return refs[i] < refs[j] })
+		slices.Sort(refs)
 	}
 	headReads := map[storage.Kind]int{}
 	badReads, badBlobs, writes, deletes, blobs := 0, 0, 0, 0, 0

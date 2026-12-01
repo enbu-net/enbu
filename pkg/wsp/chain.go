@@ -98,14 +98,14 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 		return nil, err
 	}
 	if len(revs) > maxControls {
-		return nil, invalid("control DAG is too large")
+		return nil, invalid(msgControlTooLarge)
 	}
 	genesisBlob, err := store.FetchHead(ctx, storage.KindControl, "", genesis)
 	if err != nil {
 		return nil, fmt.Errorf("reading genesis control: %w", err)
 	}
 	if len(genesisBlob) > maxControlBytes {
-		return nil, invalid("control DAG is too large")
+		return nil, invalid(msgControlTooLarge)
 	}
 	root, err := VerifyGenesis(workspace, genesisBlob, genesis)
 	if err != nil {
@@ -127,7 +127,7 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 			continue
 		}
 		if len(tried) >= maxControls {
-			return nil, invalid("control DAG is too large")
+			return nil, invalid(msgControlTooLarge)
 		}
 		tried[rev] = true
 		blob, err := heads.fetch(ctx, rev, maxControls-len(tried)+1, func(d digest.Digest) bool { return tried[d] })
@@ -138,7 +138,7 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 			return nil, err
 		}
 		if len(blob) > maxControlBytes-total {
-			return nil, invalid("control DAG is too large")
+			return nil, invalid(msgControlTooLarge)
 		}
 		total += len(blob)
 		// Storage still shows every Control a load uses, so it reads the
@@ -284,7 +284,7 @@ func FindGenesis(ctx context.Context, store storage.Store, workspace string, aut
 		return nil, err
 	}
 	if len(revs) > maxControls {
-		return nil, invalid("control DAG is too large")
+		return nil, invalid(msgControlTooLarge)
 	}
 	revs = append([]digest.Digest(nil), revs...)
 	sortDigests(revs)
@@ -546,7 +546,9 @@ type membershipQuery struct {
 func (v *ControlView) MembershipUnbroken(head, from digest.Digest, id signing.DeviceID) bool {
 	key := membershipQuery{head: head, from: from, id: id}
 	if cached, ok := v.membership.Load(key); ok {
-		return cached.(bool)
+		if unbroken, ok := cached.(bool); ok {
+			return unbroken
+		}
 	}
 	result := v.membershipUnbroken(head, from, id)
 	v.membership.Store(key, result)
@@ -603,3 +605,5 @@ func (v *ControlView) membershipUnbroken(head, from digest.Digest, id signing.De
 	}
 	return reached
 }
+
+const msgControlTooLarge = "control DAG is too large"

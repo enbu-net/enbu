@@ -259,8 +259,7 @@ func (u *Updater) download(ctx context.Context, url string, w io.Writer) error {
 // a failed local write is not.
 func copyBody(w io.Writer, body io.Reader, url string) error {
 	n, err := io.Copy(w, io.LimitReader(bodyReader{body}, maxDownloadSize+1))
-	var read readError
-	if errors.As(err, &read) {
+	if read, ok := errors.AsType[readError](err); ok {
 		return fmt.Errorf("%w: %s: %w", ErrDownload, url, read.err)
 	}
 	if err != nil {

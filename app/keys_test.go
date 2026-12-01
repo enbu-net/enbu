@@ -150,7 +150,7 @@ func TestRemovedMemberCannotReachTheNewKey(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	seen := headState(t, alice, "default")
-	if err := alice.RemoveMember(bg, string(selfID(t, bob))); err != nil {
+	if err := alice.RemoveMember(bg, selfID(t, bob)); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.EditSecret(bg, "default", "KEY", "after-removal"); err != nil {
@@ -292,8 +292,7 @@ func TestUnreachableKeyReadsAsNotForThisDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.decrypt(bg, sv.States[rev])
-	var noMatch *agecrypto.NoIdentityMatchError
-	if !errors.As(err, &noMatch) {
+	if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
 		t.Fatalf("unreachable key: %v", err)
 	}
 	// A bundle storage lost is a rollback, not a key this device lacks.
@@ -496,13 +495,13 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 func TestExtensionFromANonReaderAddsNobody(t *testing.T) {
 	const resource = "secrets/x"
 	alice, bob, carol := signing.DeviceID("alice"), signing.DeviceID("bob"), signing.DeviceID("carol")
-	base := &wsp.VerifiedKeys{Digest: digest.FromString("base"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{alice}, Author: alice}}
-	byReader := &wsp.VerifiedKeys{Digest: digest.FromString("by reader"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{bob},
-		Author: alice, Extends: base.Digest, Parents: []digest.Digest{base.Digest}}}
-	byStranger := &wsp.VerifiedKeys{Digest: digest.FromString("by stranger"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{carol},
-		Author: carol, Extends: byReader.Digest, Parents: []digest.Digest{byReader.Digest}}}
-	orphan := &wsp.VerifiedKeys{Digest: digest.FromString("orphan"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{carol},
-		Author: alice, Extends: digest.FromString("missing"), Parents: []digest.Digest{digest.FromString("missing")}}}
+	base := &wsp.VerifiedKeys{Digest: digest.FromString("base"), Resource: resource, Readers: []signing.DeviceID{alice}, Author: alice}
+	byReader := &wsp.VerifiedKeys{Digest: digest.FromString("by reader"), Resource: resource, Readers: []signing.DeviceID{bob},
+		Author: alice, Extends: base.Digest, Parents: []digest.Digest{base.Digest}}
+	byStranger := &wsp.VerifiedKeys{Digest: digest.FromString("by stranger"), Resource: resource, Readers: []signing.DeviceID{carol},
+		Author: carol, Extends: byReader.Digest, Parents: []digest.Digest{byReader.Digest}}
+	orphan := &wsp.VerifiedKeys{Digest: digest.FromString("orphan"), Resource: resource, Readers: []signing.DeviceID{carol},
+		Author: alice, Extends: digest.FromString("missing"), Parents: []digest.Digest{digest.FromString("missing")}}
 	s := &session{}
 	for _, k := range []*wsp.VerifiedKeys{base, byReader, byStranger, orphan} {
 		s.ring().bundles[k.Digest] = k
@@ -566,9 +565,9 @@ func (c *countingStore) FetchHead(ctx context.Context, kind storage.Kind, scope 
 func TestExtensionReadersAreWorkedOutAgainOnceItsBaseIsLoaded(t *testing.T) {
 	const resource = "secrets/x"
 	alice, bob := signing.DeviceID("alice"), signing.DeviceID("bob")
-	base := &wsp.VerifiedKeys{Digest: digest.FromString("base"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{alice}, Author: alice}}
-	ext := &wsp.VerifiedKeys{Digest: digest.FromString("ext"), Keys: wsp.Keys{Resource: resource, Readers: []signing.DeviceID{bob},
-		Author: alice, Extends: base.Digest, Parents: []digest.Digest{base.Digest}}}
+	base := &wsp.VerifiedKeys{Digest: digest.FromString("base"), Resource: resource, Readers: []signing.DeviceID{alice}, Author: alice}
+	ext := &wsp.VerifiedKeys{Digest: digest.FromString("ext"), Resource: resource, Readers: []signing.DeviceID{bob},
+		Author: alice, Extends: base.Digest, Parents: []digest.Digest{base.Digest}}
 	s := &session{}
 	s.ring().bundles[ext.Digest] = ext
 	if got := s.effectiveReaders(ext); got != nil {

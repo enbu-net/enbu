@@ -26,7 +26,7 @@ func TestExplainTPMOpenError(t *testing.T) {
 		t.Fatalf("missing device error = %v", err)
 	}
 	other := errors.New("boom")
-	if explainTPMOpenError(other) != other {
+	if !errors.Is(explainTPMOpenError(other), other) {
 		t.Fatal("other errors must pass through unchanged")
 	}
 }

@@ -207,19 +207,16 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 					before := requests.Load()
 					active.Store(&bad)
 					err = attempt()
-					var verification *tls.CertificateVerificationError
-					if !errors.As(err, &verification) {
+					if _, ok := errors.AsType[*tls.CertificateVerificationError](err); !ok {
 						t.Fatalf("expected certificate verification failure: %v", err)
 					}
 					switch fault {
 					case "unknown-authority":
-						var cause x509.UnknownAuthorityError
-						if !errors.As(err, &cause) {
+						if _, ok := errors.AsType[x509.UnknownAuthorityError](err); !ok {
 							t.Fatalf("wrong certificate failure: %v", err)
 						}
 					case "wrong-host":
-						var cause x509.HostnameError
-						if !errors.As(err, &cause) {
+						if _, ok := errors.AsType[x509.HostnameError](err); !ok {
 							t.Fatalf("wrong certificate failure: %v", err)
 						}
 					default:

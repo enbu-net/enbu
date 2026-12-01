@@ -172,7 +172,7 @@ export function TransferModal({ open, operation, error, onClose }: TransferModal
               <User size={30} style={{ color: isLeftToRight || isLocal ? "var(--colors-accent-default)" : "var(--colors-fg-muted)" }} />
             </Box>
             <Text fontSize="sm" fontWeight="bold" color="fg.muted">
-              YOU
+              {m.transfer_you()}
             </Text>
           </VStack>
 
@@ -249,7 +249,7 @@ export function TransferModal({ open, operation, error, onClose }: TransferModal
               <Cloud size={30} style={{ color: isRightToLeft ? "var(--colors-accent-default)" : "var(--colors-fg-muted)" }} />
             </Box>
             <Text fontSize="sm" fontWeight="bold" color="fg.muted">
-              REGISTRY
+              {m.transfer_registry()}
             </Text>
           </VStack>
         </Box>

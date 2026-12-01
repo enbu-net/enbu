@@ -19,7 +19,7 @@ func TestProtocolSessions(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	seeds := integer(t, "ENBU_SIM_PROTOCOL_SEEDS", 48)
-	for i := 0; i < seeds; i++ {
+	for i := range seeds {
 		if !ownsIndex(t, i) {
 			continue
 		}

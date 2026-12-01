@@ -414,9 +414,9 @@ func TestScenarioTargetsCoverEveryScenarioTaggedPackage(t *testing.T) {
 	packages := map[string]bool{}
 	for _, cmd := range field(target, "cmds").Content {
 		if strings.HasPrefix(cmd.Value, "go test ") {
-			for _, arg := range strings.Fields(cmd.Value) {
-				if strings.HasPrefix(arg, "./") {
-					packages[strings.TrimPrefix(arg, "./")] = true
+			for arg := range strings.FieldsSeq(cmd.Value) {
+				if after, ok := strings.CutPrefix(arg, "./"); ok {
+					packages[after] = true
 				}
 			}
 		}

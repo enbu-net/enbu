@@ -54,7 +54,7 @@ var linearKinds = []string{"set", "set", "add", "edit", "edit", "delete", "read"
 func GenerateLinearizable(seed uint64, devices, rounds int) LinearizableCase {
 	r := rand.New(rand.NewPCG(seed, 0x4c494e))
 	c := LinearizableCase{}
-	for round := 0; round < rounds; round++ {
+	for round := range rounds {
 		sessions := make([][]LinearOp, devices)
 		for d := range sessions {
 			for i, n := 0, 1+r.IntN(3); i < n; i++ {
@@ -463,9 +463,7 @@ func (s linearState) values() map[string]string {
 
 func (s linearState) with(key string, k linearKey) linearState {
 	out := make(linearState, len(s)+1)
-	for name, v := range s {
-		out[name] = v
-	}
+	maps.Copy(out, s)
 	out[key] = k
 	return out
 }

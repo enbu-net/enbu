@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -13,7 +14,7 @@ import (
 
 func editTimes(t *testing.T, a *App, n int) {
 	t.Helper()
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if err := a.EditSecret(bg, "default", "KEY", "v"+string(rune('a'+i))); err != nil {
 			t.Fatal(err)
 		}
@@ -211,12 +212,8 @@ func publishConcurrent(t *testing.T, a, b *App, fromA, fromB map[string]string) 
 		secrets map[string]string
 	}{{a, fromA}, {b, fromB}} {
 		secrets := map[string]string{}
-		for k, v := range read.secrets {
-			secrets[k] = v
-		}
-		for k, v := range w.secrets {
-			secrets[k] = v
-		}
+		maps.Copy(secrets, read.secrets)
+		maps.Copy(secrets, w.secrets)
 		cipher, err := encryptForTest(s, resource, secrets)
 		if err != nil {
 			t.Fatal(err)

@@ -72,35 +72,46 @@ func normalize(data []byte) ([]byte, error) {
 	changed := false
 	if jobs != nil {
 		for i := 1; i < len(jobs.Content); i += 2 {
-			steps := field(jobs.Content[i], "steps")
-			if steps == nil {
-				continue
+			flattened, err := flattenParallel(field(jobs.Content[i], "steps"))
+			if err != nil {
+				return nil, err
 			}
-			var flattened []*yaml.Node
-			for _, step := range steps.Content {
-				parallel := field(step, "parallel")
-				if parallel == nil {
-					flattened = append(flattened, step)
-					continue
-				}
-				if len(step.Content) != 2 || parallel.Kind != yaml.SequenceNode || len(parallel.Content) < 1 {
-					return nil, fmt.Errorf("line %d: parallel must be a standalone nonempty group", step.Line)
-				}
-				for _, child := range parallel.Content {
-					if child.Kind != yaml.MappingNode || field(child, "parallel") != nil || field(child, "background") != nil || field(child, "wait") != nil || field(child, "wait-all") != nil || field(child, "cancel") != nil {
-						return nil, fmt.Errorf("line %d: parallel children must be ordinary steps", child.Line)
-					}
-					flattened = append(flattened, child)
-				}
-				changed = true
-			}
-			steps.Content = flattened
+			changed = changed || flattened
 		}
 	}
 	if !changed {
 		return data, nil
 	}
 	return yaml.Marshal(&doc)
+}
+
+// flattenParallel replaces each parallel group of steps with its steps and
+// reports whether it found one.
+func flattenParallel(steps *yaml.Node) (bool, error) {
+	if steps == nil {
+		return false, nil
+	}
+	changed := false
+	var flattened []*yaml.Node
+	for _, step := range steps.Content {
+		parallel := field(step, "parallel")
+		if parallel == nil {
+			flattened = append(flattened, step)
+			continue
+		}
+		if len(step.Content) != 2 || parallel.Kind != yaml.SequenceNode || len(parallel.Content) < 1 {
+			return false, fmt.Errorf("line %d: parallel must be a standalone nonempty group", step.Line)
+		}
+		for _, child := range parallel.Content {
+			if child.Kind != yaml.MappingNode || field(child, "parallel") != nil || field(child, "background") != nil || field(child, "wait") != nil || field(child, "wait-all") != nil || field(child, "cancel") != nil {
+				return false, fmt.Errorf("line %d: parallel children must be ordinary steps", child.Line)
+			}
+			flattened = append(flattened, child)
+		}
+		changed = true
+	}
+	steps.Content = flattened
+	return changed, nil
 }
 
 func run() error {

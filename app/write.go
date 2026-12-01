@@ -152,14 +152,14 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 				// may not write replaces the key and leaves the rest to the
 				// next writer.
 				readOnly := false
-				if err == errNoChange && op == "sync" && cur != nil {
+				if errors.Is(err, errNoChange) && op == "sync" && cur != nil {
 					ok, werr := s.mayWrite(resource)
 					if werr != nil {
 						return nil, werr
 					}
 					readOnly = !ok
 				}
-				if err == errNoChange && (readOnly || len(parents) <= 1 && (cur == nil || s.headCurrent(cur.heads[0]))) {
+				if errors.Is(err, errNoChange) && (readOnly || len(parents) <= 1 && (cur == nil || s.headCurrent(cur.heads[0]))) {
 					if cur == nil {
 						a.emitStepProgress(op, "pull_secrets", "done")
 						return parents, nil
@@ -167,7 +167,7 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 					// The data stays; only the key may need replacing,
 					// after the same last look as a publish.
 					keysOnly = true
-				} else if err != errNoChange {
+				} else if !errors.Is(err, errNoChange) {
 					return nil, err
 				}
 			}

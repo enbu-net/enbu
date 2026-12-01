@@ -36,7 +36,7 @@ func TestLinearizableSessions(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	seeds := integer(t, "ENBU_SIM_LINEAR_SEEDS", 64)
-	for i := 0; i < seeds; i++ {
+	for i := range seeds {
 		if !ownsIndex(t, i) {
 			continue
 		}
@@ -52,7 +52,7 @@ func TestLinearizableSessions(t *testing.T) {
 type history []porcupine.Operation
 
 func (h history) op(client int, call, ret int64, kind, key, value string, out linearOutput) history {
-	in := linearInput{LinearOp: LinearOp{Kind: kind, Key: key, Value: value}, Call: call, Return: ret}
+	in := linearInput{Kind: kind, Key: key, Value: value, Call: call, Return: ret}
 	return append(h, porcupine.Operation{ClientId: client, Input: in, Call: call, Output: out, Return: ret})
 }
 

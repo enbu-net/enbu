@@ -16,7 +16,7 @@ type joinDeps struct {
 
 func newJoinCommand(a *app.App) *cobra.Command {
 	return newJoinCommandWithDeps(a, joinDeps{
-		authLoginDeps: authLoginDeps{login: auth.Client{Clock: clock.New()}.Login, openBrowser: auth.OpenBrowser},
+		login: auth.Client{Clock: clock.New()}.Login, openBrowser: auth.OpenBrowser,
 		signedIn: func() bool {
 			if auth.TokenFromEnvironment() != nil {
 				return true

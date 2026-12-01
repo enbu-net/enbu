@@ -288,6 +288,7 @@ tasks:
     cmds:
       - go run ./tools/apperrlint .
       - go run ./tools/boundarylint .
+      - go run ./tools/archlint .
       - golangci-lint run --fix --build-tags fixture ./...
       - golangci-lint fmt ./...
       - git diff --exit-code -- '*.go'

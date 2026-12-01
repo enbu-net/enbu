@@ -344,9 +344,7 @@ func prefetchKindHeads(ctx context.Context, store storage.Store, kind storage.Ki
 		if ctx.Err() != nil {
 			break
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			head, err := store.FetchHead(ctx, kind, scope, rev)
 			mu.Lock()
 			defer mu.Unlock()
@@ -355,7 +353,7 @@ func prefetchKindHeads(ctx context.Context, store storage.Store, kind storage.Ki
 				failure = err
 				cancel()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if failure != nil {

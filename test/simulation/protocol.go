@@ -73,7 +73,7 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 		return defaultEnv
 	}
 	removed := map[int]bool{}
-	for round := 0; round < rounds; round++ {
+	for round := range rounds {
 		sessions := make([][]ProtocolOp, devices)
 		for d := range sessions {
 			for i, n := 0, 1+r.IntN(3); i < n; i++ {
@@ -712,8 +712,7 @@ func (w *World) ProtocolSessions(ctx context.Context, c ProtocolCase) error {
 		return fmt.Errorf("protocol linearizability check of %d operations did not finish", len(history))
 	}
 	if err := w.checkSealed(ctx); err != nil {
-		var violation *Violation
-		if errors.As(err, &violation) {
+		if violation, ok := errors.AsType[*Violation](err); ok {
 			if path, err := saveHistory(model, history, w.Tape.Recording.Seed); err == nil {
 				violation.Detail = fmt.Errorf("%w; history: %s", violation.Detail, path)
 			}
@@ -940,12 +939,11 @@ func (w *World) checkSealed(ctx context.Context) error {
 				}
 				checked++
 				_, err := decryptWith(ctx, founder.Store, view, head, id.Identity)
-				var noMatch *agecrypto.NoIdentityMatchError
 				if err == nil {
 					_ = id.Close()
 					return &Violation{Kind: "confidentiality/" + env, Detail: fmt.Errorf("device %d, which may not read %s, decrypted its head %s", i, env, head.Digest)}
 				}
-				if !errors.As(err, &noMatch) {
+				if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
 					_ = id.Close()
 					return fmt.Errorf("checking whether device %d decrypts %s head %s: %w", i, env, head.Digest, err)
 				}

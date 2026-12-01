@@ -192,7 +192,7 @@ func (g Grant) validate(roster rosterIndex, d *Decision) error {
 		return fmt.Errorf("%w: a grant names device %q, which is not in the roster", ErrInvalidDecision, g.Device)
 	}
 	if err := (Request{Action: g.Action, Target: g.Target}).validate(); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidDecision, err)
+		return fmt.Errorf("%w: %w", ErrInvalidDecision, err)
 	}
 	t := g.Target
 	switch actionKinds[g.Action] {
@@ -215,6 +215,8 @@ func (g Grant) validate(roster rosterIndex, d *Decision) error {
 		if t.Env != "" && !roster.envs[t.Env] {
 			return fmt.Errorf("%w: %s names environment %q, which is not in the roster", ErrInvalidDecision, g.Action, t.Env)
 		}
+	case targetWorkspace:
+		// The workspace is always in the roster.
 	}
 	return nil
 }

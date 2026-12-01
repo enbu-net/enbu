@@ -312,7 +312,7 @@ func TestNamedCasePartitionIsCompleteAndDisjoint(t *testing.T) {
 	t.Parallel()
 	for _, lanes := range []int{1, 4, 15, 32} {
 		counts := make([]int, lanes)
-		for i := 0; i < 1000; i++ {
+		for i := range 1000 {
 			name := fmt.Sprintf("matrix/devices-%d/clock-%d/case-%d", i%7+2, i%4, i)
 			owners := 0
 			for lane := range lanes {

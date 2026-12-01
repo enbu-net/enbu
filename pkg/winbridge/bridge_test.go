@@ -435,8 +435,7 @@ func TestAnotherRecipientIsNotAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = enbuage.Decrypt(ct, id)
-	var noMatch *age.NoIdentityMatchError
-	if !errors.As(err, &noMatch) {
+	if _, ok := errors.AsType[*age.NoIdentityMatchError](err); !ok {
 		t.Fatalf("err = %v, want NoIdentityMatchError", err)
 	}
 	// The stream is still usable after a stanza that is not ours.

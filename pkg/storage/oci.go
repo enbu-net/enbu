@@ -8,11 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/opencontainers/go-digest"
-	"github.com/opencontainers/image-spec/specs-go"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/registry/remote"
@@ -120,7 +119,7 @@ func manifestFor(o Object) (blobs []ociBlob, body []byte, desc ocispec.Descripto
 	for _, b := range blobs[1:] {
 		layers = append(layers, b.desc)
 	}
-	body, err = json.Marshal(ocispec.Manifest{Versioned: specs.Versioned{SchemaVersion: 2}, MediaType: ocispec.MediaTypeImageManifest, Config: blobs[0].desc, Layers: layers})
+	body, err = json.Marshal(ocispec.Manifest{SchemaVersion: 2, MediaType: ocispec.MediaTypeImageManifest, Config: blobs[0].desc, Layers: layers})
 	desc = blobDescriptor(ocispec.MediaTypeImageManifest, body)
 	return
 }
@@ -264,7 +263,7 @@ func (s ociStore) manifest(ctx context.Context, kind Kind, scope string, rev dig
 	}
 	var m ocispec.Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return ocispec.Manifest{}, "", fmt.Errorf("%w: manifest: %v", ErrCorrupt, err)
+		return ocispec.Manifest{}, "", fmt.Errorf("%w: manifest: %w", ErrCorrupt, err)
 	}
 	if len(m.Layers) == 0 || len(m.Layers) > maxOCILayers || m.Layers[0].MediaType != ociHeadMediaType || m.Layers[0].Digest != rev {
 		return ocispec.Manifest{}, "", fmt.Errorf("%w: manifest of %s does not match its name", ErrCorrupt, name)
@@ -366,7 +365,7 @@ func (s ociStore) Discover(ctx context.Context, kind Kind, scope string) ([]dige
 	if err != nil {
 		return nil, remoteError(err)
 	}
-	sort.Slice(revs, func(i, j int) bool { return revs[i] < revs[j] })
+	slices.Sort(revs)
 	return revs, remoteError(err)
 }
 

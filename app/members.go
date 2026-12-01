@@ -244,8 +244,7 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		// is still reviewed.
 		removal = nil
 	} else if err != nil && !errors.Is(err, errAlreadyChanged) {
-		var appErr *apperr.Error
-		if errors.As(err, &appErr) {
+		if _, ok := errors.AsType[*apperr.Error](err); ok {
 			return err // validation from mutate keeps its own code
 		}
 		return wspError(err)
