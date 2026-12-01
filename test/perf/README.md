@@ -40,5 +40,9 @@ nightly run, and puts the table in the run summary.
   instead of about 1500, and 8 concurrent writes about 1000 instead of 10900.
 - Listing storage on OCI pages through every tag of the repository, so the
   meter charges a listing one request per 1000 objects in storage.
+- Accepting a revision checks that its author could write under every
+  Control since the one it names; each Control's answer is kept beside the
+  checkpoints, so an approval at 260 members takes about 0.25 s instead of
+  22 s.
 - A device that has never seen the workspace verifies every Control, each
   against its parent's policy: about half a minute at 1000 members.

@@ -144,7 +144,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	// keeps what it fetched and reads it from packs when other devices left
 	// some.
 	store = storage.WithHeadCache(store, filepath.Join(a.cacheDir(), "heads"))
-	defer a.maintainPacks(store)
+	defer a.maintainPacks(ctx, store)
 	s := &session{app: a, store: store, cfg: cfg, workspace: cfg.WorkspaceID, id: id, signer: signer, acceptNewGenesis: opts.AcceptNewGenesis}
 	if err := a.ensureControl(ctx, s, wsp.Principal{ID: device, Signing: signer.Public(), Recipient: publicKey, Name: name}); err != nil {
 		return nil, nil, apperr.WithStage("init.load_control", err)

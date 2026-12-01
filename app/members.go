@@ -207,7 +207,11 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		action, target = policy.MemberApprove, policy.Target{}
 		err = errAlreadyChanged
 	}
-	if !s.allows(action, target) {
+	// Checking that a joined fork kept the change needs no authority: the
+	// change was authorized when it was published, and the join may have
+	// taken away the right to make it again (an environment restricted on
+	// the other branch).
+	if !kept && !s.allows(action, target) {
 		s.Close()
 		return apperr.New(apperr.CodeAccessDenied, "only a workspace admin can change members", nil)
 	}

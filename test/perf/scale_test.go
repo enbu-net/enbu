@@ -234,7 +234,7 @@ func TestWorkspaceAtScale(t *testing.T) {
 
 	// A device that joins the full workspace in a process that has seen
 	// nothing verifies the whole Control history, as a new laptop does.
-	wsp.ClearCaches()
+	app.ClearCaches()
 	var newcomer *device
 	w.measure("join and approve (new process)", func() error {
 		newcomer = w.join(members - 1)
@@ -246,7 +246,7 @@ func TestWorkspaceAtScale(t *testing.T) {
 		}
 		return nil
 	})
-	wsp.ClearCaches()
+	app.ClearCaches()
 	newcomer.app = w.appFor(newcomer)
 	w.measure("read in a new process", func() error {
 		w.mustRead(newcomer, "default", data["default"])

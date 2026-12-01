@@ -26,6 +26,7 @@ import (
 // outside this verification is trusted.
 type session struct {
 	app       *App
+	ctx       context.Context // the operation's, so packing on Close stops with it
 	store     storage.Store
 	cfg       *config.ProjectConfig
 	workspace string
@@ -65,8 +66,8 @@ type session struct {
 }
 
 func (s *session) Close() {
-	if s.store != nil && s.app != nil {
-		s.app.maintainPacks(s.store)
+	if s.store != nil && s.app != nil && s.ctx != nil {
+		s.app.maintainPacks(s.ctx, s.store)
 	}
 	if s.id != nil {
 		_ = s.id.Close()
@@ -77,13 +78,14 @@ func (s *session) Close() {
 }
 
 // packTimeout bounds how long closing a session may spend packing heads.
-const packTimeout = 30 * time.Second
+const packTimeout = 10 * time.Second
 
 // maintainPacks packs the heads a session fetched one by one, when there were
 // many, for the next device. It is best effort and bounded: a failure only
-// leaves later reads as slow as this one.
-func (a *App) maintainPacks(store storage.Store) {
-	ctx, cancel := clock.WithTimeout(context.Background(), a.clock(), packTimeout)
+// leaves later reads as slow as this one. It stops with the operation's
+// context (an interrupted command does not wait for it).
+func (a *App) maintainPacks(ctx context.Context, store storage.Store) {
+	ctx, cancel := clock.WithTimeout(ctx, a.clock(), packTimeout)
 	defer cancel()
 	_ = storage.MaintainPacks(ctx, store)
 }
@@ -245,7 +247,7 @@ func (a *App) openControlViewWith(ctx context.Context, cfg *config.ProjectConfig
 	if err != nil {
 		return nil, err
 	}
-	s := &session{app: a, store: store, cfg: cfg, workspace: cfg.WorkspaceID}
+	s := &session{app: a, ctx: ctx, store: store, cfg: cfg, workspace: cfg.WorkspaceID}
 	if err := a.verifyControl(ctx, s); err != nil {
 		return nil, err
 	}

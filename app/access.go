@@ -105,8 +105,7 @@ func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, 
 	controls := s.view.Since(control, s.head.Digest)
 	may := len(controls) > 0
 	for _, c := range controls {
-		d, err := s.decisionAt(c, resource)
-		if err != nil || !d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource}) {
+		if !s.mayWriteAt(c, device, resource) {
 			may = false
 			break
 		}
@@ -125,8 +124,7 @@ func (s *session) lostWriteSince(control digest.Digest, device signing.DeviceID,
 	if len(controls) == 0 {
 		return false
 	}
-	d, err := s.decisionAt(controls[0], resource)
-	if err != nil || !d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource}) {
+	if !s.mayWriteAt(controls[0], device, resource) {
 		return false
 	}
 	return !s.mayWriteSince(control, device, resource)

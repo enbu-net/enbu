@@ -1,0 +1,156 @@
+package app
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/enbu-net/enbu/pkg/fsutil"
+	"github.com/enbu-net/enbu/pkg/policy"
+	"github.com/enbu-net/enbu/pkg/signing"
+	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
+)
+
+// Whether a Control lets a device write an environment depends only on the
+// Control, which its digest names, the device and the environment: the
+// policy is deterministic. Accepting a revision checks it for every Control
+// since the one the revision names, so without a cache each operation would
+// evaluate the policy of the whole Control history again, for every
+// environment (about 7 seconds at 300 members). The answers are kept in
+// memory for the process and on disk beside the checkpoints, one small file
+// per Control, so each is evaluated once per device. Like the checkpoints,
+// the files are trusted as written.
+//
+// writersDir carries a version: a change to how policies evaluate must
+// start a new one.
+const writersDir = "writers-v1"
+
+type writerAnswer struct {
+	device   signing.DeviceID
+	resource string
+}
+
+// writerCache is keyed by directory as well, so it answers exactly what
+// that directory would.
+var writerCache = struct {
+	sync.Mutex
+	answers map[writerFile]map[writerAnswer]bool
+	loaded  map[writerFile]bool
+	entries int
+}{answers: map[writerFile]map[writerAnswer]bool{}, loaded: map[writerFile]bool{}}
+
+type writerFile struct {
+	dir     string
+	control digest.Digest
+}
+
+// maxWriterAnswers bounds writerCache; when full it starts over.
+const maxWriterAnswers = 1 << 20
+
+// mayWriteAt reports whether Control c lets device write resource.
+func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource string) bool {
+	dir := filepath.Join(s.app.checkpointDir(), writersDir)
+	key := writerAnswer{device, resource}
+	if may, ok := lookupWriter(dir, c.Digest, key); ok {
+		return may
+	}
+	d, err := s.decisionAt(c, resource)
+	if err != nil {
+		return false // not cached: an error is not a decision
+	}
+	may := d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource})
+	if s.diagnostic {
+		return may // a diagnosis writes nothing
+	}
+	storeWriter(dir, c.Digest, key, may)
+	return may
+}
+
+func lookupWriter(dir string, control digest.Digest, key writerAnswer) (bool, bool) {
+	f := writerFile{dir, control}
+	writerCache.Lock()
+	defer writerCache.Unlock()
+	if !writerCache.loaded[f] {
+		writerCache.loaded[f] = true
+		for k, v := range readWriters(dir, control) {
+			rememberWriter(f, k, v)
+		}
+	}
+	may, ok := writerCache.answers[f][key]
+	return may, ok
+}
+
+func rememberWriter(f writerFile, key writerAnswer, may bool) {
+	if writerCache.entries >= maxWriterAnswers {
+		clear(writerCache.answers)
+		clear(writerCache.loaded)
+		writerCache.entries = 0
+	}
+	m := writerCache.answers[f]
+	if m == nil {
+		m = map[writerAnswer]bool{}
+		writerCache.answers[f] = m
+	}
+	if _, ok := m[key]; !ok {
+		writerCache.entries++
+	}
+	m[key] = may
+}
+
+func storeWriter(dir string, control digest.Digest, key writerAnswer, may bool) {
+	f := writerFile{dir, control}
+	writerCache.Lock()
+	rememberWriter(f, key, may)
+	file := writersFile{}
+	for k, v := range writerCache.answers[f] {
+		file.Answers = append(file.Answers, writerEntry{Device: k.device, Resource: k.resource, May: v})
+	}
+	writerCache.Unlock()
+	// Best effort: a lost write only means evaluating again.
+	if b, err := json.Marshal(file); err == nil && os.MkdirAll(dir, 0o700) == nil {
+		_ = fsutil.WriteFileAtomic(filepath.Join(dir, control.Encoded()), b, 0o600)
+	}
+}
+
+type writersFile struct {
+	Answers []writerEntry `json:"answers"`
+}
+
+type writerEntry struct {
+	Device   signing.DeviceID `json:"device"`
+	Resource string           `json:"resource"`
+	May      bool             `json:"may"`
+}
+
+func readWriters(dir string, control digest.Digest) map[writerAnswer]bool {
+	if control.Validate() != nil {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(dir, control.Encoded()))
+	if err != nil {
+		return nil // none yet, or unreadable: evaluate again
+	}
+	var file writersFile
+	if json.Unmarshal(b, &file) != nil {
+		return nil
+	}
+	out := map[writerAnswer]bool{}
+	for _, e := range file.Answers {
+		out[writerAnswer{e.Device, e.Resource}] = e.May
+	}
+	return out
+}
+
+// ClearCaches forgets what this process keeps in memory, as a new process
+// starts, for tests and measurements: wsp's caches and the write answers.
+// What is on disk stays, as it does for a new process.
+func ClearCaches() {
+	wsp.ClearCaches()
+	writerCache.Lock()
+	defer writerCache.Unlock()
+	clear(writerCache.answers)
+	clear(writerCache.loaded)
+	writerCache.entries = 0
+}
