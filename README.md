@@ -309,7 +309,7 @@ admin approves.
 |----|----------|-----------------------------|
 | Linux | TPM 2.0 (`/dev/tpmrm0`) | Secret Service (GNOME Keyring / KWallet) |
 | Windows | TPM 2.0 through TBS | Credential Manager |
-| macOS | Secure Enclave (Apple silicon, or Intel with a T2 chip) | Keychain |
+| macOS (Apple silicon) | Secure Enclave | Keychain |
 | WSL | Windows' TPM, through the Windows enbu.exe (see [WSL](#wsl)) | Windows' Credential Manager |
 
 In `auto` mode the fallback is used when there is no usable hardware (none, or a TPM

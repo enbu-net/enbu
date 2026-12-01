@@ -227,3 +227,30 @@ func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
 		t.Fatalf("another directory answered from memory: fetches = %d, %v", counting.fetches, err)
 	}
 }
+
+// Removing a cache directory empties its memory mirror too, so a process
+// that keeps running sees the cold cache a fresh process would: what it asks
+// storage for does not depend on what else the process did before.
+func TestHeadCacheForgetsARemovedDirectory(t *testing.T) {
+	ctx := context.Background()
+	counting := &countingStore{Store: storagetest.NewMemory()}
+	rev := publishControl(t, counting, "control of a removed directory")
+	dir := filepath.Join(t.TempDir(), "heads")
+	first := storage.WithHeadCache(counting, dir)
+	if _, err := first.Discover(ctx, storage.KindControl, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.FetchHead(ctx, storage.KindControl, "", rev); err != nil || counting.fetches != 1 {
+		t.Fatalf("fetches = %d, %v", counting.fetches, err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	second := storage.WithHeadCache(counting, dir)
+	if _, err := second.Discover(ctx, storage.KindControl, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.FetchHead(ctx, storage.KindControl, "", rev); err != nil || counting.fetches != 2 {
+		t.Fatalf("a removed directory answered from memory: fetches = %d, %v", counting.fetches, err)
+	}
+}

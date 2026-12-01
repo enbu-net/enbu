@@ -50,14 +50,34 @@ tasks:
   cli/test/unit:
     desc: Run unit tests
     deps:
+      - cli/test/unit/packages
+      - simulation/test/race
+
+  cli/test/unit/packages:
+    desc: Run unit tests of every package but the deterministic simulation (simulation/test/race)
+    deps:
       - gui/build/frontend
     cmds:
-      - go test -v -shuffle=on -race -timeout=55m -tags=fixture ./...
+      # A failing go list must fail the task, not leave go test with no packages.
+      - |
+        packages=$(go list -tags=fixture ./...) || exit 1
+        go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -race -timeout=55m -tags=fixture $(echo "$packages" | grep -v '/test/simulation$')
+
+  # CI splits the simulation's tests over runners: SHARD=i SHARDS=n runs every
+  # n-th test (scripts/test_shard.py).
+  simulation/test/race:
+    desc: Run the deterministic simulation's tests with the race detector (SHARD, SHARDS split them)
+    vars:
+      SHARD: '{{.SHARD | default "0"}}'
+      SHARDS: '{{.SHARDS | default "1"}}'
+    cmds:
+      # An invalid shard must fail, not run every test with an empty -run.
+      - |
+        pattern=$(python3 scripts/test_shard.py test/simulation {{.SHARD}} {{.SHARDS}}) || exit 1
+        go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -race -timeout=55m -tags=fixture -run "$pattern" ./test/simulation
 
   cli/test/scenario:
     desc: Run scenario tests
-    deps:
-      - gui/build/frontend
     cmds:
       - docker compose up -d --wait
       - defer: docker compose down
@@ -119,7 +139,7 @@ tasks:
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go test -v -shuffle=on -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
+      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
 
   identity/test/e2e:
     desc: Run Identity CLI E2E with local OCI and persistent vTPM (real OS keyring required)
@@ -322,13 +342,26 @@ tasks:
 
   gui/check:
     desc: Format and lint GUI code, scan it for legacy web patterns, and check the generated bindings are current
+    cmds:
+      - task: gui/check/bindings
+      - task: gui/check/web
+
+  # CI runs the two halves in separate jobs: the bindings need Go and the
+  # desktop build dependencies, the rest only the frontend toolchain.
+  gui/check/bindings:
+    desc: Check the generated bindings (web/src/bindings) are current
     deps:
-      - gui/install
       - gui/build/frontend
     cmds:
       - task: gui/bindings
       - git diff --exit-code -- web/src/bindings
       - test -z "$(git status --porcelain -- web/src/bindings)"
+
+  gui/check/web:
+    desc: Format and lint GUI code, scan it for legacy web patterns, then run gui/a11y
+    deps:
+      - gui/install
+    cmds:
       - cd web && vp check
       # Modern Web Guidance's legacy-pattern scan (web/scripts/legacy-scan.mjs).
       - cd web && node scripts/legacy-scan.mjs
@@ -540,7 +573,8 @@ tasks:
     deps:
       - gui/build/frontend
     vars:
-      IMAGE: enbu-release-linux
+      IMAGE:
+        sh: tools/release-linux/image.sh
       STAGE: .tmp/release/linux_{{ARCH}}
       GOMODCACHE:
         sh: go env GOMODCACHE
@@ -548,7 +582,19 @@ tasks:
       SOURCE_DATE_EPOCH:
         sh: git log -1 --format=%ct
     cmds:
-      - docker build --progress=plain --tag {{.IMAGE}} tools/release-linux
+      # The toolchain workflow publishes this image on GHCR, so a release does
+      # not depend on the Ubuntu snapshot service answering. It is used only
+      # when its attestation names that workflow on main; otherwise (no
+      # image yet, no gh sign-in, a fork) the same Dockerfile builds it here.
+      - |
+        if docker pull --quiet {{.IMAGE}} >/dev/null 2>&1 &&
+          gh attestation verify "oci://$(docker inspect --format '{{"{{"}}index .RepoDigests 0{{"}}"}}' {{.IMAGE}})" \
+            --repo enbu-net/enbu --signer-workflow enbu-net/enbu/.github/workflows/toolchain.yaml \
+            --source-ref refs/heads/main >/dev/null; then
+          echo "Using the published {{.IMAGE}}"
+        else
+          docker build --progress=plain --tag {{.IMAGE}} tools/release-linux
+        fi
       - rm -rf {{.STAGE}} && mkdir -p {{.STAGE}} dist "{{.GOMODCACHE}}"
       - >-
         docker run --rm --user "$(id -u):$(id -g)"
@@ -614,7 +660,7 @@ tasks:
       SOURCE_DATE_EPOCH:
         sh: git log -1 --format=%ct
     cmds:
-      - for: [linux_amd64:linux-x64, linux_arm64:linux-arm64, darwin_amd64:darwin-x64, darwin_arm64:darwin-arm64, windows_amd64:win32-x64, windows_arm64:win32-arm64]
+      - for: [linux_amd64:linux-x64, linux_arm64:linux-arm64, darwin_arm64:darwin-arm64, windows_amd64:win32-x64, windows_arm64:win32-arm64]
         cmd: |
           set -eu
           suffix="{{splitList ":" .ITEM | first}}"

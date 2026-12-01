@@ -45,3 +45,6 @@ web/src/routeTree.gen.ts
 desktop/wails/build/
 desktop/wails/rsrc_windows_*.syso
 .superpowers/
+
+# rapid writes a failing case here to replay it
+testdata/rapid/

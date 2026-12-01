@@ -33,7 +33,7 @@ func raceOnControl(a *App, other func()) {
 // bringing it back would undo whatever they did since.
 func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 	alice, bob := sharedWorkspace(t)
-	if err := alice.EditSecret(bg, "default", "KEY", "before"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, bob); got["KEY"] != "before" {
@@ -41,7 +41,7 @@ func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 	}
 	bobID := mustMember(t, alice, bob).DeviceID
 	raceOnControl(alice, func() {
-		if err := bob.EditSecret(bg, "default", "KEY", "raced the revocation"); err != nil {
+		if err := bob.EditSecret(bg, Env("default"), "KEY", "raced the revocation"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -51,7 +51,7 @@ func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 	if got := listOK(t, alice); got["KEY"] != "before" {
 		t.Fatalf("after the revocation alice reads %v", got)
 	}
-	if err := alice.AddSecret(bg, "default", "LATER", "x"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "LATER", "x"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.SetRole(bg, bobID, memberRole, "", true); err != nil {
@@ -139,7 +139,7 @@ func TestAViewerKeepsAnAcceptedHeadBeforeItsTakeover(t *testing.T) {
 	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
@@ -179,11 +179,11 @@ func TestAViewerDropsARacedWriteTheRevocationDidNotVouchFor(t *testing.T) {
 	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, "dev", "K", "vouched"); err != nil {
+	if err := bob.EditSecret(bg, Env("dev"), "K", "vouched"); err != nil {
 		t.Fatal(err)
 	}
 	raceOnControl(alice, func() {
-		if err := bob.EditSecret(bg, "dev", "K", "raced"); err != nil {
+		if err := bob.EditSecret(bg, Env("dev"), "K", "raced"); err != nil {
 			t.Error(err)
 		}
 		if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "raced" {
@@ -206,10 +206,10 @@ func TestAViewerDropsARacedWriteTheRevocationDidNotVouchFor(t *testing.T) {
 // revision anyone trusts.
 func TestACompactionFloorOutlivesItsAuthorsRight(t *testing.T) {
 	alice, bob := sharedWorkspace(t)
-	if err := alice.EditSecret(bg, "default", "KEY", "alice"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, "default", "KEY", "bob"); err != nil {
+	if err := bob.EditSecret(bg, Env("default"), "KEY", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
@@ -235,7 +235,7 @@ func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
 		vouched := c.vouched
 		t.Run(c.name, func(t *testing.T) {
 			alice, bob := sharedWorkspace(t)
-			if err := alice.EditSecret(bg, "default", "KEY", "before"); err != nil {
+			if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
 				t.Fatal(err)
 			}
 			bobID := mustMember(t, alice, bob).DeviceID
@@ -259,7 +259,7 @@ func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
 					if c.builtOn {
 						// Alice writes on top of bob's revision, so it is no
 						// head when she revokes bob: her head keeps it.
-						if err := alice.AddSecret(bg, "default", "OTHER", "alice"); err != nil {
+						if err := alice.AddSecret(bg, Env("default"), "OTHER", "alice"); err != nil {
 							t.Error(err)
 						}
 					}
@@ -267,7 +267,7 @@ func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
 					return err
 				},
 			})
-			err := bob.EditSecret(bg, "default", "KEY", "bob")
+			err := bob.EditSecret(bg, Env("default"), "KEY", "bob")
 			want := "before"
 			if vouched {
 				want = "bob"
@@ -299,10 +299,10 @@ func TestAVouchSurvivesAForkedControl(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := alice.EditSecret(bg, "dev", "K", "alice"); err != nil {
+	if err := alice.EditSecret(bg, Env("dev"), "K", "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
@@ -329,7 +329,7 @@ func TestAVouchSurvivesAForkedControl(t *testing.T) {
 // later, is removed again: the second removal has nothing new to review.
 func TestASecondRemovalIgnoresAWriteTheFirstSetAside(t *testing.T) {
 	alice, bob := sharedWorkspace(t)
-	if err := alice.EditSecret(bg, "default", "KEY", "before"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, bob); got["KEY"] != "before" {
@@ -337,7 +337,7 @@ func TestASecondRemovalIgnoresAWriteTheFirstSetAside(t *testing.T) {
 	}
 	bobID := mustMember(t, alice, bob).DeviceID
 	raceOnControl(alice, func() {
-		if err := bob.EditSecret(bg, "default", "KEY", "raced the removal"); err != nil {
+		if err := bob.EditSecret(bg, Env("default"), "KEY", "raced the removal"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -370,10 +370,10 @@ func TestARemovalVouchesForADeletionPastTheScanBudget(t *testing.T) {
 	if err := bob.CreateEnvironment(bg, "gone"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.AddSecret(bg, "gone", "K", "v"); err != nil {
+	if err := bob.AddSecret(bg, Env("gone"), "K", "v"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.EditSecret(bg, "gone", "K", "alice"); err != nil {
+	if err := alice.EditSecret(bg, Env("gone"), "K", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := bob.ListSecrets(bg, "gone"); err != nil || got["K"] != "alice" {

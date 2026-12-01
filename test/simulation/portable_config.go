@@ -17,7 +17,7 @@ func (w *World) PortableConfig(ctx context.Context) error {
 		if err := a.CreateEnvironment(ctx, name); err != nil {
 			return err
 		}
-		if err := a.AddSecret(ctx, name, "TOKEN", name+"-private"); err != nil {
+		if err := a.AddSecret(ctx, app.Env(name), "TOKEN", name+"-private"); err != nil {
 			return err
 		}
 		w.Model[name] = map[string]string{"TOKEN": name + "-private"}

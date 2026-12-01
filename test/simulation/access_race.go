@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/enbu-net/enbu/app"
+
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -43,7 +45,7 @@ func (w *World) AccessRace(ctx context.Context, kind string) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
 	d2, d3 := w.Devices[2].ID, w.Devices[3].ID
-	if err := a.AddSecret(ctx, "default", "ACKNOWLEDGED", "kept"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("default"), "ACKNOWLEDGED", "kept"); err != nil {
 		return err
 	}
 	w.Model["default"]["ACKNOWLEDGED"] = "kept"
