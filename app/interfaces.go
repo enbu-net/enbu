@@ -25,9 +25,9 @@ type RepoDetector interface {
 // ProgressStep reports a step of an operation: Op is a writeOp, Step a
 // progressStep and Status a progressStatus.
 type ProgressStep struct {
-	Op     string `json:"op"`
-	Step   string `json:"step"`
-	Status string `json:"status"`
+	Op     string `json:"op"`     // "add" | "pull" | "sync" | "delete"
+	Step   string `json:"step"`   // "encrypt" | "push" | "pull_secrets" | "pull_recipients" | "reencrypt" | "decrypt" | "write"
+	Status string `json:"status"` // "start" | "done"
 }
 
 // writeOp names an operation in progress events, and what a write does to a

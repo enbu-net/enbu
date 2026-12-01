@@ -45,3 +45,4 @@ web/src/routeTree.gen.ts
 desktop/wails/build/
 desktop/wails/rsrc_windows_*.syso
 .superpowers/
+testdata/rapid/
