@@ -64,7 +64,8 @@ def changed() -> list[str]:
     # A rename lists both paths, so moving a file out of an area selects it.
     try:
         data = subprocess.check_output(
-            ["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"], cwd=ROOT
+            ["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"],
+            cwd=ROOT,
         )
     except subprocess.CalledProcessError:
         # An unreadable diff must run everything, never silently skip it.
