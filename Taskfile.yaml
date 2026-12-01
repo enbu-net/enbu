@@ -69,8 +69,15 @@ tasks:
       SAMPLES: '{{.SAMPLES | default "1000"}}'
       INVARIANT: '{{.INVARIANT | default "safety"}}'
       BACKEND: '{{.BACKEND | default "rust"}}'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec/simulate'
     cmds:
-      - quint run spec/control.qnt --backend={{.BACKEND}} --invariant={{.INVARIANT}} --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+      # The model publishes at most MAX_CONTROLS - 1 Controls after genesis;
+      # a copy allows one per step so deeper histories are reachable.
+      - mkdir -p '{{.OUT}}'
+      - |
+        sed 's/pure val MAX_CONTROLS: int = [0-9]*/pure val MAX_CONTROLS: int = {{add .STEPS 1}}/' spec/control.qnt > '{{.OUT}}/control.qnt'
+        grep -q 'MAX_CONTROLS: int = {{add .STEPS 1}}$' '{{.OUT}}/control.qnt'
+      - quint run '{{.OUT}}/control.qnt' --backend={{.BACKEND}} --invariant={{.INVARIANT}} --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
   cli/test:
     desc: Run all CLI tests
