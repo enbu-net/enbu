@@ -20,8 +20,7 @@ func MergeKeeping(heads []*Verified, get func(digest.Digest) (*Verified, bool), 
 }
 
 // joined says which history of a merge counts: the base and the heads whose
-// branches the union took, or every head when the merge fell back to what
-// every head keeps.
+// branches stand, or every head when none does.
 type joined struct {
 	base   digest.Digest
 	counts []bool // by head
@@ -42,21 +41,26 @@ func mergeJoin(heads []*Verified, get func(digest.Digest) (*Verified, bool), kee
 			return Control{}, joined{}, err
 		}
 	}
-	all := make([]Control, len(heads))
-	every := make([]bool, len(heads))
-	for i, h := range heads {
-		all[i], every[i] = h.Control, true
+	// Keep what every counting branch keeps: the standing heads and the base
+	// for each discarded one, or every head when none stands. A discarded
+	// branch removes nobody while some branch stands.
+	counting, counts := effective, stands
+	if !slices.Contains(stands, true) {
+		counting, counts = make([]Control, len(heads)), make([]bool, len(heads))
+		for i, h := range heads {
+			counting[i], counts[i] = h.Control, true
+		}
 	}
-	merged := intersection(base.Control, all)
-	if err := checkJoin(base.Control, all, merged); err != nil {
+	merged := intersection(base.Control, counting)
+	if err := checkJoin(base.Control, counting, merged); err != nil {
 		return Control{}, joined{}, err
 	}
-	return merged, joined{base: base.Digest, counts: every}, nil
+	return merged, joined{base: base.Digest, counts: counts}, nil
 }
 
 // countedParents returns the Controls through which the history of c counts:
-// its parent, or for a resolution the base and the heads whose branches it
-// kept. A discarded branch changed nothing, so a removal on it, such as one
+// its parent, or for a resolution the base and the heads whose branches
+// stand (every head when none does). A discarded branch changed nothing, so a removal on it, such as one
 // a removed admin forked from an older Control, does not break anyone's
 // membership or right to write (MembershipUnbroken, Since).
 func (v *ControlView) countedParents(c *Verified) []digest.Digest {

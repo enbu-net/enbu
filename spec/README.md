@@ -59,7 +59,8 @@ next (see Next).
 - `removalWins`: a principal or admin a standing branch removed is not in the
   join.
 - `revokedChangesNothing`: while some branch stands, everything a join adds or
-  removes comes from a standing branch, so a device removed or demoted on one
+  removes comes from a standing branch, also when the union does not decide
+  and the join keeps only what the standing heads and the base keep, so a device removed or demoted on one
   branch changes nothing through another, even a fork it publishes from an
   older Control after its removal.
 

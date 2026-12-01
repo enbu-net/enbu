@@ -262,3 +262,31 @@ func TestADiscardedBranchBreaksNoMembership(t *testing.T) {
 		t.Error("bob's branch alone breaks bob's membership")
 	}
 }
+
+// When the union of the standing branches does not decide, the join keeps
+// what the standing heads and the base keep, so a discarded branch still
+// removes nobody. alice lifts prod's label and removes carol, alice also
+// adds erin, whom the union would let read prod though no head does, and
+// carol, removed, forks to remove bob: bob stays.
+func TestMergeFallbackIgnoresADiscardedBranch(t *testing.T) {
+	alice, bob, carol, erin := newActor(t, true), newActor(t, false), newActor(t, true), newActor(t, false)
+	d, genesis := newDAG(t, alice)
+	base := d.child(genesis, alice, alice.p, bob.p, carol.p)
+	withProd := d.mustChange(base, alice, restrictedProd(alice))
+	lifted := d.mustChange(withProd, alice, func(c *Control) {
+		c.RemovePrincipal(carol.p.ID)
+		c.SetLabels(prod, nil)
+	})
+	added := d.mustChange(withProd, alice, func(c *Control) { admit(c, erin.p) })
+	forked := d.mustChange(withProd, carol, func(c *Control) { c.RemovePrincipal(bob.p.ID) })
+	heads := sortedHeads([]*Verified{lifted, added, forked})
+	merged, err := Merge(heads, d.get)
+	requireMerge(t, peopleOf(merged), err, alice.p, bob.p)
+	resolved, err := d.resolveKeeping(alice, heads, nil, merged)
+	if err != nil {
+		t.Fatalf("the merge does not verify: %v", err)
+	}
+	if !viewOf(d, resolved).MembershipUnbroken(resolved.Digest, withProd.Digest, bob.p.ID) {
+		t.Error("the discarded branch broke bob's membership")
+	}
+}

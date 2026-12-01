@@ -40,9 +40,10 @@ import (
 // The joined Control must still decide: its policy evaluates, someone may
 // change the policy, and every device that reads an environment the base had
 // reads it in some head, so no join lets anyone read what no branch allowed.
-// When the merge above breaks that, or every branch is discarded (as when
-// two devices removed each other), the join keeps only what every head
-// keeps. When even that does not decide, the merge fails.
+// When the merge above breaks that, the join keeps only what every standing
+// head and the base keep, so a discarded branch still removes nobody. When
+// every branch is discarded (as when two devices removed each other), it
+// keeps what every head keeps. When that does not decide, the merge fails.
 func Merge(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (Control, error) {
 	return MergeKeeping(heads, get, nil)
 }
