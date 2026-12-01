@@ -591,7 +591,7 @@ tasks:
       SOURCE_DATE_EPOCH:
         sh: git log -1 --format=%ct
     cmds:
-      - for: [linux_amd64:linux-x64, linux_arm64:linux-arm64, darwin_amd64:darwin-x64, darwin_arm64:darwin-arm64, windows_amd64:win32-x64, windows_arm64:win32-arm64]
+      - for: [linux_amd64:linux-x64, linux_arm64:linux-arm64, darwin_arm64:darwin-arm64, windows_amd64:win32-x64, windows_arm64:win32-arm64]
         cmd: |
           set -eu
           suffix="{{splitList ":" .ITEM | first}}"
