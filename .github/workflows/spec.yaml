@@ -9,6 +9,7 @@ on:
       - spec/**
       - pkg/wsp/control.go
       - pkg/wsp/control_merge.go
+      - pkg/wsp/control_keep.go
       - pkg/wsp/roster.go
       - pkg/wsp/chain.go
       - pkg/policy/default.rego
@@ -36,7 +37,7 @@ jobs:
     name: Protocol model (Quint, Apalache)
     if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
-    # Bounded checking takes about 4 minutes; the nightly simulation adds up
+    # Bounded checking takes about 7 minutes; the nightly simulation adds up
     # to an hour.
     timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
     steps:
@@ -59,6 +60,9 @@ jobs:
       # Every history of three steps. Four do not fit in a runner's memory.
       - name: Bounded model checking
         run: task spec/bmc LENGTH=3 INVARIANT=safety
+      # The same with resolutions that keep discarded branches (Control.Kept).
+      - name: Bounded model checking of kept branches
+        run: task spec/bmc MODULE=control_choice NEXT=stepChoice LENGTH=3 INVARIANT=choiceSafety
       # Deeper histories, sampled rather than exhaustive.
       - name: Random simulation
         if: github.event_name != 'pull_request'
