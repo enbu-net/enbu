@@ -46,6 +46,33 @@ type Control struct {
 	Envs []Env `cbor:"envs,omitempty"` // sorted by unique resource
 	// Policy is the Rego module (package enbu) that decides.
 	Policy []byte `cbor:"policy"`
+	// Takeovers are the heads, by resource, that this Control's author
+	// vouches for when the Control takes away their author's right to write
+	// that resource. Unlike everything above, they belong to this Control
+	// alone: a child does not inherit them. Readers keep a head only from
+	// someone the policy lets write it, and a head whose author lost that
+	// right only when the Control that took it away lists the head, so
+	// every device decides alike whatever it had seen (session.trustedHeads).
+	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"` // sorted by unique resource
+}
+
+// TakeoverSet lists the heads of one resource a Control vouches for.
+type TakeoverSet struct {
+	Resource string          `cbor:"resource"`
+	Heads    []digest.Digest `cbor:"heads"` // sorted, unique, not empty
+}
+
+// maxTakeoverSet bounds the heads one resource lists.
+const maxTakeoverSet = 4096
+
+// TakeoverHeads returns the heads c vouches for in resource.
+func (c Control) TakeoverHeads(resource string) []digest.Digest {
+	for _, set := range c.Takeovers {
+		if set.Resource == resource {
+			return set.Heads
+		}
+	}
+	return nil
 }
 
 // CompactionSet lists the records in force for one resource.
@@ -233,6 +260,25 @@ func (c Control) validateStructure() error {
 			}
 			if j > 0 && set.Records[j-1] >= d {
 				return invalid("compaction records must be sorted and unique")
+			}
+		}
+	}
+	for i, set := range c.Takeovers {
+		if set.Resource == "" {
+			return invalid("takeovers name no resource")
+		}
+		if i > 0 && c.Takeovers[i-1].Resource >= set.Resource {
+			return invalid("takeovers must be sorted by unique resource")
+		}
+		if n := len(set.Heads); n == 0 || n > maxTakeoverSet {
+			return invalid("takeovers of %s must list 1..%d heads", set.Resource, maxTakeoverSet)
+		}
+		for j, d := range set.Heads {
+			if err := validDigest(d); err != nil {
+				return invalid("takeover head: %v", err)
+			}
+			if j > 0 && set.Heads[j-1] >= d {
+				return invalid("takeover heads must be sorted and unique")
 			}
 		}
 	}
@@ -471,7 +517,7 @@ func checkResolution(parents []*Verified, c Control, get func(digest.Digest) (*V
 	if err != nil {
 		return err
 	}
-	if !sameContent(c, want) {
+	if !sameContent(c, want) || len(c.Takeovers) != 0 {
 		return invalid("resolution does not list the merge of its parents")
 	}
 	return nil

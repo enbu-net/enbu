@@ -4,10 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
+	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // raceOnControl runs other while the first Control publish of a is in
@@ -160,5 +162,242 @@ func TestAViewerKeepsAnAcceptedHeadBeforeItsTakeover(t *testing.T) {
 	}
 	if !read {
 		t.Fatal("the revocation took nothing over")
+	}
+}
+
+// A write that lands after the admin listed the heads its revocation vouches
+// for is set aside by every reader, a viewer that accepted it meanwhile
+// included: what a device had seen decides nothing.
+func TestAViewerDropsARacedWriteTheRevocationDidNotVouchFor(t *testing.T) {
+	alice, bob, _ := restrictedDev(t)
+	carol := approved(t, alice)
+	bobID := mustMember(t, alice, bob).DeviceID
+	carolID := mustMember(t, alice, carol).DeviceID
+	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, Env("dev"), "K", "vouched"); err != nil {
+		t.Fatal(err)
+	}
+	raceOnControl(alice, func() {
+		if err := bob.EditSecret(bg, Env("dev"), "K", "raced"); err != nil {
+			t.Error(err)
+		}
+		if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "raced" {
+			t.Errorf("before the revocation carol reads %v, %v", got, err)
+		}
+	})
+	if err := alice.SetRole(bg, bobID, "editor", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	for name, d := range map[string]*App{"alice": alice, "carol": carol} {
+		if got, err := d.ListSecrets(bg, "dev"); err != nil || got["K"] != "vouched" {
+			t.Fatalf("after the revocation %s reads %v, %v", name, got, err)
+		}
+	}
+}
+
+// A compaction's floor stands for the history it removed: a Control that
+// takes its author's right away without vouching for it (a write that landed
+// after the admin listed the heads) must not leave the environment with no
+// revision anyone trusts.
+func TestACompactionFloorOutlivesItsAuthorsRight(t *testing.T) {
+	alice, bob := sharedWorkspace(t)
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, Env("default"), "KEY", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
+		t.Fatal(err)
+	}
+	bobID := signing.DeviceID(mustMember(t, alice, bob).DeviceID)
+	changeControl(t, alice, func(c *wsp.Control) {
+		c.SetBinding(wsp.Binding{Device: bobID, Role: memberRole}, false)
+	})
+	if got := listOK(t, alice); got["KEY"] != "bob" {
+		t.Fatalf("after the revocation alice reads %v", got)
+	}
+}
+
+// A write whose author loses the right to write while it is stored is
+// reported as it ends for every reader: saved when the change vouched for it,
+// refused when the change set it aside.
+func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		vouched, builtOn bool
+	}{{"set-aside", false, false}, {"vouched", true, false}, {"built-on", true, true}} {
+		vouched := c.vouched
+		t.Run(c.name, func(t *testing.T) {
+			alice, bob := sharedWorkspace(t)
+			if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
+				t.Fatal(err)
+			}
+			bobID := mustMember(t, alice, bob).DeviceID
+			done := false
+			bob.Storage = storagetest.Wrap(bob.Storage, storagetest.Hooks{
+				Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
+					if o.Kind != storage.KindState || done {
+						return next.Publish(ctx, o)
+					}
+					done = true
+					revoke := func() {
+						if err := alice.SetRole(bg, bobID, memberRole, "", false); err != nil {
+							t.Error(err)
+						}
+					}
+					if !vouched {
+						revoke() // before the revision is stored: alice cannot list it
+						return next.Publish(ctx, o)
+					}
+					err := next.Publish(ctx, o)
+					if c.builtOn {
+						// Alice writes on top of bob's revision, so it is no
+						// head when she revokes bob: her head keeps it.
+						if err := alice.AddSecret(bg, Env("default"), "OTHER", "alice"); err != nil {
+							t.Error(err)
+						}
+					}
+					revoke()
+					return err
+				},
+			})
+			err := bob.EditSecret(bg, Env("default"), "KEY", "bob")
+			want := "before"
+			if vouched {
+				want = "bob"
+				if err != nil {
+					t.Fatalf("a write the revocation vouched for: %v", err)
+				}
+			} else if !apperr.Is(err, apperr.CodeAccessDenied) {
+				t.Fatalf("a write the revocation set aside: %v, want access_denied", err)
+			}
+			if got := listOK(t, alice); got["KEY"] != want {
+				t.Fatalf("alice reads %v, want KEY=%s", got, want)
+			}
+		})
+	}
+}
+
+// A vouch survives a fork: the revoking Control stays in the history of the
+// resolution, which carries no takeovers of its own, so the head it vouched
+// for is still kept once the fork is joined.
+func TestAVouchSurvivesAForkedControl(t *testing.T) {
+	alice, bob, _ := restrictedDev(t)
+	carol := approved(t, alice)
+	dave := approved(t, alice)
+	bobID := mustMember(t, alice, bob).DeviceID
+	carolID := mustMember(t, alice, carol).DeviceID
+	daveID := mustMember(t, alice, dave).DeviceID
+	for _, r := range []struct{ id, role, env string }{{bobID, "editor", "dev"}, {carolID, "admin", ""}, {carolID, "viewer", "dev"}} {
+		if err := alice.SetRole(bg, r.id, r.role, r.env, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := alice.EditSecret(bg, Env("dev"), "K", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		t.Fatalf("carol reads %v, %v", got, err)
+	}
+	// Carol, who may not write dev, revokes bob while alice changes
+	// another role: the Control forks, and alice's next operation joins it.
+	raceOnControl(carol, func() {
+		if err := alice.SetRole(bg, daveID, "viewer", "dev", true); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := carol.SetRole(bg, bobID, "editor", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	for name, d := range map[string]*App{"alice": alice, "carol": carol, "dave": dave} {
+		if got, err := d.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+			t.Fatalf("after the fork %s reads %v, %v", name, got, err)
+		}
+	}
+}
+
+// A write that raced one removal stays set aside when its author, readmitted
+// later, is removed again: the second removal has nothing new to review.
+func TestASecondRemovalIgnoresAWriteTheFirstSetAside(t *testing.T) {
+	alice, bob := sharedWorkspace(t)
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
+		t.Fatal(err)
+	}
+	if got := listOK(t, bob); got["KEY"] != "before" {
+		t.Fatalf("bob reads %v", got)
+	}
+	bobID := mustMember(t, alice, bob).DeviceID
+	raceOnControl(alice, func() {
+		if err := bob.EditSecret(bg, Env("default"), "KEY", "raced the removal"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := alice.RemoveMember(bg, bobID); !apperr.Is(err, apperr.CodeRemovalWriteRace) {
+		t.Fatalf("first removal: %v", err)
+	}
+	if err := alice.RemoveMember(bg, bobID); err != nil {
+		t.Fatalf("finishing the first removal: %v", err)
+	}
+	if _, err := bob.InitializeRepository(bg, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.ApproveMember(bg, bobID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.RemoveMember(bg, bobID); err != nil {
+		t.Fatalf("second removal: %v", err)
+	}
+	if got := listOK(t, alice); got["KEY"] != "before" {
+		t.Fatalf("alice reads %v", got)
+	}
+}
+
+// A removal vouches for a head of an environment this device accepted even
+// when the environment is deleted, unregistered, and past the scope budget:
+// otherwise readers fall back to the head before the deletion and the
+// environment comes back.
+func TestARemovalVouchesForADeletionPastTheScanBudget(t *testing.T) {
+	alice, bob := sharedWorkspace(t)
+	if err := bob.CreateEnvironment(bg, "gone"); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.AddSecret(bg, Env("gone"), "K", "v"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.EditSecret(bg, Env("gone"), "K", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := bob.ListSecrets(bg, "gone"); err != nil || got["K"] != "alice" {
+		t.Fatalf("bob reads %v, %v", got, err)
+	}
+	if err := bob.SwitchEnvironment(bg, "default"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.DeleteEnvironment(bg, "gone", false); err != nil {
+		t.Fatal(err)
+	}
+	prev := maxExaminedScopes
+	maxExaminedScopes = 0
+	t.Cleanup(func() { maxExaminedScopes = prev })
+	if err := alice.RemoveMember(bg, mustMember(t, alice, bob).DeviceID); err != nil {
+		t.Fatal(err)
+	}
+	envs, err := alice.ListEnvironments(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range envs {
+		if e.Name == "gone" {
+			t.Fatalf("the deleted environment came back: %+v", envs)
+		}
 	}
 }

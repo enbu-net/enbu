@@ -204,20 +204,22 @@ func TestAViewerAdminRemovesTheHeadAuthor(t *testing.T) {
 	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
 		t.Fatalf("carol reads %v, %v", got, err)
 	}
-	if err := carol.RemoveMember(bg, bobID); !apperr.Is(err, apperr.CodeAccessDenied) {
-		t.Fatalf("a viewer admin removed the head's author: %v", err)
+	// Carol may not write dev, so she cannot take bob's head over, but her
+	// removal vouches for it: every reader keeps it until a writer does.
+	if err := carol.RemoveMember(bg, bobID); err != nil {
+		t.Fatalf("a viewer admin removing the head's author: %v", err)
 	}
-	if err := carol.SetRole(bg, bobID, "editor", "dev", false); !apperr.Is(err, apperr.CodeAccessDenied) {
-		t.Fatalf("a viewer admin revoked the head author's write: %v", err)
+	for name, d := range map[string]*App{"alice": alice, "carol": carol} {
+		if got, err := d.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+			t.Fatalf("%s reads %v, %v", name, got, err)
+		}
 	}
-	if members, err := alice.ListMembers(bg); err != nil || len(members) != 3 {
-		t.Fatalf("the refused removal changed the members: %d, %v", len(members), err)
-	}
-	if err := alice.RemoveMember(bg, bobID); err != nil {
+	// The next writer takes it over and replaces the key bob held.
+	if err := alice.EditSecret(bg, Env("dev"), "K", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
-	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "alice" {
 		t.Fatalf("carol reads %v, %v", got, err)
 	}
 }
