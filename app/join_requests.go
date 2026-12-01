@@ -10,7 +10,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
-// The protocol loader separately bounds listed refs and fetched bytes.
 type JoinRequestInfo struct {
 	DeviceID    string `json:"device_id"`
 	Fingerprint string `json:"fingerprint"`

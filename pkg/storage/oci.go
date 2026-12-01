@@ -72,7 +72,7 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool) (ociStor
 	// connections (httptest.Server.Close does it to the default transport)
 	// never breaks a request in flight here. A default transport that is not
 	// an *http.Transport (the simulation routes requests) is used as it is.
-	var transport http.RoundTripper = http.DefaultTransport
+	transport := http.DefaultTransport
 	if t, ok := transport.(*http.Transport); ok {
 		transport = t.Clone()
 	}
