@@ -2,6 +2,7 @@ import { History, RotateCcw } from "lucide-react";
 import { HStack, VStack, styled } from "styled-system/jsx";
 import { Badge, Button, Text } from "../../components/ui";
 import type { Diff, HistoryEntry } from "../../lib/types";
+import { ListRow } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { getLocale } from "../../paraglide/runtime";
 
@@ -19,16 +20,7 @@ export function RevisionRow({
 }) {
   const formatTime = (timestamp: string) => new Date(timestamp).toLocaleString(getLocale());
   return (
-    <HStack
-      data-testid="history-revision"
-      justify="space-between"
-      gap="3"
-      px="4"
-      py="3"
-      borderBottomWidth="1px"
-      borderColor="border.default"
-      _last={{ borderBottomWidth: "0" }}
-    >
+    <ListRow data-testid="history-revision">
       <HStack gap="2" minW="0">
         <History size={15} aria-hidden="true" />
         <Text fontWeight="semibold">{m.history_revision({ index: String(entry.index) })}</Text>
@@ -49,7 +41,7 @@ export function RevisionRow({
           {m.history_restore()}
         </Button>
       )}
-    </HStack>
+    </ListRow>
   );
 }
 

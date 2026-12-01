@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Box, HStack, VStack, styled } from "styled-system/jsx";
-import { Button, Spinner, Text } from "../../components/ui";
+import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { Notice } from "../../components/notice";
 import { SectionHeader } from "../../components/layout";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { toDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { Diff, EnvironmentTarget, HistoryEntry } from "../../lib/types";
 import type { Workspace } from "../dashboard/use-workspace";
+import { useAction } from "../../lib/use-action";
+import { List, LoadingStatus } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { ExposedSection } from "./exposed-section";
 import { RevisionRow, RevisionSelect, DiffView, selectStyles } from "./revision-parts";
@@ -75,29 +77,31 @@ function HistoryContent({
   const [from, setFrom] = useState(0);
   const [to, setTo] = useState(0);
   const [diff, setDiff] = useState<Diff | null>(null);
-  const [busy, setBusy] = useState(false);
   const [restored, setRestored] = useState<number | null>(null);
-  const [error, setError] = useState<DisplayError | null>(null);
+  const { busy, error, setError, run } = useAction();
   const request = useRef(0);
   const mounted = useRef(false);
 
-  const load = useCallback(async (name: string) => {
-    // A newer load, for example after picking another environment, wins.
-    const id = ++request.current;
-    setError(null);
-    setDiff(null);
-    // Drop the previous list, so its entries cannot be acted on in another environment.
-    setEntries(null);
-    try {
-      const list = await backend.ListHistory(name);
-      if (id !== request.current) return;
-      setEntries(list);
-      setTo(list.length);
-      setFrom(Math.max(1, list.length - 1));
-    } catch (err) {
-      if (id === request.current) setError(toDisplayError(err));
-    }
-  }, []);
+  const load = useCallback(
+    async (name: string) => {
+      // A newer load, for example after picking another environment, wins.
+      const id = ++request.current;
+      setError(null);
+      setDiff(null);
+      // Drop the previous list, so its entries cannot be acted on in another environment.
+      setEntries(null);
+      try {
+        const list = await backend.ListHistory(name);
+        if (id !== request.current) return;
+        setEntries(list);
+        setTo(list.length);
+        setFrom(Math.max(1, list.length - 1));
+      } catch (err) {
+        if (id === request.current) setError(toDisplayError(err));
+      }
+    },
+    [setError],
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -107,18 +111,6 @@ function HistoryContent({
       request.current++;
     };
   }, [env, load]);
-
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const restore = (entry: HistoryEntry) =>
     run(async () => {
@@ -154,19 +146,14 @@ function HistoryContent({
         </Notice>
       )}
       {entries === null ? (
-        !error && (
-          <HStack role="status" py="8" justify="center">
-            <Spinner size="sm" aria-hidden="true" />
-            <Text color="fg.muted">{m.common_loading()}</Text>
-          </HStack>
-        )
+        !error && <LoadingStatus />
       ) : entries.length === 0 ? (
         <Text color="fg.muted" textAlign="center" py="8">
           {m.history_empty()}
         </Text>
       ) : (
         <VStack alignItems="stretch" gap="5">
-          <Box overflow="hidden" borderWidth="1px" borderColor="border.default" borderRadius="xl">
+          <List>
             {newestFirst.map((entry) => (
               <RevisionRow
                 key={entry.tag}
@@ -176,7 +163,7 @@ function HistoryContent({
                 onRestore={() => void restore(entry)}
               />
             ))}
-          </Box>
+          </List>
           {entries.length > 1 && (
             <VStack alignItems="stretch" gap="3">
               <HStack gap="2" flexWrap="wrap">

@@ -3,8 +3,8 @@ import { Box, HStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { backend } from "../../lib/backend";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import type { RemovalReview } from "../../lib/types";
+import { useAction } from "../../lib/use-action";
 import { m } from "../../paraglide/messages";
 
 export function RemovalRecovery({
@@ -41,21 +41,14 @@ function RecoveryRevision({
 }) {
   const [preview, setPreview] = useState<RemovalReview | null>(null);
   const diff = preview?.diff;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<DisplayError | null>(null);
+  const { busy, error, setError, run } = useAction();
 
   async function review(baseline: string) {
-    setBusy(true);
-    setError(null);
-    try {
+    const failed = await run(async () => {
       setPreview(await backend.ReviewRemovedRevision(resource, revision, baseline));
       if (baseline) onApplied();
-    } catch (err) {
-      setError(toDisplayError(err));
-      setPreview(null);
-    } finally {
-      setBusy(false);
-    }
+    });
+    if (failed) setPreview(null);
   }
 
   return (

@@ -170,11 +170,9 @@ export default defineConfig(({ mode }) => ({
         // Known debt: over the size limits today. Remove a file once it is
         // split; never add one.
         files: [
-          "src/components/transfer-modal.tsx",
           "src/features/secrets/files-panel.tsx",
           "src/features/secrets/secret-row.tsx",
           "src/features/secrets/secrets-tab.tsx",
-          "src/features/settings/update-section.tsx",
         ],
         rules: {
           "max-lines-per-function": "off",

@@ -3,6 +3,7 @@ import { Layers3, Lock, Pencil, Trash2, Users } from "lucide-react";
 import { HStack, VStack, styled } from "styled-system/jsx";
 import { Badge, Button, Input, Text } from "../../components/ui";
 import type { EnvInfo } from "../../lib/types";
+import { ListRow } from "../../components/list";
 import { m } from "../../paraglide/messages";
 
 export function PurgeEarlier({
@@ -64,17 +65,10 @@ export function EnvironmentRow({
   onDelete: (trigger: HTMLElement) => void;
 }) {
   return (
-    <HStack
+    <ListRow
       data-testid="environment-row"
       data-environment={environment.name}
       aria-current={environment.current ? "true" : undefined}
-      justify="space-between"
-      gap="3"
-      px="4"
-      py="3"
-      borderBottomWidth="1px"
-      borderColor="border.default"
-      _last={{ borderBottomWidth: "0" }}
     >
       <HStack gap="2" minW="0">
         <Layers3 size={15} aria-hidden="true" />
@@ -121,7 +115,7 @@ export function EnvironmentRow({
           {m.environments_delete()}
         </Button>
       </HStack>
-    </HStack>
+    </ListRow>
   );
 }
 

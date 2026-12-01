@@ -3,9 +3,9 @@ import { KeyRound } from "lucide-react";
 import { HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { ExposedDevice, ExposedValue } from "../../lib/types";
+import { useAction } from "../../lib/use-action";
 import { m } from "../../paraglide/messages";
 
 /**
@@ -15,20 +15,11 @@ import { m } from "../../paraglide/messages";
  */
 export function ExposedSection({ env }: { env: string }) {
   const [values, setValues] = useState<ExposedValue[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<DisplayError | null>(null);
+  const { busy, error, setError, run } = useAction();
   const titleId = useId();
 
-  async function check() {
-    setBusy(true);
-    setError(null);
-    try {
-      setValues(await backend.ExposedValues(env));
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setBusy(false);
-    }
+  function check() {
+    return run(async () => setValues(await backend.ExposedValues(env)));
   }
 
   return (

@@ -5,12 +5,14 @@ import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { ErrorAlert } from "../../components/error-alert";
 import { Notice } from "../../components/notice";
 import { SectionHeader } from "../../components/layout";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { toDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { EnvInfo } from "../../lib/types";
 import type { Workspace } from "../dashboard/use-workspace";
 import { EnvironmentNameModal } from "../secrets/environment-selector";
 import { AccessDialog } from "./access-dialog";
+import { useAction } from "../../lib/use-action";
+import { List } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { EnvironmentRow, PurgeCheckbox, PurgeEarlier } from "./environment-row";
 
@@ -25,34 +27,18 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
   const [deleting, setDeleting] = useState<EnvInfo | null>(null);
   const [access, setAccess] = useState<string | null>(null);
   const [purge, setPurge] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<DisplayError | null>(null);
+  const { busy, error, setError, run } = useAction();
   // What the last deletion left behind, and what a purge deleted.
   const [kept, setKept] = useState<{ name: string; incarnation: string } | null>(null);
   const [purged, setPurged] = useState<number | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const accessEnvironment = workspace.environments.find((e) => e.name === access);
 
-  /** Runs action and shows its failure; resolves whether it succeeded. */
-  async function run(action: () => Promise<void>): Promise<boolean> {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-      return true;
-    } catch (err) {
-      setError(toDisplayError(err));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function purgeIncarnation(incarnation: string) {
     return run(async () => {
       setPurged(await backend.PurgeIncarnation(incarnation));
       setKept(null);
-    });
+    }).then((failed) => failed === null);
   }
 
   return (
@@ -81,7 +67,7 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
           <Text fontSize="sm">{m.environments_purged({ count: String(purged) })}</Text>
         </Notice>
       )}
-      <Box overflow="hidden" borderWidth="1px" borderColor="border.default" borderRadius="xl">
+      <List>
         {workspace.environments.map((environment) => (
           <EnvironmentRow
             key={environment.name}
@@ -102,7 +88,7 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
             }}
           />
         ))}
-      </Box>
+      </List>
       {workspace.hiddenEnvironments > 0 && (
         <Text mt="2" fontSize="sm" color="fg.muted" data-testid="hidden-environments">
           {m.environments_hidden({ count: String(workspace.hiddenEnvironments) })}

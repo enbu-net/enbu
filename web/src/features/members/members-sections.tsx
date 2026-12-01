@@ -5,8 +5,10 @@ import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { FingerprintConfirmDialog } from "../../components/fingerprint-confirm-dialog";
 import { SectionHeader } from "../../components/layout";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { type DisplayError } from "../../lib/app-error";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
+import { useAction } from "../../lib/use-action";
+import { List } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { ApprovedNameField, MemberRow, nameTaken, PendingRow } from "./member-rows";
 
@@ -87,7 +89,7 @@ export function PendingRequests({
       <Text fontSize="sm" color="fg.muted" mb="3">
         {m.members_pendingHint()}
       </Text>
-      <Box overflow="hidden" borderWidth="1px" borderColor="border.default" borderRadius="xl">
+      <List>
         {requests.map((request, index) => (
           <PendingRow
             key={request.device_id}
@@ -96,7 +98,7 @@ export function PendingRequests({
             onApprove={(trigger) => onApprove(request, trigger)}
           />
         ))}
-      </Box>
+      </List>
     </Box>
   );
 }
@@ -119,7 +121,7 @@ export function MemberList({
     );
   }
   return (
-    <Box overflow="hidden" borderWidth="1px" borderColor="border.default" borderRadius="xl">
+    <List>
       {members.map((member, index) => (
         <MemberRow
           key={member.device_id}
@@ -129,7 +131,7 @@ export function MemberList({
           onEditRoles={onEditRoles && ((trigger) => onEditRoles(member, trigger))}
         />
       ))}
-    </Box>
+    </List>
   );
 }
 
@@ -187,26 +189,16 @@ export function ApproveDialog({
  * re-encrypts only what is left.
  */
 export function useMemberAction(onErrorDismiss: () => void) {
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<DisplayError | null>(null);
+  const { busy, error: actionError, setError, run: act } = useAction();
   const [retry, setRetry] = useState<(() => Promise<void>) | null>(null);
   async function run(action: () => Promise<void>, close: () => void) {
-    setBusy(true);
-    setActionError(null);
     setRetry(null);
-    try {
-      await action();
-    } catch (err) {
-      const error = toDisplayError(err);
-      setActionError(error);
-      if (error.code === "reencrypt_incomplete") setRetry(() => action);
-    } finally {
-      close();
-      setBusy(false);
-    }
+    const failed = await act(action);
+    if (failed?.code === "reencrypt_incomplete") setRetry(() => action);
+    close();
   }
   function dismiss() {
-    setActionError(null);
+    setError(null);
     setRetry(null);
     onErrorDismiss();
   }

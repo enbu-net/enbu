@@ -1,11 +1,10 @@
 import { useRef, useState } from "react";
-import { HStack } from "styled-system/jsx";
-import { Spinner, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import type { DisplayError } from "../../lib/app-error";
 import { InviteDialog } from "./invite-dialog";
 import { RolesDialog } from "./roles-dialog";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
+import { LoadingStatus } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { deviceWithFingerprint } from "./member-rows";
 import {
@@ -82,10 +81,7 @@ export function MembersPanel({
         />
       )}
       {loading ? (
-        <HStack role="status" py="8" justify="center">
-          <Spinner size="sm" aria-hidden="true" />
-          <Text color="fg.muted">{m.common_loading()}</Text>
-        </HStack>
+        <LoadingStatus />
       ) : (
         <>
           <PendingRequests

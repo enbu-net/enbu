@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { Box, HStack } from "styled-system/jsx";
-import { Button, Spinner, Text } from "../../components/ui";
+import { Button, Text } from "../../components/ui";
 import { ConflictPanel } from "../../components/conflict-panel";
 import { SectionHeader } from "../../components/layout";
 import { displayError, toDisplayError, type DisplayError } from "../../lib/app-error";
@@ -12,6 +12,7 @@ import type { Workspace } from "../dashboard/use-workspace";
 import { EnvironmentNameModal, EnvironmentSelector } from "./environment-selector";
 import { FilesPanel } from "./files-panel";
 import { SecretRow } from "./secret-row";
+import { LoadingStatus } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { PullNotice, AddSecretForm } from "./secret-notices";
 
@@ -149,10 +150,7 @@ export function SecretsTab({
       {/* Only the first load shows the spinner: a refresh keeps the rows, and
           with them the focused input, mounted. */}
       {workspace.loading && !secrets ? (
-        <HStack role="status" py="8" justify="center">
-          <Spinner size="sm" aria-hidden="true" />
-          <Text color="fg.muted">{m.common_loading()}</Text>
-        </HStack>
+        <LoadingStatus />
       ) : !env ? null : conflicts && conflicts.conflicts.length > 0 ? (
         <ConflictPanel
           key={conflicts.heads.join()}
