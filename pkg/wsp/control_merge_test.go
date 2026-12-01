@@ -58,7 +58,7 @@ func (d *testDAG) resolve(by actor, heads []*Verified, people ...person) (*Verif
 		return nil, err
 	}
 	c := withPeople(Control{Workspace: testWorkspace, Parents: ds, Height: h + 1, Author: by.p.ID, Envs: merged.Envs, Compactions: merged.Compactions, Policy: merged.Policy}, people...)
-	blob, err := SignControl(c, by.signer)
+	blob, err := SignControl(&sortedHeads(heads)[0].Control, c, by.signer)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +266,7 @@ func (d *testDAG) compacted(parent *Verified, by actor, records []digest.Digest,
 	d.t.Helper()
 	c := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{parent.Digest}, Height: parent.Height + 1, Author: by.p.ID, Envs: parent.Envs, Compactions: parent.Compactions, Policy: parent.Policy}, people...).WithEnv("env")
 	c.SetCompactionRecords("env", records)
-	blob, err := SignControl(c, by.signer)
+	blob, err := SignControl(&parent.Control, c, by.signer)
 	if err != nil {
 		d.t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func (d *testDAG) resolveCompactions(by actor, heads []*Verified, records []dige
 	sortDigests(ds)
 	c := withPeople(Control{Workspace: testWorkspace, Parents: ds, Height: h + 1, Author: by.p.ID, Envs: []Env{{Resource: "env"}}}, people...)
 	c.SetCompactionRecords("env", records)
-	blob, err := SignControl(c, by.signer)
+	blob, err := SignControl(&sortedHeads(heads)[0].Control, c, by.signer)
 	if err != nil {
 		return err
 	}
@@ -410,7 +410,7 @@ func TestMergeKeepsNamesAndRefusesARenamingResolution(t *testing.T) {
 
 func TestControlRefusesAnUnsafeName(t *testing.T) {
 	alice := newActor(t, true)
-	if _, err := SignControl(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, named(alice.p, "a\nb")), alice.signer); !errors.Is(err, ErrInvalid) {
+	if _, err := SignControl(nil, withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, named(alice.p, "a\nb")), alice.signer); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("control with an unsafe name signed: %v", err)
 	}
 }

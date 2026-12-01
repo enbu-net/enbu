@@ -74,14 +74,14 @@ func TestControlsWithoutAuthorityAreIgnored(t *testing.T) {
 	mallory, bob := newActor(t, true), newActor(t, false)
 	g := load(t, store, genesis).Heads[0]
 
-	forged, err := SignControl(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{g.Digest}, Height: 1, Author: mallory.p.ID}, alice.p, mallory.p), mallory.signer)
+	forged, err := SignControl(&g.Control, withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{g.Digest}, Height: 1, Author: mallory.p.ID}, alice.p, mallory.p), mallory.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	publishRaw(t, store, forged)
-	member, _ := SignControl(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{g.Digest}, Height: 1, Author: alice.p.ID}, alice.p, bob.p), alice.signer)
+	member, _ := SignControl(&g.Control, withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{g.Digest}, Height: 1, Author: alice.p.ID}, alice.p, bob.p), alice.signer)
 	_ = member
-	orphan, _ := SignControl(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("nowhere")}, Height: 1, Author: alice.p.ID}, alice.p), alice.signer)
+	orphan, _ := SignControl(&g.Control, withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("nowhere")}, Height: 1, Author: alice.p.ID}, alice.p), alice.signer)
 	publishRaw(t, store, orphan)
 
 	view := load(t, store, genesis)

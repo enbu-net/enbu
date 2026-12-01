@@ -500,7 +500,7 @@ func TestForgedControlIgnored(t *testing.T) {
 	s, _ := alice.openSession(bg)
 	defer s.Close()
 	self := wsp.Principal{ID: ms.Public().DeviceID(), Signing: ms.Public(), Recipient: mustRecipient(t, alice)}
-	forged, err := wsp.SignControl(wsp.Control{Workspace: s.workspace, Parents: []digest.Digest{s.head.Digest}, Height: s.head.Height + 1, Author: self.ID,
+	forged, err := wsp.SignControl(&s.head.Control, wsp.Control{Workspace: s.workspace, Parents: []digest.Digest{s.head.Digest}, Height: s.head.Height + 1, Author: self.ID,
 		Policy: s.head.Policy, Bindings: append(append([]wsp.Binding{}, s.head.Bindings...), wsp.Binding{Device: self.ID, Role: "admin"}),
 		Principals: append(append([]wsp.Principal{}, s.head.Principals...), self)}, ms)
 	if err != nil {

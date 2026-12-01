@@ -124,9 +124,14 @@ func ListJoinRequests(ctx context.Context, store storage.Store, workspace string
 		if total > maxJoinRequestBytes {
 			return nil, invalid("join requests exceed the read budget")
 		}
-		r, err := VerifyJoinRequest(workspace, blob)
-		if err != nil {
-			continue
+		// A request this process verified is not checked again; its name is
+		// the digest of the bytes just fetched.
+		r := cachedJoinRequest(rev)
+		if r == nil || r.Workspace != workspace || digest.FromBytes(blob) != rev {
+			if r, err = VerifyJoinRequest(workspace, blob); err != nil {
+				continue
+			}
+			rememberJoinRequest(rev, r)
 		}
 		out = append(out, PendingRequest{JoinRequest: *r, Rev: rev})
 	}

@@ -32,11 +32,12 @@ func requireCurrentKey(t *testing.T, a *App, resource string, excluded ...signin
 		t.Fatal(err)
 	}
 	h := heads[0]
-	if !slices.Equal(h.Readers, readerIDs(readers)) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
-		t.Fatalf("the key of %s is wrapped for %v, not the current readers %v", resource, h.Readers, readerIDs(readers))
+	wrapped := s.effectiveReaders(h)
+	if !slices.Equal(wrapped, readerIDs(readers)) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
+		t.Fatalf("the key of %s is wrapped for %v, not the current readers %v", resource, wrapped, readerIDs(readers))
 	}
 	for _, d := range excluded {
-		if slices.Contains(h.Readers, d) {
+		if slices.Contains(wrapped, d) {
 			t.Fatalf("the key of %s is still wrapped for %s", resource, d)
 		}
 	}

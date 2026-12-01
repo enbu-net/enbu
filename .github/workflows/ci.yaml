@@ -292,6 +292,32 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # One workspace grown device by device: 100 per pull request, 1000 in the
+  # nightly run. Each operation must finish within ENBU_PERF_BUDGET and keep
+  # storage objects within their limits; the table of timings and requests
+  # goes to the run summary.
+  perf:
+    name: Performance at scale
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: ${{ github.event_name == 'schedule' && 150 || 20 }}
+    env:
+      CGO_ENABLED: '0'
+      ENBU_PERF_MEMBERS: ${{ github.event_name == 'schedule' && '1000' || '100' }}
+      ENBU_PERF_BUDGET: ${{ github.event_name == 'schedule' && '1m' || '15s' }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - parallel:
+          - uses: $/.github/actions/setup-go
+          - uses: $/.github/actions/setup-tools
+      - name: Measure a workspace of ${{ env.ENBU_PERF_MEMBERS }} devices
+        env:
+          ENBU_PERF_REPORT: ${{ github.step_summary }}
+        run: task perf/test
+
   test:
     name: Unit and component tests
     needs: [frontend]
@@ -428,7 +454,7 @@ jobs:
   status-check:
     name: Check
     if: always() && github.event.action != 'closed'
-    needs: [changes, frontend, core-native, identity-e2e, storage-e2e, lint, gui-properties, test, desktop, scenario, renovate-config]
+    needs: [changes, frontend, core-native, identity-e2e, storage-e2e, lint, gui-properties, perf, test, desktop, scenario, renovate-config]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}

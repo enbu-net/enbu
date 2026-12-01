@@ -217,8 +217,9 @@ func decide(roster Roster, out *output) (*Decision, error) {
 		if len(grants) > maxGrants {
 			return nil, fmt.Errorf("%w: the policy returned %d grants, more than %d", ErrInvalidDecision, len(grants), maxGrants)
 		}
+		ix := roster.index()
 		for _, g := range grants {
-			if err := g.validate(roster, d); err != nil {
+			if err := g.validate(ix, d); err != nil {
 				return nil, err
 			}
 		}

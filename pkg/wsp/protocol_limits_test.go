@@ -143,17 +143,21 @@ func TestStateLoadingBoundsAggregateInvalidHeadBytes(t *testing.T) {
 }
 
 func TestControlDiscoveryOrderDoesNotChangeAncestorReads(t *testing.T) {
-	ctx := context.Background()
+	// Serial reads, as the simulation makes them: parallel batches fetch in any order.
+	ctx := WithSerialHeadReads(context.Background())
 	base, alice, genesis := workspace(t)
+	g := load(t, base, genesis).Heads[0]
 	var leaves []digest.Digest
 	for range 4 {
 		bob := newActor(t, false)
-		parent, err := SignControl(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{genesis}, Height: 1, Author: alice.p.ID}, alice.p, bob.p), alice.signer)
+		parentControl := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{genesis}, Height: 1, Author: alice.p.ID}, alice.p, bob.p)
+		parent, err := SignControl(&g.Control, parentControl, alice.signer)
 		if err != nil {
 			t.Fatal(err)
 		}
 		publishRaw(t, base, parent)
-		child, err := SignControl(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromBytes(parent)}, Height: 2, Author: alice.p.ID}, alice.p, bob.p), alice.signer)
+		childControl := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromBytes(parent)}, Height: 2, Author: alice.p.ID}, alice.p, bob.p)
+		child, err := SignControl(&parentControl, childControl, alice.signer)
 		if err != nil {
 			t.Fatal(err)
 		}

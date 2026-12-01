@@ -59,8 +59,9 @@ func TestWorkspaceIsPostQuantumEndToEnd(t *testing.T) {
 	if err := alice.ApproveMember(bg, requestJoin(t, bob).DeviceID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if h := stanzas(t, alice); strings.Count(h, "-> mlkem768x25519 ") != 2 {
-		t.Fatalf("approval did not wrap the key for both members:\n%.200s", h)
+	// The approval extends the founder's bundle with a wrap for bob alone.
+	if h := stanzas(t, alice); strings.Count(h, "-> mlkem768x25519 ") != 1 || strings.Contains(h, "X25519 ") {
+		t.Fatalf("approval did not wrap the key for the new member:\n%.200s", h)
 	}
 	for _, a := range []*App{alice, bob} {
 		mustRead(t, a, "KEY", "v1")

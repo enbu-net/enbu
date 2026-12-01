@@ -96,7 +96,7 @@ func (s *session) keysCurrent(ctx context.Context, resource string) (bool, error
 	}
 	ids := readerIDs(readers)
 	for _, h := range heads {
-		if slices.Equal(h.Readers, ids) && wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
+		if slices.Equal(s.effectiveReaders(h), ids) && wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
 			return true, nil
 		}
 	}

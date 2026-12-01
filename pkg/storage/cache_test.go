@@ -83,10 +83,12 @@ func TestHeadCacheDoesNotResurrectDeletedRevisions(t *testing.T) {
 	}
 }
 
+// Content no other test publishes, so the head is not in this process's
+// memory and the cache reads the damaged file.
 func TestHeadCacheRefetchesDamagedEntries(t *testing.T) {
 	ctx := context.Background()
 	mem := storagetest.NewMemory()
-	rev := publishControl(t, mem, "control one")
+	rev := publishControl(t, mem, "control damaged on disk")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, rev.Encoded()), []byte("tampered"), 0o600); err != nil {
 		t.Fatal(err)
@@ -97,10 +99,10 @@ func TestHeadCacheRefetchesDamagedEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	head, err := cached.FetchHead(ctx, storage.KindControl, "", rev)
-	if err != nil || string(head) != "control one" || counting.fetches != 1 {
+	if err != nil || string(head) != "control damaged on disk" || counting.fetches != 1 {
 		t.Fatalf("head = %q, %v, fetches = %d", head, err, counting.fetches)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, rev.Encoded())); string(b) != "control one" {
+	if b, _ := os.ReadFile(filepath.Join(dir, rev.Encoded())); string(b) != "control damaged on disk" {
 		t.Fatalf("cache file = %q, want the fetched head", b)
 	}
 }
@@ -144,7 +146,7 @@ func TestHeadCacheKeepsPublishedHeads(t *testing.T) {
 
 func TestHeadCacheRefetchesOversizedEntry(t *testing.T) {
 	mem := storagetest.NewMemory()
-	rev := publishControl(t, mem, "control one")
+	rev := publishControl(t, mem, "control oversized on disk")
 	dir := t.TempDir()
 	file, err := os.Create(filepath.Join(dir, rev.Encoded()))
 	if err != nil {
@@ -162,7 +164,7 @@ func TestHeadCacheRefetchesOversizedEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	head, err := cached.FetchHead(context.Background(), storage.KindControl, "", rev)
-	if err != nil || string(head) != "control one" || counting.fetches != 1 {
+	if err != nil || string(head) != "control oversized on disk" || counting.fetches != 1 {
 		t.Fatalf("head = %q, %v, fetches = %d", head, err, counting.fetches)
 	}
 }
@@ -177,5 +179,51 @@ func TestHeadCachePassesOnWhetherItsStoreCanDelete(t *testing.T) {
 	}
 	if storage.CanDelete(storage.WithHeadCache(cannotDelete{storagetest.NewMemory()}, t.TempDir())) {
 		t.Fatal("a cache over a store that cannot delete says it can")
+	}
+}
+
+// A cache directory's heads are mirrored in memory for every cache of the
+// process that uses that directory, and the listing still decides whether a
+// cache answers: a revision its latest listing did not show is fetched from
+// storage although memory holds it.
+func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
+	ctx := context.Background()
+	counting := &countingStore{Store: storagetest.NewMemory()}
+	rev := publishControl(t, counting, "control kept in memory")
+	dir := t.TempDir()
+	first := storage.WithHeadCache(counting, dir)
+	if _, err := first.FetchHead(ctx, storage.KindControl, "", rev); err != nil || counting.fetches != 1 {
+		t.Fatalf("fetches = %d, %v", counting.fetches, err)
+	}
+	// Memory answers, not the file.
+	if err := os.Remove(filepath.Join(dir, rev.Encoded())); err != nil {
+		t.Fatal(err)
+	}
+	second := storage.WithHeadCache(counting, dir)
+	if _, err := second.FetchHead(ctx, storage.KindControl, "", rev); err != nil || counting.fetches != 2 {
+		t.Fatalf("an unlisted revision was answered from memory: fetches = %d, %v", counting.fetches, err)
+	}
+	if err := os.Remove(filepath.Join(dir, rev.Encoded())); err != nil {
+		t.Fatal(err)
+	}
+	third := storage.WithHeadCache(counting, dir)
+	if _, err := third.Discover(ctx, storage.KindControl, ""); err != nil {
+		t.Fatal(err)
+	}
+	head, err := third.FetchHead(ctx, storage.KindControl, "", rev)
+	if err != nil || string(head) != "control kept in memory" || counting.fetches != 2 {
+		t.Fatalf("head = %q, %v, fetches = %d; want it from memory", head, err, counting.fetches)
+	}
+	head[0] = 'X' // a caller changing its copy changes no other
+	if again, _ := third.FetchHead(ctx, storage.KindControl, "", rev); string(again) != "control kept in memory" {
+		t.Fatalf("memory copy changed: %q", again)
+	}
+	// Another directory has nothing in memory.
+	other := storage.WithHeadCache(counting, t.TempDir())
+	if _, err := other.Discover(ctx, storage.KindControl, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.FetchHead(ctx, storage.KindControl, "", rev); err != nil || counting.fetches != 3 {
+		t.Fatalf("another directory answered from memory: fetches = %d, %v", counting.fetches, err)
 	}
 }

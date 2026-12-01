@@ -104,6 +104,13 @@ type Verified struct {
 }
 
 func (c Control) Principal(id signing.DeviceID) (Principal, bool) {
+	// A verified Control lists its principals sorted by id, so look up by
+	// halves; a Control being edited may not be sorted yet.
+	if i, ok := slices.BinarySearchFunc(c.Principals, id, func(p Principal, id signing.DeviceID) int {
+		return strings.Compare(string(p.ID), string(id))
+	}); ok {
+		return c.Principals[i], true
+	}
 	for _, p := range c.Principals {
 		if p.ID == id {
 			return p, true
@@ -146,6 +153,38 @@ func (c Control) Recipients() []string {
 
 // Validate checks the structure of a Control, independent of who signed it.
 func (c Control) Validate() error {
+	if err := c.validateStructure(); err != nil {
+		return err
+	}
+	for _, p := range c.Principals {
+		if err := validatePrincipal(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validatePrincipal checks one principal's keys and name.
+func validatePrincipal(p Principal) error {
+	if err := p.Signing.Validate(); err != nil {
+		return invalid("principal %s: %v", p.ID, err)
+	}
+	// A device id names exactly one key; anything else is a swapped key.
+	if p.ID != p.Signing.DeviceID() {
+		return invalid("principal %s does not match its signing key", p.ID)
+	}
+	if _, err := age.ParseRecipient(p.Recipient); err != nil {
+		return invalid("principal %s recipient: %v", p.ID, err)
+	}
+	if err := ValidateDeviceName(p.Name); err != nil {
+		return invalid("principal %s: %v", p.ID, err)
+	}
+	return nil
+}
+
+// validateStructure is Validate without checking each principal's keys,
+// which a Control read from storage checks only for the principals it adds.
+func (c Control) validateStructure() error {
 	if c.Workspace == "" {
 		return invalid("control has no workspace")
 	}
@@ -176,19 +215,6 @@ func (c Control) Validate() error {
 	for i, p := range c.Principals {
 		if i > 0 && c.Principals[i-1].ID >= p.ID {
 			return invalid("principals must be sorted by unique device id")
-		}
-		if err := p.Signing.Validate(); err != nil {
-			return invalid("principal %s: %v", p.ID, err)
-		}
-		// A device id names exactly one key; anything else is a swapped key.
-		if p.ID != p.Signing.DeviceID() {
-			return invalid("principal %s does not match its signing key", p.ID)
-		}
-		if _, err := age.ParseRecipient(p.Recipient); err != nil {
-			return invalid("principal %s recipient: %v", p.ID, err)
-		}
-		if err := ValidateDeviceName(p.Name); err != nil {
-			return invalid("principal %s: %v", p.ID, err)
 		}
 	}
 	for i, set := range c.Compactions {
@@ -252,8 +278,9 @@ func (c Control) canonical() Control {
 }
 
 // SignControl signs c with signer, which must be c.Author, and returns the
-// SignedControl bytes as stored.
-func SignControl(c Control, signer signing.Signer) ([]byte, error) {
+// SignedControl bytes as stored. base is the Control of c's first parent,
+// which the stored form lists only the changes to; nil for a genesis.
+func SignControl(base *Control, c Control, signer signing.Signer) ([]byte, error) {
 	c = c.canonical()
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -261,7 +288,14 @@ func SignControl(c Control, signer signing.Signer) ([]byte, error) {
 	if signer.Public().DeviceID() != c.Author {
 		return nil, invalid("signer is not the control author")
 	}
-	body, err := encMode.Marshal(c)
+	if (base == nil) != (len(c.Parents) == 0) {
+		return nil, invalid("a control with parents is signed on its first parent, a genesis on nothing")
+	}
+	if base != nil {
+		b := base.canonical()
+		base = &b
+	}
+	body, err := encMode.Marshal(diffControl(base, c))
 	if err != nil {
 		return nil, err
 	}
@@ -272,12 +306,31 @@ func SignControl(c Control, signer signing.Signer) ([]byte, error) {
 	return Signed{Body: body, Signature: sig}.Encode()
 }
 
-func decodeControl(body []byte) (Control, error) {
-	var c Control
-	if err := decodeCanonical(body, &c); err != nil {
+// decodeBody decodes a stored Control body without its base.
+func decodeBody(body []byte) (controlBody, error) {
+	var b controlBody
+	if err := decodeCanonical(body, &b); err != nil {
+		return controlBody{}, err
+	}
+	return b, nil
+}
+
+// decodeControl decodes a stored Control on base, the Control of its first
+// parent (nil for a genesis), and validates the result.
+func decodeControl(body []byte, base *Control) (Control, error) {
+	b, err := decodeBody(body)
+	if err != nil {
 		return Control{}, err
 	}
-	if err := c.Validate(); err != nil {
+	return materialize(b, base)
+}
+
+func materialize(b controlBody, base *Control) (Control, error) {
+	c, err := applyControl(base, b)
+	if err != nil {
+		return Control{}, err
+	}
+	if err := c.validateStructure(); err != nil {
 		return Control{}, err
 	}
 	return c, nil
@@ -295,7 +348,7 @@ func VerifyGenesis(workspace string, blob []byte, trusted digest.Digest) (*Verif
 	if err != nil {
 		return nil, err
 	}
-	c, err := decodeControl(s.Body)
+	c, err := decodeControl(s.Body, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -335,27 +388,35 @@ func VerifyChild(parents []*Verified, blob []byte, get func(digest.Digest) (*Ver
 	if err != nil {
 		return nil, err
 	}
-	c, err := decodeControl(s.Body)
+	b, err := decodeBody(s.Body)
 	if err != nil {
 		return nil, err
 	}
 	want := make([]digest.Digest, len(parents))
-	height := uint64(0)
 	for i, p := range parents {
 		want[i] = p.Digest
+	}
+	sortDigests(want)
+	if !slices.Equal(b.Parents, want) {
+		return nil, invalid("control does not name its parents")
+	}
+	// The body lists what changes in the first parent.
+	var base *Verified
+	for _, p := range parents {
+		if p.Digest == want[0] {
+			base = p
+		}
+	}
+	c, err := materialize(b, &base.Control)
+	if err != nil {
+		return nil, err
+	}
+	height := uint64(0)
+	for _, p := range parents {
 		if c.Workspace != p.Workspace {
 			return nil, invalid("control belongs to another workspace")
 		}
 		height = max(height, p.Height)
-	}
-	sortDigests(want)
-	if len(c.Parents) != len(want) {
-		return nil, invalid("control does not name its parents")
-	}
-	for i := range want {
-		if c.Parents[i] != want[i] {
-			return nil, invalid("control does not name its parents")
-		}
 	}
 	if c.Height != height+1 {
 		return nil, invalid("control height %d does not follow %d", c.Height, height)

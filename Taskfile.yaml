@@ -23,6 +23,13 @@ tasks:
     cmds:
       - go test -count=1 -timeout=2m ./test/simulation -run '^TestSimulationSmoke$'
 
+  perf/test:
+    desc: Grow one workspace to ENBU_PERF_MEMBERS devices (default 100, in CI 100 per pull request and 1000 nightly) and measure every operation whose cost grows with the team; ENBU_PERF_REPORT appends a Markdown table
+    env:
+      ENBU_PERF_MEMBERS: '{{.ENBU_PERF_MEMBERS | default "100"}}'
+    cmds:
+      - go test -count=1 -tags=fixture -timeout=150m -run '^TestWorkspaceAtScale$' -v ./test/perf
+
   simulation/test:
     desc: Run deterministic simulations and strict replays
     env:

@@ -24,7 +24,7 @@ func (d *testDAG) change(parent *Verified, by actor, mutate func(*Control)) (*Ve
 	c.Compactions = cloneCompactions(parent.Compactions)
 	c.Parents, c.Height, c.Author = []digest.Digest{parent.Digest}, parent.Height+1, by.p.ID
 	mutate(&c)
-	blob, err := SignControl(c, by.signer)
+	blob, err := SignControl(&parent.Control, c, by.signer)
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +336,7 @@ func (d *testDAG) resolveMerged(by actor, heads []*Verified) (*Verified, error) 
 		merged.Height = max(merged.Height, h.Height+1)
 	}
 	sortDigests(merged.Parents)
-	blob, err := SignControl(merged, by.signer)
+	blob, err := SignControl(&sortedHeads(heads)[0].Control, merged, by.signer)
 	if err != nil {
 		return nil, err
 	}

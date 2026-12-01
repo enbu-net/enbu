@@ -147,6 +147,20 @@ the key of each bundle it follows, sealed with its own key. Each secret revision
 names the bundle whose key sealed it. Storage can therefore see which devices may
 read each environment, but not the key, the content or the environment's name.
 
+When readers are only added (a member approved, a role given), the new bundle
+*extends* the current one instead: it keeps the same key, lists only the added
+devices and wraps the key for them alone, so approving the thousandth member
+stores one wrap per environment, not a thousand. An extension counts only when a
+device that reads the key signed it. Any loss of a reader still replaces the key.
+
+A Control is stored the same way as its change: the head lists only the
+principals, roles, environments, compaction records and policy it adds, removes or
+replaces against its first parent (the one with the smallest digest), so its size
+does not grow with the team. A change has one encoding: naming something that does
+not change, or removing something that is not there, does not verify. Each device
+rebuilds a Control from its parent; the ancestors of the heads it already accepted
+(its checkpoint) are rebuilt without verifying their signatures and policy again.
+
 Reads are separate on purpose. Finding a resource's heads and merge base needs
 only the small head of every revision, so `FetchHead` never transfers a
 ciphertext, and `OpenPayload` streams the payload of a revision whose content is
@@ -157,7 +171,9 @@ payload against the digest its head names.
 Listing the names still grows with the history, and so does verifying every head.
 Fetching the heads does not: each device keeps the heads it has fetched or
 published in its data directory (`cache/heads`, one file per digest) and fetches
-only heads it has not seen, several at a time. A head is named by its digest and
+only heads it has not seen, several at a time; a running process also keeps them
+in memory, by directory and digest, so walking every Control and key bundle does not
+read a file each time. A head is named by its digest and
 never changes, so the cache needs no trust or expiry, and every head is verified
 again on each read. It answers only for revisions the latest listing showed, so it
 never brings back a revision that storage deleted. `enbu history` likewise keeps,

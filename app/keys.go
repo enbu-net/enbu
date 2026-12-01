@@ -26,12 +26,13 @@ type keyRing struct {
 	keys     map[digest.Digest][]byte
 	closed   map[digest.Digest]bool // bundles this device cannot open
 	listed   map[string]bool        // resources whose bundles were all loaded
+	readers  map[digest.Digest][]signing.DeviceID
 }
 
 func (s *session) ring() *keyRing {
 	if s.keys == nil {
 		s.keys = &keyRing{bundles: map[digest.Digest]*wsp.VerifiedKeys{}, payloads: map[digest.Digest]*wsp.KeysPayload{},
-			keys: map[digest.Digest][]byte{}, closed: map[digest.Digest]bool{}, listed: map[string]bool{}}
+			keys: map[digest.Digest][]byte{}, closed: map[digest.Digest]bool{}, listed: map[string]bool{}, readers: map[digest.Digest][]signing.DeviceID{}}
 	}
 	return s.keys
 }
@@ -144,13 +145,40 @@ func (s *session) openKey(ctx context.Context, resource string, rev digest.Diges
 			return key, nil
 		}
 	}
-	// Every child bundle carries the key of rev, sealed with its own.
+	// An extension has the key of the bundle it extends.
+	if k.Extends != "" {
+		// Loading what storage lists reads every bundle through the head
+		// cache at once; fetching them one by one along a chain of
+		// extensions would miss it and ask storage for each.
+		if _, ok := r.bundles[k.Extends]; !ok && !r.listed[resource] {
+			if err := s.loadBundles(ctx, resource); err != nil {
+				return nil, err
+			}
+		}
+		key, err := s.openKey(ctx, resource, k.Extends, visiting)
+		if err != nil {
+			return nil, err
+		}
+		if key != nil && k.Opens(key) {
+			r.keys[rev] = key
+			return key, nil
+		}
+	}
+	// Every child bundle carries the key of rev, sealed with its own, or is
+	// an extension with the same key.
 	for _, child := range s.children(resource, rev) {
 		ck, err := s.openKey(ctx, resource, child.Digest, visiting)
 		if err != nil {
 			return nil, err
 		}
 		if ck == nil {
+			continue
+		}
+		if child.Extends == rev {
+			if k.Opens(ck) {
+				r.keys[rev] = ck
+				return ck, nil
+			}
 			continue
 		}
 		p, err := s.keysPayload(ctx, child)
@@ -251,8 +279,9 @@ func (s *session) writeKeys(ctx context.Context, resource string) (*wsp.Verified
 		return nil, nil, apperr.New(apperr.CodeAccessDenied, "you may not read this environment", nil)
 	}
 	ids := readerIDs(readers)
-	for _, h := range s.keyHeads(resource) {
-		if !slices.Equal(h.Readers, ids) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
+	heads := s.keyHeads(resource)
+	for _, h := range heads {
+		if !slices.Equal(s.effectiveReaders(h), ids) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
 			continue
 		}
 		key, err := s.openKey(ctx, resource, h.Digest, map[digest.Digest]bool{})
@@ -263,7 +292,96 @@ func (s *session) writeKeys(ctx context.Context, resource string) (*wsp.Verified
 			return h, key, nil
 		}
 	}
+	// Readers were only added since the one head: wrap its key for them.
+	if len(heads) == 1 && wsp.KeysAuthorIsCurrent(s.view, s.head, heads[0]) {
+		if added, ok := addedReaders(s.effectiveReaders(heads[0]), readers); ok {
+			key, err := s.openKey(ctx, resource, heads[0].Digest, map[digest.Digest]bool{})
+			if err != nil {
+				return nil, nil, err
+			}
+			if key != nil {
+				return s.extendKeys(ctx, heads[0], key, added)
+			}
+		}
+	}
 	return s.rotateKeys(ctx, resource, readers)
+}
+
+// effectiveReaders lists, sorted, the devices a bundle's key is wrapped for:
+// its own readers and, for an extension, those of the bundles it extends.
+// An extension of a bundle this session does not hold counts nobody, and that
+// answer is not kept, so it is worked out again once the bundle is loaded.
+func (s *session) effectiveReaders(k *wsp.VerifiedKeys) []signing.DeviceID {
+	ids, _ := s.effectiveReadersOf(k, map[digest.Digest]bool{})
+	return ids
+}
+
+func (s *session) effectiveReadersOf(k *wsp.VerifiedKeys, visiting map[digest.Digest]bool) ([]signing.DeviceID, bool) {
+	r := s.ring()
+	if ids, ok := r.readers[k.Digest]; ok {
+		return ids, true
+	}
+	if k.Extends == "" {
+		r.readers[k.Digest] = k.Readers
+		return k.Readers, true
+	}
+	base, ok := r.bundles[k.Extends]
+	if !ok || base.Resource != k.Resource || visiting[k.Digest] {
+		return nil, false
+	}
+	visiting[k.Digest] = true
+	ids, complete := s.effectiveReadersOf(base, visiting)
+	// Only a device that reads the key can hand it on. Any member can sign
+	// an extension, so one from a device that does not read the key adds
+	// nobody, and writers do not count its readers as served.
+	if _, reads := slices.BinarySearch(ids, k.Author); reads {
+		ids = slices.Concat(k.Readers, ids)
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+	}
+	if complete {
+		r.readers[k.Digest] = ids
+	}
+	return ids, complete
+}
+
+// addedReaders returns the readers that ids lacks, when readers lists every
+// device of ids: nobody lost access, so the key may stay.
+func addedReaders(ids []signing.DeviceID, readers []wsp.Principal) ([]wsp.Principal, bool) {
+	now := map[signing.DeviceID]bool{}
+	var added []wsp.Principal
+	for _, p := range readers {
+		now[p.ID] = true
+		if _, ok := slices.BinarySearch(ids, p.ID); !ok {
+			added = append(added, p)
+		}
+	}
+	for _, id := range ids {
+		if !now[id] {
+			return nil, false
+		}
+	}
+	return added, len(added) > 0
+}
+
+// extendKeys publishes a bundle that wraps the key of base for added
+// readers, and returns it with the key.
+func (s *session) extendKeys(ctx context.Context, base *wsp.VerifiedKeys, key []byte, added []wsp.Principal) (*wsp.VerifiedKeys, []byte, error) {
+	recipients := make([]string, len(added))
+	for i, p := range added {
+		recipients[i] = p.Recipient
+	}
+	wrapped, err := s.app.encrypt(key, recipients)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapped})
+	if err != nil {
+		return nil, nil, err
+	}
+	next := wsp.Keys{Workspace: s.workspace, Resource: base.Resource, Parents: []digest.Digest{base.Digest}, Extends: base.Digest,
+		Control: s.head.Digest, Readers: readerIDs(added), Payload: digest.FromBytes(data), KeyCommit: base.KeyCommit, Author: s.self()}
+	return s.publishKeys(ctx, next, data, key)
 }
 
 func readerIDs(readers []wsp.Principal) []signing.DeviceID {
@@ -312,6 +430,14 @@ func (s *session) openableHeads(ctx context.Context, resource string) ([]*wsp.Ve
 	below := map[digest.Digest]bool{}
 	// Sorted, so the storage reads come in the same order every time.
 	for _, d := range slices.Sorted(maps.Keys(open)) {
+		// An extension has its base's key, so it hides its base, and chains
+		// nothing.
+		if e := open[d].Extends; e != "" {
+			if base, ok := open[e]; ok && base.Opens(r.keys[d]) {
+				below[e] = true
+			}
+			continue
+		}
 		p, err := s.keysPayload(ctx, open[d])
 		if err != nil {
 			return nil, err
@@ -378,6 +504,12 @@ func (s *session) rotateKeys(ctx context.Context, resource string, readers []wsp
 		return nil, nil, err
 	}
 	next.Payload = digest.FromBytes(data)
+	return s.publishKeys(ctx, next, data, key)
+}
+
+// publishKeys signs, checks and publishes a bundle whose key is key.
+func (s *session) publishKeys(ctx context.Context, next wsp.Keys, data, key []byte) (*wsp.VerifiedKeys, []byte, error) {
+	resource := next.Resource
 	blob, err := wsp.SignKeys(next, s.signer)
 	if err != nil {
 		return nil, nil, err
