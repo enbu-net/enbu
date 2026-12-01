@@ -153,7 +153,7 @@ func (a *App) openControlWith(ctx context.Context, cfg *config.ProjectConfig) (*
 			return nil, err
 		}
 		if s.head != nil {
-			return s, nil
+			return a.followStorage(ctx, s)
 		}
 		resolved := false
 		if attempt < forkRetries {

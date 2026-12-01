@@ -54,6 +54,13 @@ type migrationRef struct {
 }
 
 func migrationRefs(ctx context.Context, s *session) ([]migrationRef, error) {
+	return collectRefs(ctx, s, true)
+}
+
+// collectRefs lists every object of the workspace this device can verify.
+// A strict listing refuses to leave scopes unexamined, as a migration must;
+// following a migration copies what it can find.
+func collectRefs(ctx context.Context, s *session, strict bool) ([]migrationRef, error) {
 	refs := []migrationRef{}
 	for _, rev := range s.view.Digests() {
 		refs = append(refs, migrationRef{storage.KindControl, "", rev})
@@ -62,7 +69,7 @@ func migrationRefs(ctx context.Context, s *session) ([]migrationRef, error) {
 	if err != nil {
 		return nil, err
 	}
-	if unexamined != 0 {
+	if strict && unexamined != 0 {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "too many storage scopes to migrate safely", nil)
 	}
 	for _, resource := range resources {
@@ -189,7 +196,90 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 			}
 		}
 	}
+	if err := copyRefs(ctx, s, target, refs, false); err != nil {
+		return err
+	}
+	lock, err := a.lockProject(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	fresh, err := a.openSession(ctx)
+	if err != nil {
+		return err
+	}
+	defer fresh.Close()
+	after, err := migrationRefs(ctx, fresh)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(refs, after) {
+		return apperr.New(apperr.CodeInvalidArgument, "source changed during migration; pause team writes and retry", nil)
+	}
+	current, err := a.loadProject()
+	if err != nil {
+		return err
+	}
+	if current.Storage != s.cfg.Storage || current.ControlGenesis != next.ControlGenesis || current.WorkspaceID != next.WorkspaceID {
+		return apperr.New(apperr.CodeInvalidArgument, "workspace configuration changed during migration; retry", nil)
+	}
+	// Record the move in the Control, in the old storage and the new: a
+	// device still holding the old enbu.toml finds it there and follows
+	// (followStorage) instead of writing where nobody reads any more.
+	if fresh.head.Storage != next.Storage {
+		v, err := wsp.UpdateControl(ctx, fresh.store, fresh.view, fresh.signer, func(c *wsp.Control) error {
+			c.Storage = next.Storage
+			return nil
+		})
+		if err != nil {
+			return wspError(err)
+		}
+		if err := copyRefs(ctx, fresh, target, []migrationRef{{storage.KindControl, "", v.Digest}}, false); err != nil {
+			return err
+		}
+	}
+	// Keep edits made to output names or environments while copying.
+	current.Storage = next.Storage
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("migrating storage: %w", err)
+	}
+	path, err := config.ProjectConfigPathFrom(a.RepositoryDir)
+	if err != nil {
+		return err
+	}
+	return config.SaveProjectTo(filepath.Dir(path), current)
+}
+
+// keysPayloadBytes reads the payload of a key bundle being migrated and checks
+// it is the one its signed head names.
+func keysPayloadBytes(ctx context.Context, s *session, ref migrationRef, head []byte) ([]byte, error) {
+	workspace, resource, err := wsp.KeysResource(head)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	k, err := wsp.VerifyKeys(s.view, workspace, resource, ref.rev, head)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	p, err := wsp.ReadKeysPayload(ctx, s.store, k)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	return wsp.EncodeKeysPayload(*p)
+}
+
+// copyRefs copies refs from s's storage to target, checking each signed head
+// and payload against its name and reading it back. With skipPresent, an
+// object target already holds is left as it is.
+func copyRefs(ctx context.Context, s *session, target storage.Store, refs []migrationRef, skipPresent bool) error {
 	for _, ref := range refs {
+		if skipPresent {
+			if _, err := target.FetchHead(ctx, ref.kind, ref.scope, ref.rev); err == nil {
+				continue
+			} else if !errors.Is(err, storage.ErrNotFound) {
+				return storageError(err)
+			}
+		}
 		head, err := s.store.FetchHead(ctx, ref.kind, ref.scope, ref.rev)
 		if err != nil {
 			return storageError(err)
@@ -236,56 +326,65 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 			}
 		}
 	}
-	lock, err := a.lockProject(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	fresh, err := a.openSession(ctx)
-	if err != nil {
-		return err
-	}
-	defer fresh.Close()
-	after, err := migrationRefs(ctx, fresh)
-	if err != nil {
-		return err
-	}
-	if !slices.Equal(refs, after) {
-		return apperr.New(apperr.CodeInvalidArgument, "source changed during migration; pause team writes and retry", nil)
-	}
-	current, err := a.loadProject()
-	if err != nil {
-		return err
-	}
-	if current.Storage != s.cfg.Storage || current.ControlGenesis != next.ControlGenesis || current.WorkspaceID != next.WorkspaceID {
-		return apperr.New(apperr.CodeInvalidArgument, "workspace configuration changed during migration; retry", nil)
-	}
-	// Keep edits made to output names or environments while copying.
-	current.Storage = next.Storage
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("migrating storage: %w", err)
-	}
-	path, err := config.ProjectConfigPathFrom(a.RepositoryDir)
-	if err != nil {
-		return err
-	}
-	return config.SaveProjectTo(filepath.Dir(path), current)
+	return nil
 }
 
-// keysPayloadBytes reads the payload of a key bundle being migrated and checks
-// it is the one its signed head names.
-func keysPayloadBytes(ctx context.Context, s *session, ref migrationRef, head []byte) ([]byte, error) {
-	workspace, resource, err := wsp.KeysResource(head)
-	if err != nil {
-		return nil, wspError(err)
+// followStorage moves this device to the storage the Control head names, when
+// enbu.toml still names another: an admin migrated the workspace
+// (ChangeStorage). It first copies there whatever this device can verify and
+// the new storage lacks, such as a write that landed in the old storage after
+// the migration copied it, then saves the new URL to enbu.toml and opens the
+// workspace there. A device whose storage is fixed (a storage override, or a
+// store handed in) stays where it is.
+func (a *App) followStorage(ctx context.Context, s *session) (*session, error) {
+	to := s.head.Storage
+	if to == "" || to == s.cfg.Storage || a.StorageURL != "" || a.Storage != nil {
+		return s, nil
 	}
-	k, err := wsp.VerifyKeys(s.view, workspace, resource, ref.rev, head)
+	next := *s.cfg
+	next.Storage = to
+	moved, err := a.moveTo(ctx, s, &next)
+	s.Close()
 	if err != nil {
-		return nil, wspError(err)
+		return nil, err
 	}
-	p, err := wsp.ReadKeysPayload(ctx, s.store, k)
+	return a.openControlWith(ctx, moved)
+}
+
+func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig) (*config.ProjectConfig, error) {
+	target, err := a.workspaceStorage(ctx, next)
 	if err != nil {
-		return nil, wspError(err)
+		return nil, err
 	}
-	return wsp.EncodeKeysPayload(*p)
+	refs, err := collectRefs(ctx, s, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := copyRefs(ctx, s, target, refs, true); err != nil {
+		return nil, err
+	}
+	lock, err := a.lockProject(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = lock.Close() }()
+	current, err := a.loadProject()
+	if err != nil {
+		return nil, err
+	}
+	if current.WorkspaceID != next.WorkspaceID || current.ControlGenesis != next.ControlGenesis {
+		return nil, apperr.New(apperr.CodeConflict, "workspace configuration changed while following its storage; retry", nil)
+	}
+	if current.Storage == next.Storage {
+		return current, nil // another process here followed first
+	}
+	current.Storage = next.Storage
+	path, err := config.ProjectConfigPathFrom(a.RepositoryDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := config.SaveProjectTo(filepath.Dir(path), current); err != nil {
+		return nil, err
+	}
+	return current, nil
 }
