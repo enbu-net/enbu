@@ -219,6 +219,12 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 			// published stays and is merged by the next read.
 			s.Close()
 			if s, err = reopen(ctx); err != nil {
+				// The revision is stored under the Control it was written
+				// for, and readers merge it. A fork of the new Control,
+				// which only an admin joins, does not undo it.
+				if apperr.Is(err, apperr.CodeControlForked) && st != nil {
+					return published, nil
+				}
 				return nil, err
 			}
 			if attempt == attempts-1 {
