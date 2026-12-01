@@ -122,3 +122,43 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 		t.Fatal("after the reload bob still may write since the Control before his revocation")
 	}
 }
+
+// A viewer that accepted a head keeps it in the moment between the Control
+// that takes its author's right to write and the takeover of the head: a
+// reader that never wrote takes nothing over, so it has nothing to lose.
+func TestAViewerKeepsAnAcceptedHeadBeforeItsTakeover(t *testing.T) {
+	alice, bob, _ := restrictedDev(t)
+	carol := approved(t, alice)
+	bobID := mustMember(t, alice, bob).DeviceID
+	carolID := mustMember(t, alice, carol).DeviceID
+	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		t.Fatalf("carol reads %v, %v", got, err)
+	}
+	read := false
+	alice.Storage = storagetest.Wrap(alice.Storage, storagetest.Hooks{
+		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
+			if o.Kind == storage.KindState && !read {
+				read = true
+				if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+					t.Errorf("before the takeover carol reads %v, %v", got, err)
+				}
+			}
+			return next.Publish(ctx, o)
+		},
+	})
+	if err := alice.SetRole(bg, bobID, "editor", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	if !read {
+		t.Fatal("the revocation took nothing over")
+	}
+}

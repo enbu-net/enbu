@@ -395,8 +395,11 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 	}
 	if !allowed {
 		// An environment a device may not read does not exist to it.
-		hidden := !s.reads(actor, env) && out.Code == string(apperr.CodeEnvironmentMissing)
-		if hidden || s.reads(actor, env) && denied(out.Code) || out.Code == "crash" {
+		// A reader that may not write is refused or, by its name, not
+		// found.
+		hidden := out.Code == string(apperr.CodeEnvironmentMissing)
+		refused := s.reads(actor, env) && out.Code == string(apperr.CodeAccessDenied)
+		if hidden || refused || out.Code == "crash" {
 			return merged([]protocolState{s})
 		}
 		return nil
