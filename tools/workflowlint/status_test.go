@@ -71,7 +71,7 @@ func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
 			t.Parallel()
 
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-c", script)
-			cmd.Env = append(os.Environ(), "PLAN_RESULT="+tc.plan, "SHOULD_RUN="+tc.selected, "RESULT="+tc.result)
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=", "PLAN_RESULT="+tc.plan, "SHOULD_RUN="+tc.selected, "RESULT="+tc.result)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.ok {
 				t.Fatalf("actual status script: %v, output %s", err, out)
@@ -109,7 +109,7 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 			t.Parallel()
 
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-o", "pipefail", "-c", script)
-			cmd.Env = append(os.Environ(), `RESULTS={"changes":{"result":"`+tc.changes+`"},"passed":{"result":"success"},"other":{"result":"`+tc.other+`"}}`)
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=", `RESULTS={"changes":{"result":"`+tc.changes+`"},"passed":{"result":"success"},"other":{"result":"`+tc.other+`"}}`)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.ok {
 				t.Fatalf("actual status script: %v, output %s", err, out)
