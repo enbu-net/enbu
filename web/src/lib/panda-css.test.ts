@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 import config from "../../panda.config";
 
+import { isRecord } from "./guards";
+
 type TokenTree = { value?: unknown; [key: string]: unknown };
 
 // Every leaf token of a semantic token group, by its dotted name.
@@ -47,7 +49,12 @@ describe("theme tokens", () => {
 
     expect(tokens.length).toBeGreaterThan(0);
     for (const [name, value] of tokens) {
-      expect(value, name).toEqual({ _light: expect.any(String), _dark: expect.any(String) });
+      const parts = isRecord(value) ? value : {};
+      expect(Object.keys(parts).sort(), name).toEqual(["_dark", "_light"]);
+      expect(
+        Object.values(parts).every((part) => typeof part === "string"),
+        name,
+      ).toBe(true);
     }
   });
 

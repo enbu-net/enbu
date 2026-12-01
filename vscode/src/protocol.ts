@@ -4,6 +4,8 @@ import type {
   WebviewMessage,
 } from "../../web/src/lib/webview-protocol";
 
+import { isRecord } from "../../web/src/lib/guards";
+
 // The messages are defined once, beside the webview side in web/src/lib.
 export type { AppErrorPayload, HostMessage, WebviewMessage };
 
@@ -15,15 +17,16 @@ export function parseWebviewMessage(
   data: unknown,
   methods: ReadonlySet<string>,
 ): WebviewMessage | undefined {
-  if (!data || typeof data !== "object") return undefined;
-  const message = data as Record<string, unknown>;
+  if (!isRecord(data)) return undefined;
+  const message = data;
   switch (message.type) {
     case "call": {
       const { id, method, params } = message;
       if (typeof id !== "number" || !Number.isSafeInteger(id)) return undefined;
       if (typeof method !== "string" || !methods.has(method)) return undefined;
       if (!Array.isArray(params)) return undefined;
-      return { type: "call", id, method, params: params as unknown[] };
+      const args: unknown[] = params;
+      return { type: "call", id, method, params: args };
     }
     case "openExternal": {
       const { url } = message;

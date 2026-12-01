@@ -1,6 +1,5 @@
 // The preview backend: accounts, repositories, the device and the app.
 import type {
-  UpdateMethod,
   UpdateStatus,
   AuthStatus,
   IdentityDiagnosis,
@@ -10,7 +9,7 @@ import type {
   PublicInfo,
   RepoInfo,
 } from "./types";
-import { noRepo } from "./types";
+import { noRepo, UpdateMethod } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
 import { previewUsername, mockRepoHistory, mockSignInAccount, mock } from "./mock-state";
@@ -149,7 +148,7 @@ export const accountMethods = {
   },
   // The preview is not a release; it has nothing to update.
   async CheckForUpdate(): Promise<UpdateStatus> {
-    return { method: "development" as UpdateMethod, current: "", available: false };
+    return { method: UpdateMethod.MethodDevelopment, current: "", available: false };
   },
   async InstallUpdate(): Promise<UpdateStatus> {
     throw createAppError("invalid_argument");

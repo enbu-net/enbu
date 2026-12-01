@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
+import { isRecord } from "../../lib/guards";
 import { defaultSettings, getSettings, loadSettings } from "../../lib/settings";
 import { localStorageKey } from "../../paraglide/runtime";
 import {
@@ -102,7 +103,8 @@ describe("SettingsPage", () => {
     await renderPage();
     await act(async () => queryButton("Open as JSON")?.click());
     const area = container.querySelector<HTMLTextAreaElement>("textarea");
-    expect(JSON.parse(area?.value ?? "").clipboardClearSeconds).toBe(30);
+    const shown: unknown = JSON.parse(area?.value ?? "");
+    expect(isRecord(shown) && shown.clipboardClearSeconds).toBe(30);
 
     typeJson('{ "theme": "dark", "clipboardClearSeconds": 0 }');
     await act(async () => queryButton("Open as form")?.click());

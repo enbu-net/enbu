@@ -33,7 +33,7 @@ export function RepositoryContextMenu({
     if (!menu) return;
     const state = { shown: true };
     const onToggle = (event: Event) => {
-      if ((event as ToggleEvent).newState !== "closed") return;
+      if (!("newState" in event) || event.newState !== "closed") return;
       state.shown = false;
       if (menu.contains(document.activeElement) || document.activeElement === document.body) {
         returnFocusRef?.current?.focus();
@@ -41,7 +41,7 @@ export function RepositoryContextMenu({
       handleDismiss();
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (!menu.contains(event.target as Node)) menu.hidePopover();
+      if (!(event.target instanceof Node) || !menu.contains(event.target)) menu.hidePopover();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;

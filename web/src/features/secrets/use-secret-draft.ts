@@ -13,7 +13,7 @@ export function useSecretDraft(saved: string) {
         type: "edit",
         shown: event.target.value,
         caret: event.target.selectionStart,
-        inputType: (event.nativeEvent as InputEvent).inputType,
+        inputType: event.nativeEvent instanceof InputEvent ? event.nativeEvent.inputType : "",
       }),
     /** Starts the undo history at the current draft, when the field changes kind. */
     restartHistory: () => dispatch({ type: "restartHistory" }),

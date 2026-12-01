@@ -23,6 +23,7 @@ const loadPlugins = async () => {
 };
 
 // Vite 0.2.9's recursive PluginOption type exceeds TypeScript's comparison depth.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same function, typed shallower
 const lazyPluginFactory = loadPlugins as unknown as Parameters<typeof lazyPlugins>[0];
 
 // The VS Code extension loads the UI from its own files through webview URIs,
@@ -120,7 +121,6 @@ export default defineConfig(({ mode }) => ({
       "import/no-self-import": "error",
       "react/only-export-components": "off",
       "typescript/no-floating-promises": "error",
-      "typescript/no-unsafe-assignment": "warn",
       "vite-plus/prefer-vite-plus-imports": "error",
       // Code that runs strings or HTML.
       "no-eval": "error",
@@ -128,7 +128,15 @@ export default defineConfig(({ mode }) => ({
       "no-script-url": "error",
       "typescript/no-implied-eval": "error",
       "react/no-danger": "error",
+      // No any, written or inferred: values from outside are checked into types.
       "typescript/no-explicit-any": "error",
+      "typescript/no-unsafe-argument": "error",
+      "typescript/no-unsafe-assignment": "error",
+      "typescript/no-unsafe-call": "error",
+      "typescript/no-unsafe-function-type": "error",
+      "typescript/no-unsafe-member-access": "error",
+      "typescript/no-unsafe-return": "error",
+      "typescript/no-unsafe-type-assertion": "error",
       // Logs go through console.warn and console.error only.
       "no-console": ["error", { allow: ["warn", "error"] }],
       // UI text comes from web/messages through m.<key>(); only names and
@@ -230,17 +238,23 @@ export default defineConfig(({ mode }) => ({
         },
       },
       {
-        files: ["**/*.test.ts", "**/*.test.tsx"],
+        files: ["**/*.test.ts", "**/*.test.tsx", "src/test/**"],
         rules: {
-          "typescript/no-unsafe-assignment": "off",
+          // Fixtures stand in for partial objects.
+          "typescript/no-unsafe-type-assertion": "off",
           // expect(vi.mocked(backend).method) reads a mock, never calls it unbound.
           "typescript/unbound-method": "off",
         },
       },
       {
+        // Command-line scripts are untyped JavaScript.
         files: ["scripts/**/*.mjs"],
         rules: {
+          "typescript/no-unsafe-argument": "off",
           "typescript/no-unsafe-assignment": "off",
+          "typescript/no-unsafe-call": "off",
+          "typescript/no-unsafe-member-access": "off",
+          "typescript/no-unsafe-return": "off",
           // Command-line scripts report on stdout.
           "no-console": "off",
         },

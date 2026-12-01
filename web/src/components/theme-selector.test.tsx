@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { localStorageKey } from "../paraglide/runtime";
 import { getSettings } from "../lib/settings";
+import { storedSettings } from "../test/settings";
 import { setThemePreference } from "../lib/theme";
 import { ThemeSelector } from "./theme-selector";
 
@@ -52,7 +53,7 @@ describe("ThemeSelector", () => {
 
     expect(select?.value).toBe("dark");
     expect(getSettings().theme).toBe("dark");
-    expect(JSON.parse(localStorage.getItem("enbu-settings") ?? "{}").theme).toBe("dark");
+    expect(storedSettings().theme).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 });

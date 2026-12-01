@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { VsCodeBridge, type HostMessage, type WebviewMessage } from "./vscode";
+import { parseHostMessage, VsCodeBridge, type HostMessage, type WebviewMessage } from "./vscode";
 
 /** A bridge whose extension host is the test: it sees what the webview posts and answers. */
 function setup() {
@@ -64,5 +64,29 @@ describe("VsCodeBridge", () => {
     const { bridge, posted } = setup();
     bridge.openExternal("https://github.com/enbu-net/enbu");
     expect(posted).toEqual([{ type: "openExternal", url: "https://github.com/enbu-net/enbu" }]);
+  });
+});
+
+describe("parseHostMessage", () => {
+  it("keeps well-formed messages and drops the rest", () => {
+    expect(parseHostMessage({ type: "result", id: 1, result: 2 })).toEqual({
+      type: "result",
+      id: 1,
+      result: 2,
+    });
+    expect(parseHostMessage({ type: "event", name: "n", data: 1 })).toEqual({
+      type: "event",
+      name: "n",
+      data: 1,
+    });
+    expect(parseHostMessage({ type: "error", id: 1, error: { code: "conflict" } })).toMatchObject({
+      type: "error",
+      error: { code: "conflict" },
+    });
+    expect(parseHostMessage({ type: "error", id: 1, error: "boom" })).toBeUndefined();
+    expect(parseHostMessage({ type: "result", id: "1" })).toBeUndefined();
+    expect(parseHostMessage({ type: "event", name: 1 })).toBeUndefined();
+    expect(parseHostMessage({ type: "other", id: 1 })).toBeUndefined();
+    expect(parseHostMessage(null)).toBeUndefined();
   });
 });

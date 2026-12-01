@@ -23,21 +23,35 @@ export default defineConfig({
     plugins: ["typescript", "oxc"],
     rules: {
       "typescript/no-floating-promises": "error",
-      "typescript/no-unsafe-assignment": "warn",
+      // No any, written or inferred: values from enbu and the webview are checked into types.
+      "typescript/no-explicit-any": "error",
+      "typescript/no-unsafe-argument": "error",
+      "typescript/no-unsafe-assignment": "error",
+      "typescript/no-unsafe-call": "error",
+      "typescript/no-unsafe-function-type": "error",
+      "typescript/no-unsafe-member-access": "error",
+      "typescript/no-unsafe-return": "error",
+      "typescript/no-unsafe-type-assertion": "error",
       "vite-plus/prefer-vite-plus-imports": "error",
     },
     overrides: [
       {
         files: ["**/*.test.ts"],
         rules: {
-          "typescript/no-unsafe-assignment": "off",
+          // Fixtures stand in for partial objects.
+          "typescript/no-unsafe-type-assertion": "off",
           "typescript/unbound-method": "off",
         },
       },
       {
+        // Command-line scripts are untyped JavaScript.
         files: ["scripts/**/*.mjs"],
         rules: {
+          "typescript/no-unsafe-argument": "off",
           "typescript/no-unsafe-assignment": "off",
+          "typescript/no-unsafe-call": "off",
+          "typescript/no-unsafe-member-access": "off",
+          "typescript/no-unsafe-return": "off",
         },
       },
     ],

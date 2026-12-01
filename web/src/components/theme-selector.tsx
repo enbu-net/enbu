@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { Flex, styled } from "styled-system/jsx";
 import { NativeSelect } from "./ui/native-select";
+import { isOneOf } from "../lib/guards";
 import { host } from "../lib/host";
 import { themePreferences, useThemePreference, type ThemePreference } from "../lib/theme";
 import { m } from "../paraglide/messages";
@@ -34,7 +35,10 @@ export function ThemeSelector({ label = true, ...props }: ThemeSelectorProps) {
       <NativeSelect
         id="theme-select"
         value={preference}
-        onChange={(event) => setPreference(event.target.value as ThemePreference)}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (isOneOf(themePreferences, next)) setPreference(next);
+        }}
         style={{ width: "148px" }}
       >
         {themePreferences.map((option) => (

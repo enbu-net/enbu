@@ -252,10 +252,7 @@ const secretRoundTrip = registerCustomAction(
 
     await observe(document, secretOutcome, async () => {
       // Type into the add form as a person does, and submit it.
-      const valueProperty = Object.getOwnPropertyDescriptor(
-        Object.getPrototypeOf(keyInput) as object,
-        "value",
-      );
+      const valueProperty = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
       for (const [input, text] of [
         [keyInput, key],
         [valueInput, value],

@@ -1,3 +1,5 @@
+import { asPayload } from "./app-error";
+import { isRecord } from "./guards";
 import type { HostMessage, WebviewMessage } from "./webview-protocol";
 
 export type { HostMessage, WebviewMessage } from "./webview-protocol";
@@ -8,6 +10,20 @@ export type { HostMessage, WebviewMessage } from "./webview-protocol";
  * events back. The webview never talks to enbu itself. The messages are in
  * webview-protocol.ts.
  */
+/** Reads a message from the extension host; anything else is ignored. */
+export function parseHostMessage(data: unknown): HostMessage | undefined {
+  if (!isRecord(data)) return undefined;
+  if (data.type === "event") {
+    return typeof data.name === "string"
+      ? { type: "event", name: data.name, data: data.data }
+      : undefined;
+  }
+  if (typeof data.id !== "number") return undefined;
+  if (data.type === "result") return { type: "result", id: data.id, result: data.result };
+  const error = data.type === "error" ? asPayload(data.error) : undefined;
+  return error ? { type: "error", id: data.id, error } : undefined;
+}
+
 export interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
 }
@@ -55,8 +71,8 @@ export class VsCodeBridge {
   }
 
   #receive(data: unknown): void {
-    if (!data || typeof data !== "object") return;
-    const message = data as HostMessage;
+    const message = parseHostMessage(data);
+    if (!message) return;
     switch (message.type) {
       case "result":
       case "error": {

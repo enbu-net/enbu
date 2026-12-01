@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { OAuthStart } from "../../lib/types";
-import type { LoginStatus } from "./oauth-login-panel";
+import { isOneOf } from "../../lib/guards";
+import { loginStates, type LoginStatus } from "./oauth-login-panel";
 
 /** Whole seconds from now (milliseconds) until expiresAt, never below 0. */
 export function secondsLeft(expiresAt: string, now: number): number {
@@ -40,7 +41,7 @@ export function useGitHubLogin(onSuccess: () => Promise<unknown>) {
         if (!mounted.current || active.current?.session_id !== start.session_id) return;
         if (next.state !== "success") {
           setStatus({
-            state: next.state as LoginStatus["state"],
+            state: isOneOf(loginStates, next.state) ? next.state : "error",
             error: next.error ? toDisplayError(next.error) : undefined,
           });
           return;

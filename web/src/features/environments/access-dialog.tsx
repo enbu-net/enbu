@@ -4,7 +4,8 @@ import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
 import type { EnvInfo } from "../../lib/types";
-import { levelOf, type Level } from "./access-level";
+import { isOneOf } from "../../lib/guards";
+import { levelOf, levels } from "./access-level";
 import { useEnvironmentAccess } from "./use-environments";
 import { m } from "../../paraglide/messages";
 
@@ -89,7 +90,10 @@ export function AccessDialog({
                   id={selectId}
                   value={levelOf(member, resource)}
                   disabled={busy}
-                  onChange={(event) => void setLevel(member, event.target.value as Level)}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    if (isOneOf(levels, next)) void setLevel(member, next);
+                  }}
                   h="32px"
                   px="2"
                   color="fg.default"

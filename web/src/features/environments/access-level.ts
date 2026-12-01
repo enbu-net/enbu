@@ -1,7 +1,8 @@
 import type { EnvInfo, MemberInfo } from "../../lib/types";
 
 /** What a member may do with one environment, as the default policy's roles give it. */
-export type Level = "none" | "viewer" | "editor";
+export const levels = ["none", "viewer", "editor"] as const;
+export type Level = (typeof levels)[number];
 
 const resourcePrefix = "secrets/";
 

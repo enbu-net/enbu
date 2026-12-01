@@ -8,8 +8,9 @@ import { openURL } from "../../lib/platform";
 import { m } from "../../paraglide/messages";
 
 /** Where a sign-in stands, as the panel shows it. */
+export const loginStates = ["pending", "success", "expired", "denied", "error"] as const;
 export type LoginStatus = {
-  state: "pending" | "success" | "expired" | "denied" | "error";
+  state: (typeof loginStates)[number];
   error?: DisplayError;
 };
 
