@@ -116,13 +116,17 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"fail-committed-write", "app/write.go", "if publishedInRead(cur, published) {\n\t\t\t\t\tif _, err := s.ensureKeys(ctx, resource)", "if false && publishedInRead(cur, published) {\n\t\t\t\t\tif _, err := s.ensureKeys(ctx, resource)", "TestLinearizableManyDevices"},
 	{"unmerged-criss-cross-bases", "app/resource.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
 	{"missed-conflict", "app/conflicts.go", "func conflictError(cs []merge.Conflict) error {", "func conflictError(cs []merge.Conflict) error { return nil;", "TestScenarios/conflicting-edits"},
-	{"privilege-escalation", "app/members.go", "if !s.allows(action, target) {", "if !s.allows(action, target) && false {", "TestScenarios/membership"},
+	{"privilege-escalation", "app/members.go", "if !kept && !s.allows(action, target) {", "if !kept && !s.allows(action, target) && false {", "TestScenarios/membership"},
 	{"missed-rollback", "app/resource.go", "return nil, wspError(fmt.Errorf(\"%w: all previously accepted revisions are missing\", wsp.ErrRollback))", "return nil,storageError(storage.ErrNotFound)", "TestScenarios/adversarial-storage"},
 	{"restored-store-misses-witness", "pkg/wsp/checkpoint.go", "return f, nil", "return checkpointFile{Version: checkpointVersion}, nil", "TestDisasterRecoverySmoke/witness"},
 	{"delete-late-valid-state", "app/compact.go", "return st, errors.Is(err, wsp.ErrInvalid), nil", "return st, true, nil", "TestCompactionLatePublicationAndCrashRecovery"},
 	{"delete-state-with-unknown-control", "app/compact.go", "st, err = wsp.VerifyRevision(view, s.workspace, resource, rev, head)", "return nil, view != nil, nil", "TestCompactionKeepsStateUnderNewControl"},
 	{"delete-temporarily-unreachable-state", "app/compact.go", "case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):\n\t\treturn nil, false, nil", "case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):\n\t\treturn nil, true, nil", "TestCompactionLatePublicationAndCrashRecovery"},
-	{"revive-revoked-author", "pkg/wsp/state.go", "if !view.MembershipUnbroken(head.Digest, st.Control, st.Author) {", "if false && !view.MembershipUnbroken(head.Digest, st.Control, st.Author) {", "TestAcceptanceEpochSmoke"},
+	// No mutant drops MembershipUnbroken from wsp.AuthorIsCurrent: app's
+	// authorMayWrite also requires the author to have written under every
+	// Control since, which a removal breaks, so the two guard readmission
+	// alike and dropping either alone is equivalent. pkg/wsp's
+	// TestReadmittedMemberCannotReviveOldState covers AuthorIsCurrent itself.
 	{"skip-state-signature-verification", "pkg/wsp/state.go", "if err := signing.Verify(author.Signing, signing.DomainState, signed.Body, signed.Signature); err != nil {", "if err := signing.Verify(author.Signing, signing.DomainState, signed.Body, signed.Signature); err != nil && false {", "TestScenarios/forged-state-signature"},
 	{"merge-takes-a-disputed-policy", "pkg/wsp/control_merge.go", "if len(changed) == 1 {\n\t\tout.Policy = changed[0]", "if len(changed) >= 1 {\n\t\tout.Policy = changed[0]", "TestAccessRaceSmoke/policy-two-different"},
 	{"control-parent-admin-check", "pkg/wsp/control.go", "if err := authorizeChild(parents[0].Control, c); err != nil {", "if err := authorizeChild(parents[0].Control, c); err != nil && false {", "TestAuthorityAttackSmoke/member-promotes-self"},
