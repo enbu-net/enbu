@@ -182,6 +182,15 @@ func (s *session) environmentResources(ctx context.Context) (out []environmentRe
 			known[storage.StateScope(s.workspace, r)] = true
 		}
 	}
+	// The environments the Control registers (a restricted one among them,
+	// which this device may not read and so finds under no name) are
+	// examined whatever storage lists besides.
+	for _, e := range s.head.Envs {
+		if scope := storage.StateScope(s.workspace, e.Resource); !known[scope] {
+			out = append(out, environmentResource{name: e.Resource, resource: e.Resource})
+			known[scope] = true
+		}
+	}
 	scopes, err := s.store.Scopes(ctx)
 	if err != nil {
 		return nil, 0, storageError(err)

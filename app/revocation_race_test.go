@@ -228,8 +228,12 @@ func TestACompactionFloorOutlivesItsAuthorsRight(t *testing.T) {
 // reported as it ends for every reader: saved when the change vouched for it,
 // refused when the change set it aside.
 func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
-	for _, vouched := range []bool{false, true} {
-		t.Run(map[bool]string{false: "set-aside", true: "vouched"}[vouched], func(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		vouched, builtOn bool
+	}{{"set-aside", false, false}, {"vouched", true, false}, {"built-on", true, true}} {
+		vouched := c.vouched
+		t.Run(c.name, func(t *testing.T) {
 			alice, bob := sharedWorkspace(t)
 			if err := alice.EditSecret(bg, "default", "KEY", "before"); err != nil {
 				t.Fatal(err)
@@ -252,6 +256,13 @@ func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
 						return next.Publish(ctx, o)
 					}
 					err := next.Publish(ctx, o)
+					if c.builtOn {
+						// Alice writes on top of bob's revision, so it is no
+						// head when she revokes bob: her head keeps it.
+						if err := alice.AddSecret(bg, "default", "OTHER", "alice"); err != nil {
+							t.Error(err)
+						}
+					}
 					revoke()
 					return err
 				},

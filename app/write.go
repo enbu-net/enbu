@@ -225,9 +225,14 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 			}
 			if st != nil && !s.headCurrent(st) {
 				// The change took this device's right to write away. The
-				// revision stays only if the change vouched for it; then it
-				// took effect, and otherwise every reader sets it aside.
-				if s.vouched(st) {
+				// revision took effect if readers keep it: the change
+				// vouched for it, or a writer built on it in time.
+				// Otherwise every reader sets it aside.
+				kept, err := s.revisionKept(ctx, resource, st.Digest)
+				if err != nil {
+					return nil, err
+				}
+				if kept {
 					return published, nil
 				}
 				return nil, apperr.New(apperr.CodeAccessDenied, "you may no longer change this environment; the change was set aside", nil)
@@ -315,4 +320,19 @@ func (s *session) withdrawStranded(ctx context.Context, resource string, strande
 	if st, err := s.writeState(ctx, resource, cur.secrets, parents); err == nil {
 		_ = s.acceptPublished(ctx, resource, st)
 	}
+}
+
+// revisionKept reports whether a head readers trust in resource is rev or
+// descends from it.
+func (s *session) revisionKept(ctx context.Context, resource string, rev digest.Digest) (bool, error) {
+	sv, err := s.loadResource(ctx, resource)
+	if err != nil {
+		return false, err
+	}
+	for _, h := range s.trustedHeads(sv) {
+		if h.Digest == rev || sv.Graph.Ancestors(h.Digest)[rev] {
+			return true, nil
+		}
+	}
+	return false, nil
 }

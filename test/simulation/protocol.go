@@ -425,9 +425,11 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		return nil
 	}
 	if in.Revoked && write && out.Code == string(apperr.CodeAccessDenied) {
-		// The write landed beside the change that took its right away, and
-		// the change did not vouch for it: every reader sets it aside.
-		return merged([]protocolState{s})
+		// The write may have landed beside the change that took its right
+		// away, which did not vouch for it: readers may see it until the
+		// change, which then sets it aside. Model it as a revoked write
+		// that may not have taken effect.
+		out = linearOutput{}
 	}
 	if denied(out.Code) {
 		return nil
