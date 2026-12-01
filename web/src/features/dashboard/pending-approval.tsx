@@ -28,12 +28,10 @@ export function PendingApproval({
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
-      timer = setTimeout(async () => {
-        try {
-          await onCheck();
-        } finally {
+      timer = setTimeout(() => {
+        void Promise.resolve(onCheck()).finally(() => {
           if (!stopped) schedule();
-        }
+        });
       }, approvalPollInterval);
     };
     schedule();

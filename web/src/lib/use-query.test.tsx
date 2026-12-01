@@ -1,7 +1,8 @@
+import { act } from "react";
 import fc from "fast-check";
-import { act } from "react-dom/test-utils";
 import { describe, expect, it } from "vite-plus/test";
 import { createAppError, toDisplayError } from "./app-error";
+import { nth } from "../test/must";
 import { renderHook, settle, setupDom, unmount } from "../test/dom";
 import { initialQuery, queryLoading, queryReducer, useQuery, type QueryEvent } from "./use-query";
 
@@ -90,8 +91,8 @@ describe("useQuery", () => {
           const open = pending.map((read, index) => ({ read, index }));
           const picks = order[Symbol.iterator]();
           while (open.length > 0) {
-            const at = picks.next().value ? 0 : open.length - 1;
-            const [{ read, index }] = open.splice(at, 1);
+            const at = picks.next().value === true ? 0 : open.length - 1;
+            const { read, index } = nth(open.splice(at, 1), 0);
             await act(async () => read.resolve(index));
           }
           await act(async () => {

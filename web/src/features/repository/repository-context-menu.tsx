@@ -96,7 +96,7 @@ export function RepositoryContextMenu({
 }
 
 /** A menu that sits at the pointer closes when the page under it moves. */
-export function useDismissOnMove(open: unknown, setOpen: (value: null) => void) {
+export function useDismissOnMove(open: boolean, setOpen: (value: null) => void) {
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(null);

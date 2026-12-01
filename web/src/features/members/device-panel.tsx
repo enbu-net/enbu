@@ -27,7 +27,7 @@ export function DevicePanel({ repoPath }: { repoPath: string }) {
       {info && (
         <List>
           <Field label={m.device_fingerprint()} mono>
-            {info.fingerprint ?? ""}
+            {info.fingerprint}
           </Field>
           <Field label={m.device_algorithm()}>{info.algorithm}</Field>
           <Field label={m.device_backend()}>{info.backend}</Field>

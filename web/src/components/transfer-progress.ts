@@ -26,7 +26,7 @@ export type TransferProgressEvent =
   | { type: "tick" };
 
 function fallbackStep(operation: TransferOperation, index: number): ProgressStep {
-  return { op: operation, step: fallbackSteps[operation][index], status: "start" };
+  return { op: operation, step: fallbackSteps[operation][index] ?? "", status: "start" };
 }
 
 /** The progress of an operation that just started: its first fallback step. */

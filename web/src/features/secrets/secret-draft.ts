@@ -68,8 +68,9 @@ function undoStep(inputType: string): number {
 function restore(draft: Draft, shown: string, step: number): Draft | null {
   const { values, index } = draft.history;
   for (let i = index + step; i >= 0 && i < values.length; i += step) {
-    if (textareaValue(values[i]) === shown) {
-      return { ...draft, value: values[i], history: { values, index: i } };
+    const value = values[i];
+    if (value !== undefined && textareaValue(value) === shown) {
+      return { ...draft, value, history: { values, index: i } };
     }
   }
   if (textareaValue(draft.saved) === shown) return startDraft(draft.saved);

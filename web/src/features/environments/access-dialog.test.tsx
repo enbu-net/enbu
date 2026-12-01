@@ -1,7 +1,8 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import { container, queryButton, renderAndSettle, settle, setupDom } from "../../test/dom";
+import { defined, nth } from "../../test/must";
 import { AccessDialog } from "./access-dialog";
 import { environmentResource } from "./access-level";
 
@@ -27,7 +28,7 @@ function member(device_id: string, roles: { role: string; env?: string }[], self
 }
 
 function select(id: string): HTMLSelectElement {
-  return container.querySelector<HTMLSelectElement>(`#access-${id}`)!;
+  return defined(container.querySelector<HTMLSelectElement>(`#access-${id}`));
 }
 
 async function choose(element: HTMLSelectElement, value: string) {
@@ -57,7 +58,10 @@ describe("AccessDialog", () => {
     );
     expect(container.querySelector('[data-testid="access-members"]')).toBeNull();
 
-    const chosen = container.querySelectorAll<HTMLInputElement>('input[name="access-scope"]')[1];
+    const chosen = nth(
+      container.querySelectorAll<HTMLInputElement>('input[name="access-scope"]'),
+      1,
+    );
     await act(async () => chosen.click());
     await settle();
 

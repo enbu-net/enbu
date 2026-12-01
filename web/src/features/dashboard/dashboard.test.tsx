@@ -1,10 +1,11 @@
+import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { createAppError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { openURL } from "../../lib/platform";
 import { container, openDialog, queryButton, settle, setupDom } from "../../test/dom";
 import { renderDashboard, repo, snapshot } from "../../test/dashboard";
+import { defined } from "../../test/must";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
@@ -262,8 +263,8 @@ describe("Dashboard", () => {
     expect(history?.textContent).toContain("Change history");
     expect(mocked.ListHistory).not.toHaveBeenCalled();
     await act(async () => {
-      history!.open = true;
-      history!.dispatchEvent(new Event("toggle"));
+      defined(history).open = true;
+      defined(history).dispatchEvent(new Event("toggle"));
     });
     await settle();
     expect(mocked.ListHistory).toHaveBeenCalled();

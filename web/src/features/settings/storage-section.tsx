@@ -20,7 +20,7 @@ function WorkspaceStorage({ current }: { current: string }) {
   const [paused, setPaused] = useState(false);
   const [done, setDone] = useState(false);
   const { busy: saving, error, setError, migrate: move } = useStorageMigration();
-  async function migrate(event: React.FormEvent<HTMLFormElement>) {
+  async function migrate(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!paused) return;
     setDone(false);

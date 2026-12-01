@@ -11,7 +11,7 @@ import { m } from "../../paraglide/messages";
 export const loginStates = ["pending", "success", "expired", "denied", "error"] as const;
 export type LoginStatus = {
   state: (typeof loginStates)[number];
-  error?: DisplayError;
+  error?: DisplayError | undefined;
 };
 
 export function OAuthLoginPanel({

@@ -15,7 +15,7 @@ export function RemovalRecovery({
     .split("\n")
     .filter(Boolean)
     .map((target) => {
-      const [resource, revision] = target.split(" ");
+      const [resource = "", revision = ""] = target.split(" ");
       return (
         <RecoveryRevision
           key={target}
@@ -54,19 +54,19 @@ function RecoveryRevision({
           <>
             <Text>{m.members_recoveryChanges()}</Text>
             <styled.ul>
-              {(diff.added ?? []).map((key) => (
+              {diff.added.map((key) => (
                 <li key={key}>+ {key}</li>
               ))}
-              {(diff.removed ?? []).map((key) => (
+              {diff.removed.map((key) => (
                 <li key={key}>- {key}</li>
               ))}
-              {(diff.modified ?? []).map((key) => (
+              {diff.modified.map((key) => (
                 <li key={key}>~ {key}</li>
               ))}
             </styled.ul>
           </>
         )}
-        {Boolean(preview?.kept?.length) && (
+        {Boolean(preview?.kept.length) && (
           <>
             <Text>{m.members_recoveryKept()}</Text>
             <styled.ul>

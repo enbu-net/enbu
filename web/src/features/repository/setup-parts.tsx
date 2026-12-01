@@ -94,7 +94,7 @@ export function InitDone({
       )}
       {result.founded && (
         <Text>
-          {ghcr && ghcr.length >= 2
+          {ghcr?.[0] !== undefined && ghcr.length >= 2
             ? m.init_ghcrHint({ owner: ghcr[0], pkg: ghcr.slice(1).join("/") })
             : m.init_inviteNext()}
         </Text>

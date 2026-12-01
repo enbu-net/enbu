@@ -37,7 +37,7 @@ describe("workspaceFromSnapshot", () => {
       hidden_environments: 1,
       secrets: { environment: "dev", secrets: [] },
       conflicts: null,
-    } as unknown as Parameters<typeof workspaceFromSnapshot>[0]);
+    });
     expect(data.environments.map((env) => env.name)).toEqual(["dev", "prod"]);
     expect(data).toMatchObject({
       workspaceID: "w",

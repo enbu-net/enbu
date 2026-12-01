@@ -35,7 +35,7 @@ const bases: Record<string, string> = {
 const outDirs: Record<string, string> = { preview: "dist-preview", vscode: "dist-vscode" };
 
 export default defineConfig(({ mode }) => ({
-  base: bases[mode],
+  base: bases[mode] ?? "/",
   build: {
     outDir: outDirs[mode] ?? "dist",
   },
@@ -71,6 +71,56 @@ export default defineConfig(({ mode }) => ({
     },
     plugins: ["react", "typescript", "oxc", "jsx-a11y", "import"],
     rules: {
+      // An async event handler is fine; React ignores what it returns.
+      "typescript/no-misused-promises": ["error", { checksVoidReturn: { attributes: false } }],
+      "typescript/await-thenable": "error",
+      "typescript/switch-exhaustiveness-check": "error",
+      "typescript/no-non-null-assertion": "error",
+      "typescript/restrict-template-expressions": "error",
+      "typescript/no-base-to-string": "error",
+      "typescript/only-throw-error": "error",
+      "typescript/prefer-promise-reject-errors": "error",
+      "typescript/no-unnecessary-type-assertion": "error",
+      "typescript/no-unnecessary-condition": "error",
+      // || stays for strings and booleans, where an empty value falls back on purpose.
+      "typescript/prefer-nullish-coalescing": [
+        "error",
+        { ignorePrimitives: { string: true, boolean: true } },
+      ],
+      "typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
+      // An empty string and a missing value read alike as "nothing"; other values say so explicitly.
+      "typescript/strict-boolean-expressions": [
+        "error",
+        { allowNullableString: true, allowNullableBoolean: true },
+      ],
+      "typescript/prefer-readonly": "error",
+      "typescript/no-unnecessary-boolean-literal-compare": "error",
+      "typescript/no-unnecessary-template-expression": "error",
+      "typescript/prefer-optional-chain": "error",
+      "typescript/return-await": "error",
+      "typescript/no-deprecated": "error",
+      eqeqeq: "error",
+      "no-param-reassign": "error",
+      "prefer-const": "error",
+      "no-var": "error",
+      "typescript/no-unnecessary-type-arguments": "error",
+      "typescript/no-redundant-type-constituents": "error",
+      "typescript/no-duplicate-type-constituents": "error",
+      "typescript/no-meaningless-void-operator": "error",
+      "typescript/no-mixed-enums": "error",
+      "typescript/unbound-method": "error",
+      "typescript/no-array-delete": "error",
+      "typescript/no-for-in-array": "error",
+      "typescript/prefer-reduce-type-parameter": "error",
+      "typescript/prefer-return-this-type": "error",
+      "typescript/related-getter-setter-pairs": "error",
+      "typescript/use-unknown-in-catch-callback-variable": "error",
+      "typescript/no-useless-default-assignment": "error",
+      "react/no-unstable-nested-components": "error",
+      "react/jsx-no-useless-fragment": ["error", { allowExpressions: true }],
+      "react/no-children-prop": "error",
+      "react/self-closing-comp": "error",
+      "react/jsx-no-constructed-context-values": "error",
       "enbu/no-direct-wails-binding": "error",
       "enbu/no-error-alert-message": "error",
       "enbu/no-raw-error-display": "error",
@@ -235,6 +285,7 @@ export default defineConfig(({ mode }) => ({
           "max-lines-per-function": "off",
           complexity: "off",
           "react/jsx-no-literals": "off",
+          "react/jsx-no-constructed-context-values": "off",
         },
       },
       {
@@ -247,6 +298,11 @@ export default defineConfig(({ mode }) => ({
         },
       },
       {
+        // Park UI's generated components keep their upstream code.
+        files: ["src/components/ui/**"],
+        rules: { "typescript/strict-boolean-expressions": "off" },
+      },
+      {
         // Command-line scripts are untyped JavaScript.
         files: ["scripts/**/*.mjs"],
         rules: {
@@ -255,6 +311,7 @@ export default defineConfig(({ mode }) => ({
           "typescript/no-unsafe-call": "off",
           "typescript/no-unsafe-member-access": "off",
           "typescript/no-unsafe-return": "off",
+          "typescript/strict-boolean-expressions": "off",
           // Command-line scripts report on stdout.
           "no-console": "off",
         },

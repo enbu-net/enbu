@@ -16,7 +16,7 @@ export function RepositorySetup({
   storageDraft,
 }: {
   step: SetupStep;
-  storageDraft?: string;
+  storageDraft?: string | undefined;
 }) {
   const setup = useRepositorySetup(step);
   const { action, name, setName } = setup;
@@ -69,7 +69,7 @@ function FoundWorkspace({
   deviceName,
 }: {
   setup: RepositorySetupState;
-  storageDraft?: string;
+  storageDraft?: string | undefined;
   deviceName: ReactNode;
 }) {
   const { action, suggested } = setup;

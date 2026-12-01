@@ -12,7 +12,13 @@ import type {
 import { noRepo, UpdateMethod } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
-import { previewUsername, mockRepoHistory, mockSignInAccount, mock } from "./mock-state";
+import {
+  previewUsername,
+  mockRepoHistory,
+  mockSignInAccount,
+  mock,
+  selfMember,
+} from "./mock-state";
 
 export const accountMethods = {
   async GetAuthStatus(): Promise<AuthStatus> {
@@ -32,7 +38,7 @@ export const accountMethods = {
       // Nothing to enter anywhere: the preview completes the sign-in itself,
       // and its "open in browser" link points back at the preview.
       user_code: "PREVIEW",
-      verification_uri: globalThis.location?.href ?? "",
+      verification_uri: globalThis.location.href,
     };
   },
 
@@ -99,8 +105,8 @@ export const accountMethods = {
       mode: "initialize",
       has_secrets: false,
       can_decrypt: null,
-      device_id: mock.members[0].device_id,
-      fingerprint: mock.members[0].fingerprint,
+      device_id: selfMember().device_id,
+      fingerprint: selfMember().fingerprint,
       name: name || "you@laptop",
       pending: false,
       storage: storage || "oci://ghcr.io/enbu-net/enbu-enbu",
@@ -121,7 +127,7 @@ export const accountMethods = {
     if (mock.selectedRepoPath === path) mock.selectedRepoPath = "";
   },
   async GetIdentity(): Promise<PublicInfo> {
-    const self = mock.members[0];
+    const self = selfMember();
     return {
       backend: "keyring",
       algorithm: "MLKEM768-X25519",

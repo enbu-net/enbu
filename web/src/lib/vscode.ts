@@ -43,7 +43,7 @@ export class VsCodeBridge {
 
   constructor(api: VsCodeApi, target: Pick<Window, "addEventListener">) {
     this.#api = api;
-    target.addEventListener("message", (event) => this.#receive((event as MessageEvent).data));
+    target.addEventListener("message", (event) => this.#receive(event.data));
   }
 
   /** Calls a desktop service method. A failure rejects with the AppError payload as its cause. */

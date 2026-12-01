@@ -41,8 +41,8 @@ describe("Panda CSS configuration", () => {
 
 describe("theme tokens", () => {
   it("give every app color and shadow a light and a dark value", () => {
-    const semantic = config.theme?.extend?.semanticTokens as Record<string, TokenTree>;
-    const tokens = [...leaves(semantic.colors), ...leaves(semantic.shadows)].filter(
+    const semantic = config.theme.extend.semanticTokens as Record<string, TokenTree>;
+    const tokens = [...leaves(semantic.colors ?? {}), ...leaves(semantic.shadows ?? {})].filter(
       // The enbu.toml editor is dark in both themes.
       ([name]) => !name.startsWith("editor."),
     );

@@ -10,7 +10,7 @@ import { getLocale } from "../../paraglide/runtime";
 
 /** A role's name in the person's language, as the policy declares it. */
 export function roleTitle(role: RoleInfo | undefined, name: string): string {
-  return role?.title?.[getLocale()] || role?.title?.en || name;
+  return role?.title[getLocale()] || role?.title["en"] || name;
 }
 
 /**
@@ -75,7 +75,7 @@ export function RolesDialog({
         <VStack alignItems="stretch" gap="3">
           {roles.map((role) => {
             const on = held.has(role.name);
-            const description = role.description?.[getLocale()] || role.description?.en || "";
+            const description = role.description[getLocale()] || role.description["en"] || "";
             return (
               <styled.label key={role.name} display="flex" alignItems="start" gap="2">
                 <input

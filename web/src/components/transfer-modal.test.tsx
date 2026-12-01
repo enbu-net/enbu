@@ -1,5 +1,5 @@
+import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { act } from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { displayError, type DisplayError } from "../lib/app-error";
 import type { ProgressStep } from "../lib/types";
@@ -43,14 +43,12 @@ describe("TransferModal", () => {
   function renderModal(error?: DisplayError) {
     act(() => {
       root.render(
-        <>
           <TransferModal
             open
             operation="add"
             error={error}
             onClose={onClose}
-          />
-        </>,
+          />,
       );
     });
   }

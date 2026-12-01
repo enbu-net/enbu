@@ -7,6 +7,6 @@ export type RevisionRange = { length: number; from: number; to: number };
  * before it. Revisions count from 1.
  */
 export function revisionRange(length: number, picked: RevisionRange | null) {
-  if (picked && picked.length === length) return { from: picked.from, to: picked.to };
+  if (picked?.length === length) return { from: picked.from, to: picked.to };
   return { from: Math.max(1, length - 1), to: length };
 }

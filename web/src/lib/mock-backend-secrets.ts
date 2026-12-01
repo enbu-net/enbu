@@ -36,7 +36,7 @@ export const secretMethods = {
       environments: [...mock.envs],
       hidden_environments: 0,
       secrets: { environment, secrets },
-      conflicts,
+      conflicts: conflicts ?? null,
     };
   },
 

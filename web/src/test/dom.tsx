@@ -1,6 +1,6 @@
+import { act } from "react";
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react-dom/test-utils";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 import { SessionContext, type Session } from "../lib/session";
 import { noRepo } from "../lib/types";
@@ -85,7 +85,7 @@ export function withSession(ui: ReactNode, overrides: Partial<Session> = {}) {
 export function queryButton(label: string, scope: ParentNode = container) {
   return (
     Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(
-      (b) => b.textContent?.includes(label) || b.getAttribute("aria-label") === label,
+      (b) => b.textContent.includes(label) || b.getAttribute("aria-label") === label,
     ) ?? null
   );
 }
@@ -136,7 +136,7 @@ export function clickBackdrop(
 /** The control a visible <label> with this text names. */
 export function labelledInput(text: string, scope: ParentNode = container) {
   const label = Array.from(scope.querySelectorAll("label")).find(
-    (el) => el.textContent?.trim() === text,
+    (el) => el.textContent.trim() === text,
   );
   return label?.htmlFor
     ? (document.getElementById(label.htmlFor) as HTMLInputElement | null)
@@ -161,7 +161,7 @@ export function renderHook<A extends unknown[], R>(hook: (...args: A) => R, ...a
   act(() => root.render(<Probe args={args} />));
   const result = () => {
     if (!("current" in seen)) throw new Error("not rendered");
-    return seen.current as R;
+    return seen.current;
   };
   result.rerender = (...next: A) => act(() => root.render(<Probe args={next} />));
   return result;

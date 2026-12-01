@@ -20,6 +20,7 @@ export function Welcome() {
   const { status, reloadAll } = useSession();
   const { busy: opening, error, setError, browse, select } = useOpenRepository();
   const login = useGitHubLogin(reloadAll);
+  const shownError = error ?? login.error;
 
   if (login.start) {
     return (
@@ -46,10 +47,10 @@ export function Welcome() {
           {m.welcome_tagline()}
         </Text>
       </Box>
-      {(error || login.error) && (
+      {shownError && (
         <Box mb="6">
           <ErrorAlert
-            error={(error ?? login.error)!}
+            error={shownError}
             onDismiss={() => {
               setError(null);
               login.clearError();

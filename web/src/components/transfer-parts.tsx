@@ -28,7 +28,8 @@ const stepLabels: Record<string, () => string> = {
 
 /** The label of a step, or "" for a step without one. */
 export function stepLabel(step: string | undefined): string {
-  return step && step in stepLabels ? stepLabels[step]() : "";
+  const label = step === undefined ? undefined : stepLabels[step];
+  return label ? label() : "";
 }
 
 export function transferTitle(operation: TransferOperation): string {
@@ -39,7 +40,7 @@ export function transferTitle(operation: TransferOperation): string {
       return m.transfer_pushTitle();
     case "pull":
       return m.transfer_pullTitle();
-    default:
+    case "delete":
       return m.transfer_deleteTitle();
   }
 }

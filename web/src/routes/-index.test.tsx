@@ -1,10 +1,11 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../lib/backend";
 import type { Session } from "../lib/session";
 import { noRepo, type RepoInfo } from "../lib/types";
 import { container, queryButton, root, settle, setupDom, typeInto, withSession } from "../test/dom";
 import { HomePage } from "./index";
+import { defined } from "../test/must";
 
 vi.mock("../lib/backend", async () => ({
   backend: (await import("../test/backend-mock")).createBackendMock(),
@@ -95,10 +96,10 @@ describe("HomePage", () => {
     typeInto(container.querySelector("#init-storage"), url);
     const connect = queryButton("Connect with GitHub");
     expect(connect).toBeTruthy();
-    await act(async () => connect!.click());
+    await act(async () => defined(connect).click());
     const back = queryButton("Return from GitHub");
     expect(back).toBeTruthy();
-    await act(async () => back!.click());
+    await act(async () => defined(back).click());
     await settle();
     expect(container.querySelector("#init-storage")).toHaveProperty("value", url);
   });
@@ -118,7 +119,7 @@ describe("HomePage", () => {
     typeInto(input, "");
     const option = queryButton(url);
     expect(option).toBeTruthy();
-    await act(async () => option!.click());
+    await act(async () => defined(option).click());
     expect(input).toHaveProperty("value", url);
   });
 
@@ -150,11 +151,11 @@ describe("HomePage", () => {
     expect(container.querySelector("#init-storage")).toHaveProperty("value", storage);
     const found = queryButton("Found workspace");
     expect(found).toBeTruthy();
-    await act(async () => found!.click());
+    await act(async () => defined(found).click());
     expect(backend.Initialize).toHaveBeenCalledWith(storage, false, "test@device");
     const next = queryButton("Continue");
     expect(next).toBeTruthy();
-    await act(async () => next!.click());
+    await act(async () => defined(next).click());
     await settle();
     expect(refresh).toHaveBeenCalled();
     expect(reloadRepo).toHaveBeenCalled();

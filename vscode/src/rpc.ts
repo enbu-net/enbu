@@ -39,12 +39,12 @@ export interface InitializeResult {
 }
 
 interface Message {
-  jsonrpc?: string;
-  id?: string | number | null;
-  method?: string;
+  jsonrpc?: string | undefined;
+  id?: string | number | null | undefined;
+  method?: string | undefined;
   params?: unknown;
   result?: unknown;
-  error?: { code: number; message: string; data?: unknown };
+  error?: { code: number; message: string; data?: unknown } | undefined;
 }
 
 type Pending = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };

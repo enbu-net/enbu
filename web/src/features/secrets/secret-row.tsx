@@ -214,6 +214,8 @@ function SecretValueField({
           onChange={(event) => draft.setValue(event.target.value)}
           onKeyDown={(e) => {
             // WebKit may report isComposing=false on the Enter that commits an IME candidate.
+            // Safari reports an IME's confirming Enter only through keyCode 229.
+            // oxlint-disable-next-line typescript/no-deprecated -- no replacement covers Safari
             if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) {
               e.preventDefault();
             }

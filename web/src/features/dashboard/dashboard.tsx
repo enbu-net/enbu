@@ -77,7 +77,7 @@ export function Dashboard({ repo }: { repo: RepoInfo }) {
   const workspace = useWorkspace(repo.path ?? "");
   const transfer = useTransfer();
   const [recovery, setRecovery] = useState<string[]>([]);
-  const [tab, setTab] = useState(tabs[0].value);
+  const [tab, setTab] = useState(tabs[0]?.value ?? "secrets");
   const [waitingAs, setWaitingAs] = useState<string | null>(null);
   const waiting = waitingFingerprint(waitingAs, workspace);
   if (waiting !== waitingAs) setWaitingAs(waiting);
@@ -105,7 +105,7 @@ export function Dashboard({ repo }: { repo: RepoInfo }) {
         </Flex>
 
         {pending ? (
-          <PendingApproval fingerprint={waitingAs ?? ""} onCheck={workspace.refresh}>
+          <PendingApproval fingerprint={waitingAs} onCheck={workspace.refresh}>
             {workspace.error && workspace.error.code !== "not_member" && (
               <ErrorAlert error={workspace.error} />
             )}

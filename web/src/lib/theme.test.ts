@@ -13,7 +13,8 @@ function savedTheme() {
 }
 
 // jsdom has no matchMedia; this one answers prefers-color-scheme and lets a test flip it.
-function stubMatchMedia(dark: boolean) {
+function stubMatchMedia(initiallyDark: boolean) {
+  let dark = initiallyDark;
   const listeners = new Set<() => void>();
   const media = {
     get matches() {

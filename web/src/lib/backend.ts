@@ -68,7 +68,9 @@ export function lazyBackend(names: string[], load: () => Promise<Backend>): Back
       async (...args: unknown[]) => {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- names are the loaded backend's own methods
         const loaded = (await load()) as unknown as Record<string, (...a: unknown[]) => unknown>;
-        return loaded[name](...args);
+        const method = loaded[name];
+        if (!method) throw createAppError("internal");
+        return method(...args);
       },
     ]),
   ) as Backend;

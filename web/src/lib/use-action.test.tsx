@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { createAppError, toDisplayError } from "./app-error";
 import { renderHook, setupDom } from "../test/dom";
 import { firstError, useAction } from "./use-action";

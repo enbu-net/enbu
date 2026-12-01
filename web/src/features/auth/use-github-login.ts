@@ -35,7 +35,7 @@ export function useGitHubLogin(onSuccess: () => Promise<unknown>) {
 
   useEffect(() => {
     if (!start || !pending) return;
-    const poll = window.setInterval(async () => {
+    const check = async () => {
       try {
         const next = await backend.GetOAuthLoginStatus(start.session_id);
         if (!mounted.current || active.current?.session_id !== start.session_id) return;
@@ -54,7 +54,8 @@ export function useGitHubLogin(onSuccess: () => Promise<unknown>) {
       } catch (err) {
         setStatus({ state: "error", error: toDisplayError(err) });
       }
-    }, 1000);
+    };
+    const poll = window.setInterval(() => void check(), 1000);
     return () => window.clearInterval(poll);
   }, [start, pending, onSuccess]);
 

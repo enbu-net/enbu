@@ -48,7 +48,7 @@ export function Sidebar({
   } | null>(null);
   const nextContextMenuId = useRef(0);
 
-  useDismissOnMove(contextMenu, setContextMenu);
+  useDismissOnMove(contextMenu !== null, setContextMenu);
 
   const { select, browse: add } = action;
 
@@ -121,7 +121,7 @@ export function Sidebar({
         />
       )}
       <ConfirmDeleteDialog
-        open={removal.pending != null}
+        open={removal.pending !== null}
         title={m.sidebar_removeConfirm({
           repository: removal.pending ? repositoryName(removal.pending) : "",
         })}

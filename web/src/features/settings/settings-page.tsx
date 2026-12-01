@@ -217,7 +217,8 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
     try {
       next = parseSettingsDocument(draft, getLocale());
     } catch (err) {
-      console.error("invalid settings", err);
+      // A typo in the JSON is the person's to fix, not an app failure: warn, do not error.
+      console.warn("invalid settings", err);
       setError(displayError("invalid_argument"));
       return false;
     }

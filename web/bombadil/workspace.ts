@@ -11,13 +11,13 @@ function panel(document: Document) {
 
 function button(root: ParentNode | null, labels: readonly string[]) {
   return [...(root?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((candidate) =>
-    labels.includes(candidate.getAttribute("aria-label") ?? candidate.textContent?.trim() ?? ""),
+    labels.includes(candidate.getAttribute("aria-label") ?? candidate.textContent.trim()),
   );
 }
 
 function select(root: HTMLElement | null, labels: readonly string[]) {
   return [...(root?.querySelectorAll<HTMLSelectElement>("select") ?? [])].find((candidate) =>
-    [...(candidate.labels ?? [])].some((label) => labels.includes(label.textContent.trim())),
+    [...candidate.labels].some((label) => labels.includes(label.textContent.trim())),
   );
 }
 
@@ -73,8 +73,7 @@ export const secretMaskMatchesControl = always(() => consistentMaskControls.curr
 
 const environmentRowsValid = extract(({ document }) => {
   const activeTab = document.querySelector('[role="tab"][aria-selected="true"]');
-  if (!locales.some((m) => activeTab?.textContent?.trim() === m.dashboard_environments))
-    return true;
+  if (!locales.some((m) => activeTab?.textContent.trim() === m.dashboard_environments)) return true;
   const rows = [
     ...(panel(document)?.querySelectorAll<HTMLElement>('[data-testid="environment-row"]') ?? []),
   ];
@@ -126,7 +125,7 @@ const historyListsValid = extract(({ document }) => {
         Number.isInteger(revision) &&
         revision > 0 &&
         Number(to.options[index]?.value) === revision &&
-        (index === 0 || revisions[index - 1] > revision),
+        (index === 0 || (revisions[index - 1] ?? 0) > revision),
     ) &&
     restoreLabels.length === olderRevisions.length &&
     olderRevisions.every((label) => restoreLabels.includes(label))
@@ -236,7 +235,7 @@ const secretRoundTrip = registerCustomAction(
           const root = panel(document);
           return (
             currentEnvironment(root) === name &&
-            Boolean(secretList(root, name) || root?.querySelector("[data-conflict-key]"))
+            Boolean(secretList(root, name) ?? root?.querySelector("[data-conflict-key]"))
           );
         },
         "environment switch did not finish",
@@ -275,7 +274,9 @@ const secretRoundTrip = registerCustomAction(
         .map((item) => item.getAttribute("aria-label") ?? "")
         .filter(
           (name) =>
-            name && name !== source && !locales.some((m) => name === m.dashboard_addEnvironment),
+            name !== "" &&
+            name !== source &&
+            !locales.some((m) => name === m.dashboard_addEnvironment),
         );
       if (alternatives.length === 0) {
         picker.click();
@@ -285,6 +286,7 @@ const secretRoundTrip = registerCustomAction(
       let checkedIsolation = false;
       for (let index = 0; index < alternatives.length; index++) {
         const other = alternatives[(slot + index) % alternatives.length];
+        if (other === undefined) continue;
         await choose(picker, other);
         const destination = secretList(panel(document), other);
         if (destination) {
@@ -303,6 +305,7 @@ const secretRoundTrip = registerCustomAction(
         return sourceOnly;
       }
       if (initial) window.sessionStorage.setItem(initialIsolation, "ok");
+      return undefined;
     });
   },
 );
@@ -349,6 +352,7 @@ const restoreAndCompare = registerCustomAction(
     const sourceEnvironment = environment();
     const count = from.options.length;
     const revision = from.options[1 + (slot % (count - 1))];
+    if (!revision) return;
     const restore = button(panel(document), [
       messages.history_restore + ": " + revision.textContent.trim(),
     ]);
@@ -366,7 +370,7 @@ const restoreAndCompare = registerCustomAction(
       const refreshedTo = toSelect();
       if (!refreshedFrom || !refreshedTo) throw new Error("revision selectors disappeared");
       pick(refreshedFrom, revision.value);
-      pick(refreshedTo, refreshedTo.options[0].value);
+      pick(refreshedTo, refreshedTo.options[0]?.value ?? "");
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       const compare = button(panel(document), [messages.history_compare]);
       if (!compare) throw new Error("history comparison disappeared");
