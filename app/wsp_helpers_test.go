@@ -130,7 +130,7 @@ var bg = context.Background()
 // and its own local checkpoints.
 func newDevice(t *testing.T, alice *App) *App {
 	t.Helper()
-	b := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, CheckpointDir: t.TempDir(), RepositoryDir: t.TempDir(),
+	b := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, DataDir: t.TempDir(), RepositoryDir: t.TempDir(),
 		TokenProvider: &staticTokenProvider{token: "tok", username: "bob"}, RepoDetector: &staticRepoDetector{owner: "owner", repo: "repo"}}
 	cfg, err := alice.loadProject()
 	if err != nil {

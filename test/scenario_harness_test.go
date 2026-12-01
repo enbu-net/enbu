@@ -356,7 +356,7 @@ func setupTestUser(t *testing.T, workDir, homes, owner, repo, username string) *
 		Identities:    ks,
 		RepoDetector:  &mockRepoDetector{owner: owner, repo: repo},
 		RepositoryDir: folder,
-		Runtime:       &enbuapp.Runtime{LocalStateDir: state},
+		DataDir:       state,
 	}
 
 	return &testUser{svc: svc, keyPair: kp, name: username}

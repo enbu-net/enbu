@@ -150,3 +150,43 @@ func TestSecretChangesToARecreatedEnvironmentWriteNothing(t *testing.T) {
 		t.Fatalf("edit without a target: %v", err)
 	}
 }
+
+// Without the workspace it showed, a frontend's write would go to whatever
+// environment has the name now: every write refuses it and writes nothing.
+func TestWritesRefuseATargetWithoutTheShownWorkspace(t *testing.T) {
+	f := newMembersFixture(t)
+	s := f.alice
+	if err := addShown(t, s, "default", "KEY", "original"); err != nil {
+		t.Fatal(err)
+	}
+	repo, full := shown(t, s, "default")
+	before, err := s.ListSecrets("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := map[string]func(app.EnvironmentTarget) error{
+		"AddSecret":    func(target app.EnvironmentTarget) error { return s.AddSecret(repo, target, "NEW", "v") },
+		"EditSecret":   func(target app.EnvironmentTarget) error { return s.EditSecret(repo, target, "KEY", "changed") },
+		"DeleteSecret": func(target app.EnvironmentTarget) error { return s.DeleteSecret(repo, target, "KEY") },
+		"AddFile":      func(target app.EnvironmentTarget) error { return s.AddFile(repo, target, "a.txt", "YQ==") },
+		"PushFiles": func(target app.EnvironmentTarget) error {
+			_, err := s.PushFiles(repo, target, nil, false)
+			return err
+		},
+		"RemoveFiles": func(target app.EnvironmentTarget) error { return s.RemoveFiles(repo, target, []string{"a.txt"}) },
+	}
+	for name, write := range writes {
+		for _, target := range []app.EnvironmentTarget{app.Env("default"), {}, {WorkspaceID: full.WorkspaceID}} {
+			if err := write(target); !apperr.Is(err, apperr.CodeInvalidArgument) {
+				t.Errorf("%s(%+v) = %v, want invalid_argument", name, target, err)
+			}
+		}
+	}
+	after, err := s.ListSecrets("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Secrets) != len(before.Secrets) || valueOf(t, s, "KEY") != "original" {
+		t.Fatalf("a refused write changed the environment: %+v", after.Secrets)
+	}
+}

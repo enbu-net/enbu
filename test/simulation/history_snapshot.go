@@ -60,7 +60,7 @@ func (w *World) HistorySnapshot(ctx context.Context, operation, change string, c
 		return err
 	}
 	if cold {
-		if err := os.RemoveAll(reader.App.CacheDir); err != nil {
+		if err := os.RemoveAll(reader.App.CacheDir()); err != nil {
 			return err
 		}
 	} else if _, err := reader.App.ListHistory(ctx, "default"); err != nil {
@@ -89,7 +89,7 @@ func (w *World) HistorySnapshot(ctx context.Context, operation, change string, c
 		if peerErr = advance("peer-update"); peerErr != nil {
 			return refs, nil
 		}
-		_, peerErr = admin.ImportSecrets(ctx, "default", after, true)
+		_, peerErr = admin.ImportSecrets(ctx, app.Env("default"), after, true)
 		if peerErr != nil {
 			return refs, nil
 		}

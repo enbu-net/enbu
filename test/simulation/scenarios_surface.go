@@ -83,49 +83,46 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if e := requireCode(a.ApproveMember(ctx, "bad-id", ""), apperr.CodeInvalidArgument); e != nil {
 		return e
 	}
-	if _, e := a.ImportSecrets(ctx, "default", map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+	if _, e := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
 		return fmt.Errorf("import conflict: %v", e)
 	}
 	target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: strings.TrimPrefix(defaultResource, config.ResourcePrefix)}
-	if _, e := a.ImportDotenv(ctx, target, []byte("not a dotenv line"), false); requireCode(e, apperr.CodeInvalidArgument) != nil {
-		return fmt.Errorf("invalid dotenv import: %v", e)
-	}
-	if _, e := a.ImportDotenv(ctx, target, []byte("BASE=overwrite\n"), false); requireCode(e, apperr.CodeSecretExists) != nil {
-		return fmt.Errorf("dotenv import conflict: %v", e)
+	if _, e := a.ImportSecrets(ctx, target, map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+		return fmt.Errorf("screen import conflict: %v", e)
 	}
 	// A change from a screen of an environment since re-created writes nothing.
 	stale := target
 	stale.Incarnation = "replaced"
-	if e := requireCode(a.AddSecretAt(ctx, stale, "STALE", "x"), apperr.CodeConflict); e != nil {
+	if e := requireCode(a.AddSecret(ctx, stale, "STALE", "x"), apperr.CodeConflict); e != nil {
 		return e
 	}
-	if e := requireCode(a.EditSecretAt(ctx, stale, "BASE", "x"), apperr.CodeConflict); e != nil {
+	if e := requireCode(a.EditSecret(ctx, stale, "BASE", "x"), apperr.CodeConflict); e != nil {
 		return e
 	}
-	if e := requireCode(a.DeleteSecretAt(ctx, stale, "BASE"), apperr.CodeConflict); e != nil {
+	if e := requireCode(a.DeleteSecret(ctx, stale, "BASE"), apperr.CodeConflict); e != nil {
 		return e
 	}
-	if e := a.AddSecretAt(ctx, target, "SHOWN", "1"); e != nil {
+	if e := a.AddSecret(ctx, target, "SHOWN", "1"); e != nil {
 		return e
 	}
-	if e := a.EditSecretAt(ctx, target, "SHOWN", "2"); e != nil {
+	if e := a.EditSecret(ctx, target, "SHOWN", "2"); e != nil {
 		return e
 	}
-	if e := a.DeleteSecretAt(ctx, target, "SHOWN"); e != nil {
+	if e := a.DeleteSecret(ctx, target, "SHOWN"); e != nil {
 		return e
 	}
 	// Files: refused paths and a stale screen write nothing; a new path
 	// waits for the person, then a pull saves it and a deletion removes it.
-	if e := requireCode(a.AddFile(ctx, "default", ".git/hooks/pre-commit", []byte("x")), apperr.CodeFilePathInvalid); e != nil {
+	if e := requireCode(a.AddFile(ctx, app.Env("default"), ".git/hooks/pre-commit", []byte("x")), apperr.CodeFilePathInvalid); e != nil {
 		return e
 	}
-	if e := requireCode(a.AddFileAt(ctx, stale, "stale.txt", []byte("x")), apperr.CodeConflict); e != nil {
+	if e := requireCode(a.AddFile(ctx, stale, "stale.txt", []byte("x")), apperr.CodeConflict); e != nil {
 		return e
 	}
-	if e := a.AddFileAt(ctx, target, "conf/app.json", []byte("{}")); e != nil {
+	if e := a.AddFile(ctx, target, "conf/app.json", []byte("{}")); e != nil {
 		return e
 	}
-	if e := a.AddFile(ctx, "default", "cert.pem", []byte("cert")); e != nil {
+	if e := a.AddFile(ctx, app.Env("default"), "cert.pem", []byte("cert")); e != nil {
 		return e
 	}
 	if files, e := a.ListFiles(ctx, "default"); e != nil || len(files) != 3 || files[0].Path != ".env" {
@@ -151,38 +148,38 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if e != nil || len(status.Files) != 3 || status.Files[2].Path != "conf/app.json" || status.Files[2].State != app.FileChanged {
 		return fmt.Errorf("status = %+v, %v", status, e)
 	}
-	if _, e := a.PushFilesAt(ctx, stale, app.PushOptions{}); requireCode(e, apperr.CodeConflict) != nil {
+	if _, e := a.PushFiles(ctx, stale, app.PushOptions{}); requireCode(e, apperr.CodeConflict) != nil {
 		return fmt.Errorf("stale push: %v", e)
 	}
-	if pushed, e := a.PushFilesAt(ctx, target, app.PushOptions{}); e != nil || len(pushed.Pushed) != 1 {
+	if pushed, e := a.PushFiles(ctx, target, app.PushOptions{}); e != nil || len(pushed.Pushed) != 1 {
 		return fmt.Errorf("push = %+v, %v", pushed, e)
 	}
-	if _, e := a.PushFiles(ctx, "default", app.PushOptions{Paths: []string{"cert.pem"}}); e != nil {
+	if _, e := a.PushFiles(ctx, app.Env("default"), app.PushOptions{Paths: []string{"cert.pem"}}); e != nil {
 		return e
 	}
 	// Removing keeps the copy here, and only a removal of a held file works.
-	if e := requireCode(a.RemoveFilesAt(ctx, stale, []string{"cert.pem"}), apperr.CodeConflict); e != nil {
+	if e := requireCode(a.RemoveFiles(ctx, stale, []string{"cert.pem"}), apperr.CodeConflict); e != nil {
 		return e
 	}
-	if e := a.AddFile(ctx, "default", "gone.txt", []byte("x")); e != nil {
+	if e := a.AddFile(ctx, app.Env("default"), "gone.txt", []byte("x")); e != nil {
 		return e
 	}
-	if e := a.RemoveFilesAt(ctx, target, []string{"gone.txt"}); e != nil {
+	if e := a.RemoveFiles(ctx, target, []string{"gone.txt"}); e != nil {
 		return e
 	}
-	if e := requireCode(a.RemoveFiles(ctx, "default", []string{"gone.txt"}), apperr.CodeFileMissing); e != nil {
+	if e := requireCode(a.RemoveFiles(ctx, app.Env("default"), []string{"gone.txt"}), apperr.CodeFileMissing); e != nil {
 		return e
 	}
-	if e := a.DeleteFileAt(ctx, target, "conf/app.json"); e != nil {
+	if e := a.RemoveFiles(ctx, target, []string{"conf/app.json"}); e != nil {
 		return e
 	}
-	if e := a.DeleteFile(ctx, "default", "cert.pem"); e != nil {
+	if e := a.RemoveFiles(ctx, app.Env("default"), []string{"cert.pem"}); e != nil {
 		return e
 	}
-	if e := requireCode(a.DeleteFile(ctx, "default", "cert.pem"), apperr.CodeFileMissing); e != nil {
+	if e := requireCode(a.RemoveFiles(ctx, app.Env("default"), []string{"cert.pem"}), apperr.CodeFileMissing); e != nil {
 		return e
 	}
-	if pulled, e = a.PullToFolder(ctx, "default", app.PullOptions{}); e != nil || len(pulled.Files.Removed) != 2 {
+	if pulled, e = a.PullToFolder(ctx, "default", app.PullOptions{}); e != nil || len(pulled.Files.Removed) != 0 { // rm keeps the copies here
 		return fmt.Errorf("removal pull = %+v, %v", pulled, e)
 	}
 	return w.Check(ctx, "default")

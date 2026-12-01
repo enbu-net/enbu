@@ -37,7 +37,7 @@ type historyIndex struct{ path string }
 
 func (a *App) openHistoryIndex(s *session, resource string) historyIndex {
 	sum := sha256.Sum256([]byte(s.workspace + "\x00" + resource + "\x00" + s.id.Recipient().String()))
-	return historyIndex{path: filepath.Join(a.cacheDir(), "history", hex.EncodeToString(sum[:])+".json")}
+	return historyIndex{path: filepath.Join(a.CacheDir(), "history", hex.EncodeToString(sum[:])+".json")}
 }
 
 func (x historyIndex) load() map[digest.Digest]historyFlags {

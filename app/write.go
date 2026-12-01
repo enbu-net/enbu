@@ -9,39 +9,36 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/merge"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
 
 const maxRetries = 3
 
-func (a *App) changeSecret(ctx context.Context, env, op string, change func(map[string]string) error) error {
-	return a.changeSecretWith(ctx, env, op, nil, nil, change)
-}
+// Env names an environment for a caller that showed no particular one, such
+// as the CLI: the write goes to whatever environment has that name now, with
+// no screen check. A frontend that shows an environment must pass the full
+// EnvironmentTarget it showed and refuse one without a workspace ID (as
+// desktop.Service does with requireShown), or a stale screen could write to
+// another environment of the same name.
+func Env(name string) EnvironmentTarget { return EnvironmentTarget{Environment: name} }
 
-// changeSecretAt is changeSecret that, given expected, first checks that env is
-// still the environment the caller showed and keeps writing to it on a retry.
-func (a *App) changeSecretAt(ctx context.Context, env string, expected *EnvironmentTarget, op string, change func(map[string]string) error) error {
-	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
-	if err != nil {
-		return err
-	}
-	return a.changeResource(ctx, s, reopen, s.resource(resolved.Name), op, nil, nil, nil, change)
-}
-
-// openTarget opens env. With expected it fails with CodeConflict unless env is
-// that workspace and incarnation, and the returned reopen keeps this config, so
-// a retry after the environment was deleted and re-created elsewhere cannot
-// move the write to the new environment of the same name.
-func (a *App) openTarget(ctx context.Context, env string, expected *EnvironmentTarget) (*session, *ResolvedEnvironment, func(context.Context) (*session, error), error) {
-	s, resolved, err := a.openEnvironment(ctx, env)
+// openTarget opens target's environment. A target with a workspace ID is the
+// environment a frontend showed: unless it is still that workspace and
+// incarnation, openTarget fails with CodeConflict, and the returned reopen
+// keeps this config, so a retry after the environment was deleted and
+// re-created elsewhere cannot move the write to the new environment of the
+// same name.
+func (a *App) openTarget(ctx context.Context, target EnvironmentTarget) (*session, *ResolvedEnvironment, func(context.Context) (*session, error), error) {
+	s, resolved, err := a.openEnvironment(ctx, target.Environment)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if expected == nil {
+	if target.WorkspaceID == "" {
 		return s, resolved, a.openSession, nil
 	}
-	if !s.matchesEnvironment(*expected) {
+	if !s.matchesEnvironment(target) {
 		s.Close()
 		return nil, nil, nil, apperr.New(apperr.CodeConflict, "the environment on screen changed; look at it again", nil)
 	}
@@ -49,37 +46,39 @@ func (a *App) openTarget(ctx context.Context, env string, expected *EnvironmentT
 	return s, resolved, func(ctx context.Context) (*session, error) { return a.openSessionWith(ctx, cfg) }, nil
 }
 
-// changeSecretWith reads the merged content, applies change, and publishes the
-// result as a new revision whose parents are every head it saw. It never
-// overwrites: if another writer published meanwhile, both revisions exist and
-// whichever reads next merges them. Before publishing it looks once more, so a
-// head that appeared during the edit is merged now rather than left for later.
-func (a *App) changeSecretWith(ctx context.Context, env, op string, choices map[string]merge.Choice, seen []string, change func(map[string]string) error) error {
-	s, resolved, err := a.openEnvironment(ctx, env)
+// changeSecret reads the merged content of target, applies change, and
+// publishes the result as a new revision whose parents are every head it saw.
+// It never overwrites: if another writer published meanwhile, both revisions
+// exist and whichever reads next merges them. Before publishing it looks once
+// more, so a head that appeared during the edit is merged now rather than left
+// for later.
+func (a *App) changeSecret(ctx context.Context, target EnvironmentTarget, op writeOp, choices map[string]merge.Choice, seen []string, change func(map[string]string) error) error {
+	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return err
 	}
-	return a.changeResource(ctx, s, a.openSession, s.resource(resolved.Name), op, choices, seen, nil, change)
+	return a.changeResource(ctx, s, reopen, s.resource(resolved.Name), op, choices, seen, nil, change)
 }
 
-// changeResource is changeSecretWith for one storage resource. It takes over s
+// changeResource is changeSecret for one storage resource. It takes over s
 // and closes it.
-func (a *App) changeResource(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource, op string, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) error {
+func (a *App) changeResource(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource string, op writeOp, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) error {
 	_, err := a.changeResourceHeads(ctx, s, reopen, resource, op, choices, seen, check, change)
 	return err
 }
 
 // changeResourceHeads is changeResource that also returns the revisions that
 // hold the result: the one it published, or the heads it found holding it
-// already.
-func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource, op string, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) ([]digest.Digest, error) {
+// already. protocol.DecideRead and protocol.DecideChange decide each attempt;
+// this loop reads, applies the change and publishes.
+func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource string, op writeOp, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) ([]digest.Digest, error) {
 	defer func() { // s is replaced when the member list changes
 		if s != nil {
 			s.Close()
 		}
 	}()
 	attempts := maxRetries
-	if op == "sync" {
+	if op == opSync {
 		attempts = 5
 	} else if err := s.requireWrite(resource); err != nil {
 		// Say so before reading: the change itself may not apply either.
@@ -94,88 +93,75 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 	}()
 	for attempt := 0; attempt < attempts; attempt++ {
 		s.stranded = stranded
-		a.emitStepProgress(op, "pull_secrets", "start")
+		a.emitStepProgress(op, stepPullSecrets, statusStart)
 		var checkView func(*wsp.StateView) error
 		if check != nil {
 			checkView = func(view *wsp.StateView) error { return check(s, view) }
 		}
 		cur, err := s.readResourceChecked(ctx, resource, choices, true, checkView, published...)
-		var secrets map[string]string
-		var parents []digest.Digest
-		if err != nil {
-			if !IsNotFoundError(err) {
-				return nil, fmt.Errorf("pulling secrets: %w", err)
-			}
-			if op == "sync" || op == "delete" {
-				a.emitStepProgress(op, "pull_secrets", "done")
-				return nil, nil
-			}
-			if op == "edit" || op == "resolve" {
+		if err != nil && !IsNotFoundError(err) {
+			return nil, fmt.Errorf("pulling secrets: %w", err)
+		}
+		found := err == nil
+		read := protocol.ReadInput{OnMissing: op.onMissing(), Found: found}
+		if found {
+			read.Stale = seen != nil && !slices.Equal(headNames(cur.parents()), seen)
+			read.Conflicted = len(cur.conflicts) > 0
+			read.Committed = publishedInRead(cur, published)
+		}
+		secrets, parents := map[string]string{}, []digest.Digest(nil)
+		switch protocol.DecideRead(read) {
+		case protocol.ReadSkip:
+			a.emitStepProgress(op, stepPullSecrets, statusDone)
+			return nil, nil
+		case protocol.ReadMissing:
+			return nil, err
+		case protocol.ReadStale:
+			return nil, apperr.New(apperr.CodeConflict, "the conflicts changed since you looked at them; run 'enbu resolve' again to see the new values", nil)
+		case protocol.ReadConflict:
+			return nil, conflictError(cur.conflicts)
+		case protocol.ReadCommitted:
+			// A member change may have restarted this call after the
+			// publish: the key must still be the current readers'.
+			if _, err := s.ensureKeys(ctx, resource); err != nil {
 				return nil, err
 			}
-			secrets = map[string]string{}
-		} else {
-			if seen != nil && !slices.Equal(headNames(cur.parents()), seen) {
-				return nil, apperr.New(apperr.CodeConflict, "the conflicts changed since you looked at them; run 'enbu resolve' again to see the new values", nil)
-			}
-			if err := conflictError(cur.conflicts); err != nil {
-				// A revision this call published is already merged: the
-				// change committed, and it forked like any write that
-				// overlapped another. Readers see it among the heads, so
-				// reporting a failure would hide a change that took effect.
-				// A member change may have restarted this call after the
-				// publish: the key must still be the current readers'.
-				if publishedInRead(cur, published) {
-					if _, err := s.ensureKeys(ctx, resource); err != nil {
-						return nil, err
-					}
-					return published, nil
-				}
-				return nil, err
-			}
+			return published, nil
+		case protocol.ReadChange:
+			// The change goes on below.
+		}
+		if found {
 			secrets, parents = maps.Clone(cur.secrets), cur.parents()
 		}
 		// A membership change after Publish may restart this call. If one
 		// of our revisions is already in the trusted result, its mutation has
 		// committed; applying it again would turn a successful add into a
 		// duplicate error or overwrite a later writer's work.
-		keysOnly := false
-		if !publishedInRead(cur, published) {
-			if err := change(secrets); err != nil {
-				// A change that changes nothing still publishes to merge
-				// several heads or to take over a head no current writer
-				// signed, and replaces a key wrapped for other readers than
-				// the policy's, so every write brings the environment up to
-				// date.
-				// Only a writer merges heads or takes one over: readers set
-				// aside a revision its author may not write. A reader that
-				// may not write replaces the key and leaves the rest to the
-				// next writer.
-				readOnly := false
-				if errors.Is(err, errNoChange) && op == "sync" && cur != nil {
-					ok, werr := s.mayWrite(resource)
-					if werr != nil {
-						return nil, werr
-					}
-					readOnly = !ok
-				}
-				if errors.Is(err, errNoChange) && (readOnly || len(parents) <= 1 && (cur == nil || s.headCurrent(cur.heads[0]))) {
-					if cur == nil {
-						a.emitStepProgress(op, "pull_secrets", "done")
-						return parents, nil
-					}
-					// The data stays; only the key may need replacing,
-					// after the same last look as a publish.
-					keysOnly = true
-				} else if !errors.Is(err, errNoChange) {
+		next := protocol.ChangeInput{Found: found, Committed: read.Committed, Heads: len(parents), Sync: op == opSync, MayWrite: true}
+		if !read.Committed {
+			err := change(secrets)
+			if err != nil && !errors.Is(err, errNoChange) {
+				return nil, err
+			}
+			next.Changed = err == nil
+		}
+		if found && !next.Changed && !next.Committed {
+			next.HeadCurrent = s.headCurrent(cur.heads[0])
+			if next.Sync {
+				if next.MayWrite, err = s.mayWrite(resource); err != nil {
 					return nil, err
 				}
 			}
 		}
+		step := protocol.DecideChange(next)
+		if step == protocol.ChangeNothing {
+			a.emitStepProgress(op, stepPullSecrets, statusDone)
+			return parents, nil
+		}
 		// Look once more just before publishing: heads that appeared during the
 		// edit are merged now, in the same revision.
 		var latest *wsp.StateView
-		if cur != nil {
+		if found {
 			latest, err = s.loadResourceWith(ctx, resource, checkView != nil, published...)
 			if latest != nil && checkView != nil {
 				if checkErr := checkView(latest); checkErr != nil {
@@ -190,11 +176,11 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 				continue
 			}
 		}
-		if keysOnly {
+		if step == protocol.ChangeKeysOnly {
 			if _, err := s.ensureKeys(ctx, resource); err != nil {
 				return nil, err
 			}
-			a.emitStepProgress(op, "pull_secrets", "done")
+			a.emitStepProgress(op, stepPullSecrets, statusDone)
 			return parents, nil
 		}
 		if latest != nil {
@@ -203,8 +189,8 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 			// no reader merges the stranded one without its merge base.
 			parents = append(parents, strandedHeads(latest, stranded)...)
 		}
-		a.emitStepProgress(op, "encrypt", "start")
-		a.emitStepProgress(op, "push", "start")
+		a.emitStepProgress(op, stepEncrypt, statusStart)
+		a.emitStepProgress(op, stepPush, statusStart)
 		st, err := s.writeState(ctx, resource, secrets, parents)
 		if st != nil {
 			published = append(published, st.Digest)
@@ -255,10 +241,23 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 		} else if err != nil {
 			return nil, err
 		}
-		a.emitStepProgress(op, "push", "done")
+		a.emitStepProgress(op, stepPush, statusDone)
 		return []digest.Digest{st.Digest}, nil
 	}
 	return nil, apperr.New(apperr.CodeConflict, fmt.Sprintf("secrets changed by other users while saving; failed after %d attempts", attempts), nil)
+}
+
+// onMissing is what op does to a resource with no trusted revision.
+func (op writeOp) onMissing() protocol.OnMissing {
+	switch op {
+	case opSync, opDelete:
+		return protocol.MissingSkip
+	case opEdit, opResolve:
+		return protocol.MissingFail
+	case opAdd, opRemove, opImport, opPush, opPull:
+		return protocol.MissingCreate
+	}
+	return protocol.MissingCreate
 }
 
 func publishedInRead(read *resourceRead, published []digest.Digest) bool {

@@ -35,7 +35,7 @@ Without a terminal, pass --yes to send without asking.`,
 				if len(list) == 0 {
 					// No file to send, but the push may still bring the
 					// environment up to date for the current members.
-					result, err := a.PushFiles(cmd.Context(), envName, app.PushOptions{})
+					result, err := a.PushFiles(cmd.Context(), app.Env(envName), app.PushOptions{})
 					if err != nil {
 						return err
 					}
@@ -54,7 +54,7 @@ Without a terminal, pass --yes to send without asking.`,
 				}
 				paths = list
 			}
-			result, err := a.PushFiles(cmd.Context(), envName, app.PushOptions{Paths: paths, Force: force})
+			result, err := a.PushFiles(cmd.Context(), app.Env(envName), app.PushOptions{Paths: paths, Force: force})
 			if err != nil {
 				return err
 			}

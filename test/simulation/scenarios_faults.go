@@ -19,7 +19,7 @@ func (w *World) scenarioWriteFaults(ctx context.Context, a, b *app.App) error {
 	for _, mode := range []string{"before", "after", "cancel"} {
 		key := "FAULT_" + mode
 		w.Devices[0].Store.Arm(Fault{"publish", 1, mode})
-		e := a.AddSecret(ctx, "default", key, "durable")
+		e := a.AddSecret(ctx, app.Env("default"), key, "durable")
 		if e == nil {
 			return fmt.Errorf("%s publish failure not delivered", mode)
 		}
@@ -31,7 +31,7 @@ func (w *World) scenarioWriteFaults(ctx context.Context, a, b *app.App) error {
 			return e
 		}
 		if mode != "after" {
-			if e := a.AddSecret(ctx, "default", key, "durable"); e != nil {
+			if e := a.AddSecret(ctx, app.Env("default"), key, "durable"); e != nil {
 				return e
 			}
 			w.Model["default"][key] = "durable"
@@ -42,7 +42,7 @@ func (w *World) scenarioWriteFaults(ctx context.Context, a, b *app.App) error {
 
 func (w *World) scenarioReadFaults(ctx context.Context, a, b *app.App) error {
 	for _, f := range []Fault{{"head", 1, "before"}, {"head", 1, "corrupt"}, {"head", 1, "missing"}, {"blob", 1, "short"}, {"blob", 1, "corrupt"}, {"blob", 1, "missing"}, {"discover", 1, "before"}, {"discover", 1, "stale"}} {
-		if e := os.RemoveAll(a.CacheDir); e != nil {
+		if e := os.RemoveAll(a.CacheDir()); e != nil {
 			return e
 		}
 		w.Devices[0].Store.Arm(f)
@@ -69,10 +69,10 @@ func (w *World) scenarioLocalCorruption(ctx context.Context, a, b *app.App) erro
 	if e != nil {
 		return e
 	}
-	if e := config.SaveLocalStateTo(a.Runtime.LocalStateDir, id, &config.LocalConfig{}); e != nil {
+	if e := config.SaveLocalStateTo(a.LocalStateDir(), id, &config.LocalConfig{}); e != nil {
 		return e
 	}
-	files, e := filepath.Glob(filepath.Join(a.Runtime.LocalStateDir, "state", "*"))
+	files, e := filepath.Glob(filepath.Join(a.LocalStateDir(), "state", "*"))
 	if e != nil || len(files) != 1 {
 		return fmt.Errorf("state file missing: %v", e)
 	}
@@ -90,7 +90,7 @@ func (w *World) scenarioLocalCorruption(ctx context.Context, a, b *app.App) erro
 		return e
 	}
 	// A corrupt optimization cache must be discarded and rebuilt.
-	_ = filepath.WalkDir(a.CacheDir, func(path string, entry os.DirEntry, err error) error {
+	_ = filepath.WalkDir(a.CacheDir(), func(path string, entry os.DirEntry, err error) error {
 		if err == nil && !entry.IsDir() {
 			return os.WriteFile(path, []byte("damaged"), 0600)
 		}
@@ -162,7 +162,7 @@ func (w *World) scenarioAdversarialStorage(ctx context.Context, a, b *app.App) e
 
 func (w *World) scenarioDeleteFaults(ctx context.Context, a, b *app.App) error {
 	for _, mode := range []string{"before", "after"} {
-		if e := a.EditSecret(ctx, "default", "BASE", mode); e != nil {
+		if e := a.EditSecret(ctx, app.Env("default"), "BASE", mode); e != nil {
 			return e
 		}
 		w.Model["default"]["BASE"] = mode
@@ -183,10 +183,10 @@ func (w *World) scenarioDeleteFaults(ctx context.Context, a, b *app.App) error {
 
 func (w *World) scenarioPartitionRecovery(ctx context.Context, a, b *app.App) error {
 	w.Devices[1].Store.Arm(Fault{"*", 0, "partition"})
-	if e := b.AddSecret(ctx, "default", "OFFLINE", "lost"); e == nil {
+	if e := b.AddSecret(ctx, app.Env("default"), "OFFLINE", "lost"); e == nil {
 		return fmt.Errorf("partitioned write acknowledged")
 	}
-	if e := a.AddSecret(ctx, "default", "ONLINE", "kept"); e != nil {
+	if e := a.AddSecret(ctx, app.Env("default"), "ONLINE", "kept"); e != nil {
 		return e
 	}
 	w.Model["default"]["ONLINE"] = "kept"
@@ -202,12 +202,12 @@ func (w *World) scenarioStaleWriter(ctx context.Context, a, b *app.App) error {
 	if e := w.Check(ctx, "default"); e != nil {
 		return e
 	}
-	if e := a.AddSecret(ctx, "default", "FROM_A", "kept"); e != nil {
+	if e := a.AddSecret(ctx, app.Env("default"), "FROM_A", "kept"); e != nil {
 		return e
 	}
 	w.Model["default"]["FROM_A"] = "kept"
 	w.Devices[1].Store.Arm(Fault{"discover", 0, "stale"})
-	if e := b.AddSecret(ctx, "default", "FROM_B", "kept"); e != nil {
+	if e := b.AddSecret(ctx, app.Env("default"), "FROM_B", "kept"); e != nil {
 		return e
 	}
 	w.Model["default"]["FROM_B"] = "kept"
@@ -225,10 +225,10 @@ func (w *World) scenarioConcurrentEnvironments(ctx context.Context, a, b *app.Ap
 	if e := b.CreateEnvironment(ctx, "beta"); e != nil {
 		return e
 	}
-	if e := a.AddSecret(ctx, "alpha", "ALPHA", "a"); e != nil {
+	if e := a.AddSecret(ctx, app.Env("alpha"), "ALPHA", "a"); e != nil {
 		return e
 	}
-	if e := b.AddSecret(ctx, "beta", "BETA", "b"); e != nil {
+	if e := b.AddSecret(ctx, app.Env("beta"), "BETA", "b"); e != nil {
 		return e
 	}
 	// A member update must include environments another member created.
@@ -263,7 +263,7 @@ func (w *World) scenarioConcurrentFaults(ctx context.Context, a, b *app.App) err
 	for index, mode := range []string{"before", "after", "crash-before", "crash-after"} {
 		left, right := fmt.Sprintf("LEFT_%d", index), fmt.Sprintf("RIGHT_%d", index)
 		w.Devices[0].Store.Arm(Fault{"publish", 1, mode})
-		results, e := w.runBatch(ctx, "publish", []func(int) error{func(int) error { return a.AddSecret(ctx, "default", left, "a") }, func(int) error { return b.AddSecret(ctx, "default", right, "b") }})
+		results, e := w.runBatch(ctx, "publish", []func(int) error{func(int) error { return a.AddSecret(ctx, app.Env("default"), left, "a") }, func(int) error { return b.AddSecret(ctx, app.Env("default"), right, "b") }})
 		if e != nil {
 			return e
 		}
@@ -283,7 +283,7 @@ func (w *World) scenarioConcurrentFaults(ctx context.Context, a, b *app.App) err
 			return e
 		}
 		if _, ok := w.Model["default"][left]; !ok {
-			if e := a.AddSecret(ctx, "default", left, "a"); e != nil {
+			if e := a.AddSecret(ctx, app.Env("default"), left, "a"); e != nil {
 				return e
 			}
 			w.Model["default"][left] = "a"

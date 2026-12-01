@@ -39,7 +39,7 @@ func run(t *testing.T, a *app.App, in string, args ...string) (stdout, stderr st
 // after confirming the list, and stop sharing it.
 func TestAddStatusPushAndRm(t *testing.T) {
 	a, _ := newSeededApp(t, nil)
-	a.Runtime = &app.Runtime{LocalStateDir: t.TempDir()}
+	a.DataDir = t.TempDir()
 	dir := a.RepositoryDir
 	t.Chdir(dir)
 	if err := os.MkdirAll(filepath.Join(dir, "certs"), 0o755); err != nil {
@@ -110,9 +110,9 @@ func TestAddStatusPushAndRm(t *testing.T) {
 // run --file takes another .env of the environment.
 func TestRunTakesVariablesFromANamedFile(t *testing.T) {
 	a, _ := newSeededApp(t, map[string]string{"FROM_ENV": "default"})
-	a.Runtime = &app.Runtime{LocalStateDir: t.TempDir()}
+	a.DataDir = t.TempDir()
 	t.Chdir(a.RepositoryDir)
-	if err := a.AddFile(context.Background(), "default", ".env.local", []byte("FROM_LOCAL=yes\n")); err != nil {
+	if err := a.AddFile(context.Background(), app.Env("default"), ".env.local", []byte("FROM_LOCAL=yes\n")); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := run(t, a, "", "run", "--file", ".env.missing", "--", "true"); !apperr.Is(err, apperr.CodeFileMissing) {
@@ -130,8 +130,8 @@ func TestRunTakesVariablesFromANamedFile(t *testing.T) {
 
 func TestPullAsksOnATerminalBeforeSavingNewFiles(t *testing.T) {
 	a, _ := newSeededApp(t, nil)
-	a.Runtime = &app.Runtime{LocalStateDir: t.TempDir()}
-	if err := a.AddFile(context.Background(), "default", "config/app.json", []byte("{}")); err != nil {
+	a.DataDir = t.TempDir()
+	if err := a.AddFile(context.Background(), app.Env("default"), "config/app.json", []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
 	old := stdioIsTerminal

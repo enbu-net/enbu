@@ -178,6 +178,15 @@ func (s *Service) onShownRepo(repoPath string, fn func() error) func() error {
 	}
 }
 
+// requireShown refuses a target without the workspace and environment the
+// frontend showed: the app would write to whatever environment has the name.
+func requireShown(target app.EnvironmentTarget) error {
+	if target.WorkspaceID == "" || target.Environment == "" {
+		return apperr.New(apperr.CodeInvalidArgument, "the workspace and environment on screen are required", nil)
+	}
+	return nil
+}
+
 func errRepositoryChanged() error {
 	return apperr.New(apperr.CodeConflict, "the selected repository changed; look at it again", nil)
 }
