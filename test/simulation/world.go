@@ -136,7 +136,7 @@ func (w *World) Bootstrap(ctx context.Context) error {
 			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
 				return fmt.Errorf("pending device could read: %v", err)
 			}
-			if err := requireCode(d.App.AddSecret(ctx, "default", "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
+			if err := requireCode(d.App.AddSecret(ctx, app.Env("default"), "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
 				return err
 			}
 			e := w.Devices[0].App.ApproveMember(ctx, d.ID, "")
@@ -276,8 +276,8 @@ func (w *World) Restart(i int) {
 
 func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 	dir := filepath.Join(w.Root, fmt.Sprintf("device-%d", i))
-	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, CheckpointDir: filepath.Join(dir, "checkpoints"), CacheDir: filepath.Join(dir, "cache"), StorageURL: "oci://simulation.invalid/workspace", RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}}
-	a.Runtime = &app.Runtime{LocalStateDir: filepath.Join(dir, "local"), Clock: deviceClock{FakeClock: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
+	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), StorageURL: "oci://simulation.invalid/workspace", RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}}
+	a.Runtime = &app.Runtime{Clock: deviceClock{FakeClock: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
 		w.id++
 		return fmt.Sprintf("%08x-0000-4000-8000-%012x", uint32(w.Tape.Recording.Seed), w.id)
 	}, Encrypt: func(p []byte, r []string) ([]byte, error) {

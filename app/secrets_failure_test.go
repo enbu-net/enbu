@@ -23,9 +23,9 @@ func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
 	}{
 		{"list", func(a *App) error { _, err := a.ListSecrets(ctx, "default"); return err }},
 		{"pull", func(a *App) error { _, _, _, err := a.PullSecrets(ctx, "default"); return err }},
-		{"add", func(a *App) error { return a.AddSecret(ctx, "default", "NEW", "value") }},
-		{"edit", func(a *App) error { return a.EditSecret(ctx, "default", "KEY", "value") }},
-		{"delete", func(a *App) error { return a.DeleteSecret(ctx, "default", "KEY") }},
+		{"add", func(a *App) error { return a.AddSecret(ctx, Env("default"), "NEW", "value") }},
+		{"edit", func(a *App) error { return a.EditSecret(ctx, Env("default"), "KEY", "value") }},
+		{"delete", func(a *App) error { return a.DeleteSecret(ctx, Env("default"), "KEY") }},
 		{"sync", func(a *App) error { return a.SyncSecrets(ctx, "default") }},
 		{"restore", func(a *App) error { return a.RestoreHistory(ctx, "default", 1) }},
 		{"diff", func(a *App) error { _, err := a.DiffHistory(ctx, "default", 1, 1); return err }},
@@ -106,9 +106,9 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 		name string
 		run  func(*App) error
 	}{
-		{"add", func(a *App) error { return a.AddSecret(context.Background(), "default", "NEW", "value") }},
-		{"edit", func(a *App) error { return a.EditSecret(context.Background(), "default", "KEY", "value") }},
-		{"delete", func(a *App) error { return a.DeleteSecret(context.Background(), "default", "KEY") }},
+		{"add", func(a *App) error { return a.AddSecret(context.Background(), Env("default"), "NEW", "value") }},
+		{"edit", func(a *App) error { return a.EditSecret(context.Background(), Env("default"), "KEY", "value") }},
+		{"delete", func(a *App) error { return a.DeleteSecret(context.Background(), Env("default"), "KEY") }},
 		{"sync", func(a *App) error { return a.SyncSecrets(context.Background(), "default") }},
 		{"restore", func(a *App) error { return a.RestoreHistory(context.Background(), "default", 1) }},
 	} {
@@ -122,7 +122,7 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 			}
 			genesis := digest.Digest(cfg.ControlGenesis)
 			// A device that never fetched the genesis has no cached copy to fall back on.
-			a.CacheDir = t.TempDir()
+			a.DataDir = t.TempDir()
 			// The genesis object is replaced by bytes that are not that control.
 			a.Storage = storagetest.Wrap(base, storagetest.Hooks{
 				FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {

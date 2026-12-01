@@ -32,7 +32,7 @@ func localStorage(t *testing.T) (string, string) {
 // localDevice is a device that opens storage by the URL in its enbu.toml.
 func localDevice(t *testing.T, cfgFrom *App) *App {
 	t.Helper()
-	d := &App{RepositoryDir: t.TempDir(), Identities: &apptest.Identities{}, CheckpointDir: t.TempDir()}
+	d := &App{RepositoryDir: t.TempDir(), Identities: &apptest.Identities{}, DataDir: t.TempDir()}
 	if cfgFrom != nil {
 		cfg, err := cfgFrom.loadProject()
 		if err != nil {
@@ -66,7 +66,7 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &oldURL}); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(ctx, "default", "KEY", "v1"); err != nil {
+	if err := alice.AddSecret(ctx, Env("default"), "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	join := func() *App {
@@ -94,13 +94,13 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 
 	// carol, still on the old storage, writes there without looking.
 	carol.StorageURL = oldURL
-	if err := carol.AddSecret(ctx, "default", "LATE", "carol"); err != nil {
+	if err := carol.AddSecret(ctx, Env("default"), "LATE", "carol"); err != nil {
 		t.Fatal(err)
 	}
 	carol.StorageURL = ""
 
 	// bob's next operation follows the move and writes in the new storage.
-	if err := bob.AddSecret(ctx, "default", "BOB", "bob"); err != nil {
+	if err := bob.AddSecret(ctx, Env("default"), "BOB", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if got := storageOf(t, bob); got != newURL {
@@ -129,7 +129,7 @@ func TestADeviceThatCannotFollowSaysWhereTheWorkspaceMoved(t *testing.T) {
 	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &oldURL}); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(ctx, "default", "KEY", "v1"); err != nil {
+	if err := alice.AddSecret(ctx, Env("default"), "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	bob := localDevice(t, alice)

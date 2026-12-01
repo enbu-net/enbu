@@ -21,13 +21,13 @@ func (*recordingEvents) OnConflictRetry(int, int) {}
 
 func TestEmitStepProgress(t *testing.T) {
 	t.Run("nil handler", func(t *testing.T) {
-		(&App{}).emitStepProgress("pull", "decrypt", "done")
+		(&App{}).emitStepProgress(opPull, stepDecrypt, statusDone)
 	})
 
 	t.Run("forwards exact step", func(t *testing.T) {
 		events := &recordingEvents{}
 		a := &App{Events: events}
-		a.emitStepProgress("sync", "push", "done")
+		a.emitStepProgress(opSync, stepPush, statusDone)
 		want := []ProgressStep{{Op: "sync", Step: "push", Status: "done"}}
 		if !reflect.DeepEqual(events.steps, want) {
 			t.Fatalf("steps = %#v, want %#v", events.steps, want)
@@ -60,7 +60,7 @@ func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 		events := &recordingEvents{}
 		a.Events = events
-		if err := a.DeleteSecret(context.Background(), "default", "MISSING"); err != nil {
+		if err := a.DeleteSecret(context.Background(), Env("default"), "MISSING"); err != nil {
 			t.Fatal(err)
 		}
 		assertLastStep(t, events.steps, ProgressStep{Op: "delete", Step: "pull_secrets", Status: "done"})

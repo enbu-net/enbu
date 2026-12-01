@@ -13,7 +13,7 @@ import ci_changes
     ],
 )
 def test_docs_only_changes_skip_code_jobs(paths):
-    assert ci_changes.select(paths) == {"code": False}
+    assert not any(ci_changes.select(paths).values())
 
 
 @pytest.mark.parametrize(
@@ -43,7 +43,14 @@ def test_pull_requests_select_from_their_diff(monkeypatch, tmp_path):
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     ci_changes.main()
-    assert output.read_text().split() == ["code=false"]
+    assert output.read_text().split() == [
+        "code=false",
+        "desktop=false",
+        "identity=false",
+        "macos=false",
+        "web=false",
+        "renovate=false",
+    ]
 
 
 @pytest.mark.parametrize("event", ["schedule", "workflow_dispatch"])
@@ -53,7 +60,14 @@ def test_main_runs_everything(monkeypatch, tmp_path, event):
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     ci_changes.main()
-    assert output.read_text().split() == ["code=true"]
+    assert output.read_text().split() == [
+        "code=true",
+        "desktop=true",
+        "identity=true",
+        "macos=true",
+        "web=true",
+        "renovate=true",
+    ]
 
 
 def test_unreadable_diff_runs_everything(monkeypatch, tmp_path):
@@ -66,4 +80,51 @@ def test_unreadable_diff_runs_everything(monkeypatch, tmp_path):
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     ci_changes.main()
-    assert output.read_text().split() == ["code=true"]
+    assert output.read_text().split() == [
+        "code=true",
+        "desktop=true",
+        "identity=true",
+        "macos=true",
+        "web=true",
+        "renovate=true",
+    ]
+
+
+@pytest.mark.parametrize(
+    "path,areas",
+    [
+        ("app/app.go", set()),
+        ("pkg/wsp/control.go", set()),
+        ("cli/push.go", set()),
+        ("desktop/wails/main.go", {"desktop", "macos"}),
+        ("desktop/service.go", {"desktop", "macos"}),
+        ("packaging/darwin/Info.plist", {"desktop", "macos"}),
+        ("web/src/main.tsx", {"desktop", "macos", "web"}),
+        ("pkg/identity/tpm.go", {"identity", "macos"}),
+        ("pkg/storage/oci.go", {"identity", "macos"}),
+        ("test/identitye2e/e2e_test.go", {"identity", "macos"}),
+        ("renovate.json", {"renovate"}),
+        ("app/watch_darwin.go", {"macos"}),
+        ("pkg/wsp/lock_unix_test.go", {"macos"}),
+        ("app/darwinish.go", set()),
+    ],
+)
+def test_slow_area_jobs_follow_the_paths_they_check(path, areas):
+    plan = ci_changes.select([path])
+    assert plan["code"]
+    assert {area for area in ci_changes.AREAS if plan[area]} == areas
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "go.mod",
+        "go.sum",
+        "Taskfile.yaml",
+        "aqua.yaml",
+        ".github/workflows/ci.yaml",
+        ".github/actions/setup-go/action.yaml",
+    ],
+)
+def test_shared_inputs_run_every_area(path):
+    assert all(ci_changes.select([path]).values())

@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -62,7 +62,7 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 			// errNoChange publishes only a new key when the readers changed,
 			// so running this again (a retried approve or remove) finishes
 			// only what is left.
-			err = a.changeResource(ctx, s, a.openSession, t.resource, "sync", nil, nil, check, func(map[string]string) error { return errNoChange })
+			err = a.changeResource(ctx, s, a.openSession, t.resource, opSync, nil, nil, check, func(map[string]string) error { return errNoChange })
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("re-encrypting %s: %w", t.name, err))
@@ -84,24 +84,15 @@ func (s *session) headCurrent(h *wsp.VerifiedState) bool {
 // devices the current policy lets read it, from a current member. A resource
 // with no key yet has nothing to replace.
 func (s *session) keysCurrent(ctx context.Context, resource string) (bool, error) {
-	if err := s.loadBundles(ctx, resource); err != nil {
-		return false, err
-	}
-	heads := s.keyHeads(resource)
-	if len(heads) == 0 {
-		return true, nil
-	}
 	readers, err := s.readers(resource)
 	if err != nil {
 		return false, err
 	}
-	ids := readerIDs(readers)
-	for _, h := range heads {
-		if slices.Equal(s.effectiveReaders(h), ids) && wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
-			return true, nil
-		}
+	in, err := s.keyInput(ctx, resource, readers, false)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	return protocol.KeysCurrent(in), nil
 }
 
 // ensureKeys replaces the key of resource when it is not current and this

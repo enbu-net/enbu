@@ -79,9 +79,10 @@ async function checkSecretEditorKeyboard(page) {
   await page.reload();
 }
 
+// The runs use separate browser contexts, so they audit side by side.
 try {
-  for (const { theme, locale, width } of runs) {
-    {
+  await Promise.all(
+    runs.map(async ({ theme, locale, width }) => {
       const run = `${theme}/${locale}/${width}px`;
       const context = await browser.newContext({
         colorScheme: theme,
@@ -139,9 +140,17 @@ try {
             (await opener.getAttribute("aria-label")) ?? (await opener.innerText())
           ).trim();
           if (opened.has(label)) continue;
-          opened.add(label);
           await opener.click();
+          // Audit the open popover or dialog, not the page before it renders.
+          // Some openers show neither (a menu item that navigates), so a short
+          // wait that gives up keeps them from stalling the run.
+          await page
+            .locator("dialog[open], :popover-open")
+            .first()
+            .waitFor({ state: "attached", timeout: 5000 })
+            .catch(() => {});
           await page.waitForTimeout(300);
+          opened.add(label);
           violations.push(...(await audit(page, `${run}: ${name} > ${label}`)));
           audits++;
           await page.keyboard.press("Escape");
@@ -150,8 +159,8 @@ try {
       }
       pageErrors.push(...errors.map((message) => `${run}: ${message}`));
       await context.close();
-    }
-  }
+    }),
+  );
 } finally {
   await browser.close();
   server.close();
