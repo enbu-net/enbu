@@ -10,7 +10,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/wsp"
-	"github.com/opencontainers/go-digest"
 )
 
 type MemberInfo struct {
@@ -104,7 +103,7 @@ func (a *App) ApproveMember(ctx context.Context, deviceID, name string) (err err
 func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	device := signing.DeviceID(deviceID)
-	removal := &memberRemoval{device: device, observed: map[string][]digest.Digest{}}
+	removal := &memberRemoval{device: device}
 	return a.changeMembers(ctx, true, removal, policy.MemberRemove, policy.Target{Device: deviceID}, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); !member {
 			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
@@ -115,7 +114,7 @@ func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 		}
 		// The current Control still authorizes the member's last writes.
 		// After publishing the new Control, those writes need a checkpoint.
-		if err := s.acceptCurrentStates(ctx, removal); err != nil {
+		if err := s.acceptCurrentStates(ctx); err != nil {
 			return err
 		}
 		latest, err := a.openControlView(ctx)
@@ -232,7 +231,7 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 			if err := mutate(s, c); err != nil {
 				return err
 			}
-			return s.checkTakeovers(ctx, *c)
+			return s.listTakeovers(ctx, c)
 		})
 	}
 	s.Close()
@@ -305,7 +304,7 @@ func (a *App) acceptControlHead(ctx context.Context, v *wsp.Verified) error {
 
 // acceptCurrentStates records each environment in this device's checkpoint
 // before removing an author whose writes it may not have seen yet.
-func (s *session) acceptCurrentStates(ctx context.Context, removal *memberRemoval) error {
+func (s *session) acceptCurrentStates(ctx context.Context) error {
 	// Unknown scopes beyond the discovery budget must not prevent revocation.
 	// The subsequent re-encryption reports any incomplete coverage.
 	targets, _, err := s.environmentResources(ctx)
@@ -320,13 +319,6 @@ func (s *session) acceptCurrentStates(ctx context.Context, removal *memberRemova
 			continue
 		}
 		_, err := s.readResourceChecked(ctx, t.resource, nil, true, func(view *wsp.StateView) error {
-			observed := removal.observed[t.resource][:0]
-			for _, head := range view.Heads {
-				if head.Author == removal.device {
-					observed = append(observed, head.Digest)
-				}
-			}
-			removal.observed[t.resource] = observed
 			return checkRemovalMetadata(view)
 		})
 		if IsNotFoundError(err) {

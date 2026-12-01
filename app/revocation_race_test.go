@@ -4,10 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
+	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // raceOnControl runs other while the first Control publish of a is in
@@ -160,5 +162,113 @@ func TestAViewerKeepsAnAcceptedHeadBeforeItsTakeover(t *testing.T) {
 	}
 	if !read {
 		t.Fatal("the revocation took nothing over")
+	}
+}
+
+// A write that lands after the admin listed the heads its revocation vouches
+// for is set aside by every reader, a viewer that accepted it meanwhile
+// included: what a device had seen decides nothing.
+func TestAViewerDropsARacedWriteTheRevocationDidNotVouchFor(t *testing.T) {
+	alice, bob, _ := restrictedDev(t)
+	carol := approved(t, alice)
+	bobID := mustMember(t, alice, bob).DeviceID
+	carolID := mustMember(t, alice, carol).DeviceID
+	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, "dev", "K", "vouched"); err != nil {
+		t.Fatal(err)
+	}
+	raceOnControl(alice, func() {
+		if err := bob.EditSecret(bg, "dev", "K", "raced"); err != nil {
+			t.Error(err)
+		}
+		if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "raced" {
+			t.Errorf("before the revocation carol reads %v, %v", got, err)
+		}
+	})
+	if err := alice.SetRole(bg, bobID, "editor", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	for name, d := range map[string]*App{"alice": alice, "carol": carol} {
+		if got, err := d.ListSecrets(bg, "dev"); err != nil || got["K"] != "vouched" {
+			t.Fatalf("after the revocation %s reads %v, %v", name, got, err)
+		}
+	}
+}
+
+// A compaction's floor stands for the history it removed: a Control that
+// takes its author's right away without vouching for it (a write that landed
+// after the admin listed the heads) must not leave the environment with no
+// revision anyone trusts.
+func TestACompactionFloorOutlivesItsAuthorsRight(t *testing.T) {
+	alice, bob := sharedWorkspace(t)
+	if err := alice.EditSecret(bg, "default", "KEY", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditSecret(bg, "default", "KEY", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
+		t.Fatal(err)
+	}
+	bobID := signing.DeviceID(mustMember(t, alice, bob).DeviceID)
+	changeControl(t, alice, func(c *wsp.Control) {
+		c.SetBinding(wsp.Binding{Device: bobID, Role: memberRole}, false)
+	})
+	if got := listOK(t, alice); got["KEY"] != "bob" {
+		t.Fatalf("after the revocation alice reads %v", got)
+	}
+}
+
+// A write whose author loses the right to write while it is stored is
+// reported as it ends for every reader: saved when the change vouched for it,
+// refused when the change set it aside.
+func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
+	for _, vouched := range []bool{false, true} {
+		t.Run(map[bool]string{false: "set-aside", true: "vouched"}[vouched], func(t *testing.T) {
+			alice, bob := sharedWorkspace(t)
+			if err := alice.EditSecret(bg, "default", "KEY", "before"); err != nil {
+				t.Fatal(err)
+			}
+			bobID := mustMember(t, alice, bob).DeviceID
+			done := false
+			bob.Storage = storagetest.Wrap(bob.Storage, storagetest.Hooks{
+				Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
+					if o.Kind != storage.KindState || done {
+						return next.Publish(ctx, o)
+					}
+					done = true
+					revoke := func() {
+						if err := alice.SetRole(bg, bobID, memberRole, "", false); err != nil {
+							t.Error(err)
+						}
+					}
+					if !vouched {
+						revoke() // before the revision is stored: alice cannot list it
+						return next.Publish(ctx, o)
+					}
+					err := next.Publish(ctx, o)
+					revoke()
+					return err
+				},
+			})
+			err := bob.EditSecret(bg, "default", "KEY", "bob")
+			want := "before"
+			if vouched {
+				want = "bob"
+				if err != nil {
+					t.Fatalf("a write the revocation vouched for: %v", err)
+				}
+			} else if !apperr.Is(err, apperr.CodeAccessDenied) {
+				t.Fatalf("a write the revocation set aside: %v, want access_denied", err)
+			}
+			if got := listOK(t, alice); got["KEY"] != want {
+				t.Fatalf("alice reads %v, want KEY=%s", got, want)
+			}
+		})
 	}
 }

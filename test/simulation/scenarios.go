@@ -39,11 +39,11 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		return w.AccessPolicy(ctx)
 	}
 	if strings.HasPrefix(name, "retained-observer-") {
-		parts := strings.Split(strings.TrimPrefix(name, "retained-observer-"), "-")
-		if len(parts) != 2 || parts[0] != "value" && parts[0] != "delete" || parts[1] != "warm" && parts[1] != "cold" {
+		cache := strings.TrimPrefix(name, "retained-observer-")
+		if cache != "warm" && cache != "cold" {
 			return fmt.Errorf("invalid retained observer scenario %q", name)
 		}
-		return w.RetainedObserver(ctx, parts[1] == "cold", parts[0] == "delete")
+		return w.RetainedObserver(ctx, cache == "cold")
 	}
 	if name == "observer-control-cold" || name == "observer-control-warm" {
 		return w.ObserverControlEquivocation(ctx, name == "observer-control-cold")

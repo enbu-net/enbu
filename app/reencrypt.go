@@ -121,8 +121,7 @@ func (s *session) ensureKeys(ctx context.Context, resource string) (bool, error)
 }
 
 type memberRemoval struct {
-	device   signing.DeviceID
-	observed map[string][]digest.Digest
+	device signing.DeviceID
 }
 
 type removalWriteRace struct {
@@ -134,23 +133,17 @@ func (e *removalWriteRace) Error() string {
 	return fmt.Sprintf("unaccepted revision %s in %s", e.revision, e.resource)
 }
 
-// checkRemovalRace handles revisions observed after the Control publish. A
-// removed member's old-epoch signature cannot establish whether a revision
-// appeared before or after revocation. Preserve evidence and stop the
-// automatic rewrite instead of using an ancestor or accepting the new head.
+// checkRemovalRace reports the removed member's heads the removal did not
+// vouch for (Control.Takeovers): revisions that landed after the admin listed
+// the heads. Every reader sets them aside, so stop the automatic rewrite and
+// name them for review instead of losing them silently.
 func (s *session) checkRemovalRace(target environmentResource, view *wsp.StateView, removal *memberRemoval) error {
 	if err := checkRemovalMetadata(view); err != nil {
 		return err
 	}
-	accepted, err := s.cps.Accepted(target.resource)
-	if err != nil {
-		return err
-	}
 	var races []error
 	for _, head := range view.Heads {
-		if head.Author == removal.device &&
-			!slices.Contains(removal.observed[target.resource], head.Digest) &&
-			!slices.Contains(accepted.Heads, head.Digest) &&
+		if head.Author == removal.device && !s.vouched(head) &&
 			view.Compacted.AboveFloors(view.Graph, head.Digest) {
 			races = append(races, &removalWriteRace{resource: target.resource, revision: head.Digest})
 		}
@@ -261,9 +254,5 @@ func (s *session) hasTrustedHead(ctx context.Context, resource string) (bool, er
 	if err != nil {
 		return false, wspError(err)
 	}
-	accepted, err := s.cps.Accepted(resource)
-	if err != nil {
-		return false, err
-	}
-	return len(s.trustedHeads(sv, accepted)) > 0, nil
+	return len(s.trustedHeads(sv)) > 0, nil
 }

@@ -185,11 +185,7 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 			if err != nil {
 				return nil, err
 			}
-			accepted, err := s.cps.Accepted(resource)
-			if err != nil {
-				return nil, err
-			}
-			if !sameHeads(s.trustedHeads(latest, accepted), cur.heads) {
+			if !sameHeads(s.trustedHeads(latest), cur.heads) {
 				a.emitRetry(attempt+1, attempts)
 				continue
 			}
@@ -226,6 +222,15 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 					return published, nil
 				}
 				return nil, err
+			}
+			if st != nil && !s.headCurrent(st) {
+				// The change took this device's right to write away. The
+				// revision stays only if the change vouched for it; then it
+				// took effect, and otherwise every reader sets it aside.
+				if s.vouched(st) {
+					return published, nil
+				}
+				return nil, apperr.New(apperr.CodeAccessDenied, "you may no longer change this environment; the change was set aside", nil)
 			}
 			if attempt == attempts-1 {
 				return nil, apperr.Wrap(apperr.CodeConflict, "workspace members kept changing while saving; try again", errControlMoved, nil)
