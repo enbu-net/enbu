@@ -193,7 +193,31 @@ export default defineConfig(({ mode }) => ({
         },
       },
       {
-        files: ["src/**/use-*.ts", "src/**/*.test.ts"],
+        // Views render props and state from hooks: the backend is reached
+        // only from use-*.ts hooks (and the session provider).
+        files: ["src/**/*.tsx"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["@wailsio/*", "**/lib/backend"],
+                  message: "A view must not call the backend; put the call in a use-*.ts hook.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: [
+          "src/**/use-*.ts",
+          "src/**/*.test.ts",
+          "src/**/*.test.tsx",
+          "src/test/**",
+          "src/lib/session.tsx",
+        ],
         rules: { "no-restricted-imports": "off" },
       },
       {

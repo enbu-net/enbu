@@ -4,12 +4,9 @@ import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { Notice } from "../../components/notice";
 import { SectionHeader } from "../../components/layout";
-import { toDisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
-import type { Diff, EnvironmentTarget, HistoryEntry } from "../../lib/types";
+import type { EnvironmentTarget } from "../../lib/types";
 import { resolveWorkspaceEnvironment, type Workspace } from "../dashboard/use-workspace";
-import { firstError, useAction } from "../../lib/use-action";
-import { useQuery } from "../../lib/use-query";
+import { useHistory } from "./use-history";
 import { revisionRange, type RevisionRange } from "./revision-range";
 import { List, LoadingStatus } from "../../components/list";
 import { m } from "../../paraglide/messages";
@@ -73,29 +70,10 @@ function HistoryContent({
   const env = target.environment;
   const fromId = useId();
   const toId = useId();
-  const history = useQuery(env, () => backend.ListHistory(env));
-  const entries = history.data ?? null;
+  const history = useHistory(repoPath, target, refresh);
+  const { entries, diff, restored, busy, error, restore } = history;
   const [range, setRange] = useState<RevisionRange | null>(null);
   const { from, to } = revisionRange(entries?.length ?? 0, range);
-  const [diff, setDiff] = useState<Diff | null>(null);
-  const [restored, setRestored] = useState<number | null>(null);
-  const action = useAction();
-  const { busy, run } = action;
-  const { error, dismiss: dismissError } = firstError(action, history);
-
-  const restore = (entry: HistoryEntry) =>
-    run(async () => {
-      try {
-        await backend.RestoreHistory(repoPath, target, entry.tag);
-      } catch (err) {
-        if (toDisplayError(err).code === "conflict")
-          await Promise.all([refresh(), history.reload()]);
-        throw err;
-      }
-      setRestored(entry.index);
-      setDiff(null);
-      await Promise.all([history.reload(), refresh()]);
-    });
 
   const newestFirst = [...(entries ?? [])].reverse();
 
@@ -103,11 +81,11 @@ function HistoryContent({
     <>
       {error && (
         <Box mb="4">
-          <ErrorAlert error={error} onDismiss={dismissError} />
+          <ErrorAlert error={error} onDismiss={history.dismiss} />
         </Box>
       )}
       {restored !== null && (
-        <Notice onDismiss={() => setRestored(null)}>
+        <Notice onDismiss={history.dismissRestored}>
           {m.history_restored({ index: String(restored) })}
         </Notice>
       )}
@@ -155,9 +133,7 @@ function HistoryContent({
                   size="sm"
                   variant="outline"
                   loading={busy}
-                  onClick={() =>
-                    void run(async () => setDiff(await backend.DiffHistory(env, from, to)))
-                  }
+                  onClick={() => void history.compare(from, to)}
                 >
                   {m.history_compare()}
                 </Button>

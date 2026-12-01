@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Braces, ListTree } from "lucide-react";
 import { Box, Flex, VStack, styled } from "styled-system/jsx";
 import { Button, Input, Text } from "../../components/ui";
@@ -7,7 +7,6 @@ import { LanguageSelector } from "../../components/language-selector";
 import { SectionHeader } from "../../components/layout";
 import { ThemeSelector } from "../../components/theme-selector";
 import { displayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import {
   clipboardClearRange,
   sidebarWidthRange,
@@ -22,6 +21,7 @@ import { getLocale, setLocale } from "../../paraglide/runtime";
 import { AccountList } from "./account-list";
 import { Section } from "./section";
 import { SettingsJsonEditor } from "./settings-json-editor";
+import { useAppVersion } from "./use-settings-backend";
 import { StorageSection } from "./storage-section";
 import { UpdateSection } from "./update-section";
 import {
@@ -209,14 +209,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
   const [view, setView] = useState<"form" | "json">("form");
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<DisplayError | null>(null);
-  const [version, setVersion] = useState("");
-
-  useEffect(() => {
-    backend
-      .GetAppVersion()
-      .then(setVersion)
-      .catch(() => {});
-  }, []);
+  const version = useAppVersion();
 
   /** Applies the JSON view; returns whether it was valid. */
   function applyDraft(): boolean {

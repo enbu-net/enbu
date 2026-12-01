@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import { container, queryButton, renderAndSettle, settle, setupDom } from "../../test/dom";
-import { AccessDialog, environmentResource } from "./access-dialog";
+import { AccessDialog } from "./access-dialog";
+import { environmentResource } from "./access-level";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),

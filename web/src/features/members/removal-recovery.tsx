@@ -1,10 +1,7 @@
-import { useState } from "react";
 import { Box, HStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { backend } from "../../lib/backend";
-import type { RemovalReview } from "../../lib/types";
-import { useAction } from "../../lib/use-action";
+import { useRemovalReview } from "./use-membership";
 import { m } from "../../paraglide/messages";
 
 export function RemovalRecovery({
@@ -39,17 +36,12 @@ function RecoveryRevision({
   revision: string;
   onApplied: () => void;
 }) {
-  const [preview, setPreview] = useState<RemovalReview | null>(null);
+  const { preview, busy, error, setError, review } = useRemovalReview(
+    resource,
+    revision,
+    onApplied,
+  );
   const diff = preview?.diff;
-  const { busy, error, setError, run } = useAction();
-
-  async function review(baseline: string) {
-    const failed = await run(async () => {
-      setPreview(await backend.ReviewRemovedRevision(resource, revision, baseline));
-      if (baseline) onApplied();
-    });
-    if (failed) setPreview(null);
-  }
 
   return (
     <Box mb="4">

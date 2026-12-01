@@ -3,10 +3,8 @@ import { HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
-import { backend } from "../../lib/backend";
 import type { MemberInfo, RoleInfo } from "../../lib/types";
-import { firstError, useAction } from "../../lib/use-action";
-import { useQuery } from "../../lib/use-query";
+import { useWorkspaceRoles } from "./use-membership";
 import { m } from "../../paraglide/messages";
 import { getLocale } from "../../paraglide/runtime";
 
@@ -33,22 +31,9 @@ export function RolesDialog({
 }) {
   const titleId = useId();
   const descriptionId = useId();
-  const query = useQuery("roles", async () =>
-    (await backend.ListRoles()).filter((role) => role.scope === "workspace"),
-  );
-  const roles = query.data ?? [];
+  const { roles, busy, error, dismiss, toggle } = useWorkspaceRoles(member, onChanged);
   const [confirmed, setConfirmed] = useState(false);
-  const action = useAction();
-  const { busy, run } = action;
-  const { error, dismiss } = firstError(action, query);
-
   const held = new Set(member.roles.filter((r) => !r.env).map((r) => r.role));
-  function toggle(role: string, on: boolean) {
-    return run(async () => {
-      await backend.SetRole(member.device_id, role, "", on);
-      await onChanged();
-    });
-  }
 
   const name = member.name || member.fingerprint;
   return (

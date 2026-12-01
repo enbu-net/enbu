@@ -1,18 +1,14 @@
-import { useState } from "react";
 import { Download, RefreshCw, RotateCcw } from "lucide-react";
 import { Box, Flex, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { useAction } from "../../lib/use-action";
-import { backend } from "../../lib/backend";
 import { host } from "../../lib/host";
 import type { UpdateStatus } from "../../lib/types";
 import { m } from "../../paraglide/messages";
+import { useUpdater, type UpdatePhase } from "./use-settings-backend";
 
 /** The Homebrew cask of the desktop app (enbu-net/homebrew-tap). */
 export const homebrewCommand = "brew upgrade --cask enbu-desktop";
-
-type Phase = "idle" | "checking" | "checked" | "installing" | "installed";
 
 /**
  * What an update means for this installation, by who updates it: the app
@@ -59,9 +55,7 @@ function Code({ children }: { children: string }) {
  * there it only says so.
  */
 export function UpdateSection() {
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
-  const { error, setError, run } = useAction();
+  const { phase, status, error, setError, check, install, restart } = useUpdater();
 
   if (host === "vscode") {
     return (
@@ -70,33 +64,6 @@ export function UpdateSection() {
       </Text>
     );
   }
-
-  // Each step goes back to where it started when it fails.
-  const check = () =>
-    run(async () => {
-      setPhase("checking");
-      try {
-        setStatus(await backend.CheckForUpdate());
-        setPhase("checked");
-      } catch (err) {
-        setPhase("idle");
-        throw err;
-      }
-    });
-
-  const install = () =>
-    run(async () => {
-      setPhase("installing");
-      try {
-        setStatus(await backend.InstallUpdate());
-        setPhase("installed");
-      } catch (err) {
-        setPhase("checked");
-        throw err;
-      }
-    });
-
-  const restart = () => run(() => backend.RestartApp());
 
   const advice = status ? updateAdvice(status) : null;
   return (
@@ -122,7 +89,7 @@ export function UpdateSection() {
 type Advice = ReturnType<typeof updateAdvice>;
 
 /** What the last check or install found. */
-function UpdateMessage({ phase, status }: { phase: Phase; status: UpdateStatus | null }) {
+function UpdateMessage({ phase, status }: { phase: UpdatePhase; status: UpdateStatus | null }) {
   if (phase === "checking" || phase === "installing") {
     return (
       <Text fontSize="sm" color="fg.muted">
@@ -171,7 +138,7 @@ function UpdateButtons({
   onInstall,
   onRestart,
 }: {
-  phase: Phase;
+  phase: UpdatePhase;
   advice: Advice;
   onCheck: () => void;
   onInstall: () => void;

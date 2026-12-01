@@ -1,12 +1,9 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Cpu } from "lucide-react";
 import { Box, HStack, VStack } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { backend } from "../../lib/backend";
-import type { IdentityDiagnosis } from "../../lib/types";
-import { firstError, useAction } from "../../lib/use-action";
-import { useQuery } from "../../lib/use-query";
+import { useDeviceIdentity } from "./use-membership";
 import { List } from "../../components/list";
 import { m } from "../../paraglide/messages";
 
@@ -15,12 +12,7 @@ import { m } from "../../paraglide/messages";
  * check of `enbu doctor`.
  */
 export function DevicePanel({ repoPath }: { repoPath: string }) {
-  const identity = useQuery(repoPath || null, () => backend.GetIdentity());
-  const info = identity.data ?? null;
-  const [diagnosis, setDiagnosis] = useState<IdentityDiagnosis | null>(null);
-  const action = useAction();
-  const { busy, run } = action;
-  const { error, dismiss } = firstError(action, identity);
+  const { info, diagnosis, busy, error, dismiss, diagnose } = useDeviceIdentity(repoPath);
 
   return (
     <Box mt="8">
@@ -64,12 +56,7 @@ export function DevicePanel({ repoPath }: { repoPath: string }) {
         </VStack>
       )}
       <HStack mt="3" gap="2" flexWrap="wrap">
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => void run(async () => setDiagnosis(await backend.DiagnoseIdentity()))}
-        >
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void diagnose()}>
           <Cpu size={14} aria-hidden="true" />
           {m.device_diagnose()}
         </Button>

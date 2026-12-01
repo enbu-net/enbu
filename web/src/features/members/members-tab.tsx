@@ -1,10 +1,8 @@
 import { Notice } from "../../components/notice";
 import { m } from "../../paraglide/messages";
 import { useState } from "react";
-import { toDisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import { noMembership } from "./membership";
-import { useMembership } from "./use-membership";
+import { useMemberActions, useMembership } from "./use-membership";
 import { DevicePanel } from "./device-panel";
 import { RemovalRecovery } from "./removal-recovery";
 import { MembersPanel } from "./members-panel";
@@ -23,6 +21,7 @@ export function MembersTab({
   const membership = useMembership(repoPath);
   const { members, requests } = membership.data ?? noMembership;
   const { loading, error, setError, reload: refresh } = membership;
+  const actions = useMemberActions(refresh, rememberRecovery);
   const [recoveryApplied, setRecoveryApplied] = useState(false);
   return (
     <>
@@ -44,23 +43,8 @@ export function MembersTab({
         error={error}
         hasRecoveryTargets={Boolean(recoveryTargets)}
         onRefresh={refresh}
-        onApprove={async (deviceID, name) => {
-          await backend.ApproveMember(deviceID, name);
-          await refresh();
-        }}
-        onRemove={async (deviceID) => {
-          try {
-            await backend.RemoveMember(deviceID);
-          } catch (err) {
-            const error = toDisplayError(err);
-            if (error.code === "removal_write_race" && error.params.targets) {
-              rememberRecovery(error.params.targets);
-            }
-            throw err;
-          } finally {
-            await refresh();
-          }
-        }}
+        onApprove={actions.approve}
+        onRemove={actions.remove}
         onRolesChanged={refresh}
         onErrorDismiss={() => setError(null)}
       />

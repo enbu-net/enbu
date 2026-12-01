@@ -3,28 +3,10 @@ import { HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
-import { backend } from "../../lib/backend";
-import type { EnvInfo, MemberInfo } from "../../lib/types";
-import { firstError, useAction } from "../../lib/use-action";
-import { useQuery } from "../../lib/use-query";
+import type { EnvInfo } from "../../lib/types";
+import { levelOf, type Level } from "./access-level";
+import { useEnvironmentAccess } from "./use-environments";
 import { m } from "../../paraglide/messages";
-
-/** What a member may do with one environment, as the default policy's roles give it. */
-type Level = "none" | "viewer" | "editor";
-
-const resourcePrefix = "secrets/";
-
-/** The resource an environment's roles name. */
-export function environmentResource(env: EnvInfo): string {
-  return resourcePrefix + (env.incarnation || env.name);
-}
-
-function levelOf(member: MemberInfo, resource: string): Level {
-  const roles = member.roles.filter((r) => r.env === resource).map((r) => r.role);
-  if (roles.includes("editor")) return "editor";
-  if (roles.includes("viewer")) return "viewer";
-  return "none";
-}
 
 /**
  * Who can see one environment: every member, or only the members chosen
@@ -44,34 +26,10 @@ export function AccessDialog({
 }) {
   const titleId = useId();
   const descriptionId = useId();
-  const resource = environmentResource(environment);
-  const query = useQuery("members", () => backend.ListMembers());
-  const members = query.data ?? [];
-  const action = useAction();
-  const { busy, run: act } = action;
-  const { error, dismiss } = firstError(action, query);
-
-  // Every change reloads the workspace and the levels the dialog shows.
-  function run(action: () => Promise<void>) {
-    return act(async () => {
-      await action();
-      await onChanged();
-      await query.reload();
-    });
-  }
-
-  async function setLevel(member: MemberInfo, level: Level) {
-    const current = levelOf(member, resource);
-    if (current === level) return;
-    await run(async () => {
-      if (current !== "none") {
-        await backend.SetRole(member.device_id, current, environment.name, false);
-      }
-      if (level !== "none") {
-        await backend.SetRole(member.device_id, level, environment.name, true);
-      }
-    });
-  }
+  const { members, resource, busy, error, dismiss, restrict, setLevel } = useEnvironmentAccess(
+    environment,
+    onChanged,
+  );
 
   const restricted = environment.restricted;
   return (
@@ -110,9 +68,7 @@ export function AccessDialog({
                 type="radio"
                 name="access-scope"
                 checked={restricted === value}
-                onChange={() =>
-                  void run(() => backend.RestrictEnvironment(environment.name, value))
-                }
+                onChange={() => void restrict(value)}
               />
               <Text fontSize="sm">{label}</Text>
             </styled.label>

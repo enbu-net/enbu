@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { EnvironmentTarget, SecretChoice, WrittenFile } from "../../lib/types";
+import { useAction } from "../../lib/use-action";
 import type { RunTransfer } from "../dashboard/use-transfer";
 
 /** Whether a pull did something the person should see: wrote, held back or removed a file. */
@@ -93,6 +94,12 @@ export function useSecrets({
     pull,
     resolving,
     resolve,
+    switchTo: (environment: string) =>
+      change(async () => {
+        if (environment === env) return;
+        await backend.SwitchEnvironment(environment);
+        await refresh();
+      }),
     edit: (key: string, value: string) =>
       change(async () => {
         await backend.EditSecret(repoPath, target, key, value);
@@ -112,5 +119,19 @@ export function useSecrets({
           await refresh();
         }),
       ),
+  };
+}
+
+/** Creates an environment and switches to it; resolves to the failure, or null. */
+export function useCreateEnvironment(refresh: () => Promise<void>) {
+  const { busy, run } = useAction();
+  return {
+    busy,
+    create: (name: string) =>
+      run(async () => {
+        await backend.CreateEnvironment(name);
+        await backend.SwitchEnvironment(name);
+        await refresh();
+      }),
   };
 }

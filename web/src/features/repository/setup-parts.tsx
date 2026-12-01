@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Box, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Input, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { PageCenter } from "../../components/layout";
 import { type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import type { InitResult } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 
@@ -43,25 +42,6 @@ export const primaryButton = {
   fontWeight: "semibold",
   _disabled: { opacity: 0.5, cursor: "not-allowed" },
 } as const;
-
-/** The name this device asks to join under, starting from the suggested one. */
-export function useDeviceName() {
-  const [name, setName] = useState("");
-  const edited = useRef(false);
-  useEffect(() => {
-    void backend
-      .SuggestDeviceName()
-      .then((suggested) => {
-        if (!edited.current) setName(suggested);
-      })
-      .catch(() => {});
-  }, []);
-  const change = (value: string) => {
-    edited.current = true;
-    setName(value);
-  };
-  return [name, change] as const;
-}
 
 export function DeviceNameField({
   value,

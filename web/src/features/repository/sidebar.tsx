@@ -4,20 +4,14 @@ import { Box, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { ErrorAlert } from "../../components/error-alert";
-import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
-import { firstError, useAction } from "../../lib/use-action";
+import { firstError } from "../../lib/use-action";
 import type { RepoInfo } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { RepositoryContextMenu, useDismissOnMove } from "./repository-context-menu";
-import {
-  AddRepositoryButton,
-  menuPosition,
-  RepositoryButton,
-  useRepositories,
-  useRepositoryRemoval,
-} from "./repository-button";
+import { AddRepositoryButton, menuPosition, RepositoryButton } from "./repository-button";
 import { repositoryName } from "./repository-list";
+import { useOpenRepository, useRepositories, useRepositoryRemoval } from "./use-repositories";
 import { SidebarResizer, useSidebarWidth } from "./sidebar-resizer";
 
 /**
@@ -34,14 +28,16 @@ export function Sidebar({
   onOpenSettings?: () => void;
   onCloseSettings?: () => void;
 }) {
-  const { repo, setRepo } = useSession();
+  const { repo } = useSession();
   const { visibleWidth, maxVisibleWidth, resize } = useSidebarWidth();
   const sidebar = useRef<HTMLElement>(null);
   const activePath = repo?.path ?? "";
   const repositories = useRepositories(activePath);
   const repos = repositories.data ?? [];
-  const action = useAction();
-  const removal = useRepositoryRemoval({ activePath, reload: repositories.reload, setRepo });
+  const action = useOpenRepository(() => {
+    if (settingsOpen) onCloseSettings();
+  });
+  const removal = useRepositoryRemoval(activePath, repositories.reload);
   const { error, dismiss } = firstError(action, removal, repositories);
   const removeTriggerRef = useRef<HTMLElement>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -54,18 +50,7 @@ export function Sidebar({
 
   useDismissOnMove(contextMenu, setContextMenu);
 
-  const select = (path: string) =>
-    action.run(async () => {
-      if (path !== activePath) setRepo(await backend.SelectRepository(path));
-      if (settingsOpen) onCloseSettings();
-    });
-  const add = () =>
-    action.run(async () => {
-      const next = await backend.BrowseRepository();
-      if (!next.path) return;
-      setRepo(next);
-      if (settingsOpen) onCloseSettings();
-    });
+  const { select, browse: add } = action;
 
   return (
     <styled.nav

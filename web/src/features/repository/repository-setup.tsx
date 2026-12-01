@@ -3,36 +3,12 @@ import { VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Input, Text, Textarea } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import type { DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
-import type { InitResult, RepoInfo } from "../../lib/types";
-import { useAction } from "../../lib/use-action";
-import { useQuery } from "../../lib/use-query";
 import { m } from "../../paraglide/messages";
 import { AddAccount } from "../auth/add-account";
-import {
-  SetupScreen,
-  primaryButton,
-  useDeviceName,
-  DeviceNameField,
-  InitDone,
-  Command,
-} from "./setup-parts";
-
-/**
- * The step a selected folder still needs before enbu can manage it, if any:
- * founding a workspace, or joining the one enbu.toml names. Any folder will
- * do; Git is not needed.
- */
-export type SetupStep = "found" | "join";
-
-export function setupStep(repo: RepoInfo): SetupStep | null {
-  if (repo.initialized) return null;
-  return repo.storage_configured ? "join" : "found";
-}
-
-/** No storage: Initialize suggests one, or joins the one enbu.toml names. */
-const noStorage = "";
+import { SetupScreen, primaryButton, DeviceNameField, InitDone, Command } from "./setup-parts";
+import { needsGitHubSignIn, type SetupStep } from "./setup-step";
+import { useRepositorySetup, type RepositorySetupState } from "./use-repository-setup";
 
 /** Sets up enbu in a selected folder, as `enbu init` does. */
 export function RepositorySetup({
@@ -42,45 +18,25 @@ export function RepositorySetup({
   step: SetupStep;
   storageDraft?: string;
 }) {
-  const { reloadAll } = useSession();
-  const action = useAction();
-  const dismiss = () => action.setError(null);
-  const [done, setDone] = useState<InitResult | null>(null);
-  const [name, setName] = useDeviceName();
-
-  if (done) return <InitDone result={done} onContinue={reloadAll} />;
-
-  async function initialize(storage: string, acceptNewGenesis: boolean) {
-    const result = await backend.Initialize(storage, acceptNewGenesis, name.trim());
-    // Founding leaves the person something to do first. A device waiting for
-    // approval goes on to the dashboard, which waits with it.
-    if (result.founded || result.replaced_genesis) setDone(result);
-    else await reloadAll();
+  const setup = useRepositorySetup(step);
+  const { action, name, setName } = setup;
+  if (setup.done) return <InitDone result={setup.done} onContinue={setup.continueAfterDone} />;
+  const deviceName = <DeviceNameField value={name} onChange={setName} />;
+  if (step === "found") {
+    return <FoundWorkspace setup={setup} storageDraft={storageDraft} deviceName={deviceName} />;
   }
-
-  return step === "found" ? (
-    <FoundWorkspace
-      action={action}
-      storageDraft={storageDraft}
-      deviceName={<DeviceNameField value={name} onChange={setName} />}
-      onFound={(storage) => initialize(storage, false)}
-      onJoin={async (code) => {
-        await backend.AcceptInvite(code);
-        await initialize(noStorage, false);
-      }}
-    />
-  ) : (
+  return (
     <SetupScreen
       title={m.init_title()}
       description={m.init_joinDescription()}
       error={action.error}
-      onDismissError={dismiss}
+      onDismissError={() => action.setError(null)}
     >
-      <DeviceNameField value={name} onChange={setName} />
+      {deviceName}
       <Button
         {...primaryButton}
         loading={action.busy}
-        onClick={() => void action.run(() => initialize(noStorage, false))}
+        onClick={() => void setup.joinConfigured(false)}
       >
         {m.init_action()}
       </Button>
@@ -91,7 +47,7 @@ export function RepositorySetup({
             borderColor="status.danger"
             color="status.danger"
             loading={action.busy}
-            onClick={() => void action.run(() => initialize(noStorage, true))}
+            onClick={() => void setup.joinConfigured(true)}
           >
             {m.init_acceptNewGenesis()}
           </Button>
@@ -108,41 +64,32 @@ export function RepositorySetup({
 
 /** Founds a workspace in a storage the person may change from the suggested one. */
 function FoundWorkspace({
-  action,
+  setup,
   storageDraft,
   deviceName,
-  onFound,
-  onJoin,
 }: {
-  action: ReturnType<typeof useAction>;
+  setup: RepositorySetupState;
   storageDraft?: string;
   deviceName: ReactNode;
-  /** Joins the workspace of an invite code instead of founding one. */
-  onJoin: (code: string) => Promise<void>;
-  onFound: (storage: string) => Promise<void>;
 }) {
-  const { reloadRepo, status } = useSession();
+  const { action, suggested } = setup;
+  const { status } = useSession();
   // null until the person edits it: the field shows the suggestion meanwhile.
   const [edited, setStorage] = useState<string | null>(storageDraft || null);
   const [signingIn, setSigningIn] = useState(false);
   const [invite, setInvite] = useState("");
-  // null while asking, "" when no signed-in account can supply a default.
-  const suggestion = useQuery("storage-suggestion", () => backend.SuggestStorage().catch(() => ""));
-  const suggested = suggestion.data ?? null;
-  const suggest = suggestion.reload;
   const storage = edited ?? suggested ?? "";
 
   // A rejected code is shown at the field it belongs to.
   const inviteError = action.error?.code === "invite_invalid" ? action.error : null;
   const url = storage.trim();
-  const needsGitHub =
-    status?.authenticated === false && url.toLowerCase().startsWith("oci://ghcr.io/");
+  const needsGitHub = needsGitHubSignIn(status, url);
   if (signingIn) {
     return (
       <AddAccount
         onDone={() => {
           setSigningIn(false);
-          void suggest();
+          void setup.suggestAgain();
         }}
       />
     );
@@ -163,7 +110,7 @@ function FoundWorkspace({
           setInvite(value);
           if (inviteError) action.setError(null);
         }}
-        onJoin={() => void action.run(() => onJoin(invite))}
+        onJoin={() => void setup.join(invite)}
       />
       <Heading as="h2" size="md" fontWeight="bold" mt="2">
         {m.init_foundNew()}
@@ -200,11 +147,7 @@ function FoundWorkspace({
             loading={action.busy}
             onClick={() => {
               if (status?.authenticated === false) setSigningIn(true);
-              else
-                void action.run(async () => {
-                  await reloadRepo();
-                  await suggest();
-                });
+              else void setup.checkAgain();
             }}
           >
             {status?.authenticated === false ? m.auth_connect() : m.init_checkAgain()}
@@ -217,7 +160,7 @@ function FoundWorkspace({
         disabled={!url}
         onClick={() => {
           if (needsGitHub) setSigningIn(true);
-          else void action.run(() => onFound(url));
+          else void setup.found(url);
         }}
       >
         {needsGitHub ? m.auth_connect() : m.init_found()}

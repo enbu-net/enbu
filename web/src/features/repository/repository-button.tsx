@@ -1,12 +1,9 @@
-import { useState, type MouseEvent } from "react";
+import type { MouseEvent } from "react";
 import { Plus } from "lucide-react";
 import { styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
-import { backend } from "../../lib/backend";
 import type { RepoInfo } from "../../lib/types";
-import { useAction } from "../../lib/use-action";
-import { useQuery } from "../../lib/use-query";
-import { repositoryName, uniqueRepositories } from "./repository-list";
+import { repositoryName } from "./repository-list";
 import { m } from "../../paraglide/messages";
 
 /** Where a context menu opens: at the pointer, or under the button from the keyboard. */
@@ -105,39 +102,4 @@ export function AddRepositoryButton({
       {m.sidebar_addRepository()}
     </Button>
   );
-}
-
-/** The repositories enbu knows on this device, loaded again when the active one changes. */
-export function useRepositories(activePath: string) {
-  return useQuery(`repositories:${activePath}`, async () =>
-    uniqueRepositories(await backend.ListRepositories()),
-  );
-}
-
-/**
- * Forgets a repository after the person confirms; removing the active one
- * selects whatever the backend falls back to.
- */
-export function useRepositoryRemoval({
-  activePath,
-  reload,
-  setRepo,
-}: {
-  activePath: string;
-  reload: () => Promise<void>;
-  setRepo: (repo: RepoInfo) => void;
-}) {
-  const action = useAction();
-  const [pending, setPending] = useState<RepoInfo | null>(null);
-  async function confirm() {
-    if (!pending) return;
-    const removedPath = pending.path ?? "";
-    setPending(null);
-    await action.run(async () => {
-      await backend.RemoveRepository(removedPath);
-      if (removedPath === activePath) setRepo(await backend.GetRepoStatus());
-      await reload();
-    });
-  }
-  return { ...action, pending, setPending, confirm };
 }

@@ -12,7 +12,8 @@ import {
   typeInto,
   withSession,
 } from "../../test/dom";
-import { RepositorySetup, setupStep } from "./repository-setup";
+import { RepositorySetup } from "./repository-setup";
+import { setupStep } from "./setup-step";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),

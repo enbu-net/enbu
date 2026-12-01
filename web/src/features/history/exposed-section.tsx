@@ -1,11 +1,10 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { KeyRound } from "lucide-react";
 import { HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { backend } from "../../lib/backend";
-import type { ExposedDevice, ExposedValue } from "../../lib/types";
-import { useAction } from "../../lib/use-action";
+import type { ExposedDevice } from "../../lib/types";
+import { useExposedValues } from "./use-history";
 import { m } from "../../paraglide/messages";
 
 /**
@@ -14,13 +13,8 @@ import { m } from "../../paraglide/messages";
  * the button.
  */
 export function ExposedSection({ env }: { env: string }) {
-  const [values, setValues] = useState<ExposedValue[] | null>(null);
-  const { busy, error, setError, run } = useAction();
+  const { values, busy, error, setError, check } = useExposedValues(env);
   const titleId = useId();
-
-  function check() {
-    return run(async () => setValues(await backend.ExposedValues(env)));
-  }
 
   return (
     <styled.section aria-labelledby={titleId} mt="6">
