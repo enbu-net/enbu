@@ -3,6 +3,7 @@ package simulation
 import (
 	"context"
 	"fmt"
+	"github.com/enbu-net/enbu/app"
 	"io"
 	"os"
 	"path/filepath"
@@ -149,7 +150,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 			run  func() error
 		}{
 			{"read", func() error { _, err := a.ListSecrets(ctx, "default"); return err }},
-			{"edit", func() error { return a.EditSecret(ctx, "default", "BASE", "must-not-commit") }},
+			{"edit", func() error { return a.EditSecret(ctx, app.Env("default"), "BASE", "must-not-commit") }},
 			{"pull", func() error { return a.PullSecretsToFile(ctx, "default") }},
 			{"sync", func() error { return a.SyncSecrets(ctx, "default") }},
 			{"compact", func() error { _, err := a.CompactHistory(ctx, "default", 1); return err }},
@@ -185,7 +186,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 	if err != nil || !reflect.DeepEqual(members, after) {
 		return fmt.Errorf("metadata flood changed membership: %v", err)
 	}
-	if err := w.Devices[1].App.EditSecret(ctx, "default", "BASE", "teammate-after-metadata-flood"); err != nil {
+	if err := w.Devices[1].App.EditSecret(ctx, app.Env("default"), "BASE", "teammate-after-metadata-flood"); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "teammate-after-metadata-flood"

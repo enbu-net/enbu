@@ -31,7 +31,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
 	// Every scenario starts with a real acknowledged revision.
-	if e := a.AddSecret(ctx, "default", "BASE", "original"); e != nil {
+	if e := a.AddSecret(ctx, app.Env("default"), "BASE", "original"); e != nil {
 		return e
 	}
 	w.Model["default"]["BASE"] = "original"
@@ -125,7 +125,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if current, e := b.CurrentEnvironment(ctx); e != nil || current != "default" {
 			return fmt.Errorf("personal environment leaked: %s %v", current, e)
 		}
-		if e := a.AddSecret(ctx, "staging", "ONLY", "staging"); e != nil {
+		if e := a.AddSecret(ctx, app.Env("staging"), "ONLY", "staging"); e != nil {
 			return e
 		}
 		w.Model["staging"]["ONLY"] = "staging"
@@ -194,7 +194,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		return w.Share(0)
 	case "history":
 		before := clone(w.Model["default"])
-		if e := a.EditSecret(ctx, "default", "BASE", "changed"); e != nil {
+		if e := a.EditSecret(ctx, app.Env("default"), "BASE", "changed"); e != nil {
 			return e
 		}
 		w.Model["default"]["BASE"] = "changed"
@@ -274,7 +274,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if err := requireKeyHeadsClosed(ctx, w.Devices[0].Store, view, cfg.WorkspaceID, cfg.Resource("default"), id.Identity); err != nil {
 			return err
 		}
-		if e := a.AddSecret(ctx, "default", "AFTER_REMOVAL", "value"); e != nil {
+		if e := a.AddSecret(ctx, app.Env("default"), "AFTER_REMOVAL", "value"); e != nil {
 			return e
 		}
 		w.Model["default"]["AFTER_REMOVAL"] = "value"
@@ -293,7 +293,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if _, e := b.ListSecrets(ctx, "default"); requireCode(e, apperr.CodeNotMember) != nil {
 			return fmt.Errorf("removed device read: %v", e)
 		}
-		if e := requireCode(b.AddSecret(ctx, "default", "UNAUTHORIZED", "value"), apperr.CodeNotMember); e != nil {
+		if e := requireCode(b.AddSecret(ctx, app.Env("default"), "UNAUTHORIZED", "value"), apperr.CodeNotMember); e != nil {
 			return e
 		}
 		r, e := b.InitializeRepository(ctx, app.InitOptions{})
@@ -325,7 +325,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		var ops []func(int) error
 		for range w.Devices {
 			ops = append(ops, func(i int) error {
-				return w.Devices[i].App.AddSecret(ctx, "default", fmt.Sprintf("FROM_%d", i), "kept")
+				return w.Devices[i].App.AddSecret(ctx, app.Env("default"), fmt.Sprintf("FROM_%d", i), "kept")
 			})
 		}
 		if e := w.Batch(ctx, "publish", ops); e != nil {
@@ -342,7 +342,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		}
 		return w.Check(ctx, "default")
 	case "conflicting-edits":
-		if e := w.Batch(ctx, "publish", []func(int) error{func(int) error { return a.EditSecret(ctx, "default", "BASE", "alice") }, func(int) error { return b.EditSecret(ctx, "default", "BASE", "bob") }}); e != nil {
+		if e := w.Batch(ctx, "publish", []func(int) error{func(int) error { return a.EditSecret(ctx, app.Env("default"), "BASE", "alice") }, func(int) error { return b.EditSecret(ctx, app.Env("default"), "BASE", "bob") }}); e != nil {
 			return e
 		}
 		set, e := a.ListConflicts(ctx, "default")
@@ -391,7 +391,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := config.SaveProjectTo(a.RepositoryDir, c); e != nil {
 			return e
 		}
-		for _, op := range []func() error{func() error { _, e := a.ListSecrets(ctx, "default"); return e }, func() error { return a.AddSecret(ctx, "default", "EVIL", "x") }, func() error { _, e := a.ListMembers(ctx); return e }} {
+		for _, op := range []func() error{func() error { _, e := a.ListSecrets(ctx, "default"); return e }, func() error { return a.AddSecret(ctx, app.Env("default"), "EVIL", "x") }, func() error { _, e := a.ListMembers(ctx); return e }} {
 			if e := requireCode(op(), apperr.CodeTrustRootChanged); e != nil {
 				return e
 			}
@@ -405,7 +405,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		for _, mode := range []string{"before", "after", "cancel"} {
 			key := "FAULT_" + mode
 			w.Devices[0].Store.Arm(Fault{"publish", 1, mode})
-			e := a.AddSecret(ctx, "default", key, "durable")
+			e := a.AddSecret(ctx, app.Env("default"), key, "durable")
 			if e == nil {
 				return fmt.Errorf("%s publish failure not delivered", mode)
 			}
@@ -417,7 +417,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 				return e
 			}
 			if mode != "after" {
-				if e := a.AddSecret(ctx, "default", key, "durable"); e != nil {
+				if e := a.AddSecret(ctx, app.Env("default"), key, "durable"); e != nil {
 					return e
 				}
 				w.Model["default"][key] = "durable"
@@ -547,49 +547,46 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := requireCode(a.ApproveMember(ctx, "bad-id", ""), apperr.CodeInvalidArgument); e != nil {
 			return e
 		}
-		if _, e := a.ImportSecrets(ctx, "default", map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+		if _, e := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
 			return fmt.Errorf("import conflict: %v", e)
 		}
 		target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: strings.TrimPrefix(defaultResource, config.ResourcePrefix)}
-		if _, e := a.ImportDotenv(ctx, target, []byte("not a dotenv line"), false); requireCode(e, apperr.CodeInvalidArgument) != nil {
-			return fmt.Errorf("invalid dotenv import: %v", e)
-		}
-		if _, e := a.ImportDotenv(ctx, target, []byte("BASE=overwrite\n"), false); requireCode(e, apperr.CodeSecretExists) != nil {
-			return fmt.Errorf("dotenv import conflict: %v", e)
+		if _, e := a.ImportSecrets(ctx, target, map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+			return fmt.Errorf("screen import conflict: %v", e)
 		}
 		// A change from a screen of an environment since re-created writes nothing.
 		stale := target
 		stale.Incarnation = "replaced"
-		if e := requireCode(a.AddSecretAt(ctx, stale, "STALE", "x"), apperr.CodeConflict); e != nil {
+		if e := requireCode(a.AddSecret(ctx, stale, "STALE", "x"), apperr.CodeConflict); e != nil {
 			return e
 		}
-		if e := requireCode(a.EditSecretAt(ctx, stale, "BASE", "x"), apperr.CodeConflict); e != nil {
+		if e := requireCode(a.EditSecret(ctx, stale, "BASE", "x"), apperr.CodeConflict); e != nil {
 			return e
 		}
-		if e := requireCode(a.DeleteSecretAt(ctx, stale, "BASE"), apperr.CodeConflict); e != nil {
+		if e := requireCode(a.DeleteSecret(ctx, stale, "BASE"), apperr.CodeConflict); e != nil {
 			return e
 		}
-		if e := a.AddSecretAt(ctx, target, "SHOWN", "1"); e != nil {
+		if e := a.AddSecret(ctx, target, "SHOWN", "1"); e != nil {
 			return e
 		}
-		if e := a.EditSecretAt(ctx, target, "SHOWN", "2"); e != nil {
+		if e := a.EditSecret(ctx, target, "SHOWN", "2"); e != nil {
 			return e
 		}
-		if e := a.DeleteSecretAt(ctx, target, "SHOWN"); e != nil {
+		if e := a.DeleteSecret(ctx, target, "SHOWN"); e != nil {
 			return e
 		}
 		// Files: refused paths and a stale screen write nothing; a new path
 		// waits for the person, then a pull saves it and a deletion removes it.
-		if e := requireCode(a.AddFile(ctx, "default", ".git/hooks/pre-commit", []byte("x")), apperr.CodeFilePathInvalid); e != nil {
+		if e := requireCode(a.AddFile(ctx, app.Env("default"), ".git/hooks/pre-commit", []byte("x")), apperr.CodeFilePathInvalid); e != nil {
 			return e
 		}
-		if e := requireCode(a.AddFileAt(ctx, stale, "stale.txt", []byte("x")), apperr.CodeConflict); e != nil {
+		if e := requireCode(a.AddFile(ctx, stale, "stale.txt", []byte("x")), apperr.CodeConflict); e != nil {
 			return e
 		}
-		if e := a.AddFileAt(ctx, target, "conf/app.json", []byte("{}")); e != nil {
+		if e := a.AddFile(ctx, target, "conf/app.json", []byte("{}")); e != nil {
 			return e
 		}
-		if e := a.AddFile(ctx, "default", "cert.pem", []byte("cert")); e != nil {
+		if e := a.AddFile(ctx, app.Env("default"), "cert.pem", []byte("cert")); e != nil {
 			return e
 		}
 		if files, e := a.ListFiles(ctx, "default"); e != nil || len(files) != 3 || files[0].Path != ".env" {
@@ -615,38 +612,38 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e != nil || len(status.Files) != 3 || status.Files[2].Path != "conf/app.json" || status.Files[2].State != app.FileChanged {
 			return fmt.Errorf("status = %+v, %v", status, e)
 		}
-		if _, e := a.PushFilesAt(ctx, stale, app.PushOptions{}); requireCode(e, apperr.CodeConflict) != nil {
+		if _, e := a.PushFiles(ctx, stale, app.PushOptions{}); requireCode(e, apperr.CodeConflict) != nil {
 			return fmt.Errorf("stale push: %v", e)
 		}
-		if pushed, e := a.PushFilesAt(ctx, target, app.PushOptions{}); e != nil || len(pushed.Pushed) != 1 {
+		if pushed, e := a.PushFiles(ctx, target, app.PushOptions{}); e != nil || len(pushed.Pushed) != 1 {
 			return fmt.Errorf("push = %+v, %v", pushed, e)
 		}
-		if _, e := a.PushFiles(ctx, "default", app.PushOptions{Paths: []string{"cert.pem"}}); e != nil {
+		if _, e := a.PushFiles(ctx, app.Env("default"), app.PushOptions{Paths: []string{"cert.pem"}}); e != nil {
 			return e
 		}
 		// Removing keeps the copy here, and only a removal of a held file works.
-		if e := requireCode(a.RemoveFilesAt(ctx, stale, []string{"cert.pem"}), apperr.CodeConflict); e != nil {
+		if e := requireCode(a.RemoveFiles(ctx, stale, []string{"cert.pem"}), apperr.CodeConflict); e != nil {
 			return e
 		}
-		if e := a.AddFile(ctx, "default", "gone.txt", []byte("x")); e != nil {
+		if e := a.AddFile(ctx, app.Env("default"), "gone.txt", []byte("x")); e != nil {
 			return e
 		}
-		if e := a.RemoveFilesAt(ctx, target, []string{"gone.txt"}); e != nil {
+		if e := a.RemoveFiles(ctx, target, []string{"gone.txt"}); e != nil {
 			return e
 		}
-		if e := requireCode(a.RemoveFiles(ctx, "default", []string{"gone.txt"}), apperr.CodeFileMissing); e != nil {
+		if e := requireCode(a.RemoveFiles(ctx, app.Env("default"), []string{"gone.txt"}), apperr.CodeFileMissing); e != nil {
 			return e
 		}
-		if e := a.DeleteFileAt(ctx, target, "conf/app.json"); e != nil {
+		if e := a.RemoveFiles(ctx, target, []string{"conf/app.json"}); e != nil {
 			return e
 		}
-		if e := a.DeleteFile(ctx, "default", "cert.pem"); e != nil {
+		if e := a.RemoveFiles(ctx, app.Env("default"), []string{"cert.pem"}); e != nil {
 			return e
 		}
-		if e := requireCode(a.DeleteFile(ctx, "default", "cert.pem"), apperr.CodeFileMissing); e != nil {
+		if e := requireCode(a.RemoveFiles(ctx, app.Env("default"), []string{"cert.pem"}), apperr.CodeFileMissing); e != nil {
 			return e
 		}
-		if pulled, e = a.PullToFolder(ctx, "default", app.PullOptions{}); e != nil || len(pulled.Files.Removed) != 2 {
+		if pulled, e = a.PullToFolder(ctx, "default", app.PullOptions{}); e != nil || len(pulled.Files.Removed) != 0 { // rm keeps the copies here
 			return fmt.Errorf("removal pull = %+v, %v", pulled, e)
 		}
 		return w.Check(ctx, "default")
@@ -745,7 +742,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		return w.Check(ctx, "default")
 	case "delete-faults":
 		for _, mode := range []string{"before", "after"} {
-			if e := a.EditSecret(ctx, "default", "BASE", mode); e != nil {
+			if e := a.EditSecret(ctx, app.Env("default"), "BASE", mode); e != nil {
 				return e
 			}
 			w.Model["default"]["BASE"] = mode
@@ -765,10 +762,10 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 
 	case "partition-recovery":
 		w.Devices[1].Store.Arm(Fault{"*", 0, "partition"})
-		if e := b.AddSecret(ctx, "default", "OFFLINE", "lost"); e == nil {
+		if e := b.AddSecret(ctx, app.Env("default"), "OFFLINE", "lost"); e == nil {
 			return fmt.Errorf("partitioned write acknowledged")
 		}
-		if e := a.AddSecret(ctx, "default", "ONLINE", "kept"); e != nil {
+		if e := a.AddSecret(ctx, app.Env("default"), "ONLINE", "kept"); e != nil {
 			return e
 		}
 		w.Model["default"]["ONLINE"] = "kept"
@@ -782,12 +779,12 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := w.Check(ctx, "default"); e != nil {
 			return e
 		}
-		if e := a.AddSecret(ctx, "default", "FROM_A", "kept"); e != nil {
+		if e := a.AddSecret(ctx, app.Env("default"), "FROM_A", "kept"); e != nil {
 			return e
 		}
 		w.Model["default"]["FROM_A"] = "kept"
 		w.Devices[1].Store.Arm(Fault{"discover", 0, "stale"})
-		if e := b.AddSecret(ctx, "default", "FROM_B", "kept"); e != nil {
+		if e := b.AddSecret(ctx, app.Env("default"), "FROM_B", "kept"); e != nil {
 			return e
 		}
 		w.Model["default"]["FROM_B"] = "kept"
@@ -804,10 +801,10 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		if e := b.CreateEnvironment(ctx, "beta"); e != nil {
 			return e
 		}
-		if e := a.AddSecret(ctx, "alpha", "ALPHA", "a"); e != nil {
+		if e := a.AddSecret(ctx, app.Env("alpha"), "ALPHA", "a"); e != nil {
 			return e
 		}
-		if e := b.AddSecret(ctx, "beta", "BETA", "b"); e != nil {
+		if e := b.AddSecret(ctx, app.Env("beta"), "BETA", "b"); e != nil {
 			return e
 		}
 		// A member update must include environments another member created.
@@ -841,7 +838,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		for index, mode := range []string{"before", "after", "crash-before", "crash-after"} {
 			left, right := fmt.Sprintf("LEFT_%d", index), fmt.Sprintf("RIGHT_%d", index)
 			w.Devices[0].Store.Arm(Fault{"publish", 1, mode})
-			results, e := w.runBatch(ctx, "publish", []func(int) error{func(int) error { return a.AddSecret(ctx, "default", left, "a") }, func(int) error { return b.AddSecret(ctx, "default", right, "b") }})
+			results, e := w.runBatch(ctx, "publish", []func(int) error{func(int) error { return a.AddSecret(ctx, app.Env("default"), left, "a") }, func(int) error { return b.AddSecret(ctx, app.Env("default"), right, "b") }})
 			if e != nil {
 				return e
 			}
@@ -861,7 +858,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 				return e
 			}
 			if _, ok := w.Model["default"][left]; !ok {
-				if e := a.AddSecret(ctx, "default", left, "a"); e != nil {
+				if e := a.AddSecret(ctx, app.Env("default"), left, "a"); e != nil {
 					return e
 				}
 				w.Model["default"][left] = "a"

@@ -51,7 +51,7 @@ func restrictedDev(t *testing.T) (alice, bob *App, dev string) {
 	alice = newAlice(t)
 	bob = approved(t, alice)
 	dev = addEnvironmentOn(t, alice, "dev")
-	if err := alice.AddSecret(bg, "dev", "K", "v1"); err != nil {
+	if err := alice.AddSecret(bg, Env("dev"), "K", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.RestrictEnvironment(bg, "dev", true); err != nil {
@@ -90,7 +90,7 @@ func TestAViewerReadsButCannotWrite(t *testing.T) {
 	if got, err := readAs(t, bob, dev); err != nil || got["K"] != "v1" {
 		t.Fatalf("the viewer reads %v, %v", got, err)
 	}
-	if err := bob.AddSecret(bg, "dev", "K", "bob"); !apperr.Is(err, apperr.CodeAccessDenied) {
+	if err := bob.AddSecret(bg, Env("dev"), "K", "bob"); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a viewer wrote: %v", err)
 	}
 	if c, err := bob.EnvironmentCatalog(bg); err != nil || c.Hidden != 0 {
@@ -143,7 +143,7 @@ func TestARevokedViewerCannotReadNewValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
-	if err := alice.EditSecret(bg, "dev", "K", "v2"); err != nil {
+	if err := alice.EditSecret(bg, Env("dev"), "K", "v2"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := readAs(t, bob, dev); err == nil {
@@ -198,7 +198,7 @@ func TestAViewerAdminRemovesTheHeadAuthor(t *testing.T) {
 	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
@@ -231,7 +231,7 @@ func TestRevokingWriteKeepsTheAuthorsUnreadHead(t *testing.T) {
 	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	before := len(revisionsOf(t, alice, "dev"))

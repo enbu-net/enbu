@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"context"
+	"github.com/enbu-net/enbu/app"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/config"
@@ -22,7 +23,7 @@ func TestRestartReconstructsProcessDependenciesFromDurableFixtures(t *testing.T)
 		t.Fatal(err)
 	}
 	a := w.Devices[1].App
-	if err := a.AddSecret(ctx, "default", "DURABLE", "value"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("default"), "DURABLE", "value"); err != nil {
 		t.Fatal(err)
 	}
 	w.Model["default"]["DURABLE"] = "value"
@@ -66,7 +67,7 @@ func TestRestartReconstructsProcessDependenciesFromDurableFixtures(t *testing.T)
 	if err != nil || info != before {
 		t.Fatalf("durable device keys lost: %+v %v", info, err)
 	}
-	if err := fresh.AddSecret(ctx, "default", "AFTER_RESTART", "new process"); err != nil {
+	if err := fresh.AddSecret(ctx, app.Env("default"), "AFTER_RESTART", "new process"); err != nil {
 		t.Fatal(err)
 	}
 	w.Model["default"]["AFTER_RESTART"] = "new process"

@@ -31,7 +31,7 @@ func raceOnControl(a *App, other func()) {
 // bringing it back would undo whatever they did since.
 func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 	alice, bob := sharedWorkspace(t)
-	if err := alice.EditSecret(bg, "default", "KEY", "before"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, bob); got["KEY"] != "before" {
@@ -39,7 +39,7 @@ func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 	}
 	bobID := mustMember(t, alice, bob).DeviceID
 	raceOnControl(alice, func() {
-		if err := bob.EditSecret(bg, "default", "KEY", "raced the revocation"); err != nil {
+		if err := bob.EditSecret(bg, Env("default"), "KEY", "raced the revocation"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -49,7 +49,7 @@ func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 	if got := listOK(t, alice); got["KEY"] != "before" {
 		t.Fatalf("after the revocation alice reads %v", got)
 	}
-	if err := alice.AddSecret(bg, "default", "LATER", "x"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "LATER", "x"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.SetRole(bg, bobID, memberRole, "", true); err != nil {
@@ -137,7 +137,7 @@ func TestAViewerKeepsAnAcceptedHeadBeforeItsTakeover(t *testing.T) {
 	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, "dev", "K", "bob"); err != nil {
+	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {

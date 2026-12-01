@@ -187,15 +187,30 @@ func secretItems(secrets map[string]string) []SecretItem {
 // or the environment's incarnation changed since, they write nothing and fail
 // with CodeConflict, so a screen left over from a switch cannot write elsewhere.
 func (s *Service) AddSecret(repoPath string, target app.EnvironmentTarget, key, value string) error {
-	return s.withRepo(s.onShownRepo(repoPath, func() error { return s.app.AddSecretAt(s.context(), target, key, value) }))
+	return s.withRepo(s.onShownRepo(repoPath, func() error {
+		if err := requireShown(target); err != nil {
+			return err
+		}
+		return s.app.AddSecret(s.context(), target, key, value)
+	}))
 }
 
 func (s *Service) EditSecret(repoPath string, target app.EnvironmentTarget, key, value string) error {
-	return s.withRepo(s.onShownRepo(repoPath, func() error { return s.app.EditSecretAt(s.context(), target, key, value) }))
+	return s.withRepo(s.onShownRepo(repoPath, func() error {
+		if err := requireShown(target); err != nil {
+			return err
+		}
+		return s.app.EditSecret(s.context(), target, key, value)
+	}))
 }
 
 func (s *Service) DeleteSecret(repoPath string, target app.EnvironmentTarget, key string) error {
-	return s.withRepo(s.onShownRepo(repoPath, func() error { return s.app.DeleteSecretAt(s.context(), target, key) }))
+	return s.withRepo(s.onShownRepo(repoPath, func() error {
+		if err := requireShown(target); err != nil {
+			return err
+		}
+		return s.app.DeleteSecret(s.context(), target, key)
+	}))
 }
 
 // PullSecrets writes the environment's secrets to its output file and its
