@@ -36,7 +36,7 @@ func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 	}
 
 	for env, value := range map[string]string{"dev": "dev-secret", "prod": "prod-secret"} {
-		if err := a.AddSecret(context.Background(), env, "API_KEY", value); err != nil {
+		if err := a.AddSecret(context.Background(), app.Env(env), "API_KEY", value); err != nil {
 			t.Fatal(err)
 		}
 	}

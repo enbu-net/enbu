@@ -40,7 +40,7 @@ type App struct {
 	// directory (config.DataDir).
 	DataDir string
 	// Limits bound the work storage can make this device do. Zero fields
-	// use the defaults.
+	// use the defaults; a negative one allows nothing.
 	Limits Limits
 }
 
@@ -60,10 +60,14 @@ func (l Limits) joinRequests() int { return orDefault(l.JoinRequests, 256) }
 func (l Limits) examinedScopes() int { return orDefault(l.ExaminedScopes, 256) }
 
 func orDefault(n, def int) int {
-	if n > 0 {
+	switch {
+	case n < 0:
+		return 0
+	case n == 0:
+		return def
+	default:
 		return n
 	}
-	return def
 }
 
 // dataDir is DataDir. An App without one is a programming error: falling
@@ -252,12 +256,12 @@ func (a *App) emitRetry(attempt, max int) {
 	}
 }
 
-func (a *App) emitStepProgress(op, step, status string) {
+func (a *App) emitStepProgress(op writeOp, step progressStep, status progressStatus) {
 	if a.Events != nil {
 		a.Events.OnStepProgress(ProgressStep{
-			Op:     op,
-			Step:   step,
-			Status: status,
+			Op:     string(op),
+			Step:   string(step),
+			Status: string(status),
 		})
 	}
 }

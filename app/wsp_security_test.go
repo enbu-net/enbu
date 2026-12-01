@@ -34,7 +34,7 @@ func TestJoinApproveAndShareSecrets(t *testing.T) {
 	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device read secrets: %v", err)
 	}
-	if err := bob.AddSecret(bg, "default", "BOB", "x"); !apperr.Is(err, apperr.CodeNotMember) {
+	if err := bob.AddSecret(bg, Env("default"), "BOB", "x"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device wrote secrets: %v", err)
 	}
 	// Environment names are encrypted, so a pending device cannot even tell
@@ -42,7 +42,7 @@ func TestJoinApproveAndShareSecrets(t *testing.T) {
 	if _, err := bob.ListSecrets(bg, "missing"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device read an unknown environment: %v", err)
 	}
-	if err := bob.AddSecret(bg, "missing", "BOB", "x"); !apperr.Is(err, apperr.CodeNotMember) {
+	if err := bob.AddSecret(bg, Env("missing"), "BOB", "x"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device wrote an unknown environment: %v", err)
 	}
 	// Alice picks bob from the list.
@@ -61,7 +61,7 @@ func TestJoinApproveAndShareSecrets(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, map[string]string{"KEY": "v1"}) {
 		t.Fatalf("bob reads: %v %v", got, err)
 	}
-	if err := bob.AddSecret(bg, "default", "BOB", "x"); err != nil {
+	if err := bob.AddSecret(bg, Env("default"), "BOB", "x"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err = alice.ListSecrets(bg, "default"); err != nil || got["BOB"] != "x" {
@@ -115,7 +115,7 @@ func TestRecipientInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := alice.AddSecret(bg, "default", "NEW", "secret"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "NEW", "secret"); err != nil {
 		t.Fatal(err)
 	}
 	members, err := alice.ListMembers(bg)
@@ -185,7 +185,7 @@ func TestFakeSecretRejected(t *testing.T) {
 		if got, err := alice.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" {
 			t.Fatalf("state naming an unknown control blocked reads: %v %v", got, err)
 		}
-		if err := alice.AddSecret(bg, "default", "BESIDE_UNKNOWN_CONTROL", "ok"); err != nil {
+		if err := alice.AddSecret(bg, Env("default"), "BESIDE_UNKNOWN_CONTROL", "ok"); err != nil {
 			t.Fatalf("state naming an unknown control blocked writes: %v", err)
 		}
 	})
@@ -194,7 +194,7 @@ func TestFakeSecretRejected(t *testing.T) {
 		if got, err := alice.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" {
 			t.Fatalf("outsider-signed state changed the secrets: %v %v", got, err)
 		}
-		if err := alice.AddSecret(bg, "default", "X", "y"); err != nil {
+		if err := alice.AddSecret(bg, Env("default"), "X", "y"); err != nil {
 			t.Fatalf("write beside a forged state: %v", err)
 		}
 		if got, err := alice.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" || got["X"] != "y" {
@@ -218,7 +218,7 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Bob can no longer operate through the app.
-	if err := bob.AddSecret(bg, "default", "LATE", "x"); !apperr.Is(err, apperr.CodeNotMember) {
+	if err := bob.AddSecret(bg, Env("default"), "LATE", "x"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("removed member wrote: %v", err)
 	}
 	// And a revision he signs by hand, claiming the control he knew, is set
@@ -236,7 +236,7 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 		t.Fatalf("removed member's revision changed the secrets: %v %v", got, err)
 	}
 	// Alice writes on top of what she trusts, and keeps working.
-	if err := alice.AddSecret(bg, "default", "AFTER", "ok"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "AFTER", "ok"); err != nil {
 		t.Fatal(err)
 	}
 	// Re-admitting the same signing key must not revive the old-control
@@ -251,7 +251,7 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 	if err != nil || got["KEY"] != "v1" || got["AFTER"] != "ok" {
 		t.Fatalf("readmission revived stale content: %v %v", got, err)
 	}
-	if err := bob.AddSecret(bg, "default", "READMITTED", "fresh"); err != nil {
+	if err := bob.AddSecret(bg, Env("default"), "READMITTED", "fresh"); err != nil {
 		t.Fatalf("fresh write after readmission: %v", err)
 	}
 }
@@ -305,7 +305,7 @@ func TestStateRollbackDetected(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
 	oldRevs := revisionsOf(t, alice, "default")
-	if err := alice.EditSecret(bg, "default", "KEY", "v2"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "v2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := alice.ListSecrets(bg, "default"); err != nil { // accepts v2
@@ -323,7 +323,7 @@ func TestStateRollbackDetected(t *testing.T) {
 	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("old state accepted: %v", err)
 	}
-	if err := alice.AddSecret(bg, "default", "N", "x"); !apperr.Is(err, apperr.CodeRollback) {
+	if err := alice.AddSecret(bg, Env("default"), "N", "x"); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("write on top of a rolled-back state: %v", err)
 	}
 	// A device with no checkpoint cannot tell; that limitation is documented.
@@ -611,7 +611,7 @@ func TestHistoryByARemovedMemberCanBeDiffedAndRestored(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	if err := bob.AddSecret(bg, "default", "BOB", "from bob"); err != nil {
+	if err := bob.AddSecret(bg, Env("default"), "BOB", "from bob"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.RemoveMember(bg, mustMember(t, alice, bob).DeviceID); err != nil {
@@ -670,7 +670,7 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 			return next.Discover(ctx, kind, scope)
 		},
 	})
-	if err := alice.AddSecret(bg, "default", "NEW", "value"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "NEW", "value"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := alice.openSession(bg)
@@ -755,7 +755,7 @@ func TestWriteGivesUpWithAConflictWhenTheMembersKeepChanging(t *testing.T) {
 			return next.Discover(ctx, kind, scope)
 		},
 	})
-	err := alice.AddSecret(bg, "default", "NEW", "value")
+	err := alice.AddSecret(bg, Env("default"), "NEW", "value")
 	if !apperr.Is(err, apperr.CodeConflict) || !errors.Is(err, errControlMoved) {
 		t.Fatalf("members kept changing: %v", err)
 	}

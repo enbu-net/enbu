@@ -57,7 +57,7 @@ func TestChangedGenesisStopsEveryOperation(t *testing.T) {
 
 	ops := map[string]func() error{
 		"list":    func() error { _, err := alice.ListSecrets(bg, "default"); return err },
-		"add":     func() error { return alice.AddSecret(bg, "default", "NEW", "leaked") },
+		"add":     func() error { return alice.AddSecret(bg, Env("default"), "NEW", "leaked") },
 		"members": func() error { _, err := alice.ListMembers(bg); return err },
 		"history": func() error { _, err := alice.ListHistory(bg, "default"); return err },
 		"init":    func() error { _, err := alice.InitializeRepository(bg, InitOptions{}); return err },

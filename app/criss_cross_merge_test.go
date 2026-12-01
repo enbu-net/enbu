@@ -62,7 +62,7 @@ func TestCrissCrossMergesChangesOfOneHeadCleanly(t *testing.T) {
 func TestCrissCrossMergesBasesByVariable(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
-	if err := alice.AddSecret(bg, "default", "K0", "a"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "K0", "a"); err != nil {
 		t.Fatal(err)
 	}
 	crissCross(t, alice,

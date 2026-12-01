@@ -27,11 +27,11 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 	if c.Write == "restore" {
 		historical := clone(before)
 		historical["BASE"] = "historical"
-		if _, err := a.ImportSecrets(ctx, "default", historical, true); err != nil {
+		if _, err := a.ImportSecrets(ctx, app.Env("default"), historical, true); err != nil {
 			return err
 		}
 	}
-	if _, err := a.ImportSecrets(ctx, "default", before, true); err != nil {
+	if _, err := a.ImportSecrets(ctx, app.Env("default"), before, true); err != nil {
 		return err
 	}
 	w.Model["default"] = clone(before)
@@ -71,13 +71,13 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 	write := func(int) error {
 		switch c.Write {
 		case "add":
-			return b.AddSecret(ctx, "default", "NEW", "changed")
+			return b.AddSecret(ctx, app.Env("default"), "NEW", "changed")
 		case "edit":
-			return b.EditSecret(ctx, "default", "BASE", "changed")
+			return b.EditSecret(ctx, app.Env("default"), "BASE", "changed")
 		case "delete":
-			return b.DeleteSecret(ctx, "default", "BASE")
+			return b.DeleteSecret(ctx, app.Env("default"), "BASE")
 		case "import":
-			_, err := b.ImportSecrets(ctx, "default", map[string]string{"BASE": "changed"}, true)
+			_, err := b.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "changed"}, true)
 			return err
 		case "sync":
 			return b.SyncSecrets(ctx, "default")
@@ -116,7 +116,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 		removed = 2
 	}
 	if removed >= 0 {
-		if err := requireCode(w.Devices[removed].App.AddSecret(ctx, "default", "UNAUTHORIZED", "x"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(w.Devices[removed].App.AddSecret(ctx, app.Env("default"), "UNAUTHORIZED", "x"), apperr.CodeNotMember); err != nil {
 			return err
 		}
 		if _, err := w.Devices[removed].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
@@ -234,7 +234,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 		if err := w.Check(ctx, "default"); err != nil {
 			return err
 		}
-		if err := w.Devices[removed].App.AddSecret(ctx, "default", "AFTER_READMISSION", "new-control"); err != nil {
+		if err := w.Devices[removed].App.AddSecret(ctx, app.Env("default"), "AFTER_READMISSION", "new-control"); err != nil {
 			return err
 		}
 		w.Model["default"]["AFTER_READMISSION"] = "new-control"

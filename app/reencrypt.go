@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -61,7 +62,7 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 			// errNoChange publishes only a new key when the readers changed,
 			// so running this again (a retried approve or remove) finishes
 			// only what is left.
-			err = a.changeResource(ctx, s, a.openSession, t.resource, "sync", nil, nil, check, func(map[string]string) error { return errNoChange })
+			err = a.changeResource(ctx, s, a.openSession, t.resource, opSync, nil, nil, check, func(map[string]string) error { return errNoChange })
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("re-encrypting %s: %w", t.name, err))
@@ -83,24 +84,15 @@ func (s *session) headCurrent(h *wsp.VerifiedState) bool {
 // devices the current policy lets read it, from a current member. A resource
 // with no key yet has nothing to replace.
 func (s *session) keysCurrent(ctx context.Context, resource string) (bool, error) {
-	if err := s.loadBundles(ctx, resource); err != nil {
-		return false, err
-	}
-	heads := s.keyHeads(resource)
-	if len(heads) == 0 {
-		return true, nil
-	}
 	readers, err := s.readers(resource)
 	if err != nil {
 		return false, err
 	}
-	ids := readerIDs(readers)
-	for _, h := range heads {
-		if slices.Equal(s.effectiveReaders(h), ids) && wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
-			return true, nil
-		}
+	in, err := s.keyInput(ctx, resource, readers, false)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	return protocol.KeysCurrent(in), nil
 }
 
 // ensureKeys replaces the key of resource when it is not current and this
@@ -121,8 +113,11 @@ func (s *session) ensureKeys(ctx context.Context, resource string) (bool, error)
 }
 
 type memberRemoval struct {
-	device   signing.DeviceID
-	observed map[string][]digest.Digest
+	device signing.DeviceID
+	// before is the Control head the removal was published on. Only a head
+	// that Control still trusted can have raced the removal: one an earlier
+	// change already set aside stays set aside without review.
+	before digest.Digest
 }
 
 type removalWriteRace struct {
@@ -134,23 +129,18 @@ func (e *removalWriteRace) Error() string {
 	return fmt.Sprintf("unaccepted revision %s in %s", e.revision, e.resource)
 }
 
-// checkRemovalRace handles revisions observed after the Control publish. A
-// removed member's old-epoch signature cannot establish whether a revision
-// appeared before or after revocation. Preserve evidence and stop the
-// automatic rewrite instead of using an ancestor or accepting the new head.
+// checkRemovalRace reports the removed member's heads the removal did not
+// vouch for (Control.Takeovers): revisions that landed after the admin listed
+// the heads. Every reader sets them aside, so stop the automatic rewrite and
+// name them for review instead of losing them silently.
 func (s *session) checkRemovalRace(target environmentResource, view *wsp.StateView, removal *memberRemoval) error {
 	if err := checkRemovalMetadata(view); err != nil {
 		return err
 	}
-	accepted, err := s.cps.Accepted(target.resource)
-	if err != nil {
-		return err
-	}
 	var races []error
 	for _, head := range view.Heads {
-		if head.Author == removal.device &&
-			!slices.Contains(removal.observed[target.resource], head.Digest) &&
-			!slices.Contains(accepted.Heads, head.Digest) &&
+		if head.Author == removal.device && !s.vouched(head) &&
+			s.mayWriteBetween(head.Control, removal.before, head.Author, head.Resource) &&
 			view.Compacted.AboveFloors(view.Graph, head.Digest) {
 			races = append(races, &removalWriteRace{resource: target.resource, revision: head.Digest})
 		}
@@ -181,6 +171,28 @@ func (s *session) environmentResources(ctx context.Context) (out []environmentRe
 			r := s.resource(env)
 			out = append(out, environmentResource{name: env, resource: r})
 			known[storage.StateScope(s.workspace, r)] = true
+		}
+	}
+	// The environments the Control registers (a restricted one among them,
+	// which this device may not read and so finds under no name) are
+	// examined whatever storage lists besides.
+	for _, e := range s.head.Envs {
+		if scope := storage.StateScope(s.workspace, e.Resource); !known[scope] {
+			out = append(out, environmentResource{name: e.Resource, resource: e.Resource})
+			known[scope] = true
+		}
+	}
+	// So is every resource this device accepted, a deleted one among them:
+	// the names above leave deleted environments out, and a head of one
+	// still needs taking over.
+	accepted, err := s.cps.Resources()
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, r := range accepted {
+		if scope := storage.StateScope(s.workspace, r); strings.HasPrefix(r, config.ResourcePrefix) && !known[scope] {
+			out = append(out, environmentResource{name: r, resource: r})
+			known[scope] = true
 		}
 	}
 	scopes, err := s.store.Scopes(ctx)
@@ -255,9 +267,5 @@ func (s *session) hasTrustedHead(ctx context.Context, resource string) (bool, er
 	if err != nil {
 		return false, wspError(err)
 	}
-	accepted, err := s.cps.Accepted(resource)
-	if err != nil {
-		return false, err
-	}
-	return len(s.trustedHeads(sv, accepted)) > 0, nil
+	return len(s.trustedHeads(sv)) > 0, nil
 }

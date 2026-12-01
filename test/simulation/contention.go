@@ -3,6 +3,7 @@ package simulation
 import (
 	"context"
 	"fmt"
+	"github.com/enbu-net/enbu/app"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,13 +28,13 @@ func (w *World) Contention(ctx context.Context, mode string) error {
 	apply := func() error {
 		switch op {
 		case "add":
-			return a.AddSecret(ctx, "default", "OWN", "accepted")
+			return a.AddSecret(ctx, app.Env("default"), "OWN", "accepted")
 		case "edit":
-			return a.EditSecret(ctx, "default", "BASE", "accepted")
+			return a.EditSecret(ctx, app.Env("default"), "BASE", "accepted")
 		case "delete":
-			return a.DeleteSecret(ctx, "default", "BASE")
+			return a.DeleteSecret(ctx, app.Env("default"), "BASE")
 		case "import":
-			_, err := a.ImportSecrets(ctx, "default", map[string]string{"BASE": "accepted", "OWN": "accepted"}, true)
+			_, err := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "accepted", "OWN": "accepted"}, true)
 			return err
 		case "sync":
 			return a.SyncSecrets(ctx, "default")
@@ -91,7 +92,7 @@ func (w *World) Contention(ctx context.Context, mode string) error {
 					peer := 1 + commits%(len(w.Devices)-1)
 					key := fmt.Sprintf("PEER_%d", commits)
 					value := fmt.Sprintf("device-%d-acknowledged", peer)
-					if err := w.Devices[peer].App.AddSecret(ctx, "default", key, value); err != nil {
+					if err := w.Devices[peer].App.AddSecret(ctx, app.Env("default"), key, value); err != nil {
 						return nil, err
 					}
 					w.Model["default"][key] = value
@@ -145,7 +146,7 @@ func (w *World) Contention(ctx context.Context, mode string) error {
 	if err := w.Check(ctx, "default"); err != nil {
 		return err
 	}
-	if err := w.Devices[1].App.AddSecret(ctx, "default", "AFTER_CONTENTION", "team-progress"); err != nil {
+	if err := w.Devices[1].App.AddSecret(ctx, app.Env("default"), "AFTER_CONTENTION", "team-progress"); err != nil {
 		return err
 	}
 	w.Model["default"]["AFTER_CONTENTION"] = "team-progress"

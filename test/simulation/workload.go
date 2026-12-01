@@ -143,7 +143,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				e = w.Devices[0].App.SyncSecrets(ctx, "default")
 			}
 		case "add":
-			e = a.AddSecret(ctx, env, op.Key, op.Value)
+			e = a.AddSecret(ctx, app.Env(env), op.Key, op.Value)
 			if exists {
 				expected = string(apperr.CodeSecretExists)
 			} else {
@@ -151,7 +151,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				written[env] = written[env] || e == nil
 			}
 		case "edit":
-			e = a.EditSecret(ctx, env, op.Key, op.Value)
+			e = a.EditSecret(ctx, app.Env(env), op.Key, op.Value)
 			if !exists {
 				expected = string(apperr.CodeSecretMissing)
 				if !hasRevision {
@@ -162,10 +162,10 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				written[env] = written[env] || e == nil
 			}
 		case "delete":
-			e = a.DeleteSecret(ctx, env, op.Key)
+			e = a.DeleteSecret(ctx, app.Env(env), op.Key)
 			delete(m, op.Key)
 		case "import":
-			out, e = a.ImportSecrets(ctx, env, map[string]string{op.Key: op.Value}, true)
+			out, e = a.ImportSecrets(ctx, app.Env(env), map[string]string{op.Key: op.Value}, true)
 			m[op.Key] = op.Value
 			written[env] = written[env] || e == nil
 		case "read":

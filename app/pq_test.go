@@ -49,7 +49,7 @@ func TestWorkspaceIsPostQuantumEndToEnd(t *testing.T) {
 	if _, err := alice.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "default", "KEY", "v1"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	if h := stanzas(t, alice); strings.Count(h, "-> mlkem768x25519 ") != 1 {

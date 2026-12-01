@@ -55,7 +55,7 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 	for name, run := range map[string]func() error{
 		"members": func() error { _, err := eve.ListMembers(bg); return err },
 		"list":    func() error { _, err := eve.ListSecrets(bg, "default"); return err },
-		"write":   func() error { return eve.AddSecret(bg, "default", "X", "y") },
+		"write":   func() error { return eve.AddSecret(bg, Env("default"), "X", "y") },
 		"carol":   func() error { _, err := carol.ListMembers(bg); return err },
 	} {
 		if err := run(); !apperr.Is(err, apperr.CodeControlForked) {
@@ -63,7 +63,7 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 		}
 	}
 
-	if err := alice.AddSecret(bg, "default", "AFTER", "ok"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "AFTER", "ok"); err != nil {
 		t.Fatalf("an admin's write during a fork: %v", err)
 	}
 	cur, err := alice.openControlView(bg)

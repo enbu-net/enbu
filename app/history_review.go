@@ -40,11 +40,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 	if err != nil {
 		return nil, err
 	}
-	accepted, err := s.cps.Accepted(resource)
-	if err != nil {
-		return nil, err
-	}
-	heads := s.trustedHeads(view, accepted)
+	heads := s.trustedHeads(view)
 	if !slices.ContainsFunc(view.Heads, func(head *wsp.VerifiedState) bool { return head.Digest == d }) ||
 		historyStates(view, heads)[d] != nil || !view.Compacted.AboveFloors(view.Graph, d) ||
 		wsp.AuthorIsCurrent(s.view, s.head, view.States[d]) == nil {
@@ -99,11 +95,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 		if err != nil {
 			return nil, err
 		}
-		accepted, err := s.cps.Accepted(resource)
-		if err != nil {
-			return nil, err
-		}
-		if !sameHeads(heads, s.trustedHeads(latest, accepted)) ||
+		if !sameHeads(heads, s.trustedHeads(latest)) ||
 			!slices.ContainsFunc(latest.Heads, func(head *wsp.VerifiedState) bool { return head.Digest == d }) {
 			return nil, apperr.New(apperr.CodeRecoveryPreviewChanged, "the revision's recovery preview is out of date", nil)
 		}

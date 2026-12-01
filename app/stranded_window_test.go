@@ -24,7 +24,7 @@ func TestARewrittenWriteReplacesTheStrandedOne(t *testing.T) {
 			}
 			n++
 			if n == 1 {
-				if err := alice.EditSecret(bg, "default", "KEY", "later"); err != nil {
+				if err := alice.EditSecret(bg, Env("default"), "KEY", "later"); err != nil {
 					t.Error(err)
 				}
 				if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
@@ -43,7 +43,7 @@ func TestARewrittenWriteReplacesTheStrandedOne(t *testing.T) {
 			return nil
 		},
 	})
-	if err := bob.AddSecret(bg, "default", "FROM_BOB", "b"); err != nil {
+	if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 {
@@ -66,7 +66,7 @@ func TestAGivenUpWriteWithdrawsTheStrandedOne(t *testing.T) {
 			n++
 			switch n {
 			case 1:
-				if err := alice.EditSecret(bg, "default", "KEY", "later"); err != nil {
+				if err := alice.EditSecret(bg, Env("default"), "KEY", "later"); err != nil {
 					t.Error(err)
 				}
 				if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
@@ -78,7 +78,7 @@ func TestAGivenUpWriteWithdrawsTheStrandedOne(t *testing.T) {
 			return next.Publish(ctx, o)
 		},
 	})
-	if err := bob.AddSecret(bg, "default", "FROM_BOB", "b"); err == nil {
+	if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err == nil {
 		t.Fatal("bob's write succeeded")
 	}
 	if n != 3 {

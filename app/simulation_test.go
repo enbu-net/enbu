@@ -23,7 +23,7 @@ func TestMissingCiphertextNeverBecomesEmptyEnvironment(t *testing.T) {
 	if _, e := a.ListSecrets(bg, "default"); !apperr.Is(e, apperr.CodeRollback) {
 		t.Fatalf("read: %v", e)
 	}
-	if e := a.AddSecret(bg, "default", "NEW", "value"); !apperr.Is(e, apperr.CodeRollback) {
+	if e := a.AddSecret(bg, Env("default"), "NEW", "value"); !apperr.Is(e, apperr.CodeRollback) {
 		t.Fatalf("write: %v", e)
 	}
 	if got := revisionsOf(t, a, "default"); len(got) != len(before) {

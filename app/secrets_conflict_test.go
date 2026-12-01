@@ -60,11 +60,11 @@ func TestConcurrentWritesOfDifferentKeysBothSurvive(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	raceOnPublish(alice, func() {
-		if err := bob.AddSecret(bg, "default", "FROM_BOB", "b"); err != nil {
+		if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := alice.AddSecret(bg, "default", "FROM_ALICE", "a"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "FROM_ALICE", "a"); err != nil {
 		t.Fatal(err)
 	}
 	for name, who := range map[string]*App{"alice": alice, "bob": bob} {
@@ -74,7 +74,7 @@ func TestConcurrentWritesOfDifferentKeysBothSurvive(t *testing.T) {
 		}
 	}
 	// The next write merges the two heads into one revision.
-	if err := alice.AddSecret(bg, "default", "LATER", "x"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "LATER", "x"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := alice.openSession(bg)
@@ -95,10 +95,10 @@ func TestHeadThatAppearsWhileEditingIsMergedBeforePublishing(t *testing.T) {
 	events := &retryEvents{}
 	alice.Events = events
 	raced := false
-	err := alice.changeSecret(bg, "default", "add", func(secrets map[string]string) error {
+	err := alice.changeSecret(bg, Env("default"), "add", nil, nil, func(secrets map[string]string) error {
 		if !raced {
 			raced = true
-			if err := bob.AddSecret(bg, "default", "FROM_BOB", "b"); err != nil {
+			if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
 				t.Error(err)
 			}
 		}
@@ -120,12 +120,12 @@ func TestConcurrentEditsOfOneKeyStopForAPersonToChoose(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	raceOnPublish(alice, func() {
-		if err := bob.EditSecret(bg, "default", "KEY", "bob's"); err != nil {
+		if err := bob.EditSecret(bg, Env("default"), "KEY", "bob's"); err != nil {
 			t.Error(err)
 		}
 	})
 	// Both writes succeed; nothing is lost and nothing is chosen silently.
-	if err := alice.EditSecret(bg, "default", "KEY", "alice's"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "alice's"); err != nil {
 		t.Fatal(err)
 	}
 	for _, who := range []*App{alice, bob} {
@@ -135,7 +135,7 @@ func TestConcurrentEditsOfOneKeyStopForAPersonToChoose(t *testing.T) {
 		if _, _, _, err := who.PullSecrets(bg, "default"); !apperr.Is(err, apperr.CodeSecretConflict) {
 			t.Fatalf("pull on a conflict: %v", err)
 		}
-		if err := who.AddSecret(bg, "default", "OTHER", "x"); !apperr.Is(err, apperr.CodeSecretConflict) {
+		if err := who.AddSecret(bg, Env("default"), "OTHER", "x"); !apperr.Is(err, apperr.CodeSecretConflict) {
 			t.Fatalf("write on a conflict: %v", err)
 		}
 	}
@@ -174,11 +174,11 @@ func TestResolveCanDeleteAndLateWritesStillConflict(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	raceOnPublish(alice, func() {
-		if err := bob.DeleteSecret(bg, "default", "KEY"); err != nil {
+		if err := bob.DeleteSecret(bg, Env("default"), "KEY"); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := alice.EditSecret(bg, "default", "KEY", "kept"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "kept"); err != nil {
 		t.Fatal(err)
 	}
 	set, err := alice.ListConflicts(bg, "default")
@@ -204,7 +204,7 @@ func TestResolveCanDeleteAndLateWritesStillConflict(t *testing.T) {
 func TestStaleListingMakesAForkNotALostUpdate(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
-	if err := bob.AddSecret(bg, "default", "FROM_BOB", "b"); err != nil {
+	if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
 		t.Fatal(err)
 	}
 	// Alice's storage view does not list bob's revision yet.
@@ -220,7 +220,7 @@ func TestStaleListingMakesAForkNotALostUpdate(t *testing.T) {
 	}
 	newest := sv.Heads[0].Digest
 	alice.Storage = hide(real, newest)
-	if err := alice.AddSecret(bg, "default", "FROM_ALICE", "a"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "FROM_ALICE", "a"); err != nil {
 		t.Fatal(err)
 	}
 	alice.Storage = real
@@ -246,9 +246,9 @@ func TestSecretsChangingEveryAttemptEventuallyReportsAConflict(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	n := 0
-	err := alice.changeSecret(bg, "default", "add", func(secrets map[string]string) error {
+	err := alice.changeSecret(bg, Env("default"), "add", nil, nil, func(secrets map[string]string) error {
 		n++
-		if err := bob.AddSecret(bg, "default", "BUSY"+string(rune('a'+n)), "x"); err != nil {
+		if err := bob.AddSecret(bg, Env("default"), "BUSY"+string(rune('a'+n)), "x"); err != nil {
 			t.Error(err)
 		}
 		secrets["MINE"] = "1"
@@ -270,11 +270,11 @@ func TestResolveRefusesWhenAValueAppearedAfterTheListing(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	raceOnPublish(alice, func() {
-		if err := bob.EditSecret(bg, "default", "KEY", "bob's"); err != nil {
+		if err := bob.EditSecret(bg, Env("default"), "KEY", "bob's"); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := alice.EditSecret(bg, "default", "KEY", "alice's"); err != nil {
+	if err := alice.EditSecret(bg, Env("default"), "KEY", "alice's"); err != nil {
 		t.Fatal(err)
 	}
 	set, err := alice.ListConflicts(bg, "default")
@@ -319,7 +319,7 @@ func TestReadingOpensOnlyTheCiphertextsItUses(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	for i := 0; i < 8; i++ {
-		if err := alice.EditSecret(bg, "default", "KEY", "v"+string(rune('2'+i))); err != nil {
+		if err := alice.EditSecret(bg, Env("default"), "KEY", "v"+string(rune('2'+i))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -344,11 +344,11 @@ func TestReadingOpensOnlyTheCiphertextsItUses(t *testing.T) {
 
 	// Two heads: both, and their merge base.
 	raceOnPublish(alice, func() {
-		if err := bob.AddSecret(bg, "default", "FROM_BOB", "b"); err != nil {
+		if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := alice.AddSecret(bg, "default", "FROM_ALICE", "a"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "FROM_ALICE", "a"); err != nil {
 		t.Fatal(err)
 	}
 	opened = 0

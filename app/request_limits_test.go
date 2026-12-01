@@ -62,7 +62,7 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("flood changed membership: %v", err)
 	}
-	if err := alice.AddSecret(bg, "default", "DURING_FLOOD", "kept"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "DURING_FLOOD", "kept"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
