@@ -7,6 +7,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/policy"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
@@ -87,17 +88,40 @@ func (s *session) requireWrite(resource string) error {
 // both the Control st names and the current one: a revision is accepted only
 // from someone allowed to write when they wrote it and still allowed now.
 func (s *session) authorMayWrite(st *wsp.VerifiedState) bool {
-	written, ok := s.view.Get(st.Control)
-	if !ok {
-		return false
+	// Every Control in force since the one it names must have let its
+	// author write, not only that one and the current one: a revision a
+	// revocation set aside, because no writer took it over, must not come
+	// back when its author may write again, long after readers dropped it.
+	return s.mayWriteSince(st.Control, st.Author, st.Resource)
+}
+
+// mayWriteSince reports whether every Control from control to the current one
+// lets device write resource.
+func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, resource string) bool {
+	key := writerKey{control, device, resource}
+	if may, ok := s.writers[key]; ok {
+		return may
 	}
-	for _, c := range []*wsp.Verified{written, s.head} {
-		d, err := s.decisionAt(c, st.Resource)
-		if err != nil || !d.Allowed(string(st.Author), policy.EnvWrite, policy.Target{Env: st.Resource}) {
-			return false
+	controls := s.view.Since(control, s.head.Digest)
+	may := len(controls) > 0
+	for _, c := range controls {
+		d, err := s.decisionAt(c, resource)
+		if err != nil || !d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource}) {
+			may = false
+			break
 		}
 	}
-	return true
+	if s.writers == nil {
+		s.writers = map[writerKey]bool{}
+	}
+	s.writers[key] = may
+	return may
+}
+
+type writerKey struct {
+	control  digest.Digest
+	author   signing.DeviceID
+	resource string
 }
 
 // checkTakeovers refuses a Control change that would leave a head of an

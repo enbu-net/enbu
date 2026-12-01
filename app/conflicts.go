@@ -3,9 +3,11 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -93,6 +95,9 @@ func (a *App) ResolveSecrets(ctx context.Context, env string, seen []string, cho
 		if _, dup := picked[c.Key]; dup {
 			return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("%s was decided twice", c.Key), apperr.Params{"key": c.Key})
 		}
+		if err := checkFileChoice(c); err != nil {
+			return err
+		}
 		picked[c.Key] = merge.Choice{Value: c.Value, Delete: c.Delete}
 	}
 	if len(seen) == 0 {
@@ -100,6 +105,24 @@ func (a *App) ResolveSecrets(ctx context.Context, env string, seen []string, cho
 	}
 	slices.Sort(seen)
 	return a.changeSecretWith(ctx, env, "resolve", picked, seen, func(map[string]string) error { return nil })
+}
+
+// checkFileChoice refuses a value for a file that is not a file as enbu stores
+// it. Every reader decodes every file of an environment, so one undecodable
+// value would leave the environment unreadable for everyone.
+func checkFileChoice(c SecretChoice) error {
+	if c.Delete || !isFileKey(c.Key) {
+		return nil
+	}
+	path := strings.TrimPrefix(c.Key, filePrefix)
+	data, err := base64.StdEncoding.DecodeString(c.Value)
+	if err != nil {
+		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("the value chosen for file %s is not a file's stored content", strconv.QuoteToASCII(path)), apperr.Params{"key": c.Key})
+	}
+	if len(data) > MaxFileBytes {
+		return fileTooLarge(path)
+	}
+	return nil
 }
 
 func toSecretConflicts(cs []merge.Conflict) []SecretConflict {

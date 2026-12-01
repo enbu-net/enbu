@@ -291,6 +291,20 @@ func CreateControl(ctx context.Context, store storage.Store, workspace string, f
 // DAG again: if another admin published at the same time the result is a
 // *ForkError and the caller must not treat the update as settled.
 func UpdateControl(ctx context.Context, store storage.Store, view *ControlView, signer signing.Signer, mutate func(*Control) error) (*Verified, error) {
+	return updateControl(ctx, store, view, signer, mutate, false)
+}
+
+// ErrNotKept is CheckControlKept's answer when the change is not in the head.
+var ErrNotKept = errors.New("the control does not hold this change")
+
+// CheckControlKept runs mutate on the head of view and publishes nothing: it
+// returns the head when mutate changes nothing there, and ErrNotKept when it
+// would. It tells whether a change already published survived a merge.
+func CheckControlKept(view *ControlView, signer signing.Signer, mutate func(*Control) error) (*Verified, error) {
+	return updateControl(context.Background(), nil, view, signer, mutate, true)
+}
+
+func updateControl(ctx context.Context, store storage.Store, view *ControlView, signer signing.Signer, mutate func(*Control) error, check bool) (*Verified, error) {
 	head, err := view.Head()
 	if err != nil {
 		return nil, err
@@ -316,6 +330,9 @@ func UpdateControl(ctx context.Context, store storage.Store, view *ControlView, 
 	}
 	if len(requiredActions(head.Control, next)) == 0 {
 		return head, nil // nothing to change, so nothing to publish
+	}
+	if check {
+		return nil, ErrNotKept
 	}
 	if err := authorizeChild(head.Control, next); err != nil {
 		if errors.Is(err, ErrInvalid) {
@@ -426,6 +443,50 @@ func (v *ControlView) SameMembersSince(from digest.Digest) bool {
 		}
 	}
 	return true
+}
+
+// Since returns from and every Control of head's history that from does not
+// precede: the Controls in force at some point after from, up to head. A
+// Control on a fork branch from never saw counts too. It returns nil when the
+// view lacks from, head or a Control between them.
+func (v *ControlView) Since(from, head digest.Digest) []*Verified {
+	start, ok := v.Get(from)
+	if !ok {
+		return nil
+	}
+	older := map[digest.Digest]bool{}
+	queue := []digest.Digest{from}
+	for len(queue) > 0 {
+		d := queue[0]
+		queue = queue[1:]
+		if older[d] {
+			continue
+		}
+		c, ok := v.Get(d)
+		if !ok {
+			return nil
+		}
+		older[d] = true
+		queue = append(queue, c.Parents...)
+	}
+	out := []*Verified{start}
+	seen := map[digest.Digest]bool{}
+	queue = []digest.Digest{head}
+	for len(queue) > 0 {
+		d := queue[0]
+		queue = queue[1:]
+		if seen[d] || older[d] {
+			continue
+		}
+		seen[d] = true
+		c, ok := v.Get(d)
+		if !ok {
+			return nil
+		}
+		out = append(out, c)
+		queue = append(queue, c.Parents...)
+	}
+	return out
 }
 
 // MembershipUnbroken checks that id was never removed between from and head.

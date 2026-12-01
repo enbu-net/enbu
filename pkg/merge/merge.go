@@ -130,14 +130,74 @@ const MaxFoldHeads = 5
 // outcome. Otherwise it conflicts, listing the values of every head, unless
 // choices settles it.
 func Fold(heads []map[string]string, bases func(merged []int, next int) ([]map[string]string, error), choices map[string]Choice) (map[string]string, []Conflict, error) {
-	return FoldWith(heads, bases, choices, nil)
+	return FoldWith(heads, bases, nil, choices, nil)
 }
 
-// FoldWith is Fold whose steps merge with MergeWith and contents.
-func FoldWith(heads []map[string]string, bases func(merged []int, next int) ([]map[string]string, error), choices map[string]Choice, contents Contents) (map[string]string, []Conflict, error) {
+// Nearer reports whether head x shares strictly more history with the heads
+// merged than head y shares with the heads in other: every common ancestor
+// of other and y is one of merged and x, and they have more.
+type Nearer func(merged []int, x int, other []int, y int) bool
+
+// FoldWith is Fold whose steps merge with MergeWith and contents. With nearer,
+// only the orders that merge nearer heads first count: git merges the heads
+// that forked last first, against the bases they share. Merging two heads
+// against an older base first would read a value one of them only carried
+// forward, which a nearer head has since replaced, as a change of its own: a
+// conflict nobody caused. Heads no closer than each other still count in
+// every order.
+func FoldWith(heads []map[string]string, bases func(merged []int, next int) ([]map[string]string, error), nearer Nearer, choices map[string]Choice, contents Contents) (map[string]string, []Conflict, error) {
 	if len(heads) == 0 {
 		return map[string]string{}, nil, nil
 	}
+	// A key every head holds alike merges to that value in every order,
+	// whatever the bases hold, so only the keys the heads differ on are
+	// folded. Concurrent heads usually differ on a few keys of many, and
+	// the orders grow as n!.
+	common, differ := splitKeys(heads)
+	picked := make([]map[string]string, len(heads))
+	for i, h := range heads {
+		picked[i] = pickKeys(h, differ)
+	}
+	pickedBases := func(merged []int, next int) ([]map[string]string, error) {
+		b, err := bases(merged, next)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]map[string]string, len(b))
+		for i, m := range b {
+			out[i] = pickKeys(m, differ)
+		}
+		return out, nil
+	}
+	if contents != nil {
+		// Every order merges the same values of a file again; merging text
+		// is the costly part of a step.
+		type result struct {
+			text string
+			ok   bool
+		}
+		merged := map[[4]string]result{}
+		inner := contents
+		contents = func(key, base, ours, theirs string) (string, bool) {
+			k := [4]string{key, base, ours, theirs}
+			if r, ok := merged[k]; ok {
+				return r.text, r.ok
+			}
+			text, ok := inner(key, base, ours, theirs)
+			merged[k] = result{text, ok}
+			return text, ok
+		}
+	}
+	out, conflicts, err := fold(picked, pickedBases, nearer, choices, contents)
+	if err != nil {
+		return nil, nil, err
+	}
+	maps.Copy(common, out)
+	return common, conflicts, nil
+}
+
+// fold is FoldWith over every key of heads.
+func fold(heads []map[string]string, bases func(merged []int, next int) ([]map[string]string, error), nearer Nearer, choices map[string]Choice, contents Contents) (map[string]string, []Conflict, error) {
 	memo := map[string][]map[string]string{}
 	baseOf := func(merged []int, next int) ([]map[string]string, error) {
 		set := slices.Sorted(slices.Values(merged))
@@ -162,7 +222,7 @@ func FoldWith(heads []map[string]string, bases func(merged []int, next int) ([]m
 	}
 	first := true
 	var err error
-	permute(len(heads), func(order []int) bool {
+	orders(len(heads), nearer, func(order []int) bool {
 		acc := heads[order[0]]
 		stepConflicts := map[string]bool{}
 		for i := 1; i < len(order); i++ {
@@ -220,7 +280,110 @@ func FoldWith(heads []map[string]string, bases func(merged []int, next int) ([]m
 	return out, conflicts, nil
 }
 
+// splitKeys returns the keys every head holds with one value, with that value,
+// and the keys the heads differ on, held by some heads only or with several
+// values.
+func splitKeys(heads []map[string]string) (common map[string]string, differ map[string]bool) {
+	common, differ = map[string]string{}, map[string]bool{}
+	for _, h := range heads {
+		for k := range h {
+			if _, done := common[k]; done || differ[k] {
+				continue
+			}
+			v := h[k]
+			alike := true
+			for _, other := range heads {
+				if w, ok := other[k]; !ok || w != v {
+					alike = false
+					break
+				}
+			}
+			if alike {
+				common[k] = v
+			} else {
+				differ[k] = true
+			}
+		}
+	}
+	return common, differ
+}
+
+// pickKeys is m restricted to keys.
+func pickKeys(m map[string]string, keys map[string]bool) map[string]string {
+	out := make(map[string]string, len(keys))
+	for k := range keys {
+		if v, ok := m[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // permute calls visit with every order of 0..n-1 until visit returns false.
+// orders visits the orders of n heads that merge nearer heads first: the
+// first pair shares no less history than any other pair, and each next head
+// no less with those merged than another remaining head. Without nearer it
+// visits every order.
+func orders(n int, nearer Nearer, visit func([]int) bool) {
+	if nearer == nil || n < 3 {
+		permute(n, visit)
+		return
+	}
+	order := make([]int, 0, n)
+	used := make([]bool, n)
+	var rec func() bool
+	rec = func() bool {
+		if len(order) == n {
+			return visit(order)
+		}
+		for x := range n {
+			if used[x] || !nearest(n, nearer, order, x, used) {
+				continue
+			}
+			used[x] = true
+			order = append(order, x)
+			ok := rec()
+			order = order[:len(order)-1]
+			used[x] = false
+			if !ok {
+				return false
+			}
+		}
+		return true
+	}
+	rec()
+}
+
+// nearest reports whether x may come next after order: no other choice
+// shares strictly more history. The first head is any head that starts a
+// nearest pair.
+func nearest(n int, nearer Nearer, order []int, x int, used []bool) bool {
+	switch len(order) {
+	case 0:
+		for y := range n {
+			if y != x && nearest(n, nearer, []int{x}, y, nil) {
+				return true
+			}
+		}
+		return false
+	case 1:
+		for a := range n {
+			for b := range n {
+				if a != b && nearer([]int{a}, b, order, x) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	for y := range n {
+		if y != x && !used[y] && nearer(order, y, order, x) {
+			return false
+		}
+	}
+	return true
+}
+
 func permute(n int, visit func([]int) bool) {
 	order := make([]int, n)
 	for i := range order {

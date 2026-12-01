@@ -119,6 +119,13 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 				return nil, apperr.New(apperr.CodeConflict, "the conflicts changed since you looked at them; run 'enbu resolve' again to see the new values", nil)
 			}
 			if err := conflictError(cur.conflicts); err != nil {
+				// A revision this call published is already merged: the
+				// change committed, and it forked like any write that
+				// overlapped another. Readers see it among the heads, so
+				// reporting a failure would hide a change that took effect.
+				if publishedInRead(cur, published) {
+					return published, nil
+				}
 				return nil, err
 			}
 			secrets, parents = maps.Clone(cur.secrets), cur.parents()
@@ -260,11 +267,12 @@ func sameHeads(a, b []*wsp.VerifiedState) bool {
 	return true
 }
 
-// strandedHeads are the heads of sv that are revisions in stranded.
+// strandedHeads are the heads of sv that are revisions in stranded and that
+// trustedHeads set aside: one whose history is still there is a parent already.
 func strandedHeads(sv *wsp.StateView, stranded map[digest.Digest]bool) []digest.Digest {
 	var out []digest.Digest
 	for _, h := range sv.Heads {
-		if stranded[h.Digest] {
+		if stranded[h.Digest] && !parentsPresent(sv, h) {
 			out = append(out, h.Digest)
 		}
 	}
