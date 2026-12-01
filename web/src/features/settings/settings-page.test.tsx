@@ -12,12 +12,8 @@ import {
   typeInto,
   withSession,
 } from "../../test/dom";
-import {
-  parseSettingsDocument,
-  SettingsPage,
-  settingsDocument,
-  settingsSchema,
-} from "./settings-page";
+import { parseSettingsDocument, settingsDocument, settingsSchema } from "./settings-document";
+import { SettingsPage } from "./settings-page";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),

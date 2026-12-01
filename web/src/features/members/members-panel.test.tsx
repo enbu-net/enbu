@@ -11,7 +11,8 @@ import {
   setupDom,
   typeInto,
 } from "../../test/dom";
-import { MemberAvatar, MemberRow, MembersPanel, PendingRow } from "./members-panel";
+import { MembersPanel } from "./members-panel";
+import { MemberAvatar, MemberRow, PendingRow } from "./member-rows";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
