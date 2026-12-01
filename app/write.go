@@ -16,7 +16,11 @@ import (
 const maxRetries = 3
 
 // Env names an environment for a caller that showed no particular one, such
-// as the CLI: the write goes to whatever environment has that name now.
+// as the CLI: the write goes to whatever environment has that name now, with
+// no screen check. A frontend that shows an environment must pass the full
+// EnvironmentTarget it showed and refuse one without a workspace ID (as
+// desktop.Service does with requireShown), or a stale screen could write to
+// another environment of the same name.
 func Env(name string) EnvironmentTarget { return EnvironmentTarget{Environment: name} }
 
 // openTarget opens target's environment. A target with a workspace ID is the
