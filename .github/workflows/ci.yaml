@@ -54,6 +54,7 @@ jobs:
       identity: ${{ steps.select.outputs.identity }}
       web: ${{ steps.select.outputs.web }}
       renovate: ${{ steps.select.outputs.renovate }}
+      macos: ${{ steps.select.outputs.macos }}
     steps:
       # The merge commit of the pull request and its first parent, the base tip.
       - uses: actions/checkout@v7.0.1
@@ -111,7 +112,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"Windows (x64)","runner":"windows-2025","identity":true,"desktop":false},{"name":"macOS (arm64)","runner":"macos-15","identity":true,"desktop":true}]' || '[{"name":"Windows (x64)","runner":"windows-2025","identity":true,"desktop":false},{"name":"Windows (arm64)","runner":"windows-11-arm","identity":false,"desktop":false},{"name":"macOS (arm64)","runner":"macos-15","identity":true,"desktop":true}]') }}
+        # macOS runners are the scarcest, so a pull request runs the macOS
+        # row only when it changes what behaves differently there (the macos
+        # area of scripts/ci_changes.py); the nightly run on main always does.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && (needs.changes.outputs.macos == 'true' && '[{"name":"Windows (x64)","runner":"windows-2025","identity":true,"desktop":false},{"name":"macOS (arm64)","runner":"macos-15","identity":true,"desktop":true}]' || '[{"name":"Windows (x64)","runner":"windows-2025","identity":true,"desktop":false}]') || '[{"name":"Windows (x64)","runner":"windows-2025","identity":true,"desktop":false},{"name":"Windows (arm64)","runner":"windows-11-arm","identity":false,"desktop":false},{"name":"macOS (arm64)","runner":"macos-15","identity":true,"desktop":true}]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
