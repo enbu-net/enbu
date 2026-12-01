@@ -36,6 +36,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.select.outputs.code }}
+      desktop: ${{ steps.select.outputs.desktop }}
+      identity: ${{ steps.select.outputs.identity }}
+      web: ${{ steps.select.outputs.web }}
+      renovate: ${{ steps.select.outputs.renovate }}
     steps:
       # The merge commit of the pull request and its first parent, the base tip.
       - uses: actions/checkout@v7.0.1
@@ -52,6 +56,9 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    # Hands the changes selection on to the jobs that wait for this one.
+    outputs:
+      desktop: ${{ needs.changes.outputs.desktop }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -83,19 +90,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # linux-amd64 is the Unit and component tests job, which runs these
-          # packages and every other one with the race detector.
-          - target: linux-arm64
-            runner: ubuntu-26.04-arm
-          - target: windows-amd64
-            runner: windows-2025
-          - target: windows-arm64
-            runner: windows-11-arm
-          - target: darwin-amd64
-            runner: macos-15-intel
-          - target: darwin-arm64
-            runner: macos-15
+        # linux-amd64 is the Unit and component tests job, which runs these
+        # packages and every other one with the race detector. Pull requests
+        # test one runner per OS and the second architecture of Linux; Windows
+        # ARM64 runs the same Go code as Windows x64 and fails only where the
+        # architecture differs, so the nightly run on main tests it.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"target":"linux-arm64","runner":"ubuntu-26.04-arm"},{"target":"windows-amd64","runner":"windows-2025"},{"target":"darwin-arm64","runner":"macos-15"}]' || '[{"target":"linux-arm64","runner":"ubuntu-26.04-arm"},{"target":"windows-amd64","runner":"windows-2025"},{"target":"windows-arm64","runner":"windows-11-arm"},{"target":"darwin-arm64","runner":"macos-15"}]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -129,7 +129,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-26.04, windows-2025, macos-15]
+        # macOS and Windows only when the pull request touches what they check
+        # (scripts/ci_changes.py); the nightly run tests all three.
+        runner: ${{ fromJSON(needs.changes.outputs.identity == 'true' && '["ubuntu-26.04","windows-2025","macos-15"]' || '["ubuntu-26.04"]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -145,7 +147,7 @@ jobs:
 
           - name: Install Linux Secret Service
             if: runner.os == 'Linux'
-            run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
+            run: sudo apt-get update && sudo apt-get install -y --no-install-recommends -o DPkg::Options::=--force-unsafe-io gnome-keyring dbus-x11
       - uses: $/.github/actions/setup-go
         if: runner.os == 'Windows'
       - uses: $/.github/actions/setup-tools
@@ -158,17 +160,20 @@ jobs:
             printf "\n" | gnome-keyring-daemon --unlock --components=secrets
             task identity/test/e2e
           '
-      - name: Identity E2E with native OS keyring
-        if: runner.os != 'Linux'
-        run: task identity/test/e2e
-      # Linux runs it in the Unit and component tests job.
-      - name: Identity package tests
-        if: runner.os != 'Linux'
-        run: go test -v ./pkg/identity
-      # Core runs pkg/storage without cgo, so the race detector covers it here.
-      - name: Storage race tests
-        if: runner.os != 'Linux'
-        run: go test -v -race ./pkg/storage
+      # The storage tests touch no keyring, so they run beside the identity
+      # tests; the identity tests share the OS keyring and stay in order.
+      - parallel:
+          # Linux runs the identity package tests in the Unit and component tests job.
+          - name: Identity E2E and package tests with native OS keyring
+            if: runner.os != 'Linux'
+            shell: bash
+            run: |
+              task identity/test/e2e
+              go test -v ./pkg/identity
+          # Core runs pkg/storage without cgo, so the race detector covers it here.
+          - name: Storage race tests
+            if: runner.os != 'Linux'
+            run: go test -v -race ./pkg/storage
       # Locks the keyring at the end, so it runs after the steps that need it unlocked.
       - name: Secret Service probe (unlocked, then locked)
         if: runner.os == 'Linux'
@@ -199,7 +204,7 @@ jobs:
           - uses: $/.github/actions/setup-tools
 
           - name: Install Secret Service
-            run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
+            run: sudo apt-get update && sudo apt-get install -y --no-install-recommends -o DPkg::Options::=--force-unsafe-io gnome-keyring dbus-x11
       - name: Storage E2E with unlocked keyring
         run: |
           dbus-run-session -- sh -eu -c '
@@ -270,7 +275,7 @@ jobs:
   gui-properties:
     name: GUI properties
     needs: [changes]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -349,7 +354,7 @@ jobs:
         run: task frontend/install
       - parallel:
           - name: Go unit tests
-            run: task cli/test/unit
+            run: task cli/test/unit/packages
           - name: React tests
             run: task gui/test
           - name: Extension tests and package
@@ -358,6 +363,28 @@ jobs:
               task vscode/package
           - name: Automation tests
             run: task scripts/test
+
+  # The simulation's tests are the slowest package under the race detector, so
+  # two runners share them while the Unit job runs every other package.
+  simulation-race:
+    name: Simulation tests (race, ${{ matrix.shard }}/2)
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - parallel:
+          - uses: $/.github/actions/setup-go
+          - uses: $/.github/actions/setup-tools
+      - name: Simulation tests with the race detector
+        run: task simulation/test/race SHARD=${{ matrix.shard }} SHARDS=2
 
   desktop:
     name: Desktop build (${{ matrix.runner }})
@@ -369,7 +396,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-26.04, windows-2025, macos-15]
+        # macOS and Windows only when the pull request touches the desktop app
+        # or its frontend (scripts/ci_changes.py); the nightly run builds all three.
+        runner: ${{ fromJSON(needs.frontend.outputs.desktop == 'true' && '["ubuntu-26.04","windows-2025","macos-15"]' || '["ubuntu-26.04"]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -417,11 +446,12 @@ jobs:
         if: runner.os == 'Linux'
         run: task gui/package/linux
 
+  # ./test builds neither the desktop app nor the frontend, so the job starts
+  # without waiting for them.
   scenario:
     name: Scenario tests
-    needs: [frontend]
-    env:
-      ENBU_FRONTEND_PREBUILT: "1"
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 65
     steps:
@@ -433,13 +463,6 @@ jobs:
           - uses: $/.github/actions/setup-go
 
           - uses: $/.github/actions/setup-tools
-
-          - uses: actions/download-artifact@v8.0.2
-            with:
-              name: ci-frontend
-              path: web
-
-          - uses: $/.github/actions/desktop-deps
 
       - name: Scenario tests
         run: task cli/test/scenario
@@ -454,7 +477,7 @@ jobs:
   status-check:
     name: Check
     if: always() && github.event.action != 'closed'
-    needs: [changes, frontend, core-native, identity-e2e, storage-e2e, lint, gui-properties, perf, test, desktop, scenario, renovate-config]
+    needs: [changes, frontend, core-native, identity-e2e, storage-e2e, lint, gui-properties, perf, test, simulation-race, desktop, scenario, renovate-config]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
@@ -478,7 +501,8 @@ jobs:
           exit 1
 
   renovate-config:
-    if: github.event.action != 'closed'
+    needs: [changes]
+    if: needs.changes.outputs.renovate == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:

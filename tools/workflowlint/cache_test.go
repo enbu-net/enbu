@@ -32,16 +32,16 @@ func readYAML(t *testing.T, path string) *yaml.Node {
 func TestGoCacheSeparatesWorkloadsAndIncludesNestedModules(t *testing.T) {
 	root := readYAML(t, "../../.github/actions/setup-go/action.yaml")
 	steps := field(field(root, "runs"), "steps")
-	script := field(steps.Content[1], "run").Value
+	script := field(steps.Content[2], "run").Value
 	for _, scope := range []string{"$RUNNER_OS", "$RUNNER_ARCH", "$CACHE_SCOPE"} {
 		if !strings.Contains(script, scope) {
 			t.Fatalf("Go cache prefix omits %s", scope)
 		}
 	}
-	if field(field(steps.Content[1], "env"), "CACHE_SCOPE").Value != "${{ inputs.cache-scope }}" {
+	if field(field(steps.Content[2], "env"), "CACHE_SCOPE").Value != "${{ inputs.cache-scope }}" {
 		t.Fatal("independent build populations would share one cache")
 	}
-	for _, step := range steps.Content[2:] {
+	for _, step := range steps.Content[3:] {
 		key := field(field(step, "with"), "key").Value
 		for _, required := range []string{"steps.go.outputs.prefix", "go.sum", "tools/wails3/go.sum", "github.run_id"} {
 			if !strings.Contains(key, required) {
@@ -62,11 +62,17 @@ func TestOnlyMainSavesTheGoCaches(t *testing.T) {
 		"actions/cache@":         "inputs.cache == 'true' && github.ref == 'refs/heads/main'",
 		"actions/cache/restore@": "inputs.cache == 'true' && github.ref != 'refs/heads/main'",
 	}
-	for _, step := range steps.Content[2:] {
+	for _, step := range steps.Content[3:] {
 		uses := field(step, "uses").Value
+		if uses == "" {
+			continue
+		}
 		action := uses[:strings.Index(uses, "@")+1]
 		if field(step, "if").Value != want[action] {
 			t.Fatalf("%s runs where it must not: %s", uses, field(step, "if").Value)
+		}
+		if action == "actions/cache@" && field(field(step, "with"), "restore-keys") != nil {
+			t.Fatal("main restores an older entry, so its caches keep every version of the last days")
 		}
 		delete(want, action)
 	}
@@ -176,7 +182,7 @@ func TestFullDSTRunnerGroupsCoverEveryLogicalLaneOnce(t *testing.T) {
 	if len(arrays) != 2 {
 		t.Fatalf("expected full and incremental groups: %s", expression)
 	}
-	for index, size := range []int{32, 4} {
+	for index, size := range []int{32, 8} {
 		var groups []struct {
 			ID    int   `json:"id"`
 			Lanes []int `json:"lanes"`
@@ -246,7 +252,7 @@ func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *test
 	if !sharedRoutes {
 		t.Fatal("prebuilt GUI readers lack the generated router types")
 	}
-	for _, name := range []string{"lint", "test", "desktop", "scenario"} {
+	for _, name := range []string{"lint", "test", "desktop"} {
 		job := field(jobs, name)
 		if needs := field(job, "needs"); needs == nil || len(needs.Content) != 1 || needs.Content[0].Value != "frontend" {
 			t.Fatalf("%s may read frontend output before its producer finishes", name)

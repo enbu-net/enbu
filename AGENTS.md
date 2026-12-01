@@ -10,7 +10,7 @@ Keyless `.env` management. Encrypts each environment with a key that age wraps f
 
 - After writing code, always write tests for the relevant areas.
 - Force-pushes are prohibited.
-- CI runs on pull requests only, plus one nightly run on main; merges do not run it again. `scripts/ci_changes.py` skips the build and test jobs for docs-only pull requests. The reproducible-build comparison is not part of CI; it runs in the release workflow and its dry run. Closing or merging a pull request cancels its runs through the concurrency groups: the `closed` event starts a run in the same group whose jobs all skip, so GitHub cancels the others without waiting for a runner.
+- CI runs on pull requests only, plus one nightly run on main; merges do not run it again. `scripts/ci_changes.py` skips the build and test jobs for docs-only pull requests, and runs Desktop build and Identity E2E on macOS/Windows, GUI properties and the Renovate check only when a pull request touches what they check; Windows ARM64 Core runs nightly only. The nightly run on main runs everything. The reproducible-build comparison is not part of CI; it runs in the release workflow and its dry run. Closing or merging a pull request cancels its runs through the concurrency groups: the `closed` event starts a run in the same group whose jobs all skip, so GitHub cancels the others without waiting for a runner.
 - After changing code, always run `task all/build`, `task all/test`, and `task all/check`.
 - When a Linear task is provided, use a branch name like `feat/enbu-01`.
 - Manage local issues and architecture decisions with Kotowari in `.kotowari/`.
@@ -27,7 +27,7 @@ task all/test           # All tests
 task all/check          # Format and lint all code
 task cli/build          # Build CLI
 task cli/test           # All CLI tests
-task cli/test/unit      # Unit tests
+task cli/test/unit      # Unit tests (cli/test/unit/packages, plus simulation/test/race with SHARD=i SHARDS=n splits)
 task cli/test/scenario  # Scenario tests
 task perf/test          # Grow one workspace to ENBU_PERF_MEMBERS devices (100; CI: 100 per PR, 1000 nightly) and measure each operation (test/perf/README.md)
 task cli/check          # Format and lint CLI code

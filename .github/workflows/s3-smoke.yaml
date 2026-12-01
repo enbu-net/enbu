@@ -42,7 +42,7 @@ jobs:
       - name: Test conditional writes against AWS S3
         run: go test -v -race -count=1 -tags=storagee2e ./pkg/storage -run TestRemoteStorage/S3
       - name: Install Secret Service
-        run: sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends -o DPkg::Options::=--force-unsafe-io gnome-keyring dbus-x11
       - name: Test shared CLI lifecycle against AWS S3
         run: |
           dbus-run-session -- sh -eu -c '

@@ -48,7 +48,10 @@ runs:
             rm -f "$deb"
           fi
         done
+        # dpkg syncs every unpacked file to disk; on a throwaway runner that
+        # only costs time (most of the 30 s this step took).
         sudo apt-get install -y --no-install-recommends \
+          -o DPkg::Options::=--force-unsafe-io \
           -o Dir::Cache::Archives="$archives" \
           -o APT::Keep-Downloaded-Packages=true \
           -o Acquire::Retries=3 \

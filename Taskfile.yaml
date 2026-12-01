@@ -50,14 +50,28 @@ tasks:
   cli/test/unit:
     desc: Run unit tests
     deps:
+      - cli/test/unit/packages
+      - simulation/test/race
+
+  cli/test/unit/packages:
+    desc: Run unit tests of every package but the deterministic simulation (simulation/test/race)
+    deps:
       - gui/build/frontend
     cmds:
-      - go test -v -shuffle=on -race -timeout=55m -tags=fixture ./...
+      - go test -v -shuffle=on -race -timeout=55m -tags=fixture $(go list -tags=fixture ./... | grep -v '/test/simulation$')
+
+  # CI splits the simulation's tests over runners: SHARD=i SHARDS=n runs every
+  # n-th test (scripts/test_shard.py).
+  simulation/test/race:
+    desc: Run the deterministic simulation's tests with the race detector (SHARD, SHARDS split them)
+    vars:
+      SHARD: '{{.SHARD | default "0"}}'
+      SHARDS: '{{.SHARDS | default "1"}}'
+    cmds:
+      - go test -v -shuffle=on -race -timeout=55m -tags=fixture -run "$(python3 scripts/test_shard.py test/simulation {{.SHARD}} {{.SHARDS}})" ./test/simulation
 
   cli/test/scenario:
     desc: Run scenario tests
-    deps:
-      - gui/build/frontend
     cmds:
       - docker compose up -d --wait
       - defer: docker compose down
