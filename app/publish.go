@@ -118,11 +118,7 @@ func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.
 var errStranded = errors.New("the published revision was built on history a compaction removes")
 
 func (s *session) acceptView(resource string, sv *wsp.StateView) error {
-	accepted, err := s.cps.Accepted(resource)
-	if err != nil {
-		return err
-	}
-	heads := s.trustedHeads(sv, accepted)
+	heads := s.trustedHeads(sv)
 	digests := make([]digest.Digest, len(heads))
 	for i, h := range heads {
 		digests[i] = h.Digest

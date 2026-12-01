@@ -22,7 +22,7 @@ runs:
     # downloads from GitHub Releases. Those downloads fail with 504 for minutes
     # at a time; one delayed retry keeps an outage from failing the job.
     - id: aqua
-      uses: aquaproj/aqua-installer@v4.1.1
+      uses: aquaproj/aqua-installer@v4.1.2
       continue-on-error: true
       with:
         aqua_version: v2.66.1
@@ -33,7 +33,7 @@ runs:
       run: sleep 90
     - name: Retry aqua
       if: steps.aqua.outcome == 'failure'
-      uses: aquaproj/aqua-installer@v4.1.1
+      uses: aquaproj/aqua-installer@v4.1.2
       with:
         aqua_version: v2.66.1
         skip_install_aqua: "true"
