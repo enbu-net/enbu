@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { History, RotateCcw } from "lucide-react";
 import { Box, HStack, VStack, styled } from "styled-system/jsx";
-import { Badge, Button, Spinner, Text } from "../../components/ui";
+import { Button, Spinner, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { Notice } from "../../components/notice";
 import { SectionHeader } from "../../components/layout";
@@ -10,8 +9,8 @@ import { backend } from "../../lib/backend";
 import type { Diff, EnvironmentTarget, HistoryEntry } from "../../lib/types";
 import type { Workspace } from "../dashboard/use-workspace";
 import { m } from "../../paraglide/messages";
-import { getLocale } from "../../paraglide/runtime";
 import { ExposedSection } from "./exposed-section";
+import { RevisionRow, RevisionSelect, DiffView, selectStyles } from "./revision-parts";
 
 /**
  * The revisions that changed an environment's secrets, with the comparison
@@ -121,8 +120,26 @@ function HistoryContent({
     }
   }
 
+  const restore = (entry: HistoryEntry) =>
+    run(async () => {
+      try {
+        await backend.RestoreHistory(repoPath, target, entry.tag);
+      } catch (err) {
+        if (mounted.current && toDisplayError(err).code === "conflict") {
+          await refresh();
+          if (mounted.current) await load(env);
+        }
+        throw err;
+      }
+      if (mounted.current) {
+        setRestored(entry.index);
+        await Promise.all([load(env), refresh()]);
+      } else {
+        await refresh();
+      }
+    });
+
   const newestFirst = [...(entries ?? [])].reverse();
-  const formatTime = (timestamp: string) => new Date(timestamp).toLocaleString(getLocale());
 
   return (
     <>
@@ -150,63 +167,15 @@ function HistoryContent({
       ) : (
         <VStack alignItems="stretch" gap="5">
           <Box overflow="hidden" borderWidth="1px" borderColor="border.default" borderRadius="xl">
-            {newestFirst.map((entry) => {
-              const latest = entry.index === entries.length;
-              return (
-                <HStack
-                  key={entry.tag}
-                  data-testid="history-revision"
-                  justify="space-between"
-                  gap="3"
-                  px="4"
-                  py="3"
-                  borderBottomWidth="1px"
-                  borderColor="border.default"
-                  _last={{ borderBottomWidth: "0" }}
-                >
-                  <HStack gap="2" minW="0">
-                    <History size={15} aria-hidden="true" />
-                    <Text fontWeight="semibold">
-                      {m.history_revision({ index: String(entry.index) })}
-                    </Text>
-                    <Text fontSize="sm" color="fg.muted">
-                      {formatTime(entry.timestamp)}
-                    </Text>
-                    {latest && <Badge size="sm">{m.history_latest()}</Badge>}
-                  </HStack>
-                  {!latest && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy}
-                      aria-label={`${m.history_restore()}: ${m.history_revision({ index: String(entry.index) })}`}
-                      onClick={() =>
-                        void run(async () => {
-                          try {
-                            await backend.RestoreHistory(repoPath, target, entry.tag);
-                          } catch (err) {
-                            if (mounted.current && toDisplayError(err).code === "conflict") {
-                              await refresh();
-                              if (mounted.current) await load(env);
-                            }
-                            throw err;
-                          }
-                          if (mounted.current) {
-                            setRestored(entry.index);
-                            await Promise.all([load(env), refresh()]);
-                          } else {
-                            await refresh();
-                          }
-                        })
-                      }
-                    >
-                      <RotateCcw size={14} aria-hidden="true" />
-                      {m.history_restore()}
-                    </Button>
-                  )}
-                </HStack>
-              );
-            })}
+            {newestFirst.map((entry) => (
+              <RevisionRow
+                key={entry.tag}
+                entry={entry}
+                latest={entry.index === entries.length}
+                busy={busy}
+                onRestore={() => void restore(entry)}
+              />
+            ))}
           </Box>
           {entries.length > 1 && (
             <VStack alignItems="stretch" gap="3">
@@ -239,75 +208,3 @@ function HistoryContent({
     </>
   );
 }
-
-function RevisionSelect({
-  id,
-  entries,
-  value,
-  onChange,
-}: {
-  id: string;
-  entries: HistoryEntry[];
-  value: number;
-  onChange: (index: number) => void;
-}) {
-  return (
-    <styled.select
-      id={id}
-      value={value}
-      {...selectStyles}
-      onChange={(event) => onChange(Number(event.target.value))}
-    >
-      {entries.map((entry) => (
-        <option key={entry.tag} value={entry.index}>
-          {m.history_revision({ index: String(entry.index) })}
-        </option>
-      ))}
-    </styled.select>
-  );
-}
-
-function DiffView({ diff }: { diff: Diff }) {
-  const groups = [
-    { sign: "+", label: m.history_added(), keys: diff.added, color: "status.success" },
-    { sign: "-", label: m.history_removed(), keys: diff.removed, color: "status.danger" },
-    { sign: "~", label: m.history_modified(), keys: diff.modified, color: "fg.default" },
-  ].filter((group) => group.keys.length > 0);
-  if (groups.length === 0) {
-    return <Text color="fg.muted">{m.history_noDifferences()}</Text>;
-  }
-  return (
-    <VStack
-      alignItems="stretch"
-      gap="1"
-      p="3"
-      bg="bg.muted"
-      borderRadius="lg"
-      fontFamily="mono"
-      fontSize="sm"
-    >
-      {groups.flatMap((group) =>
-        group.keys.map((key) => (
-          <Text key={`${group.sign}${key}`} color={group.color} title={group.label}>
-            {group.sign} {key}
-          </Text>
-        )),
-      )}
-    </VStack>
-  );
-}
-
-const selectStyles = {
-  h: "32px",
-  px: "2",
-  color: "fg.default",
-  bg: "bg.muted",
-  borderWidth: "1px",
-  borderColor: "border.default",
-  borderRadius: "md",
-  fontSize: "sm",
-  // A native select is as wide as its longest option, which may be a
-  // 100-character environment name.
-  minW: "0",
-  maxW: "full",
-} as const;

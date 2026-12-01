@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
-import { Layers3, Lock, Pencil, Trash2, Users } from "lucide-react";
-import { Box, HStack, VStack, styled } from "styled-system/jsx";
-import { Badge, Button, Input, Text } from "../../components/ui";
+import { Box } from "styled-system/jsx";
+import { Button, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { ErrorAlert } from "../../components/error-alert";
 import { Notice } from "../../components/notice";
@@ -13,6 +12,7 @@ import type { Workspace } from "../dashboard/use-workspace";
 import { EnvironmentNameModal } from "../secrets/environment-selector";
 import { AccessDialog } from "./access-dialog";
 import { m } from "../../paraglide/messages";
+import { EnvironmentRow, PurgeCheckbox, PurgeEarlier } from "./environment-row";
 
 /**
  * Renames and deletes environments, deletes stored revisions, and chooses who
@@ -31,6 +31,7 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
   const [kept, setKept] = useState<{ name: string; incarnation: string } | null>(null);
   const [purged, setPurged] = useState<number | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
+  const accessEnvironment = workspace.environments.find((e) => e.name === access);
 
   /** Runs action and shows its failure; resolves whether it succeeded. */
   async function run(action: () => Promise<void>): Promise<boolean> {
@@ -82,76 +83,24 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
       )}
       <Box overflow="hidden" borderWidth="1px" borderColor="border.default" borderRadius="xl">
         {workspace.environments.map((environment) => (
-          <HStack
+          <EnvironmentRow
             key={environment.name}
-            data-testid="environment-row"
-            data-environment={environment.name}
-            aria-current={environment.current ? "true" : undefined}
-            justify="space-between"
-            gap="3"
-            px="4"
-            py="3"
-            borderBottomWidth="1px"
-            borderColor="border.default"
-            _last={{ borderBottomWidth: "0" }}
-          >
-            <HStack gap="2" minW="0">
-              <Layers3 size={15} aria-hidden="true" />
-              <Text fontWeight="semibold" truncate>
-                {environment.name}
-              </Text>
-              {environment.current && <Badge size="sm">{m.environments_current()}</Badge>}
-              {environment.restricted && (
-                <Badge size="sm">
-                  <Lock size={12} aria-hidden="true" />
-                  {m.environments_restricted()}
-                </Badge>
-              )}
-            </HStack>
-            <HStack gap="1">
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`${m.access_open()}: ${environment.name}`}
-                onClick={(event) => {
-                  triggerRef.current = event.currentTarget;
-                  setAccess(environment.name);
-                }}
-              >
-                <Users size={14} aria-hidden="true" />
-                {m.access_open()}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`${m.environments_rename()}: ${environment.name}`}
-                onClick={(event) => {
-                  triggerRef.current = event.currentTarget;
-                  setNewName(environment.name);
-                  setRenaming(environment);
-                }}
-              >
-                <Pencil size={14} aria-hidden="true" />
-                {m.environments_rename()}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                color="status.danger"
-                disabled={environment.current}
-                title={environment.current ? m.environments_currentCannotBeDeleted() : undefined}
-                aria-label={`${m.environments_delete()}: ${environment.name}`}
-                onClick={(event) => {
-                  triggerRef.current = event.currentTarget;
-                  setPurge(false);
-                  setDeleting(environment);
-                }}
-              >
-                <Trash2 size={14} aria-hidden="true" />
-                {m.environments_delete()}
-              </Button>
-            </HStack>
-          </HStack>
+            environment={environment}
+            onAccess={(trigger) => {
+              triggerRef.current = trigger;
+              setAccess(environment.name);
+            }}
+            onRename={(trigger) => {
+              triggerRef.current = trigger;
+              setNewName(environment.name);
+              setRenaming(environment);
+            }}
+            onDelete={(trigger) => {
+              triggerRef.current = trigger;
+              setPurge(false);
+              setDeleting(environment);
+            }}
+          />
         ))}
       </Box>
       {workspace.hiddenEnvironments > 0 && (
@@ -160,19 +109,14 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
         </Text>
       )}
       <PurgeEarlier busy={busy} onPurge={purgeIncarnation} />
-      {(() => {
-        const environment = workspace.environments.find((e) => e.name === access);
-        return (
-          environment && (
-            <AccessDialog
-              environment={environment}
-              triggerRef={triggerRef}
-              onChanged={workspace.refresh}
-              onClose={() => setAccess(null)}
-            />
-          )
-        );
-      })()}
+      {accessEnvironment && (
+        <AccessDialog
+          environment={accessEnvironment}
+          triggerRef={triggerRef}
+          onChanged={workspace.refresh}
+          onClose={() => setAccess(null)}
+        />
+      )}
       <EnvironmentNameModal
         open={renaming !== null}
         title={m.environments_renameTitle({ name: renaming?.name ?? "" })}
@@ -222,65 +166,8 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
           setDeleting(null);
         }}
       >
-        <HStack mt="4" gap="2" alignItems="start">
-          <input
-            id="purge-environment"
-            type="checkbox"
-            checked={purge}
-            disabled={busy}
-            onChange={(event) => setPurge(event.target.checked)}
-          />
-          <styled.label htmlFor="purge-environment" fontSize="sm">
-            {m.environments_purge()}
-          </styled.label>
-        </HStack>
+        <PurgeCheckbox checked={purge} disabled={busy} onChange={setPurge} />
       </ConfirmDeleteDialog>
     </>
-  );
-}
-
-function PurgeEarlier({
-  busy,
-  onPurge,
-}: {
-  busy: boolean;
-  /** Resolves true when the revisions were deleted, so the field clears. */
-  onPurge: (incarnation: string) => Promise<boolean>;
-}) {
-  const [incarnation, setIncarnation] = useState("");
-  return (
-    <VStack mt="6" alignItems="stretch" gap="2">
-      <Text fontWeight="semibold">{m.environments_purgeEarlierTitle()}</Text>
-      <Text fontSize="sm" color="fg.muted">
-        {m.environments_purgeEarlierDescription()}
-      </Text>
-      <styled.form
-        display="flex"
-        gap="2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void onPurge(incarnation.trim()).then((done) => done && setIncarnation(""));
-        }}
-      >
-        <Input
-          aria-label={m.environments_incarnation()}
-          placeholder={m.environments_incarnation()}
-          autoComplete="off"
-          spellCheck={false}
-          value={incarnation}
-          onChange={(event) => setIncarnation(event.target.value)}
-        />
-        <Button
-          type="submit"
-          variant="outline"
-          color="status.danger"
-          flexShrink={0}
-          loading={busy}
-          disabled={!incarnation.trim()}
-        >
-          {m.environments_purgeEarlier()}
-        </Button>
-      </styled.form>
-    </VStack>
   );
 }

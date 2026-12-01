@@ -171,9 +171,6 @@ export default defineConfig(({ mode }) => ({
         // split; never add one.
         files: [
           "src/components/transfer-modal.tsx",
-          "src/features/environments/environments-tab.tsx",
-          "src/features/history/history-tab.tsx",
-          "src/features/members/members-panel.tsx",
           "src/features/secrets/files-panel.tsx",
           "src/features/secrets/secret-row.tsx",
           "src/features/secrets/secrets-tab.tsx",

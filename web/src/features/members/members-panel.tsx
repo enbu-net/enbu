@@ -1,23 +1,21 @@
 import { useRef, useState } from "react";
-import { RefreshCw, UserPlus } from "lucide-react";
-import { Box, HStack } from "styled-system/jsx";
-import { Button, Heading, Spinner, Text } from "../../components/ui";
+import { HStack } from "styled-system/jsx";
+import { Spinner, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
-import { FingerprintConfirmDialog } from "../../components/fingerprint-confirm-dialog";
-import { ErrorAlert } from "../../components/error-alert";
-import { SectionHeader } from "../../components/layout";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import type { DisplayError } from "../../lib/app-error";
 import { InviteDialog } from "./invite-dialog";
 import { RolesDialog } from "./roles-dialog";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
 import { m } from "../../paraglide/messages";
+import { deviceWithFingerprint } from "./member-rows";
 import {
-  deviceWithFingerprint,
-  nameTaken,
-  ApprovedNameField,
-  PendingRow,
-  MemberRow,
-} from "./member-rows";
+  ApproveDialog,
+  MemberList,
+  MembersError,
+  MembersHeader,
+  PendingRequests,
+  useMemberAction,
+} from "./members-sections";
 
 export function MembersPanel({
   members,
@@ -49,11 +47,7 @@ export function MembersPanel({
   const [approvedName, setApprovedName] = useState("");
   const [removing, setRemoving] = useState<MemberInfo | null>(null);
   const [editingRoles, setEditingRoles] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<DisplayError | null>(null);
-  // A member change whose re-encryption stopped part way is finished by
-  // running it again, which re-encrypts only what is left.
-  const [retry, setRetry] = useState<(() => Promise<void>) | null>(null);
+  const { busy, actionError, retry, run, dismiss: dismissError } = useMemberAction(onErrorDismiss);
   const approveTriggerRef = useRef<HTMLElement | null>(null);
   const removeTriggerRef = useRef<HTMLElement | null>(null);
   const rolesTriggerRef = useRef<HTMLElement | null>(null);
@@ -64,75 +58,28 @@ export function MembersPanel({
   const selfAdmin = members.some((member) => member.self && member.manages_members);
   const rolesMember = members.find((member) => member.device_id === editingRoles) ?? null;
 
-  // The dialog closes whether or not the action worked; a failure is shown in
-  // the panel, so the admin starts again from a fresh list instead of retrying
-  // on a stale dialog.
-  async function run(action: () => Promise<void>, close: () => void) {
-    setBusy(true);
-    setActionError(null);
-    setRetry(null);
-    try {
-      await action();
-    } catch (err) {
-      const error = toDisplayError(err);
-      setActionError(error);
-      if (error.code === "reencrypt_incomplete") setRetry(() => action);
-    } finally {
-      close();
-      setBusy(false);
-    }
-  }
-
   const shownError = actionError ?? error;
   const recoveryComplete = shownError?.code === "removal_write_race" && !hasRecoveryTargets;
-  function dismissError() {
-    setActionError(null);
-    setRetry(null);
-    onErrorDismiss();
-  }
   return (
     <>
-      <SectionHeader title={m.members_title()}>
-        <HStack gap="2">
-          {selfAdmin && (
-            <Button
-              size="sm"
-              onClick={(event) => {
-                inviteTriggerRef.current = event.currentTarget;
-                setInviting(true);
-              }}
-            >
-              <UserPlus size={14} aria-hidden="true" />
-              {m.invite_action()}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            loading={loading}
-            title={m.members_refreshDescription()}
-            onClick={() => void onRefresh()}
-          >
-            <RefreshCw size={14} aria-hidden="true" />
-            {m.members_refresh()}
-          </Button>
-        </HStack>
-      </SectionHeader>
+      <MembersHeader
+        canInvite={selfAdmin}
+        loading={loading}
+        onInvite={(trigger) => {
+          inviteTriggerRef.current = trigger;
+          setInviting(true);
+        }}
+        onRefresh={() => void onRefresh()}
+      />
       {shownError && !recoveryComplete && (
-        <Box mb="4">
-          <ErrorAlert error={shownError} onDismiss={dismissError} />
-          {retry && shownError === actionError && (
-            <Button
-              mt="2"
-              size="sm"
-              variant="outline"
-              loading={busy}
-              onClick={() => void run(retry, () => {})}
-            >
-              {m.members_retry()}
-            </Button>
-          )}
-        </Box>
+        <MembersError
+          error={shownError}
+          busy={busy}
+          onDismiss={dismissError}
+          onRetry={
+            retry && shownError === actionError ? () => void run(retry, () => {}) : undefined
+          }
+        />
       )}
       {loading ? (
         <HStack role="status" py="8" justify="center">
@@ -141,75 +88,39 @@ export function MembersPanel({
         </HStack>
       ) : (
         <>
-          {requests.length > 0 && (
-            <Box mb="6">
-              <Heading as="h3" size="md" fontWeight="bold" mb="1">
-                {m.members_pendingTitle()}
-              </Heading>
-              <Text fontSize="sm" color="fg.muted" mb="3">
-                {m.members_pendingHint()}
-              </Text>
-              <Box
-                overflow="hidden"
-                borderWidth="1px"
-                borderColor="border.default"
-                borderRadius="xl"
-              >
-                {requests.map((request, index) => (
-                  <PendingRow
-                    key={request.device_id}
-                    request={request}
-                    last={index === requests.length - 1}
-                    onApprove={(trigger) => {
-                      approveTriggerRef.current = trigger;
-                      setApprovedName(request.name);
-                      setApproving(request);
-                    }}
-                  />
-                ))}
-              </Box>
-            </Box>
-          )}
-          {members.length === 0 ? (
-            <Text color="fg.muted" textAlign="center" py="8">
-              {m.members_empty()}
-            </Text>
-          ) : (
-            <Box overflow="hidden" borderWidth="1px" borderColor="border.default" borderRadius="xl">
-              {members.map((member, index) => (
-                <MemberRow
-                  key={member.device_id}
-                  member={member}
-                  last={index === members.length - 1}
-                  onRemove={(trigger) => {
-                    removeTriggerRef.current = trigger;
-                    setRemoving(member);
-                  }}
-                  onEditRoles={
-                    selfAdmin
-                      ? (trigger) => {
-                          rolesTriggerRef.current = trigger;
-                          setEditingRoles(member.device_id);
-                        }
-                      : undefined
+          <PendingRequests
+            requests={requests}
+            onApprove={(request, trigger) => {
+              approveTriggerRef.current = trigger;
+              setApprovedName(request.name);
+              setApproving(request);
+            }}
+          />
+          <MemberList
+            members={members}
+            onRemove={(member, trigger) => {
+              removeTriggerRef.current = trigger;
+              setRemoving(member);
+            }}
+            onEditRoles={
+              selfAdmin
+                ? (member, trigger) => {
+                    rolesTriggerRef.current = trigger;
+                    setEditingRoles(member.device_id);
                   }
-                />
-              ))}
-            </Box>
-          )}
+                : undefined
+            }
+          />
         </>
       )}
-      <FingerprintConfirmDialog
-        open={approving !== null}
-        title={m.members_approveTitle()}
-        fingerprint={approving?.fingerprint ?? ""}
-        warning={m.members_approveWarning()}
-        acknowledgeLabel={m.members_fingerprintMatches()}
-        pasteLabel={m.members_pasteFingerprint()}
-        cancelLabel={m.members_cancel()}
-        confirmLabel={m.members_approve()}
-        loading={busy}
+      <ApproveDialog
+        request={approving}
+        name={approvedName}
+        members={members}
+        requests={requests}
+        busy={busy}
         triggerRef={approveTriggerRef}
+        onNameChange={setApprovedName}
         onClose={() => setApproving(null)}
         onConfirm={() => {
           const target = approving;
@@ -219,13 +130,7 @@ export function MembersPanel({
             () => setApproving(null),
           );
         }}
-      >
-        <ApprovedNameField
-          value={approvedName}
-          onChange={setApprovedName}
-          taken={nameTaken(approvedName, approving, members, requests)}
-        />
-      </FingerprintConfirmDialog>
+      />
       {rolesMember && (
         <RolesDialog
           member={rolesMember}
