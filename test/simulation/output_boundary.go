@@ -24,7 +24,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 		a := w.Devices[1].App
 		before := map[string]string{"BASE": "old-private-a", "TOKEN": "old-private-b"}
 		after := map[string]string{"BASE": "new-private-a", "TOKEN": "new-private-b"}
-		if _, err := w.Devices[0].App.ImportSecrets(ctx, "default", before, true); err != nil {
+		if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), before, true); err != nil {
 			return err
 		}
 		w.Model["default"] = before
@@ -61,7 +61,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 				return r, err
 			}
 			fired = true
-			_, peerErr = w.Devices[0].App.ImportSecrets(ctx, "default", after, true)
+			_, peerErr = w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), after, true)
 			if peerErr == nil {
 				switch kind {
 				case "removed-hardlink":

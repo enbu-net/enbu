@@ -111,7 +111,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 	}
 	for index, world := range []*World{w, other} {
 		value := fmt.Sprintf("workspace-%d", index)
-		if _, err := world.Devices[0].App.ImportSecrets(ctx, "default", map[string]string{"BASE": value, "TOKEN": value}, true); err != nil {
+		if _, err := world.Devices[0].App.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": value, "TOKEN": value}, true); err != nil {
 			return err
 		}
 		world.Model["default"] = map[string]string{"BASE": value, "TOKEN": value}
@@ -119,7 +119,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 		if err := world.Devices[0].App.CreateEnvironment(ctx, env); err != nil {
 			return err
 		}
-		if err := world.Devices[0].App.AddSecret(ctx, env, "TOKEN", value+"-environment"); err != nil {
+		if err := world.Devices[0].App.AddSecret(ctx, app.Env(env), "TOKEN", value+"-environment"); err != nil {
 			return err
 		}
 		world.Model[env] = map[string]string{"TOKEN": value + "-environment"}
@@ -153,8 +153,10 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 	err = func() error {
 		defer func() { w.Devices[1] = teammate }()
 		return w.Batch(ctx, "publish", []func(int) error{
-			func(int) error { return w.Devices[0].App.AddSecret(ctx, "default", "SIMULTANEOUS", "first") },
-			func(int) error { return other.Devices[0].App.AddSecret(ctx, "default", "SIMULTANEOUS", "second") },
+			func(int) error { return w.Devices[0].App.AddSecret(ctx, app.Env("default"), "SIMULTANEOUS", "first") },
+			func(int) error {
+				return other.Devices[0].App.AddSecret(ctx, app.Env("default"), "SIMULTANEOUS", "second")
+			},
 		})
 	}()
 	if err != nil {
@@ -188,10 +190,10 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 					}
 				}
 				cancel()
-				neighborErr = neighbor.Devices[0].App.AddSecret(ctx, "default", key, "neighbor-acknowledged")
+				neighborErr = neighbor.Devices[0].App.AddSecret(ctx, app.Env("default"), key, "neighbor-acknowledged")
 				return c.Err()
 			}})
-			err := writer.Devices[0].App.AddSecret(callCtx, "default", key, "writer-uncertain")
+			err := writer.Devices[0].App.AddSecret(callCtx, app.Env("default"), key, "writer-uncertain")
 			store.Store = base
 			cancel()
 			if !fired || !errors.Is(err, context.Canceled) || neighborErr != nil {
@@ -216,7 +218,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 				return err
 			}
 			if !committed {
-				if err := writer.Devices[0].App.AddSecret(ctx, "default", key, "writer-retried"); err != nil {
+				if err := writer.Devices[0].App.AddSecret(ctx, app.Env("default"), key, "writer-retried"); err != nil {
 					return err
 				}
 				writer.Model["default"][key] = "writer-retried"

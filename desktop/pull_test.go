@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"github.com/enbu-net/enbu/app"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,7 +44,7 @@ func TestDesktopPullSavesNewFilesOnlyWhenConfirmed(t *testing.T) {
 	if err := addShown(t, f.alice, "", "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.alice.app.AddFile(f.alice.context(), "", "certs/a.pem", []byte("cert")); err != nil {
+	if err := f.alice.app.AddFile(f.alice.context(), app.Env(""), "certs/a.pem", []byte("cert")); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(f.alice.repoPath, "certs", "a.pem")

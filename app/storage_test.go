@@ -47,11 +47,11 @@ func TestHistoryOrdersRapidUpdates(t *testing.T) {
 	if _, err := a.InitializeRepository(ctx, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(ctx, "default", "KEY", "0"); err != nil {
+	if err := a.AddSecret(ctx, Env("default"), "KEY", "0"); err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 5; i++ {
-		if err := a.EditSecret(ctx, "default", "KEY", fmt.Sprint(i)); err != nil {
+		if err := a.EditSecret(ctx, Env("default"), "KEY", fmt.Sprint(i)); err != nil {
 			t.Fatal(err)
 		}
 	}

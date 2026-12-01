@@ -24,11 +24,14 @@ func (s *Service) FileStatus(env string) (app.FilesStatus, error) {
 // holds that content there, it counts as written by enbu here.
 func (s *Service) AddFile(repoPath string, target app.EnvironmentTarget, path, content string) error {
 	return s.withRepo(s.onShownRepo(repoPath, func() error {
+		if err := requireShown(target); err != nil {
+			return err
+		}
 		data, err := base64.StdEncoding.DecodeString(content)
 		if err != nil {
 			return apperr.Wrap(apperr.CodeInvalidArgument, "the file content is not base64", err, nil)
 		}
-		return s.app.AddFileAt(s.context(), target, path, data)
+		return s.app.AddFile(s.context(), target, path, data)
 	}))
 }
 
@@ -40,7 +43,10 @@ func (s *Service) PushFiles(repoPath string, target app.EnvironmentTarget, paths
 		if !s.matchesSelectedRepository(repoPath) {
 			return app.PushResult{}, errRepositoryChanged()
 		}
-		result, err := s.app.PushFilesAt(s.context(), target, app.PushOptions{Paths: paths, Force: force})
+		if err := requireShown(target); err != nil {
+			return app.PushResult{}, err
+		}
+		result, err := s.app.PushFiles(s.context(), target, app.PushOptions{Paths: paths, Force: force})
 		if err != nil {
 			return app.PushResult{}, err
 		}
@@ -51,5 +57,10 @@ func (s *Service) PushFiles(repoPath string, target app.EnvironmentTarget, paths
 // RemoveFiles removes the files at paths from the environment the frontend
 // showed; the copies in the folder stay.
 func (s *Service) RemoveFiles(repoPath string, target app.EnvironmentTarget, paths []string) error {
-	return s.withRepo(s.onShownRepo(repoPath, func() error { return s.app.RemoveFilesAt(s.context(), target, paths) }))
+	return s.withRepo(s.onShownRepo(repoPath, func() error {
+		if err := requireShown(target); err != nil {
+			return err
+		}
+		return s.app.RemoveFiles(s.context(), target, paths)
+	}))
 }

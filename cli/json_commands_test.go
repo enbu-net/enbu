@@ -123,9 +123,9 @@ func TestJSONHistoryCommands(t *testing.T) {
 	ctx := context.Background()
 	// Each change leaves a signed history snapshot.
 	for _, step := range []func() error{
-		func() error { return a.AddSecret(ctx, "default", "A", "1") },
-		func() error { return a.EditSecret(ctx, "default", "A", "2") },
-		func() error { return a.AddSecret(ctx, "default", "B", "3") },
+		func() error { return a.AddSecret(ctx, app.Env("default"), "A", "1") },
+		func() error { return a.EditSecret(ctx, app.Env("default"), "A", "2") },
+		func() error { return a.AddSecret(ctx, app.Env("default"), "B", "3") },
 	} {
 		if err := step(); err != nil {
 			t.Fatal(err)
@@ -226,7 +226,7 @@ func TestJSONInitJoinWithoutIdentityUpdatesGitignore(t *testing.T) {
 	store := storagetest.NewMemory()
 	founder := &app.App{TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{}, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir()}
 	bootstrapCLIApp(t, founder, store)
-	if err := founder.AddSecret(context.Background(), "default", "KEY", "value"); err != nil {
+	if err := founder.AddSecret(context.Background(), app.Env("default"), "KEY", "value"); err != nil {
 		t.Fatal(err)
 	}
 	shared, err := os.ReadFile(filepath.Join(founder.RepositoryDir, "enbu.toml"))

@@ -103,7 +103,7 @@ func (w *World) RequestFlood(ctx context.Context) error {
 		return fmt.Errorf("request flood implicitly readmitted attacker: %v", err)
 	}
 	// Only membership discovery is refused: acknowledged team work remains usable.
-	if err := admin.EditSecret(ctx, "default", "BASE", "teammate-during-flood"); err != nil {
+	if err := admin.EditSecret(ctx, app.Env("default"), "BASE", "teammate-during-flood"); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "teammate-during-flood"
@@ -242,7 +242,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 	if _, err := w.Devices[target].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
 		return fmt.Errorf("hidden conflict implicitly admitted device: %v", err)
 	}
-	if err := admin.EditSecret(ctx, "default", "BASE", "teammate-during-conflict"); err != nil {
+	if err := admin.EditSecret(ctx, app.Env("default"), "BASE", "teammate-during-conflict"); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "teammate-during-conflict"

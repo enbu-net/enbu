@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/enbu-net/enbu/app"
 	"io"
 	"os"
 	"reflect"
@@ -302,7 +303,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 			}
 		}
 	}
-	if err := w.Devices[1].App.EditSecret(ctx, "default", "BASE", "team-after-wire-attacks"); err != nil {
+	if err := w.Devices[1].App.EditSecret(ctx, app.Env("default"), "BASE", "team-after-wire-attacks"); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "team-after-wire-attacks"

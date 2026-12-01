@@ -107,23 +107,6 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 				sessions[d] = append(sessions[d], op)
 			}
 		}
-		// A write racing a change that takes its author's right to write
-		// away may be set aside by every reader but one that accepted it,
-		// which keeps it until it writes and so brings it back for all:
-		// readers then disagree, which this model cannot express. Such a
-		// device only reads while that change runs.
-		for _, ops := range sessions {
-			for _, op := range ops {
-				if op.Kind != "remove" && (op.Kind != "revoke" || op.Role == "viewer") {
-					continue
-				}
-				for i, t := range sessions[op.Target] {
-					if t.Kind != "read" && t.Kind != "restart" && (op.Kind == "remove" || (op.Role == "member") == (t.Env == defaultEnv)) {
-						sessions[op.Target][i] = ProtocolOp{Kind: "read", Env: t.Env}
-					}
-				}
-			}
-		}
 		c.Rounds = append(c.Rounds, sessions)
 		hold := ""
 		if r.IntN(2) == 0 {
@@ -433,11 +416,20 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		// A reader that may not write is refused or, by its name, not
 		// found.
 		hidden := out.Code == string(apperr.CodeEnvironmentMissing)
-		refused := s.reads(actor, env) && out.Code == string(apperr.CodeAccessDenied)
+		// A write that raced the change is refused by name: it found the
+		// environment before the change hid it.
+		refused := (s.reads(actor, env) || in.Revoked) && out.Code == string(apperr.CodeAccessDenied)
 		if hidden || refused || out.Code == "crash" {
 			return merged([]protocolState{s})
 		}
 		return nil
+	}
+	if in.Revoked && write && out.Code == string(apperr.CodeAccessDenied) {
+		// The write may have landed beside the change that took its right
+		// away, which did not vouch for it: readers may see it until the
+		// change, which then sets it aside. Model it as a revoked write
+		// that may not have taken effect.
+		out = linearOutput{}
 	}
 	if denied(out.Code) {
 		return nil
@@ -780,7 +772,7 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 	case "crash":
 		d.Store.Arm(Fault{Method: "publish", At: 1, Mode: op.Fault})
 		err = catchCrash(func() error {
-			_, err := d.App.ImportSecrets(ctx, op.Env, map[string]string{op.Key: op.Value}, true)
+			_, err := d.App.ImportSecrets(ctx, app.Env(op.Env), map[string]string{op.Key: op.Value}, true)
 			return err
 		})
 		d.Store.Arm(Fault{})
@@ -788,13 +780,13 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 			w.Restart(device)
 		}
 	case "set":
-		_, err = d.App.ImportSecrets(ctx, op.Env, map[string]string{op.Key: op.Value}, true)
+		_, err = d.App.ImportSecrets(ctx, app.Env(op.Env), map[string]string{op.Key: op.Value}, true)
 	case "delete":
-		err = d.App.DeleteSecret(ctx, op.Env, op.Key)
+		err = d.App.DeleteSecret(ctx, app.Env(op.Env), op.Key)
 	case "file":
-		err = d.App.AddFile(ctx, op.Env, op.Key+".txt", []byte("V="+op.Value+"\n"))
+		err = d.App.AddFile(ctx, app.Env(op.Env), op.Key+".txt", []byte("V="+op.Value+"\n"))
 	case "unfile":
-		err = d.App.DeleteFile(ctx, op.Env, op.Key+".txt")
+		err = d.App.RemoveFiles(ctx, app.Env(op.Env), []string{op.Key + ".txt"})
 	case "compact":
 		_, err = d.App.CompactHistory(ctx, op.Env, 1)
 	case "grant", "revoke":

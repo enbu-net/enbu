@@ -198,7 +198,7 @@ func TestPolicyNamingOneEnvironmentCanOpenCompaction(t *testing.T) {
 	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "staging", "KEY", "v"); err != nil {
+	if err := alice.AddSecret(bg, Env("staging"), "KEY", "v"); err != nil {
 		t.Fatal(err)
 	}
 	// Restricting and lifting it lists staging in the Control.
