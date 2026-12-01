@@ -1,4 +1,6 @@
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -34,3 +36,26 @@ def test_pattern_does_not_match_a_longer_name():
 def test_rejects_shards_that_do_not_exist(shard, shards):
     with pytest.raises(ValueError):
         test_shard.pattern(["TestA", "TestB"], shard, shards)
+
+
+def test_finds_every_go_test_signature(tmp_path):
+    (tmp_path / "a_test.go").write_text(
+        "func TestA(t *testing.T) {}\n"
+        "func TestB(_ *testing.T) {}\n"
+        "func TestC(\n\ttb *testing.T,\n) {}\n"
+        "func TestMain(m *testing.M) {}\n"
+        "func Testlower(t *testing.T) {}\n"
+        "func BenchmarkD(b *testing.B) {}\n"
+    )
+    assert test_shard.tests(tmp_path) == ["TestA", "TestB", "TestC"]
+
+
+@pytest.mark.skipif(shutil.which("go") is None, reason="needs the Go toolchain")
+def test_matches_what_go_test_lists():
+    listed = subprocess.check_output(
+        ["go", "test", "-tags=fixture", "-list", ".*", "./test/simulation"],
+        cwd=ROOT,
+        text=True,
+    )
+    names = sorted(line for line in listed.splitlines() if line.startswith("Test"))
+    assert test_shard.tests(ROOT / "test" / "simulation") == names

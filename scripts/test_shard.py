@@ -10,15 +10,17 @@ import re
 import sys
 from pathlib import Path
 
+# What `go test` runs: Test, then nothing or a name not starting with a
+# lower-case letter, taking one *testing.T under any name (TestMain takes *testing.M).
+TEST = re.compile(
+    r"^func (Test(?![a-z])\w*)\(\s*\w+\s+\*testing\.T\s*,?\s*\)", re.MULTILINE
+)
+
 
 def tests(package: Path) -> list[str]:
     found: set[str] = set()
     for path in package.glob("*_test.go"):
-        found |= set(
-            re.findall(
-                r"^func (Test\w+)\(t \*testing\.T\)", path.read_text(), re.MULTILINE
-            )
-        )
+        found |= set(TEST.findall(path.read_text()))
     return sorted(found)
 
 

@@ -32,8 +32,10 @@ SHARED = re.compile(
 # run on main runs them all.
 #   desktop: the desktop app on macOS and Windows (Linux builds it every time,
 #            and Core compiles desktop/ on every OS)
-#   identity: OS keyrings, TPM and the storage race tests on macOS and Windows
-#            (Linux runs Identity E2E every time)
+#   identity: OS keyrings, TPM and the storage race tests on macOS and Windows,
+#            selected by the packages that behave differently per OS (Linux
+#            runs Identity E2E every time, and Core runs app/ and desktop/ on
+#            macOS and Windows on every pull request)
 #   web: the GUI properties exploration of the browser preview
 #   renovate: the Renovate configuration
 AREAS = {
@@ -41,7 +43,7 @@ AREAS = {
         r"desktop/.*|web/.*|packaging/.*|tools/wails3/.*|pkg/selfupdate/.*"
     ),
     "identity": re.compile(
-        r"pkg/(identity|keystore|auth|winbridge|signing|age|storage|process)/.*|test/identitye2e/.*"
+        r"pkg/(identity|keystore|auth|winbridge|signing|age|storage|process|fsutil|clock|config)/.*|test/identitye2e/.*"
     ),
     "web": re.compile(r"web/.*"),
     "renovate": re.compile(r"renovate\.json"),

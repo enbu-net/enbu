@@ -254,7 +254,9 @@ jobs:
 
       - parallel:
           - name: Go checks
-            run: task cli/check gui/check/bindings
+            run: task cli/check
+          - name: Bindings are current
+            run: task gui/check/bindings
           - name: Vulnerability check
             run: task cli/vuln
           - name: Python checks
