@@ -71,7 +71,7 @@ func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 					before := map[string]string{"TEAM_A": "old-private-canary-a", "TEAM_B": "old-private-canary-b"}
 					after := map[string]string{"TEAM_A": "new-private-canary-a", "TEAM_B": "new-private-canary-b"}
 					admin := world.Devices[0].App
-					if _, err := admin.ImportSecrets(ctx, "default", before, true); err != nil {
+					if _, err := admin.ImportSecrets(ctx, app.Env("default"), before, true); err != nil {
 						t.Fatal(err)
 					}
 					world.Model["default"] = before
@@ -104,7 +104,7 @@ func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 					case <-watchdog.Done():
 						t.Fatal("child launch did not reach stdin")
 					}
-					if _, err := admin.ImportSecrets(ctx, "default", after, true); err != nil {
+					if _, err := admin.ImportSecrets(ctx, app.Env("default"), after, true); err != nil {
 						t.Fatal(err)
 					}
 					world.Model["default"] = after

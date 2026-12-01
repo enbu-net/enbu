@@ -28,7 +28,7 @@ func (w *World) TeamIncident(ctx context.Context) error {
 		return err
 	}
 	w.Model["production"] = map[string]string{"ENDPOINT": "release"}
-	if err := a.AddSecret(ctx, "production", "ENDPOINT", "release"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("production"), "ENDPOINT", "release"); err != nil {
 		return err
 	}
 	if err := w.Check(ctx, "default"); err != nil {
@@ -40,8 +40,8 @@ func (w *World) TeamIncident(ctx context.Context) error {
 	// Two developers rotate the same credential independently; the release must
 	// stop until the team explicitly chooses a value against the observed heads.
 	if err := w.Batch(ctx, "publish", []func(int) error{
-		func(int) error { return a.EditSecret(ctx, "default", "BASE", "developer-a") },
-		func(int) error { return w.Devices[1].App.EditSecret(ctx, "default", "BASE", "developer-b") },
+		func(int) error { return a.EditSecret(ctx, app.Env("default"), "BASE", "developer-a") },
+		func(int) error { return w.Devices[1].App.EditSecret(ctx, app.Env("default"), "BASE", "developer-b") },
 	}); err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func (w *World) TeamIncident(ctx context.Context) error {
 	}
 	// Recovery must preserve the reviewed release and allow continued teamwork.
 	for _, env := range []string{"default", "production"} {
-		if err := w.Devices[1].App.AddSecret(ctx, env, "AFTER_INCIDENT", "legitimate"); err != nil {
+		if err := w.Devices[1].App.AddSecret(ctx, app.Env(env), "AFTER_INCIDENT", "legitimate"); err != nil {
 			return err
 		}
 		w.Model[env]["AFTER_INCIDENT"] = "legitimate"

@@ -98,7 +98,7 @@ func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
 	if err := a.CreateEnvironment(ctx, "dev"); err != nil {
 		return err
 	}
-	if err := a.AddSecret(ctx, "dev", "K", "v0"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("dev"), "K", "v0"); err != nil {
 		return err
 	}
 	w.Model["dev"] = map[string]string{"K": "v0"}
@@ -150,7 +150,7 @@ func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
 			err = role("member", step.Op == "grant-member", m.member)
 		case "write":
 			value := fmt.Sprintf("v%d", n+1)
-			werr := w.Devices[step.Device].App.EditSecret(ctx, "dev", "K", value)
+			werr := w.Devices[step.Device].App.EditSecret(ctx, app.Env("dev"), "K", value)
 			if te := w.Tape.Observe("operation", []any{"env-access-write", []any{n, step.Device}}, ErrorCode(werr)); te != nil {
 				return te
 			}

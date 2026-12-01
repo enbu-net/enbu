@@ -19,7 +19,7 @@ Your teammates' next pull deletes theirs, unless they changed it.`,
 			if err != nil {
 				return err
 			}
-			if err := a.RemoveFiles(cmd.Context(), envName, paths); err != nil {
+			if err := a.RemoveFiles(cmd.Context(), app.Env(envName), paths); err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {

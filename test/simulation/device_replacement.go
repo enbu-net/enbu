@@ -22,7 +22,7 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 	if err := a.CreateEnvironment(ctx, "production"); err != nil {
 		return err
 	}
-	if err := a.AddSecret(ctx, "production", "TOKEN", "before-loss"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("production"), "TOKEN", "before-loss"); err != nil {
 		return err
 	}
 	w.Model["production"] = map[string]string{"TOKEN": "before-loss"}
@@ -85,7 +85,7 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 	if err := a.ApproveMember(ctx, replacement.DeviceID, ""); err != nil {
 		return err
 	}
-	if err := a.EditSecret(ctx, "production", "TOKEN", "rotated-after-loss"); err != nil {
+	if err := a.EditSecret(ctx, app.Env("production"), "TOKEN", "rotated-after-loss"); err != nil {
 		return err
 	}
 	w.Model["production"]["TOKEN"] = "rotated-after-loss"
@@ -164,7 +164,7 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 	if !seenNew {
 		return fmt.Errorf("approved replacement missing")
 	}
-	if err := w.Devices[target].App.AddSecret(ctx, "default", "REPLACEMENT_WRITE", "fresh-key"); err != nil {
+	if err := w.Devices[target].App.AddSecret(ctx, app.Env("default"), "REPLACEMENT_WRITE", "fresh-key"); err != nil {
 		return err
 	}
 	w.Model["default"]["REPLACEMENT_WRITE"] = "fresh-key"

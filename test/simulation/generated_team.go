@@ -21,7 +21,7 @@ func (w *World) GeneratedTeamGroup(ctx context.Context, key, value string) error
 	target := len(w.Devices) - 1
 	results, err := w.runDeviceBatch(ctx, "publish", []int{0, 1, target}, []func(int) error{
 		func(int) error { return w.Devices[0].App.RemoveMember(ctx, w.Devices[target].ID) },
-		func(int) error { return w.Devices[1].App.AddSecret(ctx, "default", key, value) },
+		func(int) error { return w.Devices[1].App.AddSecret(ctx, app.Env("default"), key, value) },
 		func(int) error { return w.Devices[target].App.SyncSecrets(ctx, "default") },
 	})
 	if err != nil {
@@ -34,7 +34,7 @@ func (w *World) GeneratedTeamGroup(ctx context.Context, key, value string) error
 		return fmt.Errorf("removed synchronizer: %w", results[2])
 	}
 	w.Model["default"][key] = value
-	if err := requireCode(w.Devices[target].App.AddSecret(ctx, "default", "REMOVED_WRITE", "must-not-commit"), apperr.CodeNotMember); err != nil {
+	if err := requireCode(w.Devices[target].App.AddSecret(ctx, app.Env("default"), "REMOVED_WRITE", "must-not-commit"), apperr.CodeNotMember); err != nil {
 		return err
 	}
 	// Removal must deny every live environment, not just the one being edited.
