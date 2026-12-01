@@ -34,7 +34,8 @@ concurrency:
 jobs:
   plan:
     name: Select affected DST
-    if: github.event.action != 'closed'
+    # Stacked pull requests wait until they target main, as in CI.
+    if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.base_ref == 'main')
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
@@ -173,7 +174,12 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           SHOULD_RUN: ${{ needs.plan.outputs.run }}
           RESULT: ${{ needs.simulation.result }}
+          BASE: ${{ github.base_ref }}
         run: |
+          if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${BASE:-}" != main ]; then
+            echo "::error title=Stacked pull request::The simulation runs once this pull request targets main. Retarget it, then push or press Update branch."
+            exit 1
+          fi
           test "$PLAN_RESULT" = success
           if [ "$SHOULD_RUN" = true ]; then
             test "$RESULT" = success

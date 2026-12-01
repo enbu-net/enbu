@@ -250,22 +250,34 @@ func TestFullDSTRunnerGroupsCoverEveryLogicalLaneOnce(t *testing.T) {
 }
 
 func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *testing.T) {
-	root := readYAML(t, "../../.github/workflows/ci.yaml")
-	jobs := field(root, "jobs")
-	producer := field(jobs, "frontend")
+	bundle := readYAML(t, "../../.github/actions/frontend-dist/action.yaml")
 	sharedRoutes := false
-	for _, step := range field(producer, "steps").Content {
-		if uses := field(step, "uses"); uses != nil && strings.HasPrefix(uses.Value, "actions/upload-artifact@") {
+	for _, step := range field(field(bundle, "runs"), "steps").Content {
+		if uses := field(step, "uses"); uses != nil && strings.HasPrefix(uses.Value, "actions/cache/restore@") {
 			sharedRoutes = strings.Contains(field(field(step, "with"), "path").Value, "web/src/routeTree.gen.ts")
 		}
 	}
 	if !sharedRoutes {
 		t.Fatal("prebuilt GUI readers lack the generated router types")
 	}
-	for _, name := range []string{"lint", "lint-web", "test", "desktop"} {
+	root := readYAML(t, "../../.github/workflows/ci.yaml")
+	jobs := field(root, "jobs")
+	if field(jobs, "frontend") != nil {
+		t.Fatal("a separate frontend job makes its readers queue twice")
+	}
+	for _, name := range []string{"lint", "lint-web", "test", "desktop", "native"} {
 		job := field(jobs, name)
-		if needs := field(job, "needs"); needs == nil || len(needs.Content) != 1 || needs.Content[0].Value != "frontend" {
-			t.Fatalf("%s may read frontend output before its producer finishes", name)
+		restored := false
+		for _, step := range field(job, "steps").Content {
+			if uses := field(step, "uses"); uses != nil && uses.Value == "$/.github/actions/frontend-dist" {
+				restored = true
+			}
+			if run := field(step, "run"); run != nil && strings.Contains(run.Value, "task ") && !restored {
+				t.Fatalf("%s runs a task before the frontend bundles exist", name)
+			}
+		}
+		if !restored {
+			t.Fatalf("%s reads frontend bundles it never restores", name)
 		}
 		if field(field(job, "env"), "ENBU_FRONTEND_PREBUILT").Value != "1" {
 			t.Fatalf("%s rebuilds shared output", name)
@@ -387,6 +399,8 @@ func TestWindowsCompositeSetupIsSerialAndUnixSetupRunsOnce(t *testing.T) {
 					return osName == "Linux"
 				case "runner.os != 'Linux'":
 					return osName != "Linux"
+				case "env.DESKTOP == 'true'":
+					return true
 				default:
 					t.Fatalf("unsupported setup guard %s", condition.Value)
 					return false
