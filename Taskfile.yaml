@@ -313,13 +313,26 @@ tasks:
 
   gui/check:
     desc: Format and lint GUI code, scan it for legacy web patterns, and check the generated bindings are current
+    cmds:
+      - task: gui/check/bindings
+      - task: gui/check/web
+
+  # CI runs the two halves in separate jobs: the bindings need Go and the
+  # desktop build dependencies, the rest only the frontend toolchain.
+  gui/check/bindings:
+    desc: Check the generated bindings (web/src/bindings) are current
     deps:
-      - gui/install
       - gui/build/frontend
     cmds:
       - task: gui/bindings
       - git diff --exit-code -- web/src/bindings
       - test -z "$(git status --porcelain -- web/src/bindings)"
+
+  gui/check/web:
+    desc: Format and lint GUI code, scan it for legacy web patterns, then run gui/a11y
+    deps:
+      - gui/install
+    cmds:
       - cd web && vp check
       # Modern Web Guidance's legacy-pattern scan (web/scripts/legacy-scan.mjs).
       - cd web && node scripts/legacy-scan.mjs

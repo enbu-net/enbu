@@ -18,11 +18,14 @@ runs:
     # Windows runners mount D: as ReFS, where extracting the caches and the
     # tests' temporary files are several times faster than on the NTFS C:
     # (an 800 MB cache took 80 s to unpack there). The workspace and
-    # RUNNER_TEMP are on D: already.
-    - name: Keep Go caches and temporary files on the D drive
+    # RUNNER_TEMP are on D: already. Defender scans every file a build or a
+    # test writes; a throwaway runner gains nothing from it, so real-time
+    # scanning goes off (best effort: an image that refuses keeps it).
+    - name: Keep Go caches and temporary files on the D drive, unscanned
       if: runner.os == 'Windows'
       shell: bash
       run: |
+        powershell -NoProfile -Command 'try { Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Stop; Add-MpPreference -ExclusionPath "D:\", $env:RUNNER_TOOL_CACHE, $env:LOCALAPPDATA -ErrorAction Stop } catch { Write-Output "::warning::Defender stays on: $_" }'
         root=$(cygpath -w "$RUNNER_TEMP")
         mkdir -p "$RUNNER_TEMP/go-build" "$RUNNER_TEMP/go-mod" "$RUNNER_TEMP/tmp"
         {

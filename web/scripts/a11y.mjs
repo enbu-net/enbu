@@ -79,9 +79,10 @@ async function checkSecretEditorKeyboard(page) {
   await page.reload();
 }
 
+// The runs use separate browser contexts, so they audit side by side.
 try {
-  for (const { theme, locale, width } of runs) {
-    {
+  await Promise.all(
+    runs.map(async ({ theme, locale, width }) => {
       const run = `${theme}/${locale}/${width}px`;
       const context = await browser.newContext({
         colorScheme: theme,
@@ -150,8 +151,8 @@ try {
       }
       pageErrors.push(...errors.map((message) => `${run}: ${message}`));
       await context.close();
-    }
-  }
+    }),
+  );
 } finally {
   await browser.close();
   server.close();
