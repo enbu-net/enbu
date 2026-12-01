@@ -8,6 +8,7 @@ import (
 )
 
 func TestSyncDirectory(t *testing.T) {
+	t.Parallel()
 	r, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

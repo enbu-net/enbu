@@ -15,6 +15,7 @@ import (
 // TestRunHelperProcess is the child of the run tests: it prints the variables
 // named in ENBU_TEST_PRINT and exits with ENBU_TEST_EXIT.
 func TestRunHelperProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_TEST_HELPER") != "1" {
 		return
 	}
@@ -93,6 +94,7 @@ func TestRunPropagatesTheExitCode(t *testing.T) {
 }
 
 func TestRunRefusesJSONAndNeedsACommand(t *testing.T) {
+	t.Parallel()
 	if _, err := runWith(t, nil, "run", "--json", "--", "true"); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("--json accepted: %v", err)
 	}
@@ -102,6 +104,7 @@ func TestRunRefusesJSONAndNeedsACommand(t *testing.T) {
 }
 
 func TestMergeEnvKeepsHiddenDriveVariables(t *testing.T) {
+	t.Parallel()
 	base := []string{`=C:=C:\work`, `=D:=D:\data`, "=ExitCode=00000000", "HOME=/h"}
 	got := mergeEnv(base, map[string]string{"KEY": "v"}, false, true)
 	want := []string{`=C:=C:\work`, `=D:=D:\data`, "=ExitCode=00000000", "HOME=/h", "KEY=v"}
@@ -111,6 +114,7 @@ func TestMergeEnvKeepsHiddenDriveVariables(t *testing.T) {
 }
 
 func TestMergeEnvFoldsCaseWhenAsked(t *testing.T) {
+	t.Parallel()
 	base := []string{`Path=C:\Windows`, "keep=shell"}
 	secrets := map[string]string{"PATH": `C:\tools`, "KEEP": "secret"}
 	if got, want := mergeEnv(base, secrets, false, true), []string{`KEEP=secret`, `PATH=C:\tools`}; !reflect.DeepEqual(got, want) {
@@ -125,6 +129,7 @@ func TestMergeEnvFoldsCaseWhenAsked(t *testing.T) {
 }
 
 func TestCutEnv(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		kv, name, value string
 		ok              bool
@@ -145,6 +150,7 @@ func TestCutEnv(t *testing.T) {
 }
 
 func TestMergeEnvFoldedSecretsAreDeterministic(t *testing.T) {
+	t.Parallel()
 	secrets := map[string]string{"Foo": "a", "FOO": "b", "foo": "c"}
 	first := mergeEnv(nil, secrets, false, true)
 	for range 50 {

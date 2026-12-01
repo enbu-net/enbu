@@ -22,7 +22,7 @@ func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 	if err := os.Chdir(dir); err != nil {
 		t.Fatal(err)
 	}
-	a := &app.App{
+	a := &app.App{DataDir: t.TempDir(),
 		TokenProvider: &deleteTestTokenProvider{},
 		RepoDetector:  &deleteTestRepoDetector{},
 		Identities:    &apptest.Identities{},

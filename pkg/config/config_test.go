@@ -11,6 +11,7 @@ import (
 )
 
 func TestNewProjectWorkspaceIDs(t *testing.T) {
+	t.Parallel()
 	first := NewProject()
 	second := NewProject()
 	if first.WorkspaceID == second.WorkspaceID {
@@ -28,6 +29,7 @@ func TestNewProjectWorkspaceIDs(t *testing.T) {
 }
 
 func TestParseGitHubRemote(t *testing.T) {
+	t.Parallel()
 	for _, remote := range []string{
 		"git@github.com:enbu-net/enbu.git",
 		"git@github.com:enbu-net/enbu",
@@ -45,6 +47,7 @@ func TestParseGitHubRemote(t *testing.T) {
 }
 
 func TestParseGitHubRemoteRejectsOthers(t *testing.T) {
+	t.Parallel()
 	for _, remote := range []string{
 		"not-a-url",
 		"git@github.com",
@@ -92,6 +95,7 @@ func TestLoadProjectConfig(t *testing.T) {
 // so a file from before that lists them loads with none and writes back
 // without them.
 func TestProjectFileHoldsNoEnvironments(t *testing.T) {
+	t.Parallel()
 	cfg, err := ParseProject(`version = "v1alpha3"
 workspace_id = "0192f3a0-7c1e-4a55-9d3c-000000000000"
 default_env = "prod"
@@ -118,6 +122,7 @@ output = ".env.production"
 }
 
 func TestCurrentEnvironmentFallsBackToDefaultThenTheFirst(t *testing.T) {
+	t.Parallel()
 	cfg := &ProjectConfig{Environments: map[string]EnvironmentConfig{"prod": {}, "dev": {}}}
 	if got := cfg.CurrentEnvironment(); got != "dev" {
 		t.Fatalf("without default: %q", got)
@@ -214,6 +219,7 @@ func TestSaveProject(t *testing.T) {
 }
 
 func TestValidEnvironmentName(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		want bool
@@ -270,6 +276,7 @@ func TestLoadLocalState_Missing(t *testing.T) {
 }
 
 func TestLocalStatePath(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	path := LocalStatePath(data, "MyOrg/MyRepo")
 	want := filepath.Join(data, "state", uuidOrHash("MyOrg/MyRepo")+".toml")
@@ -279,6 +286,7 @@ func TestLocalStatePath(t *testing.T) {
 }
 
 func TestControlGenesisSurvivesSaveAndLoad(t *testing.T) {
+	t.Parallel()
 	cfg := NewProject()
 	cfg.ControlGenesis = "sha256:" + strings.Repeat("a", 64)
 	dir := t.TempDir()
@@ -295,6 +303,7 @@ func TestControlGenesisSurvivesSaveAndLoad(t *testing.T) {
 }
 
 func TestProjectWithoutControlGenesisOmitsTheKey(t *testing.T) {
+	t.Parallel()
 	b, err := MarshalProject(NewProject())
 	if err != nil {
 		t.Fatal(err)

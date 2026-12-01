@@ -24,6 +24,7 @@ import (
 )
 
 func TestOCIRejectsInvalidPayloadDigest(t *testing.T) {
+	t.Parallel()
 	head := []byte("head")
 	object := Object{Kind: KindState, Scope: StateScope("team", "default"), Rev: digest.FromBytes(head), Head: head, Payload: []byte("payload")}
 	_, raw, _, err := manifestFor(object)
@@ -65,6 +66,7 @@ func TestOCIRejectsInvalidPayloadDigest(t *testing.T) {
 }
 
 func TestRemoteInterruptedResponseBody(t *testing.T) {
+	t.Parallel()
 	for _, transport := range []string{"http", "https"} {
 		for _, backend := range []string{"oci", "s3"} {
 			for _, phase := range []string{"manifest", "frame", "head", "payload"} {

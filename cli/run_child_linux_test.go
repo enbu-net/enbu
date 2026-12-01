@@ -15,6 +15,7 @@ import (
 // TestBindToEnbuHelperProcess stands in for enbu: it starts a long sleep bound
 // to itself, prints the sleep's PID and waits for it.
 func TestBindToEnbuHelperProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_TEST_BIND_HELPER") != "1" {
 		return
 	}
@@ -32,6 +33,7 @@ func TestBindToEnbuHelperProcess(t *testing.T) {
 // A command started by enbu run ends when enbu is killed with SIGKILL, which
 // enbu cannot forward.
 func TestBindToEnbuKillsTheCommandWithEnbu(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("sleep"); err != nil {
 		t.Skip("sleep not found")
 	}

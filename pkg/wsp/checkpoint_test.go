@@ -29,6 +29,7 @@ func stateView(edges map[string][]string) *StateView {
 }
 
 func TestStateCheckpointRejectsAViewThatLostAnAcceptedHead(t *testing.T) {
+	t.Parallel()
 	cps := OpenCheckpoints(t.TempDir(), testWorkspace, d("genesis"), clock.New())
 	if err := cps.CheckStates(testResource, stateView(map[string][]string{"a": nil}).Graph, nil); err != nil {
 		t.Fatalf("nothing accepted yet: %v", err)
@@ -83,6 +84,7 @@ func controlView(names ...string) *ControlView {
 }
 
 func TestControlCheckpointNeverMovesBack(t *testing.T) {
+	t.Parallel()
 	cps := OpenCheckpoints(t.TempDir(), testWorkspace, d("genesis"), clock.New())
 	if err := cps.AcceptControl(controlView("g1")); err != nil {
 		t.Fatal(err)
@@ -108,6 +110,7 @@ func TestControlCheckpointNeverMovesBack(t *testing.T) {
 }
 
 func TestCheckpointFilesAreSeparatePerWorkspaceAndGenesis(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	a := OpenCheckpoints(dir, testWorkspace, d("genesis-a"), clock.New())
 	b := OpenCheckpoints(dir, testWorkspace, d("genesis-b"), clock.New())
@@ -120,6 +123,7 @@ func TestCheckpointFilesAreSeparatePerWorkspaceAndGenesis(t *testing.T) {
 }
 
 func TestCorruptAndOldCheckpointFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cps := OpenCheckpoints(dir, testWorkspace, d("genesis"), clock.New())
 	if err := os.WriteFile(cps.path, []byte("not json"), 0o600); err != nil {
@@ -147,6 +151,7 @@ func TestCorruptAndOldCheckpointFiles(t *testing.T) {
 }
 
 func TestConcurrentAcceptsKeepTheNewestView(t *testing.T) {
+	t.Parallel()
 	cps := OpenCheckpoints(t.TempDir(), testWorkspace, d("genesis"), clock.New())
 	other := OpenCheckpoints(filepath.Dir(cps.path), testWorkspace, d("genesis"), clock.New())
 	views := []*StateView{
@@ -178,6 +183,7 @@ func TestConcurrentAcceptsKeepTheNewestView(t *testing.T) {
 }
 
 func TestAcceptanceEpochPersistsAndAdvancesWithoutChangingHeads(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cps := OpenCheckpoints(dir, testWorkspace, d("genesis"), clock.New())
 	view := stateView(map[string][]string{"head": nil})

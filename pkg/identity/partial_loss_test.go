@@ -12,6 +12,7 @@ import (
 // an existing device merely because its saved private material cannot load,
 // and restoring the entry restores the same keys.
 func TestVaultLossPreservesTheDevice(t *testing.T) {
+	t.Parallel()
 	m := &Manager{Dir: t.TempDir(), Mode: "keyring", Vault: memoryVault{}}
 	const ws = "team/workspace"
 	d, info, _, err := m.Create(ws)

@@ -127,6 +127,7 @@ func importable(template tpm2.TPMTPublic) tpm2.TPMTPublic {
 // sensitive data, never imports a key, and every decryption and signature
 // runs on the TPM the backend opened.
 func TestTPMKeysAreGeneratedAndUsedInTheTPM(t *testing.T) {
+	t.Parallel()
 	rec := &recordingTransport{next: &virtualTransport{newVirtualTPM(t)}}
 	b := &TPMBackend{Device: "test", plainSessions: true, Open: func() (transport.TPMCloser, error) { return rec, nil }}
 	md := &Metadata{}
@@ -186,6 +187,7 @@ func TestTPMKeysAreGeneratedAndUsedInTheTPM(t *testing.T) {
 // A key generated outside the TPM and imported is refused even though the TPM
 // itself would use it.
 func TestTPMRefusesImportedSoftwareKeys(t *testing.T) {
+	t.Parallel()
 	b := newTPMBackend(t)
 	ecdhPub, err := ecdhTemplate()
 	if err != nil {
@@ -217,6 +219,7 @@ func TestTPMRefusesImportedSoftwareKeys(t *testing.T) {
 
 // Keys are bound to the TPM that generated them: another TPM cannot load them.
 func TestTPMKeyDoesNotLoadOnAnotherTPM(t *testing.T) {
+	t.Parallel()
 	d, md := newTPMDevice(t, newTPMBackend(t))
 	_ = d.Close()
 	if _, _, err := newTPMBackend(t).Load(md); err == nil {

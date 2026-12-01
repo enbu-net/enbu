@@ -22,6 +22,7 @@ func dumpable() int {
 // ENBU_TEST_HARDEN it hardens itself first, then starts itself again unhardened
 // to show what a command started by enbu run gets.
 func TestHardenHelperProcess(t *testing.T) {
+	t.Parallel()
 	switch os.Getenv("ENBU_TEST_HARDEN_HELPER") {
 	case "report":
 		_, _ = os.Stdout.WriteString(strconv.Itoa(dumpable()))
@@ -43,6 +44,7 @@ func TestHardenHelperProcess(t *testing.T) {
 
 // Harden makes enbu not dumpable, and execve makes the command dumpable again.
 func TestHardenStopsDumpingButNotTheCommand(t *testing.T) {
+	t.Parallel()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHardenHelperProcess$")
 	cmd.Env = append(os.Environ(), "ENBU_TEST_HARDEN_HELPER=harden")
 	out, err := cmd.Output()

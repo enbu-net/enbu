@@ -14,6 +14,7 @@ var errBusy = errors.New("busy")
 func isBusy(err error) bool { return errors.Is(err, errBusy) }
 
 func TestRetryStopsOnSuccess(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	var slept []time.Duration
 	err := retry(func() error {
@@ -35,6 +36,7 @@ func TestRetryStopsOnSuccess(t *testing.T) {
 }
 
 func TestRetryGivesUpAfterLimit(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	err := retry(func() error { calls++; return errBusy }, isBusy, func(time.Duration) {})
 	if !errors.Is(err, errBusy) {
@@ -46,6 +48,7 @@ func TestRetryGivesUpAfterLimit(t *testing.T) {
 }
 
 func TestRetryDoesNotRetryPermanentErrors(t *testing.T) {
+	t.Parallel()
 	permanent := errors.New("permanent")
 	calls := 0
 	err := retry(func() error { calls++; return permanent }, isBusy, func(time.Duration) { t.Fatal("slept on a permanent error") })
@@ -55,6 +58,7 @@ func TestRetryDoesNotRetryPermanentErrors(t *testing.T) {
 }
 
 func TestRenameReplacesTarget(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	from, to := filepath.Join(dir, "from"), filepath.Join(dir, "to")
 	if err := os.WriteFile(from, []byte("new"), 0o600); err != nil {
@@ -75,6 +79,7 @@ func TestRenameReplacesTarget(t *testing.T) {
 }
 
 func TestRenameReportsMissingSource(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := Rename(filepath.Join(dir, "missing"), filepath.Join(dir, "to")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("err = %v, want not exist", err)
@@ -82,6 +87,7 @@ func TestRenameReportsMissingSource(t *testing.T) {
 }
 
 func TestRenameAcrossDirectories(t *testing.T) {
+	t.Parallel()
 	from := filepath.Join(t.TempDir(), "a")
 	to := filepath.Join(t.TempDir(), "b")
 	if err := os.WriteFile(from, []byte("x"), 0o600); err != nil {
@@ -96,6 +102,7 @@ func TestRenameAcrossDirectories(t *testing.T) {
 }
 
 func TestSyncDirOfMissingDirectoryFails(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not sync directories")
 	}

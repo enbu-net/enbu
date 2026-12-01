@@ -30,6 +30,7 @@ func readYAML(t *testing.T, path string) *yaml.Node {
 }
 
 func TestGoCacheSeparatesWorkloadsAndIncludesNestedModules(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../.github/actions/setup-go/action.yaml")
 	steps := field(field(root, "runs"), "steps")
 	script := field(steps.Content[1], "run").Value
@@ -54,6 +55,7 @@ func TestGoCacheSeparatesWorkloadsAndIncludesNestedModules(t *testing.T) {
 // A cache key fixed by go.sum is saved once and restored unchanged forever.
 // main saves a new entry on every run; every other run only restores.
 func TestOnlyMainSavesTheGoCaches(t *testing.T) {
+	t.Parallel()
 	steps := field(field(readYAML(t, "../../.github/actions/setup-go/action.yaml"), "runs"), "steps")
 	if field(field(steps.Content[0], "with"), "cache").Value != "false" {
 		t.Fatal("actions/setup-go saves its own immutable cache")
@@ -76,6 +78,7 @@ func TestOnlyMainSavesTheGoCaches(t *testing.T) {
 }
 
 func TestAquaCacheUsesTheSameIsolatedRootOnWindowsAndUnix(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../.github/actions/setup-tools/action.yaml")
 	steps := field(field(root, "runs"), "steps")
 	script := field(steps.Content[0], "run").Value
@@ -149,6 +152,7 @@ func requireOneDelayedRetry(t *testing.T, path, action, versionKey string, check
 }
 
 func TestAquaInstallSkipsCachedAquaAndRetriesOnce(t *testing.T) {
+	t.Parallel()
 	requireOneDelayedRetry(t, "../../.github/actions/setup-tools/action.yaml", "aquaproj/aqua-installer", "aqua_version", func(with *yaml.Node) {
 		// aqua-installer skips only when aqua is already on PATH, so a cold
 		// cache still installs it.
@@ -159,10 +163,12 @@ func TestAquaInstallSkipsCachedAquaAndRetriesOnce(t *testing.T) {
 }
 
 func TestTobariInstallRetriesOnce(t *testing.T) {
+	t.Parallel()
 	requireOneDelayedRetry(t, "../../.github/actions/setup-coverage/action.yaml", "goccy/tobari-action/setup", "version", nil)
 }
 
 func TestFullDSTRunnerGroupsCoverEveryLogicalLaneOnce(t *testing.T) {
+	t.Parallel()
 	job := statusJob(t, "simulation.yaml", "simulation")
 	matrix := field(field(job, "strategy"), "matrix")
 	expression := field(matrix, "group").Value
@@ -234,6 +240,7 @@ func TestFullDSTRunnerGroupsCoverEveryLogicalLaneOnce(t *testing.T) {
 }
 
 func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../.github/workflows/ci.yaml")
 	jobs := field(root, "jobs")
 	producer := field(jobs, "frontend")
@@ -284,6 +291,7 @@ func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *test
 }
 
 func TestPrebuiltFrontendRequiresBothFlagAndExpectedArtifacts(t *testing.T) {
+	t.Parallel()
 	task, err := exec.LookPath("task")
 	if err != nil {
 		t.Skip("task is not installed")
@@ -351,6 +359,7 @@ func TestPrebuiltFrontendRequiresBothFlagAndExpectedArtifacts(t *testing.T) {
 }
 
 func TestWindowsCompositeSetupIsSerialAndUnixSetupRunsOnce(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../.github/workflows/ci.yaml")
 	jobs := field(root, "jobs")
 	for _, jobName := range []string{"core-native", "identity-e2e", "desktop"} {
@@ -409,6 +418,7 @@ func TestWindowsCompositeSetupIsSerialAndUnixSetupRunsOnce(t *testing.T) {
 // Any newly tagged package must be added explicitly, even if its tagged file is
 // only a helper/init function: it could change the behavior of ordinary tests.
 func TestScenarioTargetsCoverEveryScenarioTaggedPackage(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../Taskfile.yaml")
 	target := field(field(root, "tasks"), "cli/test/scenario")
 	packages := map[string]bool{}
@@ -472,6 +482,7 @@ func TestScenarioTargetsCoverEveryScenarioTaggedPackage(t *testing.T) {
 // Pull requests are the checks; a merge must not queue the same jobs again,
 // and a newer push must replace the run of the push before it.
 func TestPullRequestChecksDoNotRunAgainOnMainAndCancelSupersededRuns(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ci.yaml", "preview.yaml", "actionlint.yaml"} {
 		t.Run(name, func(t *testing.T) {
 			root := readYAML(t, "../../.github/workflows/"+name)
@@ -515,6 +526,7 @@ func jobNeeds(job *yaml.Node) []string {
 // A job that starts without needs must wait for the changes job, or a
 // docs-only pull request runs it anyway.
 func TestCIJobsFollowTheChangesSelection(t *testing.T) {
+	t.Parallel()
 	jobs := field(readYAML(t, "../../.github/workflows/ci.yaml"), "jobs")
 	for i := 0; i < len(jobs.Content); i += 2 {
 		name, job := jobs.Content[i].Value, jobs.Content[i+1]
@@ -533,6 +545,7 @@ func TestCIJobsFollowTheChangesSelection(t *testing.T) {
 // job would wait in the same jammed queue as the runs it cancels. A closed
 // event joins the PR's concurrency group with a run whose jobs all skip.
 func TestClosingAPullRequestCancelsItsRunsWithoutARunner(t *testing.T) {
+	t.Parallel()
 	const notClosed = "github.event.action != 'closed'"
 	const prOnly = "${{ github.event_name == 'pull_request' }}"
 	// The group is what does the cancelling: the closed run must land in the
@@ -580,6 +593,7 @@ func TestClosingAPullRequestCancelsItsRunsWithoutARunner(t *testing.T) {
 // CI already runs every coverage suite on each pull request, so coverage must
 // not run them a second time there: it is a nightly report, also run by hand.
 func TestCoverageRunsOnlyNightlyAndByHand(t *testing.T) {
+	t.Parallel()
 	on := field(readYAML(t, "../../.github/workflows/tobari.yaml"), "on")
 	for i := 0; i < len(on.Content); i += 2 {
 		if event := on.Content[i].Value; event != "schedule" && event != "workflow_dispatch" {
@@ -600,6 +614,7 @@ func TestCoverageRunsOnlyNightlyAndByHand(t *testing.T) {
 }
 
 func TestGoCoverageDoesNotDependOnReactTestResults(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../.github/workflows/tobari.yaml")
 	jobs := field(root, "jobs")
 	for _, name := range []string{"unit", "scenario", "frontend"} {

@@ -10,6 +10,7 @@ import (
 )
 
 func TestHooksInterceptAndPassThrough(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := NewMemory()
 	boom := errors.New("boom")
@@ -49,6 +50,7 @@ type cannotDelete struct{ storage.Store }
 func (cannotDelete) CanDelete() bool { return false }
 
 func TestWrapForwardsCanDelete(t *testing.T) {
+	t.Parallel()
 	if !storage.CanDelete(Wrap(NewMemory(), Hooks{})) {
 		t.Fatal("a wrapped memory store must report that it can delete")
 	}

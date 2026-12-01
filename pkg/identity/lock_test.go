@@ -11,6 +11,7 @@ import (
 )
 
 func TestCreationLockProcess(t *testing.T) {
+	t.Parallel()
 	path := os.Getenv("ENBU_TEST_CREATION_LOCK")
 	if path == "" {
 		return
@@ -26,6 +27,7 @@ func TestCreationLockProcess(t *testing.T) {
 }
 
 func TestCreationLockReleasedAfterProcessDeath(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "identity.lockfile")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCreationLockProcess$")
 	cmd.Env = append(os.Environ(), "ENBU_TEST_CREATION_LOCK="+path)

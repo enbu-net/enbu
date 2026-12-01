@@ -7,6 +7,7 @@ import (
 )
 
 func TestDetect(t *testing.T) {
+	t.Parallel()
 	writable := func(dirs ...string) func(string) bool {
 		return func(dir string) bool {
 			for _, d := range dirs {
@@ -47,6 +48,7 @@ func TestDetect(t *testing.T) {
 }
 
 func TestNewer(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		current, latest string
 		want            bool
@@ -67,6 +69,7 @@ func TestNewer(t *testing.T) {
 }
 
 func TestIsRelease(t *testing.T) {
+	t.Parallel()
 	for version, want := range map[string]bool{
 		"v1.2.3": true, "v1.2": false, "1.2.3": false, "v1.2.3-rc.1": false, "v1.2.3+meta": false, "": false, "(unset)": false,
 	} {
@@ -77,6 +80,7 @@ func TestIsRelease(t *testing.T) {
 }
 
 func TestTarget(t *testing.T) {
+	t.Parallel()
 	if got, ok := Target("darwin", "/Applications/enbu-desktop.app/Contents/MacOS/enbu-desktop"); !ok || got != "/Applications/enbu-desktop.app" {
 		t.Errorf("darwin bundle = %q, %v", got, ok)
 	}
@@ -89,6 +93,7 @@ func TestTarget(t *testing.T) {
 }
 
 func TestAssetName(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ goos, goarch, want string }{
 		{"linux", "amd64", "enbu-desktop_v0.9.0_linux_amd64.tar.gz"},
 		{"linux", "arm64", "enbu-desktop_v0.9.0_linux_arm64.tar.gz"},
@@ -109,6 +114,7 @@ func TestAssetName(t *testing.T) {
 }
 
 func TestSelfUpdateRequiresAnOpenableInstallDirectory(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows locks a file")
 	}
