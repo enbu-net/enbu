@@ -1,10 +1,10 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { SiGithub } from "@icons-pack/react-simple-icons";
 import { Plus } from "lucide-react";
 import { Box, Flex, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { useAction } from "../../lib/use-action";
 import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
 import { Section } from "./section";
@@ -61,13 +61,9 @@ function ProviderLabel() {
  * another, signing one out, and signing in with another account.
  */
 export function AccountList({ onAddAccount }: { onAddAccount: () => void }) {
-  const { status, refresh, reloadRepo } = useSession();
+  const { status, reloadAll } = useSession();
   const [busy, setBusy] = useState("");
-  const [error, setError] = useState<DisplayError | null>(null);
-  const reload = useCallback(
-    () => Promise.all([refresh({ force: true, invalidate: true }), reloadRepo()]),
-    [refresh, reloadRepo],
-  );
+  const { error, setError, run: runAction } = useAction();
 
   const current = status?.authenticated ? (status.username ?? "") : "";
   const accounts = status?.accounts ?? [];
@@ -76,15 +72,9 @@ export function AccountList({ onAddAccount }: { onAddAccount: () => void }) {
 
   async function act(account: string, run: () => Promise<void>) {
     setBusy(account);
-    setError(null);
-    try {
-      await run();
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setBusy("");
-      await reload();
-    }
+    await runAction(run);
+    setBusy("");
+    await reloadAll();
   }
 
   // The account in use first, then the others from the latest sign-in back.
@@ -123,7 +113,7 @@ export function AccountList({ onAddAccount }: { onAddAccount: () => void }) {
               return (
                 <Flex
                   as="li"
-                  key={`${account}-${index}`}
+                  key={account}
                   data-account={account}
                   data-in-use={inUse ? "true" : undefined}
                   aria-current={inUse ? "true" : undefined}

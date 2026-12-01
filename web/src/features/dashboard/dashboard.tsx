@@ -112,7 +112,7 @@ export function Dashboard({ repo }: { repo: RepoInfo }) {
         </Flex>
 
         {pending ? (
-          <PendingApproval fingerprint={waitingAs ?? ""} onCheck={workspace.recheck}>
+          <PendingApproval fingerprint={waitingAs ?? ""} onCheck={workspace.refresh}>
             {workspace.error && workspace.error.code !== "not_member" && (
               <ErrorAlert error={workspace.error} />
             )}

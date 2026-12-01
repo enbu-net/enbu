@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FolderOpen, TextCursorInput } from "lucide-react";
 import { Box, Grid, HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Input, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { PageCenter } from "../../components/layout";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { useAction } from "../../lib/use-action";
 import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
 import type { RepoInfo } from "../../lib/types";
@@ -22,28 +22,16 @@ const recentLimit = 8;
  * secrets, as VS Code's welcome page shows its start actions and walkthroughs.
  */
 export function Welcome() {
-  const { status, refresh, reloadRepo, setRepo } = useSession();
-  const [error, setError] = useState<DisplayError | null>(null);
-  const [opening, setOpening] = useState(false);
-
-  const onSignedIn = useCallback(
-    () => Promise.all([refresh({ force: true, invalidate: true }), reloadRepo()]),
-    [refresh, reloadRepo],
-  );
-  const login = useGitHubLogin(onSignedIn);
+  const { status, reloadAll, setRepo } = useSession();
+  const { busy: opening, error, setError, run } = useAction();
+  const login = useGitHubLogin(reloadAll);
 
   async function open(choose: () => Promise<RepoInfo>) {
-    setOpening(true);
-    setError(null);
-    try {
+    await run(async () => {
       const next = await choose();
       // A cancelled folder picker selects nothing.
       if (next.path) setRepo(next);
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setOpening(false);
-    }
+    });
   }
   const browse = () => open(() => backend.BrowseRepository());
 

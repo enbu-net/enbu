@@ -28,7 +28,6 @@ import {
   type SettingsDocument,
   settingsDocument,
   parseSettingsDocument,
-  settingsSchema,
 } from "./settings-document";
 
 function Row({ label, hint, children }: { label: ReactNode; hint?: string; children: ReactNode }) {
@@ -80,8 +79,10 @@ function NumberSetting({
   range: { min: number; max: number };
   onCommit: (value: number) => void;
 }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
+  // What the person typed, until the setting changes from elsewhere.
+  const [typed, setTyped] = useState({ value, text: String(value) });
+  const text = typed.value === value ? typed.text : String(value);
+  const setText = (next: string) => setTyped({ value, text: next });
   const commit = (next: string) => {
     const number = Number(next);
     if (
@@ -268,13 +269,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
           </Box>
         )}
         {view === "json" ? (
-          <SettingsJsonEditor
-            value={draft}
-            schema={settingsSchema()}
-            fontSize={Math.max(fontSizeRange.min, settings.fontSize - 1)}
-            onChange={setDraft}
-            onSave={() => void applyDraft()}
-          />
+          <SettingsJsonEditor value={draft} onChange={setDraft} onSave={() => void applyDraft()} />
         ) : (
           <SettingsForm settings={settings} version={version} onAddAccount={onAddAccount} />
         )}

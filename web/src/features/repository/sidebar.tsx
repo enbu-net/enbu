@@ -4,9 +4,9 @@ import { Box, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { ErrorAlert } from "../../components/error-alert";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
+import { firstError, useAction } from "../../lib/use-action";
 import type { RepoInfo } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { RepositoryContextMenu, useDismissOnMove } from "./repository-context-menu";
@@ -14,10 +14,10 @@ import {
   AddRepositoryButton,
   menuPosition,
   RepositoryButton,
-  repositoryName,
   useRepositories,
   useRepositoryRemoval,
 } from "./repository-button";
+import { repositoryName } from "./repository-list";
 import { SidebarResizer, useSidebarWidth } from "./sidebar-resizer";
 
 /**
@@ -38,14 +38,11 @@ export function Sidebar({
   const { visibleWidth, maxVisibleWidth, resize } = useSidebarWidth();
   const sidebar = useRef<HTMLElement>(null);
   const activePath = repo?.path ?? "";
-  const [error, setError] = useState<DisplayError | null>(null);
-  const { repos, setRepos, load: loadRepos } = useRepositories(activePath, setError);
-  const {
-    removing: removingRepository,
-    pending: repositoryPendingRemoval,
-    setPending: setRepositoryPendingRemoval,
-    confirm: confirmRemoval,
-  } = useRepositoryRemoval({ activePath, setRepos, reload: loadRepos, setRepo, onError: setError });
+  const repositories = useRepositories(activePath);
+  const repos = repositories.data ?? [];
+  const action = useAction();
+  const removal = useRepositoryRemoval({ activePath, reload: repositories.reload, setRepo });
+  const { error, dismiss } = firstError(action, removal, repositories);
   const removeTriggerRef = useRef<HTMLElement>(null);
   const [contextMenu, setContextMenu] = useState<{
     id: number;
@@ -57,15 +54,18 @@ export function Sidebar({
 
   useDismissOnMove(contextMenu, setContextMenu);
 
-  async function select(path: string) {
-    setError(null);
-    try {
+  const select = (path: string) =>
+    action.run(async () => {
       if (path !== activePath) setRepo(await backend.SelectRepository(path));
       if (settingsOpen) onCloseSettings();
-    } catch (err) {
-      setError(toDisplayError(err));
-    }
-  }
+    });
+  const add = () =>
+    action.run(async () => {
+      const next = await backend.BrowseRepository();
+      if (!next.path) return;
+      setRepo(next);
+      if (settingsOpen) onCloseSettings();
+    });
 
   return (
     <styled.nav
@@ -90,16 +90,10 @@ export function Sidebar({
         maxVisibleWidth={maxVisibleWidth}
         resize={resize}
       />
-      <AddRepositoryButton
-        onError={setError}
-        onAdded={(next) => {
-          setRepo(next);
-          if (settingsOpen) onCloseSettings();
-        }}
-      />
+      <AddRepositoryButton loading={action.busy} onClick={() => void add()} />
       {error && (
         <Box mt="3">
-          <ErrorAlert error={error} onDismiss={() => setError(null)} />
+          <ErrorAlert error={error} onDismiss={dismiss} />
         </Box>
       )}
       {/* Only the list scrolls: adding stays at the top and the settings at the bottom. */}
@@ -132,26 +126,26 @@ export function Sidebar({
           key={contextMenu.id}
           x={contextMenu.x}
           y={contextMenu.y}
-          removing={removingRepository}
+          removing={removal.busy}
           returnFocusRef={removeTriggerRef}
           onDismiss={() => setContextMenu(null)}
           onRemove={() => {
-            setRepositoryPendingRemoval(contextMenu.repo);
+            removal.setPending(contextMenu.repo);
             setContextMenu(null);
           }}
         />
       )}
       <ConfirmDeleteDialog
-        open={repositoryPendingRemoval != null}
+        open={removal.pending != null}
         title={m.sidebar_removeConfirm({
-          repository: repositoryPendingRemoval ? repositoryName(repositoryPendingRemoval) : "",
+          repository: removal.pending ? repositoryName(removal.pending) : "",
         })}
         cancelLabel={m.config_cancel()}
         confirmLabel={m.sidebar_remove()}
-        loading={removingRepository}
+        loading={removal.busy}
         triggerRef={removeTriggerRef}
-        onClose={() => setRepositoryPendingRemoval(null)}
-        onConfirm={confirmRemoval}
+        onClose={() => removal.setPending(null)}
+        onConfirm={removal.confirm}
       />
       <Button
         mt="3"

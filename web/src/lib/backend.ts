@@ -1,7 +1,6 @@
 import { Service } from "../bindings/github.com/enbu-net/enbu/desktop";
 import { AppError, createAppError } from "./app-error";
 import { host } from "./host";
-import { mockBackend } from "./mock-backend";
 // In a VS Code webview the bindings reach the service through the extension host.
 import "./platform";
 
@@ -59,4 +58,24 @@ export function serviceBackend(service: DesktopService): Backend {
   ) as Backend;
 }
 
-export const backend: Backend = host === "preview" ? mockBackend : serviceBackend(Service);
+/**
+ * A backend whose methods load another one on their first call: the preview
+ * loads its in-memory mock this way, so the desktop and VS Code builds never
+ * load it.
+ */
+export function lazyBackend(names: string[], load: () => Promise<Backend>): Backend {
+  return Object.fromEntries(
+    names.map((name) => [
+      name,
+      async (...args: unknown[]) => {
+        const loaded = (await load()) as unknown as Record<string, (...a: unknown[]) => unknown>;
+        return loaded[name](...args);
+      },
+    ]),
+  ) as Backend;
+}
+
+export const backend: Backend =
+  host === "preview"
+    ? lazyBackend(Object.keys(Service), async () => (await import("./mock-backend")).mockBackend)
+    : serviceBackend(Service);

@@ -63,15 +63,19 @@ export async function settle(rounds = 6) {
 }
 
 export function testSession(overrides: Partial<Session> = {}): Session {
-  return {
+  const session: Session = {
     status: { authenticated: true, workspace_configured: false, username: "u" },
     loading: false,
     repo: noRepo,
     refresh: async () => {},
     setRepo: () => {},
     reloadRepo: async () => {},
+    reloadAll: async () => {
+      await Promise.all([session.refresh({ force: true, invalidate: true }), session.reloadRepo()]);
+    },
     ...overrides,
   };
+  return session;
 }
 
 export function withSession(ui: ReactNode, overrides: Partial<Session> = {}) {
@@ -142,4 +146,23 @@ export function labelledInput(text: string, scope: ParentNode = container) {
 /** Submits a form the way Enter in one of its fields does. */
 export function submitForm(field: HTMLElement | null) {
   field?.closest("form")?.requestSubmit();
+}
+
+/**
+ * Renders a hook in a probe component and returns a reader of its latest
+ * result; rerender renders it again with new arguments.
+ */
+export function renderHook<A extends unknown[], R>(hook: (...args: A) => R, ...args: A) {
+  const seen: { current?: R } = {};
+  function Probe({ args }: { args: A }) {
+    seen.current = hook(...args);
+    return null;
+  }
+  act(() => root.render(<Probe args={args} />));
+  const result = () => {
+    if (!("current" in seen)) throw new Error("not rendered");
+    return seen.current as R;
+  };
+  result.rerender = (...next: A) => act(() => root.render(<Probe args={next} />));
+  return result;
 }

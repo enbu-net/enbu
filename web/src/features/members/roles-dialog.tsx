@@ -1,12 +1,12 @@
-import { useEffect, useId, useState, type RefObject } from "react";
+import { useId, useState, type RefObject } from "react";
 import { HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
-import { toDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { MemberInfo, RoleInfo } from "../../lib/types";
-import { useAction } from "../../lib/use-action";
+import { firstError, useAction } from "../../lib/use-action";
+import { useQuery } from "../../lib/use-query";
 import { m } from "../../paraglide/messages";
 import { getLocale } from "../../paraglide/runtime";
 
@@ -33,24 +33,14 @@ export function RolesDialog({
 }) {
   const titleId = useId();
   const descriptionId = useId();
-  const [roles, setRoles] = useState<RoleInfo[]>([]);
+  const query = useQuery("roles", async () =>
+    (await backend.ListRoles()).filter((role) => role.scope === "workspace"),
+  );
+  const roles = query.data ?? [];
   const [confirmed, setConfirmed] = useState(false);
-  const { busy, error, setError, run } = useAction();
-
-  useEffect(() => {
-    let live = true;
-    backend.ListRoles().then(
-      (list) => {
-        if (live) setRoles(list.filter((role) => role.scope === "workspace"));
-      },
-      (err: unknown) => {
-        if (live) setError(toDisplayError(err));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [setError]);
+  const action = useAction();
+  const { busy, run } = action;
+  const { error, dismiss } = firstError(action, query);
 
   const held = new Set(member.roles.filter((r) => !r.env).map((r) => r.role));
   function toggle(role: string, on: boolean) {
@@ -90,7 +80,7 @@ export function RolesDialog({
       )}
       {error && (
         <styled.div mt="3">
-          <ErrorAlert error={error} onDismiss={() => setError(null)} />
+          <ErrorAlert error={error} onDismiss={dismiss} />
         </styled.div>
       )}
       <styled.fieldset mt="4" disabled={busy}>

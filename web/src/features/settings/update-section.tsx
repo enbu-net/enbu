@@ -3,7 +3,7 @@ import { Download, RefreshCw, RotateCcw } from "lucide-react";
 import { Box, Flex, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { useAction } from "../../lib/use-action";
 import { backend } from "../../lib/backend";
 import { host } from "../../lib/host";
 import type { UpdateStatus } from "../../lib/types";
@@ -61,7 +61,7 @@ function Code({ children }: { children: string }) {
 export function UpdateSection() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [status, setStatus] = useState<UpdateStatus | null>(null);
-  const [error, setError] = useState<DisplayError | null>(null);
+  const { error, setError, run } = useAction();
 
   if (host === "vscode") {
     return (
@@ -71,38 +71,32 @@ export function UpdateSection() {
     );
   }
 
-  async function check() {
-    setPhase("checking");
-    setError(null);
-    try {
-      setStatus(await backend.CheckForUpdate());
-      setPhase("checked");
-    } catch (err) {
-      setError(toDisplayError(err));
-      setPhase("idle");
-    }
-  }
+  // Each step goes back to where it started when it fails.
+  const check = () =>
+    run(async () => {
+      setPhase("checking");
+      try {
+        setStatus(await backend.CheckForUpdate());
+        setPhase("checked");
+      } catch (err) {
+        setPhase("idle");
+        throw err;
+      }
+    });
 
-  async function install() {
-    setPhase("installing");
-    setError(null);
-    try {
-      setStatus(await backend.InstallUpdate());
-      setPhase("installed");
-    } catch (err) {
-      setError(toDisplayError(err));
-      setPhase("checked");
-    }
-  }
+  const install = () =>
+    run(async () => {
+      setPhase("installing");
+      try {
+        setStatus(await backend.InstallUpdate());
+        setPhase("installed");
+      } catch (err) {
+        setPhase("checked");
+        throw err;
+      }
+    });
 
-  async function restart() {
-    setError(null);
-    try {
-      await backend.RestartApp();
-    } catch (err) {
-      setError(toDisplayError(err));
-    }
-  }
+  const restart = () => run(() => backend.RestartApp());
 
   const advice = status ? updateAdvice(status) : null;
   return (

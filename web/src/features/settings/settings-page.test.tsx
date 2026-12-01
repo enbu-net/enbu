@@ -12,35 +12,11 @@ import {
   typeInto,
   withSession,
 } from "../../test/dom";
-import { parseSettingsDocument, settingsDocument, settingsSchema } from "./settings-document";
+import { parseSettingsDocument, settingsDocument } from "./settings-document";
 import { SettingsPage } from "./settings-page";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
-}));
-
-// Monaco does not run in jsdom; a textarea stands in for the JSON editor.
-vi.mock("./settings-json-editor", () => ({
-  SettingsJsonEditor: ({
-    value,
-    onChange,
-    onSave,
-  }: {
-    value: string;
-    onChange: (value: string) => void;
-    onSave: () => void;
-  }) => (
-    <div>
-      <textarea
-        aria-label="settings.json"
-        defaultValue={value}
-        onInput={(event) => onChange((event.target as HTMLTextAreaElement).value)}
-      />
-      <button type="button" onClick={onSave}>
-        Save
-      </button>
-    </div>
-  ),
 }));
 
 setupDom();
@@ -88,13 +64,6 @@ describe("settings document", () => {
     expect(() => parseSettingsDocument('{"language":"fr"}', "en")).toThrow();
     expect(() => parseSettingsDocument("{", "en")).toThrow();
     expect(() => parseSettingsDocument('{"fontsize":12}', "en")).toThrow();
-  });
-
-  it("describes every setting in the schema", () => {
-    const schema = settingsSchema() as { properties: Record<string, unknown> };
-    expect(Object.keys(schema.properties).sort()).toEqual(
-      ["clipboardClearSeconds", "fontSize", "language", "sidebarWidth", "theme"].sort(),
-    );
   });
 });
 

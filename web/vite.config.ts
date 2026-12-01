@@ -9,7 +9,8 @@ const loadPlugins = async () => {
   ]);
 
   return [
-    TanStackRouterVite(),
+    // Each route loads its screen when it first shows.
+    TanStackRouterVite({ autoCodeSplitting: true }),
     react(),
     // Keep these options in step with the compile in package.json's prepare script.
     paraglideVitePlugin({
@@ -67,7 +68,7 @@ export default defineConfig(({ mode }) => ({
       typeAware: true,
       typeCheck: true,
     },
-    plugins: ["react", "typescript", "oxc", "jsx-a11y"],
+    plugins: ["react", "typescript", "oxc", "jsx-a11y", "import"],
     rules: {
       "enbu/no-direct-wails-binding": "error",
       "enbu/no-error-alert-message": "error",
@@ -111,6 +112,12 @@ export default defineConfig(({ mode }) => ({
       "jsx-a11y/scope": "error",
       "jsx-a11y/tabindex-no-positive": "error",
       "react/rules-of-hooks": "error",
+      "react/exhaustive-deps": "error",
+      "react/jsx-key": "error",
+      "react/no-array-index-key": "error",
+      "import/no-cycle": "error",
+      "import/no-duplicates": "error",
+      "import/no-self-import": "error",
       "react/only-export-components": "off",
       "typescript/no-floating-promises": "error",
       "typescript/no-unsafe-assignment": "warn",
@@ -156,6 +163,38 @@ export default defineConfig(({ mode }) => ({
           complexity: ["error", { max: 20 }],
           "max-depth": ["error", { max: 4 }],
         },
+      },
+      {
+        // Pure modules: the logic of a feature, apart from its hooks (use-*.ts)
+        // and views (*.tsx), reads no state, backend or host, so a unit test
+        // calls it directly.
+        files: ["src/features/**/*.ts", "src/components/**/*.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: [
+                    "react",
+                    "react-dom",
+                    "@wailsio/*",
+                    "**/lib/backend",
+                    "**/lib/platform",
+                    "**/lib/host",
+                    "**/lib/session",
+                  ],
+                  message:
+                    "A pure module must not reach React, the backend or the host; put IO in a use-*.ts hook.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/**/use-*.ts", "src/**/*.test.ts"],
+        rules: { "no-restricted-imports": "off" },
       },
       {
         files: ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test/**"],

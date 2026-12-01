@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Cpu } from "lucide-react";
 import { Box, HStack, VStack } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { toDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { IdentityDiagnosis, PublicInfo } from "../../lib/types";
-import { useAction } from "../../lib/use-action";
+import type { IdentityDiagnosis } from "../../lib/types";
+import { firstError, useAction } from "../../lib/use-action";
+import { useQuery } from "../../lib/use-query";
 import { List } from "../../components/list";
 import { m } from "../../paraglide/messages";
 
@@ -15,21 +15,12 @@ import { m } from "../../paraglide/messages";
  * check of `enbu doctor`.
  */
 export function DevicePanel({ repoPath }: { repoPath: string }) {
-  const [info, setInfo] = useState<PublicInfo | null>(null);
+  const identity = useQuery(repoPath || null, () => backend.GetIdentity());
+  const info = identity.data ?? null;
   const [diagnosis, setDiagnosis] = useState<IdentityDiagnosis | null>(null);
-  const { busy, error, setError, run } = useAction();
-
-  const load = useCallback(async () => {
-    try {
-      setInfo(await backend.GetIdentity());
-    } catch (err) {
-      setError(toDisplayError(err));
-    }
-  }, [setError]);
-
-  useEffect(() => {
-    if (repoPath) void load();
-  }, [repoPath, load]);
+  const action = useAction();
+  const { busy, run } = action;
+  const { error, dismiss } = firstError(action, identity);
 
   return (
     <Box mt="8">
@@ -38,7 +29,7 @@ export function DevicePanel({ repoPath }: { repoPath: string }) {
       </Heading>
       {error && (
         <Box mb="3">
-          <ErrorAlert error={error} onDismiss={() => setError(null)} />
+          <ErrorAlert error={error} onDismiss={dismiss} />
         </Box>
       )}
       {info && (

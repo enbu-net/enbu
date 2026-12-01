@@ -1,23 +1,12 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { act } from "react-dom/test-utils";
-import { createAppError } from "./app-error";
-import { root, setupDom } from "../test/dom";
-import { useAction } from "./use-action";
+import { createAppError, toDisplayError } from "./app-error";
+import { renderHook, setupDom } from "../test/dom";
+import { firstError, useAction } from "./use-action";
 
 setupDom();
 
-function harness() {
-  const seen: { current: ReturnType<typeof useAction> | null } = { current: null };
-  function Probe() {
-    seen.current = useAction();
-    return null;
-  }
-  act(() => root.render(<Probe />));
-  return () => {
-    if (!seen.current) throw new Error("not rendered");
-    return seen.current;
-  };
-}
+const harness = () => renderHook(useAction);
 
 describe("useAction", () => {
   it("is busy while the action runs and resolves null when it works", async () => {
@@ -56,5 +45,21 @@ describe("useAction", () => {
       await action().run(async () => {});
     });
     expect(action().error).toBeNull();
+  });
+});
+
+describe("firstError", () => {
+  it("shows the first failure and dismisses them all", () => {
+    const conflict = toDisplayError(createAppError("conflict"));
+    const internal = toDisplayError(createAppError("internal"));
+    const sources = [
+      { error: null, setError: vi.fn() },
+      { error: conflict, setError: vi.fn() },
+      { error: internal, setError: vi.fn() },
+    ];
+    const { error, dismiss } = firstError(...sources);
+    expect(error).toBe(conflict);
+    dismiss();
+    for (const source of sources) expect(source.setError).toHaveBeenCalledWith(null);
   });
 });

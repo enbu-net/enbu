@@ -19,12 +19,9 @@ export function contentSecurityPolicy({ cspSource, nonce }: PageOptions): string
     "form-action 'none'",
     `img-src ${cspSource} data: https://avatars.githubusercontent.com`,
     `font-src ${cspSource} data:`,
-    // Panda, Ark UI and Monaco set inline styles.
+    // Panda and Ark UI set inline styles.
     `style-src ${cspSource} 'unsafe-inline'`,
-    // The TOML language server is WebAssembly.
-    `script-src 'nonce-${nonce}' ${cspSource} 'wasm-unsafe-eval'`,
-    // Workers start from blob: bootstraps; see web/src/lib/vscode.ts.
-    `worker-src ${cspSource} blob:`,
+    `script-src 'nonce-${nonce}' ${cspSource}`,
     `connect-src ${cspSource}`,
   ].join("; ");
 }

@@ -80,7 +80,9 @@ describe("HomePage", () => {
     const repo = repoInfo({ initialized: false, storage_configured: false });
     await renderHome({ repo });
     typeInto(container.querySelector("#init-storage"), "s3://first/team");
-    await renderHome({ repo: { ...repo, path: "/other" } });
+    await renderHome({
+      repo: repoInfo({ initialized: false, storage_configured: false, path: "/other" }),
+    });
     expect(container.querySelector("#init-storage")).toHaveProperty("value", "");
   });
 

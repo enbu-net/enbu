@@ -1,12 +1,12 @@
-import { useEffect, useId, useState, type RefObject } from "react";
+import { useId, type RefObject } from "react";
 import { HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
-import { toDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { EnvInfo, MemberInfo } from "../../lib/types";
-import { useAction } from "../../lib/use-action";
+import { firstError, useAction } from "../../lib/use-action";
+import { useQuery } from "../../lib/use-query";
 import { m } from "../../paraglide/messages";
 
 /** What a member may do with one environment, as the default policy's roles give it. */
@@ -45,38 +45,18 @@ export function AccessDialog({
   const titleId = useId();
   const descriptionId = useId();
   const resource = environmentResource(environment);
-  const [members, setMembers] = useState<MemberInfo[]>([]);
-  const { busy, error, setError, run: act } = useAction();
-
-  async function load() {
-    try {
-      setMembers(await backend.ListMembers());
-    } catch (err) {
-      setError(toDisplayError(err));
-    }
-  }
-
-  useEffect(() => {
-    let live = true;
-    backend.ListMembers().then(
-      (list) => {
-        if (live) setMembers(list);
-      },
-      (err: unknown) => {
-        if (live) setError(toDisplayError(err));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [setError]);
+  const query = useQuery("members", () => backend.ListMembers());
+  const members = query.data ?? [];
+  const action = useAction();
+  const { busy, run: act } = action;
+  const { error, dismiss } = firstError(action, query);
 
   // Every change reloads the workspace and the levels the dialog shows.
   function run(action: () => Promise<void>) {
     return act(async () => {
       await action();
       await onChanged();
-      await load();
+      await query.reload();
     });
   }
 
@@ -111,7 +91,7 @@ export function AccessDialog({
       </Text>
       {error && (
         <styled.div mt="3">
-          <ErrorAlert error={error} onDismiss={() => setError(null)} />
+          <ErrorAlert error={error} onDismiss={dismiss} />
         </styled.div>
       )}
       <styled.fieldset mt="4" disabled={busy}>

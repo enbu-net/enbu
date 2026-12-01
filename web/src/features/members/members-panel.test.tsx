@@ -270,7 +270,8 @@ describe("MembersPanel approval", () => {
     });
     act(() => queryButton("Approve")?.click());
     const dialog = openDialog();
-    const input = dialog?.querySelector<HTMLInputElement>("input:not([type])")!;
+    const input = dialog?.querySelector<HTMLInputElement>("input:not([type])");
+    if (!input) throw new Error("no name field");
     expect(input).not.toBe(pasteInput(dialog));
     expect(input.value).toBe("kota");
     expect(dialog?.textContent).toContain("already has this name");

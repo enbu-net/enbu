@@ -6,7 +6,8 @@ import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { copySecret } from "../../lib/clipboard";
 import { m } from "../../paraglide/messages";
 import { CopyStatus, useCopied } from "./copy-status";
-import { textareaValue, useSecretDraft } from "./secret-draft";
+import { textareaValue } from "./secret-draft";
+import { useSecretDraft } from "./use-secret-draft";
 
 export function SecretRow({
   secretKey,

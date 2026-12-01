@@ -1,22 +1,19 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useReducer, type ReactNode } from "react";
 import { AlertCircle, CheckCircle2, KeyRound, Lock } from "lucide-react";
 import { Box, VStack } from "../../styled-system/jsx";
 import { Text } from "./ui";
 import { onProgress } from "../lib/platform";
-import type { ProgressStep } from "../lib/types";
 import { m } from "../paraglide/messages";
+import {
+  progressReducer,
+  startProgress,
+  type TransferOperation,
+} from "./transfer-progress";
 
-export type TransferOperation = "add" | "push" | "pull" | "delete";
+export type { TransferOperation };
 
 /** Which way the current step moves data: to the registry, from it, or on this device. */
 export type TransferDirection = "upload" | "download" | "local";
-
-const DEFAULT_STEPS: Record<TransferOperation, string[]> = {
-  add: ["pull_recipients", "pull_secrets", "encrypt", "push"],
-  push: ["pull_secrets", "encrypt", "push"],
-  pull: ["pull_secrets", "decrypt", "write"],
-  delete: ["pull_recipients", "pull_secrets", "encrypt", "push"],
-};
 
 // The label of each progress step the backend reports.
 const stepLabels: Record<string, () => string> = {
@@ -58,44 +55,30 @@ export function isLocalStep(step: string | undefined): boolean {
   return step === "encrypt" || step === "decrypt" || step === "write";
 }
 
+/** How often a fallback step follows the last, in milliseconds. */
+const fallbackInterval = 1200;
+
 /**
  * The backend's progress events for an operation; without them, the steps the
  * operation usually goes through, one every 1.2 seconds.
  */
 export function useTransferProgress(open: boolean, operation: TransferOperation | null) {
-  const [currentStep, setCurrentStep] = useState<ProgressStep | null>(null);
-  const [isDone, setIsDone] = useState(false);
-  const isDoneRef = useRef(false);
-  isDoneRef.current = isDone;
+  const current = open ? operation : null;
+  const [state, dispatch] = useReducer(progressReducer, current, startProgress);
+  // A new operation starts over, during the render that shows it.
+  if (state.operation !== current) dispatch({ type: "start", operation: current });
 
   useEffect(() => {
-    if (!open || !operation) {
-      setCurrentStep(null);
-      setIsDone(false);
-      isDoneRef.current = false;
-      return;
-    }
-    let hasRealEvents = false;
-    const unsubscribe = onProgress((step) => {
-      hasRealEvents = true;
-      setCurrentStep(step);
-      if (step.status === "done") setIsDone(true);
-    });
-    const fallbackSteps = DEFAULT_STEPS[operation];
-    let stepIdx = 0;
-    const timer = setInterval(() => {
-      if (hasRealEvents || isDoneRef.current || stepIdx >= fallbackSteps.length - 1) return;
-      stepIdx++;
-      setCurrentStep({ op: operation, step: fallbackSteps[stepIdx], status: "start" });
-    }, 1200);
-    setCurrentStep({ op: operation, step: fallbackSteps[0], status: "start" });
+    if (!current) return;
+    const unsubscribe = onProgress((step) => dispatch({ type: "reported", step }));
+    const timer = setInterval(() => dispatch({ type: "tick" }), fallbackInterval);
     return () => {
       unsubscribe();
       clearInterval(timer);
     };
-  }, [open, operation]);
+  }, [current]);
 
-  return { currentStep, isDone };
+  return { currentStep: state.step, isDone: state.done };
 }
 
 /** One end of the transfer: this device or the registry, lit while it works. */

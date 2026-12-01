@@ -9,11 +9,11 @@ import { OAuthLoginPanel } from "./oauth-login-panel";
 import { useGitHubLogin } from "./use-github-login";
 
 export function AddAccount({ onDone }: { onDone: () => void }) {
-  const { refresh, reloadRepo } = useSession();
+  const { reloadAll } = useSession();
   const onSuccess = useCallback(async () => {
-    await Promise.all([refresh({ force: true, invalidate: true }), reloadRepo()]);
+    await reloadAll();
     onDone();
-  }, [refresh, reloadRepo, onDone]);
+  }, [reloadAll, onDone]);
   const login = useGitHubLogin(onSuccess);
   const { begin } = login;
   useEffect(() => {
