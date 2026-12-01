@@ -21,27 +21,47 @@ func Merge(base, ours, theirs []byte) ([]byte, bool) {
 	if errB != nil || errO != nil || errT != nil {
 		return nil, false
 	}
-	// The layout comes from the side that changed the text around the
-	// variables, or the base; if both sides changed it, a person decides.
-	layout := b
-	switch {
-	case slices.Equal(o.Other(), b.Other()) && slices.Equal(t.Other(), b.Other()):
-	case slices.Equal(o.Other(), b.Other()):
-		layout = t
-	case slices.Equal(t.Other(), b.Other()):
-		layout = o
-	default:
+	layout, ok := mergeLayout(b, o, t)
+	if !ok {
 		return nil, false
 	}
-	bv, ov, tv := b.Values(), o.Values(), t.Values()
+	m := documentMerge{ours: o, theirs: t, ov: o.Values(), tv: t.Values()}
+	if m.merged, ok = mergeValues(b.Values(), m.ov, m.tv); !ok {
+		return nil, false
+	}
+	data := m.render(layout).Bytes()
+	if check, err := Parse(data); err != nil || !maps.Equal(check, m.merged) {
+		return nil, false
+	}
+	return data, true
+}
+
+// mergeLayout picks the side that changed the text around the variables, or
+// the base; if both sides changed it, a person decides.
+func mergeLayout(b, o, t *Document) (*Document, bool) {
+	oSame, tSame := slices.Equal(o.Other(), b.Other()), slices.Equal(t.Other(), b.Other())
+	switch {
+	case oSame && tSame:
+		return b, true
+	case oSame:
+		return t, true
+	case tSame:
+		return o, true
+	}
+	return nil, false
+}
+
+// mergeValues merges the variables: a side that left one as the base had it
+// takes the other side's.
+func mergeValues(bv, ov, tv map[string]string) (map[string]string, bool) {
 	keys := map[string]bool{}
 	for _, m := range []map[string]string{bv, ov, tv} {
 		for k := range m {
 			keys[k] = true
 		}
 	}
-	merged := map[string]string{}
-	for _, k := range slices.Sorted(maps.Keys(keys)) {
+	merged := make(map[string]string, len(keys))
+	for k := range keys {
 		bval, inB := bv[k]
 		oval, inO := ov[k]
 		tval, inT := tv[k]
@@ -58,56 +78,63 @@ func Merge(base, ours, theirs []byte) ([]byte, bool) {
 			return nil, false
 		}
 	}
-	// A changed or added variable keeps the text of the side that wrote it.
-	// Whichever side is "ours", the result is the same.
-	text := func(k string) string {
-		a, ok := o.text(k)
-		if !ok || ov[k] != merged[k] {
-			a = ""
-		}
-		c, ok := t.text(k)
-		if !ok || tv[k] != merged[k] {
-			c = ""
-		}
-		switch {
-		case a == "":
-			return c
-		case c == "" || a < c:
-			return a
-		}
-		return c
+	return merged, true
+}
+
+// documentMerge lays merged variables out as text.
+type documentMerge struct {
+	ours, theirs *Document
+	ov, tv       map[string]string
+	merged       map[string]string
+}
+
+// text is the line of a changed or added variable: the text of the side that
+// wrote it. Whichever side is "ours", the result is the same.
+func (m *documentMerge) text(k string) string {
+	a, ok := m.ours.text(k)
+	if !ok || m.ov[k] != m.merged[k] {
+		a = ""
 	}
-	out := &Document{}
+	c, ok := m.theirs.text(k)
+	if !ok || m.tv[k] != m.merged[k] {
+		c = ""
+	}
+	switch {
+	case a == "":
+		return c
+	case c == "" || a < c:
+		return a
+	}
+	return c
+}
+
+// render follows layout and puts the variables it lacks at the end, by name.
+func (m *documentMerge) render(layout *Document) *Document {
+	out := &Document{entries: make([]entry, 0, len(layout.entries))}
 	in := map[string]bool{}
 	for _, e := range layout.entries {
 		if e.Key == "" {
 			out.entries = append(out.entries, e)
 			continue
 		}
-		v, ok := merged[e.Key]
+		v, ok := m.merged[e.Key]
 		if !ok {
 			continue
 		}
 		in[e.Key] = true
 		if v != e.Value {
-			e = entry{Key: e.Key, Value: v, Text: text(e.Key)}
+			e = entry{Key: e.Key, Value: v, Text: m.text(e.Key)}
 		}
 		out.entries = append(out.entries, e)
 	}
-	// Variables the layout lacks go at the end, by name.
-	for _, k := range slices.Sorted(maps.Keys(merged)) {
+	for _, k := range slices.Sorted(maps.Keys(m.merged)) {
 		if in[k] {
 			continue
 		}
-		t := text(k)
 		if n := len(out.entries); n > 0 && !strings.HasSuffix(out.entries[n-1].Text, "\n") {
 			out.entries[n-1].Text += "\n"
 		}
-		out.entries = append(out.entries, entry{Key: k, Value: merged[k], Text: t})
+		out.entries = append(out.entries, entry{Key: k, Value: m.merged[k], Text: m.text(k)})
 	}
-	data := out.Bytes()
-	if check, err := Parse(data); err != nil || !maps.Equal(check, merged) {
-		return nil, false
-	}
-	return data, true
+	return out
 }

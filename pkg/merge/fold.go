@@ -1,7 +1,6 @@
 package merge
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 )
@@ -91,86 +90,100 @@ func FoldWith(heads []map[string]string, bases func(merged []int, next int) ([]m
 
 // fold is FoldWith over every key of heads.
 func fold(heads []map[string]string, bases func(merged []int, next int) ([]map[string]string, error), nearer Nearer, choices map[string]Choice, contents Contents) (map[string]string, []Conflict, error) {
+	f := folding{heads: heads, bases: memoBases(bases), contents: contents, conflicted: map[string]bool{}}
+	var err error
+	orders(len(heads), nearer, func(order []int) bool {
+		err = f.order(order)
+		return err == nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	var r result
+	r.out = map[string]string{}
+	for k, v := range f.outcome {
+		if !f.conflicted[k] && !v.Deleted {
+			r.out[k] = v.Text
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(f.conflicted)) {
+		r.conflict(k, choices, heads)
+	}
+	return r.out, r.conflicts, nil
+}
+
+// folding is the state of fold across the orders it tries.
+type folding struct {
+	heads    []map[string]string
+	bases    func(merged []int, next int) ([]map[string]string, error)
+	contents Contents
+	// outcome is what the first order merged every key to; nil before it.
+	outcome    map[string]Value
+	conflicted map[string]bool
+}
+
+// order merges the heads in one order and records each key whose step
+// conflicted or whose outcome differs from an earlier order's.
+func (f *folding) order(order []int) error {
+	acc := f.heads[order[0]]
+	for i := 1; i < len(order); i++ {
+		b, err := f.bases(order[:i], order[i])
+		if err != nil {
+			return err
+		}
+		merged, conflicts := MergeWith(b, []map[string]string{acc, f.heads[order[i]]}, nil, f.contents)
+		for _, c := range conflicts {
+			f.conflicted[c.Key] = true
+		}
+		acc = merged
+	}
+	if f.outcome == nil {
+		f.outcome = make(map[string]Value, len(acc))
+		for k, v := range acc {
+			f.outcome[k] = Value{Text: v}
+		}
+		return nil
+	}
+	for k := range acc {
+		f.agree(k, side{acc}.get(k))
+	}
+	for k := range f.outcome {
+		if _, ok := acc[k]; !ok {
+			f.agree(k, Value{Deleted: true})
+		}
+	}
+	return nil
+}
+
+func (f *folding) agree(key string, v Value) {
+	if prev, ok := f.outcome[key]; ok && prev != v {
+		f.conflicted[key] = true
+	}
+	f.outcome[key] = v
+}
+
+// memoBases asks bases once per set of merged heads and next head: every
+// order of the heads asks for the same few again.
+func memoBases(bases func(merged []int, next int) ([]map[string]string, error)) func(merged []int, next int) ([]map[string]string, error) {
 	memo := map[string][]map[string]string{}
-	baseOf := func(merged []int, next int) ([]map[string]string, error) {
+	return func(merged []int, next int) ([]map[string]string, error) {
 		set := slices.Sorted(slices.Values(merged))
-		key := fmt.Sprint(set, next)
-		if b, ok := memo[key]; ok {
+		// At most MaxFoldHeads heads: one byte names each.
+		key := make([]byte, 0, len(set)+1)
+		for _, i := range set {
+			key = append(key, byte(i))
+		}
+		key = append(key, byte(next))
+		if b, ok := memo[string(key)]; ok {
 			return b, nil
 		}
 		b, err := bases(set, next)
 		if err != nil {
 			return nil, err
 		}
-		memo[key] = b
+		memo[string(key)] = b
 		return b, nil
 	}
-	var outcome map[string]Value
-	conflicted := map[string]bool{}
-	agree := func(key string, v Value) {
-		if prev, ok := outcome[key]; ok && prev != v {
-			conflicted[key] = true
-		}
-		outcome[key] = v
-	}
-	first := true
-	var err error
-	orders(len(heads), nearer, func(order []int) bool {
-		acc := heads[order[0]]
-		stepConflicts := map[string]bool{}
-		for i := 1; i < len(order); i++ {
-			var b []map[string]string
-			if b, err = baseOf(order[:i], order[i]); err != nil {
-				return false
-			}
-			merged, conflicts := MergeWith(b, []map[string]string{acc, heads[order[i]]}, nil, contents)
-			for _, c := range conflicts {
-				stepConflicts[c.Key] = true
-			}
-			acc = merged
-		}
-		maps.Copy(conflicted, stepConflicts)
-		keys := map[string]bool{}
-		for k := range acc {
-			keys[k] = true
-		}
-		for k := range outcome {
-			keys[k] = true
-		}
-		if first {
-			outcome = map[string]Value{}
-		}
-		for k := range keys {
-			v := side{acc}.get(k)
-			if first {
-				outcome[k] = v
-				continue
-			}
-			agree(k, v)
-		}
-		first = false
-		return true
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	out := map[string]string{}
-	for k, v := range outcome {
-		if !conflicted[k] && !v.Deleted {
-			out[k] = v.Text
-		}
-	}
-	var conflicts []Conflict
-	for _, k := range slices.Sorted(maps.Keys(conflicted)) {
-		if c, picked := choices[k]; picked {
-			if !c.Delete {
-				out[k] = c.Value
-			}
-			continue
-		}
-		conflicts = append(conflicts, Conflict{Key: k, Candidates: candidates(k, heads)})
-	}
-	return out, conflicts, nil
 }
 
 // splitKeys returns the keys every head holds with one value, with that value,

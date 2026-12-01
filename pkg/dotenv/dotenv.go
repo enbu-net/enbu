@@ -38,73 +38,99 @@ func ValidName(name string) bool {
 // The text is UTF-8, or UTF-16 with a byte order mark: what Windows
 // PowerShell 5.1 writes with > or Out-File.
 func Parse(data []byte) (map[string]string, error) {
-	if len(data) > MaxBytes {
-		return nil, ErrInvalid
-	}
-	data, err := Text(data)
+	text, err := decode(data)
 	if err != nil {
 		return nil, err
 	}
-	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return nil, ErrInvalid
-	}
 	secrets := map[string]string{}
-	rest := strings.TrimPrefix(string(data), "\ufeff")
-	for {
+	for rest := text; ; {
 		rest = strings.TrimLeft(rest, " \t\r\n")
 		if rest == "" {
-			break
+			return secrets, nil
 		}
 		if rest[0] == '#' {
 			_, rest, _ = strings.Cut(rest, "\n")
 			continue
 		}
-		if strings.HasPrefix(rest, "export ") || strings.HasPrefix(rest, "export\t") {
-			rest = strings.TrimLeft(rest[6:], " \t")
-		}
-		line, _, _ := strings.Cut(rest, "\n")
-		equals := strings.IndexByte(line, '=')
-		if equals < 0 {
-			return nil, fmt.Errorf("%w: expected assignment", ErrInvalid)
-		}
-		key := strings.TrimSpace(rest[:equals])
-		if !ValidName(key) {
-			return nil, fmt.Errorf("%w: invalid variable name", ErrInvalid)
+		var key, value string
+		if key, value, rest, err = parseAssignment(rest); err != nil {
+			return nil, err
 		}
 		if _, exists := secrets[key]; exists {
 			return nil, fmt.Errorf("%w: duplicate variable", ErrInvalid)
-		}
-		rest = strings.TrimLeft(rest[equals+1:], " \t")
-		var value string
-		if rest != "" && (rest[0] == '\'' || rest[0] == '"') {
-			var err error
-			value, rest, err = parseQuoted(rest)
-			if err != nil {
-				return nil, err
-			}
-			// After a closing quote only whitespace or a comment is accepted.
-			tail, next, _ := strings.Cut(rest, "\n")
-			tail = strings.TrimSpace(tail)
-			if tail != "" && tail[0] != '#' {
-				return nil, fmt.Errorf("%w: trailing quoted value data", ErrInvalid)
-			}
-			rest = next
-		} else {
-			value, rest, _ = strings.Cut(rest, "\n")
-			for i := range len(value) {
-				if value[i] == '#' && (i == 0 || value[i-1] == ' ' || value[i-1] == '\t') {
-					value = value[:i]
-					break
-				}
-			}
-			value = strings.TrimSpace(value)
 		}
 		secrets[key] = value
 		if len(secrets) > MaxEntries {
 			return nil, fmt.Errorf("%w: too many entries", ErrInvalid)
 		}
 	}
-	return secrets, nil
+}
+
+// decode returns data as text Parse reads: bounded, UTF-8 without NUL, and
+// without a byte order mark.
+func decode(data []byte) (string, error) {
+	if len(data) > MaxBytes {
+		return "", ErrInvalid
+	}
+	data, err := Text(data)
+	if err != nil {
+		return "", err
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return "", ErrInvalid
+	}
+	return strings.TrimPrefix(string(data), "\ufeff"), nil
+}
+
+// parseAssignment reads one `[export] KEY=value` from the start of rest and
+// returns what follows it.
+func parseAssignment(rest string) (key, value, after string, err error) {
+	if strings.HasPrefix(rest, "export ") || strings.HasPrefix(rest, "export\t") {
+		rest = strings.TrimLeft(rest[len("export"):], " \t")
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	equals := strings.IndexByte(line, '=')
+	if equals < 0 {
+		return "", "", "", fmt.Errorf("%w: expected assignment", ErrInvalid)
+	}
+	key = strings.TrimSpace(rest[:equals])
+	if !ValidName(key) {
+		return "", "", "", fmt.Errorf("%w: invalid variable name", ErrInvalid)
+	}
+	rest = strings.TrimLeft(rest[equals+1:], " \t")
+	if rest != "" && (rest[0] == '\'' || rest[0] == '"') {
+		value, after, err = parseQuotedValue(rest)
+		return key, value, after, err
+	}
+	value, after, _ = strings.Cut(rest, "\n")
+	return key, unquotedValue(value), after, nil
+}
+
+// parseQuotedValue reads a quoted value and the rest of its line, where only
+// whitespace or a comment may follow the closing quote.
+func parseQuotedValue(rest string) (value, after string, err error) {
+	value, rest, err = parseQuoted(rest)
+	if err != nil {
+		return "", "", err
+	}
+	tail, after, _ := strings.Cut(rest, "\n")
+	tail = strings.TrimSpace(tail)
+	if tail != "" && tail[0] != '#' {
+		return "", "", fmt.Errorf("%w: trailing quoted value data", ErrInvalid)
+	}
+	return value, after, nil
+}
+
+// unquotedValue is a line's value up to a comment: a # at its start or after
+// whitespace.
+func unquotedValue(value string) string {
+	for i := range len(value) {
+		if value[i] == '#' && (i == 0 || value[i-1] == ' ' || value[i-1] == '\t') {
+			value = value[:i]
+			break
+		}
+	}
+	return strings.TrimSpace(value)
 }
 
 func parseQuoted(text string) (string, string, error) {
@@ -157,7 +183,10 @@ func Format(secrets map[string]string) ([]byte, error) {
 	sort.Strings(keys)
 	var result strings.Builder
 	for _, key := range keys {
-		fmt.Fprintf(&result, "%s=\"%s\"\n", key, escaper.Replace(secrets[key]))
+		result.WriteString(key)
+		result.WriteString("=\"")
+		_, _ = escaper.WriteString(&result, secrets[key])
+		result.WriteString("\"\n")
 		if result.Len() > MaxBytes {
 			return nil, fmt.Errorf("%w: output too large", ErrInvalid)
 		}
