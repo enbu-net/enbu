@@ -458,12 +458,13 @@ func (s *session) trustedHeads(sv *wsp.StateView, accepted wsp.StateAcceptance) 
 		// over a revision it accepted before the author's removal.
 		// A revision counts only from someone the policy let write it, when
 		// they wrote it and now: a viewer's signature adds nothing.
-		// A device that lost the right to write in between may not take
-		// over what it accepted before: it would bring back, as its own,
-		// a revision the change set aside for every other reader.
+		// A device that could write when it accepted the head and lost
+		// that right in between may not keep it: it would bring back, as
+		// its own, a revision the change set aside for every other reader.
+		// A reader that never wrote keeps what it accepted.
 		return wsp.AuthorIsCurrent(s.view, s.head, h) == nil && s.authorMayWrite(h) ||
 			slices.Contains(accepted.Heads, h.Digest) && s.view.MembershipUnbroken(s.head.Digest, accepted.Control, s.self()) &&
-				s.mayWriteSince(accepted.Control, s.self(), h.Resource)
+				!s.lostWriteSince(accepted.Control, s.self(), h.Resource)
 	}
 	var heads []*wsp.VerifiedState
 	seen := map[digest.Digest]bool{}

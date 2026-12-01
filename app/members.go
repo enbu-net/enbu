@@ -236,12 +236,14 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		})
 	}
 	s.Close()
-	if errors.Is(err, errAlreadyChanged) {
+	if errors.Is(err, errAlreadyChanged) && !kept {
 		// The change is already in the Control, so only the re-encryption
 		// it started may be left. Rewrite what is still encrypted for the
-		// old member list.
+		// old member list. A removal joined from a fork in this same call
+		// keeps what it observed, so a write the removed device raced in
+		// is still reviewed.
 		removal = nil
-	} else if err != nil {
+	} else if err != nil && !errors.Is(err, errAlreadyChanged) {
 		var appErr *apperr.Error
 		if errors.As(err, &appErr) {
 			return err // validation from mutate keeps its own code

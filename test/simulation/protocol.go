@@ -368,7 +368,10 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		}
 		var all []protocolState
 		for _, st := range states {
-			if in.Call < st.ControlUntil {
+			// It decides by the fork it found: whether it could have
+			// missed the change that forked it, or died before its join
+			// was stored.
+			if in.Call < s.ControlUntil || in.Kind == "crash" && out.Code == "crash" {
 				all = append(all, st)
 			}
 			st = st.clone()
@@ -391,7 +394,9 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		allowed = allowed && admin(actor)
 	}
 	if !allowed {
-		if denied(out.Code) || out.Code == "crash" {
+		// An environment a device may not read does not exist to it.
+		hidden := !s.reads(actor, env) && out.Code == string(apperr.CodeEnvironmentMissing)
+		if hidden || s.reads(actor, env) && denied(out.Code) || out.Code == "crash" {
 			return merged([]protocolState{s})
 		}
 		return nil
@@ -567,6 +572,15 @@ func (w *World) ProtocolSessions(ctx context.Context, c ProtocolCase) error {
 		}
 	}
 	for round, sessions := range c.Rounds {
+		for _, session := range sessions {
+			for _, op := range session {
+				if (op.Kind == "grant" || op.Kind == "revoke" || op.Kind == "remove") && (op.Target < 0 || op.Target >= len(w.Devices)) {
+					return fmt.Errorf("round %d: %s targets device %d of %d", round, op.Kind, op.Target, len(w.Devices))
+				}
+			}
+		}
+	}
+	for round, sessions := range c.Rounds {
 		if len(sessions) > len(w.Devices) {
 			return fmt.Errorf("round %d has %d sessions for %d devices", round, len(sessions), len(w.Devices))
 		}
@@ -603,6 +617,9 @@ func (w *World) ProtocolSessions(ctx context.Context, c ProtocolCase) error {
 	for _, env := range []string{defaultEnv, vaultEnv} {
 		if err := record(0, ProtocolOp{Kind: "set", Env: env, Key: "K0", Value: "sealed"}, true); err != nil {
 			return err
+		}
+		if code := history[len(history)-1].Output.(linearOutput).Code; code != "" {
+			return fmt.Errorf("sealing %s: %s", env, code)
 		}
 	}
 	for d := range w.Devices {
@@ -659,13 +676,23 @@ func markProtocol(history []porcupine.Operation) {
 				in.Racing = true
 				in.Escaping = in.Escaping || c.Output.(linearOutput).Code == ""
 			}
-			if cin.Target == op.ClientId && (cin.Kind == "remove" ||
+			if cin.Target == op.ClientId && changedAccess(c.Output.(linearOutput).Code) && (cin.Kind == "remove" ||
 				cin.Kind == "revoke" && (cin.Role == "member" && in.Env == defaultEnv || cin.Role == "editor" && in.Env == vaultEnv)) {
 				in.Revoked = true
 			}
 		}
 		history[i].Input = in
 	}
+}
+
+// changedAccess reports whether a role change or removal that returned code
+// may have published its Control.
+func changedAccess(code string) bool {
+	switch apperr.Code(code) {
+	case "", apperr.CodeReencryptIncomplete, apperr.CodeRemovalWriteRace:
+		return true
+	}
+	return false
 }
 
 // protocolCall runs op on device and reduces the result to what the model
@@ -838,6 +865,7 @@ func (w *World) checkSealed(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			checked := 0
 			for _, head := range states.Heads {
 				// A head of a device that may no longer write it is set
 				// aside by every reader, and was written before its author
@@ -845,14 +873,22 @@ func (w *World) checkSealed(ctx context.Context) error {
 				if head.Author != signing.DeviceID(w.Devices[0].ID) {
 					continue
 				}
+				checked++
 				_, err := decryptWith(ctx, founder.Store, view, head, id.Identity)
 				var noMatch *agecrypto.NoIdentityMatchError
+				if err == nil {
+					_ = id.Close()
+					return &Violation{Kind: "confidentiality/" + env, Detail: fmt.Errorf("device %d, which may not read %s, decrypted its head %s", i, env, head.Digest)}
+				}
 				if !errors.As(err, &noMatch) {
 					_ = id.Close()
-					return &Violation{Kind: "confidentiality/" + env, Detail: fmt.Errorf("device %d, which may not read %s, decrypted its head %s: %v", i, env, head.Digest, err)}
+					return fmt.Errorf("checking whether device %d decrypts %s head %s: %w", i, env, head.Digest, err)
 				}
 			}
 			_ = id.Close()
+			if checked == 0 {
+				return fmt.Errorf("%s has no head of the founder's seal to check", env)
+			}
 		}
 	}
 	return nil

@@ -123,7 +123,12 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 				// change committed, and it forked like any write that
 				// overlapped another. Readers see it among the heads, so
 				// reporting a failure would hide a change that took effect.
+				// A member change may have restarted this call after the
+				// publish: the key must still be the current readers'.
 				if publishedInRead(cur, published) {
+					if _, err := s.ensureKeys(ctx, resource); err != nil {
+						return nil, err
+					}
 					return published, nil
 				}
 				return nil, err

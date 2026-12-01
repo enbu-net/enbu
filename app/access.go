@@ -118,6 +118,20 @@ func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, 
 	return may
 }
 
+// lostWriteSince reports whether device could write resource under control
+// and some Control since then took that right away.
+func (s *session) lostWriteSince(control digest.Digest, device signing.DeviceID, resource string) bool {
+	controls := s.view.Since(control, s.head.Digest)
+	if len(controls) == 0 {
+		return false
+	}
+	d, err := s.decisionAt(controls[0], resource)
+	if err != nil || !d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource}) {
+		return false
+	}
+	return !s.mayWriteSince(control, device, resource)
+}
+
 // writerKey names an answer of mayWriteSince: it walks from control up to
 // head, which a session that reloads the Control moves.
 type writerKey struct {

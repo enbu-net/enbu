@@ -74,8 +74,9 @@ concurrent operations on two environments, `default` and a restricted
 `vault`: set, delete, add and remove a file, read, compact, give and take
 `member`, `viewer` and `editor` (on `vault`), remove a member, restart and
 crash. `protocolModel` keeps one `linearModel` state per environment plus the
-roles of every device: a device the roles keep from an environment must get
-`environment_not_found`, a removed device a denial, and a non-admin
+roles of every device: a device the roles keep from reading an environment
+must get `environment_not_found`, a reader that may not write `access_denied`
+(or the environment missing), a removed device a denial, and a non-admin
 `control_forked` while two Control changes are unmerged. A write that races
 the revocation of its author's right may be set aside, and the model lets it
 come back only while that author's right is current. After the last round

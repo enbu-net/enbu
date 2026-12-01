@@ -54,13 +54,14 @@ func BenchmarkFold(b *testing.B) {
 		text        bool
 	}{
 		{keys: 10}, {keys: 100}, {keys: 1000}, {keys: 5000},
-		// 16 files of 64 KiB, the most an environment holds (1 MiB).
+		// 16 files of about 55 KiB, near the most an environment holds,
+		// where the heads changed one of them: the others are copied.
 		{keys: 16, lines: 2800, text: true},
 	} {
 		for n := 2; n <= MaxFoldHeads; n++ {
 			name := fmt.Sprintf("heads-%d/keys-%d", n, tc.keys)
 			if tc.text {
-				name = fmt.Sprintf("heads-%d/files-%dx%dlines", n, tc.keys, tc.lines)
+				name = fmt.Sprintf("heads-%d/one-of-%d-files-%dlines", n, tc.keys, tc.lines)
 			}
 			base, heads := foldCase(n, tc.keys, tc.lines, tc.text)
 			bases := func([]int, int) ([]map[string]string, error) { return []map[string]string{base}, nil }
@@ -164,8 +165,36 @@ func TestFoldMergesNearerHeadsFirst(t *testing.T) {
 	if len(conflicts) != 0 || got["K1"] != "b" || got["K0"] != "w" {
 		t.Fatalf("got %v, conflicts %v; want K0=w K1=b", got, conflicts)
 	}
-	if _, conflicts, _ := FoldWith(heads, bases, nil, nil, nil); len(conflicts) == 0 {
-		t.Fatal("every order should conflict on K1, or the test no longer shows the case")
+	_, conflicts, err = FoldWith(heads, bases, nil, nil, nil)
+	if err != nil || !slices.ContainsFunc(conflicts, func(c Conflict) bool { return c.Key == "K1" }) {
+		t.Fatalf("without nearer, some order should conflict on K1, or the test no longer shows the case: %v, %v", conflicts, err)
+	}
+}
+
+// TestFoldKeepsARevertOverACarriedValue: r set K to 1, a reverted it to 0
+// and b carried r's 1 forward, while c set K to 2 apart from all of them.
+// As git merges, a and b merge first against r, to a's revert, and c's change
+// then stands against the base. b's 1 is not a change of b's own, so it does
+// not conflict with c: whoever wrote the 1 already saw it reverted.
+func TestFoldKeepsARevertOverACarriedValue(t *testing.T) {
+	type m = map[string]string
+	const c = 2 // heads: a, b, c
+	heads := []m{{"K": "0", "B": "a"}, {"K": "1", "B": "b"}, {"K": "2", "B": "a"}}
+	near := func(set []int, next int) bool {
+		return next != c && !slices.Contains(set, c)
+	}
+	bases := func(merged []int, next int) ([]m, error) {
+		if near(merged, next) {
+			return []m{{"K": "1", "B": "a"}}, nil
+		}
+		return []m{{"K": "0", "B": "a"}}, nil
+	}
+	nearer := func(merged []int, x int, other []int, y int) bool {
+		return near(merged, x) && !near(other, y)
+	}
+	got, conflicts, err := FoldWith(heads, bases, nearer, nil, nil)
+	if err != nil || len(conflicts) != 0 || got["K"] != "2" || got["B"] != "b" {
+		t.Fatalf("got %v, conflicts %v, %v; want K=2 B=b", got, conflicts, err)
 	}
 }
 
