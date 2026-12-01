@@ -7,6 +7,7 @@ import { FingerprintConfirmDialog } from "../../components/fingerprint-confirm-d
 import { ErrorAlert } from "../../components/error-alert";
 import { SectionHeader } from "../../components/layout";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { FewAdminsHint } from "./few-admins-hint";
 import { InviteDialog } from "./invite-dialog";
 import { RolesDialog } from "./roles-dialog";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
@@ -163,6 +164,7 @@ export function MembersPanel({
               </Box>
             </Box>
           )}
+          {selfAdmin && <FewAdminsHint members={members} />}
           {members.length === 0 ? (
             <Text color="fg.muted" textAlign="center" py="8">
               {m.members_empty()}

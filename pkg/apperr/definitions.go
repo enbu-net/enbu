@@ -33,6 +33,7 @@ var definitions = map[Code]definition{
 	CodeIncompatibleStorage:      {message: "This storage was created without a workspace control. Use an empty location.", params: []string{}},
 	CodeSecretConflict:           {message: "Concurrent edits changed the same secret differently. Nothing was lost; choose a value to continue.", params: []string{}},
 	CodeControlForked:            {message: "Two admins changed the members at the same time. Nothing else can proceed until an admin of both changes opens enbu, which joins them.", params: []string{}},
+	CodeControlUnjoinable:        {message: "The members were changed in ways no device may join, as when the only two admins removed each other. An admin creates the workspace again: delete enbu.toml and run 'enbu init --storage NEW_LOCATION'. Everyone else then joins it with the new enbu.toml and 'enbu init --accept-new-genesis'.", params: []string{}},
 	CodeRemovalWriteRace:         {message: "The member was removed. For each resource and revision below, run enbu history review --env RESOURCE REVISION. Sync any other environment that could not be re-encrypted.\n{targets}", params: []string{"targets"}},
 	CodeRecoveryPreviewChanged:   {message: "The workspace changed since the recovery preview. Review the revision again.", params: []string{}},
 	CodeReencryptIncomplete:      {message: "Membership changed, but some secrets are not re-encrypted yet. Run sync to finish.", params: []string{}},
