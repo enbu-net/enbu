@@ -435,7 +435,7 @@ func TestManagerRefusesIdentityFromOlderEnbu(t *testing.T) {
 // type, as an older age would have written it.
 func legacyTagStanza(t *testing.T, ct []byte) *agecrypto.Stanza {
 	t.Helper()
-	for _, line := range strings.Split(string(ct), "\n") {
+	for line := range strings.SplitSeq(string(ct), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 4 && fields[0] == "->" && fields[1] == tagStanzaType {
 			return &agecrypto.Stanza{Type: "mlkem768p256tag", Args: fields[2:], Body: make([]byte, 32)}

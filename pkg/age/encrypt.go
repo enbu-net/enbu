@@ -106,7 +106,7 @@ func ParseRecipient(s string) (age.Recipient, error) {
 func parseRecipient(s string) (age.Recipient, error) {
 	switch {
 	case strings.HasPrefix(s, prefixTagHybrid):
-		return tag.ParseRecipient(s)
+		return tag.ParseHybridRecipient(s)
 	case strings.HasPrefix(s, prefixHybrid):
 		return age.ParseHybridRecipient(s)
 	}
