@@ -102,7 +102,7 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 		return nil, err
 	}
 	deleting, err := deletions(removed, junk, late, before, now)
-	if err != nil || len(deleting) == 0 {
+	if err != nil || len(deleting)+len(replaced) == 0 {
 		return result, err
 	}
 	if !storage.CanDelete(s.store) {
@@ -111,11 +111,9 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 	if err := s.deleteRevisions(ctx, scope, deleting, result); err != nil {
 		return result, err
 	}
-	// What the records it replaces excused, its own records excuse now.
-	if err := s.deleteCompactions(ctx, scope, replaced); err != nil {
-		return result, err
-	}
-	return result, nil
+	// What the records it replaces excused, its own records excuse now, even
+	// when it deletes no revision.
+	return result, s.deleteCompactions(ctx, scope, replaced)
 }
 
 // removedRevisions are the revisions of sv a compaction keeping kept removes,
