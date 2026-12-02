@@ -104,8 +104,8 @@ var processFiles = map[string]string{
 
 // unsafeFiles may import unsafe.
 var unsafeFiles = map[string]string{
-	"cli/run_windows.go":             "Job Object structures for `enbu run`",
-	"pkg/identity/enclave_darwin.go": "Secure Enclave through CoreFoundation",
+	"cli/run_windows.go":                 "Job Object structures for `enbu run`",
+	"pkg/identity/enclave_api_darwin.go": "Secure Enclave through CoreFoundation",
 }
 
 // testHelpers are the non-test packages that may import "testing".
@@ -120,32 +120,10 @@ const (
 // longFiles are over the limit today. Each may not grow; remove its entry once
 // it is split below the limit. Never add one.
 var longFiles = map[string]int{
-	"app/catalog.go":                         339,
-	"app/environments.go":                    331,
-	"app/history.go":                         343,
-	"app/keys.go":                            460,
-	"app/push.go":                            442,
-	"app/resource.go":                        390,
-	"cli/member.go":                          362,
-	"desktop/rpc/server.go":                  353,
-	"pkg/auth/credential_store.go":           320,
-	"pkg/auth/device_flow.go":                320,
-	"pkg/auth/token_store.go":                323,
-	"pkg/identity/enclave_darwin.go":         391,
-	"pkg/identity/manager.go":                416,
-	"pkg/identity/tpm.go":                    399,
-	"pkg/merge/merge.go":                     370,
-	"pkg/storage/storagetest/storagetest.go": 319,
-	"pkg/winbridge/client.go":                442,
-	"pkg/wsp/chain.go":                       500,
-	"pkg/wsp/control_merge.go":               376,
-	"pkg/wsp/keys.go":                        336,
-	"pkg/wsp/roster.go":                      435,
-	"pkg/wsp/state.go":                       327,
-	"test/scenario_test.go":                  616,
-	"test/simulation/file_swarm.go":          594,
-	"test/simulation/linearizability.go":     676,
-	"test/simulation/protocol.go":            813,
-	"test/simulation/scenarios.go":           859,
-	"tools/apperrlint/main.go":               352,
+	"app/catalog.go":      339,
+	"app/environments.go": 331,
+	"app/history.go":      343,
+	"app/keys.go":         460,
+	"app/push.go":         442,
+	"app/resource.go":     390,
 }
