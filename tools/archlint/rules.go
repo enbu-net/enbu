@@ -139,7 +139,6 @@ var longFiles = map[string]int{
 	"pkg/winbridge/client.go":                442,
 	"pkg/wsp/chain.go":                       500,
 	"pkg/wsp/control_merge.go":               376,
-	"pkg/wsp/keys.go":                        326,
 	"pkg/wsp/roster.go":                      435,
 	"pkg/wsp/state.go":                       327,
 	"test/scenario_test.go":                  616,
