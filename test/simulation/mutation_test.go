@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -130,7 +131,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	// alike and dropping either alone is equivalent. pkg/wsp's
 	// TestReadmittedMemberCannotReviveOldState covers AuthorIsCurrent itself.
 	{"skip-state-signature-verification", "pkg/wsp/state.go", "if err := signing.Verify(author.Signing, signing.DomainState, signed.Body, signed.Signature); err != nil {", "if err := signing.Verify(author.Signing, signing.DomainState, signed.Body, signed.Signature); err != nil && false {", "TestScenarios/forged-state-signature"},
-	{"merge-takes-a-disputed-policy", "pkg/wsp/control_merge.go", "if len(changed) == 1 {\n\t\tout.Policy = changed[0]", "if len(changed) >= 1 {\n\t\tout.Policy = changed[0]", "TestAccessRaceSmoke/policy-two-different"},
+	{"merge-takes-a-disputed-policy", "pkg/wsp/control_merge_values.go", "if len(changed) == 1 {\n\t\treturn changed[0]", "if len(changed) >= 1 {\n\t\treturn changed[0]", "TestAccessRaceSmoke/policy-two-different"},
 	{"control-parent-admin-check", "pkg/wsp/control.go", "if err := authorizeChild(parents[0].Control, c); err != nil {", "if err := authorizeChild(parents[0].Control, c); err != nil && false {", "TestAuthorityAttackSmoke/member-promotes-self"},
 	{"compaction-listed-only", "pkg/wsp/compaction.go", "for _, rev := range head.CompactionRecords(resource) {", "revs, _ := store.Discover(ctx, storage.KindCompaction, scope); for _, rev := range revs {", "TestAuthorityAttackSmoke/member-excuses-rollback"},
 	{"compaction-merge-authority", "pkg/wsp/control_merge.go", "if branchStands(i, heads, ancestors[i], baseAncestors, base) {", "if true || branchStands(i, heads, ancestors[i], baseAncestors, base) {", "TestAuthorityAttackSmoke/removed-admin-excuses-rollback"},
@@ -148,7 +149,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"state-work-limit", "pkg/wsp/state.go", "if len(revs) > maxRevisions {", "if len(revs) > maxRevisions && false {", "TestScenarios/metadata-state-count"},
 	{"join-request-work-limit", "pkg/wsp/join.go", "if len(revs) > maxJoinRequestRefs {", "if len(revs) > maxJoinRequestRefs && false {", "TestScenarios/request-flood"},
 	{"request-conflict-display-cap", "app/join_requests.go", "out = append(out, p)", "out = append(out, p); if len(out) >= s.app.Limits.joinRequests() { break }", "TestScenarios/hidden-request-conflict"},
-	{"push-drops-others-change", "app/push.go", "next = merged", "next = local", "TestFileSwarmMatrix"},
+	{"push-drops-others-change", "app/push_apply.go", "return mergeFileContents(key, plan.base, local, current)", "_, ok := mergeFileContents(key, plan.base, local, current); return local, ok", "TestFileSwarmMatrix"},
 	{"pull-replaces-change-here", "app/files_write.go", "if sum != prev && !replace {", "if sum != prev && !replace && false {", "TestFileSwarmMatrix"},
 	{"rm-keeps-written-record", "app/push.go", "\t\tdelete(record, p)", "\t\t_, _ = record, p", "TestFileSwarmMatrix"},
 	{"readers-ignore-policy", "app/access.go", "if d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "if true || d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "TestEnvAccessSmoke"},
@@ -245,13 +246,13 @@ func TestOracleMutationExperiments(t *testing.T) {
 			}
 			cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-p=1", "-count=1", "-timeout=10m", "-tags=fixture", "-overlay="+overlayPath, "./test/simulation", "-run", "^"+tc.scenario+"$")
 			cmd.Dir = repo
-			cmd.Env = append(env, "ENBU_SIM_ARTIFACTS="+mutantArtifacts)
+			cmd.Env = slices.Concat(env, []string{"ENBU_SIM_ARTIFACTS=" + mutantArtifacts})
 			out, e := cmd.CombinedOutput()
 			if e == nil {
 				t.Fatalf("mutant survived:\n%s", out)
 			}
 			killed := false
-			for _, line := range bytes.Split(out, []byte("\n")) {
+			for line := range bytes.SplitSeq(out, []byte("\n")) {
 				var event struct{ Action, Test string }
 				if json.Unmarshal(line, &event) == nil && event.Action == "fail" && event.Test == tc.scenario {
 					killed = true

@@ -153,7 +153,7 @@ func TestRemovedMemberCannotReachTheNewKey(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	seen := headState(t, alice, "default")
-	if err := alice.RemoveMember(bg, string(selfID(t, bob))); err != nil {
+	if err := alice.RemoveMember(bg, selfID(t, bob)); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.EditSecret(bg, Env("default"), "KEY", "after-removal"); err != nil {
@@ -300,8 +300,7 @@ func TestUnreachableKeyReadsAsNotForThisDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.decrypt(bg, sv.States[rev])
-	var noMatch *agecrypto.NoIdentityMatchError
-	if !errors.As(err, &noMatch) {
+	if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
 		t.Fatalf("unreachable key: %v", err)
 	}
 	// A bundle storage lost is a rollback, not a key this device lacks.

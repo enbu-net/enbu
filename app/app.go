@@ -75,7 +75,7 @@ func orDefault(n, def int) int {
 // checkpoints.
 func (a *App) dataDir() string {
 	if a.DataDir == "" {
-		panic("app: App.DataDir is empty")
+		panic("app: App.DataDir is empty") //nolint:forbidigo // a programming mistake every test catches; no caller can recover from it.
 	}
 	return a.DataDir
 }

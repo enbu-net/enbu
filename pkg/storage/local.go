@@ -10,9 +10,9 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"uuid"
 
 	"github.com/opencontainers/go-digest"
-	"uuid"
 )
 
 type local struct{ dir string }

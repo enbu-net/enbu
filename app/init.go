@@ -200,8 +200,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		result.CanDecrypt = new(true)
 	case IsNotFoundError(err):
 	default:
-		var noMatch *agecrypto.NoIdentityMatchError
-		if !errors.As(err, &noMatch) {
+		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
 			return nil, nil, apperr.WithStage("init.read_secrets", err)
 		}
 		result.Mode, result.HasSecrets = "join", true

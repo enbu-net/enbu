@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -361,12 +362,8 @@ func (w *World) checkFileModel(ctx context.Context, owners []*fileOwner) error {
 	vars := map[string]string{"SHARED": "base"}
 	files := map[string]string{}
 	for _, o := range owners {
-		for k, v := range o.vars {
-			vars[k] = v
-		}
-		for p, c := range o.files {
-			files[p] = c
-		}
+		maps.Copy(vars, o.vars)
+		maps.Copy(files, o.files)
 	}
 	w.Model[fileEnv] = vars
 	if err := w.Check(ctx, fileEnv); err != nil {

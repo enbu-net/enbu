@@ -254,8 +254,7 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		// is still reviewed.
 		removal = nil
 	} else if err != nil && !errors.Is(err, errAlreadyChanged) {
-		var appErr *apperr.Error
-		if errors.As(err, &appErr) {
+		if _, ok := errors.AsType[*apperr.Error](err); ok {
 			return err // validation from mutate keeps its own code
 		}
 		return wspError(err)
@@ -329,9 +328,7 @@ func (s *session) acceptCurrentStates(ctx context.Context) error {
 		} else if !ok {
 			continue
 		}
-		_, err := s.readResourceChecked(ctx, t.resource, nil, true, func(view *wsp.StateView) error {
-			return checkRemovalMetadata(view)
-		})
+		_, err := s.readResourceChecked(ctx, t.resource, nil, true, checkRemovalMetadata)
 		if IsNotFoundError(err) {
 			continue // An environment without revisions has nothing to preserve.
 		}

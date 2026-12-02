@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -167,8 +168,8 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 	if err := w.Batch(ctx, "publish", ops); err != nil {
 		return err
 	}
-	for i := len(w.Devices) - 1; i >= 0; i-- {
-		if err := w.Devices[i].App.SyncSecrets(ctx, "default"); err != nil {
+	for _, v := range slices.Backward(w.Devices) {
+		if err := v.App.SyncSecrets(ctx, "default"); err != nil {
 			return err
 		}
 	}

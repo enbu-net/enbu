@@ -129,5 +129,6 @@ func (a *App) openReviewResource(ctx context.Context, env string) (*session, str
 	if err != nil {
 		return nil, "", err
 	}
-	return s, s.resource(resolved.Name), nil
+	resource := s.resource(resolved.Name)
+	return s, resource, nil
 }

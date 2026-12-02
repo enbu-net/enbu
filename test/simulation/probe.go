@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 
 	"github.com/enbu-net/enbu/app"
-
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -141,9 +141,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 		return nil, fmt.Errorf("baseline %s: %w", p.Operation, result)
 	}
 	counts := map[string]int{}
-	for method, n := range store.calls {
-		counts[method] = n
-	}
+	maps.Copy(counts, store.calls)
 	if e := w.Tape.Observe("probe-result", p, ErrorCode(result)); e != nil {
 		return nil, e
 	}
@@ -166,7 +164,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 			}
 		}
 	}
-	if result == ErrCrash {
+	if errors.Is(result, ErrCrash) {
 		w.Restart(0)
 		a = w.Devices[0].App
 	}

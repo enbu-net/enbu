@@ -115,7 +115,7 @@ func (w *World) checkOutput(label, path string, want map[string]string) error {
 	if err := w.Tape.Observe("output-file", []any{label, want}, got); err != nil {
 		return err
 	}
-	if !reflect.DeepEqual(map[string]string(got), want) {
+	if !reflect.DeepEqual(got, want) {
 		return fmt.Errorf("%s: output got %v want %v", label, got, want)
 	}
 	return nil

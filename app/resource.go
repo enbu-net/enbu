@@ -301,8 +301,7 @@ func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []di
 	var bases []map[string]string
 	for _, b := range refs {
 		m, err := s.decrypt(ctx, sv.States[b])
-		var noMatch *agecrypto.NoIdentityMatchError
-		if errors.As(err, &noMatch) {
+		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok {
 			// A new member can read current heads without having the key
 			// for their pre-join base. Requiring agreement against every
 			// head as a possible base preserves all differing values as
@@ -371,8 +370,7 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	contents := make([]map[string]string, len(refs))
 	for i, ref := range refs {
 		m, err := s.decrypt(ctx, sv.States[ref])
-		var noMatch *agecrypto.NoIdentityMatchError
-		if errors.As(err, &noMatch) {
+		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok {
 			return nil, false, nil
 		}
 		if err != nil {

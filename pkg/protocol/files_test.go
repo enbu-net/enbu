@@ -27,6 +27,8 @@ func TestClassifyFileProperties(t *testing.T) {
 			t.Fatalf("the same content is %v", got)
 		}
 		switch got {
+		case FileSynced, FileRemoved:
+			// Checked above.
 		case FileOutdated:
 			// A pull replaces the copy here only while it holds what enbu
 			// wrote: nobody's change here is lost.

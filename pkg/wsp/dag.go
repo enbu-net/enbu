@@ -2,7 +2,7 @@ package wsp
 
 import (
 	"maps"
-	"sort"
+	"slices"
 
 	"github.com/opencontainers/go-digest"
 )
@@ -139,5 +139,5 @@ func (g *Graph) lowest(common map[digest.Digest]bool) []digest.Digest {
 }
 
 func sortDigests(ds []digest.Digest) {
-	sort.Slice(ds, func(i, j int) bool { return ds[i] < ds[j] })
+	slices.Sort(ds)
 }

@@ -17,8 +17,11 @@ func preserveProjectOwner(file *os.File, previous os.FileInfo) error {
 	if err != nil {
 		return err
 	}
-	oldStat := previous.Sys().(*syscall.Stat_t)
-	newStat := current.Sys().(*syscall.Stat_t)
+	oldStat, oldOK := previous.Sys().(*syscall.Stat_t)
+	newStat, newOK := current.Sys().(*syscall.Stat_t)
+	if !oldOK || !newOK {
+		return nil
+	}
 	uid, gid := -1, -1
 	if oldStat.Uid != newStat.Uid {
 		uid = int(oldStat.Uid)

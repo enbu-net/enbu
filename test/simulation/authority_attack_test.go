@@ -17,7 +17,7 @@ func TestAuthorityAttackMatrix(t *testing.T) {
 	index := 0
 	for _, attack := range AuthorityAttacks {
 		for _, profile := range []string{"", "frozen", "backward", "skewed"} {
-			for seed := uint64(0); seed < 4; seed++ {
+			for seed := range uint64(4) {
 				index++
 				if !ownsIndex(t, index-1) {
 					continue

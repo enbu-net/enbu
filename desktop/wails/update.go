@@ -28,7 +28,7 @@ func newUpdater(version string, quit func()) *appUpdater {
 	// download to, so updates fail instead of using a shared temp directory.
 	cacheDir := ""
 	if cache, err := os.UserCacheDir(); err == nil {
-		cacheDir = filepath.Join(cache, "enbu", "update")
+		cacheDir = filepath.Join(cache, appName, "update")
 	}
 	if method == selfupdate.MethodSelf {
 		selfupdate.CleanUp(target)

@@ -17,7 +17,7 @@ func TestAcceptanceEpochSurvivesReadmissionAndAuthorRemoval(t *testing.T) {
 					if !ownsIndex(t, index-1) {
 						continue
 					}
-					for seed := uint64(0); seed < 4; seed++ {
+					for seed := range uint64(4) {
 						t.Run(fmt.Sprintf("%s/admin-%t/accepted-after-%t/restart-%t/seed-%d", profile, admin, after, restart, seed), func(t *testing.T) {
 							exercise(t, seed, Plan{Devices: 3, Clock: profile, Acceptance: &AcceptanceCase{AfterReadmission: after, Restart: restart, Admin: admin}})
 						})

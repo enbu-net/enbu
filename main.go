@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"github.com/enbu-net/enbu/pkg/clock"
 	"log"
 	"os"
 	"os/signal"
@@ -11,6 +10,7 @@ import (
 	"github.com/enbu-net/enbu/app"
 	enbucli "github.com/enbu-net/enbu/cli"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/process"
 	"github.com/spf13/cobra"
 )
@@ -22,7 +22,12 @@ var (
 func main() {
 	// Before anything decrypts: keeps same-user processes out of enbu's memory.
 	_ = process.Harden()
+	os.Exit(execute())
+}
 
+// execute runs the command and returns the exit code, so that its deferred
+// calls run before main exits.
+func execute() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	// The first interrupt cancels ctx; a second one ends the process, even
@@ -36,8 +41,9 @@ func main() {
 	service := app.New(clock.New())
 	command := enbucli.NewWithApp(getVersion(), service)
 	if err := executeCommand(ctx, command); err != nil {
-		os.Exit(apperr.ExitCode(err))
+		return apperr.ExitCode(err)
 	}
+	return 0
 }
 
 func runCommand(ctx context.Context, command *cobra.Command) error {

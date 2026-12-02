@@ -209,8 +209,7 @@ func (a *App) resolveFork(ctx context.Context, s *session) (bool, error) {
 		return false, nil
 	}
 	v, err := wsp.ResolveFork(ctx, s.store, s.view, signer)
-	var fork *wsp.ForkError
-	if errors.As(err, &fork) {
+	if _, ok := errors.AsType[*wsp.ForkError](err); ok {
 		return true, nil // another admin joined it at the same time; join again
 	}
 	if err != nil {

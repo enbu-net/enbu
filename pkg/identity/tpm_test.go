@@ -141,7 +141,7 @@ func TestTPMSignaturesAreLowSAndStopAfterClose(t *testing.T) {
 	d, _ := newTPMDevice(t, newTPMBackend(t))
 	s := d.Signer
 	half := new(big.Int).Rsh(elliptic.P256().Params().N, 1)
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		sig, err := s.Sign(signing.DomainState, []byte{byte(i)})
 		if err != nil {
 			t.Fatal(err)

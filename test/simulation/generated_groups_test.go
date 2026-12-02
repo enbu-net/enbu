@@ -47,7 +47,7 @@ func TestGeneratedConcurrentWorkloads(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	for devices := 3; devices <= 8; devices++ {
-		for seed := uint64(0); seed < 4; seed++ {
+		for seed := range uint64(4) {
 			if !ownsIndex(t, (devices-3)*4+int(seed)) {
 				continue
 			}

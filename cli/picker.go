@@ -47,8 +47,8 @@ func pick(cmd *cobra.Command, title string, items []pickerItem) (int, error) {
 	if err != nil {
 		return -1, err
 	}
-	if idx := final.(*pickerModel).chosen; idx >= 0 {
-		return idx, nil
+	if picked, ok := final.(*pickerModel); ok && picked.chosen >= 0 {
+		return picked.chosen, nil
 	}
 	return -1, errPickerCancelled
 }

@@ -94,9 +94,7 @@ func (s *session) loadBundles(ctx context.Context, resource string) error {
 		return wspError(err)
 	}
 	r := s.ring()
-	for d, k := range all {
-		r.bundles[d] = k
-	}
+	maps.Copy(r.bundles, all)
 	r.listed[resource] = true
 	return nil
 }

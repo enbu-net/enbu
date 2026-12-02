@@ -10,9 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/enbu-net/enbu/app/apptest"
-
 	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
@@ -96,7 +95,7 @@ func TestEveryServiceMethodFailsWithPublicError(t *testing.T) {
 			args[j] = reflect.Zero(method.Type.In(j + 1))
 		}
 		for _, out := range value.Method(i).Call(args) {
-			err, ok := out.Interface().(error)
+			err, ok := reflect.TypeAssert[error](out)
 			if !ok || err == nil {
 				continue
 			}

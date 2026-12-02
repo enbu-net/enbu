@@ -89,7 +89,9 @@ var (
 // ML-KEM-768 + P-256 age encodings.
 func ParseRecipient(s string) (age.Recipient, error) {
 	if r, ok := parsedRecipients.Load(s); ok {
-		return r.(age.Recipient), nil
+		if recipient, ok := r.(age.Recipient); ok {
+			return recipient, nil
+		}
 	}
 	r, err := parseRecipient(s)
 	if err != nil {

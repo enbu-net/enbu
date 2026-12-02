@@ -210,8 +210,7 @@ func (s *session) setCompactions(ctx context.Context, resource string, records [
 		c.SetCompactionRecords(resource, records)
 		return nil
 	})
-	var fork *wsp.ForkError
-	if errors.As(err, &fork) {
+	if _, ok := errors.AsType[*wsp.ForkError](err); ok {
 		return apperr.Wrap(apperr.CodeConflict, fmt.Sprintf("the workspace control changed while %s; run it again", doing), err, nil)
 	}
 	if err != nil {

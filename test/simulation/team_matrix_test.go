@@ -13,7 +13,7 @@ func TestTeamMembershipWriteMatrix(t *testing.T) {
 			continue
 		}
 		for _, write := range TeamWrites {
-			for seed := uint64(0); seed < 4; seed++ {
+			for seed := range uint64(4) {
 				t.Run(fmt.Sprintf("%s/%s/seed-%d", control, write, seed), func(t *testing.T) {
 					exercise(t, seed, Plan{Devices: 4, Team: &TeamCase{Control: control, Write: write}})
 				})

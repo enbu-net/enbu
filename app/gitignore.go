@@ -88,7 +88,7 @@ func (a *App) ensureGitignoreRules(rules []string) error {
 	}
 	existing, bom := strings.CutPrefix(string(data), "\uFEFF")
 	listed := make(map[string]bool)
-	for _, line := range strings.Split(existing, "\n") {
+	for line := range strings.SplitSeq(existing, "\n") {
 		listed[strings.TrimSuffix(line, "\r")] = true
 	}
 	var defaults []string
@@ -103,7 +103,7 @@ func (a *App) ensureGitignoreRules(rules []string) error {
 	}
 
 	clear(listed)
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		rule := strings.TrimSuffix(line, "\r")
 		if rule == "!.env.example" {
 			for path := range listed {

@@ -71,7 +71,7 @@ var ErrTPMParentChanged = errors.New("TPM storage primary does not match the one
 var ErrTPMObjectInvalid = errors.New("invalid TPM object metadata")
 
 func (b *TPMBackend) Probe() Diagnosis {
-	d := Diagnosis{Backend: "tpm", Device: b.Device}
+	d := Diagnosis{Backend: backendTPM, Device: b.Device}
 	if err := b.ProbeECDH(); err != nil {
 		d.Reason = err.Error()
 		d.Denied = errors.Is(err, fs.ErrPermission)
@@ -113,7 +113,7 @@ func (b *TPMBackend) ProbeECDH() error {
 	if err != nil {
 		return err
 	}
-	if len(commands.CommandAttributes) == 0 || commands.CommandAttributes[0].CommandIndex != uint16(tpm2.TPMCCECDHZGen) {
+	if len(commands.CommandAttributes) == 0 || uint32(commands.CommandAttributes[0].CommandIndex) != uint32(tpm2.TPMCCECDHZGen) {
 		return ErrTPMUnsupported
 	}
 	return nil
@@ -261,7 +261,7 @@ func (b *TPMBackend) Create(md *Metadata) (HardwareKey, signing.Signer, error) {
 	if keys.Sign, err = c.create(signTemplate()); err != nil {
 		return nil, nil, fmt.Errorf("creating TPM signing key: %w", err)
 	}
-	md.Backend, md.Device, md.TPM = "tpm", b.Device, keys
+	md.Backend, md.Device, md.TPM = backendTPM, b.Device, keys
 	return b.Load(md)
 }
 
@@ -285,7 +285,7 @@ func (c *tpmConn) create(template tpm2.TPMTPublic) (TPMObject, error) {
 
 // Load loads both keys. Each holds a reference to the shared connection.
 func (b *TPMBackend) Load(md *Metadata) (HardwareKey, signing.Signer, error) {
-	if md.Backend != "tpm" || md.TPM == nil {
+	if md.Backend != backendTPM || md.TPM == nil {
 		return nil, nil, errors.New("invalid TPM backend metadata")
 	}
 	key, err := b.LoadECDH(md.TPM.Parent, md.TPM.ECDH)

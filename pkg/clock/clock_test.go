@@ -28,10 +28,10 @@ func TestTimeoutUsesClockAndPreservesContext(t *testing.T) {
 	c.Advance(time.Nanosecond)
 	<-ctx.Done()
 	<-child.Done()
-	if ctx.Err() != context.DeadlineExceeded || context.Cause(ctx) != context.DeadlineExceeded {
+	if ctx.Err() != context.DeadlineExceeded || !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 		t.Fatalf("wrong expiry: %v %v", ctx.Err(), context.Cause(ctx))
 	}
-	if child.Err() != context.DeadlineExceeded || context.Cause(child) != context.DeadlineExceeded {
+	if child.Err() != context.DeadlineExceeded || !errors.Is(context.Cause(child), context.DeadlineExceeded) {
 		t.Fatalf("standard child lost deadline semantics: %v %v", child.Err(), context.Cause(child))
 	}
 }
@@ -45,7 +45,7 @@ func TestParentCancellationAndEarlierDeadline(t *testing.T) {
 		stop(cause)
 		<-ctx.Done()
 		cancel()
-		if ctx.Err() != context.Canceled || context.Cause(ctx) != cause {
+		if ctx.Err() != context.Canceled || !errors.Is(context.Cause(ctx), cause) {
 			t.Fatalf("parent cancellation changed: %v %v", ctx.Err(), context.Cause(ctx))
 		}
 	}
@@ -101,7 +101,7 @@ func TestWaitUsesClockAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancel()
-	if err := <-done; err != context.Canceled {
+	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("wait ignored cancellation: %v", err)
 	}
 }
@@ -120,10 +120,10 @@ func (c readyClock) NewTimer(d time.Duration) clockwork.Timer {
 }
 func TestWaitCancellationWinsWhenBothSignalsAreReady(t *testing.T) {
 	t.Parallel()
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		ctx, cancel := context.WithCancel(t.Context())
 		c := readyClock{clockwork.NewFakeClock(), cancel}
-		if err := Wait(ctx, c, time.Second); err != context.Canceled {
+		if err := Wait(ctx, c, time.Second); !errors.Is(err, context.Canceled) {
 			t.Fatalf("both ready: got %v", err)
 		}
 	}

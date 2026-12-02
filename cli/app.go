@@ -78,7 +78,7 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 	return rootCmd
 }
 
-func init() { cobra.AddTemplateFunc("plainBoolFlags", plainBoolFlags) }
+func init() { cobra.AddTemplateFunc("plainBoolFlags", plainBoolFlags) } //nolint:gochecknoinits // cobra template functions are global; registering once avoids a race between commands.
 
 // plainBoolFlags drops pflag's "[=true|false]" from boolean flags and lines
 // the descriptions up again. Each line of pflag's listing is a 6-column

@@ -3,13 +3,14 @@ package wsp
 import (
 	"context"
 	"errors"
-	"github.com/enbu-net/enbu/pkg/storage"
-	"github.com/enbu-net/enbu/pkg/storage/storagetest"
-	"github.com/opencontainers/go-digest"
 	"io"
 	"reflect"
 	"sync/atomic"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/storagetest"
+	"github.com/opencontainers/go-digest"
 )
 
 func TestSerialHeadReadsPreserveOrderAndMissingSemantics(t *testing.T) {

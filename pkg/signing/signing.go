@@ -292,7 +292,8 @@ func (s *ed25519Signer) Public() PublicKey {
 	if len(s.key) != ed25519.PrivateKeySize {
 		return PublicKey{}
 	}
-	return PublicKey{Alg: Ed25519, Bytes: append([]byte(nil), s.key.Public().(ed25519.PublicKey)...)}
+	public, _ := s.key.Public().(ed25519.PublicKey)
+	return PublicKey{Alg: Ed25519, Bytes: append([]byte(nil), public...)}
 }
 func (s *ed25519Signer) Sign(domain string, body []byte) ([]byte, error) {
 	if err := ValidateDomain(domain); err != nil {

@@ -83,13 +83,9 @@ type pushPlan struct {
 // PushFiles sends the files changed here to target.
 func (a *App) PushFiles(ctx context.Context, target EnvironmentTarget, opts PushOptions) (result *PushResult, err error) {
 	defer apperr.NormalizeInto(&err)
-	explicit := map[string]bool{}
-	for _, p := range opts.Paths {
-		clean, err := cleanFilePath(p)
-		if err != nil {
-			return nil, err
-		}
-		explicit[clean] = true
+	explicit, err := cleanPaths(opts.Paths)
+	if err != nil {
+		return nil, err
 	}
 	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
@@ -140,66 +136,13 @@ func (a *App) PushFiles(ctx context.Context, target EnvironmentTarget, opts Push
 		s.Close()
 		return result, nil
 	}
-	final := map[string][]byte{}
-	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, opPush, nil, nil, nil, func(secrets map[string]string) error {
-		clear(final)
-		result.Pushed, result.Merged = []string{}, []string{}
-		var conflicts []string
-		changed := false
-		for _, p := range plans {
-			key := fileKey(p.path)
-			local := base64.StdEncoding.EncodeToString(p.local)
-			current, has := secrets[key]
-			next := local
-			switch {
-			case has && current == local:
-				final[p.path] = p.local
-				continue
-			case opts.Force, !has && (!p.known || p.named), p.hasBase && current == p.base:
-				// Forced, added (again, if someone removed it), or
-				// unchanged there since this device took it.
-			case p.hasBase && has:
-				merged, ok := mergeFileContents(key, p.base, local, current)
-				if !ok {
-					conflicts = append(conflicts, p.path)
-					continue
-				}
-				next = merged
-				if merged != local {
-					result.Merged = append(result.Merged, p.path)
-				}
-			default:
-				// Removed from the environment, or changed there with no
-				// base to merge against.
-				conflicts = append(conflicts, p.path)
-				continue
-			}
-			data, err := base64.StdEncoding.DecodeString(next)
-			if err != nil {
-				return err
-			}
-			final[p.path] = data
-			secrets[key] = next
-			result.Pushed = append(result.Pushed, p.path)
-			changed = true
-			if err := checkFiles(secrets, p.path); err != nil {
-				return err
-			}
-		}
-		if len(conflicts) > 0 {
-			return apperr.New(apperr.CodeFileConflict, fmt.Sprintf("%s changed here and in the environment differently", strings.Join(conflicts, ", ")),
-				apperr.Params{"paths": strings.Join(conflicts, ", ")})
-		}
-		if !changed {
-			return errNoChange
-		}
-		return nil
-	})
+	apply := &pushApply{plans: plans, force: opts.Force, final: map[string][]byte{}, result: result}
+	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, opPush, nil, nil, nil, apply.change)
 	if err != nil {
 		return nil, err
 	}
 	result.Updated = read != nil && len(result.Pushed) == 0 && !slices.Equal(heads, read.parents())
-	result.Unmerged, err = a.recordPushed(ctx, workspace, resource, plans, final, result.Merged, heads)
+	result.Unmerged, err = a.recordPushed(ctx, workspace, resource, plans, apply.final, result.Merged, heads)
 	if err != nil {
 		return nil, err
 	}

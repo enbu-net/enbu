@@ -2,8 +2,9 @@ package simulation
 
 import (
 	"context"
-	"github.com/enbu-net/enbu/app"
 	"testing"
+
+	"github.com/enbu-net/enbu/app"
 
 	"github.com/enbu-net/enbu/pkg/config"
 )

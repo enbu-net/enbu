@@ -2,19 +2,20 @@ package wsp
 
 import (
 	"fmt"
-	"github.com/enbu-net/enbu/pkg/signing"
-	"github.com/opencontainers/go-digest"
 	"sync"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/signing"
+	"github.com/opencontainers/go-digest"
 )
 
 func membershipHistory(n int) (*ControlView, digest.Digest, digest.Digest, signing.DeviceID) {
 	id := signing.DeviceID("device")
 	v := &ControlView{verified: map[digest.Digest]*Verified{}}
 	var first, previous digest.Digest
-	for i := 0; i < n; i++ {
+	for i := range n {
 		hash := d(fmt.Sprintf("epoch-%d", i))
-		c := &Verified{Digest: hash, Control: Control{Principals: []Principal{{ID: id}}}}
+		c := &Verified{Digest: hash, Principals: []Principal{{ID: id}}}
 		if i > 0 {
 			c.Parents = []digest.Digest{previous}
 		} else {

@@ -15,7 +15,7 @@ func TestMultiUserSwarmMatrix(t *testing.T) {
 			if !ownsIndex(t, index-1) {
 				continue
 			}
-			for seed := uint64(0); seed < 4; seed++ {
+			for seed := range uint64(4) {
 				t.Run(fmt.Sprintf("devices-%d/%s/seed-%d", devices, scene, seed), func(t *testing.T) {
 					exercise(t, seed, Plan{Devices: devices, Swarm: scene})
 				})

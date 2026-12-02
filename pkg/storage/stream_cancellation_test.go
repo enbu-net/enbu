@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -139,9 +140,7 @@ func TestRemoteInterruptedResponseBody(t *testing.T) {
 									target = start >= payloadAt
 								}
 							}
-							for key, values := range recorder.Header() {
-								w.Header()[key] = values
-							}
+							maps.Copy(w.Header(), recorder.Header())
 							w.WriteHeader(recorder.Code)
 							body := recorder.Body.Bytes()
 							if r.Method == http.MethodGet && target && len(body) > 1 && armed.Load() && triggered.CompareAndSwap(false, true) {

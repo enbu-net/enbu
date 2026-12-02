@@ -39,7 +39,7 @@ func Here(goos, version string) Installation {
 // writable checks whether this user can open the install directory for
 // locking and create the staging directory and lock file.
 func writable(dir string) bool {
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != goosWindows {
 		directory, err := os.Open(dir)
 		if err != nil {
 			return false

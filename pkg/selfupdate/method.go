@@ -56,7 +56,7 @@ func Detect(in Installation) Method {
 	if strings.Contains(exe, "/Cellar/") || strings.Contains(exe, "/Caskroom/") || homebrewCask(in) {
 		return MethodHomebrew
 	}
-	if in.GOOS == "linux" && systemPackagePath(exe) {
+	if in.GOOS == goosLinux && systemPackagePath(exe) {
 		return MethodSystemPackage
 	}
 	target, ok := Target(in.GOOS, in.Executable)
@@ -80,7 +80,7 @@ func Newer(current, latest string) bool {
 // Target is what an update replaces: the .app bundle on macOS, the binary
 // elsewhere. ok is false for a macOS binary outside an app bundle.
 func Target(goos, executable string) (string, bool) {
-	if goos != "darwin" {
+	if goos != goosDarwin {
 		return executable, true
 	}
 	macos := filepath.Dir(executable)
@@ -95,7 +95,7 @@ func Target(goos, executable string) (string, bool) {
 // homebrewCask reports whether a Homebrew cask installed this app bundle:
 // the cask moves the .app to /Applications and keeps its record in Caskroom.
 func homebrewCask(in Installation) bool {
-	if in.GOOS != "darwin" || in.Exists == nil {
+	if in.GOOS != goosDarwin || in.Exists == nil {
 		return false
 	}
 	for _, prefix := range []string{"/opt/homebrew", "/usr/local"} {

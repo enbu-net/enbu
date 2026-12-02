@@ -35,6 +35,20 @@ type OAuthStart struct {
 	VerificationURI string    `json:"verification_uri"`
 }
 
+// The states of OAuthStatus.
+const (
+	oauthPending = "pending"
+	oauthSuccess = "success"
+	oauthError   = "error"
+	oauthExpired = "expired"
+	oauthDenied  = "denied"
+)
+
+// expiredLogin is the error of a sign-in that ran out of time.
+func expiredLogin() apperr.Payload {
+	return apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
+}
+
 type OAuthStatus struct {
 	State    string          `json:"state"`
 	Error    *apperr.Payload `json:"error,omitempty"`
@@ -89,7 +103,7 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 		sessionID: {
 			cancel:    cancel,
 			expiresAt: expiresAt,
-			status:    OAuthStatus{State: "pending"},
+			status:    OAuthStatus{State: oauthPending},
 		},
 	}
 	s.authMu.Unlock()
@@ -109,18 +123,18 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 		})
 		if err != nil {
 			slog.Error("OAuth login failed", "session_id", sessionID, "err", err)
-			state := "error"
+			state := oauthError
 			payload := apperr.PayloadOf(err)
 			if (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) && !apperr.Is(err, apperr.CodeIdentityUnavailable) {
-				state = "expired"
-				payload = apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
+				state = oauthExpired
+				payload = expiredLogin()
 			} else if apperr.Is(err, apperr.CodeAccessDenied) {
-				state = "denied"
+				state = oauthDenied
 			}
 			s.setOAuthStatus(sessionID, OAuthStatus{State: state, Error: &payload})
 			return
 		}
-		s.setOAuthStatus(sessionID, OAuthStatus{State: "success", Username: token.Username})
+		s.setOAuthStatus(sessionID, OAuthStatus{State: oauthSuccess, Username: token.Username})
 	}()
 
 	select {
@@ -128,7 +142,7 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 		return OAuthStart{SessionID: sessionID, ExpiresAt: expiresAt, UserCode: device.UserCode, VerificationURI: device.VerificationURI}, nil
 	case <-finished:
 		status := s.GetOAuthLoginStatus(sessionID)
-		if status.State == "success" {
+		if status.State == oauthSuccess {
 			return OAuthStart{SessionID: sessionID, ExpiresAt: expiresAt}, nil
 		}
 		if status.Error == nil {
@@ -146,13 +160,13 @@ func (s *Service) GetOAuthLoginStatus(sessionID string) OAuthStatus {
 	defer s.authMu.Unlock()
 	session, ok := s.sessions[sessionID]
 	if !ok {
-		payload := apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
-		return OAuthStatus{State: "expired", Error: &payload}
+		payload := expiredLogin()
+		return OAuthStatus{State: oauthExpired, Error: &payload}
 	}
-	if !s.clock.Now().Before(session.expiresAt) && session.status.State == "pending" {
+	if !s.clock.Now().Before(session.expiresAt) && session.status.State == oauthPending {
 		session.cancel()
-		payload := apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
-		session.status = OAuthStatus{State: "expired", Error: &payload}
+		payload := expiredLogin()
+		session.status = OAuthStatus{State: oauthExpired, Error: &payload}
 	}
 	return session.status
 }
@@ -171,10 +185,10 @@ func (s *Service) CancelOAuthLogin(sessionID string) {
 func (s *Service) setOAuthStatus(sessionID string, status OAuthStatus) {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
-	if session, ok := s.sessions[sessionID]; ok && session.status.State == "pending" {
+	if session, ok := s.sessions[sessionID]; ok && session.status.State == oauthPending {
 		if !s.clock.Now().Before(session.expiresAt) {
-			payload := apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
-			session.status = OAuthStatus{State: "expired", Error: &payload}
+			payload := expiredLogin()
+			session.status = OAuthStatus{State: oauthExpired, Error: &payload}
 		} else {
 			session.status = status
 		}

@@ -23,7 +23,7 @@ func TestConcurrentHistoryRestore(t *testing.T) {
 			if !ownsIndex(t, index-1) {
 				continue
 			}
-			for seed := uint64(0); seed < 4; seed++ {
+			for seed := range uint64(4) {
 				t.Run(fmt.Sprintf("restore/%s/same-%t/seed-%d", right, same, seed), func(t *testing.T) {
 					exercise(t, seed, Plan{Devices: 3, Concurrent: &ConcurrentCase{Left: "restore", Right: right, SameKey: same}})
 				})

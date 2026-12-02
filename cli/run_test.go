@@ -19,7 +19,7 @@ func TestRunHelperProcess(t *testing.T) {
 	if os.Getenv("ENBU_TEST_HELPER") != "1" {
 		return
 	}
-	for _, name := range strings.Split(os.Getenv("ENBU_TEST_PRINT"), ",") {
+	for name := range strings.SplitSeq(os.Getenv("ENBU_TEST_PRINT"), ",") {
 		fmt.Printf("%s=%s\n", name, os.Getenv(name))
 	}
 	code := 0

@@ -9,7 +9,7 @@ func TestSameUserProcessClocks(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	for _, profile := range []string{"", "frozen", "backward", "skewed"} {
-		for seed := uint64(0); seed < 4; seed++ {
+		for seed := range uint64(4) {
 			t.Run(fmt.Sprintf("%s/seed-%d", profile, seed), func(t *testing.T) {
 				t.Parallel()
 				shardCase(t)

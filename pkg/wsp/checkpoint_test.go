@@ -2,12 +2,12 @@ package wsp
 
 import (
 	"errors"
-	"github.com/enbu-net/enbu/pkg/clock"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/clock"
 	digest "github.com/opencontainers/go-digest"
 )
 
@@ -161,15 +161,13 @@ func TestConcurrentAcceptsKeepTheNewestView(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for i, v := range views {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			c := cps
 			if i%2 == 1 {
 				c = other
 			}
 			_ = acceptView(c, v) // older views may be rejected once a newer one is in
-		}()
+		})
 	}
 	wg.Wait()
 	got, err := cps.State(testResource)

@@ -18,7 +18,7 @@ func TestCompactionLatePublicationAndCrashRecovery(t *testing.T) {
 			if !ownsIndex(t, index-1) {
 				continue
 			}
-			for seed := uint64(0); seed < 4; seed++ {
+			for seed := range uint64(4) {
 				t.Run(fmt.Sprintf("%s/%s/seed-%d", publication, fault, seed), func(t *testing.T) {
 					exercise(t, seed, Plan{Devices: 3, CompactionRace: &CompactionRaceCase{Publication: publication, Fault: fault}})
 				})

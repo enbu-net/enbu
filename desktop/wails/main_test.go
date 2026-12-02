@@ -111,7 +111,7 @@ func TestSingleInstanceIDFollowsTheDataDirectory(t *testing.T) {
 	if !strings.HasPrefix(a, desktopID+".") {
 		t.Fatalf("singleInstanceID() = %q, want the %q prefix", a, desktopID)
 	}
-	for _, element := range strings.Split(a, ".") {
+	for element := range strings.SplitSeq(a, ".") {
 		if element == "" || element[0] >= '0' && element[0] <= '9' {
 			t.Fatalf("singleInstanceID() = %q is not a valid D-Bus name", a)
 		}
