@@ -16,6 +16,7 @@ on:
       - pkg/wsp/keys.go
       - pkg/protocol/keys.go
       - pkg/protocol/keys_itf_test.go
+      - pkg/protocol/testdata/keys-traces.json
       - app/access.go
       - app/resource.go
       - pkg/policy/default.rego

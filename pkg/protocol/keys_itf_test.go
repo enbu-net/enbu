@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,7 +43,10 @@ func TestPlanKeysFollowsTheModelTraces(t *testing.T) {
 	seen := map[string]int{}
 	for n, trace := range traces {
 		for i := 1; i < len(trace.States); i++ {
-			action := itfString(trace.States[i]["lastAction"])
+			var action string
+			if err := itfDecode(func() error { action = itfString(trace.States[i]["lastAction"]); return nil }); err != nil {
+				t.Fatalf("trace %d state %d: %v", n, i, err)
+			}
 			if !strings.HasPrefix(action, "write: ") {
 				continue
 			}
@@ -78,14 +82,18 @@ func readTrace(t *testing.T, path string) itfTrace {
 
 // checkWrite checks the write that took the model from before to after.
 func checkWrite(before, after map[string]any) error {
+	return itfDecode(func() error { return checkDecodedWrite(before, after) })
+}
+
+func checkDecodedWrite(before, after map[string]any) error {
 	planned := itfRecord(after["planned"])
 	controls := itfMap(before["controls"])
-	readers := itfStrings(itfRecord(controls[itfInt(before["nControls"])-1])["readers"])
+	readers := itfStrings(itfRecord(itfAt(controls, itfInt(before["nControls"])-1))["readers"])
 	current := itfInts(planned["current"])
 	bundles := map[string]Bundle{}
 	stored := itfMap(before["bundles"])
 	for i := range itfInt(before["nBundles"]) {
-		b := itfRecord(stored[i])
+		b := itfRecord(itfAt(stored, i))
 		bundle := Bundle{ID: bundleID(i), Readers: itfStrings(b["readers"]), Author: itfString(b["author"]), AuthorCurrent: slices.Contains(current, i)}
 		if base := itfInt(b["base"]); base >= 0 {
 			bundle.Extends = bundleID(base)
@@ -101,13 +109,17 @@ func checkWrite(before, after map[string]any) error {
 		in.Opens[bundleID(h)] = true
 	}
 	plan := PlanKeys(in)
-	switch action := itfString(after["lastAction"]); action {
+	action := itfString(after["lastAction"])
+	if action != "write: rotate" && len(in.Heads) == 0 {
+		return fmt.Errorf("the model's %q planned no heads", action)
+	}
+	switch action {
 	case "write: reuse":
 		if plan.Choice != KeyReuse || !KeysCurrent(in) {
 			return fmt.Errorf("PlanKeys = %+v, the model reused a head", plan)
 		}
 	case "write: extend":
-		made := itfRecord(itfMap(after["bundles"])[itfInt(before["nBundles"])])
+		made := itfRecord(itfAt(itfMap(after["bundles"]), itfInt(before["nBundles"])))
 		if plan.Choice != KeyExtend || plan.Base != bundleID(itfInt(made["base"])) || !slices.Equal(plan.Added, itfStrings(made["readers"])) {
 			return fmt.Errorf("PlanKeys = %+v, the model extended %v for %v", plan, made["base"], made["readers"])
 		}
@@ -123,31 +135,68 @@ func checkWrite(before, after map[string]any) error {
 
 func bundleID(i int) string { return fmt.Sprintf("bundle-%03d", i) }
 
-// ITF values (https://apalache-mc.org/docs/adr/015adr-trace.html).
+// ITF values (https://apalache-mc.org/docs/adr/015adr-trace.html). A value
+// of another shape than expected, a missing field included, fails the check
+// (itfError, which checkWrite recovers) instead of reading as zero.
+
+type itfError struct{ msg string }
+
+func itfBad(want string, v any) {
+	panic(itfError{fmt.Sprintf("ITF: want %s, got %T %v", want, v, v)})
+}
+
+// itfDecode runs f and returns the ITF error it panicked with.
+func itfDecode(f func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			bad, ok := r.(itfError)
+			if !ok {
+				panic(r)
+			}
+			err = errors.New(bad.msg)
+		}
+	}()
+	return f()
+}
 
 func itfInt(v any) int {
 	switch x := v.(type) {
 	case float64:
-		return int(x)
+		if x == float64(int(x)) {
+			return int(x)
+		}
 	case map[string]any:
-		n, _ := strconv.Atoi(itfString(x["#bigint"]))
-		return n
+		if s, ok := x["#bigint"].(string); ok {
+			if n, err := strconv.Atoi(s); err == nil {
+				return n
+			}
+		}
 	}
+	itfBad("an integer", v)
 	return 0
 }
 
 func itfString(v any) string {
-	s, _ := v.(string)
+	s, ok := v.(string)
+	if !ok {
+		itfBad("a string", v)
+	}
 	return s
 }
 
 func itfRecord(v any) map[string]any {
-	r, _ := v.(map[string]any)
+	r, ok := v.(map[string]any)
+	if !ok {
+		itfBad("a record", v)
+	}
 	return r
 }
 
 func itfSet(v any) []any {
-	s, _ := itfRecord(v)["#set"].([]any)
+	s, ok := itfRecord(v)["#set"].([]any)
+	if !ok {
+		itfBad("a set", v)
+	}
 	return s
 }
 
@@ -171,12 +220,40 @@ func itfInts(v any) []int {
 
 // itfMap reads a map with int keys.
 func itfMap(v any) map[int]any {
+	pairs, ok := itfRecord(v)["#map"].([]any)
+	if !ok {
+		itfBad("a map", v)
+	}
 	out := map[int]any{}
-	pairs, _ := itfRecord(v)["#map"].([]any)
 	for _, p := range pairs {
-		if kv, ok := p.([]any); ok && len(kv) == 2 {
-			out[itfInt(kv[0])] = kv[1]
+		kv, ok := p.([]any)
+		if !ok || len(kv) != 2 {
+			itfBad("a key and a value", p)
 		}
+		out[itfInt(kv[0])] = kv[1]
 	}
 	return out
+}
+
+// itfAt is m[k], which must be there.
+func itfAt(m map[int]any, k int) any {
+	v, ok := m[k]
+	if !ok {
+		itfBad(fmt.Sprintf("key %d", k), m)
+	}
+	return v
+}
+
+// A trace of another shape fails the check instead of reading as zeros.
+func TestITFDecodingRefusesOtherShapes(t *testing.T) {
+	t.Parallel()
+	for name, state := range map[string]map[string]any{
+		"missing field": {"lastAction": "write: reuse"},
+		"wrong type":    {"lastAction": "write: reuse", "planned": "heads"},
+		"bad integer":   {"lastAction": "write: reuse", "planned": map[string]any{}, "controls": map[string]any{"#map": []any{}}, "nControls": map[string]any{"#bigint": "x"}},
+	} {
+		if err := checkWrite(state, state); err == nil {
+			t.Errorf("%s: checkWrite accepted %v", name, state)
+		}
+	}
 }
