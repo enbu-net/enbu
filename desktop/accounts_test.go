@@ -69,3 +69,12 @@ func TestTheDesktopListsSwitchesAndSignsOutOfAccounts(t *testing.T) {
 		t.Fatalf("Logout() = %v, store %+v", err, store)
 	}
 }
+
+// Signed out with no saved accounts, the status says so and lists none.
+func TestAuthStatusSignedOutListsNoAccounts(t *testing.T) {
+	t.Parallel()
+	s := newTestService(t)
+	if status := s.GetAuthStatus(); status.Authenticated || status.Username != "" || len(status.Accounts) != 0 {
+		t.Fatalf("status = %+v", status)
+	}
+}

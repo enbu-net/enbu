@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
@@ -219,23 +220,25 @@ type accountStore interface {
 }
 
 // savedAccounts uses the platform credential store and the account selection
-// of the App's data directory.
-type savedAccounts struct{ store auth.Accounts }
+// of the App's data directory, read on every call.
+type savedAccounts struct{ app *app.App }
+
+func (a savedAccounts) store() auth.Accounts { return auth.Accounts{DataDir: a.app.DataDir} }
 
 // Accounts lists none while GITHUB_TOKEN stands in for every saved account.
 func (a savedAccounts) Accounts() ([]string, string, error) {
 	if auth.TokenFromEnvironment() != nil {
 		return nil, "", nil
 	}
-	return a.store.List()
+	return a.store().List()
 }
 
 func (a savedAccounts) Switch(login string) error {
-	_, err := a.store.Switch(login)
+	_, err := a.store().Switch(login)
 	return err
 }
 
-func (a savedAccounts) Delete(login string) error { return a.store.Delete(login) }
+func (a savedAccounts) Delete(login string) error { return a.store().Delete(login) }
 
 // SwitchAccount uses another signed-in GitHub account in this data directory.
 func (s *Service) SwitchAccount(login string) error {

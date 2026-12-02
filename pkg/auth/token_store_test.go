@@ -343,3 +343,17 @@ func TestBridgeLogoutRequiresAnExplicitAccount(t *testing.T) {
 		t.Fatalf("unqualified bridge logout: %v", err)
 	}
 }
+
+// Accounts without a data directory never write the selection into the
+// working directory.
+func TestAccountsWithoutDataDirSelectNothing(t *testing.T) {
+	stubBackend(t)
+	useDataDir(t, "")
+	t.Chdir(t.TempDir())
+	if err := saveToken(&StoredToken{AccessToken: "t", Username: "u", UserID: 1}); err == nil {
+		t.Fatal("saved an account without a data directory")
+	}
+	if _, err := os.Stat("github-account.json"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("selection written to the working directory: %v", err)
+	}
+}

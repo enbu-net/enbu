@@ -148,6 +148,9 @@ func (a Accounts) read(operation, login string) (accountResult, error) {
 // loadActive is the user ID this data directory chose, or 0. A missing or
 // damaged file only means no choice: the most recent sign-in is used.
 func (a Accounts) loadActive() int64 {
+	if a.DataDir == "" {
+		return 0
+	}
 	data, err := os.ReadFile(a.activePath())
 	if err != nil {
 		return 0
@@ -160,6 +163,10 @@ func (a Accounts) loadActive() int64 {
 }
 
 func (a Accounts) setActive(userID int64) error {
+	if a.DataDir == "" {
+		// A relative path would land in the working directory.
+		return errors.New("choosing the GitHub account: no data directory")
+	}
 	path := a.activePath()
 	if err := fsutil.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("choosing the GitHub account: %w", err)
