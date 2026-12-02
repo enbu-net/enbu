@@ -32,6 +32,7 @@ func publishControl(t *testing.T, s storage.Store, head string) digest.Digest {
 }
 
 func TestHeadCacheServesListedRevisions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mem := storagetest.NewMemory()
 	rev := publishControl(t, mem, "control one")
@@ -63,6 +64,7 @@ func TestHeadCacheServesListedRevisions(t *testing.T) {
 // The cache never shows what storage no longer lists: a revision that was
 // deleted elsewhere is asked of storage, which reports it gone.
 func TestHeadCacheDoesNotResurrectDeletedRevisions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mem := storagetest.NewMemory()
 	rev := publishControl(t, mem, "control one")
@@ -86,6 +88,7 @@ func TestHeadCacheDoesNotResurrectDeletedRevisions(t *testing.T) {
 // Content no other test publishes, so the head is not in this process's
 // memory and the cache reads the damaged file.
 func TestHeadCacheRefetchesDamagedEntries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mem := storagetest.NewMemory()
 	rev := publishControl(t, mem, "control damaged on disk")
@@ -108,6 +111,7 @@ func TestHeadCacheRefetchesDamagedEntries(t *testing.T) {
 }
 
 func TestHeadCacheDeleteRemovesEntry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mem := storagetest.NewMemory()
 	rev := publishControl(t, mem, "control one")
@@ -125,6 +129,7 @@ func TestHeadCacheDeleteRemovesEntry(t *testing.T) {
 }
 
 func TestHeadCacheRejectsInvalidRefs(t *testing.T) {
+	t.Parallel()
 	cached := storage.WithHeadCache(storagetest.NewMemory(), t.TempDir())
 	if _, err := cached.FetchHead(context.Background(), storage.KindControl, "", "sha256:../../x"); err == nil {
 		t.Fatal("an invalid digest was accepted")
@@ -132,6 +137,7 @@ func TestHeadCacheRejectsInvalidRefs(t *testing.T) {
 }
 
 func TestHeadCacheKeepsPublishedHeads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	counting := &countingStore{Store: storagetest.NewMemory()}
 	cached := storage.WithHeadCache(counting, t.TempDir())
@@ -145,6 +151,7 @@ func TestHeadCacheKeepsPublishedHeads(t *testing.T) {
 }
 
 func TestHeadCacheRefetchesOversizedEntry(t *testing.T) {
+	t.Parallel()
 	mem := storagetest.NewMemory()
 	rev := publishControl(t, mem, "control oversized on disk")
 	dir := t.TempDir()
@@ -174,6 +181,7 @@ type cannotDelete struct{ storage.Store }
 func (cannotDelete) CanDelete() bool { return false }
 
 func TestHeadCachePassesOnWhetherItsStoreCanDelete(t *testing.T) {
+	t.Parallel()
 	if !storage.CanDelete(storage.WithHeadCache(storagetest.NewMemory(), t.TempDir())) {
 		t.Fatal("a cache over a store that can delete says it cannot")
 	}
@@ -187,6 +195,7 @@ func TestHeadCachePassesOnWhetherItsStoreCanDelete(t *testing.T) {
 // cache answers: a revision its latest listing did not show is fetched from
 // storage although memory holds it.
 func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	counting := &countingStore{Store: storagetest.NewMemory()}
 	rev := publishControl(t, counting, "control kept in memory")
@@ -232,6 +241,7 @@ func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
 // that keeps running sees the cold cache a fresh process would: what it asks
 // storage for does not depend on what else the process did before.
 func TestHeadCacheForgetsARemovedDirectory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	counting := &countingStore{Store: storagetest.NewMemory()}
 	rev := publishControl(t, counting, "control of a removed directory")

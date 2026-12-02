@@ -41,6 +41,7 @@ func TestCanceledSelectionDoesNotPersist(t *testing.T) {
 }
 
 func TestCanceledRepositoryCallDoesNotRun(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	s := NewService(app.New(clock.New()))
 	s.ctx = ctx

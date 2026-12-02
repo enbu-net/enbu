@@ -59,6 +59,7 @@ func evaluate(t *testing.T, p *Policy, r Roster) *Decision {
 }
 
 func TestDefaultPolicyEnvironmentAccess(t *testing.T) {
+	t.Parallel()
 	d := evaluate(t, compileDefault(t), team())
 	tests := []struct {
 		device string
@@ -91,6 +92,7 @@ func TestDefaultPolicyEnvironmentAccess(t *testing.T) {
 }
 
 func TestDefaultPolicyRolesOfAnEnvironmentNeedItsReader(t *testing.T) {
+	t.Parallel()
 	r := team()
 	d := evaluate(t, compileDefault(t), r)
 	if d.Allowed("admin", RoleAssign, Target{Role: "viewer", Env: "prod"}) {
@@ -114,6 +116,7 @@ func TestDefaultPolicyRolesOfAnEnvironmentNeedItsReader(t *testing.T) {
 }
 
 func TestDefaultPolicyDeclaresRoles(t *testing.T) {
+	t.Parallel()
 	d := evaluate(t, compileDefault(t), team())
 	var names []string
 	for _, r := range d.Roles {
@@ -131,6 +134,7 @@ func TestDefaultPolicyDeclaresRoles(t *testing.T) {
 }
 
 func TestDefaultPolicyAllowChange(t *testing.T) {
+	t.Parallel()
 	p := compileDefault(t)
 	r := team()
 	approve := []Request{{Action: MemberApprove}}
@@ -160,6 +164,7 @@ func TestDefaultPolicyAllowChange(t *testing.T) {
 }
 
 func TestAllowChangeRejectsMalformedChanges(t *testing.T) {
+	t.Parallel()
 	p := compileDefault(t)
 	for _, c := range []Change{
 		{Signers: []string{"admin"}},
@@ -193,6 +198,7 @@ allow_change if {
 `
 
 func TestCustomPolicyCanRequireTwoSigners(t *testing.T) {
+	t.Parallel()
 	p := compile(t, quorumPolicy)
 	r := Roster{
 		Devices:  []Device{{ID: "a"}, {ID: "b"}},
@@ -214,6 +220,7 @@ func TestCustomPolicyCanRequireTwoSigners(t *testing.T) {
 }
 
 func TestPolicyWithoutAllowChangeRefusesEveryChange(t *testing.T) {
+	t.Parallel()
 	p := compile(t, `package enbu
 
 roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description": {}}}
@@ -248,6 +255,7 @@ grants contains {"device": b.device, "action": "env.read", "target": {"env": b.e
 `
 
 func TestCheckWideningNeedsACurrentReader(t *testing.T) {
+	t.Parallel()
 	r := team()
 	strict := evaluate(t, compileDefault(t), r)
 	generous := evaluate(t, compile(t, generousPolicy), r)
@@ -268,6 +276,7 @@ func TestCheckWideningNeedsACurrentReader(t *testing.T) {
 }
 
 func TestCheckWideningExemptsNewEnvironments(t *testing.T) {
+	t.Parallel()
 	before := team()
 	after := team()
 	after.Envs = append(after.Envs, Env{ID: "new", Labels: []string{"restricted"}})
@@ -279,6 +288,7 @@ func TestCheckWideningExemptsNewEnvironments(t *testing.T) {
 }
 
 func TestCompileRejects(t *testing.T) {
+	t.Parallel()
 	head := "package enbu\n\nimport rego.v1\n\n"
 	tests := map[string]string{
 		"empty":           "",
@@ -307,6 +317,7 @@ func TestCompileRejects(t *testing.T) {
 }
 
 func TestInvalidDecisions(t *testing.T) {
+	t.Parallel()
 	head := `package enbu
 
 import rego.v1
@@ -357,6 +368,7 @@ roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description
 }
 
 func TestEvaluateRejectsInvalidRosters(t *testing.T) {
+	t.Parallel()
 	p := compileDefault(t)
 	for name, mutate := range map[string]func(*Roster){
 		"duplicate device":      func(r *Roster) { r.Devices = append(r.Devices, r.Devices[0]) },
@@ -377,6 +389,7 @@ func TestEvaluateRejectsInvalidRosters(t *testing.T) {
 }
 
 func TestEvaluateStopsWithItsContext(t *testing.T) {
+	t.Parallel()
 	p := compileDefault(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -386,6 +399,7 @@ func TestEvaluateStopsWithItsContext(t *testing.T) {
 }
 
 func TestEvaluateStopsAtItsTimeout(t *testing.T) {
+	t.Parallel()
 	p := compile(t, `package enbu
 
 import rego.v1
@@ -414,6 +428,7 @@ slow if {
 // edit of default.rego) must be deliberate: rerun with -update and review
 // the diff.
 func TestDefaultPolicyGolden(t *testing.T) {
+	t.Parallel()
 	d := evaluate(t, compileDefault(t), team())
 	got, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
@@ -436,6 +451,7 @@ func TestDefaultPolicyGolden(t *testing.T) {
 }
 
 func TestEvaluationIsRepeatable(t *testing.T) {
+	t.Parallel()
 	p := compileDefault(t)
 	first, _ := json.Marshal(evaluate(t, p, team()))
 	for range 20 {
@@ -447,6 +463,7 @@ func TestEvaluationIsRepeatable(t *testing.T) {
 }
 
 func TestActions(t *testing.T) {
+	t.Parallel()
 	want := []Action{EnvConfigure, EnvCreate, EnvDelete, EnvPurge, EnvRead, EnvRename, EnvWrite, HistoryCompact,
 		MemberApprove, MemberRemove, MemberRename, PolicyChange, RoleAssign, RoleUnassign, StorageMigrate}
 	if got := Actions(); !slices.Equal(got, want) {
@@ -455,6 +472,7 @@ func TestActions(t *testing.T) {
 }
 
 func TestSourceIsACopy(t *testing.T) {
+	t.Parallel()
 	p := compileDefault(t)
 	src := p.Source()
 	src[0] = 'X'

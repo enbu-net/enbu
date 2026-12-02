@@ -14,6 +14,7 @@ import (
 )
 
 func TestSerialHeadReadsPreserveOrderAndMissingSemantics(t *testing.T) {
+	t.Parallel()
 	memory := storagetest.NewMemory()
 	scope := storage.StateScope("ws", "resource")
 	var revs []digest.Digest
@@ -54,6 +55,7 @@ func TestSerialHeadReadsPreserveOrderAndMissingSemantics(t *testing.T) {
 }
 
 func TestHeadReadTerminalFailureAbortsInBothModes(t *testing.T) {
+	t.Parallel()
 	for _, serial := range []bool{false, true} {
 		t.Run(map[bool]string{false: "parallel", true: "serial"}[serial], func(t *testing.T) {
 			var calls atomic.Int32
@@ -77,6 +79,7 @@ func TestHeadReadTerminalFailureAbortsInBothModes(t *testing.T) {
 	}
 }
 func TestCorruptHeadIsRetainedInBothModes(t *testing.T) {
+	t.Parallel()
 	for _, serial := range []bool{false, true} {
 		store := storagetest.Wrap(storagetest.NewMemory(), storagetest.Hooks{FetchHead: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) ([]byte, error) {
 			return nil, storage.ErrCorrupt

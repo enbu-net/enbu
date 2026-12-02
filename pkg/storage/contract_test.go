@@ -30,6 +30,7 @@ import (
 func TestMemoryContract(t *testing.T) { storagetest.Contract(t, storagetest.NewMemory()) }
 
 func TestLocalContract(t *testing.T) {
+	t.Parallel()
 	st := storage.NewLocal(filepath.Join(t.TempDir(), "store"))
 	storagetest.Contract(t, st)
 }
@@ -164,6 +165,7 @@ func TestNewS3ClientCredentials(t *testing.T) {
 }
 
 func TestNewS3ClientEndpointValidation(t *testing.T) {
+	t.Parallel()
 	for _, endpoint := range []string{"relative", "ftp://example.com", "https://user:password@example.com", "https://example.com/path", "https://example.com?query=1", "https://example.com#fragment"} {
 		if _, err := storage.NewS3Client(endpoint, "us-east-1", false); err == nil {
 			t.Fatalf("accepted endpoint %q", endpoint)
@@ -293,11 +295,13 @@ func (r *fakeRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 func TestOCIContractAgainstFakeRegistry(t *testing.T) {
+	t.Parallel()
 	_, s := newFakeRegistry(t)
 	storagetest.Contract(t, s)
 }
 
 func TestOCIPublishesOneManifestWithTheHeadAndItsPayload(t *testing.T) {
+	t.Parallel()
 	r, s := newFakeRegistry(t)
 	o := storagetest.Object(storage.KindState, storagetest.Scope("secrets/dev"), "head-state", "ciphertext")
 	if err := s.Publish(context.Background(), o); err != nil {
@@ -328,6 +332,7 @@ func TestOCIPublishesOneManifestWithTheHeadAndItsPayload(t *testing.T) {
 }
 
 func TestOCIFetchRejectsTamperedContent(t *testing.T) {
+	t.Parallel()
 	r, s := newFakeRegistry(t)
 	ctx := context.Background()
 	o := storagetest.Object(storage.KindState, storagetest.Scope("secrets/dev"), "head-state", "ciphertext")
@@ -366,6 +371,7 @@ func TestOCIFetchRejectsTamperedContent(t *testing.T) {
 }
 
 func TestOCIPublishUploadsADisappearedBlobAgain(t *testing.T) {
+	t.Parallel()
 	r, s := newFakeRegistry(t)
 	ctx := context.Background()
 	o := storagetest.Object(storage.KindState, storagetest.Scope("secrets/dev"), "head-state", "ciphertext")
@@ -417,6 +423,7 @@ func TestOCIPublishUploadsADisappearedBlobAgain(t *testing.T) {
 }
 
 func TestOCIDiscoverIgnoresForeignTags(t *testing.T) {
+	t.Parallel()
 	r, s := newFakeRegistry(t)
 	ctx := context.Background()
 	o := storagetest.Object(storage.KindControl, "", "head-control", "")
@@ -441,6 +448,7 @@ func TestOCIDiscoverIgnoresForeignTags(t *testing.T) {
 }
 
 func TestOCIDiscoverTreatsAnUnknownRepositoryAsEmpty(t *testing.T) {
+	t.Parallel()
 	r, s := newFakeRegistry(t)
 	r.unknownWhenEmpty = true
 	ctx := context.Background()

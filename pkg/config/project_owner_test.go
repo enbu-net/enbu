@@ -10,6 +10,7 @@ import (
 )
 
 func TestSaveProjectPreservesSupplementaryGroup(t *testing.T) {
+	t.Parallel()
 	groups, err := os.Getgroups()
 	if err != nil {
 		t.Fatal(err)

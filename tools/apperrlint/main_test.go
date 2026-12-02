@@ -8,6 +8,7 @@ import (
 )
 
 func TestRunReportsUnusedCodeAndStringInspection(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixture(t, root, "pkg/apperr/error.go", `package apperr
 type Code string
@@ -41,6 +42,7 @@ func run() error { return apperr.New(apperr.CodeInternal, "failed", nil) }`)
 }
 
 func TestRunReportsMissingAppNormalizationAndTranslation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixture(t, root, "pkg/apperr/error.go", `package apperr
 type Code string
@@ -65,6 +67,7 @@ func (a *App) Run() error { return apperr.New(apperr.CodeInternal, "failed", nil
 }
 
 func TestRunReportsUnsafeDesktopBindingMethods(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixture(t, root, "pkg/apperr/error.go", `package apperr
 type Code string
@@ -106,6 +109,7 @@ func (s *Service) Elsewhere() error { return nil }`)
 }
 
 func TestRunExcludesToolPackagesAndAcceptsDirectDefers(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeFixture(t, root, "pkg/apperr/error.go", `package apperr
 type Code string

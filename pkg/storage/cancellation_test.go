@@ -20,6 +20,7 @@ import (
 // Channels establish that cancellation happens while an actual HTTP call is
 // waiting. The deadline is only a deadlock watchdog, never an ordering input.
 func TestRemoteCancellationWhileWaiting(t *testing.T) {
+	t.Parallel()
 	for _, backend := range []string{"oci", "s3"} {
 		for _, op := range []string{"discover", "head", "blob", "publish", "delete"} {
 			if backend == "oci" && op == "delete" {

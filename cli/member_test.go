@@ -66,6 +66,7 @@ func list(t *testing.T, a *app.App, args ...string) []any {
 }
 
 func TestMemberApproveFlow(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)
 	deviceID, fingerprint := requestJoin(t, bob)
@@ -93,6 +94,7 @@ func TestMemberApproveFlow(t *testing.T) {
 }
 
 func TestMemberCommandsNeedExplicitDeviceWithoutTerminal(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	for range 2 {
 		requestJoin(t, newJoiner(t, alice))
@@ -114,6 +116,7 @@ func TestMemberCommandsNeedExplicitDeviceWithoutTerminal(t *testing.T) {
 }
 
 func TestMemberRemoveLastAdminFails(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	members := list(t, alice, "member", "list", "--json")
 	id := members[0].(map[string]any)["device_id"].(string)
@@ -125,6 +128,7 @@ func TestMemberRemoveLastAdminFails(t *testing.T) {
 }
 
 func TestMemberRoleAdminGivesAndTakes(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)
 	deviceID, _ := requestJoin(t, bob)
@@ -250,6 +254,7 @@ func TestGrantingAdminAsksForConfirmation(t *testing.T) {
 // Naming this device by fingerprint is a mistake worth explaining, not an
 // unknown device.
 func TestMemberCommandsExplainWhyThisDeviceIsNotOffered(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	var self map[string]any
 	for _, m := range list(t, alice, "member", "list", "--json") {
@@ -273,6 +278,7 @@ func TestMemberCommandsExplainWhyThisDeviceIsNotOffered(t *testing.T) {
 // way: approving a member or removing a removed device succeeds, while a
 // device that was never a member is still unknown.
 func TestMemberChangesCanRunAgain(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)
 	id, fingerprint := requestJoin(t, bob)
@@ -305,6 +311,7 @@ func TestMemberChangesCanRunAgain(t *testing.T) {
 }
 
 func TestFinishMemberChangeNamesTheCommand(t *testing.T) {
+	t.Parallel()
 	cmd := &cobra.Command{}
 	var out strings.Builder
 	cmd.SetErr(&out)

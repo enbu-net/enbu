@@ -11,6 +11,7 @@ import (
 )
 
 func TestBoundaryRules(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, layer, path, source, diagnostic string
 	}{
@@ -87,6 +88,7 @@ func (s *session) compactResource() { _ = s.store.Delete(ctx, kind, scope, rev) 
 }
 
 func TestCommandRejectsBoundaryViolations(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, dir := range []string{"app", "cli", "desktop/nested"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {

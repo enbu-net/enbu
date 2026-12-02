@@ -16,6 +16,7 @@ import (
 // of an admin of every head joins the fork with a 3-way merge, which keeps both
 // approvals.
 func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
@@ -101,6 +102,7 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 // stops like any member until the remaining admin joins the fork. Its
 // concurrent approval is discarded with its branch.
 func TestControlForkStopsAnAdminDemotedOnOneSide(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
@@ -215,6 +217,7 @@ func requireUnreadableBy(t *testing.T, alice, dave *App) {
 // Resolving a fork can drop a member who could read the existing secrets. The
 // ciphertext must then be re-encrypted without them, exactly as a removal does.
 func TestResolvingAControlForkReencryptsForTheSurvivors(t *testing.T) {
+	t.Parallel()
 	alice, dave := forkDroppingDave(t)
 
 	// alice's next operation joins the fork.
@@ -233,6 +236,7 @@ func TestResolvingAControlForkReencryptsForTheSurvivors(t *testing.T) {
 // does not finish: the join is not retried, so this is the only moment the
 // admin learns to run sync. Sync then finishes the re-encryption.
 func TestResolvingAControlForkReportsIncompleteReencryption(t *testing.T) {
+	t.Parallel()
 	alice, dave := forkDroppingDave(t)
 	base := alice.Storage
 	alice.Storage = failStatePublishes(base, nil)
@@ -257,6 +261,7 @@ func TestResolvingAControlForkReportsIncompleteReencryption(t *testing.T) {
 // An admin whose keys cannot be loaded learns why instead of only seeing the
 // fork it could otherwise have joined.
 func TestControlForkReportsAnAdminsUnusableKeys(t *testing.T) {
+	t.Parallel()
 	alice, _ := forkDroppingDave(t)
 	alice.Identities = lostBackend{alice.Identities.(*apptest.Identities)}
 	_, err := alice.ListMembers(bg)

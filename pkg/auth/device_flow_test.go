@@ -102,6 +102,7 @@ func TestDeviceLoginEndToEnd(t *testing.T) {
 }
 
 func TestDeviceLoginErrors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		response deviceTokenResponse
@@ -148,6 +149,7 @@ func TestDeviceLoginErrors(t *testing.T) {
 }
 
 func TestDeviceLoginReportsExpiredWhenDeviceDeadlineElapses(t *testing.T) {
+	t.Parallel()
 	serverURL, httpClient := newDeviceFlowServer(t, deviceTokenResponse{})
 	client := &deviceFlowClient{
 		clock:         clock.New(),
@@ -165,6 +167,7 @@ func TestDeviceLoginReportsExpiredWhenDeviceDeadlineElapses(t *testing.T) {
 }
 
 func TestDeviceLoginHonorsCancellationBeforePolling(t *testing.T) {
+	t.Parallel()
 	serverURL, httpClient := newDeviceFlowServer(t, deviceTokenResponse{})
 	client := &deviceFlowClient{
 		clock:         clock.New(),
@@ -218,6 +221,7 @@ func contains(value, substring string) bool {
 }
 
 func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
+	t.Parallel()
 	valid := deviceTokenResponse{
 		AccessToken: "token",
 		TokenType:   "BEARER",
@@ -240,6 +244,7 @@ func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
 }
 
 func TestDecodeJSONRejectsOversizeAndUnknownFields(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{
 		`{"access_token":"token","token_type":"bearer","scope":"repo","extra":true}`,
 		`{"value":"` + strings.Repeat("x", maxResponseBytes) + `"}`,

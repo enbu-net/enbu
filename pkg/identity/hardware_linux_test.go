@@ -13,6 +13,7 @@ import (
 )
 
 func TestExplainTPMOpenError(t *testing.T) {
+	t.Parallel()
 	if explainTPMOpenError(nil) != nil {
 		t.Fatal("nil error must stay nil")
 	}
@@ -32,6 +33,7 @@ func TestExplainTPMOpenError(t *testing.T) {
 }
 
 func TestPlatformHardwareUsesResourceManager(t *testing.T) {
+	t.Parallel()
 	b, ok := platformHardware(clock.New()).(*TPMBackend)
 	if !ok || b.Device != "/dev/tpmrm0" {
 		t.Fatalf("platformHardware(clock.New()) = %#v, want the TPM backend on /dev/tpmrm0", platformHardware(clock.New()))

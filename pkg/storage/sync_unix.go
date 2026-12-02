@@ -2,7 +2,11 @@
 
 package storage
 
-import "os"
+import (
+	"os"
+
+	"github.com/enbu-net/enbu/pkg/fsutil"
+)
 
 func syncDirectory(r *os.Root) error {
 	f, err := r.Open(".")
@@ -10,5 +14,5 @@ func syncDirectory(r *os.Root) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	return f.Sync()
+	return fsutil.Sync(f)
 }

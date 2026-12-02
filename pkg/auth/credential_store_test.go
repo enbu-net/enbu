@@ -30,6 +30,7 @@ func (rejectedTPM) LoadECDH([]byte, identity.TPMObject) (identity.HardwareKey, e
 }
 
 func TestCredentialBackendPolicy(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, mode, wantState string
 		probe, ring           error
@@ -84,6 +85,7 @@ func TestCredentialBackendPolicy(t *testing.T) {
 }
 
 func TestCredentialErrorDistinguishesTPMAndStoreFailures(t *testing.T) {
+	t.Parallel()
 	if !apperr.Is(classifyTPMLoad(fs.ErrPermission), apperr.CodeAuthTPMAccessDenied) {
 		t.Fatal("TPM permission error was not classified")
 	}
@@ -184,6 +186,7 @@ func writeLegacy(t *testing.T, ring keyringStore, accounts ...*StoredToken) {
 }
 
 func TestMigrationKeepsLegacyWhenWriteOrVerificationFails(t *testing.T) {
+	t.Parallel()
 	injected := errors.New("injected failure")
 	for _, fixture := range []*migrationFixture{{saveErr: injected}, {verifyErr: injected}} {
 		dir := t.TempDir()
@@ -199,6 +202,7 @@ func TestMigrationKeepsLegacyWhenWriteOrVerificationFails(t *testing.T) {
 }
 
 func TestMigrationRecoversAfterCommitWithoutResurrectingAccounts(t *testing.T) {
+	t.Parallel()
 	stop := errors.New("legacy keyring delete was interrupted")
 	ring := &failingCleanupRing{Backend: memoryBackend{}, err: stop}
 	s := credentialStores{ring: keyringStore{backend: ring, dir: t.TempDir()}}
@@ -232,6 +236,7 @@ func TestMigrationRecoversAfterCommitWithoutResurrectingAccounts(t *testing.T) {
 }
 
 func TestMigrationRecordsMissingLegacyEntry(t *testing.T) {
+	t.Parallel()
 	s := credentialStores{ring: keyringStore{backend: memoryBackend{}, dir: t.TempDir()}}
 	f := &migrationFixture{}
 	if err := s.migrate(f); err != nil {
@@ -243,6 +248,7 @@ func TestMigrationRecordsMissingLegacyEntry(t *testing.T) {
 }
 
 func TestMigrationRefusesChangedLegacyEntry(t *testing.T) {
+	t.Parallel()
 	ring := &failingCleanupRing{Backend: memoryBackend{}, err: fs.ErrPermission}
 	s := credentialStores{ring: keyringStore{backend: ring, dir: t.TempDir()}}
 	writeLegacy(t, s.ring, testAccount(1))

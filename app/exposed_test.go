@@ -30,6 +30,7 @@ func exposedNames(t *testing.T, a *App, env string) map[string][]string {
 }
 
 func TestRemovingAMemberExposesWhatItRead(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	if got := exposedNames(t, alice, "default"); len(got) != 0 {
 		t.Fatalf("nobody lost access, yet %v", got)
@@ -84,6 +85,7 @@ func TestRemovingAMemberExposesWhatItRead(t *testing.T) {
 // Restricting an environment exposes its values to the members who could
 // read it until then, who stay members.
 func TestLosingReadAccessExposesWhatWasRead(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	addEnvironmentOn(t, alice, "dev")
@@ -135,6 +137,7 @@ func mapsOfSlicesEqual(a, b map[string][]string) bool {
 // person may keep, so a head holding a value the removed device read is
 // exposed.
 func TestExposedValuesDuringAConflict(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	carol := approved(t, alice)
 	carolID := mustMember(t, alice, carol).DeviceID
@@ -169,6 +172,7 @@ func TestExposedValuesDuringAConflict(t *testing.T) {
 // A value is exposed wherever it now lives: a renamed variable or a copied
 // file still holds what the removed device read.
 func TestExposedValuesFollowTheValue(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.AddSecret(bg, Env("default"), "TOKEN_OLD", "secret"); err != nil {

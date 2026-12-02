@@ -57,6 +57,7 @@ func (f stateFixture) publishKeys(t *testing.T, by actor, key []byte, parents ma
 }
 
 func TestKeysRoundTrip(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	blob, err := SignKeys(f.keys(f.bob), f.bob.signer)
 	if err != nil {
@@ -76,6 +77,7 @@ func TestKeysRoundTrip(t *testing.T) {
 }
 
 func TestKeysVerificationRejectsWhatCarriesNoAuthority(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	outsider := newActor(t, false)
 	for name, tc := range map[string]struct {
@@ -128,6 +130,7 @@ func TestKeysVerificationRejectsWhatCarriesNoAuthority(t *testing.T) {
 // Each bundle carries the keys of its parents, so the newest key opens every
 // key below it, and the heads are the bundles nothing chains.
 func TestKeyChainAndHeads(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	ctx := context.Background()
 	k1, k2, k3 := bytes.Repeat([]byte{1}, KeySize), bytes.Repeat([]byte{2}, KeySize), bytes.Repeat([]byte{3}, KeySize)
@@ -162,6 +165,7 @@ func TestKeyChainAndHeads(t *testing.T) {
 }
 
 func TestKeysPayloadMustMatchTheSignedBundle(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	ctx := context.Background()
 	key := bytes.Repeat([]byte{1}, KeySize)
@@ -192,6 +196,7 @@ func TestKeysPayloadMustMatchTheSignedBundle(t *testing.T) {
 // A bundle signed by a member who was removed since cannot be used for new
 // revisions, even though its signature still verifies.
 func TestRemovedAuthorsKeysAreNotCurrent(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	k := f.publishKeys(t, f.bob, bytes.Repeat([]byte{1}, KeySize), nil)
 	head, _ := f.view.Head()
@@ -224,6 +229,7 @@ func mustHead(t *testing.T, store storage.Store, k *VerifiedKeys) []byte {
 }
 
 func TestSealBindsItsAssociatedData(t *testing.T) {
+	t.Parallel()
 	key := bytes.Repeat([]byte{7}, KeySize)
 	nonce := bytes.Repeat([]byte{9}, NonceSize)
 	sealed, err := Seal(key, []byte("secret"), StateAD("sha256:a"), nonce)
@@ -248,6 +254,7 @@ func TestSealBindsItsAssociatedData(t *testing.T) {
 }
 
 func TestKeyCommitmentNamesOneKey(t *testing.T) {
+	t.Parallel()
 	key := bytes.Repeat([]byte{4}, KeySize)
 	k := Keys{KeyCommit: KeyCommitment(key)}
 	if !k.Opens(key) || k.Opens(bytes.Repeat([]byte{5}, KeySize)) || k.Opens(key[:8]) {
@@ -258,6 +265,7 @@ func TestKeyCommitmentNamesOneKey(t *testing.T) {
 // An extension keeps its parent's key and wraps it for the devices it adds,
 // so its author need not be among them, and its payload chains no key.
 func TestKeyExtensionShape(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	ctx := context.Background()
 	key := bytes.Repeat([]byte{1}, KeySize)

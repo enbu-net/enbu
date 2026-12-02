@@ -14,6 +14,7 @@ import (
 func root(ws, g string) Root { return Root{Workspace: ws, Genesis: digest.FromString(g)} }
 
 func TestTrustPinsTheFirstRoot(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	r1, r2 := root("ws", "g1"), root("ws", "g2")
 	tr := OpenTrust(dir, clock.New())
@@ -55,6 +56,7 @@ func TestTrustPinsTheFirstRoot(t *testing.T) {
 // The repository pin compares the workspace too, so changing both fields of
 // enbu.toml is still a change of trust root.
 func TestTrustRepositoryComparesTheWorkspace(t *testing.T) {
+	t.Parallel()
 	tr := OpenTrust(t.TempDir(), clock.New())
 	ws1, ws2 := root("ws1", "g1"), root("ws2", "g2")
 	if _, err := tr.Pin(ws1, "/repo/enbu.toml", PinFirst); err != nil {
@@ -86,6 +88,7 @@ func TestTrustRepositoryComparesTheWorkspace(t *testing.T) {
 }
 
 func TestTrustRejectsACorruptFileUnlessReplaced(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	tr := OpenTrust(dir, clock.New())
 	if err := os.WriteFile(filepath.Join(dir, "trust.json"), []byte(`{"workspaces":{"ws":"nope"}}`), 0o600); err != nil {
@@ -108,6 +111,7 @@ func TestTrustRejectsACorruptFileUnlessReplaced(t *testing.T) {
 // Confirming one workspace's new root repairs its own pin only. A file that
 // also holds another corrupt pin, or is not a trust file at all, is not reset.
 func TestTrustReplaceKeepsOtherPins(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "trust.json")
 	tr := OpenTrust(dir, clock.New())
@@ -141,6 +145,7 @@ func TestTrustReplaceKeepsOtherPins(t *testing.T) {
 // A damaged pin of one workspace or checkout stops only that workspace or
 // checkout, and survives the other pins being written.
 func TestTrustCorruptPinStopsOnlyItsOwnWorkspace(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "trust.json")
 	tr := OpenTrust(dir, clock.New())
@@ -180,6 +185,7 @@ func TestTrustCorruptPinStopsOnlyItsOwnWorkspace(t *testing.T) {
 }
 
 func TestTrustRejectsAnInvalidRoot(t *testing.T) {
+	t.Parallel()
 	tr := OpenTrust(t.TempDir(), clock.New())
 	if _, err := tr.Pin(Root{Workspace: "ws", Genesis: "sha256:short"}, "", PinFirst); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("pinned an invalid digest: %v", err)

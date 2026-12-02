@@ -29,6 +29,7 @@ func (v identityVault) Delete(_, key string) error  { delete(v, key); return nil
 func (v identityVault) Probe(context.Context) error { return nil }
 
 func TestInitializeReusesSavedIdentityAfterRegistrationFailure(t *testing.T) {
+	t.Parallel()
 	manager := &identity.Manager{Dir: t.TempDir(), Mode: "keyring", Vault: identityVault{}}
 	fail := true
 	registry := storagetest.Wrap(newMemRegistry(), storagetest.Hooks{
@@ -39,7 +40,7 @@ func TestInitializeReusesSavedIdentityAfterRegistrationFailure(t *testing.T) {
 			return next.Publish(ctx, o)
 		},
 	})
-	a := &App{Storage: registry, Identities: manager, TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
+	a := &App{DataDir: t.TempDir(), Storage: registry, Identities: manager, TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
 		RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, RepositoryDir: t.TempDir()}
 	cfg := config.NewProject()
 	cfg.WorkspaceID = testWorkspaceID
