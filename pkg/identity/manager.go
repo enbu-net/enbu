@@ -41,12 +41,14 @@ type Manager struct {
 	Mode     string
 	Vault    Vault
 	Hardware HardwareBackend
+	// Clock paces the wait for the creation lock; nil is the real clock.
+	Clock clock.Clock
 }
 
 // New keeps the identities' public metadata under dataDir.
 func New(c clock.Clock, dataDir string) *Manager {
 	return &Manager{Dir: filepath.Join(dataDir, "identities"), Mode: os.Getenv("ENBU_IDENTITY_BACKEND"),
-		Vault: &keystore.KeyringBackend{Clock: c}, Hardware: platformHardware(c)}
+		Vault: &keystore.KeyringBackend{Clock: c}, Hardware: platformHardware(c), Clock: c}
 }
 
 func (m *Manager) mode() (string, error) {
@@ -131,7 +133,10 @@ func (m *Manager) read(workspaceID string) (*Metadata, error) {
 // Load opens the saved keys of workspaceID and checks them against the
 // metadata, so a swapped blob or vault entry cannot change the device's
 // recipient or DeviceID.
-func (m *Manager) Load(_ context.Context, workspaceID string) (*Device, error) {
+func (m *Manager) Load(ctx context.Context, workspaceID string) (*Device, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	mode, err := m.mode()
 	if err != nil {
 		return nil, err
@@ -142,6 +147,9 @@ func (m *Manager) Load(_ context.Context, workspaceID string) (*Device, error) {
 	}
 	if mode == ModeHardware && softwareBackend(md.Backend) || mode == ModeKeyring && !softwareBackend(md.Backend) {
 		return nil, fmt.Errorf("saved identity backend %s does not satisfy %s", md.Backend, mode)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	var d *Device
 	if softwareBackend(md.Backend) {
