@@ -220,7 +220,7 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 	if err == nil && kept {
 		// A change that cannot be made on the joined head at all (the other
 		// admin removed the device it promotes) was not kept either.
-		if _, err = wsp.CheckControlKept(s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) }); err != nil {
+		if _, err = wsp.CheckControlKept(ctx, s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) }); err != nil {
 			s.Close()
 			return wsp.ErrNotKept
 		}

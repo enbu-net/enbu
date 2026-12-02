@@ -40,7 +40,7 @@ is safe: run 'enbu join' again to keep waiting.`,
 		Args: appArgs(cobra.MaximumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
-				if err := a.AcceptInvite(args[0]); err != nil {
+				if err := a.AcceptInvite(cmd.Context(), args[0]); err != nil {
 					return err
 				}
 			}

@@ -88,7 +88,7 @@ func (s *Service) InviteCode() (string, error) {
 // AcceptInvite writes the enbu.toml of an invite code into the selected
 // folder, so Initialize then joins that workspace.
 func (s *Service) AcceptInvite(code string) error {
-	return s.withRepo(func(a *app.App) error { return a.AcceptInvite(code) })
+	return s.withRepo(func(a *app.App) error { return a.AcceptInvite(s.context(), code) })
 }
 
 // SuggestDeviceName is the name Initialize gives this device when it is

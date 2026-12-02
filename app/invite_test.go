@@ -26,7 +26,7 @@ func TestJoinWithInviteCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Chat apps wrap long lines.
-	if err := bob.AcceptInvite(" " + code[:20] + "\n" + code[20:] + " "); err != nil {
+	if err := bob.AcceptInvite(bg, " " + code[:20] + "\n" + code[20:] + " "); err != nil {
 		t.Fatal(err)
 	}
 	want, _ := alice.loadProject()
@@ -42,7 +42,7 @@ func TestJoinWithInviteCode(t *testing.T) {
 		t.Fatalf("join = %+v, %v", result, err)
 	}
 	// The same invite again is fine.
-	if err := bob.AcceptInvite(code); err != nil {
+	if err := bob.AcceptInvite(bg, code); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -68,7 +68,7 @@ func TestInviteIntoTheSameWorkspaceFollowsItsStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AcceptInvite(code); err != nil {
+	if err := alice.AcceptInvite(bg, code); err != nil {
 		t.Fatal(err)
 	}
 	got, err := alice.loadProject()
@@ -93,7 +93,7 @@ func TestInviteCodeRefusesAnotherWorkspaceFolder(t *testing.T) {
 	if err := other.saveProject(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := other.AcceptInvite(code); !apperr.Is(err, apperr.CodeInviteOtherWorkspace) {
+	if err := other.AcceptInvite(bg, code); !apperr.Is(err, apperr.CodeInviteOtherWorkspace) {
 		t.Fatalf("accepted into another workspace: %v", err)
 	}
 }
@@ -143,14 +143,14 @@ func TestInviteWithAnotherTrustRootIsRefusedWhenPinned(t *testing.T) {
 	if err := alice.saveProject(&real); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AcceptInvite(forged); !apperr.Is(err, apperr.CodeTrustRootChanged) {
+	if err := alice.AcceptInvite(bg, forged); !apperr.Is(err, apperr.CodeTrustRootChanged) {
 		t.Fatalf("forged trust root: %v", err)
 	}
 	if got, _ := alice.loadProject(); got.ControlGenesis != real.ControlGenesis {
 		t.Fatalf("a refused invite rewrote enbu.toml: %s", got.ControlGenesis)
 	}
 	bob := newDevice(t, alice)
-	if err := bob.AcceptInvite(forged); err != nil {
+	if err := bob.AcceptInvite(bg, forged); err != nil {
 		t.Fatalf("a device that trusts nothing yet: %v", err)
 	}
 	if got, _ := bob.loadProject(); got.ControlGenesis != forgedCfg.ControlGenesis {
@@ -170,7 +170,7 @@ func TestInviteIntoAnUnreadableConfigIsNotAnotherWorkspace(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bob.RepositoryDir, "enbu.toml"), []byte("not = [toml"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.AcceptInvite(code); err == nil || apperr.Is(err, apperr.CodeInviteOtherWorkspace) {
+	if err := bob.AcceptInvite(bg, code); err == nil || apperr.Is(err, apperr.CodeInviteOtherWorkspace) {
 		t.Fatalf("unreadable enbu.toml: %v", err)
 	}
 }
