@@ -5,8 +5,7 @@ import { Button, Text } from "../../components/ui";
 import { ConflictPanel } from "../../components/conflict-panel";
 import { SectionHeader } from "../../components/layout";
 import { List, LoadingStatus } from "../../components/list";
-import { displayError, toDisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
+import { displayError } from "../../lib/app-error";
 import type { EnvironmentTarget, RepoInfo } from "../../lib/types";
 import type { RunTransfer } from "../dashboard/use-transfer";
 import type { Workspace } from "../dashboard/use-workspace";
@@ -50,15 +49,7 @@ export function SecretsTab({
             environments={workspace.environments}
             value={env}
             addTriggerRef={addEnvironmentTriggerRef}
-            onSelect={async (environment) => {
-              if (environment === env) return;
-              try {
-                await backend.SwitchEnvironment(environment);
-                await refresh();
-              } catch (err) {
-                setError(toDisplayError(err));
-              }
-            }}
+            onSelect={(environment) => void actions.switchTo(environment)}
             onAdd={() => setCreatingEnvironment(true)}
           />
         }

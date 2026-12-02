@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import type { UpdateMethod, UpdateStatus } from "../../lib/types";
 import { container, queryButton, root, settle, setupDom } from "../../test/dom";
@@ -92,7 +92,9 @@ describe("UpdateSection", () => {
   });
 
   it("says a development build is not updated", async () => {
-    await renderAndCheck(status("development", false, { latest: undefined }));
+    const development = status("development", false);
+    delete development.latest;
+    await renderAndCheck(development);
     expect(container.textContent).toContain("development build");
   });
 

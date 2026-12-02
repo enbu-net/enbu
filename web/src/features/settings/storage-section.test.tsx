@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import { createAppError } from "../../lib/app-error";
 import {
@@ -12,6 +12,7 @@ import {
   withSession,
 } from "../../test/dom";
 import { StorageSection } from "./storage-section";
+import { defined } from "../../test/must";
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
 }));
@@ -39,7 +40,9 @@ async function render() {
 describe("StorageSection", () => {
   it("requires paused writes and migrates with S3 options in the URL", async () => {
     const reload = await render();
-    const input = container.querySelector<HTMLInputElement>('input:not([type="checkbox"])')!;
+    const input = defined(
+      container.querySelector<HTMLInputElement>('input:not([type="checkbox"])'),
+    );
     await act(async () => typeInto(input, "s3://bucket/team?region=eu-west-1"));
     expect(queryButton("Migrate storage")?.disabled).toBe(true);
     const boxes = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
@@ -55,7 +58,7 @@ describe("StorageSection", () => {
     mocked.ChangeStorage.mockRejectedValueOnce(createAppError("access_denied"));
     await act(async () =>
       typeInto(
-        container.querySelector<HTMLInputElement>('input:not([type="checkbox"])')!,
+        container.querySelector<HTMLInputElement>('input:not([type="checkbox"])'),
         "oci://registry.example/team",
       ),
     );

@@ -181,7 +181,7 @@ export function MemberRow({
   last?: boolean;
   onRemove?: (trigger: HTMLElement) => void;
   /** Opens the member's roles; left out when this device cannot change them. */
-  onEditRoles?: (trigger: HTMLElement) => void;
+  onEditRoles?: ((trigger: HTMLElement) => void) | undefined;
 }) {
   return (
     <RowShell last={last}>

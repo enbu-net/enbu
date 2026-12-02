@@ -1,12 +1,9 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Cpu } from "lucide-react";
 import { Box, HStack, VStack } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { toDisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
-import type { IdentityDiagnosis, PublicInfo } from "../../lib/types";
-import { useAction } from "../../lib/use-action";
+import { useDeviceIdentity } from "./use-membership";
 import { List } from "../../components/list";
 import { m } from "../../paraglide/messages";
 
@@ -15,21 +12,7 @@ import { m } from "../../paraglide/messages";
  * check of `enbu doctor`.
  */
 export function DevicePanel({ repoPath }: { repoPath: string }) {
-  const [info, setInfo] = useState<PublicInfo | null>(null);
-  const [diagnosis, setDiagnosis] = useState<IdentityDiagnosis | null>(null);
-  const { busy, error, setError, run } = useAction();
-
-  const load = useCallback(async () => {
-    try {
-      setInfo(await backend.GetIdentity());
-    } catch (err) {
-      setError(toDisplayError(err));
-    }
-  }, [setError]);
-
-  useEffect(() => {
-    if (repoPath) void load();
-  }, [repoPath, load]);
+  const { info, diagnosis, busy, error, dismiss, diagnose } = useDeviceIdentity(repoPath);
 
   return (
     <Box mt="8">
@@ -38,13 +21,13 @@ export function DevicePanel({ repoPath }: { repoPath: string }) {
       </Heading>
       {error && (
         <Box mb="3">
-          <ErrorAlert error={error} onDismiss={() => setError(null)} />
+          <ErrorAlert error={error} onDismiss={dismiss} />
         </Box>
       )}
       {info && (
         <List>
           <Field label={m.device_fingerprint()} mono>
-            {info.fingerprint ?? ""}
+            {info.fingerprint}
           </Field>
           <Field label={m.device_algorithm()}>{info.algorithm}</Field>
           <Field label={m.device_backend()}>{info.backend}</Field>
@@ -73,12 +56,7 @@ export function DevicePanel({ repoPath }: { repoPath: string }) {
         </VStack>
       )}
       <HStack mt="3" gap="2" flexWrap="wrap">
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => void run(async () => setDiagnosis(await backend.DiagnoseIdentity()))}
-        >
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void diagnose()}>
           <Cpu size={14} aria-hidden="true" />
           {m.device_diagnose()}
         </Button>

@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import { createAppError, displayError } from "../../lib/app-error";
 import {
@@ -13,6 +13,7 @@ import {
 } from "../../test/dom";
 import { MembersPanel } from "./members-panel";
 import { MemberAvatar, MemberRow, PendingRow } from "./member-rows";
+import { defined } from "../../test/must";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
@@ -51,11 +52,7 @@ describe("MemberAvatar", () => {
 describe("MemberRow", () => {
   it("shows a device fingerprint without assuming a GitHub account", () => {
     act(() => {
-      root.render(
-        <>
-          <MemberRow member={sampleMember} />
-        </>,
-      );
+      root.render(<MemberRow member={sampleMember} />);
     });
     expect(container.textContent).toContain("abcd-efgh-ijkl-mnop-qrst");
     expect(container.textContent).toContain("Member");
@@ -94,19 +91,17 @@ describe("accessibility: live regions", () => {
   it("loading state has role=status", async () => {
     act(() => {
       root.render(
-        <>
-          <MembersPanel
-            members={[]}
-            requests={[]}
-            loading={true}
-            error={null}
-            onRefresh={() => {}}
-            onApprove={async () => {}}
-            onRemove={async () => {}}
-            onRolesChanged={async () => {}}
-            onErrorDismiss={() => {}}
-          />
-        </>,
+        <MembersPanel
+          members={[]}
+          requests={[]}
+          loading={true}
+          error={null}
+          onRefresh={() => {}}
+          onApprove={async () => {}}
+          onRemove={async () => {}}
+          onRolesChanged={async () => {}}
+          onErrorDismiss={() => {}}
+        />,
       );
     });
     const status = container.querySelector('[role="status"]');
@@ -120,19 +115,17 @@ describe("MembersPanel actions", () => {
     const onErrorDismiss = vi.fn();
     act(() => {
       root.render(
-        <>
-          <MembersPanel
-            members={[]}
-            requests={[]}
-            loading={false}
-            error={displayError("internal")}
-            onRefresh={onRefresh}
-            onApprove={async () => {}}
-            onRemove={async () => {}}
-            onRolesChanged={async () => {}}
-            onErrorDismiss={onErrorDismiss}
-          />
-        </>,
+        <MembersPanel
+          members={[]}
+          requests={[]}
+          loading={false}
+          error={displayError("internal")}
+          onRefresh={onRefresh}
+          onApprove={async () => {}}
+          onRemove={async () => {}}
+          onRolesChanged={async () => {}}
+          onErrorDismiss={onErrorDismiss}
+        />,
       );
     });
     act(() => queryButton("Refresh")?.click());
@@ -155,20 +148,18 @@ describe("MembersPanel approval", () => {
   function renderPanel(props: Partial<Parameters<typeof MembersPanel>[0]> = {}) {
     act(() => {
       root.render(
-        <>
-          <MembersPanel
-            members={[{ ...sampleMember, self: true, manages_members: true }, sampleMember]}
-            requests={[request]}
-            loading={false}
-            error={null}
-            onRefresh={() => {}}
-            onApprove={async () => {}}
-            onRemove={async () => {}}
-            onRolesChanged={async () => {}}
-            onErrorDismiss={() => {}}
-            {...props}
-          />
-        </>,
+        <MembersPanel
+          members={[{ ...sampleMember, self: true, manages_members: true }, sampleMember]}
+          requests={[request]}
+          loading={false}
+          error={null}
+          onRefresh={() => {}}
+          onApprove={async () => {}}
+          onRemove={async () => {}}
+          onRolesChanged={async () => {}}
+          onErrorDismiss={() => {}}
+          {...props}
+        />,
       );
     });
   }
@@ -195,7 +186,7 @@ describe("MembersPanel approval", () => {
       request.fingerprint,
     );
     const confirm = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (b) => b.textContent?.trim() === "Approve",
+      (b) => b.textContent.trim() === "Approve",
     );
     expect(confirm?.hasAttribute("disabled")).toBe(true);
     act(() => confirm?.click());
@@ -227,7 +218,7 @@ describe("MembersPanel approval", () => {
     const dialog = openDialog();
     await act(async () => typeInto(pasteInput(dialog), request.fingerprint));
     const confirm = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (b) => b.textContent?.trim() === "Approve",
+      (b) => b.textContent.trim() === "Approve",
     );
     await act(async () => {
       confirm?.click();
@@ -251,7 +242,7 @@ describe("MembersPanel approval", () => {
     const dialog = openDialog();
     await act(async () => typeInto(pasteInput(dialog), request.fingerprint));
     const confirm = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (b) => b.textContent?.trim() === "Approve",
+      (b) => b.textContent.trim() === "Approve",
     );
     await act(async () => {
       confirm?.click();
@@ -270,7 +261,8 @@ describe("MembersPanel approval", () => {
     });
     act(() => queryButton("Approve")?.click());
     const dialog = openDialog();
-    const input = dialog?.querySelector<HTMLInputElement>("input:not([type])")!;
+    const input = dialog?.querySelector<HTMLInputElement>("input:not([type])");
+    if (!input) throw new Error("no name field");
     expect(input).not.toBe(pasteInput(dialog));
     expect(input.value).toBe("kota");
     expect(dialog?.textContent).toContain("already has this name");
@@ -281,7 +273,7 @@ describe("MembersPanel approval", () => {
     expect(dialog?.textContent).not.toContain("already has this name");
     await act(async () => typeInto(pasteInput(dialog), request.fingerprint));
     const confirm = Array.from(dialog?.querySelectorAll("button") ?? []).find(
-      (b) => b.textContent?.trim() === "Approve",
+      (b) => b.textContent.trim() === "Approve",
     );
     await act(async () => {
       confirm?.click();
@@ -335,7 +327,7 @@ describe("MembersPanel approval", () => {
     await act(async () => typeInto(pasteInput(dialog), request.fingerprint));
     await act(async () => {
       Array.from(dialog?.querySelectorAll("button") ?? [])
-        .find((b) => b.textContent?.trim() === "Approve")
+        .find((b) => b.textContent.trim() === "Approve")
         ?.click();
       await Promise.resolve();
     });
@@ -348,19 +340,17 @@ describe("PendingRow", () => {
   it("shows the claimed name above the fingerprint", () => {
     act(() => {
       root.render(
-        <>
-          <PendingRow
-            request={{
-              device_id: "f".repeat(64),
-              fingerprint: "aaaa-bbbb",
-              name: "suzuki@mac",
-              recipient: "age1pq1test",
-              algorithm: "p256",
-              requested_at: "not a date",
-            }}
-            onApprove={() => {}}
-          />
-        </>,
+        <PendingRow
+          request={{
+            device_id: "f".repeat(64),
+            fingerprint: "aaaa-bbbb",
+            name: "suzuki@mac",
+            recipient: "age1pq1test",
+            algorithm: "p256",
+            requested_at: "not a date",
+          }}
+          onApprove={() => {}}
+        />,
       );
     });
     expect(container.textContent).toContain("suzuki@mac (name given by the device)");
@@ -373,19 +363,17 @@ describe("MembersPanel removal", () => {
   it("warns that secrets already read must be rotated", () => {
     act(() => {
       root.render(
-        <>
-          <MembersPanel
-            members={[{ ...sampleMember, self: true, manages_members: true }, sampleMember]}
-            requests={[]}
-            loading={false}
-            error={null}
-            onRefresh={() => {}}
-            onApprove={async () => {}}
-            onRemove={async () => {}}
-            onRolesChanged={async () => {}}
-            onErrorDismiss={() => {}}
-          />
-        </>,
+        <MembersPanel
+          members={[{ ...sampleMember, self: true, manages_members: true }, sampleMember]}
+          requests={[]}
+          loading={false}
+          error={null}
+          onRefresh={() => {}}
+          onApprove={async () => {}}
+          onRemove={async () => {}}
+          onRolesChanged={async () => {}}
+          onErrorDismiss={() => {}}
+        />,
       );
     });
     act(() =>
@@ -409,20 +397,18 @@ describe("MembersPanel roles", () => {
   function renderPanel(props: Partial<Parameters<typeof MembersPanel>[0]> = {}) {
     act(() => {
       root.render(
-        <>
-          <MembersPanel
-            members={[self, other]}
-            requests={[]}
-            loading={false}
-            error={null}
-            onRefresh={() => {}}
-            onApprove={async () => {}}
-            onRemove={async () => {}}
-            onRolesChanged={async () => {}}
-            onErrorDismiss={() => {}}
-            {...props}
-          />
-        </>,
+        <MembersPanel
+          members={[self, other]}
+          requests={[]}
+          loading={false}
+          error={null}
+          onRefresh={() => {}}
+          onApprove={async () => {}}
+          onRemove={async () => {}}
+          onRolesChanged={async () => {}}
+          onErrorDismiss={() => {}}
+          {...props}
+        />,
       );
     });
   }
@@ -435,7 +421,7 @@ describe("MembersPanel roles", () => {
 
   function roleBox(dialog: Element, title: string): HTMLInputElement | null {
     const label = Array.from(dialog.querySelectorAll("label")).find((l) =>
-      l.textContent?.startsWith(title),
+      l.textContent.startsWith(title),
     );
     return label?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
   }
@@ -447,7 +433,7 @@ describe("MembersPanel roles", () => {
     await act(async () => queryButton(`Roles: ${other.fingerprint}`)?.click());
     await settle();
 
-    const dialog = openDialog()!;
+    const dialog = defined(openDialog());
     expect(dialog.querySelector('[data-testid="roles-fingerprint"]')?.textContent).toBe(
       other.fingerprint,
     );
@@ -457,7 +443,7 @@ describe("MembersPanel roles", () => {
     expect(roleBox(dialog, "Admin")?.disabled).toBe(true);
 
     const confirm = Array.from(dialog.querySelectorAll("label"))
-      .find((l) => l.textContent?.includes("fingerprint"))
+      .find((l) => l.textContent.includes("fingerprint"))
       ?.querySelector<HTMLInputElement>("input");
     await act(async () => confirm?.click());
     expect(roleBox(dialog, "Admin")?.disabled).toBe(false);
@@ -475,7 +461,7 @@ describe("MembersPanel roles", () => {
     });
     await act(async () => queryButton(`Roles: ${other.fingerprint}`)?.click());
     await settle();
-    const dialog = openDialog()!;
+    const dialog = defined(openDialog());
     await act(async () => roleBox(dialog, "Admin")?.click());
     await settle();
     expect(mocked.SetRole).toHaveBeenCalledWith(other.device_id, "admin", "", false);
@@ -495,7 +481,7 @@ describe("MembersPanel roles", () => {
 /** The field an admin pastes the fingerprint they were sent into. */
 function pasteInput(dialog: Element | null | undefined): HTMLInputElement | null {
   const label = Array.from(dialog?.querySelectorAll("label") ?? []).find((l) =>
-    l.textContent?.includes("Paste the fingerprint"),
+    l.textContent.includes("Paste the fingerprint"),
   );
   return label ? (document.getElementById(label.htmlFor) as HTMLInputElement | null) : null;
 }

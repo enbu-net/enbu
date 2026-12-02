@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { EnvironmentTarget, FilesStatus, PushResult } from "../../lib/types";
+import type { EnvironmentTarget, PushResult } from "../../lib/types";
+import { useQuery } from "../../lib/use-query";
 import type { RunTransfer } from "../dashboard/use-transfer";
 
 /**
@@ -27,32 +28,25 @@ export function useFiles({
   onError: (error: DisplayError) => void;
 }) {
   const env = target.environment;
-  const [status, setStatus] = useState<FilesStatus | null>(null);
   const [pushing, setPushing] = useState(false);
   const [pushed, setPushed] = useState<PushResult | null>(null);
   const [conflict, setConflict] = useState<string[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState(false);
-  // Only the latest read may show: switching environments starts a new one.
-  const request = useRef(0);
-
-  const load = useCallback(async () => {
-    const id = ++request.current;
-    try {
-      const next = await backend.FileStatus(env);
-      if (id === request.current) setStatus(next);
-    } catch (err) {
-      if (id !== request.current) return;
-      // A conflict or an unreachable storage shows elsewhere on the screen.
-      setStatus(null);
-      const display = toDisplayError(err);
-      if (display.code !== "secret_conflict") onError(display);
-    }
-  }, [env, onError]);
-
-  useEffect(() => {
-    void load();
-  }, [load, reloadKey]);
+  // A failed read shows no list; a conflict or an unreachable storage shows
+  // elsewhere on the screen.
+  const { data: status = null, reload: load } = useQuery(
+    JSON.stringify([env, reloadKey]),
+    async () => {
+      try {
+        return await backend.FileStatus(env);
+      } catch (err) {
+        const display = toDisplayError(err);
+        if (display.code !== "secret_conflict") onError(display);
+        return null;
+      }
+    },
+  );
 
   /** Runs one operation with its own busy flag; resolves whether it worked. */
   async function operate(

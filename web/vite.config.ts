@@ -9,7 +9,8 @@ const loadPlugins = async () => {
   ]);
 
   return [
-    TanStackRouterVite(),
+    // Each route loads its screen when it first shows.
+    TanStackRouterVite({ autoCodeSplitting: true }),
     react(),
     // Keep these options in step with the compile in package.json's prepare script.
     paraglideVitePlugin({
@@ -22,6 +23,7 @@ const loadPlugins = async () => {
 };
 
 // Vite 0.2.9's recursive PluginOption type exceeds TypeScript's comparison depth.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same function, typed shallower
 const lazyPluginFactory = loadPlugins as unknown as Parameters<typeof lazyPlugins>[0];
 
 // The VS Code extension loads the UI from its own files through webview URIs,
@@ -33,7 +35,7 @@ const bases: Record<string, string> = {
 const outDirs: Record<string, string> = { preview: "dist-preview", vscode: "dist-vscode" };
 
 export default defineConfig(({ mode }) => ({
-  base: bases[mode],
+  base: bases[mode] ?? "/",
   build: {
     outDir: outDirs[mode] ?? "dist",
   },
@@ -67,8 +69,58 @@ export default defineConfig(({ mode }) => ({
       typeAware: true,
       typeCheck: true,
     },
-    plugins: ["react", "typescript", "oxc", "jsx-a11y"],
+    plugins: ["react", "typescript", "oxc", "jsx-a11y", "import"],
     rules: {
+      // An async event handler is fine; React ignores what it returns.
+      "typescript/no-misused-promises": ["error", { checksVoidReturn: { attributes: false } }],
+      "typescript/await-thenable": "error",
+      "typescript/switch-exhaustiveness-check": "error",
+      "typescript/no-non-null-assertion": "error",
+      "typescript/restrict-template-expressions": "error",
+      "typescript/no-base-to-string": "error",
+      "typescript/only-throw-error": "error",
+      "typescript/prefer-promise-reject-errors": "error",
+      "typescript/no-unnecessary-type-assertion": "error",
+      "typescript/no-unnecessary-condition": "error",
+      // || stays for strings and booleans, where an empty value falls back on purpose.
+      "typescript/prefer-nullish-coalescing": [
+        "error",
+        { ignorePrimitives: { string: true, boolean: true } },
+      ],
+      "typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
+      // An empty string and a missing value read alike as "nothing"; other values say so explicitly.
+      "typescript/strict-boolean-expressions": [
+        "error",
+        { allowNullableString: true, allowNullableBoolean: true },
+      ],
+      "typescript/prefer-readonly": "error",
+      "typescript/no-unnecessary-boolean-literal-compare": "error",
+      "typescript/no-unnecessary-template-expression": "error",
+      "typescript/prefer-optional-chain": "error",
+      "typescript/return-await": "error",
+      "typescript/no-deprecated": "error",
+      eqeqeq: "error",
+      "no-param-reassign": "error",
+      "prefer-const": "error",
+      "no-var": "error",
+      "typescript/no-unnecessary-type-arguments": "error",
+      "typescript/no-redundant-type-constituents": "error",
+      "typescript/no-duplicate-type-constituents": "error",
+      "typescript/no-meaningless-void-operator": "error",
+      "typescript/no-mixed-enums": "error",
+      "typescript/unbound-method": "error",
+      "typescript/no-array-delete": "error",
+      "typescript/no-for-in-array": "error",
+      "typescript/prefer-reduce-type-parameter": "error",
+      "typescript/prefer-return-this-type": "error",
+      "typescript/related-getter-setter-pairs": "error",
+      "typescript/use-unknown-in-catch-callback-variable": "error",
+      "typescript/no-useless-default-assignment": "error",
+      "react/no-unstable-nested-components": "error",
+      "react/jsx-no-useless-fragment": ["error", { allowExpressions: true }],
+      "react/no-children-prop": "error",
+      "react/self-closing-comp": "error",
+      "react/jsx-no-constructed-context-values": "error",
       "enbu/no-direct-wails-binding": "error",
       "enbu/no-error-alert-message": "error",
       "enbu/no-raw-error-display": "error",
@@ -111,9 +163,14 @@ export default defineConfig(({ mode }) => ({
       "jsx-a11y/scope": "error",
       "jsx-a11y/tabindex-no-positive": "error",
       "react/rules-of-hooks": "error",
+      "react/exhaustive-deps": "error",
+      "react/jsx-key": "error",
+      "react/no-array-index-key": "error",
+      "import/no-cycle": "error",
+      "import/no-duplicates": "error",
+      "import/no-self-import": "error",
       "react/only-export-components": "off",
       "typescript/no-floating-promises": "error",
-      "typescript/no-unsafe-assignment": "warn",
       "vite-plus/prefer-vite-plus-imports": "error",
       // Code that runs strings or HTML.
       "no-eval": "error",
@@ -121,7 +178,15 @@ export default defineConfig(({ mode }) => ({
       "no-script-url": "error",
       "typescript/no-implied-eval": "error",
       "react/no-danger": "error",
+      // No any, written or inferred: values from outside are checked into types.
       "typescript/no-explicit-any": "error",
+      "typescript/no-unsafe-argument": "error",
+      "typescript/no-unsafe-assignment": "error",
+      "typescript/no-unsafe-call": "error",
+      "typescript/no-unsafe-function-type": "error",
+      "typescript/no-unsafe-member-access": "error",
+      "typescript/no-unsafe-return": "error",
+      "typescript/no-unsafe-type-assertion": "error",
       // Logs go through console.warn and console.error only.
       "no-console": ["error", { allow: ["warn", "error"] }],
       // UI text comes from web/messages through m.<key>(); only names and
@@ -158,26 +223,95 @@ export default defineConfig(({ mode }) => ({
         },
       },
       {
+        // Pure modules: the logic of a feature, apart from its hooks (use-*.ts)
+        // and views (*.tsx), reads no state, backend or host, so a unit test
+        // calls it directly.
+        files: ["src/features/**/*.ts", "src/components/**/*.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: [
+                    "react",
+                    "react-dom",
+                    "@wailsio/*",
+                    "**/lib/backend",
+                    "**/lib/platform",
+                    "**/lib/host",
+                    "**/lib/session",
+                  ],
+                  message:
+                    "A pure module must not reach React, the backend or the host; put IO in a use-*.ts hook.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        // Views render props and state from hooks: the backend is reached
+        // only from use-*.ts hooks (and the session provider).
+        files: ["src/**/*.tsx"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["@wailsio/*", "**/lib/backend"],
+                  message: "A view must not call the backend; put the call in a use-*.ts hook.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: [
+          "src/**/use-*.ts",
+          "src/**/*.test.ts",
+          "src/**/*.test.tsx",
+          "src/test/**",
+          "src/lib/session.tsx",
+        ],
+        rules: { "no-restricted-imports": "off" },
+      },
+      {
         files: ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test/**"],
         rules: {
           "max-lines": ["error", { max: 500, skipBlankLines: true, skipComments: true }],
           "max-lines-per-function": "off",
           complexity: "off",
           "react/jsx-no-literals": "off",
+          "react/jsx-no-constructed-context-values": "off",
         },
       },
       {
-        files: ["**/*.test.ts", "**/*.test.tsx"],
+        files: ["**/*.test.ts", "**/*.test.tsx", "src/test/**"],
         rules: {
-          "typescript/no-unsafe-assignment": "off",
+          // Fixtures stand in for partial objects.
+          "typescript/no-unsafe-type-assertion": "off",
           // expect(vi.mocked(backend).method) reads a mock, never calls it unbound.
           "typescript/unbound-method": "off",
         },
       },
       {
+        // Park UI's generated components keep their upstream code.
+        files: ["src/components/ui/**"],
+        rules: { "typescript/strict-boolean-expressions": "off" },
+      },
+      {
+        // Command-line scripts are untyped JavaScript.
         files: ["scripts/**/*.mjs"],
         rules: {
+          "typescript/no-unsafe-argument": "off",
           "typescript/no-unsafe-assignment": "off",
+          "typescript/no-unsafe-call": "off",
+          "typescript/no-unsafe-member-access": "off",
+          "typescript/no-unsafe-return": "off",
+          "typescript/strict-boolean-expressions": "off",
           // Command-line scripts report on stdout.
           "no-console": "off",
         },

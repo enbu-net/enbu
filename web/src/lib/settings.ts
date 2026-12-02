@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { isOneOf, isRecord } from "./guards";
 
 /**
  * The person's display and clipboard settings, one JSON object like VS Code's
@@ -44,30 +45,52 @@ export class SettingsError extends Error {
   }
 }
 
-function integerIn(value: unknown, range: { min: number; max: number }): value is number {
-  return (
-    Number.isInteger(value) && (value as number) >= range.min && (value as number) <= range.max
-  );
+function integerIn(range: { min: number; max: number }) {
+  return (value: unknown): number | undefined =>
+    typeof value === "number" && Number.isInteger(value) && value >= range.min && value <= range.max
+      ? value
+      : undefined;
 }
 
-const checks: { [K in keyof Settings]: (value: unknown) => string | null } = {
-  sidebarWidth: (value) =>
-    integerIn(value, sidebarWidthRange)
-      ? null
-      : `${sidebarWidthRange.min}-${sidebarWidthRange.max}`,
-  theme: (value) =>
-    themePreferences.includes(value as ThemePreference)
-      ? null
-      : themePreferences.map((name) => `"${name}"`).join(" | "),
-  fontSize: (value) =>
-    integerIn(value, fontSizeRange) ? null : `${fontSizeRange.min}-${fontSizeRange.max}`,
-  clipboardClearSeconds: (value) =>
-    integerIn(value, clipboardClearRange)
-      ? null
-      : `${clipboardClearRange.min}-${clipboardClearRange.max}`,
+function rangeText(range: { min: number; max: number }) {
+  return `${range.min}-${range.max}`;
+}
+
+/** For each setting: its value when valid, else undefined, and what it must be. */
+const fields: {
+  [K in keyof Settings]: { read: (value: unknown) => Settings[K] | undefined; expected: string };
+} = {
+  theme: {
+    read: (value) => (isOneOf(themePreferences, value) ? value : undefined),
+    expected: themePreferences.map((name) => `"${name}"`).join(" | "),
+  },
+  sidebarWidth: { read: integerIn(sidebarWidthRange), expected: rangeText(sidebarWidthRange) },
+  fontSize: { read: integerIn(fontSizeRange), expected: rangeText(fontSizeRange) },
+  clipboardClearSeconds: {
+    read: integerIn(clipboardClearRange),
+    expected: rangeText(clipboardClearRange),
+  },
 };
 
-export const settingKeys = Object.keys(checks) as (keyof Settings)[];
+/**
+ * Builds settings from a record: each present key goes through read, and
+ * onInvalid decides what a bad value does (throw, or keep the default).
+ */
+function fromRecord(record: Record<string, unknown>, onInvalid: (key: keyof Settings) => void) {
+  function pick<K extends keyof Settings>(key: K): Settings[K] {
+    if (!(key in record)) return defaultSettings[key];
+    const value = fields[key].read(record[key]);
+    if (value !== undefined) return value;
+    onInvalid(key);
+    return defaultSettings[key];
+  }
+  return {
+    theme: pick("theme"),
+    sidebarWidth: pick("sidebarWidth"),
+    fontSize: pick("fontSize"),
+    clipboardClearSeconds: pick("clipboardClearSeconds"),
+  } satisfies Settings;
+}
 
 /**
  * Checks settings a person wrote. Missing keys take their defaults; an
@@ -75,21 +98,13 @@ export const settingKeys = Object.keys(checks) as (keyof Settings)[];
  * instead of being ignored.
  */
 export function parseSettings(value: unknown, allowed: readonly string[] = []): Settings {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new SettingsError("", "a JSON object");
+  if (!isRecord(value)) throw new SettingsError("", "a JSON object");
+  for (const key of Object.keys(value)) {
+    if (!(key in fields) && !allowed.includes(key)) throw new SettingsError(key, "unknown setting");
   }
-  const record = value as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (!(key in checks) && !allowed.includes(key)) throw new SettingsError(key, "unknown setting");
-  }
-  const next = { ...defaultSettings };
-  for (const key of settingKeys) {
-    if (!(key in record)) continue;
-    const expected = checks[key](record[key]);
-    if (expected) throw new SettingsError(key, expected);
-    (next as Record<string, unknown>)[key] = record[key];
-  }
-  return next;
+  return fromRecord(value, (key) => {
+    throw new SettingsError(key, fields[key].expected);
+  });
 }
 
 /** The saved settings; a value that is missing or invalid takes its default. */
@@ -100,13 +115,8 @@ export function readSettings(): Settings {
   } catch {
     return { ...defaultSettings };
   }
-  if (typeof saved !== "object" || saved === null) return { ...defaultSettings };
-  const next = { ...defaultSettings };
-  for (const key of settingKeys) {
-    const value = (saved as Record<string, unknown>)[key];
-    if (checks[key](value) === null) (next as Record<string, unknown>)[key] = value;
-  }
-  return next;
+  if (!isRecord(saved)) return { ...defaultSettings };
+  return fromRecord(saved, () => {});
 }
 
 function saveSettings(settings: Settings) {

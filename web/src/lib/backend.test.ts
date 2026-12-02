@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { AppError, toDisplayError } from "./app-error";
+import type { Backend } from "./backend";
 
 // Importing the real Wails runtime starts timers that outlive jsdom (see
 // platform.test.ts).
 vi.useFakeTimers();
-const { serviceBackend, toAppError } = await import("./backend");
+const { lazyBackend, serviceBackend, toAppError } = await import("./backend");
 vi.clearAllTimers();
 vi.useRealTimers();
 
@@ -59,5 +60,16 @@ describe("serviceBackend", () => {
     const err = await backend.ApproveMember("d2", "").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AppError);
     expect(toDisplayError(err).code).toBe("access_denied");
+  });
+});
+
+describe("lazyBackend", () => {
+  it("loads the backend on the first call only, and calls through it", async () => {
+    const GetAppVersion = vi.fn(async () => "preview");
+    const load = vi.fn(async () => ({ GetAppVersion }) as unknown as Backend);
+    const backend = lazyBackend(["GetAppVersion"], load);
+    expect(load).not.toHaveBeenCalled();
+    await expect(backend.GetAppVersion()).resolves.toBe("preview");
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });

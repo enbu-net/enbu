@@ -14,7 +14,8 @@ vi.mock("@wailsio/runtime", async (importOriginal) => ({
 // environment. A tick after jsdom tears the window down throws an unhandled
 // ReferenceError, so the runtime's timers are registered as fakes and dropped.
 vi.useFakeTimers();
-const { installExternalLinkHandling, onProgress, openURL } = await import("./platform");
+const { asProgressStep, installExternalLinkHandling, onProgress, openURL } =
+  await import("./platform");
 expect(vi.getTimerCount()).toBeGreaterThan(0);
 vi.clearAllTimers();
 vi.useRealTimers();
@@ -55,5 +56,14 @@ describe("platform", () => {
     expect(runtime.OpenURL).toHaveBeenCalledWith("https://example.com/docs");
     expect(window.open("https://example.com/other")).toBeNull();
     expect(runtime.OpenURL).toHaveBeenLastCalledWith("https://example.com/other");
+  });
+});
+
+describe("asProgressStep", () => {
+  it("reads a step whose fields are strings and refuses anything else", () => {
+    const step = { op: "push", step: "encrypt", status: "start" };
+    expect(asProgressStep({ ...step, extra: 1 })).toEqual(step);
+    expect(asProgressStep({ ...step, status: 1 })).toBeUndefined();
+    expect(asProgressStep("push")).toBeUndefined();
   });
 });

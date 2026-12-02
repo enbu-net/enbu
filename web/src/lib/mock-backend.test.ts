@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { mockBackend, validEnvironmentName } from "./mock-backend";
+import { defined } from "../test/must";
 
 describe("mockBackend preview user", () => {
   it("uses yashikota consistently", async () => {
@@ -111,7 +112,7 @@ it("does not treat prototype properties as workspace conflicts", async () => {
   await mockBackend.CreateEnvironment("constructor");
   await mockBackend.SwitchEnvironment("constructor");
   try {
-    const workspace = await mockBackend.GetWorkspace(repo.path!);
+    const workspace = await mockBackend.GetWorkspace(defined(repo.path));
     expect(workspace.conflicts).toBeNull();
   } finally {
     await mockBackend.SwitchEnvironment("development");

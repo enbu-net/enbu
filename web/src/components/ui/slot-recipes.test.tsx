@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import * as Alert from "./alert";
 import * as Popover from "./popover";
 import * as Tabs from "./tabs";
+import { nth } from "../../test/must";
 
 describe("Park UI slot recipe components", () => {
   let container: HTMLDivElement;
@@ -51,10 +52,10 @@ describe("Park UI slot recipe components", () => {
       );
     });
     const triggers = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    expect(triggers[0].classList.contains("tabs__trigger--size_sm")).toBe(true);
-    expect(triggers[0].classList.contains("tabs__trigger--variant_enclosed")).toBe(true);
-    await act(async () => triggers[1].click());
-    expect(triggers[1].getAttribute("aria-selected")).toBe("true");
+    expect(nth(triggers, 0).classList.contains("tabs__trigger--size_sm")).toBe(true);
+    expect(nth(triggers, 0).classList.contains("tabs__trigger--variant_enclosed")).toBe(true);
+    await act(async () => nth(triggers, 1).click());
+    expect(nth(triggers, 1).getAttribute("aria-selected")).toBe("true");
     await vi.waitFor(() => {
       expect(container.querySelector('[role="tabpanel"]:not([hidden])')?.textContent).toBe("Second panel");
     });

@@ -1,11 +1,11 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { SiGithub } from "@icons-pack/react-simple-icons";
 import { Plus } from "lucide-react";
 import { Box, Flex, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
+import { accountRows } from "./accounts";
+import { useAccountActions } from "./use-settings-backend";
 import { useSession } from "../../lib/session";
 import { Section } from "./section";
 import { m } from "../../paraglide/messages";
@@ -61,35 +61,11 @@ function ProviderLabel() {
  * another, signing one out, and signing in with another account.
  */
 export function AccountList({ onAddAccount }: { onAddAccount: () => void }) {
-  const { status, refresh, reloadRepo } = useSession();
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState<DisplayError | null>(null);
-  const reload = useCallback(
-    () => Promise.all([refresh({ force: true, invalidate: true }), reloadRepo()]),
-    [refresh, reloadRepo],
-  );
+  const { status } = useSession();
+  const { busy, error, setError, switchTo, logout } = useAccountActions();
 
-  const current = status?.authenticated ? (status.username ?? "") : "";
-  const accounts = status?.accounts ?? [];
-  // GITHUB_TOKEN signs in without an account entry; show it without actions.
-  const fromEnvironment = current !== "" && !accounts.includes(current);
+  const { current, rows, fromEnvironment } = accountRows(status);
 
-  async function act(account: string, run: () => Promise<void>) {
-    setBusy(account);
-    setError(null);
-    try {
-      await run();
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setBusy("");
-      await reload();
-    }
-  }
-
-  // The account in use first, then the others from the latest sign-in back.
-  const others = accounts.filter((account) => account !== current).reverse();
-  const rows = current ? [current, ...others] : others;
   const addAccount = (
     <Button size="sm" variant="outline" onClick={onAddAccount}>
       <Plus size={14} aria-hidden="true" />
@@ -123,7 +99,7 @@ export function AccountList({ onAddAccount }: { onAddAccount: () => void }) {
               return (
                 <Flex
                   as="li"
-                  key={`${account}-${index}`}
+                  key={account}
                   data-account={account}
                   data-in-use={inUse ? "true" : undefined}
                   aria-current={inUse ? "true" : undefined}
@@ -165,7 +141,7 @@ export function AccountList({ onAddAccount }: { onAddAccount: () => void }) {
                       aria-label={`${m.settings_use()}: ${account}`}
                       disabled={busy !== ""}
                       loading={busy === account}
-                      onClick={() => void act(account, () => backend.SwitchAccount(account))}
+                      onClick={() => void switchTo(account)}
                     >
                       {m.settings_use()}
                     </Button>
@@ -176,7 +152,7 @@ export function AccountList({ onAddAccount }: { onAddAccount: () => void }) {
                       variant="outline"
                       aria-label={`${m.auth_logout()}: ${account}`}
                       disabled={busy !== ""}
-                      onClick={() => void act(account, () => backend.Logout(account))}
+                      onClick={() => void logout(account)}
                     >
                       {m.auth_logout()}
                     </Button>

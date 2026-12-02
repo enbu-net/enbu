@@ -1,5 +1,6 @@
 import { m } from "../paraglide/messages";
 import { getLocale, type Locale } from "../paraglide/runtime";
+import { isRecord } from "./guards";
 import type { AppErrorPayload } from "./webview-protocol";
 
 type Messages = typeof m;
@@ -56,6 +57,8 @@ export function displayError(code: ErrorCode, params: Record<string, string> = {
 }
 
 export function formatDisplayError(error: DisplayError, locale: Locale = getLocale()): string {
+  // Every error_* message takes string params; their generated types differ only by name.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion, import/namespace -- see above
   const format = m[`error_${error.code}`] as (
     inputs: Readonly<Record<string, string>>,
     options: { locale: Locale },
@@ -67,24 +70,22 @@ function isErrorCode(code: string): code is ErrorCode {
   return knownCodes.has(code);
 }
 
-function asPayload(value: unknown): AppErrorPayload | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const candidate = value as { code?: unknown; params?: unknown };
-  if (typeof candidate.code !== "string") return undefined;
-  const params =
-    candidate.params && typeof candidate.params === "object"
-      ? Object.fromEntries(
-          Object.entries(candidate.params).filter(
-            (entry): entry is [string, string] => typeof entry[1] === "string",
-          ),
-        )
-      : {};
-  return { code: candidate.code, params };
+/** Reads an AppError payload from a value from outside, keeping only its string params. */
+export function asPayload(value: unknown): AppErrorPayload | undefined {
+  if (!isRecord(value) || typeof value.code !== "string") return undefined;
+  const params = isRecord(value.params)
+    ? Object.fromEntries(
+        Object.entries(value.params).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string",
+        ),
+      )
+    : {};
+  const message = typeof value.message === "string" ? value.message : undefined;
+  return { code: value.code, message, params };
 }
 
+/** The one place a DisplayError is made: the brand says its code has a message. */
 function makeDisplayError(code: ErrorCode, params: Record<string, string> = {}): DisplayError {
-  return {
-    code,
-    params: { ...params },
-  } as DisplayError;
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the brand is added only here
+  return { code, params: { ...params } } as DisplayError;
 }

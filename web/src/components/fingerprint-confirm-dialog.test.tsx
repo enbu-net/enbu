@@ -1,6 +1,6 @@
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createRoot } from "react-dom/client";
-import { act } from "react-dom/test-utils";
 import { FingerprintConfirmDialog } from "./fingerprint-confirm-dialog";
 import { clickBackdrop, openDialog, pressEscape, typeInto } from "../test/dom";
 
@@ -42,7 +42,7 @@ function renderDialog(props: Partial<Parameters<typeof FingerprintConfirmDialog>
 }
 
 const confirmButton = () =>
-  Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Approve");
+  Array.from(container.querySelectorAll("button")).find((b) => b.textContent.trim() === "Approve");
 
 describe("FingerprintConfirmDialog", () => {
   it("warns of a mismatch only once a whole fingerprint is pasted", () => {
@@ -127,7 +127,7 @@ describe("FingerprintConfirmDialog", () => {
   it("closes from Cancel and from a click on the backdrop", () => {
     const first = renderDialog();
     const cancel = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Cancel",
+      (b) => b.textContent.trim() === "Cancel",
     );
     act(() => cancel?.click());
     expect(first.onClose).toHaveBeenCalledTimes(1);

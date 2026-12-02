@@ -1,3 +1,5 @@
+import { asPayload } from "./app-error";
+import { isRecord } from "./guards";
 import type { HostMessage, WebviewMessage } from "./webview-protocol";
 
 export type { HostMessage, WebviewMessage } from "./webview-protocol";
@@ -8,6 +10,20 @@ export type { HostMessage, WebviewMessage } from "./webview-protocol";
  * events back. The webview never talks to enbu itself. The messages are in
  * webview-protocol.ts.
  */
+/** Reads a message from the extension host; anything else is ignored. */
+export function parseHostMessage(data: unknown): HostMessage | undefined {
+  if (!isRecord(data)) return undefined;
+  if (data.type === "event") {
+    return typeof data.name === "string"
+      ? { type: "event", name: data.name, data: data.data }
+      : undefined;
+  }
+  if (typeof data.id !== "number") return undefined;
+  if (data.type === "result") return { type: "result", id: data.id, result: data.result };
+  const error = data.type === "error" ? asPayload(data.error) : undefined;
+  return error ? { type: "error", id: data.id, error } : undefined;
+}
+
 export interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
 }
@@ -27,7 +43,7 @@ export class VsCodeBridge {
 
   constructor(api: VsCodeApi, target: Pick<Window, "addEventListener">) {
     this.#api = api;
-    target.addEventListener("message", (event) => this.#receive((event as MessageEvent).data));
+    target.addEventListener("message", (event) => this.#receive(event.data));
   }
 
   /** Calls a desktop service method. A failure rejects with the AppError payload as its cause. */
@@ -55,8 +71,8 @@ export class VsCodeBridge {
   }
 
   #receive(data: unknown): void {
-    if (!data || typeof data !== "object") return;
-    const message = data as HostMessage;
+    const message = parseHostMessage(data);
+    if (!message) return;
     switch (message.type) {
       case "result":
       case "error": {
@@ -80,49 +96,3 @@ export class VsCodeBridge {
 export const vscodeBridge: VsCodeBridge | undefined = inVsCode
   ? new VsCodeBridge(acquireVsCodeApi(), window)
   : undefined;
-
-/**
- * A webview's assets come from another origin than the page, and a worker
- * script must have the page's origin. For a cross-origin script this returns a
- * bootstrap that loads it from inside a worker, which may load other origins;
- * otherwise undefined.
- */
-export function crossOriginWorkerSource(
-  url: string | URL,
-  type: WorkerType | undefined,
-  baseURI: string,
-  origin: string,
-): string | undefined {
-  const target = new URL(String(url), baseURI);
-  // URL.origin is "null" for schemes such as vscode-webview:, so compare by hand.
-  const targetOrigin = `${target.protocol}//${target.host}`;
-  if (target.protocol === "blob:" || target.protocol === "data:" || targetOrigin === origin) {
-    return undefined;
-  }
-  const href = JSON.stringify(target.href);
-  return type === "module" ? `import ${href};` : `importScripts(${href});`;
-}
-
-/** Makes `new Worker(url)` work for the UI's own worker scripts in a webview. */
-export function installCrossOriginWorkers(scope: typeof globalThis): void {
-  const Base = scope.Worker;
-  if (!Base) return;
-  scope.Worker = class extends Base {
-    constructor(url: string | URL, options?: WorkerOptions) {
-      const source = crossOriginWorkerSource(
-        url,
-        options?.type,
-        scope.document.baseURI,
-        scope.location.origin,
-      );
-      super(
-        source === undefined
-          ? url
-          : URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
-        options,
-      );
-    }
-  };
-}
-
-if (inVsCode) installCrossOriginWorkers(globalThis);
