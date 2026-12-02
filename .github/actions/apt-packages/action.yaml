@@ -7,14 +7,17 @@ inputs:
     required: true
 
 # The Ubuntu mirrors fail often enough to fail jobs, and apt-get update alone
-# took 10 to 20 s. The toolchain workflow downloads each set on the same
-# runner image and publishes the .deb files as an image on GHCR, tagged by the
-# runner image version, the architecture and the package list, and attests
-# it. A job pulls that image, checks the attestation names the toolchain
-# workflow on main (so a pull request that pushed an image of its own cannot
-# get it installed), and installs the files without downloading anything.
-# Without a bundle (a runner image newer than the last publish) or when any
-# of that fails, apt installs from the archive as before.
+# took 10 to 20 s. The toolchain workflow installs each set on the same
+# runner image and publishes the files it added as an image on GHCR, tagged by
+# the runner image version, the architecture and the package list, and attests
+# it. Files, not .deb files: unpacking them over / took about 1 s where apt
+# took 20 to 35 s, and apt installing local .deb files failed whenever the
+# archive had moved past the image's package lists. A job pulls that image, checks the attestation
+# names the toolchain workflow on main (so a pull request that pushed an image
+# of its own cannot get it installed), and unpacks it.
+# Without a bundle (a runner image newer than the last publish), or when any
+# of that fails or the set's check does not pass after unpacking, apt
+# installs from the archive as before.
 runs:
   using: composite
   steps:
@@ -41,14 +44,22 @@ runs:
             --signer-workflow enbu-net/enbu/.github/workflows/toolchain.yaml \
             --source-ref refs/heads/main >/dev/null || return 1
           id=$(docker create "$image" none) || return 1
-          docker cp "$id:/debs/." "$dir" || return 1
+          docker cp "$id:/files.tar.zst" "$dir" || return 1
           docker rm "$id" >/dev/null
-          debs=("$dir"/*.deb)
-          [ -e "${debs[0]}" ] || return 0
-          # dpkg syncs every unpacked file to disk; on a throwaway runner that
-          # only costs time.
-          sudo apt-get install -y --no-download --no-install-recommends \
-            -o DPkg::Options::=--force-unsafe-io "${debs[@]}"
+          zstd -dc "$dir/files.tar.zst" | sudo tar -C / -x --keep-directory-symlink \
+            --xattrs --xattrs-include=security.capability || return 1
+          # The caches dpkg triggers would rebuild: shared libraries, GSettings
+          # schemas and GIO modules (files no package lists, so the bundle
+          # lacks them).
+          sudo ldconfig
+          if command -v glib-compile-schemas >/dev/null; then
+            sudo glib-compile-schemas /usr/share/glib-2.0/schemas
+          fi
+          for q in /usr/lib/*/glib-2.0/gio-querymodules; do
+            if [ -x "$q" ]; then sudo "$q" "$(dirname "$(dirname "$q")")/gio/modules"; fi
+          done
+          # shellcheck disable=SC2086
+          $check >/dev/null
         }
         if install_bundle; then
           echo "Installed $SET from $image"

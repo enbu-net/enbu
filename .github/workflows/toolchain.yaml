@@ -54,7 +54,7 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 
-      - name: Download and publish the packages
+      - name: Install, pack and publish the files of the packages
         id: publish
         env:
           SET: ${{ matrix.set }}
@@ -65,19 +65,29 @@ jobs:
             echo "$image exists"
             exit 0
           fi
-          cache="$RUNNER_TEMP/apt-cache"
-          debs="$RUNNER_TEMP/debs"
-          mkdir -p "$cache/partial" "$debs"
+          out="$RUNNER_TEMP/bundle"
+          mkdir -p "$out"
+          list() { dpkg-query -W -f '${Package}:${Architecture} ${Version}\n' | sort; }
+          list > "$RUNNER_TEMP/before"
           sudo apt-get update -o Acquire::Retries=3
-          # Every package the set adds or upgrades on this runner image, so a
-          # job installs them all without the archive.
           # shellcheck disable=SC2086
-          sudo apt-get install -y --download-only --no-install-recommends \
-            -o Acquire::Retries=3 -o Dir::Cache::Archives="$cache" $packages
-          find "$cache" -maxdepth 1 -name '*.deb' -exec cp {} "$debs" \;
-          printf 'FROM scratch\nCOPY . /debs/\n' | docker build --file - \
+          sudo apt-get install -y --no-install-recommends \
+            -o DPkg::Options::=--force-unsafe-io -o Acquire::Retries=3 $packages
+          list > "$RUNNER_TEMP/after"
+          # The files of every package the set added or upgraded on this
+          # runner image, as they lie after installing (capabilities a
+          # maintainer script set included). A job unpacks them over / without
+          # dpkg: apt resolving local .deb files against the image's package
+          # lists failed whenever the archive had moved on.
+          comm -13 "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" | cut -d' ' -f1 |
+            xargs -r dpkg -L | sort -u | while IFS= read -r f; do
+              if [ -L "$f" ] || [ -f "$f" ]; then printf '%s\n' "${f#/}"; fi
+            done > "$RUNNER_TEMP/files"
+          sudo tar -C / --no-recursion --xattrs --xattrs-include=security.capability \
+            -cf - -T "$RUNNER_TEMP/files" | zstd -T0 -q -o "$out/files.tar.zst"
+          printf 'FROM scratch\nCOPY files.tar.zst /\n' | docker build --file - \
             --label org.opencontainers.image.source=https://github.com/enbu-net/enbu \
-            --tag "$image" "$debs"
+            --tag "$image" "$out"
           docker push "$image"
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$image")
           echo "name=${image%%:*}" >> "$GITHUB_OUTPUT"
