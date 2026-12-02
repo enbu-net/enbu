@@ -100,7 +100,7 @@ func (s *session) extendKeys(ctx context.Context, base *wsp.VerifiedKeys, key []
 	}
 	next := wsp.Keys{Workspace: s.workspace, Resource: base.Resource, Parents: []digest.Digest{base.Digest}, Extends: base.Digest,
 		Control: s.head.Digest, Readers: ids, Payload: digest.FromBytes(data), KeyCommit: base.KeyCommit, Author: s.self()}
-	return s.publishKeys(ctx, next, data, key)
+	return s.publishKeys(ctx, &next, data, key)
 }
 
 func readerIDs(readers []wsp.Principal) []signing.DeviceID {
@@ -160,6 +160,23 @@ func (s *session) openableHeads(ctx context.Context, resource string) ([]*wsp.Ve
 			open[d] = k
 		}
 	}
+	below, err := s.hiddenBundles(ctx, open)
+	if err != nil {
+		return nil, err
+	}
+	var heads []*wsp.VerifiedKeys
+	for _, d := range slices.Sorted(maps.Keys(open)) {
+		if !below[d] {
+			heads = append(heads, open[d])
+		}
+	}
+	return heads, nil
+}
+
+// hiddenBundles are the bundles of open that another bundle of open takes the
+// place of.
+func (s *session) hiddenBundles(ctx context.Context, open map[digest.Digest]*wsp.VerifiedKeys) (map[digest.Digest]bool, error) {
+	r := s.ring()
 	// A bundle hides a parent only when its chain carries the key that
 	// parent commits to: one a removed member signed, naming a head with an
 	// entry that does not open it, must not take that head's place.
@@ -191,13 +208,7 @@ func (s *session) openableHeads(ctx context.Context, resource string) ([]*wsp.Ve
 			}
 		}
 	}
-	var heads []*wsp.VerifiedKeys
-	for _, d := range slices.Sorted(maps.Keys(open)) {
-		if !below[d] {
-			heads = append(heads, open[d])
-		}
-	}
-	return heads, nil
+	return below, nil
 }
 
 // rotateKeys publishes a new bundle of resource with a fresh key wrapped for
@@ -238,13 +249,13 @@ func (s *session) rotateKeys(ctx context.Context, resource string, readers []wsp
 		return nil, nil, err
 	}
 	next.Payload = digest.FromBytes(data)
-	return s.publishKeys(ctx, next, data, key)
+	return s.publishKeys(ctx, &next, data, key)
 }
 
 // publishKeys signs, checks and publishes a bundle whose key is key.
-func (s *session) publishKeys(ctx context.Context, next wsp.Keys, data, key []byte) (*wsp.VerifiedKeys, []byte, error) {
+func (s *session) publishKeys(ctx context.Context, next *wsp.Keys, data, key []byte) (*wsp.VerifiedKeys, []byte, error) {
 	resource := next.Resource
-	blob, err := wsp.SignKeys(next, s.signer)
+	blob, err := wsp.SignKeys(*next, s.signer)
 	if err != nil {
 		return nil, nil, err
 	}

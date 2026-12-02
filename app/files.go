@@ -117,35 +117,44 @@ func cleanFilePath(path string) (string, error) {
 	}
 	segments := strings.Split(path, "/")
 	for i, seg := range segments {
-		switch {
-		case seg == "":
-			return "", invalid("empty folder name")
-		case seg == "." || seg == "..":
-			return "", invalid("leaves the folder")
-		case len(seg) > maxFileSegmentBytes:
-			return "", invalid("name too long")
-		case strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ") || strings.HasPrefix(seg, " "):
-			// Windows drops a trailing dot or space: "git." is "git".
-			return "", invalid("name ends with a dot or space")
-		case windowsShortName.MatchString(seg):
-			return "", invalid("name could be a Windows short name")
-		}
-		stem, _, _ := strings.Cut(strings.ToUpper(seg), ".")
-		if windowsReserved[stem] || (len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) && stem[3] >= '0' && stem[3] <= '9') {
-			return "", invalid("reserved name on Windows")
-		}
-		lower := strings.ToLower(seg)
-		if protectedSegments[lower] {
-			return "", invalid("inside a protected folder")
-		}
-		if i == len(segments)-1 && protectedNames[lower] {
-			return "", invalid("protected file")
+		if reason := segmentProblem(seg, i == len(segments)-1); reason != "" {
+			return "", invalid(reason)
 		}
 	}
 	if len(segments) == 1 && strings.EqualFold(path, "enbu.toml") {
 		return "", invalid("enbu's own file")
 	}
 	return path, nil
+}
+
+// segmentProblem says what is wrong with seg, one folder or file name of a
+// path (the file's when last), or "" when nothing is.
+func segmentProblem(seg string, last bool) string {
+	switch {
+	case seg == "":
+		return "empty folder name"
+	case seg == "." || seg == "..":
+		return "leaves the folder"
+	case len(seg) > maxFileSegmentBytes:
+		return "name too long"
+	case strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " ") || strings.HasPrefix(seg, " "):
+		// Windows drops a trailing dot or space: "git." is "git".
+		return "name ends with a dot or space"
+	case windowsShortName.MatchString(seg):
+		return "name could be a Windows short name"
+	}
+	stem, _, _ := strings.Cut(strings.ToUpper(seg), ".")
+	if windowsReserved[stem] || (len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) && stem[3] >= '0' && stem[3] <= '9') {
+		return "reserved name on Windows"
+	}
+	lower := strings.ToLower(seg)
+	if protectedSegments[lower] {
+		return "inside a protected folder"
+	}
+	if last && protectedNames[lower] {
+		return "protected file"
+	}
+	return ""
 }
 
 func fileTooLarge(path string) error {

@@ -103,6 +103,35 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 	if err != nil {
 		return nil, err
 	}
+	resources, err := s.catalogResources(ctx, accepted)
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(resources)
+	resources = slices.Compact(resources)
+	wasAccepted := map[string]bool{}
+	for _, r := range accepted {
+		wasAccepted[r] = true
+	}
+	var entries []catalogEntry
+	for _, resource := range resources {
+		e, ok, err := s.describeEnvironment(ctx, resource)
+		if err != nil {
+			if e, ok, err = s.unreadableEntry(resource, wasAccepted[resource], err); err != nil {
+				return nil, err
+			}
+		}
+		if ok {
+			entries = append(entries, e)
+		}
+	}
+	nameEntries(entries)
+	return entries, nil
+}
+
+// catalogResources are the environment resources this device accepted, plus
+// those storage holds scopes of, up to the examined limit.
+func (s *session) catalogResources(ctx context.Context, accepted []string) ([]string, error) {
 	known := map[string]bool{}
 	resources := []string{}
 	for _, r := range accepted {
@@ -138,52 +167,38 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 			resources = append(resources, resource)
 		}
 	}
-	slices.Sort(resources)
-	resources = slices.Compact(resources)
-	wasAccepted := map[string]bool{}
-	for _, r := range accepted {
-		wasAccepted[r] = true
-	}
-	var entries []catalogEntry
-	for _, resource := range resources {
-		e, ok, err := s.describeEnvironment(ctx, resource)
-		if err != nil {
-			switch {
-			case s.diagnostic:
-				// A diagnosis reports what is wrong with each environment.
-				entries = append(entries, catalogEntry{resource: resource})
-				continue
-			case wasAccepted[resource]:
-				// One this device may no longer read stays hidden, whatever
-				// storage does to it.
-				if ok, rerr := s.canRead(resource); rerr != nil {
-					return nil, rerr
-				} else if !ok {
-					entries = append(entries, catalogEntry{resource: resource, hidden: true})
-					continue
-				}
-				// Keep it listed under the name it had when this device
-				// last read it, so reading it reports what is wrong while
-				// the other environments stay usable. Without that name
-				// nobody can tell which environment storage hides.
-				s.loadNames()
-				known, ok := s.names[resource]
-				if !ok {
-					return nil, unwrapTrusted(err)
-				}
-				entries = append(entries, catalogEntry{name: known.Name, resource: resource, deleted: known.Deleted})
-				continue
-			case errors.As(err, new(trustedUnreadableError)):
-				return nil, unwrapTrusted(err)
-			}
-			continue // anyone able to write to storage can leave junk there
+	return resources, nil
+}
+
+// unreadableEntry is the entry of resource, which describing failed with err,
+// or false when the catalog leaves it out.
+func (s *session) unreadableEntry(resource string, accepted bool, err error) (catalogEntry, bool, error) {
+	switch {
+	case s.diagnostic:
+		// A diagnosis reports what is wrong with each environment.
+		return catalogEntry{resource: resource}, true, nil
+	case accepted:
+		// One this device may no longer read stays hidden, whatever
+		// storage does to it.
+		if ok, rerr := s.canRead(resource); rerr != nil {
+			return catalogEntry{}, false, rerr
+		} else if !ok {
+			return catalogEntry{resource: resource, hidden: true}, true, nil
 		}
-		if ok {
-			entries = append(entries, e)
+		// Keep it listed under the name it had when this device last read
+		// it, so reading it reports what is wrong while the other
+		// environments stay usable. Without that name nobody can tell which
+		// environment storage hides.
+		s.loadNames()
+		known, ok := s.names[resource]
+		if !ok {
+			return catalogEntry{}, false, unwrapTrusted(err)
 		}
+		return catalogEntry{name: known.Name, resource: resource, deleted: known.Deleted}, true, nil
+	case errors.As(err, new(trustedUnreadableError)):
+		return catalogEntry{}, false, unwrapTrusted(err)
 	}
-	nameEntries(entries)
-	return entries, nil
+	return catalogEntry{}, false, nil // anyone able to write to storage can leave junk there
 }
 
 // trustedUnreadableError marks a resource a current member wrote that could not be

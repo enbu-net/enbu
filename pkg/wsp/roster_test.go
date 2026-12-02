@@ -110,7 +110,7 @@ func TestRequiredActions(t *testing.T) {
 			next.Envs = cloneEnvs(base.Envs)
 			next.Compactions = cloneCompactions(base.Compactions)
 			tc.mutate(&next)
-			got := requiredActions(base, next.canonical())
+			got := requiredActions(&base, new(next.canonical()))
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("required %v, want %v", got, tc.want)
 			}
@@ -414,11 +414,11 @@ func TestValidateRoster(t *testing.T) {
 		c.Bindings = slices.Clone(base.Bindings)
 		c.Envs = cloneEnvs(base.Envs)
 		mutate(&c)
-		if err := c.canonical().Validate(); !errors.Is(err, ErrInvalid) {
+		if err := new(c.canonical()).Validate(); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := base.canonical().Validate(); err != nil {
+	if err := new(base.canonical()).Validate(); err != nil {
 		t.Fatal(err)
 	}
 }

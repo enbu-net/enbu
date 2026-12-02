@@ -108,7 +108,7 @@ func TestControlTampering(t *testing.T) {
 				t.Fatal(err)
 			}
 			mutate(&c)
-			body, _ := encMode.Marshal(diffControl(&genesis.Control, c.canonical()))
+			body, _ := encMode.Marshal(diffControl(&genesis.Control, new(c.canonical())))
 			if string(body) == string(signed.Body) {
 				t.Fatal("mutation did not change the body")
 			}
@@ -132,7 +132,7 @@ func TestWrongKeyRejected(t *testing.T) {
 	bad.ID = bob.p.ID
 	bad.Signing = alice.p.Signing
 	c = withPeople(c, alice.p, person{Principal: bad})
-	if err := c.canonical().Validate(); !errors.Is(err, ErrInvalid) {
+	if err := new(c.canonical()).Validate(); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("mismatched signing key accepted: %v", err)
 	}
 }

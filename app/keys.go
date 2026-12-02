@@ -145,15 +145,11 @@ func (s *session) openKey(ctx context.Context, resource string, rev digest.Diges
 	if err != nil {
 		return nil, err
 	}
-	if s.id != nil && s.signer != nil && k.Reads(s.self()) {
-		key, err := s.unwrap(ctx, k)
-		if err != nil {
-			return nil, err
-		}
-		if key != nil && k.Opens(key) {
+	if key, err := s.ownKey(ctx, k); err != nil || key != nil {
+		if key != nil {
 			r.keys[rev] = key
-			return key, nil
 		}
+		return key, err
 	}
 	// An extension has the key of the bundle it extends.
 	if k.Extends != "" {
@@ -176,35 +172,58 @@ func (s *session) openKey(ctx context.Context, resource string, rev digest.Diges
 		if ck == nil {
 			continue
 		}
-		if child.Extends == rev {
-			if k.Opens(ck) {
-				r.keys[rev] = ck
-				return ck, nil
-			}
-			continue
-		}
-		p, err := s.keysPayload(ctx, child)
+		key, err := s.keyFromChild(ctx, k, rev, child, ck)
 		if err != nil {
 			return nil, err
 		}
-		if p == nil {
-			continue
-		}
-		for _, c := range p.Chain {
-			if c.Parent != rev {
-				continue
-			}
-			// Any principal, a removed one too, can sign a bundle naming rev
-			// as a parent; only the key rev signed for counts.
-			key, err := wsp.OpenParent(ck, c)
-			if err != nil || !k.Opens(key) {
-				break
-			}
+		if key != nil {
 			r.keys[rev] = key
 			return key, nil
 		}
 	}
 	r.closed[rev] = true
+	return nil, nil
+}
+
+// ownKey is the key of k from this device's own wrap, or nil when k has none
+// that opens it.
+func (s *session) ownKey(ctx context.Context, k *wsp.VerifiedKeys) ([]byte, error) {
+	if s.id == nil || s.signer == nil || !k.Reads(s.self()) {
+		return nil, nil
+	}
+	key, err := s.unwrap(ctx, k)
+	if err != nil || key == nil || !k.Opens(key) {
+		return nil, err
+	}
+	return key, nil
+}
+
+// keyFromChild opens the key of k, the bundle rev, from child, whose key is
+// ck: an extension of rev has the same key, and any other child carries it
+// sealed in its chain. It returns nil when child does not lead to it.
+func (s *session) keyFromChild(ctx context.Context, k *wsp.VerifiedKeys, rev digest.Digest, child *wsp.VerifiedKeys, ck []byte) ([]byte, error) {
+	if child.Extends == rev {
+		if k.Opens(ck) {
+			return ck, nil
+		}
+		return nil, nil
+	}
+	p, err := s.keysPayload(ctx, child)
+	if err != nil || p == nil {
+		return nil, err
+	}
+	for _, c := range p.Chain {
+		if c.Parent != rev {
+			continue
+		}
+		// Any principal, a removed one too, can sign a bundle naming rev
+		// as a parent; only the key rev signed for counts.
+		key, err := wsp.OpenParent(ck, c)
+		if err != nil || !k.Opens(key) {
+			return nil, nil //nolint:nilerr // a chain entry that does not open rev's key leads nowhere
+		}
+		return key, nil
+	}
 	return nil, nil
 }
 

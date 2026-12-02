@@ -89,7 +89,7 @@ func requireMerge(t *testing.T, got []person, err error, want ...person) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := peopleOf(withPeople(Control{}, want...).canonical())
+	w := peopleOf(canonicalOf(withPeople(Control{}, want...)))
 	if !slices.EqualFunc(got, w, func(a, b person) bool {
 		return a.Admin == b.Admin && samePrincipals([]Principal{a.Principal}, []Principal{b.Principal})
 	}) {
@@ -274,7 +274,7 @@ func TestMergeFailsWithoutAnAdmin(t *testing.T) {
 // records for resource "env".
 func (d *testDAG) compacted(parent *Verified, by actor, records []digest.Digest, people ...person) *Verified {
 	d.t.Helper()
-	c := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{parent.Digest}, Height: parent.Height + 1, Author: by.p.ID, Envs: parent.Envs, Compactions: parent.Compactions, Policy: parent.Policy}, people...).WithEnv("env")
+	c := withEnvs(withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{parent.Digest}, Height: parent.Height + 1, Author: by.p.ID, Envs: parent.Envs, Compactions: parent.Compactions, Policy: parent.Policy}, people...), "env")
 	c.SetCompactionRecords("env", records)
 	blob, err := SignControl(&parent.Control, c, by.signer)
 	if err != nil {

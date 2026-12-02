@@ -68,10 +68,11 @@ func branchStands(i int, heads []*Verified, ancestors, baseAncestors map[digest.
 	return true
 }
 
-func mergePrincipal(id signing.DeviceID, base Control, heads []Control) (Principal, bool) {
+func mergePrincipal(id signing.DeviceID, base *Control, heads []Control) (Principal, bool) {
 	b, inBase := base.Principal(id)
 	var listed []Principal
-	for _, h := range heads {
+	for i := range heads {
+		h := &heads[i]
 		if p, ok := h.Principal(id); ok {
 			listed = append(listed, p)
 		} else if inBase {

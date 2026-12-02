@@ -144,25 +144,25 @@ func updateControl(ctx context.Context, store storage.Store, view *ControlView, 
 	if err := next.Validate(); err != nil {
 		return nil, err
 	}
-	if len(requiredActions(head.Control, next)) == 0 {
+	if len(requiredActions(&head.Control, &next)) == 0 {
 		return head, nil // nothing to change, so nothing to publish
 	}
 	if check {
 		return nil, ErrNotKept
 	}
-	if err := authorizeChild(head.Control, next); err != nil {
+	if err := authorizeChild(&head.Control, &next); err != nil {
 		if errors.Is(err, ErrInvalid) {
 			return nil, fmt.Errorf("%w: %w", ErrNotAllowed, err)
 		}
 		return nil, err
 	}
-	return publishChild(ctx, store, view, []*Verified{head}, next, signer)
+	return publishChild(ctx, store, view, []*Verified{head}, &next, signer)
 }
 
 // CanResolve reports whether author may join the heads of a forked view.
 func (v *ControlView) CanResolve(author signing.DeviceID) bool {
 	for _, h := range v.Heads {
-		if !mayResolve(h.Control, author) {
+		if !mayResolve(&h.Control, author) {
 			return false
 		}
 	}
@@ -180,14 +180,14 @@ func cloneEnvs(envs []Env) []Env {
 	return out
 }
 
-func publishChild(ctx context.Context, store storage.Store, view *ControlView, parents []*Verified, next Control, signer signing.Signer) (*Verified, error) {
+func publishChild(ctx context.Context, store storage.Store, view *ControlView, parents []*Verified, next *Control, signer signing.Signer) (*Verified, error) {
 	base := parents[0]
 	for _, p := range parents {
 		if p.Digest < base.Digest {
 			base = p
 		}
 	}
-	blob, err := SignControl(&base.Control, next, signer)
+	blob, err := SignControl(&base.Control, *next, signer)
 	if err != nil {
 		return nil, err
 	}

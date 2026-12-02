@@ -49,7 +49,7 @@ func (a *App) EnvironmentCatalog(ctx context.Context) (c EnvCatalog, err error) 
 	}
 	defer s.Close()
 	return EnvCatalog{
-		Environments: environmentInfos(s.cfg, s.head.Control, s.cfg.CurrentEnvironment()),
+		Environments: environmentInfos(s.cfg, &s.head.Control, s.cfg.CurrentEnvironment()),
 		Hidden:       s.hiddenEnvironments,
 	}, nil
 }
@@ -67,7 +67,7 @@ func (a *App) openCatalog(ctx context.Context) (*session, error) {
 	return s, nil
 }
 
-func environmentInfos(cfg *config.ProjectConfig, control wsp.Control, current string) []EnvInfo {
+func environmentInfos(cfg *config.ProjectConfig, control *wsp.Control, current string) []EnvInfo {
 	names := cfg.EnvironmentNames()
 	envs := make([]EnvInfo, len(names))
 	for i, name := range names {

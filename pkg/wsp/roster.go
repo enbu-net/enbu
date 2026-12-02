@@ -47,7 +47,7 @@ func compareEnvs(a, b Env) int { return strings.Compare(a.Resource, b.Resource) 
 func sameEnv(a, b Env) bool { return a.Resource == b.Resource && slices.Equal(a.Labels, b.Labels) }
 
 // Env returns the environment c lists for resource.
-func (c Control) Env(resource string) (Env, bool) {
+func (c *Control) Env(resource string) (Env, bool) {
 	i, ok := slices.BinarySearchFunc(c.Envs, Env{Resource: resource}, compareEnvs)
 	if !ok {
 		return Env{}, false
@@ -56,12 +56,12 @@ func (c Control) Env(resource string) (Env, bool) {
 }
 
 // HasRole reports whether c gives device role for the whole workspace.
-func (c Control) HasRole(device signing.DeviceID, role string) bool {
+func (c *Control) HasRole(device signing.DeviceID, role string) bool {
 	return slices.Contains(c.Bindings, Binding{Device: device, Role: role})
 }
 
 // Roles returns the workspace-wide roles c gives device, sorted.
-func (c Control) Roles(device signing.DeviceID) []string {
+func (c *Control) Roles(device signing.DeviceID) []string {
 	var out []string
 	for _, b := range c.Bindings {
 		if b.Device == device && b.Env == "" {
@@ -72,17 +72,18 @@ func (c Control) Roles(device signing.DeviceID) []string {
 }
 
 // WithEnv returns c listing resource, unlabeled, unless it already does.
-func (c Control) WithEnv(resource string) Control {
+func (c *Control) WithEnv(resource string) Control {
+	out := *c
 	if _, ok := c.Env(resource); ok {
-		return c
+		return out
 	}
-	c.Envs = append(slices.Clone(c.Envs), Env{Resource: resource})
-	slices.SortFunc(c.Envs, compareEnvs)
-	return c
+	out.Envs = append(slices.Clone(c.Envs), Env{Resource: resource})
+	slices.SortFunc(out.Envs, compareEnvs)
+	return out
 }
 
 // Roster is what c's policy sees.
-func (c Control) Roster() policy.Roster {
+func (c *Control) Roster() policy.Roster {
 	r := policy.Roster{Devices: []policy.Device{}, Bindings: []policy.Binding{}, Envs: []policy.Env{}}
 	for _, p := range c.Principals {
 		r.Devices = append(r.Devices, policy.Device{ID: string(p.ID), Name: p.Name})
@@ -101,7 +102,7 @@ func (c Control) Roster() policy.Roster {
 }
 
 // Decision is what c's policy allows for c's roster.
-func (c Control) Decision() (*policy.Decision, error) {
+func (c *Control) Decision() (*policy.Decision, error) {
 	p, err := compilePolicy(c.Policy)
 	if err != nil {
 		return nil, err
@@ -112,7 +113,7 @@ func (c Control) Decision() (*policy.Decision, error) {
 // Allows reports whether c's policy lets device take action on target. An
 // environment c does not list yet is answered as policy.UnlistedEnv:
 // unlabeled, as it will be once the change that names it lists it.
-func (c Control) Allows(device signing.DeviceID, action policy.Action, target policy.Target) (bool, error) {
+func (c *Control) Allows(device signing.DeviceID, action policy.Action, target policy.Target) (bool, error) {
 	d, err := c.Decision()
 	if err != nil {
 		return false, err
@@ -120,7 +121,7 @@ func (c Control) Allows(device signing.DeviceID, action policy.Action, target po
 	return d.Allowed(string(device), action, target), nil
 }
 
-func (c Control) validateRoster() error {
+func (c *Control) validateRoster() error {
 	if n := len(c.Policy); n == 0 || n > policy.MaxSourceBytes {
 		return invalid("control policy must be 1..%d bytes", policy.MaxSourceBytes)
 	}
@@ -171,7 +172,7 @@ func (e Env) validate() error {
 
 // validateBinding checks that b names a principal, a valid role and, when it
 // is scoped, an environment c lists.
-func (c Control) validateBinding(b Binding) error {
+func (c *Control) validateBinding(b Binding) error {
 	if _, ok := c.Principal(b.Device); !ok {
 		return invalid("role binding names %s, which is not a principal", b.Device)
 	}
@@ -208,7 +209,7 @@ func (c *Control) SetBinding(b Binding, on bool) {
 
 // Decides reports whether c's policy evaluates and lets someone change it. A
 // Control that does not could never be changed again.
-func (c Control) Decides() bool {
+func (c *Control) Decides() bool {
 	_, err := decideControl(c)
 	return err == nil
 }

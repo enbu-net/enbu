@@ -23,7 +23,7 @@ func (v *ControlView) SameMembersSince(from digest.Digest) bool {
 			continue
 		}
 		seen[c.Digest] = true
-		if !c.SameMembers(start.Control) || len(c.Parents) == 0 {
+		if !c.SameMembers(&start.Control) || len(c.Parents) == 0 {
 			return false
 		}
 		for _, p := range c.Parents {

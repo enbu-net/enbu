@@ -24,7 +24,7 @@ allow_change := true
 `)
 	parent := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID, Policy: broken}, alice.p)
 	child := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID, Policy: broken}, alice.p, bob.p)
-	if err := authorizeChild(parent, child); !errors.Is(err, ErrInvalid) {
+	if err := authorizeChild(&parent, &child); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("authorizeChild = %v, want ErrInvalid", err)
 	}
 }

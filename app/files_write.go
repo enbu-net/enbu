@@ -96,6 +96,19 @@ func (a *App) folder() string {
 	return "."
 }
 
+// confirmations are the paths a person confirmed saving, and those of them
+// they confirmed replacing.
+func (o PullOptions) confirmations() (confirmed, replace map[string]bool) {
+	confirmed, replace = map[string]bool{}, map[string]bool{}
+	for _, p := range o.Confirm {
+		confirmed[p] = true
+	}
+	for _, p := range o.ReplaceFiles {
+		confirmed[p], replace[p] = true, true
+	}
+	return confirmed, replace
+}
+
 // writeFiles writes files into the workspace's folder. Every write stays
 // inside it through os.Root, refuses a path whose folders are symbolic links
 // (checkNoLinks), and creates a private, non-executable file. A path is written only once this device
@@ -132,13 +145,7 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	confirmed, replace := map[string]bool{}, map[string]bool{}
-	for _, p := range opts.Confirm {
-		confirmed[p] = true
-	}
-	for _, p := range opts.ReplaceFiles {
-		confirmed[p], replace[p] = true, true
-	}
+	confirmed, replace := opts.confirmations()
 	save := func() error { return a.saveLocalState(workspace, local) }
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if err := ctx.Err(); err != nil {
@@ -168,6 +175,16 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 		}
 		out.Written = append(out.Written, name)
 	}
+	removeDropped(root, files, record, out)
+	if err := save(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// removeDropped removes the files enbu wrote that files no longer holds, while
+// they still hold what enbu wrote, and forgets them.
+func removeDropped(root *os.Root, files map[string][]byte, record map[string]config.FileRecord, out *FilesWritten) {
 	for _, name := range slices.Sorted(maps.Keys(record)) {
 		if _, still := files[name]; still {
 			continue
@@ -183,10 +200,6 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 		}
 		delete(record, name)
 	}
-	if err := save(); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 var errFileInTheWay = errors.New("a file enbu did not write is in the way")
@@ -208,21 +221,8 @@ func writeFile(root *os.Root, name string, data []byte, prev string, replace boo
 	case !info.Mode().IsRegular():
 		return false, errFileInTheWay
 	default:
-		existing, err := root.ReadFile(native)
-		if err != nil {
-			return false, err
-		}
-		sum := fileDigest(existing)
-		if sum == fileDigest(data) {
-			if info.Mode().Perm() != 0o600 {
-				if err := root.Chmod(native, 0o600); err != nil {
-					return false, err
-				}
-			}
-			return true, nil
-		}
-		if sum != prev && !replace {
-			return false, errFileInTheWay
+		if same, err := checkExisting(root, native, info, data, prev, replace); err != nil || same {
+			return same, err
 		}
 	}
 	if dir := path.Dir(name); dir != "." {
@@ -235,12 +235,45 @@ func writeFile(root *os.Root, name string, data []byte, prev string, replace boo
 			return false, err
 		}
 	}
+	if err := replaceFile(root, name, data); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// checkExisting looks at the regular file already at native: it reports
+// whether it holds data already (making it private), and refuses to replace a
+// file enbu did not write last (prev) unless told to.
+func checkExisting(root *os.Root, native string, info fs.FileInfo, data []byte, prev string, replace bool) (bool, error) {
+	existing, err := root.ReadFile(native)
+	if err != nil {
+		return false, err
+	}
+	sum := fileDigest(existing)
+	if sum == fileDigest(data) {
+		if info.Mode().Perm() != 0o600 {
+			if err := root.Chmod(native, 0o600); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
+	}
+	if sum != prev && !replace {
+		return false, errFileInTheWay
+	}
+	return false, nil
+}
+
+// replaceFile writes data to a private temporary file beside name and renames
+// it over name.
+func replaceFile(root *os.Root, name string, data []byte) error {
+	native := filepath.FromSlash(name)
 	var suffix [8]byte
 	_, _ = rand.Read(suffix[:])
 	tmp := filepath.FromSlash(path.Join(path.Dir(name), ".enbu-"+hex.EncodeToString(suffix[:])+".tmp"))
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return false, err
+		return err
 	}
 	_, werr := f.Write(data)
 	if werr == nil {
@@ -259,9 +292,9 @@ func writeFile(root *os.Root, name string, data []byte, prev string, replace boo
 	}
 	if werr != nil {
 		_ = root.Remove(tmp)
-		return false, werr
+		return werr
 	}
-	return true, nil
+	return nil
 }
 
 // checkNoLinks refuses a path whose folders are symbolic links: os.Root keeps

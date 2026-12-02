@@ -50,35 +50,8 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if err != nil {
 		return err
 	}
-	// A retry may find the objects from an earlier partial copy, but must never
-	// mix another workspace or new target-side writes into this migration.
-	allowed := map[migrationRef]bool{}
-	for _, ref := range refs {
-		allowed[ref] = true
-	}
-	scopes, err := target.Scopes(ctx)
-	if err != nil {
-		return storageError(err)
-	}
-	if len(scopes) > a.Limits.examinedScopes() {
-		return apperr.New(apperr.CodeInvalidArgument, "destination has too many scopes to inspect safely", nil)
-	}
-	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction, storage.KindKeys} {
-		buckets := []string{""}
-		if kind == storage.KindState || kind == storage.KindCompaction || kind == storage.KindKeys {
-			buckets = scopes
-		}
-		for _, scope := range buckets {
-			revs, err := target.Discover(ctx, kind, scope)
-			if err != nil {
-				return storageError(err)
-			}
-			for _, rev := range revs {
-				if !allowed[migrationRef{kind, scope, rev}] {
-					return apperr.New(apperr.CodeInvalidArgument, "destination contains data outside this migration; choose an empty destination", nil)
-				}
-			}
-		}
+	if err := a.checkDestination(ctx, target, refs); err != nil {
+		return err
 	}
 	if err := copyRefs(ctx, s, target, refs, false); err != nil {
 		return err
@@ -114,20 +87,8 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if current.Storage != s.cfg.Storage || current.ControlGenesis != next.ControlGenesis || current.WorkspaceID != next.WorkspaceID {
 		return apperr.New(apperr.CodeInvalidArgument, "workspace configuration changed during migration; retry", nil)
 	}
-	// Record the move in the Control, in the old storage and the new: a
-	// device still holding the old enbu.toml finds it there and follows
-	// (followStorage) instead of writing where nobody reads any more.
-	if fresh.head.Storage != next.Storage {
-		v, err := wsp.UpdateControl(ctx, fresh.store, fresh.view, fresh.signer, func(c *wsp.Control) error {
-			c.Storage = next.Storage
-			return nil
-		})
-		if err != nil {
-			return wspError(err)
-		}
-		if err := copyRefs(ctx, fresh, target, []migrationRef{{storage.KindControl, "", v.Digest}}, false); err != nil {
-			return err
-		}
+	if err := recordMove(ctx, fresh, target, next.Storage); err != nil {
+		return err
 	}
 	// Keep edits made to output names or environments while copying.
 	current.Storage = next.Storage

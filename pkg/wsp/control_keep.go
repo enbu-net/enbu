@@ -32,8 +32,8 @@ func mergeJoin(heads []*Verified, get func(digest.Digest) (*Verified, bool), kee
 		return Control{}, joined{}, err
 	}
 	if slices.Contains(stands, true) {
-		merged := union(base.Control, effective)
-		err := checkJoin(base.Control, effective, merged)
+		merged := union(&base.Control, effective)
+		err := checkJoin(&base.Control, effective, &merged)
 		if err == nil {
 			return merged, joined{base: base.Digest, counts: stands}, nil
 		}
@@ -51,8 +51,8 @@ func mergeJoin(heads []*Verified, get func(digest.Digest) (*Verified, bool), kee
 			counting[i], counts[i] = h.Control, true
 		}
 	}
-	merged := intersection(base.Control, counting)
-	if err := checkJoin(base.Control, counting, merged); err != nil {
+	merged := intersection(&base.Control, counting)
+	if err := checkJoin(&base.Control, counting, &merged); err != nil {
 		return Control{}, joined{}, err
 	}
 	return merged, joined{base: base.Digest, counts: counts}, nil
@@ -203,11 +203,11 @@ func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, si
 	}
 	next.Principals, next.Bindings, next.Envs, next.Policy, next.Compactions, next.Storage = merged.Principals, merged.Bindings, merged.Envs, merged.Policy, merged.Compactions, merged.Storage
 	next.Kept = slices.Clone(keep)
-	return publishChild(ctx, store, view, view.Heads, next, signer)
+	return publishChild(ctx, store, view, view.Heads, &next, signer)
 }
 
 // validateKept requires Kept to be sorted, unique parents of a resolution.
-func (c Control) validateKept() error {
+func (c *Control) validateKept() error {
 	if len(c.Kept) == 0 {
 		return nil
 	}

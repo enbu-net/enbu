@@ -49,8 +49,8 @@ func Merge(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (Contro
 }
 
 // union merges the standing branches: removals win, additions count.
-func union(base Control, heads []Control) Control {
-	all := append([]Control{base}, heads...)
+func union(base *Control, heads []Control) Control {
+	all := append([]Control{*base}, heads...)
 	out := Control{
 		Principals: unionPrincipals(all, base, heads),
 		Envs:       unionEnvs(all, base, heads),
@@ -64,10 +64,10 @@ func union(base Control, heads []Control) Control {
 		Storage:     movedStorage(base, heads),
 		Compactions: mergeCompactions(base, heads, true),
 	}
-	return tidy(out)
+	return tidy(&out)
 }
 
-func unionPrincipals(all []Control, base Control, heads []Control) []Principal {
+func unionPrincipals(all []Control, base *Control, heads []Control) []Principal {
 	ids := map[signing.DeviceID]bool{}
 	for i := range all {
 		for _, p := range all[i].Principals {
@@ -83,7 +83,7 @@ func unionPrincipals(all []Control, base Control, heads []Control) []Principal {
 	return out
 }
 
-func unionEnvs(all []Control, base Control, heads []Control) []Env {
+func unionEnvs(all []Control, base *Control, heads []Control) []Env {
 	resources := map[string]bool{}
 	for i := range all {
 		for _, e := range all[i].Envs {
@@ -139,11 +139,12 @@ func unionBindings(all []Control, heads []Control) []Binding {
 // recipient, bindings, environments with the labels every head gives them,
 // the policy when every head has the same one (else the base's), and the
 // compaction records every head lists.
-func intersection(base Control, heads []Control) Control {
+func intersection(base *Control, heads []Control) Control {
 	var out Control
 	for _, p := range heads[0].Principals {
 		kept := true
-		for _, h := range heads[1:] {
+		for i := range heads[1:] {
+			h := &heads[i+1]
 			q, ok := h.Principal(p.ID)
 			kept = kept && ok && q.Recipient == p.Recipient
 			if ok && q.Name < p.Name {
@@ -156,7 +157,8 @@ func intersection(base Control, heads []Control) Control {
 	}
 	for _, e := range heads[0].Envs {
 		kept := true
-		for _, h := range heads[1:] {
+		for i := range heads[1:] {
+			h := &heads[i+1]
 			f, ok := h.Env(e.Resource)
 			kept = kept && ok
 			e.Labels = slices.DeleteFunc(slices.Clone(e.Labels), func(l string) bool { return !slices.Contains(f.Labels, l) })
@@ -173,33 +175,33 @@ func intersection(base Control, heads []Control) Control {
 	out.Policy = commonValue(base, heads, policyOf, bytes.Equal)
 	out.Storage = commonValue(base, heads, storageOf, sameString)
 	out.Compactions = mergeCompactions(base, heads, false)
-	return tidy(out)
+	return tidy(&out)
 }
 
 // tidy drops what lost its principal or environment and sorts the rest.
-func tidy(c Control) Control {
-	c = c.canonical()
-	c.Bindings = slices.DeleteFunc(c.Bindings, func(b Binding) bool {
-		_, member := c.Principal(b.Device)
-		_, env := c.Env(b.Env)
+func tidy(c *Control) Control {
+	t := c.canonical()
+	t.Bindings = slices.DeleteFunc(t.Bindings, func(b Binding) bool {
+		_, member := t.Principal(b.Device)
+		_, env := t.Env(b.Env)
 		return !member || (b.Env != "" && !env)
 	})
-	c.Compactions = slices.DeleteFunc(c.Compactions, func(set CompactionSet) bool {
-		_, ok := c.Env(set.Resource)
+	t.Compactions = slices.DeleteFunc(t.Compactions, func(set CompactionSet) bool {
+		_, ok := t.Env(set.Resource)
 		return !ok
 	})
-	if len(c.Bindings) == 0 {
-		c.Bindings = nil
+	if len(t.Bindings) == 0 {
+		t.Bindings = nil
 	}
-	if len(c.Compactions) == 0 {
-		c.Compactions = nil
+	if len(t.Compactions) == 0 {
+		t.Compactions = nil
 	}
-	return c
+	return t
 }
 
 // checkJoin requires merged to decide and to let nobody read an environment
 // of the base that no head lets them read.
-func checkJoin(base Control, heads []Control, merged Control) error {
+func checkJoin(base *Control, heads []Control, merged *Control) error {
 	if len(merged.Principals) == 0 {
 		return invalid("the merged control has no principal")
 	}
@@ -208,8 +210,8 @@ func checkJoin(base Control, heads []Control, merged Control) error {
 		return err
 	}
 	decisions := make([]*policy.Decision, len(heads))
-	for i, h := range heads {
-		if decisions[i], err = h.Decision(); err != nil {
+	for i := range heads {
+		if decisions[i], err = heads[i].Decision(); err != nil {
 			return err
 		}
 	}
@@ -227,10 +229,11 @@ func checkJoin(base Control, heads []Control, merged Control) error {
 	return nil
 }
 
-func mergeEnv(resource string, base Control, heads []Control) (Env, bool) {
+func mergeEnv(resource string, base *Control, heads []Control) (Env, bool) {
 	b, inBase := base.Env(resource)
 	var listed []Env
-	for _, h := range heads {
+	for i := range heads {
+		h := &heads[i]
 		if e, ok := h.Env(resource); ok {
 			listed = append(listed, e)
 		} else if inBase {
@@ -258,12 +261,16 @@ func mergeEnv(resource string, base Control, heads []Control) (Env, bool) {
 // records that the ones it adds replace; with additions, a record not in the
 // base is added if any head added it. Without, only the records every head
 // lists stay.
-func mergeCompactions(base Control, heads []Control, additions bool) []CompactionSet {
+func mergeCompactions(base *Control, heads []Control, additions bool) []CompactionSet {
 	resources := map[string]bool{}
-	for _, c := range append([]Control{base}, heads...) {
+	collect := func(c *Control) {
 		for _, set := range c.Compactions {
 			resources[set.Resource] = true
 		}
+	}
+	collect(base)
+	for i := range heads {
+		collect(&heads[i])
 	}
 	var merged Control
 	for resource := range resources {
@@ -272,7 +279,8 @@ func mergeCompactions(base Control, heads []Control, additions bool) []Compactio
 			inBase[d] = true
 		}
 		listed := map[digest.Digest]int{}
-		for _, c := range heads {
+		for i := range heads {
+			c := &heads[i]
 			for _, d := range c.CompactionRecords(resource) {
 				listed[d]++
 			}
@@ -290,13 +298,13 @@ func mergeCompactions(base Control, heads []Control, additions bool) []Compactio
 
 // sameContent reports whether a and b list the same principals, bindings,
 // environments, policy and compactions.
-func sameContent(a, b Control) bool {
-	a, b = a.canonical(), b.canonical()
-	return samePrincipals(a.Principals, b.Principals) &&
-		slices.Equal(a.Bindings, b.Bindings) &&
-		slices.EqualFunc(a.Envs, b.Envs, sameEnv) &&
-		bytes.Equal(a.Policy, b.Policy) && a.Storage == b.Storage &&
-		slices.EqualFunc(a.Compactions, b.Compactions, func(x, y CompactionSet) bool {
+func sameContent(a, b *Control) bool {
+	ac, bc := a.canonical(), b.canonical()
+	return samePrincipals(ac.Principals, bc.Principals) &&
+		slices.Equal(ac.Bindings, bc.Bindings) &&
+		slices.EqualFunc(ac.Envs, bc.Envs, sameEnv) &&
+		bytes.Equal(ac.Policy, bc.Policy) && ac.Storage == bc.Storage &&
+		slices.EqualFunc(ac.Compactions, bc.Compactions, func(x, y CompactionSet) bool {
 			return x.Resource == y.Resource && slices.Equal(x.Records, y.Records)
 		})
 }
