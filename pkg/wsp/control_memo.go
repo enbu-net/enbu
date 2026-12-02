@@ -26,6 +26,34 @@ type ControlMemo struct {
 	entries []controlMemoEntry // newest last
 	// states are the resource views LoadStates built on views of this memo.
 	states []stateMemoEntry // newest last
+	// revisions are the revisions verified on views of this memo, with the
+	// size of their metadata.
+	revisions map[digest.Digest]rememberedRevision
+}
+
+type rememberedRevision struct {
+	state *VerifiedState
+	size  int
+}
+
+// revisionMemoSize bounds the verified revisions a ControlMemo keeps; past it
+// the memo starts over.
+const revisionMemoSize = 16384
+
+func (m *ControlMemo) revision(d digest.Digest) (*VerifiedState, int, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.revisions[d]
+	return r.state, r.size, ok
+}
+
+func (m *ControlMemo) putRevision(st *VerifiedState, size int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.revisions == nil || len(m.revisions) >= revisionMemoSize {
+		m.revisions = map[digest.Digest]rememberedRevision{}
+	}
+	m.revisions[st.Digest] = rememberedRevision{state: st, size: size}
 }
 
 type stateMemoEntry struct {

@@ -184,3 +184,37 @@ func prepareApp(t *testing.T, a *App, env string) {
 		t.Fatal(err)
 	}
 }
+
+func TestListSecretsOfAnswersLikeListSecretsForEach(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice := newAlice(t)
+	if err := alice.AddSecret(ctx, Env("default"), "FIRST", "one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.CreateEnvironment(ctx, "staging"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.AddSecret(ctx, Env("staging"), "OTHER", "two"); err != nil {
+		t.Fatal(err)
+	}
+	envs := []string{"default", "staging", "missing"}
+	results, err := alice.ListSecretsOf(ctx, envs)
+	if err != nil || len(results) != len(envs) {
+		t.Fatalf("ListSecretsOf = %v, %v", results, err)
+	}
+	for i, env := range envs {
+		want, wantErr := alice.ListSecrets(ctx, env)
+		if apperr.CodeOf(results[i].Err) != apperr.CodeOf(wantErr) || len(results[i].Secrets) != len(want) {
+			t.Fatalf("%s: got %v, %v; ListSecrets %v, %v", env, results[i].Secrets, results[i].Err, want, wantErr)
+		}
+		for k, v := range want {
+			if results[i].Secrets[k] != v {
+				t.Fatalf("%s: got %v want %v", env, results[i].Secrets, want)
+			}
+		}
+	}
+	if !apperr.Is(results[2].Err, apperr.CodeEnvironmentMissing) {
+		t.Fatalf("missing environment: %v", results[2].Err)
+	}
+}

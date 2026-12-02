@@ -70,6 +70,41 @@ func (a *App) ListSecrets(ctx context.Context, env string) (result map[string]st
 		return nil, err
 	}
 	defer s.Close()
+	return s.listSecrets(ctx, resolved)
+}
+
+// EnvironmentSecrets is what ListSecrets answers for one environment.
+type EnvironmentSecrets struct {
+	Secrets map[string]string
+	Err     error
+}
+
+// ListSecretsOf is ListSecrets for each of envs, in one session: storage is
+// listed and the catalog read once, instead of once per environment.
+func (a *App) ListSecretsOf(ctx context.Context, envs []string) (results []EnvironmentSecrets, err error) {
+	defer apperr.NormalizeInto(&err)
+	s, err := a.openSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	if err := s.loadEnvironments(ctx); err != nil {
+		return nil, err
+	}
+	results = make([]EnvironmentSecrets, len(envs))
+	for i, env := range envs {
+		resolved, err := resolveEnvironment(s.cfg, env)
+		if err == nil {
+			results[i].Secrets, err = s.listSecrets(ctx, resolved)
+		}
+		if err != nil {
+			results[i] = EnvironmentSecrets{Err: apperr.Normalize(err)}
+		}
+	}
+	return results, nil
+}
+
+func (s *session) listSecrets(ctx context.Context, resolved *ResolvedEnvironment) (map[string]string, error) {
 	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
 	if IsNotFoundError(err) {
 		return map[string]string{}, nil

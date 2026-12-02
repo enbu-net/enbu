@@ -1,6 +1,7 @@
 package simulation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,25 +19,19 @@ import (
 // false when no device lists env (nobody has written it yet), so every member
 // may read it.
 func (w *World) readersOf(ctx context.Context, env string) (readers []string, ok bool, err error) {
-	var resource string
-	for _, d := range w.Devices {
-		if d.ID == "" {
-			continue
-		}
-		if r, e := w.resourceOf(ctx, d.App, env); e == nil {
-			resource = r
-			break
-		}
-	}
-	if resource == "" {
-		return nil, false, nil
+	resource, err := w.resourceNamed(ctx, env)
+	if err != nil || resource == "" {
+		return nil, false, err
 	}
 	d := w.Devices[0]
 	cfg, err := config.LoadProjectFrom(d.App.RepositoryDir)
 	if err != nil {
 		return nil, false, err
 	}
-	view, err := wsp.LoadControl(ctx, d.Store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
+	if w.oracleControls == nil {
+		w.oracleControls = &wsp.ControlMemo{}
+	}
+	view, err := wsp.Limits{}.LoadControlWith(ctx, d.Store, w.oracleControls, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
 	if errors.Is(err, storage.ErrNotFound) && d.App.Storage == nil {
 		// The native session runs talk to a real registry the oracle has
 		// no store for; they keep the default policy and restrict nothing.
@@ -49,6 +44,12 @@ func (w *World) readersOf(ctx context.Context, env string) (readers []string, ok
 	if err != nil {
 		return nil, false, err
 	}
+	// A Control is named by the digest of its content, so its answer for a
+	// resource never changes.
+	key := [2]string{string(head.Digest), resource}
+	if out, done := w.decided[key]; done {
+		return out, true, nil
+	}
 	decision, err := new(head.Control.WithEnv(resource)).Decision()
 	if err != nil {
 		return nil, false, err
@@ -60,7 +61,38 @@ func (w *World) readersOf(ctx context.Context, env string) (readers []string, ok
 		}
 	}
 	slices.Sort(out)
+	if w.decided == nil {
+		w.decided = map[[2]string][]string{}
+	}
+	w.decided[key] = out
 	return out, true, nil
+}
+
+// resourceNamed is the resource of the environment the first device that
+// lists it calls env, or "" when none does. Devices are listed only as far as
+// needed, and their listings serve every environment until storage sees
+// another write.
+func (w *World) resourceNamed(ctx context.Context, env string) (string, error) {
+	if w.named == nil || w.namedAt != w.writes {
+		w.named, w.namedAt, w.namedNext = map[string]string{}, w.writes, 0
+	}
+	for w.named[env] == "" && w.namedNext < len(w.Devices) {
+		d := w.Devices[w.namedNext]
+		w.namedNext++
+		if d.ID == "" {
+			continue
+		}
+		envs, err := d.App.ListEnvironments(ctx)
+		if err != nil {
+			continue
+		}
+		for _, e := range envs {
+			if _, taken := w.named[e.Name]; !taken {
+				w.named[e.Name] = "secrets/" + cmp.Or(e.Incarnation, e.Name)
+			}
+		}
+	}
+	return w.named[env], nil
 }
 
 // readers decides once who may read env under the current policy and returns

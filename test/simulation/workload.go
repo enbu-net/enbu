@@ -323,10 +323,8 @@ func (w *World) Workload(ctx context.Context, actions []Action, checkEvery int) 
 		}
 		sort.Strings(names)
 		checked := w.checkedDevices(step, op, step == len(actions)-1 || (step+1)%checkEvery == 0)
-		for _, name := range names {
-			if e := w.CheckDevices(ctx, name, checked); e != nil {
-				return fmt.Errorf("after step %d %s: %w", step, op.Kind, e)
-			}
+		if e := w.CheckEnvironments(ctx, names, checked); e != nil {
+			return fmt.Errorf("after step %d %s: %w", step, op.Kind, e)
 		}
 	}
 	return nil

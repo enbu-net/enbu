@@ -48,6 +48,13 @@ type World struct {
 	// readerMemo can tell when its answers are stale.
 	writes     uint64
 	readerMemo map[string]readerAnswer
+	// The oracle's own Control views, its decisions per Control and
+	// resource, and the resources environments name as of namedAt writes.
+	oracleControls *wsp.ControlMemo
+	decided        map[[2]string][]string
+	named          map[string]string
+	namedAt        uint64
+	namedNext      int
 }
 
 // advance moves time on at every storage boundary and counts the writes.
@@ -180,66 +187,91 @@ func (w *World) Check(ctx context.Context, env string) error {
 
 // CheckDevices is Check of the listed devices only.
 func (w *World) CheckDevices(ctx context.Context, env string, devices []int) error {
+	return w.CheckEnvironments(ctx, []string{env}, devices)
+}
+
+// CheckEnvironments checks every env on each listed device, reading them all
+// in one ListSecretsOf call per device.
+func (w *World) CheckEnvironments(ctx context.Context, envs []string, devices []int) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
-	want := w.Model[env]
-	mayRead, err := w.readers(ctx, env)
-	if err != nil {
-		return err
+	mayRead := make([]func(int) bool, len(envs))
+	for j, env := range envs {
+		var err error
+		if mayRead[j], err = w.readers(ctx, env); err != nil {
+			return err
+		}
 	}
 	for _, i := range devices {
-		d := w.Devices[i]
-		got, e := d.App.ListSecrets(ctx, env)
-		if !mayRead(i) {
-			// The policy keeps this device out: it reads nothing, and the
-			// environment does not exist to it.
-			if te := w.Tape.Observe("operation", []any{"check-denied", []any{i, env}}, []any{got, ErrorCode(e)}); te != nil {
-				return te
+		results, err := w.Devices[i].App.ListSecretsOf(ctx, envs)
+		for j, env := range envs {
+			got, e := map[string]string(nil), err
+			if err == nil {
+				got, e = results[j].Secrets, results[j].Err
 			}
-			if len(got) != 0 || requireCode(e, apperr.CodeEnvironmentMissing) != nil && requireCode(e, apperr.CodeAccessDenied) != nil {
-				return &Violation{Kind: "check/denied/" + env, Detail: fmt.Errorf("device %d read what the policy denies: %v %v", i, got, e)}
+			if v := w.checkRead(i, env, mayRead[j](i), got, e); v != nil {
+				return v
 			}
-			continue
-		}
-		if e != nil && len(want) == 0 && app.IsNotFoundError(e) {
-			e = nil
-			got = map[string]string{}
-		}
-		if te := w.Tape.Observe("operation", []any{"check", []any{i, env, want}}, []any{got, ErrorCode(e)}); te != nil {
-			return fmt.Errorf("observing check (operation error: %v): %w", e, te)
-		}
-		if e != nil {
-			// A member failing to read the modeled state is an oracle failure, so
-			// it must be shrinkable like any other violation.
-			return &Violation{Kind: "check/read/" + env + "/" + ErrorCode(e), Detail: fmt.Errorf("device %d: %w", i, e)}
-		}
-		if !reflect.DeepEqual(got, want) {
-			var kind strings.Builder
-			kind.WriteString("model/" + env)
-			all := map[string]bool{}
-			for key := range want {
-				all[key] = true
-			}
-			for key := range got {
-				all[key] = true
-			}
-			ordered := make([]string, 0, len(all))
-			for key := range all {
-				ordered = append(ordered, key)
-			}
-			sort.Strings(ordered)
-			for _, key := range ordered {
-				gv, gok := got[key]
-				wv, wok := want[key]
-				if gok != wok || gv != wv {
-					kind.WriteString("/" + key)
-					break
-				}
-			}
-			return &Violation{Kind: kind.String(), Detail: fmt.Errorf("reference mismatch device %d env %s: got %v want %v", i, env, got, want)}
 		}
 	}
 	return nil
 }
+
+// checkRead checks what device i read of env against the model.
+func (w *World) checkRead(i int, env string, mayRead bool, got map[string]string, e error) error {
+	want := w.Model[env]
+	if !mayRead {
+		// The policy keeps this device out: it reads nothing, and the
+		// environment does not exist to it.
+		if te := w.Tape.Observe("operation", []any{"check-denied", []any{i, env}}, []any{got, ErrorCode(e)}); te != nil {
+			return te
+		}
+		if len(got) != 0 || requireCode(e, apperr.CodeEnvironmentMissing) != nil && requireCode(e, apperr.CodeAccessDenied) != nil {
+			return &Violation{Kind: "check/denied/" + env, Detail: fmt.Errorf("device %d read what the policy denies: %v %v", i, got, e)}
+		}
+		return nil
+	}
+	if e != nil && len(want) == 0 && app.IsNotFoundError(e) {
+		e = nil
+		got = map[string]string{}
+	}
+	if te := w.Tape.Observe("operation", []any{"check", []any{i, env, want}}, []any{got, ErrorCode(e)}); te != nil {
+		return fmt.Errorf("observing check (operation error: %v): %w", e, te)
+	}
+	if e != nil {
+		// A member failing to read the modeled state is an oracle failure, so
+		// it must be shrinkable like any other violation.
+		return &Violation{Kind: "check/read/" + env + "/" + ErrorCode(e), Detail: fmt.Errorf("device %d: %w", i, e)}
+	}
+	if !reflect.DeepEqual(got, want) {
+		return &Violation{Kind: mismatchKind(env, got, want), Detail: fmt.Errorf("reference mismatch device %d env %s: got %v want %v", i, env, got, want)}
+	}
+	return nil
+}
+
+// mismatchKind names a model mismatch by env and the first key that differs.
+func mismatchKind(env string, got, want map[string]string) string {
+	all := map[string]bool{}
+	for key := range want {
+		all[key] = true
+	}
+	for key := range got {
+		all[key] = true
+	}
+	ordered := make([]string, 0, len(all))
+	for key := range all {
+		ordered = append(ordered, key)
+	}
+	sort.Strings(ordered)
+	for _, key := range ordered {
+		gv, gok := got[key]
+		wv, wok := want[key]
+		if gok != wok || gv != wv {
+			return "model/" + env + "/" + key
+		}
+	}
+	return "model/" + env
+}
+
 func (w *World) runBatch(ctx context.Context, hold string, ops []func(int) error) ([]error, error) {
 	devices := make([]int, len(ops))
 	for i := range devices {

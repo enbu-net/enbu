@@ -1,6 +1,10 @@
 package app
 
 import (
+	"slices"
+	"sync"
+
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
@@ -16,6 +20,11 @@ import (
 // It also keeps the Control views this device built (wsp.ControlMemo), which
 // depend only on what storage lists and what this device accepted.
 //
+// And it keeps the resource keys this device's identity unwrapped, by key
+// bundle: a bundle is named by the digest of its content, so its wrap for a
+// device opens to the same key every time, and a hardware identity takes a
+// TPM or Secure Enclave operation for each.
+//
 // What is content-addressed and holds for every device alike, the verified
 // Controls, key bundles and join requests and the compiled policies, stays
 // in wsp's process-wide caches.
@@ -23,11 +32,47 @@ type Memory struct {
 	heads    *storage.HeadMemory
 	writers  *writerMemory
 	controls *wsp.ControlMemo
+	keys     *keyMemory
+}
+
+// keyMemory holds unwrapped resource keys by bundle and device.
+type keyMemory struct {
+	mu   sync.Mutex
+	keys map[keyMemoryKey][]byte
+}
+
+type keyMemoryKey struct {
+	bundle string
+	device signing.DeviceID
+}
+
+// keyMemorySize bounds the keys a Memory keeps; past it, it starts over.
+const keyMemorySize = 1024
+
+func (m *keyMemory) get(bundle string, device signing.DeviceID) []byte {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.keys[keyMemoryKey{bundle, device}])
+}
+
+func (m *keyMemory) put(bundle string, device signing.DeviceID, key []byte) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.keys == nil || len(m.keys) >= keyMemorySize {
+		m.keys = map[keyMemoryKey][]byte{}
+	}
+	m.keys[keyMemoryKey{bundle, device}] = slices.Clone(key)
 }
 
 // NewMemory returns an empty Memory.
 func NewMemory() *Memory {
-	return &Memory{heads: storage.NewHeadMemory(), writers: newWriterMemory(), controls: &wsp.ControlMemo{}}
+	return &Memory{heads: storage.NewHeadMemory(), writers: newWriterMemory(), controls: &wsp.ControlMemo{}, keys: &keyMemory{}}
 }
 
 func (m *Memory) headMemory() *storage.HeadMemory {
@@ -49,4 +94,11 @@ func (m *Memory) controlMemo() *wsp.ControlMemo {
 		return nil
 	}
 	return m.controls
+}
+
+func (m *Memory) keyMemory() *keyMemory {
+	if m == nil {
+		return nil
+	}
+	return m.keys
 }
