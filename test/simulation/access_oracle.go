@@ -67,9 +67,25 @@ func (w *World) readersOf(ctx context.Context, env string) (readers []string, ok
 // the answer per device index, for checks that walk every device: reads do not
 // change the Control, so one decision serves the whole walk.
 func (w *World) readers(ctx context.Context, env string) (func(i int) bool, error) {
-	readers, ok, err := w.readersOf(ctx, env)
-	if err != nil {
-		return nil, fmt.Errorf("deciding who reads %s: %w", env, err)
+	answer, cached := w.readerMemo[env]
+	if !cached || answer.writes != w.writes {
+		readers, ok, err := w.readersOf(ctx, env)
+		if err != nil {
+			return nil, fmt.Errorf("deciding who reads %s: %w", env, err)
+		}
+		answer = readerAnswer{readers: readers, ok: ok, writes: w.writes}
+		if w.readerMemo != nil {
+			w.readerMemo[env] = answer
+		}
 	}
-	return func(i int) bool { return !ok || slices.Contains(readers, w.Devices[i].ID) }, nil
+	return func(i int) bool { return !answer.ok || slices.Contains(answer.readers, w.Devices[i].ID) }, nil
+}
+
+// readerAnswer is readersOf's answer while storage has seen writes writes.
+// Workload keeps them (World.readerMemo) between its checks: deciding reads
+// the whole Control DAG, and most steps change nothing it reads.
+type readerAnswer struct {
+	readers []string
+	ok      bool
+	writes  uint64
 }

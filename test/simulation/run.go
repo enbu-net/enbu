@@ -28,6 +28,8 @@ type Plan struct {
 	Devices         int
 	Scenario        string
 	Actions         []Action
+	// CheckEvery is how often Workload checks every device (0: its default).
+	CheckEvery int `json:",omitempty"`
 }
 
 // Execute consumes the recorded plan, including bootstrap, on a fresh root.
@@ -171,7 +173,7 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 			return fmt.Errorf("scenario %s: %w", plan.Scenario, e)
 		}
 	}
-	if e := w.Workload(ctx, plan.Actions); e != nil {
+	if e := w.Workload(ctx, plan.Actions, plan.CheckEvery); e != nil {
 		return e
 	}
 	if e := tape.Observe("final-model", nil, w.Model); e != nil {

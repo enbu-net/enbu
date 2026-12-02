@@ -44,6 +44,21 @@ type World struct {
 	locations map[string]storage.Store
 	routes    map[int]map[string]*Store
 	routed    bool
+	// writes counts the boundaries that may have changed storage, so
+	// readerMemo can tell when its answers are stale.
+	writes     uint64
+	readerMemo map[string]readerAnswer
+}
+
+// advance moves time on at every storage boundary and counts the writes.
+func (w *World) advance(method string) {
+	w.tick++
+	w.timeline.Advance(time.Millisecond)
+	switch method {
+	case "head", "blob", "discover", "scopes":
+	default:
+		w.writes++
+	}
 }
 
 func NewWorld(root string, tape *Tape, n int) (*World, error) {
@@ -56,7 +71,7 @@ func NewWorld(root string, tape *Tape, n int) (*World, error) {
 			return nil, e
 		}
 		k := &Keys{Tape: tape, Device: i}
-		s := &Store{Store: memory, Tape: tape, Device: i, advance: func() { w.tick++; w.timeline.Advance(time.Millisecond) }}
+		s := &Store{Store: memory, Tape: tape, Device: i, advance: w.advance}
 		a := w.newApp(i, n, k, s)
 		w.Devices = append(w.Devices, &Device{App: a, Store: s, Keys: k})
 	}
@@ -156,13 +171,23 @@ func (w *World) Bootstrap(ctx context.Context) error {
 	return nil
 }
 func (w *World) Check(ctx context.Context, env string) error {
+	all := make([]int, len(w.Devices))
+	for i := range all {
+		all[i] = i
+	}
+	return w.CheckDevices(ctx, env, all)
+}
+
+// CheckDevices is Check of the listed devices only.
+func (w *World) CheckDevices(ctx context.Context, env string, devices []int) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	want := w.Model[env]
 	mayRead, err := w.readers(ctx, env)
 	if err != nil {
 		return err
 	}
-	for i, d := range w.Devices {
+	for _, i := range devices {
+		d := w.Devices[i]
 		got, e := d.App.ListSecrets(ctx, env)
 		if !mayRead(i) {
 			// The policy keeps this device out: it reads nothing, and the

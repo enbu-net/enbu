@@ -19,6 +19,18 @@ and verification run normally. Global crypto randomness is never replaced.
 `ENBU_SIM_REPLAY=/absolute/recording.json go test -count=1 ./test/simulation -run '^TestReplay$'`
 
 The tape rejects different inputs, outputs, kinds, missing calls and extra calls.
+A storage response is recorded as the SHA-256 of its JSON, which tells a replay
+apart as well as the object and keeps a recording small. A strict replay runs
+the whole case again, so ordinary runs replay one case in
+`ENBU_SIM_REPLAY_EVERY` (8; 1 replays all), picked by a hash of the test name;
+a failing case always saves its recording.
+
+The generated workload checks every device against the model every
+`Plan.CheckEvery` steps (16) and after the last one; between those it checks
+the devices that acted and one more the seed picks. A check reads, and reading
+brings the device's checkpoint up to date, so checking everyone after every
+step left no device stale and took three quarters of a run. The nightly
+regression corpus keeps checking after every step, as it was found.
 `TestReplayAcrossProcesses` replays with fresh paths in three new processes.
 The scheduler permits one actor to run between external boundaries; internal
 speculative head reads are explicitly made sequential for this context. Ordinary

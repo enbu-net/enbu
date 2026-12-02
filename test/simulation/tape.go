@@ -120,12 +120,12 @@ func (t *Tape) Value(kind string, input any, generate func() (any, error), outpu
 	return json.Unmarshal(out, output)
 }
 func (t *Tape) Observe(kind string, input, actual any) error {
-	var expected json.RawMessage
-	if e := t.Value(kind, input, func() (any, error) { return actual, nil }, &expected); e != nil {
-		return e
-	}
 	got, e := json.Marshal(actual)
 	if e != nil {
+		return e
+	}
+	var expected json.RawMessage
+	if e := t.Value(kind, input, func() (any, error) { return json.RawMessage(got), nil }, &expected); e != nil {
 		return e
 	}
 	if !bytes.Equal(expected, got) {

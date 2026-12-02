@@ -3,6 +3,8 @@ package simulation
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -39,8 +41,9 @@ type Fault struct {
 	Mode   string
 }
 type Store struct {
-	mu      sync.Mutex
-	advance func()
+	mu sync.Mutex
+	// advance runs before every boundary, with its method.
+	advance func(method string)
 	storage.Store
 	Actor     *Actor
 	Tape      *Tape
@@ -62,7 +65,7 @@ func (s *Store) effect(method string, input any, f func(string) (any, error)) er
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.advance != nil {
-			s.advance()
+			s.advance(method)
 		}
 		if s.calls == nil {
 			s.calls = map[string]int{}
@@ -119,10 +122,16 @@ func (s *Store) effect(method string, input any, f func(string) (any, error)) er
 		default:
 			code = fmt.Sprintf("%T:%v", e, e)
 		}
+		// Responses carry whole objects; their digest tells a replay apart as
+		// well and keeps the recording small.
+		response, me := json.Marshal(out)
+		if me != nil {
+			return me
+		}
 		if te := s.Tape.Observe("storage-response", nil, struct {
-			Output any
+			Output string
 			Error  string
-		}{out, code}); te != nil {
+		}{fmt.Sprintf("%x", sha256.Sum256(response)), code}); te != nil {
 			return te
 		}
 		return e

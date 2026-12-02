@@ -45,6 +45,26 @@ runs:
           echo "TEMP=$root\\tmp"
         } >> "$GITHUB_ENV"
 
+    # The same for Windows: its temporary files go to an NTFS RAM disk made
+    # with ImDisk (pinned), since Windows has none of its own. The nightly
+    # simulation took three to five times as long on Windows as on Linux, on
+    # the D drive. Best effort: without the driver they stay on D.
+    - name: Keep temporary files in memory on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        try {
+          choco install imdisk --version 2.1.2 --no-progress -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "choco install imdisk failed: $LASTEXITCODE" }
+          imdisk -a -s 8G -m R: -p "/fs:ntfs /q /y" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "imdisk failed: $LASTEXITCODE" }
+          New-Item -ItemType Directory -Force R:\tmp | Out-Null
+          "TMP=R:\tmp" >> $env:GITHUB_ENV
+          "TEMP=R:\tmp" >> $env:GITHUB_ENV
+        } catch {
+          Write-Output "::warning::Temporary files stay on the D drive: $_"
+        }
+
     # The tests write and fsync many small files in temporary directories,
     # which took most of their time on disk (F_FULLFSYNC on macOS above all).
     # A runner is thrown away after the job, so those files go to memory:
