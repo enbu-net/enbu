@@ -90,7 +90,7 @@ func TestAuthSwitchUsesTheNamedAccount(t *testing.T) {
 	}
 }
 
-func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) {
+func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) { //nolint:paralleltest // replaces winbridge.InWSL
 	original := winbridge.InWSL
 	t.Cleanup(func() { winbridge.InWSL = original })
 	winbridge.InWSL = func() bool { return true }
@@ -118,7 +118,7 @@ func TestAuthLogoutUserSignsOutOfThatAccount(t *testing.T) {
 	}
 }
 
-func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) {
+func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) { //nolint:paralleltest // sets environment variables
 	t.Setenv("GITHUB_TOKEN", "ephemeral-test-token")
 	t.Setenv("GITHUB_ACTOR", "ci-test-user")
 	cmd := newAuthLoginCommandWithDeps(authLoginDeps{})

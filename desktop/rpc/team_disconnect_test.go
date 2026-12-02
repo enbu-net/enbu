@@ -30,7 +30,7 @@ func (g rpcFolderInspector) Inspect(_ context.Context, path string) (gitprovider
 	return gitprovider.Repository{Root: path}, nil
 }
 
-func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
+func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) { //nolint:tparallel // each world runs under a wall-clock watchdog
 	t.Parallel()
 	for _, op := range []string{"edit", "remove"} {
 		for _, committed := range []bool{false, true} {

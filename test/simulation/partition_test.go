@@ -152,7 +152,7 @@ func TestLaneConfigurationIsNeverSilentlyShared(t *testing.T) {
 
 // A parent's measurement run must not be sampled: its children are, and
 // sampling both would keep a child only when both names share a sample.
-func TestBaselineIsNotSampledTwice(t *testing.T) {
+func TestBaselineIsNotSampledTwice(t *testing.T) { //nolint:paralleltest // sets environment variables
 	const revision = "nested-sample"
 	t.Setenv("GITHUB_SHA", revision)
 	t.Setenv("ENBU_SIM_CASE_STRIDE", "8")
@@ -276,7 +276,7 @@ func TestLargeTeamPartitionsAreCompleteAndBalanced(t *testing.T) {
 	}
 }
 
-func TestIndexedCaseDoesNotResampleByName(t *testing.T) {
+func TestIndexedCaseDoesNotResampleByName(t *testing.T) { //nolint:paralleltest // sets environment variables
 	const revision = "indexed-partition"
 	t.Setenv("GITHUB_SHA", revision)
 	t.Setenv("ENBU_SIM_SHARDS", "4")

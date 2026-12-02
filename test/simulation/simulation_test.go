@@ -154,7 +154,7 @@ func baseline(t *testing.T, seed uint64, plan Plan) *Tape {
 	}
 	return tape
 }
-func TestSimulation(t *testing.T) {
+func TestSimulation(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	seeds := integer(t, "ENBU_SIM_SEEDS", 2)
 	steps := integer(t, "ENBU_SIM_STEPS", 16)
@@ -256,7 +256,7 @@ func revision(t *testing.T) string {
 	return rev
 }
 
-func TestSimulationSmokeWithoutGitMetadata(t *testing.T) {
+func TestSimulationSmokeWithoutGitMetadata(t *testing.T) { //nolint:paralleltest // sets environment variables
 	t.Setenv("GITHUB_SHA", "")
 	t.Setenv("PATH", t.TempDir())
 	tape := exercise(t, 107, Plan{Devices: 2, Scenario: "concurrent-keys"})
@@ -265,7 +265,7 @@ func TestSimulationSmokeWithoutGitMetadata(t *testing.T) {
 	}
 }
 
-func TestSimulationSmokeJournalPreservesEveryRecordedEntry(t *testing.T) {
+func TestSimulationSmokeJournalPreservesEveryRecordedEntry(t *testing.T) { //nolint:paralleltest // sets environment variables
 	dir := t.TempDir()
 	t.Setenv("ENBU_SIM_ARTIFACTS", dir)
 	t.Setenv("ENBU_SIM_SAVE_ALL", "1")
@@ -304,7 +304,7 @@ func exploration(t *testing.T) {
 		t.Skip("set ENBU_SIM_EXPLORE=1 for complete simulation matrices")
 	}
 }
-func TestSimulationSmoke(t *testing.T) {
+func TestSimulationSmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for i, plan := range []Plan{
 		{Devices: 3, Concurrent: &ConcurrentCase{Left: "edit", Right: "delete", SameKey: true}},

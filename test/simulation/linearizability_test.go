@@ -8,7 +8,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
-func TestLinearizableSessionsSmoke(t *testing.T) {
+func TestLinearizableSessionsSmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for seed := uint64(300); seed < 303; seed++ {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
@@ -32,7 +32,7 @@ func TestLinearizableCrissCross(t *testing.T) {
 	}})
 }
 
-func TestLinearizableSessions(t *testing.T) {
+func TestLinearizableSessions(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	seeds := integer(t, "ENBU_SIM_LINEAR_SEEDS", 64)
@@ -80,7 +80,7 @@ func read(values map[string]string) linearOutput { return linearOutput{Values: v
 
 // The model must accept what the application promises and reject the classic
 // anomalies; these histories pin both sides without running the application.
-func TestLinearModel(t *testing.T) {
+func TestLinearModel(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	conflict := code(apperr.CodeSecretConflict)
 	resolve := linearOutput{Conflicts: map[string][]string{"K": {"a", "b"}}}
@@ -139,7 +139,7 @@ func TestLinearModel(t *testing.T) {
 // compactor's or the session's storage calls moves the schedules (seed 1013
 // had stopped stranding a write on main by e5fb8a0), so check that the
 // mutants these seeds kill still die.
-func TestLinearizableCompactionRace(t *testing.T) {
+func TestLinearizableCompactionRace(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	// 1003 and 1013 catch a compaction that deletes under a late write
 	// (delete-under-late-write) now that key bundles change the schedules.
@@ -159,7 +159,7 @@ func TestLinearizableCompactionRace(t *testing.T) {
 // the conflict vanished unresolved (overwrite-seen-stranded); seed 1094 (four
 // devices) had it report a write whose revision readers merge as failed
 // (fail-committed-write).
-func TestLinearizableManyDevices(t *testing.T) {
+func TestLinearizableManyDevices(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, tc := range []struct {
 		seed    uint64

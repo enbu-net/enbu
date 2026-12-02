@@ -12,6 +12,7 @@ import (
 )
 
 func TestIdentitiesCreateOnceThenReuse(t *testing.T) {
+	t.Parallel()
 	var s Identities
 	if _, err := s.Load("ws"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("load before create: %v", err)
@@ -40,6 +41,7 @@ func TestIdentitiesCreateOnceThenReuse(t *testing.T) {
 }
 
 func TestIdentitiesUseInstallsKnownKeys(t *testing.T) {
+	t.Parallel()
 	_, sign, _ := ed25519.GenerateKey(rand.Reader)
 	age, _ := agecrypto.GenerateHybridIdentity()
 	var s Identities

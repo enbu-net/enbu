@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestTeamMembershipWriteMatrix(t *testing.T) {
+func TestTeamMembershipWriteMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	for index, control := range TeamControls {

@@ -53,16 +53,19 @@ func minis3Client(t *testing.T) *minio.Client {
 }
 
 func TestS3Contract(t *testing.T) {
+	t.Parallel()
 	client := minis3Client(t)
 	storagetest.Contract(t, storage.NewS3(client, "enbu-test", "workspace"))
 }
 
 func TestS3BucketRootContract(t *testing.T) {
+	t.Parallel()
 	client := minis3Client(t)
 	storagetest.Contract(t, storage.NewS3(client, "enbu-test", ""))
 }
 
 func TestS3PrefixesAreIsolated(t *testing.T) {
+	t.Parallel()
 	client := minis3Client(t)
 	ctx := context.Background()
 	a, b := storage.NewS3(client, "enbu-test", "a"), storage.NewS3(client, "enbu-test", "b")
@@ -76,6 +79,7 @@ func TestS3PrefixesAreIsolated(t *testing.T) {
 }
 
 func TestS3DiscoverPaginates(t *testing.T) {
+	t.Parallel()
 	client := minis3Client(t)
 	ctx := context.Background()
 	st := storage.NewS3(client, "enbu-test", "ws")
@@ -92,6 +96,7 @@ func TestS3DiscoverPaginates(t *testing.T) {
 }
 
 func TestS3FetchRejectsTamperedAndMalformedObjects(t *testing.T) {
+	t.Parallel()
 	client := minis3Client(t)
 	ctx := context.Background()
 	st := storage.NewS3(client, "enbu-test", "ws")
@@ -114,7 +119,7 @@ func TestS3FetchRejectsTamperedAndMalformedObjects(t *testing.T) {
 	}
 }
 
-func TestNewS3ClientCredentials(t *testing.T) {
+func TestNewS3ClientCredentials(t *testing.T) { //nolint:paralleltest // sets environment variables
 	for _, source := range []string{"environment", "profile"} {
 		t.Run(source, func(t *testing.T) {
 			for _, k := range []string{"AWS_ACCESS_KEY_ID", "AWS_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SECRET_KEY", "AWS_SESSION_TOKEN"} {

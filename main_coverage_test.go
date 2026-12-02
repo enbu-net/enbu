@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestCoverageRecordsSuccessAndFailureWithoutSecretArguments(t *testing.T) {
+func TestCoverageRecordsSuccessAndFailureWithoutSecretArguments(t *testing.T) { //nolint:paralleltest // replaces os.Args, sets environment variables and replaces os.Stdout
 	dir := t.TempDir()
 	t.Setenv("ENBU_TEST_COVERAGE_DIR", dir)
 	t.Setenv("ENBU_TEST_COVERAGE_NAME", "fixture")

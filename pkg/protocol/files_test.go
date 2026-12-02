@@ -17,6 +17,7 @@ func fileFacts(t *rapid.T) FileFacts {
 }
 
 func TestClassifyFileProperties(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		f := fileFacts(t)
 		got := ClassifyFile(f)

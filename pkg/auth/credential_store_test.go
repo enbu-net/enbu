@@ -100,7 +100,7 @@ func TestCredentialErrorDistinguishesTPMAndStoreFailures(t *testing.T) {
 	}
 }
 
-func TestEnvironmentTokenIgnoresUnavailableTPM(t *testing.T) {
+func TestEnvironmentTokenIgnoresUnavailableTPM(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	t.Setenv("ENBU_AUTH_BACKEND", "auto")
 	t.Setenv("GITHUB_TOKEN", "environment-credential")
@@ -284,7 +284,7 @@ func pipeAuthBridge(t *testing.T) *winbridge.Client {
 	return c
 }
 
-func TestGitHubCredentialBridgeAccountOperations(t *testing.T) {
+func TestGitHubCredentialBridgeAccountOperations(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	c := pipeAuthBridge(t)
 	for id := int64(1); id <= 2; id++ {
@@ -321,7 +321,7 @@ func TestGitHubCredentialBridgeAccountOperations(t *testing.T) {
 	}
 }
 
-func TestExplicitResetToKeyringDiscardsLegacyAndTPMBinding(t *testing.T) {
+func TestExplicitResetToKeyringDiscardsLegacyAndTPMBinding(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	dir := authStoreDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {

@@ -114,7 +114,7 @@ func TestRecordsOfARemovedAdminStayInForce(t *testing.T) {
 
 // Records no Control lists, however many, change nothing: reads and
 // compactions fetch only the listed ones by name.
-func TestUnlistedRecordsAreIgnored(t *testing.T) {
+func TestUnlistedRecordsAreIgnored(t *testing.T) { //nolint:paralleltest // replaces wsp.MaxCompactions
 	old := wsp.MaxCompactions
 	wsp.MaxCompactions = 1
 	t.Cleanup(func() { wsp.MaxCompactions = old })

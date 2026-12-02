@@ -237,7 +237,7 @@ func TestLoadControlDetectsAHiddenAcceptedControl(t *testing.T) {
 	}
 }
 
-func TestLoadControlSkipsDamagedAndRefusesAnOversizedDAG(t *testing.T) {
+func TestLoadControlSkipsDamagedAndRefusesAnOversizedDAG(t *testing.T) { //nolint:paralleltest // replaces maxControls
 	ctx := context.Background()
 	store, alice, genesis := workspace(t)
 	bob := newActor(t, false)

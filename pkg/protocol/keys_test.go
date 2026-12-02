@@ -13,6 +13,7 @@ import (
 // does not know the key wraps nothing usable, so writers must not count its
 // readers as served.
 func TestExtensionFromANonReaderAddsNobody(t *testing.T) {
+	t.Parallel()
 	bundles := map[string]Bundle{
 		"base":        {ID: "base", Readers: []string{"alice"}, Author: "alice"},
 		"by-reader":   {ID: "by-reader", Extends: "base", Readers: []string{"bob"}, Author: "alice"},
@@ -37,6 +38,7 @@ func TestExtensionFromANonReaderAddsNobody(t *testing.T) {
 }
 
 func TestPlanKeys(t *testing.T) {
+	t.Parallel()
 	head := func(readers ...string) map[string]Bundle {
 		return map[string]Bundle{"h": {ID: "h", Readers: readers, Author: "alice", AuthorCurrent: true}}
 	}
@@ -119,6 +121,7 @@ func wrappedFor(bundles map[string]Bundle, id string, depth int) ([]string, bool
 }
 
 func TestEffectiveReadersProperties(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		in := keyInput(t)
 		for id := range in.Bundles {
@@ -135,6 +138,7 @@ func TestEffectiveReadersProperties(t *testing.T) {
 }
 
 func TestPlanKeysProperties(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		in := keyInput(t)
 		plan := PlanKeys(in)

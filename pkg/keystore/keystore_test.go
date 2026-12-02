@@ -20,7 +20,7 @@ func stubProbe(t *testing.T, err error) {
 	t.Cleanup(func() { probeKeyring = defaultProbe })
 }
 
-func TestKeyringBackendDeleteMissing(t *testing.T) {
+func TestKeyringBackendDeleteMissing(t *testing.T) { //nolint:paralleltest // replaces probeKeyring
 	keyring.MockInit()
 	stubProbe(t, nil)
 	backend := &KeyringBackend{}
@@ -34,7 +34,7 @@ func TestKeyringBackendDeleteMissing(t *testing.T) {
 
 // A locked keyring fails every operation with ErrLocked before go-keyring
 // could wait on an unlock prompt, on Linux where that prompt can hang.
-func TestKeyringBackendRefusesALockedKeyring(t *testing.T) {
+func TestKeyringBackendRefusesALockedKeyring(t *testing.T) { //nolint:paralleltest // replaces probeKeyring
 	if !checkBeforeUse {
 		t.Skip("only Linux checks the keyring before each operation")
 	}
@@ -57,7 +57,7 @@ func TestKeyringBackendRefusesALockedKeyring(t *testing.T) {
 
 // New is always the OS keyring, even when the keyring is missing: there is
 // no plaintext file to fall back to.
-func TestNewIsTheOSKeyring(t *testing.T) {
+func TestNewIsTheOSKeyring(t *testing.T) { //nolint:paralleltest // replaces probeKeyring
 	stubProbe(t, fmt.Errorf("%w: test", ErrNoKeyring))
 	b := New()
 	if _, ok := b.(*KeyringBackend); !ok {
@@ -70,7 +70,7 @@ func TestNewIsTheOSKeyring(t *testing.T) {
 
 // The probe gives up when its context ends, even if the keyring never
 // answers.
-func TestProbeStopsAtTheTimeout(t *testing.T) {
+func TestProbeStopsAtTheTimeout(t *testing.T) { //nolint:paralleltest // replaces probeKeyring
 	probeKeyring = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
 	t.Cleanup(func() { probeKeyring = defaultProbe })
 	ctx, cancel := context.WithCancel(context.Background())

@@ -21,7 +21,7 @@ func localStorageURL(dir string) string {
 	return (&url.URL{Scheme: "local", Path: path}).String()
 }
 
-func TestLocalStorageURL(t *testing.T) {
+func TestLocalStorageURL(t *testing.T) { //nolint:paralleltest // uses the real keyring and TPM of this machine
 	for _, test := range []struct {
 		dir  string
 		path string
@@ -45,7 +45,7 @@ func TestLocalStorageURL(t *testing.T) {
 
 // Every operation starts a new production CLI process. These workspaces have
 // neither a Git repository nor GitHub credentials.
-func TestStorageBackendLifecycles(t *testing.T) {
+func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses the real keyring and TPM of this machine
 	registry := httptest.NewServer(newRegistry())
 	defer registry.Close()
 	host := "localhost:" + strings.Split(registry.Listener.Addr().String(), ":")[1]

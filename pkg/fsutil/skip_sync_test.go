@@ -7,7 +7,7 @@ import (
 )
 
 // Runs serially, before the parallel tests: it turns syncs off and back on.
-func TestSkipSyncInTestsTurnsSyncOff(t *testing.T) {
+func TestSkipSyncInTestsTurnsSyncOff(t *testing.T) { //nolint:paralleltest // turns fsutil's sync off and back on
 	t.Cleanup(func() { skipSync.Store(false) })
 	f, err := os.Create(filepath.Join(t.TempDir(), "f"))
 	if err != nil {

@@ -45,7 +45,7 @@ func TestSaveProjectToDoesNotReplaceAncestorConfiguration(t *testing.T) {
 	}
 }
 
-func TestSaveProjectDiscoversImplicitAncestorDestination(t *testing.T) {
+func TestSaveProjectDiscoversImplicitAncestorDestination(t *testing.T) { //nolint:paralleltest // changes the working directory
 	parent := t.TempDir()
 	original, err := MarshalProject(atomicProjectFixture("before"))
 	if err != nil {

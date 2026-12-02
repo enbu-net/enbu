@@ -55,7 +55,7 @@ func TestWorkspaceInNonASCIIPaths(t *testing.T) {
 
 // The CLI, the desktop app and the VS Code extension reach one repository by
 // different spellings; every one of them must find the same trust pin.
-func TestRepositoryKeyJoinsSpellingsOfOneRepository(t *testing.T) {
+func TestRepositoryKeyJoinsSpellingsOfOneRepository(t *testing.T) { //nolint:paralleltest // changes the working directory
 	base := t.TempDir()
 	dir := filepath.Join(base, "日本語 リポジトリ")
 	if err := os.MkdirAll(filepath.Join(dir, "サブ"), 0o700); err != nil {

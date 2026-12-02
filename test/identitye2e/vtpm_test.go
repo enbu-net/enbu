@@ -24,7 +24,7 @@ func (t sdkTransport) Send(b []byte) ([]byte, error) { return t.t.Execute(b), ni
 
 // TestVTPMProcess is a subprocess fixture. It persists SDK state after every
 // command, then the harness kills and starts a new process from that state.
-func TestVTPMProcess(t *testing.T) {
+func TestVTPMProcess(t *testing.T) { //nolint:paralleltest // uses the real keyring and TPM of this machine
 	path := os.Getenv("ENBU_VTPM_PROCESS_STATE")
 	if path == "" {
 		return

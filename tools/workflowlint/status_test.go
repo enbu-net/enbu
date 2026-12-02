@@ -123,6 +123,7 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 }
 
 func TestCIStatusFailsStackedPullRequests(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("the workflow shell is unavailable")

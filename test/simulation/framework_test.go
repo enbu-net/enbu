@@ -15,7 +15,7 @@ func TestStoreContract(t *testing.T) {
 	t.Parallel()
 	storagetest.Contract(t, &Store{Store: storagetest.NewMemory(), Tape: NewTape(0, "")})
 }
-func TestTapeStrictness(t *testing.T) {
+func TestTapeStrictness(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	source := NewTape(1, "")
 	var out string
@@ -48,7 +48,7 @@ func TestTapeStrictness(t *testing.T) {
 		})
 	}
 }
-func TestSchedulerReplaysExactInterleaving(t *testing.T) {
+func TestSchedulerReplaysExactInterleaving(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	tape := NewTape(99, "")
 	run := func(tape *Tape) []string {
@@ -99,7 +99,7 @@ func TestAmbiguousPublishIsDurable(t *testing.T) {
 	}
 }
 
-func TestActualCancellationStopsLaterEffects(t *testing.T) {
+func TestActualCancellationStopsLaterEffects(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, mode := range []string{"context-before", "context-after"} {
 		t.Run(mode, func(t *testing.T) {

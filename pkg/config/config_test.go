@@ -66,7 +66,7 @@ func TestParseGitHubRemoteRejectsOthers(t *testing.T) {
 	}
 }
 
-func TestLoadProjectConfig(t *testing.T) {
+func TestLoadProjectConfig(t *testing.T) { //nolint:paralleltest // changes the working directory
 	dir := t.TempDir()
 	t.Chdir(dir)
 
@@ -141,7 +141,7 @@ func TestCurrentEnvironmentFallsBackToDefaultThenTheFirst(t *testing.T) {
 	}
 }
 
-func TestLoadProjectConfigNotFound(t *testing.T) {
+func TestLoadProjectConfigNotFound(t *testing.T) { //nolint:paralleltest // changes the working directory
 	dir := t.TempDir()
 	t.Chdir(dir)
 
@@ -151,7 +151,7 @@ func TestLoadProjectConfigNotFound(t *testing.T) {
 	}
 }
 
-func TestLoadProjectUnsupportedVersion(t *testing.T) {
+func TestLoadProjectUnsupportedVersion(t *testing.T) { //nolint:paralleltest // changes the working directory
 	versions := []string{"", "0.1", "v2", "1.0"}
 	for _, v := range versions {
 		t.Run(v, func(t *testing.T) {
@@ -169,7 +169,7 @@ func TestLoadProjectUnsupportedVersion(t *testing.T) {
 	}
 }
 
-func TestSaveProject(t *testing.T) {
+func TestSaveProject(t *testing.T) { //nolint:paralleltest // changes the working directory
 	dir := t.TempDir()
 	t.Chdir(dir)
 

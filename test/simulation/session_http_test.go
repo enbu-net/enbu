@@ -219,17 +219,17 @@ func (r sessionRoute) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // The native session tests swap http.DefaultTransport, so they stay serial:
 // Go runs every parallel test of the package only after the serial ones end.
-func TestNativeSessionTeamSmoke(t *testing.T) {
+func TestNativeSessionTeamSmoke(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
 	shardCase(t)
 	nativeSessionTeam(t, 3, "frozen", "logout", false)
 }
 
-func TestNativeReadOnlyTeamSmoke(t *testing.T) {
+func TestNativeReadOnlyTeamSmoke(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
 	shardCase(t)
 	nativeSessionTeam(t, 3, "frozen", "pull-only", false)
 }
 
-func TestNativeTransientTeamSmoke(t *testing.T) {
+func TestNativeTransientTeamSmoke(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
 	for _, mode := range []string{"throttled", "unavailable"} {
 		for _, committed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/committed-%t", mode, committed), func(t *testing.T) {
@@ -240,7 +240,7 @@ func TestNativeTransientTeamSmoke(t *testing.T) {
 	}
 }
 
-func TestNativeSessionTeamClocks(t *testing.T) {
+func TestNativeSessionTeamClocks(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
 	exploration(t)
 	for _, devices := range []int{2, 3, 8} {
 		for _, clock := range []string{"", "frozen", "backward", "skewed"} {

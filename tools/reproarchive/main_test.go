@@ -54,7 +54,7 @@ var sample = map[string]string{
 	"enbu-setup.exe": "exe",
 }
 
-func TestArchivesDependOnlyOnContent(t *testing.T) {
+func TestArchivesDependOnlyOnContent(t *testing.T) { //nolint:paralleltest // sets environment variables
 	t.Setenv("SOURCE_DATE_EPOCH", "1762790400")
 	for _, kind := range []string{"zip", "tar"} {
 		t.Run(kind, func(t *testing.T) {
@@ -70,7 +70,7 @@ func TestArchivesDependOnlyOnContent(t *testing.T) {
 	}
 }
 
-func TestZipEntries(t *testing.T) {
+func TestZipEntries(t *testing.T) { //nolint:paralleltest // sets environment variables
 	t.Setenv("SOURCE_DATE_EPOCH", "1762790400")
 	out := filepath.Join(t.TempDir(), "out.zip")
 	build(t, "zip", out, tree(t, time.Now(), sample))
@@ -104,7 +104,7 @@ func TestZipEntries(t *testing.T) {
 	}
 }
 
-func TestTarEntries(t *testing.T) {
+func TestTarEntries(t *testing.T) { //nolint:paralleltest // sets environment variables
 	t.Setenv("SOURCE_DATE_EPOCH", "1762790400")
 	out := filepath.Join(t.TempDir(), "out.tar.gz")
 	build(t, "tar", out, tree(t, time.Now(), sample))
@@ -152,7 +152,7 @@ func join(s []string) string {
 	return b.String()
 }
 
-func TestRezipKeepsOrderAndContent(t *testing.T) {
+func TestRezipKeepsOrderAndContent(t *testing.T) { //nolint:paralleltest // sets environment variables
 	t.Setenv("SOURCE_DATE_EPOCH", "1762790400")
 	write := func(name string, when time.Time) {
 		var buf bytes.Buffer
@@ -200,7 +200,7 @@ func TestRezipKeepsOrderAndContent(t *testing.T) {
 	}
 }
 
-func TestRequiresSourceDateEpoch(t *testing.T) {
+func TestRequiresSourceDateEpoch(t *testing.T) { //nolint:paralleltest // sets environment variables
 	t.Setenv("SOURCE_DATE_EPOCH", "")
 	if err := run([]string{"zip", filepath.Join(t.TempDir(), "x.zip"), t.TempDir()}); err == nil {
 		t.Fatal("ran without SOURCE_DATE_EPOCH")

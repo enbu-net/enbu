@@ -50,6 +50,7 @@ func lateFork(t *testing.T) (d *testDAG, alice, bob, carol actor, removal, forke
 // The plain merge discards both branches and takes alice out too; a device
 // that accepted alice's removal of bob first keeps that branch.
 func TestMergeKeepingKeepsTheBranchAcceptedFirst(t *testing.T) {
+	t.Parallel()
 	d, alice, _, carol, removal, forked := lateFork(t)
 	heads := sortedHeads([]*Verified{removal, forked})
 	got, err := d.merge(removal, forked)
@@ -79,6 +80,7 @@ func TestMergeKeepingKeepsTheBranchAcceptedFirst(t *testing.T) {
 
 // Only heads the merge discards can be kept, so a merge has one encoding.
 func TestMergeKeepingRefusesHeadsItWouldNotDiscard(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, dave := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -96,6 +98,7 @@ func TestMergeKeepingRefusesHeadsItWouldNotDiscard(t *testing.T) {
 // Keeping takes the union only: when that leaves nobody to change the
 // policy, it fails instead of falling back to the intersection.
 func TestMergeKeepingFailsWhenTheUnionDoesNotDecide(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, true)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -108,6 +111,7 @@ func TestMergeKeepingFailsWhenTheUnionDoesNotDecide(t *testing.T) {
 }
 
 func TestControlValidatesKept(t *testing.T) {
+	t.Parallel()
 	d, _, _, carol, removal, forked := lateFork(t)
 	heads := sortedHeads([]*Verified{removal, forked})
 	kept, err := MergeKeeping(heads, d.get, []digest.Digest{removal.Digest})
@@ -140,6 +144,7 @@ func viewOf(d *testDAG, heads ...*Verified) *ControlView {
 }
 
 func TestKeepAcceptedKeepsOnlyTheBranchSeenFirst(t *testing.T) {
+	t.Parallel()
 	d, _, _, _, removal, forked := lateFork(t)
 	view := viewOf(d, removal, forked)
 	if got := view.KeepAccepted([]digest.Digest{removal.Digest}); !slices.Equal(got, []digest.Digest{removal.Digest}) {
@@ -169,6 +174,7 @@ func TestKeepAcceptedKeepsOnlyTheBranchSeenFirst(t *testing.T) {
 }
 
 func TestUnjoinable(t *testing.T) {
+	t.Parallel()
 	d, _, _, _, removal, forked := lateFork(t)
 	if viewOf(d, removal, forked).Unjoinable() {
 		t.Error("carol may join both heads")
@@ -192,6 +198,7 @@ func TestUnjoinable(t *testing.T) {
 // ResolveFork publishes a resolution keeping what it is told to keep, and the
 // plain merge when keeping does not decide.
 func TestResolveForkKeepsTheAcceptedBranch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, alice, genesis := workspace(t)
 	bob, carol := newActor(t, true), newActor(t, true)
@@ -237,6 +244,7 @@ func TestResolveForkKeepsTheAcceptedBranch(t *testing.T) {
 // membership stays unbroken through the plain merge, while the history of
 // bob's own branch does not count at all.
 func TestADiscardedBranchBreaksNoMembership(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, true)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p, carol.p)
@@ -270,6 +278,7 @@ func TestADiscardedBranchBreaksNoMembership(t *testing.T) {
 // adds erin, whom the union would let read prod though no head does, and
 // carol, removed, forks to remove bob: bob stays.
 func TestMergeFallbackIgnoresADiscardedBranch(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, erin := newActor(t, true), newActor(t, false), newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p, carol.p)

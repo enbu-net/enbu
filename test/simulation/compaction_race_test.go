@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestCompactionLatePublicationAndCrashRecovery(t *testing.T) {
+func TestCompactionLatePublicationAndCrashRecovery(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -28,5 +28,6 @@ func TestCompactionLatePublicationAndCrashRecovery(t *testing.T) {
 }
 
 func TestCompactionKeepsStateUnderNewControl(t *testing.T) {
+	t.Parallel()
 	exercise(t, 0, Plan{Devices: 3, CompactionRace: &CompactionRaceCase{Publication: "new-control"}})
 }

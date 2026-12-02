@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestProtocolSessionsSmoke(t *testing.T) {
+func TestProtocolSessionsSmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for seed := uint64(400); seed < 404; seed++ {
 		devices := 3 + int(seed%3)
@@ -15,7 +15,7 @@ func TestProtocolSessionsSmoke(t *testing.T) {
 	}
 }
 
-func TestProtocolSessions(t *testing.T) {
+func TestProtocolSessions(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	seeds := integer(t, "ENBU_SIM_PROTOCOL_SEEDS", 48)

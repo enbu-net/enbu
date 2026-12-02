@@ -285,7 +285,7 @@ func TestJSONAuthLogout(t *testing.T) {
 	}
 }
 
-func TestJSONAuthStatus(t *testing.T) {
+func TestJSONAuthStatus(t *testing.T) { //nolint:paralleltest // changes the working directory
 	enterTempRepository(t)
 	keyPair, err := age.GenerateKeyPair()
 	if err != nil {
@@ -401,7 +401,7 @@ func stringField(t *testing.T, object map[string]any, key string) string {
 	return value
 }
 
-func TestOrdinaryJSONErrorDoesNotLog(t *testing.T) {
+func TestOrdinaryJSONErrorDoesNotLog(t *testing.T) { //nolint:paralleltest // sets environment variables
 	t.Setenv("ENBU_DEBUG", "")
 	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 	var out, stderr bytes.Buffer

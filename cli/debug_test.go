@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func TestDebugShowsTheCauseOfAnInternalError(t *testing.T) {
+func TestDebugShowsTheCauseOfAnInternalError(t *testing.T) { //nolint:paralleltest // sets environment variables
 	cause := errors.New("open /dev/tpmrm0: permission denied")
 	render := func() string {
 		cmd := &cobra.Command{Use: "enbu"}

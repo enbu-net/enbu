@@ -171,7 +171,7 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-func TestLatestReadsTheGitHubRelease(t *testing.T) {
+func TestLatestReadsTheGitHubRelease(t *testing.T) { //nolint:paralleltest // replaces latestURL
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Accept") != "application/vnd.github+json" {
 			t.Errorf("Accept = %q", r.Header.Get("Accept"))
@@ -192,7 +192,7 @@ func TestLatestReadsTheGitHubRelease(t *testing.T) {
 	}
 }
 
-func TestLatestReportsDownloadFailures(t *testing.T) {
+func TestLatestReportsDownloadFailures(t *testing.T) { //nolint:paralleltest // replaces latestURL
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "rate limited", http.StatusForbidden)
 	}))

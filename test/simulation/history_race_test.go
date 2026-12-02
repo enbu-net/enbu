@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestConcurrentHistoryRestore(t *testing.T) {
+func TestConcurrentHistoryRestore(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	index := 0

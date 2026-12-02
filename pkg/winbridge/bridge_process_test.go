@@ -17,7 +17,7 @@ import (
 	"github.com/jonboulle/clockwork"
 )
 
-func TestTheProcessBridge(t *testing.T) {
+func TestTheProcessBridge(t *testing.T) { //nolint:paralleltest // sets environment variables
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestDetect(t *testing.T) {
 	}
 }
 
-func TestLocate(t *testing.T) {
+func TestLocate(t *testing.T) { //nolint:paralleltest // sets environment variables
 	t.Setenv(ExeEnv, "/mnt/c/tools/enbu.exe")
 	if p, err := Locate(); err != nil || p != "/mnt/c/tools/enbu.exe" {
 		t.Fatalf("Locate = %q, %v, want the %s path", p, err, ExeEnv)

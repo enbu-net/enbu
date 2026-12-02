@@ -186,6 +186,7 @@ func TestRejectsBadRequests(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			c := startServer(t)
 			c.send(tt.raw)
 			resp := c.receive()

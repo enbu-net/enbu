@@ -37,7 +37,7 @@ func run(t *testing.T, a *app.App, in string, args ...string) (stdout, stderr st
 
 // The whole round: add a file, see it in status, change it, push the change
 // after confirming the list, and stop sharing it.
-func TestAddStatusPushAndRm(t *testing.T) {
+func TestAddStatusPushAndRm(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces stdioIsTerminal
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
 	dir := a.RepositoryDir
@@ -108,7 +108,7 @@ func TestAddStatusPushAndRm(t *testing.T) {
 }
 
 // run --file takes another .env of the environment.
-func TestRunTakesVariablesFromANamedFile(t *testing.T) {
+func TestRunTakesVariablesFromANamedFile(t *testing.T) { //nolint:paralleltest // changes the working directory
 	a, _ := newSeededApp(t, map[string]string{"FROM_ENV": "default"})
 	a.DataDir = t.TempDir()
 	t.Chdir(a.RepositoryDir)
@@ -128,7 +128,7 @@ func TestRunTakesVariablesFromANamedFile(t *testing.T) {
 	}
 }
 
-func TestPullAsksOnATerminalBeforeSavingNewFiles(t *testing.T) {
+func TestPullAsksOnATerminalBeforeSavingNewFiles(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
 	if err := a.AddFile(context.Background(), app.Env("default"), "config/app.json", []byte("{}")); err != nil {

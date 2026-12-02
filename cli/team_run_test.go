@@ -54,7 +54,7 @@ func (g *teamRunGate) Read(p []byte) (int, error) {
 	return 1, nil
 }
 
-func TestRunSnapshotDuringTeamChanges(t *testing.T) {
+func TestRunSnapshotDuringTeamChanges(t *testing.T) { //nolint:paralleltest // sets environment variables
 	for _, change := range []string{"edit", "remove"} {
 		for _, profile := range []string{"", "frozen", "backward", "skewed"} {
 			for _, unmasked := range []bool{false, true} {

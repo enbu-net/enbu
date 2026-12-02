@@ -44,6 +44,7 @@ func same(a, b map[string]string, ac, bc []Conflict) bool {
 }
 
 func TestMergeProperties(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		base := genMap(t, "base")
 		heads := genHeads(t, base)
@@ -113,6 +114,7 @@ func TestMergeProperties(t *testing.T) {
 }
 
 func TestMergeOfOneHeadIsThatHead(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		base, head := genMap(t, "base"), genMap(t, "head")
 		for _, heads := range [][]map[string]string{{head}, {head, head}, {base, head}} {
@@ -124,6 +126,7 @@ func TestMergeOfOneHeadIsThatHead(t *testing.T) {
 }
 
 func TestFoldOrderDoesNotMatter(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		base := genMap(t, "base")
 		heads := genHeads(t, base)
@@ -153,6 +156,7 @@ func genText(t *rapid.T, label string) string {
 }
 
 func TestTextProperties(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		base, ours, theirs := genText(t, "base"), genText(t, "ours"), genText(t, "theirs")
 		// A side that changed nothing takes the other side.
@@ -179,6 +183,7 @@ func TestTextProperties(t *testing.T) {
 }
 
 func TestTextNeverMergesBinary(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		text := genText(t, "text")
 		binary := text + "\xff"

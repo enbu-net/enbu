@@ -110,7 +110,7 @@ func TestEnsureGitignoreCustomOutputs(t *testing.T) {
 	}
 }
 
-func TestGitignoreLiteralMatchesOnlyThePath(t *testing.T) {
+func TestGitignoreLiteralMatchesOnlyThePath(t *testing.T) { //nolint:tparallel // its subtests share one fixture
 	t.Parallel()
 	for path, want := range map[string]string{
 		"secrets.json":   "secrets.json",
@@ -144,7 +144,7 @@ func TestGitignoreLiteralMatchesOnlyThePath(t *testing.T) {
 	}
 }
 
-func TestGitignoreMatchesNormalizedOutput(t *testing.T) {
+func TestGitignoreMatchesNormalizedOutput(t *testing.T) { //nolint:tparallel // its subtests share one fixture
 	t.Parallel()
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -172,7 +172,7 @@ func TestGitignoreMatchesNormalizedOutput(t *testing.T) {
 	}
 }
 
-func TestGitignoreKeepsConfiguredExampleOutputSecret(t *testing.T) {
+func TestGitignoreKeepsConfiguredExampleOutputSecret(t *testing.T) { //nolint:tparallel // its subtests share one fixture
 	t.Parallel()
 	git, err := exec.LookPath("git")
 	if err != nil {

@@ -5,13 +5,13 @@ import (
 	"testing"
 )
 
-func TestAuthorityAttackSmoke(t *testing.T) {
+func TestAuthorityAttackSmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, attack := range AuthorityAttacks {
 		t.Run(attack, func(t *testing.T) { exercise(t, 37, Plan{Devices: 3, AuthorityAttack: attack}) })
 	}
 }
-func TestAuthorityAttackMatrix(t *testing.T) {
+func TestAuthorityAttackMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	index := 0

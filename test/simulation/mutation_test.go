@@ -32,7 +32,7 @@ func mutationArtifacts(name, phase string) (string, error) {
 	return filepath.Abs(filepath.Join(root, "mutations", name, phase))
 }
 
-func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
+func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) { //nolint:paralleltest // sets environment variables
 	if os.Getenv("ENBU_SIM_ARTIFACT_CHILD") == "1" {
 		dir := os.Getenv("ENBU_SIM_ARTIFACTS")
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -73,7 +73,7 @@ func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
 	}
 }
 
-func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
+func TestMutationTargetsMatchLFAndCRLF(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, tc := range mutationCases {
 		t.Run(tc.name, func(t *testing.T) {
