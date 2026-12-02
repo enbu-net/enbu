@@ -96,6 +96,10 @@ func TestVariablesRefuseOtherFilesAndPaths(t *testing.T) {
 	if _, err := a.SetVariables(ctx, Env("default"), "app.env", nil, nil); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("nothing to change: %v", err)
 	}
+	// Setting and unsetting one key is refused whether or not it exists.
+	if _, err := a.SetVariables(ctx, Env("default"), "app.env", map[string]string{"A": "1"}, []string{"A"}); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("set and unset at once: %v", err)
+	}
 }
 
 // The copy here follows a change only while it holds what enbu last wrote: a

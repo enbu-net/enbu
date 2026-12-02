@@ -192,6 +192,11 @@ func (a *App) SetVariables(ctx context.Context, target EnvironmentTarget, path s
 	if len(set) == 0 && len(unset) == 0 {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "name the variables to change", nil)
 	}
+	for _, key := range unset {
+		if _, both := set[key]; both {
+			return nil, apperr.New(apperr.CodeInvalidArgument, "a variable is both set and unset", nil)
+		}
+	}
 	for _, key := range append(slices.Collect(maps.Keys(set)), unset...) {
 		if err := validateVariableName(key); err != nil {
 			return nil, err

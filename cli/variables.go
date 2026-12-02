@@ -120,7 +120,11 @@ func readValue(cmd *cobra.Command, lines *bufio.Reader, key string) (string, err
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Value for %s: ", key)
 		b, err := term.ReadPassword(int(f.Fd()))
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr())
-		return string(b), err
+		if err != nil {
+			// An interrupted prompt or a closed terminal gave no value.
+			return "", invalidArgument("no value given for a variable", nil)
+		}
+		return string(b), nil
 	}
 	line, err := lines.ReadString('\n')
 	if err != nil && (!errors.Is(err, io.EOF) || line == "") {
