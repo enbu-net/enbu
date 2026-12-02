@@ -49,8 +49,11 @@ func isFileKey(key string) bool { return strings.HasPrefix(key, filePrefix) }
 func fileKey(path string) string { return filePrefix + path }
 
 // isEnvMetaKey reports whether key describes the environment itself (its
-// name, its deletion) rather than its content.
-func isEnvMetaKey(key string) bool { return isMetaKey(key) && !isFileKey(key) }
+// name, its deletion) rather than its content: its files, and their
+// variables while heads merge.
+func isEnvMetaKey(key string) bool {
+	return isMetaKey(key) && !isFileKey(key) && !strings.HasPrefix(key, varPrefix)
+}
 
 // decodeContent reads the plaintext of a revision: a JSON object of strings.
 func decodeContent(data []byte) (envContent, error) {

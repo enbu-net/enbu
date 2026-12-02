@@ -2,8 +2,13 @@ import { useId, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Box, HStack, VStack } from "styled-system/jsx";
 import { Button, Heading, Text } from "./ui";
-import type { ConflictChoice, ConflictSet } from "../lib/types";
+import type { ConflictChoice, ConflictSet, KeyConflict } from "../lib/types";
 import { m } from "../paraglide/messages";
+
+/** A conflict as a person reads it: the file, or a variable of a key-value file. */
+function conflictLabel(conflict: KeyConflict): string {
+  return conflict.name === "" ? conflict.path : m.conflicts_variableIn({ path: conflict.path, name: conflict.name });
+}
 
 /**
  * ConflictPanel asks for one value per secret that concurrent edits changed
@@ -46,7 +51,7 @@ export function ConflictPanel({
         {set.conflicts.map((conflict) => (
           <Box as="fieldset" key={conflict.key} data-conflict-key={conflict.key}>
             <Box as="legend" fontFamily="mono" fontWeight="semibold" mb="2">
-              {conflict.key}
+              {conflictLabel(conflict)}
             </Box>
             <VStack alignItems="stretch" gap="1">
               {conflict.candidates.map((candidate, index) => (

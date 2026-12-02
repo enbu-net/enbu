@@ -708,12 +708,25 @@ export class JoinRequestInfo {
  */
 export class KeyConflict {
     "key": string;
+
+    /**
+     * Path is the file the conflict is in, and Name the variable of that
+     * key-value file, empty when the whole file is the conflict.
+     */
+    "path": string;
+    "name": string;
     "candidates": ConflictCandidate[];
 
     /** Creates a new KeyConflict instance. */
     constructor($$source: Partial<KeyConflict> = {}) {
         if (!("key" in $$source)) {
             this["key"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
         }
         if (!("candidates" in $$source)) {
             this["candidates"] = [];
@@ -726,10 +739,10 @@ export class KeyConflict {
      * Creates a new KeyConflict instance from a string or object.
      */
     static createFrom($$source: any = {}): KeyConflict {
-        const $$createField1_0 = $$createType10;
+        const $$createField3_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("candidates" in $$parsedSource) {
-            $$parsedSource["candidates"] = $$createField1_0($$parsedSource["candidates"]);
+            $$parsedSource["candidates"] = $$createField3_0($$parsedSource["candidates"]);
         }
         return new KeyConflict($$parsedSource as Partial<KeyConflict>);
     }

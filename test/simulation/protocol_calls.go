@@ -104,7 +104,7 @@ func (w *World) linearResolve(ctx context.Context, device int, env, value string
 		out.Conflicts = map[string][]string{}
 		choices := make([]app.ConflictChoice, 0, len(set.Conflicts))
 		for _, conflict := range set.Conflicts {
-			key, file := conflictKey(conflict.Key)
+			key, file := conflictKey(conflict)
 			var candidates []string
 			for _, candidate := range conflict.Candidates {
 				switch {
@@ -130,14 +130,16 @@ func (w *World) linearResolve(ctx context.Context, device int, env, value string
 	return out
 }
 
-// conflictKey is the model key of a conflicted key: file:NAME for the file
-// NAME.txt, whose key the app lists as stored.
-func conflictKey(key string) (string, bool) {
-	path, ok := strings.CutPrefix(key, "enbu:file:")
-	if !ok {
-		return key, false
+// conflictKey is the model key of a conflict: file:NAME for the file
+// NAME.txt, which holds the one variable V, so its conflict is that variable
+// (false: a plain value) or, when the file changed beyond it, the file (true:
+// a stored file).
+func conflictKey(c app.KeyConflict) (string, bool) {
+	name, ok := strings.CutSuffix(c.Path, ".txt")
+	if !ok || c.Name == c.Key {
+		return c.Key, false
 	}
-	return fileModelPrefix + strings.TrimSuffix(path, ".txt"), true
+	return fileModelPrefix + name, c.Name == ""
 }
 
 // fileValue is the value V of a stored file's content, V=value.

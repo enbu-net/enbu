@@ -164,6 +164,7 @@
   "conflicts_title": "値を選択",
   "conflicts_description": "次のシークレットが同時に別々の値へ変更されました。失われた値はありません。続けるには、それぞれ使う値を1つ選んでください。",
   "conflicts_candidate": "値 {number}",
+  "conflicts_variableIn": "{path}: {name}",
   "conflicts_deleted": "（削除）",
   "conflicts_resolve": "この値を使う",
   "conflicts_undecided": "すべてのシークレットの値を選んでください。",

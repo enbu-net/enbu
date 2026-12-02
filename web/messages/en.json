@@ -164,6 +164,7 @@
   "conflicts_title": "Choose a value",
   "conflicts_description": "These secrets were changed differently at the same time. Nothing was lost. Choose one value for each to continue.",
   "conflicts_candidate": "Value {number}",
+  "conflicts_variableIn": "{path}: {name}",
   "conflicts_deleted": "(deleted)",
   "conflicts_resolve": "Use these values",
   "conflicts_undecided": "Choose a value for every secret.",
