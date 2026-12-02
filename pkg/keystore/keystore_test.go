@@ -65,6 +65,9 @@ func TestNewIsTheOSKeyring(t *testing.T) {
 		t.Fatalf("New() = %T, want *KeyringBackend", New())
 	}
 	b.probe = stubbed(fmt.Errorf("%w: test", ErrNoKeyring)).probe
+	// Where nothing is probed first, Load reaches go-keyring's provider,
+	// which the other tests replace with its mock: install it first.
+	mockKeyring()
 	if _, err := b.Load("svc", "k"); checkBeforeUse && !errors.Is(err, ErrNoKeyring) {
 		t.Fatalf("Load without a keyring = %v", err)
 	}

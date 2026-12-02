@@ -49,7 +49,8 @@ func TestPublicErrorHidesInternalCause(t *testing.T) {
 func TestPublicErrorLogsClassificationWithoutCause(t *testing.T) {
 	t.Parallel()
 	var logs bytes.Buffer
-	err := publicErrorTo(slog.New(slog.NewTextHandler(&logs, nil)), apperr.Wrap(apperr.CodeUnavailable, "keystore is unavailable", errors.New("opening keyring failed"), nil))
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	err := publicErrorTo(logger, apperr.Wrap(apperr.CodeUnavailable, "keystore is unavailable", errors.New("opening keyring failed"), nil))
 	if payload := ErrorPayload(err); payload.Code != apperr.CodeUnavailable {
 		t.Fatalf("code = %q", payload.Code)
 	}
@@ -58,7 +59,9 @@ func TestPublicErrorLogsClassificationWithoutCause(t *testing.T) {
 	}
 	// Mapping it again, as a transport does, does not log it twice.
 	logs.Reset()
-	_ = ErrorPayload(err)
+	if again := publicErrorTo(logger, fmt.Errorf("call failed: %w", err)); ErrorPayload(again).Code != apperr.CodeUnavailable {
+		t.Fatalf("mapped again = %v", again)
+	}
 	if logs.Len() != 0 {
 		t.Fatalf("logged again: %q", logs.String())
 	}
