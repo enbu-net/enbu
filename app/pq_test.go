@@ -14,7 +14,7 @@ func pqKeys(t *testing.T) *identity.Manager {
 	return &identity.Manager{Dir: t.TempDir(), Mode: "keyring", Vault: identityVault{}}
 }
 
-// stanzas returns the age header that wraps the newest key of default.
+// stanzas returns the age headers that wrap the newest key of default.
 func stanzas(t *testing.T, a *App) string {
 	t.Helper()
 	s, err := a.openSession(bg)
@@ -27,8 +27,12 @@ func stanzas(t *testing.T, a *App) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header, _, _ := strings.Cut(string(p.Wrapped), "\n---")
-	return header
+	var headers []string
+	for _, w := range p.Wrapped {
+		header, _, _ := strings.Cut(string(w), "\n---")
+		headers = append(headers, header)
+	}
+	return strings.Join(headers, "\n")
 }
 
 func mustRead(t *testing.T, a *App, key, want string) {
