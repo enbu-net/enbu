@@ -45,6 +45,13 @@ type ControlView struct {
 	limits     Limits   // what loads against this view may read
 	membership sync.Map // immutable view: membershipQuery -> bool
 	counted    sync.Map // resolution digest -> []digest.Digest (countedParents)
+	// memo, when LoadControlWith built the view, remembers the resource
+	// views LoadStates builds on it, under memoKey (see ControlMemo).
+	memo    *ControlMemo
+	memoKey [32]byte
+	partial bool // storage failed to produce a listed Control; not remembered
+	// objects are where verified Controls and key bundles are remembered.
+	objects *Verifieds
 }
 
 // Get returns a verified Control of the DAG by digest.
@@ -94,7 +101,7 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 // LoadControl is LoadControl within l.
 func (l Limits) LoadControl(ctx context.Context, store storage.Store, workspace string, genesis digest.Digest, cp []digest.Digest) (*ControlView, error) {
 	if err := validDigest(genesis); err != nil {
-		return nil, invalid("trusted genesis digest: %v", err)
+		return nil, invalid(msgTrustedGenesis, err)
 	}
 	// List first: a cache in front of storage answers only for listed revisions,
 	// and the genesis is normally one of them.
@@ -102,6 +109,11 @@ func (l Limits) LoadControl(ctx context.Context, store storage.Store, workspace 
 	if err != nil {
 		return nil, err
 	}
+	return l.loadControl(ctx, store, nil, workspace, genesis, cp, revs)
+}
+
+// loadControl is LoadControl on the Controls revs storage listed.
+func (l Limits) loadControl(ctx context.Context, store storage.Store, memo *ControlMemo, workspace string, genesis digest.Digest, cp, revs []digest.Digest) (*ControlView, error) {
 	if len(revs) > l.controls() {
 		return nil, invalid(msgControlTooLarge)
 	}
@@ -116,14 +128,15 @@ func (l Limits) LoadControl(ctx context.Context, store storage.Store, workspace 
 	if err != nil {
 		return nil, err
 	}
-	view := &ControlView{Workspace: workspace, Genesis: genesis, limits: l, verified: map[digest.Digest]*Verified{genesis: root}}
+	view := &ControlView{Workspace: workspace, Genesis: genesis, limits: l, verified: map[digest.Digest]*Verified{genesis: root}, objects: verifiedsOf(memo)}
 	queue := append([]digest.Digest(nil), revs...)
 	sortDigests(queue)
-	ld := &controlLoad{limits: l, workspace: workspace, heads: newHeadBatches(store, storage.KindControl, "", queue),
+	ld := &controlLoad{limits: l, workspace: workspace, objects: view.objects, heads: newHeadBatches(store, storage.KindControl, "", queue),
 		pending: map[digest.Digest]*pendingControl{}, total: len(genesisBlob), tried: map[digest.Digest]bool{genesis: true}}
 	if err := ld.fetch(ctx, queue); err != nil {
 		return nil, err
 	}
+	view.partial = ld.missed
 	view.accept(ld.pending, acceptedBefore(cp, ld.pending))
 	view.findHeads()
 	for _, d := range cp {
@@ -142,6 +155,8 @@ type controlLoad struct {
 	pending   map[digest.Digest]*pendingControl
 	tried     map[digest.Digest]bool
 	total     int
+	missed    bool // a listed Control could not be fetched
+	objects   *Verifieds
 }
 
 // fetch fetches the Controls of queue and their ancestors into pending.
@@ -162,6 +177,7 @@ func (ld *controlLoad) fetch(ctx context.Context, queue []digest.Digest) error {
 		blob, err := ld.heads.fetch(ctx, rev, l.controls()-len(ld.tried)+1, func(d digest.Digest) bool { return ld.tried[d] })
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
+			ld.missed = true
 			continue // listed but damaged/unavailable: it carries no authority
 		case err != nil:
 			return err
@@ -181,7 +197,7 @@ func (ld *controlLoad) fetch(ctx context.Context, queue []digest.Digest) error {
 func (ld *controlLoad) take(rev digest.Digest, blob []byte) []digest.Digest {
 	// Storage still shows every Control a load uses, so it reads the same;
 	// only checking again what this process verified is skipped.
-	if v := cachedControl(rev); v != nil && v.Workspace == ld.workspace {
+	if v := ld.objects.control(rev); v != nil && v.Workspace == ld.workspace {
 		ld.pending[rev] = &pendingControl{body: controlBody{Parents: v.Parents}, cached: v}
 		return v.Parents
 	}
@@ -260,12 +276,12 @@ func (v *ControlView) verifyPending(rev digest.Digest, p *pendingControl, parent
 	if accepted {
 		if c, err := applyControl(&parents[0].Control, &p.body); err == nil {
 			out := &Verified{Control: c, Digest: rev}
-			rememberControl(out)
+			v.objectsOrProcess().rememberControl(out)
 			return out
 		}
 	}
 	if out, err := VerifyChild(parents, p.blob, v.Get); err == nil && out.Digest == rev {
-		rememberControl(out)
+		v.objectsOrProcess().rememberControl(out)
 		return out
 	}
 	return nil

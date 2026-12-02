@@ -120,12 +120,15 @@ func (t *Tape) Value(kind string, input any, generate func() (any, error), outpu
 	return json.Unmarshal(out, output)
 }
 func (t *Tape) Observe(kind string, input, actual any) error {
-	var expected json.RawMessage
-	if e := t.Value(kind, input, func() (any, error) { return actual, nil }, &expected); e != nil {
-		return e
-	}
 	got, e := json.Marshal(actual)
 	if e != nil {
+		return e
+	}
+	if recorded, e := t.record(kind, input, got); recorded || e != nil {
+		return e
+	}
+	var expected json.RawMessage
+	if e := t.Value(kind, input, func() (any, error) { return json.RawMessage(got), nil }, &expected); e != nil {
 		return e
 	}
 	if !bytes.Equal(expected, got) {
@@ -137,6 +140,33 @@ func (t *Tape) Observe(kind string, input, actual any) error {
 	}
 	return nil
 }
+
+// record appends an observation while recording, which has nothing to
+// compare it with. It reports false while replaying.
+func (t *Tape) record(kind string, input any, got []byte) (bool, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.Replay {
+		return false, nil
+	}
+	if t.failure != nil {
+		return true, t.failure
+	}
+	in, e := json.Marshal(input)
+	if e != nil {
+		return true, e
+	}
+	entry := Entry{kind, in, got}
+	t.Recording.Entries = append(t.Recording.Entries, entry)
+	if t.Journal != nil {
+		if e := json.NewEncoder(t.Journal).Encode(entry); e != nil {
+			t.failure = e
+			return true, e
+		}
+	}
+	return true, nil
+}
+
 func (t *Tape) Finish() error {
 	if t.failure != nil {
 		return t.failure

@@ -12,7 +12,6 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 type Action struct {
@@ -51,11 +50,26 @@ func Generate(seed uint64, steps, devices int) []Action {
 	return out
 }
 
+// defaultCheckEvery is how often, in steps, Workload checks every device
+// against the model. Between those steps it checks the devices that acted and
+// one more the seed picks, so the others keep the checkpoint they last saw and
+// later steps meet stale devices, as a team does. Each check also advances the
+// checked device's checkpoint, and checking all of them after every step cost
+// three quarters of a run.
+const defaultCheckEvery = 16
+
 // Workload maintains a separate specification, with explicitly generated
 // concurrent groups checked by the independent merge oracle. Errors never become
-// acceptable just because the application returned them.
-func (w *World) Workload(ctx context.Context, actions []Action) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+// acceptable just because the application returned them. It checks every
+// device every checkEvery steps (0: defaultCheckEvery, 1: after every step)
+// and after the last one.
+func (w *World) Workload(ctx context.Context, actions []Action, checkEvery int) error {
+	if checkEvery <= 0 {
+		checkEvery = defaultCheckEvery
+	}
+	ctx = w.serialReads(ctx)
+	w.readerMemo = map[string]readerAnswer{}
+	defer func() { w.readerMemo = nil }()
 	initialMembers, err := w.Devices[0].App.ListMembers(ctx)
 	if err != nil {
 		return err
@@ -130,12 +144,15 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 		var e error
 		switch op.Kind {
 		case "team-group":
+			// Its scenes may reach storage around the boundaries.
+			clear(w.readerMemo)
 			e = w.GeneratedTeamGroup(ctx, op.Key, op.Value)
 			membership[w.Devices[len(w.Devices)-1].ID] = false
 		case "parallel":
 			if op.Parallel == nil {
 				return fmt.Errorf("parallel group has no operations")
 			}
+			clear(w.readerMemo)
 			e = w.ConcurrentCase(ctx, *op.Parallel)
 			if e == nil {
 				// A clean merged read can still have sibling heads. Seal the
@@ -304,10 +321,9 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		for _, name := range names {
-			if e := w.Check(ctx, name); e != nil {
-				return fmt.Errorf("after step %d %s: %w", step, op.Kind, e)
-			}
+		checked := w.checkedDevices(step, op, step == len(actions)-1 || (step+1)%checkEvery == 0)
+		if e := w.CheckEnvironments(ctx, names, checked); e != nil {
+			return fmt.Errorf("after step %d %s: %w", step, op.Kind, e)
 		}
 	}
 	return nil
@@ -320,4 +336,24 @@ func lifecycleAction(kind string) bool {
 	default:
 		return false
 	}
+}
+
+// checkedDevices are the devices Workload checks after step: every device when
+// all is set, otherwise the devices op ran on and one the seed and step pick.
+func (w *World) checkedDevices(step int, op Action, all bool) []int {
+	n := len(w.Devices)
+	if all {
+		out := make([]int, n)
+		for i := range out {
+			out[i] = i
+		}
+		return out
+	}
+	set := map[int]bool{op.Device: true, int((w.Tape.Recording.Seed + uint64(step)*7919) % uint64(n)): true}
+	if op.Parallel != nil {
+		for _, d := range op.Parallel.Devices {
+			set[d] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(set))
 }

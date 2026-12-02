@@ -15,7 +15,6 @@ import (
 
 	"github.com/anishathalye/porcupine"
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // LinearizableCase runs rounds of concurrent sessions, one per device, and
@@ -98,7 +97,7 @@ const deleted = "\x00deleted"
 // LinearizableSessions runs c and fails with a Violation when the history has
 // no linearization under linearModel.
 func (w *World) LinearizableSessions(ctx context.Context, c LinearizableCase) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	if len(c.Hold) != len(c.Rounds) || len(c.Compact) != len(c.Rounds) {
 		return fmt.Errorf("linearizable case has %d rounds, %d holds and %d compactions", len(c.Rounds), len(c.Hold), len(c.Compact))
 	}

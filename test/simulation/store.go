@@ -3,9 +3,13 @@ package simulation
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sync"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -39,8 +43,9 @@ type Fault struct {
 	Mode   string
 }
 type Store struct {
-	mu      sync.Mutex
-	advance func()
+	mu sync.Mutex
+	// advance runs before every boundary, with its method.
+	advance func(method string)
 	storage.Store
 	Actor     *Actor
 	Tape      *Tape
@@ -62,7 +67,7 @@ func (s *Store) effect(method string, input any, f func(string) (any, error)) er
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.advance != nil {
-			s.advance()
+			s.advance(method)
 		}
 		if s.calls == nil {
 			s.calls = map[string]int{}
@@ -119,10 +124,16 @@ func (s *Store) effect(method string, input any, f func(string) (any, error)) er
 		default:
 			code = fmt.Sprintf("%T:%v", e, e)
 		}
+		// Responses carry whole objects; their digest tells a replay apart as
+		// well and keeps the recording small.
+		response, me := responseDigest(out)
+		if me != nil {
+			return me
+		}
 		if te := s.Tape.Observe("storage-response", nil, struct {
-			Output any
+			Output string
 			Error  string
-		}{out, code}); te != nil {
+		}{response, code}); te != nil {
 			return te
 		}
 		return e
@@ -165,7 +176,15 @@ func (s *Store) Publish(ctx context.Context, o storage.Object) error {
 	if o.Kind == storage.KindKeys {
 		method = "publish-keys"
 	}
-	return s.effect(method, o, func(mode string) (any, error) {
+	// The request names the object and the digests of its bytes: the same
+	// tells a replay apart, without encoding the payload at every publish.
+	request := struct {
+		Kind          storage.Kind
+		Scope         string
+		Rev           digest.Digest
+		Head, Payload string
+	}{o.Kind, o.Scope, o.Rev, bytesDigest(o.Head), bytesDigest(o.Payload)}
+	return s.effect(method, request, func(mode string) (any, error) {
 		if e := before(ctx, mode); e != nil {
 			return nil, e
 		}
@@ -209,7 +228,7 @@ func (s *Store) OpenPayload(ctx context.Context, k storage.Kind, scope string, r
 		if e != nil {
 			return nil, e
 		}
-		data, e = io.ReadAll(rc)
+		data, e = storage.ReadAll(rc, math.MaxInt64)
 		_ = rc.Close()
 		if mode == "corrupt" && len(data) > 0 {
 			data[0] ^= 1
@@ -218,10 +237,7 @@ func (s *Store) OpenPayload(ctx context.Context, k storage.Kind, scope string, r
 			return nil, storage.ErrNotFound
 		}
 		short = mode == "short"
-		return struct {
-			Data  []byte
-			Short bool
-		}{data, short}, e
+		return payloadResponse{data, short}, e
 	})
 	if e != nil {
 		return nil, e
@@ -229,7 +245,7 @@ func (s *Store) OpenPayload(ctx context.Context, k storage.Kind, scope string, r
 	if short {
 		return &brokenReader{data: data[:len(data)/2]}, nil
 	}
-	return io.NopCloser(bytes.NewReader(data)), nil
+	return storage.BytesPayload(data), nil
 }
 
 type brokenReader struct{ data []byte }
@@ -297,3 +313,36 @@ func (s *Store) Delete(ctx context.Context, k storage.Kind, scope string, r dige
 	})
 }
 func (s *Store) Arm(f Fault) { s.Fault = f; s.calls = map[string]int{}; s.ordinal = 0; s.faultHits = 0 }
+
+// payloadResponse is what OpenPayload records.
+type payloadResponse struct {
+	Data  []byte
+	Short bool
+}
+
+// bytesDigest is the SHA-256 of b, in hex.
+func bytesDigest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// responseDigest is the digest a storage response is recorded as. Heads and
+// payloads are hashed as they are; listings, small, through JSON.
+func responseDigest(out any) (string, error) {
+	switch v := out.(type) {
+	case []byte:
+		return bytesDigest(v), nil
+	case payloadResponse:
+		if v.Short {
+			return "short:" + bytesDigest(v.Data), nil
+		}
+		return bytesDigest(v.Data), nil
+	}
+	// Hashed as it is encoded, never held whole: json.Marshal of the same
+	// value with its trailing newline.
+	h := sha256.New()
+	if err := json.NewEncoder(h).Encode(out); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}

@@ -7,13 +7,12 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // FoundingProbe includes the reads after publication and trust acceptance, not
 // only the first Publish. This is where a lost response can strand a founder.
 func (w *World) FoundingProbe(ctx context.Context, fault Fault) (map[string]int, error) {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	d := w.Devices[0]
 	if err := w.Tape.Observe("founding-start", fault, nil); err != nil {
 		return nil, err

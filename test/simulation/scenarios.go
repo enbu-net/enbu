@@ -8,7 +8,6 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // scenario plays one story against a World whose devices already share an
@@ -187,7 +186,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	if e := w.Devices[0].App.AddVariable(ctx, app.Env("default"), "", "BASE", "original"); e != nil {
 		return e
 	}

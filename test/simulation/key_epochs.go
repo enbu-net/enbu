@@ -38,7 +38,7 @@ var KeyEpochs = []string{
 // KeyEpoch runs one KeyEpochs case on a bootstrapped world of at least four
 // devices, device 0 the founding admin.
 func (w *World) KeyEpoch(ctx context.Context, kind string) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
 	if err := a.AddVariable(ctx, app.Env("default"), "", "BEFORE", "seen-by-all"); err != nil {
 		return err

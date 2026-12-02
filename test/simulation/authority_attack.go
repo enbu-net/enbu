@@ -22,7 +22,7 @@ var AuthorityAttacks = []string{"member-promotes-self", "member-removes-admin", 
 // These objects pass structural and cryptographic checks; parent authority or
 // compaction authority is what must reject them.
 func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	a := w.Devices[0].App
 	if err := a.AddVariable(ctx, app.Env("default"), "", "BASE", "accepted"); err != nil {
 		return err

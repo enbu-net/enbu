@@ -100,6 +100,13 @@ const (
 // order says nothing about which is newest, so the admin chooses. Damaged or
 // foreign objects are skipped.
 func ListJoinRequests(ctx context.Context, store storage.Store, workspace string) ([]PendingRequest, error) {
+	return ListJoinRequestsWith(ctx, store, nil, workspace)
+}
+
+// ListJoinRequestsWith is ListJoinRequests remembering the requests it
+// verified in memo's Verifieds (the process's without one).
+func ListJoinRequestsWith(ctx context.Context, store storage.Store, memo *ControlMemo, workspace string) ([]PendingRequest, error) {
+	objects := verifiedsOf(memo)
 	revs, err := store.Discover(ctx, storage.KindRequest, "")
 	if errors.Is(err, storage.ErrDiscoveryLimit) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -124,14 +131,14 @@ func ListJoinRequests(ctx context.Context, store storage.Store, workspace string
 		if total > maxJoinRequestBytes {
 			return nil, invalid("join requests exceed the read budget")
 		}
-		// A request this process verified is not checked again; its name is
+		// A request this device verified is not checked again; its name is
 		// the digest of the bytes just fetched.
-		r := cachedJoinRequest(rev)
+		r := objects.joinRequest(rev)
 		if r == nil || r.Workspace != workspace || digest.FromBytes(blob) != rev {
 			if r, err = VerifyJoinRequest(workspace, blob); err != nil {
 				continue
 			}
-			rememberJoinRequest(rev, r)
+			objects.rememberJoinRequest(rev, r)
 		}
 		out = append(out, PendingRequest{JoinRequest: *r, Rev: rev})
 	}

@@ -19,6 +19,18 @@ and verification run normally. Global crypto randomness is never replaced.
 `ENBU_SIM_REPLAY=/absolute/recording.json go test -count=1 ./test/simulation -run '^TestReplay$'`
 
 The tape rejects different inputs, outputs, kinds, missing calls and extra calls.
+A storage response is recorded as the SHA-256 of its JSON, which tells a replay
+apart as well as the object and keeps a recording small. A strict replay runs
+the whole case again, so ordinary runs replay one case in
+`ENBU_SIM_REPLAY_EVERY` (8; 1 replays all), picked by a hash of the test name;
+a failing case always saves its recording.
+
+The generated workload checks every device against the model every
+`Plan.CheckEvery` steps (16) and after the last one; between those it checks
+the devices that acted and one more the seed picks. A check reads, and reading
+brings the device's checkpoint up to date, so checking everyone after every
+step left no device stale and took three quarters of a run. The nightly
+regression corpus keeps checking after every step, as it was found.
 `TestReplayAcrossProcesses` replays with fresh paths in three new processes.
 The scheduler permits one actor to run between external boundaries; internal
 speculative head reads are explicitly made sequential for this context. Ordinary
@@ -102,7 +114,7 @@ devices under `ENBU_SIM_EXPLORE=1`.
 | `CreateIdentity`, `IdentityInfo`, `DiagnoseIdentity`, `Diagnose` | public-surface; synthetic software identities. Healthy workspace diagnosis must succeed without storage writes and replay its report; OS/hardware failure stays in identity E2E. |
 | `DefaultStorageURL`, `ForRepository`, `WorkspaceID` | public-surface; fixture repository; shared workspace identifiers and per-device paths. |
 | `CacheDir`, `CheckpointDir`, `LocalStateDir` | Every device keeps its data under its own `DataDir`; `multi-workspace` shares one between workspaces, cold-cache scenarios remove `CacheDir`, `local-processes` checks two processes of one device agree on all three, and local-state scenarios read `LocalStateDir`. |
-| `ListVariables`, `AddVariable`, `EditVariable`, `DeleteVariable`, `SetVariables`, `ImportVariables`, `SyncEnvironment`, `PullEnvironment`, `PullDotEnv` | Generated independent reference model; duplicate/missing keys, overwrite, invalid operations, changes to a re-created environment (`public-surface`); concurrent-keys, stale-writer, write/read-faults; operation fault matrix. |
+| `ListVariables`, `ListVariablesOf` (the oracle reads every environment of a device with it), `AddVariable`, `EditVariable`, `DeleteVariable`, `SetVariables`, `ImportVariables`, `SyncEnvironment`, `PullEnvironment`, `PullDotEnv` | Generated independent reference model; duplicate/missing keys, overwrite, invalid operations, changes to a re-created environment (`public-surface`); concurrent-keys, stale-writer, write/read-faults; operation fault matrix. |
 | `ListConflicts`, `ResolveConflicts` | conflicting-edits; same-key edits stop reads, stale resolution rejected, explicit resolution converges. Existing app conflict tests cover edit/delete and criss-cross merges. |
 | `ListMembers`, `ListJoinRequests`, `ApproveMember`, `RemoveMember`, `SetRole` | membership, control-fork, adversarial-storage; member/admin authorization; fork blocks reads of devices that are not an admin of every head; the next operation of an admin of every head joins it with a 3-way merge against the common ancestor; pending requests and removal/rejoin; operation fault matrix. |
 | `ListRoles`, `SetRole`, `RestrictEnvironment`, `Policy`, `CheckPolicy`, `SetPolicy` | access-policy; access races (`TestAccessRaceSmoke`, `TestConcurrentAccessMatrix`): two admins restricting, giving and taking environment roles, or replacing the policy at once end in the 3-way merge (a disputed policy keeps the base, a demoted author's branch is discarded), every device then agrees on the roles, someone can still manage the workspace, and the restriction is as expected; the default policy's roles, restricting an environment keeps its restricter an editor, giving and taking a role on one environment, a member or viewer refused when it restricts, promotes itself or replaces the policy, an undeclared role and a policy that does not compile rejected, checking the current policy changes nothing. `pkg/wsp` and `app/roles_test.go` cover merges and widening. |

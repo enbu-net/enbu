@@ -7,13 +7,12 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 var AdminRaces = []string{"approve-two", "remove-two", "remove-versus-promote", "promote-two", "demote-admin", "remove-admin", "approve-same", "remove-same", "promote-versus-demote"}
 
 func (w *World) AdminRace(ctx context.Context, kind string) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
 	if err := a.AddVariable(ctx, app.Env("default"), "", "ACKNOWLEDGED", "kept"); err != nil {
 		return err

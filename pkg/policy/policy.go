@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -108,6 +109,9 @@ func Compile(ctx context.Context, source []byte) (*Policy, error) {
 
 // Source returns the module p was compiled from.
 func (p *Policy) Source() []byte { return bytes.Clone(p.source) }
+
+// WriteSource writes the source to w without copying it, for hashing.
+func (p *Policy) WriteSource(w io.Writer) (int, error) { return w.Write(p.source) }
 
 // Evaluate decides what each device of roster may do.
 func (p *Policy) Evaluate(ctx context.Context, roster Roster) (*Decision, error) {

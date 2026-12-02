@@ -1,6 +1,7 @@
 package wsp
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -61,6 +63,9 @@ func (c *Checkpoints) read() (checkpointFile, error) {
 	if err != nil {
 		return checkpointFile{}, err
 	}
+	if cached, ok := parsedCheckpoints.get(c.path, b); ok {
+		return cached, nil
+	}
 	var v struct {
 		Version int `json:"version"`
 	}
@@ -74,7 +79,60 @@ func (c *Checkpoints) read() (checkpointFile, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return checkpointFile{}, fmt.Errorf("corrupt checkpoint file %s", c.path)
 	}
+	parsedCheckpoints.put(c.path, b, f)
 	return f, nil
+}
+
+// parsedCheckpoints keeps the last parse of each checkpoint file with the
+// bytes it came from. An operation asks its checkpoint several times (the
+// Control heads, each resource's heads, the rollback checks), and decoding
+// the file cost more than reading it. The file is still read every time and
+// a parse is taken only for the same bytes, so another process's write is
+// seen at once.
+var parsedCheckpoints = checkpointParses{byPath: map[string]checkpointParse{}}
+
+type checkpointParses struct {
+	mu     sync.Mutex
+	byPath map[string]checkpointParse
+}
+
+type checkpointParse struct {
+	raw  []byte
+	file checkpointFile
+}
+
+// maxCheckpointParses bounds the files remembered; the map starts over when full.
+const maxCheckpointParses = 256
+
+func (p *checkpointParses) get(path string, raw []byte) (checkpointFile, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e, ok := p.byPath[path]
+	if !ok || !bytes.Equal(e.raw, raw) {
+		return checkpointFile{}, false
+	}
+	return e.file.clone(), true
+}
+
+func (p *checkpointParses) put(path string, raw []byte, f checkpointFile) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.byPath) >= maxCheckpointParses {
+		clear(p.byPath)
+	}
+	p.byPath[path] = checkpointParse{raw: raw, file: f.clone()}
+}
+
+// clone is a copy of f sharing nothing a caller may change.
+func (f checkpointFile) clone() checkpointFile {
+	out := checkpointFile{Version: f.Version, Control: slices.Clone(f.Control)}
+	if f.States != nil {
+		out.States = make(map[string]StateAcceptance, len(f.States))
+		for k, v := range f.States {
+			out.States[k] = StateAcceptance{Heads: slices.Clone(v.Heads), Control: v.Control}
+		}
+	}
+	return out
 }
 
 func (c *Checkpoints) write(f checkpointFile) error {

@@ -5,6 +5,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -134,7 +135,7 @@ func ReadPayload(ctx context.Context, s Store, kind Kind, scope string, rev dige
 		return nil, err
 	}
 	defer func() { _ = rc.Close() }()
-	data, err := io.ReadAll(io.LimitReader(rc, limit+1))
+	data, err := ReadAll(rc, limit+1)
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +144,43 @@ func ReadPayload(ctx context.Context, s Store, kind Kind, scope string, rev dige
 	}
 	return data, nil
 }
+
+// ReadAll reads r to its end, at most limit bytes. A reader that knows how
+// much is left (Len, as bytes.Reader and BytesPayload have) is read into one
+// buffer of that size instead of one that grows.
+func ReadAll(r io.Reader, limit int64) ([]byte, error) {
+	l, ok := r.(interface{ Len() int })
+	if !ok {
+		return io.ReadAll(io.LimitReader(r, limit))
+	}
+	size := min(int64(l.Len()), limit)
+	// One byte more, so the read that finds the end does not grow it.
+	b := make([]byte, 0, size+1)
+	r = io.LimitReader(r, limit)
+	for {
+		n, err := r.Read(b[len(b):cap(b)])
+		b = b[:len(b)+n]
+		if err == io.EOF {
+			return b, nil
+		}
+		if err != nil {
+			return b, err
+		}
+		if len(b) == cap(b) {
+			b = append(b, 0)[:len(b)]
+		}
+	}
+}
+
+// BytesPayload is an OpenPayload answer holding data, which ReadAll reads
+// into one buffer of its size.
+func BytesPayload(data []byte) io.ReadCloser {
+	return bytesPayload{bytes.NewReader(data)}
+}
+
+type bytesPayload struct{ *bytes.Reader }
+
+func (bytesPayload) Close() error { return nil }
 
 // StateScope names the listing bucket of one resource of a workspace. A scope
 // collision only mixes two resources in one listing: fetchers re-derive the

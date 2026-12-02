@@ -159,7 +159,7 @@ func (w *World) publishNodeAtControl(ctx context.Context, actor int, epoch diges
 }
 
 func (w *World) MergeCase(ctx context.Context, c MergeCase) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	if c.Shape == "two-keys" {
 		return w.twoKeyMerge(ctx)
 	}

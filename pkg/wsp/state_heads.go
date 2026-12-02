@@ -20,10 +20,34 @@ type fetchedHead struct {
 
 type serialHeadReadsKey struct{}
 
+// HeadOrder answers, for n heads a batch fetches, the order to fetch them in:
+// a permutation of 0..n-1.
+type HeadOrder func(n int) []int
+
 // WithSerialHeadReads disables speculative parallel fetches for a caller that
 // schedules external effects itself. Verification and error handling are identical.
 func WithSerialHeadReads(ctx context.Context) context.Context {
-	return context.WithValue(ctx, serialHeadReadsKey{}, true)
+	return WithHeadOrder(ctx, nil)
+}
+
+// WithHeadOrder is WithSerialHeadReads fetching each batch in the sequence
+// that order picks (nil: as listed). The parallel fetch completes heads in
+// any order and stops at whichever terminal failure comes first; a
+// deterministic simulation passes a seeded order so its serial fetch explores
+// those outcomes too.
+func WithHeadOrder(ctx context.Context, order HeadOrder) context.Context {
+	if order == nil {
+		order = listedOrder
+	}
+	return context.WithValue(ctx, serialHeadReadsKey{}, order)
+}
+
+func listedOrder(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i
+	}
+	return out
 }
 
 func terminalHeadError(err error) bool {
@@ -41,8 +65,9 @@ func prefetchKindHeads(ctx context.Context, store storage.Store, kind storage.Ki
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	out := make(map[digest.Digest]fetchedHead, len(revs))
-	if serial, _ := ctx.Value(serialHeadReadsKey{}).(bool); serial {
-		for _, rev := range revs {
+	if order, _ := ctx.Value(serialHeadReadsKey{}).(HeadOrder); order != nil {
+		for _, i := range order(len(revs)) {
+			rev := revs[i]
 			head, err := store.FetchHead(ctx, kind, scope, rev)
 			out[rev] = fetchedHead{head, err}
 			if terminalHeadError(err) {

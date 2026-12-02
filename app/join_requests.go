@@ -60,7 +60,7 @@ func (a *App) ListJoinRequests(ctx context.Context) (requests []JoinRequestInfo,
 // bounds work. Keep the complete verified set here: approval must detect a
 // conflicting recipient even when that request lies beyond the UI display cap.
 func (s *session) pendingRequests(ctx context.Context) ([]wsp.PendingRequest, error) {
-	all, err := wsp.ListJoinRequests(ctx, s.store, s.workspace)
+	all, err := wsp.ListJoinRequestsWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace)
 	if err != nil {
 		return nil, wspError(err)
 	}

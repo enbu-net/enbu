@@ -26,6 +26,11 @@ func nightlyRegressions(t *testing.T) []nightlyRegression {
 	if len(cases) == 0 {
 		t.Fatal("nightly regression corpus is empty")
 	}
+	// They were found checking every device after every step, which also
+	// brought every device up to date; keep the states they found.
+	for i := range cases {
+		cases[i].Plan.CheckEvery = 1
+	}
 	return cases
 }
 

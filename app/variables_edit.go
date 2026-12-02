@@ -108,7 +108,44 @@ func (a *App) ListVariables(ctx context.Context, env, path string) (result map[s
 		return nil, err
 	}
 	defer s.Close()
-	if path, err = variablePath(path, resolved); err != nil {
+	return s.listVariables(ctx, resolved, path)
+}
+
+// EnvironmentVariables is what ListVariables answers for one environment.
+type EnvironmentVariables struct {
+	Variables map[string]string
+	Err       error
+}
+
+// ListVariablesOf is ListVariables of each environment's .env file, in one
+// session: storage is listed and the catalog read once, instead of once per
+// environment.
+func (a *App) ListVariablesOf(ctx context.Context, envs []string) (results []EnvironmentVariables, err error) {
+	defer apperr.NormalizeInto(&err)
+	s, err := a.openSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	if err := s.loadEnvironments(ctx); err != nil {
+		return nil, err
+	}
+	results = make([]EnvironmentVariables, len(envs))
+	for i, env := range envs {
+		resolved, err := resolveEnvironment(s.cfg, env)
+		if err == nil {
+			results[i].Variables, err = s.listVariables(ctx, resolved, "")
+		}
+		if err != nil {
+			results[i] = EnvironmentVariables{Err: apperr.Normalize(err)}
+		}
+	}
+	return results, nil
+}
+
+func (s *session) listVariables(ctx context.Context, resolved *ResolvedEnvironment, path string) (map[string]string, error) {
+	path, err := variablePath(path, resolved)
+	if err != nil {
 		return nil, err
 	}
 	read, err := s.readResource(ctx, s.resource(resolved.Name), true)

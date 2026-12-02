@@ -10,7 +10,6 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // StateCase is an explicit cross product, not a randomly sampled coverage claim.
@@ -21,7 +20,7 @@ var DataStates = []string{"empty", "populated", "deleted", "missing-environment"
 var MemberStates = []string{"admin", "member", "pending", "removed"}
 
 func (w *World) StateCase(ctx context.Context, c StateCase) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	founder := w.Devices[0].App
 	// A second environment must survive every operation, including rejection.
 	if err := founder.CreateEnvironment(ctx, "sentinel"); err != nil {

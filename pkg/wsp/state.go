@@ -2,8 +2,8 @@ package wsp
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -206,84 +206,35 @@ func LoadStates(ctx context.Context, store storage.Store, view *ControlView, wor
 	if len(revs) > view.limits.revisions() {
 		return nil, invalid("resource has too many revisions")
 	}
-	l := stateLoader{
-		view: view, workspace: workspace, resource: resource, tried: map[digest.Digest]bool{},
-		sv: &StateView{Graph: NewGraph(), States: map[digest.Digest]*VerifiedState{}},
-	}
-	// also names revisions the caller knows exist, such as one it just published
-	// that a stale listing may not show yet.
-	l.queue = append(append([]digest.Digest(nil), revs...), also...)
-	for len(l.queue) > 0 {
-		batch, err := l.next()
-		if err != nil {
-			return nil, err
-		}
-		fetched, err := prefetchHeads(ctx, store, scope, batch)
-		if err != nil {
-			return nil, err
-		}
-		for _, rev := range batch {
-			if err := l.accept(rev, fetched[rev]); err != nil {
-				return nil, err
-			}
+	var key [32]byte
+	if view.memo != nil {
+		key = stateKey(view.memoKey, workspace, resource, revs, also)
+		if sv, ok := view.memo.state(key); ok {
+			return sv.fresh(), nil
 		}
 	}
-	for _, d := range l.sv.Graph.Heads() {
-		l.sv.Heads = append(l.sv.Heads, l.sv.States[d])
-	}
-	return l.sv, nil
-}
-
-// stateLoader walks a resource's revisions from the listed ones to their
-// ancestors, a batch of head fetches at a time.
-type stateLoader struct {
-	view                *ControlView
-	workspace, resource string
-	sv                  *StateView
-	queue               []digest.Digest
-	tried               map[digest.Digest]bool
-	totalBytes          int
-}
-
-// next takes the next batch of revisions not tried yet off the queue.
-func (l *stateLoader) next() ([]digest.Digest, error) {
-	batch := make([]digest.Digest, 0, headFetches)
-	for len(l.queue) > 0 && len(batch) < headFetches {
-		rev := l.queue[0]
-		l.queue = l.queue[1:]
-		if l.tried[rev] {
-			continue
-		}
-		l.tried[rev] = true
-		if len(l.tried) > l.view.limits.revisions() {
-			return nil, invalid("resource has too many revisions")
-		}
-		batch = append(batch, rev)
-	}
-	return batch, nil
-}
-
-// accept verifies one fetched head and queues its parents. A head storage
-// lost or damaged, or one that does not verify, is skipped.
-func (l *stateLoader) accept(rev digest.Digest, f fetchedHead) error {
-	if errors.Is(f.err, storage.ErrNotFound) || errors.Is(f.err, storage.ErrCorrupt) {
-		l.sv.Unavailable = append(l.sv.Unavailable, rev)
-		l.sv.Skipped++
-		return nil
-	}
-	if len(f.head) > l.view.limits.stateBytes()-l.totalBytes {
-		return invalid("resource metadata exceeds the read budget")
-	}
-	l.totalBytes += len(f.head)
-	st, err := VerifyRevision(l.view, l.workspace, l.resource, rev, f.head)
+	sv, err := loadStates(ctx, store, view, workspace, resource, scope, revs, also)
 	if err != nil {
-		l.sv.Skipped++
-		return nil //nolint:nilerr // a revision that does not verify carries no authority.
+		return nil, err
 	}
-	l.sv.States[rev] = st
-	l.sv.Graph.Add(rev, st.Parents)
-	l.queue = append(l.queue, st.Parents...)
-	return nil
+	// A view missing revisions storage failed to produce is not remembered:
+	// the next read asks storage again.
+	if view.memo != nil && sv.Skipped == 0 && len(sv.Unavailable) == 0 {
+		view.memo.putState(key, sv.fresh())
+	}
+	return sv, nil
+}
+
+// fresh copies the view as the loader left it: callers fill in Compacted from
+// the compaction records they list at the time, and a remembered view must not
+// carry what an earlier caller saw. The graph and verified states are shared;
+// nothing changes them after loading.
+func (sv *StateView) fresh() *StateView {
+	out := *sv
+	out.Heads = slices.Clone(sv.Heads)
+	out.Unavailable = slices.Clone(sv.Unavailable)
+	out.Compacted = Compacted{}
+	return &out
 }
 
 // With returns a copy of the view that also holds st, such as a revision the

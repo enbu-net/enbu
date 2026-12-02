@@ -24,65 +24,80 @@ var (
 	cacheMu   sync.Mutex
 	compiled  = map[[32]byte]*policy.Policy{}
 	decisions = map[[32]byte]decisionResult{}
-	// controls are the Controls this process verified, with their content.
-	// A Control names its parents by digest, so whether it verifies on them,
-	// and what it lists, never changes: a desktop app or a test of many
-	// devices that loads the same DAG again neither fetches nor checks them.
-	// Nobody may change a Verified's content; every edit works on a copy.
-	controls = map[digest.Digest]*Verified{}
-	// keyBundles are the key bundles this process verified, likewise.
-	keyBundles = map[digest.Digest]*VerifiedKeys{}
-	// joinRequests are the join requests this process verified, likewise.
-	joinRequests = map[digest.Digest]*JoinRequest{}
 )
 
+// Verifieds are the Controls, key bundles and join requests verified, with
+// their content. An object is named by the digest of its content and names
+// its parents by digest, so whether it verifies, and what it lists, never
+// changes: a load that meets it again neither fetches nor checks it. Nobody
+// may change a Verified's content; every edit works on a copy.
+//
+// A device keeps its own in its ControlMemo, so each device of a simulation
+// verifies what it reads itself. Loads without a memo share the process's.
+// The zero value is ready to use.
+type Verifieds struct {
+	mu       sync.Mutex
+	controls map[digest.Digest]*Verified
+	keys     map[digest.Digest]*VerifiedKeys
+	requests map[digest.Digest]*JoinRequest
+}
+
+// processVerifieds serves loads without a ControlMemo.
+var processVerifieds = &Verifieds{}
+
 // maxCachedObjects bounds the Controls, the key bundles and the join
-// requests a process remembers, each.
+// requests a Verifieds remembers, each.
 const maxCachedObjects = 1 << 14
 
-func cachedControl(d digest.Digest) *Verified {
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	return controls[d]
-}
-
-func rememberControl(v *Verified) {
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	if len(controls) >= maxCachedObjects {
-		clear(controls)
+// objectsOrProcess is where v remembers verified objects: a view built
+// without LoadControl (in tests) uses the process's.
+func (v *ControlView) objectsOrProcess() *Verifieds {
+	if v.objects == nil {
+		return processVerifieds
 	}
-	controls[v.Digest] = v
+	return v.objects
 }
 
-func cachedKeys(d digest.Digest) *VerifiedKeys {
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	return keyBundles[d]
-}
-
-func rememberKeys(k *VerifiedKeys) {
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	if len(keyBundles) >= maxCachedObjects {
-		clear(keyBundles)
+// verifiedsOf is memo's Verifieds, or the process's without one.
+func verifiedsOf(memo *ControlMemo) *Verifieds {
+	if memo == nil {
+		return processVerifieds
 	}
-	keyBundles[k.Digest] = k
+	return memo.verifieds()
 }
 
-func cachedJoinRequest(d digest.Digest) *JoinRequest {
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	return joinRequests[d]
-}
-
-func rememberJoinRequest(d digest.Digest, r *JoinRequest) {
-	cacheMu.Lock()
-	defer cacheMu.Unlock()
-	if len(joinRequests) >= maxCachedObjects {
-		clear(joinRequests)
+func remember[T any](mu *sync.Mutex, m *map[digest.Digest]T, d digest.Digest, v T) {
+	mu.Lock()
+	defer mu.Unlock()
+	if *m == nil || len(*m) >= maxCachedObjects {
+		*m = map[digest.Digest]T{}
 	}
-	joinRequests[d] = r
+	(*m)[d] = v
+}
+
+func recall[T any](mu *sync.Mutex, m map[digest.Digest]T, d digest.Digest) T {
+	mu.Lock()
+	defer mu.Unlock()
+	return m[d]
+}
+
+func (c *Verifieds) control(d digest.Digest) *Verified { return recall(&c.mu, c.controls, d) }
+func (c *Verifieds) rememberControl(v *Verified)       { remember(&c.mu, &c.controls, v.Digest, v) }
+func (c *Verifieds) keyBundle(d digest.Digest) *VerifiedKeys {
+	return recall(&c.mu, c.keys, d)
+}
+func (c *Verifieds) rememberKeys(k *VerifiedKeys) { remember(&c.mu, &c.keys, k.Digest, k) }
+func (c *Verifieds) joinRequest(d digest.Digest) *JoinRequest {
+	return recall(&c.mu, c.requests, d)
+}
+func (c *Verifieds) rememberJoinRequest(d digest.Digest, r *JoinRequest) {
+	remember(&c.mu, &c.requests, d, r)
+}
+
+func (c *Verifieds) forget() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.controls, c.keys, c.requests = nil, nil, nil
 }
 
 // ClearCaches forgets every compiled policy, decision, verified object and
@@ -93,9 +108,7 @@ func ClearCaches() {
 	defer cacheMu.Unlock()
 	clear(compiled)
 	clear(decisions)
-	clear(controls)
-	clear(keyBundles)
-	clear(joinRequests)
+	processVerifieds.forget()
 	signing.ForgetVerified()
 }
 
@@ -131,7 +144,7 @@ func evaluate(p *policy.Policy, roster policy.Roster) (*policy.Decision, error) 
 		return nil, err
 	}
 	h := sha256.New()
-	h.Write(p.Source())
+	_, _ = p.WriteSource(h)
 	h.Write([]byte{0})
 	h.Write(raw)
 	var key [32]byte

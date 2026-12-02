@@ -8,7 +8,6 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 type TeamCase struct{ Control, Write string }
@@ -21,7 +20,7 @@ var TeamControls = []string{"approve-joiner", "remove-other", "remove-writer", "
 // Revocation can discard an unaccepted old-control branch; it cannot discard
 // unrelated accepted data or authorize any new write by the removed device.
 func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
 	before := map[string]string{"BASE": "original", "UNRELATED": "acknowledged"}
 	if c.Write == "restore" {

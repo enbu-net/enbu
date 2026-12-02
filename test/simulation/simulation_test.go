@@ -148,11 +148,31 @@ func baseline(t *testing.T, seed uint64, plan Plan) *Tape {
 		}
 		t.Fatal(e)
 	}
+	if !replaySampled(t) {
+		return tape
+	}
 	replay := &Tape{Recording: tape.Recording, Replay: true}
 	if e := Execute(context.Background(), replay, t.TempDir()); e != nil {
 		t.Fatal(e)
 	}
 	return tape
+}
+
+// defaultReplayEvery is how many cases share one strict replay. A replay runs
+// the whole case again, so replaying every case doubled the cost of the
+// simulation; a sample still catches a harness that stopped being
+// deterministic, and a failing case always saves its recording.
+const defaultReplayEvery = 8
+
+// replaySampled reports whether t's case is replayed: one case in
+// ENBU_SIM_REPLAY_EVERY (defaultReplayEvery), chosen by a hash of its name so
+// every lane and rerun picks the same ones.
+func replaySampled(t *testing.T) bool {
+	t.Helper()
+	every := integer(t, "ENBU_SIM_REPLAY_EVERY", defaultReplayEvery)
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(t.Name()))
+	return h.Sum64()%uint64(every) == 0
 }
 func TestSimulation(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()

@@ -213,7 +213,7 @@ func (t *Trust) Pin(ctx context.Context, root Root, repo string, mode PinMode) (
 		return Root{}, invalid("trust root has no workspace")
 	}
 	if err := validDigest(root.Genesis); err != nil {
-		return Root{}, invalid("trusted genesis digest: %v", err)
+		return Root{}, invalid(msgTrustedGenesis, err)
 	}
 	release, err := lockFile(ctx, t.path, t.clock)
 	if err != nil {

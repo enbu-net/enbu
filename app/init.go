@@ -318,7 +318,7 @@ func (s *session) requestJoin(ctx context.Context, name string, result *InitResu
 	// obsolete signed requests first, otherwise approval sees two
 	// different recipients. Never choose a request by its untrusted
 	// listing order or timestamp.
-	requests, err := wsp.ListJoinRequests(ctx, s.store, s.workspace)
+	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace)
 	if err != nil {
 		return apperr.WithStage("init.list_requests", wspError(err))
 	}

@@ -84,7 +84,7 @@ func (m *Memory) OpenPayload(ctx context.Context, kind storage.Kind, scope strin
 	if len(o.Payload) == 0 {
 		return nil, fmt.Errorf("%w: no payload", storage.ErrNotFound)
 	}
-	return io.NopCloser(bytes.NewReader(o.Payload)), nil
+	return storage.BytesPayload(o.Payload), nil
 }
 
 func (m *Memory) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {

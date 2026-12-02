@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	mathrand "math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/enbu-net/enbu/app"
@@ -44,10 +46,53 @@ type World struct {
 	locations map[string]storage.Store
 	routes    map[int]map[string]*Store
 	routed    bool
+	// writes counts the boundaries that may have changed storage, so
+	// readerMemo can tell when its answers are stale.
+	writes     uint64
+	readerMemo map[string]readerAnswer
+	// The oracle's own Control views, its decisions per Control and
+	// resource, and the resources environments name as of namedAt writes.
+	oracleControls *wsp.ControlMemo
+	decided        map[[2]string][]string
+	named          map[string]string
+	namedAt        uint64
+	namedNext      int
+	// headOrder picks the order a serial head fetch takes, from the seed.
+	headOrder *seededOrder
+}
+
+type seededOrder struct {
+	mu  sync.Mutex
+	rng *mathrand.Rand
+}
+
+// serialReads makes ctx fetch heads one at a time, in an order the seed
+// picks: the real fetch runs a batch in parallel, so heads come back, and a
+// terminal failure stops the batch, in any order.
+func (w *World) serialReads(ctx context.Context) context.Context {
+	return wsp.WithHeadOrder(ctx, func(n int) []int {
+		if n < 2 {
+			return []int{0}[:n]
+		}
+		w.headOrder.mu.Lock()
+		defer w.headOrder.mu.Unlock()
+		return w.headOrder.rng.Perm(n)
+	})
+}
+
+// advance moves time on at every storage boundary and counts the writes.
+func (w *World) advance(method string) {
+	w.tick++
+	w.timeline.Advance(time.Millisecond)
+	switch method {
+	case "head", "blob", "discover", "scopes":
+	default:
+		w.writes++
+	}
 }
 
 func NewWorld(root string, tape *Tape, n int) (*World, error) {
-	w := &World{timeline: clockwork.NewFakeClockAt(time.Unix(1700000000, 0)), Tape: tape, Scheduler: NewScheduler(tape), Root: root, Model: map[string]map[string]string{"default": {}}}
+	w := &World{timeline: clockwork.NewFakeClockAt(time.Unix(1700000000, 0)), Tape: tape, Scheduler: NewScheduler(tape), headOrder: &seededOrder{rng: mathrand.New(mathrand.NewPCG(tape.Recording.Seed, 0x48454144))}, Root: root, Model: map[string]map[string]string{"default": {}}}
 	memory := storagetest.NewMemory()
 	w.locations = map[string]storage.Store{simulationStorage: memory}
 	for i := range n {
@@ -56,7 +101,7 @@ func NewWorld(root string, tape *Tape, n int) (*World, error) {
 			return nil, e
 		}
 		k := &Keys{Tape: tape, Device: i}
-		s := &Store{Store: memory, Tape: tape, Device: i, advance: func() { w.tick++; w.timeline.Advance(time.Millisecond) }}
+		s := &Store{Store: memory, Tape: tape, Device: i, advance: w.advance}
 		a := w.newApp(i, n, k, s)
 		w.Devices = append(w.Devices, &Device{App: a, Store: s, Keys: k})
 	}
@@ -122,7 +167,7 @@ func (w *World) ShareByInvite(ctx context.Context, from int) error {
 }
 
 func (w *World) Bootstrap(ctx context.Context) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	for i, d := range w.Devices {
 		if i > 0 {
 			if e := w.Share(0); e != nil {
@@ -156,65 +201,100 @@ func (w *World) Bootstrap(ctx context.Context) error {
 	return nil
 }
 func (w *World) Check(ctx context.Context, env string) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
-	want := w.Model[env]
-	mayRead, err := w.readers(ctx, env)
-	if err != nil {
-		return err
+	all := make([]int, len(w.Devices))
+	for i := range all {
+		all[i] = i
 	}
-	for i, d := range w.Devices {
-		got, e := d.App.ListVariables(ctx, env, "")
-		if !mayRead(i) {
-			// The policy keeps this device out: it reads nothing, and the
-			// environment does not exist to it.
-			if te := w.Tape.Observe("operation", []any{"check-denied", []any{i, env}}, []any{got, ErrorCode(e)}); te != nil {
-				return te
-			}
-			if len(got) != 0 || requireCode(e, apperr.CodeEnvironmentMissing) != nil && requireCode(e, apperr.CodeAccessDenied) != nil {
-				return &Violation{Kind: "check/denied/" + env, Detail: fmt.Errorf("device %d read what the policy denies: %v %v", i, got, e)}
-			}
-			continue
+	return w.CheckDevices(ctx, env, all)
+}
+
+// CheckDevices is Check of the listed devices only.
+func (w *World) CheckDevices(ctx context.Context, env string, devices []int) error {
+	return w.CheckEnvironments(ctx, []string{env}, devices)
+}
+
+// CheckEnvironments checks every env on each listed device, reading them all
+// in one ListVariablesOf call per device.
+func (w *World) CheckEnvironments(ctx context.Context, envs []string, devices []int) error {
+	ctx = w.serialReads(ctx)
+	mayRead := make([]func(int) bool, len(envs))
+	for j, env := range envs {
+		var err error
+		if mayRead[j], err = w.readers(ctx, env); err != nil {
+			return err
 		}
-		if e != nil && len(want) == 0 && app.IsNotFoundError(e) {
-			e = nil
-			got = map[string]string{}
-		}
-		if te := w.Tape.Observe("operation", []any{"check", []any{i, env, want}}, []any{got, ErrorCode(e)}); te != nil {
-			return fmt.Errorf("observing check (operation error: %v): %w", e, te)
-		}
-		if e != nil {
-			// A member failing to read the modeled state is an oracle failure, so
-			// it must be shrinkable like any other violation.
-			return &Violation{Kind: "check/read/" + env + "/" + ErrorCode(e), Detail: fmt.Errorf("device %d: %w", i, e)}
-		}
-		if !reflect.DeepEqual(got, want) {
-			var kind strings.Builder
-			kind.WriteString("model/" + env)
-			all := map[string]bool{}
-			for key := range want {
-				all[key] = true
+	}
+	for _, i := range devices {
+		results, err := w.Devices[i].App.ListVariablesOf(ctx, envs)
+		for j, env := range envs {
+			got, e := map[string]string(nil), err
+			if err == nil {
+				got, e = results[j].Variables, results[j].Err
 			}
-			for key := range got {
-				all[key] = true
+			if v := w.checkRead(i, env, mayRead[j](i), got, e); v != nil {
+				return v
 			}
-			ordered := make([]string, 0, len(all))
-			for key := range all {
-				ordered = append(ordered, key)
-			}
-			sort.Strings(ordered)
-			for _, key := range ordered {
-				gv, gok := got[key]
-				wv, wok := want[key]
-				if gok != wok || gv != wv {
-					kind.WriteString("/" + key)
-					break
-				}
-			}
-			return &Violation{Kind: kind.String(), Detail: fmt.Errorf("reference mismatch device %d env %s: got %v want %v", i, env, got, want)}
 		}
 	}
 	return nil
 }
+
+// checkRead checks what device i read of env against the model.
+func (w *World) checkRead(i int, env string, mayRead bool, got map[string]string, e error) error {
+	want := w.Model[env]
+	if !mayRead {
+		// The policy keeps this device out: it reads nothing, and the
+		// environment does not exist to it.
+		if te := w.Tape.Observe("operation", []any{"check-denied", []any{i, env}}, []any{got, ErrorCode(e)}); te != nil {
+			return te
+		}
+		if len(got) != 0 || requireCode(e, apperr.CodeEnvironmentMissing) != nil && requireCode(e, apperr.CodeAccessDenied) != nil {
+			return &Violation{Kind: "check/denied/" + env, Detail: fmt.Errorf("device %d read what the policy denies: %v %v", i, got, e)}
+		}
+		return nil
+	}
+	if e != nil && len(want) == 0 && app.IsNotFoundError(e) {
+		e = nil
+		got = map[string]string{}
+	}
+	if te := w.Tape.Observe("operation", []any{"check", []any{i, env, want}}, []any{got, ErrorCode(e)}); te != nil {
+		return fmt.Errorf("observing check (operation error: %v): %w", e, te)
+	}
+	if e != nil {
+		// A member failing to read the modeled state is an oracle failure, so
+		// it must be shrinkable like any other violation.
+		return &Violation{Kind: "check/read/" + env + "/" + ErrorCode(e), Detail: fmt.Errorf("device %d: %w", i, e)}
+	}
+	if !reflect.DeepEqual(got, want) {
+		return &Violation{Kind: mismatchKind(env, got, want), Detail: fmt.Errorf("reference mismatch device %d env %s: got %v want %v", i, env, got, want)}
+	}
+	return nil
+}
+
+// mismatchKind names a model mismatch by env and the first key that differs.
+func mismatchKind(env string, got, want map[string]string) string {
+	all := map[string]bool{}
+	for key := range want {
+		all[key] = true
+	}
+	for key := range got {
+		all[key] = true
+	}
+	ordered := make([]string, 0, len(all))
+	for key := range all {
+		ordered = append(ordered, key)
+	}
+	sort.Strings(ordered)
+	for _, key := range ordered {
+		gv, gok := got[key]
+		wv, wok := want[key]
+		if gok != wok || gv != wv {
+			return "model/" + env + "/" + key
+		}
+	}
+	return "model/" + env
+}
+
 func (w *World) runBatch(ctx context.Context, hold string, ops []func(int) error) ([]error, error) {
 	devices := make([]int, len(ops))
 	for i := range devices {
@@ -284,7 +364,7 @@ func (w *World) Restart(i int) {
 
 func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 	dir := filepath.Join(w.Root, fmt.Sprintf("device-%d", i))
-	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}, Memory: app.NewMemory()}
+	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}, Memory: app.NewMemory().KeepKeys()}
 	a.Runtime = &app.Runtime{StorageURL: simulationStorage, Clock: deviceClock{FakeClock: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
 		w.id++
 		return fmt.Sprintf("%08x-0000-4000-8000-%012x", uint32(w.Tape.Recording.Seed), w.id)
