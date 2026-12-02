@@ -99,7 +99,35 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 			return heads, err
 		}
 	}
-	return nil, apperr.New(apperr.CodeConflict, fmt.Sprintf("the environment changed by other users while saving; failed after %d attempts", attempts), nil)
+	return w.giveUp(ctx, apperr.New(apperr.CodeConflict, fmt.Sprintf("the environment changed by other users while saving; failed after %d attempts", attempts), nil))
+}
+
+// giveUp ends a write whose attempts ran out with failure, a conflict. A
+// conflict must mean that nothing this call published counts for readers: it
+// withdraws what a compaction stranded now, and when a revision it published
+// is still kept (a withdrawal that failed or found nothing to replace, because
+// the compaction failed and left its history, or one written for a member
+// list that changed since), the change took effect after all.
+func (w *write) giveUp(ctx context.Context, failure error) ([]digest.Digest, error) {
+	withdrawn := map[digest.Digest]bool{}
+	if len(w.stranded) > 0 {
+		withdrawn = w.s.withdrawStranded(ctx, w.req.resource, w.stranded)
+		w.stranded = map[digest.Digest]bool{}
+	}
+	var live []digest.Digest
+	for _, rev := range w.published {
+		if !withdrawn[rev] {
+			live = append(live, rev)
+		}
+	}
+	kept, err := w.s.revisionsKept(ctx, w.req.resource, live)
+	if err != nil {
+		return nil, err
+	}
+	if len(kept) > 0 {
+		return kept, nil
+	}
+	return nil, failure
 }
 
 // onMissing is what op does to a resource with no trusted revision.
@@ -161,32 +189,74 @@ func strandedHeads(sv *wsp.StateView, stranded map[digest.Digest]bool) []digest.
 // one without its merge base, so every value it holds differently from the
 // kept heads would come back as a conflict. The replacement merges it in
 // without taking anything from it: it keeps the content of the other heads.
-// When they conflict there is none to keep, and the stranded revisions stay.
-func (s *session) withdrawStranded(ctx context.Context, resource string, stranded map[digest.Digest]bool) {
+// It returns the revisions it replaced.
+func (s *session) withdrawStranded(ctx context.Context, resource string, stranded map[digest.Digest]bool) map[digest.Digest]bool {
 	cur, err := s.readResourceWith(ctx, resource, readOptions{also: slices.Collect(maps.Keys(stranded)), stranded: stranded})
-	if err != nil || len(cur.conflicts) > 0 {
-		return
+	if err != nil {
+		return nil
 	}
-	parents := append(cur.parents(), strandedHeads(cur.view, stranded)...)
-	if len(parents) == len(cur.heads) {
-		return
+	replaced := strandedHeads(cur.view, stranded)
+	if len(replaced) == 0 {
+		return nil
 	}
-	if st, err := s.writeState(ctx, resource, cur.content, parents); err == nil {
-		_ = s.acceptPublished(ctx, resource, st, stranded)
+	content, parents, ok := s.withdrawalBase(ctx, cur)
+	if !ok {
+		return nil
 	}
+	st, err := s.writeState(ctx, resource, content, append(parents, replaced...))
+	if err != nil || s.acceptPublished(ctx, resource, st, stranded) != nil {
+		return nil
+	}
+	out := map[digest.Digest]bool{}
+	for _, rev := range replaced {
+		out[rev] = true
+	}
+	return out
+}
+
+// withdrawalBase is what a withdrawal writes and builds on: the merge of the
+// kept heads, or, when they conflict among themselves, one of them as it is,
+// which leaves them conflicting exactly as before. That head's history must be
+// there: one cut off from it may be another writer's stranded revision, which
+// that writer withdraws only while it is still a head.
+func (s *session) withdrawalBase(ctx context.Context, cur *resourceRead) (envContent, []digest.Digest, bool) {
+	if len(cur.conflicts) == 0 {
+		return cur.content, cur.parents(), true
+	}
+	i := slices.IndexFunc(cur.heads, func(h *wsp.VerifiedState) bool { return parentsPresent(cur.view, h) })
+	if i < 0 {
+		return nil, nil, false
+	}
+	content, err := s.decrypt(ctx, cur.heads[i])
+	if err != nil {
+		return nil, nil, false
+	}
+	return content, []digest.Digest{cur.heads[i].Digest}, true
 }
 
 // revisionKept reports whether a head readers trust in resource is rev or
 // descends from it.
 func (s *session) revisionKept(ctx context.Context, resource string, rev digest.Digest) (bool, error) {
-	sv, err := s.loadResource(ctx, resource)
-	if err != nil {
-		return false, err
+	kept, err := s.revisionsKept(ctx, resource, []digest.Digest{rev})
+	return len(kept) > 0, err
+}
+
+// revisionsKept are the revisions of revs that a head readers trust in
+// resource is or descends from.
+func (s *session) revisionsKept(ctx context.Context, resource string, revs []digest.Digest) ([]digest.Digest, error) {
+	if len(revs) == 0 {
+		return nil, nil
 	}
-	for _, h := range s.trustedHeads(sv) {
-		if h.Digest == rev || sv.Graph.Ancestors(h.Digest)[rev] {
-			return true, nil
+	sv, err := s.loadResource(ctx, resource, revs...)
+	if err != nil {
+		return nil, err
+	}
+	var kept []digest.Digest
+	heads := s.trustedHeads(sv)
+	for _, rev := range revs {
+		if slices.ContainsFunc(heads, func(h *wsp.VerifiedState) bool { return h.Digest == rev || sv.Graph.Ancestors(h.Digest)[rev] }) {
+			kept = append(kept, rev)
 		}
 	}
-	return false, nil
+	return kept, nil
 }

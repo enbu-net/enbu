@@ -116,6 +116,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"delete-under-late-write", "app/compact_record.go", "if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "if false && slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "TestLinearizableCompactionRace"},
 	{"fold-every-order", "app/resource.go", "merge.MergeHeads(plains, bases, nearerHeads(sv.Graph, refs), explodeChoices(choices, plains), mergeFileContents)", "merge.MergeHeads(plains, bases, nil, explodeChoices(choices, plains), mergeFileContents)", "TestLinearizableManyDevices"},
 	{"overwrite-seen-stranded", "app/resource.go", "if stranded[h.Digest] && !parentsPresent(sv, h) {", "if stranded[h.Digest] {", "TestLinearizableManyDevices"},
+	{"fail-kept-given-up-write", "app/write.go", "\tif len(kept) > 0 {\n\t\treturn kept, nil\n\t}\n", "\tif false && len(kept) > 0 {\n\t\treturn kept, nil\n\t}\n", "TestLinearizableManyDevices"},
 	{"fail-committed-write", "pkg/protocol/write.go", "case in.Conflicted && in.Committed:", "case false && in.Conflicted && in.Committed:", "TestLinearizableManyDevices"},
 	{"unmerged-criss-cross-bases", "app/resource_base.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
 	{"missed-conflict", "app/conflicts.go", "func conflictError(cs []merge.Conflict) error {", "func conflictError(cs []merge.Conflict) error { return nil;", "TestScenarios/conflicting-edits"},
