@@ -33,7 +33,7 @@ func selectRepo(s *Service, dir string) {
 	s.repoMu.Lock()
 	defer s.repoMu.Unlock()
 	s.repoPath = dir
-	s.app.SetRepositoryDir(dir)
+	s.app.RepositoryDir = dir // for tests that call the app directly
 }
 
 func valueOf(t *testing.T, s *Service, key string) string {

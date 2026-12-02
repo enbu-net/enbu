@@ -99,7 +99,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		return nil, nil, apperr.WithStage("init.validate_storage", apperr.New(apperr.CodeConfigProtected, "use enbu storage migrate to change established storage", apperr.Params{"key": "storage"}))
 	}
 	if cfg.Storage == "" {
-		if cfg.Storage, err = a.DefaultStorageURL(); err != nil {
+		if cfg.Storage, err = a.DefaultStorageURL(ctx); err != nil {
 			return nil, nil, apperr.WithStage("init.default_storage", err)
 		}
 	}
@@ -211,9 +211,9 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 // a GHCR repository beside the GitHub origin, or under the signed-in account
 // using the folder name when there is no usable GitHub origin.
 // It is used once, when init writes enbu.toml, and never derived again.
-func (a *App) DefaultStorageURL() (_ string, err error) {
+func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 	defer apperr.NormalizeInto(&err)
-	owner, repo, repoErr := a.RepoDetector.LoadRepo()
+	owner, repo, repoErr := a.RepoDetector.LoadRepo(ctx, a.RepositoryDir)
 	path := strings.ToLower(owner) + "/" + strings.ToLower(repo) + "-enbu"
 	if repoErr == nil && ociRepositoryName.MatchString(path) {
 		return "oci://ghcr.io/" + path, nil

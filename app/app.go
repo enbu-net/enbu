@@ -89,11 +89,11 @@ func (a *App) CheckpointDir() string { return filepath.Join(a.dataDir(), "checkp
 // LocalStateDir holds the per-user local state (config.LoadLocalStateFrom).
 func (a *App) LocalStateDir() string { return a.dataDir() }
 
-func (a *App) SetRepositoryDir(dir string) {
-	a.RepositoryDir = dir
-	if detector, ok := a.RepoDetector.(*defaultRepoDetector); ok {
-		detector.dir = dir
-	}
+// ForRepository returns a copy of a that works in the repository at dir.
+func (a *App) ForRepository(dir string) *App {
+	c := *a
+	c.RepositoryDir = dir
+	return &c
 }
 
 // loadProject reads enbu.toml and the environment this user switched to.
@@ -294,15 +294,13 @@ func (d *defaultTokenProvider) LoadToken() (string, string, error) {
 
 type defaultRepoDetector struct {
 	git gitprovider.Client
-	dir string
 }
 
-func (d *defaultRepoDetector) LoadRepo() (string, string, error) {
-	dir := d.dir
+func (d *defaultRepoDetector) LoadRepo(ctx context.Context, dir string) (string, string, error) {
 	if dir == "" {
 		dir = "."
 	}
-	repository, err := d.git.Inspect(context.Background(), dir)
+	repository, err := d.git.Inspect(ctx, dir)
 	if err != nil {
 		return "", "", err
 	}

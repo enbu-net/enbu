@@ -309,7 +309,9 @@ func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 
 type simulationRepo struct{}
 
-func (simulationRepo) LoadRepo() (string, string, error) { return "team", "workspace", nil }
+func (simulationRepo) LoadRepo(context.Context, string) (string, string, error) {
+	return "team", "workspace", nil
+}
 
 type simulationToken struct{}
 

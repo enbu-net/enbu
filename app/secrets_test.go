@@ -24,7 +24,9 @@ func (s *staticTokenProvider) LoadToken() (string, string, error) { return s.tok
 
 type staticRepoDetector struct{ owner, repo string }
 
-func (s *staticRepoDetector) LoadRepo() (string, string, error) { return s.owner, s.repo, nil }
+func (s *staticRepoDetector) LoadRepo(context.Context, string) (string, string, error) {
+	return s.owner, s.repo, nil
+}
 
 // newTestApp builds an App wired with in-memory doubles.
 // It registers kp as both the recipient and the stored private key,

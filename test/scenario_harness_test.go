@@ -376,7 +376,7 @@ type mockRepoDetector struct {
 	repo  string
 }
 
-func (m *mockRepoDetector) LoadRepo() (string, string, error) {
+func (m *mockRepoDetector) LoadRepo(context.Context, string) (string, string, error) {
 	return m.owner, m.repo, nil
 }
 

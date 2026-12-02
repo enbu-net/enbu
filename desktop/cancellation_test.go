@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/enbu-net/enbu/app"
+
 	"github.com/enbu-net/enbu/pkg/config"
 	gitprovider "github.com/enbu-net/enbu/pkg/provider/git"
 )
@@ -46,7 +48,7 @@ func TestCanceledRepositoryCallDoesNotRun(t *testing.T) {
 	original := s.app.RepositoryDir
 	cancel()
 	called := false
-	_, err := withRepoPathResult(s, t.TempDir(), func() (int, error) {
+	_, err := withRepoPathResult(s, t.TempDir(), func(*app.App) (int, error) {
 		called = true
 		return 1, nil
 	})
@@ -72,5 +74,38 @@ func TestCanceledRemovalPreservesSelection(t *testing.T) {
 	gui, err := config.LoadGUI(a.DataDir)
 	if err != nil || gui.SelectedRepo != path || len(gui.RepoHistory) != 1 {
 		t.Fatalf("canceled removal changed selection: %+v err=%v", gui, err)
+	}
+}
+
+// A long operation holds nothing up: selecting another repository while it
+// runs succeeds, and the operation stays in the repository it started in.
+func TestSelectionDoesNotWaitForAnOperation(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+	first, second := t.TempDir(), t.TempDir()
+	s := NewService(a)
+	if _, err := s.SelectRepository(first); err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	done := make(chan string, 1)
+	go func() {
+		dir, _ := withRepoResult(s, func(a *app.App) (string, error) {
+			close(entered)
+			<-release
+			return a.RepositoryDir, nil
+		})
+		done <- dir
+	}()
+	<-entered
+	if _, err := s.SelectRepository(second); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if dir := <-done; dir != first {
+		t.Fatalf("the operation ran in %s, want %s", dir, first)
+	}
+	if got := s.selectedRepository(); got != second {
+		t.Fatalf("selected %s, want %s", got, second)
 	}
 }

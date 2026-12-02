@@ -26,7 +26,7 @@ func TestStorageErrorClassifiesRegistryForbidden(t *testing.T) {
 
 type failingRepoDetector struct{}
 
-func (failingRepoDetector) LoadRepo() (string, string, error) {
+func (failingRepoDetector) LoadRepo(context.Context, string) (string, string, error) {
 	return "", "", errors.New("git remote not found")
 }
 
@@ -136,7 +136,7 @@ func TestDefaultStorageUsesSignedInAccountWithoutGit(t *testing.T) {
 			a := newFreshApp(t, failingRepoDetector{})
 			a.RepositoryDir = filepath.Join(t.TempDir(), tc.name)
 			a.TokenProvider = &staticTokenProvider{token: "tok", username: "Octo"}
-			got, err := a.DefaultStorageURL()
+			got, err := a.DefaultStorageURL(bg)
 			if want := "oci://ghcr.io/octo/" + tc.want + "-enbu"; err != nil || got != want {
 				t.Fatalf("got %q, %v; want %q", got, err, want)
 			}
@@ -148,7 +148,7 @@ func TestDefaultStorageWithoutGitRequiresAccount(t *testing.T) {
 	t.Parallel()
 	a := newFreshApp(t, failingRepoDetector{})
 	a.TokenProvider = failingTokenProvider{}
-	if _, err := a.DefaultStorageURL(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+	if _, err := a.DefaultStorageURL(bg); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -157,7 +157,7 @@ func TestInitializeWithoutGitDefaultsToAccountGHCR(t *testing.T) {
 	t.Parallel()
 	a := newFreshApp(t, failingRepoDetector{})
 	a.TokenProvider = &staticTokenProvider{token: "tok", username: "octo"}
-	want, err := a.DefaultStorageURL()
+	want, err := a.DefaultStorageURL(bg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestDefaultStorageUsesWorkingDirectoryWhenRepositoryDirIsEmpty(t *testing.T
 		a := newFreshApp(t, failingRepoDetector{})
 		a.RepositoryDir = path
 		a.TokenProvider = &staticTokenProvider{token: "tok", username: "octo"}
-		got, err := a.DefaultStorageURL()
+		got, err := a.DefaultStorageURL(bg)
 		if err != nil || got != "oci://ghcr.io/octo/my-project-enbu" {
 			t.Fatalf("path %q: %q %v", path, got, err)
 		}

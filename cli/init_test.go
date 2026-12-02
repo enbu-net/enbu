@@ -54,7 +54,9 @@ func TestInitWithoutGitDefaultsToSignedInGHCR(t *testing.T) {
 
 type noGitRepo struct{}
 
-func (noGitRepo) LoadRepo() (string, string, error) { return "", "", errors.New("no git") }
+func (noGitRepo) LoadRepo(context.Context, string) (string, string, error) {
+	return "", "", errors.New("no git")
+}
 
 // A flag typed on the command line wins over what enbu.toml says, also when
 // it sets a value back to its default.
