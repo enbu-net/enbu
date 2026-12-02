@@ -49,6 +49,7 @@ type ControlView struct {
 	// views LoadStates builds on it, under memoKey (see ControlMemo).
 	memo    *ControlMemo
 	memoKey [32]byte
+	partial bool // storage failed to produce a listed Control; not remembered
 }
 
 // Get returns a verified Control of the DAG by digest.
@@ -133,6 +134,7 @@ func (l Limits) loadControl(ctx context.Context, store storage.Store, workspace 
 	if err := ld.fetch(ctx, queue); err != nil {
 		return nil, err
 	}
+	view.partial = ld.missed
 	view.accept(ld.pending, acceptedBefore(cp, ld.pending))
 	view.findHeads()
 	for _, d := range cp {
@@ -151,6 +153,7 @@ type controlLoad struct {
 	pending   map[digest.Digest]*pendingControl
 	tried     map[digest.Digest]bool
 	total     int
+	missed    bool // a listed Control could not be fetched
 }
 
 // fetch fetches the Controls of queue and their ancestors into pending.
@@ -171,6 +174,7 @@ func (ld *controlLoad) fetch(ctx context.Context, queue []digest.Digest) error {
 		blob, err := ld.heads.fetch(ctx, rev, l.controls()-len(ld.tried)+1, func(d digest.Digest) bool { return ld.tried[d] })
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
+			ld.missed = true
 			continue // listed but damaged/unavailable: it carries no authority
 		case err != nil:
 			return err

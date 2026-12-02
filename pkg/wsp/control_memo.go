@@ -116,6 +116,9 @@ func (l Limits) LoadControlWith(ctx context.Context, store storage.Store, memo *
 	if err != nil {
 		return nil, err
 	}
+	if v.partial {
+		return v, nil
+	}
 	v.memo, v.memoKey = memo, key
 	memo.put(key, v)
 	return v, nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -210,17 +211,31 @@ func LoadStates(ctx context.Context, store storage.Store, view *ControlView, wor
 	if view.memo != nil {
 		key = stateKey(view.memoKey, workspace, resource, revs, also)
 		if sv, ok := view.memo.state(key); ok {
-			return sv, nil
+			return sv.fresh(), nil
 		}
 	}
 	sv, err := loadStates(ctx, store, view, workspace, resource, scope, revs, also)
 	if err != nil {
 		return nil, err
 	}
-	if view.memo != nil {
-		view.memo.putState(key, sv)
+	// A view missing revisions storage failed to produce is not remembered:
+	// the next read asks storage again.
+	if view.memo != nil && sv.Skipped == 0 && len(sv.Unavailable) == 0 {
+		view.memo.putState(key, sv.fresh())
 	}
 	return sv, nil
+}
+
+// fresh copies the view as the loader left it: callers fill in Compacted from
+// the compaction records they list at the time, and a remembered view must not
+// carry what an earlier caller saw. The graph and verified states are shared;
+// nothing changes them after loading.
+func (sv *StateView) fresh() *StateView {
+	out := *sv
+	out.Heads = slices.Clone(sv.Heads)
+	out.Unavailable = slices.Clone(sv.Unavailable)
+	out.Compacted = Compacted{}
+	return &out
 }
 
 // loadStates is LoadStates on the revisions revs storage listed.

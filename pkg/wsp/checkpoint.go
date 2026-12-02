@@ -63,8 +63,8 @@ func (c *Checkpoints) read() (checkpointFile, error) {
 	if err != nil {
 		return checkpointFile{}, err
 	}
-	if f, ok := parsedCheckpoints.get(c.path, b); ok {
-		return f, nil
+	if cached, ok := parsedCheckpoints.get(c.path, b); ok {
+		return cached, nil
 	}
 	var v struct {
 		Version int `json:"version"`
