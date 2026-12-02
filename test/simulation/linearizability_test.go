@@ -138,12 +138,14 @@ func TestLinearModel(t *testing.T) { //nolint:tparallel // its worlds run one af
 // write leaves would hide the bugs these seeds found. A change to the
 // compactor's or the session's storage calls moves the schedules (seed 1013
 // had stopped stranding a write on main by e5fb8a0), so check that the
-// mutants these seeds kill still die.
+// mutants these seeds kill still die. Since compactions delete what the one
+// before them removed, seeds 1227 (accept-stranded-write) and 1663
+// (delete-under-late-write) are the ones that still strand a write.
 func TestLinearizableCompactionRace(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	// 1003 and 1013 catch a compaction that deletes under a late write
 	// (delete-under-late-write) now that key bundles change the schedules.
-	for _, seed := range []uint64{1003, 1009, 1013, 1158, 1196} {
+	for _, seed := range []uint64{1003, 1009, 1013, 1158, 1196, 1227, 1663} {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			c := GenerateLinearizable(seed, 2, 4)
 			c.Settled = true
@@ -160,14 +162,23 @@ func TestLinearizableCompactionRace(t *testing.T) { //nolint:tparallel // its wo
 // devices) had it report a write whose revision readers merge as failed
 // (fail-committed-write). Seed 1182 (five devices) strands a delete on the
 // writer's last attempt: the compaction fails, readers merge the revision
-// whose history is still there, and the write reported a conflict
-// (fail-kept-given-up-write).
+// whose history is still there, and the write reported a conflict; now
+// that compactions delete late no schedule reaches that, and
+// TestAGivenUpWriteFailsOnlyWhenNothingOfItIsKept guards it. Seeds 1378 and 1511 (five devices) land a
+// write that a compaction's listing missed: deleting its merge base at once
+// showed other devices a conflict for a moment (delete-removed-at-once).
+// Seeds 1474 and 1264 (three devices) have one head delete a variable and set
+// it again while another only deleted it: whether readers saw a conflict
+// depended on which merges sat between the heads (keep-taken-in-conflicts);
+// seed 1273 (three devices) has such a pair under a criss-cross merge base.
+// Seeds 1443 and 1492 (four devices) strand writes now that compactions
+// delete late (overwrite-seen-stranded).
 func TestLinearizableManyDevices(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, tc := range []struct {
 		seed    uint64
 		devices int
-	}{{1015, 5}, {1094, 4}, {1081, 3}, {1182, 5}} {
+	}{{1015, 5}, {1094, 4}, {1081, 3}, {1182, 5}, {1378, 5}, {1511, 5}, {1474, 3}, {1264, 3}, {1273, 3}, {1443, 4}, {1492, 4}} {
 		t.Run(fmt.Sprintf("devices-%d/seed-%d", tc.devices, tc.seed), func(t *testing.T) {
 			exercise(t, tc.seed, Plan{Devices: tc.devices, Linearizable: new(GenerateLinearizable(tc.seed, tc.devices, 4))})
 		})

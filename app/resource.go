@@ -167,10 +167,21 @@ func (s *session) loadForRead(ctx context.Context, resource string, opts readOpt
 	return sv, err
 }
 
-// loadCompacted loads the compaction records of resource into sv, only when
-// something is missing.
+// loadCompacted loads the compaction records of resource into sv when
+// something is missing or the Control lists records for it.
 func (s *session) loadCompacted(ctx context.Context, resource string, sv *wsp.StateView, checkUnavailable bool) error {
 	if (!checkUnavailable || len(sv.Unavailable) == 0) && len(sv.Graph.Missing()) == 0 && s.cps.CheckStates(resource, sv.Graph, nil) == nil {
+		// Nothing is missing, but storage keeps what records list until the
+		// next compaction deletes it: those revisions are history all the
+		// same, and the floors stand for them.
+		if len(s.head.CompactionRecords(resource)) == 0 {
+			return nil
+		}
+		records, err := wsp.LoadCompactions(ctx, s.store, s.head, s.workspace, resource)
+		if err != nil {
+			return wspError(err)
+		}
+		sv.Compacted = wsp.Compute(records, sv.Graph)
 		return nil
 	}
 	records, err := s.compactions(ctx, resource)
@@ -294,19 +305,12 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 	if err != nil {
 		return nil, err
 	}
+	if conflicts, err = s.settleSubsumed(ctx, sv, r.heads, plains, merged, conflicts); err != nil {
+		return nil, err
+	}
 	r.content, r.conflicts = implode(merged, conflicts, plains)
 	settleMetaConflicts(r)
 	return r, nil
-}
-
-// parentsPresent reports whether storage still holds every parent of h.
-func parentsPresent(sv *wsp.StateView, h *wsp.VerifiedState) bool {
-	for _, p := range h.Parents {
-		if _, ok := sv.States[p]; !ok {
-			return false
-		}
-	}
-	return true
 }
 
 // trustedHeads picks the heads this device may read as current. A head must be

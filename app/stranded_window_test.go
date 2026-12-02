@@ -73,9 +73,7 @@ func TestAGivenUpWriteWithdrawsTheStrandedOne(t *testing.T) {
 				if err := alice.EditVariable(bg, Env("default"), "", "KEY", "later"); err != nil {
 					t.Error(err)
 				}
-				if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
-					t.Error(err)
-				}
+				compactAndDelete(t, alice)
 			case 2:
 				return errors.New("the rewrite fails")
 			}
@@ -105,9 +103,7 @@ func TestAStrandedWriteIsWithdrawnWhileOthersConflict(t *testing.T) {
 	if err := alice.EditVariable(bg, Env("default"), "", "KEY", "later"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
-		t.Fatal(err)
-	}
+	compactAndDelete(t, alice)
 	env := func(text string) map[string]string {
 		return map[string]string{filePrefix + ".env": base64.StdEncoding.EncodeToString([]byte(text))}
 	}
@@ -178,5 +174,17 @@ func TestAGivenUpWriteFailsOnlyWhenNothingOfItIsKept(t *testing.T) {
 	}
 	if _, err := giveUp(); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("nothing published: %v, want conflict", err)
+	}
+}
+
+// compactAndDelete compacts a's default environment to its head and deletes
+// what that removed at once, as a second compaction does: a write that a
+// listing hid from both is built on revisions storage no longer holds.
+func compactAndDelete(t *testing.T, a *App) {
+	t.Helper()
+	for range 2 {
+		if _, err := a.CompactHistory(bg, "default", 1); err != nil {
+			t.Error(err)
+		}
 	}
 }

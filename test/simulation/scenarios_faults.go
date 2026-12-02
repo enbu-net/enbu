@@ -166,6 +166,14 @@ func (w *World) scenarioDeleteFaults(ctx context.Context, a, b *app.App) error {
 			return e
 		}
 		w.Model["default"]["BASE"] = mode
+		// A compaction deletes what the one before it listed.
+		if _, e := a.CompactHistory(ctx, "default", 1); e != nil {
+			return e
+		}
+		if e := a.EditVariable(ctx, app.Env("default"), "", "BASE", mode+"-again"); e != nil {
+			return e
+		}
+		w.Model["default"]["BASE"] = mode + "-again"
 		w.Devices[0].Store.Arm(Fault{"delete", 1, mode})
 		if _, e := a.CompactHistory(ctx, "default", 1); e == nil {
 			return fmt.Errorf("delete failure not delivered")

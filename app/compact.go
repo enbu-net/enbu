@@ -15,7 +15,8 @@ import (
 // CompactResult says what a compaction removed.
 type CompactResult struct {
 	Kept    int `json:"kept"`    // revisions kept: the latest ones and what they merged
-	Removed int `json:"removed"` // revisions deleted from storage
+	Removed int `json:"removed"` // revisions this compaction took out of the history
+	Deleted int `json:"deleted"` // revisions deleted from storage: those earlier compactions removed, or all removed ones for a purge
 }
 
 // CompactHistory deletes the revisions of env older than the latest keep, so
@@ -24,9 +25,9 @@ type CompactResult struct {
 //
 // The revision keep-1 steps behind the current one (following each revision's
 // first parent) becomes the floor: it and every revision descending from it
-// stay. Everything else is deleted, after a record listing it is published and
-// a Control puts that record in force, so other devices accept that those
-// revisions are gone instead of reporting a rollback. The environment must have one head; concurrent heads
+// stay. Everything else is listed in a record, which a Control puts in force,
+// so other devices accept that those revisions are gone instead of reporting
+// a rollback; the next compaction deletes them (compactResource). The environment must have one head; concurrent heads
 // are merged with sync first.
 func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result *CompactResult, err error) {
 	defer apperr.NormalizeInto(&err)
@@ -50,11 +51,16 @@ func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result 
 	if err != nil {
 		return nil, err
 	}
-	return s.compactResource(ctx, s.resource(resolved.Name), keep)
+	return s.compactResource(ctx, s.resource(resolved.Name), keep, false)
 }
 
-// compactResource is CompactHistory for one storage resource.
-func (s *session) compactResource(ctx context.Context, resource string, keep int) (result *CompactResult, err error) {
+// compactResource is CompactHistory for one storage resource. It deletes
+// what earlier records removed and leaves what its own record removes for the
+// next compaction (deferred), unless now: a write published while it runs,
+// which a listing may hide from it for any time, may be built on those
+// revisions, and readers merge that write against them. A purge deletes now,
+// since the environment it clears takes no more writes.
+func (s *session) compactResource(ctx context.Context, resource string, keep int, now bool) (result *CompactResult, err error) {
 	if err := s.mayDelete(resource); err != nil {
 		return nil, err
 	}
@@ -75,6 +81,44 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 	head := read.heads[0].Digest
 	floor := compactionFloor(sv, head, keep)
 	kept := keptRevisions(sv.Graph, head, floor)
+	removed := removedRevisions(sv, kept)
+	scope := storage.StateScope(s.workspace, resource)
+	result = &CompactResult{Kept: len(kept)}
+	before, err := s.inForce(ctx, resource, sv)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range removed {
+		if before.Mergeable(d) {
+			result.Removed++
+		}
+	}
+	replaced, err := s.recordCompaction(ctx, resource, sv.Graph, floor, kept, removed)
+	if err != nil {
+		return nil, err
+	}
+	junk, late, err := s.checkLateWrites(ctx, resource, scope, sv, kept)
+	if err != nil {
+		return nil, err
+	}
+	deleting, err := deletions(removed, junk, late, before, now)
+	if err != nil || len(deleting)+len(replaced) == 0 {
+		return result, err
+	}
+	if !storage.CanDelete(s.store) {
+		return nil, apperr.New(apperr.CodeInvalidArgument, msgCannotDelete, nil)
+	}
+	if err := s.deleteRevisions(ctx, scope, deleting, result); err != nil {
+		return result, err
+	}
+	// What the records it replaces excused, its own records excuse now, even
+	// when it deletes no revision.
+	return result, s.deleteCompactions(ctx, scope, replaced)
+}
+
+// removedRevisions are the revisions of sv a compaction keeping kept removes,
+// in order.
+func removedRevisions(sv *wsp.StateView, kept map[digest.Digest]bool) []digest.Digest {
 	var removed []digest.Digest
 	for d := range sv.States {
 		if !kept[d] {
@@ -82,33 +126,28 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 		}
 	}
 	slices.Sort(removed)
-	scope := storage.StateScope(s.workspace, resource)
-	result = &CompactResult{Kept: len(kept)}
-	replaced, err := s.recordCompaction(ctx, resource, sv.Graph, floor, kept, removed)
-	if err != nil {
-		return nil, err
-	}
-	junk, err := s.checkLateWrites(ctx, resource, scope, sv, kept, removed)
-	if err != nil {
-		return nil, err
-	}
-	if len(removed)+len(junk) == 0 {
-		return result, nil
-	}
-	if !storage.CanDelete(s.store) {
-		return nil, apperr.New(apperr.CodeInvalidArgument, msgCannotDelete, nil)
-	}
-	for _, d := range append(removed, junk...) {
+	return removed
+}
+
+// deleteRevisions deletes revs from scope, counting each in result.Deleted.
+func (s *session) deleteRevisions(ctx context.Context, scope string, revs []digest.Digest, result *CompactResult) error {
+	for _, d := range revs {
 		if err := s.store.Delete(ctx, storage.KindState, scope, d); err != nil && !errorsIsNotFound(err) {
-			return result, fmt.Errorf("deleting revision %s after %d deleted: %w", d.Encoded(), result.Removed, storageError(err))
+			return fmt.Errorf("deleting revision %s after %d deleted: %w", d.Encoded(), result.Deleted, storageError(err))
 		}
-		result.Removed++
+		result.Deleted++
 	}
-	// What the records it replaces excused, its own records excuse now.
-	if err := s.deleteCompactions(ctx, scope, replaced); err != nil {
-		return result, err
+	return nil
+}
+
+// inForce is what the records in force before this compaction say about sv:
+// the revisions they list are the ones a compaction deletes.
+func (s *session) inForce(ctx context.Context, resource string, sv *wsp.StateView) (wsp.Compacted, error) {
+	records, err := s.compactions(ctx, resource)
+	if err != nil {
+		return wsp.Compacted{}, err
 	}
-	return result, nil
+	return wsp.Compute(records, sv.Graph), nil
 }
 
 // consolidate reads the records of resource in force and returns what this

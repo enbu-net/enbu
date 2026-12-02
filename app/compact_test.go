@@ -46,8 +46,15 @@ func TestCompactionKeepsTheLatestAndOtherDevicesAccept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Kept != 2 || result.Removed != before-2 {
-		t.Fatalf("result = %+v, want 2 kept of %d", result, before)
+	if result.Kept != 2 || result.Removed != before-2 || result.Deleted != 0 {
+		t.Fatalf("result = %+v, want 2 kept of %d and nothing deleted yet", result, before)
+	}
+	if got := listOK(t, bob); got["KEY"] != "vd" {
+		t.Fatalf("bob before the deletion reads %v", got)
+	}
+	// The next compaction deletes what the first one listed.
+	if result, err = alice.CompactHistory(bg, "default", 2); err != nil || result.Removed != 0 || result.Deleted != before-2 {
+		t.Fatalf("second compaction = %+v, %v, want %d deleted", result, err, before-2)
 	}
 	if left := revisionsOf(t, alice, "default"); len(left) != 2 {
 		t.Fatalf("revisions left = %d", len(left))
@@ -109,6 +116,10 @@ func TestRepeatedCompactionsChainTheirRecords(t *testing.T) {
 	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
 		t.Fatal(err)
 	}
+	// What the second compaction lists, the next one deletes.
+	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
+		t.Fatal(err)
+	}
 	if left := revisionsOf(t, alice, "default"); len(left) != 1 {
 		t.Fatalf("revisions left = %d", len(left))
 	}
@@ -118,7 +129,7 @@ func TestRepeatedCompactionsChainTheirRecords(t *testing.T) {
 }
 
 // A compaction that never saw a revision deleted what it was built on, so its
-// merge base is gone. It is an acknowledged write all the same: it is merged
+// merge base is gone (a listing hid the revision from two compactions). It is an acknowledged write all the same: it is merged
 // against every head as a possible base, so a key the heads hold differently is
 // a conflict, a key they agree on is not, and resolving settles it.
 func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
@@ -131,8 +142,11 @@ func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
 	}
 	old := revisionsOf(t, alice, "default")
 	editTimes(t, alice, 3)
-	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
-		t.Fatal(err)
+	// The second compaction deletes what the first one listed.
+	for range 2 {
+		if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -156,6 +170,39 @@ func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
 	}
 	if got := listOK(t, alice); got["KEY"] != "late" || got["SAME"] != "1" || got["GONE"] != "" {
 		t.Fatalf("reads %v", got)
+	}
+}
+
+// A revision written on history a compaction lists keeps its merge base: the
+// compaction leaves those revisions for the next one to delete, so readers
+// merge the late revision like any other, and only what it changed differently
+// conflicts.
+func TestARevisionBuiltOnListedHistoryMergesAgainstItsBase(t *testing.T) {
+	t.Parallel()
+	alice := newAlice(t)
+	for _, key := range []string{"SAME", "GONE"} {
+		if err := alice.AddVariable(bg, Env("default"), "", key, "1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := revisionsOf(t, alice, "default")
+	editTimes(t, alice, 3)
+	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
+		t.Fatal(err)
+	}
+	s, err := alice.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cipher, err := encryptForTest(s, s.resource("default"), map[string]string{"KEY": "late", "SAME": "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	publishRevision(t, alice.Storage, alice, s.workspace, s.resource("default"), s.head.Digest, cipher, old...)
+	s.Close()
+	set, err := alice.ListConflicts(bg, "default")
+	if err != nil || len(set.Conflicts) != 1 || set.Conflicts[0].Key != "KEY" {
+		t.Fatalf("conflicts = %+v %v, want only KEY", set, err)
 	}
 }
 
@@ -455,7 +502,8 @@ func TestRepeatedCompactionsKeepOneRecordSet(t *testing.T) {
 		if err != nil {
 			t.Fatalf("compaction %d: %v", round, err)
 		}
-		if result.Removed < 2 {
+		// Each deletes what the one before it listed.
+		if result.Removed < 2 || round > 0 && result.Deleted < 2 {
 			t.Fatalf("compaction %d removed %d", round, result.Removed)
 		}
 		if got := len(compactionRecords(t, alice)); got != 1 {
