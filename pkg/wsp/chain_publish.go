@@ -125,6 +125,7 @@ func updateControl(ctx context.Context, store storage.Store, view *ControlView, 
 	next.Envs = cloneEnvs(head.Envs)
 	next.Policy = slices.Clone(head.Policy)
 	next.Takeovers = nil // a Control's own, never inherited
+	next.Kept = nil
 	next.Parents = []digest.Digest{head.Digest}
 	next.Height = head.Height + 1
 	next.Author = signer.Public().DeviceID()
@@ -151,33 +152,6 @@ func updateControl(ctx context.Context, store storage.Store, view *ControlView, 
 		return nil, err
 	}
 	return publishChild(ctx, store, view, []*Verified{head}, next, signer)
-}
-
-// ResolveFork publishes the Control that joins every head of a forked view:
-// their 3-way Merge. signer must be allowed to change the policy of every
-// head (CanResolve).
-func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, signer signing.Signer) (*Verified, error) {
-	if !view.Forked() {
-		return nil, errors.New("the workspace control is not forked")
-	}
-	author := signer.Public().DeviceID()
-	next := Control{Workspace: view.Workspace, Author: author}
-	var maxHeight uint64
-	if !view.CanResolve(author) {
-		return nil, ErrNotAllowed
-	}
-	for _, h := range view.Heads {
-		next.Parents = append(next.Parents, h.Digest)
-		maxHeight = max(maxHeight, h.Height)
-	}
-	sortDigests(next.Parents)
-	next.Height = maxHeight + 1
-	merged, err := Merge(view.Heads, view.Get)
-	if err != nil {
-		return nil, err
-	}
-	next.Principals, next.Bindings, next.Envs, next.Policy, next.Compactions, next.Storage = merged.Principals, merged.Bindings, merged.Envs, merged.Policy, merged.Compactions, merged.Storage
-	return publishChild(ctx, store, view, view.Heads, next, signer)
 }
 
 // CanResolve reports whether author may join the heads of a forked view.

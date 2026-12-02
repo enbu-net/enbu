@@ -20,9 +20,10 @@ import (
 //   - A branch is the Controls an ancestor of its head but not of the base. A
 //     branch holding a Control whose author another head removed, or whose
 //     role in the base another head took away, is discarded: its head counts
-//     as the base. A device that lost its roles on one branch cannot change
-//     anything through a concurrent branch, even one forked from an older
-//     Control.
+//     as the base. Signatures cannot tell a concurrent change from one a
+//     device forked from an older Control after it lost its role, so both
+//     are discarded alike; MergeKeeping lets the resolver keep the branch its
+//     device accepted first.
 //   - Principals: one of the base stays only if every head still lists it; a
 //     removal on any branch wins. One that is not in the base is added if any
 //     head added it. One whose recipient two branches changed differently, or
@@ -39,29 +40,12 @@ import (
 // The joined Control must still decide: its policy evaluates, someone may
 // change the policy, and every device that reads an environment the base had
 // reads it in some head, so no join lets anyone read what no branch allowed.
-// When the merge above breaks that, or every branch is discarded (as when
-// two devices removed each other), the join keeps only what every head
-// keeps. When even that does not decide, the merge fails.
+// When the merge above breaks that, the join keeps only what every standing
+// head and the base keep, so a discarded branch still removes nobody. When
+// every branch is discarded (as when two devices removed each other), it
+// keeps what every head keeps. When that does not decide, the merge fails.
 func Merge(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (Control, error) {
-	base, effective, standing, err := mergeBranches(heads, get)
-	if err != nil {
-		return Control{}, err
-	}
-	if standing > 0 {
-		merged := union(base.Control, effective)
-		if err := checkJoin(base.Control, effective, merged); err == nil {
-			return merged, nil
-		}
-	}
-	all := make([]Control, len(heads))
-	for i, h := range heads {
-		all[i] = h.Control
-	}
-	merged := intersection(base.Control, all)
-	if err := checkJoin(base.Control, all, merged); err != nil {
-		return Control{}, err
-	}
-	return merged, nil
+	return MergeKeeping(heads, get, nil)
 }
 
 // union merges the standing branches: removals win, additions count.

@@ -28,9 +28,16 @@ var ErrControlFork = errors.New("workspace control forked")
 var ErrNotAllowed = errors.New("the workspace policy does not allow this change")
 
 // ForkError carries the competing heads so an admin can resolve them.
-type ForkError struct{ Heads []*Verified }
+// Unjoinable reports that no principal may resolve them (ControlView.Unjoinable).
+type ForkError struct {
+	Heads      []*Verified
+	Unjoinable bool
+}
 
 func (e *ForkError) Error() string {
+	if e.Unjoinable {
+		return fmt.Sprintf("%v: %d competing heads that no principal may join", ErrControlFork, len(e.Heads))
+	}
 	return fmt.Sprintf("%v: %d competing heads; an admin must resolve the fork", ErrControlFork, len(e.Heads))
 }
 
@@ -43,6 +50,7 @@ type ControlView struct {
 	Heads      []*Verified // sorted by digest
 	verified   map[digest.Digest]*Verified
 	membership sync.Map // immutable view: membershipQuery -> bool
+	counted    sync.Map // resolution digest -> []digest.Digest (countedParents)
 }
 
 // Get returns a verified Control of the DAG by digest.
@@ -67,7 +75,7 @@ func (v *ControlView) Forked() bool { return len(v.Heads) > 1 }
 // Head returns the single head, or a *ForkError when the DAG forked.
 func (v *ControlView) Head() (*Verified, error) {
 	if v.Forked() {
-		return nil, &ForkError{Heads: v.Heads}
+		return nil, &ForkError{Heads: v.Heads, Unjoinable: v.Unjoinable()}
 	}
 	return v.Heads[0], nil
 }

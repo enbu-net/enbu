@@ -162,10 +162,10 @@ func TestConcurrentUpdateForksAndIsResolvedByAnAdmin(t *testing.T) {
 	if _, err := UpdateControl(ctx, store, view, alice.signer, func(*Control) error { return nil }); !errors.Is(err, ErrControlFork) {
 		t.Fatalf("update on a forked DAG: %v", err)
 	}
-	if _, err := ResolveFork(ctx, store, view, carol.signer); err == nil {
+	if _, err := ResolveFork(ctx, store, view, carol.signer, nil); err == nil {
 		t.Fatal("a member resolved the fork")
 	}
-	resolved, err := ResolveFork(ctx, store, view, alice.signer)
+	resolved, err := ResolveFork(ctx, store, view, alice.signer, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestConcurrentUpdateForksAndIsResolvedByAnAdmin(t *testing.T) {
 			t.Fatalf("%s was dropped", p.p.ID.Fingerprint())
 		}
 	}
-	if _, err := ResolveFork(ctx, store, head2view(t, store, genesis), alice.signer); err == nil {
+	if _, err := ResolveFork(ctx, store, head2view(t, store, genesis), alice.signer, nil); err == nil {
 		t.Fatal("resolved a DAG that is not forked")
 	}
 }

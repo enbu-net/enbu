@@ -57,7 +57,8 @@ module control {
   pure val GENESIS: int = 0
 
   // The bound: how many Controls may exist, genesis included. Four steps
-  // publish at most four more.
+  // publish at most four more; `task spec/bmc` and `task spec/simulate` check
+  // a copy bounded at one per step they take.
   pure val MAX_CONTROLS: int = 5
 
   pure val EMPTY: Content = {
@@ -211,10 +212,13 @@ module control {
     val standing = heads.filter(h => branchStands(dag, heads, h, base))
     val effective = heads.map(h => if (standing.contains(h)) dag.get(h).content else b)
     val u = unionJoin(b, effective)
-    val every = heads.map(h => dag.get(h).content)
-    val i = intersectJoin(every)
+    // Without the union, keep what every counting branch keeps: the standing
+    // heads and the base for each discarded one, or every head when none
+    // stands, so a discarded branch removes nobody while one stands.
+    val counting = if (standing != Set()) effective else heads.map(h => dag.get(h).content)
+    val i = intersectJoin(counting)
     if (standing != Set() and joinOK(effective, u)) { ok: true, content: u }
-    else if (joinOK(every, i)) { ok: true, content: i }
+    else if (joinOK(counting, i)) { ok: true, content: i }
     else { ok: false, content: i }
   }
 
