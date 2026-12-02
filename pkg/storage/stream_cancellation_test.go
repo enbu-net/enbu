@@ -76,6 +76,8 @@ func TestRemoteInterruptedResponseBody(t *testing.T) {
 				}
 				for _, interruption := range []string{"cancel", "disconnect"} {
 					t.Run(transport+"/"+backend+"/"+phase+"/"+interruption, func(t *testing.T) {
+						t.Parallel()
+
 						watchdog, stop := context.WithTimeout(t.Context(), 10*time.Second)
 						defer stop()
 						head := bytes.Repeat([]byte("signed-header-fixture"), 32)

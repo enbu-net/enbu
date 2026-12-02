@@ -38,6 +38,8 @@ func TestNormalizeRejectsMalformedParallelGroups(t *testing.T) {
 		"parallel: [{background: true, run: echo invalid}]",
 	} {
 		t.Run(group, func(t *testing.T) {
+			t.Parallel()
+
 			_, err := normalize([]byte("jobs:\n  test:\n    steps:\n      - " + group + "\n"))
 			if err == nil {
 				t.Fatal("invalid group accepted")

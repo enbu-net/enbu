@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/age"
@@ -212,7 +213,11 @@ func (s *session) unwrap(ctx context.Context, k *wsp.VerifiedKeys) ([]byte, erro
 	if err != nil || p == nil {
 		return nil, err
 	}
-	key, err := age.Decrypt(p.Wrapped, s.id)
+	wrapped, ok := p.WrappedFor(k, s.self())
+	if !ok {
+		return nil, nil
+	}
+	key, err := age.Decrypt(wrapped, s.id)
 	var noMatch *agecrypto.NoIdentityMatchError
 	switch {
 	case err == nil:
@@ -221,7 +226,7 @@ func (s *session) unwrap(ctx context.Context, k *wsp.VerifiedKeys) ([]byte, erro
 		return nil, nil
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
-	case !s.authorIsCurrent(k), !wellFormedAge(p.Wrapped):
+	case !s.authorIsCurrent(k), !wellFormedAge(wrapped):
 		// Its author wrapped nothing this identity can use: a removed member
 		// cannot stop anyone with a bundle, and a malformed wrap is the
 		// author's doing, not this device's. A current member's well-formed
@@ -337,11 +342,7 @@ func (s *session) writeKeys(ctx context.Context, resource string) (*wsp.Verified
 // extendKeys publishes a bundle that wraps the key of base for added
 // readers, and returns it with the key.
 func (s *session) extendKeys(ctx context.Context, base *wsp.VerifiedKeys, key []byte, added []wsp.Principal) (*wsp.VerifiedKeys, []byte, error) {
-	recipients := make([]string, len(added))
-	for i, p := range added {
-		recipients[i] = p.Recipient
-	}
-	wrapped, err := s.app.encrypt(key, recipients)
+	ids, wrapped, err := s.wrapKey(key, added)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -350,7 +351,7 @@ func (s *session) extendKeys(ctx context.Context, base *wsp.VerifiedKeys, key []
 		return nil, nil, err
 	}
 	next := wsp.Keys{Workspace: s.workspace, Resource: base.Resource, Parents: []digest.Digest{base.Digest}, Extends: base.Digest,
-		Control: s.head.Digest, Readers: readerIDs(added), Payload: digest.FromBytes(data), KeyCommit: base.KeyCommit, Author: s.self()}
+		Control: s.head.Digest, Readers: ids, Payload: digest.FromBytes(data), KeyCommit: base.KeyCommit, Author: s.self()}
 	return s.publishKeys(ctx, next, data, key)
 }
 
@@ -361,6 +362,23 @@ func readerIDs(readers []wsp.Principal) []signing.DeviceID {
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+// wrapKey age-encrypts key for each reader on its own and returns the readers'
+// IDs, sorted as a bundle lists them, with the wraps in the same order.
+func (s *session) wrapKey(key []byte, readers []wsp.Principal) ([]signing.DeviceID, [][]byte, error) {
+	readers = slices.Clone(readers)
+	slices.SortFunc(readers, func(a, b wsp.Principal) int { return strings.Compare(string(a.ID), string(b.ID)) })
+	ids := make([]signing.DeviceID, len(readers))
+	wrapped := make([][]byte, len(readers))
+	for i, p := range readers {
+		w, err := s.app.encrypt(key, []string{p.Recipient})
+		if err != nil {
+			return nil, nil, err
+		}
+		ids[i], wrapped[i] = p.ID, w
+	}
+	return ids, wrapped, nil
 }
 
 // keyHeads are the head bundles of resource among those the ring holds.
@@ -438,17 +456,18 @@ func (s *session) openableHeads(ctx context.Context, resource string) ([]*wsp.Ve
 // readers. It carries the key of every head bundle this device can open, so
 // whoever reads the new key can read everything before it.
 func (s *session) rotateKeys(ctx context.Context, resource string, readers []wsp.Principal) (*wsp.VerifiedKeys, []byte, error) {
-	recipients := make([]string, len(readers))
-	for i, p := range readers {
-		recipients[i] = p.Recipient
-	}
 	key, err := s.app.random(wsp.KeySize)
 	if err != nil {
 		return nil, nil, err
 	}
-	next := wsp.Keys{Workspace: s.workspace, Resource: resource, Control: s.head.Digest, Readers: readerIDs(readers),
-		KeyCommit: wsp.KeyCommitment(key), Author: s.self()}
 	var payload wsp.KeysPayload
+	ids, wrapped, err := s.wrapKey(key, readers)
+	if err != nil {
+		return nil, nil, err
+	}
+	payload.Wrapped = wrapped
+	next := wsp.Keys{Workspace: s.workspace, Resource: resource, Control: s.head.Digest, Readers: ids,
+		KeyCommit: wsp.KeyCommitment(key), Author: s.self()}
 	opened, err := s.openableHeads(ctx, resource)
 	if err != nil {
 		return nil, nil, err
@@ -465,9 +484,6 @@ func (s *session) rotateKeys(ctx context.Context, resource string, readers []wsp
 		}
 		next.Parents = append(next.Parents, h.Digest)
 		payload.Chain = append(payload.Chain, wsp.ChainedKey{Parent: h.Digest, Sealed: sealed})
-	}
-	if payload.Wrapped, err = s.app.encrypt(key, recipients); err != nil {
-		return nil, nil, err
 	}
 	data, err := wsp.EncodeKeysPayload(payload)
 	if err != nil {

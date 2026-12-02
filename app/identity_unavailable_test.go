@@ -26,6 +26,8 @@ func TestInitReportsAnUnusableIdentityBackend(t *testing.T) {
 	t.Parallel()
 	for name, store := range unusableBackends() {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			a := &App{Storage: newMemRegistry(), TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
 				RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: store, DataDir: t.TempDir()}
 			prepareApp(t, a, "default")
@@ -76,6 +78,8 @@ func TestCreateIdentityReportsAnUnusableIdentityBackend(t *testing.T) {
 	}
 	for name, store := range unusableBackends() {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			a := &App{DataDir: t.TempDir(), Identities: store}
 			prepareApp(t, a, "default")
 			_, _, err := a.CreateIdentity()
@@ -140,6 +144,8 @@ func TestDoctorIdentityBackendFollowsTheMode(t *testing.T) {
 		"auto without hardware":                           {identity.Diagnosis{Mode: "auto", FallbackAvailable: true}, "ok"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			r := DoctorReport{Diagnosis: tc.d, Healthy: true}
 			r.addIdentityBackend()
 			if got := r.Checks[0].Status; got != tc.status {

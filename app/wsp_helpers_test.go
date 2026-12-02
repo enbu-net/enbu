@@ -47,7 +47,7 @@ func sealFor(t *testing.T, store storage.Store, author *App, workspace, resource
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapped})
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: [][]byte{wrapped}})
 	if err != nil {
 		t.Fatal(err)
 	}

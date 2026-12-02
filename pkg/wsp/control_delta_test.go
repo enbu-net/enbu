@@ -81,6 +81,8 @@ func TestControlChangeMustBeMinimal(t *testing.T) {
 		"unsorted":            {Put: []Principal{bob.p.Principal, alice.p.Principal}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			b.Workspace, b.Parents, b.Height, b.Author = testWorkspace, parent, 1, alice.p.ID
 			if _, err := applyControl(&base, b); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("accepted: %v", err)

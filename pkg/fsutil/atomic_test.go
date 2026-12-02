@@ -40,6 +40,8 @@ func TestWriteFileAtomicWithFailingStepKeepsOld(t *testing.T) {
 		"before rename": {BeforeRename: func() error { return errors.New("stop") }},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			path := filepath.Join(dir, "file")
 			if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {

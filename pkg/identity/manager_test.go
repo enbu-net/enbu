@@ -219,6 +219,8 @@ func TestManagerNeverReplacesSavedOrPartiallyCreatedKey(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"auto", "hardware"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+
 			h := newFakeHardware()
 			h.createError = errors.New("creation failed")
 			m := &Manager{Dir: t.TempDir(), Mode: mode, Vault: memoryVault{}, Hardware: h}
@@ -255,6 +257,8 @@ func TestManagerDetectsTampering(t *testing.T) {
 	t.Parallel()
 	for _, field := range []string{"recipient", "signing_key", "reference", "secret", "algorithm", "empty"} {
 		t.Run(field, func(t *testing.T) {
+			t.Parallel()
+
 			m := newManager(t)
 			d, _, _, err := m.Create("o/r")
 			if err != nil {

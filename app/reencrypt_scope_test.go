@@ -227,6 +227,8 @@ func TestHistoryNeverShowsRevisionsFromNonMembers(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			if err := alice.EditSecret(bg, Env("default"), "KEY", "v2"); err != nil {
 				t.Fatal(err)

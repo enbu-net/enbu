@@ -19,7 +19,8 @@ import (
 // for every member, so letting another device read is wrapping one key for
 // it, and stopping one is a new bundle the next revision uses.
 //
-// The key itself is in the payload: age-encrypted for the Readers, and each
+// The key itself is in the payload: age-encrypted for each of the Readers on
+// its own, so a reader decrypts one wrap rather than trying every one, and each
 // key of the Parents sealed with it. A device that can open a bundle can open
 // every bundle below it, so a device that may read now also reads the history
 // (the reason a bundle names its parents at all).
@@ -54,10 +55,21 @@ type Keys struct {
 
 // KeysPayload is the stored payload of a bundle.
 type KeysPayload struct {
-	// Wrapped is the key, age-encrypted for the recipients of the Readers.
-	Wrapped []byte `cbor:"wrapped"`
+	// Wrapped holds the key age-encrypted for each reader on its own, in the
+	// order of the bundle's Readers: an age file with one stanza per reader
+	// would make every reader try every stanza.
+	Wrapped [][]byte `cbor:"wrapped"`
 	// Chain holds the key of every parent, sealed with this bundle's key.
 	Chain []ChainedKey `cbor:"chain"`
+}
+
+// WrappedFor returns the wrap of k's key for device, if k lists it as a reader.
+func (p *KeysPayload) WrappedFor(k *VerifiedKeys, device signing.DeviceID) ([]byte, bool) {
+	i, ok := slices.BinarySearch(k.Readers, device)
+	if !ok || i >= len(p.Wrapped) {
+		return nil, false
+	}
+	return p.Wrapped[i], true
 }
 
 // ChainedKey is the key of a parent bundle sealed with the child's key.
@@ -339,6 +351,9 @@ func ReadKeysPayload(ctx context.Context, store storage.Store, k *VerifiedKeys) 
 	var p KeysPayload
 	if err := decodeCanonical(data, &p); err != nil {
 		return nil, err
+	}
+	if len(p.Wrapped) != len(k.Readers) {
+		return nil, invalid("key payload does not wrap the key for every reader")
 	}
 	if k.Extends != "" {
 		if len(p.Chain) != 0 {
