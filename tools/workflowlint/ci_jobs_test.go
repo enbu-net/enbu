@@ -82,6 +82,8 @@ func TestPullRequestChecksDoNotRunAgainOnMainAndCancelSupersededRuns(t *testing.
 	t.Parallel()
 	for _, name := range []string{"ci.yaml", "preview.yaml", "actionlint.yaml", "simulation.yaml"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			root := readYAML(t, "../../.github/workflows/"+name)
 			if field(field(root, "on"), "push") != nil {
 				t.Fatal("main pushes repeat the pull request checks")
@@ -154,6 +156,8 @@ func TestClosingAPullRequestCancelsItsRunsWithoutARunner(t *testing.T) {
 	}
 	for name, want := range concurrency {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			root := readYAML(t, "../../.github/workflows/"+name)
 			closed := false
 			for _, n := range field(field(field(root, "on"), "pull_request"), "types").Content {

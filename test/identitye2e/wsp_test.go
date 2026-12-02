@@ -93,7 +93,7 @@ func decryptCurrent(t *testing.T, h *cliHarness, x *agecrypto.HybridIdentity) []
 			t.Fatal(err)
 		}
 		if key == nil {
-			if key, err = age.Decrypt(payload.Wrapped, x); err != nil {
+			if key, err = age.DecryptAny(payload.Wrapped, x); err != nil {
 				t.Fatalf("not a recipient: %v", err)
 			}
 		}

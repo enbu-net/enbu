@@ -139,6 +139,8 @@ func TestStartOAuthLoginShowsTheCodeWhenTheBrowserCannotOpen(t *testing.T) {
 		"failing opener": func(string) error { return errors.New("no browser") },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			s := NewService(app.New(clock.New()))
 			s.ctx = context.Background()
 			s.openURL = open
@@ -176,6 +178,8 @@ func TestGetOAuthLoginStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			s := NewService(app.New(clock.New()))
 			s.sessions["session"] = &oauthSession{
 				cancel:    func() {},

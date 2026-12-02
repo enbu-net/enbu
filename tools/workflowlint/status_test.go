@@ -36,6 +36,8 @@ func TestStatusJobsFailCancelledWorkflows(t *testing.T) {
 	t.Parallel()
 	for file, name := range map[string]string{"ci.yaml": "status-check", "simulation.yaml": "simulation-status"} {
 		t.Run(file, func(t *testing.T) {
+			t.Parallel()
+
 			condition := field(statusJob(t, file, name), "if")
 			if condition == nil || strings.TrimSpace(condition.Value) != "always() && github.event.action != 'closed'" {
 				t.Fatal("status job must run, and fail, when its workflow is cancelled")
@@ -66,6 +68,8 @@ func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
 		{"missing-plan", "", "false", "skipped", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-c", script)
 			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=", "PLAN_RESULT="+tc.plan, "SHOULD_RUN="+tc.selected, "RESULT="+tc.result)
 			out, err := cmd.CombinedOutput()
@@ -102,6 +106,8 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 		{"skipped", "skipped", false},
 	} {
 		t.Run(tc.changes+"-"+tc.other, func(t *testing.T) {
+			t.Parallel()
+
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-o", "pipefail", "-c", script)
 			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=", `RESULTS={"changes":{"result":"`+tc.changes+`"},"passed":{"result":"success"},"other":{"result":"`+tc.other+`"}}`)
 			out, err := cmd.CombinedOutput()

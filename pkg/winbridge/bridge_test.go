@@ -192,6 +192,8 @@ func TestStalledDoctorCanBeCancelledAndClosed(t *testing.T) {
 	t.Parallel()
 	for _, shutdown := range []string{"context", "close", "timeout"} {
 		t.Run(shutdown, func(t *testing.T) {
+			t.Parallel()
+
 			reqR, reqW := io.Pipe()
 			respR, respW := io.Pipe()
 			t.Cleanup(func() {

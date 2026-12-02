@@ -345,6 +345,8 @@ func TestPrebuiltFrontendRequiresBothFlagAndExpectedArtifacts(t *testing.T) {
 		{"flag-required", "frontend/build/desktop", "", true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "Taskfile.yaml"), raw, 0600); err != nil {
 				t.Fatal(err)

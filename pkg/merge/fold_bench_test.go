@@ -210,6 +210,8 @@ func TestOrdersMergeNearerHeadsFirst(t *testing.T) {
 		{"two heads have one order each way", []int{0, 1}, [][]int{{0, 1}, {1, 0}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			// The history a set shares with the next head is the history
 			// of the farthest group among them.
 			shared := func(merged []int, next int) int {
