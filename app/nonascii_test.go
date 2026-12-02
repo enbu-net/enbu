@@ -15,8 +15,8 @@ import (
 // A repository and a data directory whose paths hold Japanese and spaces work
 // like ASCII ones: init, import, pull to the file, .gitignore.
 func TestWorkspaceInNonASCIIPaths(t *testing.T) {
+	t.Parallel()
 	base := filepath.Join(t.TempDir(), "日本語 フォルダ (テスト)")
-	t.Setenv("XDG_DATA_HOME", filepath.Join(base, "データ 置き場"))
 	a := &App{
 		Storage:       newMemRegistry(),
 		TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},

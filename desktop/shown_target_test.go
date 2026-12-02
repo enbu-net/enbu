@@ -54,6 +54,7 @@ func valueOf(t *testing.T, s *Service, key string) string {
 // (the reply to SelectRepository has not arrived yet). A save from that screen
 // must not reach B.
 func TestSecretChangesFromAScreenOfAnotherRepositoryWriteNothing(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	s := f.alice
 	a := s.repoPath
@@ -112,6 +113,7 @@ func TestSecretChangesFromAScreenOfAnotherRepositoryWriteNothing(t *testing.T) {
 // An environment deleted and created again under the same name is another
 // environment: a save from a screen of the old one must not change the new one.
 func TestSecretChangesToARecreatedEnvironmentWriteNothing(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	s := f.alice
 	if err := s.CreateEnvironment("staging"); err != nil {
@@ -154,6 +156,7 @@ func TestSecretChangesToARecreatedEnvironmentWriteNothing(t *testing.T) {
 // Without the workspace it showed, a frontend's write would go to whatever
 // environment has the name now: every write refuses it and writes nothing.
 func TestWritesRefuseATargetWithoutTheShownWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	s := f.alice
 	if err := addShown(t, s, "default", "KEY", "original"); err != nil {

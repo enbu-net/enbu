@@ -44,6 +44,8 @@ type DevicePrompter func(DeviceAuthorization) error
 // github.com/login/device, so no callback server or broker is involved.
 type Client struct {
 	Clock clock.Clock
+	// Accounts keeps the account a sign-in adds.
+	Accounts Accounts
 }
 
 var getGitHubUser = func(ctx context.Context, token string) (string, int64, error) {
@@ -60,6 +62,7 @@ type deviceFlowClient struct {
 	tokenURL      string
 	http          *http.Client
 	wait          func(context.Context, time.Duration) error
+	accounts      Accounts
 }
 
 type deviceCodeResponse struct {
@@ -100,6 +103,7 @@ func (c Client) Login(ctx context.Context, prompt DevicePrompter) (*StoredToken,
 		tokenURL:      githubTokenURL,
 		http:          newHTTPClient(),
 		wait:          func(ctx context.Context, d time.Duration) error { return clock.Wait(ctx, c.Clock, d) },
+		accounts:      c.Accounts,
 	}
 	return client.login(ctx, clientID(), prompt)
 }
@@ -157,7 +161,7 @@ func (c *deviceFlowClient) login(
 			if err := validateToken(*response); err != nil {
 				return nil, fmt.Errorf("validating device token: %w", err)
 			}
-			return storeDeviceToken(ctx, response.AccessToken)
+			return c.storeDeviceToken(ctx, response.AccessToken)
 		case "authorization_pending":
 			continue
 		case "slow_down":
@@ -192,22 +196,6 @@ func (c *deviceFlowClient) login(
 			)
 		}
 	}
-}
-
-func storeDeviceToken(ctx context.Context, accessToken string) (*StoredToken, error) {
-	login, userID, err := getGitHubUser(ctx, accessToken)
-	if err != nil {
-		return nil, fmt.Errorf("getting GitHub user: %w", err)
-	}
-	if login == "" || userID <= 0 {
-		return nil, errors.New("getting GitHub user: invalid identity response")
-	}
-
-	token := &StoredToken{AccessToken: accessToken, Username: login, UserID: userID}
-	if err := SaveToken(token); err != nil {
-		return nil, fmt.Errorf("saving token: %w", err)
-	}
-	return token, nil
 }
 
 // clientID is the GitHub OAuth app to sign in with: ENBU_CLIENT_ID, or enbu's.

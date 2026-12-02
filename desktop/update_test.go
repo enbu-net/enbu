@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/selfupdate"
 )
 
@@ -39,7 +37,7 @@ func (f *fakeUpdater) Restart() error {
 
 func TestUpdateWithoutUpdaterIsTheEditors(t *testing.T) {
 	t.Parallel()
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	s.AppVersion = "v0.9.0"
 	status, err := s.CheckForUpdate()
 	if err != nil || status.Method != selfupdate.MethodEditor || status.Current != "v0.9.0" {
@@ -65,7 +63,7 @@ func TestUpdateErrorsCarryCodes(t *testing.T) {
 		{errors.New("disk full"), apperr.CodeInternal},
 	}
 	for _, tt := range tests {
-		s := NewService(app.New(clock.New()))
+		s := NewService(newTestApp(t))
 		s.updater = (&fakeUpdater{err: tt.err})
 		if _, err := s.CheckForUpdate(); !apperr.Is(err, tt.code) {
 			t.Errorf("CheckForUpdate(%v) = %v, want %s", tt.err, err, tt.code)
@@ -78,7 +76,7 @@ func TestUpdateErrorsCarryCodes(t *testing.T) {
 
 func TestInstallUpdateRunsOneAtATime(t *testing.T) {
 	t.Parallel()
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	fake := &fakeUpdater{
 		status:  selfupdate.Status{Method: selfupdate.MethodSelf},
 		started: make(chan struct{}),
@@ -102,7 +100,7 @@ func TestInstallUpdateRunsOneAtATime(t *testing.T) {
 
 func TestRestartApp(t *testing.T) {
 	t.Parallel()
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	fake := &fakeUpdater{}
 	s.updater = (fake)
 	if err := s.RestartApp(); err != nil || !fake.restarted {
