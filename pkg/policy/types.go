@@ -76,6 +76,14 @@ type Target struct {
 	Role   string `json:"role,omitempty"`
 }
 
+// UnlistedEnv is the id of the environment every evaluation adds to the
+// roster: it stands for each environment the roster does not list yet, which
+// a policy sees unlabeled and with no roles on it. One evaluation therefore
+// answers for every environment, listed or not, so a device walking the
+// Control history evaluates each Control once instead of once per
+// environment. No roster may list it.
+const UnlistedEnv = "*"
+
 // Roster is what a policy sees: the workspace's devices, the roles given to
 // them, and its environments. It never holds an environment's name, which
 // stays inside the encrypted data.
@@ -106,21 +114,6 @@ type Env struct {
 	Labels []string `json:"labels"`
 }
 
-// rosterIndex answers whether a roster lists a device or an environment in
-// constant time, for checks that run once per grant.
-type rosterIndex struct{ devices, envs map[string]bool }
-
-func (r Roster) index() rosterIndex {
-	ix := rosterIndex{devices: make(map[string]bool, len(r.Devices)), envs: make(map[string]bool, len(r.Envs))}
-	for _, d := range r.Devices {
-		ix.devices[d.ID] = true
-	}
-	for _, e := range r.Envs {
-		ix.envs[e.ID] = true
-	}
-	return ix
-}
-
 func (r Roster) validate() error {
 	seen := map[string]bool{}
 	for _, d := range r.Devices {
@@ -131,8 +124,8 @@ func (r Roster) validate() error {
 	}
 	envs := map[string]bool{}
 	for _, e := range r.Envs {
-		if e.ID == "" || envs[e.ID] {
-			return fmt.Errorf("roster environment %q is empty or listed twice", e.ID)
+		if e.ID == "" || e.ID == UnlistedEnv || envs[e.ID] {
+			return fmt.Errorf("roster environment %q is empty, reserved or listed twice", e.ID)
 		}
 		envs[e.ID] = true
 	}
@@ -287,8 +280,22 @@ func (c Change) validate() error {
 
 // Decision is what a policy allows for one roster.
 type Decision struct {
-	Grants []Grant // sorted, unique
+	Grants []Grant // sorted, unique; none on UnlistedEnv
 	Roles  []Role  // sorted by name
+	// unlisted are the grants on UnlistedEnv, sorted, which answer for
+	// every environment the roster does not list.
+	unlisted []Grant
+	listed   map[string]bool
+}
+
+// grantsFor returns the grants that answer for target, and target as they
+// name it: an environment the roster does not list is UnlistedEnv.
+func (d *Decision) grantsFor(target Target) ([]Grant, Target) {
+	if target.Env != "" && !d.listed[target.Env] {
+		target.Env = UnlistedEnv
+		return d.unlisted, target
+	}
+	return d.Grants, target
 }
 
 // Role returns the role the policy declares under name.
@@ -301,17 +308,20 @@ func (d *Decision) Role(name string) (Role, bool) {
 	return Role{}, false
 }
 
-// Allowed reports whether device may take action on target.
+// Allowed reports whether device may take action on target. An environment
+// the roster does not list is answered as UnlistedEnv.
 func (d *Decision) Allowed(device string, action Action, target Target) bool {
+	grants, target := d.grantsFor(target)
 	g := Grant{Device: device, Action: action, Target: target}
-	_, found := slices.BinarySearchFunc(d.Grants, g, compareGrants)
+	_, found := slices.BinarySearchFunc(grants, g, compareGrants)
 	return found
 }
 
 // Holders lists the devices allowed to take action on target, sorted.
 func (d *Decision) Holders(action Action, target Target) []string {
+	grants, target := d.grantsFor(target)
 	var out []string
-	for _, g := range d.Grants {
+	for _, g := range grants {
 		if g.Action == action && g.Target == target {
 			out = append(out, g.Device)
 		}

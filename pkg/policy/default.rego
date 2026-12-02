@@ -149,10 +149,11 @@ grants contains {"device": d, "action": a, "target": {"role": r, "env": e.id}} i
 }
 
 # A change is allowed when, for each action it needs, one of its signers is
-# allowed that action.
+# allowed that action. It looks each grant up rather than testing membership
+# with "in", which would list every grant first.
 allow_change if {
 	every req in input.change.required {
 		some s in input.change.signers
-		{"device": s, "action": req.action, "target": req.target} in grants
+		grants[{"device": s, "action": req.action, "target": req.target}]
 	}
 }

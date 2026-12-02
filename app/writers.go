@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/enbu-net/enbu/pkg/fsutil"
@@ -25,7 +26,7 @@ import (
 //
 // writersDir carries a version: a change to how policies evaluate must
 // start a new one.
-const writersDir = "writers-v1"
+const writersDir = "writers-v2"
 
 type writerAnswer struct {
 	device   signing.DeviceID
@@ -49,16 +50,21 @@ type writerFile struct {
 // maxWriterAnswers bounds writerCache; when full it starts over.
 const maxWriterAnswers = 1 << 20
 
-// mayWriteAt reports whether Control c lets device write resource.
+// mayWriteAt reports whether Control c lets device write resource. Every
+// environment c does not list is answered alike, as policy.UnlistedEnv, so
+// the answer is kept under that name.
 func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource string) bool {
 	dir := filepath.Join(s.app.CheckpointDir(), writersDir)
+	if _, listed := c.Env(resource); !listed {
+		resource = policy.UnlistedEnv
+	}
 	key := writerAnswer{device, resource}
 	if may, ok := lookupWriter(dir, c.Digest, key); ok {
 		return may
 	}
 	// Evaluated here and not kept: a device that has not seen the history
 	// walks every Control, and a decision is as large as the team.
-	d, err := c.WithEnv(resource).Decision()
+	d, err := c.Decision()
 	if err != nil {
 		return false // not cached: an error is not a decision
 	}
@@ -66,16 +72,11 @@ func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource 
 	if s.diagnostic {
 		return may // a diagnosis writes nothing
 	}
-	answers := map[writerAnswer]bool{key: may}
-	if _, listed := c.Env(resource); listed {
-		// The same decision answers for every environment c lists, which
-		// the walks of the other environments ask next.
-		for _, e := range c.Envs {
-			if e.Resource == resource {
-				continue
-			}
-			answers[writerAnswer{device, e.Resource}] = d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: e.Resource})
-		}
+	// The same decision answers for every environment, which the walks of
+	// the other environments ask next.
+	answers := map[writerAnswer]bool{}
+	for _, e := range append(slices.Clone(c.Envs), wsp.Env{Resource: policy.UnlistedEnv}) {
+		answers[writerAnswer{device, e.Resource}] = d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: e.Resource})
 	}
 	storeWriters(dir, c.Digest, answers)
 	return may
