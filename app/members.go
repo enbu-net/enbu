@@ -54,12 +54,12 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 			}
 		}
 		members = append(members, MemberInfo{DeviceID: string(p.ID), Fingerprint: p.ID.Fingerprint(), Name: p.Name, Recipient: p.Recipient,
-			Algorithm: string(p.Signing.Alg), ManagesMembers: manages(s.head.Control, p.ID), Roles: roles, Self: p.ID == self})
+			Algorithm: string(p.Signing.Alg), ManagesMembers: manages(&s.head.Control, p.ID), Roles: roles, Self: p.ID == self})
 	}
 	return members, nil
 }
 
-func manages(c wsp.Control, device signing.DeviceID) bool {
+func manages(c *wsp.Control, device signing.DeviceID) bool {
 	ok, _ := c.Allows(device, policy.MemberApprove, policy.Target{})
 	return ok
 }
@@ -195,19 +195,9 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		return err
 	}
 	var v *wsp.Verified
-	if _, member := s.head.Principal(signing.DeviceID(target.Device)); target.Device != "" && !member {
-		// A removal that was published but not fully re-encrypted is
-		// finished by running it again. The policy decides only about
-		// current devices, so an admin who may approve devices may finish it.
-		if !finishable || !s.wasPrincipal(signing.DeviceID(target.Device)) {
-			s.Close()
-			if kept {
-				return wsp.ErrNotKept // the join removed the device
-			}
-			return apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
-		}
-		action, target = policy.MemberApprove, policy.Target{}
-		err = errAlreadyChanged
+	if action, target, err = s.changeTarget(finishable, kept, action, target); err != nil && !errors.Is(err, errAlreadyChanged) {
+		s.Close()
+		return err
 	}
 	// A change found again after a fork was allowed by the head it was
 	// published on; the join may have taken that right away (another admin
@@ -250,6 +240,29 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 			return err
 		}
 	}
+	return a.reencryptAfterChange(ctx, removal)
+}
+
+// changeTarget is what a member change must be allowed to do. A change about
+// a device that is no longer a member returns errAlreadyChanged when it may
+// finish a removal that was published but not fully re-encrypted: the policy
+// decides only about current devices, so an admin who may approve devices may
+// finish it.
+func (s *session) changeTarget(finishable, kept bool, action policy.Action, target policy.Target) (policy.Action, policy.Target, error) {
+	if _, member := s.head.Principal(signing.DeviceID(target.Device)); target.Device == "" || member {
+		return action, target, nil
+	}
+	if !finishable || !s.wasPrincipal(signing.DeviceID(target.Device)) {
+		if kept {
+			return action, target, wsp.ErrNotKept // the join removed the device
+		}
+		return action, target, apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
+	}
+	return policy.MemberApprove, policy.Target{}, errAlreadyChanged
+}
+
+// reencryptAfterChange brings the keys up to date after a Control change.
+func (a *App) reencryptAfterChange(ctx context.Context, removal *memberRemoval) error {
 	// Every Control change may change who reads or writes an environment
 	// (a role, a label, the policy), so each one brings the keys up to date.
 	// The Control is already committed here, so a failure leaves access

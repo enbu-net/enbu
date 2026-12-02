@@ -188,7 +188,7 @@ func (a *App) SetPolicy(ctx context.Context, source []byte) (change *PolicyChang
 	s.Close()
 	err = a.changeMembers(ctx, false, nil, policy.PolicyChange, policy.Target{}, func(_ *session, c *wsp.Control) error {
 		var err error
-		if change, err = policyChange(*c, names, source); err != nil {
+		if change, err = policyChange(c, names, source); err != nil {
 			return err
 		}
 		c.Policy = bytes.Clone(source)
@@ -207,17 +207,17 @@ func (s *session) policyChange(source []byte) (*PolicyChange, error) {
 	if _, err := policy.Compile(context.Background(), source); err != nil {
 		return nil, apperr.New(apperr.CodeInvalidArgument, err.Error(), nil)
 	}
-	return policyChange(s.head.Control, s.environmentNames(), source)
+	return policyChange(&s.head.Control, s.environmentNames(), source)
 }
 
 // policyChange reports who would gain or lose what if source replaced the
 // policy of base; names maps resources to environment names for display.
-func policyChange(base wsp.Control, names map[string]string, source []byte) (*PolicyChange, error) {
+func policyChange(base *wsp.Control, names map[string]string, source []byte) (*PolicyChange, error) {
 	was, err := base.Decision()
 	if err != nil {
 		return nil, wspError(err)
 	}
-	next := base
+	next := *base
 	next.Policy = source
 	now, err := next.Decision()
 	if err != nil {

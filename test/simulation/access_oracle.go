@@ -49,7 +49,7 @@ func (w *World) readersOf(ctx context.Context, env string) (readers []string, ok
 	if err != nil {
 		return nil, false, err
 	}
-	decision, err := head.Control.WithEnv(resource).Decision()
+	decision, err := new(head.Control.WithEnv(resource)).Decision()
 	if err != nil {
 		return nil, false, err
 	}

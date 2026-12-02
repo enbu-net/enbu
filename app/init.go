@@ -92,47 +92,23 @@ func (a *App) InitializeRepository(ctx context.Context, opts InitOptions) (resul
 }
 
 func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*InitResult, *config.ProjectConfig, error) {
-	cfg, err := a.loadProject()
-	missing := apperr.Is(err, apperr.CodeConfigNotFound)
-	if err != nil && !missing {
-		return nil, nil, apperr.WithStage("init.load_config", err)
+	cfg, missing, err := a.initProject(ctx, opts)
+	if err != nil {
+		return nil, nil, err
 	}
-	if missing {
-		cfg = a.newProject()
-	}
-	originalStorage := cfg.Storage
-	if opts.Storage != nil {
-		cfg.Storage = *opts.Storage
-	}
-	if override := a.storageOverride(); override != "" {
-		cfg.Storage = override
-	}
-	if cfg.ControlGenesis != "" && cfg.Storage != originalStorage {
-		return nil, nil, apperr.WithStage("init.validate_storage", apperr.New(apperr.CodeConfigProtected, "use enbu storage migrate to change established storage", apperr.Params{paramKey: paramStorage}))
-	}
-	if cfg.Storage == "" {
-		if cfg.Storage, err = a.DefaultStorageURL(ctx); err != nil {
-			return nil, nil, apperr.WithStage("init.default_storage", err)
-		}
-	}
-	name := strings.TrimSpace(opts.Name)
-	if name == "" {
-		name = DefaultDeviceName()
-	}
-	if err := wsp.ValidateDeviceName(name); err != nil {
-		return nil, nil, apperr.WithStage("init.validate_name", apperr.New(apperr.CodeInvalidArgument, err.Error(), nil))
+	name, err := initDeviceName(opts.Name)
+	if err != nil {
+		return nil, nil, err
 	}
 	store, err := a.openStorage(cfg)
 	if err != nil {
 		return nil, nil, apperr.WithStage("init.open_storage", err)
 	}
-	if missing {
+	if missing && cfg.WorkspaceID == "" {
 		// A fresh repository founds a new workspace. Joining an existing one needs
 		// the enbu.toml an admin shares: it holds the workspace and the trusted
 		// genesis, and nothing in storage can be trusted to name them.
-		if cfg.WorkspaceID == "" {
-			cfg.WorkspaceID = a.newID()
-		}
+		cfg.WorkspaceID = a.newID()
 	}
 	if !cfg.HasWorkspaceID() {
 		return nil, nil, apperr.WithStage("init.validate_workspace", fmt.Errorf("invalid workspace ID %q", cfg.WorkspaceID))
@@ -177,7 +153,57 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		return nil, nil, apperr.WithStage("init.list_environments", err)
 	}
 	result.Environment = s.cfg.CurrentEnvironment()
-	_, err = s.readResource(ctx, s.resource(result.Environment), true)
+	if err := s.checkReadable(ctx, result); err != nil {
+		return nil, nil, err
+	}
+	return result, cfg, nil
+}
+
+// initDeviceName is the name admins see for this device: name, or the default.
+func initDeviceName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = DefaultDeviceName()
+	}
+	if err := wsp.ValidateDeviceName(name); err != nil {
+		return "", apperr.WithStage("init.validate_name", apperr.New(apperr.CodeInvalidArgument, err.Error(), nil))
+	}
+	return name, nil
+}
+
+// initProject loads enbu.toml, or starts a new one when there is none, and
+// settles the storage init uses.
+func (a *App) initProject(ctx context.Context, opts InitOptions) (*config.ProjectConfig, bool, error) {
+	cfg, err := a.loadProject()
+	missing := apperr.Is(err, apperr.CodeConfigNotFound)
+	if err != nil && !missing {
+		return nil, false, apperr.WithStage("init.load_config", err)
+	}
+	if missing {
+		cfg = a.newProject()
+	}
+	originalStorage := cfg.Storage
+	if opts.Storage != nil {
+		cfg.Storage = *opts.Storage
+	}
+	if override := a.storageOverride(); override != "" {
+		cfg.Storage = override
+	}
+	if cfg.ControlGenesis != "" && cfg.Storage != originalStorage {
+		return nil, false, apperr.WithStage("init.validate_storage", apperr.New(apperr.CodeConfigProtected, "use enbu storage migrate to change established storage", apperr.Params{paramKey: paramStorage}))
+	}
+	if cfg.Storage == "" {
+		if cfg.Storage, err = a.DefaultStorageURL(ctx); err != nil {
+			return nil, false, apperr.WithStage("init.default_storage", err)
+		}
+	}
+	return cfg, missing, nil
+}
+
+// checkReadable tells a member whether the current environment has content
+// and whether this device can read it yet.
+func (s *session) checkReadable(ctx context.Context, result *InitResult) error {
+	_, err := s.readResource(ctx, s.resource(result.Environment), true)
 	switch {
 	case err == nil:
 		result.Mode, result.HasContent = InitModeJoin, true
@@ -185,12 +211,12 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	case IsNotFoundError(err):
 	default:
 		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
-			return nil, nil, apperr.WithStage("init.read_environment", err)
+			return apperr.WithStage("init.read_environment", err)
 		}
 		result.Mode, result.HasContent = InitModeJoin, true
 		result.CanDecrypt = new(false)
 	}
-	return result, cfg, nil
+	return nil
 }
 
 // DefaultStorageURL is the storage a new workspace gets when none is given:
@@ -234,75 +260,8 @@ func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 // ghcrFolderSeparator is what a folder name may not keep in a package name.
 var ghcrFolderSeparator = regexp.MustCompile(`[^a-z0-9]+`)
 
-// foundWorkspace founds a new workspace for a repository whose enbu.toml names
-// no genesis yet.
-func (a *App) foundWorkspace(ctx context.Context, s *session, founder wsp.Principal, pinned wsp.Root) error {
-	// Accepting replaces a pin with the genesis enbu.toml names; with none
-	// named there is nothing to accept, only a new workspace to found.
-	if s.acceptNewGenesis {
-		return apperr.New(apperr.CodeInvalidArgument, "--accept-new-genesis needs the control_genesis an admin shared in enbu.toml", nil)
-	}
-	// A device that already trusts a genesis for this workspace must not
-	// found another one: emptied storage would otherwise re-root its trust.
-	if pinned != (wsp.Root{}) {
-		return wspError(&wsp.TrustRootChangedError{Pinned: pinned, Configured: wsp.Root{Workspace: s.workspace}})
-	}
-	genesis, err := a.foundGenesis(ctx, s, founder)
-	if err != nil {
-		return err
-	}
-	s.cfg.ControlGenesis = string(genesis)
-	if err := a.saveProject(s.cfg); err != nil {
-		return err
-	}
-	s.founded = true
-	return nil
-}
-
-// recognizeOwnFounding sets s.founded when the genesis enbu.toml names, which
-// this device has not pinned yet, is one this device signed.
-func (s *session) recognizeOwnFounding(ctx context.Context) error {
-	// A genesis this device signed and has not pinned yet is its own
-	// founding, left by an attempt that stopped before pinning it. Only
-	// its signing key can sign one, so this hands trust to nobody else.
-	// A genesis storage lacks falls through to verifyControl, which reports
-	// it; any other storage failure is returned so it can be retried.
-	blob, err := s.store.FetchHead(ctx, storage.KindControl, "", digest.Digest(s.cfg.ControlGenesis))
-	if err != nil && !errors.Is(err, storage.ErrNotFound) {
-		return storageError(err)
-	}
-	if err == nil {
-		v, err := wsp.VerifyGenesis(s.workspace, blob, digest.Digest(s.cfg.ControlGenesis))
-		s.founded = err == nil && v.Author == s.self()
-	}
-	return nil
-}
-
 // ociRepositoryName is the OCI distribution spec's repository name grammar.
 var ociRepositoryName = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$`)
-
-// ensureControl verifies the workspace's Control, creating the genesis Control
-// when the storage has none and this repository has no trusted genesis yet. On
-// return s.view and s.head describe the verified DAG.
-func (a *App) ensureControl(ctx context.Context, s *session, founder wsp.Principal) error {
-	pinned, err := a.trust().Pinned(s.workspace)
-	if err != nil && !s.acceptNewGenesis {
-		return err
-	}
-	switch {
-	case s.cfg.ControlGenesis == "":
-		if err := a.foundWorkspace(ctx, s, founder, pinned); err != nil {
-			return err
-		}
-	case !s.acceptNewGenesis && pinned == (wsp.Root{}):
-		if err := s.recognizeOwnFounding(ctx); err != nil {
-			return err
-		}
-	}
-	// A genesis the repository trusts but storage lacks is reported by verifyControl
-	// as incompatible storage; trust is never re-rooted silently.
-	return a.verifyControl(ctx, s)
-}
 
 // foundGenesis publishes the genesis Control of a new workspace. Storage must
 // hold no workspace yet: with no trusted genesis there is nothing to tell a

@@ -88,7 +88,7 @@ type VerifiedKeys struct {
 const KeySize = chacha20poly1305.KeySize
 
 // Scope is the storage listing bucket of the bundle, the scope of its resource.
-func (k Keys) Scope() string { return storage.StateScope(k.Workspace, k.Resource) }
+func (k *Keys) Scope() string { return storage.StateScope(k.Workspace, k.Resource) }
 
 // KeyCommitment is what a bundle signs about its key. The key is random and
 // 256 bits, so its hash reveals nothing about it.
@@ -98,18 +98,18 @@ func KeyCommitment(key []byte) []byte {
 }
 
 // Opens reports whether key is the key this bundle signed for.
-func (k Keys) Opens(key []byte) bool {
+func (k *Keys) Opens(key []byte) bool {
 	return len(key) == KeySize && subtle.ConstantTimeCompare(KeyCommitment(key), k.KeyCommit) == 1
 }
 
 // Reads reports whether the key is wrapped for device in this bundle. A
 // device may also read a bundle that extends one wrapped for it.
-func (k Keys) Reads(device signing.DeviceID) bool {
+func (k *Keys) Reads(device signing.DeviceID) bool {
 	_, ok := slices.BinarySearch(k.Readers, device)
 	return ok
 }
 
-func (k Keys) validate() error {
+func (k *Keys) validate() error {
 	if k.Workspace == "" || k.Resource == "" {
 		return invalid("keys have no workspace or resource")
 	}
@@ -169,7 +169,7 @@ func compareDigests(a, b digest.Digest) int {
 }
 
 // SignKeys signs k, whose Author must be signer, and returns the stored head.
-func SignKeys(k Keys, signer signing.Signer) ([]byte, error) {
+func SignKeys(k Keys, signer signing.Signer) ([]byte, error) { //nolint:gocritic // hugeParam: signs a sorted copy, never the caller's value
 	k.Parents = slices.Clone(k.Parents)
 	sortDigests(k.Parents)
 	k.Readers = slices.Clone(k.Readers)

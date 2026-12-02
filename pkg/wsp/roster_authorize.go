@@ -11,7 +11,7 @@ import (
 // requiredActions lists what the change from parent to child needs, in a
 // stable order. Bindings dropped with their device or environment need only
 // the removal.
-func requiredActions(parent, child Control) []policy.Request {
+func requiredActions(parent, child *Control) []policy.Request {
 	r := requests{seen: map[policy.Request]bool{}}
 	r.principals(parent, child)
 	r.envs(parent, child)
@@ -41,7 +41,7 @@ func (r *requests) add(a policy.Action, t policy.Target) {
 	}
 }
 
-func (r *requests) principals(parent, child Control) {
+func (r *requests) principals(parent, child *Control) {
 	for _, p := range child.Principals {
 		was, ok := parent.Principal(p.ID)
 		switch {
@@ -58,7 +58,7 @@ func (r *requests) principals(parent, child Control) {
 	}
 }
 
-func (r *requests) envs(parent, child Control) {
+func (r *requests) envs(parent, child *Control) {
 	for _, e := range child.Envs {
 		was, ok := parent.Env(e.Resource)
 		switch {
@@ -80,7 +80,7 @@ func (r *requests) envs(parent, child Control) {
 
 // bindings compares the role bindings as sets: a team of a thousand members
 // lists thousands, and a lookup per binding in the other list is quadratic.
-func (r *requests) bindings(parent, child Control) {
+func (r *requests) bindings(parent, child *Control) {
 	before, after := bindingSet(parent.Bindings), bindingSet(child.Bindings)
 	for _, b := range child.Bindings {
 		if !before[b] {
@@ -108,7 +108,7 @@ func bindingSet(bindings []Binding) map[Binding]bool {
 
 // compactions asks to compact each environment, in resource order, whose
 // compaction records the change sets differently.
-func (r *requests) compactions(parent, child Control) {
+func (r *requests) compactions(parent, child *Control) {
 	resources := map[string]bool{}
 	for _, sets := range [][]CompactionSet{parent.Compactions, child.Compactions} {
 		for _, set := range sets {
@@ -131,8 +131,8 @@ func (r *requests) compactions(parent, child Control) {
 // the environments the change creates and the roles it gives on them. A new
 // environment holds nothing yet, so its creator may set it up in the change
 // that creates it.
-func authorizationRoster(parent, child Control) policy.Roster {
-	r := parent
+func authorizationRoster(parent, child *Control) policy.Roster {
+	r := *parent
 	r.Envs = slices.Clone(parent.Envs)
 	r.Bindings = slices.Clone(parent.Bindings)
 	for _, e := range child.Envs {
@@ -157,7 +157,7 @@ func authorizationRoster(parent, child Control) policy.Roster {
 // author, and that child still decides: its policy evaluates, someone may
 // change the policy, and nobody reads an environment without a reader's
 // signature.
-func authorizeChild(parent, child Control) error {
+func authorizeChild(parent, child *Control) error {
 	required := requiredActions(parent, child)
 	if len(required) == 0 {
 		return invalid("control changes nothing")
@@ -196,7 +196,7 @@ func authorizeChild(parent, child Control) error {
 
 // decideControl evaluates c and requires that someone may still change its
 // policy, so no Control locks the workspace for good.
-func decideControl(c Control) (*policy.Decision, error) {
+func decideControl(c *Control) (*policy.Decision, error) {
 	d, err := c.Decision()
 	if err != nil {
 		return nil, err

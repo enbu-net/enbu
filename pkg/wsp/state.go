@@ -36,9 +36,9 @@ type VerifiedState struct {
 }
 
 // Scope is the storage listing bucket of the state's resource.
-func (s State) Scope() string { return storage.StateScope(s.Workspace, s.Resource) }
+func (s *State) Scope() string { return storage.StateScope(s.Workspace, s.Resource) }
 
-func (s State) validate() error {
+func (s *State) validate() error {
 	if s.Workspace == "" || s.Resource == "" {
 		return invalid("state has no workspace or resource")
 	}
@@ -72,7 +72,7 @@ func (s State) validate() error {
 const MaxParents = 64
 
 // SignState signs s, whose Author must be signer, and returns the stored bytes.
-func SignState(s State, signer signing.Signer) ([]byte, error) {
+func SignState(s State, signer signing.Signer) ([]byte, error) { //nolint:gocritic // hugeParam: signs a sorted copy, never the caller's value
 	sortDigests(s.Parents)
 	if err := s.validate(); err != nil {
 		return nil, err

@@ -350,7 +350,7 @@ func TestSameMembersSince(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if load(t, store, genesis).SameMembersSince(compacted.Digest) || labeled.SameMembers(compacted.Control) {
+	if load(t, store, genesis).SameMembersSince(compacted.Digest) || labeled.SameMembers(&compacted.Control) {
 		t.Fatal("a label change did not move the members")
 	}
 
@@ -368,7 +368,7 @@ func TestSameMembersSince(t *testing.T) {
 	}
 	people := withPeople(Control{}, alice.p)
 	people.Envs = removed.Envs
-	if !removed.SameMembers(people) {
+	if !removed.SameMembers(&people) {
 		t.Fatal("SameMembers")
 	}
 }

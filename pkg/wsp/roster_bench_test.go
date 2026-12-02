@@ -21,7 +21,7 @@ func BenchmarkRequiredActions(b *testing.B) {
 	child := parent
 	child.Bindings = append(append([]Binding(nil), parent.Bindings[:1500]...), parent.Bindings[1501:]...)
 	for b.Loop() {
-		if got := requiredActions(parent, child); len(got) != 1 {
+		if got := requiredActions(&parent, &child); len(got) != 1 {
 			b.Fatalf("got %v", got)
 		}
 	}

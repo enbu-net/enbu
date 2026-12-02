@@ -59,13 +59,8 @@ func (s *session) loadResourceWith(ctx context.Context, resource string, checkUn
 			}
 			return sv, storageError(storage.ErrNotFound)
 		}
-		// Load compaction records only when something is missing.
-		if (checkUnavailable && len(sv.Unavailable) > 0) || len(sv.Graph.Missing()) > 0 || s.cps.CheckStates(resource, sv.Graph, nil) != nil {
-			records, err := s.compactions(ctx, resource)
-			if err != nil {
-				return nil, err
-			}
-			sv.Compacted = wsp.Compute(records, sv.Graph)
+		if err := s.loadCompacted(ctx, resource, sv, checkUnavailable); err != nil {
+			return nil, err
 		}
 		err = s.cps.CheckStates(resource, sv.Graph, sv.Compacted.Excuses)
 		if err == nil {
@@ -153,8 +148,40 @@ func (s *session) readResource(ctx context.Context, resource string, record bool
 	return s.readResourceWith(ctx, resource, readOptions{record: record})
 }
 
+// loadForRead loads resource for a read that already found the revisions in
+// gone without their ciphertext, and runs the read's check.
+func (s *session) loadForRead(ctx context.Context, resource string, opts readOptions, gone []digest.Digest) (*wsp.StateView, error) {
+	sv, err := s.loadResourceWith(ctx, resource, opts.check != nil, opts.also...)
+	if len(gone) > 0 {
+		// A revision whose ciphertext went missing may be left out only
+		// when a record in force removes it.
+		if err = s.checkGone(ctx, resource, sv, err, gone); err != nil {
+			return nil, err
+		}
+	}
+	if sv != nil && opts.check != nil {
+		if checkErr := opts.check(sv); checkErr != nil {
+			return nil, checkErr
+		}
+	}
+	return sv, err
+}
+
+// loadCompacted loads the compaction records of resource into sv, only when
+// something is missing.
+func (s *session) loadCompacted(ctx context.Context, resource string, sv *wsp.StateView, checkUnavailable bool) error {
+	if (!checkUnavailable || len(sv.Unavailable) == 0) && len(sv.Graph.Missing()) == 0 && s.cps.CheckStates(resource, sv.Graph, nil) == nil {
+		return nil
+	}
+	records, err := s.compactions(ctx, resource)
+	if err != nil {
+		return err
+	}
+	sv.Compacted = wsp.Compute(records, sv.Graph)
+	return nil
+}
+
 func (s *session) readResourceWith(ctx context.Context, resource string, opts readOptions) (*resourceRead, error) {
-	check := opts.check
 	// A device the policy no longer lets read may still hold an old key;
 	// it reads nothing, as it will when the next write replaces the key.
 	if ok, err := s.canRead(resource); err != nil {
@@ -164,19 +191,7 @@ func (s *session) readResourceWith(ctx context.Context, resource string, opts re
 	}
 	var gone []digest.Digest
 	for attempt := 0; ; attempt++ {
-		sv, err := s.loadResourceWith(ctx, resource, check != nil, opts.also...)
-		if len(gone) > 0 {
-			// A revision whose ciphertext went missing may be left out only
-			// when a record in force removes it.
-			if err = s.checkGone(ctx, resource, sv, err, gone); err != nil {
-				return nil, err
-			}
-		}
-		if sv != nil && check != nil {
-			if checkErr := check(sv); checkErr != nil {
-				return nil, checkErr
-			}
-		}
+		sv, err := s.loadForRead(ctx, resource, opts, gone)
 		if err != nil {
 			return nil, err
 		}

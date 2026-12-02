@@ -199,27 +199,6 @@ linters:
       # The package graph is a table of package names.
       - path: '^tools/archlint/rules\.go$'
         linters: [goconst]
-      - path: '^app/'
-        linters: [gocognit]
-        text: "`(\\(\\*session\\)\\.(checkTakeovers|environmentCatalog|openableHeads|readResourceWith|loadResourceWith)|cleanFilePath|\\(\\*App\\)\\.(writeFiles|ensureGitignoreRules|changeMembersOnce)|writeFile)`"
-      - path: '^app/'
-        linters: [funlen]
-        text: "'(environmentCatalog|writeFiles|writeFile|ensureGitignoreRules)'"
-
-      # Known debt: wsp.Control and wsp.Keys travel by value; they move to
-      # pointers once the open pkg/wsp changes land. Never add a path.
-      - path: '^(app|pkg/wsp)/'
-        linters: [gocritic]
-        text: '^(hugeParam|rangeValCopy):'
-
-      # Known debt: functions over the size limits. Remove an entry when its
-      # function is split; never add one.
-      - path: '^app/(exposed|init|push|storage_migration|compact|keys)\.go$'
-        linters: [funlen, gocognit]
-        text: "(exposed|formerReaders|initializeRepository|pushFiles|migrateStorage|compactResource|openKey)"
-      - path: '^pkg/wsp/(chain|control_delta)\.go$'
-        linters: [funlen, gocognit]
-        text: "(LoadControl|applyControl|diffControl)"
 
 formatters:
   enable:

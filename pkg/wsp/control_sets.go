@@ -18,7 +18,7 @@ type TakeoverSet struct {
 const maxTakeoverSet = 4096
 
 // TakeoverHeads returns the heads c vouches for in resource.
-func (c Control) TakeoverHeads(resource string) []digest.Digest {
+func (c *Control) TakeoverHeads(resource string) []digest.Digest {
 	for _, set := range c.Takeovers {
 		if set.Resource == resource {
 			return set.Heads
@@ -39,7 +39,7 @@ type CompactionSet struct {
 const maxCompactionSet = 4096
 
 // CompactionRecords returns the records c lists for resource.
-func (c Control) CompactionRecords(resource string) []digest.Digest {
+func (c *Control) CompactionRecords(resource string) []digest.Digest {
 	for _, set := range c.Compactions {
 		if set.Resource == resource {
 			return set.Records

@@ -84,70 +84,13 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 	slices.Sort(removed)
 	scope := storage.StateScope(s.workspace, resource)
 	result = &CompactResult{Kept: len(kept)}
-	// Publish the records and the Control listing them before deleting
-	// anything: a device must never see a revision it accepted gone without
-	// the record that excuses it.
-	var replaced []digest.Digest
-	if len(removed) > 0 {
-		if !storage.CanDelete(s.store) {
-			return nil, apperr.New(apperr.CodeInvalidArgument, msgCannotDelete, nil)
-		}
-		var list []digest.Digest
-		if list, replaced, err = s.consolidate(ctx, resource, sv.Graph, kept, removed); err != nil {
-			return nil, err
-		}
-		published, err := s.publishCompaction(ctx, resource, floor, list)
-		if err != nil {
-			return nil, err
-		}
-		// A record identical to one published now is not replaced by it.
-		replaced = slices.DeleteFunc(replaced, func(d digest.Digest) bool { return slices.Contains(published, d) })
-		if err := s.registerCompaction(ctx, resource, replaced, published); err != nil {
-			return nil, err
-		}
-	}
-	// List after the records. A revision published since the read above may
-	// be built on what they remove: its author writes again above the floor
-	// once it sees the records, and one this listing shows stops the
-	// deletions, so readers merge it against its merge base. A listing may
-	// lag, with no bound, so a revision can escape both; readers then merge
-	// it against every head as a possible base, and nothing is lost.
-	// Revisions that failed to verify carry no authority and need no record,
-	// but they take space and count against the listing too.
-	listed, err := s.store.Discover(ctx, storage.KindState, scope)
+	replaced, err := s.recordCompaction(ctx, resource, sv.Graph, floor, kept, removed)
 	if err != nil {
-		return nil, storageError(err)
+		return nil, err
 	}
-	var junk []digest.Digest
-	var late []*wsp.VerifiedState
-	for _, d := range listed {
-		if _, verified := sv.States[d]; verified || kept[d] {
-			continue
-		}
-		st, bad, err := s.judge(ctx, resource, scope, d)
-		if errors.Is(err, wsp.ErrUnknownStateControl) {
-			// Signed under a Control newer than this session's: it may be a
-			// late write on what the records remove.
-			return nil, apperr.New(apperr.CodeConflict, "the environment changed while compacting; run compaction again", nil)
-		}
-		if err != nil {
-			return nil, err
-		}
-		if bad {
-			junk = append(junk, d)
-		}
-		if st != nil {
-			late = append(late, st)
-		}
-	}
-	deleting := map[digest.Digest]bool{}
-	for _, d := range append(slices.Clone(removed), junk...) {
-		deleting[d] = true
-	}
-	for _, st := range late {
-		if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {
-			return nil, apperr.New(apperr.CodeConflict, "the environment changed while compacting; run compaction again", nil)
-		}
+	junk, err := s.checkLateWrites(ctx, resource, scope, sv, kept, removed)
+	if err != nil {
+		return nil, err
 	}
 	if len(removed)+len(junk) == 0 {
 		return result, nil
