@@ -201,14 +201,14 @@ func TestProjectLockDoesNotDependOnGitMetadata(t *testing.T) {
 
 func requireProjectLockBusy(t *testing.T, a *App) {
 	t.Helper()
-	copy := *a
+	clone := *a
 	fake := clockwork.NewFakeClock()
-	copy.Runtime = &Runtime{Clock: fake}
+	clone.Runtime = &Runtime{Clock: fake}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		lock, err := copy.lockProject(ctx)
+		lock, err := clone.lockProject(ctx)
 		if lock != nil {
 			_ = lock.Close()
 		}

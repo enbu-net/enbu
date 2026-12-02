@@ -27,7 +27,7 @@ func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation
 	}
 	if !storage.CanDelete(s.store) {
 		s.Close()
-		return 0, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
+		return 0, apperr.New(apperr.CodeInvalidArgument, msgCannotDelete, nil)
 	}
 	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(content envContent) error {
 		clear(content)
@@ -39,7 +39,7 @@ func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation
 	incomplete := func(err error) error {
 		return apperr.Wrap(apperr.CodePurgeIncomplete,
 			fmt.Sprintf("environment %q was deleted, but its stored revisions remain", name), err,
-			apperr.Params{"name": name, "incarnation": incarnation})
+			apperr.Params{paramName: name, "incarnation": incarnation})
 	}
 	s, err := a.openPurgeSession(ctx)
 	if err != nil {
@@ -94,7 +94,7 @@ func (a *App) PurgeIncarnation(ctx context.Context, incarnation string) (deleted
 func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) error {
 	for _, name := range cfg.EnvironmentNames() {
 		if name != except && cfg.Resource(name) == resource {
-			return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("environment %q still uses this storage resource", name), apperr.Params{"name": name})
+			return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("environment %q still uses this storage resource", name), apperr.Params{paramName: name})
 		}
 	}
 	return nil

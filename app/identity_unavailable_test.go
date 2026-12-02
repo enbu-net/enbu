@@ -137,7 +137,7 @@ func TestDoctorIdentityBackendFollowsTheMode(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		d      identity.Diagnosis
-		status string
+		status CheckStatus
 	}{
 		"keyring mode with hardware and a locked keyring": {identity.Diagnosis{Mode: "keyring", Available: true, KeyringLocked: true}, "warn"},
 		"hardware mode without hardware":                  {identity.Diagnosis{Mode: "hardware", FallbackAvailable: true}, "warn"},

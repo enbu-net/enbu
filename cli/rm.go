@@ -24,9 +24,9 @@ Your teammates' next pull deletes theirs, unless they changed it.`,
 			}
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"action":      "rm",
-					"environment": resolvedEnvironmentName(cmd, a, envName),
-					"files":       paths,
+					keyAction:      "rm",
+					keyEnvironment: resolvedEnvironmentName(cmd, a, envName),
+					keyFiles:       paths,
 				})
 			}
 			for _, p := range paths {
@@ -36,6 +36,6 @@ Your teammates' next pull deletes theirs, unless they changed it.`,
 		},
 	}
 
-	cmd.Flags().StringVarP(&envName, "env", "e", "", "Environment to use (overrides current)")
+	cmd.Flags().StringVarP(&envName, flagEnv, "e", "", usageEnv)
 	return cmd
 }

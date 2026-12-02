@@ -68,7 +68,7 @@ func run(root string) ([]string, error) {
 var deletionKinds = map[string]string{
 	"app/compact.go:compactResource":   "KindState",
 	"app/compact.go:deleteCompactions": "KindCompaction",
-	"app/init.go:initializeRepository": "KindRequest",
+	"app/init.go:requestJoin":          "KindRequest",
 }
 
 func inspect(files *token.FileSet, file *ast.File, layer, path string) []string {

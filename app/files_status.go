@@ -47,7 +47,7 @@ func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, 
 	}
 	defer s.Close()
 	files := map[string][]byte{}
-	read, err := s.readResource(ctx, s.resource(resolved.Name), nil, true)
+	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
 	if err != nil && !IsNotFoundError(err) {
 		return nil, err
 	}

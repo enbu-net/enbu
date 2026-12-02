@@ -84,7 +84,7 @@ func newPolicySetCommand(a *app.App) *cobra.Command {
 				return err
 			}
 			if jsonEnabled(cmd) {
-				return writeJSON(cmd, map[string]any{"action": "policy_set", "change": change})
+				return writeJSON(cmd, map[string]any{keyAction: "policy_set", "change": change})
 			}
 			cmd.Println("Replaced the workspace policy")
 			if len(change.Lost) != 0 {
@@ -92,7 +92,7 @@ func newPolicySetCommand(a *app.App) *cobra.Command {
 			}
 			return nil
 		}}
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip showing the changes and the confirmation")
+	cmd.Flags().BoolVarP(&yes, flagYes, "y", false, "Skip showing the changes and the confirmation")
 	return cmd
 }
 

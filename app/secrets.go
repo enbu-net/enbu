@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -10,7 +11,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/dotenv"
 )
 
-var errNoChange = fmt.Errorf("secret unchanged")
+var errNoChange = errors.New("secret unchanged")
 
 // WorkspaceSnapshot combines the current environment and its content from
 // the same verified session and project configuration.
@@ -47,7 +48,7 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 	} else if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
-	read, err := s.readResource(ctx, s.resource(env), nil, true)
+	read, err := s.readResource(ctx, s.resource(env), true)
 	if IsNotFoundError(err) {
 		return snapshot, nil
 	}
@@ -69,7 +70,7 @@ func (a *App) ListSecrets(ctx context.Context, env string) (result map[string]st
 		return nil, err
 	}
 	defer s.Close()
-	read, err := s.readResource(ctx, s.resource(resolved.Name), nil, true)
+	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
 	if IsNotFoundError(err) {
 		return map[string]string{}, nil
 	}
@@ -92,7 +93,7 @@ func (a *App) AddSecret(ctx context.Context, target EnvironmentTarget, key, valu
 	}
 	return a.changeVariables(ctx, target, OpAdd, func(vars map[string]string, doc *dotenv.Document) error {
 		if _, ok := vars[key]; ok {
-			return apperr.New(apperr.CodeSecretExists, fmt.Sprintf("secret %s already exists", key), apperr.Params{"key": key})
+			return apperr.New(apperr.CodeSecretExists, fmt.Sprintf("secret %s already exists", key), apperr.Params{paramKey: key})
 		}
 		return doc.Set(key, value)
 	})
@@ -107,7 +108,7 @@ func (a *App) EditSecret(ctx context.Context, target EnvironmentTarget, key, val
 	return a.changeVariables(ctx, target, OpEdit, func(vars map[string]string, doc *dotenv.Document) error {
 		old, ok := vars[key]
 		if !ok {
-			return apperr.New(apperr.CodeSecretMissing, fmt.Sprintf("secret %s does not exist", key), apperr.Params{"key": key})
+			return apperr.New(apperr.CodeSecretMissing, fmt.Sprintf("secret %s does not exist", key), apperr.Params{paramKey: key})
 		}
 		if old == value {
 			return errNoChange
@@ -118,7 +119,7 @@ func (a *App) EditSecret(ctx context.Context, target EnvironmentTarget, key, val
 
 func validateSecretName(key string) error {
 	if !dotenv.ValidName(key) {
-		return apperr.New(apperr.CodeSecretNameInvalid, "secret name is not a dotenv variable name", apperr.Params{"key": strconv.QuoteToASCII(key)})
+		return apperr.New(apperr.CodeSecretNameInvalid, "secret name is not a dotenv variable name", apperr.Params{paramKey: strconv.QuoteToASCII(key)})
 	}
 	return nil
 }

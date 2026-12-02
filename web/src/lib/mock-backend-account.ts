@@ -9,7 +9,7 @@ import type {
   PublicInfo,
   RepoInfo,
 } from "./types";
-import { noRepo, UpdateMethod } from "./types";
+import { InitMode, noRepo, UpdateMethod } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
 import { mockRepoHistory, mockSignInAccount, mock, selfMember } from "./mock-state";
@@ -95,7 +95,7 @@ export const accountMethods = {
       workspace_id: "3f2b8c1e-9a4d-4e6b-8c2f-1a5d7e9b0c3d",
       control_genesis: "",
       key_created: true,
-      mode: "initialize",
+      mode: InitMode.InitModeInitialize,
       has_content: false,
       can_decrypt: null,
       device_id: selfMember().device_id,

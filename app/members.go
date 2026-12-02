@@ -106,7 +106,7 @@ func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 	removal := &memberRemoval{device: device}
 	return a.changeMembers(ctx, true, removal, policy.MemberRemove, policy.Target{Device: deviceID}, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); !member {
-			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
+			return apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
 		}
 		c.RemovePrincipal(device)
 		if err := requireAdmin(c); err != nil {
@@ -204,7 +204,7 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 			if kept {
 				return wsp.ErrNotKept // the join removed the device
 			}
-			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
+			return apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
 		}
 		action, target = policy.MemberApprove, policy.Target{}
 		err = errAlreadyChanged
@@ -288,7 +288,7 @@ func (s *session) publishMemberChange(ctx context.Context, accept bool, mutate f
 
 func removalReviewTargets(err error) []string {
 	switch e := err.(type) {
-	case *removalWriteRace:
+	case *removalWriteRaceError:
 		return []string{e.resource + " " + e.revision.String()}
 	case interface{ Unwrap() []error }:
 		var targets []string

@@ -1,0 +1,23 @@
+package app
+
+// Parameters of errors, which the localized messages name.
+const (
+	paramHeads   = "heads"
+	paramKey     = "key"
+	paramName    = "name"
+	paramPath    = "path"
+	paramStorage = "storage"
+)
+
+// Messages of errors raised in more than one place.
+const (
+	msgCannotDelete      = "this storage cannot delete stored revisions"
+	msgNotMember         = "device is not a member"
+	msgInvalidEnvNameFmt = "invalid environment name %q"
+)
+
+// schemeOCI is the storage URL scheme of an OCI registry.
+const schemeOCI = "oci"
+
+// headCacheDir is the folder of the head cache in the cache directory.
+const headCacheDir = "heads"

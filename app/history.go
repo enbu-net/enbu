@@ -153,22 +153,10 @@ func (h *historyView) load(ctx context.Context, resource string) error {
 			_, ok = h.states[f.RepeatParent]
 		}
 		if !ok {
-			r, err := readable(d)
-			if err != nil {
+			var err error
+			if f, err = h.freshFlags(ctx, d, readable, known); err != nil {
 				return err
 			}
-			f = historyFlags{}
-			if r {
-				var complete bool
-				if f, complete, err = h.flags(ctx, d, readable); err != nil {
-					return err
-				}
-				if complete {
-					known[d] = f
-				}
-			}
-			// What depends on an unreadable revision is not remembered: a key
-			// bundle written later can chain its key to this device.
 		}
 		if !f.Readable {
 			continue
@@ -191,6 +179,24 @@ func (h *historyView) load(ctx context.Context, resource string) error {
 		}
 	}
 	return nil
+}
+
+// freshFlags works out the flags of d, which the index does not hold, and
+// remembers them once complete. What depends on an unreadable revision is not
+// remembered: a key bundle written later can chain its key to this device.
+func (h *historyView) freshFlags(ctx context.Context, d digest.Digest, readable func(digest.Digest) (bool, error), known map[digest.Digest]historyFlags) (historyFlags, error) {
+	r, err := readable(d)
+	if err != nil || !r {
+		return historyFlags{}, err
+	}
+	f, complete, err := h.flags(ctx, d, readable)
+	if err != nil {
+		return historyFlags{}, err
+	}
+	if complete {
+		known[d] = f
+	}
+	return f, nil
 }
 
 // flags works out whether a readable revision only repeats the content of one

@@ -24,15 +24,15 @@ func newSwitchCommand(a *app.App) *cobra.Command {
 			return f.run(cmd, a, args)
 		},
 	}
-	cmd.Flags().BoolVarP(&f.create, "create", "c", false, "Create a new environment and switch to it")
-	cmd.Flags().BoolVarP(&f.remove, "delete", "d", false, "Delete an environment")
+	cmd.Flags().BoolVarP(&f.create, flagCreate, "c", false, "Create a new environment and switch to it")
+	cmd.Flags().BoolVarP(&f.remove, flagDelete, "d", false, "Delete an environment")
 	cmd.Flags().StringVar(&f.purgeIncarnation, "purge-incarnation", "", "Delete the stored revisions of an environment that was deleted without --purge (admin only)")
 	cmd.Flags().BoolVar(&f.purge, "purge", false, "With --delete, also delete the environment's stored revisions (admin only)")
-	cmd.Flags().BoolVarP(&f.list, "list", "l", false, "List all environments")
+	cmd.Flags().BoolVarP(&f.list, wordList, "l", false, "List all environments")
 	cmd.Flags().StringVarP(&f.moveOld, "move", "m", "", "Rename an environment (old name)")
-	cmd.Flags().StringVar(&f.restrict, "restrict", "", "Let only an environment's viewers and editors read it (admin only)")
+	cmd.Flags().StringVar(&f.restrict, flagRestrict, "", "Let only an environment's viewers and editors read it (admin only)")
 	cmd.Flags().StringVar(&f.unrestrict, "unrestrict", "", "Open a restricted environment to every member again")
-	cmd.MarkFlagsMutuallyExclusive("restrict", "unrestrict")
+	cmd.MarkFlagsMutuallyExclusive(flagRestrict, "unrestrict")
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
 		if f.moveOld != "" && len(args) == 0 {
 			return invalidArgument("new name required: enbu switch -m <old> <new>", nil)
@@ -73,7 +73,7 @@ func runSwitchRestrict(cmd *cobra.Command, a *app.App, name string, on bool) err
 		return err
 	}
 	if jsonEnabled(cmd) {
-		return writeJSON(cmd, map[string]any{"action": "restrict", "environment": name, "restricted": on})
+		return writeJSON(cmd, map[string]any{keyAction: "restrict", keyEnvironment: name, "restricted": on})
 	}
 	if on {
 		cmd.Printf("Restricted '%s': only its viewers and editors may read it. You are its editor; give others access with 'enbu member role viewer --env %s'\n", name, name)
@@ -90,7 +90,7 @@ func runSwitchPurgeIncarnation(cmd *cobra.Command, a *app.App, incarnation strin
 		return err
 	}
 	if jsonEnabled(cmd) {
-		return writeJSON(cmd, map[string]any{"action": "purge", "incarnation": incarnation, "purged": n})
+		return writeJSON(cmd, map[string]any{keyAction: "purge", "incarnation": incarnation, "purged": n})
 	}
 	cmd.Printf("Deleted %d stored revision(s)\n", n)
 	return nil
@@ -102,7 +102,7 @@ func runSwitchRename(cmd *cobra.Command, a *app.App, oldName, newName string) er
 	}
 	if jsonEnabled(cmd) {
 		return writeJSON(cmd, map[string]any{
-			"action":   "rename",
+			keyAction:  "rename",
 			"old_name": oldName,
 			"new_name": newName,
 		})
@@ -117,7 +117,7 @@ func runSwitchDelete(cmd *cobra.Command, a *app.App, name string, purge bool) er
 		return err
 	}
 	if jsonEnabled(cmd) {
-		out := map[string]any{"action": "delete", "environment": name, "purged": deleted.Purged}
+		out := map[string]any{keyAction: "delete", keyEnvironment: name, "purged": deleted.Purged}
 		if deleted.Incarnation != "" {
 			out["incarnation"] = deleted.Incarnation
 		}
@@ -138,8 +138,8 @@ func runSwitchCreate(cmd *cobra.Command, a *app.App, name string) error {
 	}
 	if jsonEnabled(cmd) {
 		return writeJSON(cmd, map[string]any{
-			"action":      "create",
-			"environment": name,
+			keyAction:      "create",
+			keyEnvironment: name,
 		})
 	}
 	cmd.Printf("Created and switched to '%s'\n", name)
@@ -159,8 +159,8 @@ func runSwitchTo(cmd *cobra.Command, a *app.App, name string) error {
 	}
 	if jsonEnabled(cmd) {
 		return writeJSON(cmd, map[string]any{
-			"action":      "switch",
-			"environment": name,
+			keyAction:      "switch",
+			keyEnvironment: name,
 		})
 	}
 	cmd.Printf("Switched to '%s'\n", name)
@@ -178,7 +178,7 @@ func runSwitchList(cmd *cobra.Command, a *app.App) error {
 
 	if jsonEnabled(cmd) {
 		return writeJSON(cmd, map[string]any{
-			"action":       "list",
+			keyAction:      wordList,
 			"environments": envs,
 			"hidden":       catalog.Hidden,
 		})

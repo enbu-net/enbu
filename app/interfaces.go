@@ -15,7 +15,7 @@ type IdentityStore interface {
 	Create(ctx context.Context, workspaceID string) (*identity.Device, identity.PublicInfo, string, error)
 	Load(ctx context.Context, workspaceID string) (*identity.Device, error)
 	Info(ctx context.Context, workspaceID string) (identity.PublicInfo, error)
-	Doctor(context.Context) identity.Diagnosis
+	Doctor(ctx context.Context) identity.Diagnosis
 }
 
 // RepoDetector finds the GitHub owner and repository of the Git repository at

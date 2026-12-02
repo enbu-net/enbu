@@ -2,7 +2,7 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../lib/backend";
 import type { Session } from "../lib/session";
-import { noRepo, type RepoInfo } from "../lib/types";
+import { InitMode, noRepo, type RepoInfo } from "../lib/types";
 import { container, queryButton, root, settle, setupDom, typeInto, withSession } from "../test/dom";
 import { HomePage } from "./index";
 import { defined } from "../test/must";
@@ -148,7 +148,7 @@ describe("HomePage", () => {
       control_genesis: "",
       storage,
       key_created: true,
-      mode: "",
+      mode: InitMode.$zero,
       has_content: false,
       can_decrypt: null,
       device_id: "",

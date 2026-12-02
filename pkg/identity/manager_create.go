@@ -74,7 +74,7 @@ func (m *Manager) loadSaved(ctx context.Context, workspaceID string) (*Device, P
 // else in software with a warning that says why.
 func (m *Manager) createKeys(ctx context.Context, mode string) (*Device, *Metadata, string, error) {
 	warning := ""
-	if mode != modeKeyring {
+	if mode != ModeKeyring {
 		probe := Diagnosis{Reason: "hardware backend unavailable"}
 		if m.Hardware != nil {
 			probe = m.Hardware.Probe()
@@ -83,7 +83,7 @@ func (m *Manager) createKeys(ctx context.Context, mode string) (*Device, *Metada
 		case probe.Available:
 			d, md, err := m.createHardware()
 			return d, md, "", err
-		case mode == modeHardware:
+		case mode == ModeHardware:
 			return nil, nil, "", unavailable("hardware identity unavailable: "+probe.Reason, nil)
 		case probe.Denied:
 			return nil, nil, "", deniedHardware("hardware identity", probe.Reason)

@@ -29,7 +29,7 @@ type storageLocation struct {
 func (l storageLocation) ref() string { return l.Host + l.Path }
 
 // isGHCR reports a location on ghcr.io, which enbu reaches with its GitHub login.
-func (l storageLocation) isGHCR() bool { return l.Scheme == "oci" && l.Host == storage.GHCRHost }
+func (l storageLocation) isGHCR() bool { return l.Scheme == schemeOCI && l.Host == storage.GHCRHost }
 
 // ghcrStorageURL is the storage URL of a GHCR package.
 func ghcrStorageURL(path string) string { return "oci://" + storage.GHCRHost + "/" + path }
@@ -65,7 +65,7 @@ func parseStorageURL(raw string) (storageLocation, error) {
 	}
 	// Host names are case-insensitive: compare ghcr.io in one spelling only.
 	loc := storageLocation{Scheme: u.Scheme, Host: strings.ToLower(u.Host), Path: u.Path}
-	allowed := map[string][]string{"s3": {"region", "endpoint", "path_style"}, "oci": {"plain_http"}}[u.Scheme]
+	allowed := map[string][]string{"s3": {"region", "endpoint", "path_style"}, schemeOCI: {"plain_http"}}[u.Scheme]
 	for key, values := range query {
 		if !slices.Contains(allowed, key) {
 			return storageLocation{}, invalidStorage("storage URL has an option its backend does not know: " + key)

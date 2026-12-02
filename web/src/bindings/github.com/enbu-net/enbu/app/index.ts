@@ -15,6 +15,7 @@ export {
     FilesStatus,
     FilesWritten,
     HistoryEntry,
+    InitMode,
     InitResult,
     JoinRequestInfo,
     KeyConflict,

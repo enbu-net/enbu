@@ -38,7 +38,7 @@ func (a *App) ChangeStorage(ctx context.Context, storageURL string) (err error) 
 	next.Storage = storageURL
 	targetApp := *a
 	targetApp.Storage = nil
-	target, err := targetApp.openStorage(ctx, &next)
+	target, err := targetApp.openStorage(&next)
 	if err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	}
 	defer fresh.Close()
 	if moved := fresh.head.Storage; moved != "" && moved != s.cfg.Storage {
-		return apperr.New(apperr.CodeConflict, "another admin moved the workspace during this migration; retry", apperr.Params{"storage": moved})
+		return apperr.New(apperr.CodeConflict, "another admin moved the workspace during this migration; retry", apperr.Params{paramStorage: moved})
 	}
 	after, err := migrationRefs(ctx, fresh)
 	if err != nil {
@@ -258,7 +258,7 @@ func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session
 	// whose head names other storage again must not move this device
 	// around forever.
 	if hops >= maxStorageHops {
-		return nil, apperr.New(apperr.CodeStorageMoved, "the workspace's storage keeps moving", apperr.Params{"storage": to})
+		return nil, apperr.New(apperr.CodeStorageMoved, "the workspace's storage keeps moving", apperr.Params{paramStorage: to})
 	}
 	next := *s.cfg
 	next.Storage = to
@@ -269,7 +269,7 @@ func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session
 		if apperr.Is(err, apperr.CodeGHCRAccessDenied) {
 			return nil, err
 		}
-		return nil, apperr.Wrap(apperr.CodeStorageMoved, "could not follow the workspace to its new storage", err, apperr.Params{"storage": to})
+		return nil, apperr.Wrap(apperr.CodeStorageMoved, "could not follow the workspace to its new storage", err, apperr.Params{paramStorage: to})
 	}
 	return a.openControlHops(ctx, moved, hops+1)
 }
@@ -296,7 +296,7 @@ func (a *App) carryResolution(ctx context.Context, s *session, v *wsp.Verified) 
 		done[to] = true
 		next := *s.cfg
 		next.Storage = to
-		target, err := a.workspaceStorage(ctx, &next)
+		target, err := a.workspaceStorage(&next)
 		if err != nil {
 			return err
 		}
@@ -311,7 +311,7 @@ func (a *App) carryResolution(ctx context.Context, s *session, v *wsp.Verified) 
 const maxStorageHops = 4
 
 func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig) (*config.ProjectConfig, error) {
-	target, err := a.workspaceStorage(ctx, next)
+	target, err := a.workspaceStorage(next)
 	if err != nil {
 		return nil, err
 	}

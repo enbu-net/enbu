@@ -58,7 +58,7 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 	if err := s.mayDelete(resource); err != nil {
 		return nil, err
 	}
-	read, err := s.readResource(ctx, resource, nil, true)
+	read, err := s.readResource(ctx, resource, true)
 	if IsNotFoundError(err) {
 		return &CompactResult{}, nil
 	}
@@ -90,7 +90,7 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 	var replaced []digest.Digest
 	if len(removed) > 0 {
 		if !storage.CanDelete(s.store) {
-			return nil, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
+			return nil, apperr.New(apperr.CodeInvalidArgument, msgCannotDelete, nil)
 		}
 		var list []digest.Digest
 		if list, replaced, err = s.consolidate(ctx, resource, sv.Graph, kept, removed); err != nil {
@@ -153,7 +153,7 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 		return result, nil
 	}
 	if !storage.CanDelete(s.store) {
-		return nil, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
+		return nil, apperr.New(apperr.CodeInvalidArgument, msgCannotDelete, nil)
 	}
 	for _, d := range append(removed, junk...) {
 		if err := s.store.Delete(ctx, storage.KindState, scope, d); err != nil && !errorsIsNotFound(err) {

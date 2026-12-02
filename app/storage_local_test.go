@@ -24,7 +24,7 @@ func TestLocalStorageNativePath(t *testing.T) {
 	path := "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/")
 	raw := (&url.URL{Scheme: "local", Path: path}).String()
 	a := &App{DataDir: t.TempDir()}
-	store, err := a.openStorage(context.Background(), &config.ProjectConfig{Storage: raw})
+	store, err := a.openStorage(&config.ProjectConfig{Storage: raw})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -76,8 +76,8 @@ switch back with 'enbu auth switch'.`,
 
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"authenticated": true,
-					"username":      token.Username,
+					keyAuthenticated: true,
+					keyUsername:      token.Username,
 				})
 			}
 			cmd.Printf("✓ Authenticated as: %s\n", token.Username)
@@ -152,7 +152,7 @@ GITHUB_TOKEN, when set, is used instead of any account.`,
 				return err
 			}
 			if jsonEnabled(cmd) {
-				return writeJSON(cmd, map[string]any{"username": token.Username})
+				return writeJSON(cmd, map[string]any{keyUsername: token.Username})
 			}
 			cmd.Printf("✓ Using GitHub account: %s\n", token.Username)
 			return nil
@@ -178,7 +178,7 @@ func newAuthResetCommand() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm reset of accounts in the selected credential store")
+	cmd.Flags().BoolVar(&yes, flagYes, false, "Confirm reset of accounts in the selected credential store")
 	return cmd
 }
 
@@ -214,8 +214,8 @@ func (deps authStatusDeps) run(cmd *cobra.Command, a *app.App) error {
 		humanPrintf(cmd, "Accounts: %s (switch with 'enbu auth switch LOGIN')\n", strings.Join(accounts, ", "))
 	}
 	status := map[string]any{
-		"authenticated":      true,
-		"username":           token.Username,
+		keyAuthenticated:     true,
+		keyUsername:          token.Username,
 		"accounts":           accounts,
 		"repository":         nil,
 		"public_key":         nil,
@@ -248,8 +248,8 @@ func (deps authStatusDeps) run(cmd *cobra.Command, a *app.App) error {
 func notLoggedIn(cmd *cobra.Command) error {
 	if jsonEnabled(cmd) {
 		return writeJSON(cmd, map[string]any{
-			"authenticated":      false,
-			"username":           nil,
+			keyAuthenticated:     false,
+			keyUsername:          nil,
 			"repository":         nil,
 			"public_key":         nil,
 			"config_initialized": nil,

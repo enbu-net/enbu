@@ -58,7 +58,7 @@ func newDoctorCommand(a *app.App) *cobra.Command {
 			printBackends(cmd, &d)
 			printCredentials(cmd, &d)
 			for _, check := range d.Checks {
-				name := check.Name
+				name := string(check.Name)
 				if check.Environment != "" {
 					name += " [" + check.Environment + "]"
 				}

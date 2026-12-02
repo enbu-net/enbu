@@ -128,7 +128,7 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 	if err != nil || len(former) == 0 {
 		return nil, err
 	}
-	read, err := h.s.readResource(ctx, h.resource, nil, false)
+	read, err := h.s.readResource(ctx, h.resource, false)
 	if IsNotFoundError(err) {
 		return nil, nil
 	}

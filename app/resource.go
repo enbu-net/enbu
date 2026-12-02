@@ -89,10 +89,12 @@ func (s *session) loadResourceWith(ctx context.Context, resource string, checkUn
 // that other processes of this device accepted meanwhile.
 const acceptedRetries = 2
 
-// ciphertextGone is a verified revision whose ciphertext storage no longer has.
-type ciphertextGone struct{ rev digest.Digest }
+// ciphertextGoneError is a verified revision whose ciphertext storage no longer has.
+type ciphertextGoneError struct{ rev digest.Digest }
 
-func (e ciphertextGone) Error() string { return "the ciphertext of " + e.rev.String() + " is gone" }
+func (e ciphertextGoneError) Error() string {
+	return "the ciphertext of " + e.rev.String() + " is gone"
+}
 
 // decrypt reads the ciphertext of one verified revision, checks it is the one
 // the signed State names, and decrypts it. This is the only place a revision's
@@ -118,7 +120,7 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (e
 	// A signed state exists, so a missing blob is lost data, never an empty
 	// environment. Treating it as not-found lets mutations replace its content.
 	if errors.Is(err, storage.ErrNotFound) {
-		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, errors.Join(ciphertextGone{st.Digest}, err)))
+		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, errors.Join(ciphertextGoneError{st.Digest}, err)))
 	}
 	if err != nil {
 		return nil, wspError(err)
@@ -147,8 +149,8 @@ type readOptions struct {
 // readResource returns the merged current content of env. The heads must have
 // been written by current members, except heads this device already accepted
 // (so an admin can take over what a since-removed member last wrote).
-func (s *session) readResource(ctx context.Context, resource string, choices map[string]merge.Choice, record bool, also ...digest.Digest) (*resourceRead, error) {
-	return s.readResourceWith(ctx, resource, readOptions{choices: choices, record: record, also: also})
+func (s *session) readResource(ctx context.Context, resource string, record bool) (*resourceRead, error) {
+	return s.readResourceWith(ctx, resource, readOptions{record: record})
 }
 
 func (s *session) readResourceWith(ctx context.Context, resource string, opts readOptions) (*resourceRead, error) {
@@ -179,7 +181,7 @@ func (s *session) readResourceWith(ctx context.Context, resource string, opts re
 			return nil, err
 		}
 		r, err := s.mergeResourceHeads(ctx, resource, sv, s.trustedHeadsExcept(sv, opts.stranded), opts.choices)
-		if g := (ciphertextGone{}); errors.As(err, &g) && attempt < acceptedRetries {
+		if g := (ciphertextGoneError{}); errors.As(err, &g) && attempt < acceptedRetries {
 			// A compaction may have deleted a revision after the listing
 			// above showed it. Read again: its record then excuses
 			// the revision, and only a real loss stays a rollback.

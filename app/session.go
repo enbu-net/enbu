@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strconv"
 	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -143,9 +144,9 @@ func wspError(err error) error {
 	case errors.As(err, &fork) && fork.Unjoinable:
 		return apperr.Wrap(apperr.CodeControlUnjoinable, "no device may join the competing member changes, as when the only two admins removed each other; "+
 			"an admin creates the workspace again (delete enbu.toml, run 'enbu init --storage NEW_LOCATION'), "+
-			"and every other device joins it after running 'enbu init --accept-new-genesis' with the new enbu.toml", err, apperr.Params{"heads": fmt.Sprint(len(fork.Heads))})
+			"and every other device joins it after running 'enbu init --accept-new-genesis' with the new enbu.toml", err, apperr.Params{paramHeads: strconv.Itoa(len(fork.Heads))})
 	case errors.As(err, &fork):
-		return apperr.Wrap(apperr.CodeControlForked, "two admins changed the members at the same time; it is resolved when an admin of both changes opens enbu", err, apperr.Params{"heads": fmt.Sprint(len(fork.Heads))})
+		return apperr.Wrap(apperr.CodeControlForked, "two admins changed the members at the same time; it is resolved when an admin of both changes opens enbu", err, apperr.Params{paramHeads: strconv.Itoa(len(fork.Heads))})
 	case errors.Is(err, wsp.ErrNotAllowed):
 		return apperr.Wrap(apperr.CodeAccessDenied, "the workspace policy does not allow this change", err, nil)
 	case errors.Is(err, wsp.ErrRollback):
@@ -258,7 +259,7 @@ func (a *App) openControlView(ctx context.Context) (*session, error) {
 }
 
 func (a *App) openControlViewWith(ctx context.Context, cfg *config.ProjectConfig) (*session, error) {
-	store, err := a.workspaceStorage(ctx, cfg)
+	store, err := a.workspaceStorage(cfg)
 	if err != nil {
 		return nil, err
 	}

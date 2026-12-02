@@ -118,7 +118,7 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 		return contents[0], true, nil
 	}
 	// Merge the bases by variable, as the heads are: a line merge of two
-	// .env files that changed neighbouring variables would conflict.
+	// .env files that changed neighboring variables would conflict.
 	for i := range contents {
 		contents[i] = explode(contents[i])
 	}

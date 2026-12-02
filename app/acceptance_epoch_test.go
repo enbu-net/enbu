@@ -27,7 +27,7 @@ func TestReadmittedObserverKeepsStateAcceptedInNewEpoch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, err := current.readResource(bg, current.resource("default"), nil, false)
+	read, err := current.readResource(bg, current.resource("default"), false)
 	if err != nil {
 		t.Fatal(err)
 	}

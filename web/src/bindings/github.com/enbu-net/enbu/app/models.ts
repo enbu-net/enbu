@@ -514,6 +514,20 @@ export class HistoryEntry {
     }
 }
 
+/**
+ * InitMode says whether init set this device up as a member or left a join
+ * request.
+ */
+export enum InitMode {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    InitModeInitialize = "initialize",
+    InitModeJoin = "join",
+};
+
 export class InitResult {
     "public_key": string;
     "environment": string;
@@ -525,7 +539,7 @@ export class InitResult {
     "control_genesis": string;
     "storage": string;
     "key_created": boolean;
-    "mode": string;
+    "mode": InitMode;
     "has_content": boolean;
     "can_decrypt": boolean | null;
     "device_id": string;
@@ -582,7 +596,7 @@ export class InitResult {
             this["key_created"] = false;
         }
         if (!("mode" in $$source)) {
-            this["mode"] = "";
+            this["mode"] = InitMode.$zero;
         }
         if (!("has_content" in $$source)) {
             this["has_content"] = false;

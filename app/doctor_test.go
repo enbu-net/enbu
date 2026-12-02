@@ -22,7 +22,7 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-func doctorCheck(t *testing.T, r DoctorReport, name, env, status string) DiagnosticCheck {
+func doctorCheck(t *testing.T, r DoctorReport, name CheckName, env string, status CheckStatus) DiagnosticCheck {
 	t.Helper()
 	for _, c := range r.Checks {
 		if c.Name == name && c.Environment == env {
@@ -77,10 +77,10 @@ func TestDoctorHealthyWorkspaceIsReadOnlyAndRedactsSecrets(t *testing.T) {
 	if !r.Healthy {
 		t.Fatalf("report: %+v", r)
 	}
-	for _, name := range []string{"config", "storage", "control", "membership", "encryption_key"} {
+	for _, name := range []CheckName{CheckConfig, CheckStorage, CheckControl, CheckMembership, CheckEncryptionKey} {
 		doctorCheck(t, r, name, "", "ok")
 	}
-	for _, name := range []string{"history", "decrypt", "conflicts"} {
+	for _, name := range []CheckName{CheckHistory, CheckDecrypt, CheckConflicts} {
 		doctorCheck(t, r, name, "default", "ok")
 	}
 	doctorCheck(t, r, "history", "empty", "ok")
@@ -212,9 +212,9 @@ func TestDoctorChecksGitHubTokenAndRedactsProviderErrors(t *testing.T) {
 				}
 				return nil
 			})
-			status := "ok"
+			status := CheckOK
 			if !valid {
-				status = "fail"
+				status = CheckFail
 			}
 			doctorCheck(t, r, "github_auth", "", status)
 			// The independent storage/control checks continue after an API failure.

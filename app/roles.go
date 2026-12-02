@@ -73,7 +73,7 @@ func (a *App) SetRole(ctx context.Context, deviceID, role, env string, on bool) 
 	device := signing.DeviceID(deviceID)
 	return a.changeMembers(ctx, false, nil, action, policy.Target{Role: role, Env: resource}, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); !member {
-			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
+			return apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
 		}
 		if resource != "" {
 			*c = c.WithEnv(resource)

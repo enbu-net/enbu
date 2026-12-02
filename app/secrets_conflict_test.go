@@ -74,7 +74,7 @@ func TestConcurrentWritesOfDifferentKeysBothSurvive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource("default"), nil, false)
+	read, err := s.readResource(bg, s.resource("default"), false)
 	if err != nil || len(read.heads) != 1 || len(read.heads[0].Parents) != 2 {
 		t.Fatalf("heads did not converge: %+v %v", read, err)
 	}
@@ -207,7 +207,7 @@ func TestStaleListingMakesAForkNotALostUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Alice's storage view does not list bob's revision yet.
-	real := alice.Storage
+	storeReal := alice.Storage
 	bs, err := bob.openSession(bg)
 	if err != nil {
 		t.Fatal(err)
@@ -218,11 +218,11 @@ func TestStaleListingMakesAForkNotALostUpdate(t *testing.T) {
 		t.Fatalf("bob's view: %v", err)
 	}
 	newest := sv.Heads[0].Digest
-	alice.Storage = hide(real, newest)
+	alice.Storage = hide(storeReal, newest)
 	if err := alice.AddSecret(bg, Env("default"), "FROM_ALICE", "a"); err != nil {
 		t.Fatal(err)
 	}
-	alice.Storage = real
+	alice.Storage = storeReal
 	for _, who := range []*App{alice, bob} {
 		got := listOK(t, who)
 		if got["FROM_ALICE"] != "a" || got["FROM_BOB"] != "b" {
@@ -287,7 +287,7 @@ func TestResolveRefusesWhenAValueAppearedAfterTheListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource("default"), nil, false)
+	read, err := s.readResource(bg, s.resource("default"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
