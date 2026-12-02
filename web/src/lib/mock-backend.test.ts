@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { mockBackend, validEnvironmentName } from "./mock-backend";
 import { defined } from "../test/must";
+import { OAuthState } from "./types";
 
 describe("mockBackend preview user", () => {
   it("uses yashikota consistently", async () => {
@@ -92,7 +93,7 @@ describe("mockBackend sign-in", () => {
     expect(start.user_code).not.toBe("");
     expect((await mockBackend.GetOAuthLoginStatus(start.session_id)).state).toBe("pending");
     expect(await mockBackend.GetOAuthLoginStatus(start.session_id)).toMatchObject({
-      state: "success",
+      state: OAuthState.OAuthSuccess,
       username: "mona",
     });
     expect(await mockBackend.GetAuthStatus()).toMatchObject({ username: "mona" });

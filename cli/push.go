@@ -66,7 +66,7 @@ func pushList(cmd *cobra.Command, a *app.App, envName string, paths []string) ([
 	}
 	var out []string
 	for _, f := range status.Files {
-		if f.State == app.FileChanged || f.State == app.FileDiverged {
+		if f.Pushable {
 			out = append(out, f.Path)
 		}
 	}

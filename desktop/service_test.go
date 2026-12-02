@@ -160,7 +160,7 @@ func TestGetOAuthLoginStatus(t *testing.T) {
 		name      string
 		status    OAuthStatus
 		expiresAt time.Time
-		want      string
+		want      OAuthState
 	}{
 		{name: "success", status: OAuthStatus{State: "success"}, expiresAt: time.Now().Add(time.Minute), want: "success"},
 		{name: "denied", status: OAuthStatus{State: "denied"}, expiresAt: time.Now().Add(time.Minute), want: "denied"},

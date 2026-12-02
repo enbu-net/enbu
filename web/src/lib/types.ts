@@ -44,6 +44,8 @@ export {
 export type { PublicInfo } from "../bindings/github.com/enbu-net/enbu/pkg/identity/models";
 export { Method as UpdateMethod } from "../bindings/github.com/enbu-net/enbu/pkg/selfupdate/models";
 export { InitMode } from "../bindings/github.com/enbu-net/enbu/app/models";
+export { FileState as FileCondition } from "../bindings/github.com/enbu-net/enbu/pkg/protocol/models";
+export { OAuthState } from "../bindings/github.com/enbu-net/enbu/desktop/models";
 export type { Status as UpdateStatus } from "../bindings/github.com/enbu-net/enbu/pkg/selfupdate/models";
 
 import type { RepoInfo } from "../bindings/github.com/enbu-net/enbu/desktop/models";

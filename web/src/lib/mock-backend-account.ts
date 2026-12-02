@@ -9,7 +9,7 @@ import type {
   PublicInfo,
   RepoInfo,
 } from "./types";
-import { InitMode, noRepo, UpdateMethod } from "./types";
+import { InitMode, noRepo, OAuthState, UpdateMethod } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
 import { mockRepoHistory, mockSignInAccount, mock, selfMember } from "./mock-state";
@@ -40,11 +40,11 @@ export const accountMethods = {
     if (mock.signIn?.session !== sessionID) {
       throw createAppError("authentication_expired");
     }
-    if (++mock.signIn.polls < 2) return { state: "pending" };
+    if (++mock.signIn.polls < 2) return { state: OAuthState.OAuthPending };
     mock.signIn = null;
     if (!mock.accounts.includes(mockSignInAccount)) mock.accounts.push(mockSignInAccount);
     mock.currentAccount = mockSignInAccount;
-    return { state: "success", username: mockSignInAccount };
+    return { state: OAuthState.OAuthSuccess, username: mockSignInAccount };
   },
 
   async CancelOAuthLogin(sessionID: string): Promise<void> {

@@ -13,22 +13,27 @@ import (
 	"github.com/enbu-net/enbu/pkg/protocol"
 )
 
-// File states FileStatus reports (see protocol.FileState).
+// FileCondition is how a file here compares with the environment.
+type FileCondition = protocol.FileState
+
+// File conditions FileStatus reports (see protocol.FileState).
 const (
-	FileSynced   = string(protocol.FileSynced)
-	FileChanged  = string(protocol.FileChanged)
-	FileOutdated = string(protocol.FileOutdated)
-	FileDiverged = string(protocol.FileDiverged)
-	FileNew      = string(protocol.FileNew)
-	FileMissing  = string(protocol.FileMissing)
-	FileBlocked  = string(protocol.FileBlocked)
-	FileRemoved  = string(protocol.FileRemoved)
+	FileSynced    = protocol.FileSynced
+	FileChanged   = protocol.FileChanged
+	FileOutdated  = protocol.FileOutdated
+	FileDiverged  = protocol.FileDiverged
+	FileNew       = protocol.FileNew
+	FileMissing   = protocol.FileMissing
+	FileUntracked = protocol.FileUntracked
+	FileRemoved   = protocol.FileRemoved
 )
 
 // FileState is how one file here compares with the environment.
 type FileState struct {
-	Path  string `json:"path"`
-	State string `json:"state"`
+	Path  string        `json:"path"`
+	State FileCondition `json:"state"`
+	// Pushable says whether a push that names no file sends this one.
+	Pushable bool `json:"pushable"`
 }
 
 // FilesStatus is how the files here compare with an environment.
@@ -78,13 +83,14 @@ func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, 
 	}
 	slices.Sort(paths)
 	for _, p := range paths {
-		out.Files = append(out.Files, FileState{Path: p, State: fileState(root, p, files, record)})
+		state := fileState(root, p, files, record)
+		out.Files = append(out.Files, FileState{Path: p, State: state, Pushable: state.Pushable()})
 	}
 	return out, nil
 }
 
 // fileState looks at path here and asks protocol.ClassifyFile.
-func fileState(root *os.Root, path string, files map[string][]byte, record map[string]config.FileRecord) string {
+func fileState(root *os.Root, path string, files map[string][]byte, record map[string]config.FileRecord) protocol.FileState {
 	f := protocol.FileFacts{Recorded: record[path].Digest}
 	if there, ok := files[path]; ok {
 		f.There = fileDigest(there)
@@ -97,5 +103,5 @@ func fileState(root *os.Root, path string, files map[string][]byte, record map[s
 			}
 		}
 	}
-	return string(protocol.ClassifyFile(f))
+	return protocol.ClassifyFile(f)
 }

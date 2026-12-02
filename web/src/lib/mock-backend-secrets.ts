@@ -8,6 +8,7 @@ import type {
   WorkspaceResponse,
   WrittenFile,
 } from "./types";
+import { FileCondition } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
 import {
@@ -140,19 +141,25 @@ export const secretMethods = {
     const name = env || currentEnvName();
     for (const file of filesForEnv(name)) {
       const take = replace || replaceFiles.includes(file.path);
-      if (file.state === "new" && !confirm.includes(file.path)) pending.push(file.path);
+      if (file.state === FileCondition.FileNew && !confirm.includes(file.path))
+        pending.push(file.path);
       else if (
-        (file.state === "changed" || file.state === "diverged" || file.state === "untracked") &&
+        (file.state === FileCondition.FileChanged ||
+          file.state === FileCondition.FileDiverged ||
+          file.state === FileCondition.FileUntracked) &&
         !take
       )
         blocked.push(file.path);
-      else if (file.state === "removed") removed.push(file.path);
+      else if (file.state === FileCondition.FileRemoved) removed.push(file.path);
       else {
-        if (file.state !== "synced") written.push(file.path);
-        file.state = "synced";
+        if (file.state !== FileCondition.FileSynced) written.push(file.path);
+        file.state = FileCondition.FileSynced;
+        file.pushable = false;
       }
     }
-    mock.filesByEnv[name] = filesForEnv(name).filter((file) => file.state !== "removed");
+    mock.filesByEnv[name] = filesForEnv(name).filter(
+      (file) => file.state !== FileCondition.FileRemoved,
+    );
     return {
       output: ".env",
       count: secretsForEnv(name).length,
@@ -165,7 +172,11 @@ export const secretMethods = {
     return {
       environment: name,
       output: ".env",
-      files: filesForEnv(name).map((file) => ({ path: file.path, state: file.state })),
+      files: filesForEnv(name).map((file) => ({
+        path: file.path,
+        state: file.state,
+        pushable: file.pushable,
+      })),
     };
   },
 } satisfies Partial<Backend>;

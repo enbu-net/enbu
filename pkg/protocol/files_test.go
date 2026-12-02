@@ -50,7 +50,7 @@ func TestClassifyFileProperties(t *testing.T) {
 			if f.Local != LocalAbsent || (got == FileMissing) != (f.Recorded != "") {
 				t.Fatalf("%+v is %v", f, got)
 			}
-		case FileBlocked:
+		case FileUntracked:
 			// Something enbu did not write, or cannot read, is never
 			// replaced or merged as if enbu knew it.
 			if f.Local == LocalAbsent || f.Local == LocalFile && f.Recorded != "" {
@@ -58,4 +58,13 @@ func TestClassifyFileProperties(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestPushableIsAChangeHere(t *testing.T) {
+	t.Parallel()
+	for _, s := range []FileState{FileSynced, FileChanged, FileOutdated, FileDiverged, FileNew, FileMissing, FileUntracked, FileRemoved} {
+		if want := s == FileChanged || s == FileDiverged; s.Pushable() != want {
+			t.Errorf("%s: Pushable() = %v", s, !want)
+		}
+	}
 }

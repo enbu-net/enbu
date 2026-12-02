@@ -5,6 +5,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as protocol$0 from "../pkg/protocol/models.js";
+
 export class ConflictCandidate {
     "value": string;
     "deleted": boolean;
@@ -335,11 +339,21 @@ export class ExposedValue {
 }
 
 /**
+ * FileCondition is how a file here compares with the environment.
+ */
+export type FileCondition = protocol$0.FileState;
+
+/**
  * FileState is how one file here compares with the environment.
  */
 export class FileState {
     "path": string;
-    "state": string;
+    "state": FileCondition;
+
+    /**
+     * Pushable says whether a push that names no file sends this one.
+     */
+    "pushable": boolean;
 
     /** Creates a new FileState instance. */
     constructor($$source: Partial<FileState> = {}) {
@@ -347,7 +361,10 @@ export class FileState {
             this["path"] = "";
         }
         if (!("state" in $$source)) {
-            this["state"] = "";
+            this["state"] = protocol$0.FileState.$zero;
+        }
+        if (!("pushable" in $$source)) {
+            this["pushable"] = false;
         }
 
         Object.assign(this, $$source);

@@ -1,35 +1,33 @@
-import type { FilesStatus } from "../../lib/types";
+import { FileCondition, type FilesStatus } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 
 /** What each state of a file means, and what the person can do about it. */
-export function fileStateLabel(state: string): string {
+export function fileStateLabel(state: FileCondition): string {
   switch (state) {
-    case "synced":
+    case FileCondition.FileSynced:
       return m.files_stateSynced();
-    case "changed":
+    case FileCondition.FileChanged:
       return m.files_stateChanged();
-    case "outdated":
+    case FileCondition.FileOutdated:
       return m.files_stateOutdated();
-    case "diverged":
+    case FileCondition.FileDiverged:
       return m.files_stateDiverged();
-    case "new":
+    case FileCondition.FileNew:
       return m.files_stateNew();
-    case "missing":
+    case FileCondition.FileMissing:
       return m.files_stateMissing();
-    case "untracked":
+    case FileCondition.FileUntracked:
       return m.files_stateUntracked();
-    case "removed":
+    case FileCondition.FileRemoved:
       return m.files_stateRemoved();
-    default:
+    case FileCondition.$zero:
       return state;
   }
 }
 
 /** The files a push sends: those changed in the folder. */
 export function changedFiles(status: FilesStatus | null): string[] {
-  return (status?.files ?? [])
-    .filter((file) => file.state === "changed" || file.state === "diverged")
-    .map((file) => file.path);
+  return (status?.files ?? []).filter((file) => file.pushable).map((file) => file.path);
 }
 
 /** Standard base64 of bytes, which AddFile takes. */

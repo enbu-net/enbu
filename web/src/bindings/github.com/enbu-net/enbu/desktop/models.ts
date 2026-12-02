@@ -143,15 +143,31 @@ export class OAuthStart {
     }
 }
 
+/**
+ * OAuthState is where a GitHub sign-in stands.
+ */
+export enum OAuthState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    OAuthPending = "pending",
+    OAuthSuccess = "success",
+    OAuthError = "error",
+    OAuthExpired = "expired",
+    OAuthDenied = "denied",
+};
+
 export class OAuthStatus {
-    "state": string;
+    "state": OAuthState;
     "error"?: apperr$0.Payload | null;
     "username"?: string;
 
     /** Creates a new OAuthStatus instance. */
     constructor($$source: Partial<OAuthStatus> = {}) {
         if (!("state" in $$source)) {
-            this["state"] = "";
+            this["state"] = OAuthState.$zero;
         }
 
         Object.assign(this, $$source);

@@ -10,6 +10,7 @@ export {
     AuthStatus,
     IdentityDiagnosis,
     OAuthStart,
+    OAuthState,
     OAuthStatus,
     RepoInfo,
     SecretItem,

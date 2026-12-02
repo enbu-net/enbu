@@ -1,13 +1,14 @@
 // The preview backend's data and the helpers its methods share.
-import type {
-  ConflictSet,
-  Diff,
-  EnvInfo,
-  FileState,
-  EnvironmentTarget,
-  JoinRequestInfo,
-  MemberInfo,
-  RepoInfo,
+import {
+  FileCondition,
+  type ConflictSet,
+  type Diff,
+  type EnvInfo,
+  type FileState,
+  type EnvironmentTarget,
+  type JoinRequestInfo,
+  type MemberInfo,
+  type RepoInfo,
 } from "./types";
 import { createAppError } from "./app-error";
 
@@ -157,12 +158,12 @@ export const mock: MockState = {
   },
   filesByEnv: {
     development: [
-      { path: ".env", state: "synced" },
-      { path: "certs/dev.pem", state: "changed" },
-      { path: "config/app.json", state: "outdated" },
+      { path: ".env", state: FileCondition.FileSynced, pushable: false },
+      { path: "certs/dev.pem", state: FileCondition.FileChanged, pushable: true },
+      { path: "config/app.json", state: FileCondition.FileOutdated, pushable: false },
     ],
-    production: [{ path: ".env", state: "synced" }],
-    staging: [{ path: ".env", state: "synced" }],
+    production: [{ path: ".env", state: FileCondition.FileSynced, pushable: false }],
+    staging: [{ path: ".env", state: FileCondition.FileSynced, pushable: false }],
   },
   conflictsByEnv: {
     staging: {
