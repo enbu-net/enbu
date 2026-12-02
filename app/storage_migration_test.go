@@ -378,7 +378,7 @@ func TestMigrateStorageSkipsAnUnusableAncestorBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: []byte("w"), Chain: []wsp.ChainedKey{{Parent: junkRev, Sealed: chained}}})
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: [][]byte{[]byte("w")}, Chain: []wsp.ChainedKey{{Parent: junkRev, Sealed: chained}}})
 	if err != nil {
 		t.Fatal(err)
 	}

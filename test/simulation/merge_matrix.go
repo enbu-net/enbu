@@ -390,22 +390,32 @@ func sealNode(ctx context.Context, d *Device, signer signing.Signer, control *ws
 	if err != nil {
 		return "", nil, err
 	}
-	wrapped, err := d.App.Runtime.Encrypt(key, control.Recipients())
-	if err != nil {
-		return "", nil, err
-	}
-	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapped})
-	if err != nil {
-		return "", nil, err
-	}
 	readers := make([]signing.DeviceID, len(control.Principals))
+	recipients := map[signing.DeviceID]string{}
 	for i, p := range control.Principals {
 		readers[i] = p.ID
+		recipients[p.ID] = p.Recipient
 	}
 	if !slices.Contains(readers, signer.Public().DeviceID()) {
 		readers = append(readers, signer.Public().DeviceID())
 	}
 	slices.Sort(readers)
+	// One wrap per reader in their order; a signer outside the Control gets
+	// none, as before.
+	var payloadWraps wsp.KeysPayload
+	for _, r := range readers {
+		var wrapped []byte
+		if recipient, ok := recipients[r]; ok {
+			if wrapped, err = d.App.Runtime.Encrypt(key, []string{recipient}); err != nil {
+				return "", nil, err
+			}
+		}
+		payloadWraps.Wrapped = append(payloadWraps.Wrapped, wrapped)
+	}
+	payload, err := wsp.EncodeKeysPayload(payloadWraps)
+	if err != nil {
+		return "", nil, err
+	}
 	k := wsp.Keys{Workspace: workspace, Resource: resource, Control: control.Digest, Readers: readers, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
 	if err != nil {

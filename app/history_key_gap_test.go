@@ -112,7 +112,7 @@ func chainTo(t *testing.T, a *App, workspace, resource string, control digest.Di
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapped, Chain: []wsp.ChainedKey{{Parent: hidden.keys, Sealed: chained}}})
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: [][]byte{wrapped}, Chain: []wsp.ChainedKey{{Parent: hidden.keys, Sealed: chained}}})
 	if err != nil {
 		t.Fatal(err)
 	}
