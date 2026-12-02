@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/opencontainers/go-digest"
@@ -96,24 +95,6 @@ type WrittenFile struct {
 	// Files is what the pull did with the environment's files, its .env
 	// file among them.
 	Files FilesWritten `json:"files"`
-}
-
-// Messages tells the user what the pull did.
-func (w *WrittenFile) Messages() []string {
-	var out []string
-	if len(w.Files.Written) > 0 {
-		out = append(out, fmt.Sprintf("Wrote %d file(s): %s", len(w.Files.Written), strings.Join(w.Files.Written, ", ")))
-	}
-	if len(w.Files.Removed) > 0 {
-		out = append(out, fmt.Sprintf("Removed %d file(s) no longer in the environment: %s", len(w.Files.Removed), strings.Join(w.Files.Removed, ", ")))
-	}
-	if len(w.Files.Blocked) > 0 {
-		out = append(out, fmt.Sprintf("Did not replace %d file(s) changed here or not written by enbu: %s (pull --replace overwrites them)", len(w.Files.Blocked), strings.Join(w.Files.Blocked, ", ")))
-	}
-	if len(w.Files.Pending) > 0 {
-		out = append(out, fmt.Sprintf("Not written yet, waiting for your confirmation: %s (pull --yes saves them)", strings.Join(w.Files.Pending, ", ")))
-	}
-	return append(out, WarningMessages(w.Files.Warnings)...)
 }
 
 // PullToFolder writes the environment's files into the workspace's folder

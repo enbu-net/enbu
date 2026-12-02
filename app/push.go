@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -51,24 +50,6 @@ type PushResult struct {
 	Updated bool `json:"updated"`
 	// Warnings are what went wrong without failing the push.
 	Warnings []Warning `json:"warnings"`
-}
-
-// Messages tells the user what the push did.
-func (r *PushResult) Messages() []string {
-	if len(r.Pushed) == 0 {
-		if r.Updated {
-			return append([]string{"No file changed here. Brought the environment up to date for the current members."}, WarningMessages(r.Warnings)...)
-		}
-		return append([]string{"Nothing to push: no file changed here."}, WarningMessages(r.Warnings)...)
-	}
-	out := []string{fmt.Sprintf("Pushed %d file(s): %s", len(r.Pushed), strings.Join(r.Pushed, ", "))}
-	if len(r.Merged) > 0 {
-		out = append(out, "Merged changes from others into: "+strings.Join(r.Merged, ", "))
-	}
-	if len(r.Unmerged) > 0 {
-		out = append(out, fmt.Sprintf("Changed here again during the push, so not updated: %s (pull brings the merged content)", strings.Join(r.Unmerged, ", ")))
-	}
-	return append(out, WarningMessages(r.Warnings)...)
 }
 
 // pushPlan is one file a push sends.

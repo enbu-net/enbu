@@ -83,7 +83,7 @@ func printPush(cmd *cobra.Command, a *app.App, envName string, result *app.PushR
 			"unmerged":     nonNil(result.Unmerged),
 		})
 	}
-	for _, m := range result.Messages() {
+	for _, m := range pushMessages(result) {
 		cmd.PrintErrln(m)
 	}
 	return nil
