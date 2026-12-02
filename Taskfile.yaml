@@ -46,11 +46,13 @@ tasks:
       - quint typecheck control.qnt
       - quint typecheck control_test.qnt
       - quint typecheck control_choice.qnt
+      - quint typecheck keys.qnt
+      - quint typecheck takeover.qnt
       - quint test --backend typescript control_test.qnt
       - quint test --backend typescript control_choice.qnt
 
   spec/bmc:
-    desc: Bounded model checking of spec/MODULE.qnt (control) with Apalache, NEXT (step) to LENGTH steps (3), for INVARIANT (safety); SERVER (localhost:8822) is the Apalache server Quint compiles with
+    desc: Bounded model checking of spec/MODULE.qnt (control; keys, takeover) with Apalache, NEXT (step) to LENGTH steps (3), for INVARIANT (safety); SERVER (localhost:8822) is the Apalache server Quint compiles with
     vars:
       MODULE: '{{.MODULE | default "control"}}'
       NEXT: '{{.NEXT | default "step"}}'
@@ -70,6 +72,17 @@ tasks:
         grep -q 'MAX_CONTROLS: int = {{add .LENGTH 1}}$' '{{.OUT}}/control.qnt'
       - quint compile --target tlaplus --server-endpoint {{.SERVER}} --main {{.MODULE}} '{{.OUT}}/{{.MODULE}}.qnt' > '{{.OUT}}/{{.MODULE}}.tla'
       - cd '{{.OUT}}' && apalache-mc check --init=init --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
+
+  spec/tamarin:
+    desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping) with Tamarin for unbounded sessions; needs tamarin-prover and maude
+    env:
+      # Tamarin prints the lemmas with Unicode symbols.
+      LC_ALL: C.UTF-8
+    cmds:
+      - |
+        out=$(tamarin-prover --prove spec/join.spthy 2>&1) || { echo "$out"; exit 1; }
+        echo "$out" | sed -n '/summary of summaries/,$p'
+        if echo "$out" | grep -qE 'falsified|analysis incomplete'; then exit 1; fi
 
   spec/simulate:
     desc: Random simulation of spec/control.qnt, SAMPLES histories (1000) of up to STEPS steps (10), checking INVARIANT (safety) with the Quint BACKEND (rust)

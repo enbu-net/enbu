@@ -34,8 +34,9 @@ task cli/test/scenario  # Scenario tests
 task perf/test          # Grow one workspace to ENBU_PERF_MEMBERS devices (100; CI: 100 per PR, 1000 nightly) and measure each operation (test/perf/README.md)
 task cli/check          # Format and lint CLI code
 task spec/test          # Typecheck the Quint protocol model (spec/) and run its examples; needs quint
-task spec/bmc           # Bounded model checking of spec/control.qnt with Apalache (LENGTH=3, INVARIANT=safety; MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety for kept branches; SERVER=host:port when checks run at once; CI: per PR touching spec/ or the Control code, and nightly with `task spec/simulate`); needs quint and apalache-mc
+task spec/bmc           # Bounded model checking of spec/control.qnt with Apalache (LENGTH=3, INVARIANT=safety; MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety for kept branches; MODULE=keys INVARIANT=keySafety for key bundles, MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety for write authority and takeovers; SERVER=host:port when checks run at once; CI: per PR touching spec/ or the Control code, and nightly with `task spec/simulate`); needs quint and apalache-mc
 task spec/simulate      # Random simulation of spec/control.qnt (STEPS=10, SAMPLES=1000; CI nightly: 12 steps, 20000 samples)
+task spec/tamarin       # Prove spec/join.spthy (trust root, join request, approval by fingerprint, key wrapping) with Tamarin for unbounded sessions; needs tamarin-prover and maude
 task gui/build          # Build GUI desktop app (desktop/wails/build/bin)
 task gui/run            # Run the desktop app against the Vite dev server
 task gui/bindings       # Regenerate web/src/bindings after changing desktop.Service or its types
@@ -88,7 +89,7 @@ pkg/fsutil/              → atomic file replacement (WriteFileAtomic) and a ren
 pkg/clock/               → injectable clock for timeouts and timestamps
 pkg/apperr/              → application error type, codes, and normalization helpers
 pkg/selfupdate/          → desktop app updates: who updates an installation (Detect), the newest GitHub release, Sigstore verification of checksums.txt, replacing the binary or .app, relaunch
-spec/                    → Quint model of the Control DAG (control.qnt), resolutions keeping discarded branches (control_choice.qnt), its examples (control_test.qnt) and what it covers and found (README.md)
+spec/                    → Quint model of the Control DAG (control.qnt), resolutions keeping discarded branches (control_choice.qnt), its examples (control_test.qnt), key bundles (keys.qnt), write authority and takeovers (takeover.qnt), the Tamarin model of joining (join.spthy) and what they cover and found (README.md)
 test/                    → scenario tests (build tag: scenario); test/simulation the deterministic simulation; test/perf performance at scale
 ```
 
