@@ -40,8 +40,8 @@ const MaxCompactionRemoved = 4000
 // MaxCompactions bounds how many records of one resource a compaction leaves
 // in the Control. A compaction replaces the records it read (Consolidate), so
 // they stay about one per MaxCompactionRemoved revisions ever removed, and it
-// refuses to leave more than this.
-var MaxCompactions = 1000
+// refuses to leave more than this (an App may set a lower bound).
+const MaxCompactions = 1000
 
 // VerifiedCompaction is a record the Control head lists.
 type VerifiedCompaction struct {

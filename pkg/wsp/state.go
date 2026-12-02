@@ -171,7 +171,6 @@ func (sv *StateView) MissingParents() []digest.Digest {
 	return out
 }
 
-// maxRevisions bounds how many revisions one load reads.
 // StateResource reads the workspace and resource a stored state names, without
 // verifying anything. The answer is untrusted; it only tells a caller that
 // found a revision by listing storage which resource to verify it against.
@@ -190,13 +189,6 @@ func StateResource(blob []byte) (workspace, resource string, err error) {
 	return s.Workspace, s.Resource, nil
 }
 
-var (
-	maxRevisions = 20000
-	// Bound aggregate metadata bytes, including invalid objects. One parallel
-	// prefetch batch can already be in flight; no later batch is started.
-	maxStateBytes = 32 << 20
-)
-
 // LoadStates reads the head of every revision of a resource that storage lists,
 // plus any ancestors the listing missed, and verifies each against the Control
 // DAG. It never transfers a ciphertext: the DAG needs only the heads, and a
@@ -211,7 +203,7 @@ func LoadStates(ctx context.Context, store storage.Store, view *ControlView, wor
 	if err != nil {
 		return nil, err
 	}
-	if len(revs) > maxRevisions {
+	if len(revs) > view.limits.revisions() {
 		return nil, invalid("resource has too many revisions")
 	}
 	l := stateLoader{
@@ -263,7 +255,7 @@ func (l *stateLoader) next() ([]digest.Digest, error) {
 			continue
 		}
 		l.tried[rev] = true
-		if len(l.tried) > maxRevisions {
+		if len(l.tried) > l.view.limits.revisions() {
 			return nil, invalid("resource has too many revisions")
 		}
 		batch = append(batch, rev)
@@ -279,7 +271,7 @@ func (l *stateLoader) accept(rev digest.Digest, f fetchedHead) error {
 		l.sv.Skipped++
 		return nil
 	}
-	if len(f.head) > maxStateBytes-l.totalBytes {
+	if len(f.head) > l.view.limits.stateBytes()-l.totalBytes {
 		return invalid("resource metadata exceeds the read budget")
 	}
 	l.totalBytes += len(f.head)

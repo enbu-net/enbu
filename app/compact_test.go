@@ -8,7 +8,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
-	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -442,12 +441,13 @@ func TestAStrandedWriteIsReplaced(t *testing.T) {
 // Each compaction replaces the records it read, so a read never meets more
 // records than it accepts however often an environment is compacted. A device
 // offline across every compaction is excused by the latest records alone.
-func TestRepeatedCompactionsKeepOneRecordSet(t *testing.T) { //nolint:paralleltest // replaces wsp.MaxCompactions
-	old := wsp.MaxCompactions
-	wsp.MaxCompactions = 1
-	t.Cleanup(func() { wsp.MaxCompactions = old })
+func TestRepeatedCompactionsKeepOneRecordSet(t *testing.T) {
+	t.Parallel()
+	limit := 1
 	alice := newAlice(t)
+	alice.Limits.Compactions = limit
 	bob := approved(t, alice)
+	bob.Limits.Compactions = limit
 	listOK(t, bob) // bob accepts the first revision, then stays offline
 	for round := range 5 {
 		editTimes(t, alice, 2)
@@ -473,11 +473,11 @@ func TestRepeatedCompactionsKeepOneRecordSet(t *testing.T) { //nolint:parallelte
 // Records that do not count (their floor is gone) stay. A compaction that
 // would leave more records than a read accepts publishes and deletes nothing,
 // and the environment stays readable and compactable.
-func TestCompactionRefusesToLeaveTooManyRecords(t *testing.T) { //nolint:paralleltest // replaces wsp.MaxCompactions
-	old := wsp.MaxCompactions
-	wsp.MaxCompactions = 2
-	t.Cleanup(func() { wsp.MaxCompactions = old })
+func TestCompactionRefusesToLeaveTooManyRecords(t *testing.T) {
+	t.Parallel()
+	limit := 2
 	alice := newAlice(t)
+	alice.Limits.Compactions = limit
 	editTimes(t, alice, 2)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -508,7 +508,7 @@ func TestCompactionRefusesToLeaveTooManyRecords(t *testing.T) { //nolint:paralle
 		t.Fatalf("revisions %d -> %d", len(before), len(after))
 	}
 	listOK(t, alice)
-	wsp.MaxCompactions = 3
+	alice.Limits.Compactions = 3
 	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
 		t.Fatal(err)
 	}

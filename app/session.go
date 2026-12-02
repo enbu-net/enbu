@@ -297,7 +297,7 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 		return err
 	}
 	s.accepted = cp
-	view, err := wsp.LoadControl(ctx, s.store, s.workspace, genesis, cp)
+	view, err := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, genesis, cp)
 	if errors.Is(err, storage.ErrNotFound) {
 		return apperr.Wrap(apperr.CodeIncompatibleStorage, "storage has no workspace control; use an empty location", err, nil)
 	}

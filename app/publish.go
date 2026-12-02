@@ -23,7 +23,7 @@ var errControlMoved = errors.New("workspace members changed while writing")
 // new ciphertext to someone who was removed in the meantime, and leave a head
 // that someone approved in the meantime cannot read.
 func (s *session) controlUnchanged(ctx context.Context) error {
-	view, err := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
+	view, err := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
 	if err != nil {
 		return wspError(err)
 	}

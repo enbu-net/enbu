@@ -262,9 +262,6 @@ func FetchKeys(ctx context.Context, store storage.Store, view *ControlView, work
 	return VerifyKeys(view, workspace, resource, rev, blob)
 }
 
-// maxKeys bounds how many bundles of one resource a load reads.
-var maxKeys = 4096
-
 // LoadKeys reads and verifies every bundle of a resource that storage lists.
 // Damaged and unauthorized bundles are left out; they carry no authority.
 func LoadKeys(ctx context.Context, store storage.Store, view *ControlView, workspace, resource string) (map[digest.Digest]*VerifiedKeys, error) {
@@ -272,7 +269,7 @@ func LoadKeys(ctx context.Context, store storage.Store, view *ControlView, works
 	if err != nil {
 		return nil, err
 	}
-	if len(revs) > maxKeys {
+	if len(revs) > view.limits.keys() {
 		return nil, invalid("resource has too many key bundles")
 	}
 	out := map[digest.Digest]*VerifiedKeys{}

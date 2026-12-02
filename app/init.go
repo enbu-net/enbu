@@ -308,7 +308,7 @@ func (a *App) ensureControl(ctx context.Context, s *session, founder wsp.Princip
 // founder's Control from an outsider's. The one exception is a genesis this
 // device signed itself, left by an attempt whose publish reply was lost.
 func (a *App) foundGenesis(ctx context.Context, s *session, founder wsp.Principal) (digest.Digest, error) {
-	own, err := wsp.FindGenesis(ctx, s.store, s.workspace, s.self())
+	own, err := s.app.Limits.Protocol.FindGenesis(ctx, s.store, s.workspace, s.self())
 	if err != nil {
 		return "", wspError(err)
 	}
