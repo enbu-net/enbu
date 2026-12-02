@@ -16,6 +16,8 @@ vi.mock("@wailsio/runtime", async (importOriginal) => ({
 vi.useFakeTimers();
 const { asProgressStep, installExternalLinkHandling, onProgress, openURL } =
   await import("./platform");
+// The import above is the module's setup; its timers are checked once, here.
+// oxlint-disable-next-line vitest/no-standalone-expect -- see above
 expect(vi.getTimerCount()).toBeGreaterThan(0);
 vi.clearAllTimers();
 vi.useRealTimers();

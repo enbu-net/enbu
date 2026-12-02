@@ -31,12 +31,12 @@ export function applyTextareaEdit(previous: string, next: string, caret: number)
 
   const before = original.slice(0, start).join("");
   const after = original.slice(end).join("");
-  const edit = next.slice(start, nextEnd);
+  const inserted = next.slice(start, nextEnd);
   // A lone CR and a following LF would combine into one visible newline.
-  if (before.endsWith("\r") && (edit + after).startsWith("\n")) {
-    return before + "\r" + edit + after;
+  if (before.endsWith("\r") && (inserted + after).startsWith("\n")) {
+    return before + "\r" + inserted + after;
   }
-  return before + edit + after;
+  return before + inserted + after;
 }
 
 /** A raw-value undo history: the textarea's own one has lost CR and CRLF bytes. */

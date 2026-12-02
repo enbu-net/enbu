@@ -24,7 +24,7 @@ import {
 
 export const secretMethods = {
   async GetWorkspace(repoPath: string): Promise<WorkspaceResponse> {
-    const repo = mockRepoHistory.find((repo) => repo.path === mock.selectedRepoPath);
+    const repo = mockRepoHistory.find((r) => r.path === mock.selectedRepoPath);
     if (!repo || repo.path !== repoPath) throw createAppError("conflict");
     const environment = currentEnvName();
     const conflicts = Object.hasOwn(mock.conflictsByEnv, environment)
@@ -117,8 +117,8 @@ export const secretMethods = {
     value: string,
   ): Promise<void> {
     checkShown(repoPath, target);
-    const s = secretsForEnv(target.environment).find((s) => s.key === key);
-    if (s) s.value = value;
+    const secret = secretsForEnv(target.environment).find((s) => s.key === key);
+    if (secret) secret.value = value;
   },
 
   async DeleteSecret(repoPath: string, target: EnvironmentTarget, key: string): Promise<void> {

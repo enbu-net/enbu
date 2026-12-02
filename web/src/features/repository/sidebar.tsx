@@ -14,6 +14,8 @@ import { repositoryName } from "./repository-list";
 import { useOpenRepository, useRepositories, useRepositoryRemoval } from "./use-repositories";
 import { SidebarResizer, useSidebarWidth } from "./sidebar-resizer";
 
+function noop(): void {}
+
 /**
  * Lists the repositories enbu knows on this device and switches between them,
  * with the way to the settings at the bottom. While the settings are open,
@@ -21,8 +23,8 @@ import { SidebarResizer, useSidebarWidth } from "./sidebar-resizer";
  */
 export function Sidebar({
   settingsOpen = false,
-  onOpenSettings = () => {},
-  onCloseSettings = () => {},
+  onOpenSettings = noop,
+  onCloseSettings = noop,
 }: {
   settingsOpen?: boolean;
   onOpenSettings?: () => void;

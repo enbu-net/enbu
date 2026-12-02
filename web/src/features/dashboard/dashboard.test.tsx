@@ -159,8 +159,8 @@ describe("Dashboard", () => {
   });
 
   it("never starts a second check while a slow one is still running", async () => {
-    let answer: (snapshot: Awaited<ReturnType<typeof mocked.GetWorkspace>>) => void = () => {};
-    const snapshot = await mocked.GetWorkspace("");
+    let answer: (reply: Awaited<ReturnType<typeof mocked.GetWorkspace>>) => void = () => {};
+    const workspace = await mocked.GetWorkspace("");
     mocked.GetWorkspace.mockClear();
     mocked.GetWorkspace.mockRejectedValueOnce(
       createAppError("not_member", { fingerprint: "1234-5678" }),
@@ -181,7 +181,7 @@ describe("Dashboard", () => {
       expect(mocked.GetWorkspace).toHaveBeenCalledTimes(2);
       expect(container.textContent).toContain("Waiting for approval");
       await act(async () => {
-        answer(snapshot);
+        answer(workspace);
         await vi.advanceTimersByTimeAsync(0);
       });
     } finally {

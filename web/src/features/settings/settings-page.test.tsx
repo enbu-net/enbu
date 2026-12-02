@@ -2,7 +2,7 @@ import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../../lib/backend";
 import { isRecord } from "../../lib/guards";
-import { defaultSettings, getSettings, loadSettings } from "../../lib/settings";
+import { defaultSettings, getSettings, loadSettings, SettingsError } from "../../lib/settings";
 import { localStorageKey } from "../../paraglide/runtime";
 import {
   container,
@@ -62,9 +62,9 @@ describe("settings document", () => {
 
   it("keeps the current language when the key is missing and refuses others", () => {
     expect(parseSettingsDocument("{}", "en").language).toBe("en");
-    expect(() => parseSettingsDocument('{"language":"fr"}', "en")).toThrow();
-    expect(() => parseSettingsDocument("{", "en")).toThrow();
-    expect(() => parseSettingsDocument('{"fontsize":12}', "en")).toThrow();
+    expect(() => parseSettingsDocument('{"language":"fr"}', "en")).toThrow("unknown language");
+    expect(() => parseSettingsDocument("{", "en")).toThrow(SyntaxError);
+    expect(() => parseSettingsDocument('{"fontsize":12}', "en")).toThrow(SettingsError);
   });
 });
 

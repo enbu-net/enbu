@@ -20,8 +20,17 @@ export default defineConfig({
       typeAware: true,
       typeCheck: true,
     },
-    plugins: ["typescript", "oxc"],
+    plugins: ["typescript", "oxc", "import", "unicorn", "promise", "vitest"],
+    categories: { correctness: "error", suspicious: "error", perf: "error" },
     rules: {
+      // Same choices as web/vite.config.ts.
+      "typescript/consistent-return": "off",
+      // A webview's postMessage takes no target origin.
+      "unicorn/require-post-message-target-origin": "off",
+      "vitest/require-mock-type-parameters": "off",
+      "vitest/valid-expect": ["error", { maxArgs: 2 }],
+      "import/no-cycle": "error",
+      "import/no-self-import": "error",
       "typescript/no-floating-promises": "error",
       "typescript/await-thenable": "error",
       "typescript/consistent-type-imports": ["error", { disallowTypeAnnotations: false }],
@@ -60,6 +69,29 @@ export default defineConfig({
       "vite-plus/prefer-vite-plus-imports": "error",
     },
     overrides: [
+      {
+        // The same size limits as web/: 300 lines a file, 500 for tests.
+        files: ["src/**/*.ts"],
+        rules: {
+          "max-lines": ["error", { max: 300, skipBlankLines: true, skipComments: true }],
+          "max-lines-per-function": [
+            "error",
+            { max: 150, skipBlankLines: true, skipComments: true },
+          ],
+          complexity: ["error", { max: 20 }],
+          "max-depth": ["error", { max: 4 }],
+        },
+      },
+      {
+        files: ["src/**/*.test.ts", "scripts/**"],
+        rules: {
+          "max-lines": ["error", { max: 500, skipBlankLines: true, skipComments: true }],
+          "max-lines-per-function": "off",
+          complexity: "off",
+          "no-await-in-loop": "off",
+          "unicorn/consistent-function-scoping": "off",
+        },
+      },
       {
         files: ["**/*.test.ts"],
         rules: {

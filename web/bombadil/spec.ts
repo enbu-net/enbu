@@ -35,8 +35,11 @@ const internalShown = extract((state) => {
 export const noInternalError = always(() => !internalShown.current);
 
 // What the screens and both editors show while they load.
-const loadingTexts = [...locales.map((messages) => messages.common_loading), "Starting TOML LSP"];
-const loading = extract((state) => lines(state).some((line) => loadingTexts.includes(line)));
+const loadingTexts = new Set([
+  ...locales.map((messages) => messages.common_loading),
+  "Starting TOML LSP",
+]);
+const loading = extract((state) => lines(state).some((line) => loadingTexts.has(line)));
 
 // A loading indicator goes away again: the preview answers every call at once.
 export const loadingFinishes = always(
