@@ -195,3 +195,45 @@ func TestConfiguredGenesisLookupFailureIsReturned(t *testing.T) {
 }
 
 // History written by a member who has since been removed is still history.
+
+func TestFoundingNewWorkspaceRetriesAfterVerificationDisconnect(t *testing.T) {
+	t.Parallel()
+	a := newAlice(t)
+	cfg := config.NewProject()
+	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	published, offline := false, true
+	a.Storage = storagetest.Wrap(storagetest.NewMemory(), storagetest.Hooks{
+		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
+			if err := next.Publish(ctx, o); err != nil {
+				return err
+			}
+			if o.Kind == storage.KindControl {
+				published = true
+			}
+			return nil
+		},
+		Discover: func(ctx context.Context, next storage.Store, k storage.Kind, scope string) ([]digest.Digest, error) {
+			if published && offline {
+				return nil, errors.New("disconnected during verification")
+			}
+			return next.Discover(ctx, k, scope)
+		},
+	})
+	if _, err := a.InitializeRepository(bg, InitOptions{}); err == nil {
+		t.Fatal("verification unexpectedly succeeded")
+	}
+	genesis := genesisInConfig(t, a)
+	if genesis == "" {
+		t.Fatal("the published genesis was not recorded")
+	}
+	offline = false
+	result, err := a.InitializeRepository(bg, InitOptions{})
+	if err != nil {
+		t.Fatalf("retry new workspace in pinned checkout: %v", err)
+	}
+	if result.ControlGenesis != genesis || result.WorkspaceID != cfg.WorkspaceID {
+		t.Fatal("retry changed workspace or root")
+	}
+}

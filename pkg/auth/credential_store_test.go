@@ -48,6 +48,8 @@ func TestCredentialBackendPolicy(t *testing.T) {
 		{name: "hardware required", mode: "hardware", probe: fs.ErrNotExist, wantState: "tpm_absent"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := filepath.Join(t.TempDir(), "github-auth")
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatal(err)

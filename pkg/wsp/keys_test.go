@@ -24,7 +24,7 @@ func (f stateFixture) keys(author actor, parents ...digest.Digest) Keys {
 func (f stateFixture) publishKeys(t *testing.T, by actor, key []byte, parents map[digest.Digest][]byte) *VerifiedKeys {
 	t.Helper()
 	var payload KeysPayload
-	payload.Wrapped = []byte("wrapped for the readers")
+	payload.Wrapped = [][]byte{[]byte("wrapped for one reader"), []byte("wrapped for the other")}
 	var refs []digest.Digest
 	for d, pk := range parents {
 		sealed, err := SealParent(key, pk, d, bytes.Repeat([]byte{1}, NonceSize))
@@ -101,6 +101,8 @@ func TestKeysVerificationRejectsWhatCarriesNoAuthority(t *testing.T) {
 		}(), by: f.bob, signErr: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			blob, err := SignKeys(tc.keys, tc.by.signer)
 			if tc.signErr {
 				if !errors.Is(err, ErrInvalid) {
@@ -172,7 +174,7 @@ func TestKeysPayloadMustMatchTheSignedBundle(t *testing.T) {
 	first := f.publishKeys(t, f.alice, key, nil)
 	k := f.keys(f.alice, first.Digest)
 	// The payload chains nothing although the bundle names a parent.
-	data, _ := EncodeKeysPayload(KeysPayload{Wrapped: []byte("w")})
+	data, _ := EncodeKeysPayload(KeysPayload{Wrapped: [][]byte{[]byte("w"), []byte("w")}})
 	k.Payload = digest.FromBytes(data)
 	blob, _ := SignKeys(k, f.alice.signer)
 	rev := digest.FromBytes(blob)
@@ -190,6 +192,54 @@ func TestKeysPayloadMustMatchTheSignedBundle(t *testing.T) {
 	vk.Payload = digest.FromString("other")
 	if _, err := ReadKeysPayload(ctx, f.store, vk); !errors.Is(err, storage.ErrCorrupt) {
 		t.Fatalf("swapped payload: %v", err)
+	}
+}
+
+// A payload holds one wrap per reader, in the bundle's order, and a reader
+// finds its own by its place in Readers.
+func TestKeysPayloadWrapsOncePerReader(t *testing.T) {
+	t.Parallel()
+	f := newStateFixture(t)
+	ctx := context.Background()
+	publish := func(wraps ...[]byte) *VerifiedKeys {
+		t.Helper()
+		k := f.keys(f.alice)
+		data, err := EncodeKeysPayload(KeysPayload{Wrapped: wraps})
+		if err != nil {
+			t.Fatal(err)
+		}
+		k.Payload = digest.FromBytes(data)
+		blob, err := SignKeys(k, f.alice.signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev := digest.FromBytes(blob)
+		if err := f.store.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: data}); err != nil {
+			t.Fatal(err)
+		}
+		vk, err := VerifyKeys(f.view, testWorkspace, testResource, rev, blob)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return vk
+	}
+	for _, wraps := range [][][]byte{nil, {[]byte("one")}, {[]byte("one"), []byte("two"), []byte("three")}} {
+		if _, err := ReadKeysPayload(ctx, f.store, publish(wraps...)); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%d wraps for 2 readers: %v", len(wraps), err)
+		}
+	}
+	vk := publish([]byte("first"), []byte("second"))
+	p, err := ReadKeysPayload(ctx, f.store, vk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, reader := range vk.Readers {
+		if got, ok := p.WrappedFor(vk, reader); !ok || string(got) != [...]string{"first", "second"}[i] {
+			t.Fatalf("wrap of reader %d: %q %v", i, got, ok)
+		}
+	}
+	if _, ok := p.WrappedFor(vk, signing.DeviceID("stranger")); ok {
+		t.Fatal("a device the bundle does not list has a wrap")
 	}
 }
 
@@ -292,7 +342,7 @@ func TestKeyExtensionShape(t *testing.T) {
 		}
 		return vk
 	}
-	ext := publish(KeysPayload{Wrapped: []byte("wrapped for bob")})
+	ext := publish(KeysPayload{Wrapped: [][]byte{[]byte("wrapped for bob")}})
 	if ext.Reads(f.alice.p.ID) || !ext.Opens(key) {
 		t.Fatalf("extension: %+v", ext.Keys)
 	}
@@ -306,7 +356,7 @@ func TestKeyExtensionShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chaining := publish(KeysPayload{Wrapped: []byte("w"), Chain: []ChainedKey{{Parent: base.Digest, Sealed: sealed}}})
+	chaining := publish(KeysPayload{Wrapped: [][]byte{[]byte("w")}, Chain: []ChainedKey{{Parent: base.Digest, Sealed: sealed}}})
 	if _, err := ReadKeysPayload(ctx, f.store, chaining); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an extension chaining a key: %v", err)
 	}

@@ -20,6 +20,8 @@ func TestJoinRequestCleanupToleratesUnsupportedAndAlreadyDeleted(t *testing.T) {
 	t.Parallel()
 	for _, failure := range []error{storage.ErrUnsupported, storage.ErrNotFound, errors.New("offline")} {
 		t.Run(failure.Error(), func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			bob := newDevice(t, alice)
 			ws := mustWorkspace(t, bob)

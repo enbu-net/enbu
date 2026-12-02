@@ -33,6 +33,8 @@ func TestSaveProjectSurvivesPartialWrite(t *testing.T) {
 			name = "existing"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			if existing {
 				if err := SaveProjectTo(dir, atomicProjectFixture("before")); err != nil {

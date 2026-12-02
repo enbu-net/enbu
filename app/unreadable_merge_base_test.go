@@ -15,6 +15,8 @@ func TestNewMemberMergesWithHistoricalKey(t *testing.T) {
 		deleted     bool
 	}{{"same", "v1", false}, {"edit", "restored", false}, {"empty", "", false}, {"delete", "", true}} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			s, err := alice.openSession(bg)
 			if err != nil {

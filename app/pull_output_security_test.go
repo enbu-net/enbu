@@ -15,6 +15,8 @@ func TestPullReplacesOutputWithoutFollowingLinks(t *testing.T) {
 	for _, kind := range []string{"regular", "hardlink", "symlink"} {
 		for _, replace := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/replace-%t", kind, replace), func(t *testing.T) {
+				t.Parallel()
+
 				a := newAlice(t)
 				path := filepath.Join(a.RepositoryDir, ".env")
 				target := filepath.Join(t.TempDir(), "unrelated-file")

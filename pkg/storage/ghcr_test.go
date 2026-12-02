@@ -77,6 +77,8 @@ func TestGHCRPackagesDeletesTheVersionOfATag(t *testing.T) {
 	t.Parallel()
 	for _, owner := range []string{"User", "Organization"} {
 		t.Run(owner, func(t *testing.T) {
+			t.Parallel()
+
 			f := &fakeAPI{owner: "acme", ownerTyp: owner, versions: []fakeVersion{{1, []string{"s-a"}}, {2, []string{"s-b"}}, {3, nil}}}
 			if err := newGHCR(t, f).DeleteTag(context.Background(), "s-b"); err != nil {
 				t.Fatal(err)
