@@ -113,10 +113,6 @@ func rememberWriter(f writerFile, key writerAnswer, may bool) {
 	m[key] = may
 }
 
-func storeWriter(dir string, control digest.Digest, key writerAnswer, may bool) {
-	storeWriters(dir, control, map[writerAnswer]bool{key: may})
-}
-
 func storeWriters(dir string, control digest.Digest, answers map[writerAnswer]bool) {
 	f := writerFile{dir, control}
 	writerCache.Lock()

@@ -43,7 +43,7 @@ func (w *World) SecretFormats(ctx context.Context) error {
 			return fmt.Errorf("secret format roundtrip changed device %d values", i)
 		}
 		path := filepath.Join(d.App.RepositoryDir, ".env")
-		if err := d.App.PullSecretsToFile(ctx, "default"); err != nil {
+		if err := pullAll(ctx, d.App, "default"); err != nil {
 			return err
 		}
 		if err := w.checkOutput("secret-format-file", path, w.Model["default"]); err != nil {

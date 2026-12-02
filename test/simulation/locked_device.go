@@ -37,7 +37,7 @@ func (w *World) LockedDevice(ctx context.Context) error {
 		{"init", func() error { _, err := d.App.InitializeRepository(ctx, app.InitOptions{}); return err }},
 		{"read", func() error { _, err := d.App.ListSecrets(ctx, "default"); return err }},
 		{"write", func() error { return d.App.EditSecret(ctx, app.Env("default"), "BASE", "must-not-commit") }},
-		{"pull", func() error { return d.App.PullSecretsToFile(ctx, "default") }},
+		{"pull", func() error { return pullAll(ctx, d.App, "default") }},
 		{"sync", func() error { return d.App.SyncSecrets(ctx, "default") }},
 	} {
 		err := op.run()
@@ -69,7 +69,7 @@ func (w *World) LockedDevice(ctx context.Context) error {
 	}
 	w.Model["default"]["AFTER_UNLOCK"] = "kept"
 	// The file here is not one enbu wrote: taking the team's state replaces it.
-	if _, err := w.Devices[1].App.PullSecretsToFileWith(ctx, "default", true); err != nil {
+	if _, err := w.Devices[1].App.PullToFolder(ctx, "default", app.PullOptions{Replace: true, ConfirmAll: true}); err != nil {
 		return err
 	}
 	expected := clone(w.Model["default"])

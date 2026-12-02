@@ -17,7 +17,7 @@ func pushPair(t *testing.T) (alice, bob *App) {
 	alice, bob = sharedWorkspace(t)
 	for _, a := range []*App{alice, bob} {
 		a.DataDir = t.TempDir()
-		if _, err := a.PullSecretsToFileWith(bg, "default", false); err != nil {
+		if _, err := a.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -232,7 +232,7 @@ func TestPullSavesAnEnvFileItCannotRead(t *testing.T) {
 	if err := a.AddFile(bg, Env(""), ".env", []byte("not a variable\n")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.PullSecretsToFileWith(bg, "", false); err != nil {
+	if _, err := a.PullToFolder(bg, "", PullOptions{ConfirmAll: true}); err != nil {
 		t.Fatal(err)
 	}
 	if readHere(t, a, ".env") != "not a variable\n" {

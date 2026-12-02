@@ -38,8 +38,7 @@ func newAuthCommand(a *app.App) *cobra.Command {
 		newAuthLogoutCommand(a),
 		newAuthSwitchCommand(a),
 		newAuthStatusCommand(a),
-		newAuthMaintenanceCommand(false),
-		newAuthMaintenanceCommand(true),
+		newAuthResetCommand(),
 	)
 
 	return cmd
@@ -161,37 +160,25 @@ GITHUB_TOKEN, when set, is used instead of any account.`,
 	}
 }
 
-func newAuthMaintenanceCommand(reset bool) *cobra.Command {
-	use, short := "migrate", "Move saved GitHub accounts from the OS keyring to the TPM"
-	operation := auth.MigrateCredentials
-	if reset {
-		use, short = "reset", "Reset GitHub accounts in the selected credential store"
-		operation = auth.ResetCredentials
-	}
+func newAuthResetCommand() *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
-		Use: use, Short: short, Args: appArgs(cobra.NoArgs),
+		Use: "reset", Short: "Reset GitHub accounts in the selected credential store", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if reset && !yes {
+			if !yes {
 				return invalidArgument("reset removes all saved GitHub accounts from the selected store; pass --yes to confirm", nil)
 			}
-			if err := operation(); err != nil {
+			if err := auth.ResetCredentials(); err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]bool{"completed": true})
 			}
-			if reset {
-				cmd.Println("GitHub credentials reset. Run 'enbu auth login' to sign in again.")
-			} else {
-				cmd.Println("GitHub credential migration complete.")
-			}
+			cmd.Println("GitHub credentials reset. Run 'enbu auth login' to sign in again.")
 			return nil
 		},
 	}
-	if reset {
-		cmd.Flags().BoolVar(&yes, "yes", false, "Confirm reset of accounts in the selected credential store")
-	}
+	cmd.Flags().BoolVar(&yes, "yes", false, "Confirm reset of accounts in the selected credential store")
 	return cmd
 }
 

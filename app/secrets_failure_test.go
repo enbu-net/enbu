@@ -169,7 +169,7 @@ func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
 				store.Use(testWorkspaceID, other.Identity, nil)
 				a.Identities = store
 			}
-			if err := a.PullSecretsToFile(context.Background(), "default"); err == nil {
+			if _, err := a.PullToFolder(context.Background(), "default", PullOptions{ConfirmAll: true}); err == nil {
 				t.Fatal("expected failure")
 			}
 			got, err := os.ReadFile(output)

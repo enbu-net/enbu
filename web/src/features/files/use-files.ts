@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { EnvironmentTarget, PushResult } from "../../lib/types";
+import { Operation, type EnvironmentTarget, type PushResult } from "../../lib/types";
 import { useQuery } from "../../lib/use-query";
 import type { RunTransfer } from "../dashboard/use-transfer";
 
@@ -74,7 +74,7 @@ export function useFiles({
     operate(
       setPushing,
       async () => {
-        await transfer("push", async () => {
+        await transfer(Operation.OpPush, async () => {
           setPushed(await backend.PushFiles(repoPath, target, paths, force));
         });
         setConflict(null);
@@ -88,7 +88,7 @@ export function useFiles({
 
   const add = (path: string, content: string) =>
     operate(setAdding, () =>
-      transfer("add", () => backend.AddFile(repoPath, target, path, content)),
+      transfer(Operation.OpAdd, () => backend.AddFile(repoPath, target, path, content)),
     );
 
   const remove = (path: string) =>

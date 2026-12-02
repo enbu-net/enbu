@@ -152,7 +152,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 		}{
 			{"read", func() error { _, err := a.ListSecrets(ctx, "default"); return err }},
 			{"edit", func() error { return a.EditSecret(ctx, app.Env("default"), "BASE", "must-not-commit") }},
-			{"pull", func() error { return a.PullSecretsToFile(ctx, "default") }},
+			{"pull", func() error { return pullAll(ctx, a, "default") }},
 			{"sync", func() error { return a.SyncSecrets(ctx, "default") }},
 			{"compact", func() error { _, err := a.CompactHistory(ctx, "default", 1); return err }},
 		} {
@@ -198,7 +198,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 		return err
 	}
 	// The file here is not one enbu wrote: taking the team's state replaces it.
-	if _, err := w.Devices[0].App.PullSecretsToFileWith(ctx, "default", true); err != nil {
+	if _, err := w.Devices[0].App.PullToFolder(ctx, "default", app.PullOptions{Replace: true, ConfirmAll: true}); err != nil {
 		return err
 	}
 	expected := clone(w.Model["default"])

@@ -156,7 +156,7 @@ export const secretMethods = {
     return {
       output: ".env",
       count: secretsForEnv(name).length,
-      files: { written, pending, blocked, removed },
+      files: { written, pending, blocked, removed, warnings: [] },
     };
   },
 

@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 
-	agecrypto "filippo.io/age"
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/identity"
@@ -29,14 +27,6 @@ func loadDevice(store IdentityStore, workspaceID string) (*identity.Device, erro
 		return nil, identityError(fmt.Errorf("loading identity: %w", err))
 	}
 	return d, nil
-}
-
-func decryptSecretsObject(ciphertext []byte, identities ...agecrypto.Identity) (map[string]string, error) {
-	plaintext, err := age.Decrypt(ciphertext, identities...)
-	if err != nil {
-		return nil, err
-	}
-	return decodeSecrets(plaintext)
 }
 
 // encodeSecrets is the plaintext of every revision: a JSON object of strings.

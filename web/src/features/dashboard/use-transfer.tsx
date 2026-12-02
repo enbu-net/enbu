@@ -1,8 +1,7 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { TransferModal } from "../../components/transfer-modal";
+import type { TransferOperation } from "../../components/transfer-progress";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
-
-export type TransferOperation = "add" | "push" | "pull" | "delete";
 
 export type RunTransfer = (op: TransferOperation, task: () => Promise<void>) => Promise<void>;
 

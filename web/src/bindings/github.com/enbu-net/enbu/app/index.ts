@@ -17,6 +17,7 @@ export {
     InitResult,
     JoinRequestInfo,
     MemberInfo,
+    Operation,
     ProgressStep,
     PushResult,
     RemovalReview,
@@ -24,5 +25,9 @@ export {
     RoleInfo,
     SecretChoice,
     SecretConflict,
+    Step,
+    StepStatus,
+    Warning,
+    WarningCode,
     WrittenFile
 } from "./models.js";

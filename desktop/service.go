@@ -21,18 +21,9 @@ type (
 	EventEmitter    func(name string, data any)
 )
 
-// Events the frontend can subscribe to.
-const (
-	EventProgress        = "enbu:progress"
-	EventProgressMessage = "enbu:progress_message"
-	EventConflictRetry   = "enbu:conflict_retry"
-)
-
-// ConflictRetry reports that a publish found new heads and starts over.
-type ConflictRetry struct {
-	Attempt     int `json:"attempt"`
-	MaxAttempts int `json:"max_attempts"`
-}
+// EventProgress is the event that carries an operation's progress
+// (app.ProgressStep) to the frontend.
+const EventProgress = "enbu:progress"
 
 // Service is everything the frontend can call: the desktop app binds its
 // exported methods, and desktop/rpc serves the same methods to editor
@@ -111,21 +102,9 @@ func Attach(ctx context.Context, s *Service, host Host) {
 // events delivers the app's progress to the frontend.
 type events struct{ s *Service }
 
-func (e events) OnProgress(msg string) {
-	e.emit(EventProgressMessage, msg)
-}
-
 func (e events) OnStepProgress(step app.ProgressStep) {
-	e.emit(EventProgress, step)
-}
-
-func (e events) OnConflictRetry(attempt, maxAttempts int) {
-	e.emit(EventConflictRetry, ConflictRetry{Attempt: attempt, MaxAttempts: maxAttempts})
-}
-
-func (e events) emit(name string, data any) {
 	if emit := e.s.emit; emit != nil {
-		emit(name, data)
+		emit(EventProgress, step)
 	}
 }
 

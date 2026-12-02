@@ -18,7 +18,7 @@ import (
 func (w *World) fileLifecycle(ctx context.Context) error {
 	a, b := w.Devices[0].App, w.Devices[1].App
 	path := filepath.Join(a.RepositoryDir, ".env")
-	if _, err := a.PullSecretsToFileWith(ctx, "default", false); err != nil {
+	if _, err := a.PullToFolder(ctx, "default", app.PullOptions{ConfirmAll: true}); err != nil {
 		return err
 	}
 	if err := w.checkOutput("first-pull", path, map[string]string{"BASE": "original"}); err != nil {
@@ -31,7 +31,7 @@ func (w *World) fileLifecycle(ctx context.Context) error {
 	if err := b.AddSecret(ctx, app.Env("default"), "TOKEN", "shared"); err != nil {
 		return err
 	}
-	written, err := a.PullSecretsToFileWith(ctx, "default", false)
+	written, err := a.PullToFolder(ctx, "default", app.PullOptions{ConfirmAll: true})
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (w *World) fileLifecycle(ctx context.Context) error {
 		return err
 	}
 	delete(merged, "TOKEN")
-	written, err = a.PullSecretsToFileWith(ctx, "default", false)
+	written, err = a.PullToFolder(ctx, "default", app.PullOptions{ConfirmAll: true})
 	if err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func (w *World) fileLifecycle(ctx context.Context) error {
 	if err := os.WriteFile(path, []byte("BASE=handwritten\n"), 0600); err != nil {
 		return err
 	}
-	if _, err := a.PullSecretsToFileWith(ctx, "default", true); err != nil {
+	if _, err := a.PullToFolder(ctx, "default", app.PullOptions{Replace: true, ConfirmAll: true}); err != nil {
 		return err
 	}
 	if err := w.checkOutput("replace", path, merged); err != nil {

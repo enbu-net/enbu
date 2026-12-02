@@ -129,13 +129,11 @@ the format version, purpose, primary Name and key blobs as associated data.
 The complete encrypted account set and reloadable blobs are replaced
 atomically. The TPM NV area holds neither the tokens nor a permanent handle.
 
-The OS releases the writer lock on process exit. Migration commits its
-encrypted result with the digest of the old entry, reads and verifies it,
-and then deletes the keyring entry. Pending cleanup retries compare that
-digest without merging again. An empty TPM store remains a valid store, and
-a separate marker preserves its backend selection if the encrypted file
-disappears. Status and doctor do not create store state or look up the legacy
-entry when TPM is selected.
+The OS releases the writer lock on process exit. An empty TPM store remains
+a valid store, and a separate marker preserves its backend selection if the
+encrypted file disappears. Status and doctor do not create store state or
+look up the keyring entry when TPM is selected. Accounts saved in the keyring
+are not moved to a TPM that appears later: sign in again.
 
 The TPM protects copied files against offline decryption. Tokens are
 available in process memory during use, including the Windows bridge when

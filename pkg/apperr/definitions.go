@@ -64,7 +64,7 @@ var definitions = map[Code]definition{
 	CodeIdentityUnavailable:      {message: "No usable identity backend on this device. Run 'enbu doctor' for details.", params: []string{}},
 	CodeAuthTPMAccessDenied:      {message: "Cannot access the TPM for GitHub credentials. Check TPM permissions with 'enbu doctor'.", params: []string{}},
 	CodeAuthTPMRecovery:          {message: "The saved GitHub credentials cannot be opened. If the original TPM and files cannot be restored, run 'enbu auth reset --yes' and sign in again.", params: []string{}},
-	CodeAuthBackendConflict:      {message: "ENBU_AUTH_BACKEND conflicts with saved GitHub credentials. Run 'enbu doctor' to inspect the store or 'enbu auth migrate' to move keyring accounts to the TPM.", params: []string{}},
+	CodeAuthBackendConflict:      {message: "ENBU_AUTH_BACKEND conflicts with saved GitHub credentials. Run 'enbu doctor' to inspect the store.", params: []string{}},
 	CodeKeyringLocked:            {message: "The OS keyring is locked. Unlock it (for example by logging in to the desktop) and try again.", params: []string{}},
 	CodeUpdateUnverified:         {message: "The downloaded update failed signature verification and was not installed.", params: []string{}},
 	CodeFilePathInvalid:          {message: "enbu cannot keep a file at {path}. Use a relative path inside this folder with ordinary names, outside .git, editor settings and enbu's own files.", params: []string{paramPath}},

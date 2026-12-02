@@ -10,20 +10,24 @@ import (
 
 func newInitCommand(a *app.App) *cobra.Command {
 	var acceptNewGenesis bool
-	var name string
+	var name, storage string
 	cmd := &cobra.Command{Use: "init", Short: "Start a workspace, or set this device up in the one enbu.toml names", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
-		result, err := a.InitializeRepository(cmd.Context(), app.InitOptions{AcceptNewGenesis: acceptNewGenesis, Name: name})
+		opts := app.InitOptions{AcceptNewGenesis: acceptNewGenesis, Name: name}
+		if cmd.Flags().Changed("storage") {
+			opts.Storage = &storage
+		}
+		result, err := a.InitializeRepository(cmd.Context(), opts)
 		if err != nil {
 			return err
 		}
 		if jsonEnabled(cmd) {
-			return writeJSON(cmd, result, result.Warnings...)
+			return writeJSON(cmd, result, app.WarningMessages(result.Warnings)...)
 		}
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Workspace: %s\nStorage: %s\nDevice: %s\nRecipient: %s\n", result.WorkspaceID, result.Storage, result.Name, result.PublicKey)
 		if result.ReplacedGenesis != "" {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Trust root replaced:\n  was %s\n  now %s\n", result.ReplacedGenesis, result.ControlGenesis)
 		}
-		for _, warning := range result.Warnings {
+		for _, warning := range app.WarningMessages(result.Warnings) {
 			cmd.PrintErrln(warning)
 		}
 		if hint := ghcrAccessHint(result); hint != "" {
@@ -39,7 +43,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 		}
 		return nil
 	}}
-	cmd.Flags().StringVar(&a.StorageURL, "storage", a.StorageURL, "Storage URL for a new workspace, options in its query: s3://bucket/prefix?region=REGION&endpoint=URL&path_style=true, oci://host/repo?plain_http=true (default: GHCR from the GitHub origin remote)")
+	cmd.Flags().StringVar(&storage, "storage", "", "Storage URL for a new workspace, options in its query: s3://bucket/prefix?region=REGION&endpoint=URL&path_style=true, oci://host/repo?plain_http=true (default: GHCR from the GitHub origin remote)")
 	cmd.Flags().StringVar(&name, "name", "", "Name admins see for this device (default: user@computer)")
 	cmd.Flags().BoolVar(&acceptNewGenesis, "accept-new-genesis", false, "Trust the control_genesis in enbu.toml although this device trusted another one (only after an admin confirms the workspace was re-created)")
 	return cmd

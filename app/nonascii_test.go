@@ -39,7 +39,7 @@ func TestWorkspaceInNonASCIIPaths(t *testing.T) {
 	if _, err := a.ImportSecrets(bg, Env("default"), vars, false); err != nil {
 		t.Fatal(err)
 	}
-	written, err := a.PullSecretsToFileWith(bg, "default", false)
+	written, err := a.PullToFolder(bg, "default", PullOptions{ConfirmAll: true})
 	if err != nil || written.Output != output || written.Count != 2 {
 		t.Fatalf("pull = %+v, %v", written, err)
 	}

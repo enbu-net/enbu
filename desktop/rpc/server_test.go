@@ -216,19 +216,19 @@ func TestEventsBecomeNotifications(t *testing.T) {
 	c.receive()
 
 	// The pipe blocks the writer until the test reads.
-	go c.app.Events.OnProgress("fetching")
+	go c.app.Events.OnStepProgress(app.ProgressStep{Op: app.OpPull, Step: app.StepDecrypt, Status: app.StepStart})
 	msg := c.receive()
 	if msg.Method != methodEvent || msg.ID != nil {
 		t.Fatalf("message = %+v, want an event notification", msg)
 	}
 	var params struct {
-		Name string `json:"name"`
-		Data string `json:"data"`
+		Name string           `json:"name"`
+		Data app.ProgressStep `json:"data"`
 	}
 	if err := json.Unmarshal(msg.Params, &params); err != nil {
 		t.Fatalf("unmarshal params: %v", err)
 	}
-	if params.Name != desktop.EventProgressMessage || params.Data != "fetching" {
+	if params.Name != desktop.EventProgress || params.Data.Step != app.StepDecrypt {
 		t.Errorf("event = %+v", params)
 	}
 }
@@ -367,7 +367,7 @@ func TestServiceStopsWritingAfterServeReturns(t *testing.T) {
 		t.Fatalf("Serve() error = %v", err)
 	}
 	out.closed = true
-	a.Events.OnProgress("late")
+	a.Events.OnStepProgress(app.ProgressStep{Op: app.OpPull, Step: app.StepDecrypt, Status: app.StepDone})
 	if _, err := core.BrowseRepository(); err == nil {
 		t.Error("BrowseRepository after Serve returned succeeded, want no picker")
 	}

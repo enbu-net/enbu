@@ -57,7 +57,7 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 		for _, run := range []func() error{
 			func() error { _, err := d.App.ListSecrets(ctx, "default"); return err },
 			func() error { return d.App.EditSecret(ctx, app.Env("default"), "BASE", "must-not-commit") },
-			func() error { return d.App.PullSecretsToFile(ctx, "default") },
+			func() error { return pullAll(ctx, d.App, "default") },
 			func() error { return d.App.SyncSecrets(ctx, "default") },
 		} {
 			if err := requireCode(run(), code); err != nil {
@@ -128,7 +128,7 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 	}
 	w.Model["default"]["RECOVERED"] = "explicitly-approved"
 	// The file here is not one enbu wrote: taking the team's state replaces it.
-	if _, err := d.App.PullSecretsToFileWith(ctx, "default", true); err != nil {
+	if _, err := d.App.PullToFolder(ctx, "default", app.PullOptions{Replace: true, ConfirmAll: true}); err != nil {
 		return err
 	}
 	expected := clone(w.Model["default"])

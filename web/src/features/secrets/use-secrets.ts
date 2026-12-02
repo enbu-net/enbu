@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { EnvironmentTarget, SecretChoice, WrittenFile } from "../../lib/types";
+import {
+  Operation,
+  type EnvironmentTarget,
+  type SecretChoice,
+  type WrittenFile,
+} from "../../lib/types";
 import { useAction } from "../../lib/use-action";
 import type { RunTransfer } from "../dashboard/use-transfer";
 
@@ -58,7 +63,7 @@ export function useSecrets({
   async function pull(confirm: string[] = [], replaceFiles: string[] = []) {
     setPulling(true);
     try {
-      await transfer("pull", async () => {
+      await transfer(Operation.OpPull, async () => {
         const result = await backend.PullSecrets(env, false, confirm, replaceFiles);
         setPulled(notablePull(result) ? { key: noticeKey, result } : null);
         await refresh();
@@ -107,14 +112,14 @@ export function useSecrets({
       }),
     remove: (key: string) =>
       change(() =>
-        transfer("delete", async () => {
+        transfer(Operation.OpDelete, async () => {
           await backend.DeleteSecret(repoPath, target, key);
           await refresh();
         }),
       ),
     add: (key: string, value: string) =>
       change(() =>
-        transfer("add", async () => {
+        transfer(Operation.OpAdd, async () => {
           await backend.AddSecret(repoPath, target, key, value);
           await refresh();
         }),

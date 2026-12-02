@@ -14,15 +14,6 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-type retryEvents struct {
-	recordingEvents
-	retries [][2]int
-}
-
-func (e *retryEvents) OnConflictRetry(attempt, limit int) {
-	e.retries = append(e.retries, [2]int{attempt, limit})
-}
-
 // sharedWorkspace is a workspace with two members who see the same storage.
 func sharedWorkspace(t *testing.T) (alice, bob *App) {
 	t.Helper()
@@ -93,7 +84,7 @@ func TestConcurrentWritesOfDifferentKeysBothSurvive(t *testing.T) {
 func TestHeadThatAppearsWhileEditingIsMergedBeforePublishing(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
-	events := &retryEvents{}
+	events := &recordingEvents{}
 	alice.Events = events
 	raced := false
 	err := alice.changeSecret(bg, Env("default"), "add", nil, nil, func(secrets map[string]string) error {
@@ -108,8 +99,15 @@ func TestHeadThatAppearsWhileEditingIsMergedBeforePublishing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events.retries) != 1 {
-		t.Fatalf("retries = %v, want one", events.retries)
+	// Each attempt starts by reading: a second read is the one retry.
+	reads := 0
+	for _, step := range events.steps {
+		if step.Step == StepPullSecrets && step.Status == StepStart {
+			reads++
+		}
+	}
+	if reads != 2 {
+		t.Fatalf("attempts = %d, want two: %v", reads, events.steps)
 	}
 	got := listOK(t, alice)
 	if got["FROM_ALICE"] != "a" || got["FROM_BOB"] != "b" {

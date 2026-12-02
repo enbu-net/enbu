@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { Box, styled } from "styled-system/jsx";
 import { Button, Input, Text } from "../../components/ui";
 import { Notice } from "../../components/notice";
+import { WarningList } from "../../components/warning-list";
 import type { WrittenFile } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 
@@ -59,6 +60,7 @@ export function PullNotice({
           </Button>
         </>
       )}
+      <WarningList warnings={files.warnings} />
     </Notice>
   );
 }

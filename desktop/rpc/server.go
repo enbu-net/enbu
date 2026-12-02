@@ -261,7 +261,7 @@ func (s *Server) handle(msg message) {
 			ProtocolVersion: ProtocolVersion,
 			AppVersion:      s.core.GetAppVersion(),
 			Methods:         Methods,
-			Events:          []string{desktop.EventProgress, desktop.EventProgressMessage, desktop.EventConflictRetry},
+			Events:          []string{desktop.EventProgress},
 		}, nil)
 		return
 	}

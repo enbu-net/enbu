@@ -90,7 +90,7 @@ func (a *App) AddSecret(ctx context.Context, target EnvironmentTarget, key, valu
 	if err := validateSecretName(key); err != nil {
 		return err
 	}
-	return a.changeVariables(ctx, target, opAdd, func(vars map[string]string, doc *dotenv.Document) error {
+	return a.changeVariables(ctx, target, OpAdd, func(vars map[string]string, doc *dotenv.Document) error {
 		if _, ok := vars[key]; ok {
 			return apperr.New(apperr.CodeSecretExists, fmt.Sprintf("secret %s already exists", key), apperr.Params{"key": key})
 		}
@@ -104,7 +104,7 @@ func (a *App) EditSecret(ctx context.Context, target EnvironmentTarget, key, val
 	if err := validateSecretName(key); err != nil {
 		return err
 	}
-	return a.changeVariables(ctx, target, opEdit, func(vars map[string]string, doc *dotenv.Document) error {
+	return a.changeVariables(ctx, target, OpEdit, func(vars map[string]string, doc *dotenv.Document) error {
 		old, ok := vars[key]
 		if !ok {
 			return apperr.New(apperr.CodeSecretMissing, fmt.Sprintf("secret %s does not exist", key), apperr.Params{"key": key})
@@ -126,7 +126,7 @@ func validateSecretName(key string) error {
 // DeleteSecret removes the variable key from target's .env.
 func (a *App) DeleteSecret(ctx context.Context, target EnvironmentTarget, key string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.changeVariables(ctx, target, opDelete, func(vars map[string]string, doc *dotenv.Document) error {
+	return a.changeVariables(ctx, target, OpDelete, func(vars map[string]string, doc *dotenv.Document) error {
 		if _, ok := vars[key]; !ok {
 			return errNoChange
 		}
@@ -136,5 +136,5 @@ func (a *App) DeleteSecret(ctx context.Context, target EnvironmentTarget, key st
 }
 func (a *App) SyncSecrets(ctx context.Context, env string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.changeSecret(ctx, Env(env), opSync, nil, nil, func(map[string]string) error { return nil })
+	return a.changeSecret(ctx, Env(env), OpSync, nil, nil, func(map[string]string) error { return nil })
 }

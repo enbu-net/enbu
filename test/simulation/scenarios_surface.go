@@ -14,7 +14,9 @@ import (
 
 func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error {
 	migrationApp := *a
-	migrationApp.StorageURL = ""
+	migrationRuntime := *a.Runtime
+	migrationRuntime.StorageURL = ""
+	migrationApp.Runtime = &migrationRuntime
 	migrationCfg, e := config.LoadProjectFrom(a.RepositoryDir)
 	if e != nil {
 		return e
@@ -186,7 +188,7 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 }
 
 func (w *World) scenarioFileOutput(ctx context.Context, a, b *app.App) error {
-	if e := a.PullSecretsToFile(ctx, "default"); e != nil {
+	if e := pullAll(ctx, a, "default"); e != nil {
 		return e
 	}
 	path := filepath.Join(a.RepositoryDir, ".env")
@@ -201,14 +203,14 @@ func (w *World) scenarioFileOutput(ctx context.Context, a, b *app.App) error {
 		return e
 	}
 	// A file changed here is left alone, whatever it holds.
-	kept, e := a.PullSecretsToFileWith(ctx, "default", false)
+	kept, e := a.PullToFolder(ctx, "default", app.PullOptions{ConfirmAll: true})
 	if e != nil {
 		return e
 	}
 	if got, _ := os.ReadFile(path); string(got) != "invalid dotenv !!!" || len(kept.Files.Blocked) != 1 {
 		return fmt.Errorf("pull replaced a file changed here: %+v", kept.Files)
 	}
-	if _, e := a.PullSecretsToFileWith(ctx, "default", true); e != nil {
+	if _, e := a.PullToFolder(ctx, "default", app.PullOptions{Replace: true, ConfirmAll: true}); e != nil {
 		return e
 	}
 	data, _, count, pe := a.PullSecrets(ctx, "default")

@@ -197,7 +197,7 @@ func TestDoctorChecksGitHubTokenAndRedactsProviderErrors(t *testing.T) {
 			t.Parallel()
 
 			a := newAlice(t)
-			a.StorageURL = "oci://ghcr.io/owner/repo"
+			setStorageURL(a, "oci://ghcr.io/owner/repo")
 			calls := 0
 			r := a.diagnose(bg, func(ctx context.Context, token string) error {
 				calls++
@@ -280,7 +280,7 @@ func TestDoctorGHCRWithoutTokenProviderDoesNotPanic(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)
 	a.TokenProvider = nil
-	a.StorageURL = "oci://ghcr.io/owner/repo"
+	setStorageURL(a, "oci://ghcr.io/owner/repo")
 	r := a.Diagnose(bg)
 	doctorCheck(t, r, "github_auth", "", "fail")
 	credential := a.ociCredential("ghcr.io")
@@ -293,7 +293,7 @@ func TestDoctorReportsEnvironmentAuthenticationSeparatelyFromCredentialStorage(t
 	t.Setenv("GITHUB_TOKEN", "test-environment-credential")
 	t.Setenv("ENBU_AUTH_BACKEND", "invalid")
 	a := newAlice(t)
-	a.StorageURL = "oci://ghcr.io/owner/repo"
+	setStorageURL(a, "oci://ghcr.io/owner/repo")
 	a.TokenProvider = &defaultTokenProvider{}
 	r := a.diagnose(bg, func(_ context.Context, token string) error {
 		if token != "test-environment-credential" {

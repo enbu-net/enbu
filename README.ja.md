@@ -309,9 +309,6 @@ Linux サーバーでは TPM 2.0 を有効にし、実行ユーザーが `/dev/t
 `enbu auth login` に表示されたコードは別の端末のブラウザでも入力できます。
 TPM に保存した GitHub 認証情報は GUI、D-Bus、Secret Service がない環境でも利用できます。
 
-以前の版で OS keyring に保存したアカウントがある場合は、keyring のロックを解除して `enbu auth migrate` を実行します。
-同じ GitHub User ID では TPM 側の内容を優先し、復号できることを確認してから旧エントリを削除します。
-削除に失敗したときは同じコマンドで再開できます。
 `enbu doctor` は Identity と GitHub 認証情報の保存先を個別に表示します。
 旧エントリの有無を調べていない状態は `legacy_unchecked` と表示します。
 

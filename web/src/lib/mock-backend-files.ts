@@ -51,7 +51,13 @@ export const fileMethods = {
     _force: boolean,
   ): Promise<PushResult> {
     checkShown(repoPath, target);
-    const result: PushResult = { pushed: [], merged: [], unmerged: [], updated: false };
+    const result: PushResult = {
+      pushed: [],
+      merged: [],
+      unmerged: [],
+      updated: false,
+      warnings: [],
+    };
     for (const file of filesForEnv(target.environment)) {
       const send =
         paths.length > 0

@@ -291,7 +291,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	sessions := make([]*httpSession, devices)
 	configure := func(i int) {
 		world.Devices[i].App.Storage = nil
-		world.Devices[i].App.StorageURL = "oci://ghcr.io/team/secrets"
+		world.Devices[i].App.Runtime.StorageURL = "oci://ghcr.io/team/secrets"
 		world.Devices[i].App.TokenProvider = sessions[i]
 	}
 	for i := range devices {

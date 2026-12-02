@@ -20,9 +20,7 @@ type StoredToken struct {
 // directories, such as two people trying a workspace on one computer, can use
 // two accounts from one credential store.
 type storedAccounts struct {
-	Accounts     []StoredToken `json:"accounts"`
-	Migration    string        `json:"migration,omitempty"`
-	LegacyDigest string        `json:"legacy_digest,omitempty"`
+	Accounts []StoredToken `json:"accounts"`
 }
 
 func accountOperation(operation string, request accountRequest) (accountResult, error) {

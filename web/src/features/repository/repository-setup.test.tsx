@@ -209,7 +209,6 @@ function storage(url: string): string {
 function initResult(overrides: Partial<InitResult> = {}): InitResult {
   return {
     public_key: "age1test",
-    username: "octo",
     environment: "default",
     workspace_id: "w",
     control_genesis: "",
@@ -223,6 +222,7 @@ function initResult(overrides: Partial<InitResult> = {}): InitResult {
     pending: false,
     storage: "oci://registry.example/team",
     founded: false,
+    warnings: [],
     ...overrides,
   };
 }

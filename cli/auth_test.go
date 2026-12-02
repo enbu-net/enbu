@@ -134,7 +134,7 @@ func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) {
 
 func TestAuthResetRequiresConfirmation(t *testing.T) {
 	t.Parallel()
-	cmd := newAuthMaintenanceCommand(true)
+	cmd := newAuthResetCommand()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--yes") {

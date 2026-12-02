@@ -20,7 +20,7 @@ import (
 // OCI objects provide no cross-registry lock or atomic redirect for old clients.
 func (a *App) ChangeStorage(ctx context.Context, storageURL string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	if a.StorageURL != "" {
+	if a.storageOverride() != "" {
 		return apperr.New(apperr.CodeInvalidArgument, "storage migration cannot use a storage override", nil)
 	}
 	s, err := a.openSession(ctx)
@@ -91,7 +91,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	// Look again at the source itself: following a move another admin made
 	// meanwhile would take this lock a second time and never return.
 	pinned := *a
-	pinned.StorageURL = s.cfg.Storage
+	pinned.Runtime = a.runtimeWith(func(r *Runtime) { r.StorageURL = s.cfg.Storage })
 	fresh, err := pinned.openSession(ctx)
 	if err != nil {
 		return err
@@ -250,7 +250,7 @@ func checkCopied(ctx context.Context, target storage.Store, object storage.Objec
 // store handed in) stays where it is.
 func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session, error) {
 	to := s.head.Storage
-	if to == "" || to == s.cfg.Storage || a.StorageURL != "" || a.Storage != nil {
+	if to == "" || to == s.cfg.Storage || a.storageOverride() != "" || a.Storage != nil {
 		return s, nil
 	}
 	defer s.Close()
@@ -279,7 +279,7 @@ func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session
 // one of them may have saved its move already, and it finds the resolution,
 // and follows it, only where it now lives.
 func (a *App) carryResolution(ctx context.Context, s *session, v *wsp.Verified) error {
-	if a.StorageURL != "" || a.Storage != nil {
+	if a.storageOverride() != "" || a.Storage != nil {
 		return nil
 	}
 	refs := []migrationRef{}

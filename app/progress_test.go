@@ -11,20 +11,16 @@ type recordingEvents struct {
 	steps []ProgressStep
 }
 
-func (*recordingEvents) OnProgress(string) {}
-
 func (r *recordingEvents) OnStepProgress(step ProgressStep) {
 	r.steps = append(r.steps, step)
 }
-
-func (*recordingEvents) OnConflictRetry(int, int) {}
 
 func TestEmitStepProgress(t *testing.T) {
 	t.Parallel()
 	t.Run("nil handler", func(t *testing.T) {
 		t.Parallel()
 
-		(&App{DataDir: t.TempDir()}).emitStepProgress(opPull, stepDecrypt, statusDone)
+		(&App{DataDir: t.TempDir()}).emitStepProgress(OpPull, StepDecrypt, StepDone)
 	})
 
 	t.Run("forwards exact step", func(t *testing.T) {
@@ -32,7 +28,7 @@ func TestEmitStepProgress(t *testing.T) {
 
 		events := &recordingEvents{}
 		a := &App{DataDir: t.TempDir(), Events: events}
-		a.emitStepProgress(opSync, stepPush, statusDone)
+		a.emitStepProgress(OpSync, StepPush, StepDone)
 		want := []ProgressStep{{Op: "sync", Step: "push", Status: "done"}}
 		if !reflect.DeepEqual(events.steps, want) {
 			t.Fatalf("steps = %#v, want %#v", events.steps, want)
