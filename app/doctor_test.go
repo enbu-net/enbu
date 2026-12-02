@@ -289,7 +289,7 @@ func TestDoctorGHCRWithoutTokenProviderDoesNotPanic(t *testing.T) {
 	}
 }
 
-func TestDoctorReportsEnvironmentAuthenticationSeparatelyFromCredentialStorage(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestDoctorReportsEnvironmentAuthenticationSeparatelyFromCredentialStorage(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "test-environment-credential")
 	t.Setenv("ENBU_AUTH_BACKEND", "invalid")
 	a := newAlice(t)

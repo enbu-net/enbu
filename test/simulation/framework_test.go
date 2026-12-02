@@ -48,7 +48,7 @@ func TestTapeStrictness(t *testing.T) { //nolint:tparallel // its worlds run one
 		})
 	}
 }
-func TestSchedulerReplaysExactInterleaving(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestSchedulerReplaysExactInterleaving(t *testing.T) {
 	t.Parallel()
 	tape := NewTape(99, "")
 	run := func(tape *Tape) []string {

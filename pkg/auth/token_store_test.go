@@ -128,7 +128,7 @@ func TestTokenStoreSaveErrorPropagated(t *testing.T) { //nolint:paralleltest // 
 	}
 }
 
-func TestGitHubTokenIsEphemeral(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
+func TestGitHubTokenIsEphemeral(t *testing.T) {
 	stubBackend(t)
 	t.Setenv("GITHUB_TOKEN", "ci-token")
 	t.Setenv("GITHUB_ACTOR", "ci-user")
@@ -346,7 +346,7 @@ func TestBridgeLogoutRequiresAnExplicitAccount(t *testing.T) { //nolint:parallel
 
 // Accounts without a data directory never write the selection into the
 // working directory.
-func TestAccountsWithoutDataDirSelectNothing(t *testing.T) { //nolint:paralleltest // changes the working directory, replaces the credential store globals and sets environment variables
+func TestAccountsWithoutDataDirSelectNothing(t *testing.T) {
 	stubBackend(t)
 	useDataDir(t, "")
 	t.Chdir(t.TempDir())

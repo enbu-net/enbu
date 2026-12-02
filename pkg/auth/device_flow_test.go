@@ -262,7 +262,7 @@ func TestDecodeJSONRejectsOversizeAndUnknownFields(t *testing.T) {
 	}
 }
 
-func TestClientIDDefaultsToEnbuAndHonorsOverride(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestClientIDDefaultsToEnbuAndHonorsOverride(t *testing.T) {
 	t.Setenv("ENBU_CLIENT_ID", "")
 	if got := clientID(); got != defaultClientID {
 		t.Fatalf("default client ID = %q", got)

@@ -37,7 +37,7 @@ func run(t *testing.T, a *app.App, in string, args ...string) (stdout, stderr st
 
 // The whole round: add a file, see it in status, change it, push the change
 // after confirming the list, and stop sharing it.
-func TestAddStatusPushAndRm(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces stdioIsTerminal
+func TestAddStatusPushAndRm(t *testing.T) {
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
 	dir := a.RepositoryDir
@@ -108,7 +108,7 @@ func TestAddStatusPushAndRm(t *testing.T) { //nolint:paralleltest // changes the
 }
 
 // run --file takes another .env of the environment.
-func TestRunTakesVariablesFromANamedFile(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestRunTakesVariablesFromANamedFile(t *testing.T) {
 	a, _ := newSeededApp(t, map[string]string{"FROM_ENV": "default"})
 	a.DataDir = t.TempDir()
 	t.Chdir(a.RepositoryDir)

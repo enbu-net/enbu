@@ -401,7 +401,7 @@ func stringField(t *testing.T, object map[string]any, key string) string {
 	return value
 }
 
-func TestOrdinaryJSONErrorDoesNotLog(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestOrdinaryJSONErrorDoesNotLog(t *testing.T) {
 	t.Setenv("ENBU_DEBUG", "")
 	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 	var out, stderr bytes.Buffer

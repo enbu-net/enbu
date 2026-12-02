@@ -12,7 +12,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
 
-func TestEnvironmentSecretsAreIsolated(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
+func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	a := &app.App{DataDir: t.TempDir(),

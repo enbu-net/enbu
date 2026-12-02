@@ -130,7 +130,7 @@ func TestS3FetchRejectsTamperedAndMalformedObjects(t *testing.T) {
 	}
 }
 
-func TestNewS3ClientCredentials(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestNewS3ClientCredentials(t *testing.T) {
 	for _, source := range []string{"environment", "profile"} {
 		t.Run(source, func(t *testing.T) {
 			for _, k := range []string{"AWS_ACCESS_KEY_ID", "AWS_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SECRET_KEY", "AWS_SESSION_TOKEN"} {

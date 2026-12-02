@@ -331,7 +331,7 @@ func TestFinishMemberChangeNamesTheCommand(t *testing.T) {
 
 // A member who may not read an environment sees how many are hidden, not
 // their names.
-func TestSwitchListCountsHiddenEnvironments(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestSwitchListCountsHiddenEnvironments(t *testing.T) {
 	ctx := context.Background()
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)
@@ -364,7 +364,7 @@ func TestSwitchListCountsHiddenEnvironments(t *testing.T) { //nolint:paralleltes
 	}
 }
 
-func TestHistoryExposedListsWhatARemovedDeviceRead(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestHistoryExposedListsWhatARemovedDeviceRead(t *testing.T) {
 	ctx := context.Background()
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)

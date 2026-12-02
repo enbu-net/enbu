@@ -118,7 +118,7 @@ func TestAuthLogoutUserSignsOutOfThatAccount(t *testing.T) {
 	}
 }
 
-func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "ephemeral-test-token")
 	t.Setenv("GITHUB_ACTOR", "ci-test-user")
 	cmd := newAuthLoginCommandWithDeps(authLoginDeps{})

@@ -9,7 +9,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
-func TestTPMNativeCredentialLifecycle(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
+func TestTPMNativeCredentialLifecycle(t *testing.T) {
 	if os.Getenv("ENBU_TEST_NATIVE_AUTH") != "1" {
 		t.Skip("set ENBU_TEST_NATIVE_AUTH=1 on a TPM 2.0 device")
 	}

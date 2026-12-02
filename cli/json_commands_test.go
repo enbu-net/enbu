@@ -18,7 +18,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
 
-func TestJSONSecretCommands(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestJSONSecretCommands(t *testing.T) {
 	tests := []struct {
 		name    string
 		command string
@@ -170,7 +170,7 @@ func TestJSONHistoryCommands(t *testing.T) { //nolint:paralleltest // changes th
 	}
 }
 
-func TestJSONInit(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestJSONInit(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 
@@ -203,7 +203,7 @@ func TestJSONInit(t *testing.T) { //nolint:paralleltest // changes the working d
 	}
 }
 
-func TestJSONInitJoinWithoutIdentityUpdatesGitignore(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestJSONInitJoinWithoutIdentityUpdatesGitignore(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 

@@ -9,7 +9,7 @@ import (
 	"github.com/enbu-net/enbu/app"
 )
 
-func TestDefaultAppWithInvalidBackendReturnsKeystoreError(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestDefaultAppWithInvalidBackendReturnsKeystoreError(t *testing.T) {
 	t.Setenv("ENBU_IDENTITY_BACKEND", "invalid")
 
 	a := app.New(clock.New(), t.TempDir())

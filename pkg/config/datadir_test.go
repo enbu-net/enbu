@@ -63,7 +63,7 @@ func TestUnresolvedHomeIsAbsolute(t *testing.T) {
 	}
 }
 
-func TestHomeDirWithoutHOME(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestHomeDirWithoutHOME(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("USERPROFILE", "")
 	if got := homeDir(); !filepath.IsAbs(got) {
@@ -76,7 +76,7 @@ func TestHomeDirWithoutHOME(t *testing.T) { //nolint:paralleltest // sets enviro
 	}
 }
 
-func TestDefaultDataDirIgnoresXDGDataHome(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestDefaultDataDirIgnoresXDGDataHome(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "")
 	want := DataDir()
 	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "elsewhere"))

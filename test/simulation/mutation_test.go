@@ -32,7 +32,7 @@ func mutationArtifacts(name, phase string) (string, error) {
 	return filepath.Abs(filepath.Join(root, "mutations", name, phase))
 }
 
-func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
 	if os.Getenv("ENBU_SIM_ARTIFACT_CHILD") == "1" {
 		dir := os.Getenv("ENBU_SIM_ARTIFACTS")
 		if err := os.MkdirAll(dir, 0700); err != nil {

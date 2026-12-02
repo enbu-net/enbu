@@ -167,7 +167,7 @@ func TestInitializeWithoutGitDefaultsToAccountGHCR(t *testing.T) {
 	}
 }
 
-func TestDefaultStorageUsesWorkingDirectoryWhenRepositoryDirIsEmpty(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestDefaultStorageUsesWorkingDirectoryWhenRepositoryDirIsEmpty(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "My Project")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)

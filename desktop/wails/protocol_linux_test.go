@@ -132,7 +132,7 @@ func TestRemoveUserEntry(t *testing.T) {
 	}
 }
 
-func TestLauncherPrefersAppImage(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestLauncherPrefersAppImage(t *testing.T) {
 	t.Setenv("APPIMAGE", "/home/kota/Apps/enbu.AppImage")
 	if got, err := launcher(); err != nil || got != "/home/kota/Apps/enbu.AppImage" {
 		t.Fatalf("launcher() = %q, %v", got, err)

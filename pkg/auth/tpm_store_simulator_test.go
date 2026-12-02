@@ -59,7 +59,7 @@ func useSimulatorTPM(t *testing.T) *simulator.Simulator {
 	return sim
 }
 
-func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
+func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) {
 	stubBackend(t)
 	t.Setenv("ENBU_AUTH_BACKEND", "auto")
 	sim := useSimulatorTPM(t)
@@ -163,7 +163,7 @@ func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) { //nolint:parallelte
 	}
 }
 
-func TestTPMCredentialsMigrationThroughBridge(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
+func TestTPMCredentialsMigrationThroughBridge(t *testing.T) {
 	stubBackend(t)
 	t.Setenv("ENBU_AUTH_BACKEND", "auto")
 	useSimulatorTPM(t)
@@ -194,7 +194,7 @@ func TestTPMCredentialsMigrationThroughBridge(t *testing.T) { //nolint:parallelt
 	}
 }
 
-func TestTPMCredentialsConcurrentAccounts(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
+func TestTPMCredentialsConcurrentAccounts(t *testing.T) {
 	stubBackend(t)
 	t.Setenv("ENBU_AUTH_BACKEND", "auto")
 	useSimulatorTPM(t)
@@ -223,7 +223,7 @@ func TestTPMCredentialsConcurrentAccounts(t *testing.T) { //nolint:paralleltest 
 	}
 }
 
-func TestTPMCredentialsRejectSymlink(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
+func TestTPMCredentialsRejectSymlink(t *testing.T) {
 	stubBackend(t)
 	t.Setenv("ENBU_AUTH_BACKEND", "auto")
 	useSimulatorTPM(t)

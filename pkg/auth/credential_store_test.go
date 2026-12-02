@@ -100,7 +100,7 @@ func TestCredentialErrorDistinguishesTPMAndStoreFailures(t *testing.T) {
 	}
 }
 
-func TestEnvironmentTokenIgnoresUnavailableTPM(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
+func TestEnvironmentTokenIgnoresUnavailableTPM(t *testing.T) {
 	stubBackend(t)
 	t.Setenv("ENBU_AUTH_BACKEND", "auto")
 	t.Setenv("GITHUB_TOKEN", "environment-credential")

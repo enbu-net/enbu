@@ -256,7 +256,7 @@ func revision(t *testing.T) string {
 	return rev
 }
 
-func TestSimulationSmokeWithoutGitMetadata(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestSimulationSmokeWithoutGitMetadata(t *testing.T) {
 	t.Setenv("GITHUB_SHA", "")
 	t.Setenv("PATH", t.TempDir())
 	tape := exercise(t, 107, Plan{Devices: 2, Scenario: "concurrent-keys"})
@@ -265,7 +265,7 @@ func TestSimulationSmokeWithoutGitMetadata(t *testing.T) { //nolint:paralleltest
 	}
 }
 
-func TestSimulationSmokeJournalPreservesEveryRecordedEntry(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestSimulationSmokeJournalPreservesEveryRecordedEntry(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ENBU_SIM_ARTIFACTS", dir)
 	t.Setenv("ENBU_SIM_SAVE_ALL", "1")

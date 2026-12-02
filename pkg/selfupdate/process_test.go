@@ -16,7 +16,7 @@ func TestProcessAlive(t *testing.T) {
 	}
 }
 
-func TestWaitForPreviousReturnsOnceTheProcessIsGone(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestWaitForPreviousReturnsOnceTheProcessIsGone(t *testing.T) {
 	t.Setenv(waitPIDEnv, strconv.Itoa(1<<30))
 	start := time.Now()
 	WaitForPrevious(clock.New(), 5*time.Second)
@@ -28,7 +28,7 @@ func TestWaitForPreviousReturnsOnceTheProcessIsGone(t *testing.T) { //nolint:par
 	}
 }
 
-func TestWaitForPreviousGivesUpAfterTheTimeout(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestWaitForPreviousGivesUpAfterTheTimeout(t *testing.T) {
 	t.Setenv(waitPIDEnv, strconv.Itoa(os.Getpid()))
 	start := time.Now()
 	WaitForPrevious(clock.New(), 200*time.Millisecond)

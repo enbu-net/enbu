@@ -228,7 +228,7 @@ func TestMigrateStorageRefusesAnotherWorkspace(t *testing.T) {
 	}
 }
 
-func TestMigrateStorageUpdatesAncestorConfig(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestMigrateStorageUpdatesAncestorConfig(t *testing.T) {
 	a := migrationApp(t)
 	ctx := context.Background()
 	parent := a.RepositoryDir

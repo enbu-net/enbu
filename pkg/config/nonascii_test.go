@@ -32,7 +32,7 @@ func TestDataDirInNonASCIIHome(t *testing.T) {
 	}
 }
 
-func TestProjectAndGUIConfigInNonASCIIPaths(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestProjectAndGUIConfigInNonASCIIPaths(t *testing.T) {
 	base := filepath.Join(t.TempDir(), nonASCIIDir)
 	data := filepath.Join(base, "データ")
 	repo := filepath.Join(base, "リポジトリ")

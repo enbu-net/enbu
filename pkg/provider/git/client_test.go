@@ -57,7 +57,7 @@ func inspect(t *testing.T, path string) Repository {
 // A repository git init just made has no commit and no remote, and the app
 // may not find the git command the person ran it with (GitHub Desktop brings
 // its own); it is a repository all the same.
-func TestInspectFreshRepositoryWithoutGitCommand(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestInspectFreshRepositoryWithoutGitCommand(t *testing.T) {
 	requireGit(t)
 	dir := t.TempDir()
 	runGit(t, dir, "init")
