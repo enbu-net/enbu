@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/opencontainers/go-digest"
@@ -168,12 +169,16 @@ func decodePackPayload(b []byte, scope string, count uint64) ([]packEntry, error
 			return nil, errBadPack
 		}
 		size, n := binary.Uvarint(b[1:])
-		if n <= 0 || size == 0 || size > MaxHeadBytes || uint64(len(b)-1-n) < size {
+		if n <= 0 || size == 0 || size > MaxHeadBytes {
 			return nil, errBadPack
 		}
-		head := b[1+n : 1+n+int(size)]
+		rest := b[1+n:]
+		if uint64(len(rest)) < size {
+			return nil, errBadPack
+		}
+		head := rest[:size]
 		out = append(out, packEntry{kind: kind, rev: digest.FromBytes(head), head: head})
-		b = b[1+n+int(size):]
+		b = rest[size:]
 		if uint64(len(out)) > count {
 			return nil, errBadPack
 		}
@@ -315,9 +320,7 @@ func publishPack(ctx context.Context, s Store, scope string, base *loadedPack, e
 	if base != nil {
 		h.base, h.total = base.rev, base.total+h.count
 		p.depth = base.depth + 1
-		for d, e := range base.heads {
-			p.heads[d] = e
-		}
+		maps.Copy(p.heads, base.heads)
 	} else {
 		h.total = h.count
 	}

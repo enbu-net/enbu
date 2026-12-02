@@ -21,6 +21,8 @@ func packScope(kind Kind, scope string) (string, bool) {
 		return "", true
 	case KindState, KindCompaction, KindKeys:
 		return scope, true
+	case KindPack:
+		return "", false
 	}
 	return "", false
 }
