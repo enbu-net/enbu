@@ -126,7 +126,14 @@ func authorizeChild(parent, child Control) error {
 	if err != nil {
 		return err
 	}
-	ok, err := p.AllowChange(context.Background(), authorizationRoster(parent, child), policy.Change{Required: required, Signers: []string{string(child.Author)}})
+	// The parent's policy must decide for the roster the change is judged
+	// by, which is the parent's own unless the change creates environments;
+	// AllowChange evaluates allow_change alone.
+	roster := authorizationRoster(parent, child)
+	if _, err := evaluate(p, roster); err != nil {
+		return err
+	}
+	ok, err := p.AllowChange(context.Background(), roster, policy.Change{Required: required, Signers: []string{string(child.Author)}})
 	if err != nil {
 		return invalid("parent policy: %v", err)
 	}

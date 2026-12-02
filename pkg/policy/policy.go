@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -59,7 +58,8 @@ func DefaultSource() []byte { return bytes.Clone(defaultSource) }
 // Policy is a compiled policy module.
 type Policy struct {
 	source  []byte
-	query   rego.PreparedEvalQuery
+	query   rego.PreparedEvalQuery // the whole document: grants and roles
+	change  rego.PreparedEvalQuery // allow_change alone
 	clock   clock.Clock
 	timeout time.Duration
 }
@@ -85,18 +85,25 @@ func Compile(ctx context.Context, source []byte) (*Policy, error) {
 			return nil, fmt.Errorf("%w: the policy imports %s; only rego.v1 is allowed", ErrInvalidPolicy, imp.Path)
 		}
 	}
-	prepared, err := rego.New(
-		rego.Query("data."+Package),
-		rego.ParsedModule(module),
-		rego.Capabilities(capabilities()),
-		rego.SetRegoVersion(ast.RegoV1),
-		rego.StrictBuiltinErrors(true),
-		rego.EnablePrintStatements(false),
-	).PrepareForEval(ctx)
+	prepare := func(query string) (rego.PreparedEvalQuery, error) {
+		return rego.New(
+			rego.Query(query),
+			rego.ParsedModule(module),
+			rego.Capabilities(capabilities()),
+			rego.SetRegoVersion(ast.RegoV1),
+			rego.StrictBuiltinErrors(true),
+			rego.EnablePrintStatements(false),
+		).PrepareForEval(ctx)
+	}
+	whole, err := prepare("data." + Package)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
 	}
-	return &Policy{source: bytes.Clone(source), query: prepared, clock: clock.New(), timeout: Timeout}, nil
+	change, err := prepare("data." + Package + ".allow_change")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
+	}
+	return &Policy{source: bytes.Clone(source), query: whole, change: change, clock: clock.New(), timeout: Timeout}, nil
 }
 
 // Source returns the module p was compiled from.
@@ -108,34 +115,37 @@ func (p *Policy) Evaluate(ctx context.Context, roster Roster) (*Decision, error)
 	if err != nil {
 		return nil, err
 	}
-	return decide(roster, out)
+	return decide(withUnlisted(roster), out)
 }
 
 // AllowChange reports whether the policy accepts change to roster: a change
 // that needs change.Required, signed by change.Signers. The caller derives
 // Required from what the change does, and judges it by the roster and policy
 // in force before it.
+//
+// It evaluates allow_change alone, which the default policy answers by
+// looking up the grants it needs instead of listing them all. A policy whose
+// grants or roles are malformed decides nothing, a change included: the
+// caller judges a change only by a roster that Evaluate decides.
 func (p *Policy) AllowChange(ctx context.Context, roster Roster, change Change) (bool, error) {
 	if err := change.validate(); err != nil {
 		return false, err
 	}
-	out, err := p.eval(ctx, input{Roster: roster, Change: &change})
+	rs, err := p.run(ctx, p.change, input{Roster: roster, Change: &change})
 	if err != nil {
 		return false, err
 	}
-	// A policy whose grants or roles are malformed decides nothing, a change
-	// included.
-	if _, err := decide(roster, out); err != nil {
-		return false, err
+	if len(rs) == 0 {
+		return false, nil // undefined: the policy allows no change
 	}
-	if out.AllowChange == nil {
-		return false, nil
-	}
-	var allowed *bool
-	if err := json.Unmarshal(out.AllowChange, &allowed); err != nil || allowed == nil {
+	if len(rs) != 1 || len(rs[0].Expressions) != 1 {
 		return false, fmt.Errorf("%w: allow_change is not a boolean", ErrInvalidDecision)
 	}
-	return *allowed, nil
+	allowed, ok := rs[0].Expressions[0].Value.(bool)
+	if !ok {
+		return false, fmt.Errorf("%w: allow_change is not a boolean", ErrInvalidDecision)
+	}
+	return allowed, nil
 }
 
 type input struct {
@@ -143,16 +153,23 @@ type input struct {
 	Change *Change `json:"change,omitempty"`
 }
 
-type output struct {
-	Grants      json.RawMessage `json:"grants"`
-	Roles       json.RawMessage `json:"roles"`
-	AllowChange json.RawMessage `json:"allow_change"`
+func (p *Policy) eval(ctx context.Context, in input) (*output, error) {
+	rs, err := p.run(ctx, p.query, in, rego.EvalGenerateJSON(keepTerm))
+	if err != nil {
+		return nil, err
+	}
+	if len(rs) != 1 || len(rs[0].Expressions) != 1 {
+		return nil, fmt.Errorf("%w: the policy produced no document", ErrInvalidDecision)
+	}
+	return readOutput(rs[0].Expressions[0].Value)
 }
 
-func (p *Policy) eval(ctx context.Context, in input) (*output, error) {
+// run evaluates query with in, the roster as a policy sees it.
+func (p *Policy) run(ctx context.Context, query rego.PreparedEvalQuery, in input, opts ...rego.EvalOption) (rego.ResultSet, error) {
 	if err := in.Roster.validate(); err != nil {
 		return nil, err
 	}
+	in.Roster = withUnlisted(in.Roster)
 	// The input goes through JSON so the module sees exactly the documented
 	// field names, whatever the Go types look like.
 	raw, err := json.Marshal(in)
@@ -165,7 +182,7 @@ func (p *Policy) eval(ctx context.Context, in input) (*output, error) {
 	}
 	ctx, cancel := clock.WithTimeout(ctx, p.clock, p.timeout)
 	defer cancel()
-	rs, err := p.query.Eval(ctx, rego.EvalInput(doc))
+	rs, err := query.Eval(ctx, append(opts, rego.EvalInput(doc))...)
 	if err != nil {
 		return nil, fmt.Errorf("evaluate policy: %w", err)
 	}
@@ -174,65 +191,7 @@ func (p *Policy) eval(ctx context.Context, in input) (*output, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("evaluate policy: %w", err)
 	}
-	if len(rs) != 1 || len(rs[0].Expressions) != 1 {
-		return nil, fmt.Errorf("%w: the policy produced no document", ErrInvalidDecision)
-	}
-	raw, err = json.Marshal(rs[0].Expressions[0].Value)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidDecision, err)
-	}
-	var out output
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidDecision, err)
-	}
-	return &out, nil
-}
-
-func decide(roster Roster, out *output) (*Decision, error) {
-	d := &Decision{}
-	if out.Roles == nil {
-		return nil, fmt.Errorf("%w: the policy declares no roles", ErrInvalidDecision)
-	}
-	var roles map[string]Role
-	if err := strictUnmarshal(out.Roles, &roles); err != nil {
-		return nil, fmt.Errorf("%w: roles: %w", ErrInvalidDecision, err)
-	}
-	if len(roles) > maxRoles {
-		return nil, fmt.Errorf("%w: the policy declares %d roles, more than %d", ErrInvalidDecision, len(roles), maxRoles)
-	}
-	for name, r := range roles {
-		r.Name = name
-		if err := r.validate(); err != nil {
-			return nil, err
-		}
-		d.Roles = append(d.Roles, r)
-	}
-	slices.SortFunc(d.Roles, func(a, b Role) int { return strings.Compare(a.Name, b.Name) })
-
-	if out.Grants != nil {
-		var grants []Grant
-		if err := strictUnmarshal(out.Grants, &grants); err != nil {
-			return nil, fmt.Errorf("%w: grants: %w", ErrInvalidDecision, err)
-		}
-		if len(grants) > maxGrants {
-			return nil, fmt.Errorf("%w: the policy returned %d grants, more than %d", ErrInvalidDecision, len(grants), maxGrants)
-		}
-		ix := roster.index()
-		for _, g := range grants {
-			if err := g.validate(ix, d); err != nil {
-				return nil, err
-			}
-		}
-		slices.SortFunc(grants, compareGrants)
-		d.Grants = slices.CompactFunc(grants, func(a, b Grant) bool { return compareGrants(a, b) == 0 })
-	}
-	return d, nil
-}
-
-func strictUnmarshal(raw []byte, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	return dec.Decode(v)
+	return rs, nil
 }
 
 var roleName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)

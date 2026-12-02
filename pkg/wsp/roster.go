@@ -110,12 +110,9 @@ func (c Control) Decision() (*policy.Decision, error) {
 }
 
 // Allows reports whether c's policy lets device take action on target. An
-// environment c does not list yet counts as listed and unlabeled, as it will
-// be once the change that names it lists it.
+// environment c does not list yet is answered as policy.UnlistedEnv:
+// unlabeled, as it will be once the change that names it lists it.
 func (c Control) Allows(device signing.DeviceID, action policy.Action, target policy.Target) (bool, error) {
-	if target.Env != "" {
-		c = c.WithEnv(target.Env)
-	}
 	d, err := c.Decision()
 	if err != nil {
 		return false, err

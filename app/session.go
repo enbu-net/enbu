@@ -51,8 +51,8 @@ type session struct {
 	plain map[digest.Digest]map[string]string
 	// keys holds the resource keys and bundles the session opened.
 	keys *keyRing
-	// decisions caches what each Control's policy decided, per resource.
-	decisions map[decisionKey]*policy.Decision
+	// decisions caches what each Control's policy decided.
+	decisions map[digest.Digest]*policy.Decision
 	writers   map[writerKey]bool // mayWriteSince, by writerKey
 	// catalog is every environment resource storage holds, once
 	// loadEnvironments has read them into cfg.Environments.

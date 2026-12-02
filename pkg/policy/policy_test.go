@@ -355,12 +355,12 @@ roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description
 		})
 	}
 
+	// AllowChange judges allow_change alone; that the policy decides at all
+	// is Evaluate's to say, above.
 	approve := Change{Required: []Request{{Action: MemberApprove}}, Signers: []string{"admin"}}
 	for name, src := range map[string]string{
 		"allow_change not a boolean": head + "allow_change := \"yes\"\n",
 		"allow_change null":          head + "allow_change := null\n",
-		"malformed grants":           head + "grants := 1\n\nallow_change := true\n",
-		"no roles":                   "package enbu\n\nallow_change := true\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
