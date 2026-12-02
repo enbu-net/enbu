@@ -156,9 +156,8 @@ func (a *App) openStorage(ctx context.Context, cfg *config.ProjectConfig) (stora
 			return nil, err
 		}
 	}
-	if ref, ok := strings.CutPrefix(storageURL, "oci://"); ok {
-		ref, _, _ = strings.Cut(ref, "?")
-		store = withGHCRAccess(store, ref)
+	if loc, err := parseStorageURL(storageURL); err == nil && loc.isGHCR() {
+		store = withGHCRAccess(store, loc.ref())
 	}
 	return store, nil
 }
@@ -180,7 +179,7 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 		// ghcr.io uses enbu's GitHub login; any other registry uses the Docker
 		// credential configuration.
 		credential := a.ociCredential(loc.Host)
-		if loc.Host == "ghcr.io" {
+		if loc.isGHCR() {
 			// Deleting needs the GitHub Packages API, which the same token can reach.
 			return storage.NewGHCR(loc.ref(), credential, func() (string, error) {
 				token, _, err := a.TokenProvider.LoadToken()
@@ -197,11 +196,11 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 // login for ghcr.io, or nil, which makes the OCI store read the Docker
 // credential configuration.
 func (a *App) ociCredential(registry string) auth.CredentialFunc {
-	if registry != "ghcr.io" {
+	if registry != storage.GHCRHost {
 		return nil
 	}
 	return func(_ context.Context, host string) (auth.Credential, error) {
-		if host != "ghcr.io" {
+		if host != storage.GHCRHost {
 			return auth.EmptyCredential, nil
 		}
 		if a.TokenProvider == nil {

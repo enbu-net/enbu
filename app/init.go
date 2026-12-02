@@ -41,8 +41,12 @@ type InitResult struct {
 	Pending bool `json:"pending"`
 	// ReplacedGenesis is the genesis this device trusted before
 	// AcceptNewGenesis replaced it, or "".
-	ReplacedGenesis string    `json:"replaced_genesis,omitempty"`
-	Warnings        []Warning `json:"warnings"`
+	ReplacedGenesis string `json:"replaced_genesis,omitempty"`
+	// GHCROwner and GHCRPackage name the package when the storage is on
+	// ghcr.io: GHCR creates it private to its founder, who lets teammates in.
+	GHCROwner   string    `json:"ghcr_owner,omitempty"`
+	GHCRPackage string    `json:"ghcr_package,omitempty"`
+	Warnings    []Warning `json:"warnings"`
 }
 
 // InitOptions are what `enbu init` takes besides the repository.
@@ -151,6 +155,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	result := &InitResult{PublicKey: publicKey, Environment: cfg.CurrentEnvironment(), WorkspaceID: cfg.WorkspaceID, Storage: cfg.Storage,
 		KeyCreated: info.Created, Mode: "initialize", Founded: s.founded, DeviceID: string(device), Fingerprint: device.Fingerprint(), Name: name,
 		ControlGenesis: cfg.ControlGenesis, ReplacedGenesis: string(s.replaced.Genesis)}
+	result.GHCROwner, result.GHCRPackage, _ = GHCRPackage(cfg.Storage)
 	if warning != "" {
 		result.Warnings = append(result.Warnings, Warning{Code: WarningSoftwareIdentity, Message: warning})
 	}
@@ -216,7 +221,7 @@ func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 	owner, repo, repoErr := a.RepoDetector.LoadRepo(ctx, a.RepositoryDir)
 	path := strings.ToLower(owner) + "/" + strings.ToLower(repo) + "-enbu"
 	if repoErr == nil && ociRepositoryName.MatchString(path) {
-		return "oci://ghcr.io/" + path, nil
+		return ghcrStorageURL(path), nil
 	}
 	if a.TokenProvider == nil {
 		return "", apperr.New(apperr.CodeInvalidArgument, "no GHCR account available; sign in or pass --storage", nil)
@@ -237,7 +242,7 @@ func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 	if username == "" || !ociRepositoryName.MatchString(path) {
 		return "", apperr.New(apperr.CodeInvalidArgument, "no valid GHCR account available; sign in or pass --storage", nil)
 	}
-	return "oci://ghcr.io/" + path, nil
+	return ghcrStorageURL(path), nil
 }
 
 // ociRepositoryName is the OCI distribution spec's repository name grammar.

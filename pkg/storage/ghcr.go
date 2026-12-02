@@ -12,6 +12,24 @@ import (
 	"time"
 )
 
+// GHCRHost is GitHub's container registry, which enbu reaches with the
+// GitHub login and deletes from through the GitHub Packages API.
+const GHCRHost = "ghcr.io"
+
+// GHCRPackage splits a repository reference such as ghcr.io/owner/repo-enbu
+// into its owner and package. It reports false for other registries.
+func GHCRPackage(ref string) (owner, pkg string, ok bool) {
+	host, path, ok := strings.Cut(ref, "/")
+	if !ok || host != GHCRHost {
+		return "", "", false
+	}
+	owner, pkg, ok = strings.Cut(path, "/")
+	if !ok || owner == "" || pkg == "" {
+		return "", "", false
+	}
+	return owner, pkg, true
+}
+
 // GHCRPackages deletes package versions of ghcr.io through the GitHub Packages
 // API. The token needs read:packages and delete:packages.
 type GHCRPackages struct {
@@ -27,12 +45,8 @@ type GHCRPackages struct {
 // GHCRPackagesFor builds a deleter for a repository reference such as
 // ghcr.io/owner/repo-enbu. It reports false for other registries.
 func GHCRPackagesFor(ref string, token func() (string, error)) (*GHCRPackages, bool) {
-	host, path, ok := strings.Cut(ref, "/")
-	if !ok || host != "ghcr.io" {
-		return nil, false
-	}
-	owner, pkg, ok := strings.Cut(path, "/")
-	if !ok || owner == "" || pkg == "" {
+	owner, pkg, ok := GHCRPackage(ref)
+	if !ok {
 		return nil, false
 	}
 	return &GHCRPackages{Token: token, Owner: owner, Package: pkg}, true

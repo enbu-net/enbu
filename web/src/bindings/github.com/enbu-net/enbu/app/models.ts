@@ -520,6 +520,13 @@ export class InitResult {
      * AcceptNewGenesis replaced it, or "".
      */
     "replaced_genesis"?: string;
+
+    /**
+     * GHCROwner and GHCRPackage name the package when the storage is on
+     * ghcr.io: GHCR creates it private to its founder, who lets teammates in.
+     */
+    "ghcr_owner"?: string;
+    "ghcr_package"?: string;
     "warnings": Warning[];
 
     /** Creates a new InitResult instance. */
@@ -577,10 +584,10 @@ export class InitResult {
      * Creates a new InitResult instance from a string or object.
      */
     static createFrom($$source: any = {}): InitResult {
-        const $$createField15_0 = $$createType8;
+        const $$createField17_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("warnings" in $$parsedSource) {
-            $$parsedSource["warnings"] = $$createField15_0($$parsedSource["warnings"]);
+            $$parsedSource["warnings"] = $$createField17_0($$parsedSource["warnings"]);
         }
         return new InitResult($$parsedSource as Partial<InitResult>);
     }

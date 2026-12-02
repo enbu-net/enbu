@@ -103,6 +103,7 @@ export const accountMethods = {
       name: name || "you@laptop",
       pending: false,
       storage: storage || "oci://ghcr.io/enbu-net/enbu-enbu",
+      ...(storage ? {} : { ghcr_owner: "enbu-net", ghcr_package: "enbu-enbu" }),
       founded: true,
       warnings: [],
     };

@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"oras.land/oras-go/v2/registry/remote/errcode"
 
@@ -17,12 +16,8 @@ import (
 // access. It only rewords the refusal: storage access never grants
 // membership. Other references keep their store unchanged.
 func withGHCRAccess(store storage.Store, ref string) storage.Store {
-	path, ok := strings.CutPrefix(ref, "ghcr.io/")
+	owner, pkg, ok := storage.GHCRPackage(ref)
 	if !ok {
-		return store
-	}
-	owner, pkg, ok := strings.Cut(path, "/")
-	if !ok || owner == "" || pkg == "" {
 		return store
 	}
 	return storage.MapErrors(store, func(err error) error {

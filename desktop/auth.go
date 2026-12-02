@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/enbu-net/enbu/app"
@@ -63,7 +62,7 @@ func (s *Service) GetAuthStatus() AuthStatus {
 	s.repoMu.Unlock()
 	if path != "" {
 		if cfg, err := config.LoadProjectFrom(path); err == nil {
-			status.WorkspaceConfigured = cfg.Storage != "" && !strings.HasPrefix(cfg.Storage, "oci://ghcr.io/")
+			status.WorkspaceConfigured = cfg.Storage != "" && !app.UsesGitHubLogin(cfg.Storage)
 		}
 	}
 	if logins, _, err := s.accounts.Accounts(); err == nil {
