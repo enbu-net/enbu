@@ -145,6 +145,18 @@ the model brings the counterexample back in two steps; so does extending a
 key after a reader was removed, or rotating to anything but the current
 readers.
 
+The model and the Go code are also compared step by step: `task spec/traces`
+runs the model at random (2000 traces on pull requests from a fixed seed,
+20000 new ones every night) and `pkg/protocol/keys_itf_test.go` replays each
+write against `protocol.PlanKeys`, given what the model's writer knew (the
+bundles, the heads, those it opens and those whose author is current, kept in
+the ghost variable `planned`). PlanKeys must choose as the model did: reuse,
+extend the same head for the same readers, or rotate. The model computes
+whom each key reaches on its own, so this checks `EffectiveReaders` too. A
+few traces stay in `pkg/protocol/testdata/keys-traces.json`, so `go test`
+replays them without Quint; they include traces that catch PlanKeys reusing a
+head whose author is no longer current.
+
 ## Takeovers (`takeover.qnt`)
 
 | Model | Go |
@@ -203,8 +215,8 @@ fingerprint is the first 80 bits of the DeviceID; the model keeps it whole).
 
 ## Next
 
-1. Replaying the traces of `keys.qnt` and `takeover.qnt` against the Go code
-   (the pure `pkg/protocol` key plan), and compactions in the takeover model.
+1. Replaying the traces of `takeover.qnt` against the Go code, as
+   `keys.qnt`'s are, and compactions in the takeover model.
 2. Key rotation and removal in Tamarin, with the age wraps as KEMs.
 3. Checking the histories of the deterministic simulation (`test/simulation`)
    against the model.

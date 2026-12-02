@@ -28,6 +28,7 @@ module keys_test {
     corrupt' = Set(),
     lastAction' = "setup",
     lastActor' = "",
+    planned' = NO_PLAN,
   }
 
   // Keys.validate is what keeps a non-reader's key out: a key of its own

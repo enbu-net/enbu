@@ -15,6 +15,7 @@ on:
       - pkg/wsp/join.go
       - pkg/wsp/keys.go
       - pkg/protocol/keys.go
+      - pkg/protocol/keys_itf_test.go
       - app/access.go
       - app/resource.go
       - pkg/policy/default.rego
@@ -54,6 +55,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-tools
+      - uses: $/.github/actions/setup-go
       - name: Install Quint and Apalache
         run: |
           # The runner's global npm prefix is not on the PATH Task sees.
@@ -109,6 +111,13 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      # The key decisions the model makes, replayed against the Go code:
+      # fixed traces on pull requests, new ones every night.
+      - name: Replay model traces against the Go code
+        env:
+          SEED: ${{ github.event_name == 'pull_request' && '7' || github.run_id }}
+          TRACES: ${{ github.event_name == 'pull_request' && '2000' || '20000' }}
+        run: task spec/traces SEED="$SEED" TRACES="$TRACES"
       # Deeper histories, sampled rather than exhaustive.
       - name: Random simulation
         if: github.event_name != 'pull_request'
