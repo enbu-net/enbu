@@ -88,8 +88,8 @@ func (c *Checkpoints) write(f checkpointFile) error {
 const lockTimeout = 5 * time.Second
 
 // lockFile takes an exclusive OS lock on path+".lock", waiting up to
-// lockTimeout, and returns the function that releases it.
-func lockFile(path string, c clock.Clock) (func(), error) {
+// lockTimeout or until ctx ends, and returns the function that releases it.
+func lockFile(ctx context.Context, path string, c clock.Clock) (func(), error) {
 	if c == nil {
 		c = clock.New()
 	}
@@ -100,7 +100,7 @@ func lockFile(path string, c clock.Clock) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := clock.WithTimeout(context.Background(), c, lockTimeout)
+	ctx, cancel := clock.WithTimeout(ctx, c, lockTimeout)
 	defer cancel()
 	for {
 		ok, err := tryLock(lock)
@@ -113,6 +113,9 @@ func lockFile(path string, c clock.Clock) (func(), error) {
 		}
 		if err := clock.Wait(ctx, c, 10*time.Millisecond); err != nil {
 			_ = lock.Close()
+			if cause := context.Cause(ctx); !errors.Is(cause, context.DeadlineExceeded) {
+				return nil, cause
+			}
 			return nil, fmt.Errorf("timed out waiting for the lock %s.lock", path)
 		}
 	}
@@ -128,10 +131,10 @@ func writeFileAtomic(path string, b []byte) error {
 
 // update runs fn on the current contents while holding the file lock, and
 // writes the result back if fn reports a change.
-func (c *Checkpoints) update(fn func(*checkpointFile) (bool, error)) error {
+func (c *Checkpoints) update(ctx context.Context, fn func(*checkpointFile) (bool, error)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	release, err := lockFile(c.path, c.clock)
+	release, err := lockFile(ctx, c.path, c.clock)
 	if err != nil {
 		return err
 	}
@@ -220,12 +223,12 @@ func sameDigests(a, b []digest.Digest) bool {
 // AcceptControl records the heads of view as accepted. The view must still
 // contain every previously accepted head; a view that does not is storage
 // showing an older Control DAG than this client saw.
-func (c *Checkpoints) AcceptControl(view *ControlView) error {
+func (c *Checkpoints) AcceptControl(ctx context.Context, view *ControlView) error {
 	heads := make([]digest.Digest, len(view.Heads))
 	for i, h := range view.Heads {
 		heads[i] = h.Digest
 	}
-	return c.update(func(f *checkpointFile) (bool, error) {
+	return c.update(ctx, func(f *checkpointFile) (bool, error) {
 		if d, gone := missingFrom(f.Control, func(d digest.Digest) bool { _, ok := view.Get(d); return ok }); gone {
 			return false, fmt.Errorf("%w: accepted control %s is missing from storage", ErrRollback, d)
 		}
@@ -260,10 +263,10 @@ func shownOrExcused(g *Graph, excused func(digest.Digest) bool) func(digest.Dige
 // author has been removed. Accepted heads a compaction removed (excused) are
 // dropped. The check runs again under the lock, so a view that
 // became stale while the caller was working is rejected rather than silently dropped.
-func (c *Checkpoints) AcceptStates(resource string, g *Graph, excused func(digest.Digest) bool, heads []digest.Digest, control digest.Digest) error {
+func (c *Checkpoints) AcceptStates(ctx context.Context, resource string, g *Graph, excused func(digest.Digest) bool, heads []digest.Digest, control digest.Digest) error {
 	heads = append([]digest.Digest(nil), heads...)
 	sortDigests(heads)
-	return c.update(func(f *checkpointFile) (bool, error) {
+	return c.update(ctx, func(f *checkpointFile) (bool, error) {
 		if d, gone := missingFrom(f.States[resource].Heads, shownOrExcused(g, excused)); gone {
 			return false, fmt.Errorf("%w: %s revision %s is missing from storage", ErrRollback, resource, d)
 		}

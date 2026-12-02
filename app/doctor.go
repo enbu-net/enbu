@@ -6,8 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"uuid"
-
 	"github.com/enbu-net/enbu/pkg/apperr"
 	enbuauth "github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
@@ -140,7 +138,7 @@ func (a *App) diagnose(ctx context.Context, validateToken func(context.Context, 
 		return r
 	}
 	r.add("control", "", "ok", "Control signatures, trust pins and checkpoint are valid.", nil)
-	a.diagnoseDevice(s, &r)
+	a.diagnoseDevice(ctx, s, &r)
 	if err := s.loadEnvironments(ctx); err != nil {
 		r.add("environments", "", "fail", "Cannot list the environments storage holds.", err)
 		return r
@@ -158,7 +156,7 @@ func (a *App) diagnose(ctx context.Context, validateToken func(context.Context, 
 
 func validateDoctorConfig(cfg *config.ProjectConfig) error {
 	invalid := func() error { return apperr.New(apperr.CodeInvalidArgument, "invalid workspace configuration", nil) }
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
+	if !cfg.HasWorkspaceID() {
 		return invalid()
 	}
 	if digest.Digest(cfg.ControlGenesis).Validate() != nil {
@@ -194,12 +192,12 @@ func (a *App) diagnoseAuth(ctx context.Context, cfg *config.ProjectConfig, r *Do
 	r.add("github_auth", "", "ok", "GitHub accepted the token.", nil)
 }
 
-func (a *App) diagnoseDevice(s *session, r *DoctorReport) {
+func (a *App) diagnoseDevice(ctx context.Context, s *session, r *DoctorReport) {
 	if a.Identities == nil {
 		r.add("membership", "", "fail", "No identity store is configured.", apperr.New(apperr.CodeNotInitialized, "no identity store", nil))
 		return
 	}
-	d, err := loadDevice(a.Identities, s.workspace)
+	d, err := loadDevice(ctx, a.Identities, s.workspace)
 	if err != nil {
 		r.add("membership", "", "fail", "The saved keys cannot be loaded; run enbu init if this device has not joined.", err)
 		return

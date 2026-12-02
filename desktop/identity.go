@@ -11,7 +11,7 @@ import (
 // GetIdentity describes this device's keys in the selected workspace, as
 // `enbu identity show` does.
 func (s *Service) GetIdentity() (identity.PublicInfo, error) {
-	return withRepoResult(s, func(a *app.App) (identity.PublicInfo, error) { return a.IdentityInfo() })
+	return withRepoResult(s, func(a *app.App) (identity.PublicInfo, error) { return a.IdentityInfo(s.context()) })
 }
 
 // IdentityDiagnosis is what DiagnoseIdentity shows. The probes' reasons are OS

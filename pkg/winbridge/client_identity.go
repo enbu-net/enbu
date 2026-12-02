@@ -13,9 +13,9 @@ import (
 
 func ws(id string) workspaceParams { return workspaceParams{WorkspaceID: id} }
 
-func (c *Client) Create(workspaceID string) (*identity.Device, identity.PublicInfo, string, error) {
+func (c *Client) Create(ctx context.Context, workspaceID string) (*identity.Device, identity.PublicInfo, string, error) {
 	var r deviceResult
-	gen, err := c.open(methodCreate, ws(workspaceID), &r)
+	gen, err := c.open(ctx, methodCreate, ws(workspaceID), &r)
 	if err != nil {
 		return nil, identity.PublicInfo{}, "", err
 	}
@@ -27,18 +27,18 @@ func (c *Client) Create(workspaceID string) (*identity.Device, identity.PublicIn
 	return d, r.Info, r.Warning, nil
 }
 
-func (c *Client) Load(workspaceID string) (*identity.Device, error) {
+func (c *Client) Load(ctx context.Context, workspaceID string) (*identity.Device, error) {
 	var r deviceResult
-	gen, err := c.open(methodLoad, ws(workspaceID), &r)
+	gen, err := c.open(ctx, methodLoad, ws(workspaceID), &r)
 	if err != nil {
 		return nil, err
 	}
 	return c.device(gen, &r)
 }
 
-func (c *Client) Info(workspaceID string) (identity.PublicInfo, error) {
+func (c *Client) Info(ctx context.Context, workspaceID string) (identity.PublicInfo, error) {
 	var r infoResult
-	if err := c.call(methodInfo, ws(workspaceID), &r); err != nil {
+	if err := c.call(ctx, methodInfo, ws(workspaceID), &r); err != nil {
 		return identity.PublicInfo{}, err
 	}
 	r.Info.Created = r.Created
@@ -131,10 +131,10 @@ func (s *remoteSigner) Sign(domain string, body []byte) ([]byte, error) {
 func (s *remoteSigner) Close() error { return s.c.release(s.gen, s.handle) }
 
 // GitHubAuth calls the Windows GitHub credential service.
-func (c *Client) GitHubAuth(operation string, params, result any) error {
+func (c *Client) GitHubAuth(ctx context.Context, operation string, params, result any) error {
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return errors.New("invalid GitHub credential request")
 	}
-	return c.call(methodGitHubAuth, githubAuthParams{Operation: operation, Request: raw}, result)
+	return c.call(ctx, methodGitHubAuth, githubAuthParams{Operation: operation, Request: raw}, result)
 }

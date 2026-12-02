@@ -28,7 +28,7 @@ func approved(t *testing.T, alice *App) *App {
 func mustMember(t *testing.T, observer, who *App) MemberInfo {
 	t.Helper()
 	ws, _ := who.WorkspaceID()
-	want := who.selfDevice(ws)
+	want := who.selfDevice(context.Background(), ws)
 	members, err := observer.ListMembers(bg)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestForgedJoinRequestsAreIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = vs.Close() }()
-	id, _, _, err := victim.Identities.Create(ws)
+	id, _, _, err := victim.Identities.Create(context.Background(), ws)
 	if err != nil {
 		t.Fatal(err)
 	}

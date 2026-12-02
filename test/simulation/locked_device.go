@@ -15,10 +15,10 @@ import (
 // response to a temporarily unavailable backend is part of the team contract.
 type lockedDeviceKeys struct{ *Keys }
 
-func (k lockedDeviceKeys) Create(string) (*identity.Device, identity.PublicInfo, string, error) {
+func (k lockedDeviceKeys) Create(context.Context, string) (*identity.Device, identity.PublicInfo, string, error) {
 	return nil, identity.PublicInfo{}, "", &identity.UnavailableError{Reason: "simulated locked key store"}
 }
-func (k lockedDeviceKeys) Load(string) (*identity.Device, error) {
+func (k lockedDeviceKeys) Load(context.Context, string) (*identity.Device, error) {
 	return nil, &identity.UnavailableError{Reason: "simulated locked key store"}
 }
 

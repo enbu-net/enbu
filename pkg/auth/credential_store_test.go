@@ -93,24 +93,23 @@ func TestCredentialErrorDistinguishesTPMAndStoreFailures(t *testing.T) {
 }
 
 func TestEnvironmentTokenIgnoresUnavailableTPM(t *testing.T) {
-	stubBackend(t)
-	t.Setenv("ENBU_AUTH_BACKEND", "auto")
-	t.Setenv("GITHUB_TOKEN", "environment-credential")
-	t.Setenv("GITHUB_ACTOR", "environment-user")
-	original := systemTPM
-	systemTPM = func() tpmKeys { return rejectedTPM{reason: fs.ErrPermission} }
-	t.Cleanup(func() { systemTPM = original })
-	token, err := loadToken()
+	t.Parallel()
+	f := stubBackend(t)
+	f.store.Mode = "auto"
+	f.env["GITHUB_TOKEN"] = "environment-credential"
+	f.env["GITHUB_ACTOR"] = "environment-user"
+	f.store.tpm = func() tpmKeys { return rejectedTPM{reason: fs.ErrPermission} }
+	token, err := f.loadToken()
 	if err != nil || token.Username != "environment-user" {
 		t.Fatalf("environment authentication failed: %v", err)
 	}
-	if err := saveToken(testAccount(1)); err != nil {
+	if err := f.saveToken(testAccount(1)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(authStoreDir()); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(f.store.Dir); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("environment created persistent state: %v", err)
 	}
-	d := DiagnoseCredentials()
+	d := f.store.Diagnose()
 	if !d.Environment || d.State != "tpm_permission_denied" {
 		t.Fatalf("diagnosis = %+v", d)
 	}
@@ -123,13 +122,13 @@ func testAccount(id int64) *StoredToken {
 	}
 }
 
-func pipeAuthBridge(t *testing.T) *winbridge.Client {
+func pipeAuthBridge(t *testing.T, f *accountsFixture) *winbridge.Client {
 	t.Helper()
 	client, server := net.Pipe()
 	stopped := make(chan error, 1)
 	go func() {
 		defer func() { _ = server.Close() }()
-		s := winbridge.Server{Version: "test", GitHubAuth: ServeGitHubAuth}
+		s := winbridge.Server{Version: "test", GitHubAuth: f.store.Serve}
 		stopped <- s.Serve(t.Context(), server, server)
 	}()
 	c := &winbridge.Client{Dial: func(context.Context) (*winbridge.Conn, error) {
@@ -139,46 +138,48 @@ func pipeAuthBridge(t *testing.T) *winbridge.Client {
 	return c
 }
 
-func TestGitHubCredentialBridgeAccountOperations(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
-	stubBackend(t)
-	c := pipeAuthBridge(t)
+func TestGitHubCredentialBridgeAccountOperations(t *testing.T) {
+	t.Parallel()
+	f := stubBackend(t)
+	c := pipeAuthBridge(t, f)
 	for id := int64(1); id <= 2; id++ {
-		if err := c.GitHubAuth("save", accountRequest{Token: testAccount(id)}, nil); err != nil {
+		if err := c.GitHubAuth(context.Background(), "save", accountRequest{Token: testAccount(id)}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var d CredentialDiagnosis
-	if err := c.GitHubAuth("diagnose", struct{}{}, &d); err != nil || d.Backend != "keyring" || !d.SignedIn {
+	if err := c.GitHubAuth(context.Background(), "diagnose", struct{}{}, &d); err != nil || d.Backend != "keyring" || !d.SignedIn {
 		t.Fatalf("remote diagnosis = %+v, %v", d, err)
 	}
 	var result accountResult
-	if err := c.GitHubAuth("list", accountRequest{Active: 1}, &result); err != nil || result.Current != "account-1" || result.Token != nil || len(result.Logins) != 2 {
+	if err := c.GitHubAuth(context.Background(), "list", accountRequest{Active: 1}, &result); err != nil || result.Current != "account-1" || result.Token != nil || len(result.Logins) != 2 {
 		t.Fatalf("remote accounts incorrect: %v", err)
 	}
-	if err := c.GitHubAuth("switch", accountRequest{Login: "account-2"}, &result); err != nil ||
+	if err := c.GitHubAuth(context.Background(), "switch", accountRequest{Login: "account-2"}, &result); err != nil ||
 		result.Token == nil || *result.Token != *testAccount(2) {
 		t.Fatalf("remote switch incorrect: %v", err)
 	}
-	if err := c.GitHubAuth("delete", accountRequest{Active: 1}, nil); err != nil {
+	if err := c.GitHubAuth(context.Background(), "delete", accountRequest{Active: 1}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.GitHubAuth("reset", struct{}{}, nil); err != nil {
+	if err := c.GitHubAuth(context.Background(), "reset", struct{}{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.GitHubAuth("load", accountRequest{}, nil); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+	if err := c.GitHubAuth(context.Background(), "load", accountRequest{}, nil); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("remote load after reset = %v", err)
 	}
-	if err := c.GitHubAuth("save", map[string]string{"path": "arbitrary"}, nil); err == nil {
+	if err := c.GitHubAuth(context.Background(), "save", map[string]string{"path": "arbitrary"}, nil); err == nil {
 		t.Fatal("the bridge accepted a filesystem path")
 	}
-	if err := c.GitHubAuth("keyring.load", map[string]string{"service": "enbu"}, nil); err == nil {
+	if err := c.GitHubAuth(context.Background(), "keyring.load", map[string]string{"service": "enbu"}, nil); err == nil {
 		t.Fatal("the bridge accepted a keyring entry")
 	}
 }
 
-func TestExplicitResetToKeyringDiscardsKeyringAndTPMBinding(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
-	stubBackend(t)
-	dir := authStoreDir()
+func TestExplicitResetToKeyringDiscardsKeyringAndTPMBinding(t *testing.T) {
+	t.Parallel()
+	f := stubBackend(t)
+	dir := f.store.Dir
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -189,17 +190,17 @@ func TestExplicitResetToKeyringDiscardsKeyringAndTPMBinding(t *testing.T) { //no
 	if err := os.WriteFile(path, []byte("unreadable TPM data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	writeKeyring(t, localStores().ring, testAccount(1))
-	if _, err := loadToken(); !apperr.Is(err, apperr.CodeAuthBackendConflict) {
+	writeKeyring(t, f.store.local().ring, testAccount(1))
+	if _, err := f.loadToken(); !apperr.Is(err, apperr.CodeAuthBackendConflict) {
 		t.Fatalf("explicit mode did not reject the saved TPM binding: %v", err)
 	}
-	if err := ResetCredentials(); err != nil {
+	if err := f.store.Reset(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadToken(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+	if _, err := f.loadToken(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("reset reopened keyring credentials: %v", err)
 	}
-	if err := saveToken(testAccount(2)); err != nil {
+	if err := f.saveToken(testAccount(2)); err != nil {
 		t.Fatalf("sign in after choosing keyring: %v", err)
 	}
 }

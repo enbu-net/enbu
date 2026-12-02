@@ -373,7 +373,7 @@ type doctorKeys struct {
 	device *identity.Device
 }
 
-func (s doctorKeys) Load(string) (*identity.Device, error) { return s.device, nil }
+func (s doctorKeys) Load(context.Context, string) (*identity.Device, error) { return s.device, nil }
 
 func TestDoctorChecksApprovedEncryptionRecipientWithoutHistory(t *testing.T) {
 	t.Parallel()
@@ -382,7 +382,7 @@ func TestDoctorChecksApprovedEncryptionRecipientWithoutHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	approved, err := a.Identities.Load(cfg.WorkspaceID)
+	approved, err := a.Identities.Load(context.Background(), cfg.WorkspaceID)
 	if err != nil {
 		t.Fatal(err)
 	}

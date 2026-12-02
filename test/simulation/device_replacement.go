@@ -95,7 +95,7 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 	}
 	// Approval hands over the key chain: the replacement reads the history
 	// the team kept, as the lost laptop's owner could.
-	newKey, err := w.Devices[target].Keys.Load(cfg.WorkspaceID)
+	newKey, err := w.Devices[target].Keys.Load(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func (w *World) DeviceReplacement(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("approved replacement cannot read the history: %w", err)
 	}
-	oldKey, err := retiredKeys.Load(cfg.WorkspaceID)
+	oldKey, err := retiredKeys.Load(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}

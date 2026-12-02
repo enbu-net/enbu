@@ -332,12 +332,11 @@ func TestLoadStatesNeverOpensABlob(t *testing.T) {
 	}
 }
 
-func TestLoadStatesCountsDuplicateRequestedRevisionOnce(t *testing.T) { //nolint:paralleltest // replaces maxRevisions
+func TestLoadStatesCountsDuplicateRequestedRevisionOnce(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	rev := f.publish(t, f.state(f.alice), f.alice, "root")
-	old := maxRevisions
-	maxRevisions = 1
-	t.Cleanup(func() { maxRevisions = old })
+	f.view.limits = Limits{Revisions: 1}
 	sv, err := LoadStates(context.Background(), f.store, f.view, testWorkspace, testResource, rev, rev)
 	if err != nil || sv.Graph.Len() != 1 {
 		t.Fatalf("load at limit = %v, %v", sv, err)

@@ -49,11 +49,16 @@ func PublishGenesis(ctx context.Context, store storage.Store, blob []byte) error
 // founder whose publish reply was lost recognizes its own genesis by it. When
 // there are several, the smallest digest wins.
 func FindGenesis(ctx context.Context, store storage.Store, workspace string, author signing.DeviceID) (*Verified, error) {
+	return Limits{}.FindGenesis(ctx, store, workspace, author)
+}
+
+// FindGenesis is FindGenesis within l.
+func (l Limits) FindGenesis(ctx context.Context, store storage.Store, workspace string, author signing.DeviceID) (*Verified, error) {
 	revs, err := store.Discover(ctx, storage.KindControl, "")
 	if err != nil {
 		return nil, err
 	}
-	if len(revs) > maxControls {
+	if len(revs) > l.controls() {
 		return nil, invalid(msgControlTooLarge)
 	}
 	revs = append([]digest.Digest(nil), revs...)
@@ -66,7 +71,7 @@ func FindGenesis(ctx context.Context, store storage.Store, workspace string, aut
 		case err != nil:
 			return nil, err
 		}
-		if len(blob) > maxControlBytes {
+		if len(blob) > l.controlBytes() {
 			continue
 		}
 		if v, err := VerifyGenesis(workspace, blob, rev); err == nil && v.Author == author {

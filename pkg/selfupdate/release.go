@@ -12,7 +12,7 @@ import (
 const Repository = "enbu-net/enbu"
 
 // latestURL is GitHub's newest published, non-prerelease release.
-var latestURL = "https://api.github.com/repos/" + Repository + "/releases/latest"
+const latestURL = "https://api.github.com/repos/" + Repository + "/releases/latest"
 
 // Release is a published release and the files the updater needs from it.
 type Release struct {
@@ -24,7 +24,11 @@ type Release struct {
 // Latest asks GitHub for the newest release. It needs no sign-in: the
 // repository is public, and the signature, not GitHub, is what the updater trusts.
 func Latest(ctx context.Context, client *http.Client) (Release, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, latestURL, nil)
+	return latestFrom(ctx, client, latestURL)
+}
+
+func latestFrom(ctx context.Context, client *http.Client, url string) (Release, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return Release{}, err
 	}

@@ -81,7 +81,7 @@ func (s *Service) GetAuthStatus() AuthStatus {
 	if repo, err := s.GetRepoStatus(); err == nil && repo.Owner != "" {
 		status.Repo = &repo
 	}
-	slog.Info("GetAuthStatus", "authenticated", status.Authenticated, "username", status.Username, "repo", status.Repo)
+	slog.Debug("GetAuthStatus", "authenticated", status.Authenticated)
 	return status
 }
 

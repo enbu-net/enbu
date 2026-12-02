@@ -317,7 +317,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 		return err
 	}
 	// Membership changes in one workspace never touch the other's keys.
-	before, err := other.Devices[1].Keys.Info(secondConfig.WorkspaceID)
+	before, err := other.Devices[1].Keys.Info(ctx, secondConfig.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -327,7 +327,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 	if err := checkBoth(); err != nil {
 		return err
 	}
-	after, err := other.Devices[1].Keys.Info(secondConfig.WorkspaceID)
+	after, err := other.Devices[1].Keys.Info(ctx, secondConfig.WorkspaceID)
 	if err != nil {
 		return err
 	}

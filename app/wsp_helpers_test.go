@@ -177,7 +177,7 @@ func mustWorkspace(t *testing.T, a *App) string {
 
 // loadSigner returns the saved signing key of a's device in workspace.
 func loadSigner(a *App, workspace string) (signing.Signer, error) {
-	d, err := a.Identities.Load(workspace)
+	d, err := a.Identities.Load(context.Background(), workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func loadSigner(a *App, workspace string) (signing.Signer, error) {
 
 // createSigner creates or reuses a's device in workspace and returns its signing key.
 func createSigner(a *App, workspace string) (signing.Signer, error) {
-	d, _, _, err := a.Identities.Create(workspace)
+	d, _, _, err := a.Identities.Create(context.Background(), workspace)
 	if err != nil {
 		return nil, err
 	}

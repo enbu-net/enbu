@@ -37,8 +37,13 @@ func (s credentialStores) withLock(fn func() error) error {
 
 // ServeGitHubAuth serves only GitHub credential operations on the Windows
 // side of the bridge. Active-account IDs come from the caller's WSL data dir.
-func ServeGitHubAuth(_ context.Context, operation string, raw json.RawMessage) (any, error) {
-	s := localStores()
+func ServeGitHubAuth(ctx context.Context, operation string, raw json.RawMessage) (any, error) {
+	return SystemCredentials().Serve(ctx, operation, raw)
+}
+
+// Serve is ServeGitHubAuth for c, which keeps the accounts on this side.
+func (c *CredentialStore) Serve(_ context.Context, operation string, raw json.RawMessage) (any, error) {
+	s := c.local()
 	switch operation {
 	case "diagnose":
 		return s.diagnose(), nil

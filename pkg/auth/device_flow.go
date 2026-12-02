@@ -86,10 +86,10 @@ type deviceTokenResponse struct {
 // Login shows prompt the code to enter, waits for the user to authorize it and
 // saves the token.
 func (c Client) Login(ctx context.Context, prompt DevicePrompter) (*StoredToken, error) {
-	if token := TokenFromEnvironment(); token != nil {
+	if token := c.Accounts.store().envToken(); token != nil {
 		return token, nil
 	}
-	if winbridge.InWSL() {
+	if c.Accounts.store().Bridge {
 		if err := winbridge.Shared().CheckProtocol(ctx); err != nil {
 			return nil, bridgeAuthError(err)
 		}

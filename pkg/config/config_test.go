@@ -286,3 +286,12 @@ func TestProjectWithoutControlGenesisOmitsTheKey(t *testing.T) {
 		t.Fatalf("empty genesis was written:\n%s", b)
 	}
 }
+
+func TestHasWorkspaceID(t *testing.T) {
+	t.Parallel()
+	for id, want := range map[string]bool{"": false, "not-a-uuid": false, "0b5f6d1e-58c5-4a39-9f37-0c6b3c1f7c55": true} {
+		if got := (&ProjectConfig{WorkspaceID: id}).HasWorkspaceID(); got != want {
+			t.Errorf("HasWorkspaceID(%q) = %v, want %v", id, got, want)
+		}
+	}
+}

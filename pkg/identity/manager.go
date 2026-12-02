@@ -69,8 +69,8 @@ func (m *Manager) vault(string) Vault { return m.Vault }
 
 // softwareVault returns the OS keyring for a new software key, or why it
 // cannot take one: missing, or locked until the person unlocks it.
-func (m *Manager) softwareVault() (string, Vault, error) {
-	if err := probeVault(context.Background(), m.Vault); err != nil {
+func (m *Manager) softwareVault(ctx context.Context) (string, Vault, error) {
+	if err := probeVault(ctx, m.Vault); err != nil {
 		return "", nil, keyringUnavailable(err)
 	}
 	return backendKeyring, m.Vault, nil
@@ -131,7 +131,7 @@ func (m *Manager) read(workspaceID string) (*Metadata, error) {
 // Load opens the saved keys of workspaceID and checks them against the
 // metadata, so a swapped blob or vault entry cannot change the device's
 // recipient or DeviceID.
-func (m *Manager) Load(workspaceID string) (*Device, error) {
+func (m *Manager) Load(_ context.Context, workspaceID string) (*Device, error) {
 	mode, err := m.mode()
 	if err != nil {
 		return nil, err
@@ -217,8 +217,8 @@ func (m *Manager) loadHardware(md *Metadata) (*Device, error) {
 }
 
 // Info checks that the saved keys still open before reporting them.
-func (m *Manager) Info(workspaceID string) (PublicInfo, error) {
-	d, err := m.Load(workspaceID)
+func (m *Manager) Info(ctx context.Context, workspaceID string) (PublicInfo, error) {
+	d, err := m.Load(ctx, workspaceID)
 	if err != nil {
 		return PublicInfo{}, err
 	}

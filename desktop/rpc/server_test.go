@@ -314,12 +314,9 @@ func TestPanicRepliesInternalAndKeepsServing(t *testing.T) {
 	}
 }
 
-func TestOversizedMessageIsRejectedAndServingGoesOn(t *testing.T) { //nolint:paralleltest // lowers the package-wide maxMessageSize
-	old := maxMessageSize
-	maxMessageSize = 1 << 10
-	t.Cleanup(func() { maxMessageSize = old })
-
-	c := startServer(t)
+func TestOversizedMessageIsRejectedAndServingGoesOn(t *testing.T) {
+	t.Parallel()
+	c := startServerWith(t, func(s *Server) { s.MaxMessageSize = 1 << 10 })
 	c.send(`{"jsonrpc":"2.0","id":1,"method":"AddSecret","params":["dev","KEY","` + strings.Repeat("x", 4<<10) + `"]}`)
 	resp := c.receive()
 	if resp.Error == nil || resp.Error.Code != codeInvalidRequest || string(resp.ID) != "null" {

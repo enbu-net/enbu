@@ -11,13 +11,6 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// maxControls bounds how many Controls one load reads, and maxControlBytes how
-// many bytes it reads in total. Both are variables so tests can lower them.
-var (
-	maxControls     = 10000
-	maxControlBytes = 32 << 20
-)
-
 // ErrControlFork marks a Control DAG with more than one head. Nothing proceeds
 // until a device that may change the policy of every head publishes a
 // resolution Control.
@@ -49,6 +42,7 @@ type ControlView struct {
 	Genesis    digest.Digest
 	Heads      []*Verified // sorted by digest
 	verified   map[digest.Digest]*Verified
+	limits     Limits   // what loads against this view may read
 	membership sync.Map // immutable view: membershipQuery -> bool
 	counted    sync.Map // resolution digest -> []digest.Digest (countedParents)
 }
@@ -94,6 +88,11 @@ type pendingControl struct {
 // cp, if not nil, holds the heads this client accepted before; each must still
 // be part of the DAG, otherwise storage hid something it showed us earlier.
 func LoadControl(ctx context.Context, store storage.Store, workspace string, genesis digest.Digest, cp []digest.Digest) (*ControlView, error) {
+	return Limits{}.LoadControl(ctx, store, workspace, genesis, cp)
+}
+
+// LoadControl is LoadControl within l.
+func (l Limits) LoadControl(ctx context.Context, store storage.Store, workspace string, genesis digest.Digest, cp []digest.Digest) (*ControlView, error) {
 	if err := validDigest(genesis); err != nil {
 		return nil, invalid("trusted genesis digest: %v", err)
 	}
@@ -103,21 +102,21 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 	if err != nil {
 		return nil, err
 	}
-	if len(revs) > maxControls {
+	if len(revs) > l.controls() {
 		return nil, invalid(msgControlTooLarge)
 	}
 	genesisBlob, err := store.FetchHead(ctx, storage.KindControl, "", genesis)
 	if err != nil {
 		return nil, fmt.Errorf("reading genesis control: %w", err)
 	}
-	if len(genesisBlob) > maxControlBytes {
+	if len(genesisBlob) > l.controlBytes() {
 		return nil, invalid(msgControlTooLarge)
 	}
 	root, err := VerifyGenesis(workspace, genesisBlob, genesis)
 	if err != nil {
 		return nil, err
 	}
-	view := &ControlView{Workspace: workspace, Genesis: genesis, verified: map[digest.Digest]*Verified{genesis: root}}
+	view := &ControlView{Workspace: workspace, Genesis: genesis, limits: l, verified: map[digest.Digest]*Verified{genesis: root}}
 	pending := map[digest.Digest]pendingControl{}
 	total := len(genesisBlob)
 	tried := map[digest.Digest]bool{genesis: true}
@@ -132,18 +131,18 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 		if tried[rev] {
 			continue
 		}
-		if len(tried) >= maxControls {
+		if len(tried) >= l.controls() {
 			return nil, invalid(msgControlTooLarge)
 		}
 		tried[rev] = true
-		blob, err := heads.fetch(ctx, rev, maxControls-len(tried)+1, func(d digest.Digest) bool { return tried[d] })
+		blob, err := heads.fetch(ctx, rev, l.controls()-len(tried)+1, func(d digest.Digest) bool { return tried[d] })
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
 			continue // listed but damaged/unavailable: it carries no authority
 		case err != nil:
 			return nil, err
 		}
-		if len(blob) > maxControlBytes-total {
+		if len(blob) > l.controlBytes()-total {
 			return nil, invalid(msgControlTooLarge)
 		}
 		total += len(blob)

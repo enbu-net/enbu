@@ -29,7 +29,7 @@ func (w *World) Refounding(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = signer.Close() }()
-	key, err := w.Devices[1].Keys.Load(old.WorkspaceID)
+	key, err := w.Devices[1].Keys.Load(ctx, old.WorkspaceID)
 	if err != nil {
 		return err
 	}

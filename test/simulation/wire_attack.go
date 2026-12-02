@@ -192,7 +192,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 		return err
 	}
 	keys := &Keys{Tape: w.Tape, Device: len(w.Devices)}
-	id, _, _, err := keys.Create(cfg.WorkspaceID)
+	id, _, _, err := keys.Create(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}

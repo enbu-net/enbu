@@ -12,9 +12,9 @@ type TokenProvider interface {
 
 // IdentityStore keeps this device's keys, one set per workspace.
 type IdentityStore interface {
-	Create(workspaceID string) (*identity.Device, identity.PublicInfo, string, error)
-	Load(workspaceID string) (*identity.Device, error)
-	Info(workspaceID string) (identity.PublicInfo, error)
+	Create(ctx context.Context, workspaceID string) (*identity.Device, identity.PublicInfo, string, error)
+	Load(ctx context.Context, workspaceID string) (*identity.Device, error)
+	Info(ctx context.Context, workspaceID string) (identity.PublicInfo, error)
 	Doctor(context.Context) identity.Diagnosis
 }
 

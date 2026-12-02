@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 
@@ -23,13 +24,13 @@ type storedAccounts struct {
 	Accounts []StoredToken `json:"accounts"`
 }
 
-func accountOperation(operation string, request accountRequest) (accountResult, error) {
+func (c *CredentialStore) operation(operation string, request accountRequest) (accountResult, error) {
 	var result accountResult
-	if winbridge.InWSL() {
-		err := winbridge.Shared().GitHubAuth(operation, request, &result)
+	if c.Bridge {
+		err := winbridge.Shared().GitHubAuth(context.TODO(), operation, request, &result)
 		return result, bridgeAuthError(err)
 	}
-	return localStores().execute(operation, request)
+	return c.local().execute(operation, request)
 }
 
 func parseAccounts(data []byte) ([]StoredToken, error) {

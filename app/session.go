@@ -208,7 +208,7 @@ func (a *App) resolveFork(ctx context.Context, s *session) (bool, error) {
 	if a.Identities == nil {
 		return false, nil
 	}
-	d, err := a.Identities.Load(s.workspace)
+	d, err := a.Identities.Load(ctx, s.workspace)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil // a device without keys cannot join the heads; it reports the fork
 	}
@@ -297,7 +297,7 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 		return err
 	}
 	s.accepted = cp
-	view, err := wsp.LoadControl(ctx, s.store, s.workspace, genesis, cp)
+	view, err := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, genesis, cp)
 	if errors.Is(err, storage.ErrNotFound) {
 		return apperr.Wrap(apperr.CodeIncompatibleStorage, "storage has no workspace control; use an empty location", err, nil)
 	}
@@ -313,14 +313,14 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	}
 	// Pin only a genesis that verified, so a typo or an unreachable storage
 	// never becomes the trust root.
-	previous, err := trust.Pin(root, repo, mode)
+	previous, err := trust.Pin(ctx, root, repo, mode)
 	if err != nil {
 		return wspError(err)
 	}
 	if mode == wsp.PinReplace {
 		s.replaced = previous
 	}
-	if err := s.cps.AcceptControl(view); err != nil {
+	if err := s.cps.AcceptControl(ctx, view); err != nil {
 		return wspError(err)
 	}
 	s.view, s.head = view, nil
@@ -370,7 +370,7 @@ func (a *App) openSessionWith(ctx context.Context, cfg *config.ProjectConfig) (*
 	if err != nil {
 		return nil, err
 	}
-	d, err := loadDevice(a.Identities, s.workspace)
+	d, err := loadDevice(ctx, a.Identities, s.workspace)
 	if err != nil {
 		return nil, err
 	}

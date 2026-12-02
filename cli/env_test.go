@@ -1,9 +1,9 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,8 +13,8 @@ import (
 )
 
 func TestEnvironmentSecretsAreIsolated(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Chdir(dir)
 	a := &app.App{DataDir: t.TempDir(),
 		TokenProvider: &deleteTestTokenProvider{},
 		RepoDetector:  &deleteTestRepoDetector{},
@@ -34,24 +34,18 @@ func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 		}
 	}
 
-	devOut := captureCommandStdout(t, func() {
-		cmd := NewWithApp("test", a)
-		cmd.SetArgs([]string{"pull", "--env", "dev", "--stdout"})
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("pull dev: %v", err)
-		}
-	})
+	devOut, _, err := run(t, a, "", "pull", "--env", "dev", "--stdout")
+	if err != nil {
+		t.Fatalf("pull dev: %v", err)
+	}
 	if !strings.Contains(devOut, "dev-secret") || strings.Contains(devOut, "prod-secret") {
 		t.Fatalf("unexpected dev output: %s", devOut)
 	}
 
-	prodOut := captureCommandStdout(t, func() {
-		cmd := NewWithApp("test", a)
-		cmd.SetArgs([]string{"pull", "--env", "prod", "--stdout"})
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("pull prod: %v", err)
-		}
-	})
+	prodOut, _, err := run(t, a, "", "pull", "--env", "prod", "--stdout")
+	if err != nil {
+		t.Fatalf("pull prod: %v", err)
+	}
 	if !strings.Contains(prodOut, "prod-secret") || strings.Contains(prodOut, "dev-secret") {
 		t.Fatalf("unexpected prod output: %s", prodOut)
 	}
@@ -61,40 +55,11 @@ func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 	if err := fileCmd.Execute(); err != nil {
 		t.Fatalf("pull dev file: %v", err)
 	}
-	data, err := os.ReadFile(".env.dev")
+	data, err := os.ReadFile(filepath.Join(dir, ".env.dev"))
 	if err != nil {
 		t.Fatalf("read .env.dev: %v", err)
 	}
 	if !strings.Contains(string(data), "dev-secret") || strings.Contains(string(data), "prod-secret") {
 		t.Fatalf("unexpected .env.dev content: %s", data)
 	}
-}
-
-func captureCommandStdout(t *testing.T, fn func()) string {
-	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	origStdout := os.Stdout
-	os.Stdout = w
-	defer func() { os.Stdout = origStdout }()
-
-	var buf bytes.Buffer
-	readErr := make(chan error, 1)
-	go func() {
-		_, err := buf.ReadFrom(r)
-		readErr <- err
-	}()
-
-	fn()
-	if err := w.Close(); err != nil {
-		t.Fatalf("close stdout pipe: %v", err)
-	}
-	if err := <-readErr; err != nil {
-		t.Fatalf("read stdout: %v", err)
-	}
-	_ = r.Close()
-	return buf.String()
 }

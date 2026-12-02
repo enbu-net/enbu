@@ -8,9 +8,9 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
-	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/wsp"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 
@@ -52,11 +52,21 @@ type Limits struct {
 	// environment, trusted or not (256): examining one lists and fetches
 	// revisions, and anyone able to write to storage can create scopes.
 	ExaminedScopes int
+	// Compactions caps the compaction records of one environment a
+	// compaction may leave in the Control (wsp.MaxCompactions, its most).
+	Compactions int
+	// Protocol bounds what one load of the Control, an environment's
+	// revisions or its key bundles reads.
+	Protocol wsp.Limits
 }
 
 func (l Limits) joinRequests() int { return orDefault(l.JoinRequests, 256) }
 
 func (l Limits) examinedScopes() int { return orDefault(l.ExaminedScopes, 256) }
+
+func (l Limits) compactions() int {
+	return min(orDefault(l.Compactions, wsp.MaxCompactions), wsp.MaxCompactions)
+}
 
 func orDefault(n, def int) int {
 	switch {
@@ -102,7 +112,7 @@ func (a *App) loadProject() (*config.ProjectConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, perr := uuid.Parse(cfg.WorkspaceID); perr == nil {
+	if cfg.HasWorkspaceID() {
 		// A broken local state must not silently send commands to the team default.
 		local, err := a.loadLocalState(cfg.WorkspaceID)
 		if err != nil {
@@ -130,7 +140,7 @@ func (a *App) WorkspaceID() (id string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
+	if !cfg.HasWorkspaceID() {
 		return "", apperr.New(apperr.CodeNotInitialized, "invalid or missing workspace ID (run enbu init)", nil)
 	}
 	return cfg.WorkspaceID, nil
@@ -219,7 +229,7 @@ func (a *App) ociCredential(registry string) auth.CredentialFunc {
 }
 
 func (a *App) workspaceStorage(ctx context.Context, cfg *config.ProjectConfig) (storage.Store, error) {
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
+	if !cfg.HasWorkspaceID() {
 		return nil, apperr.New(apperr.CodeNotInitialized, "workspace ID missing or invalid", nil)
 	}
 	store, err := a.openStorage(ctx, cfg)

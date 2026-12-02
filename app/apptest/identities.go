@@ -67,7 +67,7 @@ func (k *keys) info(created bool) identity.PublicInfo {
 		Recipient: k.age.Recipient().String(), DeviceID: string(id), Fingerprint: id.Fingerprint()}
 }
 
-func (s *Identities) Create(workspaceID string) (*identity.Device, identity.PublicInfo, string, error) {
+func (s *Identities) Create(_ context.Context, workspaceID string) (*identity.Device, identity.PublicInfo, string, error) {
 	k, created, err := s.get(workspaceID, true)
 	if err != nil {
 		return nil, identity.PublicInfo{}, "", err
@@ -75,7 +75,7 @@ func (s *Identities) Create(workspaceID string) (*identity.Device, identity.Publ
 	return k.device(), k.info(created), "", nil
 }
 
-func (s *Identities) Load(workspaceID string) (*identity.Device, error) {
+func (s *Identities) Load(_ context.Context, workspaceID string) (*identity.Device, error) {
 	k, _, err := s.get(workspaceID, false)
 	if err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ func (s *Identities) Load(workspaceID string) (*identity.Device, error) {
 	return k.device(), nil
 }
 
-func (s *Identities) Info(workspaceID string) (identity.PublicInfo, error) {
+func (s *Identities) Info(_ context.Context, workspaceID string) (identity.PublicInfo, error) {
 	k, _, err := s.get(workspaceID, false)
 	if err != nil {
 		return identity.PublicInfo{}, err

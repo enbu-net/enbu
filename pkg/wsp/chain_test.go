@@ -237,7 +237,8 @@ func TestLoadControlDetectsAHiddenAcceptedControl(t *testing.T) {
 	}
 }
 
-func TestLoadControlSkipsDamagedAndRefusesAnOversizedDAG(t *testing.T) { //nolint:paralleltest // replaces maxControls
+func TestLoadControlSkipsDamagedAndRefusesAnOversizedDAG(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, alice, genesis := workspace(t)
 	bob := newActor(t, false)
@@ -257,10 +258,7 @@ func TestLoadControlSkipsDamagedAndRefusesAnOversizedDAG(t *testing.T) { //nolin
 
 	carol := newActor(t, false)
 	addMember(t, store, genesis, alice, carol)
-	old := maxControls
-	maxControls = 1
-	t.Cleanup(func() { maxControls = old })
-	if _, err := LoadControl(ctx, store, testWorkspace, genesis, nil); !errors.Is(err, ErrInvalid) {
+	if _, err := (Limits{Controls: 1}).LoadControl(ctx, store, testWorkspace, genesis, nil); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("oversized DAG: %v", err)
 	}
 }

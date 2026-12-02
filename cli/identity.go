@@ -30,7 +30,7 @@ func newIdentityCommand(version string, a *app.App) *cobra.Command {
 	// identity backends without storage (test/identitye2e).
 	cmd.AddCommand(&cobra.Command{Use: "create", Short: "Create or reuse a local Identity without registration", Args: appArgs(cobra.NoArgs), Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			info, warning, err := a.CreateIdentity()
+			info, warning, err := a.CreateIdentity(cmd.Context())
 			if err != nil {
 				return err
 			}
@@ -38,7 +38,7 @@ func newIdentityCommand(version string, a *app.App) *cobra.Command {
 		}})
 	cmd.AddCommand(&cobra.Command{Use: "show", Short: "Show validated Identity public information", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			info, err := a.IdentityInfo()
+			info, err := a.IdentityInfo(cmd.Context())
 			if err != nil {
 				return err
 			}

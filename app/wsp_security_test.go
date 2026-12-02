@@ -413,7 +413,7 @@ func TestSigningKeyIsNotStoredInWorkspaceStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = signer.Close() }()
-	if alice.selfDevice(ws) != signer.Public().DeviceID() {
+	if alice.selfDevice(context.Background(), ws) != signer.Public().DeviceID() {
 		t.Fatal("device id mismatch")
 	}
 	// Storage holds only public material: the control lists the public key and

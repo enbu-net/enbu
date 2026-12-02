@@ -45,7 +45,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = signer.Close() }()
-	id, err := w.Devices[attacker].Keys.Load(cfg.WorkspaceID)
+	id, err := w.Devices[attacker].Keys.Load(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 	}
 	// Two genuinely signed requests for one device with different recipients
 	// must not be chosen using listing order or a future-looking timestamp.
-	other, err := w.Devices[0].Keys.Load(cfg.WorkspaceID)
+	other, err := w.Devices[0].Keys.Load(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}

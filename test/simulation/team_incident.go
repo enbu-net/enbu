@@ -107,7 +107,7 @@ func (w *World) TeamIncident(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	id, err := w.Devices[2].Keys.Load(cfg.WorkspaceID)
+	id, err := w.Devices[2].Keys.Load(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}

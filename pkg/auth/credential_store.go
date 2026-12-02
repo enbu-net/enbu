@@ -12,6 +12,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/keystore"
+	"github.com/enbu-net/enbu/pkg/winbridge"
 	"github.com/google/go-tpm/tpm2"
 )
 
@@ -21,16 +22,46 @@ const (
 	tpmSelectionFile    = "tpm-selected"
 )
 
-var (
-	tokenBackend = keystore.New()
-	authStoreDir = func() string { return filepath.Join(config.DefaultDataDir(), "github-auth") }
-	systemTPM    = func() tpmKeys {
-		if tpm := identity.SystemTPM(); tpm != nil {
-			return tpm
-		}
-		return nil
+// CredentialStore is where this OS user keeps the GitHub accounts it signed
+// in with: an encrypted file sealed by the TPM, or the OS keyring, or, inside
+// WSL, the Windows enbu.exe. Accounts use SystemCredentials unless given one.
+type CredentialStore struct {
+	// Mode is ENBU_AUTH_BACKEND: auto (""), hardware or keyring.
+	Mode string
+	// Dir holds the TPM-sealed file and its lock.
+	Dir string
+	// Keyring is the OS keyring.
+	Keyring keystore.Backend
+	// Bridge hands every operation to the Windows enbu.exe (inside WSL).
+	Bridge bool
+	// Getenv reads GITHUB_TOKEN and GITHUB_ACTOR; nil is os.Getenv.
+	Getenv func(string) string
+	// tpm opens this machine's TPM, or returns nil without one.
+	tpm func() tpmKeys
+}
+
+// SystemCredentials is this OS user's credential store.
+func SystemCredentials() *CredentialStore {
+	return &CredentialStore{
+		Mode:    os.Getenv("ENBU_AUTH_BACKEND"),
+		Dir:     filepath.Join(config.DefaultDataDir(), "github-auth"),
+		Keyring: keystore.New(),
+		Bridge:  winbridge.InWSL(),
+		tpm: func() tpmKeys {
+			if tpm := identity.SystemTPM(); tpm != nil {
+				return tpm
+			}
+			return nil
+		},
 	}
-)
+}
+
+func (c *CredentialStore) getenv(key string) string {
+	if c.Getenv == nil {
+		return os.Getenv(key)
+	}
+	return c.Getenv(key)
+}
 
 type credentialStore interface {
 	load() (storedAccounts, error)
@@ -46,15 +77,19 @@ type credentialStores struct {
 	ring keyringStore
 }
 
-func localStores() credentialStores {
-	mode := os.Getenv("ENBU_AUTH_BACKEND")
+// local is the store on this OS, never the bridge.
+func (c *CredentialStore) local() credentialStores {
+	mode := c.Mode
 	if mode == "" {
 		mode = backendAuto
 	}
-	dir := authStoreDir()
+	var tpm tpmKeys
+	if c.tpm != nil {
+		tpm = c.tpm()
+	}
 	return credentialStores{
-		mode: mode, path: filepath.Join(dir, storeFile),
-		tpm: systemTPM(), ring: keyringStore{backend: tokenBackend},
+		mode: mode, path: filepath.Join(c.Dir, storeFile),
+		tpm: tpm, ring: keyringStore{backend: c.Keyring},
 	}
 }
 

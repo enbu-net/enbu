@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -22,17 +23,21 @@ type CredentialDiagnosis struct {
 	SignedIn    bool   `json:"saved_sign_in"`
 }
 
-// DiagnoseCredentials checks saved credentials without changing state.
-func DiagnoseCredentials() CredentialDiagnosis {
+// DiagnoseCredentials checks this OS user's saved credentials without
+// changing state.
+func DiagnoseCredentials() CredentialDiagnosis { return SystemCredentials().Diagnose() }
+
+// Diagnose checks the saved credentials without changing state.
+func (c *CredentialStore) Diagnose() CredentialDiagnosis {
 	var d CredentialDiagnosis
-	if winbridge.InWSL() {
-		if err := winbridge.Shared().GitHubAuth("diagnose", struct{}{}, &d); err != nil {
+	if c.Bridge {
+		if err := winbridge.Shared().GitHubAuth(context.TODO(), "diagnose", struct{}{}, &d); err != nil {
 			d.State = "bridge_unavailable"
 		}
 	} else {
-		d = localStores().diagnose()
+		d = c.local().diagnose()
 	}
-	d.Environment = TokenFromEnvironment() != nil
+	d.Environment = c.envToken() != nil
 	return d
 }
 
@@ -89,12 +94,17 @@ func keyringStatus(err error) string {
 	}
 }
 
-// ResetCredentials resets the selected credential store without changing Workspace Identity.
-func ResetCredentials() error {
-	if winbridge.InWSL() {
-		return bridgeAuthError(winbridge.Shared().GitHubAuth(opReset, struct{}{}, nil))
+// ResetCredentials resets this OS user's credential store without changing
+// Workspace Identity.
+func ResetCredentials() error { return SystemCredentials().Reset() }
+
+// Reset resets the selected credential store without changing Workspace
+// Identity.
+func (c *CredentialStore) Reset() error {
+	if c.Bridge {
+		return bridgeAuthError(winbridge.Shared().GitHubAuth(context.TODO(), opReset, struct{}{}, nil))
 	}
-	return localStores().reset()
+	return c.local().reset()
 }
 
 func (s credentialStores) reset() error {

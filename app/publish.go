@@ -23,7 +23,7 @@ var errControlMoved = errors.New("workspace members changed while writing")
 // new ciphertext to someone who was removed in the meantime, and leave a head
 // that someone approved in the meantime cannot read.
 func (s *session) controlUnchanged(ctx context.Context) error {
-	view, err := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
+	view, err := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
 	if err != nil {
 		return wspError(err)
 	}
@@ -104,7 +104,7 @@ func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.
 			}
 			sv.Compacted = wsp.Compute(records, sv.Graph)
 		}
-		err = s.acceptView(resource, sv, stranded)
+		err = s.acceptView(ctx, resource, sv, stranded)
 		if err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {
 			return errStranded
 		}
@@ -119,11 +119,11 @@ var errStranded = errors.New("the published revision was built on history a comp
 
 // acceptView makes the heads this device trusts in sv its checkpoint; stranded
 // are revisions a write set aside (trustedHeadsExcept).
-func (s *session) acceptView(resource string, sv *wsp.StateView, stranded map[digest.Digest]bool) error {
+func (s *session) acceptView(ctx context.Context, resource string, sv *wsp.StateView, stranded map[digest.Digest]bool) error {
 	heads := s.trustedHeadsExcept(sv, stranded)
 	digests := make([]digest.Digest, len(heads))
 	for i, h := range heads {
 		digests[i] = h.Digest
 	}
-	return s.cps.AcceptStates(resource, sv.Graph, sv.Compacted.Excuses, digests, s.head.Digest)
+	return s.cps.AcceptStates(ctx, resource, sv.Graph, sv.Compacted.Excuses, digests, s.head.Digest)
 }

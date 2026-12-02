@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,11 +13,10 @@ import (
 )
 
 // switchApp is a founded workspace with the given environments besides
-// "default", run from its repository directory.
+// "default".
 func switchApp(t *testing.T, envs ...string) *app.App {
 	t.Helper()
 	a, _ := newSeededApp(t, nil)
-	t.Chdir(a.RepositoryDir)
 	for _, env := range envs {
 		if err := a.CreateEnvironment(context.Background(), env); err != nil {
 			t.Fatal(err)
@@ -59,9 +59,10 @@ func current(t *testing.T, a *app.App) string {
 	return env
 }
 
-func TestSwitchCreate(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestSwitchCreate(t *testing.T) {
+	t.Parallel()
 	a := switchApp(t)
-	before, err := os.ReadFile("enbu.toml")
+	before, err := os.ReadFile(filepath.Join(a.RepositoryDir, "enbu.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,12 +73,13 @@ func TestSwitchCreate(t *testing.T) { //nolint:paralleltest // changes the worki
 		t.Fatalf("environments %v, current %q", envNames(t, a), current(t, a))
 	}
 	// Environments live in storage: enbu.toml stays as it was.
-	if after, _ := os.ReadFile("enbu.toml"); string(after) != string(before) {
+	if after, _ := os.ReadFile(filepath.Join(a.RepositoryDir, "enbu.toml")); string(after) != string(before) {
 		t.Fatalf("creating changed enbu.toml:\n%s", after)
 	}
 }
 
-func TestSwitchToExisting(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestSwitchToExisting(t *testing.T) {
+	t.Parallel()
 	a := switchApp(t, "staging")
 	if err := runSwitch(t, a, "staging"); err != nil {
 		t.Fatalf("switch staging: %v", err)
@@ -87,14 +89,16 @@ func TestSwitchToExisting(t *testing.T) { //nolint:paralleltest // changes the w
 	}
 }
 
-func TestSwitchNonExistent(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestSwitchNonExistent(t *testing.T) {
+	t.Parallel()
 	a := switchApp(t)
 	if err := runSwitch(t, a, "prod"); err == nil {
 		t.Fatal("expected error for non-existent env")
 	}
 }
 
-func TestSwitchPrevious(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestSwitchPrevious(t *testing.T) {
+	t.Parallel()
 	a := switchApp(t, "staging")
 	if err := runSwitch(t, a, "staging"); err != nil {
 		t.Fatalf("switch staging: %v", err)
@@ -107,7 +111,8 @@ func TestSwitchPrevious(t *testing.T) { //nolint:paralleltest // changes the wor
 	}
 }
 
-func TestSwitchDelete(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestSwitchDelete(t *testing.T) {
+	t.Parallel()
 	a := switchApp(t, "staging")
 	if err := runSwitch(t, a, "-d", "staging"); err != nil {
 		t.Fatalf("switch -d staging: %v", err)
@@ -117,14 +122,16 @@ func TestSwitchDelete(t *testing.T) { //nolint:paralleltest // changes the worki
 	}
 }
 
-func TestSwitchDeleteCurrentFails(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestSwitchDeleteCurrentFails(t *testing.T) {
+	t.Parallel()
 	a := switchApp(t)
 	if err := runSwitch(t, a, "-d", "default"); err == nil {
 		t.Fatal("expected error when deleting current env")
 	}
 }
 
-func TestSwitchList(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestSwitchList(t *testing.T) {
+	t.Parallel()
 	a := switchApp(t, "staging")
 	var buf bytes.Buffer
 	cmd := NewWithApp("test", a)
@@ -139,7 +146,8 @@ func TestSwitchList(t *testing.T) { //nolint:paralleltest // changes the working
 	}
 }
 
-func TestSwitchMove(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestSwitchMove(t *testing.T) {
+	t.Parallel()
 	a := switchApp(t, "dev")
 	if err := runSwitch(t, a, "-m", "dev", "development"); err != nil {
 		t.Fatalf("switch -m dev development: %v", err)
@@ -150,7 +158,8 @@ func TestSwitchMove(t *testing.T) { //nolint:paralleltest // changes the working
 	}
 }
 
-func TestSwitchRejectsTwoArgs(t *testing.T) { //nolint:paralleltest // changes the working directory
+func TestSwitchRejectsTwoArgs(t *testing.T) {
+	t.Parallel()
 	a := switchApp(t)
 	if err := runSwitch(t, a, "default", "extra"); err == nil {
 		t.Fatal("expected error when two positional args given")

@@ -40,7 +40,7 @@ func TestDeniedHardwareDoesNotFallBack(t *testing.T) {
 	t.Parallel()
 	vault := memoryVault{}
 	m := &Manager{Dir: t.TempDir(), Vault: vault, Hardware: &forbiddenTPM{}}
-	if _, _, _, err := m.Create("ws"); !errors.Is(err, ErrUnavailable) {
+	if _, _, _, err := m.Create(context.Background(), "ws"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("Create with a denied TPM = %v, want unavailable", err)
 	}
 	if len(vault) != 0 {
@@ -52,7 +52,7 @@ func TestDeniedHardwareDoesNotFallBack(t *testing.T) {
 	}
 
 	m.Mode = "keyring"
-	if _, info, _, err := m.Create("ws"); err != nil || info.Backend != backendKeyring {
+	if _, info, _, err := m.Create(context.Background(), "ws"); err != nil || info.Backend != backendKeyring {
 		t.Fatalf("Create with ENBU_IDENTITY_BACKEND=keyring = %+v, %v", info, err)
 	}
 }
@@ -63,7 +63,7 @@ func TestLockedKeyringIsReportedAsLocked(t *testing.T) {
 	t.Parallel()
 	locked := fmt.Errorf("%w: unlock it", keystore.ErrLocked)
 	m := &Manager{Dir: t.TempDir(), Vault: probedVault{memoryVault{}, locked}, Hardware: &fakeHardware{unavailable: true}}
-	_, _, _, err := m.Create("ws")
+	_, _, _, err := m.Create(context.Background(), "ws")
 	if !errors.Is(err, ErrUnavailable) || !errors.Is(err, keystore.ErrLocked) {
 		t.Fatalf("Create with a locked keyring = %v", err)
 	}
@@ -74,7 +74,7 @@ func TestLockedKeyringIsReportedAsLocked(t *testing.T) {
 
 	missing := fmt.Errorf("%w: no Secret Service", keystore.ErrNoKeyring)
 	m.Vault = probedVault{memoryVault{}, missing}
-	if _, _, _, err := m.Create("ws"); !errors.Is(err, ErrUnavailable) || errors.Is(err, keystore.ErrLocked) {
+	if _, _, _, err := m.Create(context.Background(), "ws"); !errors.Is(err, ErrUnavailable) || errors.Is(err, keystore.ErrLocked) {
 		t.Fatalf("Create without a keyring = %v", err)
 	}
 	if d := m.Doctor(context.Background()); d.KeyringLocked {

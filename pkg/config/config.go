@@ -43,6 +43,13 @@ type ProjectConfig struct {
 	Current string `toml:"-"`
 }
 
+// HasWorkspaceID reports whether WorkspaceID is a UUID, the form every
+// workspace ID takes.
+func (c *ProjectConfig) HasWorkspaceID() bool {
+	_, err := uuid.Parse(c.WorkspaceID)
+	return err == nil
+}
+
 type EnvironmentConfig struct {
 	// Output is the file a pull writes, derived from the name.
 	Output string

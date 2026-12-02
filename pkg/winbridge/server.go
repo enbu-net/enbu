@@ -16,9 +16,9 @@ import (
 // Store is what the bridge exposes of this device's keys: the app's identity
 // store. identity.Manager implements it.
 type Store interface {
-	Create(workspaceID string) (*identity.Device, identity.PublicInfo, string, error)
-	Load(workspaceID string) (*identity.Device, error)
-	Info(workspaceID string) (identity.PublicInfo, error)
+	Create(ctx context.Context, workspaceID string) (*identity.Device, identity.PublicInfo, string, error)
+	Load(ctx context.Context, workspaceID string) (*identity.Device, error)
+	Info(ctx context.Context, workspaceID string) (identity.PublicInfo, error)
 	Doctor(ctx context.Context) identity.Diagnosis
 }
 
@@ -122,8 +122,8 @@ func (s *Server) dispatch(ctx context.Context, method string, raw json.RawMessag
 	return nil, fmt.Errorf("%s %q", errUnknownMethod, method)
 }
 
-func (s *Server) create(_ context.Context, p workspaceParams) (any, error) {
-	d, info, warning, err := s.Identities.Create(p.WorkspaceID)
+func (s *Server) create(ctx context.Context, p workspaceParams) (any, error) {
+	d, info, warning, err := s.Identities.Create(ctx, p.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -132,16 +132,16 @@ func (s *Server) create(_ context.Context, p workspaceParams) (any, error) {
 	return r, nil
 }
 
-func (s *Server) load(_ context.Context, p workspaceParams) (any, error) {
-	d, err := s.Identities.Load(p.WorkspaceID)
+func (s *Server) load(ctx context.Context, p workspaceParams) (any, error) {
+	d, err := s.Identities.Load(ctx, p.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
 	return s.device(d, identity.PublicInfo{}), nil
 }
 
-func (s *Server) info(_ context.Context, p workspaceParams) (any, error) {
-	i, err := s.Identities.Info(p.WorkspaceID)
+func (s *Server) info(ctx context.Context, p workspaceParams) (any, error) {
+	i, err := s.Identities.Info(ctx, p.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}

@@ -350,7 +350,7 @@ func TestRequestDeadlineStartsAfterAcquiringStream(t *testing.T) {
 func TestAHandleBelongsToItsProcess(t *testing.T) {
 	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
-	device, info, _, err := c.Create("a")
+	device, info, _, err := c.Create(context.Background(), "a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +358,7 @@ func TestAHandleBelongsToItsProcess(t *testing.T) {
 	if err := c.Close(); err != nil { // the stream ends, as when enbu.exe dies
 		t.Fatal(err)
 	}
-	if _, _, _, err := c.Create("b"); err != nil {
+	if _, _, _, err := c.Create(context.Background(), "b"); err != nil {
 		t.Fatal(err)
 	}
 	ct, err := enbuage.EncryptForPublicKeys([]byte("secret"), []string{info.Recipient})

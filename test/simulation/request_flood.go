@@ -155,7 +155,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = signer.Close() }()
-	current, err := w.Devices[target].Keys.Info(cfg.WorkspaceID)
+	current, err := w.Devices[target].Keys.Info(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 	}
 	ordered := []digest.Digest{first}
 	spammer := &Keys{Tape: w.Tape, Device: len(w.Devices)}
-	if _, _, _, err := spammer.Create(cfg.WorkspaceID); err != nil {
+	if _, _, _, err := spammer.Create(ctx, cfg.WorkspaceID); err != nil {
 		return err
 	}
 	spamSigner, err := spammer.Signer(cfg.WorkspaceID)
@@ -180,7 +180,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 	// These are genuine, distinct, self-signed requests of another non-member.
 	// They fill the display window without adding another request of the target.
 	for i := range 255 {
-		id, info, _, err := spammer.Create(fmt.Sprintf("%s/filler-%d", cfg.WorkspaceID, i))
+		id, info, _, err := spammer.Create(ctx, fmt.Sprintf("%s/filler-%d", cfg.WorkspaceID, i))
 		if err != nil {
 			return err
 		}
@@ -195,7 +195,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 		}
 		ordered = append(ordered, rev)
 	}
-	alternate, info, _, err := spammer.Create(cfg.WorkspaceID + "/target-alternate")
+	alternate, info, _, err := spammer.Create(ctx, cfg.WorkspaceID+"/target-alternate")
 	if err != nil {
 		return err
 	}
