@@ -1,0 +1,99 @@
+name: Bench apt (temporary)
+
+on:
+  push:
+    branches: [claude/project-thread-3d5eoi-bench2]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Build the bundles from the files the desktop set adds
+        run: |
+          set -euo pipefail
+          dpkg-query -W -f '${Package}:${Architecture} ${Version}\n' | sort > before
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends squashfs-tools zstd >/dev/null
+          dpkg-query -W -f '${Package}:${Architecture} ${Version}\n' | sort > tools
+          sudo apt-get install -y -qq --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev >/dev/null
+          dpkg-query -W -f '${Package}:${Architecture} ${Version}\n' | sort > after
+          comm -13 tools after | cut -d' ' -f1 > changed
+          wc -l changed
+          root=$RUNNER_TEMP/root
+          mkdir -p "$root"
+          xargs dpkg -L < changed | sort -u | while read -r f; do
+            if [ -L "$f" ] || [ -f "$f" ]; then printf '%s\n' "${f#/}"; fi
+          done > files
+          wc -l files
+          sudo tar -C / --no-recursion -cf - -T files | tar -C "$root" -xf -
+          du -sh "$root"
+          time (sudo tar -C "$root" -cf - . | zstd -T0 -3 -q -o desktop.tar.zst)
+          time sudo mksquashfs "$root" desktop.sqfs -comp zstd -quiet -noappend
+          ls -la desktop.tar.zst desktop.sqfs
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: bundles
+          path: |
+            desktop.tar.zst
+            desktop.sqfs
+          compression-level: 0
+
+  bench:
+    needs: build
+    name: ${{ matrix.way }} ${{ matrix.rep }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [apt, tar, squashfs]
+        rep: [1, 2, 3]
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        if: matrix.way != 'apt'
+        with:
+          name: bundles
+      - name: Install
+        env:
+          WAY: ${{ matrix.way }}
+        run: |
+          set -euo pipefail
+          start=$(date +%s.%N)
+          case "$WAY" in
+            apt)
+              sudo rm -f /var/lib/man-db/auto-update
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq --no-install-recommends \
+                -o DPkg::Options::=--force-unsafe-io libgtk-4-dev libwebkitgtk-6.0-dev >/dev/null ;;
+            tar)
+              zstd -dc desktop.tar.zst | sudo tar -C / -xf - --keep-directory-symlink
+              sudo ldconfig ;;
+            squashfs)
+              sudo mkdir -p /mnt/sq /mnt/ov
+              sudo mount -t squashfs -o loop,ro desktop.sqfs /mnt/sq
+              sudo mount -t tmpfs tmpfs /mnt/ov
+              sudo mkdir -p /mnt/ov/u /mnt/ov/w
+              sudo mount -t overlay overlay -o lowerdir=/mnt/sq/usr:/usr,upperdir=/mnt/ov/u,workdir=/mnt/ov/w /usr
+              if [ -d /mnt/sq/etc ]; then sudo cp -a /mnt/sq/etc/. /etc/; fi
+              sudo ldconfig ;;
+          esac
+          end=$(date +%s.%N)
+          echo "::notice::$WAY install $(echo "$end - $start" | bc) s"
+      - name: Check that cgo can build against GTK 4 and WebKitGTK
+        run: |
+          set -euo pipefail
+          pkg-config --modversion gtk4 webkitgtk-6.0
+          cat > t.c <<'C'
+          #include <gtk/gtk.h>
+          #include <webkit/webkit.h>
+          int main(void) { return gtk_get_major_version() == 4 && webkit_get_major_version() > 0 ? 0 : 1; }
+          C
+          start=$(date +%s.%N)
+          cc t.c -o t $(pkg-config --cflags --libs gtk4 webkitgtk-6.0)
+          end=$(date +%s.%N)
+          ./t
+          echo "::notice::compile $(echo "$end - $start" | bc) s"
