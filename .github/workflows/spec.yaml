@@ -15,6 +15,8 @@ on:
       - pkg/wsp/join.go
       - pkg/wsp/keys.go
       - pkg/protocol/keys.go
+      - pkg/protocol/keys_itf_test.go
+      - pkg/protocol/testdata/keys-traces.json
       - app/access.go
       - app/resource.go
       - pkg/policy/default.rego
@@ -54,6 +56,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-tools
+      - uses: $/.github/actions/setup-go
       - name: Install Quint and Apalache
         run: |
           # The runner's global npm prefix is not on the PATH Task sees.
@@ -64,6 +67,26 @@ jobs:
           tar -xzf /tmp/apalache.tgz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/apalache/bin" >> "$GITHUB_PATH"
           java -version
+      # quint downloads its Rust evaluator through the GitHub API without a
+      # token, which shared runner addresses run out of; fetch it with one,
+      # where quint looks first, and check it against the digest GitHub lists
+      # (quint itself checks nothing).
+      - name: Install the Quint evaluator
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('$RUNNER_TEMP/quint/lib/node_modules/@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")
+          asset=quint_evaluator-x86_64-unknown-linux-gnu.tar.gz
+          dir="$HOME/.quint/rust-evaluator-$version"
+          gh release download "evaluator/$version" --repo quint-co/quint --pattern "$asset" --dir "$RUNNER_TEMP"
+          digest=$(gh api "repos/quint-co/quint/releases/tags/evaluator/$version" --jq ".assets[] | select(.name == \"$asset\") | .digest // empty")
+          if [ -n "$digest" ]; then
+            echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          fi
+          mkdir -p "$dir"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$dir"
+          chmod +x "$dir/quint_evaluator"
+          "$dir/quint_evaluator" --version || true
       - name: Install Tamarin and Maude
         run: |
           curl -fsSL -o /tmp/tamarin.tgz "https://github.com/tamarin-prover/tamarin-prover/releases/download/${TAMARIN_VERSION}/tamarin-prover-${TAMARIN_VERSION}-linux64-ubuntu.tar.gz"
@@ -109,6 +132,13 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      # The key decisions the model makes, replayed against the Go code:
+      # fixed traces on pull requests, new ones every night.
+      - name: Replay model traces against the Go code
+        env:
+          SEED: ${{ github.event_name == 'pull_request' && '7' || github.run_id }}
+          TRACES: ${{ github.event_name == 'pull_request' && '2000' || '20000' }}
+        run: task spec/traces SEED="$SEED" TRACES="$TRACES"
       # Deeper histories, sampled rather than exhaustive.
       - name: Random simulation
         if: github.event_name != 'pull_request'

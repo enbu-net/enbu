@@ -57,6 +57,7 @@ workflows:
     '.github/workflows/spec.yaml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
+        - 'actions/setup-go@v7.0.0'
         - 'actions/upload-artifact@v7.0.2'
         - 'aquaproj/aqua-installer@v4.1.2'
     '.github/workflows/tobari.yaml':

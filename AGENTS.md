@@ -36,6 +36,7 @@ task cli/check          # Format and lint CLI code
 task spec/test          # Typecheck the Quint protocol model (spec/) and run its examples; needs quint
 task spec/bmc           # Bounded model checking of spec/control.qnt with Apalache (LENGTH=3, INVARIANT=safety; MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety for kept branches; MODULE=keys INVARIANT=keySafety for key bundles, MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety for write authority and takeovers; SERVER=host:port when checks run at once; CI: per PR touching spec/ or the Control code, and nightly with `task spec/simulate`); needs quint and apalache-mc
 task spec/simulate      # Random simulation of spec/control.qnt (STEPS=10, SAMPLES=1000; CI nightly: 12 steps, 20000 samples)
+task spec/traces        # Replay random traces of spec/keys.qnt (TRACES=2000 from SEED=7; CI nightly: 20000 new ones) against protocol.PlanKeys (pkg/protocol/keys_itf_test.go); needs quint
 task spec/tamarin       # Prove spec/join.spthy (trust root, join request, approval by fingerprint, key wrapping) with Tamarin for unbounded sessions; needs tamarin-prover and maude
 task gui/build          # Build GUI desktop app (desktop/wails/build/bin)
 task gui/run            # Run the desktop app against the Vite dev server

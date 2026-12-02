@@ -48,6 +48,10 @@ module keys {
   // A revision, by what decides who opens it.
   type Data = { bundle: int, control: int }
 
+  // What PlanKeys was given for a write: the heads, those the device opens,
+  // and those whose author is current.
+  type Planned = { heads: Set[int], opens: Set[int], current: Set[int] }
+
   // ------------------------------------------------------------ constants
 
   pure val DEVICES: Set[Dev] = Set("a", "b", "c")
@@ -66,6 +70,7 @@ module keys {
   pure val NO_CONTROL: Control = { members: Set(), readers: Set() }
   pure val NO_BUNDLE: Bundle = { base: NONE, parents: Set(), readers: Set(), author: "", control: NONE, key: NONE }
   pure val NO_DATA: Data = { bundle: NONE, control: NONE }
+  pure val NO_PLAN: Planned = { heads: Set(), opens: Set(), current: Set() }
 
   // ---------------------------------------------------------------- state
 
@@ -80,6 +85,9 @@ module keys {
   // The last step, for counterexamples and ITF traces.
   var lastAction: str
   var lastActor: Dev
+  // Ghost, for replaying a trace against protocol.PlanKeys: what a write's
+  // device knew of the heads before it (keys_itf_test.go in pkg/protocol).
+  var planned: Planned
 
   // The newest Control.
   val top: int = nControls - 1
@@ -151,6 +159,7 @@ module keys {
       corrupt' = Set(),
       lastAction' = "init",
       lastActor' = "",
+      planned' = NO_PLAN,
     }
   }
 
@@ -168,6 +177,7 @@ module keys {
       bundles' = bundles, nBundles' = nBundles, data' = data, nData' = nData, corrupt' = corrupt,
       lastAction' = "change",
       lastActor' = "",
+      planned' = NO_PLAN,
     }
   }
 
@@ -217,6 +227,7 @@ module keys {
       nData' = nData + 1,
       controls' = controls, nControls' = nControls, corrupt' = corrupt,
       lastActor' = d,
+      planned' = { heads: keyHeads, opens: keyHeads.filter(h => opens(d, h)), current: keyHeads.filter(h => authorCurrent(h)) },
     }
   }
 
@@ -252,6 +263,7 @@ module keys {
       corrupt' = corrupt.union(Set(d)),
       lastAction' = "plant",
       lastActor' = d,
+      planned' = NO_PLAN,
     }
   }
 
