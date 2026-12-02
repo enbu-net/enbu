@@ -13,6 +13,11 @@ inputs:
       test builds just the files golangci-lint checks (tags: fixture), whose
       govet in the Lint job already covers them.
     default: "false"
+  golangci-cache:
+    description: >-
+      "true" keeps golangci-lint's analysis cache with the Go caches, so a
+      pull request reanalyzes only the packages it changed since main's run.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -93,12 +98,17 @@ runs:
       shell: bash
       env:
         CACHE_SCOPE: ${{ inputs.cache-scope }}
+        GOLANGCI_CACHE: ${{ inputs.golangci-cache }}
       run: |
         {
           echo "build=$(go env GOCACHE)"
           echo "modules=$(go env GOMODCACHE)"
           echo "prefix=go-$RUNNER_OS-$RUNNER_ARCH-$CACHE_SCOPE-"
+          if [ "$GOLANGCI_CACHE" = true ]; then echo "lint=$RUNNER_TEMP/golangci-lint"; fi
         } >> "$GITHUB_OUTPUT"
+        if [ "$GOLANGCI_CACHE" = true ]; then
+          echo "GOLANGCI_LINT_CACHE=$RUNNER_TEMP/golangci-lint" >> "$GITHUB_ENV"
+        fi
 
     # A key that never changes until go.sum does is saved once and then
     # restored forever, so every run recompiled everything main changed since.
@@ -117,6 +127,7 @@ runs:
         path: |
           ${{ steps.go.outputs.build }}
           ${{ steps.go.outputs.modules }}
+          ${{ steps.go.outputs.lint }}
           !${{ steps.go.outputs.modules }}/cache/download/**/*.zip
         key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
     - name: Restore the Go caches
@@ -126,6 +137,7 @@ runs:
         path: |
           ${{ steps.go.outputs.build }}
           ${{ steps.go.outputs.modules }}
+          ${{ steps.go.outputs.lint }}
           !${{ steps.go.outputs.modules }}/cache/download/**/*.zip
         key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go.sum', 'tools/wails3/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |

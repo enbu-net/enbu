@@ -139,11 +139,4 @@ const (
 
 // longFiles are over the limit today. Each may not grow; remove its entry once
 // it is split below the limit. Never add one.
-var longFiles = map[string]int{
-	"app/catalog.go":      339,
-	"app/environments.go": 331,
-	"app/history.go":      343,
-	"app/keys.go":         460,
-	"app/push.go":         442,
-	"app/resource.go":     390,
-}
+var longFiles = map[string]int{}

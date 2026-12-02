@@ -1,44 +1,36 @@
-import { useEffect, useId, useState, type RefObject } from "react";
+import { useId, type RefObject } from "react";
 import { HStack, VStack } from "styled-system/jsx";
 import { Button, Heading, Spinner, Text } from "../../components/ui";
 import { CopyField } from "../../components/copy-field";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import { m } from "../../paraglide/messages";
+import { useInviteCode } from "./use-membership";
 
 /** The invite code an admin sends a new member, and what happens next. */
 export function InviteDialog({
   open,
-  triggerRef,
-  onClose,
+  ...props
 }: {
   open: boolean;
   triggerRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
+  // Closing unmounts the body, so a code or failure never shows at the next opening.
+  return open ? <InviteBody {...props} /> : null;
+}
+
+function InviteBody({
+  triggerRef,
+  onClose,
+}: {
+  triggerRef?: RefObject<HTMLElement | null>;
+  onClose: () => void;
+}) {
   const titleId = useId();
   const descriptionId = useId();
-  const [code, setCode] = useState("");
-  const [error, setError] = useState<DisplayError | null>(null);
+  const { data: code, error } = useInviteCode();
 
-  useEffect(() => {
-    if (!open) return;
-    let current = true;
-    backend
-      .InviteCode()
-      .then((value) => current && setCode(value))
-      .catch((err: unknown) => current && setError(toDisplayError(err)));
-    return () => {
-      current = false;
-      // A failure or code from this opening must not show at the next one.
-      setCode("");
-      setError(null);
-    };
-  }, [open]);
-
-  if (!open) return null;
   return (
     <ModalDialog
       labelledBy={titleId}

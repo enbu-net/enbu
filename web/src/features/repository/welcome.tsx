@@ -1,20 +1,15 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FolderOpen, TextCursorInput } from "lucide-react";
 import { Box, Grid, HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Input, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { PageCenter } from "../../components/layout";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
-import type { RepoInfo } from "../../lib/types";
+import { useOpenRepository, useRecentRepositories } from "./use-repositories";
 import { OAuthLoginPanel } from "../auth/oauth-login-panel";
 import { useGitHubLogin } from "../auth/use-github-login";
 import { m } from "../../paraglide/messages";
 import { WelcomeSection, Walkthrough } from "./walkthrough";
-
-/** How many of the repositories opened before the welcome screen lists, in the sidebar's order. */
-const recentLimit = 8;
 
 /**
  * The first screen, while no repository is open: ways to open one, the
@@ -22,30 +17,10 @@ const recentLimit = 8;
  * secrets, as VS Code's welcome page shows its start actions and walkthroughs.
  */
 export function Welcome() {
-  const { status, refresh, reloadRepo, setRepo } = useSession();
-  const [error, setError] = useState<DisplayError | null>(null);
-  const [opening, setOpening] = useState(false);
-
-  const onSignedIn = useCallback(
-    () => Promise.all([refresh({ force: true, invalidate: true }), reloadRepo()]),
-    [refresh, reloadRepo],
-  );
-  const login = useGitHubLogin(onSignedIn);
-
-  async function open(choose: () => Promise<RepoInfo>) {
-    setOpening(true);
-    setError(null);
-    try {
-      const next = await choose();
-      // A cancelled folder picker selects nothing.
-      if (next.path) setRepo(next);
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setOpening(false);
-    }
-  }
-  const browse = () => open(() => backend.BrowseRepository());
+  const { status, reloadAll } = useSession();
+  const { busy: opening, error, setError, browse, select } = useOpenRepository();
+  const login = useGitHubLogin(reloadAll);
+  const shownError = error ?? login.error;
 
   if (login.start) {
     return (
@@ -72,10 +47,10 @@ export function Welcome() {
           {m.welcome_tagline()}
         </Text>
       </Box>
-      {(error || login.error) && (
+      {shownError && (
         <Box mb="6">
           <ErrorAlert
-            error={(error ?? login.error)!}
+            error={shownError}
             onDismiss={() => {
               setError(null);
               login.clearError();
@@ -88,12 +63,11 @@ export function Welcome() {
           <Start
             opening={opening}
             onBrowse={browse}
-            onOpenPath={(path) => open(() => backend.SelectRepository(path))}
+            onOpenPath={async (path) => {
+              await select(path);
+            }}
           />
-          <Recent
-            onOpen={(path) => open(() => backend.SelectRepository(path))}
-            disabled={opening}
-          />
+          <Recent onOpen={(path) => void select(path)} disabled={opening} />
         </VStack>
         <Walkthrough
           signedIn={status?.authenticated ?? false}
@@ -223,17 +197,8 @@ function Start({
 }
 
 function Recent({ onOpen, disabled }: { onOpen: (path: string) => void; disabled: boolean }) {
-  const [repos, setRepos] = useState<RepoInfo[] | null>(null);
-
-  useEffect(() => {
-    backend
-      .ListRepositories()
-      .then((list) => setRepos(list.filter((repo) => repo.path).slice(0, recentLimit)))
-      // The list is a shortcut; without it the start actions still work.
-      .catch(() => setRepos([]));
-  }, []);
-
-  if (repos === null) return null;
+  const repos = useRecentRepositories();
+  if (!repos) return null;
   return (
     <WelcomeSection title={m.welcome_recent()}>
       {repos.length === 0 ? (

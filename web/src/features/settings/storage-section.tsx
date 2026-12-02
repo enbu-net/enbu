@@ -2,51 +2,34 @@ import { useId, useState } from "react";
 import { VStack, styled } from "styled-system/jsx";
 import { Button, Input, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
 import { m } from "../../paraglide/messages";
 import { Section } from "./section";
+import { useStorageMigration } from "./use-settings-backend";
 
 export function StorageSection() {
-  const { repo, reloadRepo } = useSession();
+  const { repo } = useSession();
   if (!repo?.initialized || !repo.storage) return null;
-  return <WorkspaceStorage key={repo.path} current={repo.storage} onChanged={reloadRepo} />;
+  return <WorkspaceStorage key={repo.path} current={repo.storage} />;
 }
 
-function WorkspaceStorage({
-  current,
-  onChanged,
-}: {
-  current: string;
-  onChanged: () => Promise<void>;
-}) {
+function WorkspaceStorage({ current }: { current: string }) {
   const id = useId();
   const [storage, setStorage] = useState(current);
   const [original, setOriginal] = useState(current);
   const [paused, setPaused] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<DisplayError | null>(null);
-  async function migrate(event: React.FormEvent<HTMLFormElement>) {
+  const { busy: saving, error, setError, migrate: move } = useStorageMigration();
+  async function migrate(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!paused) return;
-    setSaving(true);
-    setError(null);
     setDone(false);
-    try {
-      const next = storage.trim();
-      await backend.ChangeStorage(next);
-      setOriginal(next);
-      setStorage(next);
-      setPaused(false);
-      setDone(true);
-      await onChanged();
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setSaving(false);
-    }
+    const next = storage.trim();
+    if (!(await move(next))) return;
+    setOriginal(next);
+    setStorage(next);
+    setPaused(false);
+    setDone(true);
   }
   return (
     <Section title={m.storage_title()}>

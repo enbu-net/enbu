@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import { container, queryButton, renderAndSettle, settle, setupDom } from "../../test/dom";
 import { DevicePanel } from "./device-panel";

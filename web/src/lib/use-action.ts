@@ -26,3 +26,21 @@ export function useAction() {
   }, []);
   return { busy, error, setError, run };
 }
+
+type ErrorSource = {
+  error: DisplayError | null;
+  setError: (error: DisplayError | null) => void;
+};
+
+/**
+ * One failure for a screen that reads (useQuery) and acts (useAction): the
+ * first source's failure, and a dismiss that clears every source.
+ */
+export function firstError(...sources: ErrorSource[]) {
+  return {
+    error: sources.find((source) => source.error)?.error ?? null,
+    dismiss: () => {
+      for (const source of sources) source.setError(null);
+    },
+  };
+}

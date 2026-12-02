@@ -58,7 +58,7 @@ export function MembersError({
   error: DisplayError;
   busy: boolean;
   onDismiss: () => void;
-  onRetry?: () => void;
+  onRetry?: (() => void) | undefined;
 }) {
   return (
     <Box mb="4">
@@ -111,7 +111,7 @@ export function MemberList({
 }: {
   members: MemberInfo[];
   onRemove: (member: MemberInfo, trigger: HTMLElement) => void;
-  onEditRoles?: (member: MemberInfo, trigger: HTMLElement) => void;
+  onEditRoles?: ((member: MemberInfo, trigger: HTMLElement) => void) | undefined;
 }) {
   if (members.length === 0) {
     return (

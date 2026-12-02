@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 import config from "../../panda.config";
 
+import { isRecord } from "./guards";
+
 type TokenTree = { value?: unknown; [key: string]: unknown };
 
 // Every leaf token of a semantic token group, by its dotted name.
@@ -39,15 +41,20 @@ describe("Panda CSS configuration", () => {
 
 describe("theme tokens", () => {
   it("give every app color and shadow a light and a dark value", () => {
-    const semantic = config.theme?.extend?.semanticTokens as Record<string, TokenTree>;
-    const tokens = [...leaves(semantic.colors), ...leaves(semantic.shadows)].filter(
+    const semantic = config.theme.extend.semanticTokens as Record<string, TokenTree>;
+    const tokens = [...leaves(semantic.colors ?? {}), ...leaves(semantic.shadows ?? {})].filter(
       // The enbu.toml editor is dark in both themes.
       ([name]) => !name.startsWith("editor."),
     );
 
     expect(tokens.length).toBeGreaterThan(0);
     for (const [name, value] of tokens) {
-      expect(value, name).toEqual({ _light: expect.any(String), _dark: expect.any(String) });
+      const parts = isRecord(value) ? value : {};
+      expect(Object.keys(parts).sort(), name).toEqual(["_dark", "_light"]);
+      expect(
+        Object.values(parts).every((part) => typeof part === "string"),
+        name,
+      ).toBe(true);
     }
   });
 

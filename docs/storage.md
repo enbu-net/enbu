@@ -69,7 +69,11 @@ its `enbu.toml`, and works there from then on. Nobody has to share the updated
 storage readable until every device has run enbu once since the migration.
 Only a device the policy allows `storage.migrate` (an admin, in the default
 policy) can move the workspace, so storage write access cannot redirect anyone.
-Source changes observed during copying abort the switch. Editing storage through
+Source changes observed during copying abort the switch, and so does another
+admin's move. Two admins moving at once to different storage fork the Control;
+the fork's resolution moves to the smaller URL of the two, and is copied into
+the other destination too, so whichever admin already saved its move follows.
+Editing storage through
 the config editor is refused for an established workspace; use the migration
 operation.
 

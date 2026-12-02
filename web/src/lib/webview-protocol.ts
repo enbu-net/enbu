@@ -16,8 +16,8 @@
 /** The AppError payload a failed backend call carries. */
 export type AppErrorPayload = {
   code: string;
-  message?: string;
-  params?: Record<string, string>;
+  message?: string | undefined;
+  params?: Record<string, string> | undefined;
 };
 
 export type WebviewMessage =

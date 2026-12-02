@@ -139,6 +139,13 @@ var parametricScenarios = []struct {
 		}
 		return func(w *World, ctx context.Context) error { return w.HistorySnapshot(ctx, p[0], p[1], p[2] == "cold") }, true
 	}},
+	{"storage-move-", func(p []string) (scenario, bool) {
+		kind := strings.Join(p, "-")
+		if !slices.Contains(StorageMoves, kind) {
+			return nil, false
+		}
+		return func(w *World, ctx context.Context) error { return w.StorageMove(ctx, kind) }, true
+	}},
 }
 
 func oneOf(s string, options ...string) bool {

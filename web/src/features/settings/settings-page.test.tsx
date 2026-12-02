@@ -1,6 +1,7 @@
+import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
+import { isRecord } from "../../lib/guards";
 import { defaultSettings, getSettings, loadSettings } from "../../lib/settings";
 import { localStorageKey } from "../../paraglide/runtime";
 import {
@@ -12,35 +13,11 @@ import {
   typeInto,
   withSession,
 } from "../../test/dom";
-import { parseSettingsDocument, settingsDocument, settingsSchema } from "./settings-document";
+import { parseSettingsDocument, settingsDocument } from "./settings-document";
 import { SettingsPage } from "./settings-page";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
-}));
-
-// Monaco does not run in jsdom; a textarea stands in for the JSON editor.
-vi.mock("./settings-json-editor", () => ({
-  SettingsJsonEditor: ({
-    value,
-    onChange,
-    onSave,
-  }: {
-    value: string;
-    onChange: (value: string) => void;
-    onSave: () => void;
-  }) => (
-    <div>
-      <textarea
-        aria-label="settings.json"
-        defaultValue={value}
-        onInput={(event) => onChange((event.target as HTMLTextAreaElement).value)}
-      />
-      <button type="button" onClick={onSave}>
-        Save
-      </button>
-    </div>
-  ),
 }));
 
 setupDom();
@@ -89,13 +66,6 @@ describe("settings document", () => {
     expect(() => parseSettingsDocument("{", "en")).toThrow();
     expect(() => parseSettingsDocument('{"fontsize":12}', "en")).toThrow();
   });
-
-  it("describes every setting in the schema", () => {
-    const schema = settingsSchema() as { properties: Record<string, unknown> };
-    expect(Object.keys(schema.properties).sort()).toEqual(
-      ["clipboardClearSeconds", "fontSize", "language", "sidebarWidth", "theme"].sort(),
-    );
-  });
 });
 
 describe("SettingsPage", () => {
@@ -133,7 +103,8 @@ describe("SettingsPage", () => {
     await renderPage();
     await act(async () => queryButton("Open as JSON")?.click());
     const area = container.querySelector<HTMLTextAreaElement>("textarea");
-    expect(JSON.parse(area?.value ?? "").clipboardClearSeconds).toBe(30);
+    const shown: unknown = JSON.parse(area?.value ?? "");
+    expect(isRecord(shown) && shown.clipboardClearSeconds).toBe(30);
 
     typeJson('{ "theme": "dark", "clipboardClearSeconds": 0 }');
     await act(async () => queryButton("Open as form")?.click());

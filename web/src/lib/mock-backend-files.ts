@@ -22,6 +22,7 @@ import {
   secretsForEnv,
   checkShown,
   mock,
+  selfMember,
 } from "./mock-state";
 
 export const fileMethods = {
@@ -192,6 +193,6 @@ export const fileMethods = {
     if (!mock.envs.some((e) => e.name === name))
       throw createAppError("environment_not_found", { name });
     mock.envs = mock.envs.map((e) => (e.name === name ? Object.assign({}, e, { restricted }) : e));
-    if (restricted) await fileMethods.SetRole(mock.members[0].device_id, "editor", name, true);
+    if (restricted) await fileMethods.SetRole(selfMember().device_id, "editor", name, true);
   },
 } satisfies Partial<Backend>;

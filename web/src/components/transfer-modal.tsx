@@ -10,7 +10,7 @@ import { isLocalStep, stepLabel, TransferNode, TransferPacket, TransferResult, t
 interface TransferModalProps {
   open: boolean;
   operation: TransferOperation | null;
-  error?: DisplayError | null;
+  error?: DisplayError | null | undefined;
   onClose: () => void;
 }
 

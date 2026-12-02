@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { Flex, styled } from "styled-system/jsx";
 import { NativeSelect } from "./ui/native-select";
+import { isOneOf } from "../lib/guards";
 import { getLocale, locales, setLocale, type Locale } from "../paraglide/runtime";
 import { m } from "../paraglide/messages";
 
@@ -23,7 +24,10 @@ export function LanguageSelector({ label = true, ...props }: LanguageSelectorPro
         id="language-select"
         value={getLocale()}
         // Switching reloads the page, which renders every message in the new locale.
-        onChange={(event) => void setLocale(event.target.value as Locale)}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (isOneOf(locales, next)) void setLocale(next);
+        }}
         style={{ width: "148px" }}
       >
         {locales.map((locale) => (

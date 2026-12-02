@@ -97,11 +97,18 @@ export function checkShown(repoPath: string, target: EnvironmentTarget) {
   }
 }
 
+/** This device: the first member of the preview workspace. */
+export function selfMember(): MemberInfo {
+  const self = mock.members[0];
+  if (!self) throw new Error("the preview workspace has no members");
+  return self;
+}
+
 export function setSecret(env: string, key: string, value: string) {
   const secrets = secretsForEnv(env);
-  const idx = secrets.findIndex((s) => s.key === key);
-  if (idx >= 0) {
-    secrets[idx].value = value;
+  const existing = secrets.find((s) => s.key === key);
+  if (existing) {
+    existing.value = value;
   } else {
     secrets.push({ key, value });
     secrets.sort((a, b) => a.key.localeCompare(b.key));

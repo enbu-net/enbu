@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { applyTheme, resolveTheme, setThemePreference, startTheme, systemTheme } from "./theme";
 import { loadSettings, settingsStorageKey } from "./settings";
+import { storedSettings } from "../test/settings";
 
 function saveTheme(theme: string) {
   localStorage.setItem(settingsStorageKey, JSON.stringify({ theme }));
@@ -8,11 +9,12 @@ function saveTheme(theme: string) {
 }
 
 function savedTheme() {
-  return JSON.parse(localStorage.getItem(settingsStorageKey) ?? "{}").theme;
+  return storedSettings().theme;
 }
 
 // jsdom has no matchMedia; this one answers prefers-color-scheme and lets a test flip it.
-function stubMatchMedia(dark: boolean) {
+function stubMatchMedia(initiallyDark: boolean) {
+  let dark = initiallyDark;
   const listeners = new Set<() => void>();
   const media = {
     get matches() {

@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import { createAppError } from "../../lib/app-error";
 import {
@@ -14,6 +14,7 @@ import {
 } from "../../test/dom";
 import { testWorkspace } from "../../test/workspace";
 import { EnvironmentsTab } from "./environments-tab";
+import { defined } from "../../test/must";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
@@ -34,7 +35,7 @@ describe("EnvironmentsTab", () => {
 
     await act(async () => queryButton("Rename: staging")?.click());
     typeInto(queryInput("staging"), "preview");
-    const dialog = openDialog()!;
+    const dialog = defined(openDialog());
     await act(async () => queryButton("Rename", dialog)?.click());
     await settle();
 
@@ -58,8 +59,8 @@ describe("EnvironmentsTab", () => {
     const other = container.querySelector('[data-testid="environment-row"]:not([aria-current])');
     expect(current?.getAttribute("data-environment")).toBe("default");
     expect(other?.getAttribute("data-environment")).toBe("staging");
-    expect(queryButton("Delete: default", current!)?.disabled).toBe(true);
-    expect(queryButton("Delete: staging", other!)?.disabled).toBe(false);
+    expect(queryButton("Delete: default", defined(current))?.disabled).toBe(true);
+    expect(queryButton("Delete: staging", defined(other))?.disabled).toBe(false);
   });
 
   it("deletes without purging and offers to purge the kept revisions", async () => {

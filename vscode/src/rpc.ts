@@ -1,5 +1,6 @@
 import type { Readable, Writable } from "node:stream";
 import { createInterface } from "node:readline";
+import { isRecord } from "../../web/src/lib/guards";
 import type { AppErrorPayload } from "./protocol";
 
 /**
@@ -38,12 +39,12 @@ export interface InitializeResult {
 }
 
 interface Message {
-  jsonrpc?: string;
-  id?: string | number | null;
-  method?: string;
+  jsonrpc?: string | undefined;
+  id?: string | number | null | undefined;
+  method?: string | undefined;
   params?: unknown;
   result?: unknown;
-  error?: { code: number; message: string; data?: unknown };
+  error?: { code: number; message: string; data?: unknown } | undefined;
 }
 
 type Pending = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
@@ -113,13 +114,14 @@ export class RpcClient {
 
   #receive(line: string): void {
     if (this.#closed || line.trim() === "") return;
-    let message: Message;
+    let parsed: unknown;
     try {
-      message = JSON.parse(line) as Message;
+      parsed = JSON.parse(line);
     } catch {
       return;
     }
-    if (!message || typeof message !== "object") return;
+    const message = parseMessage(parsed);
+    if (!message) return;
     if (typeof message.method === "string") {
       this.#serve(message.id, message.method, message.params);
       return;
@@ -148,8 +150,9 @@ export class RpcClient {
     let work: Promise<unknown>;
     switch (method) {
       case "event": {
-        const { name, data } = (params ?? {}) as { name?: unknown; data?: unknown };
-        if (typeof name === "string") this.#handlers.event(name, data);
+        if (isRecord(params) && typeof params.name === "string") {
+          this.#handlers.event(params.name, params.data);
+        }
         return;
       }
       case "pickDirectory":
@@ -184,22 +187,55 @@ export class RpcClient {
   }
 }
 
+/** Reads one JSON-RPC message; a message of another shape is dropped. */
+function parseMessage(value: unknown): Message | undefined {
+  if (!isRecord(value)) return undefined;
+  const { jsonrpc, id, method, params, result, error } = value;
+  if (jsonrpc !== undefined && typeof jsonrpc !== "string") return undefined;
+  if (id !== undefined && id !== null && typeof id !== "string" && typeof id !== "number") {
+    return undefined;
+  }
+  if (method !== undefined && typeof method !== "string") return undefined;
+  let rpcError: Message["error"];
+  if (error !== undefined && error !== null) {
+    if (!isRecord(error) || typeof error.code !== "number") return undefined;
+    const text = typeof error.message === "string" ? error.message : "";
+    rpcError = { code: error.code, message: text, data: error.data };
+  }
+  return { jsonrpc, id, method, params, result, error: rpcError };
+}
+
 function appErrorPayload(data: unknown): AppErrorPayload | undefined {
-  if (!data || typeof data !== "object") return undefined;
-  const { code } = data as Partial<AppErrorPayload>;
-  if (typeof code !== "string" || code === "") return undefined;
-  return data as AppErrorPayload;
+  if (!isRecord(data) || typeof data.code !== "string" || data.code === "") return undefined;
+  const message = typeof data.message === "string" ? data.message : undefined;
+  const params = isRecord(data.params)
+    ? Object.fromEntries(
+        Object.entries(data.params).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string",
+        ),
+      )
+    : undefined;
+  return { code: data.code, message, params };
+}
+
+function initializeResult(value: unknown): InitializeResult | undefined {
+  if (!isRecord(value)) return undefined;
+  const { protocol_version, app_version, methods, events } = value;
+  if (typeof protocol_version !== "number" || typeof app_version !== "string") return undefined;
+  const strings = (list: unknown) =>
+    Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : [];
+  return { protocol_version, app_version, methods: strings(methods), events: strings(events) };
 }
 
 /** Sends the handshake and checks that the server speaks this protocol. */
 export async function initialize(client: RpcClient): Promise<InitializeResult> {
-  const result = (await client.request("initialize")) as InitializeResult | null;
-  if (result?.protocol_version !== protocolVersion) {
-    throw new RpcError(
-      codeApplication,
-      `unsupported enbu protocol version ${String(result?.protocol_version)}`,
-    );
+  const answer = await client.request("initialize");
+  const version = isRecord(answer) ? answer.protocol_version : undefined;
+  if (version !== protocolVersion) {
+    throw new RpcError(codeApplication, `unsupported enbu protocol version ${String(version)}`);
   }
+  const result = initializeResult(answer);
+  if (!result) throw new RpcError(codeApplication, "invalid enbu initialize result");
   return result;
 }
 

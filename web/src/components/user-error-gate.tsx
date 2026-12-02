@@ -97,18 +97,18 @@ class RenderErrorBoundary extends Component<
   },
   { failed: boolean }
 > {
-  state = { failed: false };
+  override state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo): void {
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error("React render error", error, info);
     this.props.onError(error);
   }
 
-  render(): ReactNode {
+  override render(): ReactNode {
     return this.state.failed ? this.props.fallback : this.props.children;
   }
 }

@@ -398,7 +398,7 @@ tasks:
     deps:
       - gui/install
     cmds:
-      - cd web && vp check
+      - cd web && vp check --deny-warnings
       # Modern Web Guidance's legacy-pattern scan (web/scripts/legacy-scan.mjs).
       - cd web && node scripts/legacy-scan.mjs
       - task: gui/a11y
@@ -446,7 +446,7 @@ tasks:
       - vscode/install
     dir: vscode
     cmds:
-      - vp check
+      - vp check --deny-warnings
 
   vscode/build:
     desc: Build the VS Code extension into vscode/dist and vscode/media

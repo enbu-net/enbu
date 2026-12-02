@@ -1,4 +1,3 @@
-import { useCallback } from "react";
 import { SiGithub } from "@icons-pack/react-simple-icons";
 import { VStack } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
@@ -14,13 +13,9 @@ import { m } from "../../paraglide/messages";
  * GitHub while the app polls for the result.
  */
 export function SignIn() {
-  const { refresh, reloadRepo } = useSession();
-  const onSuccess = useCallback(
-    () => Promise.all([refresh({ force: true, invalidate: true }), reloadRepo()]),
-    [refresh, reloadRepo],
-  );
+  const { reloadAll } = useSession();
   const { start, status, error, starting, expiresIn, begin, cancel, reset, clearError } =
-    useGitHubLogin(onSuccess);
+    useGitHubLogin(reloadAll);
 
   if (start) {
     return (
