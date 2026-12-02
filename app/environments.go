@@ -109,23 +109,16 @@ func (a *App) SwitchEnvironment(ctx context.Context, name string) (err error) {
 	if previous == name {
 		return nil
 	}
-	return a.setCurrent(s.workspace, name, previous)
+	return a.setCurrent(ctx, s.workspace, name, previous)
 }
 
 // setCurrent records name as this user's environment. It is personal, so it
 // goes to the local state.
-func (a *App) setCurrent(workspace, name, previous string) error {
-	lock, err := a.lockLocalState(context.Background())
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	local, err := a.loadLocalState(workspace)
-	if err != nil {
-		return err
-	}
-	local.Current, local.Previous = name, previous
-	return a.saveLocalState(workspace, local)
+func (a *App) setCurrent(ctx context.Context, workspace, name, previous string) error {
+	return a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		local.Current, local.Previous = name, previous
+		return nil
+	})
 }
 
 func (a *App) SwitchPrevious(ctx context.Context) (name string, err error) {
@@ -163,7 +156,7 @@ func (a *App) CreateEnvironment(ctx context.Context, name string) (err error) {
 	}}); err != nil {
 		return err
 	}
-	return a.setCurrent(workspace, name, previous)
+	return a.setCurrent(ctx, workspace, name, previous)
 }
 
 // EnvironmentDeletion is what deleting an environment did to its stored
@@ -274,23 +267,16 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 		return err
 	}
 	// Follow the rename in this user's own choice too.
-	lock, err := a.lockLocalState(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	local, err := a.loadLocalState(workspace)
-	if err != nil {
-		return err
-	}
-	if local.Current != oldName && local.Previous != oldName {
+	return a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		if local.Current != oldName && local.Previous != oldName {
+			return errNoChange
+		}
+		if local.Current == oldName {
+			local.Current = newName
+		}
+		if local.Previous == oldName {
+			local.Previous = newName
+		}
 		return nil
-	}
-	if local.Current == oldName {
-		local.Current = newName
-	}
-	if local.Previous == oldName {
-		local.Previous = newName
-	}
-	return a.saveLocalState(workspace, local)
+	})
 }
