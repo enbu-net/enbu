@@ -18,6 +18,7 @@ import (
 // was ignored when it started. With ENBU_TEST_READY it creates that file and
 // waits to be signalled.
 func TestRunSignalHelperProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_TEST_HELPER") != "1" {
 		return
 	}
@@ -73,6 +74,7 @@ func TestRunForwardsSIGTERMToTheCommand(t *testing.T) {
 // A command that cannot be found ends with 127, as in a shell, not with an
 // enbu usage error.
 func TestRunReportsAMissingCommandAs127(t *testing.T) {
+	t.Parallel()
 	_, err := runWith(t, nil, "run", "--", filepath.Join(t.TempDir(), "no-such-command"))
 	requireExit(t, err, 127)
 	if _, err := runWith(t, nil, "run", "--", t.TempDir()); err == nil {

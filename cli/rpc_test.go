@@ -35,6 +35,7 @@ func TestRPCServesDesktopServiceOverStdio(t *testing.T) {
 }
 
 func TestRPCNeedsStdio(t *testing.T) {
+	t.Parallel()
 	cmd := NewWithApp("1.2.3", app.New(clock.New()))
 	cmd.SetIn(strings.NewReader(""))
 	cmd.SetOut(&bytes.Buffer{})
@@ -45,6 +46,7 @@ func TestRPCNeedsStdio(t *testing.T) {
 }
 
 func TestRPCIsHidden(t *testing.T) {
+	t.Parallel()
 	cmd := NewWithApp("1.2.3", app.New(clock.New()))
 	rpc, _, err := cmd.Find([]string{"rpc"})
 	if err != nil || rpc.Name() != "rpc" || !rpc.Hidden {

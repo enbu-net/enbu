@@ -11,6 +11,7 @@ import (
 )
 
 func TestBrowseRepositoryCancellationKeepsTheSelection(t *testing.T) {
+	t.Parallel()
 	s := NewService(app.New(clock.New()))
 	s.ctx = context.Background()
 	s.repoPath = "existing"
@@ -21,6 +22,7 @@ func TestBrowseRepositoryCancellationKeepsTheSelection(t *testing.T) {
 	}
 }
 func TestBrowseRepositoryStillReportsPickerFailures(t *testing.T) {
+	t.Parallel()
 	s := NewService(app.New(clock.New()))
 	s.ctx = context.Background()
 	s.repoPath = "existing"

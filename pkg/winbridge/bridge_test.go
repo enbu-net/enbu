@@ -110,6 +110,7 @@ func (c *observedDoneContext) Done() <-chan struct{} {
 }
 
 func TestCheckProtocolCancelsHandshakeAndReconnects(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	dial := c.Dial
 	reqR, reqW := io.Pipe()
@@ -188,6 +189,7 @@ func TestCheckProtocolCancelsHandshakeAndReconnects(t *testing.T) {
 }
 
 func TestStalledDoctorCanBeCancelledAndClosed(t *testing.T) {
+	t.Parallel()
 	for _, shutdown := range []string{"context", "close", "timeout"} {
 		t.Run(shutdown, func(t *testing.T) {
 			reqR, reqW := io.Pipe()
@@ -263,6 +265,7 @@ func TestStalledDoctorCanBeCancelledAndClosed(t *testing.T) {
 }
 
 func TestCheckProtocolClassifiesHandshakeTimeout(t *testing.T) {
+	t.Parallel()
 	reqR, reqW := io.Pipe()
 	respR, respW := io.Pipe()
 	t.Cleanup(func() {
@@ -304,6 +307,7 @@ func TestCheckProtocolClassifiesHandshakeTimeout(t *testing.T) {
 }
 
 func TestBeginRejectsClosingBridge(t *testing.T) {
+	t.Parallel()
 	c := &Client{closing: true}
 	if ctx, done, err := c.begin(t.Context()); err == nil || ctx != nil || done != nil {
 		t.Fatal("closing bridge returned a usable operation")
@@ -311,6 +315,7 @@ func TestBeginRejectsClosingBridge(t *testing.T) {
 }
 
 func TestRequestDeadlineStartsAfterAcquiringStream(t *testing.T) {
+	t.Parallel()
 	fake := clockwork.NewFakeClock()
 	c := &Client{Clock: fake}
 	if err := c.mu.acquire(t.Context()); err != nil {
@@ -341,6 +346,7 @@ func TestRequestDeadlineStartsAfterAcquiringStream(t *testing.T) {
 // After enbu.exe restarts, a handle from the old process may name another key
 // in the new one, so it is refused, and closing it sends nothing.
 func TestAHandleBelongsToItsProcess(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	device, info, _, err := c.Create("a")
 	if err != nil {

@@ -22,6 +22,7 @@ func (noDelete) Delete(context.Context, storage.Kind, string, digest.Digest) err
 
 // Purging must not delete secrets for a deletion that will then be refused.
 func TestDeleteEnvironmentPurgingChecksEverythingBeforeDeleting(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	// "default" is the current environment, which cannot be deleted.
 	deleted, err := alice.DeleteEnvironment(bg, "default", true)
@@ -71,6 +72,7 @@ func TestDeleteEnvironmentPurgingChecksEverythingBeforeDeleting(t *testing.T) {
 // Deleting an environment without --purge only marks it deleted; its
 // revisions can still be reclaimed afterwards through the incarnation.
 func TestPurgeIncarnationReclaimsWhatAPlainDeleteLeft(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)
@@ -128,6 +130,7 @@ func TestPurgeIncarnationReclaimsWhatAPlainDeleteLeft(t *testing.T) {
 
 // A device that read an environment before an admin purged it carries on.
 func TestPurgedEnvironmentIsNoRollbackElsewhere(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
@@ -155,6 +158,7 @@ func TestPurgedEnvironmentIsNoRollbackElsewhere(t *testing.T) {
 // environment off the list, so the error names the incarnation that finishes
 // the job.
 func TestPurgeThatStopsAfterTheTombstoneNamesTheIncarnation(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	if err := alice.CreateEnvironment(bg, "dev"); err != nil {
 		t.Fatal(err)

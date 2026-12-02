@@ -8,6 +8,7 @@ import (
 )
 
 func TestECDHSealRoundTrip(t *testing.T) {
+	t.Parallel()
 	k, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -35,6 +36,7 @@ func TestECDHSealRoundTrip(t *testing.T) {
 }
 
 func TestECDHSealRefusesOtherKeyAndTampering(t *testing.T) {
+	t.Parallel()
 	k, _ := ecdh.P256().GenerateKey(rand.Reader)
 	other, _ := ecdh.P256().GenerateKey(rand.Reader)
 	sealed, err := sealToECDH(k.PublicKey(), []byte("seed"))

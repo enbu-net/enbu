@@ -14,6 +14,7 @@ import (
 )
 
 func TestHistoryPreservesAncestryAcrossUnreadableRevisions(t *testing.T) {
+	t.Parallel()
 	for _, backward := range []bool{false, true} {
 		for _, gap := range []int{1, 2} {
 			t.Run(fmt.Sprintf("backward-%t/gap-%d", backward, gap), func(t *testing.T) {
@@ -69,6 +70,7 @@ func TestHistoryPreservesAncestryAcrossUnreadableRevisions(t *testing.T) {
 // A revision this device could not read is not remembered as unreadable: once
 // a later bundle chains its key to this device, the history shows it.
 func TestHistoryShowsARevisionOnceItsKeyIsChained(t *testing.T) {
+	t.Parallel()
 	currentKey, historicalKey := mustKeyPair(t), mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", currentKey, nil)
 	s, err := a.openSession(bg)
@@ -126,6 +128,7 @@ func chainTo(t *testing.T, a *App, workspace, resource string, control digest.Di
 // A revision that repeats a parent this device could not read is listed until
 // the parent's key reaches it, then left out like any re-encryption.
 func TestHistoryRechecksARepeatOnceItsParentIsReadable(t *testing.T) {
+	t.Parallel()
 	currentKey, historicalKey := mustKeyPair(t), mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", currentKey, nil)
 	s, err := a.openSession(bg)

@@ -14,6 +14,7 @@ func d(s string) digest.Digest { return digest.FromString(s) }
 func sorted(ds ...digest.Digest) []digest.Digest { sortDigests(ds); return ds }
 
 func TestGraphHeadsAndMergeBase(t *testing.T) {
+	t.Parallel()
 	g := NewGraph()
 	a, b, c := d("a"), d("b"), d("c")
 	g.Add(a, nil)
@@ -33,6 +34,7 @@ func TestGraphHeadsAndMergeBase(t *testing.T) {
 }
 
 func TestGraphCrissCrossHasTwoMergeBases(t *testing.T) {
+	t.Parallel()
 	// Each branch merged the other's tip: x and y both have b and c as parents.
 	g := NewGraph()
 	a, b, c := d("a"), d("b"), d("c")
@@ -48,6 +50,7 @@ func TestGraphCrissCrossHasTwoMergeBases(t *testing.T) {
 }
 
 func TestGraphUnrelatedRootsAndMissingParents(t *testing.T) {
+	t.Parallel()
 	g := NewGraph()
 	a, b, ghost := d("a"), d("b"), d("ghost")
 	g.Add(a, nil)
@@ -66,6 +69,7 @@ func TestGraphUnrelatedRootsAndMissingParents(t *testing.T) {
 // MergeBasesBetween finds the bases of a head against everything already
 // merged: the shared parent of two heads, not the root all three share.
 func TestGraphMergeBasesBetweenMergedHeadsAndAnother(t *testing.T) {
+	t.Parallel()
 	g := NewGraph()
 	root, x, left, middle, right := d("root"), d("x"), d("left"), d("middle"), d("right")
 	g.Add(root, nil)
@@ -111,6 +115,7 @@ func naiveMergeBases(g *Graph, heads []digest.Digest) []digest.Digest {
 }
 
 func TestGraphMergeBasesMatchesDefinitionOnRandomDAGs(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(1, 2))
 	for round := range 300 {
 		g := NewGraph()
@@ -160,6 +165,7 @@ func linearFork(n int) (*Graph, []digest.Digest) {
 }
 
 func TestGraphMergeBasesOfLongHistory(t *testing.T) {
+	t.Parallel()
 	// 20,000 revisions is the read limit; the merge base must stay linear in it.
 	g, heads := linearFork(20_000)
 	if got, want := g.MergeBases(heads), []digest.Digest{d("r19999")}; !reflect.DeepEqual(got, want) {

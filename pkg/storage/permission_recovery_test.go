@@ -24,6 +24,7 @@ import (
 // Permissions can change after a valid first page. A failed later page must
 // remain an error, and restoring access must not require a new storage client.
 func TestRemotePermissionLossDuringPagination(t *testing.T) {
+	t.Parallel()
 	for _, backend := range []string{"oci", "s3"} {
 		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 			for _, operation := range []string{"discover", "scopes"} {

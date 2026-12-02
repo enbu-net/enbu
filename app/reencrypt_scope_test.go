@@ -40,6 +40,7 @@ func readAs(t *testing.T, d *App, resource string) (map[string]string, error) {
 // An environment another member created, whose enbu.toml the admin has not
 // pulled, is re-encrypted on approval and on removal like any other.
 func TestReencryptionCoversEnvironmentsMissingFromConfig(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	bob := approved(t, alice)
 	qa := addEnvironmentOn(t, bob, "qa")
@@ -66,6 +67,7 @@ func TestReencryptionCoversEnvironmentsMissingFromConfig(t *testing.T) {
 // from non-members. It has nothing to re-encrypt, so it must neither be
 // re-encrypted nor make the membership change report a failure.
 func TestReencryptionSkipsScopesWithoutATrustedRevision(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	outsider := newDevice(t, alice)
 	requestJoin(t, outsider) // has a signing key, but is not a member
@@ -93,6 +95,7 @@ func TestReencryptionSkipsScopesWithoutATrustedRevision(t *testing.T) {
 // it either, or restoring it would publish its content under a member's
 // signature.
 func TestHistoryOmitsRevisionsSetAsideAsHeads(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobsView, err := bob.openSession(bg)
@@ -141,11 +144,9 @@ func TestHistoryOmitsRevisionsSetAsideAsHeads(t *testing.T) {
 // counts every unlisted scope examined, not only those with a trusted head, so
 // junk scopes cannot make a membership change examine all of them.
 func TestScopeDiscoveryIsBounded(t *testing.T) {
-	prev := maxExaminedScopes
-	maxExaminedScopes = 2
-	t.Cleanup(func() { maxExaminedScopes = prev })
-
+	t.Parallel()
 	alice := newAlice(t)
+	alice.Limits.ExaminedScopes = 2
 	outsider := newDevice(t, alice)
 	requestJoin(t, outsider)
 	s, err := alice.openSession(bg)
@@ -210,6 +211,7 @@ func TestScopeDiscoveryIsBounded(t *testing.T) {
 // current head and dated last, must not reach history: not as an entry, not
 // through a diff, and not through a restore of any entry.
 func TestHistoryNeverShowsRevisionsFromNonMembers(t *testing.T) {
+	t.Parallel()
 	for name, author := range map[string]func(t *testing.T, alice *App) *App{
 		"never a member": func(t *testing.T, alice *App) *App {
 			outsider := newDevice(t, alice)

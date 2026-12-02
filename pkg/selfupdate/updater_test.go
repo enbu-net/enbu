@@ -77,6 +77,7 @@ func testUpdater(t *testing.T, latest func(context.Context, *http.Client) (Relea
 }
 
 func TestUpdateInstallsANewerVerifiedRelease(t *testing.T) {
+	t.Parallel()
 	_, latest := releaseServer(t, "v0.10.0", false)
 	u, target := testUpdater(t, latest, nil)
 
@@ -97,6 +98,7 @@ func TestUpdateInstallsANewerVerifiedRelease(t *testing.T) {
 }
 
 func TestUpdateRefusesAnUnverifiedSignature(t *testing.T) {
+	t.Parallel()
 	_, latest := releaseServer(t, "v0.10.0", false)
 	u, target := testUpdater(t, latest, fmt.Errorf("%w: bad signature", ErrUnverified))
 
@@ -109,6 +111,7 @@ func TestUpdateRefusesAnUnverifiedSignature(t *testing.T) {
 }
 
 func TestUpdateRefusesAnArchiveThatDoesNotMatchItsChecksum(t *testing.T) {
+	t.Parallel()
 	_, latest := releaseServer(t, "v0.10.0", true)
 	u, target := testUpdater(t, latest, nil)
 
@@ -121,6 +124,7 @@ func TestUpdateRefusesAnArchiveThatDoesNotMatchItsChecksum(t *testing.T) {
 }
 
 func TestUpdateDoesNothingWithoutANewerRelease(t *testing.T) {
+	t.Parallel()
 	_, latest := releaseServer(t, "v0.9.0", false)
 	u, target := testUpdater(t, latest, nil)
 	u.verify = func(root.TrustedMaterial, []byte, []byte) error {
@@ -138,6 +142,7 @@ func TestUpdateDoesNothingWithoutANewerRelease(t *testing.T) {
 }
 
 func TestUpdateRefusesInstallationsItDoesNotManage(t *testing.T) {
+	t.Parallel()
 	for _, method := range []Method{MethodHomebrew, MethodSystemPackage, MethodEditor, MethodDevelopment, MethodManual} {
 		u := &Updater{Method: method, Version: "v0.9.0"}
 		if _, err := u.Update(context.Background()); !errors.Is(err, ErrNotSelfManaged) {
@@ -147,6 +152,7 @@ func TestUpdateRefusesInstallationsItDoesNotManage(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
+	t.Parallel()
 	_, latest := releaseServer(t, "v0.10.0", false)
 	u, _ := testUpdater(t, latest, nil)
 	u.Method = MethodHomebrew
@@ -201,6 +207,7 @@ func TestLatestReportsDownloadFailures(t *testing.T) {
 }
 
 func TestUpdateNeedsAPrivateCacheDirectory(t *testing.T) {
+	t.Parallel()
 	_, latest := releaseServer(t, "v0.10.0", false)
 	u, target := testUpdater(t, latest, nil)
 	u.CacheDir = ""
@@ -236,6 +243,7 @@ func shortBodyServer(t *testing.T) *httptest.Server {
 }
 
 func TestBodyReadFailuresAreDownloadFailures(t *testing.T) {
+	t.Parallel()
 	srv := shortBodyServer(t)
 	u := &Updater{Client: srv.Client()}
 	if _, err := u.fetch(context.Background(), srv.URL, 1024); !errors.Is(err, ErrDownload) {
@@ -252,6 +260,7 @@ type failingWriter struct{}
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
 
 func TestLocalWriteFailuresAreNotDownloadFailures(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("archive"))
 	}))
@@ -264,6 +273,7 @@ func TestLocalWriteFailuresAreNotDownloadFailures(t *testing.T) {
 }
 
 func TestCheckBoundsTheReleaseLookup(t *testing.T) {
+	t.Parallel()
 	var deadline time.Time
 	u := &Updater{
 		Method:  MethodSelf,
@@ -289,6 +299,7 @@ func (r dataAndError) Read(p []byte) (int, error) {
 }
 
 func TestAFailedWriteWinsOverAFailedRead(t *testing.T) {
+	t.Parallel()
 	readErr := errors.New("connection reset")
 	writeErr := errors.New("disk full")
 	err := copyBody(writerFunc(func([]byte) (int, error) { return 0, writeErr }), dataAndError{readErr}, "u")

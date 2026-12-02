@@ -17,6 +17,7 @@ import (
 )
 
 func TestIdentityRoundTrip(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 
 	device, info, _, err := c.Create("ws")
@@ -60,6 +61,7 @@ func TestIdentityRoundTrip(t *testing.T) {
 }
 
 func TestAnotherRecipientIsNotAnError(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	device, _, _, err := c.Create("ws")
 	if err != nil {
@@ -85,6 +87,7 @@ func TestAnotherRecipientIsNotAnError(t *testing.T) {
 }
 
 func TestSignerRoundTrip(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	device, _, _, err := c.Create("ws")
 	if err != nil {
@@ -114,6 +117,7 @@ func TestSignerRoundTrip(t *testing.T) {
 }
 
 func TestMissingIdentityIsNotExist(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	if _, err := c.Load("nope"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Load = %v, want fs.ErrNotExist", err)
@@ -124,6 +128,7 @@ func TestMissingIdentityIsNotExist(t *testing.T) {
 }
 
 func TestGitHubAuthDoesNotExposeOldKeyringRPC(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	for _, method := range []string{"keyring.load", "keyring.store", "keyring.delete"} {
 		err := c.call(method, map[string]string{"service": "enbu", "key": "github-oauth"}, nil)
@@ -134,6 +139,7 @@ func TestGitHubAuthDoesNotExposeOldKeyringRPC(t *testing.T) {
 }
 
 func TestDoctorNamesTheWindowsSide(t *testing.T) {
+	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	d := c.Doctor(context.Background())
 	if d.WSL == nil || d.WSL.Version != "v1.2.3" || d.WSL.Error != "" {
@@ -145,6 +151,7 @@ func TestDoctorNamesTheWindowsSide(t *testing.T) {
 }
 
 func TestNoBridgeIsUnavailable(t *testing.T) {
+	t.Parallel()
 	c := &Client{Dial: func(context.Context) (*Conn, error) {
 		return nil, errors.New("the Windows enbu.exe was not found on PATH")
 	}}
@@ -163,6 +170,7 @@ func TestNoBridgeIsUnavailable(t *testing.T) {
 }
 
 func TestOtherProtocolIsRefused(t *testing.T) {
+	t.Parallel()
 	s := newServer(t.TempDir())
 	in := strings.NewReader(`{"id":1,"method":"device.load","params":{"workspace_id":"ws"}}` + "\n" +
 		`{"id":2,"method":"hello","params":{"protocol":99}}` + "\n")
@@ -183,6 +191,7 @@ func TestOtherProtocolIsRefused(t *testing.T) {
 }
 
 func TestErrorsKeepTheirKind(t *testing.T) {
+	t.Parallel()
 	locked := &identity.UnavailableError{Reason: "unlock it", Err: keystore.ErrLocked}
 	err := encodeError(locked).decode()
 	var unavailable *identity.UnavailableError

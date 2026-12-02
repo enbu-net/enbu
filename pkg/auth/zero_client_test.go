@@ -7,6 +7,7 @@ import (
 )
 
 func TestZeroClientHonorsCanceledContext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	c := Client{}

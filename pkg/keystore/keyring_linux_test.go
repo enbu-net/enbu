@@ -15,6 +15,7 @@ import (
 // gnome-keyring, and =absent with no Secret Service at all.
 
 func TestSecretServiceUnlockedThenLocked(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_TEST_SECRET_SERVICE") != "unlocked" {
 		t.Skip("set ENBU_TEST_SECRET_SERVICE=unlocked inside a session with an unlocked gnome-keyring")
 	}
@@ -48,6 +49,7 @@ func TestSecretServiceUnlockedThenLocked(t *testing.T) {
 }
 
 func TestSecretServiceAbsent(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_TEST_SECRET_SERVICE") != "absent" {
 		t.Skip("set ENBU_TEST_SECRET_SERVICE=absent inside a session without a Secret Service")
 	}

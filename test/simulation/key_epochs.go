@@ -153,6 +153,10 @@ func (w *World) KeyEpoch(ctx context.Context, kind string) error {
 // removed devices refused instead of reading.
 func (w *World) checkMembers(ctx context.Context, removed map[int]bool) error {
 	for _, env := range slices.Sorted(maps.Keys(w.Model)) {
+		mayRead, err := w.readers(ctx, env)
+		if err != nil {
+			return err
+		}
 		for i, d := range w.Devices {
 			got, err := d.App.ListSecrets(ctx, env)
 			if te := w.Tape.Observe("operation", []any{"check-members", []any{i, env, removed[i]}}, []any{got, ErrorCode(err)}); te != nil {
@@ -164,9 +168,7 @@ func (w *World) checkMembers(ctx context.Context, removed map[int]bool) error {
 				}
 				continue
 			}
-			if may, e := w.mayRead(ctx, i, env); e != nil {
-				return e
-			} else if !may {
+			if !mayRead(i) {
 				if len(got) != 0 || requireCode(err, apperr.CodeEnvironmentMissing) != nil && requireCode(err, apperr.CodeAccessDenied) != nil {
 					return &Violation{Kind: "check/denied/" + env, Detail: fmt.Errorf("device %d read what the policy denies: %v %v", i, got, err)}
 				}

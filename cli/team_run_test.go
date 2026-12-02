@@ -19,6 +19,7 @@ import (
 )
 
 func TestTeamRunChild(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_TEAM_RUN_CHILD") != "1" {
 		return
 	}

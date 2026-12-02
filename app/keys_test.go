@@ -104,6 +104,7 @@ func keysFor(t *testing.T, observer, holder *App, env string) map[digest.Digest]
 }
 
 func TestWritesReuseTheKeyWhileTheReadersStay(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	before := len(bundlesOf(t, alice, "default"))
 	for _, v := range []string{"v2", "v3"} {
@@ -120,6 +121,7 @@ func TestWritesReuseTheKeyWhileTheReadersStay(t *testing.T) {
 // extends the old one, so the new member reads the revisions from before its
 // approval and storage grows by one wrap, not one per reader.
 func TestApprovalChainsTheHistoryForTheNewMember(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	old := headState(t, alice, "default")
 	bob := approved(t, alice)
@@ -147,6 +149,7 @@ func TestApprovalChainsTheHistoryForTheNewMember(t *testing.T) {
 // cannot reach, while what it already could read stays readable to it: no
 // key reaches back into the future.
 func TestRemovedMemberCannotReachTheNewKey(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	seen := headState(t, alice, "default")
@@ -182,6 +185,7 @@ func selfID(t *testing.T, a *App) string {
 // that a removed member signed, is never reused: the writer publishes a new
 // bundle wrapped for the readers it verified.
 func TestWriterReplacesABundleItCannotTrust(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []string{"not wrapped for the writer", "signed by a removed member"} {
 		t.Run(tc, func(t *testing.T) {
 			alice := newAlice(t)
@@ -233,6 +237,7 @@ func plantedReaders(t *testing.T, a *App, rev digest.Digest, resource string) {
 // Two devices that change the key at once publish two bundles; the next
 // change chains both, so whoever reads after it reaches both branches.
 func TestConcurrentRotationsAreJoinedByTheNext(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	// Both sessions read the bundles before either publishes.
@@ -278,6 +283,7 @@ func TestConcurrentRotationsAreJoinedByTheNext(t *testing.T) {
 // A revision whose key no bundle this device can open leads to reads as
 // "not shared with this device", the same error decrypting for someone else gave.
 func TestUnreachableKeyReadsAsNotForThisDevice(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -309,6 +315,7 @@ func TestUnreachableKeyReadsAsNotForThisDevice(t *testing.T) {
 // one the parent committed to is ignored, so it cannot stop a newer member
 // from reading the history.
 func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	old := headState(t, alice, "default")
@@ -402,6 +409,7 @@ func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
 // or a payload that does not chain the parents it names. Neither stops a
 // write, the history read, or a newcomer reading the history.
 func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobs, err := bob.openSession(bg)
@@ -492,6 +500,7 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 // head cache: a device that already holds their heads asks storage again
 // only for the one the revision names.
 func TestExtensionChainsReadThroughTheHeadCache(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	// The first member's key is wrapped at the far end of the chain.
 	first := approved(t, alice)

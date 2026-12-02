@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -133,6 +134,9 @@ func validDigests(ds []digest.Digest, what string) error {
 }
 
 func validDigest(d digest.Digest) error {
+	if storage.IsSHA256(d) {
+		return nil
+	}
 	if err := d.Validate(); err != nil {
 		return err
 	}

@@ -8,7 +8,8 @@ import (
 )
 
 func TestHistoryReviewRejectsAnEmptyAcceptanceBaseline(t *testing.T) {
-	cmd := newHistoryCommand(&app.App{})
+	t.Parallel()
+	cmd := newHistoryCommand(&app.App{DataDir: t.TempDir()})
 	cmd.SetArgs([]string{"review", "--accept=", "sha256:unused"})
 	if err := cmd.ExecuteContext(t.Context()); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("empty acceptance baseline: %v", err)

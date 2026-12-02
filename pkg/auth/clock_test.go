@@ -11,6 +11,7 @@ import (
 )
 
 func TestDeviceDeadlineUsesClock(t *testing.T) {
+	t.Parallel()
 	serverURL, transport := newDeviceFlowServer(t, deviceTokenResponse{Error: "authorization_pending"})
 	c := clockwork.NewFakeClock()
 	client := &deviceFlowClient{

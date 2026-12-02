@@ -7,6 +7,7 @@ import (
 	"github.com/enbu-net/enbu/app/apptest"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
@@ -16,6 +17,7 @@ import (
 // of an admin of every head joins the fork with a 3-way merge, which keeps both
 // approvals.
 func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
@@ -101,6 +103,7 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 // stops like any member until the remaining admin joins the fork. Its
 // concurrent approval is discarded with its branch.
 func TestControlForkStopsAnAdminDemotedOnOneSide(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
@@ -215,6 +218,7 @@ func requireUnreadableBy(t *testing.T, alice, dave *App) {
 // Resolving a fork can drop a member who could read the existing secrets. The
 // ciphertext must then be re-encrypted without them, exactly as a removal does.
 func TestResolvingAControlForkReencryptsForTheSurvivors(t *testing.T) {
+	t.Parallel()
 	alice, dave := forkDroppingDave(t)
 
 	// alice's next operation joins the fork.
@@ -233,6 +237,7 @@ func TestResolvingAControlForkReencryptsForTheSurvivors(t *testing.T) {
 // does not finish: the join is not retried, so this is the only moment the
 // admin learns to run sync. Sync then finishes the re-encryption.
 func TestResolvingAControlForkReportsIncompleteReencryption(t *testing.T) {
+	t.Parallel()
 	alice, dave := forkDroppingDave(t)
 	base := alice.Storage
 	alice.Storage = failStatePublishes(base, nil)
@@ -257,8 +262,50 @@ func TestResolvingAControlForkReportsIncompleteReencryption(t *testing.T) {
 // An admin whose keys cannot be loaded learns why instead of only seeing the
 // fork it could otherwise have joined.
 func TestControlForkReportsAnAdminsUnusableKeys(t *testing.T) {
+	t.Parallel()
 	alice, _ := forkDroppingDave(t)
 	alice.Identities = lostBackend{alice.Identities.(*apptest.Identities)}
 	_, err := alice.ListMembers(bg)
 	requireIdentityUnavailable(t, err, "keyring unavailable")
+}
+
+// A promotion published beside another admin's removal of the same device is
+// left out of the join, since the removal wins. The promoting admin hears of
+// the fork, as for any change the join left out, not that the device it
+// promoted is no longer a member.
+func TestAPromotionRacingARemovalReportsTheFork(t *testing.T) {
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
+		t.Fatal(err)
+	}
+	eve := approved(t, alice)
+	eveID := signing.DeviceID(mustMember(t, alice, eve).DeviceID)
+	removed := false
+	err := bob.changeMembers(bg, false, nil, policy.RoleAssign, policy.Target{Role: "admin"}, func(s *session, c *wsp.Control) error {
+		if !removed {
+			removed = true
+			// alice removes eve after bob read the Control, before he publishes.
+			if err := alice.RemoveMember(bg, string(eveID)); err != nil {
+				return err
+			}
+		}
+		if _, member := c.Principal(eveID); !member {
+			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
+		}
+		c.SetBinding(wsp.Binding{Device: eveID, Role: "admin"}, true)
+		return requireAdmin(c)
+	})
+	if !apperr.Is(err, apperr.CodeControlForked) {
+		t.Fatalf("promotion beside a removal = %v, want control_forked", err)
+	}
+	members, err := bob.ListMembers(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range members {
+		if m.DeviceID == string(eveID) {
+			t.Fatalf("the removal did not win the join: %v", members)
+		}
+	}
 }

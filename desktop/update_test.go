@@ -38,6 +38,7 @@ func (f *fakeUpdater) Restart() error {
 }
 
 func TestUpdateWithoutUpdaterIsTheEditors(t *testing.T) {
+	t.Parallel()
 	s := NewService(app.New(clock.New()))
 	s.AppVersion = "v0.9.0"
 	status, err := s.CheckForUpdate()
@@ -53,6 +54,7 @@ func TestUpdateWithoutUpdaterIsTheEditors(t *testing.T) {
 }
 
 func TestUpdateErrorsCarryCodes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		err  error
 		code apperr.Code
@@ -75,6 +77,7 @@ func TestUpdateErrorsCarryCodes(t *testing.T) {
 }
 
 func TestInstallUpdateRunsOneAtATime(t *testing.T) {
+	t.Parallel()
 	s := NewService(app.New(clock.New()))
 	fake := &fakeUpdater{
 		status:  selfupdate.Status{Method: selfupdate.MethodSelf},
@@ -98,6 +101,7 @@ func TestInstallUpdateRunsOneAtATime(t *testing.T) {
 }
 
 func TestRestartApp(t *testing.T) {
+	t.Parallel()
 	s := NewService(app.New(clock.New()))
 	fake := &fakeUpdater{}
 	s.updater = (fake)
