@@ -102,6 +102,7 @@ func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 
 var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"reuse-key-after-removal", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers)", "return complete && in.Bundles[head].AuthorCurrent && len(ids) > 0", "TestKeyEpochSmoke/crash-after-rotation"},
+	{"wrap-for-another-reader", "app/keys.go", "return strings.Compare(string(a.ID), string(b.ID))", "return strings.Compare(string(b.ID), string(a.ID))", "TestKeyEpochSmoke/remove-two"},
 	{"rotation-drops-history", "app/keys.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
 	{"discard-vouched-head", "app/resource.go", "|| s.vouched(h) ||", "|| false && s.vouched(h) ||", "TestEnvAccessSmoke"},
 	{"contact-fetches-before-root-check", "pkg/wsp/trust.go", "pinned != (Root{}) && pinned != root {", "false && pinned != (Root{}) && pinned != root {", "TestFirstContactSmoke"},

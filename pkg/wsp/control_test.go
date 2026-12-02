@@ -101,6 +101,8 @@ func TestControlTampering(t *testing.T) {
 		"replace policy":   func(c *Control) { c.Policy = []byte("package enbu\n") },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			c, err := decodeControl(signed.Body, &genesis.Control)
 			if err != nil {
 				t.Fatal(err)

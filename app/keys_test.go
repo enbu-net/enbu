@@ -69,7 +69,7 @@ func keysFor(t *testing.T, observer, holder *App, env string) map[digest.Digest]
 			t.Fatal(err)
 		}
 		payloads[rev] = p
-		if key, err := age.Decrypt(p.Wrapped, d.Identity); err == nil {
+		if key, err := age.DecryptAny(p.Wrapped, d.Identity); err == nil {
 			keys[rev] = key
 		}
 	}
@@ -188,6 +188,8 @@ func TestWriterReplacesABundleItCannotTrust(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []string{"not wrapped for the writer", "signed by a removed member"} {
 		t.Run(tc, func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			bob := approved(t, alice)
 			s, err := alice.openSession(bg)
@@ -359,13 +361,14 @@ func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapped, Chain: []wsp.ChainedKey{{Parent: old.Keys, Sealed: sealed}}})
+	readers := []signing.DeviceID{signer.Public().DeviceID(), signing.DeviceID(selfID(t, carol))}
+	slices.Sort(readers)
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapsAt(readers, map[signing.DeviceID][]byte{signing.DeviceID(selfID(t, carol)): wrapped}),
+		Chain: []wsp.ChainedKey{{Parent: old.Keys, Sealed: sealed}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	resource := old.Resource
-	readers := []signing.DeviceID{signer.Public().DeviceID(), signing.DeviceID(selfID(t, carol))}
-	slices.Sort(readers)
 	k := wsp.Keys{Workspace: ws, Resource: resource, Parents: []digest.Digest{old.Keys}, Control: knew,
 		Readers: readers, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
@@ -452,8 +455,9 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	}
 	zero := make([]byte, wsp.KeySize)
 	sealed := make([]byte, 64)
-	plant(zero, wsp.KeysPayload{Wrapped: []byte("not an age file"), Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: sealed}}})
-	plant(zero, wsp.KeysPayload{Wrapped: []byte("chains nothing")})
+	alicesID := signing.DeviceID(selfID(t, alice))
+	plant(zero, wsp.KeysPayload{Wrapped: wrapsAt(readers, map[signing.DeviceID][]byte{alicesID: []byte("not an age file")}), Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: sealed}}})
+	plant(zero, wsp.KeysPayload{Wrapped: wrapsAt(readers, map[signing.DeviceID][]byte{alicesID: []byte("chains nothing")})})
 	// A key alice opens, whose chain entry for the head carries another key:
 	// it must not take the head's place when alice rotates.
 	members, err := alice.ListMembers(bg)
@@ -475,7 +479,7 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plant(opened, wsp.KeysPayload{Wrapped: wrapped, Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: wrong}}})
+	plant(opened, wsp.KeysPayload{Wrapped: wrapsAt(readers, map[signing.DeviceID][]byte{alicesID: wrapped}), Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: wrong}}})
 
 	if err := alice.EditSecret(bg, Env("default"), "KEY", "after-planting"); err != nil {
 		t.Fatalf("write with planted bundles: %v", err)
@@ -535,4 +539,14 @@ func (c *countingStore) FetchHead(ctx context.Context, kind storage.Kind, scope 
 	}
 	c.heads[kind]++
 	return c.Store.FetchHead(ctx, kind, scope, rev)
+}
+
+// wrapsAt lays out wraps in the order of readers, as a bundle's payload holds
+// them; a reader without one gets an empty wrap.
+func wrapsAt(readers []signing.DeviceID, wraps map[signing.DeviceID][]byte) [][]byte {
+	out := make([][]byte, len(readers))
+	for i, r := range readers {
+		out[i] = wraps[r]
+	}
+	return out
 }

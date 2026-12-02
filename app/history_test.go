@@ -72,6 +72,8 @@ func TestDiffHistory(t *testing.T) {
 		{"same version", 1, 1, &Diff{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			got, err := a.DiffHistory(context.Background(), "default", tc.from, tc.to)
 			if err != nil {
 				t.Fatal(err)
@@ -168,6 +170,8 @@ func TestHistoryRejectsInvalidIndices(t *testing.T) {
 	a, _ := newHistoryTestApp(t)
 	for _, index := range []int{-1, 0, 3} {
 		t.Run(fmt.Sprint(index), func(t *testing.T) {
+			t.Parallel()
+
 			for _, operation := range []struct {
 				name string
 				run  func() error
@@ -177,6 +181,8 @@ func TestHistoryRejectsInvalidIndices(t *testing.T) {
 				{"restore", func() error { return a.RestoreHistory(context.Background(), "default", index) }},
 			} {
 				t.Run(operation.name, func(t *testing.T) {
+					t.Parallel()
+
 					if err := operation.run(); !apperr.Is(err, apperr.CodeInvalidArgument) {
 						t.Fatalf("error = %v, want invalid_argument", err)
 					}

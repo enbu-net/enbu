@@ -17,6 +17,8 @@ func TestPublishedAddSurvivesMembershipRetry(t *testing.T) {
 			name = "later-writer"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			bob := approved(t, alice)
 			base := alice.Storage

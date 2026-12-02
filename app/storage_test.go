@@ -19,6 +19,8 @@ func TestStorageURLValidation(t *testing.T) {
 	a := &App{DataDir: t.TempDir()}
 	for _, raw := range []string{"", "https://example.com", "local://host/tmp/store", "local:relative", "local:///tmp/store?x=1", "s3://user:password@bucket", "oci://example.com/repo:tag"} {
 		t.Run(raw, func(t *testing.T) {
+			t.Parallel()
+
 			if _, err := a.openStorage(context.Background(), &config.ProjectConfig{Storage: raw}); err == nil {
 				t.Fatalf("accepted %q", raw)
 			}

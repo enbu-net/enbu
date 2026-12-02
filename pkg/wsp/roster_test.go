@@ -102,6 +102,8 @@ func TestRequiredActions(t *testing.T) {
 		"storage": {func(c *Control) { c.Storage = "s3://bucket/next" }, []policy.Request{{Action: policy.StorageMigrate}}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			next := base
 			next.Principals = slices.Clone(base.Principals)
 			next.Bindings = slices.Clone(base.Bindings)

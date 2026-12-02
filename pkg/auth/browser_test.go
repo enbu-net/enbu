@@ -19,6 +19,8 @@ func TestBrowserCommandPreservesOAuthURL(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.goos, func(t *testing.T) {
+			t.Parallel()
+
 			if got := browserCommand(tt.goos, url).Args; !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("browser command = %#v, want %#v", got, tt.want)
 			}
