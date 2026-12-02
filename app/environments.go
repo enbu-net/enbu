@@ -157,10 +157,10 @@ func (a *App) CreateEnvironment(ctx context.Context, name string) (err error) {
 	}
 	workspace, previous := s.workspace, s.cfg.CurrentEnvironment()
 	resource := config.ResourcePrefix + a.newID()
-	if err := a.changeResource(ctx, s, a.openSession, resource, "create", nil, nil, nil, func(secrets map[string]string) error {
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: "create", change: func(secrets map[string]string) error {
 		secrets[metaName] = name
 		return nil
-	}); err != nil {
+	}}); err != nil {
 		return err
 	}
 	return a.setCurrent(workspace, name, previous)
@@ -214,11 +214,12 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 		return deletion, err
 	}
 	deletion.Incarnation = incarnation
-	return deletion, a.changeResource(ctx, s, a.openSession, resource, OpRemove, nil, nil, nil, func(secrets map[string]string) error {
+	_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(secrets map[string]string) error {
 		secrets[metaName] = name
 		secrets[metaDeleted] = "1"
 		return nil
-	})
+	}})
+	return deletion, err
 }
 
 // checkDeletable is everything that can make deleting an environment fail, so
@@ -257,7 +258,7 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", newName), apperr.Params{"name": newName})
 	}
 	workspace := s.workspace
-	if err := a.changeResource(ctx, s, a.openSession, s.resource(oldName), "rename", nil, nil, nil, func(secrets map[string]string) error {
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: s.resource(oldName), op: "rename", change: func(secrets map[string]string) error {
 		secrets[metaName] = newName
 		// The environment's .env file is named after it, so it moves along.
 		from, to := fileKey(config.DefaultOutput(oldName)), fileKey(config.DefaultOutput(newName))
@@ -269,7 +270,7 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 			delete(secrets, from)
 		}
 		return nil
-	}); err != nil {
+	}}); err != nil {
 		return err
 	}
 	// Follow the rename in this user's own choice too.

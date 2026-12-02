@@ -117,7 +117,7 @@ func (a *App) PushFiles(ctx context.Context, target EnvironmentTarget, opts Push
 		}
 	}
 	apply := &pushApply{plans: plans, force: opts.Force, final: map[string][]byte{}, result: result}
-	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, OpPush, nil, nil, nil, apply.change)
+	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpPush, change: apply.change})
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +281,7 @@ func (a *App) RemoveFiles(ctx context.Context, target EnvironmentTarget, paths [
 		return err
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
-	err = a.changeResource(ctx, s, reopen, resource, OpDelete, nil, nil, nil, func(secrets map[string]string) error {
+	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpDelete, change: func(secrets map[string]string) error {
 		for _, p := range paths {
 			if _, ok := secrets[fileKey(p)]; !ok {
 				return apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", strconv.QuoteToASCII(p)), apperr.Params{"path": p})
@@ -289,7 +289,7 @@ func (a *App) RemoveFiles(ctx context.Context, target EnvironmentTarget, paths [
 			delete(secrets, fileKey(p))
 		}
 		return nil
-	})
+	}})
 	if err != nil {
 		return err
 	}

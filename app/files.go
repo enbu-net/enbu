@@ -298,13 +298,13 @@ func (a *App) AddFile(ctx context.Context, target EnvironmentTarget, path string
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
 	encoded := base64.StdEncoding.EncodeToString(data)
-	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, OpAdd, nil, nil, nil, func(secrets map[string]string) error {
+	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpAdd, change: func(secrets map[string]string) error {
 		if current, ok := secrets[fileKey(path)]; ok && current == encoded {
 			return errNoChange
 		}
 		secrets[fileKey(path)] = encoded
 		return checkFiles(secrets, path)
-	})
+	}})
 	if err != nil {
 		return err
 	}

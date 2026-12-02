@@ -244,10 +244,10 @@ func TestPullRefusesPlantedPathsAndLinks(t *testing.T) {
 	t.Parallel()
 	alice := filesApp(t)
 	// A member writing the reserved key directly, past AddFile's checks.
-	err := alice.changeSecret(bg, Env(""), "add", nil, nil, func(secrets map[string]string) error {
+	err := alice.changeSecret(bg, Env(""), writeRequest{op: "add", change: func(secrets map[string]string) error {
 		secrets[fileKey(".git/hooks/pre-commit")] = base64.StdEncoding.EncodeToString([]byte("#!/bin/sh\nevil\n"))
 		return nil
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}

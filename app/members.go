@@ -333,7 +333,7 @@ func (s *session) acceptCurrentStates(ctx context.Context) error {
 		} else if !ok {
 			continue
 		}
-		_, err := s.readResourceChecked(ctx, t.resource, nil, true, checkRemovalMetadata)
+		_, err := s.readResourceWith(ctx, t.resource, readOptions{record: true, check: checkRemovalMetadata})
 		if IsNotFoundError(err) {
 			continue // An environment without revisions has nothing to preserve.
 		}
@@ -357,7 +357,7 @@ func (s *session) acceptReadable(ctx context.Context) error {
 		} else if !ok {
 			continue
 		}
-		_, err := s.readResourceChecked(ctx, t.resource, nil, true, checkRemovalMetadata)
+		_, err := s.readResourceWith(ctx, t.resource, readOptions{record: true, check: checkRemovalMetadata})
 		if IsNotFoundError(err) {
 			continue
 		}

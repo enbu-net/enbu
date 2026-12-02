@@ -87,7 +87,7 @@ func TestHeadThatAppearsWhileEditingIsMergedBeforePublishing(t *testing.T) {
 	events := &recordingEvents{}
 	alice.Events = events
 	raced := false
-	err := alice.changeSecret(bg, Env("default"), "add", nil, nil, func(secrets map[string]string) error {
+	err := alice.changeSecret(bg, Env("default"), writeRequest{op: "add", change: func(secrets map[string]string) error {
 		if !raced {
 			raced = true
 			if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
@@ -95,7 +95,7 @@ func TestHeadThatAppearsWhileEditingIsMergedBeforePublishing(t *testing.T) {
 			}
 		}
 		return editVariables(secrets, ".env", func(doc *dotenv.Document) error { return doc.Set("FROM_ALICE", "a") })
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,14 +245,14 @@ func TestSecretsChangingEveryAttemptEventuallyReportsAConflict(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	n := 0
-	err := alice.changeSecret(bg, Env("default"), "add", nil, nil, func(secrets map[string]string) error {
+	err := alice.changeSecret(bg, Env("default"), writeRequest{op: "add", change: func(secrets map[string]string) error {
 		n++
 		if err := bob.AddSecret(bg, Env("default"), "BUSY"+string(rune('a'+n)), "x"); err != nil {
 			t.Error(err)
 		}
 		secrets["MINE"] = "1"
 		return nil
-	})
+	}})
 	if !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("a storage that changes on every attempt: %v", err)
 	}

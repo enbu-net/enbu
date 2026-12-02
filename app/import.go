@@ -47,11 +47,11 @@ func (a *App) ImportSecrets(ctx context.Context, target EnvironmentTarget, secre
 	}
 	result = &ImportResult{Environment: resolved.Name, Added: []string{}, Updated: []string{}, Unchanged: []string{}}
 	path := resolved.Output
-	err = a.changeResource(ctx, s, reopen, s.resource(resolved.Name), OpImport, nil, nil, nil, func(content map[string]string) error {
+	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: s.resource(resolved.Name), op: OpImport, change: func(content map[string]string) error {
 		return editVariables(content, path, func(doc *dotenv.Document) error {
 			return importInto(doc, secrets, overwrite, result)
 		})
-	})
+	}})
 	if err != nil {
 		return nil, err
 	}

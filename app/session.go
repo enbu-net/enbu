@@ -37,6 +37,12 @@ type session struct {
 	accepted []digest.Digest
 	id       identity.Identity
 	signer   signing.Signer
+	openMode
+	sessionCache
+}
+
+// openMode is how a session treats the trust state it opens with.
+type openMode struct {
 	// acceptNewGenesis replaces a different pinned trust root instead of failing.
 	acceptNewGenesis bool
 	// founded is set when this device founded the workspace and has not pinned
@@ -46,11 +52,11 @@ type session struct {
 	diagnostic bool
 	// replaced is the root that acceptNewGenesis replaced, or a zero Root.
 	replaced wsp.Root
-	// stranded are revisions this session published below a compaction
-	// floor. They are read as set aside, because the session writes their
-	// change again above the floor.
-	stranded map[digest.Digest]bool
-	// plain caches decrypted revisions for the life of the session.
+}
+
+// sessionCache holds what a session read or decided, for its own life.
+type sessionCache struct {
+	// plain caches decrypted revisions.
 	plain map[digest.Digest]map[string]string
 	// keys holds the resource keys and bundles the session opened.
 	keys *keyRing

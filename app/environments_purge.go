@@ -29,12 +29,12 @@ func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation
 		s.Close()
 		return 0, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
 	}
-	if err := a.changeResource(ctx, s, a.openSession, resource, OpRemove, nil, nil, nil, func(secrets map[string]string) error {
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(secrets map[string]string) error {
 		clear(secrets)
 		secrets[metaName] = name
 		secrets[metaDeleted] = "1"
 		return nil
-	}); err != nil {
+	}}); err != nil {
 		return 0, err
 	}
 	incomplete := func(err error) error {

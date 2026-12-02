@@ -227,10 +227,10 @@ func TestEnvironmentsSharingANameAreBothMarked(t *testing.T) {
 		t.Fatal(err)
 	}
 	twin := config.ResourcePrefix + "00000000-0000-4000-8000-000000000001"
-	if err := a.changeResource(bg, s, a.openSession, twin, "create", nil, nil, nil, func(m map[string]string) error {
+	if _, err := a.changeResource(bg, s, a.openSession, writeRequest{resource: twin, op: "create", change: func(m map[string]string) error {
 		m[metaName] = "PROD"
 		return nil
-	}); err != nil {
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	got := envNames(t, a)

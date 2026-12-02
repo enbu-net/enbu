@@ -1,0 +1,257 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/protocol"
+	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
+)
+
+// write is one changeResource call: its session, which a member change
+// replaces, and what its attempts published.
+type write struct {
+	app    *App
+	s      *session
+	reopen func(context.Context) (*session, error)
+	req    writeRequest
+	// published are the revisions this call made; a stale listing may not
+	// show them yet.
+	published []digest.Digest
+	// stranded are those a compaction may have cut off from their history;
+	// the call writes their change again (withdrawStranded).
+	stranded map[digest.Digest]bool
+}
+
+func (w *write) close(ctx context.Context) {
+	if w.s == nil {
+		return
+	}
+	if len(w.stranded) > 0 {
+		w.s.withdrawStranded(ctx, w.req.resource, w.stranded)
+	}
+	w.s.Close()
+}
+
+func (w *write) progress(step Step, status StepStatus) {
+	w.app.emitStepProgress(w.req.op, step, status)
+}
+
+func (w *write) checkView() func(*wsp.StateView) error {
+	if w.req.check == nil {
+		return nil
+	}
+	s := w.s
+	return func(view *wsp.StateView) error { return w.req.check(s, view) }
+}
+
+// attempt reads, changes and publishes once. protocol.DecideRead and
+// protocol.DecideChange decide what it does; again asks for another attempt.
+func (w *write) attempt(ctx context.Context, last bool) (heads []digest.Digest, again bool, err error) {
+	w.progress(StepPullSecrets, StepStart)
+	r, err := w.read(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	cur, read := r.cur, r.input
+	if done, heads, err := w.decideRead(ctx, r); done {
+		return heads, false, err
+	}
+	content, parents, step, err := w.apply(cur, read)
+	if err != nil {
+		return nil, false, err
+	}
+	if step == protocol.ChangeNothing {
+		w.progress(StepPullSecrets, StepDone)
+		return parents, false, nil
+	}
+	// Look once more just before publishing: heads that appeared during the
+	// edit are merged now, in the same revision.
+	latest, moved, err := w.recheck(ctx, cur)
+	if err != nil || moved {
+		return nil, moved, err
+	}
+	if step == protocol.ChangeKeysOnly {
+		if _, err := w.s.ensureKeys(ctx, w.req.resource); err != nil {
+			return nil, false, err
+		}
+		w.progress(StepPullSecrets, StepDone)
+		return parents, false, nil
+	}
+	if latest != nil {
+		// The change written again after a compaction stranded an earlier
+		// attempt replaces that attempt in the same revision, so no reader
+		// merges the stranded one without its merge base.
+		parents = append(parents, strandedHeads(latest, w.stranded)...)
+	}
+	return w.publish(ctx, content, parents, last)
+}
+
+// writeRead is what an attempt read: the merged content, nil with the
+// not-found error in missing when the resource has no trusted revision, and
+// what protocol.DecideRead needs of it.
+type writeRead struct {
+	cur     *resourceRead
+	missing error
+	input   protocol.ReadInput
+}
+
+func (w *write) read(ctx context.Context) (writeRead, error) {
+	cur, err := w.s.readResourceWith(ctx, w.req.resource, readOptions{
+		choices: w.req.choices, record: true, check: w.checkView(), also: w.published, stranded: w.stranded,
+	})
+	r := writeRead{input: protocol.ReadInput{OnMissing: w.req.op.onMissing()}}
+	if IsNotFoundError(err) {
+		r.missing = err
+		return r, nil
+	}
+	if err != nil {
+		return writeRead{}, fmt.Errorf("pulling secrets: %w", err)
+	}
+	r.cur, r.input.Found = cur, true
+	r.input.Stale = w.req.seen != nil && !slices.Equal(headNames(cur.parents()), w.req.seen)
+	r.input.Conflicted = len(cur.conflicts) > 0
+	r.input.Committed = publishedInRead(cur, w.published)
+	return r, nil
+}
+
+// decideRead carries out protocol.DecideRead; done ends the call.
+func (w *write) decideRead(ctx context.Context, r writeRead) (done bool, heads []digest.Digest, err error) {
+	switch protocol.DecideRead(r.input) {
+	case protocol.ReadSkip:
+		w.progress(StepPullSecrets, StepDone)
+		return true, nil, nil
+	case protocol.ReadMissing:
+		return true, nil, r.missing
+	case protocol.ReadStale:
+		return true, nil, apperr.New(apperr.CodeConflict, "the conflicts changed since you looked at them; run 'enbu resolve' again to see the new values", nil)
+	case protocol.ReadConflict:
+		return true, nil, conflictError(r.cur.conflicts)
+	case protocol.ReadCommitted:
+		// A member change may have restarted this call after the publish:
+		// the key must still be the current readers'.
+		if _, err := w.s.ensureKeys(ctx, w.req.resource); err != nil {
+			return true, nil, err
+		}
+		return true, w.published, nil
+	case protocol.ReadChange:
+	}
+	return false, nil, nil
+}
+
+// apply applies the change to a copy of the merged content and decides with
+// protocol.DecideChange what to publish.
+func (w *write) apply(cur *resourceRead, read protocol.ReadInput) (map[string]string, []digest.Digest, protocol.ChangeStep, error) {
+	content, parents := map[string]string{}, []digest.Digest(nil)
+	if cur != nil {
+		content, parents = maps.Clone(cur.secrets), cur.parents()
+	}
+	// A membership change after Publish may restart this call. If one of our
+	// revisions is already in the trusted result, its mutation has committed;
+	// applying it again would turn a successful add into a duplicate error or
+	// overwrite a later writer's work.
+	next := protocol.ChangeInput{Found: cur != nil, Committed: read.Committed, Heads: len(parents), Sync: w.req.op == OpSync, MayWrite: true}
+	if !read.Committed {
+		err := w.req.change(content)
+		if err != nil && !errors.Is(err, errNoChange) {
+			return nil, nil, 0, err
+		}
+		next.Changed = err == nil
+	}
+	if cur != nil && !next.Changed && !next.Committed {
+		next.HeadCurrent = w.s.headCurrent(cur.heads[0])
+		if next.Sync {
+			var err error
+			if next.MayWrite, err = w.s.mayWrite(w.req.resource); err != nil {
+				return nil, nil, 0, err
+			}
+		}
+	}
+	return content, parents, protocol.DecideChange(next), nil
+}
+
+// recheck loads the resource again; moved reports heads that changed since
+// cur, which the next attempt merges.
+func (w *write) recheck(ctx context.Context, cur *resourceRead) (latest *wsp.StateView, moved bool, err error) {
+	if cur == nil {
+		return nil, false, nil
+	}
+	check := w.checkView()
+	latest, err = w.s.loadResourceWith(ctx, w.req.resource, check != nil, w.published...)
+	if latest != nil && check != nil {
+		if checkErr := check(latest); checkErr != nil {
+			return nil, false, checkErr
+		}
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return latest, !sameHeads(w.s.trustedHeadsExcept(latest, w.stranded), cur.heads), nil
+}
+
+// publish writes content as a revision on parents and classifies the result.
+func (w *write) publish(ctx context.Context, content map[string]string, parents []digest.Digest, last bool) ([]digest.Digest, bool, error) {
+	w.progress(StepEncrypt, StepStart)
+	w.progress(StepPush, StepStart)
+	st, err := w.s.writeState(ctx, w.req.resource, content, parents)
+	if st != nil {
+		w.published = append(w.published, st.Digest)
+	}
+	if errors.Is(err, errControlMoved) {
+		return w.controlMoved(ctx, st, last)
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("saving encrypted secrets: %w", err)
+	}
+	if err := w.s.acceptPublished(ctx, w.req.resource, st); errors.Is(err, errStranded) {
+		// A compaction may be deleting the history st was built on. Write
+		// the change again on what it keeps; withdrawStranded then
+		// replaces st.
+		w.stranded[st.Digest] = true
+		return nil, true, nil
+	} else if err != nil {
+		return nil, false, err
+	}
+	w.progress(StepPush, StepDone)
+	return []digest.Digest{st.Digest}, false, nil
+}
+
+// controlMoved handles a publish that found the member list changed: the call
+// starts over on the new one so removed members are not encrypted for. A
+// revision st already published stays and is merged by the next read.
+func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bool) ([]digest.Digest, bool, error) {
+	w.s.Close()
+	s, err := w.reopen(ctx)
+	w.s = s
+	if err != nil {
+		// The revision is stored under the Control it was written for, and
+		// readers merge it. A fork of the new Control, which only an admin
+		// joins, does not undo it.
+		if apperr.Is(err, apperr.CodeControlForked) && st != nil {
+			return w.published, false, nil
+		}
+		return nil, false, err
+	}
+	if st != nil && !s.headCurrent(st) {
+		// The change took this device's right to write away. The revision
+		// took effect if readers keep it: the change vouched for it, or a
+		// writer built on it in time. Otherwise every reader sets it aside.
+		kept, err := s.revisionKept(ctx, w.req.resource, st.Digest)
+		if err != nil {
+			return nil, false, err
+		}
+		if kept {
+			return w.published, false, nil
+		}
+		return nil, false, apperr.New(apperr.CodeAccessDenied, "you may no longer change this environment; the change was set aside", nil)
+	}
+	if last {
+		return nil, false, apperr.Wrap(apperr.CodeConflict, "workspace members kept changing while saving; try again", errControlMoved, nil)
+	}
+	return nil, true, nil
+}
