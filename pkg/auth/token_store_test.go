@@ -357,3 +357,23 @@ func TestAccountsWithoutDataDirSelectNothing(t *testing.T) {
 		t.Fatalf("selection written to the working directory: %v", err)
 	}
 }
+
+// A store written by a build that still migrated legacy keyring accounts
+// carries fields this build no longer knows; it reads as invalid, and the
+// person recovers with `enbu auth reset --yes`.
+func TestOlderStoreFieldsAreRejected(t *testing.T) {
+	t.Parallel()
+	for _, data := range []string{
+		`{"accounts":[],"migration":"complete"}`,
+		`{"accounts":[],"legacy_digest":"abc"}`,
+	} {
+		var stored storedAccounts
+		if err := decodeStrict([]byte(data), &stored); err == nil {
+			t.Fatalf("decodeStrict(%s) accepted removed fields", data)
+		}
+	}
+	var stored storedAccounts
+	if err := decodeStrict([]byte(`{"accounts":[]}`), &stored); err != nil {
+		t.Fatalf("decodeStrict rejected a current store: %v", err)
+	}
+}
