@@ -333,6 +333,13 @@ const MaxKeysPayloadBytes = storage.MaxPayloadBytes
 // ReadKeysPayload reads the payload of a verified bundle and checks it is the
 // one the bundle names.
 func ReadKeysPayload(ctx context.Context, store storage.Store, k *VerifiedKeys) (*KeysPayload, error) {
+	return ReadKeysPayloadWith(ctx, store, nil, k)
+}
+
+// ReadKeysPayloadWith is ReadKeysPayload, decoding the payload of a bundle
+// memo already decoded only once. The payload is still read and checked
+// against the bundle every time: storage that loses it is not excused.
+func ReadKeysPayloadWith(ctx context.Context, store storage.Store, memo *ControlMemo, k *VerifiedKeys) (*KeysPayload, error) {
 	data, err := storage.ReadPayload(ctx, store, storage.KindKeys, k.Scope(), k.Digest, MaxKeysPayloadBytes)
 	if err != nil {
 		return nil, err
@@ -340,6 +347,18 @@ func ReadKeysPayload(ctx context.Context, store storage.Store, k *VerifiedKeys) 
 	if digest.FromBytes(data) != k.Payload {
 		return nil, fmt.Errorf("%w: key payload does not match the signed bundle", storage.ErrCorrupt)
 	}
+	if p := memo.keysPayload(k.Digest); p != nil {
+		return p, nil
+	}
+	p, err := parseKeysPayload(data, k)
+	if err == nil {
+		memo.rememberKeysPayload(k.Digest, p)
+	}
+	return p, err
+}
+
+// parseKeysPayload decodes data, the payload of k, and checks it is whole.
+func parseKeysPayload(data []byte, k *VerifiedKeys) (*KeysPayload, error) {
 	var p KeysPayload
 	if err := decodeCanonical(data, &p); err != nil {
 		return nil, err

@@ -32,6 +32,32 @@ type ControlMemo struct {
 	// objects are the Controls, key bundles and join requests this device
 	// verified.
 	objects *Verifieds
+	// payloads are the decoded payloads of key bundles, by bundle digest.
+	payloads map[digest.Digest]*KeysPayload
+}
+
+// maxKeysPayloads bounds how many decoded key payloads a memo keeps.
+const maxKeysPayloads = 4096
+
+func (m *ControlMemo) keysPayload(d digest.Digest) *KeysPayload {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.payloads[d]
+}
+
+func (m *ControlMemo) rememberKeysPayload(d digest.Digest, p *KeysPayload) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.payloads == nil || len(m.payloads) >= maxKeysPayloads {
+		m.payloads = map[digest.Digest]*KeysPayload{}
+	}
+	m.payloads[d] = p
 }
 
 func (m *ControlMemo) verifieds() *Verifieds {

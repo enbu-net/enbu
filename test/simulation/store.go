@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sync"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -227,7 +228,7 @@ func (s *Store) OpenPayload(ctx context.Context, k storage.Kind, scope string, r
 		if e != nil {
 			return nil, e
 		}
-		data, e = io.ReadAll(rc)
+		data, e = storage.ReadAll(rc, math.MaxInt64)
 		_ = rc.Close()
 		if mode == "corrupt" && len(data) > 0 {
 			data[0] ^= 1
@@ -244,7 +245,7 @@ func (s *Store) OpenPayload(ctx context.Context, k storage.Kind, scope string, r
 	if short {
 		return &brokenReader{data: data[:len(data)/2]}, nil
 	}
-	return io.NopCloser(bytes.NewReader(data)), nil
+	return storage.BytesPayload(data), nil
 }
 
 type brokenReader struct{ data []byte }
@@ -337,9 +338,11 @@ func responseDigest(out any) (string, error) {
 		}
 		return bytesDigest(v.Data), nil
 	}
-	b, err := json.Marshal(out)
-	if err != nil {
+	// Hashed as it is encoded, never held whole: json.Marshal of the same
+	// value with its trailing newline.
+	h := sha256.New()
+	if err := json.NewEncoder(h).Encode(out); err != nil {
 		return "", err
 	}
-	return bytesDigest(b), nil
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

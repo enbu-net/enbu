@@ -30,10 +30,11 @@ func WithSerialHeadReads(ctx context.Context) context.Context {
 	return WithHeadOrder(ctx, nil)
 }
 
-// WithHeadOrder is WithSerialHeadReads fetching each batch in the order order
-// picks (nil: as listed). The parallel fetch completes heads in any order and
-// stops at whichever terminal failure comes first; a deterministic simulation
-// passes a seeded order so its serial fetch explores those outcomes too.
+// WithHeadOrder is WithSerialHeadReads fetching each batch in the sequence
+// that order picks (nil: as listed). The parallel fetch completes heads in
+// any order and stops at whichever terminal failure comes first; a
+// deterministic simulation passes a seeded order so its serial fetch explores
+// those outcomes too.
 func WithHeadOrder(ctx context.Context, order HeadOrder) context.Context {
 	if order == nil {
 		order = listedOrder

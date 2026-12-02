@@ -144,7 +144,7 @@ func evaluate(p *policy.Policy, roster policy.Roster) (*policy.Decision, error) 
 		return nil, err
 	}
 	h := sha256.New()
-	h.Write(p.Source())
+	_, _ = p.WriteSource(h)
 	h.Write([]byte{0})
 	h.Write(raw)
 	var key [32]byte
