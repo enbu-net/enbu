@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { listParam, toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { Operation, type EnvironmentTarget, type PushResult } from "../../lib/types";
 import { useQuery } from "../../lib/use-query";
@@ -81,7 +81,7 @@ export function useFiles({
       },
       (display) => {
         if (display.code === "file_conflict" && !force) {
-          setConflict((display.params.paths ?? "").split(", ").filter(Boolean));
+          setConflict(listParam(display, "paths"));
         }
       },
     );

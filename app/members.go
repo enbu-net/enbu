@@ -271,7 +271,7 @@ func (a *App) reencryptAfterChange(ctx context.Context, removal *memberRemoval) 
 	if err := a.reencryptAll(ctx, removal); err != nil {
 		if targets := removalReviewTargets(err); len(targets) != 0 {
 			return apperr.Wrap(apperr.CodeRemovalWriteRace, "member removed but concurrent revisions need review before re-encryption", err, apperr.Params{
-				"targets": strings.Join(targets, "\n"),
+				"targets": apperr.List(targets),
 			})
 		}
 		return apperr.Wrap(apperr.CodeReencryptIncomplete, "access changed but re-encryption is incomplete; run the same command again to finish", err, nil)

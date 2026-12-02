@@ -70,7 +70,7 @@ func TestImportConflictPublicPayloadListsAllKeys(t *testing.T) {
 	}
 	_, err := alice.ImportVariables(bg, Env("default"), map[string]string{"KEY": "changed", "OTHER": "changed"}, false)
 	p := apperr.PayloadOf(err)
-	if p.Code != apperr.CodeImportConflict || p.Params["count"] != "2" || p.Params["keys"] != "KEY, OTHER" {
+	if p.Code != apperr.CodeImportConflict || p.Params["count"] != "2" || p.Params["keys"] != "KEY\nOTHER" {
 		t.Fatalf("payload: %#v", p)
 	}
 	if p.Message != "2 variables already have different values: KEY, OTHER. Use --overwrite to replace them." {

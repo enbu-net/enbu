@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
-import { AppError, displayError, formatDisplayError, toDisplayError } from "./app-error";
+import { AppError, displayError, formatDisplayError, listParam, toDisplayError } from "./app-error";
 
 describe("display errors", () => {
+  it("reads a list param as items and shows it as a list", () => {
+    const error = displayError("file_conflict", { paths: "a, b.txt\nc.txt" });
+    expect(listParam(error, "paths")).toEqual(["a, b.txt", "c.txt"]);
+    expect(formatDisplayError(error, "en")).toContain("a, b.txt and c.txt");
+  });
+
   it("localizes a known code and expands params at display time", () => {
     const error = toDisplayError(
       new AppError({

@@ -232,3 +232,11 @@ func TestIdentityPayloadDoesNotExposeBackendReason(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestListParamReadsAsAList(t *testing.T) {
+	t.Parallel()
+	p := PayloadOf(New(CodeImportConflict, "import conflicts", Params{"count": "2", "keys": List([]string{"A", "B"})}))
+	if p.Params["keys"] != "A\nB" || p.Message != "2 variables already have different values: A, B. Use --overwrite to replace them." {
+		t.Fatalf("payload = %#v", p)
+	}
+}
