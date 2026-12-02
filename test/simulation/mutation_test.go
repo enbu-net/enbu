@@ -103,8 +103,8 @@ func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 
 var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"reuse-key-after-removal", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers)", "return complete && in.Bundles[head].AuthorCurrent && len(ids) > 0", "TestKeyEpochSmoke/crash-after-rotation"},
-	{"wrap-for-another-reader", "app/keys.go", "return strings.Compare(string(a.ID), string(b.ID))", "return strings.Compare(string(b.ID), string(a.ID))", "TestKeyEpochSmoke/remove-two"},
-	{"rotation-drops-history", "app/keys.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
+	{"wrap-for-another-reader", "app/keys_write.go", "return strings.Compare(string(a.ID), string(b.ID))", "return strings.Compare(string(b.ID), string(a.ID))", "TestKeyEpochSmoke/remove-two"},
+	{"rotation-drops-history", "app/keys_write.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
 	{"discard-vouched-head", "app/resource.go", "|| s.vouched(h) ||", "|| false && s.vouched(h) ||", "TestEnvAccessSmoke"},
 	{"contact-fetches-before-root-check", "pkg/wsp/trust.go", "pinned != (Root{}) && pinned != root {", "false && pinned != (Root{}) && pinned != root {", "TestFirstContactSmoke"},
 	{"control-view-forgets-checkpoint-witness", "pkg/wsp/checkpoint.go", "return f, nil", "f.Control = nil\n\treturn f, nil", "TestObserverControlEquivocationSmoke"},
@@ -117,7 +117,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"fold-every-order", "app/resource.go", "}, nearerHeads(sv.Graph, refs), explodeChoices(choices, maps), mergeFileContents)", "}, nil, explodeChoices(choices, maps), mergeFileContents)", "TestLinearizableManyDevices"},
 	{"overwrite-seen-stranded", "app/resource.go", "if s.stranded[h.Digest] && !parentsPresent(sv, h) {", "if s.stranded[h.Digest] {", "TestLinearizableManyDevices"},
 	{"fail-committed-write", "pkg/protocol/write.go", "case in.Conflicted && in.Committed:", "case false && in.Conflicted && in.Committed:", "TestLinearizableManyDevices"},
-	{"unmerged-criss-cross-bases", "app/resource.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
+	{"unmerged-criss-cross-bases", "app/resource_base.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
 	{"missed-conflict", "app/conflicts.go", "func conflictError(cs []merge.Conflict) error {", "func conflictError(cs []merge.Conflict) error { return nil;", "TestScenarios/conflicting-edits"},
 	{"privilege-escalation", "app/members.go", "if !kept && !s.allows(action, target) {", "if !kept && !s.allows(action, target) && false {", "TestScenarios/membership"},
 	{"missed-rollback", "app/resource.go", "return nil, wspError(fmt.Errorf(\"%w: all previously accepted revisions are missing\", wsp.ErrRollback))", "return nil,storageError(storage.ErrNotFound)", "TestScenarios/adversarial-storage"},
