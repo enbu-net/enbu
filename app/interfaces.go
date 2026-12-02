@@ -22,47 +22,50 @@ type RepoDetector interface {
 	LoadRepo() (owner, repo string, err error)
 }
 
+// ProgressStep reports that an operation started or finished one of its
+// steps.
 type ProgressStep struct {
-	Op     string `json:"op"`     // "add" | "pull" | "sync" | "delete"
-	Step   string `json:"step"`   // "encrypt" | "push" | "pull_secrets" | "pull_recipients" | "reencrypt" | "decrypt" | "write"
-	Status string `json:"status"` // "start" | "done"
+	Op     Operation  `json:"op"`
+	Step   Step       `json:"step"`
+	Status StepStatus `json:"status"`
 }
 
-// writeOp names an operation in progress events, and what a write does to a
-// resource with no trusted revision (onMissing).
-type writeOp string
+// Operation names an operation in progress events, and what a write does to
+// a resource with no trusted revision (onMissing).
+type Operation string
 
 const (
-	opAdd     writeOp = "add"
-	opEdit    writeOp = "edit"
-	opDelete  writeOp = "delete"
-	opRemove  writeOp = "remove"
-	opImport  writeOp = "import"
-	opPush    writeOp = "push"
-	opPull    writeOp = "pull"
-	opResolve writeOp = "resolve"
-	opSync    writeOp = "sync"
+	OpAdd     Operation = "add"
+	OpEdit    Operation = "edit"
+	OpDelete  Operation = "delete"
+	OpRemove  Operation = "remove"
+	OpImport  Operation = "import"
+	OpPush    Operation = "push"
+	OpPull    Operation = "pull"
+	OpResolve Operation = "resolve"
+	OpSync    Operation = "sync"
 )
 
-type progressStep string
+// Step is one step of an operation.
+type Step string
 
 const (
-	stepPullSecrets progressStep = "pull_secrets"
-	stepEncrypt     progressStep = "encrypt"
-	stepPush        progressStep = "push"
-	stepDecrypt     progressStep = "decrypt"
-	stepWrite       progressStep = "write"
+	StepPullSecrets Step = "pull_secrets"
+	StepEncrypt     Step = "encrypt"
+	StepPush        Step = "push"
+	StepDecrypt     Step = "decrypt"
+	StepWrite       Step = "write"
 )
 
-type progressStatus string
+// StepStatus says whether a step started or finished.
+type StepStatus string
 
 const (
-	statusStart progressStatus = "start"
-	statusDone  progressStatus = "done"
+	StepStart StepStatus = "start"
+	StepDone  StepStatus = "done"
 )
 
+// EventHandler receives an operation's progress.
 type EventHandler interface {
-	OnProgress(msg string)
 	OnStepProgress(step ProgressStep)
-	OnConflictRetry(attempt, maxAttempts int)
 }

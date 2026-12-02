@@ -21,7 +21,6 @@ import (
 
 type InitResult struct {
 	PublicKey   string `json:"public_key"`
-	Username    string `json:"username"`
 	Environment string `json:"environment"`
 	WorkspaceID string `json:"workspace_id"`
 	// ControlGenesis is the genesis this device trusts for the workspace.
@@ -42,8 +41,8 @@ type InitResult struct {
 	Pending bool `json:"pending"`
 	// ReplacedGenesis is the genesis this device trusted before
 	// AcceptNewGenesis replaced it, or "".
-	ReplacedGenesis string   `json:"replaced_genesis,omitempty"`
-	Warnings        []string `json:"-"`
+	ReplacedGenesis string    `json:"replaced_genesis,omitempty"`
+	Warnings        []Warning `json:"warnings"`
 }
 
 // InitOptions are what `enbu init` takes besides the repository.
@@ -75,7 +74,7 @@ func (a *App) InitializeRepository(ctx context.Context, opts InitOptions) (resul
 		return nil, err
 	}
 	if err := a.ensureGitignore(cfg); err != nil {
-		result.Warnings = append(result.Warnings, fmt.Sprintf("failed to update .gitignore: %v", err))
+		result.Warnings = append(result.Warnings, gitignoreWarning(err))
 	}
 	return result, nil
 }
@@ -93,8 +92,8 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	if opts.Storage != nil {
 		cfg.Storage = *opts.Storage
 	}
-	if a.StorageURL != "" {
-		cfg.Storage = a.StorageURL
+	if override := a.storageOverride(); override != "" {
+		cfg.Storage = override
 	}
 	if cfg.ControlGenesis != "" && cfg.Storage != originalStorage {
 		return nil, nil, apperr.WithStage("init.validate_storage", apperr.New(apperr.CodeConfigProtected, "use enbu storage migrate to change established storage", apperr.Params{"key": "storage"}))
@@ -149,12 +148,11 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	if err := a.ensureControl(ctx, s, wsp.Principal{ID: device, Signing: signer.Public(), Recipient: publicKey, Name: name}); err != nil {
 		return nil, nil, apperr.WithStage("init.load_control", err)
 	}
-	result := &InitResult{PublicKey: publicKey, Username: publicKey, Environment: cfg.CurrentEnvironment(), WorkspaceID: cfg.WorkspaceID, Storage: cfg.Storage,
+	result := &InitResult{PublicKey: publicKey, Environment: cfg.CurrentEnvironment(), WorkspaceID: cfg.WorkspaceID, Storage: cfg.Storage,
 		KeyCreated: info.Created, Mode: "initialize", Founded: s.founded, DeviceID: string(device), Fingerprint: device.Fingerprint(), Name: name,
 		ControlGenesis: cfg.ControlGenesis, ReplacedGenesis: string(s.replaced.Genesis)}
 	if warning != "" {
-		result.Warnings = append(result.Warnings, warning)
-		a.emit(warning)
+		result.Warnings = append(result.Warnings, Warning{Code: WarningSoftwareIdentity, Message: warning})
 	}
 	if _, ok := s.head.Principal(device); !ok {
 		// Not a member: leave a request an admin can pick from a list. It carries

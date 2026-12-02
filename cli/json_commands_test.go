@@ -38,7 +38,7 @@ func TestJSONSecretCommands(t *testing.T) {
 			a.DataDir = t.TempDir()
 			t.Chdir(a.RepositoryDir)
 			if tt.initial != nil {
-				if _, err := a.PullSecretsToFileWith(context.Background(), "default", false); err != nil {
+				if _, err := a.PullToFolder(context.Background(), "default", app.PullOptions{ConfirmAll: true}); err != nil {
 					t.Fatal(err)
 				}
 			}

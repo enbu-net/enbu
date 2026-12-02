@@ -13,12 +13,11 @@ import (
 )
 
 // CredentialDiagnosis describes local storage independently of the usable
-// authentication source. A TPM diagnosis never reads the legacy keyring.
+// authentication source. A TPM diagnosis never reads the keyring.
 type CredentialDiagnosis struct {
 	Backend     string `json:"backend,omitempty"`
 	State       string `json:"state"`
 	TPM         string `json:"tpm,omitempty"`
-	Migration   string `json:"migration,omitempty"`
 	Environment bool   `json:"environment_token"`
 	SignedIn    bool   `json:"saved_sign_in"`
 }
@@ -38,7 +37,7 @@ func DiagnoseCredentials() CredentialDiagnosis {
 }
 
 func (s credentialStores) diagnose() CredentialDiagnosis {
-	store, tpm, err := s.choose(false)
+	store, tpm, err := s.choose()
 	if err != nil {
 		d := CredentialDiagnosis{Backend: backendTPM, TPM: tpm, State: tpm}
 		switch {
@@ -76,13 +75,6 @@ func (s tpmStore) diagnose() CredentialDiagnosis {
 		return d
 	}
 	d.SignedIn = len(stored.Accounts) > 0
-	d.Migration = stored.Migration
-	if d.Migration == "" {
-		d.Migration = "legacy_unchecked"
-		if known, _ := hasBackendMarker(filepath.Dir(s.path), keyringSelectionFile); known {
-			d.Migration = "required"
-		}
-	}
 	return d
 }
 
@@ -97,30 +89,22 @@ func keyringStatus(err error) string {
 	}
 }
 
-// MigrateCredentials moves legacy keyring accounts to the TPM store.
-func MigrateCredentials() error { return maintainCredentials(opMigrate) }
-
 // ResetCredentials resets the selected credential store without changing Workspace Identity.
-func ResetCredentials() error { return maintainCredentials(opReset) }
-
-func maintainCredentials(operation string) error {
+func ResetCredentials() error {
 	if winbridge.InWSL() {
-		return bridgeAuthError(winbridge.Shared().GitHubAuth(operation, struct{}{}, nil))
+		return bridgeAuthError(winbridge.Shared().GitHubAuth(opReset, struct{}{}, nil))
 	}
-	return localStores().maintain(operation)
+	return localStores().reset()
 }
 
-func (s credentialStores) maintain(operation string) error {
+func (s credentialStores) reset() error {
 	return s.withLock(func() error {
-		if operation == opReset && s.mode == backendKeyring {
+		if s.mode == backendKeyring {
 			return s.resetToKeyring()
 		}
-		store, _, err := s.choose(operation == opMigrate)
+		store, _, err := s.choose()
 		if err != nil {
 			return err
-		}
-		if operation == opMigrate {
-			return authStoreError(s.migrate(store))
 		}
 		return authStoreError(store.reset())
 	})

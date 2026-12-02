@@ -25,14 +25,14 @@ func TestPullWritesAndReadsJapaneseSecretName(t *testing.T) {
 	if err := alice.AddSecret(bg, Env("default"), "こんにちは", "Hello"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.PullSecretsToFileWith(bg, "default", false); err != nil {
+	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(alice.RepositoryDir, ".env"))
 	if err != nil || !strings.Contains(string(got), "こんにちは=\"Hello\"") {
 		t.Fatalf("written file = %q, %v", got, err)
 	}
-	if _, err := alice.PullSecretsToFileWith(bg, "default", false); err != nil {
+	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {
 		t.Fatalf("pulling again: %v", err)
 	}
 }

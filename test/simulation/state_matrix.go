@@ -137,7 +137,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	case "resolve-empty":
 		err = a.ResolveSecrets(ctx, env, nil, []app.SecretChoice{{Key: "BASE", Value: "must-not-commit"}})
 	case "file-pull":
-		err = a.PullSecretsToFile(ctx, env)
+		err = pullAll(ctx, a, env)
 	case "add":
 		err = a.AddSecret(ctx, app.Env(env), "BASE", "changed")
 	case "edit":

@@ -8,16 +8,11 @@ import type { Events } from "@wailsio/runtime";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as app$0 from "../../../../enbu-net/enbu/app/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import type * as desktop$0 from "../../../../enbu-net/enbu/desktop/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
-            "enbu:conflict_retry": desktop$0.ConflictRetry;
             "enbu:progress": app$0.ProgressStep;
-            "enbu:progress_message": string;
         }
     }
 }

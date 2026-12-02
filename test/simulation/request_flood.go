@@ -131,7 +131,7 @@ func (w *World) RequestFlood(ctx context.Context) error {
 		return err
 	}
 	// The file here is not one enbu wrote: taking the team's state replaces it.
-	if _, err := w.Devices[target].App.PullSecretsToFileWith(ctx, "default", true); err != nil {
+	if _, err := w.Devices[target].App.PullToFolder(ctx, "default", app.PullOptions{Replace: true, ConfirmAll: true}); err != nil {
 		return err
 	}
 	expected := clone(w.Model["default"])

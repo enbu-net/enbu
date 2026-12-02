@@ -3,7 +3,6 @@
 // type error here.
 export type {
   AuthStatus,
-  ConflictRetry,
   IdentityDiagnosis,
   OAuthStart,
   OAuthStatus,
@@ -33,7 +32,14 @@ export type {
   ProgressStep,
   SecretChoice,
   SecretConflict,
+  Warning,
   WrittenFile,
+} from "../bindings/github.com/enbu-net/enbu/app/models";
+export {
+  Operation,
+  Step,
+  StepStatus,
+  WarningCode,
 } from "../bindings/github.com/enbu-net/enbu/app/models";
 export type { PublicInfo } from "../bindings/github.com/enbu-net/enbu/pkg/identity/models";
 export { Method as UpdateMethod } from "../bindings/github.com/enbu-net/enbu/pkg/selfupdate/models";

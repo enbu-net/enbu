@@ -71,7 +71,7 @@ func TestAddFileAndPullItBack(t *testing.T) {
 		t.Fatalf("secrets = %v", secrets)
 	}
 	// The adder's own copy counts as written by enbu: no question, no refusal.
-	written, err := a.PullSecretsToFileWith(bg, "", false)
+	written, err := a.PullToFolder(bg, "", PullOptions{ConfirmAll: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestAddFileAndPullItBack(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "certs", "server.pem")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.PullSecretsToFileWith(bg, "", false); err != nil {
+	if _, err := a.PullToFolder(bg, "", PullOptions{ConfirmAll: true}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "certs", "server.pem"))
@@ -100,7 +100,7 @@ func TestAddFileAndPullItBack(t *testing.T) {
 	if err := a.RemoveFiles(bg, Env(""), []string{"certs/server.pem"}); err != nil {
 		t.Fatal(err)
 	}
-	written, err = a.PullSecretsToFileWith(bg, "", false)
+	written, err = a.PullToFolder(bg, "", PullOptions{ConfirmAll: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 	if err := alice.AddFile(bg, Env(""), "config/app.json", []byte(`{"k":2}`)); err != nil {
 		t.Fatal(err)
 	}
-	if written, err = bob.PullSecretsToFileWith(bg, "", false); err != nil || !slices.Equal(written.Files.Written, []string{"config/app.json"}) {
+	if written, err = bob.PullToFolder(bg, "", PullOptions{ConfirmAll: true}); err != nil || !slices.Equal(written.Files.Written, []string{"config/app.json"}) {
 		t.Fatalf("update = %+v, %v", written, err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != `{"k":2}` {
@@ -235,7 +235,7 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 	if err := alice.AddFile(bg, Env(""), "config/app.json", []byte(`{"k":3}`)); err != nil {
 		t.Fatal(err)
 	}
-	if written, err = bob.PullSecretsToFileWith(bg, "", false); err != nil || !slices.Equal(written.Files.Blocked, []string{".env", "config/app.json"}) {
+	if written, err = bob.PullToFolder(bg, "", PullOptions{ConfirmAll: true}); err != nil || !slices.Equal(written.Files.Blocked, []string{".env", "config/app.json"}) {
 		t.Fatalf("edited = %+v, %v", written, err)
 	}
 }

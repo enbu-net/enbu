@@ -214,7 +214,7 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 		return deletion, err
 	}
 	deletion.Incarnation = incarnation
-	return deletion, a.changeResource(ctx, s, a.openSession, resource, opRemove, nil, nil, nil, func(secrets map[string]string) error {
+	return deletion, a.changeResource(ctx, s, a.openSession, resource, OpRemove, nil, nil, nil, func(secrets map[string]string) error {
 		secrets[metaName] = name
 		secrets[metaDeleted] = "1"
 		return nil

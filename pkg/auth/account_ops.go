@@ -44,8 +44,8 @@ func ServeGitHubAuth(_ context.Context, operation string, raw json.RawMessage) (
 		return s.diagnose(), nil
 	case "open_device_browser":
 		return struct{}{}, openBrowser(deviceVerificationURL)
-	case opMigrate, opReset:
-		return struct{}{}, s.maintain(operation)
+	case opReset:
+		return struct{}{}, s.reset()
 	case opSave, opDelete, opLoad, opList, opSwitch:
 		var request accountRequest
 		if err := decodeStrict(raw, &request); err != nil {
@@ -67,7 +67,7 @@ func ServeGitHubAuth(_ context.Context, operation string, raw json.RawMessage) (
 }
 
 func (s credentialStores) execute(operation string, request accountRequest) (accountResult, error) {
-	store, _, err := s.choose(false)
+	store, _, err := s.choose()
 	if err != nil {
 		return accountResult{}, err
 	}

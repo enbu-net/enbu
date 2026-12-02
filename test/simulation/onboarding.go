@@ -82,7 +82,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 				return fmt.Errorf("unapproved newcomer read %s: %v", env, err)
 			}
 		}
-		if err := requireCode(d.App.PullSecretsToFile(ctx, "default"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(pullAll(ctx, d.App, "default"), apperr.CodeNotMember); err != nil {
 			return err
 		}
 		if err := w.checkOutput("pending-onboarding-file", localFile, map[string]string{"LOCAL_ONLY": "personal"}); err != nil {

@@ -170,8 +170,8 @@ func validateDoctorConfig(cfg *config.ProjectConfig) error {
 
 func (a *App) diagnoseAuth(ctx context.Context, cfg *config.ProjectConfig, r *DoctorReport, validate func(context.Context, string) error) {
 	location := cfg.Storage
-	if a.StorageURL != "" {
-		location = a.StorageURL
+	if override := a.storageOverride(); override != "" {
+		location = override
 	}
 	u, err := url.Parse(location)
 	if err != nil || u.Scheme != "oci" || u.Host != "ghcr.io" {

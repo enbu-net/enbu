@@ -159,6 +159,7 @@ describe("Dashboard secrets and files", () => {
       merged: [],
       unmerged: [],
       updated: false,
+      warnings: [],
     });
     await renderDashboard();
     await settle();
@@ -195,11 +196,11 @@ describe("Dashboard secrets and files", () => {
     mocked.PullSecrets.mockResolvedValueOnce({
       output: ".env",
       count: 1,
-      files: { written: [], pending: ["certs/server.pem"], blocked: [], removed: [] },
+      files: { written: [], pending: ["certs/server.pem"], blocked: [], removed: [], warnings: [] },
     }).mockResolvedValueOnce({
       output: ".env",
       count: 1,
-      files: { written: ["certs/server.pem"], pending: [], blocked: [], removed: [] },
+      files: { written: ["certs/server.pem"], pending: [], blocked: [], removed: [], warnings: [] },
     });
     await renderDashboard();
     vi.useFakeTimers();
@@ -256,7 +257,7 @@ describe("Dashboard secrets and files", () => {
     mocked.PullSecrets.mockResolvedValueOnce({
       output: ".env",
       count: 1,
-      files: { written: [], pending: [], blocked: [], removed: [] },
+      files: { written: [], pending: [], blocked: [], removed: [], warnings: [] },
     });
     mocked.GetWorkspace.mockClear();
     mocked.GetWorkspace.mockImplementationOnce(() => new Promise(() => {}));
@@ -288,7 +289,7 @@ describe("Dashboard secrets and files", () => {
       return {
         output: ".env",
         count: 1,
-        files: { written: [], pending: [], blocked: [], removed: [] },
+        files: { written: [], pending: [], blocked: [], removed: [], warnings: [] },
       };
     });
     await renderDashboard();

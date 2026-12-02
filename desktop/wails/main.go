@@ -43,8 +43,6 @@ const appName = "enbu"
 
 func init() { //nolint:gochecknoinits // the binding generator reads typed event registrations from init.
 	application.RegisterEvent[app.ProgressStep](desktop.EventProgress)
-	application.RegisterEvent[string](desktop.EventProgressMessage)
-	application.RegisterEvent[desktop.ConflictRetry](desktop.EventConflictRetry)
 }
 
 // singleInstance keeps one app running per user and data directory. On Linux

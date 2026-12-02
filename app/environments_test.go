@@ -185,7 +185,7 @@ func TestEnvironmentNameIsNotASecret(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("secrets = %v, %v", got, err)
 	}
-	if err := a.PullSecretsToFile(bg, "staging"); err != nil {
+	if _, err := a.PullToFolder(bg, "staging", PullOptions{ConfirmAll: true}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(a.RepositoryDir, ".env.staging"))

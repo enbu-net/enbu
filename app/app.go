@@ -28,7 +28,6 @@ type App struct {
 	Runtime *Runtime
 
 	Storage       storage.Store
-	StorageURL    string
 	TokenProvider TokenProvider
 	Identities    IdentityStore
 	RepoDetector  RepoDetector
@@ -139,8 +138,8 @@ func (a *App) WorkspaceID() (id string, err error) {
 
 func (a *App) openStorage(ctx context.Context, cfg *config.ProjectConfig) (storage.Store, error) {
 	storageURL := cfg.Storage
-	if a.StorageURL != "" {
-		storageURL = a.StorageURL
+	if override := a.storageOverride(); override != "" {
+		storageURL = override
 	}
 	store := a.Storage
 	if store == nil {
@@ -249,24 +248,12 @@ func storageError(err error) error {
 	}
 }
 
-func (a *App) emit(msg string) {
-	if a.Events != nil {
-		a.Events.OnProgress(msg)
-	}
-}
-
-func (a *App) emitRetry(attempt, max int) {
-	if a.Events != nil {
-		a.Events.OnConflictRetry(attempt, max)
-	}
-}
-
-func (a *App) emitStepProgress(op writeOp, step progressStep, status progressStatus) {
+func (a *App) emitStepProgress(op Operation, step Step, status StepStatus) {
 	if a.Events != nil {
 		a.Events.OnStepProgress(ProgressStep{
-			Op:     string(op),
-			Step:   string(step),
-			Status: string(status),
+			Op:     op,
+			Step:   step,
+			Status: status,
 		})
 	}
 }

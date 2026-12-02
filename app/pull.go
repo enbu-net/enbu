@@ -64,8 +64,8 @@ func (a *App) pullSecretsData(ctx context.Context, env string, emitDone bool) (*
 		return nil, err
 	}
 	defer s.Close()
-	a.emitStepProgress(opPull, stepPullSecrets, statusStart)
-	a.emitStepProgress(opPull, stepDecrypt, statusStart)
+	a.emitStepProgress(OpPull, StepPullSecrets, StepStart)
+	a.emitStepProgress(OpPull, StepDecrypt, StepStart)
 	read, err := s.readResource(ctx, s.resource(resolved.Name), nil, true)
 	if err != nil {
 		return nil, fmt.Errorf("pulling secrets: %w", err)
@@ -81,24 +81,12 @@ func (a *App) pullSecretsData(ctx context.Context, env string, emitDone bool) (*
 	// still saves it as the file it is.
 	secrets, secretsErr := variablesOf(read.secrets, resolved.Output)
 	if emitDone {
-		a.emitStepProgress(opPull, stepDecrypt, statusDone)
+		a.emitStepProgress(OpPull, StepDecrypt, StepDone)
 	}
 	return &PulledSecrets{
 		Environment: resolved.Name, Output: resolved.Output, Secrets: secrets, Files: fileInfos(files),
 		workspace: s.workspace, resource: s.resource(resolved.Name), files: files, heads: read.parents(), secretsErr: secretsErr,
 	}, nil
-}
-
-func (a *App) PullSecretsToFile(ctx context.Context, env string) (err error) {
-	defer apperr.NormalizeInto(&err)
-	written, err := a.PullSecretsToFileWith(ctx, env, false)
-	if err != nil {
-		return err
-	}
-	for _, message := range written.Messages() {
-		a.emit(message)
-	}
-	return nil
 }
 
 // WrittenFile describes what a pull wrote.
@@ -125,15 +113,7 @@ func (w *WrittenFile) Messages() []string {
 	if len(w.Files.Pending) > 0 {
 		out = append(out, fmt.Sprintf("Not written yet, waiting for your confirmation: %s (pull --yes saves them)", strings.Join(w.Files.Pending, ", ")))
 	}
-	return out
-}
-
-// PullSecretsToFileWith writes every file of the environment, new paths
-// included, without asking: for callers that already know they want them.
-// A file changed here or not written by enbu is replaced only with replace.
-func (a *App) PullSecretsToFileWith(ctx context.Context, env string, replace bool) (written *WrittenFile, err error) {
-	defer apperr.NormalizeInto(&err)
-	return a.pullToFolder(ctx, env, PullOptions{Replace: replace, ConfirmAll: true})
+	return append(out, WarningMessages(w.Files.Warnings)...)
 }
 
 // PullToFolder writes the environment's files into the workspace's folder
@@ -148,11 +128,11 @@ func (a *App) pullToFolder(ctx context.Context, env string, opts PullOptions) (*
 	if err != nil {
 		return nil, err
 	}
-	a.emitStepProgress(opPull, stepWrite, statusStart)
+	a.emitStepProgress(OpPull, StepWrite, StepStart)
 	files, err := a.writeFiles(ctx, result.workspace, result.resource, result.files, result.heads, opts)
 	if err != nil {
 		return nil, err
 	}
-	a.emitStepProgress(opPull, stepWrite, statusDone)
+	a.emitStepProgress(OpPull, StepWrite, StepDone)
 	return &WrittenFile{Output: result.Output, Count: len(result.Secrets), Files: *files}, nil
 }

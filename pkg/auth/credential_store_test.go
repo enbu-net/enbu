@@ -9,8 +9,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -34,7 +32,7 @@ func TestCredentialBackendPolicy(t *testing.T) {
 	for _, tt := range []struct {
 		name, mode, wantState string
 		probe, ring           error
-		tpmKnown, ringKnown   bool
+		tpmKnown              bool
 	}{
 		{name: "missing TPM", probe: fs.ErrNotExist, wantState: "available"},
 		{name: "unsupported TPM", probe: identity.ErrTPMUnsupported, wantState: "available"},
@@ -44,7 +42,6 @@ func TestCredentialBackendPolicy(t *testing.T) {
 		{name: "transport", probe: errors.New("device I/O failure"), wantState: "unavailable"},
 		{name: "missing saved TPM", probe: fs.ErrNotExist, tpmKnown: true, wantState: "tpm_absent"},
 		{name: "keyring conflict", mode: "keyring", tpmKnown: true, wantState: "configuration_conflict"},
-		{name: "hardware conflict", mode: "hardware", ringKnown: true, wantState: "configuration_conflict"},
 		{name: "hardware required", mode: "hardware", probe: fs.ErrNotExist, wantState: "tpm_absent"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -60,18 +57,13 @@ func TestCredentialBackendPolicy(t *testing.T) {
 			}
 			s := credentialStores{
 				mode: mode, path: filepath.Join(dir, storeFile),
-				tpm: rejectedTPM{reason: tt.probe}, ring: keyringStore{backend: memoryBackend{}, dir: dir},
+				tpm: rejectedTPM{reason: tt.probe}, ring: keyringStore{backend: memoryBackend{}},
 			}
 			if tt.ring != nil {
 				s.ring.backend = &errorBackend{err: tt.ring}
 			}
 			if tt.tpmKnown {
 				if err := markBackend(dir, tpmSelectionFile); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tt.ringKnown {
-				if err := markBackend(dir, keyringSelectionFile); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -131,143 +123,6 @@ func testAccount(id int64) *StoredToken {
 	}
 }
 
-type migrationFixture struct {
-	stored    storedAccounts
-	saveErr   error
-	verifyErr error
-	reads     int
-}
-
-func (f *migrationFixture) load() (storedAccounts, error) {
-	f.reads++
-	if f.reads == 2 && f.verifyErr != nil {
-		return storedAccounts{}, f.verifyErr
-	}
-	stored := f.stored
-	stored.Accounts = slices.Clone(stored.Accounts)
-	return stored, nil
-}
-
-func (f *migrationFixture) save(stored storedAccounts) error {
-	if f.saveErr != nil {
-		return f.saveErr
-	}
-	f.stored = stored
-	return nil
-}
-
-func (f *migrationFixture) reset() error { panic("unexpected reset") }
-
-func (f *migrationFixture) diagnose() CredentialDiagnosis { panic("unexpected diagnosis") }
-
-type failingCleanupRing struct {
-	keystore.Backend
-	err error
-}
-
-func (f *failingCleanupRing) Delete(service, key string) error {
-	if f.err != nil {
-		return f.err
-	}
-	return f.Backend.Delete(service, key)
-}
-
-func writeLegacy(t *testing.T, ring keyringStore, accounts ...*StoredToken) {
-	t.Helper()
-	var stored storedAccounts
-	for _, account := range accounts {
-		stored.Accounts = append(stored.Accounts, *account)
-	}
-	data, err := json.Marshal(stored)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ring.backend.Store(tokenKeyringService, tokenKeyringAccount, data); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestMigrationKeepsLegacyWhenWriteOrVerificationFails(t *testing.T) {
-	t.Parallel()
-	injected := errors.New("injected failure")
-	for _, fixture := range []*migrationFixture{{saveErr: injected}, {verifyErr: injected}} {
-		dir := t.TempDir()
-		s := credentialStores{ring: keyringStore{backend: memoryBackend{}, dir: dir}}
-		writeLegacy(t, s.ring, testAccount(1))
-		if err := s.migrate(fixture); !errors.Is(err, injected) {
-			t.Fatalf("migration = %v, want injected failure", err)
-		}
-		if data, err := s.ring.read(); err != nil || len(data) == 0 {
-			t.Fatalf("migration lost legacy data: %v", err)
-		}
-	}
-}
-
-func TestMigrationRecoversAfterCommitWithoutResurrectingAccounts(t *testing.T) {
-	t.Parallel()
-	stop := errors.New("legacy keyring delete was interrupted")
-	ring := &failingCleanupRing{Backend: memoryBackend{}, err: stop}
-	s := credentialStores{ring: keyringStore{backend: ring, dir: t.TempDir()}}
-	old, current, other := testAccount(1), testAccount(1), testAccount(2)
-	current.AccessToken = "newer-tpm-token"
-	writeLegacy(t, s.ring, old, other)
-	f := &migrationFixture{stored: storedAccounts{Accounts: []StoredToken{*current}}}
-	if err := s.migrate(f); !errors.Is(err, stop) {
-		t.Fatalf("first migration = %v", err)
-	}
-	if f.stored.Migration != migrationPending || !slices.Equal(f.stored.Accounts, []StoredToken{*other, *current}) {
-		t.Fatal("migration did not keep the TPM account and record pending cleanup")
-	}
-	// Simulate another command signing out of both accounts after restart.
-	restarted := &migrationFixture{stored: f.stored}
-	restarted.stored.Accounts = nil
-	ring.err = nil
-	if err := s.migrate(restarted); err != nil {
-		t.Fatal(err)
-	}
-	if restarted.stored.Migration != migrationComplete || len(restarted.stored.Accounts) != 0 {
-		t.Fatal("retry restored signed-out accounts")
-	}
-	if _, err := s.ring.read(); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("legacy token still exists: %v", err)
-	}
-	writeLegacy(t, s.ring, old) // An older client recreates the entry.
-	if err := s.migrate(restarted); err != nil || len(restarted.stored.Accounts) != 0 {
-		t.Fatalf("completed migration reopened the legacy entry: %v", err)
-	}
-}
-
-func TestMigrationRecordsMissingLegacyEntry(t *testing.T) {
-	t.Parallel()
-	s := credentialStores{ring: keyringStore{backend: memoryBackend{}, dir: t.TempDir()}}
-	f := &migrationFixture{}
-	if err := s.migrate(f); err != nil {
-		t.Fatal(err)
-	}
-	if f.stored.Migration != migrationComplete || len(f.stored.Accounts) != 0 {
-		t.Fatal("migration did not record the empty legacy store")
-	}
-}
-
-func TestMigrationRefusesChangedLegacyEntry(t *testing.T) {
-	t.Parallel()
-	ring := &failingCleanupRing{Backend: memoryBackend{}, err: fs.ErrPermission}
-	s := credentialStores{ring: keyringStore{backend: ring, dir: t.TempDir()}}
-	writeLegacy(t, s.ring, testAccount(1))
-	f := &migrationFixture{}
-	if err := s.migrate(f); !errors.Is(err, fs.ErrPermission) {
-		t.Fatalf("migration = %v", err)
-	}
-	ring.err = nil
-	writeLegacy(t, s.ring, testAccount(2))
-	if err := s.migrate(f); err == nil || !strings.Contains(err.Error(), "changed after migration") {
-		t.Fatalf("migration accepted a changed legacy entry: %v", err)
-	}
-	if _, err := s.ring.read(); err != nil {
-		t.Fatalf("changed entry was removed: %v", err)
-	}
-}
-
 func pipeAuthBridge(t *testing.T) *winbridge.Client {
 	t.Helper()
 	client, server := net.Pipe()
@@ -321,7 +176,7 @@ func TestGitHubCredentialBridgeAccountOperations(t *testing.T) { //nolint:parall
 	}
 }
 
-func TestExplicitResetToKeyringDiscardsLegacyAndTPMBinding(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
+func TestExplicitResetToKeyringDiscardsKeyringAndTPMBinding(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	dir := authStoreDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -334,7 +189,7 @@ func TestExplicitResetToKeyringDiscardsLegacyAndTPMBinding(t *testing.T) { //nol
 	if err := os.WriteFile(path, []byte("unreadable TPM data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	writeLegacy(t, localStores().ring, testAccount(1))
+	writeKeyring(t, localStores().ring, testAccount(1))
 	if _, err := loadToken(); !apperr.Is(err, apperr.CodeAuthBackendConflict) {
 		t.Fatalf("explicit mode did not reject the saved TPM binding: %v", err)
 	}
@@ -342,9 +197,25 @@ func TestExplicitResetToKeyringDiscardsLegacyAndTPMBinding(t *testing.T) { //nol
 		t.Fatal(err)
 	}
 	if _, err := loadToken(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
-		t.Fatalf("reset reopened legacy credentials: %v", err)
+		t.Fatalf("reset reopened keyring credentials: %v", err)
 	}
 	if err := saveToken(testAccount(2)); err != nil {
 		t.Fatalf("sign in after choosing keyring: %v", err)
+	}
+}
+
+// writeKeyring saves accounts in the keyring entry.
+func writeKeyring(t *testing.T, ring keyringStore, accounts ...*StoredToken) {
+	t.Helper()
+	var stored storedAccounts
+	for _, account := range accounts {
+		stored.Accounts = append(stored.Accounts, *account)
+	}
+	data, err := json.Marshal(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ring.backend.Store(tokenKeyringService, tokenKeyringAccount, data); err != nil {
+		t.Fatal(err)
 	}
 }

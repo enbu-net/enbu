@@ -6,6 +6,7 @@ import { PageCenter } from "../../components/layout";
 import { type DisplayError } from "../../lib/app-error";
 import type { InitResult } from "../../lib/types";
 import { m } from "../../paraglide/messages";
+import { WarningList } from "../../components/warning-list";
 
 export function SetupScreen({
   title,
@@ -89,6 +90,7 @@ export function InitDone({
       error={null}
       onDismissError={() => {}}
     >
+      <WarningList warnings={result.warnings} />
       {result.replaced_genesis && (
         <Text fontSize="sm">{m.init_replacedGenesis({ was: result.replaced_genesis })}</Text>
       )}

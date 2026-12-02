@@ -11,7 +11,7 @@ describe("mockBackend preview user", () => {
     ]);
 
     expect(status.username).toBe("yashikota");
-    expect(initialized.username).toBe("yashikota");
+    expect(initialized.founded).toBe(true);
     expect(members[0]).toMatchObject({ self: true, manages_members: true });
   });
 });

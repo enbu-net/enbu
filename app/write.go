@@ -52,7 +52,7 @@ func (a *App) openTarget(ctx context.Context, target EnvironmentTarget) (*sessio
 // exist and whichever reads next merges them. Before publishing it looks once
 // more, so a head that appeared during the edit is merged now rather than left
 // for later.
-func (a *App) changeSecret(ctx context.Context, target EnvironmentTarget, op writeOp, choices map[string]merge.Choice, seen []string, change func(map[string]string) error) error {
+func (a *App) changeSecret(ctx context.Context, target EnvironmentTarget, op Operation, choices map[string]merge.Choice, seen []string, change func(map[string]string) error) error {
 	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return err
@@ -62,7 +62,7 @@ func (a *App) changeSecret(ctx context.Context, target EnvironmentTarget, op wri
 
 // changeResource is changeSecret for one storage resource. It takes over s
 // and closes it.
-func (a *App) changeResource(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource string, op writeOp, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) error {
+func (a *App) changeResource(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource string, op Operation, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) error {
 	_, err := a.changeResourceHeads(ctx, s, reopen, resource, op, choices, seen, check, change)
 	return err
 }
@@ -71,14 +71,14 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 // hold the result: the one it published, or the heads it found holding it
 // already. protocol.DecideRead and protocol.DecideChange decide each attempt;
 // this loop reads, applies the change and publishes.
-func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource string, op writeOp, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) ([]digest.Digest, error) {
+func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(context.Context) (*session, error), resource string, op Operation, choices map[string]merge.Choice, seen []string, check func(*session, *wsp.StateView) error, change func(map[string]string) error) ([]digest.Digest, error) {
 	defer func() { // s is replaced when the member list changes
 		if s != nil {
 			s.Close()
 		}
 	}()
 	attempts := maxRetries
-	if op == opSync {
+	if op == OpSync {
 		attempts = 5
 	} else if err := s.requireWrite(resource); err != nil {
 		// Say so before reading: the change itself may not apply either.
@@ -93,7 +93,7 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 	}()
 	for attempt := 0; attempt < attempts; attempt++ {
 		s.stranded = stranded
-		a.emitStepProgress(op, stepPullSecrets, statusStart)
+		a.emitStepProgress(op, StepPullSecrets, StepStart)
 		var checkView func(*wsp.StateView) error
 		if check != nil {
 			checkView = func(view *wsp.StateView) error { return check(s, view) }
@@ -112,7 +112,7 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 		secrets, parents := map[string]string{}, []digest.Digest(nil)
 		switch protocol.DecideRead(read) {
 		case protocol.ReadSkip:
-			a.emitStepProgress(op, stepPullSecrets, statusDone)
+			a.emitStepProgress(op, StepPullSecrets, StepDone)
 			return nil, nil
 		case protocol.ReadMissing:
 			return nil, err
@@ -137,7 +137,7 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 		// of our revisions is already in the trusted result, its mutation has
 		// committed; applying it again would turn a successful add into a
 		// duplicate error or overwrite a later writer's work.
-		next := protocol.ChangeInput{Found: found, Committed: read.Committed, Heads: len(parents), Sync: op == opSync, MayWrite: true}
+		next := protocol.ChangeInput{Found: found, Committed: read.Committed, Heads: len(parents), Sync: op == OpSync, MayWrite: true}
 		if !read.Committed {
 			err := change(secrets)
 			if err != nil && !errors.Is(err, errNoChange) {
@@ -155,7 +155,7 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 		}
 		step := protocol.DecideChange(next)
 		if step == protocol.ChangeNothing {
-			a.emitStepProgress(op, stepPullSecrets, statusDone)
+			a.emitStepProgress(op, StepPullSecrets, StepDone)
 			return parents, nil
 		}
 		// Look once more just before publishing: heads that appeared during the
@@ -172,7 +172,6 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 				return nil, err
 			}
 			if !sameHeads(s.trustedHeads(latest), cur.heads) {
-				a.emitRetry(attempt+1, attempts)
 				continue
 			}
 		}
@@ -180,7 +179,7 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 			if _, err := s.ensureKeys(ctx, resource); err != nil {
 				return nil, err
 			}
-			a.emitStepProgress(op, stepPullSecrets, statusDone)
+			a.emitStepProgress(op, StepPullSecrets, StepDone)
 			return parents, nil
 		}
 		if latest != nil {
@@ -189,8 +188,8 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 			// no reader merges the stranded one without its merge base.
 			parents = append(parents, strandedHeads(latest, stranded)...)
 		}
-		a.emitStepProgress(op, stepEncrypt, statusStart)
-		a.emitStepProgress(op, stepPush, statusStart)
+		a.emitStepProgress(op, StepEncrypt, StepStart)
+		a.emitStepProgress(op, StepPush, StepStart)
 		st, err := s.writeState(ctx, resource, secrets, parents)
 		if st != nil {
 			published = append(published, st.Digest)
@@ -236,25 +235,24 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 			// Write the change again on what it keeps; withdrawStranded
 			// then replaces st.
 			stranded[st.Digest] = true
-			a.emitRetry(attempt+1, attempts)
 			continue
 		} else if err != nil {
 			return nil, err
 		}
-		a.emitStepProgress(op, stepPush, statusDone)
+		a.emitStepProgress(op, StepPush, StepDone)
 		return []digest.Digest{st.Digest}, nil
 	}
 	return nil, apperr.New(apperr.CodeConflict, fmt.Sprintf("secrets changed by other users while saving; failed after %d attempts", attempts), nil)
 }
 
 // onMissing is what op does to a resource with no trusted revision.
-func (op writeOp) onMissing() protocol.OnMissing {
+func (op Operation) onMissing() protocol.OnMissing {
 	switch op {
-	case opSync, opDelete:
+	case OpSync, OpDelete:
 		return protocol.MissingSkip
-	case opEdit, opResolve:
+	case OpEdit, OpResolve:
 		return protocol.MissingFail
-	case opAdd, opRemove, opImport, opPush, opPull:
+	case OpAdd, OpRemove, OpImport, OpPush, OpPull:
 		return protocol.MissingCreate
 	}
 	return protocol.MissingCreate

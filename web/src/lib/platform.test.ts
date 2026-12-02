@@ -62,10 +62,11 @@ describe("platform", () => {
 });
 
 describe("asProgressStep", () => {
-  it("reads a step whose fields are strings and refuses anything else", () => {
+  it("reads a step whose fields are known values and refuses anything else", () => {
     const step = { op: "push", step: "encrypt", status: "start" };
     expect(asProgressStep({ ...step, extra: 1 })).toEqual(step);
     expect(asProgressStep({ ...step, status: 1 })).toBeUndefined();
+    expect(asProgressStep({ ...step, step: "reencrypt" })).toBeUndefined();
     expect(asProgressStep("push")).toBeUndefined();
   });
 });

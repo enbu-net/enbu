@@ -94,11 +94,11 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 	}
 
 	// carol, still on the old storage, writes there without looking.
-	carol.StorageURL = oldURL
+	setStorageURL(carol, oldURL)
 	if err := carol.AddSecret(ctx, Env("default"), "LATE", "carol"); err != nil {
 		t.Fatal(err)
 	}
-	carol.StorageURL = ""
+	setStorageURL(carol, "")
 
 	// bob's next operation follows the move and writes in the new storage.
 	if err := bob.AddSecret(ctx, Env("default"), "BOB", "bob"); err != nil {
@@ -146,11 +146,11 @@ func TestADeviceThatCannotFollowSaysWhereTheWorkspaceMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bob.StorageURL = oldURL
+	setStorageURL(bob, oldURL)
 	if got := listOK(t, bob); got["KEY"] != "v1" {
 		t.Fatalf("bob reads %v through the override", got)
 	}
-	bob.StorageURL = ""
+	setStorageURL(bob, "")
 	if got := storageOf(t, bob); got != oldURL {
 		t.Fatalf("an override moved bob to %s", got)
 	}

@@ -11,10 +11,6 @@ import (
 )
 
 func NewWithApp(version string, a *app.App) *cobra.Command {
-	// Flags belong to one command invocation. Sharing a service between commands
-	// must not mutate another invocation's storage override.
-	commandApp := *a
-	a = &commandApp
 	var (
 		jsonOutput  bool
 		showVersion bool

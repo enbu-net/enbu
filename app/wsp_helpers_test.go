@@ -214,3 +214,9 @@ func targetOf(t *testing.T, a *App, env string) EnvironmentTarget {
 	t.Helper()
 	return EnvironmentTarget{WorkspaceID: mustWorkspace(t, a), Environment: env, Incarnation: strings.TrimPrefix(resourceOf(t, a, env), config.ResourcePrefix)}
 }
+
+// setStorageURL points a at the storage url names, in place of enbu.toml's
+// (Runtime.StorageURL); "" lets it read enbu.toml again.
+func setStorageURL(a *App, url string) {
+	a.Runtime = a.runtimeWith(func(r *Runtime) { r.StorageURL = url })
+}

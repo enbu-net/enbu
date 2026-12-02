@@ -4,21 +4,17 @@ package auth
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/identity"
-	"github.com/enbu-net/enbu/pkg/keystore"
 	"github.com/google/go-tpm-tools/simulator"
 	"github.com/google/go-tpm/tpm2/transport"
 )
@@ -152,7 +148,7 @@ func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) {
 	if err := deleteAccount(""); err != nil {
 		t.Fatal(err)
 	}
-	if d := DiagnoseCredentials(); d.State != "available" || d.SignedIn || d.Migration != migrationComplete {
+	if d := DiagnoseCredentials(); d.State != "available" || d.SignedIn {
 		t.Fatalf("empty store diagnosis = %+v", d)
 	}
 	if err := os.Remove(path); err != nil {
@@ -163,24 +159,23 @@ func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) {
 	}
 }
 
-func TestTPMCredentialsMigrationThroughBridge(t *testing.T) {
+func TestTPMCredentialsThroughBridge(t *testing.T) {
 	stubBackend(t)
 	t.Setenv("ENBU_AUTH_BACKEND", "auto")
 	useSimulatorTPM(t)
 	t.Setenv("GITHUB_TOKEN", "external-token")
-	writeLegacy(t, localStores().ring, testAccount(1))
+	tokenBackend = forbiddenKeyring{}
 	c := pipeAuthBridge(t)
-	if err := c.GitHubAuth("migrate", struct{}{}, nil); err != nil {
+	if err := c.GitHubAuth("save", accountRequest{Token: testAccount(1)}, nil); err != nil {
 		t.Fatal(err)
 	}
-	tokenBackend = forbiddenKeyring{}
 	var result accountResult
 	if err := c.GitHubAuth("load", accountRequest{}, &result); err != nil ||
 		result.Token == nil || *result.Token != *testAccount(1) {
-		t.Fatalf("remote migrated account incorrect: %v", err)
+		t.Fatalf("remote account incorrect: %v", err)
 	}
 	var d CredentialDiagnosis
-	if err := c.GitHubAuth("diagnose", struct{}{}, &d); err != nil || d.Backend != "tpm" || d.Migration != migrationComplete {
+	if err := c.GitHubAuth("diagnose", struct{}{}, &d); err != nil || d.Backend != "tpm" {
 		t.Fatalf("remote TPM diagnosis = %+v, %v", d, err)
 	}
 	if err := c.GitHubAuth("delete", accountRequest{}, nil); err != nil {
@@ -249,71 +244,5 @@ func TestTPMCredentialsRejectSymlink(t *testing.T) {
 	}
 	if d := DiagnoseCredentials(); d.State == "available" {
 		t.Fatal("diagnosis accepted a symbolic link")
-	}
-}
-
-// This child exits just as the legacy entry would be deleted, after verifying
-// the new TPM data. A fresh process must be able to finish cleanup.
-func TestTPMMigrationInterruptedProcess(t *testing.T) {
-	t.Parallel()
-	dir := os.Getenv("ENBU_TEST_AUTH_MIGRATION_CHILD")
-	if dir == "" {
-		return
-	}
-	ring := &exitBeforeDelete{Backend: memoryBackend{}}
-	s := fixedSeedMigrationStores(t, dir, ring)
-	writeLegacy(t, s.ring, testAccount(1))
-	if err := s.maintain("migrate"); err != nil {
-		t.Fatal(err)
-	}
-	t.Fatal("migration did not reach legacy cleanup")
-}
-
-type exitBeforeDelete struct{ keystore.Backend }
-
-func (*exitBeforeDelete) Delete(string, string) error {
-	os.Exit(23)
-	return nil
-}
-
-func fixedSeedMigrationStores(t *testing.T, dir string, ring keystore.Backend) credentialStores {
-	t.Helper()
-	sim, err := simulator.GetWithFixedSeedInsecure(42)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = sim.Close() })
-	conn := &simulatorConn{inner: transport.FromReadWriter(sim)}
-	return credentialStores{
-		mode: "auto", path: filepath.Join(dir, storeFile), ring: keyringStore{backend: ring, dir: dir},
-		tpm: &identity.TPMBackend{Open: func() (transport.TPMCloser, error) { return conn, nil }},
-	}
-}
-
-func TestTPMMigrationResumesAfterProcessExit(t *testing.T) {
-	t.Parallel()
-	dir := filepath.Join(t.TempDir(), "github-auth")
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestTPMMigrationInterruptedProcess$")
-	cmd.Env = append(os.Environ(), "ENBU_TEST_AUTH_MIGRATION_CHILD="+dir)
-	output, err := cmd.CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 23 {
-		t.Fatalf("migration subprocess = %v: %s", err, output)
-	}
-	s := fixedSeedMigrationStores(t, dir, memoryBackend{})
-	writeLegacy(t, s.ring, testAccount(1))
-	if d := s.diagnose(); d.Migration != migrationPending || !d.SignedIn {
-		t.Fatalf("diagnosis after interruption = %+v", d)
-	}
-	if err := s.maintain("migrate"); err != nil {
-		t.Fatal(err)
-	}
-	if d := s.diagnose(); d.Migration != migrationComplete || !d.SignedIn {
-		t.Fatalf("diagnosis after resume = %+v", d)
-	}
-	if _, err := s.ring.read(); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("legacy data remains after resume: %v", err)
 	}
 }

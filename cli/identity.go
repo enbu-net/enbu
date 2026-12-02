@@ -125,7 +125,4 @@ func printCredentials(cmd *cobra.Command, d *app.DoctorReport) {
 	if auth.Environment {
 		cmd.Println("GitHub authentication: using GITHUB_TOKEN")
 	}
-	if auth.Migration != "" {
-		cmd.Printf("GitHub credential migration: %s\n", auth.Migration)
-	}
 }

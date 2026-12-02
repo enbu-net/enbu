@@ -1,14 +1,11 @@
 package auth
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -19,12 +16,9 @@ import (
 )
 
 const (
-	tokenKeyringService  = "enbu"
-	tokenKeyringAccount  = "github-oauth" //nolint:gosec // keyring service and account names, not credentials.
-	tpmSelectionFile     = "tpm-selected"
-	keyringSelectionFile = "keyring-selected"
-	migrationPending     = "cleanup_pending"
-	migrationComplete    = "complete"
+	tokenKeyringService = "enbu"
+	tokenKeyringAccount = "github-oauth" //nolint:gosec // keyring service and account names, not credentials.
+	tpmSelectionFile    = "tpm-selected"
 )
 
 var (
@@ -60,7 +54,7 @@ func localStores() credentialStores {
 	dir := authStoreDir()
 	return credentialStores{
 		mode: mode, path: filepath.Join(dir, storeFile),
-		tpm: systemTPM(), ring: keyringStore{backend: tokenBackend, dir: dir},
+		tpm: systemTPM(), ring: keyringStore{backend: tokenBackend},
 	}
 }
 
@@ -125,7 +119,7 @@ func (s credentialStores) lock() (*os.File, error) {
 	return fsutil.LockFile(lock, true)
 }
 
-func (s credentialStores) choose(forceHardware bool) (credentialStore, string, error) {
+func (s credentialStores) choose() (credentialStore, string, error) {
 	switch s.mode {
 	case backendAuto, backendHardware, backendKeyring:
 	default:
@@ -136,19 +130,10 @@ func (s credentialStores) choose(forceHardware bool) (credentialStore, string, e
 		return nil, "", err
 	}
 	if s.mode == backendKeyring {
-		if exists || forceHardware {
-			return nil, "", apperr.New(apperr.CodeAuthBackendConflict, "ENBU_AUTH_BACKEND=keyring conflicts with the GitHub TPM store or migration; use auto or hardware", nil)
+		if exists {
+			return nil, "", apperr.New(apperr.CodeAuthBackendConflict, "ENBU_AUTH_BACKEND=keyring conflicts with the GitHub TPM store; use auto or hardware", nil)
 		}
 		return s.ring, "", nil
-	}
-	if s.mode == backendHardware && !exists && !forceHardware {
-		keyring, err := hasBackendMarker(filepath.Dir(s.path), keyringSelectionFile)
-		if err != nil {
-			return nil, "", err
-		}
-		if keyring {
-			return nil, "", apperr.New(apperr.CodeAuthBackendConflict, "saved GitHub credentials use the OS keyring; run 'enbu auth migrate' to move them to the TPM", nil)
-		}
 	}
 	if s.tpm == nil {
 		err = identity.ErrTPMUnsupported
@@ -159,7 +144,7 @@ func (s credentialStores) choose(forceHardware bool) (credentialStore, string, e
 		return tpmStore{path: s.path, keys: s.tpm}, "", nil
 	}
 	state := tpmStatus(err)
-	if !exists && !forceHardware && s.mode == backendAuto && (state == stateTPMAbsent || state == stateTPMUnsupported) {
+	if !exists && s.mode == backendAuto && (state == stateTPMAbsent || state == stateTPMUnsupported) {
 		return s.ring, state, nil
 	}
 	if exists && (state == stateTPMAbsent || state == stateTPMUnsupported) {
@@ -192,83 +177,6 @@ func tpmStatus(err error) string {
 		return "corrupt"
 	default:
 		return stateUnavailable
-	}
-}
-
-func (s credentialStores) migrate(store credentialStore) error {
-	current, err := store.load()
-	if err != nil || current.Migration == migrationComplete {
-		return err
-	}
-	legacy, err := s.ring.read()
-	if errors.Is(err, fs.ErrNotExist) {
-		current.Migration, current.LegacyDigest = migrationComplete, ""
-		return store.save(current)
-	}
-	if err != nil {
-		return keyringError("reading the legacy GitHub entry", err)
-	}
-	defer clear(legacy)
-	sum := sha256.Sum256(legacy)
-	digest := hex.EncodeToString(sum[:])
-	if current.Migration != migrationPending {
-		if current, err = importLegacy(store, current, legacy, digest); err != nil {
-			return err
-		}
-	} else if digest != current.LegacyDigest {
-		return errors.New("the legacy GitHub entry changed after migration; its credentials were kept")
-	}
-	if err := s.ring.deleteEntry(); err != nil {
-		return err
-	}
-	current.Migration, current.LegacyDigest = migrationComplete, ""
-	return store.save(current)
-}
-
-// importLegacy adds the legacy entry's accounts the store lacks, marks the
-// migration pending under the entry's digest, and reads the store back to
-// check it kept them, before the legacy entry may be deleted. It returns
-// what it saved.
-func importLegacy(store credentialStore, current storedAccounts, legacy []byte, digest string) (storedAccounts, error) {
-	accounts, err := parseAccounts(legacy)
-	if err != nil {
-		return storedAccounts{}, err
-	}
-	seen := make(map[int64]bool, len(current.Accounts))
-	for _, token := range current.Accounts {
-		seen[token.UserID] = true
-	}
-	merged := accounts[:0]
-	for _, token := range accounts {
-		if !seen[token.UserID] {
-			merged = append(merged, token)
-		}
-	}
-	current.Accounts = append(merged, current.Accounts...)
-	current.Migration, current.LegacyDigest = migrationPending, digest
-	if err := store.save(current); err != nil {
-		return storedAccounts{}, err
-	}
-	verified, err := store.load()
-	if err != nil {
-		return storedAccounts{}, err
-	}
-	if verified.Migration != current.Migration || verified.LegacyDigest != current.LegacyDigest ||
-		!slices.Equal(verified.Accounts, current.Accounts) {
-		return storedAccounts{}, errors.New("verifying GitHub credential migration failed")
-	}
-	return current, nil
-}
-
-func (s storedAccounts) validMigration() bool {
-	switch s.Migration {
-	case migrationPending:
-		digest, err := hex.DecodeString(s.LegacyDigest)
-		return err == nil && len(digest) == sha256.Size
-	case "", migrationComplete:
-		return s.LegacyDigest == ""
-	default:
-		return false
 	}
 }
 

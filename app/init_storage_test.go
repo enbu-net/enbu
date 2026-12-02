@@ -76,10 +76,10 @@ func TestInitializeWithoutStorageOutsideGitHubFails(t *testing.T) {
 func TestInitializeExplicitStorageSkipsTheDefault(t *testing.T) {
 	t.Parallel()
 	a := newFreshApp(t, failingRepoDetector{})
-	a.StorageURL = "oci://registry.example.com/team/secrets"
-	result, err := a.InitializeRepository(context.Background(), InitOptions{})
-	if err != nil || result.Storage != a.StorageURL {
-		t.Fatalf("storage %q %v, want %q", result.Storage, err, a.StorageURL)
+	want := "oci://registry.example.com/team/secrets"
+	result, err := a.InitializeRepository(context.Background(), InitOptions{Storage: &want})
+	if err != nil || result.Storage != want {
+		t.Fatalf("storage %q %v, want %q", result.Storage, err, want)
 	}
 }
 

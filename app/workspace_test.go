@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	agecrypto "filippo.io/age"
+	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -83,7 +84,7 @@ func TestSessionEncryptsForControlMembersOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := decryptSecretsObject(ciphertext, stranger); err == nil {
+	if _, err := age.Decrypt(ciphertext, stranger); err == nil {
 		t.Fatal("an identity outside the control decrypted the state")
 	}
 	if got := s.head.Recipients(); len(got) != 1 {

@@ -400,12 +400,7 @@ On a Linux server, enable TPM 2.0 and check that your user can open
 prints a device code you can enter from another machine's browser. TPM-backed
 GitHub credentials work without a graphical session, D-Bus, or Secret Service.
 
-If a previous version saved your accounts in the OS keyring, unlock it and run
-`enbu auth migrate`. The command merges accounts by GitHub User ID, keeps
-existing TPM entries for duplicates, and verifies the TPM copy before
-deleting the old entry. If cleanup fails, run the same command again.
-`enbu doctor` reports the GitHub store separately from Identity. It reports
-`legacy_unchecked` if the old keyring entry's presence is unknown.
+`enbu doctor` reports the GitHub store separately from Identity.
 
 After a TPM clear, replacement, or loss of the credential file, try restoring
 the original TPM and files. If recovery is impossible, run

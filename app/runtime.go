@@ -29,6 +29,30 @@ type Runtime struct {
 	// the OCI and S3 clients. Unlike App.Storage it still lets the device
 	// follow a storage migration (followStorage).
 	OpenStorage func(storageURL string) (storage.Store, error)
+	// StorageURL, when set, is the storage every operation uses instead of
+	// enbu.toml's, and the one a new workspace is founded at. A device with
+	// one never follows a storage migration. Tests and simulations point a
+	// device at a store with it; a person names storage through
+	// InitOptions.Storage.
+	StorageURL string
+}
+
+// runtimeWith is a copy of a's Runtime changed by change.
+func (a *App) runtimeWith(change func(*Runtime)) *Runtime {
+	var r Runtime
+	if a.Runtime != nil {
+		r = *a.Runtime
+	}
+	change(&r)
+	return &r
+}
+
+// storageOverride is Runtime.StorageURL, or "".
+func (a *App) storageOverride() string {
+	if a.Runtime == nil {
+		return ""
+	}
+	return a.Runtime.StorageURL
 }
 
 func (a *App) now() time.Time {

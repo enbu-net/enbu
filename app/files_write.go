@@ -30,6 +30,9 @@ type FilesWritten struct {
 	// with replace overwrites them.
 	Blocked []string `json:"blocked"`
 	Removed []string `json:"removed"` // files an earlier pull wrote that the environment no longer has
+	// Warnings are what went wrong without failing the pull, such as a
+	// .gitignore it could not update or a file it could not remove.
+	Warnings []Warning `json:"warnings"`
 }
 
 // PullOptions decide what a pull may write besides the dotenv file.
@@ -111,7 +114,7 @@ func (a *App) folder() string {
 // environment are removed if nobody changed them since. base are the
 // revisions that hold files.
 func (a *App) writeFiles(ctx context.Context, workspace, resource string, files map[string][]byte, base []digest.Digest, opts PullOptions) (*FilesWritten, error) {
-	out := &FilesWritten{Written: []string{}, Pending: []string{}, Blocked: []string{}, Removed: []string{}}
+	out := &FilesWritten{Written: []string{}, Pending: []string{}, Blocked: []string{}, Removed: []string{}, Warnings: []Warning{}}
 	lock, err := a.lockLocalState(ctx)
 	if err != nil {
 		return nil, err
@@ -123,7 +126,7 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 			return
 		}
 		if err := a.ensureGitignoreFiles(out.Written); err != nil {
-			a.emit(fmt.Sprintf("failed to update .gitignore: %v", err))
+			out.Warnings = append(out.Warnings, gitignoreWarning(err))
 		}
 	}()
 	local, err := a.loadLocalState(workspace)
@@ -182,7 +185,7 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 		removed, err := removeWritten(root, name, record[name].Digest)
 		if err != nil {
 			// Keep the record, so the next pull tries again.
-			a.emit(fmt.Sprintf("failed to remove %s: %v", name, err))
+			out.Warnings = append(out.Warnings, pathWarning(WarningRemove, "remove", name, err))
 			continue
 		}
 		if removed {

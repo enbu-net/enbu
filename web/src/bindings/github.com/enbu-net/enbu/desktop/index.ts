@@ -8,7 +8,6 @@ export {
 
 export {
     AuthStatus,
-    ConflictRetry,
     IdentityDiagnosis,
     OAuthStart,
     OAuthStatus,

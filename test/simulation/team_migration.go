@@ -35,7 +35,7 @@ func (w *World) TeamMigration(ctx context.Context) error {
 	if err := w.Check(ctx, "staging"); err != nil {
 		return err
 	}
-	if err := b.PullSecretsToFile(ctx, "staging"); err != nil {
+	if _, err := b.PullToFolder(ctx, "staging", app.PullOptions{ConfirmAll: true}); err != nil {
 		return err
 	}
 	// The offline laptop misses the shared configuration change entirely.
@@ -88,7 +88,7 @@ func (w *World) TeamMigration(ctx context.Context) error {
 	// The renamed deployment's file follows its new name; the old one, which
 	// enbu wrote and nobody changed, goes.
 	output := filepath.Join(b.RepositoryDir, ".env.production")
-	if err := b.PullSecretsToFile(ctx, "production"); err != nil {
+	if _, err := b.PullToFolder(ctx, "production", app.PullOptions{ConfirmAll: true}); err != nil {
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(b.RepositoryDir, ".env.staging")); !os.IsNotExist(err) {
@@ -112,7 +112,7 @@ func (w *World) TeamMigration(ctx context.Context) error {
 	if err := b.SwitchEnvironment(ctx, "staging"); err != nil {
 		return err
 	}
-	if _, err := b.PullSecretsToFileWith(ctx, "staging", true); err != nil {
+	if _, err := b.PullToFolder(ctx, "staging", app.PullOptions{Replace: true, ConfirmAll: true}); err != nil {
 		return err
 	}
 	if err := w.checkOutput("migration-sandbox", filepath.Join(b.RepositoryDir, ".env.staging"), w.Model["staging"]); err != nil {

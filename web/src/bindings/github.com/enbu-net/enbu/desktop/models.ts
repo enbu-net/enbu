@@ -57,34 +57,6 @@ export class AuthStatus {
 }
 
 /**
- * ConflictRetry reports that a publish found new heads and starts over.
- */
-export class ConflictRetry {
-    "attempt": number;
-    "max_attempts": number;
-
-    /** Creates a new ConflictRetry instance. */
-    constructor($$source: Partial<ConflictRetry> = {}) {
-        if (!("attempt" in $$source)) {
-            this["attempt"] = 0;
-        }
-        if (!("max_attempts" in $$source)) {
-            this["max_attempts"] = 0;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ConflictRetry instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ConflictRetry {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new ConflictRetry($$parsedSource as Partial<ConflictRetry>);
-    }
-}
-
-/**
  * IdentityDiagnosis is what DiagnoseIdentity shows. The probes' reasons are OS
  * error text, so they go to the log and never to the screen.
  */

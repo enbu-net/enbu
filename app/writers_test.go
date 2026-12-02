@@ -16,8 +16,7 @@ func TestWriteAnswersPersist(t *testing.T) {
 	control := digest.FromString("control")
 	may := writerAnswer{device: "device-a", resource: "secrets/x"}
 	mayNot := writerAnswer{device: "device-b", resource: "secrets/x"}
-	storeWriter(dir, control, may, true)
-	storeWriter(dir, control, mayNot, false)
+	storeWriters(dir, control, map[writerAnswer]bool{may: true, mayNot: false})
 	ClearCaches()
 	if got, ok := lookupWriter(dir, control, may); !ok || !got {
 		t.Fatalf("allowed answer: %v %v", got, ok)

@@ -37,10 +37,10 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 		d.App.DataDir = person.App.DataDir
 		d.App.Runtime.Clock = person.App.Runtime.Clock
 		d.App.Runtime.NewID = person.App.Runtime.NewID
-		d.App.StorageURL = "oci://simulation.invalid/second-workspace"
+		d.App.Runtime.StorageURL = "oci://simulation.invalid/second-workspace"
 		if joinedStorage {
 			d.Store.Store = person.Store.Store
-			d.App.StorageURL = person.App.StorageURL
+			d.App.Runtime.StorageURL = person.App.Runtime.StorageURL
 		}
 		d.Store.advance = person.Store.advance
 	}

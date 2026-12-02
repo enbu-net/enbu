@@ -142,11 +142,22 @@ describe("HomePage", () => {
       );
     });
     vi.mocked(backend.Initialize).mockResolvedValue({
+      public_key: "",
+      environment: "default",
+      workspace_id: "ws",
+      control_genesis: "",
+      storage,
+      key_created: true,
+      mode: "",
+      has_secrets: false,
+      can_decrypt: null,
+      device_id: "",
+      fingerprint: "test-fingerprint",
+      name: "test@device",
       founded: true,
       pending: false,
-      storage,
-      fingerprint: "test-fingerprint",
-    } as Awaited<ReturnType<typeof backend.Initialize>>);
+      warnings: [],
+    });
     await renderHome({ status, repo, refresh, reloadRepo });
     expect(container.querySelector("#init-storage")).toHaveProperty("value", storage);
     const found = queryButton("Found workspace");
