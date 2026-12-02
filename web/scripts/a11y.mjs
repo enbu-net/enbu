@@ -48,7 +48,7 @@ async function audit(page, where) {
     tags,
   );
   console.log(`${result.violations.length ? "FAIL" : "ok  "} ${where}`);
-  return result.violations.map((violation) => ({ where, ...violation }));
+  return result.violations.map((violation) => Object.assign(violation, { where }));
 }
 
 const violations = [];

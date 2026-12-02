@@ -48,12 +48,15 @@ export const mockHistoryByEnv: Record<
   ],
 };
 
+function sortedKeys(record: Record<string, string>): string[] {
+  return Object.keys(record).toSorted();
+}
+
 export function diffSecrets(from: Record<string, string>, to: Record<string, string>): Diff {
-  const keys = (record: Record<string, string>) => Object.keys(record).sort();
   return {
-    added: keys(to).filter((key) => !(key in from)),
-    removed: keys(from).filter((key) => !(key in to)),
-    modified: keys(to).filter((key) => key in from && from[key] !== to[key]),
+    added: sortedKeys(to).filter((key) => !(key in from)),
+    removed: sortedKeys(from).filter((key) => !(key in to)),
+    modified: sortedKeys(to).filter((key) => key in from && from[key] !== to[key]),
   };
 }
 

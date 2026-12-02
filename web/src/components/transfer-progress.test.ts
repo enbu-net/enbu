@@ -37,7 +37,9 @@ describe("progressReducer", () => {
       fc.property(fc.constantFrom(...operations), fc.array(event), (operation, events) => {
         const state = events.reduce(progressReducer, startProgress(operation));
         const reports = events.filter((e) => e.type === "reported");
-        if (reports.length > 0) expect(state.step).toBe(reports.at(-1)?.step);
+        // The last report, when there is one, names the step shown.
+        const last = reports.at(-1);
+        expect(last ? state.step : null).toBe(last?.step ?? null);
         expect(state.done).toBe(reports.some((e) => e.step.status === "done"));
       }),
     );

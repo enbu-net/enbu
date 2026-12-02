@@ -50,7 +50,7 @@ describe("theme tokens", () => {
     expect(tokens.length).toBeGreaterThan(0);
     for (const [name, value] of tokens) {
       const parts = isRecord(value) ? value : {};
-      expect(Object.keys(parts).sort(), name).toEqual(["_dark", "_light"]);
+      expect(Object.keys(parts).toSorted(), name).toEqual(["_dark", "_light"]);
       expect(
         Object.values(parts).every((part) => typeof part === "string"),
         name,

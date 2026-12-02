@@ -8,7 +8,7 @@ import type { AuthStatus } from "../../lib/types";
 export function accountRows(status: AuthStatus | null) {
   const current = status?.authenticated ? (status.username ?? "") : "";
   const accounts = status?.accounts ?? [];
-  const others = accounts.filter((account) => account !== current).reverse();
+  const others = accounts.filter((account) => account !== current).toReversed();
   return {
     current,
     rows: current ? [current, ...others] : others,

@@ -4,6 +4,8 @@ import { Box } from "styled-system/jsx";
 import { Button } from "../../components/ui";
 import { m } from "../../paraglide/messages";
 
+function noop(): void {}
+
 /**
  * The right-click menu of a repository. A manual popover stays open when
  * WebKit releases the right button after contextmenu; later outside presses
@@ -14,7 +16,7 @@ export function RepositoryContextMenu({
   y,
   removing,
   returnFocusRef,
-  onDismiss = () => {},
+  onDismiss = noop,
   onRemove,
 }: {
   x: number;

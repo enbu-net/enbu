@@ -12,9 +12,9 @@ export function environmentResource(env: EnvInfo): string {
 }
 
 export function levelOf(member: MemberInfo, resource: string): Level {
-  const roles = member.roles.filter((r) => r.env === resource).map((r) => r.role);
-  if (roles.includes("editor")) return "editor";
-  if (roles.includes("viewer")) return "viewer";
+  const roles = new Set(member.roles.filter((r) => r.env === resource).map((r) => r.role));
+  if (roles.has("editor")) return "editor";
+  if (roles.has("viewer")) return "viewer";
   return "none";
 }
 
