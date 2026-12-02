@@ -34,9 +34,9 @@ func newAuthCommand(a *app.App) *cobra.Command {
 	}
 
 	cmd.AddCommand(
-		newAuthLoginCommand(),
-		newAuthLogoutCommand(),
-		newAuthSwitchCommand(),
+		newAuthLoginCommand(a),
+		newAuthLogoutCommand(a),
+		newAuthSwitchCommand(a),
 		newAuthStatusCommand(a),
 		newAuthMaintenanceCommand(false),
 		newAuthMaintenanceCommand(true),
@@ -45,9 +45,12 @@ func newAuthCommand(a *app.App) *cobra.Command {
 	return cmd
 }
 
-func newAuthLoginCommand() *cobra.Command {
+// accounts are the GitHub accounts as the App's data directory sees them.
+func accounts(a *app.App) auth.Accounts { return auth.Accounts{DataDir: a.DataDir} }
+
+func newAuthLoginCommand(a *app.App) *cobra.Command {
 	return newAuthLoginCommandWithDeps(authLoginDeps{
-		login:       auth.Client{Clock: clock.New()}.Login,
+		login:       auth.Client{Clock: clock.New(), Accounts: accounts(a)}.Login,
 		openBrowser: auth.OpenBrowser,
 	})
 }
@@ -97,8 +100,8 @@ func signInWithDeviceFlow(cmd *cobra.Command, deps authLoginDeps) (*auth.StoredT
 	})
 }
 
-func newAuthLogoutCommand() *cobra.Command {
-	cmd := newAuthLogoutCommandWithDelete(auth.DeleteAccount)
+func newAuthLogoutCommand(a *app.App) *cobra.Command {
+	cmd := newAuthLogoutCommandWithDelete(accounts(a).Delete)
 	if winbridge.InWSL() {
 		cmd.Short = "Sign out of the GitHub account named by --user"
 		cmd.Flags().Lookup("user").Usage = "GitHub login to sign out of (required on WSL)"
@@ -132,8 +135,8 @@ func newAuthLogoutCommandWithDelete(deleteAccount func(login string) error) *cob
 	return cmd
 }
 
-func newAuthSwitchCommand() *cobra.Command {
-	return newAuthSwitchCommandWithDeps(auth.SwitchAccount)
+func newAuthSwitchCommand(a *app.App) *cobra.Command {
+	return newAuthSwitchCommandWithDeps(accounts(a).Switch)
 }
 
 func newAuthSwitchCommandWithDeps(switchAccount func(login string) (*auth.StoredToken, error)) *cobra.Command {
@@ -194,8 +197,8 @@ func newAuthMaintenanceCommand(reset bool) *cobra.Command {
 
 func newAuthStatusCommand(a *app.App) *cobra.Command {
 	return newAuthStatusCommandWithDeps(a, authStatusDeps{
-		loadToken:     auth.LoadToken,
-		accounts:      auth.Accounts,
+		loadToken:     accounts(a).Load,
+		accounts:      accounts(a).List,
 		identityStore: a.Identities,
 	})
 }

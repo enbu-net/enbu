@@ -205,6 +205,9 @@ func migratedObject(ctx context.Context, s *session, ref migrationRef) (storage.
 		}
 	case storage.KindControl, storage.KindRequest, storage.KindCompaction:
 		// The signed head is the whole object.
+	case storage.KindPack:
+		// Packs only save requests; the new storage builds its own.
+		return storage.Object{}, apperr.New(apperr.CodeInternal, "packs are not migrated", nil)
 	}
 	return object, nil
 }

@@ -16,7 +16,8 @@ type accountRequest struct {
 	Active int64        `json:"active,omitempty"`
 	Login  string       `json:"login,omitempty"`
 
-	selectLocally bool
+	// selectIn makes a saved account the one in use there.
+	selectIn *Accounts
 }
 
 type accountResult struct {
@@ -78,7 +79,7 @@ func (s credentialStores) execute(operation string, request accountRequest) (acc
 	case opSave:
 		return accountResult{}, saveAccount(store, stored, request)
 	case opDelete:
-		return accountResult{}, deleteAccount(store, stored, request)
+		return accountResult{}, forgetAccount(store, stored, request)
 	case opSwitch:
 		i := indexOf(stored.Accounts, request.Login)
 		if i < 0 {
@@ -86,7 +87,7 @@ func (s credentialStores) execute(operation string, request accountRequest) (acc
 		}
 		return accountResult{Token: &stored.Accounts[i]}, nil
 	case opList:
-		return listAccounts(stored.Accounts, currentIndex(stored.Accounts, request.Active)), nil
+		return accountList(stored.Accounts, currentIndex(stored.Accounts, request.Active)), nil
 	case opLoad:
 		if i := currentIndex(stored.Accounts, request.Active); i >= 0 {
 			return accountResult{Token: &stored.Accounts[i]}, nil
@@ -111,14 +112,14 @@ func saveAccount(store credentialStore, stored storedAccounts, request accountRe
 	kept = append(kept, *request.Token)
 	stored.Accounts = kept
 	save := func() error { return authStoreError(store.save(stored)) }
-	if request.selectLocally {
-		return saveWithSelection(request.Token.UserID, save)
+	if request.selectIn != nil {
+		return request.selectIn.saveWithSelection(request.Token.UserID, save)
 	}
 	return save()
 }
 
-// deleteAccount removes the named account, or the active one without a name.
-func deleteAccount(store credentialStore, stored storedAccounts, request accountRequest) error {
+// forgetAccount removes the named account, or the active one without a name.
+func forgetAccount(store credentialStore, stored storedAccounts, request accountRequest) error {
 	accounts := stored.Accounts
 	i := currentIndex(accounts, request.Active)
 	if request.Login != "" {
@@ -133,7 +134,7 @@ func deleteAccount(store credentialStore, stored storedAccounts, request account
 	return authStoreError(store.save(stored))
 }
 
-func listAccounts(accounts []StoredToken, current int) accountResult {
+func accountList(accounts []StoredToken, current int) accountResult {
 	var result accountResult
 	for _, account := range accounts {
 		result.Logins = append(result.Logins, account.Username)

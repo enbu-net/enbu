@@ -15,8 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/enbu-net/enbu/pkg/clock"
-
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -44,7 +42,7 @@ func TestValidateRepoPath(t *testing.T) {
 
 func TestProgressEmitsEvents(t *testing.T) {
 	t.Parallel()
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	// Without an emitter the hooks are no-ops.
 	s.app.Events.OnStepProgress(app.ProgressStep{Op: "pull"})
 
@@ -85,7 +83,7 @@ func TestSelectRepositoryClassifiesInvalidPaths(t *testing.T) {
 	}
 	paths := []string{"", filepath.Join(t.TempDir(), "missing"), filePath}
 	for _, path := range paths {
-		s := NewService(app.New(clock.New()))
+		s := NewService(newTestApp(t))
 		s.ctx = context.Background()
 		if _, err := s.SelectRepository(path); !apperr.Is(err, apperr.CodeInvalidArgument) {
 			t.Errorf("SelectRepository(%q) error = %v, want %q", path, err, apperr.CodeInvalidArgument)
@@ -95,8 +93,7 @@ func TestSelectRepositoryClassifiesInvalidPaths(t *testing.T) {
 
 func TestStartOAuthLogin(t *testing.T) {
 	t.Parallel()
-	a := app.New(clock.New())
-	a.Identities = &apptest.Identities{}
+	a := newTestApp(t)
 	s := NewService(a)
 	s.ctx = context.Background()
 	s.openURL = (func(url string) error {
@@ -141,7 +138,7 @@ func TestStartOAuthLoginShowsTheCodeWhenTheBrowserCannotOpen(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			s := NewService(app.New(clock.New()))
+			s := NewService(newTestApp(t))
 			s.ctx = context.Background()
 			s.openURL = open
 			s.authLogin = func(ctx context.Context, prompt auth.DevicePrompter) (*auth.StoredToken, error) {
@@ -180,7 +177,7 @@ func TestGetOAuthLoginStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := NewService(app.New(clock.New()))
+			s := NewService(newTestApp(t))
 			s.sessions["session"] = &oauthSession{
 				cancel:    func() {},
 				expiresAt: tt.expiresAt,
@@ -210,13 +207,13 @@ func (b *concurrentLogBuffer) String() string {
 	return b.buffer.String()
 }
 
-func TestStartOAuthLoginCancelsFailedContext(t *testing.T) {
+func TestStartOAuthLoginCancelsFailedContext(t *testing.T) { //nolint:paralleltest // replaces the default slog logger
 	var logs concurrentLogBuffer
 	previousLogger := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previousLogger) })
 
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	s.ctx = context.Background()
 	var loginContext context.Context
 	s.authLogin = func(ctx context.Context, _ auth.DevicePrompter) (*auth.StoredToken, error) {
@@ -239,7 +236,7 @@ func TestStartOAuthLoginCancelsFailedContext(t *testing.T) {
 
 func TestStartOAuthLoginClassifiesExpiredContext(t *testing.T) {
 	t.Parallel()
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	s.ctx = context.Background()
 	s.authLogin = func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
 		return nil, context.DeadlineExceeded
@@ -252,10 +249,9 @@ func TestStartOAuthLoginClassifiesExpiredContext(t *testing.T) {
 }
 
 func TestSelectRepositoryUpdatesHistory(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	repoDir := newGitRepo(t)
-	a := app.New(clock.New())
-	a.Identities = &apptest.Identities{}
+	a := newTestApp(t)
 	s := NewService(a)
 	s.ctx = context.Background()
 
@@ -276,15 +272,16 @@ func TestSelectRepositoryUpdatesHistory(t *testing.T) {
 }
 
 func TestListRepositoriesDeduplicatesHistory(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	repoDir := newGitRepo(t)
-	if err := config.SaveGUI(&config.GUIConfig{
+	a := newTestApp(t)
+	if err := config.SaveGUI(a.DataDir, &config.GUIConfig{
 		SelectedRepo: repoDir,
 		RepoHistory:  []string{repoDir, repoDir},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s := NewService(app.New(clock.New()))
+	s := NewService(a)
 	s.ctx = context.Background()
 
 	repos, err := s.ListRepositories()
@@ -297,7 +294,7 @@ func TestListRepositoriesDeduplicatesHistory(t *testing.T) {
 }
 
 func TestRepositoryOperationsDoNotChangeWorkingDirectory(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	repoDir := newGitRepo(t)
 	if err := os.WriteFile(filepath.Join(repoDir, "enbu.toml"), []byte("version = \"v1alpha3\"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -307,8 +304,7 @@ func TestRepositoryOperationsDoNotChangeWorkingDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a := app.New(clock.New())
-	a.Identities = &apptest.Identities{}
+	a := newTestApp(t)
 	s := NewService(a)
 	if _, err := s.SelectRepository(repoDir); err != nil {
 		t.Fatal(err)
@@ -326,13 +322,13 @@ func TestRepositoryOperationsDoNotChangeWorkingDirectory(t *testing.T) {
 }
 
 func TestRepoInfoRequiresPrivateKeyForInitialized(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	repoDir := newGitRepo(t)
 	if err := os.WriteFile(filepath.Join(repoDir, "enbu.toml"), []byte("version = \"v1alpha3\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ncontrol_genesis = \"sha256:example\"\nstorage = \"s3://test/store\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	keyStore := &apptest.Identities{}
-	a := app.New(clock.New())
+	a := newTestApp(t)
 	a.Identities = keyStore
 	s := NewService(a)
 
@@ -355,14 +351,14 @@ func TestRepoInfoRequiresPrivateKeyForInitialized(t *testing.T) {
 }
 
 func TestRepoInfoReturnsUnfoundedStorageSettings(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := config.NewProject()
 	cfg.Storage = "s3://bucket/team?region=test-region&endpoint=https://storage.example.test&path_style=true"
 	if err := config.SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	info, err := s.SelectRepository(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -373,8 +369,7 @@ func TestRepoInfoReturnsUnfoundedStorageSettings(t *testing.T) {
 }
 
 func TestConfiguredStorageCanBeSelectedWithoutGitOrGitHub(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("GITHUB_TOKEN", "")
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := config.NewProject()
 	cfg.Storage = "local:///tmp/enbu-desktop-test"
@@ -382,7 +377,7 @@ func TestConfiguredStorageCanBeSelectedWithoutGitOrGitHub(t *testing.T) {
 	if err := config.SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	info, err := s.SelectRepository(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -403,9 +398,9 @@ func TestConfiguredStorageCanBeSelectedWithoutGitOrGitHub(t *testing.T) {
 }
 
 func TestRemoveRepository(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	repoDir := newGitRepo(t)
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	s.ctx = context.Background()
 
 	if _, err := s.SelectRepository(repoDir); err != nil {
@@ -424,7 +419,7 @@ func TestRemoveRepository(t *testing.T) {
 		t.Fatalf("got %d repos after remove, want 0", len(repos))
 	}
 
-	cfg, err := config.LoadGUI()
+	cfg, err := config.LoadGUI(s.app.DataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,9 +429,9 @@ func TestRemoveRepository(t *testing.T) {
 }
 
 func TestRemoveRepositoryMatchesNormalizedPath(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	repoDir := newGitRepo(t)
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	s.ctx = context.Background()
 	if _, err := s.SelectRepository(repoDir); err != nil {
 		t.Fatalf("SelectRepository: %v", err)
@@ -446,7 +441,7 @@ func TestRemoveRepositoryMatchesNormalizedPath(t *testing.T) {
 	if err := s.RemoveRepository(pathWithDot); err != nil {
 		t.Fatalf("RemoveRepository: %v", err)
 	}
-	cfg, err := config.LoadGUI()
+	cfg, err := config.LoadGUI(s.app.DataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +481,7 @@ func runGit(t *testing.T, dir string, args ...string) string {
 // ends in a space) is selected, remembered in gui.toml and listed again by
 // the path the CLI resolves.
 func TestSelectRepositoryInNonASCIIPath(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "データ 置き場"))
+	t.Parallel()
 	name := "日本語 リポジトリ (テスト)"
 	if runtime.GOOS != "windows" {
 		name += " "
@@ -497,8 +492,8 @@ func TestSelectRepositoryInNonASCIIPath(t *testing.T) {
 	}
 	runGit(t, dir, "init")
 	runGit(t, dir, "remote", "add", "origin", "https://github.com/octo/hello.git")
-	a := app.New(clock.New())
-	a.Identities = &apptest.Identities{}
+	a := newTestApp(t)
+	a.DataDir = filepath.Join(t.TempDir(), "データ 置き場")
 	s := NewService(a)
 	s.ctx = context.Background()
 

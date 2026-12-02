@@ -3,9 +3,7 @@ package desktop
 import (
 	"testing"
 
-	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/clock"
 )
 
 // memoryAccounts is an accountStore of the given logins.
@@ -49,9 +47,8 @@ func (m *memoryAccounts) Delete(login string) error {
 }
 
 func TestTheDesktopListsSwitchesAndSignsOutOfAccounts(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("GITHUB_TOKEN", "")
-	s := NewService(app.New(clock.New()))
+	t.Parallel()
+	s := NewService(newTestApp(t))
 	store := &memoryAccounts{logins: []string{"work", "home"}, current: "home"}
 	s.accounts = store
 
@@ -70,5 +67,14 @@ func TestTheDesktopListsSwitchesAndSignsOutOfAccounts(t *testing.T) {
 	}
 	if err := s.Logout(""); err != nil || len(store.logins) != 0 {
 		t.Fatalf("Logout() = %v, store %+v", err, store)
+	}
+}
+
+// Signed out with no saved accounts, the status says so and lists none.
+func TestAuthStatusSignedOutListsNoAccounts(t *testing.T) {
+	t.Parallel()
+	s := newTestService(t)
+	if status := s.GetAuthStatus(); status.Authenticated || status.Username != "" || len(status.Accounts) != 0 {
+		t.Fatalf("status = %+v", status)
 	}
 }

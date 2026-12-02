@@ -6,19 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/enbu-net/enbu/app/apptest"
-
-	"github.com/enbu-net/enbu/pkg/clock"
-
-	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
 func newInitService(t *testing.T, dir string) *Service {
 	t.Helper()
-	a := app.New(clock.New())
-	a.Identities = &apptest.Identities{}
-	a.DataDir = t.TempDir()
+	a := newTestApp(t)
 	s := NewService(a)
 	s.repoPath = dir
 	return s
@@ -27,8 +20,7 @@ func newInitService(t *testing.T, dir string) *Service {
 // The GUI founds a workspace in the storage it is given, and a second device
 // that receives the enbu.toml joins it as `enbu init` does.
 func TestInitializeFoundsAndJoinsWorkspace(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("GITHUB_TOKEN", "")
+	t.Parallel()
 	url := "local:///" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")
 	aliceDir := t.TempDir()
 	alice := newInitService(t, aliceDir)
@@ -68,8 +60,7 @@ func TestSuggestStorageNeedsGitHubOriginOrLogin(t *testing.T) {
 
 // An enbu.toml that names no storage yet still takes the one the person enters.
 func TestInitializeTakesStorageBesideStoragelessConfig(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("GITHUB_TOKEN", "")
+	t.Parallel()
 	url := "local:///" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), []byte("version = \"v1alpha3\"\nworkspace_id = \"3f2b8c1e-9a4d-4e6b-8c2f-1a5d7e9b0c3d\"\n"), 0o644); err != nil {
@@ -84,8 +75,7 @@ func TestInitializeTakesStorageBesideStoragelessConfig(t *testing.T) {
 // acceptNewGenesis reaches the app: with no control_genesis in enbu.toml
 // there is no new root to accept.
 func TestInitializeForwardsAcceptNewGenesis(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("GITHUB_TOKEN", "")
+	t.Parallel()
 	url := "local:///" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")
 	s := newInitService(t, t.TempDir())
 	if _, err := s.Initialize(url, true, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
@@ -104,8 +94,7 @@ func TestSuggestStorageFromGitHubOrigin(t *testing.T) {
 
 // A second person joins with only the invite code the founder sends.
 func TestInviteCodeJoinsWithoutSharingFiles(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("GITHUB_TOKEN", "")
+	t.Parallel()
 	url := "local:///" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")
 	alice := newInitService(t, t.TempDir())
 	if _, err := alice.Initialize(url, false, "alice"); err != nil {

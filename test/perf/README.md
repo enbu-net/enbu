@@ -32,9 +32,17 @@ nightly run, and puts the table in the run summary.
 - Approving a member or giving a role extends each environment's key bundle
   with one wrap for the new reader. Removing a reader replaces the key, wrapped
   for every remaining reader (about 1.2 KiB per reader).
-- Storage is a list of immutable objects, so a device fetches the head of
+- Storage is a list of immutable objects, so a device needs the head of
   every Control and key bundle published since it last ran, once; the head
-  cache keeps them. A device idle while 1000 members joined fetches about
-  5000 small heads on its next operation, and about 20 on the one after.
+  cache keeps them. A device that fetched many one by one leaves a pack of
+  them, so the next device that lacks them reads them in a few requests: at
+  300 members a write by a device idle since joining takes about 130 requests
+  instead of about 1500, and 8 concurrent writes about 1000 instead of 10900.
+- Listing storage on OCI pages through every tag of the repository, so the
+  meter charges a listing one request per 1000 objects in storage.
+- Accepting a revision checks that its author could write under every
+  Control since the one it names; each Control's answer is kept beside the
+  checkpoints, so an approval at 260 members takes about 0.25 s instead of
+  22 s.
 - A device that has never seen the workspace verifies every Control, each
   against its parent's policy: about half a minute at 1000 members.

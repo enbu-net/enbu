@@ -16,7 +16,6 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/desktop"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/clock"
 )
 
 // client drives a Server over in-memory pipes.
@@ -36,10 +35,8 @@ func startServer(t *testing.T) *client {
 // startServerWith serves a server that patch can change before it starts.
 func startServerWith(t *testing.T, patch func(*Server)) *client {
 	t.Helper()
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("GITHUB_TOKEN", "")
 
-	a := app.New(clock.New())
+	a := newTestApp(t)
 	core := desktop.NewService(a)
 	core.AppVersion = "1.2.3"
 	reqR, reqW := io.Pipe()
@@ -108,6 +105,7 @@ func (c *client) receive() message {
 // desktop.Service, is served. Too many params prove a method is found without
 // running it.
 func TestEveryServiceMethodIsReachable(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	service := reflect.TypeFor[*desktop.Service]()
 	if service.NumMethod() != len(Methods) {
@@ -123,6 +121,7 @@ func TestEveryServiceMethodIsReachable(t *testing.T) {
 }
 
 func TestInitialize(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	c.request(1, "initialize")
 	resp := c.receive()
@@ -142,6 +141,7 @@ func TestInitialize(t *testing.T) {
 }
 
 func TestCallsServiceMethods(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 
 	c.request(1, "GetAppVersion")
@@ -158,6 +158,7 @@ func TestCallsServiceMethods(t *testing.T) {
 }
 
 func TestApplicationErrorCarriesPayload(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	c.request(1, "SelectRepository", filepath.Join(t.TempDir(), "missing"))
 	resp := c.receive()
@@ -170,6 +171,7 @@ func TestApplicationErrorCarriesPayload(t *testing.T) {
 }
 
 func TestRejectsBadRequests(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		raw  string
@@ -195,6 +197,7 @@ func TestRejectsBadRequests(t *testing.T) {
 }
 
 func TestNotificationGetsNoResponse(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	c.send(`{"jsonrpc":"2.0","method":"GetAppVersion"}`)
 	c.request(2, "GetAppVersion")
@@ -204,6 +207,7 @@ func TestNotificationGetsNoResponse(t *testing.T) {
 }
 
 func TestEventsBecomeNotifications(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	// Serve installs the emitter before it reads; a request round trip
 	// guarantees that has happened.
@@ -229,6 +233,7 @@ func TestEventsBecomeNotifications(t *testing.T) {
 }
 
 func TestBrowseRepositoryAsksClientForDirectory(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	c.request(1, "BrowseRepository")
 
@@ -250,6 +255,7 @@ func TestBrowseRepositoryAsksClientForDirectory(t *testing.T) {
 }
 
 func TestClientErrorFailsServerCall(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	c.request(1, "BrowseRepository")
 	ask := c.receive()
@@ -262,6 +268,7 @@ func TestClientErrorFailsServerCall(t *testing.T) {
 }
 
 func TestClientErrorWithAnyDataFailsServerCall(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	c.request(1, "BrowseRepository")
 	ask := c.receive()
@@ -274,6 +281,7 @@ func TestClientErrorWithAnyDataFailsServerCall(t *testing.T) {
 }
 
 func TestPendingCallsFailWhenClientLeaves(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	c.request(1, "BrowseRepository")
 	if ask := c.receive(); ask.Method != methodPickDir {
@@ -284,6 +292,7 @@ func TestPendingCallsFailWhenClientLeaves(t *testing.T) {
 }
 
 func TestPanicRepliesInternalAndKeepsServing(t *testing.T) {
+	t.Parallel()
 	c := startServerWith(t, func(s *Server) {
 		s.methods["ListSecrets"] = reflect.ValueOf(func(env string) (desktop.SecretsResponse, error) {
 			panic("secret value " + env)
@@ -304,7 +313,7 @@ func TestPanicRepliesInternalAndKeepsServing(t *testing.T) {
 	}
 }
 
-func TestOversizedMessageIsRejectedAndServingGoesOn(t *testing.T) {
+func TestOversizedMessageIsRejectedAndServingGoesOn(t *testing.T) { //nolint:paralleltest // lowers the package-wide maxMessageSize
 	old := maxMessageSize
 	maxMessageSize = 1 << 10
 	t.Cleanup(func() { maxMessageSize = old })
@@ -323,8 +332,8 @@ func TestOversizedMessageIsRejectedAndServingGoesOn(t *testing.T) {
 }
 
 func TestReadsLastMessageWithoutNewline(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	core := desktop.NewService(app.New(clock.New()))
+	t.Parallel()
+	core := desktop.NewService(newTestApp(t))
 	var out bytes.Buffer
 	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"GetAppVersion"}`)
 	if err := NewServer(core).Serve(context.Background(), in, &out); err != nil {
@@ -349,8 +358,8 @@ func (w *failAfterServe) Write(p []byte) (int, error) {
 }
 
 func TestServiceStopsWritingAfterServeReturns(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	a := app.New(clock.New())
+	t.Parallel()
+	a := newTestApp(t)
 	core := desktop.NewService(a)
 	out := &failAfterServe{t: t}
 	if err := NewServer(core).Serve(context.Background(), strings.NewReader(""), out); err != nil {

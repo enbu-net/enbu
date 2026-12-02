@@ -11,6 +11,7 @@ import (
 )
 
 func TestDesktopFilesAddPushStatusAndRemove(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	envs, err := f.alice.ListEnvironments()
 	if err != nil || len(envs) != 1 {
@@ -66,6 +67,7 @@ func TestDesktopFilesAddPushStatusAndRemove(t *testing.T) {
 }
 
 func TestGetWorkspaceRejectsAStaleRepository(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	if _, err := f.alice.GetWorkspace(f.bob.repoPath); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("stale repository read: %v", err)
@@ -85,6 +87,7 @@ func TestGetWorkspaceRejectsAStaleRepository(t *testing.T) {
 }
 
 func TestRestoreHistoryRejectsAStaleCheckoutOfTheSameWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	if err := addShown(t, f.alice, "default", "KEY", "before"); err != nil {
 		t.Fatal(err)
@@ -114,6 +117,7 @@ func TestRestoreHistoryRejectsAStaleCheckoutOfTheSameWorkspace(t *testing.T) {
 }
 
 func TestSetRoleGrantsAndRevokesAdmin(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	if err := f.alice.ApproveMember(f.bobDevice, ""); err != nil {
 		t.Fatal(err)
@@ -151,6 +155,7 @@ func isAdmin(t *testing.T, s *Service, device string) bool {
 }
 
 func TestGetIdentityDescribesThisDevice(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	info, err := f.alice.GetIdentity()
 	if err != nil || info.Recipient == "" || info.Fingerprint == "" {
