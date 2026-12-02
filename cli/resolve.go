@@ -82,30 +82,35 @@ func printConflicts(cmd *cobra.Command, set *app.ConflictSet) error {
 		return nil
 	}
 	for _, c := range conflicts {
-		name := conflictName(c.Key)
+		name := conflictName(c)
 		cmd.Printf("%s was changed at the same time:\n", name)
 		for i, cand := range c.Candidates {
 			switch {
 			case cand.Deleted:
 				cmd.Printf("  %d) (deleted)\n", i+1)
-			case name != c.Key:
+			case c.Name == "":
 				cmd.Printf("  %d) %s\n", i+1, fileCandidate(cand.Value))
 			default:
 				cmd.Printf("  %d) %s\n", i+1, cand.Value)
 			}
 		}
 	}
-	cmd.Printf("Decide every key, for example: enbu resolve --seen %s KEY=VALUE (or --pick KEY=N, --delete KEY; a file takes --pick file:PATH=N)\n", set.ID)
+	cmd.Printf("Decide every key, for example: enbu resolve --seen %s KEY=VALUE (or --pick KEY=N, --delete KEY; a file takes --pick file:PATH=N, a variable of another file PATH:KEY)\n", set.ID)
 	return nil
 }
 
 // conflictName is how a conflicted key is shown and named on the command
-// line: a file as file:PATH.
-func conflictName(key string) string {
-	if path, ok := strings.CutPrefix(key, app.FileKeyPrefix); ok {
-		return "file:" + path
+// line: a file as file:PATH, a variable of the environment's .env by its
+// name, and one of another key-value file as PATH:NAME.
+func conflictName(c app.KeyConflict) string {
+	switch c.Name {
+	case "":
+		return "file:" + c.Path
+	case c.Key:
+		return c.Name
+	default:
+		return c.Path + ":" + c.Name
 	}
-	return key
 }
 
 // fileCandidate shows one version of a conflicted file: its text, indented,
@@ -123,7 +128,7 @@ func parseChoices(conflicts []app.KeyConflict, values, picks, deletes []string) 
 	byKey := map[string]app.KeyConflict{}
 	for _, c := range conflicts {
 		byKey[c.Key] = c
-		byKey[conflictName(c.Key)] = c
+		byKey[conflictName(c)] = c
 	}
 	var choices []app.ConflictChoice
 	set := func(key string, choice app.ConflictChoice) error {

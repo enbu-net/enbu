@@ -145,6 +145,8 @@ describe("Dashboard secrets and files", () => {
       conflicts: [
         {
           key: "KEY",
+          path: ".env",
+          name: "KEY",
           candidates: [
             { value: "alice", deleted: false },
             { value: "bob", deleted: false },

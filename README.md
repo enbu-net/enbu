@@ -139,8 +139,8 @@ Each environment has its own files: `enbu add --env prod .env.prod`, and the
 environment's own `.env` is `.env` for `default` and `.env.NAME` otherwise.
 
 When someone else changed the same file since your last pull, `push` merges the
-two: a `.env` merges by variable, any other text file by line. A change that
-does not merge sends nothing and names the file; pull, or run `enbu push --force`
+two: a file of `KEY=VALUE` lines merges by variable, whatever its name, and any
+other text file by line. A change that does not merge sends nothing and names the file; pull, or run `enbu push --force`
 to send your version anyway.
 
 ### 4. Pull

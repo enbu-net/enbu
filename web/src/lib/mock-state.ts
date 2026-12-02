@@ -205,6 +205,8 @@ export const mock: MockState = {
       conflicts: [
         {
           key: "API_KEY",
+          path: ".env.staging",
+          name: "API_KEY",
           candidates: [
             { value: "sk-stg-abc123", deleted: false },
             { value: "sk-stg-rotated", deleted: false },

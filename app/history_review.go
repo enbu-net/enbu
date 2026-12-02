@@ -111,16 +111,15 @@ func (s *session) applyReview(ctx context.Context, resource string, d digest.Dig
 }
 
 // keepCurrent gives every key the merge left in conflict its current value, and
-// returns the keys as a person reads them. Variables are lines of the
-// environment's .env file, so this works on them laid out as keys.
+// returns the keys as a person reads them. Variables are lines of their
+// key-value files, so this works on them laid out as keys.
 func keepCurrent(merged *resourceRead, current envContent) []string {
-	output := merged.content.output()
 	exploded, explodedCurrent := explode(merged.content), explode(current)
 	kept := make([]string, 0, len(merged.conflicts))
 	for _, conflict := range merged.conflicts {
 		key := conflict.Key
-		if key == fileKey(output) {
-			key = layoutKey
+		if layout := layoutFor(key, []map[string]string{exploded, explodedCurrent}); layout != "" {
+			key = layout
 		}
 		kept = append(kept, displayKey(conflict.Key))
 		if value, present := explodedCurrent[key]; present {
