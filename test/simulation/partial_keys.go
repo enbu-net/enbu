@@ -58,7 +58,7 @@ func (w *World) PartialKeys(ctx context.Context, kind string) error {
 			func() error { _, err := d.App.ListSecrets(ctx, "default"); return err },
 			func() error { return d.App.EditSecret(ctx, app.Env("default"), "BASE", "must-not-commit") },
 			func() error { return pullAll(ctx, d.App, "default") },
-			func() error { return d.App.SyncSecrets(ctx, "default") },
+			func() error { return d.App.SyncEnvironment(ctx, "default") },
 		} {
 			if err := requireCode(run(), code); err != nil {
 				return err

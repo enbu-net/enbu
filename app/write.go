@@ -60,15 +60,15 @@ type writeRequest struct {
 	choices  map[string]merge.Choice
 	seen     []string
 	check    func(*session, *wsp.StateView) error
-	change   func(map[string]string) error
+	change   func(envContent) error
 }
 
-// changeSecret runs req on target's environment, whose resource it fills in.
+// changeEnvironment runs req on target's environment, whose resource it fills in.
 // It never overwrites: if another writer published meanwhile, both revisions
 // exist and whichever reads next merges them. Before publishing it looks once
 // more, so a head that appeared during the edit is merged now rather than left
 // for later.
-func (a *App) changeSecret(ctx context.Context, target EnvironmentTarget, req writeRequest) error {
+func (a *App) changeEnvironment(ctx context.Context, target EnvironmentTarget, req writeRequest) error {
 	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return err
@@ -99,7 +99,7 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 			return heads, err
 		}
 	}
-	return nil, apperr.New(apperr.CodeConflict, fmt.Sprintf("secrets changed by other users while saving; failed after %d attempts", attempts), nil)
+	return nil, apperr.New(apperr.CodeConflict, fmt.Sprintf("the environment changed by other users while saving; failed after %d attempts", attempts), nil)
 }
 
 // onMissing is what op does to a resource with no trusted revision.
@@ -170,7 +170,7 @@ func (s *session) withdrawStranded(ctx context.Context, resource string, strande
 	if len(parents) == len(cur.heads) {
 		return
 	}
-	if st, err := s.writeState(ctx, resource, cur.secrets, parents); err == nil {
+	if st, err := s.writeState(ctx, resource, cur.content, parents); err == nil {
 		_ = s.acceptPublished(ctx, resource, st, stranded)
 	}
 }

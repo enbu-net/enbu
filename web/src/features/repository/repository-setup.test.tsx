@@ -219,7 +219,7 @@ function initResult(overrides: Partial<InitResult> = {}): InitResult {
     control_genesis: "",
     key_created: false,
     mode: "join",
-    has_secrets: false,
+    has_content: false,
     can_decrypt: null,
     device_id: "d".repeat(64),
     fingerprint: "aaaa-bbbb",

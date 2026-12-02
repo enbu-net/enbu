@@ -147,15 +147,15 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 			}},
 			{"edit", func() error { return a.EditSecret(ctx, app.Env("default"), "BASE", "control-equivocation-canary") }},
 			{"delete", func() error { return a.DeleteSecret(ctx, app.Env("default"), "BASE") }},
-			{"sync", func() error { return a.SyncSecrets(ctx, "default") }},
-			{"resolve secrets", func() error { return a.ResolveSecrets(ctx, "default", slices.Clone(seen.Heads), nil) }},
+			{"sync", func() error { return a.SyncEnvironment(ctx, "default") }},
+			{"resolve secrets", func() error { return a.ResolveConflicts(ctx, "default", slices.Clone(seen.Heads), nil) }},
 			{"restore history", func() error { return a.RestoreHistory(ctx, "default", 1) }},
 			{"promote", func() error { return a.SetRole(ctx, w.Devices[2].ID, "admin", "", true) }},
 			{"demote", func() error { return a.SetRole(ctx, w.Devices[1].ID, "admin", "", false) }},
 			{"remove", func() error { return a.RemoveMember(ctx, w.Devices[2].ID) }},
 			{"approve", func() error { return a.ApproveMember(ctx, w.Devices[2].ID, "") }},
 			{"import", func() error {
-				result, err := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "control-equivocation-canary"}, true)
+				result, err := a.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "control-equivocation-canary"}, true)
 				if result != nil {
 					return fmt.Errorf("rejected import returned a result")
 				}
@@ -197,7 +197,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 				return err
 			}},
 			{"pull data", func() error {
-				result, err := a.PullSecretsData(ctx, "default")
+				result, err := a.PullEnvironment(ctx, "default")
 				if result != nil {
 					return fmt.Errorf("rejected pull returned data")
 				}

@@ -33,23 +33,23 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 	return nil
 }
 
-// writeState encrypts secrets with the resource key of the verified readers
+// writeState encrypts content with the resource key of the verified readers
 // (writeKeys) and publishes a
 // revision that merges parents. Storage has no compare-and-swap, so publishing
 // never replaces anything: a concurrent writer's revision stays beside this one
 // and the next reader merges them. The revision is returned once it is
 // published, even when the error says members changed meanwhile.
-func (s *session) writeState(ctx context.Context, resource string, secrets map[string]string, parents []digest.Digest) (*wsp.VerifiedState, error) {
+func (s *session) writeState(ctx context.Context, resource string, content envContent, parents []digest.Digest) (*wsp.VerifiedState, error) {
 	if err := s.requireWrite(resource); err != nil {
 		return nil, err
 	}
-	return s.publishState(ctx, resource, secrets, parents)
+	return s.publishState(ctx, resource, content, parents)
 }
 
 // publishState is writeState without the policy check, which readers repeat
 // on every revision they accept.
-func (s *session) publishState(ctx context.Context, resource string, secrets map[string]string, parents []digest.Digest) (*wsp.VerifiedState, error) {
-	keys, ciphertext, err := s.seal(ctx, resource, encodeSecrets(secrets))
+func (s *session) publishState(ctx context.Context, resource string, content envContent, parents []digest.Digest) (*wsp.VerifiedState, error) {
+	keys, ciphertext, err := s.seal(ctx, resource, content.encode())
 	if err != nil {
 		return nil, err
 	}
@@ -70,10 +70,10 @@ func (s *session) publishState(ctx context.Context, resource string, secrets map
 	}
 	obj := storage.Object{Kind: storage.KindState, Scope: next.Scope(), Rev: rev, Head: blob, Payload: ciphertext}
 	if err := s.store.Publish(ctx, obj); err != nil {
-		return nil, fmt.Errorf("saving encrypted secrets: %w", storageError(err))
+		return nil, fmt.Errorf("saving the encrypted revision: %w", storageError(err))
 	}
 	if strings.HasPrefix(resource, config.ResourcePrefix) {
-		s.rememberName(resource, []digest.Digest{rev}, secrets[metaName], secrets[metaDeleted] != "")
+		s.rememberName(resource, []digest.Digest{rev}, content.name(), content.deleted())
 	}
 	// Members may have changed while we were publishing. The revision stays, and
 	// the caller publishes again for the new recipient set on top of it.

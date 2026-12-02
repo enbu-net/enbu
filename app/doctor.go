@@ -267,7 +267,7 @@ func (s *session) diagnoseEnvironment(ctx context.Context, name string, r *Docto
 	}
 	r.add("decrypt", name, "ok", "Current revisions decrypt successfully.", nil)
 	if len(read.conflicts) > 0 {
-		r.add("conflicts", name, "fail", "Concurrent edits conflict; run enbu resolve.", apperr.New(apperr.CodeSecretConflict, "secret conflict", nil))
+		r.add("conflicts", name, "fail", "Concurrent edits conflict; run enbu resolve.", apperr.New(apperr.CodeEditConflict, "secret conflict", nil))
 	} else {
 		r.add("conflicts", name, "ok", "No unresolved secret conflicts.", nil)
 	}

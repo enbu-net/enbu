@@ -57,7 +57,7 @@ type openMode struct {
 // sessionCache holds what a session read or decided, for its own life.
 type sessionCache struct {
 	// plain caches decrypted revisions.
-	plain map[digest.Digest]map[string]string
+	plain map[digest.Digest]envContent
 	// keys holds the resource keys and bundles the session opened.
 	keys *keyRing
 	// decisions caches what each Control's policy decided.

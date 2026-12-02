@@ -16,9 +16,9 @@ function rejection(code: string, params: Record<string, string> = {}) {
 
 describe("toAppError", () => {
   it("keeps the payload the desktop service marshalled", () => {
-    const err = toAppError(rejection("secret_conflict", { keys: "A" }));
+    const err = toAppError(rejection("edit_conflict", { keys: "A" }));
     expect(err).toBeInstanceOf(AppError);
-    expect(err.payload).toMatchObject({ code: "secret_conflict", params: { keys: "A" } });
+    expect(err.payload).toMatchObject({ code: "edit_conflict", params: { keys: "A" } });
   });
 
   it("turns anything else into internal without exposing its message", () => {

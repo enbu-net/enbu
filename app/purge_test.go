@@ -123,7 +123,7 @@ func TestPurgeIncarnationReclaimsWhatAPlainDeleteLeft(t *testing.T) {
 	}
 	defer s.Close()
 	read, err := s.readResource(bg, "secrets/"+incarnation, nil, false)
-	if err != nil || len(withoutMeta(read.secrets)) != 0 || read.secrets[metaDeleted] == "" {
+	if err != nil || len(read.content.visible()) != 0 || read.content[metaDeleted] == "" {
 		t.Fatalf("what a purge left = %v, %v", read, err)
 	}
 }

@@ -416,7 +416,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 			func() error {
 				return writer.App.AddSecret(ctx, app.Env("default"), "MUST_NOT_ACK_READ_ONLY", "blocked")
 			},
-			func() error { return writer.App.SyncSecrets(ctx, "default") },
+			func() error { return writer.App.SyncEnvironment(ctx, "default") },
 		} {
 			var denied *errcode.ErrorResponse
 			if err := call(); !errors.As(err, &denied) || denied.StatusCode != http.StatusForbidden {
@@ -467,7 +467,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	if err := requireCode(writer.App.SetRole(ctx, writer.ID, "admin", "", true), apperr.CodeAccessDenied); err != nil {
 		t.Fatal(err)
 	}
-	if err := writer.App.SyncSecrets(ctx, "default"); err != nil {
+	if err := writer.App.SyncEnvironment(ctx, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if _, exists := world.Model["default"]["OWN"]; exists {

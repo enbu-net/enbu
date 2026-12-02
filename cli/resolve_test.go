@@ -12,8 +12,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func conflictsFixture() []app.SecretConflict {
-	return []app.SecretConflict{
+func conflictsFixture() []app.KeyConflict {
+	return []app.KeyConflict{
 		{Key: "A", Candidates: []app.ConflictCandidate{{Value: "one"}, {Value: "two"}}},
 		{Key: "B", Candidates: []app.ConflictCandidate{{Deleted: true}, {Value: "kept"}}},
 	}
@@ -25,11 +25,11 @@ func TestParseChoices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got, []app.SecretChoice{{Key: "A", Value: "typed=value"}, {Key: "B", Delete: true}}) {
+	if !slices.Equal(got, []app.ConflictChoice{{Key: "A", Value: "typed=value"}, {Key: "B", Delete: true}}) {
 		t.Fatalf("choices = %+v", got)
 	}
 	got, err = parseChoices(conflictsFixture(), nil, []string{"A=2"}, []string{"B"})
-	if err != nil || !slices.Equal(got, []app.SecretChoice{{Key: "A", Value: "two"}, {Key: "B", Delete: true}}) {
+	if err != nil || !slices.Equal(got, []app.ConflictChoice{{Key: "A", Value: "two"}, {Key: "B", Delete: true}}) {
 		t.Fatalf("choices = %+v %v", got, err)
 	}
 }
@@ -83,7 +83,7 @@ func TestResolveNeedsTheIDOfTheListing(t *testing.T) {
 
 func TestResolveShowsAndPicksFileVersions(t *testing.T) {
 	t.Parallel()
-	conflicts := []app.SecretConflict{{Key: app.FileKeyPrefix + "a.txt", Candidates: []app.ConflictCandidate{
+	conflicts := []app.KeyConflict{{Key: app.FileKeyPrefix + "a.txt", Candidates: []app.ConflictCandidate{
 		{Value: base64.StdEncoding.EncodeToString([]byte("one\ntwo\n"))},
 		{Value: base64.StdEncoding.EncodeToString([]byte{0, 1, 2})},
 	}}}

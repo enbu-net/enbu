@@ -151,8 +151,8 @@ func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
 	if err != nil || len(set.Conflicts) != 2 || set.Conflicts[0].Key != "GONE" || set.Conflicts[1].Key != "KEY" {
 		t.Fatalf("conflicts = %+v %v", set, err)
 	}
-	choices := []SecretChoice{{Key: "GONE", Delete: true}, {Key: "KEY", Value: "late"}}
-	if err := alice.ResolveSecrets(bg, "default", set.Heads, choices); err != nil {
+	choices := []ConflictChoice{{Key: "GONE", Delete: true}, {Key: "KEY", Value: "late"}}
+	if err := alice.ResolveConflicts(bg, "default", set.Heads, choices); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, alice); got["KEY"] != "late" || got["SAME"] != "1" || got["GONE"] != "" {
@@ -217,7 +217,7 @@ func publishConcurrent(t *testing.T, a, b *App, fromA, fromB map[string]string) 
 		secrets map[string]string
 	}{{a, fromA}, {b, fromB}} {
 		secrets := map[string]string{}
-		maps.Copy(secrets, read.secrets)
+		maps.Copy(secrets, read.content)
 		maps.Copy(secrets, w.secrets)
 		cipher, err := encryptForTest(s, resource, secrets)
 		if err != nil {
@@ -243,7 +243,7 @@ func TestConcurrentHeadsMergeAfterCompaction(t *testing.T) {
 			t.Fatalf("%s reads %v", name, got)
 		}
 	}
-	if err := alice.SyncSecrets(bg, "default"); err != nil {
+	if err := alice.SyncEnvironment(bg, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, bob); got["A"] != "1" || got["B"] != "2" {
@@ -381,7 +381,7 @@ func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
 func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)
-	if err := a.SyncSecrets(bg, "default"); err != nil {
+	if err := a.SyncEnvironment(bg, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if entries, err := a.ListHistory(bg, "default"); err != nil || len(entries) != 1 {

@@ -27,7 +27,7 @@ func TestJoinApproveAndShareSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Pending || res.Fingerprint == "" || res.Mode != "join" || !res.HasSecrets {
+	if !res.Pending || res.Fingerprint == "" || res.Mode != "join" || !res.HasContent {
 		t.Fatalf("join result: %+v", res)
 	}
 	// A pending device is not a principal: it can neither read nor write.
@@ -151,7 +151,7 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 	defer s.Close()
 	ws := mustWorkspace(t, alice)
 	resource := s.resource("default")
-	payload := sealFor(t, alice.Storage, attacker, ws, resource, s.head.Digest, encodeSecrets(map[string]string{"KEY": "evil"}), members[0].Recipient)
+	payload := sealFor(t, alice.Storage, attacker, ws, resource, s.head.Digest, envContent{"KEY": "evil"}.encode(), members[0].Recipient)
 	forged := payload.ciphertext
 	t.Run("unsigned state", func(t *testing.T) {
 		junk := []byte("not a signed state")
@@ -225,7 +225,7 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 	// aside: it is not accepted as current and does not change what is read.
 	cur, _ := alice.openSession(bg)
 	defer cur.Close()
-	ciphertext := sealFor(t, alice.Storage, bob, cur.workspace, cur.resource("default"), bobsView.head.Digest, encodeSecrets(map[string]string{"KEY": "bob"}), mustRecipient(t, alice))
+	ciphertext := sealFor(t, alice.Storage, bob, cur.workspace, cur.resource("default"), bobsView.head.Digest, envContent{"KEY": "bob"}.encode(), mustRecipient(t, alice))
 	sv, err := cur.loadResource(bg, cur.resource("default"))
 	if err != nil {
 		t.Fatal(err)

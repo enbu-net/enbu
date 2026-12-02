@@ -56,12 +56,12 @@ func (w *World) KeyEpoch(ctx context.Context, kind string) error {
 		}
 		removed[2] = true
 		for _, r := range results {
-			if r != nil && ErrorCode(r) != string(apperr.CodeSecretConflict) && ErrorCode(r) != string(apperr.CodeReencryptIncomplete) {
+			if r != nil && ErrorCode(r) != string(apperr.CodeEditConflict) && ErrorCode(r) != string(apperr.CodeReencryptIncomplete) {
 				return fmt.Errorf("remove versus write: %w", r)
 			}
 		}
 		// Whatever the order, one more write settles the value everyone reads.
-		if err := a.EditSecret(ctx, app.Env("default"), "BEFORE", "after-removal"); err != nil && requireCode(err, apperr.CodeSecretConflict) != nil {
+		if err := a.EditSecret(ctx, app.Env("default"), "BEFORE", "after-removal"); err != nil && requireCode(err, apperr.CodeEditConflict) != nil {
 			return err
 		}
 		if err := w.settle(ctx, a, "default", "BEFORE", "after-removal"); err != nil {
@@ -194,18 +194,18 @@ func (w *World) settle(ctx context.Context, a *app.App, env, key, value string) 
 			w.Model[env][key] = value
 			return nil
 		}
-		if requireCode(err, apperr.CodeSecretConflict) != nil {
+		if requireCode(err, apperr.CodeEditConflict) != nil {
 			return err
 		}
 		set, err := a.ListConflicts(ctx, env)
 		if err != nil {
 			return err
 		}
-		var choices []app.SecretChoice
+		var choices []app.ConflictChoice
 		for _, c := range set.Conflicts {
-			choices = append(choices, app.SecretChoice{Key: c.Key, Value: value})
+			choices = append(choices, app.ConflictChoice{Key: c.Key, Value: value})
 		}
-		if err := a.ResolveSecrets(ctx, env, set.Heads, choices); err != nil && requireCode(err, apperr.CodeSecretConflict) != nil {
+		if err := a.ResolveConflicts(ctx, env, set.Heads, choices); err != nil && requireCode(err, apperr.CodeEditConflict) != nil {
 			return err
 		}
 	}

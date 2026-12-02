@@ -14,38 +14,10 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// An environment names itself inside its own encrypted revisions, under keys
-// no dotenv variable can have (a variable name has no ':'). So only members
-// can read the list of environments, any member can create or rename one, and
-// a rename made at the same time as an edit merges like any other change.
-const (
-	metaPrefix = "enbu:"
-	// metaName is the environment's name.
-	metaName = metaPrefix + "name"
-	// metaDeleted marks an environment deleted without purging its revisions.
-	metaDeleted = metaPrefix + "deleted"
-)
-
-func isMetaKey(key string) bool { return strings.HasPrefix(key, metaPrefix) }
-
-// withoutMeta is what a person sees of a revision: its variables.
-func withoutMeta(m map[string]string) map[string]string {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		if !isMetaKey(k) {
-			out[k] = v
-		}
-	}
-	return out
-}
-
 // settleMetaConflicts decides conflicts on the environment's own keys (not its
 // files, which a person chooses like variables) the same way on
 // every device, so two people renaming an environment at once never stop its
-// secrets from being read: the smaller name wins, and a deletion only when
+// content from being read: the smaller name wins, and a deletion only when
 // every side deleted.
 func settleMetaConflicts(r *resourceRead) {
 	kept := r.conflicts[:0]
@@ -61,13 +33,13 @@ func settleMetaConflicts(r *resourceRead) {
 			}
 		}
 		if len(texts) == 0 {
-			delete(r.secrets, c.Key)
+			delete(r.content, c.Key)
 			continue
 		}
-		if r.secrets == nil {
-			r.secrets = map[string]string{}
+		if r.content == nil {
+			r.content = map[string]string{}
 		}
-		r.secrets[c.Key] = slices.Min(texts)
+		r.content[c.Key] = slices.Min(texts)
 	}
 	r.conflicts = kept
 }
@@ -81,7 +53,7 @@ type catalogEntry struct {
 }
 
 // loadEnvironments fills the session's Environments from storage: every
-// secrets resource with a revision a current member wrote, named by its own
+// environment resource with a revision a current member wrote, named by its own
 // metadata. Until secrets/default has a revision, the implicit "default"
 // stands for it.
 func (s *session) loadEnvironments(ctx context.Context) error {
@@ -122,7 +94,7 @@ func (s *session) loadEnvironments(ctx context.Context) error {
 	return nil
 }
 
-// environmentCatalog lists every secrets resource of the workspace that holds a
+// environmentCatalog lists every environment resource of the workspace that holds a
 // revision by a current member, deleted ones included, named uniquely. A
 // resource this device read before must still be readable: storage that stops
 // listing it is a rollback, not an environment nobody needs.
@@ -271,8 +243,8 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 		// loses part of it is hiding an environment.
 		return e, false, trustedUnreadable{err}
 	}
-	e.name = r.secrets[metaName]
-	e.deleted = r.secrets[metaDeleted] != ""
+	e.name = r.content[metaName]
+	e.deleted = r.content[metaDeleted] != ""
 	s.rememberName(resource, refs, e.name, e.deleted)
 	return e, true, nil
 }

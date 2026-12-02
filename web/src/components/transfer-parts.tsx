@@ -19,8 +19,8 @@ export type TransferDirection = "upload" | "download" | "local";
 /** The label of a step, or "" for a step without one. */
 export function stepLabel(step: Step | undefined): string {
   switch (step) {
-    case Step.StepPullSecrets:
-      return m.transfer_steps_pull_secrets();
+    case Step.StepFetch:
+      return m.transfer_steps_fetch();
     case Step.StepEncrypt:
       return m.transfer_steps_encrypt();
     case Step.StepPush:
@@ -50,7 +50,7 @@ export function transferTitle(operation: TransferOperation): string {
 
 export function transferDirection(step: Step | undefined): TransferDirection {
   if (step === Step.StepPush) return "upload";
-  if (step === Step.StepPullSecrets) return "download";
+  if (step === Step.StepFetch) return "download";
   return "local";
 }
 

@@ -30,8 +30,8 @@ export type {
   JoinRequestInfo,
   MemberInfo,
   ProgressStep,
-  SecretChoice,
-  SecretConflict,
+  ConflictChoice,
+  KeyConflict,
   Warning,
   WrittenFile,
 } from "../bindings/github.com/enbu-net/enbu/app/models";

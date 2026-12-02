@@ -62,7 +62,7 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 			// errNoChange publishes only a new key when the readers changed,
 			// so running this again (a retried approve or remove) finishes
 			// only what is left.
-			_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: t.resource, op: OpSync, check: check, change: func(map[string]string) error { return errNoChange }})
+			_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: t.resource, op: OpSync, check: check, change: func(envContent) error { return errNoChange }})
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("re-encrypting %s: %w", t.name, err))
@@ -158,7 +158,7 @@ type environmentResource struct {
 }
 
 // environmentResources lists the environments storage names, then any other
-// secrets resource storage holds a trusted revision of. A scope that holds only
+// environment resource storage holds a trusted revision of. A scope that holds only
 // revisions from non-members is skipped: anyone able to write to storage can
 // make one, and it has no content to re-encrypt. At most Limits.ExaminedScopes
 // unlisted scopes are examined; unexamined counts the rest.
@@ -227,7 +227,7 @@ func (s *session) environmentResources(ctx context.Context) (out []environmentRe
 	return out, unexamined, nil
 }
 
-// scopeResource learns which secrets resource of this workspace a listed scope
+// scopeResource learns which environment resource of this workspace a listed scope
 // holds, from the first revision that names one. The scope is derived from the
 // workspace and resource, so a revision naming another resource cannot claim
 // this scope. It returns "" when no revision says.

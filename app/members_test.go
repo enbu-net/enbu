@@ -365,7 +365,7 @@ func TestHistoricalStateOfARemovedAuthorStillVerifies(t *testing.T) {
 	}
 	defer as.Close()
 	read, err := as.readResource(bg, as.resource(bobsEnv), nil, true)
-	if err != nil || explode(read.secrets)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Author != as.self() {
+	if err != nil || explode(read.content)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Author != as.self() {
 		t.Fatalf("the removal did not take over the environment: %+v %v", read, err)
 	}
 	sv, err := as.loadResource(bg, as.resource(bobsEnv))

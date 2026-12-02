@@ -34,7 +34,7 @@ func readAs(t *testing.T, d *App, resource string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return explode(read.secrets), nil
+	return explode(read.content), nil
 }
 
 // An environment another member created, whose enbu.toml the admin has not
@@ -75,7 +75,7 @@ func TestReencryptionSkipsScopesWithoutATrustedRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ciphertext := rawPayload(encodeSecrets(map[string]string{"X": "junk"}))
+	ciphertext := rawPayload(envContent{"X": "junk"}.encode())
 	junk := "secrets/junk"
 	publishRevision(t, alice.Storage, outsider, s.workspace, junk, s.head.Digest, ciphertext)
 	s.Close()
@@ -116,7 +116,7 @@ func TestHistoryOmitsRevisionsSetAsideAsHeads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ciphertext := sealFor(t, alice.Storage, bob, s.workspace, s.resource("default"), oldControl, encodeSecrets(map[string]string{"KEY": "planted"}), s.head.Recipients()...)
+	ciphertext := sealFor(t, alice.Storage, bob, s.workspace, s.resource("default"), oldControl, envContent{"KEY": "planted"}.encode(), s.head.Recipients()...)
 	sv, err := s.loadResource(bg, s.resource("default"))
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +153,7 @@ func TestScopeDiscoveryIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ciphertext := rawPayload(encodeSecrets(map[string]string{"X": "junk"}))
+	ciphertext := rawPayload(envContent{"X": "junk"}.encode())
 	for i := range 5 {
 		publishRevision(t, alice.Storage, outsider, s.workspace, fmt.Sprintf("secrets/junk-%d", i), s.head.Digest, ciphertext)
 	}
@@ -243,7 +243,7 @@ func TestHistoryNeverShowsRevisionsFromNonMembers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ciphertext := sealFor(t, alice.Storage, forger, s.workspace, s.resource("default"), s.head.Digest, encodeSecrets(map[string]string{"KEY": "v2", "PLANTED": "x"}), s.head.Recipients()...)
+			ciphertext := sealFor(t, alice.Storage, forger, s.workspace, s.resource("default"), s.head.Digest, envContent{"KEY": "v2", "PLANTED": "x"}.encode(), s.head.Recipients()...)
 			sv, err := s.loadResource(bg, s.resource("default"))
 			if err != nil {
 				t.Fatal(err)

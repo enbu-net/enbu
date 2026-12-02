@@ -86,11 +86,11 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if e := requireCode(a.ApproveMember(ctx, "bad-id", ""), apperr.CodeInvalidArgument); e != nil {
 		return e
 	}
-	if _, e := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+	if _, e := a.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
 		return fmt.Errorf("import conflict: %v", e)
 	}
 	target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: strings.TrimPrefix(defaultResource, config.ResourcePrefix)}
-	if _, e := a.ImportSecrets(ctx, target, map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+	if _, e := a.ImportVariables(ctx, target, map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
 		return fmt.Errorf("screen import conflict: %v", e)
 	}
 	// A change from a screen of an environment since re-created writes nothing.
@@ -214,7 +214,7 @@ func (w *World) scenarioFileOutput(ctx context.Context, a, b *app.App) error {
 	if _, e := a.PullToFolder(ctx, "default", app.PullOptions{Replace: true, ConfirmAll: true}); e != nil {
 		return e
 	}
-	data, _, count, pe := a.PullSecrets(ctx, "default")
+	data, _, count, pe := a.PullDotEnv(ctx, "default")
 	if pe != nil || count != len(w.Model["default"]) || !strings.Contains(string(data), "BASE=") {
 		return fmt.Errorf("pull bytes: count %d error %v", count, pe)
 	}

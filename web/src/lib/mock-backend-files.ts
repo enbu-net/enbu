@@ -10,7 +10,7 @@ import type {
   JoinRequestInfo,
   MemberInfo,
   RoleInfo,
-  SecretChoice,
+  ConflictChoice,
 } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
@@ -86,12 +86,12 @@ export const fileMethods = {
     const name = env || currentEnvName();
     return mock.conflictsByEnv[name] ?? { environment: name, id: "", heads: [], conflicts: [] };
   },
-  async ResolveConflicts(env: string, heads: string[], choices: SecretChoice[]): Promise<void> {
+  async ResolveConflicts(env: string, heads: string[], choices: ConflictChoice[]): Promise<void> {
     const name = env || currentEnvName();
     const set = mock.conflictsByEnv[name];
     if (!set || set.heads.join() !== heads.join()) throw createAppError("conflict");
     if (set.conflicts.some((c) => !choices.some((choice) => choice.key === c.key))) {
-      throw createAppError("secret_conflict", { keys: set.conflicts.map((c) => c.key).join(", ") });
+      throw createAppError("edit_conflict", { keys: set.conflicts.map((c) => c.key).join(", ") });
     }
     const secrets = secretsForEnv(name).filter((s) => !choices.some((c) => c.key === s.key));
     for (const choice of choices) {

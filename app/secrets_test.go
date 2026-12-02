@@ -110,8 +110,8 @@ func TestSecretNamesSupportUnicodeLetters(t *testing.T) {
 	if err := alice.EditSecret(context.Background(), Env("default"), "こんにちは", "こんにちは"); err != nil {
 		t.Fatalf("EditSecret(Japanese) = %v", err)
 	}
-	if _, err := alice.ImportSecrets(context.Background(), Env("default"), map[string]string{"GOOD": "value", "日本語_2": "value"}, false); err != nil {
-		t.Fatalf("ImportSecrets(Japanese) = %v", err)
+	if _, err := alice.ImportVariables(context.Background(), Env("default"), map[string]string{"GOOD": "value", "日本語_2": "value"}, false); err != nil {
+		t.Fatalf("ImportVariables(Japanese) = %v", err)
 	}
 	secrets, err := alice.ListSecrets(context.Background(), "default")
 	if err != nil || len(secrets) != 4 || secrets["KEY"] != "v1" || secrets["こんにちは"] != "こんにちは" || secrets["日本語_2"] != "value" {
@@ -133,12 +133,12 @@ func TestListSecrets_ReturnsEmptyMapWhenNoSecrets(t *testing.T) {
 	}
 }
 
-func TestPullSecrets_ReturnsDotEnvBytes(t *testing.T) {
+func TestPullDotEnvReturnsTheFile(t *testing.T) {
 	t.Parallel()
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, map[string]string{"KEY": "value"})
 
-	dotenv, _, count, err := a.PullSecrets(context.Background(), "default")
+	dotenv, _, count, err := a.PullDotEnv(context.Background(), "default")
 	if err != nil {
 		t.Fatalf("PullSecrets: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestPullSecrets_ErrorWhenWrongKey(t *testing.T) {
 	ks.Use(testWorkspaceID, other.Identity, nil)
 	a.Identities = ks
 
-	_, _, _, err := a.PullSecrets(context.Background(), "default")
+	_, _, _, err := a.PullDotEnv(context.Background(), "default")
 	if err == nil {
 		t.Fatal("expected decryption error with wrong key")
 	}

@@ -20,14 +20,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// An environment keeps files next to its variables, each under the reserved
-// key enbu:file:PATH holding the file's bytes in standard base64. So a file is
-// encrypted, signed, merged and kept in history like a variable: two people
-// changing one file differently is a conflict a person settles, and a change
-// to another file or variable merges.
+// What a file of an environment may hold.
 const (
-	filePrefix = metaPrefix + "file:"
-
 	// MaxFileBytes is the largest file an environment holds.
 	MaxFileBytes = 64 << 10
 	// MaxFilesBytes is the most all files of an environment hold together.
@@ -39,88 +33,10 @@ const (
 	maxFileSegmentBytes = 255
 )
 
-// FileKeyPrefix starts the key of a file in an environment's content, as a
-// conflict names it.
-const FileKeyPrefix = filePrefix
-
-func isFileKey(key string) bool { return strings.HasPrefix(key, filePrefix) }
-
-func fileKey(path string) string { return filePrefix + path }
-
-// isEnvMetaKey reports whether key describes the environment itself (its
-// name, its deletion) rather than its content.
-func isEnvMetaKey(key string) bool { return isMetaKey(key) && !isFileKey(key) }
-
-// withoutEnvMeta is an environment's content: its variables and files.
-func withoutEnvMeta(m map[string]string) map[string]string {
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		if !isEnvMetaKey(k) {
-			out[k] = v
-		}
-	}
-	return out
-}
-
 // EnvironmentFile is one file an environment holds.
 type EnvironmentFile struct {
 	Path string `json:"path"` // slash-separated, relative to the workspace's folder
 	Size int    `json:"size"`
-}
-
-// filesOf decodes the files of an environment's content, by path.
-func filesOf(m map[string]string) (map[string][]byte, error) {
-	out := map[string][]byte{}
-	var total int
-	for k, v := range m {
-		path, ok := strings.CutPrefix(k, filePrefix)
-		if !ok {
-			continue
-		}
-		// A member may write anything: a path enbu would refuse to add is
-		// refused here too, before anything is written, and so is one that
-		// is not in the form enbu stores (two keys for one file).
-		clean, err := cleanFilePath(path)
-		if err != nil {
-			return nil, err
-		}
-		if clean != path {
-			return nil, apperr.New(apperr.CodeFilePathInvalid, fmt.Sprintf("file path %s: not in NFC", strconv.QuoteToASCII(path)), apperr.Params{"path": clean})
-		}
-		if base64.StdEncoding.DecodedLen(len(v)) > MaxFileBytes+3 {
-			return nil, fileTooLarge(path)
-		}
-		data, err := base64.StdEncoding.DecodeString(v)
-		if err != nil {
-			return nil, fmt.Errorf("decoding file %q: %w", path, err)
-		}
-		if len(data) > MaxFileBytes {
-			return nil, fileTooLarge(path)
-		}
-		total += len(data)
-		if len(out) >= MaxFiles || total > MaxFilesBytes {
-			return nil, fileTooLarge(path)
-		}
-		out[path] = data
-	}
-	return out, nil
-}
-
-// displayKeys is content as a history diff shows it: the variables of the
-// environment's .env file (output) by name, and its other files as
-// "file:PATH" (no variable name has a ':'). The .env file itself shows
-// through its variables, unless it is not a .env enbu can read.
-func displayKeys(content map[string]string, output string) map[string]string {
-	out := map[string]string{}
-	if doc, err := variablesDocument(content, output); err == nil {
-		maps.Copy(out, doc.Values())
-		content = maps.Clone(content)
-		delete(content, fileKey(output))
-	}
-	for k, v := range content {
-		out[displayKey(k)] = v
-	}
-	return out
 }
 
 // displayKey is how a person sees key: a variable by its name, a file as
@@ -232,22 +148,6 @@ func cleanFilePath(path string) (string, error) {
 	return path, nil
 }
 
-// checkFiles refuses content whose files exceed what an environment holds.
-func checkFiles(secrets map[string]string, changed string) error {
-	var count, total int
-	for k, v := range secrets {
-		if !isFileKey(k) {
-			continue
-		}
-		count++
-		total += base64.StdEncoding.DecodedLen(len(v)) - strings.Count(v[max(len(v)-2, 0):], "=")
-	}
-	if count > MaxFiles || total > MaxFilesBytes {
-		return fileTooLarge(changed)
-	}
-	return nil
-}
-
 func fileTooLarge(path string) error {
 	return apperr.New(apperr.CodeFileTooLarge, fmt.Sprintf("%s does not fit in the environment", path), apperr.Params{
 		"path": path, "limit": "64 KiB", "total": "1 MiB",
@@ -272,7 +172,7 @@ func (a *App) ListFiles(ctx context.Context, env string) (files []EnvironmentFil
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	decoded, err := filesOf(read.secrets)
+	decoded, err := read.content.files()
 	if err != nil {
 		return nil, err
 	}
@@ -298,12 +198,12 @@ func (a *App) AddFile(ctx context.Context, target EnvironmentTarget, path string
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
 	encoded := base64.StdEncoding.EncodeToString(data)
-	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpAdd, change: func(secrets map[string]string) error {
-		if current, ok := secrets[fileKey(path)]; ok && current == encoded {
+	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpAdd, change: func(content envContent) error {
+		if current, ok := content[fileKey(path)]; ok && current == encoded {
 			return errNoChange
 		}
-		secrets[fileKey(path)] = encoded
-		return checkFiles(secrets, path)
+		content[fileKey(path)] = encoded
+		return content.checkFiles(path)
 	}})
 	if err != nil {
 		return err

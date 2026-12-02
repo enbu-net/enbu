@@ -23,11 +23,11 @@ func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
 		run  func(*App) error
 	}{
 		{"list", func(a *App) error { _, err := a.ListSecrets(ctx, "default"); return err }},
-		{"pull", func(a *App) error { _, _, _, err := a.PullSecrets(ctx, "default"); return err }},
+		{"pull", func(a *App) error { _, _, _, err := a.PullDotEnv(ctx, "default"); return err }},
 		{"add", func(a *App) error { return a.AddSecret(ctx, Env("default"), "NEW", "value") }},
 		{"edit", func(a *App) error { return a.EditSecret(ctx, Env("default"), "KEY", "value") }},
 		{"delete", func(a *App) error { return a.DeleteSecret(ctx, Env("default"), "KEY") }},
-		{"sync", func(a *App) error { return a.SyncSecrets(ctx, "default") }},
+		{"sync", func(a *App) error { return a.SyncEnvironment(ctx, "default") }},
 		{"restore", func(a *App) error { return a.RestoreHistory(ctx, "default", 1) }},
 		{"diff", func(a *App) error { _, err := a.DiffHistory(ctx, "default", 1, 1); return err }},
 	} {
@@ -115,7 +115,7 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 		{"add", func(a *App) error { return a.AddSecret(context.Background(), Env("default"), "NEW", "value") }},
 		{"edit", func(a *App) error { return a.EditSecret(context.Background(), Env("default"), "KEY", "value") }},
 		{"delete", func(a *App) error { return a.DeleteSecret(context.Background(), Env("default"), "KEY") }},
-		{"sync", func(a *App) error { return a.SyncSecrets(context.Background(), "default") }},
+		{"sync", func(a *App) error { return a.SyncEnvironment(context.Background(), "default") }},
 		{"restore", func(a *App) error { return a.RestoreHistory(context.Background(), "default", 1) }},
 	} {
 		t.Run(operation.name, func(t *testing.T) {
@@ -152,7 +152,7 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 	}
 }
 
-func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
+func TestPullToFilePreservesExistingFileOnFailure(t *testing.T) {
 	t.Parallel()
 	for _, failure := range []string{"decryption"} {
 		t.Run(failure, func(t *testing.T) {
@@ -180,14 +180,14 @@ func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
 	}
 }
 
-func TestPullSecretsDataUsesTheEnvironmentsOutput(t *testing.T) {
+func TestPullEnvironmentUsesTheEnvironmentsOutput(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "staging", mustKeyPair(t), map[string]string{"KEY": "value"})
-	result, err := a.PullSecretsData(context.Background(), "staging")
+	result, err := a.PullEnvironment(context.Background(), "staging")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Environment != "staging" || result.Output != ".env.staging" || !reflect.DeepEqual(result.Secrets, map[string]string{"KEY": "value"}) {
+	if result.Environment != "staging" || result.Output != ".env.staging" || !reflect.DeepEqual(result.Variables, map[string]string{"KEY": "value"}) {
 		t.Fatalf("result = %#v", result)
 	}
 }

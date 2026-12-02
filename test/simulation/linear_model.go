@@ -290,7 +290,7 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 	unchanged := []any{s}
 	conflicted := s.conflicted()
 	switch out.Code {
-	case string(apperr.CodeSecretConflict):
+	case string(apperr.CodeEditConflict):
 		if !conflicted || in.Kind == "resolve" {
 			return nil
 		}

@@ -27,7 +27,7 @@ const (
 )
 
 var definitions = map[Code]definition{
-	CodeImportConflict:           {message: "{count} secrets already have different values: {keys}. Use --overwrite to replace them.", params: []string{paramCount, paramKeys}},
+	CodeImportConflict:           {message: "{count} variables already have different values: {keys}. Use --overwrite to replace them.", params: []string{paramCount, paramKeys}},
 	CodeInternal:                 {message: "An unexpected error occurred.", params: []string{}},
 	CodeInvalidArgument:          {message: "The input is invalid.", params: []string{}},
 	CodeNotAuthenticated:         {message: "Sign in with GitHub to continue.", params: []string{}},
@@ -46,13 +46,13 @@ var definitions = map[Code]definition{
 	CodeSecretExists:             {message: "Secret \"{key}\" already exists.", params: []string{paramKey}},
 	CodeSecretNameInvalid:        {message: "Secret name {key} cannot be written to .env. Use Unicode letters, numbers, marks, and underscores, starting with a letter or underscore. For an existing secret, add its value under a valid name, then delete the old name.", params: []string{paramKey}},
 	CodeArtifactNotFound:         {message: "The requested secrets were not found.", params: []string{}},
-	CodeConflict:                 {message: "Secrets changed remotely. Try again.", params: []string{}},
+	CodeConflict:                 {message: "The environment changed remotely. Try again.", params: []string{}},
 	CodeUnavailable:              {message: "The required service is unavailable.", params: []string{}},
 	CodeNotMember:                {message: "This device has not been approved yet. Ask an admin to approve it.", params: []string{}},
 	CodeUntrusted:                {message: "Stored data failed signature verification and was not used.", params: []string{}},
 	CodeRollback:                 {message: "Storage shows less than this device already accepted. It may be a delayed listing; try again.", params: []string{}},
 	CodeIncompatibleStorage:      {message: "This storage was created without a workspace control. Use an empty location.", params: []string{}},
-	CodeSecretConflict:           {message: "Concurrent edits changed the same secret differently. Nothing was lost; choose a value to continue.", params: []string{}},
+	CodeEditConflict:             {message: "Concurrent edits changed the same variable or file differently. Nothing was lost; choose a value to continue.", params: []string{}},
 	CodeControlForked:            {message: "Two admins changed the members at the same time. Nothing else can proceed until an admin of both changes opens enbu, which joins them.", params: []string{}},
 	CodeControlUnjoinable:        {message: "The members were changed in ways no device may join, as when the only two admins removed each other. An admin creates the workspace again: delete enbu.toml and run 'enbu init --storage NEW_LOCATION'. Everyone else then joins it with the new enbu.toml and 'enbu init --accept-new-genesis'.", params: []string{}},
 	CodeRemovalWriteRace:         {message: "The member was removed. For each resource and revision below, run enbu history review --env RESOURCE REVISION. Sync any other environment that could not be re-encrypted.\n{targets}", params: []string{paramTargets}},

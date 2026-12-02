@@ -137,9 +137,9 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 	}
 	// While heads conflict, each head's value is a candidate a person may
 	// keep, so each is checked.
-	var current []map[string]string
+	var current []envContent
 	if len(read.conflicts) == 0 {
-		current = append(current, withoutEnvMeta(read.secrets))
+		current = append(current, read.content.body())
 	} else {
 		for _, head := range read.heads {
 			// A head published after the history was listed is verified
@@ -185,7 +185,7 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 			}
 			return nil, err
 		}
-		vars, err := variablesOf(m, h.output)
+		vars, err := m.variables(h.output)
 		if err != nil {
 			return nil, err
 		}
@@ -217,7 +217,7 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 		}
 	}
 	for _, now := range current {
-		vars, err := variablesOf(now, h.output)
+		vars, err := now.variables(h.output)
 		if err != nil {
 			return nil, err
 		}

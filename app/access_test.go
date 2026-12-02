@@ -124,7 +124,7 @@ func TestARevisionFromAViewerIsSetAside(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secrets := maps.Clone(read.secrets)
+	secrets := maps.Clone(read.content)
 	secrets["K"] = "planted"
 	// writeState refuses, so publish through the lower layer.
 	if _, err := bs.publishState(bg, dev, secrets, read.parents()); err != nil {

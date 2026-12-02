@@ -71,18 +71,18 @@ of 6 characters or more that the command prints there are replaced with
 
 // variables are the variables of the environment's .env, or of f.file.
 func (f *runFlags) variables(cmd *cobra.Command, a *app.App) (map[string]string, error) {
-	result, err := a.PullSecretsData(cmd.Context(), f.envName)
+	result, err := a.PullEnvironment(cmd.Context(), f.envName)
 	if err != nil {
 		return nil, err
 	}
 	if f.file == "" {
-		return result.Secrets, nil
+		return result.Variables, nil
 	}
 	paths, err := folderPaths(a, []string{f.file})
 	if err != nil {
 		return nil, err
 	}
-	return result.Variables(paths[0])
+	return result.FileVariables(paths[0])
 }
 
 // connectOutput gives child the command's output, masking secrets where it

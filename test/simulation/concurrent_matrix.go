@@ -45,7 +45,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 	if c.Left == "restore" || c.Right == "restore" {
 		historical := clone(base)
 		historical["K0"] = "historical"
-		if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), historical, true); err != nil {
+		if _, err := w.Devices[0].App.ImportVariables(ctx, app.Env("default"), historical, true); err != nil {
 			return err
 		}
 		// Earlier workflow steps may already have history. Restore the snapshot
@@ -59,7 +59,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 		}
 		restoreIndex = history[len(history)-1].Index
 	}
-	if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), base, true); err != nil {
+	if _, err := w.Devices[0].App.ImportVariables(ctx, app.Env("default"), base, true); err != nil {
 		return err
 	}
 	w.Model["default"] = clone(base)
@@ -67,7 +67,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 		if devices[0] == 0 || devices[1] == 0 {
 			return fmt.Errorf("compactor must be a distinct actor")
 		}
-		if err := w.Devices[0].App.SyncSecrets(ctx, "default"); err != nil {
+		if err := w.Devices[0].App.SyncEnvironment(ctx, "default"); err != nil {
 			return err
 		}
 	}
@@ -92,10 +92,10 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 			case "delete":
 				return a.DeleteSecret(ctx, app.Env("default"), keys[i])
 			case "import":
-				_, err := a.ImportSecrets(ctx, app.Env("default"), map[string]string{keys[i]: values[i]}, true)
+				_, err := a.ImportVariables(ctx, app.Env("default"), map[string]string{keys[i]: values[i]}, true)
 				return err
 			case "sync":
-				return a.SyncSecrets(ctx, "default")
+				return a.SyncEnvironment(ctx, "default")
 			case "restore":
 				return a.RestoreHistory(ctx, "default", restoreIndex)
 			case "compact":
@@ -129,7 +129,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 	}
 	if conflict {
 		for _, d := range w.Devices {
-			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeSecretConflict) != nil {
+			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
 				return fmt.Errorf("conflicting %+v was readable: %v", c, err)
 			}
 		}
@@ -155,7 +155,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 		if !reflect.DeepEqual(gotCandidates, wantCandidates) {
 			return fmt.Errorf("lost conflict candidate: got %v want %v", gotCandidates, wantCandidates)
 		}
-		if err := w.Devices[0].App.ResolveSecrets(ctx, "default", set.Heads, []app.SecretChoice{{Key: "K0", Value: "resolved"}}); err != nil {
+		if err := w.Devices[0].App.ResolveConflicts(ctx, "default", set.Heads, []app.ConflictChoice{{Key: "K0", Value: "resolved"}}); err != nil {
 			return err
 		}
 		w.Model["default"]["K0"] = "resolved"
@@ -188,7 +188,7 @@ func validateConcurrentResults(c ConcurrentCase, conflict bool, results []error)
 			// Sibling heads can stop compaction without a conflicting secret value.
 			continue
 		}
-		if result != nil && (!conflict || ErrorCode(result) != string(apperr.CodeSecretConflict)) {
+		if result != nil && (!conflict || ErrorCode(result) != string(apperr.CodeEditConflict)) {
 			return fmt.Errorf("concurrent %+v: %w", c, result)
 		}
 	}

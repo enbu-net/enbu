@@ -111,7 +111,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 	}
 	for index, world := range []*World{w, other} {
 		value := fmt.Sprintf("workspace-%d", index)
-		if _, err := world.Devices[0].App.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": value, "TOKEN": value}, true); err != nil {
+		if _, err := world.Devices[0].App.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": value, "TOKEN": value}, true); err != nil {
 			return err
 		}
 		world.Model["default"] = map[string]string{"BASE": value, "TOKEN": value}

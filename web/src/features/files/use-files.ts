@@ -42,7 +42,7 @@ export function useFiles({
         return await backend.FileStatus(env);
       } catch (err) {
         const display = toDisplayError(err);
-        if (display.code !== "secret_conflict") onError(display);
+        if (display.code !== "edit_conflict") onError(display);
         return null;
       }
     },

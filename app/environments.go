@@ -150,8 +150,8 @@ func (a *App) CreateEnvironment(ctx context.Context, name string) (err error) {
 	}
 	workspace, previous := s.workspace, s.cfg.CurrentEnvironment()
 	resource := config.ResourcePrefix + a.newID()
-	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: "create", change: func(secrets map[string]string) error {
-		secrets[metaName] = name
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: "create", change: func(content envContent) error {
+		content.rename(name)
 		return nil
 	}}); err != nil {
 		return err
@@ -170,7 +170,7 @@ type EnvironmentDeletion struct {
 
 // DeleteEnvironment takes an environment off the list. Any member can: it
 // publishes a revision that marks the environment deleted and keeps its
-// secrets, so a mistake or a member with bad intent loses nothing. With purge
+// content, so a mistake or a member with bad intent loses nothing. With purge
 // its stored revisions are deleted instead (admin only).
 func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (deletion EnvironmentDeletion, err error) {
 	defer apperr.NormalizeInto(&err)
@@ -207,9 +207,8 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 		return deletion, err
 	}
 	deletion.Incarnation = incarnation
-	_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(secrets map[string]string) error {
-		secrets[metaName] = name
-		secrets[metaDeleted] = "1"
+	_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(content envContent) error {
+		content.markDeleted(name)
 		return nil
 	}})
 	return deletion, err
@@ -251,16 +250,16 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", newName), apperr.Params{"name": newName})
 	}
 	workspace := s.workspace
-	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: s.resource(oldName), op: "rename", change: func(secrets map[string]string) error {
-		secrets[metaName] = newName
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: s.resource(oldName), op: "rename", change: func(content envContent) error {
+		content.rename(newName)
 		// The environment's .env file is named after it, so it moves along.
 		from, to := fileKey(config.DefaultOutput(oldName)), fileKey(config.DefaultOutput(newName))
-		if data, ok := secrets[from]; ok && from != to {
-			if _, taken := secrets[to]; taken {
+		if data, ok := content[from]; ok && from != to {
+			if _, taken := content[to]; taken {
 				return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("the environment already has a file %s", config.DefaultOutput(newName)), apperr.Params{"name": newName})
 			}
-			secrets[to] = data
-			delete(secrets, from)
+			content[to] = data
+			delete(content, from)
 		}
 		return nil
 	}}); err != nil {

@@ -219,14 +219,14 @@ func (s *Service) DeleteSecret(repoPath string, target app.EnvironmentTarget, ke
 	}))
 }
 
-// PullSecrets writes the environment's secrets to its output file and its
+// PullFiles writes the environment's secrets to its output file and its
 // files into the folder. With replace the file's current content is dropped,
 // including a file enbu cannot read (output_unreadable), which a pull
 // otherwise refuses to overwrite, and files enbu did not write are replaced.
 // confirm are the new file paths (WrittenFile.Files.Pending of an earlier
 // pull) the person agreed to save, and replaceFiles the files in the way
 // (WrittenFile.Files.Blocked) they agreed to have replaced.
-func (s *Service) PullSecrets(env string, replace bool, confirm, replaceFiles []string) (app.WrittenFile, error) {
+func (s *Service) PullFiles(env string, replace bool, confirm, replaceFiles []string) (app.WrittenFile, error) {
 	return withRepoResult(s, func(a *app.App) (app.WrittenFile, error) {
 		written, err := a.PullToFolder(s.context(), env, app.PullOptions{Replace: replace, Confirm: confirm, ReplaceFiles: replaceFiles})
 		if err != nil {
@@ -249,8 +249,8 @@ func (s *Service) ListConflicts(env string) (app.ConflictSet, error) {
 // ResolveConflicts publishes a decision for every conflicted key. heads are the
 // ConflictSet.Heads the person decided from; if anyone wrote since, nothing is
 // published and the call fails with CodeConflict.
-func (s *Service) ResolveConflicts(env string, heads []string, choices []app.SecretChoice) error {
-	return s.withRepo(func(a *app.App) error { return a.ResolveSecrets(s.context(), env, heads, choices) })
+func (s *Service) ResolveConflicts(env string, heads []string, choices []app.ConflictChoice) error {
+	return s.withRepo(func(a *app.App) error { return a.ResolveConflicts(s.context(), env, heads, choices) })
 }
 
 func (s *Service) ListHistory(env string) ([]app.HistoryEntry, error) {

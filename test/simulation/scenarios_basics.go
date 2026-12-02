@@ -243,7 +243,7 @@ func (w *World) scenarioConcurrentKeys(ctx context.Context, a, b *app.App) error
 	if e := w.Check(ctx, "default"); e != nil {
 		return e
 	}
-	if e := a.SyncSecrets(ctx, "default"); e != nil {
+	if e := a.SyncEnvironment(ctx, "default"); e != nil {
 		return e
 	}
 	return w.Check(ctx, "default")
@@ -260,13 +260,13 @@ func (w *World) scenarioConflictingEdits(ctx context.Context, a, b *app.App) err
 	if len(set.Conflicts) != 1 || set.Conflicts[0].Key != "BASE" {
 		return fmt.Errorf("concurrent edits not reported: %+v", set)
 	}
-	if _, e := a.ListSecrets(ctx, "default"); requireCode(e, apperr.CodeSecretConflict) != nil {
+	if _, e := a.ListSecrets(ctx, "default"); requireCode(e, apperr.CodeEditConflict) != nil {
 		return fmt.Errorf("conflicted read accepted: %v", e)
 	}
-	if e := requireCode(a.ResolveSecrets(ctx, "default", []string{"obsolete"}, []app.SecretChoice{{Key: "BASE", Value: "lost"}}), apperr.CodeConflict); e != nil {
+	if e := requireCode(a.ResolveConflicts(ctx, "default", []string{"obsolete"}, []app.ConflictChoice{{Key: "BASE", Value: "lost"}}), apperr.CodeConflict); e != nil {
 		return e
 	}
-	if e := a.ResolveSecrets(ctx, "default", set.Heads, []app.SecretChoice{{Key: "BASE", Value: "resolved"}}); e != nil {
+	if e := a.ResolveConflicts(ctx, "default", set.Heads, []app.ConflictChoice{{Key: "BASE", Value: "resolved"}}); e != nil {
 		return e
 	}
 	w.Model["default"]["BASE"] = "resolved"

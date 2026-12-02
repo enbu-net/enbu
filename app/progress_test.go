@@ -55,7 +55,7 @@ func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 		events := &recordingEvents{}
 		a.Events = events
-		if _, _, _, err := a.PullSecrets(context.Background(), "default"); err != nil {
+		if _, _, _, err := a.PullDotEnv(context.Background(), "default"); err != nil {
 			t.Fatal(err)
 		}
 		assertLastStep(t, events.steps, ProgressStep{Op: "pull", Step: "decrypt", Status: "done"})
@@ -70,7 +70,7 @@ func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
 		if err := a.DeleteSecret(context.Background(), Env("default"), "MISSING"); err != nil {
 			t.Fatal(err)
 		}
-		assertLastStep(t, events.steps, ProgressStep{Op: "delete", Step: "pull_secrets", Status: "done"})
+		assertLastStep(t, events.steps, ProgressStep{Op: "delete", Step: StepFetch, Status: "done"})
 	})
 
 	t.Run("sync without secrets", func(t *testing.T) {
@@ -79,10 +79,10 @@ func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
 		events := &recordingEvents{}
 		a.Events = events
-		if err := a.SyncSecrets(context.Background(), "default"); err != nil {
+		if err := a.SyncEnvironment(context.Background(), "default"); err != nil {
 			t.Fatal(err)
 		}
-		assertLastStep(t, events.steps, ProgressStep{Op: "sync", Step: "pull_secrets", Status: "done"})
+		assertLastStep(t, events.steps, ProgressStep{Op: "sync", Step: StepFetch, Status: "done"})
 	})
 }
 

@@ -149,7 +149,7 @@ describe("HomePage", () => {
       storage,
       key_created: true,
       mode: "",
-      has_secrets: false,
+      has_content: false,
       can_decrypt: null,
       device_id: "",
       fingerprint: "test-fingerprint",

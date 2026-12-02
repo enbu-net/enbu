@@ -37,7 +37,7 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 	case "crash":
 		d.Store.Arm(Fault{Method: "publish", At: 1, Mode: op.Fault})
 		err = catchCrash(func() error {
-			_, err := d.App.ImportSecrets(ctx, app.Env(op.Env), map[string]string{op.Key: op.Value}, true)
+			_, err := d.App.ImportVariables(ctx, app.Env(op.Env), map[string]string{op.Key: op.Value}, true)
 			return err
 		})
 		d.Store.Arm(Fault{})
@@ -45,7 +45,7 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 			w.Restart(device)
 		}
 	case "set":
-		_, err = d.App.ImportSecrets(ctx, app.Env(op.Env), map[string]string{op.Key: op.Value}, true)
+		_, err = d.App.ImportVariables(ctx, app.Env(op.Env), map[string]string{op.Key: op.Value}, true)
 	case "delete":
 		err = d.App.DeleteSecret(ctx, app.Env(op.Env), op.Key)
 	case "file":
@@ -73,11 +73,11 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 // protocolRead is every variable of env's .env and every file, as file:NAME
 // for the file NAME.txt holding V=value.
 func (w *World) protocolRead(ctx context.Context, device int, env string) (map[string]string, error) {
-	pulled, err := w.Devices[device].App.PullSecretsData(ctx, env)
+	pulled, err := w.Devices[device].App.PullEnvironment(ctx, env)
 	if err != nil {
 		return nil, err
 	}
-	values := maps.Clone(pulled.Secrets)
+	values := maps.Clone(pulled.Variables)
 	if values == nil {
 		values = map[string]string{}
 	}
@@ -86,7 +86,7 @@ func (w *World) protocolRead(ctx context.Context, device int, env string) (map[s
 		if !ok {
 			continue
 		}
-		vars, err := pulled.Variables(f.Path)
+		vars, err := pulled.FileVariables(f.Path)
 		if err != nil {
 			return nil, err
 		}
@@ -102,7 +102,7 @@ func (w *World) linearResolve(ctx context.Context, device int, env, value string
 	set, err := a.ListConflicts(ctx, env)
 	if err == nil && len(set.Conflicts) > 0 {
 		out.Conflicts = map[string][]string{}
-		choices := make([]app.SecretChoice, 0, len(set.Conflicts))
+		choices := make([]app.ConflictChoice, 0, len(set.Conflicts))
 		for _, conflict := range set.Conflicts {
 			key, file := conflictKey(conflict.Key)
 			var candidates []string
@@ -118,13 +118,13 @@ func (w *World) linearResolve(ctx context.Context, device int, env, value string
 			}
 			slices.Sort(candidates)
 			out.Conflicts[key] = candidates
-			choice := app.SecretChoice{Key: conflict.Key, Value: value}
+			choice := app.ConflictChoice{Key: conflict.Key, Value: value}
 			if file {
 				choice.Value = base64.StdEncoding.EncodeToString([]byte("V=" + value + "\n"))
 			}
 			choices = append(choices, choice)
 		}
-		err = a.ResolveSecrets(ctx, env, set.Heads, choices)
+		err = a.ResolveConflicts(ctx, env, set.Heads, choices)
 	}
 	out.Code = ErrorCode(err)
 	return out

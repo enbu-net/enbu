@@ -75,9 +75,9 @@ export enum Code {
     CodeIncompatibleStorage = "incompatible_storage",
 
     /**
-     * concurrent edits changed a secret differently; a person must choose
+     * concurrent edits changed a variable or file differently; a person must choose
      */
-    CodeSecretConflict = "secret_conflict",
+    CodeEditConflict = "edit_conflict",
 
     /**
      * two admins changed the members at once; an admin's next operation resolves it

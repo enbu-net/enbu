@@ -67,10 +67,10 @@ describe("in a VS Code webview", () => {
   it("rejects with the AppError the service returned", async () => {
     const call = backend.ListConflicts("dev");
     await Promise.resolve();
-    reply({ type: "error", error: { code: "secret_conflict", message: "raw", params: {} } });
+    reply({ type: "error", error: { code: "edit_conflict", message: "raw", params: {} } });
     const err = await call.catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AppError);
-    expect(toDisplayError(err).code).toBe("secret_conflict");
+    expect(toDisplayError(err).code).toBe("edit_conflict");
   });
 
   it("asks the extension host to open links", () => {

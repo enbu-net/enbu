@@ -52,11 +52,11 @@ const (
 type Step string
 
 const (
-	StepPullSecrets Step = "pull_secrets"
-	StepEncrypt     Step = "encrypt"
-	StepPush        Step = "push"
-	StepDecrypt     Step = "decrypt"
-	StepWrite       Step = "write"
+	StepFetch   Step = "fetch"
+	StepEncrypt Step = "encrypt"
+	StepPush    Step = "push"
+	StepDecrypt Step = "decrypt"
+	StepWrite   Step = "write"
 )
 
 // StepStatus says whether a step started or finished.

@@ -55,7 +55,7 @@ describe("TransferModal", () => {
 
   it("simulates fallback steps and classifies transfer direction", () => {
     renderModal();
-    expect(container.textContent).toContain("Fetching encrypted secrets from storage");
+    expect(container.textContent).toContain("Fetching the encrypted environment from storage");
     expect(container.querySelector("[data-transfer-direction]")?.getAttribute("data-transfer-direction")).toBe("download");
 
     void act(() => vi.advanceTimersByTime(1200));

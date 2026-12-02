@@ -10,33 +10,33 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-type PulledSecrets struct {
+type PulledEnvironment struct {
 	Environment string
 	Output      string
-	Secrets     map[string]string
+	Variables   map[string]string
 	Files       []EnvironmentFile
 
 	workspace, resource string
 	files               map[string][]byte
 	heads               []digest.Digest // the revisions that hold files
-	secretsErr          error           // why Secrets is empty: the .env is not one enbu can read
+	variablesErr        error           // why Secrets is empty: the .env is not one enbu can read
 }
 
-// Variables are the variables of the environment's .env file at path.
-func (p *PulledSecrets) Variables(path string) (map[string]string, error) {
+// FileVariables are the variables of the environment's .env file at path.
+func (p *PulledEnvironment) FileVariables(path string) (map[string]string, error) {
 	data, ok := p.files[path]
 	if !ok {
 		return nil, apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", path), apperr.Params{"path": path})
 	}
-	return variablesOf(map[string]string{fileKey(path): base64.StdEncoding.EncodeToString(data)}, path)
+	return envContent{fileKey(path): base64.StdEncoding.EncodeToString(data)}.variables(path)
 }
 
-func (a *App) PullSecretsData(ctx context.Context, env string) (result *PulledSecrets, err error) {
+func (a *App) PullEnvironment(ctx context.Context, env string) (result *PulledEnvironment, err error) {
 	defer apperr.NormalizeInto(&err)
 
-	result, err = a.pullSecretsData(ctx, env, true)
+	result, err = a.pullEnvironment(ctx, env, true)
 	if err == nil {
-		err = result.secretsErr
+		err = result.variablesErr
 	}
 	if err != nil {
 		return nil, err
@@ -44,48 +44,48 @@ func (a *App) PullSecretsData(ctx context.Context, env string) (result *PulledSe
 	return result, nil
 }
 
-// PullSecrets returns env's .env file as the environment holds it.
-func (a *App) PullSecrets(ctx context.Context, env string) (data []byte, output string, count int, err error) {
+// PullDotEnv returns env's .env file as the environment holds it.
+func (a *App) PullDotEnv(ctx context.Context, env string) (data []byte, output string, count int, err error) {
 	defer apperr.NormalizeInto(&err)
 
-	result, err := a.pullSecretsData(ctx, env, true)
+	result, err := a.pullEnvironment(ctx, env, true)
 	if err == nil {
-		err = result.secretsErr
+		err = result.variablesErr
 	}
 	if err != nil {
 		return nil, "", 0, err
 	}
-	return result.files[result.Output], result.Output, len(result.Secrets), nil
+	return result.files[result.Output], result.Output, len(result.Variables), nil
 }
 
-func (a *App) pullSecretsData(ctx context.Context, env string, emitDone bool) (*PulledSecrets, error) {
+func (a *App) pullEnvironment(ctx context.Context, env string, emitDone bool) (*PulledEnvironment, error) {
 	s, resolved, err := a.openEnvironment(ctx, env)
 	if err != nil {
 		return nil, err
 	}
 	defer s.Close()
-	a.emitStepProgress(OpPull, StepPullSecrets, StepStart)
+	a.emitStepProgress(OpPull, StepFetch, StepStart)
 	a.emitStepProgress(OpPull, StepDecrypt, StepStart)
 	read, err := s.readResource(ctx, s.resource(resolved.Name), nil, true)
 	if err != nil {
-		return nil, fmt.Errorf("pulling secrets: %w", err)
+		return nil, fmt.Errorf("reading the environment: %w", err)
 	}
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	files, err := filesOf(read.secrets)
+	files, err := read.content.files()
 	if err != nil {
 		return nil, err
 	}
 	// A .env that is not one enbu can read has no variables, and a pull
 	// still saves it as the file it is.
-	secrets, secretsErr := variablesOf(read.secrets, resolved.Output)
+	vars, varsErr := read.content.variables(resolved.Output)
 	if emitDone {
 		a.emitStepProgress(OpPull, StepDecrypt, StepDone)
 	}
-	return &PulledSecrets{
-		Environment: resolved.Name, Output: resolved.Output, Secrets: secrets, Files: fileInfos(files),
-		workspace: s.workspace, resource: s.resource(resolved.Name), files: files, heads: read.parents(), secretsErr: secretsErr,
+	return &PulledEnvironment{
+		Environment: resolved.Name, Output: resolved.Output, Variables: vars, Files: fileInfos(files),
+		workspace: s.workspace, resource: s.resource(resolved.Name), files: files, heads: read.parents(), variablesErr: varsErr,
 	}, nil
 }
 
@@ -124,7 +124,7 @@ func (a *App) PullToFolder(ctx context.Context, env string, opts PullOptions) (w
 }
 
 func (a *App) pullToFolder(ctx context.Context, env string, opts PullOptions) (*WrittenFile, error) {
-	result, err := a.pullSecretsData(ctx, env, false)
+	result, err := a.pullEnvironment(ctx, env, false)
 	if err != nil {
 		return nil, err
 	}
@@ -134,5 +134,5 @@ func (a *App) pullToFolder(ctx context.Context, env string, opts PullOptions) (*
 		return nil, err
 	}
 	a.emitStepProgress(OpPull, StepWrite, StepDone)
-	return &WrittenFile{Output: result.Output, Count: len(result.Secrets), Files: *files}, nil
+	return &WrittenFile{Output: result.Output, Count: len(result.Variables), Files: *files}, nil
 }

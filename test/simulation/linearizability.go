@@ -216,7 +216,7 @@ func (w *World) linearCall(ctx context.Context, device int, op LinearOp) linearO
 	var err error
 	switch op.Kind {
 	case "set":
-		_, err = a.ImportSecrets(ctx, app.Env("default"), map[string]string{op.Key: op.Value}, true)
+		_, err = a.ImportVariables(ctx, app.Env("default"), map[string]string{op.Key: op.Value}, true)
 	case "add":
 		err = a.AddSecret(ctx, app.Env("default"), op.Key, op.Value)
 	case "edit":
@@ -224,7 +224,7 @@ func (w *World) linearCall(ctx context.Context, device int, op LinearOp) linearO
 	case "delete":
 		err = a.DeleteSecret(ctx, app.Env("default"), op.Key)
 	case "sync":
-		err = a.SyncSecrets(ctx, "default")
+		err = a.SyncEnvironment(ctx, "default")
 	case "compact":
 		_, err = a.CompactHistory(ctx, "default", 1)
 	case "read":
@@ -234,7 +234,7 @@ func (w *World) linearCall(ctx context.Context, device int, op LinearOp) linearO
 		set, err = a.ListConflicts(ctx, "default")
 		if err == nil && len(set.Conflicts) > 0 {
 			out.Conflicts = map[string][]string{}
-			choices := make([]app.SecretChoice, 0, len(set.Conflicts))
+			choices := make([]app.ConflictChoice, 0, len(set.Conflicts))
 			for _, conflict := range set.Conflicts {
 				var candidates []string
 				for _, candidate := range conflict.Candidates {
@@ -246,9 +246,9 @@ func (w *World) linearCall(ctx context.Context, device int, op LinearOp) linearO
 				}
 				sort.Strings(candidates)
 				out.Conflicts[conflict.Key] = candidates
-				choices = append(choices, app.SecretChoice{Key: conflict.Key, Value: op.Value})
+				choices = append(choices, app.ConflictChoice{Key: conflict.Key, Value: op.Value})
 			}
-			err = a.ResolveSecrets(ctx, "default", set.Heads, choices)
+			err = a.ResolveConflicts(ctx, "default", set.Heads, choices)
 		}
 	default:
 		err = fmt.Errorf("unknown linearizable operation %q", op.Kind)

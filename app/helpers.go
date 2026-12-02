@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -27,26 +26,6 @@ func loadDevice(store IdentityStore, workspaceID string) (*identity.Device, erro
 		return nil, identityError(fmt.Errorf("loading identity: %w", err))
 	}
 	return d, nil
-}
-
-// encodeSecrets is the plaintext of every revision: a JSON object of strings.
-func encodeSecrets(secrets map[string]string) []byte {
-	if secrets == nil {
-		secrets = map[string]string{}
-	}
-	data, _ := json.Marshal(secrets)
-	return data
-}
-
-func decodeSecrets(data []byte) (map[string]string, error) {
-	var secrets map[string]string
-	if err := json.Unmarshal(data, &secrets); err != nil {
-		return nil, fmt.Errorf("parsing secrets: %w", err)
-	}
-	if secrets == nil {
-		return nil, errors.New("parsing secrets: expected a JSON object")
-	}
-	return secrets, nil
 }
 
 func IsNotFoundError(err error) bool {

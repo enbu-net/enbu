@@ -31,8 +31,40 @@ export class ConflictCandidate {
 }
 
 /**
+ * ConflictChoice settles one conflicted key with a value, or by deleting it.
+ */
+export class ConflictChoice {
+    "key": string;
+    "value": string;
+    "delete": boolean;
+
+    /** Creates a new ConflictChoice instance. */
+    constructor($$source: Partial<ConflictChoice> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+        if (!("delete" in $$source)) {
+            this["delete"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConflictChoice instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConflictChoice {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConflictChoice($$parsedSource as Partial<ConflictChoice>);
+    }
+}
+
+/**
  * ConflictSet is what a person looked at when deciding: the conflicted keys and
- * the heads they were computed from. ResolveSecrets must be given the same
+ * the heads they were computed from. ResolveConflicts must be given the same
  * Heads, so a value that appeared since is shown to the person rather than
  * swept away by a choice made without seeing it.
  */
@@ -44,7 +76,7 @@ export class ConflictSet {
      */
     "id": string;
     "heads": string[];
-    "conflicts": SecretConflict[];
+    "conflicts": KeyConflict[];
 
     /** Creates a new ConflictSet instance. */
     constructor($$source: Partial<ConflictSet> = {}) {
@@ -494,7 +526,7 @@ export class InitResult {
     "storage": string;
     "key_created": boolean;
     "mode": string;
-    "has_secrets": boolean;
+    "has_content": boolean;
     "can_decrypt": boolean | null;
     "device_id": string;
     "fingerprint": string;
@@ -552,8 +584,8 @@ export class InitResult {
         if (!("mode" in $$source)) {
             this["mode"] = "";
         }
-        if (!("has_secrets" in $$source)) {
-            this["has_secrets"] = false;
+        if (!("has_content" in $$source)) {
+            this["has_content"] = false;
         }
         if (!("can_decrypt" in $$source)) {
             this["can_decrypt"] = null;
@@ -639,6 +671,39 @@ export class JoinRequestInfo {
     }
 }
 
+/**
+ * KeyConflict is a key that concurrent edits changed differently. Nothing
+ * is chosen for the user: they pick one candidate, or give a new value.
+ */
+export class KeyConflict {
+    "key": string;
+    "candidates": ConflictCandidate[];
+
+    /** Creates a new KeyConflict instance. */
+    constructor($$source: Partial<KeyConflict> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("candidates" in $$source)) {
+            this["candidates"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeyConflict instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeyConflict {
+        const $$createField1_0 = $$createType10;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("candidates" in $$parsedSource) {
+            $$parsedSource["candidates"] = $$createField1_0($$parsedSource["candidates"]);
+        }
+        return new KeyConflict($$parsedSource as Partial<KeyConflict>);
+    }
+}
+
 export class MemberInfo {
     "device_id": string;
     "fingerprint": string;
@@ -696,7 +761,7 @@ export class MemberInfo {
      * Creates a new MemberInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): MemberInfo {
-        const $$createField6_0 = $$createType10;
+        const $$createField6_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("roles" in $$parsedSource) {
             $$parsedSource["roles"] = $$createField6_0($$parsedSource["roles"]);
@@ -861,7 +926,7 @@ export class RemovalReview {
      * Creates a new RemovalReview instance from a string or object.
      */
     static createFrom($$source: any = {}): RemovalReview {
-        const $$createField0_0 = $$createType11;
+        const $$createField0_0 = $$createType13;
         const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diff" in $$parsedSource) {
@@ -936,8 +1001,8 @@ export class RoleInfo {
      * Creates a new RoleInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): RoleInfo {
-        const $$createField2_0 = $$createType12;
-        const $$createField3_0 = $$createType12;
+        const $$createField2_0 = $$createType14;
+        const $$createField3_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("title" in $$parsedSource) {
             $$parsedSource["title"] = $$createField2_0($$parsedSource["title"]);
@@ -950,71 +1015,6 @@ export class RoleInfo {
 }
 
 /**
- * SecretChoice settles one conflicted key with a value, or by deleting it.
- */
-export class SecretChoice {
-    "key": string;
-    "value": string;
-    "delete": boolean;
-
-    /** Creates a new SecretChoice instance. */
-    constructor($$source: Partial<SecretChoice> = {}) {
-        if (!("key" in $$source)) {
-            this["key"] = "";
-        }
-        if (!("value" in $$source)) {
-            this["value"] = "";
-        }
-        if (!("delete" in $$source)) {
-            this["delete"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new SecretChoice instance from a string or object.
-     */
-    static createFrom($$source: any = {}): SecretChoice {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new SecretChoice($$parsedSource as Partial<SecretChoice>);
-    }
-}
-
-/**
- * SecretConflict is a key that concurrent edits changed differently. Nothing
- * is chosen for the user: they pick one candidate, or give a new value.
- */
-export class SecretConflict {
-    "key": string;
-    "candidates": ConflictCandidate[];
-
-    /** Creates a new SecretConflict instance. */
-    constructor($$source: Partial<SecretConflict> = {}) {
-        if (!("key" in $$source)) {
-            this["key"] = "";
-        }
-        if (!("candidates" in $$source)) {
-            this["candidates"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new SecretConflict instance from a string or object.
-     */
-    static createFrom($$source: any = {}): SecretConflict {
-        const $$createField1_0 = $$createType14;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("candidates" in $$parsedSource) {
-            $$parsedSource["candidates"] = $$createField1_0($$parsedSource["candidates"]);
-        }
-        return new SecretConflict($$parsedSource as Partial<SecretConflict>);
-    }
-}
-
-/**
  * Step is one step of an operation.
  */
 export enum Step {
@@ -1023,7 +1023,7 @@ export enum Step {
      */
     $zero = "",
 
-    StepPullSecrets = "pull_secrets",
+    StepFetch = "fetch",
     StepEncrypt = "encrypt",
     StepPush = "push",
     StepDecrypt = "decrypt",
@@ -1158,7 +1158,7 @@ export class WrittenFile {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = SecretConflict.createFrom;
+const $$createType1 = KeyConflict.createFrom;
 const $$createType2 = $Create.Array($$createType1);
 const $$createType3 = ExposedDevice.createFrom;
 const $$createType4 = $Create.Array($$createType3);
@@ -1166,10 +1166,10 @@ const $$createType5 = FileState.createFrom;
 const $$createType6 = $Create.Array($$createType5);
 const $$createType7 = Warning.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = RoleBinding.createFrom;
+const $$createType9 = ConflictCandidate.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = Diff.createFrom;
-const $$createType12 = $Create.Map($Create.Any, $Create.Any);
-const $$createType13 = ConflictCandidate.createFrom;
-const $$createType14 = $Create.Array($$createType13);
+const $$createType11 = RoleBinding.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = Diff.createFrom;
+const $$createType14 = $Create.Map($Create.Any, $Create.Any);
 const $$createType15 = FilesWritten.createFrom;

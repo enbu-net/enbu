@@ -27,16 +27,16 @@ type EnvironmentTarget struct {
 	Incarnation string `json:"incarnation"`
 }
 
-// ImportSecrets adds every key of secrets to target in one signed state. A key
+// ImportVariables adds every variable of vars to target in one signed state. A key
 // that already exists with the same value is left alone; one with another
 // value is refused unless overwrite is set, so an import never changes a
 // secret nobody meant to change.
-func (a *App) ImportSecrets(ctx context.Context, target EnvironmentTarget, secrets map[string]string, overwrite bool) (result *ImportResult, err error) {
+func (a *App) ImportVariables(ctx context.Context, target EnvironmentTarget, vars map[string]string, overwrite bool) (result *ImportResult, err error) {
 	defer apperr.NormalizeInto(&err)
-	if len(secrets) == 0 {
+	if len(vars) == 0 {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "nothing to import", nil)
 	}
-	for _, key := range slices.Sorted(maps.Keys(secrets)) {
+	for _, key := range slices.Sorted(maps.Keys(vars)) {
 		if err := validateSecretName(key); err != nil {
 			return nil, err
 		}
@@ -47,9 +47,9 @@ func (a *App) ImportSecrets(ctx context.Context, target EnvironmentTarget, secre
 	}
 	result = &ImportResult{Environment: resolved.Name, Added: []string{}, Updated: []string{}, Unchanged: []string{}}
 	path := resolved.Output
-	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: s.resource(resolved.Name), op: OpImport, change: func(content map[string]string) error {
-		return editVariables(content, path, func(doc *dotenv.Document) error {
-			return importInto(doc, secrets, overwrite, result)
+	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: s.resource(resolved.Name), op: OpImport, change: func(content envContent) error {
+		return content.editVariables(path, func(doc *dotenv.Document) error {
+			return importInto(doc, vars, overwrite, result)
 		})
 	}})
 	if err != nil {
@@ -61,14 +61,14 @@ func (a *App) ImportSecrets(ctx context.Context, target EnvironmentTarget, secre
 	return result, nil
 }
 
-// importInto sets secrets in doc, refusing to change a variable to another
+// importInto sets vars in doc, refusing to change a variable to another
 // value unless overwrite is set.
-func importInto(doc *dotenv.Document, secrets map[string]string, overwrite bool, result *ImportResult) error {
+func importInto(doc *dotenv.Document, vars map[string]string, overwrite bool, result *ImportResult) error {
 	current := doc.Values()
 	{
 		result.Added, result.Updated, result.Unchanged = result.Added[:0], result.Updated[:0], result.Unchanged[:0]
 		var conflicts []string
-		for key, value := range secrets {
+		for key, value := range vars {
 			old, exists := current[key]
 			switch {
 			case !exists:
@@ -93,8 +93,8 @@ func importInto(doc *dotenv.Document, secrets map[string]string, overwrite bool,
 		if len(result.Added)+len(result.Updated) == 0 {
 			return errNoChange
 		}
-		for _, key := range slices.Sorted(maps.Keys(secrets)) {
-			if err := doc.Set(key, secrets[key]); err != nil {
+		for _, key := range slices.Sorted(maps.Keys(vars)) {
+			if err := doc.Set(key, vars[key]); err != nil {
 				return err
 			}
 		}

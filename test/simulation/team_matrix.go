@@ -27,11 +27,11 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 	if c.Write == "restore" {
 		historical := clone(before)
 		historical["BASE"] = "historical"
-		if _, err := a.ImportSecrets(ctx, app.Env("default"), historical, true); err != nil {
+		if _, err := a.ImportVariables(ctx, app.Env("default"), historical, true); err != nil {
 			return err
 		}
 	}
-	if _, err := a.ImportSecrets(ctx, app.Env("default"), before, true); err != nil {
+	if _, err := a.ImportVariables(ctx, app.Env("default"), before, true); err != nil {
 		return err
 	}
 	w.Model["default"] = clone(before)
@@ -77,10 +77,10 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 		case "delete":
 			return b.DeleteSecret(ctx, app.Env("default"), "BASE")
 		case "import":
-			_, err := b.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "changed"}, true)
+			_, err := b.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "changed"}, true)
 			return err
 		case "sync":
-			return b.SyncSecrets(ctx, "default")
+			return b.SyncEnvironment(ctx, "default")
 		case "restore":
 			return b.RestoreHistory(ctx, "default", 1)
 		default:
@@ -170,7 +170,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 				return fmt.Errorf("joined device lost committed change: got %v want %v", joined, after)
 			}
 		} else {
-			if err := requireCode(readErr, apperr.CodeSecretConflict); err != nil {
+			if err := requireCode(readErr, apperr.CodeEditConflict); err != nil {
 				return err
 			}
 			set, err := w.Devices[3].App.ListConflicts(ctx, "default")
@@ -203,7 +203,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 				return fmt.Errorf("joiner conflict candidates got %v want %v", actualCandidates, expectedCandidates)
 			}
 		}
-		if err := a.SyncSecrets(ctx, "default"); err != nil {
+		if err := a.SyncEnvironment(ctx, "default"); err != nil {
 			return err
 		}
 	}

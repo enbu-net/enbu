@@ -53,7 +53,7 @@ func (w *write) checkView() func(*wsp.StateView) error {
 // attempt reads, changes and publishes once. protocol.DecideRead and
 // protocol.DecideChange decide what it does; again asks for another attempt.
 func (w *write) attempt(ctx context.Context, last bool) (heads []digest.Digest, again bool, err error) {
-	w.progress(StepPullSecrets, StepStart)
+	w.progress(StepFetch, StepStart)
 	r, err := w.read(ctx)
 	if err != nil {
 		return nil, false, err
@@ -67,7 +67,7 @@ func (w *write) attempt(ctx context.Context, last bool) (heads []digest.Digest, 
 		return nil, false, err
 	}
 	if step == protocol.ChangeNothing {
-		w.progress(StepPullSecrets, StepDone)
+		w.progress(StepFetch, StepDone)
 		return parents, false, nil
 	}
 	// Look once more just before publishing: heads that appeared during the
@@ -80,7 +80,7 @@ func (w *write) attempt(ctx context.Context, last bool) (heads []digest.Digest, 
 		if _, err := w.s.ensureKeys(ctx, w.req.resource); err != nil {
 			return nil, false, err
 		}
-		w.progress(StepPullSecrets, StepDone)
+		w.progress(StepFetch, StepDone)
 		return parents, false, nil
 	}
 	if latest != nil {
@@ -111,7 +111,7 @@ func (w *write) read(ctx context.Context) (writeRead, error) {
 		return r, nil
 	}
 	if err != nil {
-		return writeRead{}, fmt.Errorf("pulling secrets: %w", err)
+		return writeRead{}, fmt.Errorf("reading the environment: %w", err)
 	}
 	r.cur, r.input.Found = cur, true
 	r.input.Stale = w.req.seen != nil && !slices.Equal(headNames(cur.parents()), w.req.seen)
@@ -124,7 +124,7 @@ func (w *write) read(ctx context.Context) (writeRead, error) {
 func (w *write) decideRead(ctx context.Context, r writeRead) (done bool, heads []digest.Digest, err error) {
 	switch protocol.DecideRead(r.input) {
 	case protocol.ReadSkip:
-		w.progress(StepPullSecrets, StepDone)
+		w.progress(StepFetch, StepDone)
 		return true, nil, nil
 	case protocol.ReadMissing:
 		return true, nil, r.missing
@@ -146,10 +146,10 @@ func (w *write) decideRead(ctx context.Context, r writeRead) (done bool, heads [
 
 // apply applies the change to a copy of the merged content and decides with
 // protocol.DecideChange what to publish.
-func (w *write) apply(cur *resourceRead, read protocol.ReadInput) (map[string]string, []digest.Digest, protocol.ChangeStep, error) {
-	content, parents := map[string]string{}, []digest.Digest(nil)
+func (w *write) apply(cur *resourceRead, read protocol.ReadInput) (envContent, []digest.Digest, protocol.ChangeStep, error) {
+	content, parents := envContent{}, []digest.Digest(nil)
 	if cur != nil {
-		content, parents = maps.Clone(cur.secrets), cur.parents()
+		content, parents = maps.Clone(cur.content), cur.parents()
 	}
 	// A membership change after Publish may restart this call. If one of our
 	// revisions is already in the trusted result, its mutation has committed;
@@ -195,7 +195,7 @@ func (w *write) recheck(ctx context.Context, cur *resourceRead) (latest *wsp.Sta
 }
 
 // publish writes content as a revision on parents and classifies the result.
-func (w *write) publish(ctx context.Context, content map[string]string, parents []digest.Digest, last bool) ([]digest.Digest, bool, error) {
+func (w *write) publish(ctx context.Context, content envContent, parents []digest.Digest, last bool) ([]digest.Digest, bool, error) {
 	w.progress(StepEncrypt, StepStart)
 	w.progress(StepPush, StepStart)
 	st, err := w.s.writeState(ctx, w.req.resource, content, parents)
@@ -206,7 +206,7 @@ func (w *write) publish(ctx context.Context, content map[string]string, parents 
 		return w.controlMoved(ctx, st, last)
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("saving encrypted secrets: %w", err)
+		return nil, false, fmt.Errorf("saving the encrypted revision: %w", err)
 	}
 	if err := w.s.acceptPublished(ctx, w.req.resource, st, w.stranded); errors.Is(err, errStranded) {
 		// A compaction may be deleting the history st was built on. Write
