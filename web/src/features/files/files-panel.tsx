@@ -7,7 +7,12 @@ import { List } from "../../components/list";
 import { Notice } from "../../components/notice";
 import { WarningList } from "../../components/warning-list";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
-import type { EnvironmentTarget, FileState, PushResult } from "../../lib/types";
+import {
+  FileCondition,
+  type EnvironmentTarget,
+  type FileState,
+  type PushResult,
+} from "../../lib/types";
 import type { RunTransfer } from "../dashboard/use-transfer";
 import { m } from "../../paraglide/messages";
 import { FilePathModal } from "./file-path-modal";
@@ -211,7 +216,7 @@ function FileRow({ file, onRemove }: { file: FileState; onRemove: () => void }) 
           {fileStateLabel(file.state)}
         </Text>
       </Box>
-      {file.state !== "removed" && (
+      {file.state !== FileCondition.FileRemoved && (
         <Button
           size="sm"
           variant="ghost"

@@ -32,3 +32,7 @@ export {
     WarningCode,
     WrittenFile
 } from "./models.js";
+
+export type {
+    FileCondition
+} from "./models.js";

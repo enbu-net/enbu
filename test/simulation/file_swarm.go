@@ -417,7 +417,7 @@ func (w *World) checkFileModel(ctx context.Context, owners []*fileOwner) error {
 			if f.State == app.FileSynced {
 				continue
 			}
-			return &Violation{Kind: "file/model-status/" + f.State, Detail: fmt.Errorf("device %d: %s is %s", i, f.Path, f.State)}
+			return &Violation{Kind: "file/model-status/" + string(f.State), Detail: fmt.Errorf("device %d: %s is %s", i, f.Path, f.State)}
 		}
 	}
 	return nil

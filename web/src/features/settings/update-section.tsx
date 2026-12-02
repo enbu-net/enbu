@@ -3,7 +3,7 @@ import { Box, Flex, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { host } from "../../lib/host";
-import type { UpdateStatus } from "../../lib/types";
+import { UpdateMethod, type UpdateStatus } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { useUpdater, type UpdatePhase } from "./use-settings-backend";
 
@@ -102,7 +102,7 @@ function UpdateMessage({ phase, status }: { phase: UpdatePhase; status: UpdateSt
     return <Text fontSize="sm">{m.update_installed({ version: status.current })}</Text>;
   }
   if (phase !== "checked") return null;
-  if ((status.method as string) === "development") {
+  if (status.method === UpdateMethod.MethodDevelopment) {
     return (
       <Text fontSize="sm" color="fg.muted">
         {m.update_development()}

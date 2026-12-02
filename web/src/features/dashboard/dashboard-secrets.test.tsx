@@ -2,6 +2,7 @@ import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { AppError, createAppError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
+import { FileCondition } from "../../lib/types";
 import {
   container,
   labelledInput,
@@ -147,8 +148,8 @@ describe("Dashboard secrets and files", () => {
       environment: "default",
       output: ".env",
       files: [
-        { path: ".env", state: "synced" },
-        { path: "certs/server.pem", state: "changed" },
+        { path: ".env", state: FileCondition.FileSynced, pushable: false },
+        { path: "certs/server.pem", state: FileCondition.FileChanged, pushable: true },
       ],
     });
     mocked.PushFiles.mockReset();

@@ -12,6 +12,7 @@ import type {
   RoleInfo,
   ConflictChoice,
 } from "./types";
+import { FileCondition } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
 import {
@@ -40,7 +41,7 @@ export const fileMethods = {
       throw createAppError("file_too_large", { path, limit: "64 KiB", total: "1 MiB" });
     }
     const files = filesForEnv(target.environment).filter((file) => file.path !== path);
-    files.push({ path, state: "synced" });
+    files.push({ path, state: FileCondition.FileSynced, pushable: false });
     mock.filesByEnv[target.environment] = files.toSorted((a, b) => a.path.localeCompare(b.path));
   },
 
@@ -59,14 +60,12 @@ export const fileMethods = {
       warnings: [],
     };
     for (const file of filesForEnv(target.environment)) {
-      const send =
-        paths.length > 0
-          ? paths.includes(file.path)
-          : file.state === "changed" || file.state === "diverged";
+      const send = paths.length > 0 ? paths.includes(file.path) : file.pushable;
       if (!send) continue;
       result.pushed.push(file.path);
-      if (file.state === "diverged") result.merged.push(file.path);
-      file.state = "synced";
+      if (file.state === FileCondition.FileDiverged) result.merged.push(file.path);
+      file.state = FileCondition.FileSynced;
+      file.pushable = false;
     }
     return result;
   },

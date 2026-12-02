@@ -5,12 +5,12 @@ import { ErrorAlert } from "../../components/error-alert";
 import { toDisplayError, displayError, type DisplayError } from "../../lib/app-error";
 import { copySecret } from "../../lib/clipboard";
 import { openURL } from "../../lib/platform";
+import { OAuthState } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 
 /** Where a sign-in stands, as the panel shows it. */
-export const loginStates = ["pending", "success", "expired", "denied", "error"] as const;
 export type LoginStatus = {
-  state: (typeof loginStates)[number];
+  state: OAuthState;
   error?: DisplayError | undefined;
 };
 
@@ -32,7 +32,10 @@ export function OAuthLoginPanel({
 }) {
   const [copiedCode, setCopiedCode] = useState("");
   const [copyError, setCopyError] = useState<DisplayError | null>(null);
-  const terminal = status?.state && status.state !== "pending";
+  const terminal =
+    status !== null &&
+    status.state !== OAuthState.$zero &&
+    status.state !== OAuthState.OAuthPending;
 
   return (
     <VStack gap={5} w="full" maxW="480px" alignItems="stretch">
@@ -58,7 +61,7 @@ export function OAuthLoginPanel({
       <HStack justifyContent="center" flexWrap="wrap" gap="3">
         <Button
           variant="outline"
-          disabled={!!terminal}
+          disabled={terminal}
           onClick={async () => {
             setCopyError(null);
             try {
@@ -71,7 +74,7 @@ export function OAuthLoginPanel({
         >
           {m.auth_copyCode()}
         </Button>
-        <Button variant="outline" disabled={!!terminal} onClick={() => openURL(verificationURI)}>
+        <Button variant="outline" disabled={terminal} onClick={() => openURL(verificationURI)}>
           {m.auth_openBrowser()}
         </Button>
       </HStack>
@@ -82,7 +85,7 @@ export function OAuthLoginPanel({
       )}
       {copyError && <ErrorAlert error={copyError} onDismiss={() => setCopyError(null)} />}
 
-      {!terminal && status?.state === "pending" && (
+      {!terminal && status?.state === OAuthState.OAuthPending && (
         <HStack justifyContent="center">
           <Spinner size="sm" color="accent.default" />
           <Text fontSize="sm">{m.auth_waiting()}</Text>
@@ -91,9 +94,15 @@ export function OAuthLoginPanel({
           </Text>
         </HStack>
       )}
-      {status?.state === "denied" && <ErrorAlert error={displayError("access_denied")} />}
-      {status?.state === "expired" && <ErrorAlert error={displayError("authentication_expired")} />}
-      {status?.state === "error" && <ErrorAlert error={status.error ?? displayError("internal")} />}
+      {status?.state === OAuthState.OAuthDenied && (
+        <ErrorAlert error={displayError("access_denied")} />
+      )}
+      {status?.state === OAuthState.OAuthExpired && (
+        <ErrorAlert error={displayError("authentication_expired")} />
+      )}
+      {status?.state === OAuthState.OAuthError && (
+        <ErrorAlert error={status.error ?? displayError("internal")} />
+      )}
 
       {/* Actions */}
       <HStack justifyContent="center" flexWrap="wrap">
