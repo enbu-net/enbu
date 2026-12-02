@@ -1,0 +1,101 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/protocol"
+)
+
+// File states FileStatus reports (see protocol.FileState).
+const (
+	FileSynced   = string(protocol.FileSynced)
+	FileChanged  = string(protocol.FileChanged)
+	FileOutdated = string(protocol.FileOutdated)
+	FileDiverged = string(protocol.FileDiverged)
+	FileNew      = string(protocol.FileNew)
+	FileMissing  = string(protocol.FileMissing)
+	FileBlocked  = string(protocol.FileBlocked)
+	FileRemoved  = string(protocol.FileRemoved)
+)
+
+// FileState is how one file here compares with the environment.
+type FileState struct {
+	Path  string `json:"path"`
+	State string `json:"state"`
+}
+
+// FilesStatus is how the files here compare with an environment.
+type FilesStatus struct {
+	Environment string      `json:"environment"`
+	Output      string      `json:"output"` // the environment's .env file
+	Files       []FileState `json:"files"`
+}
+
+// FileStatus compares the files here with env's.
+func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, err error) {
+	defer apperr.NormalizeInto(&err)
+	s, resolved, err := a.openEnvironment(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	files := map[string][]byte{}
+	read, err := s.readResource(ctx, s.resource(resolved.Name), nil, true)
+	if err != nil && !IsNotFoundError(err) {
+		return nil, err
+	}
+	if read != nil {
+		if err := conflictError(read.conflicts); err != nil {
+			return nil, err
+		}
+		if files, err = filesOf(read.secrets); err != nil {
+			return nil, err
+		}
+	}
+	local, err := a.loadLocalState(s.workspace)
+	if err != nil {
+		return nil, err
+	}
+	record := localFiles(local, s.resource(resolved.Name))
+	root, err := os.OpenRoot(a.folder())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	out := &FilesStatus{Environment: resolved.Name, Output: resolved.Output, Files: []FileState{}}
+	paths := slices.Sorted(maps.Keys(files))
+	for p := range record {
+		if _, ok := files[p]; !ok {
+			paths = append(paths, p)
+		}
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		out.Files = append(out.Files, FileState{Path: p, State: fileState(root, p, files, record)})
+	}
+	return out, nil
+}
+
+// fileState looks at path here and asks protocol.ClassifyFile.
+func fileState(root *os.Root, path string, files map[string][]byte, record map[string]config.FileRecord) string {
+	f := protocol.FileFacts{Recorded: record[path].Digest}
+	if there, ok := files[path]; ok {
+		f.There = fileDigest(there)
+	}
+	if _, err := root.Lstat(filepath.FromSlash(path)); !errors.Is(err, os.ErrNotExist) {
+		f.Local = protocol.LocalBlocked
+		if regularFile(root, path) {
+			if here, err := root.ReadFile(filepath.FromSlash(path)); err == nil {
+				f.Local, f.Here = protocol.LocalFile, fileDigest(here)
+			}
+		}
+	}
+	return string(protocol.ClassifyFile(f))
+}
