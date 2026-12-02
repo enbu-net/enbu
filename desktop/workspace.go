@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"log/slog"
 	"maps"
 	"slices"
 
@@ -129,7 +128,7 @@ func (s *Service) Initialize(storage string, acceptNewGenesis bool, name string)
 			return app.InitResult{}, err
 		}
 		for _, warning := range result.Warnings {
-			slog.Warn("initialize", "warning", warning)
+			s.logger().Warn("initialize", "warning", warning)
 		}
 		return *result, nil
 	})

@@ -196,7 +196,7 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 			return storage.NewGHCR(loc.ref(), credential, func() (string, error) {
 				token, _, err := a.TokenProvider.LoadToken()
 				return token, err
-			})
+			}, a.httpTransport())
 		}
 		return storage.NewOCI(loc.ref(), credential, loc.PlainHTTP)
 	default:

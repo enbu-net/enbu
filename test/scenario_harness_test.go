@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,15 +59,7 @@ func StepFunc(name string, fn func(t *testing.T, s *ScenarioState)) Step {
 func RunScenario(t *testing.T, steps ...Step) {
 	t.Helper()
 
-	origDir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
 	workDir := t.TempDir()
-	t.Cleanup(func() { _ = os.Chdir(origDir) })
-	if err := os.Chdir(workDir); err != nil {
-		t.Fatal(err)
-	}
 
 	owner, repo := uniqueRepo(t)
 	cfg := config.NewProject()
@@ -380,89 +373,32 @@ func (m *mockRepoDetector) LoadRepo(context.Context, string) (string, string, er
 	return m.owner, m.repo, nil
 }
 
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var buf bytes.Buffer
-	readErr := make(chan error, 1)
-	go func() {
-		_, err := buf.ReadFrom(r)
-		readErr <- err
-	}()
-
-	origStdout := os.Stdout
-	os.Stdout = w
-	defer func() {
-		os.Stdout = origStdout
-		_ = w.Close()
-		_ = r.Close()
-	}()
-
-	fn()
-	if err := w.Close(); err != nil {
-		t.Fatalf("closing stdout pipe: %v", err)
-	}
-
-	if err := <-readErr; err != nil {
-		t.Fatalf("reading stdout: %v", err)
-	}
-	return buf.String()
-}
-
 func pullStdout(t *testing.T, ctx context.Context, user *testUser) string {
 	t.Helper()
-	return captureStdout(t, func() {
-		if err := executeCommand(ctx, user.svc, "pull", "--stdout"); err != nil {
-			t.Fatalf("%s pull: %v", user.name, err)
-		}
-	})
+	var out bytes.Buffer
+	if err := executeCommandTo(ctx, user.svc, &out, "pull", "--stdout"); err != nil {
+		t.Fatalf("%s pull: %v", user.name, err)
+	}
+	return out.String()
 }
 
 func pullStdoutEnv(t *testing.T, ctx context.Context, user *testUser, env string) string {
 	t.Helper()
-	return captureStdout(t, func() {
-		if err := executeCommand(ctx, user.svc, "pull", "--env", env, "--stdout"); err != nil {
-			t.Fatalf("%s pull %s: %v", user.name, env, err)
-		}
-	})
+	var out bytes.Buffer
+	if err := executeCommandTo(ctx, user.svc, &out, "pull", "--env", env, "--stdout"); err != nil {
+		t.Fatalf("%s pull %s: %v", user.name, env, err)
+	}
+	return out.String()
 }
 
 func pullExpectFail(t *testing.T, ctx context.Context, user *testUser) error {
 	t.Helper()
-	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = devNull.Close() }()
-
-	origStdout := os.Stdout
-	os.Stdout = devNull
-	defer func() {
-		os.Stdout = origStdout
-	}()
-
-	return executeCommand(ctx, user.svc, "pull", "--stdout")
+	return executeCommandTo(ctx, user.svc, io.Discard, "pull", "--stdout")
 }
 
 func pullExpectFailEnv(t *testing.T, ctx context.Context, user *testUser, env string) error {
 	t.Helper()
-	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = devNull.Close() }()
-
-	origStdout := os.Stdout
-	os.Stdout = devNull
-	defer func() {
-		os.Stdout = origStdout
-	}()
-
-	return executeCommand(ctx, user.svc, "pull", "--env", env, "--stdout")
+	return executeCommandTo(ctx, user.svc, io.Discard, "pull", "--env", env, "--stdout")
 }
 
 // copyConfig puts from's enbu.toml into the folder to.
@@ -557,7 +493,15 @@ func pushNothing(t *testing.T, ctx context.Context, user *testUser, env string) 
 }
 
 func executeCommand(ctx context.Context, svc *enbuapp.App, args ...string) error {
+	return executeCommandTo(ctx, svc, io.Discard, args...)
+}
+
+// executeCommandTo runs the CLI with args, writing its output to out. Every
+// test passes its own writer, so tests run in parallel.
+func executeCommandTo(ctx context.Context, svc *enbuapp.App, out io.Writer, args ...string) error {
 	cmd := enbucli.NewWithApp("test", svc)
+	cmd.SetOut(out)
+	cmd.SetErr(io.Discard)
 	cmd.SetArgs(args)
 	cmd.SetContext(ctx)
 	cmd.SilenceErrors = true

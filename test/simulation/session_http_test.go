@@ -217,36 +217,35 @@ func (r sessionRoute) RoundTrip(req *http.Request) (*http.Response, error) {
 	return response, err
 }
 
-// The native session tests swap http.DefaultTransport, so they stay serial:
-// Go runs every parallel test of the package only after the serial ones end.
-func TestNativeSessionTeamSmoke(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
+func TestNativeSessionTeamSmoke(t *testing.T) {
+	t.Parallel()
 	shardCase(t)
 	nativeSessionTeam(t, 3, "frozen", "logout", false)
 }
 
-func TestNativeReadOnlyTeamSmoke(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
+func TestNativeReadOnlyTeamSmoke(t *testing.T) {
+	t.Parallel()
 	shardCase(t)
 	nativeSessionTeam(t, 3, "frozen", "pull-only", false)
 }
 
-func TestNativeTransientTeamSmoke(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
+func TestNativeTransientTeamSmoke(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"throttled", "unavailable"} {
 		for _, committed := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/committed-%t", mode, committed), func(t *testing.T) {
-				shardCase(t)
-				nativeSessionTeam(t, 3, "frozen", mode, committed)
-			})
+			t.Run(fmt.Sprintf("%s/committed-%t", mode, committed), func(t *testing.T) { t.Parallel(); shardCase(t); nativeSessionTeam(t, 3, "frozen", mode, committed) })
 		}
 	}
 }
 
-func TestNativeSessionTeamClocks(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
+func TestNativeSessionTeamClocks(t *testing.T) {
+	t.Parallel()
 	exploration(t)
 	for _, devices := range []int{2, 3, 8} {
 		for _, clock := range []string{"", "frozen", "backward", "skewed"} {
 			for _, mode := range []string{"logout", "revoked", "account-switch", "pull-only", "throttled", "unavailable"} {
 				for _, committed := range []bool{false, true} {
-					t.Run(fmt.Sprintf("devices-%d/%s/%s/committed-%t", devices, clock, mode, committed), func(t *testing.T) { shardCase(t); nativeSessionTeam(t, devices, clock, mode, committed) })
+					t.Run(fmt.Sprintf("devices-%d/%s/%s/committed-%t", devices, clock, mode, committed), func(t *testing.T) { t.Parallel(); shardCase(t); nativeSessionTeam(t, devices, clock, mode, committed) })
 				}
 			}
 		}
@@ -275,14 +274,12 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	if err != nil {
 		t.Fatal(err)
 	}
-	// This native test injects only the physical transport destination. The
-	// App's real GHCR credential callback and actual OCI adapter remain active.
-	// No other host can reach the network and no test runs in parallel here.
-	previous := http.DefaultTransport
-	transport := previous.(*http.Transport).Clone()
+	// This native test injects only the physical transport destination
+	// (Runtime.HTTPTransport). The App's real GHCR credential callback and
+	// actual OCI adapter remain active, and no other host is reached.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
 	defer transport.CloseIdleConnections()
-	http.DefaultTransport = sessionRoute{transport, destination}
-	defer func() { http.DefaultTransport = previous }()
+	route := sessionRoute{transport, destination}
 	world, err := NewWorld(t.TempDir(), NewTape(373, "native-session-team"), devices)
 	if err != nil {
 		t.Fatal(err)
@@ -292,6 +289,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	configure := func(i int) {
 		world.Devices[i].App.Storage = nil
 		world.Devices[i].App.Runtime.StorageURL = "oci://ghcr.io/team/secrets"
+		world.Devices[i].App.Runtime.HTTPTransport = route
 		world.Devices[i].App.TokenProvider = sessions[i]
 	}
 	for i := range devices {

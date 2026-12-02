@@ -14,13 +14,14 @@ import (
 // Referrers `subject` is set: GHCR has no native Referrers support and the
 // specification would then require updating a racy fallback index.
 func NewOCI(ref string, credential auth.CredentialFunc, plainHTTP bool) (Store, error) {
-	return newOCI(ref, credential, plainHTTP)
+	return newOCI(ref, credential, plainHTTP, nil)
 }
 
 // NewGHCR is NewOCI for ghcr.io, which also deletes revisions through the
-// GitHub Packages API with token.
-func NewGHCR(ref string, credential auth.CredentialFunc, token func() (string, error)) (Store, error) {
-	s, err := newOCI(ref, credential, false)
+// GitHub Packages API with token. Registry requests go through transport, or
+// http.DefaultTransport when it is nil.
+func NewGHCR(ref string, credential auth.CredentialFunc, token func() (string, error), transport http.RoundTripper) (Store, error) {
+	s, err := newOCI(ref, credential, false, transport)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +29,7 @@ func NewGHCR(ref string, credential auth.CredentialFunc, token func() (string, e
 	return s, nil
 }
 
-func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool) (ociStore, error) {
+func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool, transport http.RoundTripper) (ociStore, error) {
 	r, err := remote.NewRepository(ref)
 	if err != nil {
 		return ociStore{}, err
@@ -45,11 +46,13 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool) (ociStor
 	}
 	// Each store keeps its own connections, so closing another client's idle
 	// connections (httptest.Server.Close does it to the default transport)
-	// never breaks a request in flight here. A default transport that is not
-	// an *http.Transport (the simulation routes requests) is used as it is.
-	transport := http.DefaultTransport
-	if t, ok := transport.(*http.Transport); ok {
-		transport = t.Clone()
+	// never breaks a request in flight here. A transport the caller gave (the
+	// simulation routes requests) is used as it is.
+	if transport == nil {
+		transport = http.DefaultTransport
+		if t, ok := transport.(*http.Transport); ok {
+			transport = t.Clone()
+		}
 	}
 	r.Client = &auth.Client{Client: &http.Client{Transport: retry.NewTransport(transport)}, Credential: credential, Cache: auth.NewCache()}
 	r.PlainHTTP = plainHTTP

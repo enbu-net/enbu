@@ -13,7 +13,7 @@ import (
 // timeout, which hangs forever without a desktop session (SSH, containers).
 const checkBeforeUse = true
 
-// probeKeyring is replaced in tests.
+// probeKeyring checks the OS keyring; KeyringBackend.probe stands in for it in tests.
 var probeKeyring = probeSecretService
 
 const (

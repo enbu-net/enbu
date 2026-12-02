@@ -46,13 +46,10 @@ func TestPublicErrorHidesInternalCause(t *testing.T) {
 	}
 }
 
-func TestPublicErrorLogsClassificationWithoutCause(t *testing.T) { //nolint:paralleltest // replaces the default slog logger
+func TestPublicErrorLogsClassificationWithoutCause(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-
-	err := publicError(apperr.Wrap(apperr.CodeUnavailable, "keystore is unavailable", errors.New("opening keyring failed"), nil))
+	err := publicErrorTo(slog.New(slog.NewTextHandler(&logs, nil)), apperr.Wrap(apperr.CodeUnavailable, "keystore is unavailable", errors.New("opening keyring failed"), nil))
 	if payload := ErrorPayload(err); payload.Code != apperr.CodeUnavailable {
 		t.Fatalf("code = %q", payload.Code)
 	}

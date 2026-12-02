@@ -13,7 +13,7 @@ import (
 // not wait on an unlock prompt the way a locked Secret Service does.
 const checkBeforeUse = false
 
-// probeKeyring is replaced in tests.
+// probeKeyring checks the OS keyring; KeyringBackend.probe stands in for it in tests.
 var probeKeyring = probeByLookup
 
 // probeByLookup looks up a missing entry. It is the probe on macOS and

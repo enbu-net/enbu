@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"log/slog"
-
 	"github.com/enbu-net/enbu/app"
 
 	"github.com/enbu-net/enbu/pkg/identity"
@@ -31,7 +29,7 @@ type IdentityDiagnosis struct {
 // does. It needs no repository.
 func (s *Service) DiagnoseIdentity() IdentityDiagnosis {
 	d := s.app.DiagnoseIdentity(s.context())
-	slog.Info("DiagnoseIdentity", "backend", d.Backend, "available", d.Available, "reason", d.Reason,
+	s.logger().Info("DiagnoseIdentity", "backend", d.Backend, "available", d.Available, "reason", d.Reason,
 		"fallback_available", d.FallbackAvailable, "fallback_reason", d.FallbackReason)
 	return IdentityDiagnosis{
 		Backend:           d.Backend,
