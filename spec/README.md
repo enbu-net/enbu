@@ -124,7 +124,8 @@ stay valid.
 | `plant` | any bundle a device that may not read signs as a principal of any Control: `VerifyKeys` and `Keys.validate` (a key of its own lists its author as a reader) |
 | `holds` | who can open a key: its author, the readers it is wrapped for, and whoever holds a key that chains it |
 
-`keySafety` holds for every history of four steps (CI checks three):
+`keySafety` holds for every history of four steps (CI checks three) with
+three devices, at most three Controls, three bundles and two revisions:
 
 - `confidential`: nobody opens a revision unless the policy let them read the
   environment when it was written or since. A device that never had access,
@@ -154,7 +155,8 @@ readers.
 | `change` | a Control change with `listTakeovers`, over storage as it is when the change is made |
 | `write` | any revision a principal of any Control signs, with any parents: a viewer, a stale writer, a device removed since |
 
-`takeoverSafety` holds for every history of four steps:
+`takeoverSafety` holds for every history of four steps with three devices,
+at most three Controls and three revisions:
 
 - `wroteWithRight`: every head that counts was written by a device the
   policy let write it under the Control it names.
@@ -189,7 +191,7 @@ forges anything it can build, with any device's or admin's keys leaking:
 - `secret`: what an admin writes for an approved device stays secret, unless
   the admin's or that device's keys leak.
 - `read_authentic`: a device reads only what an admin of the workspace its
-  invite named wrote for it.
+  invite named wrote for it, unless that workspace's admin keys leak.
 
 Each check matters: approving without the fingerprint, or without the join
 request's signature (so the recipient is not bound to the signing key),
