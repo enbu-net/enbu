@@ -215,15 +215,16 @@ func mayResolve(head Control, author signing.DeviceID) bool {
 }
 
 // checkResolution requires a resolution to list exactly the 3-way merge of its
-// parents, so whoever signs it decides nothing: every device that may join
-// all heads would publish the same Control.
+// parents, keeping the branches it names (Kept), so whoever signs it decides
+// only which discarded branches stand, a choice any admin of every head could
+// make with an ordinary change anyway.
 func checkResolution(parents []*Verified, c Control, get func(digest.Digest) (*Verified, bool)) error {
 	if get == nil {
 		return invalid("resolution cannot be checked without its ancestors")
 	}
 	heads := append([]*Verified(nil), parents...)
 	sortVerified(heads)
-	want, err := Merge(heads, get)
+	want, err := MergeKeeping(heads, get, c.Kept)
 	if err != nil {
 		return err
 	}

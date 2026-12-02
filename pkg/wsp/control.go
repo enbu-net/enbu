@@ -53,6 +53,10 @@ type Control struct {
 	// right only when the Control that took it away lists the head, so
 	// every device decides alike whatever it had seen (session.trustedHeads).
 	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"` // sorted by unique resource
+	// Kept are the parents of a resolution whose branches it keeps although
+	// the merge would discard them (MergeKeeping): the branch its author's
+	// device accepted first. Like Takeovers they belong to this Control alone.
+	Kept []digest.Digest `cbor:"kept,omitempty"` // sorted, unique, a subset of Parents
 	// Storage is the storage URL the workspace lives in once an admin moved
 	// it (storage.migrate); empty means the one enbu.toml names. A device
 	// that finds this Control in other storage moves there, so a device
@@ -186,6 +190,9 @@ func (c Control) validateStructure() error {
 		return err
 	}
 	if err := validResourceSets(c.Takeovers, takeoverSets); err != nil {
+		return err
+	}
+	if err := c.validateKept(); err != nil {
 		return err
 	}
 	return c.validateRoster()

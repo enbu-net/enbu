@@ -41,6 +41,7 @@ const (
 	CodeIncompatibleStorage    Code = "incompatible_storage" // storage lacks a workspace control
 	CodeSecretConflict         Code = "secret_conflict"      // concurrent edits changed a secret differently; a person must choose
 	CodeControlForked          Code = "control_forked"       // two admins changed the members at once; an admin's next operation resolves it
+	CodeControlUnjoinable      Code = "control_unjoinable"   // the members forked and no device may join the heads; the workspace is founded again
 	CodeRemovalWriteRace       Code = "removal_write_race"
 	CodeRecoveryPreviewChanged Code = "recovery_preview_changed"
 	CodeReencryptIncomplete    Code = "reencrypt_incomplete" // access changed but some environment keys are not replaced yet

@@ -83,6 +83,11 @@ export enum Code {
      * two admins changed the members at once; an admin's next operation resolves it
      */
     CodeControlForked = "control_forked",
+
+    /**
+     * the members forked and no device may join the heads; the workspace is founded again
+     */
+    CodeControlUnjoinable = "control_unjoinable",
     CodeRemovalWriteRace = "removal_write_race",
     CodeRecoveryPreviewChanged = "recovery_preview_changed",
 

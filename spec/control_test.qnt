@@ -106,4 +106,21 @@ module control_test {
     val d2 = child(d1, 2, 0, "bob", people(Set("bob"), Set("bob")))
     assert(accepted(d2) and Set("alice", "bob").forall(d => not(mayResolve(d2, Set(1, 2), d))))
   }
+
+  // A discarded branch removes nobody while another stands, even when the
+  // union does not decide: a lifts the label and removes c, a also adds
+  // erin, whom the union would let read though no head does, and c, removed,
+  // forks to remove bob. The join keeps what the standing heads and the base
+  // keep, so bob stays (TestMergeFallbackIgnoresADiscardedBranch).
+  run discardedBranchRemovesNobodyWhenTheUnionFailsTest = {
+    val g = { ...people(Set("alice", "bob", "carol"), Set("alice", "carol")), editor: Set("alice"), restricted: true }
+    val d0 = genesisDag(g, "alice")
+    val d1 = child(d0, 1, 0, "alice", { ...g, members: Set("alice", "bob"), admin: Set("alice"), member: Set("alice", "bob"), restricted: false })
+    val d2 = child(d1, 2, 0, "alice", { ...g, members: Set("alice", "bob", "carol", "erin"), member: Set("alice", "bob", "carol", "erin") })
+    val d3 = child(d2, 3, 0, "carol", { ...g, members: Set("alice", "carol"), member: Set("alice", "carol") })
+    val m = merge(d3, Set(1, 2, 3))
+    val effective = Set(d3.get(1).content, d3.get(2).content, g)
+    assert(accepted(d3) and not(joinOK(effective, unionJoin(g, effective)))
+      and m.ok and m.content.members == Set("alice", "bob"))
+  }
 }

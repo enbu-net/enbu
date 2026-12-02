@@ -47,6 +47,8 @@ type controlBody struct {
 	// Takeovers are the Control's own (Control.Takeovers): no parent has
 	// them, so they are stored whole.
 	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"`
+	// Kept is the Control's own too (Control.Kept).
+	Kept []digest.Digest `cbor:"kept,omitempty"`
 	// Storage is the new storage URL, omitted when it is unchanged.
 	Storage string `cbor:"storage,omitempty"`
 	// ClearStorage returns the workspace to the storage enbu.toml first
@@ -115,6 +117,7 @@ func diffControl(base *Control, c Control) controlBody {
 		b.Policy = c.Policy
 	}
 	b.Takeovers = c.Takeovers
+	b.Kept = c.Kept
 	if base == nil || from.Storage != c.Storage {
 		b.Storage = c.Storage
 		b.ClearStorage = base != nil && c.Storage == ""
@@ -298,6 +301,7 @@ func applyControl(base *Control, b controlBody) (Control, error) {
 		c.Compactions = nil
 	}
 	c.Takeovers = b.Takeovers // validated with the rest of the structure
+	c.Kept = b.Kept
 	return c, nil
 }
 

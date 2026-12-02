@@ -9,6 +9,7 @@ on:
       - spec/**
       - pkg/wsp/control.go
       - pkg/wsp/control_merge.go
+      - pkg/wsp/control_keep.go
       - pkg/wsp/roster.go
       - pkg/wsp/chain.go
       - pkg/policy/default.rego
@@ -36,7 +37,7 @@ jobs:
     name: Protocol model (Quint, Apalache)
     if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
-    # Bounded checking takes about 4 minutes; the nightly simulation adds up
+    # Bounded checking takes about 2 minutes; the nightly simulation adds up
     # to an hour.
     timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
     steps:
@@ -56,9 +57,27 @@ jobs:
           java -version
       - name: Typecheck and run the examples
         run: task spec/test
-      # Every history of three steps. Four do not fit in a runner's memory.
+      # Every history of three steps (four do not fit in a runner's memory),
+      # and the same with resolutions that keep discarded branches
+      # (Control.Kept). Each check is one solver thread, so both run at once
+      # on the runner's cores; their logs follow in turn.
       - name: Bounded model checking
-        run: task spec/bmc LENGTH=3 INVARIANT=safety
+        run: |
+          log="$RUNNER_TEMP/bmc"
+          mkdir -p "$log"
+          task spec/bmc LENGTH=3 INVARIANT=safety > "$log/safety.log" 2>&1 &
+          safety=$!
+          task spec/bmc MODULE=control_choice NEXT=stepChoice LENGTH=3 INVARIANT=choiceSafety SERVER=localhost:8823 > "$log/choice.log" 2>&1 &
+          choice=$!
+          status=0
+          for check in safety:$safety choice:$choice; do
+            name=${check%%:*}
+            wait "${check#*:}" || { status=1; echo "::error::bounded model checking of $name failed"; }
+            echo "::group::$name"
+            cat "$log/$name.log"
+            echo "::endgroup::"
+          done
+          exit "$status"
       # Deeper histories, sampled rather than exhaustive.
       - name: Random simulation
         if: github.event_name != 'pull_request'

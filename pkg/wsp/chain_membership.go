@@ -39,7 +39,8 @@ func (v *ControlView) SameMembersSince(from digest.Digest) bool {
 
 // Since returns from and every Control of head's history that from does not
 // precede: the Controls in force at some point after from, up to head. A
-// Control on a fork branch from never saw counts too. It returns nil when the
+// Control on a fork branch from never saw counts too, unless the resolution
+// discarded that branch (countedParents). It returns nil when the
 // view lacks from, head or a Control between them.
 func (v *ControlView) Since(from, head digest.Digest) []*Verified {
 	start, ok := v.Get(from)
@@ -76,7 +77,7 @@ func (v *ControlView) Since(from, head digest.Digest) []*Verified {
 			return nil
 		}
 		out = append(out, c)
-		queue = append(queue, c.Parents...)
+		queue = append(queue, v.countedParents(c)...)
 	}
 	return out
 }
@@ -84,7 +85,8 @@ func (v *ControlView) Since(from, head digest.Digest) []*Verified {
 // MembershipUnbroken checks that id was never removed between from and head.
 // Absence before a device first joins is not removal. This also lets a device
 // judge whether its own accepted-state checkpoint predates a revocation.
-// Fork branches are checked until they meet the ancestors of from.
+// Fork branches are checked until they meet the ancestors of from, except
+// the branches a resolution discarded (countedParents).
 type membershipQuery struct {
 	head, from digest.Digest
 	id         signing.DeviceID
@@ -126,7 +128,7 @@ func (v *ControlView) membershipUnbroken(head, from digest.Digest, id signing.De
 		if !ok || v.removes(c, id) {
 			return false
 		}
-		queue = append(queue, c.Parents...)
+		queue = append(queue, v.countedParents(c)...)
 	}
 	return reached
 }
