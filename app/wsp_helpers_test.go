@@ -47,7 +47,7 @@ func sealFor(t *testing.T, store storage.Store, author *App, workspace, resource
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapped})
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: [][]byte{wrapped}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ var bg = context.Background()
 // and its own local checkpoints.
 func newDevice(t *testing.T, alice *App) *App {
 	t.Helper()
-	b := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, DataDir: t.TempDir(), RepositoryDir: t.TempDir(),
+	b := &App{DataDir: t.TempDir(), Storage: alice.Storage, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(),
 		TokenProvider: &staticTokenProvider{token: "tok", username: "bob"}, RepoDetector: &staticRepoDetector{owner: "owner", repo: "repo"}}
 	cfg, err := alice.loadProject()
 	if err != nil {

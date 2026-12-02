@@ -13,8 +13,8 @@ import (
 )
 
 func TestRPCServesDesktopServiceOverStdio(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	cmd := NewWithApp("1.2.3", app.New(clock.New()))
+	t.Parallel()
+	cmd := NewWithApp("1.2.3", app.New(clock.New(), t.TempDir()))
 	var stdout bytes.Buffer
 	cmd.SetIn(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"GetAppVersion"}` + "\n"))
 	cmd.SetOut(&stdout)
@@ -35,7 +35,8 @@ func TestRPCServesDesktopServiceOverStdio(t *testing.T) {
 }
 
 func TestRPCNeedsStdio(t *testing.T) {
-	cmd := NewWithApp("1.2.3", app.New(clock.New()))
+	t.Parallel()
+	cmd := NewWithApp("1.2.3", app.New(clock.New(), t.TempDir()))
 	cmd.SetIn(strings.NewReader(""))
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetArgs([]string{"rpc"})
@@ -45,7 +46,8 @@ func TestRPCNeedsStdio(t *testing.T) {
 }
 
 func TestRPCIsHidden(t *testing.T) {
-	cmd := NewWithApp("1.2.3", app.New(clock.New()))
+	t.Parallel()
+	cmd := NewWithApp("1.2.3", app.New(clock.New(), t.TempDir()))
 	rpc, _, err := cmd.Find([]string{"rpc"})
 	if err != nil || rpc.Name() != "rpc" || !rpc.Hidden {
 		t.Errorf("rpc command = %v (%v), want a hidden command", rpc, err)

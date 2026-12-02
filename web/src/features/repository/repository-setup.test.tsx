@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import { createAppError } from "../../lib/app-error";
 import { type InitResult, type RepoInfo } from "../../lib/types";
@@ -12,7 +12,9 @@ import {
   typeInto,
   withSession,
 } from "../../test/dom";
-import { RepositorySetup, setupStep } from "./repository-setup";
+import { RepositorySetup } from "./repository-setup";
+import { setupStep } from "./setup-step";
+import { defined } from "../../test/must";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
@@ -86,7 +88,7 @@ describe("RepositorySetup", () => {
     expect(container.textContent).toContain("Could not suggest a GHCR location");
     expect(queryButton("Found workspace")?.disabled).toBe(true);
 
-    const input = container.querySelector<HTMLInputElement>("#init-storage")!;
+    const input = defined(container.querySelector<HTMLInputElement>("#init-storage"));
     await act(async () => typeInto(input, "s3://bucket/team?region=eu-west-1&path_style=true"));
     await act(async () => queryButton("Found workspace")?.click());
     await settle();
@@ -173,7 +175,7 @@ describe("RepositorySetup", () => {
     mocked.Initialize.mockResolvedValueOnce(initResult());
     act(() => root.render(withSession(<RepositorySetup step="join" />)));
     await settle();
-    const input = container.querySelector<HTMLInputElement>("#init-device-name")!;
+    const input = defined(container.querySelector<HTMLInputElement>("#init-device-name"));
     expect(input.value).toBe("test@device");
     await act(async () => typeInto(input, "  Kota's PC "));
     await act(async () => queryButton("Set up")?.click());

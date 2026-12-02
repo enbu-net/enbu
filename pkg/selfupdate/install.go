@@ -24,7 +24,7 @@ const maxBinarySize = 512 << 20
 
 // binaryName is the desktop binary inside the Linux and Windows archives.
 func binaryName(goos string) string {
-	if goos == "windows" {
+	if goos == goosWindows {
 		return "enbu-desktop.exe"
 	}
 	return "enbu-desktop"
@@ -41,11 +41,11 @@ func Install(ctx context.Context, goos string, archive *os.File, target string) 
 		return err
 	}
 	switch goos {
-	case "linux":
+	case goosLinux:
 		return installBinary(target, func(w io.Writer) error { return extractTarGz(archive, binaryName(goos), w) }, false)
-	case "windows":
+	case goosWindows:
 		return installBinary(target, func(w io.Writer) error { return extractZip(archive, binaryName(goos), w) }, true)
-	case "darwin":
+	case goosDarwin:
 		return installApp(ctx, archive.Name(), target)
 	default:
 		return fmt.Errorf("self-update is not supported on %s", goos)
@@ -67,7 +67,7 @@ func installBinary(target string, extract func(io.Writer) error, moveAside bool)
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
 	next := filepath.Join(staging, filepath.Base(target))
-	f, err := os.OpenFile(next, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
+	f, err := os.OpenFile(next, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755) //nolint:gosec // the new executable must be runnable.
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func lockTarget(target string) (string, *os.File, error) {
 	}
 	target = filepath.Join(dir, filepath.Base(target))
 	var lock *os.File
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == goosWindows {
 		lock, err = fsutil.LockFile(target+".update.lock", false)
 	} else {
 		// Lock the directory inode so shared Unix installs need no private
@@ -228,7 +228,7 @@ func extractZip(archive *os.File, name string, w io.Writer) error {
 		if err != nil {
 			return err
 		}
-		defer func() { _ = r.Close() }()
+		defer func() { _ = r.Close() }() //nolint:gocritic // the loop returns right after this defer.
 		return copyLimited(w, r)
 	}
 	return fmt.Errorf("%s is not in the archive", name)

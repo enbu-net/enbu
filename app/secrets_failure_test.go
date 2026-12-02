@@ -16,6 +16,7 @@ import (
 )
 
 func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, operation := range []struct {
 		name string
@@ -31,8 +32,12 @@ func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
 		{"diff", func(a *App) error { _, err := a.DiffHistory(ctx, "default", 1, 1); return err }},
 	} {
 		t.Run(operation.name, func(t *testing.T) {
+			t.Parallel()
+
 			for _, failure := range []string{"config", "identity", "storage", "ciphertext", "bundle"} {
 				t.Run(failure, func(t *testing.T) {
+					t.Parallel()
+
 					kp := mustKeyPair(t)
 					// One existing secret also gives history operations a revision.
 					a := newTestApp(t, "owner", "repo", "default", kp, map[string]string{"KEY": "original"})
@@ -102,6 +107,7 @@ func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
 }
 
 func TestSecretWritesRejectUntrustedControl(t *testing.T) {
+	t.Parallel()
 	for _, operation := range []struct {
 		name string
 		run  func(*App) error
@@ -113,6 +119,8 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 		{"restore", func(a *App) error { return a.RestoreHistory(context.Background(), "default", 1) }},
 	} {
 		t.Run(operation.name, func(t *testing.T) {
+			t.Parallel()
+
 			a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "original"})
 			base := a.Storage
 			writes := 0
@@ -145,8 +153,11 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 }
 
 func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"decryption"} {
 		t.Run(failure, func(t *testing.T) {
+			t.Parallel()
+
 			a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "new"})
 			output := filepath.Join(a.RepositoryDir, ".env")
 			if err := os.WriteFile(output, []byte("original"), 0o600); err != nil {
@@ -170,6 +181,7 @@ func TestPullSecretsToFilePreservesExistingFileOnFailure(t *testing.T) {
 }
 
 func TestPullSecretsDataUsesTheEnvironmentsOutput(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "staging", mustKeyPair(t), map[string]string{"KEY": "value"})
 	result, err := a.PullSecretsData(context.Background(), "staging")
 	if err != nil {

@@ -1,20 +1,23 @@
-import { useId, useRef, useState } from "react";
-import { Download, Plus } from "lucide-react";
-import { Box, HStack, styled } from "styled-system/jsx";
-import { Button, Input, Spinner, Text } from "../../components/ui";
+import { useRef, useState } from "react";
+import { Download } from "lucide-react";
+import { HStack } from "styled-system/jsx";
+import { Button, Text } from "../../components/ui";
 import { ConflictPanel } from "../../components/conflict-panel";
-import { Notice } from "../../components/notice";
 import { SectionHeader } from "../../components/layout";
-import { displayError, toDisplayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
-import type { EnvironmentTarget, RepoInfo, WrittenFile } from "../../lib/types";
+import { List, LoadingStatus } from "../../components/list";
+import { displayError } from "../../lib/app-error";
+import type { EnvironmentTarget, RepoInfo } from "../../lib/types";
 import type { RunTransfer } from "../dashboard/use-transfer";
 import type { Workspace } from "../dashboard/use-workspace";
-import { EnvironmentNameModal, EnvironmentSelector } from "./environment-selector";
-import { FilesPanel } from "./files-panel";
-import { SecretRow } from "./secret-row";
+import { FilesPanel } from "../files/files-panel";
 import { m } from "../../paraglide/messages";
+import { CreateEnvironmentModal } from "./create-environment-modal";
+import { EnvironmentSelector } from "./environment-selector";
+import { AddSecretForm, PullNotice } from "./secret-notices";
+import { SecretRow } from "./secret-row";
+import { useSecrets } from "./use-secrets";
 
+/** The variables and files of the environment chosen at the top, with pulling and adding. */
 export function SecretsTab({
   repo,
   workspace,
@@ -26,81 +29,17 @@ export function SecretsTab({
 }) {
   const { currentEnvironment: env, secrets, conflicts, refresh, setError } = workspace;
   const incarnation = workspace.environments.find(({ name }) => env === name)?.incarnation ?? "";
-  // Every change names the repository and environment this screen shows, so a
-  // save from it cannot land in another one selected or re-created meanwhile.
   const repoPath = repo.path ?? "";
   const target: EnvironmentTarget = {
     workspace_id: workspace.workspaceID,
     environment: env,
     incarnation,
   };
-  const [pullLoading, setPullLoading] = useState(false);
-  // A pull's notice belongs to the environment it pulled: its buttons pull
-  // again, so it is hidden once another environment is shown.
-  const noticeKey = `${repoPath}\n${target.workspace_id}\n${env}\n${incarnation}`;
-  const [pulled, setPulled] = useState<{ key: string; result: WrittenFile } | null>(null);
-  const pullNotice = pulled?.key === noticeKey ? pulled.result : null;
-  const setPullNotice = (result: WrittenFile | null) =>
-    setPulled(result ? { key: noticeKey, result } : null);
-  // Changes when a pull may have changed the folder, so the file list is
-  // compared again.
-  const [pulls, setPulls] = useState(0);
-  const [resolveLoading, setResolveLoading] = useState(false);
+  const actions = useSecrets({ repoPath, target, transfer, refresh, setError });
   const addEnvironmentTriggerRef = useRef<HTMLButtonElement>(null);
-  const [environmentModalOpen, setEnvironmentModalOpen] = useState(false);
-  const [newEnv, setNewEnv] = useState("");
-  const [environmentCreateLoading, setEnvironmentCreateLoading] = useState(false);
-
-  const report = (err: unknown) => setError(toDisplayError(err));
-  // A conflict may mean the screen is out of date: show what is there now.
-  async function reportChange(err: unknown) {
-    const display = toDisplayError(err);
-    if (display.code === "conflict") await refresh();
-    setError(display);
-  }
-
-  // A file at a path this computer has not saved before waits until the
-  // person agrees to it, so a member cannot quietly place files here, and a
-  // file changed here is replaced only when the person asks.
-  async function pull(replace: boolean, confirm: string[] = [], replaceFiles: string[] = []) {
-    setPullLoading(true);
-    try {
-      await transfer("pull", async () => {
-        const result = await backend.PullSecrets(env, replace, confirm, replaceFiles);
-        const files = result.files;
-        const notable =
-          files.written.length > 0 ||
-          files.pending.length > 0 ||
-          files.blocked.length > 0 ||
-          files.removed.length > 0;
-        setPullNotice(notable ? result : null);
-        await refresh();
-      });
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setPullLoading(false);
-      setPulls((n) => n + 1);
-    }
-  }
-
-  async function createEnvironment() {
-    const created = newEnv.trim();
-    if (!created) return;
-    setEnvironmentCreateLoading(true);
-    setError(null);
-    try {
-      await backend.CreateEnvironment(created);
-      await backend.SwitchEnvironment(created);
-      await refresh();
-      setEnvironmentModalOpen(false);
-      setNewEnv("");
-    } catch (err) {
-      report(err);
-    } finally {
-      setEnvironmentCreateLoading(false);
-    }
-  }
+  const [creatingEnvironment, setCreatingEnvironment] = useState(false);
+  const rowKey = (key: string) => JSON.stringify([env, incarnation, key]);
+  const list = secrets?.secrets ?? [];
 
   return (
     <>
@@ -110,16 +49,8 @@ export function SecretsTab({
             environments={workspace.environments}
             value={env}
             addTriggerRef={addEnvironmentTriggerRef}
-            onSelect={async (environment) => {
-              if (environment === env) return;
-              try {
-                await backend.SwitchEnvironment(environment);
-                await refresh();
-              } catch (err) {
-                report(err);
-              }
-            }}
-            onAdd={() => setEnvironmentModalOpen(true)}
+            onSelect={(environment) => void actions.switchTo(environment)}
+            onAdd={() => setCreatingEnvironment(true)}
           />
         }
       >
@@ -127,111 +58,65 @@ export function SecretsTab({
           <Button
             size="sm"
             variant="outline"
-            loading={pullLoading}
+            loading={actions.pulling}
             disabled={!env}
             title={m.dashboard_pullDescription()}
-            onClick={() => void pull(false)}
+            onClick={() => void actions.pull()}
           >
             <Download size={14} />
             {m.dashboard_pull()}
           </Button>
         </HStack>
       </SectionHeader>
-      {pullNotice && (
+      {actions.pullNotice && (
         <PullNotice
-          result={pullNotice}
-          loading={pullLoading}
-          onSave={(paths) => void pull(false, paths)}
-          onReplace={() => void pull(false, [], pullNotice.files.blocked)}
-          onDismiss={() => setPullNotice(null)}
+          result={actions.pullNotice}
+          loading={actions.pulling}
+          onSave={(paths) => void actions.pull(paths)}
+          onReplace={() => void actions.pull([], actions.pullNotice?.files.blocked)}
+          onDismiss={actions.dismissPull}
         />
       )}
       {/* Only the first load shows the spinner: a refresh keeps the rows, and
           with them the focused input, mounted. */}
       {workspace.loading && !secrets ? (
-        <HStack role="status" py="8" justify="center">
-          <Spinner size="sm" aria-hidden="true" />
-          <Text color="fg.muted">{m.common_loading()}</Text>
-        </HStack>
+        <LoadingStatus />
       ) : !env ? null : conflicts && conflicts.conflicts.length > 0 ? (
         <ConflictPanel
           key={conflicts.heads.join()}
           set={conflicts}
-          loading={resolveLoading}
-          onResolve={async (choices) => {
-            setResolveLoading(true);
-            let failure: DisplayError | null = null;
-            try {
-              await backend.ResolveConflicts(env, conflicts.heads, choices);
-            } catch (err) {
-              failure = toDisplayError(err);
-            } finally {
-              setResolveLoading(false);
-            }
-            // If someone wrote meanwhile, this shows the values they added.
-            await refresh();
-            if (failure) setError(failure);
-          }}
+          loading={actions.resolving}
+          onResolve={(choices) => actions.resolve(conflicts.heads, choices)}
         />
       ) : (
-        <Box
-          data-testid="secret-list"
-          data-environment={secrets?.environment}
-          overflow="hidden"
-          borderWidth="1px"
-          borderColor="border.default"
-          borderRadius="xl"
-        >
-          {secrets?.secrets.map((secret) => (
+        <List data-testid="secret-list" data-environment={secrets?.environment}>
+          {list.map((secret) => (
             <SecretRow
-              key={JSON.stringify([env, incarnation, secret.key])}
+              key={rowKey(secret.key)}
               secretKey={secret.key}
               secretValue={secret.value}
               onEdit={async (value) => {
-                try {
-                  await backend.EditSecret(repoPath, target, secret.key, value);
-                  await refresh();
-                } catch (err) {
-                  await reportChange(err);
-                }
+                await actions.edit(secret.key, value);
               }}
               onDelete={async () => {
-                try {
-                  await transfer("delete", async () => {
-                    await backend.DeleteSecret(repoPath, target, secret.key);
-                    await refresh();
-                  });
-                } catch (err) {
-                  await reportChange(err);
-                }
+                await actions.remove(secret.key);
               }}
               deleteLabel={m.dashboard_delete()}
             />
           ))}
-          {(secrets?.secrets.length ?? 0) === 0 && (
+          {list.length === 0 && (
             <Text color="fg.muted" textAlign="center" py="8">
               {m.dashboard_empty()}
             </Text>
           )}
-        </Box>
+        </List>
       )}
       {env && (
         <AddSecretForm
           key={JSON.stringify([env, incarnation])}
-          existingKeys={secrets?.secrets.map((secret) => secret.key) ?? []}
+          existingKeys={list.map((secret) => secret.key)}
           onDuplicate={(key) => setError(displayError("secret_already_exists", { key }))}
-          onAdd={async (key, value) => {
-            try {
-              await transfer("add", async () => {
-                await backend.AddSecret(repoPath, target, key, value);
-                await refresh();
-              });
-              return true;
-            } catch (err) {
-              await reportChange(err);
-              return false;
-            }
-          }}
+          onAdd={actions.add}
         />
       )}
       {env && (
@@ -239,169 +124,19 @@ export function SecretsTab({
           key={JSON.stringify([repoPath, target.workspace_id, env, incarnation])}
           repoPath={repoPath}
           target={target}
-          reloadKey={`${pulls}\n${secrets?.secrets.map((secret) => `${secret.key}=${secret.value}`).join("\n") ?? ""}`}
+          reloadKey={`${actions.pulls}\n${list.map((secret) => `${secret.key}=${secret.value}`).join("\n")}`}
           transfer={transfer}
           onChanged={refresh}
           onError={setError}
         />
       )}
-      <EnvironmentNameModal
-        open={environmentModalOpen}
-        value={newEnv}
-        loading={environmentCreateLoading}
+      <CreateEnvironmentModal
+        open={creatingEnvironment}
         triggerRef={addEnvironmentTriggerRef}
-        onValueChange={setNewEnv}
-        onClose={() => {
-          if (environmentCreateLoading) return;
-          setEnvironmentModalOpen(false);
-          setNewEnv("");
-        }}
-        onCreate={createEnvironment}
+        refresh={refresh}
+        onClose={() => setCreatingEnvironment(false)}
+        onError={setError}
       />
     </>
-  );
-}
-
-function PullNotice({
-  result,
-  loading,
-  onSave,
-  onReplace,
-  onDismiss,
-}: {
-  result: WrittenFile;
-  loading: boolean;
-  /** Pulls again, saving the files at these new paths. */
-  onSave: (paths: string[]) => void;
-  /** Pulls again, replacing the files enbu did not write that were in the way. */
-  onReplace: () => void;
-  onDismiss: () => void;
-}) {
-  const files = result.files;
-  return (
-    <Notice onDismiss={onDismiss}>
-      {files.written.length > 0 && (
-        <Text fontSize="sm">
-          {m.dashboard_pullFilesWritten({ paths: files.written.join(", ") })}
-        </Text>
-      )}
-      {files.removed.length > 0 && (
-        <Text fontSize="sm">
-          {m.dashboard_pullFilesRemoved({ paths: files.removed.join(", ") })}
-        </Text>
-      )}
-      {files.pending.length > 0 && (
-        <>
-          <Text fontSize="sm">
-            {m.dashboard_pullFilesPending({ paths: files.pending.join(", ") })}
-          </Text>
-          <Button
-            size="sm"
-            variant="outline"
-            loading={loading}
-            onClick={() => onSave(files.pending)}
-          >
-            {m.dashboard_pullFilesSave()}
-          </Button>
-        </>
-      )}
-      {files.blocked.length > 0 && (
-        <>
-          <Text fontSize="sm">
-            {m.dashboard_pullFilesBlocked({ paths: files.blocked.join(", ") })}
-          </Text>
-          <Button size="sm" variant="outline" loading={loading} onClick={onReplace}>
-            {m.dashboard_pullFilesReplace()}
-          </Button>
-        </>
-      )}
-    </Notice>
-  );
-}
-
-/** Adds a secret; Enter in either field submits. */
-function AddSecretForm({
-  existingKeys,
-  onDuplicate,
-  onAdd,
-}: {
-  existingKeys: string[];
-  onDuplicate: (key: string) => void;
-  /** Resolves true when the secret was added, so the form clears. */
-  onAdd: (key: string, value: string) => Promise<boolean>;
-}) {
-  const [key, setKey] = useState("");
-  const [value, setValue] = useState("");
-  const [loading, setLoading] = useState(false);
-  const keyId = useId();
-  const valueId = useId();
-
-  async function submit() {
-    const trimmedKey = key.trim();
-    if (!trimmedKey || loading) return;
-    if (existingKeys.includes(trimmedKey)) {
-      onDuplicate(trimmedKey);
-      return;
-    }
-    setLoading(true);
-    try {
-      if (await onAdd(trimmedKey, value)) {
-        setKey("");
-        setValue("");
-      }
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <styled.form
-      mt="4"
-      p="3"
-      display="grid"
-      gridTemplateColumns={{
-        base: "1fr",
-        lg: "minmax(160px,.8fr) minmax(220px,1.2fr) auto",
-      }}
-      gap="2"
-      alignItems="end"
-      bg="bg.muted"
-      borderRadius="lg"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
-      <Box>
-        <styled.label htmlFor={keyId} display="block" mb="1" fontSize="xs" fontWeight="semibold">
-          {m.dashboard_key()}
-        </styled.label>
-        <Input
-          id={keyId}
-          name="key"
-          autoComplete="off"
-          spellCheck={false}
-          value={key}
-          onChange={(event) => setKey(event.target.value)}
-        />
-      </Box>
-      <Box>
-        <styled.label htmlFor={valueId} display="block" mb="1" fontSize="xs" fontWeight="semibold">
-          {m.dashboard_value()}
-        </styled.label>
-        <Input
-          id={valueId}
-          name="value"
-          autoComplete="off"
-          spellCheck={false}
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-        />
-      </Box>
-      <Button type="submit" colorPalette="accent" loading={loading} disabled={!key.trim()}>
-        <Plus size={15} />
-        {m.dashboard_add()}
-      </Button>
-    </styled.form>
   );
 }

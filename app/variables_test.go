@@ -15,6 +15,7 @@ func envFile(text string) map[string]string {
 // into a file naming it twice. The merge still reads as a .env: the variable
 // is the conflict, and the file is laid out as a head had it.
 func TestHeadsAddingAVariableInDifferentPlacesStayADotenv(t *testing.T) {
+	t.Parallel()
 	base := explode(envFile("K1=x\n"))
 	heads := []map[string]string{explode(envFile("K0=a\nK1=x\n")), explode(envFile("K1=x\nK0=b\n"))}
 	merged, conflicts := merge.MergeWith([]map[string]string{base}, heads, nil, mergeFileContents)

@@ -8,7 +8,7 @@ import (
 func TestEnvAccessWalks(t *testing.T) {
 	t.Parallel()
 	exploration(t)
-	for seed := uint64(0); seed < 24; seed++ {
+	for seed := range uint64(24) {
 		if !ownsIndex(t, int(seed)) {
 			continue
 		}

@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { container, openDialog, queryButton, root, setupDom } from "../../test/dom";
 import { EnvironmentNameModal, EnvironmentSelector } from "./environment-selector";
 
@@ -11,17 +11,15 @@ describe("environment selector", () => {
     const onAdd = vi.fn();
     act(() => {
       root.render(
-        <>
-          <EnvironmentSelector
-            environments={[
-              { name: "default", current: true },
-              { name: "staging", current: false },
-            ]}
-            value="default"
-            onSelect={onSelect}
-            onAdd={onAdd}
-          />
-        </>,
+        <EnvironmentSelector
+          environments={[
+            { name: "default", current: true },
+            { name: "staging", current: false },
+          ]}
+          value="default"
+          onSelect={onSelect}
+          onAdd={onAdd}
+        />,
       );
     });
 
@@ -33,7 +31,7 @@ describe("environment selector", () => {
       await Promise.resolve();
     });
     const menuButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("button"));
-    const staging = menuButtons.find((button) => button.textContent?.includes("staging"));
+    const staging = menuButtons.find((button) => button.textContent.includes("staging"));
     expect(menuButtons.at(-1)?.textContent).toContain("Add environment");
     await act(async () => {
       staging?.click();
@@ -46,7 +44,7 @@ describe("environment selector", () => {
       await Promise.resolve();
     });
     const reopenedAdd = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
-      (button) => button.textContent?.includes("Add environment"),
+      (button) => button.textContent.includes("Add environment"),
     );
     await act(async () => {
       reopenedAdd?.click();
@@ -60,16 +58,14 @@ describe("environment selector", () => {
     const onClose = vi.fn();
     act(() => {
       root.render(
-        <>
-          <EnvironmentNameModal
-            open
-            value="staging"
-            loading={false}
-            onValueChange={() => {}}
-            onClose={onClose}
-            onCreate={onCreate}
-          />
-        </>,
+        <EnvironmentNameModal
+          open
+          value="staging"
+          loading={false}
+          onValueChange={() => {}}
+          onClose={onClose}
+          onCreate={onCreate}
+        />,
       );
     });
     expect(openDialog()).toBeTruthy();
@@ -84,16 +80,14 @@ describe("accessibility: EnvironmentNameModal focus", () => {
   it("opens as a modal dialog named by its title", () => {
     act(() => {
       root.render(
-        <>
-          <EnvironmentNameModal
-            open={true}
-            value=""
-            loading={false}
-            onValueChange={() => {}}
-            onClose={() => {}}
-            onCreate={() => {}}
-          />
-        </>,
+        <EnvironmentNameModal
+          open={true}
+          value=""
+          loading={false}
+          onValueChange={() => {}}
+          onClose={() => {}}
+          onCreate={() => {}}
+        />,
       );
     });
     const dialog = openDialog();

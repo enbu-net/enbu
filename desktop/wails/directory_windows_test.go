@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/ncruces/zenity"
 	"testing"
+
+	"github.com/ncruces/zenity"
 )
 
 func TestSelectDirectoryCancellationAndErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, path string
 		err        error

@@ -105,6 +105,8 @@ export class EnbuPanel {
     });
 
     const index = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, "index.html"));
+    // The panel may close while the file is read.
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- set by dispose() during the await
     if (this.#disposed) return;
     const webview = this.#panel.webview;
     this.#panel.webview.html = renderHtml(new TextDecoder().decode(index), {

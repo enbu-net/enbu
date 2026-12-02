@@ -14,7 +14,10 @@ import (
 )
 
 func TestRemoteStorage(t *testing.T) {
+	t.Parallel()
 	t.Run("OCI", func(t *testing.T) {
+		t.Parallel()
+
 		ref := os.Getenv("ENBU_TEST_OCI_REF")
 		if ref == "" {
 			t.Skip("ENBU_TEST_OCI_REF not set")
@@ -26,6 +29,8 @@ func TestRemoteStorage(t *testing.T) {
 		storagetest.Contract(t, st)
 	})
 	t.Run("S3", func(t *testing.T) {
+		t.Parallel()
+
 		bucket := os.Getenv("ENBU_TEST_S3_BUCKET")
 		if bucket == "" {
 			t.Skip("ENBU_TEST_S3_BUCKET not set")

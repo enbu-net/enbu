@@ -1,86 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Box, VStack, styled } from "styled-system/jsx";
+import { useState, type ReactNode } from "react";
+import { VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Input, Text, Textarea } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { PageCenter } from "../../components/layout";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
+import type { DisplayError } from "../../lib/app-error";
 import { useSession } from "../../lib/session";
-import type { InitResult, RepoInfo } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { AddAccount } from "../auth/add-account";
-
-/**
- * The step a selected folder still needs before enbu can manage it, if any:
- * founding a workspace, or joining the one enbu.toml names. Any folder will
- * do; Git is not needed.
- */
-export type SetupStep = "found" | "join";
-
-export function setupStep(repo: RepoInfo): SetupStep | null {
-  if (repo.initialized) return null;
-  return repo.storage_configured ? "join" : "found";
-}
-
-/**
- * Runs one setup action at a time and keeps its error, which every setup
- * screen shows the same way.
- */
-function useAction() {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<DisplayError | null>(null);
-  async function run(action: () => Promise<void>) {
-    setLoading(true);
-    setError(null);
-    try {
-      await action();
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setLoading(false);
-    }
-  }
-  return { loading, error, setError, run };
-}
-
-function SetupScreen({
-  title,
-  description,
-  error,
-  onDismissError,
-  children,
-}: {
-  title: string;
-  description?: string;
-  error: DisplayError | null;
-  onDismissError: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <PageCenter>
-      <VStack gap={5} w="full" maxW="540px" alignItems="stretch">
-        <Box>
-          <Heading as="h1" size="2xl" fontWeight="extrabold" mb={description ? 2 : 0}>
-            {title}
-          </Heading>
-          {description && <Text color="fg.muted">{description}</Text>}
-        </Box>
-        {error && <ErrorAlert error={error} onDismiss={onDismissError} />}
-        {children}
-      </VStack>
-    </PageCenter>
-  );
-}
-
-/** No storage: Initialize suggests one, or joins the one enbu.toml names. */
-const noStorage = "";
-
-const primaryButton = {
-  bg: "accent.default",
-  color: "accent.fg",
-  fontWeight: "semibold",
-  _disabled: { opacity: 0.5, cursor: "not-allowed" },
-} as const;
+import { SetupScreen, primaryButton, DeviceNameField, InitDone, Command } from "./setup-parts";
+import { needsGitHubSignIn, type SetupStep } from "./setup-step";
+import { useRepositorySetup, type RepositorySetupState } from "./use-repository-setup";
 
 /** Sets up enbu in a selected folder, as `enbu init` does. */
 export function RepositorySetup({
@@ -88,52 +16,27 @@ export function RepositorySetup({
   storageDraft,
 }: {
   step: SetupStep;
-  storageDraft?: string;
+  storageDraft?: string | undefined;
 }) {
-  const { reloadRepo, refresh } = useSession();
-  const action = useAction();
-  const dismiss = () => action.setError(null);
-  const [done, setDone] = useState<InitResult | null>(null);
-  const [name, setName] = useDeviceName();
-
-  async function latestRepository() {
-    await refresh({ force: true, invalidate: true });
-    await reloadRepo();
+  const setup = useRepositorySetup(step);
+  const { action, name, setName } = setup;
+  if (setup.done) return <InitDone result={setup.done} onContinue={setup.continueAfterDone} />;
+  const deviceName = <DeviceNameField value={name} onChange={setName} />;
+  if (step === "found") {
+    return <FoundWorkspace setup={setup} storageDraft={storageDraft} deviceName={deviceName} />;
   }
-
-  if (done) return <InitDone result={done} onContinue={latestRepository} />;
-
-  async function initialize(storage: string, acceptNewGenesis: boolean) {
-    const result = await backend.Initialize(storage, acceptNewGenesis, name.trim());
-    // Founding leaves the person something to do first. A device waiting for
-    // approval goes on to the dashboard, which waits with it.
-    if (result.founded || result.replaced_genesis) setDone(result);
-    else await latestRepository();
-  }
-
-  return step === "found" ? (
-    <FoundWorkspace
-      action={action}
-      storageDraft={storageDraft}
-      deviceName={<DeviceNameField value={name} onChange={setName} />}
-      onFound={(storage) => initialize(storage, false)}
-      onJoin={async (code) => {
-        await backend.AcceptInvite(code);
-        await initialize(noStorage, false);
-      }}
-    />
-  ) : (
+  return (
     <SetupScreen
       title={m.init_title()}
       description={m.init_joinDescription()}
       error={action.error}
-      onDismissError={dismiss}
+      onDismissError={() => action.setError(null)}
     >
-      <DeviceNameField value={name} onChange={setName} />
+      {deviceName}
       <Button
         {...primaryButton}
-        loading={action.loading}
-        onClick={() => action.run(() => initialize(noStorage, false))}
+        loading={action.busy}
+        onClick={() => void setup.joinConfigured(false)}
       >
         {m.init_action()}
       </Button>
@@ -143,8 +46,8 @@ export function RepositorySetup({
             variant="outline"
             borderColor="status.danger"
             color="status.danger"
-            loading={action.loading}
-            onClick={() => action.run(() => initialize(noStorage, true))}
+            loading={action.busy}
+            onClick={() => void setup.joinConfigured(true)}
           >
             {m.init_acceptNewGenesis()}
           </Button>
@@ -161,47 +64,32 @@ export function RepositorySetup({
 
 /** Founds a workspace in a storage the person may change from the suggested one. */
 function FoundWorkspace({
-  action,
+  setup,
   storageDraft,
   deviceName,
-  onFound,
-  onJoin,
 }: {
-  action: ReturnType<typeof useAction>;
-  storageDraft?: string;
+  setup: RepositorySetupState;
+  storageDraft?: string | undefined;
   deviceName: ReactNode;
-  /** Joins the workspace of an invite code instead of founding one. */
-  onJoin: (code: string) => Promise<void>;
-  onFound: (storage: string) => Promise<void>;
 }) {
-  const { reloadRepo, status } = useSession();
-  const [storage, setStorage] = useState(storageDraft ?? "");
+  const { action, suggested } = setup;
+  const { status } = useSession();
+  // null until the person edits it: the field shows the suggestion meanwhile.
+  const [edited, setStorage] = useState<string | null>(storageDraft || null);
   const [signingIn, setSigningIn] = useState(false);
   const [invite, setInvite] = useState("");
-  // null while asking, "" when no signed-in account can supply a default.
-  const [suggested, setSuggested] = useState<string | null>(null);
-
-  const suggest = useCallback(async () => {
-    const value = await backend.SuggestStorage().catch(() => "");
-    setSuggested(value);
-    setStorage((current) => current || value);
-  }, []);
-
-  useEffect(() => {
-    void suggest();
-  }, [suggest]);
+  const storage = edited ?? suggested ?? "";
 
   // A rejected code is shown at the field it belongs to.
   const inviteError = action.error?.code === "invite_invalid" ? action.error : null;
   const url = storage.trim();
-  const needsGitHub =
-    status?.authenticated === false && url.toLowerCase().startsWith("oci://ghcr.io/");
+  const needsGitHub = needsGitHubSignIn(status, url);
   if (signingIn) {
     return (
       <AddAccount
         onDone={() => {
           setSigningIn(false);
-          void suggest();
+          void setup.suggestAgain();
         }}
       />
     );
@@ -214,40 +102,16 @@ function FoundWorkspace({
       onDismissError={() => action.setError(null)}
     >
       {deviceName}
-      <VStack alignItems="stretch" gap="2" as="section" aria-labelledby="init-join-heading">
-        <Heading as="h2" id="init-join-heading" size="md" fontWeight="bold">
-          {m.init_joinWithInvite()}
-        </Heading>
-        <styled.label htmlFor="init-invite" fontSize="sm" color="fg.muted">
-          {m.init_inviteHint()}
-        </styled.label>
-        <Textarea
-          id="init-invite"
-          value={invite}
-          rows={3}
-          autoComplete="off"
-          spellCheck={false}
-          fontFamily="mono"
-          fontSize="sm"
-          onChange={(e) => {
-            setInvite(e.target.value);
-            if (inviteError) action.setError(null);
-          }}
-          aria-invalid={inviteError ? true : undefined}
-          aria-describedby={inviteError ? "init-invite-error" : undefined}
-          borderColor="border.default"
-          borderRadius="md"
-        />
-        {inviteError && <ErrorAlert id="init-invite-error" error={inviteError} />}
-        <Button
-          {...primaryButton}
-          loading={action.loading}
-          disabled={invite.trim() === ""}
-          onClick={() => void action.run(() => onJoin(invite))}
-        >
-          {m.init_join()}
-        </Button>
-      </VStack>
+      <InviteJoin
+        invite={invite}
+        error={inviteError}
+        loading={action.busy}
+        onChange={(value) => {
+          setInvite(value);
+          if (inviteError) action.setError(null);
+        }}
+        onJoin={() => void setup.join(invite)}
+      />
       <Heading as="h2" size="md" fontWeight="bold" mt="2">
         {m.init_foundNew()}
       </Heading>
@@ -280,14 +144,10 @@ function FoundWorkspace({
           <Text fontSize="sm">{m.init_noSuggestion()}</Text>
           <Button
             variant="outline"
-            loading={action.loading}
+            loading={action.busy}
             onClick={() => {
               if (status?.authenticated === false) setSigningIn(true);
-              else
-                void action.run(async () => {
-                  await reloadRepo();
-                  await suggest();
-                });
+              else void setup.checkAgain();
             }}
           >
             {status?.authenticated === false ? m.auth_connect() : m.init_checkAgain()}
@@ -296,11 +156,11 @@ function FoundWorkspace({
       )}
       <Button
         {...primaryButton}
-        loading={action.loading}
+        loading={action.busy}
         disabled={!url}
         onClick={() => {
           if (needsGitHub) setSigningIn(true);
-          else void action.run(() => onFound(url));
+          else void setup.found(url);
         }}
       >
         {needsGitHub ? m.auth_connect() : m.init_found()}
@@ -309,93 +169,46 @@ function FoundWorkspace({
   );
 }
 
-/** The name this device asks to join under, starting from the suggested one. */
-function useDeviceName() {
-  const [name, setName] = useState("");
-  const edited = useRef(false);
-  useEffect(() => {
-    void backend
-      .SuggestDeviceName()
-      .then((suggested) => {
-        if (!edited.current) setName(suggested);
-      })
-      .catch(() => {});
-  }, []);
-  const change = (value: string) => {
-    edited.current = true;
-    setName(value);
-  };
-  return [name, change] as const;
-}
-
-function DeviceNameField({
-  value,
+/** Joins the workspace of an invite code; a rejected code shows at the field. */
+function InviteJoin({
+  invite,
+  error,
+  loading,
   onChange,
+  onJoin,
 }: {
-  value: string;
+  invite: string;
+  error: DisplayError | null;
+  loading: boolean;
   onChange: (value: string) => void;
+  onJoin: () => void;
 }) {
   return (
-    <VStack alignItems="stretch" gap="1">
-      <styled.label htmlFor="init-device-name" fontSize="sm" fontWeight="semibold">
-        {m.init_deviceName()}
+    <VStack alignItems="stretch" gap="2" as="section" aria-labelledby="init-join-heading">
+      <Heading as="h2" id="init-join-heading" size="md" fontWeight="bold">
+        {m.init_joinWithInvite()}
+      </Heading>
+      <styled.label htmlFor="init-invite" fontSize="sm" color="fg.muted">
+        {m.init_inviteHint()}
       </styled.label>
-      <Input
-        id="init-device-name"
-        value={value}
-        maxLength={64}
+      <Textarea
+        id="init-invite"
+        value={invite}
+        rows={3}
+        autoComplete="off"
+        spellCheck={false}
+        fontFamily="mono"
+        fontSize="sm"
         onChange={(e) => onChange(e.target.value)}
-        h="auto"
-        minH="38px"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? "init-invite-error" : undefined}
         borderColor="border.default"
         borderRadius="md"
       />
-      <Text fontSize="sm" color="fg.muted">
-        {m.init_deviceNameHint()}
-      </Text>
-    </VStack>
-  );
-}
-
-/** What the person does next after founding, joining or replacing the trust root. */
-function InitDone({ result, onContinue }: { result: InitResult; onContinue: () => Promise<void> }) {
-  const ghcr = result.storage.startsWith("oci://ghcr.io/")
-    ? result.storage.slice("oci://ghcr.io/".length).split("/")
-    : null;
-  return (
-    <SetupScreen
-      title={result.founded ? m.init_foundedTitle() : m.init_title()}
-      error={null}
-      onDismissError={() => {}}
-    >
-      {result.replaced_genesis && (
-        <Text fontSize="sm">{m.init_replacedGenesis({ was: result.replaced_genesis })}</Text>
-      )}
-      {result.founded && (
-        <Text>
-          {ghcr && ghcr.length >= 2
-            ? m.init_ghcrHint({ owner: ghcr[0], pkg: ghcr.slice(1).join("/") })
-            : m.init_inviteNext()}
-        </Text>
-      )}
-      <Button {...primaryButton} onClick={() => void onContinue()}>
-        {m.init_continue()}
+      {error && <ErrorAlert id="init-invite-error" error={error} />}
+      <Button {...primaryButton} loading={loading} disabled={invite.trim() === ""} onClick={onJoin}>
+        {m.init_join()}
       </Button>
-    </SetupScreen>
-  );
-}
-
-function Command({ children }: { children: string }) {
-  return (
-    <styled.pre
-      p="3"
-      bg="bg.muted"
-      borderRadius="md"
-      fontFamily="mono"
-      fontSize="sm"
-      overflowX="auto"
-    >
-      {children}
-    </styled.pre>
+    </VStack>
   );
 }

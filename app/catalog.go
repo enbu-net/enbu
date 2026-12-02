@@ -2,20 +2,14 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 )
@@ -154,7 +148,7 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 		if known[scope] {
 			continue
 		}
-		if examined >= maxExaminedScopes {
+		if examined >= s.app.Limits.examinedScopes() {
 			break
 		}
 		examined++
@@ -228,8 +222,7 @@ func (e trustedUnreadable) Error() string { return e.err.Error() }
 func (e trustedUnreadable) Unwrap() error { return e.err }
 
 func unwrapTrusted(err error) error {
-	var t trustedUnreadable
-	if errors.As(err, &t) {
+	if t, ok := errors.AsType[trustedUnreadable](err); ok {
 		return t.err
 	}
 	return err
@@ -268,8 +261,7 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 		return e, true, nil
 	}
 	r, err := s.mergeResourceHeads(ctx, resource, sv, heads, nil)
-	var noMatch *agecrypto.NoIdentityMatchError
-	if errors.As(err, &noMatch) {
+	if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok {
 		// Not re-encrypted for this device yet: it still exists, by its
 		// storage name until someone syncs it.
 		return e, true, nil
@@ -283,84 +275,6 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 	e.deleted = r.secrets[metaDeleted] != ""
 	s.rememberName(resource, refs, e.name, e.deleted)
 	return e, true, nil
-}
-
-// nameCacheEntry is what the heads of a resource call it. Revisions are
-// immutable and named by their content, so the same heads always say the
-// same; the cache only saves decrypting them again, which on a hardware key
-// is slow.
-type nameCacheEntry struct {
-	Heads   []digest.Digest `json:"heads"`
-	Name    string          `json:"name"`
-	Deleted bool            `json:"deleted,omitempty"`
-}
-
-func (s *session) nameCachePath() string {
-	sum := sha256.Sum256([]byte(s.workspace + "\x00" + s.cfg.ControlGenesis))
-	return filepath.Join(s.app.CheckpointDir(), hex.EncodeToString(sum[:])+".names.json")
-}
-
-func (s *session) loadNames() {
-	if s.names != nil {
-		return
-	}
-	s.names = map[string]nameCacheEntry{}
-	data, err := os.ReadFile(s.nameCachePath())
-	if err != nil {
-		return
-	}
-	// A damaged cache is only a slower read.
-	_ = json.Unmarshal(data, &s.names)
-}
-
-func (s *session) cachedName(resource string, heads []digest.Digest) (nameCacheEntry, bool) {
-	s.loadNames()
-	e, ok := s.names[resource]
-	return e, ok && sameDigests(e.Heads, heads)
-}
-
-// rememberName records what heads of resource call it. A diagnosis changes
-// nothing on the device.
-func (s *session) rememberName(resource string, heads []digest.Digest, name string, deleted bool) {
-	if s.diagnostic {
-		return
-	}
-	s.loadNames()
-	sorted := slices.Clone(heads)
-	slices.Sort(sorted)
-	entry := nameCacheEntry{Heads: sorted, Name: name, Deleted: deleted}
-	s.names[resource] = entry
-	if err := os.MkdirAll(s.app.CheckpointDir(), 0o700); err != nil {
-		return
-	}
-	// Another enbu (the CLI beside the desktop app) may have written names
-	// since this session read the file. A lost name makes a hidden environment
-	// stop the whole list instead of reading as a rollback, so merge into what
-	// is on disk now, under a lock.
-	path := s.nameCachePath()
-	lock, err := fsutil.LockFile(path+".lock", true)
-	if err != nil {
-		return
-	}
-	defer func() { _ = lock.Close() }()
-	merged := map[string]nameCacheEntry{}
-	if data, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(data, &merged)
-	}
-	merged[resource] = entry
-	s.names = merged
-	data, err := json.Marshal(merged)
-	if err != nil {
-		return
-	}
-	_ = fsutil.WriteFileAtomic(path, data, 0o600)
-}
-
-func sameDigests(a, b []digest.Digest) bool {
-	a, b = slices.Clone(a), slices.Clone(b)
-	slices.Sort(a)
-	slices.Sort(b)
-	return slices.Equal(a, b)
 }
 
 // nameEntries gives every entry a name no other entry has in any letter case.

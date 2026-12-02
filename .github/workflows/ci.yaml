@@ -246,6 +246,8 @@ jobs:
 
       - parallel:
           - uses: $/.github/actions/setup-go
+            with:
+              golangci-cache: "true"
 
           - uses: $/.github/actions/setup-tools
 

@@ -32,6 +32,7 @@ func raceOnControl(a *App, other func()) {
 // aside when the author may write again: readers dropped it long ago, and
 // bringing it back would undo whatever they did since.
 func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
 		t.Fatal(err)
@@ -68,6 +69,7 @@ func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 // change landed second published it, and joins the fork itself, so its
 // change took effect: it must not be reported as failed.
 func TestConcurrentRoleChangesOfTwoAdminsBothSucceed(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	carol := approved(t, alice)
 	bob := approved(t, alice)
@@ -103,6 +105,7 @@ func TestConcurrentRoleChangesOfTwoAdminsBothSucceed(t *testing.T) {
 // A session that reloads the Control answers mayWriteSince against the new
 // head, not from what it found under the old one.
 func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	bobID := mustMember(t, alice, bob).DeviceID
 	s, err := alice.openSession(bg)
@@ -129,6 +132,7 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 // that takes its author's right to write and the takeover of the head: a
 // reader that never wrote takes nothing over, so it has nothing to lose.
 func TestAViewerKeepsAnAcceptedHeadBeforeItsTakeover(t *testing.T) {
+	t.Parallel()
 	alice, bob, _ := restrictedDev(t)
 	carol := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
@@ -169,6 +173,7 @@ func TestAViewerKeepsAnAcceptedHeadBeforeItsTakeover(t *testing.T) {
 // for is set aside by every reader, a viewer that accepted it meanwhile
 // included: what a device had seen decides nothing.
 func TestAViewerDropsARacedWriteTheRevocationDidNotVouchFor(t *testing.T) {
+	t.Parallel()
 	alice, bob, _ := restrictedDev(t)
 	carol := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
@@ -205,6 +210,7 @@ func TestAViewerDropsARacedWriteTheRevocationDidNotVouchFor(t *testing.T) {
 // after the admin listed the heads) must not leave the environment with no
 // revision anyone trusts.
 func TestACompactionFloorOutlivesItsAuthorsRight(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	if err := alice.EditSecret(bg, Env("default"), "KEY", "alice"); err != nil {
 		t.Fatal(err)
@@ -228,12 +234,15 @@ func TestACompactionFloorOutlivesItsAuthorsRight(t *testing.T) {
 // reported as it ends for every reader: saved when the change vouched for it,
 // refused when the change set it aside.
 func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name             string
 		vouched, builtOn bool
 	}{{"set-aside", false, false}, {"vouched", true, false}, {"built-on", true, true}} {
 		vouched := c.vouched
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
 			alice, bob := sharedWorkspace(t)
 			if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
 				t.Fatal(err)
@@ -288,6 +297,7 @@ func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
 // resolution, which carries no takeovers of its own, so the head it vouched
 // for is still kept once the fork is joined.
 func TestAVouchSurvivesAForkedControl(t *testing.T) {
+	t.Parallel()
 	alice, bob, _ := restrictedDev(t)
 	carol := approved(t, alice)
 	dave := approved(t, alice)
@@ -328,6 +338,7 @@ func TestAVouchSurvivesAForkedControl(t *testing.T) {
 // A write that raced one removal stays set aside when its author, readmitted
 // later, is removed again: the second removal has nothing new to review.
 func TestASecondRemovalIgnoresAWriteTheFirstSetAside(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
 		t.Fatal(err)
@@ -366,6 +377,7 @@ func TestASecondRemovalIgnoresAWriteTheFirstSetAside(t *testing.T) {
 // otherwise readers fall back to the head before the deletion and the
 // environment comes back.
 func TestARemovalVouchesForADeletionPastTheScanBudget(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	if err := bob.CreateEnvironment(bg, "gone"); err != nil {
 		t.Fatal(err)
@@ -385,9 +397,7 @@ func TestARemovalVouchesForADeletionPastTheScanBudget(t *testing.T) {
 	if _, err := bob.DeleteEnvironment(bg, "gone", false); err != nil {
 		t.Fatal(err)
 	}
-	prev := maxExaminedScopes
-	maxExaminedScopes = 0
-	t.Cleanup(func() { maxExaminedScopes = prev })
+	alice.Limits.ExaminedScopes = -1
 	if err := alice.RemoveMember(bg, mustMember(t, alice, bob).DeviceID); err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 )
 
 func TestUnavailableCarriesTheReasonAndTheCause(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("dbus: no reply")
 	err := unavailable("OS keyring unavailable", cause)
 	var u *UnavailableError
@@ -37,6 +38,7 @@ func (lockedVault) Load(string, string) ([]byte, error) { return nil, errNoReply
 // A keyring that answered the probe but then fails to store or load the key
 // is reported as unavailable; an entry that is simply missing is not.
 func TestKeyringFailuresAreUnavailable(t *testing.T) {
+	t.Parallel()
 	m := &Manager{Dir: t.TempDir(), Mode: "keyring", Vault: brokenVault{memoryVault{}}}
 	if _, _, _, err := m.Create("ws"); !errors.Is(err, ErrUnavailable) || !errors.Is(err, errNoReply) {
 		t.Fatalf("Create with a failing store = %v", err)

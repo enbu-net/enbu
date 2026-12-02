@@ -1,5 +1,5 @@
+import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import type { Session } from "../../lib/session";
 import { container, queryButton, root, setupDom, withSession } from "../../test/dom";

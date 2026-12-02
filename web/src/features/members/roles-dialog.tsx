@@ -1,17 +1,16 @@
-import { useEffect, useId, useState, type RefObject } from "react";
+import { useId, useState, type RefObject } from "react";
 import { HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import type { MemberInfo, RoleInfo } from "../../lib/types";
+import { useWorkspaceRoles } from "./use-membership";
 import { m } from "../../paraglide/messages";
 import { getLocale } from "../../paraglide/runtime";
 
 /** A role's name in the person's language, as the policy declares it. */
 export function roleTitle(role: RoleInfo | undefined, name: string): string {
-  return role?.title?.[getLocale()] || role?.title?.en || name;
+  return role?.title[getLocale()] || role?.title["en"] || name;
 }
 
 /**
@@ -32,39 +31,9 @@ export function RolesDialog({
 }) {
   const titleId = useId();
   const descriptionId = useId();
-  const [roles, setRoles] = useState<RoleInfo[]>([]);
+  const { roles, busy, error, dismiss, toggle } = useWorkspaceRoles(member, onChanged);
   const [confirmed, setConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<DisplayError | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    backend.ListRoles().then(
-      (list) => {
-        if (live) setRoles(list.filter((role) => role.scope === "workspace"));
-      },
-      (err: unknown) => {
-        if (live) setError(toDisplayError(err));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-
   const held = new Set(member.roles.filter((r) => !r.env).map((r) => r.role));
-  async function toggle(role: string, on: boolean) {
-    setBusy(true);
-    setError(null);
-    try {
-      await backend.SetRole(member.device_id, role, "", on);
-      await onChanged();
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const name = member.name || member.fingerprint;
   return (
@@ -96,7 +65,7 @@ export function RolesDialog({
       )}
       {error && (
         <styled.div mt="3">
-          <ErrorAlert error={error} onDismiss={() => setError(null)} />
+          <ErrorAlert error={error} onDismiss={dismiss} />
         </styled.div>
       )}
       <styled.fieldset mt="4" disabled={busy}>
@@ -106,7 +75,7 @@ export function RolesDialog({
         <VStack alignItems="stretch" gap="3">
           {roles.map((role) => {
             const on = held.has(role.name);
-            const description = role.description?.[getLocale()] || role.description?.en || "";
+            const description = role.description[getLocale()] || role.description["en"] || "";
             return (
               <styled.label key={role.name} display="flex" alignItems="start" gap="2">
                 <input

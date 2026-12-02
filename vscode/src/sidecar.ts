@@ -51,7 +51,6 @@ export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
     windowsHide: true,
   });
   const { stdin, stdout, stderr } = child;
-  if (!stdin || !stdout || !stderr) throw new Error("enbu has no stdio");
 
   let disposed = false;
   let started = false;

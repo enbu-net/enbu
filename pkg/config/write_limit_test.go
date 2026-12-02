@@ -18,6 +18,7 @@ import (
 // The kernel performs a real partial write and returns EFBIG. Keep the limit
 // and SIGXFSZ policy in a subprocess so other tests and coverage are unaffected.
 func TestSaveProjectSurvivesPartialWrite(t *testing.T) {
+	t.Parallel()
 	if dir := os.Getenv("ENBU_CONFIG_WRITE_LIMIT_CHILD"); dir != "" {
 		projectWriteLimitChild(t, dir, os.Getenv("ENBU_CONFIG_WRITE_LIMIT_EXISTING") == "1")
 		return
@@ -32,6 +33,8 @@ func TestSaveProjectSurvivesPartialWrite(t *testing.T) {
 			name = "existing"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			if existing {
 				if err := SaveProjectTo(dir, atomicProjectFixture("before")); err != nil {

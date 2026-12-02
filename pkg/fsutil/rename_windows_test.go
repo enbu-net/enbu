@@ -11,6 +11,7 @@ import (
 )
 
 func TestTransientRenameErrors(t *testing.T) {
+	t.Parallel()
 	for _, err := range []error{windows.ERROR_ACCESS_DENIED, windows.ERROR_SHARING_VIOLATION, windows.ERROR_LOCK_VIOLATION} {
 		if !transientRenameError(&os.LinkError{Op: "rename", Err: err}) {
 			t.Errorf("%v is not treated as transient", err)
@@ -24,6 +25,7 @@ func TestTransientRenameErrors(t *testing.T) {
 // TestRenameWaitsForOpenTarget holds the target open without delete sharing,
 // as a scanner does, and releases it while Rename is retrying.
 func TestRenameWaitsForOpenTarget(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	from, to := filepath.Join(dir, "from"), filepath.Join(dir, "to")
 	if err := os.WriteFile(from, []byte("new"), 0o600); err != nil {

@@ -21,7 +21,7 @@ var ErrCrash = errors.New("simulated device crash")
 func catchCrash(run func() error) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			if recovered == ErrCrash {
+			if crash, ok := recovered.(error); ok && errors.Is(crash, ErrCrash) {
 				err = ErrCrash
 			} else {
 				panic(recovered)
@@ -51,6 +51,10 @@ type Store struct {
 	faultHits int
 	listings  map[string][]digest.Digest
 	cancel    context.CancelFunc
+	// Location names a storage other than the device's first one, and home
+	// is that first one, whose scheduling actor this view shares.
+	Location string
+	home     *Store
 }
 
 func (s *Store) effect(method string, input any, f func(string) (any, error)) error {
@@ -75,11 +79,12 @@ func (s *Store) effect(method string, input any, f func(string) (any, error)) er
 			s.faultHits++
 		}
 		in := struct {
-			Device int
-			Method string
-			Input  any
-			Mode   string
-		}{s.Device, method, input, mode}
+			Device   int
+			Location string `json:",omitempty"`
+			Method   string
+			Input    any
+			Mode     string
+		}{s.Device, s.Location, method, input, mode}
 		if e := s.Tape.Observe("storage-request", nil, in); e != nil {
 			return e
 		}
@@ -123,8 +128,12 @@ func (s *Store) effect(method string, input any, f func(string) (any, error)) er
 		return e
 	}
 	var err error
-	if s.Actor != nil {
-		err = s.Actor.Boundary(method, run)
+	actor := s.Actor
+	if s.home != nil {
+		actor = s.home.Actor
+	}
+	if actor != nil {
+		err = actor.Boundary(method, run)
 	} else {
 		err = run()
 	}

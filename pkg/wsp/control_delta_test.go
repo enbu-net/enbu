@@ -14,6 +14,7 @@ import (
 // A Control stores only what it changes, so its size does not grow with the
 // team: approving the twentieth member costs what approving the second did.
 func TestControlSizeDoesNotGrowWithMembers(t *testing.T) {
+	t.Parallel()
 	store, alice, genesis := workspace(t)
 	var first, last int
 	for i := range 20 {
@@ -38,6 +39,7 @@ func TestControlSizeDoesNotGrowWithMembers(t *testing.T) {
 
 // Applying the change of a Control to its parent gives back the Control.
 func TestControlChangeRoundTrips(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, false), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).WithEnv("secrets/a").WithEnv("secrets/b")
 	base.SetCompactionRecords("secrets/a", []digest.Digest{digest.FromString("r1")})
@@ -65,6 +67,7 @@ func TestControlChangeRoundTrips(t *testing.T) {
 // A change has one encoding: naming what does not change, or what is not
 // there, is refused.
 func TestControlChangeMustBeMinimal(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p).canonical()
 	parent := []digest.Digest{digest.FromString("p")}
@@ -78,6 +81,8 @@ func TestControlChangeMustBeMinimal(t *testing.T) {
 		"unsorted":            {Put: []Principal{bob.p.Principal, alice.p.Principal}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			b.Workspace, b.Parents, b.Height, b.Author = testWorkspace, parent, 1, alice.p.ID
 			if _, err := applyControl(&base, b); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("accepted: %v", err)
@@ -96,6 +101,7 @@ func TestControlChangeMustBeMinimal(t *testing.T) {
 // Dropping a principal without unbinding its roles leaves a binding to
 // nobody, which does not validate.
 func TestControlDropNeedsItsBindingsDropped(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
 	b := controlBody{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("p")}, Height: 1, Author: alice.p.ID, Drop: []signing.DeviceID{bob.p.ID}}
@@ -107,6 +113,7 @@ func TestControlDropNeedsItsBindingsDropped(t *testing.T) {
 // A device that accepted a head loads the same view without verifying its
 // ancestors again, in a process that remembers nothing.
 func TestLoadTrustsAcceptedAncestors(t *testing.T) {
+	t.Parallel()
 	store, alice, genesis := workspace(t)
 	for range 3 {
 		addMember(t, store, genesis, alice, newActor(t, false))
@@ -166,9 +173,9 @@ func TestTakeoversAreAControlsOwn(t *testing.T) {
 }
 
 // A Control's storage is inherited, round-trips through the delta only when
-// it changes, moves in a merge only where the branches that moved it agree,
-// and is bounded.
-func TestStorageIsInheritedAndMergedLikeThePolicy(t *testing.T) {
+// it changes, moves in a merge wherever a branch moved it (the smallest URL
+// when they disagree), and is bounded.
+func TestStorageIsInheritedAndMerged(t *testing.T) {
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
 	next := base
@@ -208,7 +215,7 @@ func TestStorageIsInheritedAndMergedLikeThePolicy(t *testing.T) {
 	}{
 		"one branch moves":     {[]Control{next, base}, next.Storage},
 		"both move alike":      {[]Control{next, next}, next.Storage},
-		"branches disagree":    {[]Control{next, other}, ""},
+		"branches disagree":    {[]Control{next, other}, next.Storage}, // the smaller URL
 		"neither branch moves": {[]Control{base, base}, ""},
 	} {
 		if got := union(base, tc.heads).Storage; got != tc.want {
@@ -217,6 +224,38 @@ func TestStorageIsInheritedAndMergedLikeThePolicy(t *testing.T) {
 	}
 	if got := intersection(base, []Control{next, other}).Storage; got != "" {
 		t.Errorf("intersection of disagreeing branches moved to %q", got)
+	}
+
+	// That intersection is stored against a parent that moved: the delta
+	// must say it moves back, or no verifier rebuilds the merge it lists.
+	merged := intersection(base, []Control{next, other})
+	merged.Parents, merged.Height = []digest.Digest{digest.FromString("m")}, 2
+	body = diffControl(&moved, merged)
+	if !body.ClearStorage {
+		t.Fatal("a return to the first storage is not stored")
+	}
+	back, err := applyControl(&moved, body)
+	if err != nil || back.Storage != "" {
+		t.Fatalf("returning to the first storage = %q, %v", back.Storage, err)
+	}
+	unmoved := base
+	unmoved.Parents, unmoved.Height = []digest.Digest{digest.FromString("u")}, 1
+	unmoved.Bindings = append(slices.Clone(unmoved.Bindings), Binding{Device: bob.p.ID, Role: "admin"})
+	for name, bad := range map[string]struct {
+		parent *Control
+		body   controlBody
+	}{
+		"genesis":         {nil, controlBody{Workspace: testWorkspace, Author: alice.p.ID, Policy: []byte("p"), ClearStorage: true}},
+		"never moved":     {&base, diffControl(&base, unmoved)},
+		"clear and named": {&moved, body},
+	} {
+		bad.body.ClearStorage = true
+		if name == "clear and named" {
+			bad.body.Storage = "s3://bucket/third"
+		}
+		if _, err := applyControl(bad.parent, bad.body); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: clearing storage: %v", name, err)
+		}
 	}
 
 	long := next

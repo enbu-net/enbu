@@ -2,7 +2,6 @@ package wsp
 
 import (
 	"context"
-	"crypto/cipher"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
@@ -20,7 +19,8 @@ import (
 // for every member, so letting another device read is wrapping one key for
 // it, and stopping one is a new bundle the next revision uses.
 //
-// The key itself is in the payload: age-encrypted for the Readers, and each
+// The key itself is in the payload: age-encrypted for each of the Readers on
+// its own, so a reader decrypts one wrap rather than trying every one, and each
 // key of the Parents sealed with it. A device that can open a bundle can open
 // every bundle below it, so a device that may read now also reads the history
 // (the reason a bundle names its parents at all).
@@ -55,10 +55,21 @@ type Keys struct {
 
 // KeysPayload is the stored payload of a bundle.
 type KeysPayload struct {
-	// Wrapped is the key, age-encrypted for the recipients of the Readers.
-	Wrapped []byte `cbor:"wrapped"`
+	// Wrapped holds the key age-encrypted for each reader on its own, in the
+	// order of the bundle's Readers: an age file with one stanza per reader
+	// would make every reader try every stanza.
+	Wrapped [][]byte `cbor:"wrapped"`
 	// Chain holds the key of every parent, sealed with this bundle's key.
 	Chain []ChainedKey `cbor:"chain"`
+}
+
+// WrappedFor returns the wrap of k's key for device, if k lists it as a reader.
+func (p *KeysPayload) WrappedFor(k *VerifiedKeys, device signing.DeviceID) ([]byte, bool) {
+	i, ok := slices.BinarySearch(k.Readers, device)
+	if !ok || i >= len(p.Wrapped) {
+		return nil, false
+	}
+	return p.Wrapped[i], true
 }
 
 // ChainedKey is the key of a parent bundle sealed with the child's key.
@@ -341,6 +352,9 @@ func ReadKeysPayload(ctx context.Context, store storage.Store, k *VerifiedKeys) 
 	if err := decodeCanonical(data, &p); err != nil {
 		return nil, err
 	}
+	if len(p.Wrapped) != len(k.Readers) {
+		return nil, invalid("key payload does not wrap the key for every reader")
+	}
 	if k.Extends != "" {
 		if len(p.Chain) != 0 {
 			return nil, invalid("key payload of an extension chains a key")
@@ -356,74 +370,4 @@ func ReadKeysPayload(ctx context.Context, store storage.Store, k *VerifiedKeys) 
 		}
 	}
 	return &p, nil
-}
-
-// SealParent seals the key of parent with the key of its child bundle.
-func SealParent(key, parentKey []byte, parent digest.Digest, nonce []byte) ([]byte, error) {
-	return Seal(key, parentKey, chainAD(parent), nonce)
-}
-
-// OpenParent opens a key SealParent sealed.
-func OpenParent(key []byte, c ChainedKey) ([]byte, error) {
-	k, err := Open(key, c.Sealed, chainAD(c.Parent))
-	if err != nil {
-		return nil, err
-	}
-	if len(k) != KeySize {
-		return nil, invalid("chained key has the wrong size")
-	}
-	return k, nil
-}
-
-func chainAD(parent digest.Digest) []byte {
-	return []byte("enbu.keys-chain.v1\x00" + parent.String())
-}
-
-// StateAD binds a revision's ciphertext to the bundle whose key sealed it.
-func StateAD(keys digest.Digest) []byte {
-	return []byte("enbu.state-ciphertext.v1\x00" + keys.String())
-}
-
-// NonceSize is the size of the random nonce Seal needs.
-const NonceSize = chacha20poly1305.NonceSizeX
-
-// Seal encrypts plaintext with key (XChaCha20-Poly1305) under a random nonce
-// the caller supplies, and returns the nonce followed by the ciphertext.
-func Seal(key, plaintext, ad, nonce []byte) ([]byte, error) {
-	if len(nonce) != NonceSize {
-		return nil, fmt.Errorf("nonce must be %d bytes", NonceSize)
-	}
-	aead, err := newAEAD(key)
-	if err != nil {
-		return nil, err
-	}
-	out := append([]byte(nil), nonce...)
-	return aead.Seal(out, nonce, plaintext, ad), nil
-}
-
-// ErrSealed means a sealed value does not open with the key: it was sealed
-// with another key, or changed.
-var ErrSealed = errors.New("sealed value does not open with this key")
-
-// Open decrypts what Seal returned.
-func Open(key, sealed, ad []byte) ([]byte, error) {
-	aead, err := newAEAD(key)
-	if err != nil {
-		return nil, err
-	}
-	if len(sealed) < NonceSize+aead.Overhead() {
-		return nil, ErrSealed
-	}
-	out, err := aead.Open(nil, sealed[:NonceSize], sealed[NonceSize:], ad)
-	if err != nil {
-		return nil, ErrSealed
-	}
-	return out, nil
-}
-
-func newAEAD(key []byte) (cipher.AEAD, error) {
-	if len(key) != KeySize {
-		return nil, fmt.Errorf("key must be %d bytes", KeySize)
-	}
-	return chacha20poly1305.NewX(key)
 }

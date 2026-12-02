@@ -3,9 +3,10 @@ package app
 import (
 	"context"
 	"errors"
-	"github.com/enbu-net/enbu/pkg/dotenv"
 	"io"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/dotenv"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -57,6 +58,7 @@ func raceOnPublish(a *App, other func()) {
 
 // The point of the design: two successful concurrent writes both survive.
 func TestConcurrentWritesOfDifferentKeysBothSurvive(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	raceOnPublish(alice, func() {
 		if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
@@ -89,6 +91,7 @@ func TestConcurrentWritesOfDifferentKeysBothSurvive(t *testing.T) {
 
 // A head that appears while the user is editing is merged in the same revision.
 func TestHeadThatAppearsWhileEditingIsMergedBeforePublishing(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	events := &retryEvents{}
 	alice.Events = events
@@ -115,6 +118,7 @@ func TestHeadThatAppearsWhileEditingIsMergedBeforePublishing(t *testing.T) {
 }
 
 func TestConcurrentEditsOfOneKeyStopForAPersonToChoose(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	raceOnPublish(alice, func() {
 		if err := bob.EditSecret(bg, Env("default"), "KEY", "bob's"); err != nil {
@@ -168,6 +172,7 @@ func TestConcurrentEditsOfOneKeyStopForAPersonToChoose(t *testing.T) {
 }
 
 func TestResolveCanDeleteAndLateWritesStillConflict(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	raceOnPublish(alice, func() {
 		if err := bob.DeleteSecret(bg, Env("default"), "KEY"); err != nil {
@@ -198,6 +203,7 @@ func TestResolveCanDeleteAndLateWritesStillConflict(t *testing.T) {
 
 // A listing that does not show a revision yet makes a fork, not a lost update.
 func TestStaleListingMakesAForkNotALostUpdate(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
 		t.Fatal(err)
@@ -228,6 +234,7 @@ func TestStaleListingMakesAForkNotALostUpdate(t *testing.T) {
 }
 
 func TestSyncSecretsCancellation(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -237,6 +244,7 @@ func TestSyncSecretsCancellation(t *testing.T) {
 }
 
 func TestSecretsChangingEveryAttemptEventuallyReportsAConflict(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	n := 0
 	err := alice.changeSecret(bg, Env("default"), "add", nil, nil, func(secrets map[string]string) error {
@@ -260,6 +268,7 @@ var _ = digest.Digest("")
 // A choice is made against the values the person saw. If another value shows up
 // before they decide, it must not be swept away by a choice made without it.
 func TestResolveRefusesWhenAValueAppearedAfterTheListing(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	raceOnPublish(alice, func() {
 		if err := bob.EditSecret(bg, Env("default"), "KEY", "bob's"); err != nil {
@@ -308,8 +317,9 @@ func TestResolveRefusesWhenAValueAppearedAfterTheListing(t *testing.T) {
 // the merge base when they must be merged. Building the DAG reads heads only,
 // so the cost does not grow with the length of the history.
 func TestReadingOpensOnlyTheCiphertextsItUses(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		if err := alice.EditSecret(bg, Env("default"), "KEY", "v"+string(rune('2'+i))); err != nil {
 			t.Fatal(err)
 		}

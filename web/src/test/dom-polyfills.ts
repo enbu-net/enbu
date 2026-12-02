@@ -3,7 +3,10 @@
 // close() toggle `open` and fire close (pressEscape in dom.ts plays Esc), and
 // popovers fire toggle when they hide.
 
-if (typeof HTMLDialogElement !== "undefined" && !HTMLDialogElement.prototype.showModal) {
+if (
+  typeof HTMLDialogElement !== "undefined" &&
+  Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal") === undefined
+) {
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.setAttribute("open", "");
     this.dataset.modal = "true";
@@ -45,5 +48,26 @@ if (typeof HTMLElement !== "undefined" && !("showPopover" in HTMLElement.prototy
       Object.assign(toggle, { oldState: "open", newState: "closed" });
       this.dispatchEvent(toggle);
     },
+  });
+}
+
+// jsdom has no matchMedia: answer every query with "no match". Tests that need
+// a match stub their own.
+const currentMatchMedia: unknown =
+  typeof window === "undefined" ? undefined : Reflect.get(window, "matchMedia");
+if (typeof window !== "undefined" && typeof currentMatchMedia !== "function") {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }),
   });
 }

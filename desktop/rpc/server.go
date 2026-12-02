@@ -21,11 +21,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"log/slog"
 	"reflect"
-	"strconv"
 	"sync"
 
 	"github.com/enbu-net/enbu/desktop"
@@ -205,11 +202,9 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			s.resolve(msg)
 			continue
 		}
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
+		s.wg.Go(func() {
 			s.handle(msg)
-		}()
+		})
 	}
 	cancel()
 	s.failPending()
@@ -286,151 +281,4 @@ func (s *Server) handle(msg message) {
 		return
 	}
 	s.reply(msg.ID, result, nil)
-}
-
-// decodeParams turns positional params into the method's arguments. Missing
-// trailing params are zero values, as an omitted argument is in the bindings.
-func decodeParams(t reflect.Type, raw json.RawMessage) ([]reflect.Value, error) {
-	var params []json.RawMessage
-	if len(raw) > 0 && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return nil, errors.New("params must be an array")
-		}
-	}
-	if len(params) > t.NumIn() {
-		return nil, fmt.Errorf("expected at most %d params, got %d", t.NumIn(), len(params))
-	}
-	args := make([]reflect.Value, t.NumIn())
-	for i := range args {
-		arg := reflect.New(t.In(i))
-		if i < len(params) {
-			if err := json.Unmarshal(params[i], arg.Interface()); err != nil {
-				return nil, fmt.Errorf("param %d: invalid %s", i, t.In(i))
-			}
-		}
-		args[i] = arg.Elem()
-	}
-	return args, nil
-}
-
-var errorType = reflect.TypeFor[error]()
-
-// invoke calls a method returning (T, error), error, or T.
-func invoke(method reflect.Value, args []reflect.Value) (any, error) {
-	out := method.Call(args)
-	var result any
-	var err error
-	for _, v := range out {
-		if v.Type() == errorType {
-			if !v.IsNil() {
-				err = v.Interface().(error)
-			}
-			continue
-		}
-		result = v.Interface()
-	}
-	return result, err
-}
-
-func applicationError(err error) *Error {
-	payload := desktop.ErrorPayload(err)
-	return &Error{Code: codeApplication, Message: payload.Message, Data: &payload}
-}
-
-func (s *Server) reply(id json.RawMessage, result any, rpcErr *Error) {
-	if id == nil && rpcErr == nil {
-		return // a notification gets no response
-	}
-	msg := message{JSONRPC: "2.0", ID: id, Error: rpcErr}
-	if id == nil {
-		msg.ID = json.RawMessage("null")
-	}
-	if rpcErr == nil {
-		data, err := json.Marshal(result)
-		if err != nil {
-			slog.Error("rpc result not encodable", "err", err)
-			msg.Error = applicationError(err)
-		} else {
-			msg.Result = data
-		}
-	}
-	s.write(msg)
-}
-
-func (s *Server) notify(method string, params any) {
-	data, err := json.Marshal(params)
-	if err != nil {
-		slog.Error("rpc notification not encodable", "method", method, "err", err)
-		return
-	}
-	s.write(message{JSONRPC: "2.0", Method: method, Params: data})
-}
-
-func (s *Server) write(msg message) {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	if err := s.enc.Encode(msg); err != nil {
-		slog.Error("rpc write failed", "err", err)
-	}
-}
-
-// call sends a request to the client and waits for its response.
-func (s *Server) call(ctx context.Context, method string, params any, result any) error {
-	data, err := json.Marshal(params)
-	if err != nil {
-		return err
-	}
-	s.callMu.Lock()
-	s.nextID++
-	id := "s" + strconv.Itoa(s.nextID)
-	ch := make(chan message, 1)
-	s.pending[id] = ch
-	s.callMu.Unlock()
-	defer func() {
-		s.callMu.Lock()
-		delete(s.pending, id)
-		s.callMu.Unlock()
-	}()
-
-	rawID, _ := json.Marshal(id)
-	s.write(message{JSONRPC: "2.0", ID: rawID, Method: method, Params: data})
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case resp, ok := <-ch:
-		if !ok {
-			return errors.New("rpc client disconnected")
-		}
-		if resp.Error != nil {
-			return resp.Error
-		}
-		if result != nil && len(resp.Result) > 0 {
-			return json.Unmarshal(resp.Result, result)
-		}
-		return nil
-	}
-}
-
-// resolve hands a client's response to the call waiting for it.
-func (s *Server) resolve(msg message) {
-	var id string
-	if err := json.Unmarshal(msg.ID, &id); err != nil {
-		return
-	}
-	s.callMu.Lock()
-	ch := s.pending[id]
-	delete(s.pending, id)
-	s.callMu.Unlock()
-	if ch != nil {
-		ch <- msg
-	}
-}
-
-func (s *Server) failPending() {
-	s.callMu.Lock()
-	defer s.callMu.Unlock()
-	for id, ch := range s.pending {
-		close(ch)
-		delete(s.pending, id)
-	}
 }

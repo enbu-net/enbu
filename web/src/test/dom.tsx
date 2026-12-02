@@ -1,6 +1,6 @@
+import { act } from "react";
 import type { ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react-dom/test-utils";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 import { SessionContext, type Session } from "../lib/session";
 import { noRepo } from "../lib/types";
@@ -63,15 +63,19 @@ export async function settle(rounds = 6) {
 }
 
 export function testSession(overrides: Partial<Session> = {}): Session {
-  return {
+  const session: Session = {
     status: { authenticated: true, workspace_configured: false, username: "u" },
     loading: false,
     repo: noRepo,
     refresh: async () => {},
     setRepo: () => {},
     reloadRepo: async () => {},
+    reloadAll: async () => {
+      await Promise.all([session.refresh({ force: true, invalidate: true }), session.reloadRepo()]);
+    },
     ...overrides,
   };
+  return session;
 }
 
 export function withSession(ui: ReactNode, overrides: Partial<Session> = {}) {
@@ -81,7 +85,7 @@ export function withSession(ui: ReactNode, overrides: Partial<Session> = {}) {
 export function queryButton(label: string, scope: ParentNode = container) {
   return (
     Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(
-      (b) => b.textContent?.includes(label) || b.getAttribute("aria-label") === label,
+      (b) => b.textContent.includes(label) || b.getAttribute("aria-label") === label,
     ) ?? null
   );
 }
@@ -132,7 +136,7 @@ export function clickBackdrop(
 /** The control a visible <label> with this text names. */
 export function labelledInput(text: string, scope: ParentNode = container) {
   const label = Array.from(scope.querySelectorAll("label")).find(
-    (el) => el.textContent?.trim() === text,
+    (el) => el.textContent.trim() === text,
   );
   return label?.htmlFor
     ? (document.getElementById(label.htmlFor) as HTMLInputElement | null)
@@ -142,4 +146,23 @@ export function labelledInput(text: string, scope: ParentNode = container) {
 /** Submits a form the way Enter in one of its fields does. */
 export function submitForm(field: HTMLElement | null) {
   field?.closest("form")?.requestSubmit();
+}
+
+/**
+ * Renders a hook in a probe component and returns a reader of its latest
+ * result; rerender renders it again with new arguments.
+ */
+export function renderHook<A extends unknown[], R>(hook: (...args: A) => R, ...args: A) {
+  const seen: { current?: R } = {};
+  function Probe({ args }: { args: A }) {
+    seen.current = hook(...args);
+    return null;
+  }
+  act(() => root.render(<Probe args={args} />));
+  const result = () => {
+    if (!("current" in seen)) throw new Error("not rendered");
+    return seen.current;
+  };
+  result.rerender = (...next: A) => act(() => root.render(<Probe args={next} />));
+  return result;
 }

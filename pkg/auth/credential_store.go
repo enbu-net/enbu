@@ -1,12 +1,9 @@
 package auth
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -23,7 +20,7 @@ import (
 
 const (
 	tokenKeyringService  = "enbu"
-	tokenKeyringAccount  = "github-oauth"
+	tokenKeyringAccount  = "github-oauth" //nolint:gosec // keyring service and account names, not credentials.
 	tpmSelectionFile     = "tpm-selected"
 	keyringSelectionFile = "keyring-selected"
 	migrationPending     = "cleanup_pending"
@@ -48,80 +45,6 @@ type credentialStore interface {
 	diagnose() CredentialDiagnosis
 }
 
-type keyringStore struct {
-	backend keystore.Backend
-	dir     string
-}
-
-func (s keyringStore) read() ([]byte, error) {
-	data, err := s.backend.Load(tokenKeyringService, tokenKeyringAccount)
-	return bytes.Clone(data), err
-}
-
-func (s keyringStore) load() (storedAccounts, error) {
-	data, err := s.read()
-	if errors.Is(err, fs.ErrNotExist) {
-		return storedAccounts{}, nil
-	}
-	if err != nil {
-		return storedAccounts{}, keyringError("loading token", err)
-	}
-	accounts, err := parseAccounts(data)
-	clear(data)
-	return storedAccounts{Accounts: accounts}, err
-}
-
-func (s keyringStore) save(stored storedAccounts) error {
-	if len(stored.Accounts) == 0 {
-		return s.reset()
-	}
-	data, err := json.Marshal(stored)
-	if err != nil {
-		return err
-	}
-	defer clear(data)
-	if err := s.backend.Store(tokenKeyringService, tokenKeyringAccount, data); err != nil {
-		return keyringError("saving token", err)
-	}
-	saved, err := s.read()
-	if err != nil {
-		return keyringError("verifying saved token", err)
-	}
-	defer clear(saved)
-	if !bytes.Equal(saved, data) {
-		return errors.New("verifying saved GitHub token failed")
-	}
-	return markBackend(s.dir, keyringSelectionFile)
-}
-
-func (s keyringStore) reset() error {
-	if err := s.deleteEntry(); err != nil {
-		return err
-	}
-	err := os.Remove(filepath.Join(s.dir, keyringSelectionFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
-}
-
-func (s keyringStore) deleteEntry() error {
-	if err := s.backend.Delete(tokenKeyringService, tokenKeyringAccount); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return keyringError("removing token", err)
-	}
-	return nil
-}
-
-func keyringError(op string, err error) error {
-	switch {
-	case errors.Is(err, keystore.ErrLocked):
-		return apperr.Wrap(apperr.CodeKeyringLocked, op+": "+err.Error(), err, nil)
-	case errors.Is(err, keystore.ErrNoKeyring):
-		return apperr.Wrap(apperr.CodeUnavailable, op+": "+err.Error(), err, nil)
-	}
-	return fmt.Errorf("%s: %w", op, err)
-}
-
 type credentialStores struct {
 	mode string
 	path string
@@ -132,7 +55,7 @@ type credentialStores struct {
 func localStores() credentialStores {
 	mode := os.Getenv("ENBU_AUTH_BACKEND")
 	if mode == "" {
-		mode = "auto"
+		mode = backendAuto
 	}
 	dir := authStoreDir()
 	return credentialStores{
@@ -204,7 +127,7 @@ func (s credentialStores) lock() (*os.File, error) {
 
 func (s credentialStores) choose(forceHardware bool) (credentialStore, string, error) {
 	switch s.mode {
-	case "auto", "hardware", "keyring":
+	case backendAuto, backendHardware, backendKeyring:
 	default:
 		return nil, "", apperr.New(apperr.CodeInvalidArgument, "ENBU_AUTH_BACKEND must be auto, hardware, or keyring", nil)
 	}
@@ -212,13 +135,13 @@ func (s credentialStores) choose(forceHardware bool) (credentialStore, string, e
 	if err != nil {
 		return nil, "", err
 	}
-	if s.mode == "keyring" {
+	if s.mode == backendKeyring {
 		if exists || forceHardware {
 			return nil, "", apperr.New(apperr.CodeAuthBackendConflict, "ENBU_AUTH_BACKEND=keyring conflicts with the GitHub TPM store or migration; use auto or hardware", nil)
 		}
 		return s.ring, "", nil
 	}
-	if s.mode == "hardware" && !exists && !forceHardware {
+	if s.mode == backendHardware && !exists && !forceHardware {
 		keyring, err := hasBackendMarker(filepath.Dir(s.path), keyringSelectionFile)
 		if err != nil {
 			return nil, "", err
@@ -236,10 +159,10 @@ func (s credentialStores) choose(forceHardware bool) (credentialStore, string, e
 		return tpmStore{path: s.path, keys: s.tpm}, "", nil
 	}
 	state := tpmStatus(err)
-	if !exists && !forceHardware && s.mode == "auto" && (state == "tpm_absent" || state == "tpm_unsupported") {
+	if !exists && !forceHardware && s.mode == backendAuto && (state == stateTPMAbsent || state == stateTPMUnsupported) {
 		return s.ring, state, nil
 	}
-	if exists && (state == "tpm_absent" || state == "tpm_unsupported") {
+	if exists && (state == stateTPMAbsent || state == stateTPMUnsupported) {
 		return nil, state, apperr.Wrap(apperr.CodeAuthTPMRecovery, "saved GitHub credentials require the original TPM", err, nil)
 	}
 	if apperr.Is(err, apperr.CodeAuthTPMAccessDenied) {
@@ -260,15 +183,15 @@ func tpmStatus(err error) string {
 	case apperr.Is(err, apperr.CodeAuthTPMAccessDenied):
 		return "tpm_permission_denied"
 	case errors.Is(err, fs.ErrNotExist):
-		return "tpm_absent"
+		return stateTPMAbsent
 	case errors.Is(err, identity.ErrTPMUnsupported):
-		return "tpm_unsupported"
+		return stateTPMUnsupported
 	case errors.Is(err, identity.ErrTPMParentChanged):
 		return "tpm_changed"
 	case errors.Is(err, errCorruptStore):
 		return "corrupt"
 	default:
-		return "unavailable"
+		return stateUnavailable
 	}
 }
 

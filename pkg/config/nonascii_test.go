@@ -12,6 +12,7 @@ import (
 const nonASCIIDir = "日本語 フォルダ (テスト)"
 
 func TestDataDirInNonASCIIHome(t *testing.T) {
+	t.Parallel()
 	home := abs(t, "/Users/山田 太郎")
 	local := abs(t, "/Users/山田 太郎/AppData/Local")
 	for goos, want := range map[string]string{
@@ -33,7 +34,7 @@ func TestDataDirInNonASCIIHome(t *testing.T) {
 
 func TestProjectAndGUIConfigInNonASCIIPaths(t *testing.T) {
 	base := filepath.Join(t.TempDir(), nonASCIIDir)
-	t.Setenv("XDG_DATA_HOME", filepath.Join(base, "データ"))
+	data := filepath.Join(base, "データ")
 	repo := filepath.Join(base, "リポジトリ")
 	sub := filepath.Join(repo, "サブ フォルダ")
 	if err := os.MkdirAll(sub, 0o700); err != nil {
@@ -54,10 +55,10 @@ func TestProjectAndGUIConfigInNonASCIIPaths(t *testing.T) {
 		t.Fatalf("LoadProjectFrom = %+v, %v", loaded, err)
 	}
 	gui := &GUIConfig{SelectedRepo: repo, RepoHistory: []string{repo, sub}}
-	if err := SaveGUI(gui); err != nil {
+	if err := SaveGUI(data, gui); err != nil {
 		t.Fatal(err)
 	}
-	got, err := LoadGUI()
+	got, err := LoadGUI(data)
 	if err != nil || got.SelectedRepo != repo || !slices.Equal(got.RepoHistory, gui.RepoHistory) {
 		t.Fatalf("LoadGUI = %+v, %v", got, err)
 	}

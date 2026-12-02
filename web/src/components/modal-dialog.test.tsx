@@ -1,5 +1,4 @@
-import { useRef, useState } from "react";
-import { act } from "react-dom/test-utils";
+import { useRef, useState, act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { ModalDialog } from "./modal-dialog";
 import {
@@ -11,6 +10,7 @@ import {
   root,
   setupDom,
 } from "../test/dom";
+import { defined } from "../test/must";
 
 setupDom();
 
@@ -96,7 +96,7 @@ describe("ModalDialog", () => {
     open?.focus();
     act(() => open?.click());
     const dialog = openDialog();
-    const close = vi.spyOn(dialog!, "close");
+    const close = vi.spyOn(defined(dialog), "close");
     // A control outside the dialog, as when an action finishes and the parent hides it.
     act(() => queryButton("Hide")?.click());
     expect(close).toHaveBeenCalledTimes(1);

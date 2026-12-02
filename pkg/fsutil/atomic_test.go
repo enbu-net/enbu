@@ -10,6 +10,7 @@ import (
 )
 
 func TestWriteFileAtomicReplacesWithMode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "file")
 	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
@@ -33,11 +34,14 @@ func TestWriteFileAtomicReplacesWithMode(t *testing.T) {
 }
 
 func TestWriteFileAtomicWithFailingStepKeepsOld(t *testing.T) {
+	t.Parallel()
 	for name, opts := range map[string]AtomicOptions{
 		"prepare":       {Prepare: func(*os.File) error { return errors.New("stop") }},
 		"before rename": {BeforeRename: func() error { return errors.New("stop") }},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			path := filepath.Join(dir, "file")
 			if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
@@ -55,6 +59,7 @@ func TestWriteFileAtomicWithFailingStepKeepsOld(t *testing.T) {
 }
 
 func TestWriteFileAtomicReplacesSymlinkNotTarget(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
 	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
@@ -89,6 +94,7 @@ func requireNoTemp(t *testing.T, dir string) {
 }
 
 func TestWriteFileAtomicWithoutSyncStillReplaces(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "cache")
 	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {

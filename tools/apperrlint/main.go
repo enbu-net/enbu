@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -35,7 +34,7 @@ func main() {
 }
 
 func run(root string) ([]string, error) {
-	codes, violations, err := loadCodes(filepath.Join(root, "pkg", "apperr", "error.go"))
+	codes, violations, err := loadCodes(filepath.Join(root, "pkg", apperrPkg, "error.go"))
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +53,7 @@ func run(root string) ([]string, error) {
 		}
 		normalized := string(filepath.Separator) + filepath.Clean(path)
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") ||
-			strings.Contains(normalized, string(filepath.Separator)+"pkg"+string(filepath.Separator)+"apperr"+string(filepath.Separator)) ||
+			strings.Contains(normalized, string(filepath.Separator)+"pkg"+string(filepath.Separator)+apperrPkg+string(filepath.Separator)) ||
 			strings.Contains(normalized, string(filepath.Separator)+"tools"+string(filepath.Separator)+"apperrlint") {
 			return nil
 		}
@@ -103,7 +102,10 @@ func loadCodes(path string) (map[string]string, []string, error) {
 			continue
 		}
 		for _, spec := range gen.Specs {
-			valueSpec := spec.(*ast.ValueSpec)
+			valueSpec, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
 			for index, name := range valueSpec.Names {
 				if !strings.HasPrefix(name.Name, "Code") || len(valueSpec.Values) <= index {
 					continue
@@ -176,202 +178,5 @@ func inspectGoFile(root, path string) ([]string, map[string]int, error) {
 	return violations, usages, nil
 }
 
-// isDesktopBindingMethod reports whether function is bound for the frontend:
-// an exported method of desktop.Service.
-func isDesktopBindingMethod(relative string, function *ast.FuncDecl) bool {
-	return filepath.ToSlash(filepath.Dir(relative)) == "desktop" && function.Recv != nil &&
-		function.Name.IsExported() && receiverTypeName(function.Recv) == "Service"
-}
-
-func receiverTypeName(receiver *ast.FieldList) string {
-	for _, field := range receiver.List {
-		switch value := field.Type.(type) {
-		case *ast.StarExpr:
-			if ident, ok := value.X.(*ast.Ident); ok {
-				return ident.Name
-			}
-		case *ast.Ident:
-			return value.Name
-		}
-	}
-	return ""
-}
-
-// returnsError reports whether the last result is an error, which a bound
-// method must normalize before it reaches the frontend.
-func returnsError(function *ast.FuncDecl) bool {
-	results := function.Type.Results
-	if results == nil || len(results.List) == 0 {
-		return false
-	}
-	ident, ok := results.List[len(results.List)-1].Type.(*ast.Ident)
-	return ok && ident.Name == "error"
-}
-
-func callsBindingHelper(body *ast.BlockStmt) bool {
-	found := false
-	ast.Inspect(body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return !found
-		}
-		name := selectorName(call.Fun)
-		if name == "" {
-			if ident, identOK := call.Fun.(*ast.Ident); identOK {
-				name = ident.Name
-			}
-		}
-		switch name {
-		case "withRepo", "withRepoResult", "publicError", "publicInto":
-			found = true
-		}
-		return !found
-	})
-	return found
-}
-
-func isAppErrorConstructor(call *ast.CallExpr) bool {
-	switch selectorName(call.Fun) {
-	case "New", "Wrap", "Is":
-		selector, ok := call.Fun.(*ast.SelectorExpr)
-		ident, identOK := selector.X.(*ast.Ident)
-		return ok && identOK && ident.Name == "apperr"
-	default:
-		return false
-	}
-}
-
-func selectorName(expr ast.Expr) string {
-	if selector, ok := expr.(*ast.SelectorExpr); ok {
-		return selector.Sel.Name
-	}
-	return ""
-}
-
-func containsErrorStringInspection(expr ast.Expr) bool {
-	found := false
-	ast.Inspect(expr, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if ok && selectorName(call.Fun) == "Error" {
-			found = true
-		}
-		return !found
-	})
-	return found
-}
-
-func requiresAppNormalization(function *ast.FuncDecl) bool {
-	if function.Recv == nil || !function.Name.IsExported() || function.Type.Results == nil {
-		return false
-	}
-	isApp := false
-	for _, field := range function.Recv.List {
-		switch receiver := field.Type.(type) {
-		case *ast.StarExpr:
-			ident, ok := receiver.X.(*ast.Ident)
-			isApp = ok && ident.Name == "App"
-		case *ast.Ident:
-			isApp = receiver.Name == "App"
-		}
-	}
-	if !isApp {
-		return false
-	}
-	for _, result := range function.Type.Results.List {
-		if ident, ok := result.Type.(*ast.Ident); ok && ident.Name == "error" {
-			return true
-		}
-	}
-	return false
-}
-
-func hasNormalizeDefer(body *ast.BlockStmt) bool {
-	for _, statement := range body.List {
-		deferStatement, ok := statement.(*ast.DeferStmt)
-		if !ok {
-			continue
-		}
-		selector, ok := deferStatement.Call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			continue
-		}
-		ident, identOK := selector.X.(*ast.Ident)
-		if identOK && ident.Name == "apperr" && selector.Sel.Name == "NormalizeInto" {
-			return true
-		}
-	}
-	return false
-}
-
-// inspectTranslations checks the error_<code> messages of the web UI's
-// Paraglide message files against the codes the Go code defines.
-func inspectTranslations(root string, codes map[string]string) ([]string, error) {
-	load := func(locale string) (map[string]string, error) {
-		path := filepath.Join(root, "web", "messages", locale+".json")
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		var all map[string]any
-		if err := json.Unmarshal(data, &all); err != nil {
-			return nil, err
-		}
-		messages := make(map[string]string)
-		for key, value := range all {
-			text, isText := value.(string)
-			if code, ok := strings.CutPrefix(key, "error_"); ok && isText {
-				messages[code] = text
-			}
-		}
-		return messages, nil
-	}
-	en, err := load("en")
-	if err != nil {
-		return nil, err
-	}
-	ja, err := load("ja")
-	if err != nil {
-		return nil, err
-	}
-	var violations []string
-	for _, code := range codes {
-		enMessage, enOK := en[code]
-		jaMessage, jaOK := ja[code]
-		if !enOK || !jaOK {
-			violations = append(violations, fmt.Sprintf("web/messages: code %q must have en and ja error_ messages", code))
-			continue
-		}
-		if strings.Join(placeholders(enMessage), ",") != strings.Join(placeholders(jaMessage), ",") {
-			violations = append(violations, fmt.Sprintf("web/messages: code %q has mismatched placeholders", code))
-		}
-	}
-	for code := range en {
-		if !containsCode(codes, code) {
-			violations = append(violations, fmt.Sprintf("web/messages/en.json: unknown code %q", code))
-		}
-	}
-	for code := range ja {
-		if !containsCode(codes, code) {
-			violations = append(violations, fmt.Sprintf("web/messages/ja.json: unknown code %q", code))
-		}
-	}
-	return violations, nil
-}
-
-func placeholders(message string) []string {
-	var values []string
-	for _, match := range placeholderPattern.FindAllStringSubmatch(message, -1) {
-		values = append(values, match[1])
-	}
-	sort.Strings(values)
-	return values
-}
-
-func containsCode(codes map[string]string, value string) bool {
-	for _, code := range codes {
-		if code == value {
-			return true
-		}
-	}
-	return false
-}
+// apperrPkg is the name of the package that defines AppError.
+const apperrPkg = "apperr"

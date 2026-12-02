@@ -37,7 +37,11 @@ const desktopID = "net.enbu.desktop"
 
 // Typed events let the binding generator emit their payload types for the
 // frontend.
-func init() {
+
+// appName names the app window, its log and cache folders.
+const appName = "enbu"
+
+func init() { //nolint:gochecknoinits // the binding generator reads typed event registrations from init.
 	application.RegisterEvent[app.ProgressStep](desktop.EventProgress)
 	application.RegisterEvent[string](desktop.EventProgressMessage)
 	application.RegisterEvent[desktop.ConflictRetry](desktop.EventConflictRetry)
@@ -97,7 +101,7 @@ func setupLogger() *os.File {
 	if err != nil {
 		dir = os.TempDir()
 	}
-	dir = filepath.Join(dir, "enbu")
+	dir = filepath.Join(dir, appName)
 	_ = os.MkdirAll(dir, 0o700)
 	name := filepath.Join(dir, fmt.Sprintf("enbu-%s-%d.log", clock.New().Now().Format("20060102-150405"), os.Getpid()))
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -166,6 +170,12 @@ func activate(w window) {
 func main() {
 	// Before anything decrypts: keeps same-user processes out of enbu's memory.
 	_ = process.Harden()
+	os.Exit(start())
+}
+
+// start runs the app with its log file open, closes the file, and returns the
+// exit code.
+func start() int {
 	logFile := setupLogger()
 	if logFile != nil {
 		defer func() {
@@ -180,20 +190,21 @@ func main() {
 	}
 	if err := run(); err != nil {
 		slog.Error("desktop app failed", "err", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	core := desktop.NewService(app.New(clock.New()))
+	core := desktop.NewService(app.New(clock.New(), config.DataDir()))
 	core.AppVersion = Version
 
 	var mainWindow *application.WebviewWindow
 	wailsApp := application.New(application.Options{
-		Name:        "enbu",
+		Name:        appName,
 		Description: "Keyless .env management",
 		Icon:        assets.Icon,
 		Logger:      wailsLogger(slog.Default()),
@@ -236,7 +247,7 @@ func run() error {
 	})
 
 	mainWindow = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "enbu",
+		Title:  appName,
 		Width:  1100,
 		Height: 760,
 		// The sidebar hides below 768px, so half-screen windows can shrink further.

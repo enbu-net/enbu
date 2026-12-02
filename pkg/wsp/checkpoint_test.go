@@ -2,12 +2,12 @@ package wsp
 
 import (
 	"errors"
-	"github.com/enbu-net/enbu/pkg/clock"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/clock"
 	digest "github.com/opencontainers/go-digest"
 )
 
@@ -29,6 +29,7 @@ func stateView(edges map[string][]string) *StateView {
 }
 
 func TestStateCheckpointRejectsAViewThatLostAnAcceptedHead(t *testing.T) {
+	t.Parallel()
 	cps := OpenCheckpoints(t.TempDir(), testWorkspace, d("genesis"), clock.New())
 	if err := cps.CheckStates(testResource, stateView(map[string][]string{"a": nil}).Graph, nil); err != nil {
 		t.Fatalf("nothing accepted yet: %v", err)
@@ -83,6 +84,7 @@ func controlView(names ...string) *ControlView {
 }
 
 func TestControlCheckpointNeverMovesBack(t *testing.T) {
+	t.Parallel()
 	cps := OpenCheckpoints(t.TempDir(), testWorkspace, d("genesis"), clock.New())
 	if err := cps.AcceptControl(controlView("g1")); err != nil {
 		t.Fatal(err)
@@ -108,6 +110,7 @@ func TestControlCheckpointNeverMovesBack(t *testing.T) {
 }
 
 func TestCheckpointFilesAreSeparatePerWorkspaceAndGenesis(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	a := OpenCheckpoints(dir, testWorkspace, d("genesis-a"), clock.New())
 	b := OpenCheckpoints(dir, testWorkspace, d("genesis-b"), clock.New())
@@ -120,6 +123,7 @@ func TestCheckpointFilesAreSeparatePerWorkspaceAndGenesis(t *testing.T) {
 }
 
 func TestCorruptAndOldCheckpointFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cps := OpenCheckpoints(dir, testWorkspace, d("genesis"), clock.New())
 	if err := os.WriteFile(cps.path, []byte("not json"), 0o600); err != nil {
@@ -147,6 +151,7 @@ func TestCorruptAndOldCheckpointFiles(t *testing.T) {
 }
 
 func TestConcurrentAcceptsKeepTheNewestView(t *testing.T) {
+	t.Parallel()
 	cps := OpenCheckpoints(t.TempDir(), testWorkspace, d("genesis"), clock.New())
 	other := OpenCheckpoints(filepath.Dir(cps.path), testWorkspace, d("genesis"), clock.New())
 	views := []*StateView{
@@ -156,15 +161,13 @@ func TestConcurrentAcceptsKeepTheNewestView(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for i, v := range views {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			c := cps
 			if i%2 == 1 {
 				c = other
 			}
 			_ = acceptView(c, v) // older views may be rejected once a newer one is in
-		}()
+		})
 	}
 	wg.Wait()
 	got, err := cps.State(testResource)
@@ -178,6 +181,7 @@ func TestConcurrentAcceptsKeepTheNewestView(t *testing.T) {
 }
 
 func TestAcceptanceEpochPersistsAndAdvancesWithoutChangingHeads(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cps := OpenCheckpoints(dir, testWorkspace, d("genesis"), clock.New())
 	view := stateView(map[string][]string{"head": nil})

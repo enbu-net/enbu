@@ -1,6 +1,6 @@
+import { act } from "react";
 import { defaultSettings, getSettings, loadSettings, updateSettings } from "../../lib/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import type { RepoInfo } from "../../lib/types";
 import {
@@ -12,7 +12,9 @@ import {
   setupDom,
   withSession,
 } from "../../test/dom";
-import { RepositoryContextMenu, Sidebar } from "./sidebar";
+import { Sidebar } from "./sidebar";
+import { RepositoryContextMenu } from "./repository-context-menu";
+import { defined, nth } from "../../test/must";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
@@ -39,7 +41,7 @@ describe("sidebar resizing", () => {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
       act(() => root.render(withSession(<Sidebar />)));
       await settle();
-      const sidebar = container.querySelector<HTMLElement>("#repository-sidebar")!;
+      const sidebar = defined(container.querySelector<HTMLElement>("#repository-sidebar"));
       expect(sidebar.style.width).toBe("280px");
       expect(container.querySelector('[role="separator"]')?.getAttribute("aria-valuenow")).toBe(
         "280",
@@ -57,7 +59,7 @@ describe("sidebar resizing", () => {
     loadSettings();
     act(() => root.render(withSession(<Sidebar />)));
     await settle();
-    const handle = container.querySelector<HTMLElement>('[role="separator"]')!;
+    const handle = defined(container.querySelector<HTMLElement>('[role="separator"]'));
     act(() => {
       handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
@@ -79,7 +81,7 @@ describe("sidebar resizing", () => {
     loadSettings();
     act(() => root.render(withSession(<Sidebar />)));
     await settle();
-    const handle = container.querySelector<HTMLElement>('[role="separator"]')!;
+    const handle = defined(container.querySelector<HTMLElement>('[role="separator"]'));
     let captured = false;
     handle.setPointerCapture = () => {
       captured = true;
@@ -132,13 +134,13 @@ describe("RepositoryContextMenu", () => {
     await act(async () => root.render(withSession(<Sidebar />)));
     const rows = container.querySelectorAll<HTMLButtonElement>("button[data-repository-path]");
     act(() => {
-      rows[0].dispatchEvent(
+      nth(rows, 0).dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 20 }),
       );
     });
     const first = container.querySelector<HTMLElement>("[popover]");
     act(() => {
-      rows[1].dispatchEvent(
+      nth(rows, 1).dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 40 }),
       );
     });
@@ -151,11 +153,7 @@ describe("RepositoryContextMenu", () => {
   it("removes a repository from the right-click menu", () => {
     const onRemove = vi.fn();
     act(() => {
-      root.render(
-        <>
-          <RepositoryContextMenu x={20} y={30} removing={false} onRemove={onRemove} />
-        </>,
-      );
+      root.render(<RepositoryContextMenu x={20} y={30} removing={false} onRemove={onRemove} />);
     });
     const menu = container.querySelector<HTMLElement>("[popover]");
     expect(menu?.dataset.popoverOpen).toBe("true");
@@ -230,8 +228,8 @@ describe("sidebar paths", () => {
       "/srv/App",
       "/srv/app",
     ]);
-    expect(rows[0].getAttribute("aria-current")).toBe("true");
-    expect(rows[0].textContent).toContain("/home/山田 太郎/マイ リポジトリ");
+    expect(nth(rows, 0).getAttribute("aria-current")).toBe("true");
+    expect(nth(rows, 0).textContent).toContain("/home/山田 太郎/マイ リポジトリ");
   });
 });
 
@@ -247,12 +245,12 @@ describe("accessibility: sidebar keyboard", () => {
     await act(async () => {});
     const rows = container.querySelectorAll<HTMLButtonElement>("button[data-repository-path]");
     expect(rows).toHaveLength(2);
-    expect(rows[0].getAttribute("aria-current")).toBeNull();
-    expect(rows[1].getAttribute("aria-current")).toBe("true");
+    expect(nth(rows, 0).getAttribute("aria-current")).toBeNull();
+    expect(nth(rows, 1).getAttribute("aria-current")).toBe("true");
     const selectRepository = vi.mocked(backend).SelectRepository;
     selectRepository.mockClear();
     await act(async () => {
-      rows[0].click();
+      nth(rows, 0).click();
       await Promise.resolve();
     });
     expect(selectRepository).toHaveBeenLastCalledWith("/a");

@@ -7,14 +7,12 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"sort"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
-	"github.com/opencontainers/go-digest"
 )
 
 // ChangeStorage copies verified ciphertext and history before changing enbu.toml.
@@ -47,120 +45,6 @@ func (a *App) ChangeStorage(ctx context.Context, storageURL string) (err error) 
 	return a.migrateStorage(ctx, s, target, &next)
 }
 
-type migrationRef struct {
-	kind  storage.Kind
-	scope string
-	rev   digest.Digest
-}
-
-func migrationRefs(ctx context.Context, s *session) ([]migrationRef, error) {
-	return collectRefs(ctx, s, true)
-}
-
-// collectRefs lists every object of the workspace this device can verify.
-// A strict listing refuses to leave scopes unexamined, as a migration must;
-// following a migration copies what it can find.
-func collectRefs(ctx context.Context, s *session, strict bool) ([]migrationRef, error) {
-	refs := []migrationRef{}
-	for _, rev := range s.view.Digests() {
-		refs = append(refs, migrationRef{storage.KindControl, "", rev})
-	}
-	resources, unexamined, err := s.environmentResources(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if strict && unexamined != 0 {
-		return nil, apperr.New(apperr.CodeInvalidArgument, "too many storage scopes to migrate safely", nil)
-	}
-	for _, resource := range resources {
-		scope := storage.StateScope(s.workspace, resource.resource)
-		sv, err := s.loadResource(ctx, resource.resource)
-		if apperr.Is(err, apperr.CodeArtifactNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if len(sv.MissingParents()) != 0 {
-			return nil, wspError(wsp.ErrRollback)
-		}
-		for rev := range sv.States {
-			refs = append(refs, migrationRef{storage.KindState, scope, rev})
-		}
-		records, err := wsp.LoadCompactions(ctx, s.store, s.head, s.workspace, resource.resource)
-		if err != nil {
-			return nil, wspError(err)
-		}
-		for _, record := range records {
-			refs = append(refs, migrationRef{storage.KindCompaction, scope, record.Digest})
-		}
-		bundles, err := wsp.LoadKeys(ctx, s.store, s.view, s.workspace, resource.resource)
-		if err != nil {
-			return nil, wspError(err)
-		}
-		// A listing may be stale: the bundle every revision names is copied
-		// too, or the copy could not be opened, and so is every parent bundle
-		// storage still holds.
-		type want struct {
-			rev      digest.Digest
-			required bool
-		}
-		var wanted []want
-		for _, st := range sv.States {
-			wanted = append(wanted, want{st.Keys, true})
-		}
-		for _, k := range bundles {
-			for _, p := range k.Parents {
-				wanted = append(wanted, want{p, false})
-			}
-		}
-		for len(wanted) > 0 {
-			w := wanted[len(wanted)-1]
-			wanted = wanted[:len(wanted)-1]
-			if _, ok := bundles[w.rev]; ok {
-				continue
-			}
-			k, err := wsp.FetchKeys(ctx, s.store, s.view, s.workspace, resource.resource, w.rev)
-			if !w.required && (errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) ||
-				errors.Is(err, wsp.ErrInvalid) || errors.Is(err, wsp.ErrUnknownStateControl)) {
-				// An ancestor nobody can use closes only its own route, as a
-				// listing leaves it out.
-				continue
-			}
-			if errors.Is(err, storage.ErrNotFound) {
-				return nil, wspError(fmt.Errorf("%w: key bundle %s is missing: %w", wsp.ErrRollback, w.rev, err))
-			}
-			if err != nil {
-				return nil, wspError(err)
-			}
-			bundles[w.rev] = k
-			for _, p := range k.Parents {
-				wanted = append(wanted, want{p, false})
-			}
-		}
-		for rev := range bundles {
-			refs = append(refs, migrationRef{storage.KindKeys, scope, rev})
-		}
-	}
-	requests, err := wsp.ListJoinRequests(ctx, s.store, s.workspace)
-	if err != nil {
-		return nil, wspError(err)
-	}
-	for _, request := range requests {
-		refs = append(refs, migrationRef{storage.KindRequest, "", request.Rev})
-	}
-	sort.Slice(refs, func(i, j int) bool {
-		if refs[i].kind != refs[j].kind {
-			return refs[i].kind < refs[j].kind
-		}
-		if refs[i].scope != refs[j].scope {
-			return refs[i].scope < refs[j].scope
-		}
-		return refs[i].rev < refs[j].rev
-	})
-	return refs, nil
-}
-
 func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Store, next *config.ProjectConfig) error {
 	refs, err := migrationRefs(ctx, s)
 	if err != nil {
@@ -176,7 +60,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if err != nil {
 		return storageError(err)
 	}
-	if len(scopes) > maxExaminedScopes {
+	if len(scopes) > a.Limits.examinedScopes() {
 		return apperr.New(apperr.CodeInvalidArgument, "destination has too many scopes to inspect safely", nil)
 	}
 	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction, storage.KindKeys} {
@@ -204,11 +88,18 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 		return err
 	}
 	defer func() { _ = lock.Close() }()
-	fresh, err := a.openSession(ctx)
+	// Look again at the source itself: following a move another admin made
+	// meanwhile would take this lock a second time and never return.
+	pinned := *a
+	pinned.StorageURL = s.cfg.Storage
+	fresh, err := pinned.openSession(ctx)
 	if err != nil {
 		return err
 	}
 	defer fresh.Close()
+	if moved := fresh.head.Storage; moved != "" && moved != s.cfg.Storage {
+		return apperr.New(apperr.CodeConflict, "another admin moved the workspace during this migration; retry", apperr.Params{"storage": moved})
+	}
 	after, err := migrationRefs(ctx, fresh)
 	if err != nil {
 		return err
@@ -360,6 +251,39 @@ func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session
 		return nil, apperr.Wrap(apperr.CodeStorageMoved, "could not follow the workspace to its new storage", err, apperr.Params{"storage": to})
 	}
 	return a.openControlHops(ctx, moved, hops+1)
+}
+
+// carryResolution copies the Control DAG and its resolution v into every
+// storage a joined head moved to and v does not: two admins moved at once,
+// one of them may have saved its move already, and it finds the resolution,
+// and follows it, only where it now lives.
+func (a *App) carryResolution(ctx context.Context, s *session, v *wsp.Verified) error {
+	if a.StorageURL != "" || a.Storage != nil {
+		return nil
+	}
+	refs := []migrationRef{}
+	for _, rev := range s.view.Digests() {
+		refs = append(refs, migrationRef{storage.KindControl, "", rev})
+	}
+	refs = append(refs, migrationRef{storage.KindControl, "", v.Digest})
+	done := map[string]bool{"": true, s.cfg.Storage: true, v.Storage: true}
+	for _, h := range s.view.Heads {
+		to := h.Storage
+		if done[to] {
+			continue
+		}
+		done[to] = true
+		next := *s.cfg
+		next.Storage = to
+		target, err := a.workspaceStorage(ctx, &next)
+		if err != nil {
+			return err
+		}
+		if err := copyRefs(ctx, s, target, refs, true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // maxStorageHops bounds how many storage moves one open follows.

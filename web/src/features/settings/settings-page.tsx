@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Braces, ListTree } from "lucide-react";
 import { Box, Flex, VStack, styled } from "styled-system/jsx";
 import { Button, Input, Text } from "../../components/ui";
@@ -7,89 +7,28 @@ import { LanguageSelector } from "../../components/language-selector";
 import { SectionHeader } from "../../components/layout";
 import { ThemeSelector } from "../../components/theme-selector";
 import { displayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import {
   clipboardClearRange,
   sidebarWidthRange,
   fontSizeRange,
   getSettings,
-  parseSettings,
-  themePreferences,
   updateSettings,
   useSettings,
   type Settings,
 } from "../../lib/settings";
 import { m } from "../../paraglide/messages";
-import { getLocale, locales, setLocale, type Locale } from "../../paraglide/runtime";
+import { getLocale, setLocale } from "../../paraglide/runtime";
 import { AccountList } from "./account-list";
 import { Section } from "./section";
 import { SettingsJsonEditor } from "./settings-json-editor";
+import { useAppVersion } from "./use-settings-backend";
 import { StorageSection } from "./storage-section";
 import { UpdateSection } from "./update-section";
-
-/** What the JSON view shows: the settings and the language, in one object. */
-export type SettingsDocument = Settings & { language: Locale };
-
-export function settingsDocument(settings: Settings, language: Locale): string {
-  const document: SettingsDocument = {
-    theme: settings.theme,
-    sidebarWidth: settings.sidebarWidth,
-    language,
-    fontSize: settings.fontSize,
-    clipboardClearSeconds: settings.clipboardClearSeconds,
-  };
-  return `${JSON.stringify(document, null, 2)}\n`;
-}
-
-/**
- * Reads the JSON view. Throws on text that is not JSON, an unknown key or a
- * bad value; a missing key takes its default and a missing language keeps the
- * current one.
- */
-export function parseSettingsDocument(text: string, language: Locale): SettingsDocument {
-  const value: unknown = JSON.parse(text);
-  const settings = parseSettings(value, ["language"]);
-  const next = (value as { language?: unknown }).language ?? language;
-  if (!locales.includes(next as Locale)) throw new Error("unknown language");
-  return { ...settings, language: next as Locale };
-}
-
-/** The JSON schema the editor checks against, with the same limits as the form. */
-export function settingsSchema(): object {
-  return {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      theme: {
-        enum: [...themePreferences],
-        default: "system",
-        description: m.settings_themeDescription(),
-      },
-      language: { enum: [...locales], description: m.settings_languageDescription() },
-      sidebarWidth: {
-        type: "integer",
-        minimum: sidebarWidthRange.min,
-        maximum: sidebarWidthRange.max,
-        default: 248,
-        description: m.settings_sidebarWidth(),
-      },
-      fontSize: {
-        type: "integer",
-        minimum: fontSizeRange.min,
-        maximum: fontSizeRange.max,
-        default: 14,
-        description: m.settings_fontSizeDescription(),
-      },
-      clipboardClearSeconds: {
-        type: "integer",
-        minimum: clipboardClearRange.min,
-        maximum: clipboardClearRange.max,
-        default: 30,
-        description: m.settings_clipboardClearDescription(),
-      },
-    },
-  };
-}
+import {
+  type SettingsDocument,
+  settingsDocument,
+  parseSettingsDocument,
+} from "./settings-document";
 
 function Row({ label, hint, children }: { label: ReactNode; hint?: string; children: ReactNode }) {
   return (
@@ -140,8 +79,10 @@ function NumberSetting({
   range: { min: number; max: number };
   onCommit: (value: number) => void;
 }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
+  // What the person typed, until the setting changes from elsewhere.
+  const [typed, setTyped] = useState({ value, text: String(value) });
+  const text = typed.value === value ? typed.text : String(value);
+  const setText = (next: string) => setTyped({ value, text: next });
   const commit = (next: string) => {
     const number = Number(next);
     if (
@@ -268,14 +209,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
   const [view, setView] = useState<"form" | "json">("form");
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<DisplayError | null>(null);
-  const [version, setVersion] = useState("");
-
-  useEffect(() => {
-    backend
-      .GetAppVersion()
-      .then(setVersion)
-      .catch(() => {});
-  }, []);
+  const version = useAppVersion();
 
   /** Applies the JSON view; returns whether it was valid. */
   function applyDraft(): boolean {
@@ -283,7 +217,8 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
     try {
       next = parseSettingsDocument(draft, getLocale());
     } catch (err) {
-      console.error("invalid settings", err);
+      // A typo in the JSON is the person's to fix, not an app failure: warn, do not error.
+      console.warn("invalid settings", err);
       setError(displayError("invalid_argument"));
       return false;
     }
@@ -328,13 +263,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
           </Box>
         )}
         {view === "json" ? (
-          <SettingsJsonEditor
-            value={draft}
-            schema={settingsSchema()}
-            fontSize={Math.max(fontSizeRange.min, settings.fontSize - 1)}
-            onChange={setDraft}
-            onSave={() => void applyDraft()}
-          />
+          <SettingsJsonEditor value={draft} onChange={setDraft} onSave={() => void applyDraft()} />
         ) : (
           <SettingsForm settings={settings} version={version} onAddAccount={onAddAccount} />
         )}

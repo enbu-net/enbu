@@ -201,6 +201,9 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		// current devices, so an admin who may approve devices may finish it.
 		if !finishable || !s.wasPrincipal(signing.DeviceID(target.Device)) {
 			s.Close()
+			if kept {
+				return wsp.ErrNotKept // the join removed the device
+			}
 			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
 		}
 		action, target = policy.MemberApprove, policy.Target{}
@@ -215,10 +218,11 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		return apperr.New(apperr.CodeAccessDenied, "only a workspace admin can change members", nil)
 	}
 	if err == nil && kept {
-		_, err = wsp.CheckControlKept(s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) })
-		if errors.Is(err, wsp.ErrNotKept) {
+		// A change that cannot be made on the joined head at all (the other
+		// admin removed the device it promotes) was not kept either.
+		if _, err = wsp.CheckControlKept(s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) }); err != nil {
 			s.Close()
-			return err
+			return wsp.ErrNotKept
 		}
 	} else if err == nil {
 		v, err = wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
@@ -250,8 +254,7 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		// is still reviewed.
 		removal = nil
 	} else if err != nil && !errors.Is(err, errAlreadyChanged) {
-		var appErr *apperr.Error
-		if errors.As(err, &appErr) {
+		if _, ok := errors.AsType[*apperr.Error](err); ok {
 			return err // validation from mutate keeps its own code
 		}
 		return wspError(err)
@@ -325,9 +328,7 @@ func (s *session) acceptCurrentStates(ctx context.Context) error {
 		} else if !ok {
 			continue
 		}
-		_, err := s.readResourceChecked(ctx, t.resource, nil, true, func(view *wsp.StateView) error {
-			return checkRemovalMetadata(view)
-		})
+		_, err := s.readResourceChecked(ctx, t.resource, nil, true, checkRemovalMetadata)
 		if IsNotFoundError(err) {
 			continue // An environment without revisions has nothing to preserve.
 		}

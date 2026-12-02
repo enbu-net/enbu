@@ -1,20 +1,15 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { SiGithub } from "@icons-pack/react-simple-icons";
-import { Circle, CircleCheck, FolderOpen, TextCursorInput } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { FolderOpen, TextCursorInput } from "lucide-react";
 import { Box, Grid, HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Input, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { PageCenter } from "../../components/layout";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
-import type { RepoInfo } from "../../lib/types";
+import { useOpenRepository, useRecentRepositories } from "./use-repositories";
 import { OAuthLoginPanel } from "../auth/oauth-login-panel";
 import { useGitHubLogin } from "../auth/use-github-login";
 import { m } from "../../paraglide/messages";
-
-/** How many of the repositories opened before the welcome screen lists, in the sidebar's order. */
-const recentLimit = 8;
+import { WelcomeSection, Walkthrough } from "./walkthrough";
 
 /**
  * The first screen, while no repository is open: ways to open one, the
@@ -22,30 +17,10 @@ const recentLimit = 8;
  * secrets, as VS Code's welcome page shows its start actions and walkthroughs.
  */
 export function Welcome() {
-  const { status, refresh, reloadRepo, setRepo } = useSession();
-  const [error, setError] = useState<DisplayError | null>(null);
-  const [opening, setOpening] = useState(false);
-
-  const onSignedIn = useCallback(
-    () => Promise.all([refresh({ force: true, invalidate: true }), reloadRepo()]),
-    [refresh, reloadRepo],
-  );
-  const login = useGitHubLogin(onSignedIn);
-
-  async function open(choose: () => Promise<RepoInfo>) {
-    setOpening(true);
-    setError(null);
-    try {
-      const next = await choose();
-      // A cancelled folder picker selects nothing.
-      if (next.path) setRepo(next);
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setOpening(false);
-    }
-  }
-  const browse = () => open(() => backend.BrowseRepository());
+  const { status, reloadAll } = useSession();
+  const { busy: opening, error, setError, browse, select } = useOpenRepository();
+  const login = useGitHubLogin(reloadAll);
+  const shownError = error ?? login.error;
 
   if (login.start) {
     return (
@@ -72,10 +47,10 @@ export function Welcome() {
           {m.welcome_tagline()}
         </Text>
       </Box>
-      {(error || login.error) && (
+      {shownError && (
         <Box mb="6">
           <ErrorAlert
-            error={(error ?? login.error)!}
+            error={shownError}
             onDismiss={() => {
               setError(null);
               login.clearError();
@@ -88,12 +63,11 @@ export function Welcome() {
           <Start
             opening={opening}
             onBrowse={browse}
-            onOpenPath={(path) => open(() => backend.SelectRepository(path))}
+            onOpenPath={async (path) => {
+              await select(path);
+            }}
           />
-          <Recent
-            onOpen={(path) => open(() => backend.SelectRepository(path))}
-            disabled={opening}
-          />
+          <Recent onOpen={(path) => void select(path)} disabled={opening} />
         </VStack>
         <Walkthrough
           signedIn={status?.authenticated ?? false}
@@ -105,18 +79,6 @@ export function Welcome() {
         />
       </Grid>
     </Box>
-  );
-}
-
-function WelcomeSection({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <styled.section aria-labelledby={id}>
-      <Heading as="h2" id={id} size="md" fontWeight="semibold" mb="3">
-        {title}
-      </Heading>
-      {children}
-    </styled.section>
   );
 }
 
@@ -235,17 +197,8 @@ function Start({
 }
 
 function Recent({ onOpen, disabled }: { onOpen: (path: string) => void; disabled: boolean }) {
-  const [repos, setRepos] = useState<RepoInfo[] | null>(null);
-
-  useEffect(() => {
-    backend
-      .ListRepositories()
-      .then((list) => setRepos(list.filter((repo) => repo.path).slice(0, recentLimit)))
-      // The list is a shortcut; without it the start actions still work.
-      .catch(() => setRepos([]));
-  }, []);
-
-  if (repos === null) return null;
+  const repos = useRecentRepositories();
+  if (!repos) return null;
   return (
     <WelcomeSection title={m.welcome_recent()}>
       {repos.length === 0 ? (
@@ -293,131 +246,5 @@ function baseName(path: string) {
       .replace(/[\\/]+$/, "")
       .split(/[\\/]/)
       .pop() ?? path
-  );
-}
-
-type Step = {
-  title: string;
-  body: string;
-  done: boolean;
-  action?: ReactNode;
-};
-
-/**
- * The way from sign-in to reading the team's secrets. Each step opens to tell
- * what it is for; the first one not done yet starts open.
- */
-function Walkthrough({
-  signedIn,
-  username,
-  signingIn,
-  opening,
-  onSignIn,
-  onBrowse,
-}: {
-  signedIn: boolean;
-  username: string;
-  signingIn: boolean;
-  opening: boolean;
-  onSignIn: () => void;
-  onBrowse: () => void;
-}) {
-  const steps: Step[] = [
-    {
-      title: m.welcome_stepSignIn(),
-      body:
-        signedIn && username ? m.welcome_stepSignInDone({ username }) : m.welcome_stepSignInBody(),
-      done: signedIn,
-      action: signedIn ? undefined : (
-        <Button
-          size="sm"
-          variant="outline"
-          borderColor="border.strong"
-          loading={signingIn}
-          onClick={onSignIn}
-        >
-          <SiGithub size={14} aria-hidden="true" />
-          {m.auth_connect()}
-        </Button>
-      ),
-    },
-    {
-      title: m.welcome_stepOpen(),
-      body: m.welcome_stepOpenBody(),
-      done: false,
-      action: (
-        <Button
-          size="sm"
-          bg="accent.default"
-          color="accent.fg"
-          disabled={opening}
-          onClick={onBrowse}
-        >
-          <FolderOpen size={14} aria-hidden="true" />
-          {m.welcome_openFolder()}
-        </Button>
-      ),
-    },
-    { title: m.welcome_stepWorkspace(), body: m.welcome_stepWorkspaceBody(), done: false },
-    { title: m.welcome_stepApprove(), body: m.welcome_stepApproveBody(), done: false },
-  ];
-  const firstOpen = steps.findIndex((step) => !step.done);
-  const name = useId();
-
-  return (
-    <WelcomeSection title={m.welcome_walkthrough()}>
-      <styled.ol
-        display="flex"
-        flexDirection="column"
-        borderWidth="1px"
-        borderColor="border.default"
-        borderRadius="lg"
-        bg="bg.surface"
-        overflow="hidden"
-      >
-        {steps.map((step, index) => (
-          <styled.li
-            key={step.title}
-            borderTopWidth={index ? "1px" : "0"}
-            borderColor="border.default"
-          >
-            {/* details with a shared name open one at a time where supported, and independently elsewhere. */}
-            <styled.details
-              name={name}
-              open={index === firstOpen}
-              css={{ "&[open] > summary": { fontWeight: "semibold" } }}
-            >
-              <styled.summary
-                display="flex"
-                alignItems="center"
-                gap="3"
-                px="4"
-                py="3"
-                cursor="pointer"
-                listStyle="none"
-                _hover={{ bg: "bg.muted" }}
-                css={{ "&::-webkit-details-marker": { display: "none" } }}
-              >
-                {step.done ? (
-                  <CircleCheck size={18} color="var(--colors-status-success)" aria-hidden="true" />
-                ) : (
-                  <Circle size={18} color="var(--colors-fg-muted)" aria-hidden="true" />
-                )}
-                <span>
-                  {step.title}
-                  {step.done && <styled.span srOnly>{` (${m.welcome_done()})`}</styled.span>}
-                </span>
-              </styled.summary>
-              <VStack alignItems="start" gap="3" px="4" pb="4" ps="11">
-                <Text fontSize="sm" color="fg.subtle">
-                  {step.body}
-                </Text>
-                {step.action}
-              </VStack>
-            </styled.details>
-          </styled.li>
-        ))}
-      </styled.ol>
-    </WelcomeSection>
   );
 }

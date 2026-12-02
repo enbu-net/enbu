@@ -1,0 +1,173 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestImportRules(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, source, diagnostic string
+	}{
+		{
+			name: "an edge in the graph is allowed",
+			path: "app/write.go", source: `package app; import "github.com/enbu-net/enbu/pkg/wsp"`,
+		},
+		{
+			name: "an edge outside the graph is refused",
+			path: "pkg/merge/merge.go", source: `package merge; import "github.com/enbu-net/enbu/pkg/storage"`,
+			diagnostic: "pkg/merge may not import pkg/storage",
+		},
+		{
+			name: "a lower layer may not import a higher one",
+			path: "app/write.go", source: `package app; import "github.com/enbu-net/enbu/cli"`,
+			diagnostic: "app may not import cli",
+		},
+		{
+			name: "a new package must join the graph",
+			path: "pkg/newthing/x.go", source: `package newthing; import "github.com/enbu-net/enbu/pkg/clock"`,
+			diagnostic: "package pkg/newthing is not in the pinned graph",
+		},
+		{
+			name: "a pure package may not touch the file system",
+			path: "pkg/dotenv/read.go", source: `package dotenv; import "os"`,
+			diagnostic: "pkg/dotenv is a pure package and may not import os",
+		},
+		{
+			name: "a pure package may not reach the network through a subpackage",
+			path: "pkg/merge/x.go", source: `package merge; import "net/http"`,
+			diagnostic: "may not import net/http",
+		},
+		{
+			name: "a pure package's test may use files",
+			path: "pkg/dotenv/read_test.go", source: `package dotenv; import "os"`,
+		},
+		{
+			name: "only reviewed files start processes",
+			path: "app/hook.go", source: `package app; import "os/exec"`,
+			diagnostic: "starts a process",
+		},
+		{
+			name: "a reviewed file may start a process",
+			path: "cli/run.go", source: `package cli; import "os/exec"`,
+		},
+		{
+			name: "only reviewed files use unsafe",
+			path: "pkg/wsp/x.go", source: `package wsp; import "unsafe"`,
+			diagnostic: "imports unsafe",
+		},
+		{
+			name: "production code may not import testing",
+			path: "app/x.go", source: `package app; import "testing"`,
+			diagnostic: "imports testing",
+		},
+		{
+			name: "a test helper package may import testing",
+			path: "app/apptest/x.go", source: `package apptest; import "testing"`,
+		},
+		{
+			name: "production code may not use math/rand",
+			path: "pkg/wsp/x.go", source: `package wsp; import "math/rand/v2"`,
+			diagnostic: "use crypto/rand",
+		},
+		{
+			name: "a simulation may use seeded randomness",
+			path: "test/simulation/x.go", source: `package simulation; import "math/rand/v2"`,
+		},
+		{
+			name: "a test may use test helpers and lower layers",
+			path: "cli/x_test.go", source: `package cli; import ("github.com/enbu-net/enbu/app/apptest"; "github.com/enbu-net/enbu/test/simulation"; "github.com/enbu-net/enbu/pkg/wsp")`,
+		},
+		{
+			name: "a test may not import a higher layer",
+			path: "pkg/wsp/x_test.go", source: `package wsp; import "github.com/enbu-net/enbu/app"`,
+			diagnostic: "a test of pkg/wsp may not import app",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := parseFile(tc.path, []byte(tc.source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			checkImports(f, func(_ file, _ int, format string, args ...any) {
+				got = append(got, format)
+				_ = args
+			})
+			violations := check([]file{f})
+			joined := strings.Join(violations, "\n")
+			if tc.diagnostic == "" && len(got) > 0 {
+				t.Fatalf("unexpected violations:\n%s", joined)
+			}
+			if tc.diagnostic != "" && !strings.Contains(joined, tc.diagnostic) {
+				t.Fatalf("want %q in:\n%s", tc.diagnostic, joined)
+			}
+		})
+	}
+}
+
+func TestFileLength(t *testing.T) {
+	long := strings.Repeat("var _ = 1\n", maxCodeLines)
+	commented := "package x\n" + strings.Repeat("// comment\n\n", 2*maxCodeLines) + long[:len(long)-len("var _ = 1\n")]
+	for _, tc := range []struct {
+		name, path, source, diagnostic string
+	}{
+		{name: "comments and blank lines do not count", path: "pkg/x/x.go", source: commented},
+		{name: "production code over the limit", path: "pkg/x/x.go", source: "package x\n" + long, diagnostic: "more than 300"},
+		{name: "a test has a higher limit", path: "pkg/x/x_test.go", source: "package x\n" + long},
+		{name: "simulation code is test code", path: "test/simulation/x.go", source: "package simulation\n" + long},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := parseFile(tc.path, []byte(tc.source))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, v := range check([]file{f}) {
+				if strings.HasPrefix(v, tc.path) {
+					got = append(got, v)
+				}
+			}
+			if tc.diagnostic == "" && len(got) > 0 {
+				t.Fatalf("unexpected: %v", got)
+			}
+			if tc.diagnostic != "" && !strings.Contains(strings.Join(got, "\n"), tc.diagnostic) {
+				t.Fatalf("want %q in %v", tc.diagnostic, got)
+			}
+		})
+	}
+}
+
+func TestCodeLinesCountsMultilineLiterals(t *testing.T) {
+	src := "package x\n\n// doc\nvar s = `a\nb\nc`\n/* block\ncomment */\n"
+	if got := codeLines([]byte(src)); got != 4 {
+		t.Fatalf("codeLines = %d, want 4", got)
+	}
+}
+
+func TestGraphFollowsLayers(t *testing.T) {
+	if violations := checkGraph(); len(violations) > 0 {
+		t.Fatal(strings.Join(violations, "\n"))
+	}
+	for _, p := range pure {
+		if _, ok := graph[p]; !ok {
+			t.Errorf("pure package %s is not in graph", p)
+		}
+	}
+	for _, h := range testHelpers {
+		if !slices.Contains(sortedKeys(graph), h) {
+			t.Errorf("test helper %s is not in graph", h)
+		}
+	}
+}
+
+func TestRepositoryFollowsTheRules(t *testing.T) {
+	files, err := load("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if violations := check(files); len(violations) > 0 {
+		t.Fatal(strings.Join(violations, "\n"))
+	}
+}

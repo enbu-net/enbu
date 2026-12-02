@@ -1,10 +1,7 @@
-import { useState } from "react";
 import { Box, HStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { backend } from "../../lib/backend";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
-import type { RemovalReview } from "../../lib/types";
+import { useRemovalReview } from "./use-membership";
 import { m } from "../../paraglide/messages";
 
 export function RemovalRecovery({
@@ -18,7 +15,7 @@ export function RemovalRecovery({
     .split("\n")
     .filter(Boolean)
     .map((target) => {
-      const [resource, revision] = target.split(" ");
+      const [resource = "", revision = ""] = target.split(" ");
       return (
         <RecoveryRevision
           key={target}
@@ -39,24 +36,12 @@ function RecoveryRevision({
   revision: string;
   onApplied: () => void;
 }) {
-  const [preview, setPreview] = useState<RemovalReview | null>(null);
+  const { preview, busy, error, setError, review } = useRemovalReview(
+    resource,
+    revision,
+    onApplied,
+  );
   const diff = preview?.diff;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<DisplayError | null>(null);
-
-  async function review(baseline: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      setPreview(await backend.ReviewRemovedRevision(resource, revision, baseline));
-      if (baseline) onApplied();
-    } catch (err) {
-      setError(toDisplayError(err));
-      setPreview(null);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <Box mb="4">
@@ -69,19 +54,19 @@ function RecoveryRevision({
           <>
             <Text>{m.members_recoveryChanges()}</Text>
             <styled.ul>
-              {(diff.added ?? []).map((key) => (
+              {diff.added.map((key) => (
                 <li key={key}>+ {key}</li>
               ))}
-              {(diff.removed ?? []).map((key) => (
+              {diff.removed.map((key) => (
                 <li key={key}>- {key}</li>
               ))}
-              {(diff.modified ?? []).map((key) => (
+              {diff.modified.map((key) => (
                 <li key={key}>~ {key}</li>
               ))}
             </styled.ul>
           </>
         )}
-        {Boolean(preview?.kept?.length) && (
+        {Boolean(preview?.kept.length) && (
           <>
             <Text>{m.members_recoveryKept()}</Text>
             <styled.ul>

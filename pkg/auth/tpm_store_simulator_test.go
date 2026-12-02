@@ -73,24 +73,24 @@ func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) {
 		t.Fatalf("diagnosis created credential state: %v", err)
 	}
 	first := testAccount(1)
-	if err := SaveToken(first); err != nil {
+	if err := saveToken(first); err != nil {
 		t.Fatal(err)
 	}
 	if err := sim.Reset(); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := LoadToken(); err != nil || *got != *first {
+	if got, err := loadToken(); err != nil || *got != *first {
 		t.Fatalf("TPM reload after restart failed: %v", err)
 	}
 	useDataDir(t, t.TempDir())
-	if err := SaveToken(testAccount(2)); err != nil {
+	if err := saveToken(testAccount(2)); err != nil {
 		t.Fatal(err)
 	}
-	if logins, current, err := Accounts(); err != nil || !slices.Equal(logins, []string{"account-1", "account-2"}) || current != "account-2" {
+	if logins, current, err := listAccounts(); err != nil || !slices.Equal(logins, []string{"account-1", "account-2"}) || current != "account-2" {
 		t.Fatalf("accounts = %v, %q, %v", logins, current, err)
 	}
 	useDataDir(t, t.TempDir())
-	if _, err := SwitchAccount("ACCOUNT-1"); err != nil {
+	if _, err := switchAccount("ACCOUNT-1"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -123,10 +123,10 @@ func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) {
 			if err := os.WriteFile(path, changed, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := LoadToken(); !errors.Is(err, errCorruptStore) {
+			if _, err := loadToken(); !errors.Is(err, errCorruptStore) {
 				t.Fatalf("tampered credential load = %v", err)
 			}
-			if err := SaveToken(testAccount(3)); !errors.Is(err, errCorruptStore) {
+			if err := saveToken(testAccount(3)); !errors.Is(err, errCorruptStore) {
 				t.Fatalf("write replaced a damaged TPM store: %v", err)
 			}
 		})
@@ -137,7 +137,7 @@ func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) {
 	if err := sim.ManufactureReset(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadToken(); !errors.Is(err, identity.ErrTPMParentChanged) {
+	if _, err := loadToken(); !errors.Is(err, identity.ErrTPMParentChanged) {
 		t.Fatalf("credential load from cleared TPM = %v", err)
 	}
 	if d := DiagnoseCredentials(); d.State != "tpm_changed" {
@@ -146,10 +146,10 @@ func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) {
 	if err := ResetCredentials(); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveToken(first); err != nil {
+	if err := saveToken(first); err != nil {
 		t.Fatal(err)
 	}
-	if err := DeleteAccount(""); err != nil {
+	if err := deleteAccount(""); err != nil {
 		t.Fatal(err)
 	}
 	if d := DiagnoseCredentials(); d.State != "available" || d.SignedIn || d.Migration != migrationComplete {
@@ -158,7 +158,7 @@ func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadToken(); !errors.Is(err, errCorruptStore) {
+	if _, err := loadToken(); !errors.Is(err, errCorruptStore) {
 		t.Fatalf("missing file did not retain the TPM binding: %v", err)
 	}
 }
@@ -189,7 +189,7 @@ func TestTPMCredentialsMigrationThroughBridge(t *testing.T) {
 	if err := c.GitHubAuth("load", accountRequest{}, nil); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("empty remote TPM store = %v", err)
 	}
-	if got, err := LoadToken(); err != nil || got.AccessToken != "external-token" {
+	if got, err := loadToken(); err != nil || got.AccessToken != "external-token" {
 		t.Fatalf("local environment token was unavailable: %v", err)
 	}
 }
@@ -199,13 +199,13 @@ func TestTPMCredentialsConcurrentAccounts(t *testing.T) {
 	t.Setenv("ENBU_AUTH_BACKEND", "auto")
 	useSimulatorTPM(t)
 	tokenBackend = forbiddenKeyring{}
-	if err := SaveToken(testAccount(1)); err != nil {
+	if err := saveToken(testAccount(1)); err != nil {
 		t.Fatal(err)
 	}
 	operations := []func() error{
-		func() error { return SaveToken(testAccount(2)) },
-		func() error { return SaveToken(testAccount(3)) },
-		func() error { return DeleteAccount("account-1") },
+		func() error { return saveToken(testAccount(2)) },
+		func() error { return saveToken(testAccount(3)) },
+		func() error { return deleteAccount("account-1") },
 	}
 	var group sync.WaitGroup
 	for _, op := range operations {
@@ -216,7 +216,7 @@ func TestTPMCredentialsConcurrentAccounts(t *testing.T) {
 		})
 	}
 	group.Wait()
-	logins, _, err := Accounts()
+	logins, _, err := listAccounts()
 	slices.Sort(logins)
 	if err != nil || !slices.Equal(logins, []string{"account-2", "account-3"}) {
 		t.Fatalf("concurrent credential updates = %v, %v", logins, err)
@@ -238,7 +238,7 @@ func TestTPMCredentialsRejectSymlink(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(dir, storeFile)); err != nil {
 		t.Fatal(err)
 	}
-	for _, op := range []func() error{func() error { return SaveToken(testAccount(1)) }, ResetCredentials} {
+	for _, op := range []func() error{func() error { return saveToken(testAccount(1)) }, ResetCredentials} {
 		if err := op(); err == nil {
 			t.Fatal("operation followed a symbolic link")
 		}
@@ -255,6 +255,7 @@ func TestTPMCredentialsRejectSymlink(t *testing.T) {
 // This child exits just as the legacy entry would be deleted, after verifying
 // the new TPM data. A fresh process must be able to finish cleanup.
 func TestTPMMigrationInterruptedProcess(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("ENBU_TEST_AUTH_MIGRATION_CHILD")
 	if dir == "" {
 		return
@@ -290,6 +291,7 @@ func fixedSeedMigrationStores(t *testing.T, dir string, ring keystore.Backend) c
 }
 
 func TestTPMMigrationResumesAfterProcessExit(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "github-auth")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()

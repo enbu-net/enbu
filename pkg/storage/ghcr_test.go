@@ -73,8 +73,11 @@ func newGHCR(t *testing.T, f *fakeAPI) *GHCRPackages {
 }
 
 func TestGHCRPackagesDeletesTheVersionOfATag(t *testing.T) {
+	t.Parallel()
 	for _, owner := range []string{"User", "Organization"} {
 		t.Run(owner, func(t *testing.T) {
+			t.Parallel()
+
 			f := &fakeAPI{owner: "acme", ownerTyp: owner, versions: []fakeVersion{{1, []string{"s-a"}}, {2, []string{"s-b"}}, {3, nil}}}
 			if err := newGHCR(t, f).DeleteTag(context.Background(), "s-b"); err != nil {
 				t.Fatal(err)
@@ -88,6 +91,7 @@ func TestGHCRPackagesDeletesTheVersionOfATag(t *testing.T) {
 
 // Deleting a version deletes every tag on it, so a shared version is protected.
 func TestGHCRPackagesRefusesAVersionWithAnotherTag(t *testing.T) {
+	t.Parallel()
 	f := &fakeAPI{owner: "acme", ownerTyp: "User", versions: []fakeVersion{{7, []string{"s-a", "latest"}}}}
 	err := newGHCR(t, f).DeleteTag(context.Background(), "s-a")
 	if err == nil || !strings.Contains(err.Error(), "latest") {
@@ -99,6 +103,7 @@ func TestGHCRPackagesRefusesAVersionWithAnotherTag(t *testing.T) {
 }
 
 func TestGHCRPackagesReportsAMissingTag(t *testing.T) {
+	t.Parallel()
 	f := &fakeAPI{owner: "acme", ownerTyp: "User", versions: []fakeVersion{{1, []string{"s-a"}}}}
 	if err := newGHCR(t, f).DeleteTag(context.Background(), "s-x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("error = %v", err)
@@ -106,6 +111,7 @@ func TestGHCRPackagesReportsAMissingTag(t *testing.T) {
 }
 
 func TestGHCRPackagesForOnlyAcceptsGHCR(t *testing.T) {
+	t.Parallel()
 	for _, ref := range []string{"docker.io/acme/repo", "ghcr.io/acme", "ghcr.io", "localhost:5000/acme/repo"} {
 		if _, ok := GHCRPackagesFor(ref, nil); ok {
 			t.Fatalf("accepted %q", ref)

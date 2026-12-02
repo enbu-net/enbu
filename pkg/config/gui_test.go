@@ -7,9 +7,10 @@ import (
 )
 
 func TestLoadGUIMissing(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
+	dir := t.TempDir()
 
-	cfg, err := LoadGUI()
+	cfg, err := LoadGUI(dir)
 	if err != nil {
 		t.Fatalf("LoadGUI: %v", err)
 	}
@@ -19,14 +20,15 @@ func TestLoadGUIMissing(t *testing.T) {
 }
 
 func TestSaveAndLoadGUI(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
+	dir := t.TempDir()
 	want := filepath.Join(t.TempDir(), "repo")
 
-	if err := SaveGUI(&GUIConfig{SelectedRepo: want}); err != nil {
+	if err := SaveGUI(dir, &GUIConfig{SelectedRepo: want}); err != nil {
 		t.Fatalf("SaveGUI: %v", err)
 	}
 
-	cfg, err := LoadGUI()
+	cfg, err := LoadGUI(dir)
 	if err != nil {
 		t.Fatalf("LoadGUI: %v", err)
 	}
@@ -36,14 +38,15 @@ func TestSaveAndLoadGUI(t *testing.T) {
 }
 
 func TestGUIConfigRepoHistory(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
+	dir := t.TempDir()
 	want := []string{"/path/a", "/path/b"}
 
-	if err := SaveGUI(&GUIConfig{SelectedRepo: "/path/a", RepoHistory: want}); err != nil {
+	if err := SaveGUI(dir, &GUIConfig{SelectedRepo: "/path/a", RepoHistory: want}); err != nil {
 		t.Fatalf("SaveGUI: %v", err)
 	}
 
-	cfg, err := LoadGUI()
+	cfg, err := LoadGUI(dir)
 	if err != nil {
 		t.Fatalf("LoadGUI: %v", err)
 	}
@@ -53,18 +56,14 @@ func TestGUIConfigRepoHistory(t *testing.T) {
 }
 
 func TestLoadGUIWithoutRepoHistory(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Setenv("XDG_DATA_HOME", dir)
-
-	if err := os.MkdirAll(filepath.Join(dir, "enbu"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	content := []byte("selected_repo = \"/some/path\"\n")
-	if err := os.WriteFile(filepath.Join(dir, "enbu", "gui.toml"), content, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "gui.toml"), content, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	cfg, err := LoadGUI()
+	cfg, err := LoadGUI(dir)
 	if err != nil {
 		t.Fatalf("LoadGUI: %v", err)
 	}

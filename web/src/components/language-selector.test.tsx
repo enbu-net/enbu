@@ -1,6 +1,6 @@
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { createRoot } from "react-dom/client";
-import { act } from "react-dom/test-utils";
 import { localStorageKey } from "../paraglide/runtime";
 import { LanguageSelector } from "./language-selector";
 

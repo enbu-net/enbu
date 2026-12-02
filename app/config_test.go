@@ -19,6 +19,7 @@ import (
 )
 
 func TestCanceledEnvironmentDeleteKeepsConfig(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
@@ -38,6 +39,7 @@ func TestCanceledEnvironmentDeleteKeepsConfig(t *testing.T) {
 }
 
 func TestConcurrentEnvironmentCreationPreservesBothChanges(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	b := *a
 	a.Runtime = &Runtime{}
@@ -85,6 +87,7 @@ func TestConcurrentEnvironmentCreationPreservesBothChanges(t *testing.T) {
 }
 
 func TestPersonalSwitchDoesNotOpenProjectLock(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
@@ -104,6 +107,7 @@ func TestPersonalSwitchDoesNotOpenProjectLock(t *testing.T) {
 }
 
 func TestProjectLockUsesSameFileForSymlinkedCheckout(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	alias := filepath.Join(t.TempDir(), "checkout")
 	if err := os.Symlink(a.RepositoryDir, alias); err != nil {
@@ -120,6 +124,7 @@ func TestProjectLockUsesSameFileForSymlinkedCheckout(t *testing.T) {
 }
 
 func TestProjectLockSurvivesGitCleanAndRetries(t *testing.T) {
+	t.Parallel()
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is unavailable")
@@ -129,7 +134,7 @@ func TestProjectLockSurvivesGitCleanAndRetries(t *testing.T) {
 		t.Fatalf("git init: %s: %v", out, err)
 	}
 	fake := clockwork.NewFakeClock()
-	a := &App{RepositoryDir: dir, Runtime: &Runtime{Clock: fake}}
+	a := &App{DataDir: t.TempDir(), RepositoryDir: dir, Runtime: &Runtime{Clock: fake}}
 	lock, err := a.lockProject(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +166,7 @@ func TestProjectLockSurvivesGitCleanAndRetries(t *testing.T) {
 }
 
 func TestProjectLockDoesNotDependOnGitMetadata(t *testing.T) {
+	t.Parallel()
 	first := t.TempDir()
 	second := t.TempDir()
 	metadata := t.TempDir()
@@ -173,14 +179,14 @@ func TestProjectLockDoesNotDependOnGitMetadata(t *testing.T) {
 		}
 	}
 
-	lock, err := (&App{RepositoryDir: first}).lockProject(t.Context())
+	lock, err := (&App{DataDir: t.TempDir(), RepositoryDir: first}).lockProject(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = lock.Close() }()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	alsoLocked, err := (&App{RepositoryDir: second}).lockProject(ctx)
+	alsoLocked, err := (&App{DataDir: t.TempDir(), RepositoryDir: second}).lockProject(ctx)
 	if err != nil {
 		t.Fatalf("another checkout could not lock independently: %v", err)
 	}
@@ -190,7 +196,7 @@ func TestProjectLockDoesNotDependOnGitMetadata(t *testing.T) {
 	if err := os.Remove(filepath.Join(first, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	requireProjectLockBusy(t, &App{RepositoryDir: first})
+	requireProjectLockBusy(t, &App{DataDir: t.TempDir(), RepositoryDir: first})
 }
 
 func requireProjectLockBusy(t *testing.T, a *App) {
@@ -218,6 +224,7 @@ func requireProjectLockBusy(t *testing.T, a *App) {
 }
 
 func TestProjectLockLeavesExistingIgnoreRulesAlone(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lockDir := filepath.Join(dir, config.ProjectLockDir)
 	if err := os.Mkdir(lockDir, 0o700); err != nil {
@@ -228,7 +235,7 @@ func TestProjectLockLeavesExistingIgnoreRulesAlone(t *testing.T) {
 	if err := os.WriteFile(ignore, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a := &App{RepositoryDir: dir}
+	a := &App{DataDir: t.TempDir(), RepositoryDir: dir}
 	if err := lockOnce(a); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("unexpected lock directory: %v", err)
 	}
@@ -239,8 +246,11 @@ func TestProjectLockLeavesExistingIgnoreRulesAlone(t *testing.T) {
 }
 
 func TestProjectLockRejectsSymlinks(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{".gitignore", "project.lock"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			lockDir := filepath.Join(dir, config.ProjectLockDir)
 			if err := os.Mkdir(lockDir, 0o700); err != nil {
@@ -255,7 +265,7 @@ func TestProjectLockRejectsSymlinks(t *testing.T) {
 			if err := os.Symlink(outside, filepath.Join(lockDir, name)); err != nil {
 				t.Skipf("symlinks unavailable: %v", err)
 			}
-			a := &App{RepositoryDir: dir}
+			a := &App{DataDir: t.TempDir(), RepositoryDir: dir}
 			if err := lockOnce(a); !apperr.Is(err, apperr.CodeInvalidArgument) {
 				t.Fatalf("lock symlink: %v", err)
 			}
@@ -267,6 +277,7 @@ func TestProjectLockRejectsSymlinks(t *testing.T) {
 }
 
 func TestProjectLockPreservesUnreadableIgnoreError(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("requires Unix permission enforcement")
 	}

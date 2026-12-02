@@ -9,6 +9,7 @@ import (
 )
 
 func TestCommitLocalFile(t *testing.T) {
+	t.Parallel()
 	syncFailure := errors.New("directory sync failed")
 	for _, tc := range []struct {
 		name        string
@@ -20,6 +21,8 @@ func TestCommitLocalFile(t *testing.T) {
 		{name: "sync failure after replacement", syncErr: syncFailure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			r, err := os.OpenRoot(t.TempDir())
 			if err != nil {
 				t.Fatal(err)

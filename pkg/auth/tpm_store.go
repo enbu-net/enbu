@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	tokenSealDomain = "enbu GitHub account seal v1"
+	tokenSealDomain = "enbu GitHub account seal v1" //nolint:gosec // a KDF domain label, not a credential.
 	storeFile       = "github-accounts.json"
 	maxStoreSize    = 16 << 20
 )
@@ -163,7 +163,7 @@ func (s tpmStore) write(stored storedAccounts, reset bool) error {
 	if err != nil {
 		return err
 	}
-	envelope.Sealed = aead.Seal(nil, nil, data, aad)
+	envelope.Sealed = aead.Seal(nil, nil, data, aad) //nolint:gosec // NewGCMWithRandomNonce draws the nonce itself.
 	encoded, err := json.Marshal(envelope)
 	if err != nil {
 		return err

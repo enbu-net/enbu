@@ -30,6 +30,7 @@ func (rejectedTPM) LoadECDH([]byte, identity.TPMObject) (identity.HardwareKey, e
 }
 
 func TestCredentialBackendPolicy(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, mode, wantState string
 		probe, ring           error
@@ -47,6 +48,8 @@ func TestCredentialBackendPolicy(t *testing.T) {
 		{name: "hardware required", mode: "hardware", probe: fs.ErrNotExist, wantState: "tpm_absent"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := filepath.Join(t.TempDir(), "github-auth")
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatal(err)
@@ -84,6 +87,7 @@ func TestCredentialBackendPolicy(t *testing.T) {
 }
 
 func TestCredentialErrorDistinguishesTPMAndStoreFailures(t *testing.T) {
+	t.Parallel()
 	if !apperr.Is(classifyTPMLoad(fs.ErrPermission), apperr.CodeAuthTPMAccessDenied) {
 		t.Fatal("TPM permission error was not classified")
 	}
@@ -104,11 +108,11 @@ func TestEnvironmentTokenIgnoresUnavailableTPM(t *testing.T) {
 	original := systemTPM
 	systemTPM = func() tpmKeys { return rejectedTPM{reason: fs.ErrPermission} }
 	t.Cleanup(func() { systemTPM = original })
-	token, err := LoadToken()
+	token, err := loadToken()
 	if err != nil || token.Username != "environment-user" {
 		t.Fatalf("environment authentication failed: %v", err)
 	}
-	if err := SaveToken(testAccount(1)); err != nil {
+	if err := saveToken(testAccount(1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(authStoreDir()); !errors.Is(err, fs.ErrNotExist) {
@@ -184,6 +188,7 @@ func writeLegacy(t *testing.T, ring keyringStore, accounts ...*StoredToken) {
 }
 
 func TestMigrationKeepsLegacyWhenWriteOrVerificationFails(t *testing.T) {
+	t.Parallel()
 	injected := errors.New("injected failure")
 	for _, fixture := range []*migrationFixture{{saveErr: injected}, {verifyErr: injected}} {
 		dir := t.TempDir()
@@ -199,6 +204,7 @@ func TestMigrationKeepsLegacyWhenWriteOrVerificationFails(t *testing.T) {
 }
 
 func TestMigrationRecoversAfterCommitWithoutResurrectingAccounts(t *testing.T) {
+	t.Parallel()
 	stop := errors.New("legacy keyring delete was interrupted")
 	ring := &failingCleanupRing{Backend: memoryBackend{}, err: stop}
 	s := credentialStores{ring: keyringStore{backend: ring, dir: t.TempDir()}}
@@ -232,6 +238,7 @@ func TestMigrationRecoversAfterCommitWithoutResurrectingAccounts(t *testing.T) {
 }
 
 func TestMigrationRecordsMissingLegacyEntry(t *testing.T) {
+	t.Parallel()
 	s := credentialStores{ring: keyringStore{backend: memoryBackend{}, dir: t.TempDir()}}
 	f := &migrationFixture{}
 	if err := s.migrate(f); err != nil {
@@ -243,6 +250,7 @@ func TestMigrationRecordsMissingLegacyEntry(t *testing.T) {
 }
 
 func TestMigrationRefusesChangedLegacyEntry(t *testing.T) {
+	t.Parallel()
 	ring := &failingCleanupRing{Backend: memoryBackend{}, err: fs.ErrPermission}
 	s := credentialStores{ring: keyringStore{backend: ring, dir: t.TempDir()}}
 	writeLegacy(t, s.ring, testAccount(1))
@@ -327,16 +335,16 @@ func TestExplicitResetToKeyringDiscardsLegacyAndTPMBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeLegacy(t, localStores().ring, testAccount(1))
-	if _, err := LoadToken(); !apperr.Is(err, apperr.CodeAuthBackendConflict) {
+	if _, err := loadToken(); !apperr.Is(err, apperr.CodeAuthBackendConflict) {
 		t.Fatalf("explicit mode did not reject the saved TPM binding: %v", err)
 	}
 	if err := ResetCredentials(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadToken(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+	if _, err := loadToken(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("reset reopened legacy credentials: %v", err)
 	}
-	if err := SaveToken(testAccount(2)); err != nil {
+	if err := saveToken(testAccount(2)); err != nil {
 		t.Fatalf("sign in after choosing keyring: %v", err)
 	}
 }

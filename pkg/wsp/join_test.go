@@ -7,6 +7,7 @@ import (
 )
 
 func TestJoinRequestRoundTrip(t *testing.T) {
+	t.Parallel()
 	bob := newActor(t, false)
 	blob, err := NewJoinRequest(testWorkspace, "", bob.p.Recipient, time.Unix(1700000000, 0), bob.signer)
 	if err != nil {
@@ -25,6 +26,7 @@ func TestJoinRequestRoundTrip(t *testing.T) {
 // not be accepted for another workspace or with a swapped key. The device it
 // names is derived from that key, so a request cannot be filed for another device.
 func TestJoinRequestIsBoundToItsSender(t *testing.T) {
+	t.Parallel()
 	bob, mallory := newActor(t, false), newActor(t, false)
 	blob, err := NewJoinRequest(testWorkspace, "", bob.p.Recipient, time.Now(), bob.signer)
 	if err != nil {
@@ -44,6 +46,7 @@ func TestJoinRequestIsBoundToItsSender(t *testing.T) {
 }
 
 func TestJoinRequestRejectsBadRecipient(t *testing.T) {
+	t.Parallel()
 	bob := newActor(t, false)
 	blob, err := NewJoinRequest(testWorkspace, "", "not an age recipient", time.Now(), bob.signer)
 	if err != nil {
@@ -55,6 +58,7 @@ func TestJoinRequestRejectsBadRecipient(t *testing.T) {
 }
 
 func TestJoinRequestCarriesItsName(t *testing.T) {
+	t.Parallel()
 	bob := newActor(t, false)
 	blob, err := NewJoinRequest(testWorkspace, "bob@laptop", bob.p.Recipient, time.Now(), bob.signer)
 	if err != nil {

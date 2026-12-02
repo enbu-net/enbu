@@ -1,8 +1,9 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import { createAppError } from "../../lib/app-error";
 import { container, queryButton, renderAndSettle, root, settle, setupDom } from "../../test/dom";
+import { defined, nth } from "../../test/must";
 import { testWorkspace } from "../../test/workspace";
 import { HistoryTab } from "./history-tab";
 
@@ -32,7 +33,7 @@ describe("HistoryTab", () => {
 
     expect(mocked.ListHistory).toHaveBeenCalledWith("default");
     expect(container.querySelectorAll('[data-testid="history-revision"]')).toHaveLength(3);
-    const text = container.textContent ?? "";
+    const text = container.textContent;
     expect(text.indexOf("Revision 3")).toBeLessThan(text.indexOf("Revision 1"));
     // The latest revision is what the environment holds; only older ones restore.
     expect(queryButton("Restore: Revision 3")).toBeNull();
@@ -123,7 +124,7 @@ describe("HistoryTab", () => {
     await renderAndSettle(
       <HistoryTab repoPath="/workspace" workspace={testWorkspace(environments)} />,
     );
-    const select = container.querySelector("select")!;
+    const select = defined(container.querySelector("select"));
 
     await act(async () => {
       select.value = "staging";
@@ -137,7 +138,7 @@ describe("HistoryTab", () => {
 
   it("drops compacted history after a restore conflict", async () => {
     mocked.ListHistory.mockResolvedValueOnce(entries).mockResolvedValueOnce([
-      { ...entries[2], index: 1 },
+      { ...nth(entries, 2), index: 1 },
     ]);
     mocked.RestoreHistory.mockRejectedValueOnce(createAppError("conflict"));
     await renderAndSettle(
@@ -181,7 +182,7 @@ describe("HistoryTab", () => {
       <HistoryTab repoPath="/workspace" workspace={testWorkspace(environments)} />,
     );
     mocked.ListHistory.mockReturnValueOnce(new Promise(() => {}));
-    const select = container.querySelector("select")!;
+    const select = defined(container.querySelector("select"));
 
     await act(async () => {
       select.value = "staging";
@@ -205,7 +206,7 @@ describe("HistoryTab", () => {
       <HistoryTab repoPath="/workspace" workspace={testWorkspace(environments)} />,
     );
     await act(async () => queryButton("Restore: Revision 1")?.click());
-    const select = container.querySelector("select")!;
+    const select = defined(container.querySelector("select"));
     await act(async () => {
       select.value = "staging";
       select.dispatchEvent(new Event("change", { bubbles: true }));

@@ -127,6 +127,8 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 				return nil, err
 			}
 			return published, nil
+		case protocol.ReadChange:
+			// The change goes on below.
 		}
 		if found {
 			secrets, parents = maps.Clone(cur.secrets), cur.parents()
@@ -138,7 +140,7 @@ func (a *App) changeResourceHeads(ctx context.Context, s *session, reopen func(c
 		next := protocol.ChangeInput{Found: found, Committed: read.Committed, Heads: len(parents), Sync: op == opSync, MayWrite: true}
 		if !read.Committed {
 			err := change(secrets)
-			if err != nil && err != errNoChange {
+			if err != nil && !errors.Is(err, errNoChange) {
 				return nil, err
 			}
 			next.Changed = err == nil
@@ -252,6 +254,8 @@ func (op writeOp) onMissing() protocol.OnMissing {
 		return protocol.MissingSkip
 	case opEdit, opResolve:
 		return protocol.MissingFail
+	case opAdd, opRemove, opImport, opPush, opPull:
+		return protocol.MissingCreate
 	}
 	return protocol.MissingCreate
 }

@@ -1,7 +1,7 @@
 import { Service } from "../bindings/github.com/enbu-net/enbu/desktop";
-import { AppError, createAppError } from "./app-error";
+import { AppError, asPayload, createAppError } from "./app-error";
+import { isRecord } from "./guards";
 import { host } from "./host";
-import { mockBackend } from "./mock-backend";
 // In a VS Code webview the bindings reach the service through the extension host.
 import "./platform";
 
@@ -31,25 +31,21 @@ export type ServiceMethod = keyof Backend;
  */
 export function toAppError(err: unknown): AppError {
   if (err instanceof AppError) return err;
-  const cause = (err as { cause?: unknown } | null)?.cause;
-  if (
-    cause &&
-    typeof cause === "object" &&
-    typeof (cause as { code?: unknown }).code === "string"
-  ) {
-    return new AppError(cause as AppError["payload"]);
-  }
+  const payload = isRecord(err) ? asPayload(err.cause) : undefined;
+  if (payload) return new AppError(payload);
   console.error("desktop call failed", err);
   return createAppError("internal");
 }
 
 /** The generated bindings, rejecting with an AppError. */
 export function serviceBackend(service: DesktopService): Backend {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same methods by the same names
   return Object.fromEntries(
     Object.entries(service).map(([name, method]) => [
       name,
       async (...args: unknown[]) => {
         try {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- each binding takes its own arguments, passed through unchanged
           return await (method as (...args: unknown[]) => PromiseLike<unknown>)(...args);
         } catch (err) {
           throw toAppError(err);
@@ -59,4 +55,28 @@ export function serviceBackend(service: DesktopService): Backend {
   ) as Backend;
 }
 
-export const backend: Backend = host === "preview" ? mockBackend : serviceBackend(Service);
+/**
+ * A backend whose methods load another one on their first call: the preview
+ * loads its in-memory mock this way, so the desktop and VS Code builds never
+ * load it.
+ */
+export function lazyBackend(names: string[], load: () => Promise<Backend>): Backend {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same methods by the same names
+  return Object.fromEntries(
+    names.map((name) => [
+      name,
+      async (...args: unknown[]) => {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- names are the loaded backend's own methods
+        const loaded = (await load()) as unknown as Record<string, (...a: unknown[]) => unknown>;
+        const method = loaded[name];
+        if (!method) throw createAppError("internal");
+        return method(...args);
+      },
+    ]),
+  ) as Backend;
+}
+
+export const backend: Backend =
+  host === "preview"
+    ? lazyBackend(Object.keys(Service), async () => (await import("./mock-backend")).mockBackend)
+    : serviceBackend(Service);

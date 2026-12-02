@@ -32,7 +32,7 @@ var (
 func mustEncMode() cbor.EncMode {
 	m, err := cbor.CoreDetEncOptions().EncMode()
 	if err != nil {
-		panic(err)
+		panic(err) //nolint:forbidigo // fixed options; an error is a programming mistake caught by every test.
 	}
 	return m
 }
@@ -49,7 +49,7 @@ func mustDecMode() cbor.DecMode {
 		MaxMapPairs:       64,
 	}).DecMode()
 	if err != nil {
-		panic(err)
+		panic(err) //nolint:forbidigo // fixed options; an error is a programming mistake caught by every test.
 	}
 	return m
 }

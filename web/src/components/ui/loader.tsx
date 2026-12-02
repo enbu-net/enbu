@@ -7,7 +7,7 @@ import { Spinner } from './spinner'
 export interface LoaderProps extends HTMLStyledProps<'span'> {
   visible?: boolean
   spinner?: React.ReactNode
-  spinnerPlacement?: 'start' | 'end'
+  spinnerPlacement?: 'start' | 'end' | undefined
   text?: React.ReactNode
   children?: React.ReactNode
 }

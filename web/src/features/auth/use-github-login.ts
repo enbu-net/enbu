@@ -2,19 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { OAuthStart } from "../../lib/types";
-import type { LoginStatus } from "./oauth-login-panel";
+import { isOneOf } from "../../lib/guards";
+import { loginStates, type LoginStatus } from "./oauth-login-panel";
 
-/** Seconds left until a sign-in started at start expires, ticking while it is pending. */
-function useSecondsLeft(start: OAuthStart | null, pending: boolean) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!start || !pending) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [start, pending]);
-  if (!start) return 0;
-  return Math.max(0, Math.ceil((new Date(start.expires_at).getTime() - now) / 1000));
+/** Whole seconds from now (milliseconds) until expiresAt, never below 0. */
+export function secondsLeft(expiresAt: string, now: number): number {
+  return Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 1000));
 }
 
 /**
@@ -29,18 +22,26 @@ export function useGitHubLogin(onSuccess: () => Promise<unknown>) {
   const [status, setStatus] = useState<LoginStatus | null>(null);
   const [error, setError] = useState<DisplayError | null>(null);
   const [starting, setStarting] = useState(false);
+  // The clock the countdown reads: set when a sign-in starts, then every second.
+  const [now, setNow] = useState(() => Date.now());
   const pending = status?.state === "pending";
-  const expiresIn = useSecondsLeft(start, pending);
+  const expiresIn = start ? secondsLeft(start.expires_at, now) : 0;
 
   useEffect(() => {
     if (!start || !pending) return;
-    const poll = window.setInterval(async () => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [start, pending]);
+
+  useEffect(() => {
+    if (!start || !pending) return;
+    const check = async () => {
       try {
         const next = await backend.GetOAuthLoginStatus(start.session_id);
         if (!mounted.current || active.current?.session_id !== start.session_id) return;
         if (next.state !== "success") {
           setStatus({
-            state: next.state as LoginStatus["state"],
+            state: isOneOf(loginStates, next.state) ? next.state : "error",
             error: next.error ? toDisplayError(next.error) : undefined,
           });
           return;
@@ -53,7 +54,8 @@ export function useGitHubLogin(onSuccess: () => Promise<unknown>) {
       } catch (err) {
         setStatus({ state: "error", error: toDisplayError(err) });
       }
-    }, 1000);
+    };
+    const poll = window.setInterval(() => void check(), 1000);
     return () => window.clearInterval(poll);
   }, [start, pending, onSuccess]);
 
@@ -85,6 +87,7 @@ export function useGitHubLogin(onSuccess: () => Promise<unknown>) {
         return;
       }
       active.current = next;
+      setNow(Date.now());
       setStart(next);
       setStatus({ state: "pending" });
     } catch (err) {

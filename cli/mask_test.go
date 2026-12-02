@@ -23,6 +23,7 @@ func maskAll(t *testing.T, secrets map[string]string, chunks ...string) string {
 }
 
 func TestMaskerConcealsValues(t *testing.T) {
+	t.Parallel()
 	secrets := map[string]string{"TOKEN": "s3cr3t-token", "SHORT": "abc", "PREFIX": "s3cr3t"}
 	tests := []struct {
 		name   string
@@ -44,6 +45,8 @@ func TestMaskerConcealsValues(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			if got := maskAll(t, secrets, tt.chunks...); got != tt.want {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}
@@ -52,6 +55,7 @@ func TestMaskerConcealsValues(t *testing.T) {
 }
 
 func TestMaskerWritesThroughWithoutWaiting(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	m := &masker{w: &out, values: maskedValues(map[string]string{"K": "s3cr3t-token"})}
 	_, _ = m.Write([]byte("progress 10%\r"))
@@ -61,6 +65,7 @@ func TestMaskerWritesThroughWithoutWaiting(t *testing.T) {
 }
 
 func TestMaskedValuesSplitsLines(t *testing.T) {
+	t.Parallel()
 	pem := "-----BEGIN KEY-----\nMIIBVgIBADANBgkq\r\n-----END KEY-----"
 	got := maskAll(t, map[string]string{"PEM": pem}, "key line: MIIBVgIBADANBgkq\n")
 	if got != "key line: <concealed by enbu>\n" {
@@ -69,6 +74,7 @@ func TestMaskedValuesSplitsLines(t *testing.T) {
 }
 
 func TestOutputFor(t *testing.T) {
+	t.Parallel()
 	values := maskedValues(map[string]string{"K": "s3cr3t-token"})
 	var buf bytes.Buffer
 	if _, ok := outputFor(&buf, values, false).(*masker); !ok {
@@ -91,6 +97,7 @@ func TestOutputFor(t *testing.T) {
 }
 
 func TestSameWriter(t *testing.T) {
+	t.Parallel()
 	var a, b bytes.Buffer
 	if !sameWriter(&a, &a) || sameWriter(&a, &b) {
 		t.Fatal("pointer comparison")

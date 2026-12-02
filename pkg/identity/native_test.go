@@ -16,6 +16,7 @@ import (
 )
 
 func TestTPMNativeLifecycle(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_TEST_NATIVE_IDENTITY") != "1" {
 		t.Skip("set ENBU_TEST_NATIVE_IDENTITY=1 on a TPM 2.0 device")
 	}
@@ -43,6 +44,7 @@ func TestTPMNativeLifecycle(t *testing.T) {
 // software key that claims fixedTPM. The last one is what makes the template
 // check in Load sufficient; the test vTPM does not enforce it.
 func TestTPMNativeKeyOrigin(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_TEST_NATIVE_IDENTITY") != "1" {
 		t.Skip("set ENBU_TEST_NATIVE_IDENTITY=1 on a TPM 2.0 device")
 	}

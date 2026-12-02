@@ -4,19 +4,16 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/mlkem"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 
 	"filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/clock"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/keystore"
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -29,118 +26,15 @@ const (
 	algHardware = "MLKEM768-P256"
 
 	backendKeyring = "keyring"
+	backendTPM     = "tpm"
 )
 
-// Device holds this device's keys for one workspace: the age identity it
-// decrypts with and the separate key it signs with.
-type Device struct {
-	Identity Identity
-	Signer   signing.Signer
-}
-
-func (d *Device) Close() error {
-	return errors.Join(d.Identity.Close(), d.Signer.Close())
-}
-
-// Metadata is the file that finds a device's keys again. It holds no private
-// key material: a software device names its vault entry, a hardware device
-// keeps the blobs only its own TPM or Secure Enclave can use.
-type Metadata struct {
-	Backend    string            `json:"backend"`
-	Algorithm  string            `json:"algorithm"`
-	Device     string            `json:"device,omitempty"`
-	Recipient  string            `json:"recipient"`
-	SigningKey signing.PublicKey `json:"signing_key"`
-	// Reference names the vault entry of a software device.
-	Reference string `json:"reference,omitempty"`
-	// SealedSeed is the ML-KEM-768 seed of a hardware device, sealed to its
-	// P-256 ECDH key (see sealToECDH).
-	SealedSeed []byte       `json:"sealed_seed,omitempty"`
-	TPM        *TPMKeys     `json:"tpm,omitempty"`
-	Enclave    *EnclaveKeys `json:"enclave,omitempty"`
-}
-
-// TPMKeys are the TPM blobs of a device's ECDH and signing keys, and the
-// Name of the storage primary they were created under.
-type TPMKeys struct {
-	Parent []byte    `json:"parent"`
-	ECDH   TPMObject `json:"ecdh"`
-	Sign   TPMObject `json:"sign"`
-}
-
-type TPMObject struct {
-	Public  []byte `json:"public"`
-	Private []byte `json:"private"`
-	Name    []byte `json:"name"`
-}
-
-// EnclaveKeys are the wrapped private keys of a device's Secure Enclave keys.
-type EnclaveKeys struct {
-	ECDH       []byte `json:"ecdh"`
-	ECDHPublic []byte `json:"ecdh_public"` // uncompressed
-	Sign       []byte `json:"sign"`
-}
-
-func (md *Metadata) info() PublicInfo {
-	id := md.SigningKey.DeviceID()
-	return PublicInfo{Backend: md.Backend, Algorithm: md.Algorithm, Recipient: md.Recipient, Device: md.Device,
-		DeviceID: string(id), Fingerprint: id.Fingerprint()}
-}
-
-// softwareSecret is what a software device keeps in its vault entry.
-type softwareSecret struct {
-	Age     string `json:"age"`
-	Ed25519 string `json:"ed25519"` // hex seed
-}
-
-type Diagnosis struct {
-	// Mode is ENBU_IDENTITY_BACKEND: auto, hardware or keyring.
-	Mode             string `json:"mode,omitempty"`
-	KeyringAvailable bool   `json:"keyring_available"`
-	KeyringReason    string `json:"keyring_reason,omitempty"`
-	// KeyringLocked is set when the OS keyring exists but is locked: the
-	// person can unlock it, unlike a device without one.
-	KeyringLocked bool   `json:"keyring_locked,omitempty"`
-	Backend       string `json:"backend"`
-	Device        string `json:"device,omitempty"`
-	Available     bool   `json:"available"`
-	Reason        string `json:"reason,omitempty"`
-	// Denied is set when the hardware exists but this user may not use it,
-	// such as a TPM outside the tss group. A new key then fails instead of
-	// silently going to the OS keyring.
-	Denied bool `json:"denied,omitempty"`
-	// FallbackAvailable reports that the OS keyring can hold a software key.
-	// A new key goes there only when the hardware is absent, not Denied.
-	FallbackAvailable bool   `json:"fallback_available"`
-	FallbackReason    string `json:"fallback_reason,omitempty"`
-	// WSL is set inside WSL, where the Windows enbu.exe keeps the keys and
-	// the rest of the diagnosis is the Windows side's.
-	WSL *WSLStatus `json:"wsl,omitempty"`
-}
-
-// WSLStatus describes the Windows enbu.exe that WSL hands key operations to.
-// Error says why it cannot be used: not found, interop disabled, or another
-// version.
-type WSLStatus struct {
-	Exe     string `json:"exe,omitempty"`
-	Version string `json:"version,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
-
-// HardwareBackend keeps a device's two P-256 keys, one for ECDH and one for
-// signing, in a TPM or the Secure Enclave.
-type HardwareBackend interface {
-	Probe() Diagnosis
-	// Create makes both keys and records what Load needs in md.
-	Create(md *Metadata) (HardwareKey, signing.Signer, error)
-	Load(md *Metadata) (HardwareKey, signing.Signer, error)
-}
-
-// Vault is where a software device keeps its private keys.
-type Vault interface {
-	keystore.Backend
-	Probe(context.Context) error
-}
+// Values of the identity backend mode.
+const (
+	modeAuto     = "auto"
+	modeHardware = "hardware"
+	modeKeyring  = "keyring"
+)
 
 type Manager struct {
 	Dir      string
@@ -149,16 +43,17 @@ type Manager struct {
 	Hardware HardwareBackend
 }
 
-func New(c clock.Clock) *Manager {
-	return &Manager{Dir: filepath.Join(config.DataDir(), "identities"), Mode: os.Getenv("ENBU_IDENTITY_BACKEND"),
+// New keeps the identities' public metadata under dataDir.
+func New(c clock.Clock, dataDir string) *Manager {
+	return &Manager{Dir: filepath.Join(dataDir, "identities"), Mode: os.Getenv("ENBU_IDENTITY_BACKEND"),
 		Vault: &keystore.KeyringBackend{Clock: c}, Hardware: platformHardware(c)}
 }
 
 func (m *Manager) mode() (string, error) {
 	switch m.Mode {
-	case "", "auto":
-		return "auto", nil
-	case "hardware", "keyring":
+	case "", modeAuto:
+		return modeAuto, nil
+	case modeHardware, modeKeyring:
 		return m.Mode, nil
 	default:
 		return "", fmt.Errorf("invalid ENBU_IDENTITY_BACKEND %q (supported: auto, hardware, keyring)", m.Mode)
@@ -245,7 +140,7 @@ func (m *Manager) Load(workspaceID string) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	if mode == "hardware" && softwareBackend(md.Backend) || mode == "keyring" && !softwareBackend(md.Backend) {
+	if mode == modeHardware && softwareBackend(md.Backend) || mode == modeKeyring && !softwareBackend(md.Backend) {
 		return nil, fmt.Errorf("saved identity backend %s does not satisfy %s", md.Backend, mode)
 	}
 	var d *Device
@@ -321,137 +216,6 @@ func (m *Manager) loadHardware(md *Metadata) (*Device, error) {
 	return &Device{Identity: id, Signer: signer}, nil
 }
 
-// Create returns the saved keys of workspaceID, or creates them: in hardware
-// when it is available (unless Mode says otherwise), else in software, with a
-// warning that says so. Once creation has started, a failure is returned
-// rather than silently selecting another backend.
-func (m *Manager) Create(workspaceID string) (d *Device, info PublicInfo, warning string, err error) {
-	mode, err := m.mode()
-	if err != nil {
-		return nil, info, "", err
-	}
-	if err := os.MkdirAll(m.Dir, 0o700); err != nil {
-		return nil, info, "", err
-	}
-	path := m.Path(workspaceID)
-	lock, err := acquireCreationLock(path + ".lockfile")
-	if err != nil {
-		return nil, info, "", fmt.Errorf("identity creation lock (%s): %w", path+".lockfile", err)
-	}
-	defer func() { _ = lock.Close() }()
-	if _, err := os.Stat(path); err == nil {
-		d, err := m.Load(workspaceID)
-		if err != nil {
-			return nil, info, "", err
-		}
-		md, err := m.read(workspaceID)
-		if err != nil {
-			_ = d.Close()
-			return nil, info, "", err
-		}
-		return d, md.info(), "", nil
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return nil, info, "", err
-	}
-	var md *Metadata
-	if mode != "keyring" {
-		probe := Diagnosis{Reason: "hardware backend unavailable"}
-		if m.Hardware != nil {
-			probe = m.Hardware.Probe()
-		}
-		if probe.Available {
-			if d, md, err = m.createHardware(); err != nil {
-				return nil, info, "", err
-			}
-		} else {
-			if mode == "hardware" {
-				return nil, info, "", unavailable("hardware identity unavailable: "+probe.Reason, nil)
-			}
-			if probe.Denied {
-				return nil, info, "", deniedHardware("hardware identity", probe.Reason)
-			}
-			warning = "Hardware identity unavailable: " + probe.Reason
-		}
-	}
-	if d == nil {
-		if d, md, err = m.createSoftware(); err != nil {
-			return nil, info, warning, err
-		}
-		if warning != "" {
-			warning += "; using " + softwareName(md.Backend) + "."
-		}
-	}
-	if err := saveJSON(path, md); err != nil {
-		_ = d.Close()
-		if md.Reference != "" {
-			_ = m.vault(md.Backend).Delete(vaultService, md.Reference)
-		}
-		return nil, info, warning, err
-	}
-	info = md.info()
-	info.Created = true
-	return d, info, warning, nil
-}
-
-func (m *Manager) createHardware() (*Device, *Metadata, error) {
-	md := &Metadata{Algorithm: algHardware}
-	key, signer, err := m.Hardware.Create(md)
-	if err != nil {
-		return nil, nil, err
-	}
-	fail := func(err error) (*Device, *Metadata, error) {
-		_ = key.Close()
-		_ = signer.Close()
-		return nil, nil, err
-	}
-	seed := make([]byte, mlkem.SeedSize)
-	defer clear(seed)
-	if _, err := rand.Read(seed); err != nil {
-		return fail(err)
-	}
-	if md.SealedSeed, err = sealToECDH(key.PublicKey(), seed); err != nil {
-		return fail(err)
-	}
-	id, err := NewHybridHardwareIdentity(key, seed)
-	if err != nil {
-		return fail(err)
-	}
-	md.Recipient, md.SigningKey = id.Recipient().String(), signer.Public()
-	return &Device{Identity: id, Signer: signer}, md, nil
-}
-
-func (m *Manager) createSoftware() (*Device, *Metadata, error) {
-	backend, vault, err := m.softwareVault()
-	if err != nil {
-		return nil, nil, err
-	}
-	key, err := age.GenerateHybridIdentity()
-	if err != nil {
-		return nil, nil, err
-	}
-	seed := make([]byte, ed25519.SeedSize)
-	defer clear(seed)
-	if _, err := rand.Read(seed); err != nil {
-		return nil, nil, err
-	}
-	ref := make([]byte, 24)
-	if _, err := rand.Read(ref); err != nil {
-		return nil, nil, err
-	}
-	secret, err := json.Marshal(softwareSecret{Age: key.String(), Ed25519: hex.EncodeToString(seed)})
-	if err != nil {
-		return nil, nil, err
-	}
-	defer clear(secret)
-	md := &Metadata{Backend: backend, Algorithm: algSoftware, Recipient: key.Recipient().String(), Reference: hex.EncodeToString(ref)}
-	if err := vault.Store(vaultService, md.Reference, secret); err != nil {
-		return nil, nil, keyringError("saving OS keyring identity", err)
-	}
-	signer := signing.NewEd25519Signer(ed25519.NewKeyFromSeed(seed))
-	md.SigningKey = signer.Public()
-	return &Device{Identity: FromHybrid(key), Signer: signer}, md, nil
-}
-
 // Info checks that the saved keys still open before reporting them.
 func (m *Manager) Info(workspaceID string) (PublicInfo, error) {
 	d, err := m.Load(workspaceID)
@@ -485,7 +249,9 @@ func (m *Manager) Doctor(ctx context.Context) Diagnosis {
 	case d.Denied:
 		d.FallbackReason = "the hardware exists but this user may not use it, so a new key will not fall back to the OS keyring; set ENBU_IDENTITY_BACKEND=keyring to use it anyway"
 	case keyringErr != nil:
-		d.FallbackReason = keyringUnavailable(keyringErr).(*UnavailableError).Reason
+		if u, ok := keyringUnavailable(keyringErr).(*UnavailableError); ok {
+			d.FallbackReason = u.Reason
+		}
 	}
 	return d
 }

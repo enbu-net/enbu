@@ -11,13 +11,13 @@ function panel(document: Document) {
 
 function button(root: ParentNode | null, labels: readonly string[]) {
   return [...(root?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((candidate) =>
-    labels.includes(candidate.getAttribute("aria-label") ?? candidate.textContent?.trim() ?? ""),
+    labels.includes(candidate.getAttribute("aria-label") ?? candidate.textContent.trim()),
   );
 }
 
 function select(root: HTMLElement | null, labels: readonly string[]) {
   return [...(root?.querySelectorAll<HTMLSelectElement>("select") ?? [])].find((candidate) =>
-    [...(candidate.labels ?? [])].some((label) => labels.includes(label.textContent.trim())),
+    [...candidate.labels].some((label) => labels.includes(label.textContent.trim())),
   );
 }
 
@@ -73,8 +73,7 @@ export const secretMaskMatchesControl = always(() => consistentMaskControls.curr
 
 const environmentRowsValid = extract(({ document }) => {
   const activeTab = document.querySelector('[role="tab"][aria-selected="true"]');
-  if (!locales.some((m) => activeTab?.textContent?.trim() === m.dashboard_environments))
-    return true;
+  if (!locales.some((m) => activeTab?.textContent.trim() === m.dashboard_environments)) return true;
   const rows = [
     ...(panel(document)?.querySelectorAll<HTMLElement>('[data-testid="environment-row"]') ?? []),
   ];
@@ -126,7 +125,7 @@ const historyListsValid = extract(({ document }) => {
         Number.isInteger(revision) &&
         revision > 0 &&
         Number(to.options[index]?.value) === revision &&
-        (index === 0 || revisions[index - 1] > revision),
+        (index === 0 || (revisions[index - 1] ?? 0) > revision),
     ) &&
     restoreLabels.length === olderRevisions.length &&
     olderRevisions.every((label) => restoreLabels.includes(label))
@@ -146,17 +145,34 @@ async function until(window: Window, ready: () => boolean, description: string) 
 // extractors can report it as a named property violation in the trace.
 const sourceOnly = "no readable alternate environment";
 
+// Thrown when the page moved on under an action, which then checks nothing.
+const abandoned = new Error("the page moved on");
+
 async function observe(
   document: Document,
   property: string,
   run: () => Promise<typeof sourceOnly | void>,
 ) {
+  // Bombadil may go back or follow a link while the action still waits, and
+  // a client-side navigation leaves this script running on another screen:
+  // what happens there says nothing about the round trip, so it is dropped.
+  // Chromium's Navigation API reports every one, going back included.
+  let navigations = 0;
+  const onNavigate = () => {
+    navigations++;
+  };
+  const navigation: unknown = Reflect.get(document.defaultView ?? {}, "navigation");
+  const target = navigation instanceof EventTarget ? navigation : null;
+  target?.addEventListener("navigate", onNavigate);
   try {
     const result = await run();
     document.documentElement.setAttribute(property, result ?? "ok");
   } catch (error) {
+    if (navigations > 0 || error === abandoned) return;
     // oxlint-disable-next-line enbu/no-raw-error-display -- This test diagnostic is read by Bombadil's trace, never rendered.
     document.documentElement.setAttribute(property, String(error));
+  } finally {
+    target?.removeEventListener("navigate", onNavigate);
   }
 }
 
@@ -198,7 +214,17 @@ const secretRoundTrip = registerCustomAction(
     const source = currentEnvironment(panel(document));
     const keyInput = panel(document)?.querySelector<HTMLInputElement>('form input[name="key"]');
     const valueInput = panel(document)?.querySelector<HTMLInputElement>('form input[name="value"]');
-    if (!source || !keyInput || !valueInput || document.querySelector("dialog[open]")) return;
+    // Bombadil checked that the page was ready when it chose this action, but
+    // a switch still under way may have landed since: check again.
+    if (
+      !source ||
+      !keyInput ||
+      !valueInput ||
+      !secretList(panel(document), source) ||
+      panel(document)?.querySelector("[data-loading], [data-conflict-key]") ||
+      document.querySelector("dialog[open]")
+    )
+      return;
     const next = Number(document.documentElement.getAttribute(secretCounter) ?? "0") + 1;
     document.documentElement.setAttribute(secretCounter, String(next));
     const key = `PBT_${next}`;
@@ -236,7 +262,7 @@ const secretRoundTrip = registerCustomAction(
           const root = panel(document);
           return (
             currentEnvironment(root) === name &&
-            Boolean(secretList(root, name) || root?.querySelector("[data-conflict-key]"))
+            Boolean(secretList(root, name) ?? root?.querySelector("[data-conflict-key]"))
           );
         },
         "environment switch did not finish",
@@ -252,10 +278,13 @@ const secretRoundTrip = registerCustomAction(
 
     await observe(document, secretOutcome, async () => {
       // Type into the add form as a person does, and submit it.
-      const valueProperty = Object.getOwnPropertyDescriptor(
-        Object.getPrototypeOf(keyInput) as object,
-        "value",
-      );
+      // The page's own prototype: the spec runs in another realm, whose
+      // HTMLInputElement setter the page's inputs would refuse.
+      const prototype: unknown = Object.getPrototypeOf(keyInput);
+      const valueProperty =
+        typeof prototype === "object" && prototype !== null
+          ? Object.getOwnPropertyDescriptor(prototype, "value")
+          : undefined;
       for (const [input, text] of [
         [keyInput, key],
         [valueInput, value],
@@ -264,7 +293,20 @@ const secretRoundTrip = registerCustomAction(
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }
       keyInput.form?.requestSubmit();
-      await until(window, () => importedField() !== undefined, "added secret did not appear");
+      // A switch requested before this action may still land and show
+      // another environment, or the conflict one holds: nothing to check then.
+      const movedOn = () => {
+        const root = panel(document);
+        return (
+          currentEnvironment(root) !== source || Boolean(root?.querySelector("[data-conflict-key]"))
+        );
+      };
+      await until(
+        window,
+        () => importedField() !== undefined || movedOn(),
+        "added secret did not appear",
+      );
+      if (importedField() === undefined) throw abandoned;
       checkImported();
       let picker = await openPicker();
       await until(
@@ -278,7 +320,9 @@ const secretRoundTrip = registerCustomAction(
         .map((item) => item.getAttribute("aria-label") ?? "")
         .filter(
           (name) =>
-            name && name !== source && !locales.some((m) => name === m.dashboard_addEnvironment),
+            name !== "" &&
+            name !== source &&
+            !locales.some((m) => name === m.dashboard_addEnvironment),
         );
       if (alternatives.length === 0) {
         picker.click();
@@ -288,6 +332,7 @@ const secretRoundTrip = registerCustomAction(
       let checkedIsolation = false;
       for (let index = 0; index < alternatives.length; index++) {
         const other = alternatives[(slot + index) % alternatives.length];
+        if (other === undefined) continue;
         await choose(picker, other);
         const destination = secretList(panel(document), other);
         if (destination) {
@@ -306,6 +351,7 @@ const secretRoundTrip = registerCustomAction(
         return sourceOnly;
       }
       if (initial) window.sessionStorage.setItem(initialIsolation, "ok");
+      return undefined;
     });
   },
 );
@@ -352,6 +398,7 @@ const restoreAndCompare = registerCustomAction(
     const sourceEnvironment = environment();
     const count = from.options.length;
     const revision = from.options[1 + (slot % (count - 1))];
+    if (!revision) return;
     const restore = button(panel(document), [
       messages.history_restore + ": " + revision.textContent.trim(),
     ]);
@@ -369,7 +416,7 @@ const restoreAndCompare = registerCustomAction(
       const refreshedTo = toSelect();
       if (!refreshedFrom || !refreshedTo) throw new Error("revision selectors disappeared");
       pick(refreshedFrom, revision.value);
-      pick(refreshedTo, refreshedTo.options[0].value);
+      pick(refreshedTo, refreshedTo.options[0]?.value ?? "");
       await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       const compare = button(panel(document), [messages.history_compare]);
       if (!compare) throw new Error("history comparison disappeared");

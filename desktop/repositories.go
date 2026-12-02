@@ -55,13 +55,13 @@ func (s *Service) SelectRepository(path string) (_ RepoInfo, err error) {
 		s.repoMu.Unlock()
 		return RepoInfo{}, err
 	}
-	cfg, err := config.LoadGUI()
+	cfg, err := config.LoadGUI(s.app.DataDir)
 	if err != nil {
 		cfg = &config.GUIConfig{}
 	}
 	cfg.SelectedRepo = repo.Path
 	cfg.RepoHistory = appendUnique(cfg.RepoHistory, repo.Path)
-	saveErr := config.SaveGUI(cfg)
+	saveErr := config.SaveGUI(s.app.DataDir, cfg)
 	if saveErr == nil {
 		s.repoPath = repo.Path
 		s.app.SetRepositoryDir(repo.Path)
@@ -75,7 +75,7 @@ func (s *Service) SelectRepository(path string) (_ RepoInfo, err error) {
 
 func (s *Service) ListRepositories() (_ []RepoInfo, err error) {
 	defer publicInto(&err)
-	cfg, err := config.LoadGUI()
+	cfg, err := config.LoadGUI(s.app.DataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +107,7 @@ func (s *Service) RemoveRepository(path string) (err error) {
 	if err := s.context().Err(); err != nil {
 		return err
 	}
-	cfg, err := config.LoadGUI()
+	cfg, err := config.LoadGUI(s.app.DataDir)
 	if err != nil {
 		return err
 	}
@@ -123,7 +123,7 @@ func (s *Service) RemoveRepository(path string) (err error) {
 		cfg.SelectedRepo = ""
 		s.repoPath = ""
 	}
-	return config.SaveGUI(cfg)
+	return config.SaveGUI(s.app.DataDir, cfg)
 }
 
 func appendUnique(slice []string, val string) []string {
@@ -170,7 +170,7 @@ func (s *Service) GetRepoStatus() (_ RepoInfo, err error) {
 }
 
 func (s *Service) loadSelectedRepo() {
-	cfg, err := config.LoadGUI()
+	cfg, err := config.LoadGUI(s.app.DataDir)
 	if err != nil || cfg.SelectedRepo == "" {
 		return
 	}

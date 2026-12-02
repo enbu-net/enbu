@@ -232,7 +232,7 @@ func TestWorkspaceAtScale(t *testing.T) {
 
 	// A device that joins the full workspace in a process that has seen
 	// nothing verifies the whole Control history, as a new laptop does.
-	wsp.ClearCaches()
+	app.ClearCaches()
 	var newcomer *device
 	w.measure("join and approve (new process)", func() error {
 		newcomer = w.join(members - 1)
@@ -244,7 +244,7 @@ func TestWorkspaceAtScale(t *testing.T) {
 		}
 		return nil
 	})
-	wsp.ClearCaches()
+	app.ClearCaches()
 	newcomer.app = w.appFor(newcomer)
 	w.measure("read in a new process", func() error {
 		w.mustRead(newcomer, "default", data["default"])
@@ -393,7 +393,7 @@ func (w *world) writeReport(members, envs int) {
 	}
 	if len(w.footprint) > 0 {
 		b.WriteString("\n| Stored kind | Objects | Total | Largest |\n|---|---:|---:|---:|\n")
-		for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindKeys, storage.KindCompaction} {
+		for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindKeys, storage.KindCompaction, storage.KindPack} {
 			if z := w.footprint[kind]; z != nil {
 				fmt.Fprintf(&b, "| %s | %d | %s | %s |\n", kind, z.Objects, human(z.Bytes), human(z.Largest))
 			}

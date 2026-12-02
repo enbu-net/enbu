@@ -159,7 +159,7 @@ func TestSimulation(t *testing.T) {
 	seeds := integer(t, "ENBU_SIM_SEEDS", 2)
 	steps := integer(t, "ENBU_SIM_STEPS", 16)
 	shard, shards := simulationLane(t)
-	for i := 0; i < seeds; i++ {
+	for i := range seeds {
 		seed := simulationSeed(i, shards, shard, os.Getenv("GITHUB_SHA"))
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			// CI lanes own parallelism. Keeping seeds serial also lets -failfast
@@ -224,7 +224,7 @@ func TestReplayAcrossProcesses(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		cmd := exec.Command(binary, "-test.run=^TestReplay$", "-test.count=1")
 		cmd.Env = append(os.Environ(), "ENBU_SIM_REPLAY="+path)
 		if output, e := cmd.CombinedOutput(); e != nil {

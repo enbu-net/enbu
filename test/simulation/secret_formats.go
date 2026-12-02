@@ -3,10 +3,11 @@ package simulation
 import (
 	"context"
 	"fmt"
-	"github.com/enbu-net/enbu/app"
+	"maps"
 	"path/filepath"
 	"reflect"
 
+	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/dotenv"
 )
 
@@ -25,9 +26,7 @@ func (w *World) SecretFormats(ctx context.Context) error {
 	if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), values, true); err != nil {
 		return err
 	}
-	for k, v := range values {
-		w.Model["default"][k] = v
-	}
+	maps.Copy(w.Model["default"], values)
 	if err := w.Check(ctx, "default"); err != nil {
 		return err
 	}
@@ -40,7 +39,7 @@ func (w *World) SecretFormats(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if count != len(w.Model["default"]) || !reflect.DeepEqual(map[string]string(decoded), w.Model["default"]) {
+		if count != len(w.Model["default"]) || !reflect.DeepEqual(decoded, w.Model["default"]) {
 			return fmt.Errorf("secret format roundtrip changed device %d values", i)
 		}
 		path := filepath.Join(d.App.RepositoryDir, ".env")

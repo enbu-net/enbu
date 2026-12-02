@@ -15,6 +15,9 @@ import (
 
 const currentVersion = "v1alpha3"
 
+// FileName is the name of the shared workspace file.
+const FileName = "enbu.toml"
+
 // ProjectLockDir is reserved for the checkout lock beside enbu.toml.
 const ProjectLockDir = ".enbu-lock"
 
@@ -91,7 +94,7 @@ func DecodeProject(content string) (*ProjectConfig, error) {
 // SaveProjectTo honors an explicit destination. Only an implicit destination
 // searches ancestors, so a fresh explicit workspace cannot overwrite a parent.
 func SaveProjectTo(dir string, cfg *ProjectConfig) error {
-	path := filepath.Join(baseDir(dir), "enbu.toml")
+	path := filepath.Join(baseDir(dir), FileName)
 	if dir == "" {
 		if found, err := findProjectConfigFrom(""); err == nil {
 			path = found
@@ -155,14 +158,14 @@ func ProjectConfigPathFrom(dir string) (string, error) {
 
 func findProjectConfigFrom(dir string) (string, error) {
 	if dir != "" {
-		path := filepath.Join(dir, "enbu.toml")
+		path := filepath.Join(dir, FileName)
 		_, err := os.Stat(path)
 		return path, err
 	}
 	dir = baseDir("")
 
 	for {
-		path := filepath.Join(dir, "enbu.toml")
+		path := filepath.Join(dir, FileName)
 		if _, err := os.Stat(path); err == nil {
 			return path, nil
 		}

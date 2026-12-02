@@ -19,7 +19,7 @@ import (
 // any other output would break the stream.
 func TestIdentityBridgeServesOnStdio(t *testing.T) {
 	notInWSL(t)
-	a := &app.App{Identities: &identity.Manager{Dir: t.TempDir(), Mode: "keyring", Vault: identityMemVault{}}}
+	a := &app.App{DataDir: t.TempDir(), Identities: &identity.Manager{Dir: t.TempDir(), Mode: "keyring", Vault: identityMemVault{}}}
 	cmd := NewWithApp("v9.9.9", a)
 	var out, errOut bytes.Buffer
 	cmd.SetIn(strings.NewReader(fmt.Sprintf(`{"id":1,"method":"hello","params":{"protocol":%d}}`, winbridge.Protocol) + "\n" +
@@ -54,7 +54,8 @@ func TestIdentityBridgeServesOnStdio(t *testing.T) {
 }
 
 func TestIdentityBridgeNeedsStdio(t *testing.T) {
-	cmd := NewWithApp("test", &app.App{Identities: &apptest.Identities{}})
+	t.Parallel()
+	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir(), Identities: &apptest.Identities{}})
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetArgs([]string{"identity", "bridge"})
@@ -81,6 +82,7 @@ func (s *wslDoctorKeyStore) Doctor(context.Context) identity.Diagnosis {
 }
 
 func TestDoctorShowsTheWindowsEnbuInsideWSL(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		status identity.WSLStatus
 		noKeys bool
@@ -94,7 +96,7 @@ func TestDoctorShowsTheWindowsEnbuInsideWSL(t *testing.T) {
 		{identity.WSLStatus{Exe: "/mnt/c/enbu/enbu.exe", Version: "v1.0.0"}, true,
 			[]string{"Credential Manager is disabled. Run enbu.exe doctor in Windows.", "(identity_unavailable)"}},
 	} {
-		a := &app.App{Identities: &wslDoctorKeyStore{status: tc.status, noKeys: tc.noKeys}, RepositoryDir: t.TempDir()}
+		a := &app.App{DataDir: t.TempDir(), Identities: &wslDoctorKeyStore{status: tc.status, noKeys: tc.noKeys}, RepositoryDir: t.TempDir()}
 		cmd := NewWithApp("test", a)
 		var out bytes.Buffer
 		cmd.SetOut(&out)

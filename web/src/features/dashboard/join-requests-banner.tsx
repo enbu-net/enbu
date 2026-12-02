@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { UserPlus } from "lucide-react";
 import { Alert, Button } from "../../components/ui";
-import { backend } from "../../lib/backend";
+import { useQuery } from "../../lib/use-query";
+import { noMembership, pendingJoinCount } from "../members/membership";
+import { loadMembership } from "../members/use-membership";
 import { m } from "../../paraglide/messages";
 
 /** How often an admin's dashboard looks for new join requests, in milliseconds. */
@@ -13,37 +15,21 @@ export const joinRequestPollInterval = 30000;
  * comes back to the front.
  */
 export function usePendingJoinRequests(repoPath: string, paused: boolean) {
-  const [count, setCount] = useState(0);
-  // Only the newest check may set the count, and none after the dashboard
-  // leaves the repository or pauses.
-  const latest = useRef(0);
-  const check = useCallback(async () => {
-    const id = ++latest.current;
-    let next = 0;
-    try {
-      const [members, requests] = await Promise.all([
-        backend.ListMembers(),
-        backend.ListJoinRequests(),
-      ]);
-      next = members.some((member) => member.self && member.manages_members) ? requests.length : 0;
-    } catch {
-      // The dashboard shows workspace errors itself; this is only a hint.
-    }
-    if (id === latest.current) setCount(next);
-  }, []);
+  const { data, reload } = useQuery(repoPath && !paused ? repoPath : null, () =>
+    // The dashboard shows workspace errors itself; this is only a hint.
+    loadMembership().catch(() => noMembership),
+  );
   useEffect(() => {
     if (!repoPath || paused) return;
-    void check();
-    const timer = setInterval(() => void check(), joinRequestPollInterval);
-    const onFocus = () => void check();
-    window.addEventListener("focus", onFocus);
+    const check = () => void reload();
+    const timer = setInterval(check, joinRequestPollInterval);
+    window.addEventListener("focus", check);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
-      latest.current++;
+      window.removeEventListener("focus", check);
     };
-  }, [repoPath, paused, check]);
-  return { count, check };
+  }, [repoPath, paused, reload]);
+  return { count: data ? pendingJoinCount(data) : 0, check: reload };
 }
 
 export function JoinRequestsBanner({ count, onReview }: { count: number; onReview: () => void }) {

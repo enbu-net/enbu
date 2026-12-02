@@ -3,16 +3,18 @@ package wsp
 import (
 	"context"
 	"errors"
-	"github.com/enbu-net/enbu/pkg/storage"
-	"github.com/enbu-net/enbu/pkg/storage/storagetest"
-	"github.com/opencontainers/go-digest"
 	"io"
 	"reflect"
 	"sync/atomic"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/storagetest"
+	"github.com/opencontainers/go-digest"
 )
 
 func TestSerialHeadReadsPreserveOrderAndMissingSemantics(t *testing.T) {
+	t.Parallel()
 	memory := storagetest.NewMemory()
 	scope := storage.StateScope("ws", "resource")
 	var revs []digest.Digest
@@ -53,8 +55,11 @@ func TestSerialHeadReadsPreserveOrderAndMissingSemantics(t *testing.T) {
 }
 
 func TestHeadReadTerminalFailureAbortsInBothModes(t *testing.T) {
+	t.Parallel()
 	for _, serial := range []bool{false, true} {
 		t.Run(map[bool]string{false: "parallel", true: "serial"}[serial], func(t *testing.T) {
+			t.Parallel()
+
 			var calls atomic.Int32
 			sentinel := io.ErrClosedPipe
 			store := storagetest.Wrap(storagetest.NewMemory(), storagetest.Hooks{FetchHead: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) ([]byte, error) {
@@ -76,6 +81,7 @@ func TestHeadReadTerminalFailureAbortsInBothModes(t *testing.T) {
 	}
 }
 func TestCorruptHeadIsRetainedInBothModes(t *testing.T) {
+	t.Parallel()
 	for _, serial := range []bool{false, true} {
 		store := storagetest.Wrap(storagetest.NewMemory(), storagetest.Hooks{FetchHead: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) ([]byte, error) {
 			return nil, storage.ErrCorrupt

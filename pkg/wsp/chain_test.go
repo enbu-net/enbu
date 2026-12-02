@@ -45,6 +45,7 @@ func addMember(t *testing.T, store storage.Store, genesis digest.Digest, by, who
 }
 
 func TestControlGrowsOnlyThroughSignedChain(t *testing.T) {
+	t.Parallel()
 	store, alice, genesis := workspace(t)
 	bob := newActor(t, false)
 	v := addMember(t, store, genesis, alice, bob)
@@ -70,6 +71,7 @@ func publishRaw(t *testing.T, store storage.Store, blob []byte) {
 // Anyone who can write to storage can publish a Control. Only one chained to the
 // genesis through admin signatures counts.
 func TestControlsWithoutAuthorityAreIgnored(t *testing.T) {
+	t.Parallel()
 	store, alice, genesis := workspace(t)
 	mallory, bob := newActor(t, true), newActor(t, false)
 	g := load(t, store, genesis).Heads[0]
@@ -95,6 +97,7 @@ func TestControlsWithoutAuthorityAreIgnored(t *testing.T) {
 }
 
 func TestMemberCannotChangeControl(t *testing.T) {
+	t.Parallel()
 	store, alice, genesis := workspace(t)
 	bob := newActor(t, false)
 	addMember(t, store, genesis, alice, bob)
@@ -108,6 +111,7 @@ func TestMemberCannotChangeControl(t *testing.T) {
 }
 
 func TestGenesisMustMatchTrustedDigest(t *testing.T) {
+	t.Parallel()
 	store, _, _ := workspace(t)
 	other := newActor(t, true)
 	blob, d := genesisOf(t, other)
@@ -126,6 +130,7 @@ func TestGenesisMustMatchTrustedDigest(t *testing.T) {
 // Without compare-and-swap two admins can publish from the same head. The second
 // one finds out because it loads the DAG again.
 func TestConcurrentUpdateForksAndIsResolvedByAnAdmin(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, alice, genesis := workspace(t)
 	bob, carol, dave := newActor(t, true), newActor(t, false), newActor(t, false)
@@ -184,6 +189,7 @@ func head2view(t *testing.T, store storage.Store, genesis digest.Digest) *Contro
 }
 
 func TestStaleListingStillFindsParentsByDigest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, alice, genesis := workspace(t)
 	bob, carol := newActor(t, false), newActor(t, false)
@@ -205,6 +211,7 @@ func TestStaleListingStillFindsParentsByDigest(t *testing.T) {
 }
 
 func TestLoadControlDetectsAHiddenAcceptedControl(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, alice, genesis := workspace(t)
 	bob := newActor(t, false)
@@ -258,6 +265,7 @@ func TestLoadControlSkipsDamagedAndRefusesAnOversizedDAG(t *testing.T) {
 }
 
 func TestLastAdminCannotBeRemoved(t *testing.T) {
+	t.Parallel()
 	store, alice, genesis := workspace(t)
 	_, err := UpdateControl(context.Background(), store, load(t, store, genesis), alice.signer, func(c *Control) error {
 		c.Principals = nil
@@ -278,6 +286,7 @@ func TestLastAdminCannotBeRemoved(t *testing.T) {
 }
 
 func TestGenesisCanBePreparedBeforeItIsPublished(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := storagetest.NewMemory()
 	alice := newActor(t, true)
@@ -302,6 +311,7 @@ func TestGenesisCanBePreparedBeforeItIsPublished(t *testing.T) {
 var _ = signing.DeviceID("")
 
 func TestFindGenesisRecognisesOnlyTheAuthorsGenesis(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, alice, genesis := workspace(t)
 	bob := newActor(t, true)
@@ -318,6 +328,7 @@ func TestFindGenesisRecognisesOnlyTheAuthorsGenesis(t *testing.T) {
 }
 
 func TestSameMembersSince(t *testing.T) {
+	t.Parallel()
 	store, alice, genesis := workspace(t)
 	bob := newActor(t, false)
 	from := addMember(t, store, genesis, alice, bob)

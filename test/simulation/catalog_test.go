@@ -73,7 +73,7 @@ func TestEveryAppOperationHasSimulationDriver(t *testing.T) {
 		t.Fatalf("go list -export: %v", e)
 	}
 	exportData := map[string]string{}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		if path, file, ok := strings.Cut(line, "="); ok && file != "" {
 			exportData[path] = file
 		}

@@ -25,8 +25,11 @@ func (e *cancelPullEvents) OnStepProgress(step ProgressStep) {
 }
 
 func TestCanceledPullPreservesOriginalOutput(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"write-replace"} {
 		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
+
 			a := newAlice(t)
 			original := "KEY=old\nLOCAL_ONLY=personal\n"
 			path := writeOutput(t, a, original)

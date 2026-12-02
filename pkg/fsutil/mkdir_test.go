@@ -7,6 +7,7 @@ import (
 )
 
 func TestMkdirAllCreatesDurableNestedDirectories(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	target := filepath.Join(root, "first", "second")
 	for range 2 {

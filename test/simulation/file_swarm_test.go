@@ -15,7 +15,7 @@ func TestFileSwarmMatrix(t *testing.T) {
 			if !ownsIndex(t, index-1) {
 				continue
 			}
-			for seed := uint64(0); seed < 6; seed++ {
+			for seed := range uint64(6) {
 				t.Run(fmt.Sprintf("devices-%d/%s/seed-%d", devices, scene, seed), func(t *testing.T) {
 					exercise(t, seed, Plan{Devices: devices, Files: &FileSwarmCase{Scene: scene, Rounds: 5}})
 				})

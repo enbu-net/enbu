@@ -1,5 +1,5 @@
+import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import type { Session } from "../../lib/session";
 import { noRepo, type RepoInfo } from "../../lib/types";
@@ -15,6 +15,7 @@ import {
   withSession,
 } from "../../test/dom";
 import { Welcome } from "./welcome";
+import { nth } from "../../test/must";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
@@ -161,15 +162,15 @@ describe("Welcome", () => {
     await renderWelcome({
       status: { authenticated: true, workspace_configured: false, username: "octo" },
     });
-    expect(steps()[0].querySelector("summary")?.textContent).toBe("Sign in to GitHub (done)");
-    expect(steps()[0].textContent).toContain("Signed in as octo.");
+    expect(nth(steps(), 0).querySelector("summary")?.textContent).toBe("Sign in to GitHub (done)");
+    expect(nth(steps(), 0).textContent).toContain("Signed in as octo.");
     expect(queryButton("Connect with GitHub")).toBeNull();
     expect(steps().map((step) => step.open)).toEqual([false, true, false, false]);
   });
 
   it("tells a joiner to send the fingerprint to the admin", async () => {
     await renderWelcome();
-    expect(steps()[3].textContent).toContain("Send it to the admin");
+    expect(nth(steps(), 3).textContent).toContain("Send it to the admin");
   });
 
   it("shows the device code of the sign-in in place of the welcome", async () => {

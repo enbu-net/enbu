@@ -18,7 +18,6 @@ import (
 )
 
 func TestDeviceLoginEndToEnd(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	stubBackend(t)
 	originalUser := getGitHubUser
 	getGitHubUser = func(_ context.Context, token string) (string, int64, error) {
@@ -77,6 +76,7 @@ func TestDeviceLoginEndToEnd(t *testing.T) {
 		deviceCodeURL: server.URL + "/device/code",
 		tokenURL:      server.URL + "/access_token",
 		http:          httpClient,
+		accounts:      testAccounts,
 		wait: func(_ context.Context, duration time.Duration) error {
 			waits = append(waits, duration)
 			return nil
@@ -102,6 +102,7 @@ func TestDeviceLoginEndToEnd(t *testing.T) {
 }
 
 func TestDeviceLoginErrors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		response deviceTokenResponse
@@ -123,6 +124,8 @@ func TestDeviceLoginErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			serverURL, httpClient := newDeviceFlowServer(t, tt.response)
 			client := &deviceFlowClient{
 				clock:         clock.New(),
@@ -148,6 +151,7 @@ func TestDeviceLoginErrors(t *testing.T) {
 }
 
 func TestDeviceLoginReportsExpiredWhenDeviceDeadlineElapses(t *testing.T) {
+	t.Parallel()
 	serverURL, httpClient := newDeviceFlowServer(t, deviceTokenResponse{})
 	client := &deviceFlowClient{
 		clock:         clock.New(),
@@ -165,6 +169,7 @@ func TestDeviceLoginReportsExpiredWhenDeviceDeadlineElapses(t *testing.T) {
 }
 
 func TestDeviceLoginHonorsCancellationBeforePolling(t *testing.T) {
+	t.Parallel()
 	serverURL, httpClient := newDeviceFlowServer(t, deviceTokenResponse{})
 	client := &deviceFlowClient{
 		clock:         clock.New(),
@@ -218,6 +223,7 @@ func contains(value, substring string) bool {
 }
 
 func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
+	t.Parallel()
 	valid := deviceTokenResponse{
 		AccessToken: "token",
 		TokenType:   "BEARER",
@@ -240,6 +246,7 @@ func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
 }
 
 func TestDecodeJSONRejectsOversizeAndUnknownFields(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{
 		`{"access_token":"token","token_type":"bearer","scope":"repo","extra":true}`,
 		`{"value":"` + strings.Repeat("x", maxResponseBytes) + `"}`,

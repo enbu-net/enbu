@@ -17,18 +17,18 @@ func DataDir() string {
 
 func dataDir(goos string, getenv func(string) string, home func() string) string {
 	if xdg := getenv("XDG_DATA_HOME"); filepath.IsAbs(xdg) {
-		return filepath.Join(xdg, "enbu")
+		return filepath.Join(xdg, appDir)
 	}
 	switch goos {
 	case "darwin":
-		return filepath.Join(home(), "Library", "Application Support", "enbu")
+		return filepath.Join(home(), "Library", "Application Support", appDir)
 	case "windows":
 		if local := getenv("LOCALAPPDATA"); filepath.IsAbs(local) {
-			return filepath.Join(local, "enbu")
+			return filepath.Join(local, appDir)
 		}
-		return filepath.Join(home(), "AppData", "Local", "enbu")
+		return filepath.Join(home(), "AppData", "Local", appDir)
 	default:
-		return filepath.Join(home(), ".local", "share", "enbu")
+		return filepath.Join(home(), ".local", "share", appDir)
 	}
 }
 
@@ -62,3 +62,6 @@ func DefaultDataDir() string {
 		return os.Getenv(name)
 	}, homeDir)
 }
+
+// appDir names enbu's folder in the OS data directory.
+const appDir = "enbu"

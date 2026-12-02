@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
@@ -35,6 +36,20 @@ type OAuthStart struct {
 	VerificationURI string    `json:"verification_uri"`
 }
 
+// The states of OAuthStatus.
+const (
+	oauthPending = "pending"
+	oauthSuccess = "success"
+	oauthError   = "error"
+	oauthExpired = "expired"
+	oauthDenied  = "denied"
+)
+
+// expiredLogin is the error of a sign-in that ran out of time.
+func expiredLogin() apperr.Payload {
+	return apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
+}
+
 type OAuthStatus struct {
 	State    string          `json:"state"`
 	Error    *apperr.Payload `json:"error,omitempty"`
@@ -51,18 +66,19 @@ func (s *Service) GetAuthStatus() AuthStatus {
 			status.WorkspaceConfigured = cfg.Storage != "" && !strings.HasPrefix(cfg.Storage, "oci://ghcr.io/")
 		}
 	}
-	if auth.TokenFromEnvironment() == nil {
-		if logins, _, err := s.accounts.Accounts(); err == nil {
-			status.Accounts = logins
-		}
+	if logins, _, err := s.accounts.Accounts(); err == nil {
+		status.Accounts = logins
 	}
-	token, err := auth.LoadToken()
+	if s.app.TokenProvider == nil {
+		return status
+	}
+	_, username, err := s.app.TokenProvider.LoadToken()
 	if err != nil {
 		slog.Debug("GetAuthStatus: not authenticated", "err", err)
 		return status
 	}
 	status.Authenticated = true
-	status.Username = token.Username
+	status.Username = username
 	if repo, err := s.GetRepoStatus(); err == nil && repo.Owner != "" {
 		status.Repo = &repo
 	}
@@ -89,7 +105,7 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 		sessionID: {
 			cancel:    cancel,
 			expiresAt: expiresAt,
-			status:    OAuthStatus{State: "pending"},
+			status:    OAuthStatus{State: oauthPending},
 		},
 	}
 	s.authMu.Unlock()
@@ -109,18 +125,18 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 		})
 		if err != nil {
 			slog.Error("OAuth login failed", "session_id", sessionID, "err", err)
-			state := "error"
+			state := oauthError
 			payload := apperr.PayloadOf(err)
 			if (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) && !apperr.Is(err, apperr.CodeIdentityUnavailable) {
-				state = "expired"
-				payload = apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
+				state = oauthExpired
+				payload = expiredLogin()
 			} else if apperr.Is(err, apperr.CodeAccessDenied) {
-				state = "denied"
+				state = oauthDenied
 			}
 			s.setOAuthStatus(sessionID, OAuthStatus{State: state, Error: &payload})
 			return
 		}
-		s.setOAuthStatus(sessionID, OAuthStatus{State: "success", Username: token.Username})
+		s.setOAuthStatus(sessionID, OAuthStatus{State: oauthSuccess, Username: token.Username})
 	}()
 
 	select {
@@ -128,7 +144,7 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 		return OAuthStart{SessionID: sessionID, ExpiresAt: expiresAt, UserCode: device.UserCode, VerificationURI: device.VerificationURI}, nil
 	case <-finished:
 		status := s.GetOAuthLoginStatus(sessionID)
-		if status.State == "success" {
+		if status.State == oauthSuccess {
 			return OAuthStart{SessionID: sessionID, ExpiresAt: expiresAt}, nil
 		}
 		if status.Error == nil {
@@ -146,13 +162,13 @@ func (s *Service) GetOAuthLoginStatus(sessionID string) OAuthStatus {
 	defer s.authMu.Unlock()
 	session, ok := s.sessions[sessionID]
 	if !ok {
-		payload := apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
-		return OAuthStatus{State: "expired", Error: &payload}
+		payload := expiredLogin()
+		return OAuthStatus{State: oauthExpired, Error: &payload}
 	}
-	if !s.clock.Now().Before(session.expiresAt) && session.status.State == "pending" {
+	if !s.clock.Now().Before(session.expiresAt) && session.status.State == oauthPending {
 		session.cancel()
-		payload := apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
-		session.status = OAuthStatus{State: "expired", Error: &payload}
+		payload := expiredLogin()
+		session.status = OAuthStatus{State: oauthExpired, Error: &payload}
 	}
 	return session.status
 }
@@ -171,10 +187,10 @@ func (s *Service) CancelOAuthLogin(sessionID string) {
 func (s *Service) setOAuthStatus(sessionID string, status OAuthStatus) {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
-	if session, ok := s.sessions[sessionID]; ok && session.status.State == "pending" {
+	if session, ok := s.sessions[sessionID]; ok && session.status.State == oauthPending {
 		if !s.clock.Now().Before(session.expiresAt) {
-			payload := apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
-			session.status = OAuthStatus{State: "expired", Error: &payload}
+			payload := expiredLogin()
+			session.status = OAuthStatus{State: oauthExpired, Error: &payload}
 		} else {
 			session.status = status
 		}
@@ -203,17 +219,26 @@ type accountStore interface {
 	Delete(login string) error
 }
 
-// savedAccounts uses the platform credential store and the local account selection.
-type savedAccounts struct{}
+// savedAccounts uses the platform credential store and the account selection
+// of the App's data directory, read on every call.
+type savedAccounts struct{ app *app.App }
 
-func (savedAccounts) Accounts() ([]string, string, error) { return auth.Accounts() }
+func (a savedAccounts) store() auth.Accounts { return auth.Accounts{DataDir: a.app.DataDir} }
 
-func (savedAccounts) Switch(login string) error {
-	_, err := auth.SwitchAccount(login)
+// Accounts lists none while GITHUB_TOKEN stands in for every saved account.
+func (a savedAccounts) Accounts() ([]string, string, error) {
+	if auth.TokenFromEnvironment() != nil {
+		return nil, "", nil
+	}
+	return a.store().List()
+}
+
+func (a savedAccounts) Switch(login string) error {
+	_, err := a.store().Switch(login)
 	return err
 }
 
-func (savedAccounts) Delete(login string) error { return auth.DeleteAccount(login) }
+func (a savedAccounts) Delete(login string) error { return a.store().Delete(login) }
 
 // SwitchAccount uses another signed-in GitHub account in this data directory.
 func (s *Service) SwitchAccount(login string) error {

@@ -16,6 +16,7 @@ import (
 )
 
 func TestStorageErrorClassifiesRegistryForbidden(t *testing.T) {
+	t.Parallel()
 	cause := &errcode.ErrorResponse{Method: "GET", URL: &url.URL{Scheme: "https", Host: "ghcr.io"}, StatusCode: http.StatusForbidden}
 	err := storageError(cause)
 	if !apperr.Is(err, apperr.CodeAccessDenied) || !errors.Is(err, cause) {
@@ -38,6 +39,7 @@ func newFreshApp(t *testing.T, detector RepoDetector) *App {
 // A new workspace in a GitHub repository needs no storage flag: it is stored
 // on GHCR beside the repository, and enbu.toml keeps that choice.
 func TestInitializeDefaultsToGHCRBesideTheGitHubRepository(t *testing.T) {
+	t.Parallel()
 	a := newFreshApp(t, &staticRepoDetector{owner: "Enbu-Net", repo: "My.App"})
 	result, err := a.InitializeRepository(context.Background(), InitOptions{})
 	if err != nil {
@@ -61,6 +63,7 @@ func TestInitializeDefaultsToGHCRBesideTheGitHubRepository(t *testing.T) {
 }
 
 func TestInitializeWithoutStorageOutsideGitHubFails(t *testing.T) {
+	t.Parallel()
 	a := newFreshApp(t, failingRepoDetector{})
 	if _, err := a.InitializeRepository(context.Background(), InitOptions{}); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("init without storage or GitHub remote: %v", err)
@@ -71,6 +74,7 @@ func TestInitializeWithoutStorageOutsideGitHubFails(t *testing.T) {
 }
 
 func TestInitializeExplicitStorageSkipsTheDefault(t *testing.T) {
+	t.Parallel()
 	a := newFreshApp(t, failingRepoDetector{})
 	a.StorageURL = "oci://registry.example.com/team/secrets"
 	result, err := a.InitializeRepository(context.Background(), InitOptions{})
@@ -81,6 +85,7 @@ func TestInitializeExplicitStorageSkipsTheDefault(t *testing.T) {
 
 // GitHub allows repository names that OCI does not; those need --storage.
 func TestInitializeRejectsAGitHubNameGHCRCannotHold(t *testing.T) {
+	t.Parallel()
 	a := newFreshApp(t, &staticRepoDetector{owner: "enbu-net", repo: ".github"})
 	if _, err := a.InitializeRepository(context.Background(), InitOptions{}); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("init with an OCI-invalid repository name: %v", err)
@@ -99,8 +104,9 @@ func (failingTokenProvider) LoadToken() (string, string, error) {
 // ghcr.io always uses enbu's GitHub login; other registries use the Docker
 // credential configuration (a nil credential).
 func TestOCICredentialFollowsTheHost(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	a := &App{TokenProvider: &staticTokenProvider{token: "tok", username: "alice"}}
+	a := &App{DataDir: t.TempDir(), TokenProvider: &staticTokenProvider{token: "tok", username: "alice"}}
 	if cred := a.ociCredential("registry.example.com"); cred != nil {
 		t.Fatal("a non-GHCR registry got enbu's GitHub login")
 	}
@@ -120,10 +126,13 @@ func TestOCICredentialFollowsTheHost(t *testing.T) {
 }
 
 func TestDefaultStorageUsesSignedInAccountWithoutGit(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, want string }{
 		{"My App", "my-app"}, {"日本語", "workspace"}, {".config", "config"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			a := newFreshApp(t, failingRepoDetector{})
 			a.RepositoryDir = filepath.Join(t.TempDir(), tc.name)
 			a.TokenProvider = &staticTokenProvider{token: "tok", username: "Octo"}
@@ -136,6 +145,7 @@ func TestDefaultStorageUsesSignedInAccountWithoutGit(t *testing.T) {
 }
 
 func TestDefaultStorageWithoutGitRequiresAccount(t *testing.T) {
+	t.Parallel()
 	a := newFreshApp(t, failingRepoDetector{})
 	a.TokenProvider = failingTokenProvider{}
 	if _, err := a.DefaultStorageURL(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
@@ -144,6 +154,7 @@ func TestDefaultStorageWithoutGitRequiresAccount(t *testing.T) {
 }
 
 func TestInitializeWithoutGitDefaultsToAccountGHCR(t *testing.T) {
+	t.Parallel()
 	a := newFreshApp(t, failingRepoDetector{})
 	a.TokenProvider = &staticTokenProvider{token: "tok", username: "octo"}
 	want, err := a.DefaultStorageURL()

@@ -24,7 +24,7 @@ describe("index.html", () => {
 
 describe("text sizes", () => {
   it("are rem, so they follow the user's root font size (typography)", () => {
-    const sizes = Object.values(config.theme?.extend?.tokens?.fontSizes ?? {}) as {
+    const sizes = Object.values(config.theme.extend.tokens.fontSizes) as {
       value: string;
     }[];
     expect(sizes.length).toBeGreaterThan(0);

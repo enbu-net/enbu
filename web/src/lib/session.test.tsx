@@ -1,10 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "./backend";
 import { SessionProvider, useSession, type Session } from "./session";
 import { noRepo } from "./types";
 import { root, settle, setupDom } from "../test/dom";
+import { defined } from "../test/must";
 
 vi.mock("./backend", async () => ({
   backend: (await import("../test/backend-mock")).createBackendMock(),
@@ -31,7 +31,7 @@ async function renderSession() {
     );
   });
   await settle();
-  return () => latest.session!;
+  return () => defined(latest.session, "session");
 }
 
 describe("SessionProvider", () => {

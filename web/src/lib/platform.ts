@@ -8,6 +8,7 @@ import {
 } from "@wailsio/runtime";
 import * as BackendEvents from "../bindings/events";
 import type { ProgressStep } from "./types";
+import { isRecord } from "./guards";
 import { host } from "./host";
 import { vscodeBridge, type VsCodeBridge } from "./vscode";
 
@@ -27,9 +28,11 @@ export function vscodeTransport(bridge: VsCodeBridge): RuntimeTransport {
   return {
     async call(objectID, _method, _windowName, args) {
       if (objectID !== objectNames.Call) return undefined;
-      const call = args as { methodName: string; args?: unknown[] };
+      const call: unknown = args;
+      if (!isRecord(call) || typeof call.methodName !== "string") return undefined;
       const method = call.methodName.slice(call.methodName.lastIndexOf(".") + 1);
-      return bridge.call(method, call.args ?? []);
+      const params: unknown[] = Array.isArray(call.args) ? call.args : [];
+      return bridge.call(method, params);
     },
   };
 }
@@ -63,16 +66,31 @@ export async function readClipboard(): Promise<string> {
   return navigator.clipboard.readText();
 }
 
+/** Reads a progress event that came from outside the page's own types. */
+export function asProgressStep(value: unknown): ProgressStep | undefined {
+  if (!isRecord(value)) return undefined;
+  const { op, step, status } = value;
+  if (typeof op !== "string" || typeof step !== "string" || typeof status !== "string") {
+    return undefined;
+  }
+  return { op, step, status };
+}
+
 /** Subscribes to the backend's progress events; returns the unsubscribe function. */
 export function onProgress(callback: (step: ProgressStep) => void): () => void {
   if (host === "vscode") {
     return (
-      vscodeBridge?.on(BackendEvents.EnbuProgress, (data) => callback(data as ProgressStep)) ??
-      (() => {})
+      vscodeBridge?.on(BackendEvents.EnbuProgress, (data) => {
+        const step = asProgressStep(data);
+        if (step) callback(step);
+      }) ?? (() => {})
     );
   }
   if (host === "preview") {
-    const listener = (event: Event) => callback((event as CustomEvent<ProgressStep>).detail);
+    const listener = (event: Event) => {
+      const step = event instanceof CustomEvent ? asProgressStep(event.detail) : undefined;
+      if (step) callback(step);
+    };
     window.addEventListener(BackendEvents.EnbuProgress, listener);
     return () => window.removeEventListener(BackendEvents.EnbuProgress, listener);
   }
@@ -96,7 +114,8 @@ export function installExternalLinkHandling(): void {
   installed = true;
 
   document.addEventListener("click", (event) => {
-    const anchor = (event.target as Element | null)?.closest?.("a[target='_blank']");
+    const anchor =
+      event.target instanceof Element ? event.target.closest("a[target='_blank']") : null;
     if (!(anchor instanceof HTMLAnchorElement)) return;
     event.preventDefault();
     openURL(anchor.href);
