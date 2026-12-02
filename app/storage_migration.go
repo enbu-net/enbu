@@ -266,9 +266,9 @@ func (a *App) carryResolution(ctx context.Context, s *session, v *wsp.Verified) 
 		refs = append(refs, migrationRef{storage.KindControl, "", rev})
 	}
 	refs = append(refs, migrationRef{storage.KindControl, "", v.Digest})
-	done := map[string]bool{"": true, s.cfg.Storage: true, v.Control.Storage: true}
+	done := map[string]bool{"": true, s.cfg.Storage: true, v.Storage: true}
 	for _, h := range s.view.Heads {
-		to := h.Control.Storage
+		to := h.Storage
 		if done[to] {
 			continue
 		}
