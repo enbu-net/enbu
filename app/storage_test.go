@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"testing"
 
 	"github.com/enbu-net/enbu/app/apptest"
@@ -86,7 +87,11 @@ func TestInitializeRejectsCorruptControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	genesis := digest.Digest(cfg.ControlGenesis)
-	// The genesis object now holds bytes that are not that control.
+	// The genesis object now holds bytes that are not that control, read by
+	// a device that has not cached it.
+	if err := os.RemoveAll(a.CacheDir()); err != nil {
+		t.Fatal(err)
+	}
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{
 		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
 			if kind == storage.KindControl && rev == genesis {

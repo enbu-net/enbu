@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -15,6 +16,9 @@ func TestExportedOperationNormalizesUnknownError(t *testing.T) {
 	t.Parallel()
 	cause := errors.New("backend failed")
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
+	if err := os.RemoveAll(a.CacheDir()); err != nil { // nothing cached: every head comes from storage
+		t.Fatal(err)
+	}
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{
 		FetchHead: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) ([]byte, error) {
 			return nil, cause

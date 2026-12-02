@@ -111,8 +111,7 @@ func (s *session) mayWriteBetween(control, head digest.Digest, device signing.De
 	controls := s.view.Since(control, head)
 	may := len(controls) > 0
 	for _, c := range controls {
-		d, err := s.decisionAt(c, resource)
-		if err != nil || !d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource}) {
+		if !s.mayWriteAt(c, device, resource) {
 			may = false
 			break
 		}
