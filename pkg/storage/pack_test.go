@@ -53,7 +53,7 @@ func publishControls(t *testing.T, s Store, from, n int) []digest.Digest {
 func readAll(t *testing.T, s Store, dir string) *headCache {
 	t.Helper()
 	ctx := context.Background()
-	c := WithHeadCache(s, dir).(*headCache)
+	c := WithHeadCache(s, dir, NewHeadMemory()).(*headCache)
 	revs, err := c.Discover(ctx, KindControl, "")
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestPacksExtendTheChainThenStartOver(t *testing.T) {
 		if err := MaintainPacks(ctx, readAll(t, s, t.TempDir())); err != nil {
 			t.Fatal(err)
 		}
-		c := WithHeadCache(s, t.TempDir()).(*headCache)
+		c := WithHeadCache(s, t.TempDir(), NewHeadMemory()).(*headCache)
 		p, err := loadPacks(ctx, c, "")
 		if err != nil || p == nil || p.total != uint64(n) {
 			t.Fatalf("round %d: chain %+v %v", round, p, err)
@@ -239,7 +239,7 @@ func TestPacksLoadOncePerDirectory(t *testing.T) {
 	dir := t.TempDir()
 	var payloads atomic.Int32
 	counted := &payloadCounter{Store: s, n: &payloads}
-	first := WithHeadCache(counted, dir)
+	first := WithHeadCache(counted, dir, NewHeadMemory())
 	revs, err := first.Discover(ctx, KindControl, "")
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestPacksLoadOncePerDirectory(t *testing.T) {
 	// A second store over the same directory reads the rest from the heads
 	// the first kept on disk from the chain.
 	clear(s.heads)
-	second := WithHeadCache(counted, dir)
+	second := WithHeadCache(counted, dir, NewHeadMemory())
 	if _, err := second.Discover(ctx, KindControl, ""); err != nil {
 		t.Fatal(err)
 	}

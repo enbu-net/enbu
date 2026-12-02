@@ -13,6 +13,7 @@ import (
 	"os"
 
 	"filippo.io/age"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/signing"
 )
 
@@ -29,7 +30,11 @@ func (m *Manager) Create(ctx context.Context, workspaceID string) (d *Device, in
 		return nil, info, "", err
 	}
 	path := m.Path(workspaceID)
-	lock, err := acquireCreationLock(path + ".lockfile")
+	c := m.Clock
+	if c == nil {
+		c = clock.New()
+	}
+	lock, err := acquireCreationLock(ctx, c, path+".lockfile")
 	if err != nil {
 		return nil, info, "", fmt.Errorf("identity creation lock (%s): %w", path+".lockfile", err)
 	}

@@ -97,7 +97,7 @@ export const secretMethods = {
     const name = env || currentEnvName();
     const conflicted = mock.conflictsByEnv[name]?.conflicts.map((c) => c.key) ?? [];
     if (conflicted.length > 0)
-      throw createAppError("edit_conflict", { keys: conflicted.join(", ") });
+      throw createAppError("edit_conflict", { keys: conflicted.join("\n") });
     return { environment: name, secrets: [...secretsForEnv(name)] };
   },
 

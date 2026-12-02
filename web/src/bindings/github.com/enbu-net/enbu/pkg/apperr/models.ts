@@ -163,6 +163,9 @@ export enum Code {
     CodeFlagInvalid = "flag_invalid",
 };
 
+/**
+ * Params are the values an error's localized message names.
+ */
 export type Params = { [_ in string]?: string };
 
 export class Payload {

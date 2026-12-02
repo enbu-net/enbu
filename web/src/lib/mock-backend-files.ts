@@ -90,7 +90,7 @@ export const fileMethods = {
     const set = mock.conflictsByEnv[name];
     if (!set || set.heads.join() !== heads.join()) throw createAppError("conflict");
     if (set.conflicts.some((c) => !choices.some((choice) => choice.key === c.key))) {
-      throw createAppError("edit_conflict", { keys: set.conflicts.map((c) => c.key).join(", ") });
+      throw createAppError("edit_conflict", { keys: set.conflicts.map((c) => c.key).join("\n") });
     }
     const secrets = secretsForEnv(name).filter((s) => !choices.some((c) => c.key === s.key));
     for (const choice of choices) {

@@ -53,9 +53,8 @@ func (p *pushApply) change(content envContent) error {
 		}
 	}
 	if len(conflicts) > 0 {
-		paths := strings.Join(conflicts, ", ")
-		return apperr.New(apperr.CodeFileConflict, paths+" changed here and in the environment differently",
-			apperr.Params{"paths": paths})
+		return apperr.New(apperr.CodeFileConflict, strings.Join(conflicts, ", ")+" changed here and in the environment differently",
+			apperr.Params{"paths": apperr.List(conflicts)})
 	}
 	if !changed {
 		return errNoChange

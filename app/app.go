@@ -40,6 +40,9 @@ type App struct {
 	// Limits bound the work storage can make this device do. Zero fields
 	// use the defaults; a negative one allows nothing.
 	Limits Limits
+	// Memory keeps what operations read from the data directory for the
+	// next ones. Nil keeps nothing.
+	Memory *Memory
 }
 
 // Limits bound the work anyone able to write to storage can make an
@@ -235,7 +238,13 @@ func (a *App) workspaceStorage(cfg *config.ProjectConfig) (storage.Store, error)
 	if err != nil {
 		return nil, err
 	}
-	return storage.WithHeadCache(store, filepath.Join(a.CacheDir(), headCacheDir)), nil
+	return a.headCache(store), nil
+}
+
+// headCache caches store's heads in this device's cache directory, mirrored
+// in a.Memory.
+func (a *App) headCache(store storage.Store) storage.Store {
+	return storage.WithHeadCache(store, filepath.Join(a.CacheDir(), headCacheDir), a.Memory.headMemory())
 }
 
 func storageError(err error) error {
@@ -276,6 +285,7 @@ func New(c clock.Clock, dataDir string) *App {
 		RepoDetector:  &defaultRepoDetector{git: gitClient},
 		Git:           gitClient,
 		DataDir:       dataDir,
+		Memory:        NewMemory(),
 	}
 }
 

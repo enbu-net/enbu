@@ -64,7 +64,20 @@ export function formatDisplayError(error: DisplayError, locale: Locale = getLoca
     inputs: Readonly<Record<string, string>>,
     options: { locale: Locale },
   ) => string;
-  return format(error.params, { locale });
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  const params = Object.fromEntries(
+    Object.entries(error.params).map(([name, value]) => [name, list.format(splitList(value))]),
+  );
+  return format(params, { locale });
+}
+
+/** The items of a list param, which the backend separates with newlines. */
+export function listParam(error: DisplayError, name: string): string[] {
+  return splitList(error.params[name] ?? "");
+}
+
+function splitList(value: string): string[] {
+  return value.split("\n").filter((item) => item !== "");
 }
 
 function isErrorCode(code: string): code is ErrorCode {

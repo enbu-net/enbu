@@ -146,5 +146,5 @@ func conflictError(cs []merge.Conflict) error {
 		keys[i] = c.Key
 	}
 	return apperr.New(apperr.CodeEditConflict, fmt.Sprintf("concurrent edits changed %s differently; choose a value with 'enbu resolve'", strings.Join(keys, ", ")),
-		apperr.Params{"keys": strings.Join(keys, ", ")})
+		apperr.Params{"keys": apperr.List(keys)})
 }

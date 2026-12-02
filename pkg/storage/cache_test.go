@@ -40,7 +40,7 @@ func TestHeadCacheServesListedRevisions(t *testing.T) {
 	dir := t.TempDir()
 
 	first := &countingStore{Store: mem}
-	if _, err := storage.WithHeadCache(first, dir).FetchHead(ctx, storage.KindControl, "", rev); err != nil {
+	if _, err := storage.WithHeadCache(first, dir, storage.NewHeadMemory()).FetchHead(ctx, storage.KindControl, "", rev); err != nil {
 		t.Fatal(err)
 	}
 	if first.fetches != 1 {
@@ -49,7 +49,7 @@ func TestHeadCacheServesListedRevisions(t *testing.T) {
 
 	// A later run lists the revision and reads it from the cache.
 	later := &countingStore{Store: mem}
-	cached := storage.WithHeadCache(later, dir)
+	cached := storage.WithHeadCache(later, dir, storage.NewHeadMemory())
 	if _, err := cached.Discover(ctx, storage.KindControl, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -70,13 +70,13 @@ func TestHeadCacheDoesNotResurrectDeletedRevisions(t *testing.T) {
 	mem := storagetest.NewMemory()
 	rev := publishControl(t, mem, "control one")
 	dir := t.TempDir()
-	if _, err := storage.WithHeadCache(mem, dir).FetchHead(ctx, storage.KindControl, "", rev); err != nil {
+	if _, err := storage.WithHeadCache(mem, dir, storage.NewHeadMemory()).FetchHead(ctx, storage.KindControl, "", rev); err != nil {
 		t.Fatal(err)
 	}
 	if err := mem.Delete(ctx, storage.KindControl, "", rev); err != nil {
 		t.Fatal(err)
 	}
-	cached := storage.WithHeadCache(mem, dir)
+	cached := storage.WithHeadCache(mem, dir, storage.NewHeadMemory())
 	revs, err := cached.Discover(ctx, storage.KindControl, "")
 	if err != nil || len(revs) != 0 {
 		t.Fatalf("revs = %v, %v", revs, err)
@@ -97,7 +97,7 @@ func TestHeadCacheRefetchesDamagedEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	counting := &countingStore{Store: mem}
-	cached := storage.WithHeadCache(counting, dir)
+	cached := storage.WithHeadCache(counting, dir, storage.NewHeadMemory())
 	if _, err := cached.Discover(ctx, storage.KindControl, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestHeadCacheDeleteRemovesEntry(t *testing.T) {
 	mem := storagetest.NewMemory()
 	rev := publishControl(t, mem, "control one")
 	dir := t.TempDir()
-	cached := storage.WithHeadCache(mem, dir)
+	cached := storage.WithHeadCache(mem, dir, storage.NewHeadMemory())
 	if _, err := cached.FetchHead(ctx, storage.KindControl, "", rev); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestHeadCacheDeleteRemovesEntry(t *testing.T) {
 
 func TestHeadCacheRejectsInvalidRefs(t *testing.T) {
 	t.Parallel()
-	cached := storage.WithHeadCache(storagetest.NewMemory(), t.TempDir())
+	cached := storage.WithHeadCache(storagetest.NewMemory(), t.TempDir(), storage.NewHeadMemory())
 	if _, err := cached.FetchHead(context.Background(), storage.KindControl, "", "sha256:../../x"); err == nil {
 		t.Fatal("an invalid digest was accepted")
 	}
@@ -140,7 +140,7 @@ func TestHeadCacheKeepsPublishedHeads(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	counting := &countingStore{Store: storagetest.NewMemory()}
-	cached := storage.WithHeadCache(counting, t.TempDir())
+	cached := storage.WithHeadCache(counting, t.TempDir(), storage.NewHeadMemory())
 	rev := publishControl(t, cached, "control one")
 	if _, err := cached.Discover(ctx, storage.KindControl, ""); err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestHeadCacheRefetchesOversizedEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	counting := &countingStore{Store: mem}
-	cached := storage.WithHeadCache(counting, dir)
+	cached := storage.WithHeadCache(counting, dir, storage.NewHeadMemory())
 	if _, err := cached.Discover(context.Background(), storage.KindControl, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -182,16 +182,16 @@ func (cannotDelete) CanDelete() bool { return false }
 
 func TestHeadCachePassesOnWhetherItsStoreCanDelete(t *testing.T) {
 	t.Parallel()
-	if !storage.CanDelete(storage.WithHeadCache(storagetest.NewMemory(), t.TempDir())) {
+	if !storage.CanDelete(storage.WithHeadCache(storagetest.NewMemory(), t.TempDir(), storage.NewHeadMemory())) {
 		t.Fatal("a cache over a store that can delete says it cannot")
 	}
-	if storage.CanDelete(storage.WithHeadCache(cannotDelete{storagetest.NewMemory()}, t.TempDir())) {
+	if storage.CanDelete(storage.WithHeadCache(cannotDelete{storagetest.NewMemory()}, t.TempDir(), storage.NewHeadMemory())) {
 		t.Fatal("a cache over a store that cannot delete says it can")
 	}
 }
 
-// A cache directory's heads are mirrored in memory for every cache of the
-// process that uses that directory, only while the file is unchanged, and the
+// A cache directory's heads are mirrored in the HeadMemory its caches share,
+// only while the file is unchanged, and the
 // listing still decides whether a cache answers: a revision its latest
 // listing did not show is fetched from storage although memory holds it.
 func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
@@ -199,13 +199,14 @@ func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
 	ctx := context.Background()
 	counting := &countingStore{Store: storagetest.NewMemory()}
 	rev := publishControl(t, counting, "control kept in memory")
+	memory := storage.NewHeadMemory() // one process
 	dir := t.TempDir()
 	path := filepath.Join(dir, rev.Encoded())
-	first := storage.WithHeadCache(counting, dir)
+	first := storage.WithHeadCache(counting, dir, memory)
 	if _, err := first.FetchHead(ctx, storage.KindControl, "", rev); err != nil || counting.fetches != 1 {
 		t.Fatalf("fetches = %d, %v", counting.fetches, err)
 	}
-	second := storage.WithHeadCache(counting, dir)
+	second := storage.WithHeadCache(counting, dir, memory)
 	if _, err := second.FetchHead(ctx, storage.KindControl, "", rev); err != nil || counting.fetches != 2 {
 		t.Fatalf("an unlisted revision was answered from memory: fetches = %d, %v", counting.fetches, err)
 	}
@@ -221,7 +222,7 @@ func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
 	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	third := storage.WithHeadCache(counting, dir)
+	third := storage.WithHeadCache(counting, dir, memory)
 	if _, err := third.Discover(ctx, storage.KindControl, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +243,7 @@ func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
 		t.Fatalf("a removed file was answered from memory: fetches = %d, %v", counting.fetches, err)
 	}
 	// Another directory has nothing in memory.
-	other := storage.WithHeadCache(counting, t.TempDir())
+	other := storage.WithHeadCache(counting, t.TempDir(), memory)
 	if _, err := other.Discover(ctx, storage.KindControl, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -259,8 +260,9 @@ func TestHeadCacheForgetsARemovedDirectory(t *testing.T) {
 	ctx := context.Background()
 	counting := &countingStore{Store: storagetest.NewMemory()}
 	rev := publishControl(t, counting, "control of a removed directory")
+	memory := storage.NewHeadMemory() // one process
 	dir := filepath.Join(t.TempDir(), "heads")
-	first := storage.WithHeadCache(counting, dir)
+	first := storage.WithHeadCache(counting, dir, memory)
 	if _, err := first.Discover(ctx, storage.KindControl, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +272,7 @@ func TestHeadCacheForgetsARemovedDirectory(t *testing.T) {
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
 	}
-	second := storage.WithHeadCache(counting, dir)
+	second := storage.WithHeadCache(counting, dir, memory)
 	if _, err := second.Discover(ctx, storage.KindControl, ""); err != nil {
 		t.Fatal(err)
 	}

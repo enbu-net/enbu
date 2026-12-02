@@ -69,7 +69,7 @@ func (f *pullFlags) save(cmd *cobra.Command, a *app.App) error {
 	if written, err = confirmPendingFiles(cmd, a, f.envName, f.replace, written); err != nil {
 		return err
 	}
-	messages := written.Messages()
+	messages := pullMessages(written)
 	if len(messages) == 0 {
 		messages = []string{"✓ Everything is up to date"}
 	}

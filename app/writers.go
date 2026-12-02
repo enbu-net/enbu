@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,21 +34,26 @@ type writerAnswer struct {
 	resource string
 }
 
-// writerCache is keyed by directory as well, so it answers exactly what
-// that directory would.
-var writerCache = struct {
-	sync.Mutex
+// writerMemory mirrors the answer files in memory (Memory). It is keyed by
+// directory as well, so it answers exactly what that directory would. A nil
+// writerMemory reads the file for every question.
+type writerMemory struct {
+	mu      sync.Mutex
 	answers map[writerFile]map[writerAnswer]bool
 	loaded  map[writerFile]bool
 	entries int
-}{answers: map[writerFile]map[writerAnswer]bool{}, loaded: map[writerFile]bool{}}
+}
+
+func newWriterMemory() *writerMemory {
+	return &writerMemory{answers: map[writerFile]map[writerAnswer]bool{}, loaded: map[writerFile]bool{}}
+}
 
 type writerFile struct {
 	dir     string
 	control digest.Digest
 }
 
-// maxWriterAnswers bounds writerCache; when full it starts over.
+// maxWriterAnswers bounds a writerMemory; when full it starts over.
 const maxWriterAnswers = 1 << 20
 
 // mayWriteAt reports whether Control c lets device write resource. Every
@@ -59,7 +65,8 @@ func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource 
 		resource = policy.UnlistedEnv
 	}
 	key := writerAnswer{device, resource}
-	if may, ok := lookupWriter(dir, c.Digest, key); ok {
+	memory := s.app.Memory.writerMemory()
+	if may, ok := memory.lookup(dir, c.Digest, key); ok {
 		return may
 	}
 	// Evaluated here and not kept: a device that has not seen the history
@@ -78,52 +85,72 @@ func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource 
 	for _, e := range append(slices.Clone(c.Envs), wsp.Env{Resource: policy.UnlistedEnv}) {
 		answers[writerAnswer{device, e.Resource}] = d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: e.Resource})
 	}
-	storeWriters(dir, c.Digest, answers)
+	memory.store(dir, c.Digest, answers)
 	return may
 }
 
-func lookupWriter(dir string, control digest.Digest, key writerAnswer) (bool, bool) {
-	f := writerFile{dir, control}
-	writerCache.Lock()
-	defer writerCache.Unlock()
-	if !writerCache.loaded[f] {
-		writerCache.loaded[f] = true
-		for k, v := range readWriters(dir, control) {
-			rememberWriter(f, k, v)
-		}
+func (m *writerMemory) lookup(dir string, control digest.Digest, key writerAnswer) (bool, bool) {
+	if m == nil {
+		may, ok := readWriters(dir, control)[key]
+		return may, ok
 	}
-	may, ok := writerCache.answers[f][key]
+	f := writerFile{dir, control}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.load(f)
+	may, ok := m.answers[f][key]
 	return may, ok
 }
 
-func rememberWriter(f writerFile, key writerAnswer, may bool) {
-	if writerCache.entries >= maxWriterAnswers {
-		clear(writerCache.answers)
-		clear(writerCache.loaded)
-		writerCache.entries = 0
+// load reads the file of f into m once.
+func (m *writerMemory) load(f writerFile) {
+	if m.loaded[f] {
+		return
 	}
-	m := writerCache.answers[f]
-	if m == nil {
-		m = map[writerAnswer]bool{}
-		writerCache.answers[f] = m
+	m.loaded[f] = true
+	for k, v := range readWriters(f.dir, f.control) {
+		m.remember(f, k, v)
 	}
-	if _, ok := m[key]; !ok {
-		writerCache.entries++
-	}
-	m[key] = may
 }
 
-func storeWriters(dir string, control digest.Digest, answers map[writerAnswer]bool) {
-	f := writerFile{dir, control}
-	writerCache.Lock()
-	for key, may := range answers {
-		rememberWriter(f, key, may)
+func (m *writerMemory) remember(f writerFile, key writerAnswer, may bool) {
+	if m.entries >= maxWriterAnswers {
+		clear(m.answers)
+		clear(m.loaded)
+		m.entries = 0
+	}
+	a := m.answers[f]
+	if a == nil {
+		a = map[writerAnswer]bool{}
+		m.answers[f] = a
+	}
+	if _, ok := a[key]; !ok {
+		m.entries++
+	}
+	a[key] = may
+}
+
+// store adds answers to the file of control in dir, and to m.
+func (m *writerMemory) store(dir string, control digest.Digest, answers map[writerAnswer]bool) {
+	var all map[writerAnswer]bool
+	if m != nil {
+		f := writerFile{dir, control}
+		m.mu.Lock()
+		m.load(f)
+		for key, may := range answers {
+			m.remember(f, key, may)
+		}
+		all = maps.Clone(m.answers[f])
+		m.mu.Unlock()
+	} else {
+		all = map[writerAnswer]bool{}
+		maps.Copy(all, readWriters(dir, control))
+		maps.Copy(all, answers)
 	}
 	file := writersFile{}
-	for k, v := range writerCache.answers[f] {
+	for k, v := range all {
 		file.Answers = append(file.Answers, writerEntry{Device: k.device, Resource: k.resource, May: v})
 	}
-	writerCache.Unlock()
 	// Best effort: a lost write only means evaluating again.
 	if b, err := json.Marshal(file); err == nil && os.MkdirAll(dir, 0o700) == nil {
 		_ = fsutil.WriteFileAtomic(filepath.Join(dir, control.Encoded()), b, 0o600)
@@ -159,14 +186,10 @@ func readWriters(dir string, control digest.Digest) map[writerAnswer]bool {
 	return out
 }
 
-// ClearCaches forgets what this process keeps in memory, as a new process
-// starts, for tests and measurements: wsp's caches and the write answers.
-// What is on disk stays, as it does for a new process.
+// ClearCaches forgets wsp's process-wide caches, as a new process starts,
+// for tests and measurements. An App's own Memory goes with the App: a new
+// App stands for a new process. What is on disk stays, as it does for a new
+// process.
 func ClearCaches() {
 	wsp.ClearCaches()
-	writerCache.Lock()
-	defer writerCache.Unlock()
-	clear(writerCache.answers)
-	clear(writerCache.loaded)
-	writerCache.entries = 0
 }
