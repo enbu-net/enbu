@@ -59,23 +59,23 @@ matches and nothing is changed, so a value you have not seen is never replaced.`
 				for i, c := range choices {
 					keys[i] = c.Key
 				}
-				return writeJSON(cmd, map[string]any{"action": "resolve", "environment": set.Environment, "keys": keys})
+				return writeJSON(cmd, map[string]any{keyAction: "resolve", keyEnvironment: set.Environment, "keys": keys})
 			}
 			cmd.Printf("✓ Resolved %d secret(s)\n", len(choices))
 			return nil
 		},
 	}
-	cmd.Flags().StringVarP(&envName, "env", "e", "", "Environment to use (overrides current)")
+	cmd.Flags().StringVarP(&envName, flagEnv, "e", "", usageEnv)
 	cmd.Flags().StringVar(&seen, "seen", "", "ID of the conflict listing the decisions were made from")
 	cmd.Flags().StringArrayVar(&picks, "pick", nil, "Use the Nth candidate of a key, as KEY=N")
-	cmd.Flags().StringArrayVar(&deletes, "delete", nil, "Delete a conflicted key")
+	cmd.Flags().StringArrayVar(&deletes, flagDelete, nil, "Delete a conflicted key")
 	return cmd
 }
 
 func printConflicts(cmd *cobra.Command, set *app.ConflictSet) error {
 	conflicts := set.Conflicts
 	if jsonEnabled(cmd) {
-		return writeJSON(cmd, map[string]any{"environment": set.Environment, "id": set.ID, "conflicts": conflicts})
+		return writeJSON(cmd, map[string]any{keyEnvironment: set.Environment, "id": set.ID, "conflicts": conflicts})
 	}
 	if len(conflicts) == 0 {
 		cmd.Println("No conflicts")

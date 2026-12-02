@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/base64"
-	"fmt"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -55,7 +54,7 @@ func (p *pushApply) change(content envContent) error {
 	}
 	if len(conflicts) > 0 {
 		paths := strings.Join(conflicts, ", ")
-		return apperr.New(apperr.CodeFileConflict, fmt.Sprintf("%s changed here and in the environment differently", paths),
+		return apperr.New(apperr.CodeFileConflict, paths+" changed here and in the environment differently",
 			apperr.Params{"paths": paths})
 	}
 	if !changed {
@@ -98,7 +97,7 @@ func cleanPaths(paths []string) (map[string]bool, error) {
 // readPushable reads resource for a push: found is false when it has no
 // revision yet, and it fails while the resource holds conflicts.
 func (s *session) readPushable(ctx context.Context, resource string) (read *resourceRead, found bool, err error) {
-	read, err = s.readResource(ctx, resource, nil, true)
+	read, err = s.readResource(ctx, resource, true)
 	if err != nil {
 		if IsNotFoundError(err) {
 			return nil, false, nil

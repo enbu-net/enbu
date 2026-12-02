@@ -23,7 +23,7 @@ func TestNewMemberMergesWithHistoricalKey(t *testing.T) {
 				t.Fatal(err)
 			}
 			resource := s.resource("default")
-			read, err := s.readResource(bg, resource, nil, false)
+			read, err := s.readResource(bg, resource, false)
 			if err != nil {
 				t.Fatal(err)
 			}

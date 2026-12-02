@@ -199,28 +199,18 @@ linters:
       # The package graph is a table of package names.
       - path: '^tools/archlint/rules\.go$'
         linters: [goconst]
-      # Hard-coded strings in app/ and cli/ are being replaced together with
-      # the refactor of app/; remove this entry when it lands.
-      - path: '^(app|cli)/'
-        linters: [goconst]
-      # The same for the checks added after it, in app/ only.
-      - path: '^app/'
-        linters: [errchkjson, errname, inamedparam, intrange, makezero, misspell, nestif, predeclared, thelper, unparam]
       - path: '^app/'
         linters: [gocognit]
-        text: "`(\\(\\*session\\)\\.(checkTakeovers|environmentCatalog|openableHeads|readResourceWith|loadResourceWith)|cleanFilePath|\\(\\*App\\)\\.(writeFiles|ensureGitignoreRules|ReviewRemovedRevision|changeMembersOnce)|writeFile|\\(\\*historyView\\)\\.load)`"
+        text: "`(\\(\\*session\\)\\.(checkTakeovers|environmentCatalog|openableHeads|readResourceWith|loadResourceWith)|cleanFilePath|\\(\\*App\\)\\.(writeFiles|ensureGitignoreRules|changeMembersOnce)|writeFile)`"
       - path: '^app/'
         linters: [funlen]
-        text: "'(environmentCatalog|writeFiles|writeFile|ensureGitignoreRules|load|ReviewRemovedRevision)'"
+        text: "'(environmentCatalog|writeFiles|writeFile|ensureGitignoreRules)'"
 
       # Known debt: wsp.Control and wsp.Keys travel by value; they move to
       # pointers once the open pkg/wsp changes land. Never add a path.
       - path: '^(app|pkg/wsp)/'
         linters: [gocritic]
         text: '^(hugeParam|rangeValCopy):'
-      - path: '^app/'
-        linters: [perfsprint, gocritic]
-        text: '(string-format|integer-format|error-format|^equalFold):'
 
       # Known debt: functions over the size limits. Remove an entry when its
       # function is split; never add one.
@@ -230,8 +220,6 @@ linters:
       - path: '^pkg/wsp/(chain|control_delta)\.go$'
         linters: [funlen, gocognit]
         text: "(LoadControl|applyControl|diffControl)"
-      - path: '^cli/push\.go$'
-        linters: [gocognit, nestif]
 
 formatters:
   enable:

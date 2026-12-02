@@ -71,9 +71,49 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 	if err != nil {
 		return nil, err
 	}
-	// A conflicting variable or file keeps its current value. Variables are
-	// lines of the environment's .env file, so this works on them laid out
-	// as keys.
+	kept := keepCurrent(merged, current)
+	output := merged.content.output()
+	if baseline != "" {
+		if err := s.applyReview(ctx, resource, d, heads, merged); err != nil {
+			return nil, err
+		}
+	}
+	return &RemovalReview{Diff: *diffContent((current.body()).display(output), (merged.content.body()).display(output)), Baseline: version, Kept: kept}, nil
+}
+
+// applyReview writes merged, the reviewed revision merged into the heads the
+// preview named, once they are still the heads.
+func (s *session) applyReview(ctx context.Context, resource string, d digest.Digest, heads []*wsp.VerifiedState, merged *resourceRead) error {
+	// A concurrent change after this point is merged as a separate write.
+	// Confirm the preview still names the current heads immediately before writing.
+	latest, err := s.loadResource(ctx, resource, d)
+	if err != nil {
+		return err
+	}
+	if !sameHeads(heads, s.trustedHeads(latest)) ||
+		!slices.ContainsFunc(latest.Heads, func(head *wsp.VerifiedState) bool { return head.Digest == d }) {
+		return apperr.New(apperr.CodeRecoveryPreviewChanged, "the revision's recovery preview is out of date", nil)
+	}
+	// The normal write fence checks Control again before publishing. A
+	// role change during the review requires reopening with the new Control.
+	st, err := s.writeState(ctx, resource, merged.content, merged.parents())
+	if errors.Is(err, errControlMoved) {
+		return apperr.Wrap(apperr.CodeRecoveryPreviewChanged, "workspace members changed during recovery", err, nil)
+	}
+	if err != nil {
+		return err
+	}
+	err = s.acceptPublished(ctx, resource, st, nil)
+	if errors.Is(err, errStranded) {
+		return apperr.Wrap(apperr.CodeRecoveryPreviewChanged, "history was compacted during recovery", err, nil)
+	}
+	return err
+}
+
+// keepCurrent gives every key the merge left in conflict its current value, and
+// returns the keys as a person reads them. Variables are lines of the
+// environment's .env file, so this works on them laid out as keys.
+func keepCurrent(merged *resourceRead, current envContent) []string {
 	output := merged.content.output()
 	exploded, explodedCurrent := explode(merged.content), explode(current)
 	kept := make([]string, 0, len(merged.conflicts))
@@ -88,33 +128,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 		}
 	}
 	merged.content, _ = implode(exploded, nil, nil)
-	if baseline != "" {
-		// A concurrent change after this point is merged as a separate write.
-		// Confirm the preview still names the current heads immediately before writing.
-		latest, err := s.loadResource(ctx, resource, d)
-		if err != nil {
-			return nil, err
-		}
-		if !sameHeads(heads, s.trustedHeads(latest)) ||
-			!slices.ContainsFunc(latest.Heads, func(head *wsp.VerifiedState) bool { return head.Digest == d }) {
-			return nil, apperr.New(apperr.CodeRecoveryPreviewChanged, "the revision's recovery preview is out of date", nil)
-		}
-		// The normal write fence checks Control again before publishing. A
-		// role change during the review requires reopening with the new Control.
-		st, err := s.writeState(ctx, resource, merged.content, merged.parents())
-		if errors.Is(err, errControlMoved) {
-			return nil, apperr.Wrap(apperr.CodeRecoveryPreviewChanged, "workspace members changed during recovery", err, nil)
-		}
-		if err != nil {
-			return nil, err
-		}
-		if err := s.acceptPublished(ctx, resource, st, nil); errors.Is(err, errStranded) {
-			return nil, apperr.Wrap(apperr.CodeRecoveryPreviewChanged, "history was compacted during recovery", err, nil)
-		} else if err != nil {
-			return nil, err
-		}
-	}
-	return &RemovalReview{Diff: *diffContent((current.body()).display(output), (merged.content.body()).display(output)), Baseline: version, Kept: kept}, nil
+	return kept
 }
 
 func (a *App) openReviewResource(ctx context.Context, env string) (*session, string, error) {

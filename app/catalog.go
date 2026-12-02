@@ -173,7 +173,7 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 				}
 				entries = append(entries, catalogEntry{name: known.Name, resource: resource, deleted: known.Deleted})
 				continue
-			case errors.As(err, new(trustedUnreadable)):
+			case errors.As(err, new(trustedUnreadableError)):
 				return nil, unwrapTrusted(err)
 			}
 			continue // anyone able to write to storage can leave junk there
@@ -186,15 +186,15 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 	return entries, nil
 }
 
-// trustedUnreadable marks a resource a current member wrote that could not be
+// trustedUnreadableError marks a resource a current member wrote that could not be
 // read.
-type trustedUnreadable struct{ err error }
+type trustedUnreadableError struct{ err error }
 
-func (e trustedUnreadable) Error() string { return e.err.Error() }
-func (e trustedUnreadable) Unwrap() error { return e.err }
+func (e trustedUnreadableError) Error() string { return e.err.Error() }
+func (e trustedUnreadableError) Unwrap() error { return e.err }
 
 func unwrapTrusted(err error) error {
-	if t, ok := errors.AsType[trustedUnreadable](err); ok {
+	if t, ok := errors.AsType[trustedUnreadableError](err); ok {
 		return t.err
 	}
 	return err
@@ -241,7 +241,7 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 	if err != nil {
 		// A current member wrote it, so this is no junk to skip: storage that
 		// loses part of it is hiding an environment.
-		return e, false, trustedUnreadable{err}
+		return e, false, trustedUnreadableError{err}
 	}
 	e.name = r.content[metaName]
 	e.deleted = r.content[metaDeleted] != ""

@@ -130,7 +130,7 @@ func TestInviteWithAnotherTrustRootIsRefusedWhenPinned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	real := *cfg
+	storeReal := *cfg
 	forgedCfg := *cfg
 	forgedCfg.ControlGenesis = "sha256:" + strings.Repeat("ab", 32)
 	if err := alice.saveProject(&forgedCfg); err != nil {
@@ -140,13 +140,13 @@ func TestInviteWithAnotherTrustRootIsRefusedWhenPinned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.saveProject(&real); err != nil {
+	if err := alice.saveProject(&storeReal); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.AcceptInvite(bg, forged); !apperr.Is(err, apperr.CodeTrustRootChanged) {
 		t.Fatalf("forged trust root: %v", err)
 	}
-	if got, _ := alice.loadProject(); got.ControlGenesis != real.ControlGenesis {
+	if got, _ := alice.loadProject(); got.ControlGenesis != storeReal.ControlGenesis {
 		t.Fatalf("a refused invite rewrote enbu.toml: %s", got.ControlGenesis)
 	}
 	bob := newDevice(t, alice)

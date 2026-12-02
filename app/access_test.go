@@ -120,7 +120,7 @@ func TestARevisionFromAViewerIsSetAside(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	read, err := bs.readResource(bg, dev, nil, false)
+	read, err := bs.readResource(bg, dev, false)
 	if err != nil {
 		t.Fatal(err)
 	}

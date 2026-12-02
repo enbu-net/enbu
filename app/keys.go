@@ -116,6 +116,20 @@ func (s *session) resourceKey(ctx context.Context, resource string, rev digest.D
 	return nil, errNoKey(rev)
 }
 
+// openExtended opens the key of extended, the bundle an extension extends.
+func (s *session) openExtended(ctx context.Context, resource string, extended digest.Digest, visiting map[digest.Digest]bool) ([]byte, error) {
+	// Loading what storage lists reads every bundle through the head cache at
+	// once; fetching them one by one along a chain of extensions would miss it
+	// and ask storage for each.
+	r := s.ring()
+	if _, ok := r.bundles[extended]; !ok && !r.listed[resource] {
+		if err := s.loadBundles(ctx, resource); err != nil {
+			return nil, err
+		}
+	}
+	return s.openKey(ctx, resource, extended, visiting)
+}
+
 // openKey returns nil without an error when no bundle the ring holds leads to
 // the key of rev.
 func (s *session) openKey(ctx context.Context, resource string, rev digest.Digest, visiting map[digest.Digest]bool) ([]byte, error) {
@@ -143,15 +157,7 @@ func (s *session) openKey(ctx context.Context, resource string, rev digest.Diges
 	}
 	// An extension has the key of the bundle it extends.
 	if k.Extends != "" {
-		// Loading what storage lists reads every bundle through the head
-		// cache at once; fetching them one by one along a chain of
-		// extensions would miss it and ask storage for each.
-		if _, ok := r.bundles[k.Extends]; !ok && !r.listed[resource] {
-			if err := s.loadBundles(ctx, resource); err != nil {
-				return nil, err
-			}
-		}
-		key, err := s.openKey(ctx, resource, k.Extends, visiting)
+		key, err := s.openExtended(ctx, resource, k.Extends, visiting)
 		if err != nil {
 			return nil, err
 		}

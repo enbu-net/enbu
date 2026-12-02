@@ -39,8 +39,8 @@ it.`,
 	}
 	cmd.Flags().BoolVar(&f.toStdout, "stdout", false, "Print the environment's .env file instead of saving files")
 	cmd.Flags().BoolVar(&f.replace, "replace", false, "Overwrite files changed here or not written by enbu with the environment's")
-	cmd.Flags().BoolVarP(&f.yes, "yes", "y", false, "Save the environment's files at paths this computer has not saved before without asking")
-	cmd.Flags().StringVarP(&f.envName, "env", "e", "", "Environment to use (overrides current)")
+	cmd.Flags().BoolVarP(&f.yes, flagYes, "y", false, "Save the environment's files at paths this computer has not saved before without asking")
+	cmd.Flags().StringVarP(&f.envName, flagEnv, "e", "", usageEnv)
 	return cmd
 }
 
@@ -53,10 +53,10 @@ func (f *pullFlags) json(cmd *cobra.Command, a *app.App) error {
 		return err
 	}
 	return writeJSON(cmd, map[string]any{
-		"environment": result.Environment,
-		"count":       len(result.Variables),
-		"secrets":     result.Variables,
-		"files":       result.Files,
+		keyEnvironment: result.Environment,
+		"count":        len(result.Variables),
+		"secrets":      result.Variables,
+		keyFiles:       result.Files,
 	})
 }
 

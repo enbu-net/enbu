@@ -30,7 +30,7 @@ func readAs(t *testing.T, d *App, resource string) (map[string]string, error) {
 		return nil, err
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, resource, nil, true)
+	read, err := s.readResource(bg, resource, true)
 	if err != nil {
 		return nil, err
 	}
@@ -214,11 +214,13 @@ func TestHistoryNeverShowsRevisionsFromNonMembers(t *testing.T) {
 	t.Parallel()
 	for name, author := range map[string]func(t *testing.T, alice *App) *App{
 		"never a member": func(t *testing.T, alice *App) *App {
+			t.Helper()
 			outsider := newDevice(t, alice)
 			requestJoin(t, outsider)
 			return outsider
 		},
 		"removed member": func(t *testing.T, alice *App) *App {
+			t.Helper()
 			bob := approved(t, alice)
 			if err := alice.RemoveMember(bg, mustMember(t, alice, bob).DeviceID); err != nil {
 				t.Fatal(err)

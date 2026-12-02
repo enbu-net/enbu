@@ -123,7 +123,7 @@ func TestRecipientInjection(t *testing.T) {
 		t.Fatalf("members: %+v %v", members, err)
 	}
 	// The ciphertext alice just wrote cannot be opened with the attacker's key.
-	read, err := s.readResource(bg, s.resource("default"), nil, true)
+	read, err := s.readResource(bg, s.resource("default"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestRemoveMemberReencryptsWithoutThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldRead, err := before.readResource(bg, before.resource("default"), nil, true)
+	oldRead, err := before.readResource(bg, before.resource("default"), true)
 	before.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestRemoveMemberReencryptsWithoutThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource("default"), nil, true)
+	read, err := s.readResource(bg, s.resource("default"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,8 +318,8 @@ func TestStateRollbackDetected(t *testing.T) {
 		}
 	}
 	// Storage serves the previous, genuinely signed state again.
-	real := alice.Storage
-	alice.Storage = hide(real, newest)
+	storeReal := alice.Storage
+	alice.Storage = hide(storeReal, newest)
 	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("old state accepted: %v", err)
 	}
@@ -347,8 +347,8 @@ func TestControlRollbackDetected(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Storage hides the approval.
-	real := alice.Storage
-	alice.Storage = hide(real, cur.head.Digest)
+	storeReal := alice.Storage
+	alice.Storage = hide(storeReal, cur.head.Digest)
 	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("old control accepted: %v", err)
 	}
@@ -497,7 +497,7 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource("default"), nil, true)
+	read, err := s.readResource(bg, s.resource("default"), true)
 	if err != nil {
 		t.Fatal(err)
 	}

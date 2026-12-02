@@ -62,7 +62,7 @@ of 6 characters or more that the command prints there are replaced with
 		},
 	}
 	cmd.Flags().SetInterspersed(false)
-	cmd.Flags().StringVarP(&f.envName, "env", "e", "", "Environment to use (overrides current)")
+	cmd.Flags().StringVarP(&f.envName, flagEnv, "e", "", usageEnv)
 	cmd.Flags().BoolVar(&f.preserveEnv, "preserve-env", false, "Keep variables already set in the environment over secrets of the same name")
 	cmd.Flags().BoolVar(&f.noMasking, "no-masking", false, "Do not conceal secret values in output that is not a terminal")
 	cmd.Flags().StringVar(&f.file, "file", "", "Take the variables from this .env file of the environment instead of its own .env")

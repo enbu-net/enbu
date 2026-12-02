@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -84,11 +85,11 @@ func importInto(doc *dotenv.Document, vars map[string]string, overwrite bool, re
 		if len(conflicts) > 0 {
 			sort.Strings(conflicts)
 			if len(conflicts) > 1 {
-				return apperr.New(apperr.CodeImportConflict, "import conflicts", apperr.Params{"count": fmt.Sprint(len(conflicts)), "keys": strings.Join(conflicts, ", ")})
+				return apperr.New(apperr.CodeImportConflict, "import conflicts", apperr.Params{"count": strconv.Itoa(len(conflicts)), "keys": strings.Join(conflicts, ", ")})
 			}
 			return apperr.New(apperr.CodeSecretExists,
 				fmt.Sprintf("%d secret(s) already exist with another value (use --overwrite to replace them): %s", len(conflicts), strings.Join(conflicts, ", ")),
-				apperr.Params{"key": strings.Join(conflicts, ", ")})
+				apperr.Params{paramKey: strings.Join(conflicts, ", ")})
 		}
 		if len(result.Added)+len(result.Updated) == 0 {
 			return errNoChange

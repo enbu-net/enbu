@@ -78,6 +78,19 @@ func explodeChoices(choices map[string]merge.Choice, heads []map[string]string) 
 // isVariableKey reports whether key is an exploded variable.
 func isVariableKey(key string) bool { return !isMetaKey(key) }
 
+// fileLayout is the layout of text, the merged .env file named output, or nil
+// when it is not a .env.
+func fileLayout(text, output string, heads []map[string]string) *dotenv.Document {
+	doc, err := envContent{fileKey(output): text}.document(output)
+	if err != nil {
+		// Heads that added one variable in different places merge, line by
+		// line, into a file naming it twice: lay the variables out as a head
+		// that reads did instead.
+		return readableLayout(heads)
+	}
+	return doc
+}
+
 // implode writes merged's exploded variables back into its .env file. heads
 // are the exploded contents that were merged. A conflict on the file itself
 // is dropped when the heads' files differ only in their variables, which the
@@ -111,23 +124,15 @@ func implode(merged map[string]string, conflicts []merge.Conflict, heads []map[s
 		kept = append(kept, c)
 	}
 	conflicts = kept
+	if layout == nil && hadLayout {
+		if layout = fileLayout(text, output, heads); layout == nil {
+			// Not a .env: no variables came from it.
+			merged[key] = text
+			return merged, conflicts
+		}
+	}
 	if layout == nil {
 		layout = &dotenv.Document{}
-		if hadLayout {
-			doc, err := envContent{key: text}.document(output)
-			if err != nil {
-				// Heads that added one variable in different places merge,
-				// line by line, into a file naming it twice: lay the
-				// variables out as a head that reads did instead.
-				doc = readableLayout(heads)
-			}
-			if doc == nil {
-				// Not a .env: no variables came from it.
-				merged[key] = text
-				return merged, conflicts
-			}
-			layout = doc
-		}
 	}
 	for _, k := range layout.Keys() {
 		if _, ok := vars[k]; !ok {

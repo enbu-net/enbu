@@ -18,7 +18,7 @@ func crissCross(t *testing.T, a *App, x, y, left, right map[string]string) {
 	}
 	defer s.Close()
 	resource := s.resource("default")
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestVirtualBaseNeedsEveryBaseReadable(t *testing.T) {
 	}
 	defer s.Close()
 	resource := s.resource("default")
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil {
 		t.Fatal(err)
 	}

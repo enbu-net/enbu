@@ -69,7 +69,7 @@ func (c envContent) encode() []byte {
 	if c == nil {
 		c = envContent{}
 	}
-	data, _ := json.Marshal(c)
+	data, _ := json.Marshal(c) //nolint:errchkjson // a map of strings always encodes
 	return data
 }
 
@@ -139,7 +139,7 @@ func (c envContent) files() (map[string][]byte, error) {
 			return nil, err
 		}
 		if clean != path {
-			return nil, apperr.New(apperr.CodeFilePathInvalid, fmt.Sprintf("file path %s: not in NFC", strconv.QuoteToASCII(path)), apperr.Params{"path": clean})
+			return nil, apperr.New(apperr.CodeFilePathInvalid, fmt.Sprintf("file path %s: not in NFC", strconv.QuoteToASCII(path)), apperr.Params{paramPath: clean})
 		}
 		if base64.StdEncoding.DecodedLen(len(v)) > MaxFileBytes+3 {
 			return nil, fileTooLarge(path)
@@ -199,7 +199,7 @@ func (c envContent) document(path string) (*dotenv.Document, error) {
 	doc, err := dotenv.ParseDocument(data)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.CodeOutputUnreadable,
-			fmt.Sprintf("%s in the environment is not a .env file enbu can read", path), err, apperr.Params{"file": path})
+			path+" in the environment is not a .env file enbu can read", err, apperr.Params{"file": path})
 	}
 	return doc, nil
 }

@@ -92,7 +92,7 @@ func cleanFilePath(path string) (string, error) {
 		if !utf8.ValidString(path) || strings.ContainsFunc(path, func(r rune) bool { return !unicode.IsPrint(r) }) {
 			shown = strconv.QuoteToASCII(path)
 		}
-		return apperr.New(apperr.CodeFilePathInvalid, fmt.Sprintf("file path %s: %s", strconv.QuoteToASCII(path), reason), apperr.Params{"path": shown})
+		return apperr.New(apperr.CodeFilePathInvalid, fmt.Sprintf("file path %s: %s", strconv.QuoteToASCII(path), reason), apperr.Params{paramPath: shown})
 	}
 	if path == "" {
 		return "", invalid("empty")
@@ -142,15 +142,15 @@ func cleanFilePath(path string) (string, error) {
 			return "", invalid("protected file")
 		}
 	}
-	if len(segments) == 1 && strings.ToLower(path) == "enbu.toml" {
+	if len(segments) == 1 && strings.EqualFold(path, "enbu.toml") {
 		return "", invalid("enbu's own file")
 	}
 	return path, nil
 }
 
 func fileTooLarge(path string) error {
-	return apperr.New(apperr.CodeFileTooLarge, fmt.Sprintf("%s does not fit in the environment", path), apperr.Params{
-		"path": path, "limit": "64 KiB", "total": "1 MiB",
+	return apperr.New(apperr.CodeFileTooLarge, path+" does not fit in the environment", apperr.Params{
+		paramPath: path, "limit": "64 KiB", "total": "1 MiB",
 	})
 }
 
@@ -162,7 +162,7 @@ func (a *App) ListFiles(ctx context.Context, env string) (files []EnvironmentFil
 		return nil, err
 	}
 	defer s.Close()
-	read, err := s.readResource(ctx, s.resource(resolved.Name), nil, true)
+	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
 	if IsNotFoundError(err) {
 		return []EnvironmentFile{}, nil
 	}

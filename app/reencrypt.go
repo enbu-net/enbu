@@ -120,12 +120,12 @@ type memberRemoval struct {
 	before digest.Digest
 }
 
-type removalWriteRace struct {
+type removalWriteRaceError struct {
 	resource string
 	revision digest.Digest
 }
 
-func (e *removalWriteRace) Error() string {
+func (e *removalWriteRaceError) Error() string {
 	return fmt.Sprintf("unaccepted revision %s in %s", e.revision, e.resource)
 }
 
@@ -142,7 +142,7 @@ func (s *session) checkRemovalRace(target environmentResource, view *wsp.StateVi
 		if head.Author == removal.device && !s.vouched(head) &&
 			s.mayWriteBetween(head.Control, removal.before, head.Author, head.Resource) &&
 			view.Compacted.AboveFloors(view.Graph, head.Digest) {
-			races = append(races, &removalWriteRace{resource: target.resource, revision: head.Digest})
+			races = append(races, &removalWriteRaceError{resource: target.resource, revision: head.Digest})
 		}
 	}
 	return errors.Join(races...)

@@ -32,8 +32,8 @@ const (
 // Values of the identity backend mode.
 const (
 	modeAuto     = "auto"
-	modeHardware = "hardware"
-	modeKeyring  = "keyring"
+	ModeHardware = "hardware"
+	ModeKeyring  = "keyring"
 )
 
 type Manager struct {
@@ -53,7 +53,7 @@ func (m *Manager) mode() (string, error) {
 	switch m.Mode {
 	case "", modeAuto:
 		return modeAuto, nil
-	case modeHardware, modeKeyring:
+	case ModeHardware, ModeKeyring:
 		return m.Mode, nil
 	default:
 		return "", fmt.Errorf("invalid ENBU_IDENTITY_BACKEND %q (supported: auto, hardware, keyring)", m.Mode)
@@ -140,7 +140,7 @@ func (m *Manager) Load(_ context.Context, workspaceID string) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	if mode == modeHardware && softwareBackend(md.Backend) || mode == modeKeyring && !softwareBackend(md.Backend) {
+	if mode == ModeHardware && softwareBackend(md.Backend) || mode == ModeKeyring && !softwareBackend(md.Backend) {
 		return nil, fmt.Errorf("saved identity backend %s does not satisfy %s", md.Backend, mode)
 	}
 	var d *Device

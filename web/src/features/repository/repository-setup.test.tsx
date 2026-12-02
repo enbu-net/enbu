@@ -2,7 +2,7 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../../lib/backend";
 import { createAppError } from "../../lib/app-error";
-import { type InitResult, type RepoInfo } from "../../lib/types";
+import { InitMode, type InitResult, type RepoInfo } from "../../lib/types";
 import {
   container,
   queryButton,
@@ -218,7 +218,7 @@ function initResult(overrides: Partial<InitResult> = {}): InitResult {
     workspace_id: "w",
     control_genesis: "",
     key_created: false,
-    mode: "join",
+    mode: InitMode.InitModeJoin,
     has_content: false,
     can_decrypt: null,
     device_id: "d".repeat(64),

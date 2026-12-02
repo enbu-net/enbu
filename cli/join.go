@@ -64,7 +64,7 @@ is safe: run 'enbu join' again to keep waiting.`,
 			return reportJoined(cmd, result)
 		},
 	}
-	cmd.Flags().StringVar(&name, "name", "", "Name admins see for this device (default: user@computer)")
+	cmd.Flags().StringVar(&name, flagName, "", "Name admins see for this device (default: user@computer)")
 	return cmd
 }
 
@@ -93,8 +93,8 @@ func reportJoined(cmd *cobra.Command, result *app.InitResult) error {
 	if jsonEnabled(cmd) {
 		return writeJSON(cmd, map[string]any{
 			"workspace_id": result.WorkspaceID,
-			"device":       result.Name,
-			"fingerprint":  result.Fingerprint,
+			keyDevice:      result.Name,
+			keyFingerprint: result.Fingerprint,
 			"approved":     true,
 		})
 	}

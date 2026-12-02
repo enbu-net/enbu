@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -146,7 +145,7 @@ func (a *App) WorkspaceID() (id string, err error) {
 	return cfg.WorkspaceID, nil
 }
 
-func (a *App) openStorage(ctx context.Context, cfg *config.ProjectConfig) (storage.Store, error) {
+func (a *App) openStorage(cfg *config.ProjectConfig) (storage.Store, error) {
 	storageURL := cfg.Storage
 	if override := a.storageOverride(); override != "" {
 		storageURL = override
@@ -185,7 +184,7 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 			return nil, apperr.Wrap(apperr.CodeInvalidArgument, "invalid S3 configuration", err, nil)
 		}
 		return storage.NewS3(client, loc.Host, strings.Trim(loc.Path, "/")), nil
-	case "oci":
+	case schemeOCI:
 		// ghcr.io uses enbu's GitHub login; any other registry uses the Docker
 		// credential configuration.
 		credential := a.ociCredential(loc.Host)
@@ -228,15 +227,15 @@ func (a *App) ociCredential(registry string) auth.CredentialFunc {
 	}
 }
 
-func (a *App) workspaceStorage(ctx context.Context, cfg *config.ProjectConfig) (storage.Store, error) {
+func (a *App) workspaceStorage(cfg *config.ProjectConfig) (storage.Store, error) {
 	if !cfg.HasWorkspaceID() {
 		return nil, apperr.New(apperr.CodeNotInitialized, "workspace ID missing or invalid", nil)
 	}
-	store, err := a.openStorage(ctx, cfg)
+	store, err := a.openStorage(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return storage.WithHeadCache(store, filepath.Join(a.CacheDir(), "heads")), nil
+	return storage.WithHeadCache(store, filepath.Join(a.CacheDir(), headCacheDir)), nil
 }
 
 func storageError(err error) error {
@@ -249,7 +248,7 @@ func storageError(err error) error {
 	case errors.Is(err, storage.ErrCorrupt):
 		return apperr.Wrap(apperr.CodeUntrusted, "stored data does not match its name", err, nil)
 	case errors.Is(err, storage.ErrUnsupported):
-		return apperr.Wrap(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", err, nil)
+		return apperr.Wrap(apperr.CodeInvalidArgument, msgCannotDelete, err, nil)
 	case errors.As(err, &response) && response.StatusCode == http.StatusForbidden:
 		return apperr.Wrap(apperr.CodeAccessDenied, "storage access was denied", err, nil)
 	default:
@@ -314,7 +313,7 @@ func (d *defaultRepoDetector) LoadRepo(ctx context.Context, dir string) (string,
 		return "", "", err
 	}
 	if !repository.HasRemote {
-		return "", "", fmt.Errorf("git remote not found")
+		return "", "", errors.New("git remote not found")
 	}
 	return config.ParseGitHubRemote(repository.OriginURL)
 }

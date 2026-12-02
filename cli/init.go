@@ -12,7 +12,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 	var name, storage string
 	cmd := &cobra.Command{Use: "init", Short: "Start a workspace, or set this device up in the one enbu.toml names", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
 		opts := app.InitOptions{AcceptNewGenesis: acceptNewGenesis, Name: name}
-		if cmd.Flags().Changed("storage") {
+		if cmd.Flags().Changed(flagStorage) {
 			opts.Storage = &storage
 		}
 		result, err := a.InitializeRepository(cmd.Context(), opts)
@@ -42,8 +42,8 @@ func newInitCommand(a *app.App) *cobra.Command {
 		}
 		return nil
 	}}
-	cmd.Flags().StringVar(&storage, "storage", "", "Storage URL for a new workspace, options in its query: s3://bucket/prefix?region=REGION&endpoint=URL&path_style=true, oci://host/repo?plain_http=true (default: GHCR from the GitHub origin remote)")
-	cmd.Flags().StringVar(&name, "name", "", "Name admins see for this device (default: user@computer)")
+	cmd.Flags().StringVar(&storage, flagStorage, "", "Storage URL for a new workspace, options in its query: s3://bucket/prefix?region=REGION&endpoint=URL&path_style=true, oci://host/repo?plain_http=true (default: GHCR from the GitHub origin remote)")
+	cmd.Flags().StringVar(&name, flagName, "", "Name admins see for this device (default: user@computer)")
 	cmd.Flags().BoolVar(&acceptNewGenesis, "accept-new-genesis", false, "Trust the control_genesis in enbu.toml although this device trusted another one (only after an admin confirms the workspace was re-created)")
 	return cmd
 }

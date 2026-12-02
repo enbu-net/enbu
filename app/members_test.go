@@ -364,7 +364,7 @@ func TestHistoricalStateOfARemovedAuthorStillVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer as.Close()
-	read, err := as.readResource(bg, as.resource(bobsEnv), nil, true)
+	read, err := as.readResource(bg, as.resource(bobsEnv), true)
 	if err != nil || explode(read.content)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Author != as.self() {
 		t.Fatalf("the removal did not take over the environment: %+v %v", read, err)
 	}
@@ -431,7 +431,7 @@ func encryptedForCurrent(t *testing.T, a *App, env string) bool {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource(env), nil, true)
+	read, err := s.readResource(bg, s.resource(env), true)
 	if err != nil {
 		t.Fatal(err)
 	}

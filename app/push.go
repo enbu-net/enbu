@@ -63,7 +63,7 @@ func (r *PushResult) Messages() []string {
 	}
 	out := []string{fmt.Sprintf("Pushed %d file(s): %s", len(r.Pushed), strings.Join(r.Pushed, ", "))}
 	if len(r.Merged) > 0 {
-		out = append(out, fmt.Sprintf("Merged changes from others into: %s", strings.Join(r.Merged, ", ")))
+		out = append(out, "Merged changes from others into: "+strings.Join(r.Merged, ", "))
 	}
 	if len(r.Unmerged) > 0 {
 		out = append(out, fmt.Sprintf("Changed here again during the push, so not updated: %s (pull brings the merged content)", strings.Join(r.Unmerged, ", ")))
@@ -169,7 +169,7 @@ func readPlans(root *os.Root, record map[string]config.FileRecord, explicit map[
 	for _, path := range paths {
 		if !regularFile(root, path) {
 			if explicit[path] {
-				return nil, apperr.New(apperr.CodeFileMissing, fmt.Sprintf("there is no file %s here", strconv.QuoteToASCII(path)), apperr.Params{"path": path})
+				return nil, apperr.New(apperr.CodeFileMissing, fmt.Sprintf("there is no file %s here", strconv.QuoteToASCII(path)), apperr.Params{paramPath: path})
 			}
 			continue // gone here: removing it from the environment is rm's job
 		}
@@ -292,7 +292,7 @@ func (a *App) RemoveFiles(ctx context.Context, target EnvironmentTarget, paths [
 	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpDelete, change: func(content envContent) error {
 		for _, p := range paths {
 			if _, ok := content[fileKey(p)]; !ok {
-				return apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", strconv.QuoteToASCII(p)), apperr.Params{"path": p})
+				return apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", strconv.QuoteToASCII(p)), apperr.Params{paramPath: p})
 			}
 			delete(content, fileKey(p))
 		}

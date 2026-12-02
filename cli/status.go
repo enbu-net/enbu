@@ -48,6 +48,6 @@ func newStatusCommand(a *app.App) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&envName, "env", "e", "", "Environment to use (overrides current)")
+	cmd.Flags().StringVarP(&envName, flagEnv, "e", "", usageEnv)
 	return cmd
 }

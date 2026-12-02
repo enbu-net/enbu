@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"sort"
+	"strconv"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/opencontainers/go-digest"
@@ -99,7 +100,7 @@ func invalidHistoryIndexError(index, count int) error {
 	return apperr.New(
 		apperr.CodeInvalidArgument,
 		fmt.Sprintf("version %d not found (history has %d entries)", index, count),
-		apperr.Params{"index": fmt.Sprint(index)},
+		apperr.Params{"index": strconv.Itoa(index)},
 	)
 }
 

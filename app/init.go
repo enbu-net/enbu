@@ -18,19 +18,28 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
+// InitMode says whether init set this device up as a member or left a join
+// request.
+type InitMode string
+
+const (
+	InitModeInitialize InitMode = "initialize"
+	InitModeJoin       InitMode = "join"
+)
+
 type InitResult struct {
 	PublicKey   string `json:"public_key"`
 	Environment string `json:"environment"`
 	WorkspaceID string `json:"workspace_id"`
 	// ControlGenesis is the genesis this device trusts for the workspace.
-	ControlGenesis string `json:"control_genesis"`
-	Storage        string `json:"storage"`
-	KeyCreated     bool   `json:"key_created"`
-	Mode           string `json:"mode"`
-	HasContent     bool   `json:"has_content"`
-	CanDecrypt     *bool  `json:"can_decrypt"`
-	DeviceID       string `json:"device_id"`
-	Fingerprint    string `json:"fingerprint"`
+	ControlGenesis string   `json:"control_genesis"`
+	Storage        string   `json:"storage"`
+	KeyCreated     bool     `json:"key_created"`
+	Mode           InitMode `json:"mode"`
+	HasContent     bool     `json:"has_content"`
+	CanDecrypt     *bool    `json:"can_decrypt"`
+	DeviceID       string   `json:"device_id"`
+	Fingerprint    string   `json:"fingerprint"`
 	// Name is the name this device asked to join, or founded, under.
 	Name string `json:"name"`
 	// Founded is set when this init created the workspace's genesis Control.
@@ -99,7 +108,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		cfg.Storage = override
 	}
 	if cfg.ControlGenesis != "" && cfg.Storage != originalStorage {
-		return nil, nil, apperr.WithStage("init.validate_storage", apperr.New(apperr.CodeConfigProtected, "use enbu storage migrate to change established storage", apperr.Params{"key": "storage"}))
+		return nil, nil, apperr.WithStage("init.validate_storage", apperr.New(apperr.CodeConfigProtected, "use enbu storage migrate to change established storage", apperr.Params{paramKey: paramStorage}))
 	}
 	if cfg.Storage == "" {
 		if cfg.Storage, err = a.DefaultStorageURL(ctx); err != nil {
@@ -113,7 +122,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	if err := wsp.ValidateDeviceName(name); err != nil {
 		return nil, nil, apperr.WithStage("init.validate_name", apperr.New(apperr.CodeInvalidArgument, err.Error(), nil))
 	}
-	store, err := a.openStorage(ctx, cfg)
+	store, err := a.openStorage(cfg)
 	if err != nil {
 		return nil, nil, apperr.WithStage("init.open_storage", err)
 	}
@@ -145,49 +154,22 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	// A device that joins verifies the whole Control history; the head cache
 	// keeps what it fetched and reads it from packs when other devices left
 	// some.
-	store = storage.WithHeadCache(store, filepath.Join(a.CacheDir(), "heads"))
+	store = storage.WithHeadCache(store, filepath.Join(a.CacheDir(), headCacheDir))
 	defer a.maintainPacks(ctx, store)
 	s := &session{app: a, store: store, cfg: cfg, workspace: cfg.WorkspaceID, id: id, signer: signer, acceptNewGenesis: opts.AcceptNewGenesis}
 	if err := a.ensureControl(ctx, s, wsp.Principal{ID: device, Signing: signer.Public(), Recipient: publicKey, Name: name}); err != nil {
 		return nil, nil, apperr.WithStage("init.load_control", err)
 	}
 	result := &InitResult{PublicKey: publicKey, Environment: cfg.CurrentEnvironment(), WorkspaceID: cfg.WorkspaceID, Storage: cfg.Storage,
-		KeyCreated: info.Created, Mode: "initialize", Founded: s.founded, DeviceID: string(device), Fingerprint: device.Fingerprint(), Name: name,
+		KeyCreated: info.Created, Mode: InitModeInitialize, Founded: s.founded, DeviceID: string(device), Fingerprint: device.Fingerprint(), Name: name,
 		ControlGenesis: cfg.ControlGenesis, ReplacedGenesis: string(s.replaced.Genesis)}
 	result.GHCROwner, result.GHCRPackage, _ = GHCRPackage(cfg.Storage)
 	if warning != "" {
 		result.Warnings = append(result.Warnings, Warning{Code: WarningSoftwareIdentity, Message: warning})
 	}
 	if _, ok := s.head.Principal(device); !ok {
-		// Not a member: leave a request an admin can pick from a list. It carries
-		// no authority, so anyone able to write to storage can do the same.
-		// A removed device may ask again with a new key. Remove its own
-		// obsolete signed requests first, otherwise approval sees two
-		// different recipients. Never choose a request by its untrusted
-		// listing order or timestamp.
-		requests, err := wsp.ListJoinRequests(ctx, store, cfg.WorkspaceID)
-		if err != nil {
-			return nil, nil, apperr.WithStage("init.list_requests", wspError(err))
-		}
-		for _, request := range requests {
-			if request.DeviceID() == device && request.Recipient != publicKey {
-				if err := store.Delete(ctx, storage.KindRequest, "", request.Rev); err != nil && !errors.Is(err, storage.ErrUnsupported) && !errors.Is(err, storage.ErrNotFound) {
-					return nil, nil, apperr.WithStage("init.delete_old_request", storageError(err))
-				}
-			}
-		}
-		blob, err := wsp.NewJoinRequest(cfg.WorkspaceID, name, publicKey, a.now(), signer)
-		if err != nil {
-			return nil, nil, apperr.WithStage("init.create_request", err)
-		}
-		if _, err := wsp.PublishJoinRequest(ctx, store, blob); err != nil {
-			return nil, nil, apperr.WithStage("init.publish_request", storageError(err))
-		}
-		result.Mode, result.Pending = "join", true
-		// Which environments there are is encrypted, so it only tells
-		// whether storage holds any.
-		if scopes, err := store.Scopes(ctx); err == nil && len(scopes) > 0 {
-			result.HasContent = true
+		if err := s.requestJoin(ctx, name, result); err != nil {
+			return nil, nil, err
 		}
 		return result, cfg, nil
 	}
@@ -195,17 +177,17 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		return nil, nil, apperr.WithStage("init.list_environments", err)
 	}
 	result.Environment = s.cfg.CurrentEnvironment()
-	_, err = s.readResource(ctx, s.resource(result.Environment), nil, true)
+	_, err = s.readResource(ctx, s.resource(result.Environment), true)
 	switch {
 	case err == nil:
-		result.Mode, result.HasContent = "join", true
+		result.Mode, result.HasContent = InitModeJoin, true
 		result.CanDecrypt = new(true)
 	case IsNotFoundError(err):
 	default:
 		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
 			return nil, nil, apperr.WithStage("init.read_environment", err)
 		}
-		result.Mode, result.HasContent = "join", true
+		result.Mode, result.HasContent = InitModeJoin, true
 		result.CanDecrypt = new(false)
 	}
 	return result, cfg, nil
@@ -252,6 +234,50 @@ func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 // ghcrFolderSeparator is what a folder name may not keep in a package name.
 var ghcrFolderSeparator = regexp.MustCompile(`[^a-z0-9]+`)
 
+// foundWorkspace founds a new workspace for a repository whose enbu.toml names
+// no genesis yet.
+func (a *App) foundWorkspace(ctx context.Context, s *session, founder wsp.Principal, pinned wsp.Root) error {
+	// Accepting replaces a pin with the genesis enbu.toml names; with none
+	// named there is nothing to accept, only a new workspace to found.
+	if s.acceptNewGenesis {
+		return apperr.New(apperr.CodeInvalidArgument, "--accept-new-genesis needs the control_genesis an admin shared in enbu.toml", nil)
+	}
+	// A device that already trusts a genesis for this workspace must not
+	// found another one: emptied storage would otherwise re-root its trust.
+	if pinned != (wsp.Root{}) {
+		return wspError(&wsp.TrustRootChangedError{Pinned: pinned, Configured: wsp.Root{Workspace: s.workspace}})
+	}
+	genesis, err := a.foundGenesis(ctx, s, founder)
+	if err != nil {
+		return err
+	}
+	s.cfg.ControlGenesis = string(genesis)
+	if err := a.saveProject(s.cfg); err != nil {
+		return err
+	}
+	s.founded = true
+	return nil
+}
+
+// recognizeOwnFounding sets s.founded when the genesis enbu.toml names, which
+// this device has not pinned yet, is one this device signed.
+func (s *session) recognizeOwnFounding(ctx context.Context) error {
+	// A genesis this device signed and has not pinned yet is its own
+	// founding, left by an attempt that stopped before pinning it. Only
+	// its signing key can sign one, so this hands trust to nobody else.
+	// A genesis storage lacks falls through to verifyControl, which reports
+	// it; any other storage failure is returned so it can be retried.
+	blob, err := s.store.FetchHead(ctx, storage.KindControl, "", digest.Digest(s.cfg.ControlGenesis))
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return storageError(err)
+	}
+	if err == nil {
+		v, err := wsp.VerifyGenesis(s.workspace, blob, digest.Digest(s.cfg.ControlGenesis))
+		s.founded = err == nil && v.Author == s.self()
+	}
+	return nil
+}
+
 // ociRepositoryName is the OCI distribution spec's repository name grammar.
 var ociRepositoryName = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$`)
 
@@ -263,39 +289,14 @@ func (a *App) ensureControl(ctx context.Context, s *session, founder wsp.Princip
 	if err != nil && !s.acceptNewGenesis {
 		return err
 	}
-	if s.cfg.ControlGenesis == "" {
-		// Accepting replaces a pin with the genesis enbu.toml names; with none
-		// named there is nothing to accept, only a new workspace to found.
-		if s.acceptNewGenesis {
-			return apperr.New(apperr.CodeInvalidArgument, "--accept-new-genesis needs the control_genesis an admin shared in enbu.toml", nil)
-		}
-		// A device that already trusts a genesis for this workspace must not
-		// found another one: emptied storage would otherwise re-root its trust.
-		if pinned != (wsp.Root{}) {
-			return wspError(&wsp.TrustRootChangedError{Pinned: pinned, Configured: wsp.Root{Workspace: s.workspace}})
-		}
-		genesis, err := a.foundGenesis(ctx, s, founder)
-		if err != nil {
+	switch {
+	case s.cfg.ControlGenesis == "":
+		if err := a.foundWorkspace(ctx, s, founder, pinned); err != nil {
 			return err
 		}
-		s.cfg.ControlGenesis = string(genesis)
-		if err := a.saveProject(s.cfg); err != nil {
+	case !s.acceptNewGenesis && pinned == (wsp.Root{}):
+		if err := s.recognizeOwnFounding(ctx); err != nil {
 			return err
-		}
-		s.founded = true
-	} else if !s.acceptNewGenesis && pinned == (wsp.Root{}) {
-		// A genesis this device signed and has not pinned yet is its own
-		// founding, left by an attempt that stopped before pinning it. Only
-		// its signing key can sign one, so this hands trust to nobody else.
-		// A genesis storage lacks falls through to verifyControl, which reports
-		// it; any other storage failure is returned so it can be retried.
-		blob, err := s.store.FetchHead(ctx, storage.KindControl, "", digest.Digest(s.cfg.ControlGenesis))
-		if err != nil && !errors.Is(err, storage.ErrNotFound) {
-			return storageError(err)
-		}
-		if err == nil {
-			v, err := wsp.VerifyGenesis(s.workspace, blob, digest.Digest(s.cfg.ControlGenesis))
-			s.founded = err == nil && v.Author == s.self()
 		}
 	}
 	// A genesis the repository trusts but storage lacks is reported by verifyControl
@@ -345,4 +346,42 @@ func identityError(err error) error {
 	}
 	return apperr.Wrap(apperr.CodeIdentityUnavailable,
 		"no usable identity backend on this device: "+unavailable.Reason+" (run 'enbu doctor' for details)", err, apperr.Params{"reason": unavailable.Reason})
+}
+
+// requestJoin leaves a join request for this device, which is not a member:
+// an admin picks it from a list. It carries no authority, so anyone able to
+// write to storage can do the same.
+func (s *session) requestJoin(ctx context.Context, name string, result *InitResult) error {
+	device, publicKey := s.self(), s.id.Recipient().String()
+	// Not a member: leave a request an admin can pick from a list. It carries
+	// no authority, so anyone able to write to storage can do the same.
+	// A removed device may ask again with a new key. Remove its own
+	// obsolete signed requests first, otherwise approval sees two
+	// different recipients. Never choose a request by its untrusted
+	// listing order or timestamp.
+	requests, err := wsp.ListJoinRequests(ctx, s.store, s.workspace)
+	if err != nil {
+		return apperr.WithStage("init.list_requests", wspError(err))
+	}
+	for _, request := range requests {
+		if request.DeviceID() == device && request.Recipient != publicKey {
+			if err := s.store.Delete(ctx, storage.KindRequest, "", request.Rev); err != nil && !errors.Is(err, storage.ErrUnsupported) && !errors.Is(err, storage.ErrNotFound) {
+				return apperr.WithStage("init.delete_old_request", storageError(err))
+			}
+		}
+	}
+	blob, err := wsp.NewJoinRequest(s.workspace, name, publicKey, s.app.now(), s.signer)
+	if err != nil {
+		return apperr.WithStage("init.create_request", err)
+	}
+	if _, err := wsp.PublishJoinRequest(ctx, s.store, blob); err != nil {
+		return apperr.WithStage("init.publish_request", storageError(err))
+	}
+	result.Mode, result.Pending = InitModeJoin, true
+	// Which environments there are is encrypted, so it only tells
+	// whether storage holds any.
+	if scopes, err := s.store.Scopes(ctx); err == nil && len(scopes) > 0 {
+		result.HasContent = true
+	}
+	return nil
 }

@@ -172,12 +172,12 @@ func TestCompactionChecks(t *testing.T) {
 	if err := alice.AddSecret(bg, Env("default"), "OLDER", "1"); err != nil {
 		t.Fatal(err)
 	}
-	real := alice.Storage
-	alice.Storage = noDelete{real}
+	storeReal := alice.Storage
+	alice.Storage = noDelete{storeReal}
 	if _, err := alice.CompactHistory(bg, "default", 1); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("a backend that cannot delete: %v", err)
 	}
-	alice.Storage = real
+	alice.Storage = storeReal
 
 	// Nothing older than what is kept: nothing to do.
 	n := len(revisionsOf(t, alice, "default"))
@@ -206,7 +206,7 @@ func publishConcurrent(t *testing.T, a, b *App, fromA, fromB map[string]string) 
 	}
 	defer s.Close()
 	resource := s.resource("default")
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil || len(read.heads) != 1 {
 		t.Fatalf("read before the concurrent writes: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 	}
 	resource := s.resource("default")
 	scope := storage.StateScope(s.workspace, resource)
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,10 +303,10 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	real := alice.Storage
+	storeReal := alice.Storage
 	var late digest.Digest
 	listings := 0
-	alice.Storage = storagetest.Wrap(real, storagetest.Hooks{
+	alice.Storage = storagetest.Wrap(storeReal, storagetest.Hooks{
 		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
 			if rev == unreachable.Rev {
 				return nil, storage.ErrNotFound
@@ -316,7 +316,7 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
 			if kind == storage.KindState {
 				if listings++; listings == 2 { // the compaction's own listing, after its read
-					late = publishRevision(t, real, bob, read.heads[0].Workspace, resource, control, cipher, read.heads[0].Digest)
+					late = publishRevision(t, storeReal, bob, read.heads[0].Workspace, resource, control, cipher, read.heads[0].Digest)
 				}
 			}
 			return next.Discover(ctx, kind, scope)
@@ -325,7 +325,7 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
 		t.Fatal(err)
 	}
-	alice.Storage = real
+	alice.Storage = storeReal
 	left := map[digest.Digest]bool{}
 	for _, d := range revisionsOf(t, alice, "default") {
 		left[d] = true

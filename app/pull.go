@@ -26,7 +26,7 @@ type PulledEnvironment struct {
 func (p *PulledEnvironment) FileVariables(path string) (map[string]string, error) {
 	data, ok := p.files[path]
 	if !ok {
-		return nil, apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", path), apperr.Params{"path": path})
+		return nil, apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", path), apperr.Params{paramPath: path})
 	}
 	return envContent{fileKey(path): base64.StdEncoding.EncodeToString(data)}.variables(path)
 }
@@ -66,7 +66,7 @@ func (a *App) pullEnvironment(ctx context.Context, env string, emitDone bool) (*
 	defer s.Close()
 	a.emitStepProgress(OpPull, StepFetch, StepStart)
 	a.emitStepProgress(OpPull, StepDecrypt, StepStart)
-	read, err := s.readResource(ctx, s.resource(resolved.Name), nil, true)
+	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
 	if err != nil {
 		return nil, fmt.Errorf("reading the environment: %w", err)
 	}
