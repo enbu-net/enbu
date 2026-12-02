@@ -31,11 +31,11 @@ func (g rpcFolderInspector) Inspect(_ context.Context, path string) (gitprovider
 }
 
 func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
+	t.Parallel()
 	for _, op := range []string{"edit", "remove"} {
 		for _, committed := range []bool{false, true} {
 			for _, profile := range []string{"", "frozen", "backward", "skewed"} {
 				t.Run(fmt.Sprintf("%s/committed-%t/%s", op, committed, profile), func(t *testing.T) {
-					t.Setenv("XDG_DATA_HOME", t.TempDir())
 					ctx := wsp.WithSerialHeadReads(t.Context())
 					world, err := simulation.NewWorld(t.TempDir(), simulation.NewTape(89, "rpc-disconnect"), 3)
 					if err != nil {
@@ -149,7 +149,7 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
 						t.Fatal("RPC did not finish after disconnect")
 					}
 					world.Devices[0].Store.Store = base
-					gui, err := config.LoadGUI()
+					gui, err := config.LoadGUI(a.DataDir)
 					if err != nil || gui.SelectedRepo != originalDir {
 						t.Errorf("canceled switch changed persistent selection: %+v err=%v", gui, err)
 					}

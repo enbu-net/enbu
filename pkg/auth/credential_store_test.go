@@ -108,11 +108,11 @@ func TestEnvironmentTokenIgnoresUnavailableTPM(t *testing.T) {
 	original := systemTPM
 	systemTPM = func() tpmKeys { return rejectedTPM{reason: fs.ErrPermission} }
 	t.Cleanup(func() { systemTPM = original })
-	token, err := LoadToken()
+	token, err := loadToken()
 	if err != nil || token.Username != "environment-user" {
 		t.Fatalf("environment authentication failed: %v", err)
 	}
-	if err := SaveToken(testAccount(1)); err != nil {
+	if err := saveToken(testAccount(1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(authStoreDir()); !errors.Is(err, fs.ErrNotExist) {
@@ -335,16 +335,16 @@ func TestExplicitResetToKeyringDiscardsLegacyAndTPMBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeLegacy(t, localStores().ring, testAccount(1))
-	if _, err := LoadToken(); !apperr.Is(err, apperr.CodeAuthBackendConflict) {
+	if _, err := loadToken(); !apperr.Is(err, apperr.CodeAuthBackendConflict) {
 		t.Fatalf("explicit mode did not reject the saved TPM binding: %v", err)
 	}
 	if err := ResetCredentials(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadToken(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+	if _, err := loadToken(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("reset reopened legacy credentials: %v", err)
 	}
-	if err := SaveToken(testAccount(2)); err != nil {
+	if err := saveToken(testAccount(2)); err != nil {
 		t.Fatalf("sign in after choosing keyring: %v", err)
 	}
 }

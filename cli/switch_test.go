@@ -15,7 +15,6 @@ import (
 // "default", run from its repository directory.
 func switchApp(t *testing.T, envs ...string) *app.App {
 	t.Helper()
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	a, _ := newSeededApp(t, nil)
 	t.Chdir(a.RepositoryDir)
 	for _, env := range envs {

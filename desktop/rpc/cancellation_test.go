@@ -7,20 +7,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/desktop"
-	"github.com/enbu-net/enbu/pkg/clock"
 )
 
 func TestServeCancellationInterruptsOpenInput(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	r, w := io.Pipe()
 	defer func() { _ = r.Close() }()
 	defer func() { _ = w.Close() }()
 	done := make(chan error, 1)
-	go func() { done <- NewServer(desktop.NewService(app.New(clock.New()))).Serve(ctx, r, io.Discard) }()
+	go func() { done <- NewServer(desktop.NewService(newTestApp(t))).Serve(ctx, r, io.Discard) }()
 	// A completed write proves Serve has started reading this still-open stream.
 	if _, err := io.WriteString(w, "\n"); err != nil {
 		t.Fatal(err)
