@@ -191,15 +191,10 @@ func (s *session) ownKey(ctx context.Context, k *wsp.VerifiedKeys) ([]byte, erro
 	if s.id == nil || s.signer == nil || !k.Reads(s.self()) {
 		return nil, nil
 	}
-	memory := s.app.Memory.keyMemory()
-	if key := memory.get(string(k.Digest), s.self()); key != nil {
-		return key, nil
-	}
 	key, err := s.unwrap(ctx, k)
 	if err != nil || key == nil || !k.Opens(key) {
 		return nil, err
 	}
-	memory.put(string(k.Digest), s.self(), key)
 	return key, nil
 }
 
@@ -244,7 +239,16 @@ func (s *session) unwrap(ctx context.Context, k *wsp.VerifiedKeys) ([]byte, erro
 	if !ok {
 		return nil, nil
 	}
+	// The bundle still comes from storage every time; only opening this
+	// device's wrap, the identity's work, is remembered.
+	memory := s.app.Memory.keyMemory()
+	if key := memory.get(string(k.Digest), s.self()); key != nil && k.Opens(key) {
+		return key, nil
+	}
 	key, err := age.Decrypt(wrapped, s.id)
+	if err == nil && k.Opens(key) {
+		memory.put(string(k.Digest), s.self(), key)
+	}
 	var noMatch *agecrypto.NoIdentityMatchError
 	switch {
 	case err == nil:
