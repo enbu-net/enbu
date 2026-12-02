@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	enbuage "github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/jonboulle/clockwork"
 )
@@ -229,5 +231,88 @@ func TestOpenClassifiesStartupDeadline(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("request stayed blocked")
+	}
+}
+
+func TestTheProcessBridge(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(serveEnv, t.TempDir())
+	c := &Client{Dial: func(context.Context) (*Conn, error) { return Exec(exe) }}
+	t.Cleanup(func() { _ = c.Close() })
+	device, info, _, err := c.Create("ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct, err := enbuage.EncryptForPublicKeys([]byte("over a pipe"), []string{info.Recipient})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pt, err := enbuage.Decrypt(ct, device.Identity); err != nil || string(pt) != "over a pipe" {
+		t.Fatalf("decrypt = %q, %v", pt, err)
+	}
+}
+
+func TestDetect(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	plain := write("linux", "Linux version 6.8.0-45-generic (buildd@lcy02)")
+	wsl2 := write("wsl2", "Linux version 5.15.153.1-microsoft-standard-WSL2")
+	oldWSL2 := write("oldwsl2", "Linux version 4.19.128-microsoft-standard (oe-user@oe-host)")
+	wsl1 := write("wsl1", "Linux version 4.4.0-19041-Microsoft (Microsoft@Microsoft.com)")
+	interop := []string{write("WSLInterop", "enabled")}
+	noInterop := []string{filepath.Join(dir, "missing")}
+	mounts := []string{filepath.Join(dir, "missing"), t.TempDir()} // /mnt/wsl with interop off
+	none := func(string) string { return "" }
+	withInterop := func(k string) string {
+		if k == "WSL_INTEROP" {
+			return "/run/WSL/1_interop"
+		}
+		return ""
+	}
+	linux := runtime.GOOS == "linux"
+	for _, tc := range []struct {
+		name    string
+		getenv  func(string) string
+		file    string
+		interop []string
+		want    bool
+	}{
+		{"plain Linux", none, plain, interop, false},
+		{"WSL 2 with interop", none, wsl2, interop, linux},
+		{"WSL 1", none, wsl1, noInterop, linux},
+		{"WSL_INTEROP", withInterop, plain, noInterop, linux},
+		// Docker Desktop and devcontainers share the WSL 2 kernel but have no
+		// interop: they keep their own keystore.
+		{"container on a WSL 2 kernel", none, wsl2, noInterop, false},
+		{"container on an older WSL 2 kernel", none, oldWSL2, noInterop, false},
+		{"older WSL 2 kernel", none, oldWSL2, interop, linux},
+		// Interop off: still WSL, so enbu stops instead of using a Linux keystore.
+		{"WSL 2 with interop off", none, wsl2, mounts, linux},
+	} {
+		if got := detect(tc.getenv, tc.file, tc.interop); got != tc.want {
+			t.Errorf("%s: detect = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestLocate(t *testing.T) {
+	t.Setenv(ExeEnv, "/mnt/c/tools/enbu.exe")
+	if p, err := Locate(); err != nil || p != "/mnt/c/tools/enbu.exe" {
+		t.Fatalf("Locate = %q, %v, want the %s path", p, err, ExeEnv)
+	}
+	t.Setenv(ExeEnv, "")
+	t.Setenv("PATH", t.TempDir())
+	if _, err := Locate(); err == nil || !strings.Contains(err.Error(), "not found on PATH") || !strings.Contains(err.Error(), ExeEnv) {
+		t.Fatalf("Locate = %v, want a not-found message naming %s", err, ExeEnv)
 	}
 }

@@ -131,6 +131,8 @@ func TestDefaultStorageUsesSignedInAccountWithoutGit(t *testing.T) {
 		{"My App", "my-app"}, {"日本語", "workspace"}, {".config", "config"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			a := newFreshApp(t, failingRepoDetector{})
 			a.RepositoryDir = filepath.Join(t.TempDir(), tc.name)
 			a.TokenProvider = &staticTokenProvider{token: "tok", username: "Octo"}

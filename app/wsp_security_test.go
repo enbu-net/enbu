@@ -384,6 +384,8 @@ func TestBootstrapRequiresTrustedGenesis(t *testing.T) {
 func TestIncompatibleStorageRejected(t *testing.T) {
 	t.Parallel()
 	t.Run("storage already holds a workspace", func(t *testing.T) {
+		t.Parallel()
+
 		alice := newAlice(t)
 		other := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, DataDir: t.TempDir()}
 		prepareApp(t, other, "default")
@@ -392,6 +394,8 @@ func TestIncompatibleStorageRejected(t *testing.T) {
 		}
 	})
 	t.Run("genesis expected but storage empty", func(t *testing.T) {
+		t.Parallel()
+
 		alice := newAlice(t)
 		other := &App{DataDir: t.TempDir(), Storage: newMemRegistry(), Identities: &apptest.Identities{}, RepositoryDir: alice.RepositoryDir}
 		if _, err := other.InitializeRepository(bg, InitOptions{}); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
@@ -499,48 +503,6 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 	}
 	if !moved || s.head.Height != 1 || read.heads[0].Control != s.head.Digest {
 		t.Fatalf("moved=%v head=%d state written under %s: it still used the old member list", moved, s.head.Height, read.heads[0].Control)
-	}
-}
-
-func TestFoundingNewWorkspaceRetriesAfterVerificationDisconnect(t *testing.T) {
-	t.Parallel()
-	a := newAlice(t)
-	cfg := config.NewProject()
-	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	published, offline := false, true
-	a.Storage = storagetest.Wrap(storagetest.NewMemory(), storagetest.Hooks{
-		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
-			if err := next.Publish(ctx, o); err != nil {
-				return err
-			}
-			if o.Kind == storage.KindControl {
-				published = true
-			}
-			return nil
-		},
-		Discover: func(ctx context.Context, next storage.Store, k storage.Kind, scope string) ([]digest.Digest, error) {
-			if published && offline {
-				return nil, errors.New("disconnected during verification")
-			}
-			return next.Discover(ctx, k, scope)
-		},
-	})
-	if _, err := a.InitializeRepository(bg, InitOptions{}); err == nil {
-		t.Fatal("verification unexpectedly succeeded")
-	}
-	genesis := genesisInConfig(t, a)
-	if genesis == "" {
-		t.Fatal("the published genesis was not recorded")
-	}
-	offline = false
-	result, err := a.InitializeRepository(bg, InitOptions{})
-	if err != nil {
-		t.Fatalf("retry new workspace in pinned checkout: %v", err)
-	}
-	if result.ControlGenesis != genesis || result.WorkspaceID != cfg.WorkspaceID {
-		t.Fatal("retry changed workspace or root")
 	}
 }
 

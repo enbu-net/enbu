@@ -168,6 +168,8 @@ func TestMembershipChangeReportsIncompleteReencryption(t *testing.T) {
 	t.Parallel()
 	for _, op := range []string{"approve", "remove"} {
 		t.Run(op, func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			var target string
 			var bob *App

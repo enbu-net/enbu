@@ -124,6 +124,8 @@ func TestDeviceLoginErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			serverURL, httpClient := newDeviceFlowServer(t, tt.response)
 			client := &deviceFlowClient{
 				clock:         clock.New(),
