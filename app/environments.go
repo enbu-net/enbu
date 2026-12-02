@@ -109,23 +109,16 @@ func (a *App) SwitchEnvironment(ctx context.Context, name string) (err error) {
 	if previous == name {
 		return nil
 	}
-	return a.setCurrent(s.workspace, name, previous)
+	return a.setCurrent(ctx, s.workspace, name, previous)
 }
 
 // setCurrent records name as this user's environment. It is personal, so it
 // goes to the local state.
-func (a *App) setCurrent(workspace, name, previous string) error {
-	lock, err := a.lockLocalState(context.Background())
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	local, err := a.loadLocalState(workspace)
-	if err != nil {
-		return err
-	}
-	local.Current, local.Previous = name, previous
-	return a.saveLocalState(workspace, local)
+func (a *App) setCurrent(ctx context.Context, workspace, name, previous string) error {
+	return a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		local.Current, local.Previous = name, previous
+		return nil
+	})
 }
 
 func (a *App) SwitchPrevious(ctx context.Context) (name string, err error) {
@@ -157,13 +150,13 @@ func (a *App) CreateEnvironment(ctx context.Context, name string) (err error) {
 	}
 	workspace, previous := s.workspace, s.cfg.CurrentEnvironment()
 	resource := config.ResourcePrefix + a.newID()
-	if err := a.changeResource(ctx, s, a.openSession, resource, "create", nil, nil, nil, func(secrets map[string]string) error {
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: "create", change: func(secrets map[string]string) error {
 		secrets[metaName] = name
 		return nil
-	}); err != nil {
+	}}); err != nil {
 		return err
 	}
-	return a.setCurrent(workspace, name, previous)
+	return a.setCurrent(ctx, workspace, name, previous)
 }
 
 // EnvironmentDeletion is what deleting an environment did to its stored
@@ -214,11 +207,12 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 		return deletion, err
 	}
 	deletion.Incarnation = incarnation
-	return deletion, a.changeResource(ctx, s, a.openSession, resource, OpRemove, nil, nil, nil, func(secrets map[string]string) error {
+	_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(secrets map[string]string) error {
 		secrets[metaName] = name
 		secrets[metaDeleted] = "1"
 		return nil
-	})
+	}})
+	return deletion, err
 }
 
 // checkDeletable is everything that can make deleting an environment fail, so
@@ -257,7 +251,7 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", newName), apperr.Params{"name": newName})
 	}
 	workspace := s.workspace
-	if err := a.changeResource(ctx, s, a.openSession, s.resource(oldName), "rename", nil, nil, nil, func(secrets map[string]string) error {
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: s.resource(oldName), op: "rename", change: func(secrets map[string]string) error {
 		secrets[metaName] = newName
 		// The environment's .env file is named after it, so it moves along.
 		from, to := fileKey(config.DefaultOutput(oldName)), fileKey(config.DefaultOutput(newName))
@@ -269,27 +263,20 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 			delete(secrets, from)
 		}
 		return nil
-	}); err != nil {
+	}}); err != nil {
 		return err
 	}
 	// Follow the rename in this user's own choice too.
-	lock, err := a.lockLocalState(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	local, err := a.loadLocalState(workspace)
-	if err != nil {
-		return err
-	}
-	if local.Current != oldName && local.Previous != oldName {
+	return a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		if local.Current != oldName && local.Previous != oldName {
+			return errNoChange
+		}
+		if local.Current == oldName {
+			local.Current = newName
+		}
+		if local.Previous == oldName {
+			local.Previous = newName
+		}
 		return nil
-	}
-	if local.Current == oldName {
-		local.Current = newName
-	}
-	if local.Previous == oldName {
-		local.Previous = newName
-	}
-	return a.saveLocalState(workspace, local)
+	})
 }

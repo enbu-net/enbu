@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 // storageLocation is a parsed storage URL. The URL is the whole location:
@@ -26,6 +27,21 @@ type storageLocation struct {
 
 // ref is the OCI repository reference, host and path without the query.
 func (l storageLocation) ref() string { return l.Host + l.Path }
+
+// isGHCR reports a location on ghcr.io, which enbu reaches with its GitHub login.
+func (l storageLocation) isGHCR() bool { return l.Scheme == "oci" && l.Host == storage.GHCRHost }
+
+// ghcrStorageURL is the storage URL of a GHCR package.
+func ghcrStorageURL(path string) string { return "oci://" + storage.GHCRHost + "/" + path }
+
+// GHCRPackage reports the owner and package of a storage URL on ghcr.io.
+func GHCRPackage(storageURL string) (owner, pkg string, ok bool) {
+	loc, err := parseStorageURL(storageURL)
+	if err != nil || !loc.isGHCR() {
+		return "", "", false
+	}
+	return storage.GHCRPackage(loc.ref())
+}
 
 func invalidStorage(message string) error {
 	return apperr.New(apperr.CodeInvalidArgument, message, nil)
@@ -72,7 +88,7 @@ func parseStorageURL(raw string) (storageLocation, error) {
 	if loc.PlainHTTP, err = flagOption(query, "plain_http"); err != nil {
 		return storageLocation{}, err
 	}
-	if loc.PlainHTTP && loc.Host == "ghcr.io" {
+	if loc.PlainHTTP && loc.Host == storage.GHCRHost {
 		return storageLocation{}, invalidStorage("ghcr.io cannot be reached over plain HTTP")
 	}
 	return loc, nil
@@ -93,5 +109,5 @@ func flagOption(query url.Values, key string) (bool, error) {
 // operation that opens the storage reports why.
 func UsesGitHubLogin(storageURL string) bool {
 	loc, err := parseStorageURL(storageURL)
-	return err == nil && loc.Scheme == "oci" && loc.Host == "ghcr.io"
+	return err == nil && loc.isGHCR()
 }

@@ -106,14 +106,14 @@ func (w *World) Share(from int) error {
 
 // ShareByInvite hands the founder's workspace to every other device the way a
 // person without Git does: the admin's invite code, pasted on each device.
-func (w *World) ShareByInvite(from int) error {
+func (w *World) ShareByInvite(ctx context.Context, from int) error {
 	code, e := w.Devices[from].App.InviteCode()
 	if e != nil {
 		return e
 	}
 	for i, d := range w.Devices {
 		if i != from {
-			if e := d.App.AcceptInvite(code); e != nil {
+			if e := d.App.AcceptInvite(ctx, code); e != nil {
 				return e
 			}
 		}
@@ -309,7 +309,9 @@ func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 
 type simulationRepo struct{}
 
-func (simulationRepo) LoadRepo() (string, string, error) { return "team", "workspace", nil }
+func (simulationRepo) LoadRepo(context.Context, string) (string, string, error) {
+	return "team", "workspace", nil
+}
 
 type simulationToken struct{}
 

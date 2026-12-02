@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/spf13/cobra"
@@ -53,10 +52,9 @@ func newInitCommand(a *app.App) *cobra.Command {
 // in: GHCR creates the package private to its creator, so others cannot even
 // leave a join request until it inherits the repository's access.
 func ghcrAccessHint(result *app.InitResult) string {
-	path, ok := strings.CutPrefix(result.Storage, "oci://ghcr.io/")
-	if !result.Founded || !ok {
+	if !result.Founded || result.GHCRPackage == "" {
 		return ""
 	}
-	owner, pkg, _ := strings.Cut(path, "/")
+	owner, pkg := result.GHCROwner, result.GHCRPackage
 	return fmt.Sprintf("GHCR created the package %s private to you. So that teammates can join, open it on GitHub (%s → Packages → %s → Package settings), grant teammates access. If the project is on GitHub, you can connect its repository and turn on 'Inherit access from repository'.", pkg, owner, pkg)
 }

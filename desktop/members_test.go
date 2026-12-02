@@ -36,6 +36,7 @@ func newMembersFixture(t *testing.T) *membersFixture {
 			t.Fatal(err)
 		}
 		a := newTestApp(t)
+		a.RepositoryDir = dir // for tests that call the app directly
 		s := NewService(a)
 		s.repoPath = dir
 		return s, a

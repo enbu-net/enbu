@@ -73,29 +73,19 @@ func digestStrings(ds []digest.Digest) []string {
 // holds exactly data there: the person who adds a file from its place needs
 // no confirmation to pull it back. It is best effort.
 func (a *App) adoptLocalFile(ctx context.Context, workspace, resource, name string, data []byte, base []digest.Digest) {
-	lock, err := a.lockLocalState(ctx)
-	if err != nil {
-		return
-	}
-	defer func() { _ = lock.Close() }()
-	root, err := os.OpenRoot(a.folder())
-	if err != nil {
-		return
-	}
-	defer func() { _ = root.Close() }()
-	if !regularFile(root, name) {
-		return
-	}
-	existing, err := root.ReadFile(filepath.FromSlash(name))
-	if err != nil || fileDigest(existing) != fileDigest(data) {
-		return
-	}
-	local, err := a.loadLocalState(workspace)
-	if err != nil {
-		return
-	}
-	localFiles(local, resource)[name] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(base)}
-	_ = a.saveLocalState(workspace, local)
+	_ = a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		return a.withFolder(func(root *os.Root) error {
+			if !regularFile(root, name) {
+				return errNoChange
+			}
+			existing, err := root.ReadFile(filepath.FromSlash(name))
+			if err != nil || fileDigest(existing) != fileDigest(data) {
+				return errNoChange
+			}
+			localFiles(local, resource)[name] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(base)}
+			return nil
+		})
+	})
 }
 
 // folder is the workspace's folder, where a pull writes.

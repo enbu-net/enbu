@@ -117,7 +117,7 @@ func (a *App) PushFiles(ctx context.Context, target EnvironmentTarget, opts Push
 		}
 	}
 	apply := &pushApply{plans: plans, force: opts.Force, final: map[string][]byte{}, result: result}
-	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, OpPush, nil, nil, nil, apply.change)
+	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpPush, change: apply.change})
 	if err != nil {
 		return nil, err
 	}
@@ -137,21 +137,30 @@ func (a *App) PushFiles(ctx context.Context, target EnvironmentTarget, opts Push
 // planPush reads the files a push sends from the folder: the explicit paths,
 // or every file of the record that changed here.
 func (a *App) planPush(ctx context.Context, s *session, view *wsp.StateView, workspace, resource string, explicit map[string]bool) ([]pushPlan, error) {
-	lock, err := a.lockLocalState(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = lock.Close() }()
-	local, err := a.loadLocalState(workspace)
-	if err != nil {
-		return nil, err
-	}
-	record := localFiles(local, resource)
-	root, err := os.OpenRoot(a.folder())
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
+	var plans []pushPlan
+	err := a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		record := localFiles(local, resource)
+		err := a.withFolder(func(root *os.Root) error {
+			var err error
+			plans, err = readPlans(root, record, explicit)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		for i := range plans {
+			if rec, known := record[plans[i].path]; known && view != nil {
+				plans[i].base, plans[i].hasBase = s.fileBase(ctx, view, resource, plans[i].path, rec)
+			}
+		}
+		return errNoChange // only read
+	})
+	return plans, err
+}
+
+// readPlans reads the explicit paths from root, or every file of record that
+// changed here.
+func readPlans(root *os.Root, record map[string]config.FileRecord, explicit map[string]bool) ([]pushPlan, error) {
 	paths := slices.Sorted(maps.Keys(explicit))
 	if len(paths) == 0 {
 		paths = slices.Sorted(maps.Keys(record))
@@ -175,11 +184,7 @@ func (a *App) planPush(ctx context.Context, s *session, view *wsp.StateView, wor
 		if known && rec.Digest == fileDigest(data) && !explicit[path] {
 			continue
 		}
-		p := pushPlan{path: path, local: data, known: known, named: explicit[path]}
-		if known && view != nil {
-			p.base, p.hasBase = s.fileBase(ctx, view, resource, path, rec)
-		}
-		plans = append(plans, p)
+		plans = append(plans, pushPlan{path: path, local: data, known: known, named: explicit[path]})
 	}
 	return plans, nil
 }
@@ -227,22 +232,21 @@ func (s *session) fileBase(ctx context.Context, view *wsp.StateView, resource, p
 // the push read them. It returns the merged files it could not update, and
 // why when it was not because the copy changed.
 func (a *App) recordPushed(ctx context.Context, workspace, resource string, plans []pushPlan, final map[string][]byte, merged []string, heads []digest.Digest) ([]string, []Warning, error) {
-	lock, err := a.lockLocalState(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = lock.Close() }()
-	local, err := a.loadLocalState(workspace)
-	if err != nil {
-		return nil, nil, err
-	}
-	record := localFiles(local, resource)
-	root, err := os.OpenRoot(a.folder())
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = root.Close() }()
 	unmerged, warnings := []string{}, []Warning{}
+	err := a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		return a.withFolder(func(root *os.Root) error {
+			unmerged, warnings = writeBack(root, localFiles(local, resource), plans, final, merged, heads)
+			return nil
+		})
+	})
+	return unmerged, warnings, err
+}
+
+// writeBack records what the environment holds for the pushed files and
+// writes merged content over the copies here that still hold what the push
+// read.
+func writeBack(root *os.Root, record map[string]config.FileRecord, plans []pushPlan, final map[string][]byte, merged []string, heads []digest.Digest) (unmerged []string, warnings []Warning) {
+	unmerged, warnings = []string{}, []Warning{}
 	for _, p := range plans {
 		data, ok := final[p.path]
 		if !ok {
@@ -262,7 +266,7 @@ func (a *App) recordPushed(ctx context.Context, workspace, resource string, plan
 		}
 		record[p.path] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(heads)}
 	}
-	return unmerged, warnings, a.saveLocalState(workspace, local)
+	return unmerged, warnings
 }
 
 // RemoveFiles removes the files at paths from target. The copies here stay,
@@ -273,6 +277,10 @@ func (a *App) RemoveFiles(ctx context.Context, target EnvironmentTarget, paths [
 	if len(paths) == 0 {
 		return apperr.New(apperr.CodeInvalidArgument, "name the files to remove", nil)
 	}
+	// Paths are compared as stored, without cleanFilePath: a member can
+	// write any key directly, and a file at a path enbu refuses to write
+	// must still be removable.
+	paths = slices.Clone(paths)
 	for i, p := range paths {
 		paths[i] = norm.NFC.String(p)
 	}
@@ -281,7 +289,7 @@ func (a *App) RemoveFiles(ctx context.Context, target EnvironmentTarget, paths [
 		return err
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
-	err = a.changeResource(ctx, s, reopen, resource, OpDelete, nil, nil, nil, func(secrets map[string]string) error {
+	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpDelete, change: func(secrets map[string]string) error {
 		for _, p := range paths {
 			if _, ok := secrets[fileKey(p)]; !ok {
 				return apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", strconv.QuoteToASCII(p)), apperr.Params{"path": p})
@@ -289,22 +297,15 @@ func (a *App) RemoveFiles(ctx context.Context, target EnvironmentTarget, paths [
 			delete(secrets, fileKey(p))
 		}
 		return nil
+	}})
+	if err != nil {
+		return err
+	}
+	return a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		record := localFiles(local, resource)
+		for _, p := range paths {
+			delete(record, p)
+		}
+		return nil
 	})
-	if err != nil {
-		return err
-	}
-	lock, err := a.lockLocalState(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	local, err := a.loadLocalState(workspace)
-	if err != nil {
-		return err
-	}
-	record := localFiles(local, resource)
-	for _, p := range paths {
-		delete(record, p)
-	}
-	return a.saveLocalState(workspace, local)
 }

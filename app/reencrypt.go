@@ -62,7 +62,7 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 			// errNoChange publishes only a new key when the readers changed,
 			// so running this again (a retried approve or remove) finishes
 			// only what is left.
-			err = a.changeResource(ctx, s, a.openSession, t.resource, OpSync, nil, nil, check, func(map[string]string) error { return errNoChange })
+			_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: t.resource, op: OpSync, check: check, change: func(map[string]string) error { return errNoChange }})
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("re-encrypting %s: %w", t.name, err))

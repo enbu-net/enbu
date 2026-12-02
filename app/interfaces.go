@@ -18,8 +18,10 @@ type IdentityStore interface {
 	Doctor(context.Context) identity.Diagnosis
 }
 
+// RepoDetector finds the GitHub owner and repository of the Git repository at
+// dir, for the default storage.
 type RepoDetector interface {
-	LoadRepo() (owner, repo string, err error)
+	LoadRepo(ctx context.Context, dir string) (owner, repo string, err error)
 }
 
 // ProgressStep reports that an operation started or finished one of its

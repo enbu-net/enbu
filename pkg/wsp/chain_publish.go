@@ -109,8 +109,8 @@ var ErrNotKept = errors.New("the control does not hold this change")
 // CheckControlKept runs mutate on the head of view and publishes nothing: it
 // returns the head when mutate changes nothing there, and ErrNotKept when it
 // would. It tells whether a change already published survived a merge.
-func CheckControlKept(view *ControlView, signer signing.Signer, mutate func(*Control) error) (*Verified, error) {
-	return updateControl(context.Background(), nil, view, signer, mutate, true)
+func CheckControlKept(ctx context.Context, view *ControlView, signer signing.Signer, mutate func(*Control) error) (*Verified, error) {
+	return updateControl(ctx, nil, view, signer, mutate, true)
 }
 
 func updateControl(ctx context.Context, store storage.Store, view *ControlView, signer signing.Signer, mutate func(*Control) error, check bool) (*Verified, error) {

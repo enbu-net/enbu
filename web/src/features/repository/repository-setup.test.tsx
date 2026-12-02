@@ -55,7 +55,12 @@ describe("RepositorySetup", () => {
   it("founds a workspace in suggested GHCR storage without a Git remote", async () => {
     mocked.SuggestStorage.mockResolvedValueOnce("oci://ghcr.io/octo/app-enbu");
     mocked.Initialize.mockResolvedValueOnce(
-      initResult({ founded: true, storage: "oci://ghcr.io/octo/app-enbu" }),
+      initResult({
+        founded: true,
+        storage: "oci://ghcr.io/octo/app-enbu",
+        ghcr_owner: "octo",
+        ghcr_package: "app-enbu",
+      }),
     );
     const reloadRepo = vi.fn(async () => {});
     act(() => root.render(withSession(<RepositorySetup step="found" />, { reloadRepo })));

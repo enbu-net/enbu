@@ -31,11 +31,12 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if e != nil || after.Storage != migrationCfg.Storage {
 		return fmt.Errorf("failed migration changed config: %v", e)
 	}
-	a.SetRepositoryDir(a.RepositoryDir)
-	if _, e := a.WorkspaceID(); e != nil {
+	if id, e := a.WorkspaceID(); e != nil {
 		return e
+	} else if other, e := a.ForRepository(a.RepositoryDir).WorkspaceID(); e != nil || other != id {
+		return fmt.Errorf("the same repository through ForRepository: %s %v", other, e)
 	}
-	if got, e := a.DefaultStorageURL(); e != nil || got != "oci://ghcr.io/team/workspace-enbu" {
+	if got, e := a.DefaultStorageURL(ctx); e != nil || got != "oci://ghcr.io/team/workspace-enbu" {
 		return fmt.Errorf("default storage: %s %v", got, e)
 	}
 	if _, _, e := a.CreateIdentity(); e != nil {

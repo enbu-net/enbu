@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"net/url"
 	"slices"
 	"time"
 
@@ -173,12 +172,12 @@ func (a *App) diagnoseAuth(ctx context.Context, cfg *config.ProjectConfig, r *Do
 	if override := a.storageOverride(); override != "" {
 		location = override
 	}
-	u, err := url.Parse(location)
-	if err != nil || u.Scheme != "oci" || u.Host != "ghcr.io" {
+	if !UsesGitHubLogin(location) {
 		r.add("github_auth", "", "skip", "GitHub login is only required for GHCR; storage checks validate the configured backend's read access.", nil)
 		return
 	}
 	var token string
+	var err error
 	if a.TokenProvider != nil {
 		token, _, err = a.TokenProvider.LoadToken()
 	}

@@ -3,13 +3,15 @@ package desktop
 import (
 	"log/slog"
 
+	"github.com/enbu-net/enbu/app"
+
 	"github.com/enbu-net/enbu/pkg/identity"
 )
 
 // GetIdentity describes this device's keys in the selected workspace, as
 // `enbu identity show` does.
 func (s *Service) GetIdentity() (identity.PublicInfo, error) {
-	return withRepoResult(s, func() (identity.PublicInfo, error) { return s.app.IdentityInfo() })
+	return withRepoResult(s, func(a *app.App) (identity.PublicInfo, error) { return a.IdentityInfo() })
 }
 
 // IdentityDiagnosis is what DiagnoseIdentity shows. The probes' reasons are OS

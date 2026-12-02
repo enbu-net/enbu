@@ -208,7 +208,7 @@ linters:
         linters: [errchkjson, errname, inamedparam, intrange, makezero, misspell, nestif, predeclared, thelper, unparam]
       - path: '^app/'
         linters: [gocognit]
-        text: "`(\\(\\*session\\)\\.(checkTakeovers|environmentCatalog|openableHeads|readResourceChecked|loadResourceWith|trustedHeads)|cleanFilePath|\\(\\*App\\)\\.(writeFiles|ensureGitignoreRules|ReviewRemovedRevision|changeMembersOnce)|writeFile|\\(\\*historyView\\)\\.load)`"
+        text: "`(\\(\\*session\\)\\.(checkTakeovers|environmentCatalog|openableHeads|readResourceWith|loadResourceWith)|cleanFilePath|\\(\\*App\\)\\.(writeFiles|ensureGitignoreRules|ReviewRemovedRevision|changeMembersOnce)|writeFile|\\(\\*historyView\\)\\.load)`"
       - path: '^app/'
         linters: [funlen]
         text: "'(environmentCatalog|writeFiles|writeFile|ensureGitignoreRules|load|ReviewRemovedRevision)'"
@@ -224,9 +224,9 @@ linters:
 
       # Known debt: functions over the size limits. Remove an entry when its
       # function is split; never add one.
-      - path: '^app/(exposed|init|push|storage_migration|write|compact|keys)\.go$'
+      - path: '^app/(exposed|init|push|storage_migration|compact|keys)\.go$'
         linters: [funlen, gocognit]
-        text: "(exposed|formerReaders|initializeRepository|pushFiles|migrateStorage|changeResourceHeads|compactResource|openKey)"
+        text: "(exposed|formerReaders|initializeRepository|pushFiles|migrateStorage|compactResource|openKey)"
       - path: '^pkg/wsp/(chain|control_delta)\.go$'
         linters: [funlen, gocognit]
         text: "(LoadControl|applyControl|diffControl)"

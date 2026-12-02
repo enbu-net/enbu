@@ -29,7 +29,7 @@ func TestJoiningAPrivateGHCRPackageSaysWhomToAsk(t *testing.T) {
 	if err := os.Remove(filepath.Join(bob.RepositoryDir, "enbu.toml")); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.AcceptInvite(code); err != nil {
+	if err := bob.AcceptInvite(bg, code); err != nil {
 		t.Fatal(err)
 	}
 	refused := &errcode.ErrorResponse{Method: http.MethodGet, StatusCode: http.StatusForbidden}

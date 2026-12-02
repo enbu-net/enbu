@@ -75,9 +75,10 @@ func (a *App) changeVariables(ctx context.Context, target EnvironmentTarget, op 
 		return err
 	}
 	path := resolved.Output
-	return a.changeResource(ctx, s, reopen, s.resource(resolved.Name), op, nil, nil, nil, func(secrets map[string]string) error {
+	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: s.resource(resolved.Name), op: op, change: func(secrets map[string]string) error {
 		return editVariables(secrets, path, func(doc *dotenv.Document) error { return edit(doc.Values(), doc) })
-	})
+	}})
+	return err
 }
 
 // Concurrent changes merge variable by variable, as they did when variables

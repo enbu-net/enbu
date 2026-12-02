@@ -220,7 +220,7 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 	if err == nil && kept {
 		// A change that cannot be made on the joined head at all (the other
 		// admin removed the device it promotes) was not kept either.
-		if _, err = wsp.CheckControlKept(s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) }); err != nil {
+		if _, err = wsp.CheckControlKept(ctx, s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) }); err != nil {
 			s.Close()
 			return wsp.ErrNotKept
 		}
@@ -333,7 +333,7 @@ func (s *session) acceptCurrentStates(ctx context.Context) error {
 		} else if !ok {
 			continue
 		}
-		_, err := s.readResourceChecked(ctx, t.resource, nil, true, checkRemovalMetadata)
+		_, err := s.readResourceWith(ctx, t.resource, readOptions{record: true, check: checkRemovalMetadata})
 		if IsNotFoundError(err) {
 			continue // An environment without revisions has nothing to preserve.
 		}
@@ -357,7 +357,7 @@ func (s *session) acceptReadable(ctx context.Context) error {
 		} else if !ok {
 			continue
 		}
-		_, err := s.readResourceChecked(ctx, t.resource, nil, true, checkRemovalMetadata)
+		_, err := s.readResourceWith(ctx, t.resource, readOptions{record: true, check: checkRemovalMetadata})
 		if IsNotFoundError(err) {
 			continue
 		}

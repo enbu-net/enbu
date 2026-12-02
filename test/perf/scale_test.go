@@ -44,7 +44,9 @@ func knob(t *testing.T, name string, def int) int {
 
 type repoDetector struct{}
 
-func (repoDetector) LoadRepo() (string, string, error) { return "team", "workspace", nil }
+func (repoDetector) LoadRepo(context.Context, string) (string, string, error) {
+	return "team", "workspace", nil
+}
 
 type tokenProvider struct{}
 

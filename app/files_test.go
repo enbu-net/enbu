@@ -35,7 +35,7 @@ func TestCleanFilePathRefusesWhatEscapesOrRunsCode(t *testing.T) {
 			t.Errorf("cleanFilePath(%q) = %q, %v", path, got, err)
 		}
 	}
-	// macOS gives decomposed names; the environment keeps one form.
+	// macOS gives named names; the environment keeps one form.
 	if got, err := cleanFilePath("cafe\u0301.pem"); err != nil || got != "caf\u00e9.pem" {
 		t.Errorf("NFC: got %q, %v", got, err)
 	}
@@ -96,9 +96,11 @@ func TestAddFileAndPullItBack(t *testing.T) {
 	if !strings.Contains(string(ignore), "/certs/server.pem\n") {
 		t.Errorf(".gitignore does not keep the file out of Git:\n%s", ignore)
 	}
-	// Removing the file from the environment keeps the copy here.
-	if err := a.RemoveFiles(bg, Env(""), []string{"certs/server.pem"}); err != nil {
-		t.Fatal(err)
+	// Removing the file from the environment keeps the copy here, and
+	// leaves the caller's paths as they were.
+	named := []string{"certs/server.pem"}
+	if err := a.RemoveFiles(bg, Env(""), named); err != nil || named[0] != "certs/server.pem" {
+		t.Fatal(err, named)
 	}
 	written, err = a.PullToFolder(bg, "", PullOptions{ConfirmAll: true})
 	if err != nil {
@@ -244,10 +246,10 @@ func TestPullRefusesPlantedPathsAndLinks(t *testing.T) {
 	t.Parallel()
 	alice := filesApp(t)
 	// A member writing the reserved key directly, past AddFile's checks.
-	err := alice.changeSecret(bg, Env(""), "add", nil, nil, func(secrets map[string]string) error {
+	err := alice.changeSecret(bg, Env(""), writeRequest{op: "add", change: func(secrets map[string]string) error {
 		secrets[fileKey(".git/hooks/pre-commit")] = base64.StdEncoding.EncodeToString([]byte("#!/bin/sh\nevil\n"))
 		return nil
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,9 +372,9 @@ func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
 func TestFilesOfRefusesWhatEnbuWouldNotStore(t *testing.T) {
 	t.Parallel()
 	enc := base64.StdEncoding.EncodeToString
-	decomposed := "café.txt" // "café" in NFD: a second key for café.txt
+	named := "café.txt" // "café" in NFD: a second key for café.txt
 	for name, m := range map[string]map[string]string{
-		"not NFC":        {fileKey(decomposed): enc([]byte("x"))},
+		"not NFC":        {fileKey(named): enc([]byte("x"))},
 		"file too large": {fileKey("big.bin"): enc(make([]byte, MaxFileBytes+1))},
 	} {
 		if _, err := filesOf(m); err == nil {

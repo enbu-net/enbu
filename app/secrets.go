@@ -136,5 +136,5 @@ func (a *App) DeleteSecret(ctx context.Context, target EnvironmentTarget, key st
 }
 func (a *App) SyncSecrets(ctx context.Context, env string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.changeSecret(ctx, Env(env), OpSync, nil, nil, func(map[string]string) error { return nil })
+	return a.changeSecret(ctx, Env(env), writeRequest{op: OpSync, change: func(map[string]string) error { return nil }})
 }

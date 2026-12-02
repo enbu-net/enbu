@@ -60,7 +60,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 		return fmt.Errorf("founder history is not linear")
 	}
 	oldState := states.Heads[0]
-	if err := w.ShareByInvite(0); err != nil {
+	if err := w.ShareByInvite(ctx, 0); err != nil {
 		return err
 	}
 	for i := 1; i < len(w.Devices); i++ {

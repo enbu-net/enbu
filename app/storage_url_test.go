@@ -82,3 +82,26 @@ func TestUsesGitHubLogin(t *testing.T) {
 		}
 	}
 }
+
+func TestGHCRPackage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		url, owner, pkg string
+		ok              bool
+	}{
+		{"oci://ghcr.io/team/app-enbu", "team", "app-enbu", true},
+		{"oci://GHCR.io/team/app-enbu", "team", "app-enbu", true},
+		{"oci://ghcr.io/team", "", "", false},
+		{"oci://registry.example/team/app-enbu", "", "", false},
+		{"s3://ghcr.io/team/app-enbu", "", "", false},
+		{"oci://ghcr.io/team/app-enbu?plain_http=true", "", "", false},
+	} {
+		owner, pkg, ok := GHCRPackage(tc.url)
+		if owner != tc.owner || pkg != tc.pkg || ok != tc.ok {
+			t.Errorf("GHCRPackage(%s) = %q %q %t", tc.url, owner, pkg, ok)
+		}
+		if UsesGitHubLogin(tc.url) != (tc.ok || tc.url == "oci://ghcr.io/team") {
+			t.Errorf("UsesGitHubLogin(%s) disagrees", tc.url)
+		}
+	}
+}

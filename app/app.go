@@ -89,11 +89,11 @@ func (a *App) CheckpointDir() string { return filepath.Join(a.dataDir(), "checkp
 // LocalStateDir holds the per-user local state (config.LoadLocalStateFrom).
 func (a *App) LocalStateDir() string { return a.dataDir() }
 
-func (a *App) SetRepositoryDir(dir string) {
-	a.RepositoryDir = dir
-	if detector, ok := a.RepoDetector.(*defaultRepoDetector); ok {
-		detector.dir = dir
-	}
+// ForRepository returns a copy of a that works in the repository at dir.
+func (a *App) ForRepository(dir string) *App {
+	c := *a
+	c.RepositoryDir = dir
+	return &c
 }
 
 // loadProject reads enbu.toml and the environment this user switched to.
@@ -156,9 +156,8 @@ func (a *App) openStorage(ctx context.Context, cfg *config.ProjectConfig) (stora
 			return nil, err
 		}
 	}
-	if ref, ok := strings.CutPrefix(storageURL, "oci://"); ok {
-		ref, _, _ = strings.Cut(ref, "?")
-		store = withGHCRAccess(store, ref)
+	if loc, err := parseStorageURL(storageURL); err == nil && loc.isGHCR() {
+		store = withGHCRAccess(store, loc.ref())
 	}
 	return store, nil
 }
@@ -180,7 +179,7 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 		// ghcr.io uses enbu's GitHub login; any other registry uses the Docker
 		// credential configuration.
 		credential := a.ociCredential(loc.Host)
-		if loc.Host == "ghcr.io" {
+		if loc.isGHCR() {
 			// Deleting needs the GitHub Packages API, which the same token can reach.
 			return storage.NewGHCR(loc.ref(), credential, func() (string, error) {
 				token, _, err := a.TokenProvider.LoadToken()
@@ -197,11 +196,11 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 // login for ghcr.io, or nil, which makes the OCI store read the Docker
 // credential configuration.
 func (a *App) ociCredential(registry string) auth.CredentialFunc {
-	if registry != "ghcr.io" {
+	if registry != storage.GHCRHost {
 		return nil
 	}
 	return func(_ context.Context, host string) (auth.Credential, error) {
-		if host != "ghcr.io" {
+		if host != storage.GHCRHost {
 			return auth.EmptyCredential, nil
 		}
 		if a.TokenProvider == nil {
@@ -294,15 +293,13 @@ func (d *defaultTokenProvider) LoadToken() (string, string, error) {
 
 type defaultRepoDetector struct {
 	git gitprovider.Client
-	dir string
 }
 
-func (d *defaultRepoDetector) LoadRepo() (string, string, error) {
-	dir := d.dir
+func (d *defaultRepoDetector) LoadRepo(ctx context.Context, dir string) (string, string, error) {
 	if dir == "" {
 		dir = "."
 	}
-	repository, err := d.git.Inspect(context.Background(), dir)
+	repository, err := d.git.Inspect(ctx, dir)
 	if err != nil {
 		return "", "", err
 	}
