@@ -72,10 +72,10 @@ jobs:
           echo "${MAUDE_SHA256}  /tmp/maude.zip" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/tamarin"
           tar -xzf /tmp/tamarin.tgz -C "$RUNNER_TEMP/tamarin"
-          unzip -q /tmp/maude.zip -d "$RUNNER_TEMP/maude-dist"
-          chmod +x "$RUNNER_TEMP/maude-dist/maude/maude"
+          unzip -q /tmp/maude.zip -d "$RUNNER_TEMP/maude"
+          chmod +x "$RUNNER_TEMP/maude/maude"
           echo "$RUNNER_TEMP/tamarin" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/maude-dist/maude" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/maude" >> "$GITHUB_PATH"
       # Joining, approval and key wrapping against storage as the attacker,
       # for unbounded sessions; about 10 seconds.
       - name: Prove the join protocol
