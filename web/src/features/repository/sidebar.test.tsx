@@ -12,7 +12,8 @@ import {
   setupDom,
   withSession,
 } from "../../test/dom";
-import { RepositoryContextMenu, Sidebar } from "./sidebar";
+import { Sidebar } from "./sidebar";
+import { RepositoryContextMenu } from "./repository-context-menu";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),

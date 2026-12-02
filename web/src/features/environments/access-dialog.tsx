@@ -3,9 +3,10 @@ import { HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { toDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { EnvInfo, MemberInfo } from "../../lib/types";
+import { useAction } from "../../lib/use-action";
 import { m } from "../../paraglide/messages";
 
 /** What a member may do with one environment, as the default policy's roles give it. */
@@ -45,8 +46,7 @@ export function AccessDialog({
   const descriptionId = useId();
   const resource = environmentResource(environment);
   const [members, setMembers] = useState<MemberInfo[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<DisplayError | null>(null);
+  const { busy, error, setError, run: act } = useAction();
 
   async function load() {
     try {
@@ -69,20 +69,15 @@ export function AccessDialog({
     return () => {
       live = false;
     };
-  }, []);
+  }, [setError]);
 
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setError(null);
-    try {
+  // Every change reloads the workspace and the levels the dialog shows.
+  function run(action: () => Promise<void>) {
+    return act(async () => {
       await action();
       await onChanged();
       await load();
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function setLevel(member: MemberInfo, level: Level) {

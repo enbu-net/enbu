@@ -3,9 +3,11 @@ import { Cpu } from "lucide-react";
 import { Box, HStack, VStack } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { toDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { IdentityDiagnosis, PublicInfo } from "../../lib/types";
+import { useAction } from "../../lib/use-action";
+import { List } from "../../components/list";
 import { m } from "../../paraglide/messages";
 
 /**
@@ -15,8 +17,7 @@ import { m } from "../../paraglide/messages";
 export function DevicePanel({ repoPath }: { repoPath: string }) {
   const [info, setInfo] = useState<PublicInfo | null>(null);
   const [diagnosis, setDiagnosis] = useState<IdentityDiagnosis | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<DisplayError | null>(null);
+  const { busy, error, setError, run } = useAction();
 
   const load = useCallback(async () => {
     try {
@@ -24,23 +25,11 @@ export function DevicePanel({ repoPath }: { repoPath: string }) {
     } catch (err) {
       setError(toDisplayError(err));
     }
-  }, []);
+  }, [setError]);
 
   useEffect(() => {
     if (repoPath) void load();
   }, [repoPath, load]);
-
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <Box mt="8">
@@ -53,7 +42,7 @@ export function DevicePanel({ repoPath }: { repoPath: string }) {
         </Box>
       )}
       {info && (
-        <Box overflow="hidden" borderWidth="1px" borderColor="border.default" borderRadius="xl">
+        <List>
           <Field label={m.device_fingerprint()} mono>
             {info.fingerprint ?? ""}
           </Field>
@@ -63,7 +52,7 @@ export function DevicePanel({ repoPath }: { repoPath: string }) {
           <Field label={m.device_recipient()} mono>
             {info.recipient}
           </Field>
-        </Box>
+        </List>
       )}
       {diagnosis && (
         <VStack role="status" alignItems="stretch" gap="1" mt="3" fontSize="sm">

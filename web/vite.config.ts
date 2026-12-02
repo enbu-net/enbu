@@ -167,44 +167,6 @@ export default defineConfig(({ mode }) => ({
         },
       },
       {
-        // Known debt: over the size limits today. Remove a file once it is
-        // split; never add one.
-        files: [
-          "src/components/transfer-modal.tsx",
-          "src/features/environments/environments-tab.tsx",
-          "src/features/history/history-tab.tsx",
-          "src/features/members/members-panel.tsx",
-          "src/features/repository/sidebar.tsx",
-          "src/features/secrets/files-panel.tsx",
-          "src/features/secrets/secret-row.tsx",
-          "src/features/secrets/secrets-tab.tsx",
-          "src/features/settings/update-section.tsx",
-        ],
-        rules: {
-          "max-lines-per-function": "off",
-          complexity: "off",
-        },
-      },
-      {
-        // Known debt: files over the line limit.
-        files: [
-          "src/features/dashboard/dashboard.test.tsx",
-          "src/features/history/history-tab.tsx",
-          "src/features/members/members-panel.tsx",
-          "src/features/repository/repository-setup.tsx",
-          "src/features/repository/sidebar.tsx",
-          "src/features/repository/welcome.tsx",
-          "src/features/secrets/files-panel.tsx",
-          "src/features/secrets/secret-row.tsx",
-          "src/features/secrets/secrets-tab.tsx",
-          "src/features/settings/settings-page.tsx",
-          "src/lib/mock-backend.ts",
-        ],
-        rules: {
-          "max-lines": "off",
-        },
-      },
-      {
         files: ["**/*.test.ts", "**/*.test.tsx"],
         rules: {
           "typescript/no-unsafe-assignment": "off",

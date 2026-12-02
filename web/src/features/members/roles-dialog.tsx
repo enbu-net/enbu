@@ -3,9 +3,10 @@ import { HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { toDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import type { MemberInfo, RoleInfo } from "../../lib/types";
+import { useAction } from "../../lib/use-action";
 import { m } from "../../paraglide/messages";
 import { getLocale } from "../../paraglide/runtime";
 
@@ -34,8 +35,7 @@ export function RolesDialog({
   const descriptionId = useId();
   const [roles, setRoles] = useState<RoleInfo[]>([]);
   const [confirmed, setConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<DisplayError | null>(null);
+  const { busy, error, setError, run } = useAction();
 
   useEffect(() => {
     let live = true;
@@ -50,20 +50,14 @@ export function RolesDialog({
     return () => {
       live = false;
     };
-  }, []);
+  }, [setError]);
 
   const held = new Set(member.roles.filter((r) => !r.env).map((r) => r.role));
-  async function toggle(role: string, on: boolean) {
-    setBusy(true);
-    setError(null);
-    try {
+  function toggle(role: string, on: boolean) {
+    return run(async () => {
       await backend.SetRole(member.device_id, role, "", on);
       await onChanged();
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   const name = member.name || member.fingerprint;
