@@ -82,10 +82,13 @@ func boundaryCertificates(t *testing.T, fault string) (tls.Certificate, tls.Cert
 }
 
 func TestRemoteTLSCertificateBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, backend := range []string{"oci", "s3"} {
 		for _, fault := range []string{"unknown-authority", "wrong-host", "expired", "not-yet-valid"} {
 			for _, operation := range []string{"discover", "head", "blob"} {
 				t.Run(backend+"/"+fault+"/"+operation, func(t *testing.T) {
+					t.Parallel()
+
 					valid, bad, roots := boundaryCertificates(t, fault)
 					var active atomic.Pointer[tls.Certificate]
 					active.Store(&valid)

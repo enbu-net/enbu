@@ -63,6 +63,7 @@ func signedState(t *testing.T, s State, by actor) ([]byte, digest.Digest) {
 }
 
 func TestStateRoundTrip(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	blob, rev := signedState(t, f.state(f.bob), f.bob)
 	got, err := VerifyRevision(f.view, testWorkspace, testResource, rev, blob)
@@ -79,6 +80,7 @@ func TestStateRoundTrip(t *testing.T) {
 }
 
 func TestFakeSecretRejected(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	mallory := newActor(t, false)
 	// Mallory is no principal of the control the state names.
@@ -97,6 +99,7 @@ func TestFakeSecretRejected(t *testing.T) {
 }
 
 func TestStateTamperingAndWrongRevision(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	blob, rev := signedState(t, f.state(f.bob), f.bob)
 	signed, _ := DecodeSigned(blob)
@@ -118,6 +121,7 @@ func TestStateTamperingAndWrongRevision(t *testing.T) {
 }
 
 func TestStateForOtherResourceOrWorkspaceRejected(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	blob, rev := signedState(t, f.state(f.bob), f.bob)
 	if _, err := VerifyRevision(f.view, testWorkspace, "secrets/prod", rev, blob); !errors.Is(err, ErrInvalid) {
@@ -132,6 +136,7 @@ func TestStateForOtherResourceOrWorkspaceRejected(t *testing.T) {
 // to be reported as a rollback before its signature was checked, so one
 // unsigned object written by anyone with storage access blocked the resource.
 func TestStateNamingAnUnknownControlNeedsVerification(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	s := f.state(f.bob)
 	s.Control = digest.FromString("a newer control")
@@ -142,6 +147,7 @@ func TestStateNamingAnUnknownControlNeedsVerification(t *testing.T) {
 }
 
 func TestLoadStatesSkipsAnUnsignedStateNamingAnUnknownControl(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newStateFixture(t)
 	root := f.publish(t, f.state(f.alice), f.alice, "root")
@@ -169,6 +175,7 @@ func TestLoadStatesSkipsAnUnsignedStateNamingAnUnknownControl(t *testing.T) {
 }
 
 func TestRemovedMemberIsHistoricalButNotCurrent(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	blob, rev := signedState(t, f.state(f.bob), f.bob)
 	if _, err := UpdateControl(context.Background(), f.store, f.view, f.alice.signer, func(c *Control) error {
@@ -189,6 +196,7 @@ func TestRemovedMemberIsHistoricalButNotCurrent(t *testing.T) {
 }
 
 func TestStateSignerMustBeAuthorAndParentsMustBeSortedAndUnique(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	if _, err := SignState(f.state(f.bob), f.alice.signer); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("signer other than author: %v", err)
@@ -207,6 +215,7 @@ func TestStateSignerMustBeAuthorAndParentsMustBeSortedAndUnique(t *testing.T) {
 }
 
 func TestLoadStatesBuildsTheDAGAndSkipsJunk(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newStateFixture(t)
 	root := f.publish(t, f.state(f.alice), f.alice, "root")
@@ -240,6 +249,7 @@ func TestLoadStatesBuildsTheDAGAndSkipsJunk(t *testing.T) {
 }
 
 func TestLoadStatesFindsAncestorsAStaleListingHid(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newStateFixture(t)
 	root := f.publish(t, f.state(f.alice), f.alice, "root")
@@ -256,6 +266,7 @@ func TestLoadStatesFindsAncestorsAStaleListingHid(t *testing.T) {
 }
 
 func TestLoadStatesReportsAParentStorageCannotProduce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newStateFixture(t)
 	root := f.publish(t, f.state(f.alice), f.alice, "root")
@@ -273,6 +284,7 @@ func TestLoadStatesReportsAParentStorageCannotProduce(t *testing.T) {
 }
 
 func TestReadCiphertextChecksTheBlobAgainstTheSignedState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newStateFixture(t)
 	rev := f.publish(t, f.state(f.alice), f.alice, "the ciphertext")
@@ -299,6 +311,7 @@ func TestReadCiphertextChecksTheBlobAgainstTheSignedState(t *testing.T) {
 // Reading the DAG must not transfer ciphertexts: only the heads are needed to
 // find heads and merge bases.
 func TestLoadStatesNeverOpensABlob(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newStateFixture(t)
 	root := f.publish(t, f.state(f.alice), f.alice, "root")
@@ -332,6 +345,7 @@ func TestLoadStatesCountsDuplicateRequestedRevisionOnce(t *testing.T) {
 }
 
 func TestLoadStatesStopsAfterAFailedBatch(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	for i := range headFetches * 3 {
 		f.publish(t, f.state(f.alice), f.alice, string(rune('a'+i)))
@@ -353,6 +367,7 @@ func TestLoadStatesStopsAfterAFailedBatch(t *testing.T) {
 }
 
 func TestLoadStatesCancelsOtherFetchesAfterFailure(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	for i := range headFetches {
 		f.publish(t, f.state(f.alice), f.alice, string(rune('a'+i)))
@@ -386,6 +401,7 @@ func TestLoadStatesCancelsOtherFetchesAfterFailure(t *testing.T) {
 }
 
 func TestReadmittedMemberCannotReviveOldState(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	blob, rev := signedState(t, f.state(f.bob), f.bob)
 	if _, err := UpdateControl(context.Background(), f.store, f.view, f.alice.signer, func(c *Control) error { keepOnly(c, f.alice.p); return nil }); err != nil {
@@ -423,6 +439,7 @@ func TestReadmittedMemberCannotReviveOldState(t *testing.T) {
 }
 
 func TestMembershipContinuityChecksEveryForkBranch(t *testing.T) {
+	t.Parallel()
 	id := signing.DeviceID("device")
 	names := []string{"genesis", "join", "continuous", "remove", "rejoin", "merge"}
 	hashes := map[string]digest.Digest{}
@@ -461,6 +478,8 @@ func TestMembershipContinuityChecksEveryForkBranch(t *testing.T) {
 		{"continuous", "missing", false},
 	} {
 		t.Run(tc.head+"/"+tc.from, func(t *testing.T) {
+			t.Parallel()
+
 			head, from := hashes[tc.head], hashes[tc.from]
 			if got := view.MembershipUnbroken(head, from, id); got != tc.want {
 				t.Fatalf("got %t want %t", got, tc.want)

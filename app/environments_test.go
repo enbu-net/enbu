@@ -52,14 +52,15 @@ func readEnbuToml(t *testing.T, a *App) string {
 // without anyone sharing a file: the list lives in storage, and enbu.toml
 // never changes.
 func TestEnvironmentsLiveInStorage(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	bob.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	bob.DataDir = t.TempDir()
 	before := readEnbuToml(t, alice)
 	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "staging", "TOKEN", "s"); err != nil {
+	if err := alice.AddSecret(bg, Env("staging"), "TOKEN", "s"); err != nil {
 		t.Fatal(err)
 	}
 	if got := envNames(t, bob); !sameNames(got, "default", "staging") {
@@ -93,12 +94,13 @@ func TestEnvironmentsLiveInStorage(t *testing.T) {
 
 // Renaming keeps the storage lineage, so the history stays.
 func TestRenameKeepsHistory(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"1", "2"} {
-		if err := a.AddSecret(bg, "staging", "K"+v, v); err != nil {
+		if err := a.AddSecret(bg, Env("staging"), "K"+v, v); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -126,11 +128,12 @@ func TestRenameKeepsHistory(t *testing.T) {
 // Deleting keeps the secrets in storage, so a mistake loses nothing, and a new
 // environment of the same name starts empty.
 func TestDeleteKeepsRevisionsUntilPurged(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(bg, "staging", "TOKEN", "kept"); err != nil {
+	if err := a.AddSecret(bg, Env("staging"), "TOKEN", "kept"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.DeleteEnvironment(bg, "staging", false); !apperr.Is(err, apperr.CodeInvalidArgument) {
@@ -170,11 +173,12 @@ func TestDeleteKeepsRevisionsUntilPurged(t *testing.T) {
 
 // What a person sees of an environment never includes enbu's own keys.
 func TestEnvironmentNameIsNotASecret(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(bg, "staging", "TOKEN", "v"); err != nil {
+	if err := a.AddSecret(bg, Env("staging"), "TOKEN", "v"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := a.ListSecrets(bg, "staging")
@@ -195,7 +199,7 @@ func TestEnvironmentNameIsNotASecret(t *testing.T) {
 	if err != nil || len(snapshot.Secrets) != 1 {
 		t.Fatalf("snapshot = %+v, %v", snapshot, err)
 	}
-	if err := a.AddSecret(bg, "staging", metaName, "x"); !apperr.Is(err, apperr.CodeSecretNameInvalid) {
+	if err := a.AddSecret(bg, Env("staging"), metaName, "x"); !apperr.Is(err, apperr.CodeSecretNameInvalid) {
 		t.Fatalf("a secret took enbu's key: %v", err)
 	}
 }
@@ -213,6 +217,7 @@ func containsMeta(s string) bool {
 // "prod" at once, both carry their storage ID: neither takes the name from the
 // other, and the people using them see they must rename one.
 func TestEnvironmentsSharingANameAreBothMarked(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.CreateEnvironment(bg, "prod"); err != nil {
 		t.Fatal(err)
@@ -243,6 +248,7 @@ func TestEnvironmentsSharingANameAreBothMarked(t *testing.T) {
 // Concurrent renames settle on one name on every device, without stopping
 // reads and writes for a person to choose.
 func TestMetadataConflictsSettleTheSameEverywhere(t *testing.T) {
+	t.Parallel()
 	r := &resourceRead{secrets: map[string]string{"K": "v"}, conflicts: []merge.Conflict{
 		{Key: metaName, Candidates: []merge.Value{{Text: "zeta"}, {Text: "alpha"}, {Deleted: true}}},
 		{Key: metaDeleted, Candidates: []merge.Value{{Deleted: true}, {Deleted: true}}},
@@ -261,11 +267,12 @@ func TestMetadataConflictsSettleTheSameEverywhere(t *testing.T) {
 // not shown as a shorter list: the environment stays listed under the name
 // this device last read, reading it is a rollback, and the others still work.
 func TestHiddenEnvironmentIsARollback(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(bg, "staging", "TOKEN", "v"); err != nil {
+	if err := a.AddSecret(bg, Env("staging"), "TOKEN", "v"); err != nil {
 		t.Fatal(err)
 	}
 	hidden := storage.StateScope(mustWorkspace(t, a), resourceOf(t, a, "staging"))
@@ -298,12 +305,13 @@ func TestHiddenEnvironmentIsARollback(t *testing.T) {
 // Without the name it last read, a device cannot tell which environment
 // storage hides, so it refuses to list any.
 func TestHiddenEnvironmentWithoutAKnownNameStopsTheList(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
 	hidden := storage.StateScope(mustWorkspace(t, a), resourceOf(t, a, "staging"))
-	names, err := filepath.Glob(filepath.Join(a.CheckpointDir, "*.names.json"))
+	names, err := filepath.Glob(filepath.Join(a.CheckpointDir(), "*.names.json"))
 	if err != nil || len(names) != 1 {
 		t.Fatalf("name cache: %v %v", names, err)
 	}
@@ -330,7 +338,8 @@ func TestHiddenEnvironmentWithoutAKnownNameStopsTheList(t *testing.T) {
 }
 
 func TestSwitchEnvironmentRejectsInvalidName(t *testing.T) {
-	a := &App{RepositoryDir: t.TempDir()}
+	t.Parallel()
+	a := &App{DataDir: t.TempDir(), RepositoryDir: t.TempDir()}
 	err := a.SwitchEnvironment(bg, "bad/name")
 	if !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("SwitchEnvironment error = %v, want %q", err, apperr.CodeInvalidArgument)
@@ -339,9 +348,10 @@ func TestSwitchEnvironmentRejectsInvalidName(t *testing.T) {
 
 // Which environment a person works in is theirs.
 func TestSwitchingIsPersonal(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	bob.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	bob.DataDir = t.TempDir()
 	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
@@ -368,13 +378,13 @@ func TestSwitchingIsPersonal(t *testing.T) {
 // A local state that cannot be read must stop commands, not send them to
 // another environment without a word.
 func TestUnreadableLocalStateIsReported(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
 	ws := mustWorkspace(t, a)
-	path := config.LocalStatePath(ws)
+	path := config.LocalStatePath(a.LocalStateDir(), ws)
 	if err := os.WriteFile(path, []byte("current = [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -386,6 +396,7 @@ func TestUnreadableLocalStateIsReported(t *testing.T) {
 // Two enbu processes on one device (the CLI beside the desktop app) each
 // remember names; neither drops what the other wrote.
 func TestNameCacheKeepsWhatAnotherSessionRemembered(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	cfg, err := a.loadProject()
 	if err != nil {

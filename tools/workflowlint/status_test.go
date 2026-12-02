@@ -33,8 +33,11 @@ func statusJob(t *testing.T, file, name string) *yaml.Node {
 // !cancelled() would let a cancelled run merge. always() makes it fail instead;
 // it skips only in the run a closed pull request starts to cancel the others.
 func TestStatusJobsFailCancelledWorkflows(t *testing.T) {
+	t.Parallel()
 	for file, name := range map[string]string{"ci.yaml": "status-check", "simulation.yaml": "simulation-status"} {
 		t.Run(file, func(t *testing.T) {
+			t.Parallel()
+
 			condition := field(statusJob(t, file, name), "if")
 			if condition == nil || strings.TrimSpace(condition.Value) != "always() && github.event.action != 'closed'" {
 				t.Fatal("status job must run, and fail, when its workflow is cancelled")
@@ -44,6 +47,7 @@ func TestStatusJobsFailCancelledWorkflows(t *testing.T) {
 }
 
 func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("the workflow shell is unavailable")
@@ -64,8 +68,10 @@ func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
 		{"missing-plan", "", "false", "skipped", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-c", script)
-			cmd.Env = append(os.Environ(), "PLAN_RESULT="+tc.plan, "SHOULD_RUN="+tc.selected, "RESULT="+tc.result)
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=", "PLAN_RESULT="+tc.plan, "SHOULD_RUN="+tc.selected, "RESULT="+tc.result)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.ok {
 				t.Fatalf("actual status script: %v, output %s", err, out)
@@ -75,6 +81,7 @@ func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
 }
 
 func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("the workflow shell is unavailable")
@@ -99,8 +106,10 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 		{"skipped", "skipped", false},
 	} {
 		t.Run(tc.changes+"-"+tc.other, func(t *testing.T) {
+			t.Parallel()
+
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-o", "pipefail", "-c", script)
-			cmd.Env = append(os.Environ(), `RESULTS={"changes":{"result":"`+tc.changes+`"},"passed":{"result":"success"},"other":{"result":"`+tc.other+`"}}`)
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=", `RESULTS={"changes":{"result":"`+tc.changes+`"},"passed":{"result":"success"},"other":{"result":"`+tc.other+`"}}`)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.ok {
 				t.Fatalf("actual status script: %v, output %s", err, out)
@@ -113,7 +122,40 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 	}
 }
 
+func TestCIStatusFailsStackedPullRequests(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("the workflow shell is unavailable")
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("the workflow JSON tool is unavailable")
+	}
+	job := statusJob(t, "ci.yaml", "status-check")
+	script := field(field(job, "steps").Content[0], "run").Value
+	results := `RESULTS={"changes":{"result":"skipped"},"other":{"result":"skipped"}}`
+	for _, tc := range []struct {
+		name, event, base string
+	}{
+		{"stacked", "pull_request", "claude/feature"},
+		{"main", "pull_request", "main"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-o", "pipefail", "-c", script)
+			cmd.Env = append(os.Environ(), results, "GITHUB_EVENT_NAME="+tc.event, "BASE="+tc.base)
+			out, err := cmd.CombinedOutput()
+			// A skipped selection never passes, stacked or not; a stacked one says why.
+			if err == nil {
+				t.Fatalf("status passed without CI: %s", out)
+			}
+			if stacked := strings.Contains(string(out), "title=Stacked pull request"); stacked != (tc.name == "stacked") {
+				t.Fatalf("stacked message %v for %s: %s", stacked, tc.name, out)
+			}
+		})
+	}
+}
+
 func TestSimulationTimeoutLeavesRoomForMutationAndArtifacts(t *testing.T) {
+	t.Parallel()
 	job := statusJob(t, "simulation.yaml", "simulation")
 	// Read both full/incremental values from the workflow so a timeout change
 	// cannot leave Go running until Actions kills the job before artifact upload.

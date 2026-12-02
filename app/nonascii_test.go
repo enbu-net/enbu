@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"unicode/utf16"
 
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -24,8 +23,7 @@ func TestWorkspaceInNonASCIIPaths(t *testing.T) {
 		RepoDetector:  &staticRepoDetector{owner: "owner", repo: "repo"},
 		Identities:    &apptest.Identities{},
 		RepositoryDir: filepath.Join(base, "マイ リポジトリ"),
-		CheckpointDir: filepath.Join(base, "チェックポイント"),
-		CacheDir:      filepath.Join(base, "キャッシュ"),
+		DataDir:       filepath.Join(base, "チェックポイント"),
 	}
 	if err := os.MkdirAll(a.RepositoryDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -37,13 +35,8 @@ func TestWorkspaceInNonASCIIPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// What Windows PowerShell 5.1 writes for `Get-Content .env > 秘密.env`.
-	units := utf16.Encode([]rune("\uFEFFGREETING=\"こんにちは 世界\"\r\nPATH_JA=C:\\Users\\山田 太郎\r\n"))
-	text := make([]byte, 0, 2*len(units))
-	for _, u := range units {
-		text = append(text, byte(u), byte(u>>8))
-	}
-	if _, err := a.ImportDotenv(bg, importTestTarget(t, a), text, false); err != nil {
+	vars := map[string]string{"GREETING": "こんにちは 世界", "PATH_JA": `C:\Users\山田 太郎`}
+	if _, err := a.ImportSecrets(bg, Env("default"), vars, false); err != nil {
 		t.Fatal(err)
 	}
 	written, err := a.PullSecretsToFileWith(bg, "default", false)
@@ -71,7 +64,9 @@ func TestRepositoryKeyJoinsSpellingsOfOneRepository(t *testing.T) {
 	if err := config.SaveProjectTo(dir, config.NewProject()); err != nil {
 		t.Fatal(err)
 	}
-	key := func(repositoryDir string) string { return (&App{RepositoryDir: repositoryDir}).repositoryKey() }
+	key := func(repositoryDir string) string {
+		return (&App{DataDir: t.TempDir(), RepositoryDir: repositoryDir}).repositoryKey()
+	}
 	want := key(dir)
 	if want == "" {
 		t.Fatal("no key")

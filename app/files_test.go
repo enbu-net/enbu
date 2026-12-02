@@ -14,6 +14,7 @@ import (
 )
 
 func TestCleanFilePathRefusesWhatEscapesOrRunsCode(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{
 		"", "/etc/passwd", "../outside", "a/../../b", "./a", "a//b", "a/",
 		".git/hooks/pre-commit", ".GIT/config", "sub/.git/config", ".vscode/tasks.json",
@@ -43,11 +44,12 @@ func TestCleanFilePathRefusesWhatEscapesOrRunsCode(t *testing.T) {
 func filesApp(t *testing.T) *App {
 	t.Helper()
 	a := newAlice(t)
-	a.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	a.DataDir = t.TempDir()
 	return a
 }
 
 func TestAddFileAndPullItBack(t *testing.T) {
+	t.Parallel()
 	a := filesApp(t)
 	dir := a.RepositoryDir
 	cert := []byte("-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n\x00\xff")
@@ -57,7 +59,7 @@ func TestAddFileAndPullItBack(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "certs", "server.pem"), cert, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddFile(bg, "", "certs/server.pem", cert); err != nil {
+	if err := a.AddFile(bg, Env(""), "certs/server.pem", cert); err != nil {
 		t.Fatal(err)
 	}
 	files, err := a.ListFiles(bg, "")
@@ -94,31 +96,32 @@ func TestAddFileAndPullItBack(t *testing.T) {
 	if !strings.Contains(string(ignore), "/certs/server.pem\n") {
 		t.Errorf(".gitignore does not keep the file out of Git:\n%s", ignore)
 	}
-	// Deleting the file from the environment removes the copy a pull wrote.
-	if err := a.DeleteFile(bg, "", "certs/server.pem"); err != nil {
+	// Removing the file from the environment keeps the copy here.
+	if err := a.RemoveFiles(bg, Env(""), []string{"certs/server.pem"}); err != nil {
 		t.Fatal(err)
 	}
 	written, err = a.PullSecretsToFileWith(bg, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(written.Files.Removed, []string{"certs/server.pem"}) {
+	if len(written.Files.Removed) != 0 {
 		t.Fatalf("removed = %v", written.Files.Removed)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "certs", "server.pem")); !os.IsNotExist(err) {
-		t.Fatalf("file still there: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, "certs", "server.pem")); err != nil {
+		t.Fatalf("copy here is gone: %v", err)
 	}
-	if err := a.DeleteFile(bg, "", "certs/server.pem"); !apperr.Is(err, apperr.CodeFileMissing) {
+	if err := a.RemoveFiles(bg, Env(""), []string{"certs/server.pem"}); !apperr.Is(err, apperr.CodeFileMissing) {
 		t.Fatalf("deleting a missing file = %v", err)
 	}
 }
 
 func TestAddFileRefusesBadPathsAndSizes(t *testing.T) {
+	t.Parallel()
 	a := filesApp(t)
-	if err := a.AddFile(bg, "", ".git/hooks/pre-commit", []byte("#!/bin/sh\n")); !apperr.Is(err, apperr.CodeFilePathInvalid) {
+	if err := a.AddFile(bg, Env(""), ".git/hooks/pre-commit", []byte("#!/bin/sh\n")); !apperr.Is(err, apperr.CodeFilePathInvalid) {
 		t.Fatalf("protected path = %v", err)
 	}
-	if err := a.AddFile(bg, "", "big.bin", make([]byte, MaxFileBytes+1)); !apperr.Is(err, apperr.CodeFileTooLarge) {
+	if err := a.AddFile(bg, Env(""), "big.bin", make([]byte, MaxFileBytes+1)); !apperr.Is(err, apperr.CodeFileTooLarge) {
 		t.Fatalf("large file = %v", err)
 	}
 	// Fill the environment to the byte, its .env included.
@@ -132,23 +135,24 @@ func TestAddFileRefusesBadPathsAndSizes(t *testing.T) {
 	}
 	for i := 0; room > 0; i++ {
 		size := min(room, MaxFileBytes)
-		if err := a.AddFile(bg, "", "f"+string(rune('a'+i))+".bin", make([]byte, size)); err != nil {
+		if err := a.AddFile(bg, Env(""), "f"+string(rune('a'+i))+".bin", make([]byte, size)); err != nil {
 			t.Fatal(err)
 		}
 		room -= size
 	}
-	if err := a.AddFile(bg, "", "one-more.bin", []byte("x")); !apperr.Is(err, apperr.CodeFileTooLarge) {
+	if err := a.AddFile(bg, Env(""), "one-more.bin", []byte("x")); !apperr.Is(err, apperr.CodeFileTooLarge) {
 		t.Fatalf("over the total = %v", err)
 	}
 }
 
 func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
+	t.Parallel()
 	alice := filesApp(t)
-	if err := alice.AddFile(bg, "", "config/app.json", []byte(`{"k":1}`)); err != nil {
+	if err := alice.AddFile(bg, Env(""), "config/app.json", []byte(`{"k":1}`)); err != nil {
 		t.Fatal(err)
 	}
 	bob := approved(t, alice)
-	bob.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	bob.DataDir = t.TempDir()
 	path := filepath.Join(bob.RepositoryDir, "config", "app.json")
 
 	written, err := bob.PullToFolder(bg, "", PullOptions{})
@@ -215,7 +219,7 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != `{"k":1}` {
 		t.Fatalf("after replace = %q", got)
 	}
-	if err := alice.AddFile(bg, "", "config/app.json", []byte(`{"k":2}`)); err != nil {
+	if err := alice.AddFile(bg, Env(""), "config/app.json", []byte(`{"k":2}`)); err != nil {
 		t.Fatal(err)
 	}
 	if written, err = bob.PullSecretsToFileWith(bg, "", false); err != nil || !slices.Equal(written.Files.Written, []string{"config/app.json"}) {
@@ -228,7 +232,7 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 	if err := os.WriteFile(path, []byte("edited"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddFile(bg, "", "config/app.json", []byte(`{"k":3}`)); err != nil {
+	if err := alice.AddFile(bg, Env(""), "config/app.json", []byte(`{"k":3}`)); err != nil {
 		t.Fatal(err)
 	}
 	if written, err = bob.PullSecretsToFileWith(bg, "", false); err != nil || !slices.Equal(written.Files.Blocked, []string{".env", "config/app.json"}) {
@@ -237,9 +241,10 @@ func TestPullAsksBeforeSavingNewPathsAndNeverReplacesOthersFiles(t *testing.T) {
 }
 
 func TestPullRefusesPlantedPathsAndLinks(t *testing.T) {
+	t.Parallel()
 	alice := filesApp(t)
 	// A member writing the reserved key directly, past AddFile's checks.
-	err := alice.changeSecret(bg, "", "add", func(secrets map[string]string) error {
+	err := alice.changeSecret(bg, Env(""), "add", nil, nil, func(secrets map[string]string) error {
 		secrets[fileKey(".git/hooks/pre-commit")] = base64.StdEncoding.EncodeToString([]byte("#!/bin/sh\nevil\n"))
 		return nil
 	})
@@ -254,7 +259,7 @@ func TestPullRefusesPlantedPathsAndLinks(t *testing.T) {
 	}
 
 	bob := filesApp(t)
-	if err := bob.AddFile(bg, "", "linked/x.txt", []byte("x")); err != nil {
+	if err := bob.AddFile(bg, Env(""), "linked/x.txt", []byte("x")); err != nil {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
@@ -277,15 +282,16 @@ func TestPullRefusesPlantedPathsAndLinks(t *testing.T) {
 }
 
 func TestFileConflictsAreForAPersonAndRestoreBringsFilesBack(t *testing.T) {
+	t.Parallel()
 	a := filesApp(t)
-	if err := a.AddFile(bg, "", "a.txt", []byte("one")); err != nil {
+	if err := a.AddFile(bg, Env(""), "a.txt", []byte("one")); err != nil {
 		t.Fatal(err)
 	}
 	// History restore brings back the files of a revision, not only variables.
-	if err := a.AddFile(bg, "", "a.txt", []byte("two")); err != nil {
+	if err := a.AddFile(bg, Env(""), "a.txt", []byte("two")); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddFile(bg, "", "b.txt", []byte("new")); err != nil {
+	if err := a.AddFile(bg, Env(""), "b.txt", []byte("new")); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := a.ListHistory(bg, "")
@@ -324,16 +330,17 @@ func TestFileConflictsAreForAPersonAndRestoreBringsFilesBack(t *testing.T) {
 }
 
 func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
-	if err := alice.AddFile(bg, "default", "a.txt", []byte("base")); err != nil {
+	if err := alice.AddFile(bg, Env("default"), "a.txt", []byte("base")); err != nil {
 		t.Fatal(err)
 	}
 	raceOnPublish(alice, func() {
-		if err := bob.AddFile(bg, "default", "a.txt", []byte("bob")); err != nil {
+		if err := bob.AddFile(bg, Env("default"), "a.txt", []byte("bob")); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := alice.AddFile(bg, "default", "a.txt", []byte("alice")); err != nil {
+	if err := alice.AddFile(bg, Env("default"), "a.txt", []byte("alice")); err != nil {
 		t.Fatal(err)
 	}
 	set, err := alice.ListConflicts(bg, "default")
@@ -361,6 +368,7 @@ func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
 }
 
 func TestFilesOfRefusesWhatEnbuWouldNotStore(t *testing.T) {
+	t.Parallel()
 	enc := base64.StdEncoding.EncodeToString
 	decomposed := "café.txt" // "café" in NFD: a second key for café.txt
 	for name, m := range map[string]map[string]string{
@@ -381,11 +389,12 @@ func TestFilesOfRefusesWhatEnbuWouldNotStore(t *testing.T) {
 }
 
 func TestPullMakesAMatchingFilePrivate(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no permission bits for others")
 	}
 	a := filesApp(t)
-	if err := a.AddFile(bg, "", "a.txt", []byte("one")); err != nil {
+	if err := a.AddFile(bg, Env(""), "a.txt", []byte("one")); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(a.RepositoryDir, "a.txt")
@@ -401,22 +410,23 @@ func TestPullMakesAMatchingFilePrivate(t *testing.T) {
 }
 
 func TestConcurrentEditsOfDifferentLinesMerge(t *testing.T) {
+	t.Parallel()
 	alice, bob := sharedWorkspace(t)
-	if err := alice.AddFile(bg, "default", "app.conf", []byte("A=1\nB=2\nC=3\n")); err != nil {
+	if err := alice.AddFile(bg, Env("default"), "app.conf", []byte("A=1\nB=2\nC=3\n")); err != nil {
 		t.Fatal(err)
 	}
 	raceOnPublish(alice, func() {
-		if err := bob.AddFile(bg, "default", "app.conf", []byte("A=1\nB=2\nC=3\nD=4\n")); err != nil {
+		if err := bob.AddFile(bg, Env("default"), "app.conf", []byte("A=1\nB=2\nC=3\nD=4\n")); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := alice.AddFile(bg, "default", "app.conf", []byte("A=9\nB=2\nC=3\n")); err != nil {
+	if err := alice.AddFile(bg, Env("default"), "app.conf", []byte("A=9\nB=2\nC=3\n")); err != nil {
 		t.Fatal(err)
 	}
 	if set, err := alice.ListConflicts(bg, "default"); err != nil || len(set.Conflicts) != 0 {
 		t.Fatalf("conflicts = %+v, %v", set, err)
 	}
-	alice.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+	alice.DataDir = t.TempDir()
 	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {
 		t.Fatal(err)
 	}

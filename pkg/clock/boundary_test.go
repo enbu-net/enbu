@@ -14,6 +14,7 @@ import (
 // New production timers must share the same injectable boundary as existing
 // operations; otherwise a passing simulation can silently depend on real time.
 func TestProductionTimeUsesClock(t *testing.T) {
+	t.Parallel()
 	for _, dir := range []string{"app", "cli", "desktop", "pkg"} {
 		err := filepath.WalkDir(filepath.Join("../..", dir), func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {

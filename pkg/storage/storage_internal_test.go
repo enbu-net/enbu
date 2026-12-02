@@ -19,6 +19,7 @@ func testObject(kind Kind, scope, head, payload string) Object {
 }
 
 func TestNameAndPrefix(t *testing.T) {
+	t.Parallel()
 	scope := StateScope("ws", "secrets/dev")
 	rev := digest.FromString("x")
 	name, err := Name(KindState, scope, rev)
@@ -63,6 +64,7 @@ func name2(t *testing.T, kind Kind, scope string, rev digest.Digest) string {
 }
 
 func TestStateScopeDependsOnWorkspaceAndResource(t *testing.T) {
+	t.Parallel()
 	a := StateScope("ws", "secrets/dev")
 	if a != StateScope("ws", "secrets/dev") || a == StateScope("ws", "secrets/prod") || a == StateScope("other", "secrets/dev") {
 		t.Fatal("scope must be stable and depend on both inputs")
@@ -73,6 +75,7 @@ func TestStateScopeDependsOnWorkspaceAndResource(t *testing.T) {
 }
 
 func TestValidateObject(t *testing.T) {
+	t.Parallel()
 	scope := StateScope("ws", "r")
 	good := testObject(KindState, scope, "head", "blob")
 	if err := ValidateObject(good); err != nil {
@@ -103,6 +106,7 @@ func TestValidateObject(t *testing.T) {
 }
 
 func TestFrameReachesTheHeadAndThePayloadSeparately(t *testing.T) {
+	t.Parallel()
 	scope := StateScope("ws", "r")
 	o := testObject(KindState, scope, "the head", "the payload")
 	data := frame(o)
@@ -131,6 +135,7 @@ func TestFrameReachesTheHeadAndThePayloadSeparately(t *testing.T) {
 }
 
 func TestFrameRejectsMalformedAndTampered(t *testing.T) {
+	t.Parallel()
 	scope := StateScope("ws", "r")
 	o := testObject(KindState, scope, "the head", "payload")
 	good := frame(o)
@@ -157,6 +162,7 @@ func TestFrameRejectsMalformedAndTampered(t *testing.T) {
 }
 
 func TestLocalRejectsCorruptionAndSymlinks(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	st := NewLocal(dir)
 	ctx := context.Background()
@@ -193,6 +199,7 @@ func TestLocalRejectsCorruptionAndSymlinks(t *testing.T) {
 }
 
 func TestLocalDiscoverIgnoresForeignFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	st := NewLocal(dir)
 	ctx := context.Background()
@@ -212,6 +219,7 @@ func TestLocalDiscoverIgnoresForeignFiles(t *testing.T) {
 }
 
 func TestScopeFromName(t *testing.T) {
+	t.Parallel()
 	scope := StateScope("ws", "secrets/dev")
 	rev := digest.FromString("head")
 	name, err := Name(KindState, scope, rev)

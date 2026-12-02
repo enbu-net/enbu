@@ -53,6 +53,27 @@ func Decrypt(ciphertext []byte, identities ...age.Identity) ([]byte, error) {
 	return io.ReadAll(r)
 }
 
+// DecryptAny decrypts the first of ciphertexts the identities open, skipping
+// any that fail. When none opens it returns the first failure other than a
+// missing match, or else *age.NoIdentityMatchError.
+func DecryptAny(ciphertexts [][]byte, identities ...age.Identity) ([]byte, error) {
+	var failure error
+	for _, c := range ciphertexts {
+		plaintext, err := Decrypt(c, identities...)
+		if err == nil {
+			return plaintext, nil
+		}
+		var noMatch *age.NoIdentityMatchError
+		if failure == nil && !errors.As(err, &noMatch) {
+			failure = err
+		}
+	}
+	if failure != nil {
+		return nil, failure
+	}
+	return nil, fmt.Errorf("decrypting: %w", &age.NoIdentityMatchError{})
+}
+
 // A recipient is a long bech32 string whose decoding (checksum and ML-KEM key
 // expansion) costs far more than encrypting to it, and the same few members are
 // parsed again on every Control verification and every encryption. Parsed

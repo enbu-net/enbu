@@ -14,15 +14,8 @@ import (
 
 func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 	dir := t.TempDir()
-	origDir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(origDir) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	a := &app.App{
+	t.Chdir(dir)
+	a := &app.App{DataDir: t.TempDir(),
 		TokenProvider: &deleteTestTokenProvider{},
 		RepoDetector:  &deleteTestRepoDetector{},
 		Identities:    &apptest.Identities{},
@@ -36,7 +29,7 @@ func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 	}
 
 	for env, value := range map[string]string{"dev": "dev-secret", "prod": "prod-secret"} {
-		if err := a.AddSecret(context.Background(), env, "API_KEY", value); err != nil {
+		if err := a.AddSecret(context.Background(), app.Env(env), "API_KEY", value); err != nil {
 			t.Fatal(err)
 		}
 	}

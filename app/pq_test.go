@@ -14,7 +14,7 @@ func pqKeys(t *testing.T) *identity.Manager {
 	return &identity.Manager{Dir: t.TempDir(), Mode: "keyring", Vault: identityVault{}}
 }
 
-// stanzas returns the age header that wraps the newest key of default.
+// stanzas returns the age headers that wrap the newest key of default.
 func stanzas(t *testing.T, a *App) string {
 	t.Helper()
 	s, err := a.openSession(bg)
@@ -27,8 +27,12 @@ func stanzas(t *testing.T, a *App) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header, _, _ := strings.Cut(string(p.Wrapped), "\n---")
-	return header
+	var headers []string
+	for _, w := range p.Wrapped {
+		header, _, _ := strings.Cut(string(w), "\n---")
+		headers = append(headers, header)
+	}
+	return strings.Join(headers, "\n")
 }
 
 func mustRead(t *testing.T, a *App, key, want string) {
@@ -42,13 +46,14 @@ func mustRead(t *testing.T, a *App, key, want string) {
 // A workspace stores only post-quantum stanzas, one per member, and every
 // member reads every revision with the real identity store.
 func TestWorkspaceIsPostQuantumEndToEnd(t *testing.T) {
-	alice := &App{Storage: newMemRegistry(), Identities: pqKeys(t), CheckpointDir: t.TempDir(),
+	t.Parallel()
+	alice := &App{Storage: newMemRegistry(), Identities: pqKeys(t), DataDir: t.TempDir(),
 		TokenProvider: &staticTokenProvider{token: "tok", username: "alice"}, RepoDetector: &staticRepoDetector{owner: "owner", repo: "repo"}}
 	prepareApp(t, alice, "default")
 	if _, err := alice.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, "default", "KEY", "v1"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	if h := stanzas(t, alice); strings.Count(h, "-> mlkem768x25519 ") != 1 {

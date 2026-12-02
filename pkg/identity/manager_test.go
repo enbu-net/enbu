@@ -132,6 +132,7 @@ func roundTrip(t *testing.T, d *Device, recipient string) {
 }
 
 func TestManagerSoftwareFallbackReuseAndMetadata(t *testing.T) {
+	t.Parallel()
 	m := newManager(t)
 	d, info, warning, err := m.Create("owner/repo")
 	if err != nil {
@@ -179,6 +180,7 @@ func TestManagerSoftwareFallbackReuseAndMetadata(t *testing.T) {
 }
 
 func TestManagerCreatesHybridHardwareDevice(t *testing.T) {
+	t.Parallel()
 	h := newFakeHardware()
 	m := &Manager{Dir: t.TempDir(), Vault: memoryVault{}, Hardware: h}
 	d, info, warning, err := m.Create("o/r")
@@ -214,8 +216,11 @@ func TestManagerCreatesHybridHardwareDevice(t *testing.T) {
 }
 
 func TestManagerNeverReplacesSavedOrPartiallyCreatedKey(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"auto", "hardware"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+
 			h := newFakeHardware()
 			h.createError = errors.New("creation failed")
 			m := &Manager{Dir: t.TempDir(), Mode: mode, Vault: memoryVault{}, Hardware: h}
@@ -249,8 +254,11 @@ func mustSigner(t *testing.T) signing.Signer {
 }
 
 func TestManagerDetectsTampering(t *testing.T) {
+	t.Parallel()
 	for _, field := range []string{"recipient", "signing_key", "reference", "secret", "algorithm", "empty"} {
 		t.Run(field, func(t *testing.T) {
+			t.Parallel()
+
 			m := newManager(t)
 			d, _, _, err := m.Create("o/r")
 			if err != nil {
@@ -292,6 +300,7 @@ func TestManagerDetectsTampering(t *testing.T) {
 }
 
 func TestBackendSelectionAndDoctor(t *testing.T) {
+	t.Parallel()
 	m := newManager(t)
 	m.Mode = "hardware"
 	if _, _, _, err := m.Create("o/r"); !errors.Is(err, ErrUnavailable) {
@@ -341,6 +350,7 @@ func newHybridHardware(t *testing.T) (Identity, *softwareHardwareKey) {
 }
 
 func TestHybridHardwareIdentityUsesBothKeys(t *testing.T) {
+	t.Parallel()
 	id, h := newHybridHardware(t)
 	soft, err := agecrypto.GenerateHybridIdentity()
 	if err != nil {
@@ -383,6 +393,7 @@ func TestHybridHardwareIdentityUsesBothKeys(t *testing.T) {
 }
 
 func TestHybridHardwareIdentityRequiresValidKeys(t *testing.T) {
+	t.Parallel()
 	k, _ := ecdh.X25519().GenerateKey(rand.Reader)
 	if _, err := NewHybridHardwareIdentity(&softwareHardwareKey{PrivateKey: k}, make([]byte, mlkem.SeedSize)); err == nil {
 		t.Fatal("accepted a non-P-256 hardware key")
@@ -394,6 +405,7 @@ func TestHybridHardwareIdentityRequiresValidKeys(t *testing.T) {
 }
 
 func TestManagerRefusesIdentityFromOlderEnbu(t *testing.T) {
+	t.Parallel()
 	m := newManager(t)
 	if err := os.MkdirAll(filepath.Dir(m.Path("o/r")), 0o700); err != nil {
 		t.Fatal(err)

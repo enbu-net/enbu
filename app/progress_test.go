@@ -20,14 +20,19 @@ func (r *recordingEvents) OnStepProgress(step ProgressStep) {
 func (*recordingEvents) OnConflictRetry(int, int) {}
 
 func TestEmitStepProgress(t *testing.T) {
+	t.Parallel()
 	t.Run("nil handler", func(t *testing.T) {
-		(&App{}).emitStepProgress("pull", "decrypt", "done")
+		t.Parallel()
+
+		(&App{DataDir: t.TempDir()}).emitStepProgress(opPull, stepDecrypt, statusDone)
 	})
 
 	t.Run("forwards exact step", func(t *testing.T) {
+		t.Parallel()
+
 		events := &recordingEvents{}
-		a := &App{Events: events}
-		a.emitStepProgress("sync", "push", "done")
+		a := &App{DataDir: t.TempDir(), Events: events}
+		a.emitStepProgress(opSync, stepPush, statusDone)
 		want := []ProgressStep{{Op: "sync", Step: "push", Status: "done"}}
 		if !reflect.DeepEqual(events.steps, want) {
 			t.Fatalf("steps = %#v, want %#v", events.steps, want)
@@ -36,6 +41,7 @@ func TestEmitStepProgress(t *testing.T) {
 }
 
 func TestProgressStepJSONContract(t *testing.T) {
+	t.Parallel()
 	got, err := json.Marshal(ProgressStep{Op: "add", Step: "encrypt", Status: "start"})
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +52,10 @@ func TestProgressStepJSONContract(t *testing.T) {
 }
 
 func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
+	t.Parallel()
 	t.Run("direct pull", func(t *testing.T) {
+		t.Parallel()
+
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 		events := &recordingEvents{}
 		a.Events = events
@@ -57,16 +66,20 @@ func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
 	})
 
 	t.Run("delete absent secret", func(t *testing.T) {
+		t.Parallel()
+
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 		events := &recordingEvents{}
 		a.Events = events
-		if err := a.DeleteSecret(context.Background(), "default", "MISSING"); err != nil {
+		if err := a.DeleteSecret(context.Background(), Env("default"), "MISSING"); err != nil {
 			t.Fatal(err)
 		}
 		assertLastStep(t, events.steps, ProgressStep{Op: "delete", Step: "pull_secrets", Status: "done"})
 	})
 
 	t.Run("sync without secrets", func(t *testing.T) {
+		t.Parallel()
+
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
 		events := &recordingEvents{}
 		a.Events = events

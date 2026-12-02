@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -39,7 +39,7 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 	// for the old recipient set, and the error should name all of them.
 	var errs []error
 	if unexamined > 0 {
-		errs = append(errs, fmt.Errorf("storage holds %d more scopes than the %d examined; environments among them were not re-encrypted", unexamined, maxExaminedScopes))
+		errs = append(errs, fmt.Errorf("storage holds %d more scopes than the %d examined; environments among them were not re-encrypted", unexamined, a.Limits.examinedScopes()))
 	}
 	for _, t := range targets {
 		s, err := a.openSession(ctx)
@@ -62,7 +62,7 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 			// errNoChange publishes only a new key when the readers changed,
 			// so running this again (a retried approve or remove) finishes
 			// only what is left.
-			err = a.changeResource(ctx, s, a.openSession, t.resource, "sync", nil, nil, check, func(map[string]string) error { return errNoChange })
+			err = a.changeResource(ctx, s, a.openSession, t.resource, opSync, nil, nil, check, func(map[string]string) error { return errNoChange })
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("re-encrypting %s: %w", t.name, err))
@@ -84,24 +84,15 @@ func (s *session) headCurrent(h *wsp.VerifiedState) bool {
 // devices the current policy lets read it, from a current member. A resource
 // with no key yet has nothing to replace.
 func (s *session) keysCurrent(ctx context.Context, resource string) (bool, error) {
-	if err := s.loadBundles(ctx, resource); err != nil {
-		return false, err
-	}
-	heads := s.keyHeads(resource)
-	if len(heads) == 0 {
-		return true, nil
-	}
 	readers, err := s.readers(resource)
 	if err != nil {
 		return false, err
 	}
-	ids := readerIDs(readers)
-	for _, h := range heads {
-		if slices.Equal(s.effectiveReaders(h), ids) && wsp.KeysAuthorIsCurrent(s.view, s.head, h) {
-			return true, nil
-		}
+	in, err := s.keyInput(ctx, resource, readers, false)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	return protocol.KeysCurrent(in), nil
 }
 
 // ensureKeys replaces the key of resource when it is not current and this
@@ -157,12 +148,6 @@ func (s *session) checkRemovalRace(target environmentResource, view *wsp.StateVi
 	return errors.Join(races...)
 }
 
-// maxExaminedScopes bounds how many scopes missing from enbu.toml are examined
-// for an environment. Examining one lists and fetches revisions, and anyone
-// able to write to storage can create scopes, so the bound counts every scope
-// examined, trusted or not, to keep a membership change bounded.
-var maxExaminedScopes = 256
-
 // maxResourceProbes bounds how many revisions of one listed scope are read to
 // learn which resource it holds.
 const maxResourceProbes = 16
@@ -175,7 +160,7 @@ type environmentResource struct {
 // environmentResources lists the environments storage names, then any other
 // secrets resource storage holds a trusted revision of. A scope that holds only
 // revisions from non-members is skipped: anyone able to write to storage can
-// make one, and it has no content to re-encrypt. At most maxExaminedScopes
+// make one, and it has no content to re-encrypt. At most Limits.ExaminedScopes
 // unlisted scopes are examined; unexamined counts the rest.
 func (s *session) environmentResources(ctx context.Context) (out []environmentResource, unexamined int, err error) {
 	known := map[string]bool{}
@@ -219,7 +204,7 @@ func (s *session) environmentResources(ctx context.Context) (out []environmentRe
 		if known[scope] {
 			continue
 		}
-		if examined >= maxExaminedScopes {
+		if examined >= s.app.Limits.examinedScopes() {
 			unexamined++
 			continue
 		}

@@ -145,17 +145,34 @@ async function until(window: Window, ready: () => boolean, description: string) 
 // extractors can report it as a named property violation in the trace.
 const sourceOnly = "no readable alternate environment";
 
+// Thrown when the page moved on under an action, which then checks nothing.
+const abandoned = new Error("the page moved on");
+
 async function observe(
   document: Document,
   property: string,
   run: () => Promise<typeof sourceOnly | void>,
 ) {
+  // Bombadil may go back or follow a link while the action still waits, and
+  // a client-side navigation leaves this script running on another screen:
+  // what happens there says nothing about the round trip, so it is dropped.
+  // Chromium's Navigation API reports every one, going back included.
+  let navigations = 0;
+  const onNavigate = () => {
+    navigations++;
+  };
+  const navigation: unknown = Reflect.get(document.defaultView ?? {}, "navigation");
+  const target = navigation instanceof EventTarget ? navigation : null;
+  target?.addEventListener("navigate", onNavigate);
   try {
     const result = await run();
     document.documentElement.setAttribute(property, result ?? "ok");
   } catch (error) {
+    if (navigations > 0 || error === abandoned) return;
     // oxlint-disable-next-line enbu/no-raw-error-display -- This test diagnostic is read by Bombadil's trace, never rendered.
     document.documentElement.setAttribute(property, String(error));
+  } finally {
+    target?.removeEventListener("navigate", onNavigate);
   }
 }
 
@@ -197,7 +214,17 @@ const secretRoundTrip = registerCustomAction(
     const source = currentEnvironment(panel(document));
     const keyInput = panel(document)?.querySelector<HTMLInputElement>('form input[name="key"]');
     const valueInput = panel(document)?.querySelector<HTMLInputElement>('form input[name="value"]');
-    if (!source || !keyInput || !valueInput || document.querySelector("dialog[open]")) return;
+    // Bombadil checked that the page was ready when it chose this action, but
+    // a switch still under way may have landed since: check again.
+    if (
+      !source ||
+      !keyInput ||
+      !valueInput ||
+      !secretList(panel(document), source) ||
+      panel(document)?.querySelector("[data-loading], [data-conflict-key]") ||
+      document.querySelector("dialog[open]")
+    )
+      return;
     const next = Number(document.documentElement.getAttribute(secretCounter) ?? "0") + 1;
     document.documentElement.setAttribute(secretCounter, String(next));
     const key = `PBT_${next}`;
@@ -266,7 +293,20 @@ const secretRoundTrip = registerCustomAction(
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }
       keyInput.form?.requestSubmit();
-      await until(window, () => importedField() !== undefined, "added secret did not appear");
+      // A switch requested before this action may still land and show
+      // another environment, or the conflict one holds: nothing to check then.
+      const movedOn = () => {
+        const root = panel(document);
+        return (
+          currentEnvironment(root) !== source || Boolean(root?.querySelector("[data-conflict-key]"))
+        );
+      };
+      await until(
+        window,
+        () => importedField() !== undefined || movedOn(),
+        "added secret did not appear",
+      );
+      if (importedField() === undefined) throw abandoned;
       checkImported();
       let picker = await openPicker();
       await until(

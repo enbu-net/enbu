@@ -12,6 +12,7 @@ import (
 // The name a device asks to join under reaches the admin's request list and,
 // once approved, the member list, so people can tell devices apart.
 func TestJoinRequestNameBecomesMemberName(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	bob := newDevice(t, alice)
 	result, err := bob.InitializeRepository(bg, InitOptions{Name: "  Bob's laptop  "})
@@ -49,6 +50,7 @@ func TestJoinRequestNameBecomesMemberName(t *testing.T) {
 
 // A name that could break a line or reorder text never reaches storage.
 func TestInitRejectsUnsafeDeviceName(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	bob := newDevice(t, alice)
 	for _, name := range []string{"bob\nadmin", "evil\u202egnp", strings.Repeat("x", wsp.MaxDeviceNameBytes+1)} {
@@ -59,6 +61,7 @@ func TestInitRejectsUnsafeDeviceName(t *testing.T) {
 }
 
 func TestDeviceNameFromSystem(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ who, host, want string }{
 		{"kota", "MacBook-Pro", "kota@MacBook-Pro"},
 		{"", "MacBook-Pro", "MacBook-Pro"},
@@ -83,6 +86,7 @@ func TestDeviceNameFromSystem(t *testing.T) {
 // The name in the member list is the approving admin's word, not the
 // device's: a device may claim anyone's name in its request.
 func TestApprovingAdminNamesTheMember(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	mallory := newDevice(t, alice)
 	if _, err := mallory.InitializeRepository(bg, InitOptions{Name: "alice@laptop"}); err != nil {
@@ -112,6 +116,7 @@ func TestApprovingAdminNamesTheMember(t *testing.T) {
 // A device that asks again under another name, with the same keys, shows the
 // newest name, whatever order storage lists the requests in.
 func TestNewestJoinRequestNameWins(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	bob := newDevice(t, alice)
 	if _, err := bob.InitializeRepository(bg, InitOptions{Name: "old name"}); err != nil {

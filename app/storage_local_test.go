@@ -19,10 +19,11 @@ import (
 )
 
 func TestLocalStorageNativePath(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "objects with spaces")
 	path := "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/")
 	raw := (&url.URL{Scheme: "local", Path: path}).String()
-	a := &App{}
+	a := &App{DataDir: t.TempDir()}
 	store, err := a.openStorage(context.Background(), &config.ProjectConfig{Storage: raw})
 	if err != nil {
 		t.Fatal(err)
@@ -38,8 +39,9 @@ func TestLocalStorageNativePath(t *testing.T) {
 }
 
 func TestLocalWorkspaceWithoutGitHub(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	a := &App{RepositoryDir: t.TempDir(), Identities: &apptest.Identities{}, CheckpointDir: t.TempDir()}
+	a := &App{RepositoryDir: t.TempDir(), Identities: &apptest.Identities{}, DataDir: t.TempDir()}
 	path := "/" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")
 	a.StorageURL = (&url.URL{Scheme: "local", Path: path}).String()
 	initialized, err := a.InitializeRepository(ctx, InitOptions{})
@@ -49,7 +51,7 @@ func TestLocalWorkspaceWithoutGitHub(t *testing.T) {
 	if id, err := uuid.Parse(initialized.WorkspaceID); err != nil || id.String() != initialized.WorkspaceID {
 		t.Fatalf("invalid initialized workspace ID: %+v, %v", initialized, err)
 	}
-	if err := a.AddSecret(ctx, "default", "API_KEY", "secret"); err != nil {
+	if err := a.AddSecret(ctx, Env("default"), "API_KEY", "secret"); err != nil {
 		t.Fatal(err)
 	}
 	secrets, err := a.ListSecrets(ctx, "default")

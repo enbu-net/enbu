@@ -18,6 +18,7 @@ import (
 // newest revision it deleted is a rollback rather than an older value read as
 // current.
 func TestARemovedAdminCannotExcuseARollback(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
@@ -88,6 +89,7 @@ func TestARemovedAdminCannotExcuseARollback(t *testing.T) {
 // Records an admin put in force stay in force after it is removed: a device
 // offline since before the compaction reads on.
 func TestRecordsOfARemovedAdminStayInForce(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
@@ -152,12 +154,13 @@ func TestUnlistedRecordsAreIgnored(t *testing.T) {
 // Control keeps the records that excuse the removed ones, so a device that read
 // the environment before sees no rollback.
 func TestPurgeKeepsTheRecordsThatExcuseIt(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"a", "b", "c"} {
-		if err := alice.AddSecret(bg, "staging", "K"+v, v); err != nil {
+		if err := alice.AddSecret(bg, Env("staging"), "K"+v, v); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -186,6 +189,7 @@ func TestPurgeKeepsTheRecordsThatExcuseIt(t *testing.T) {
 // as a fork resolution discarding a removed author's branch does. The
 // compaction then deletes nothing.
 func TestCompactionStopsWhenItsRecordsLeaveForce(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {

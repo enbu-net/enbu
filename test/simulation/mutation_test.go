@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 )
 
@@ -100,7 +102,8 @@ func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 }
 
 var mutationCases = []struct{ name, file, old, new, scenario string }{
-	{"reuse-key-after-removal", "app/keys.go", "if !slices.Equal(s.effectiveReaders(h), ids) || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {", "if len(ids) == 0 || !wsp.KeysAuthorIsCurrent(s.view, s.head, h) {", "TestKeyEpochSmoke/crash-after-rotation"},
+	{"reuse-key-after-removal", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers)", "return complete && in.Bundles[head].AuthorCurrent && len(ids) > 0", "TestKeyEpochSmoke/crash-after-rotation"},
+	{"wrap-for-another-reader", "app/keys.go", "return strings.Compare(string(a.ID), string(b.ID))", "return strings.Compare(string(b.ID), string(a.ID))", "TestKeyEpochSmoke/remove-two"},
 	{"rotation-drops-history", "app/keys.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
 	{"discard-vouched-head", "app/resource.go", "|| s.vouched(h) ||", "|| false && s.vouched(h) ||", "TestEnvAccessSmoke"},
 	{"contact-fetches-before-root-check", "pkg/wsp/trust.go", "pinned != (Root{}) && pinned != root {", "false && pinned != (Root{}) && pinned != root {", "TestFirstContactSmoke"},
@@ -113,7 +116,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"delete-under-late-write", "app/compact.go", "if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "if false && slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "TestLinearizableCompactionRace"},
 	{"fold-every-order", "app/resource.go", "}, nearerHeads(sv.Graph, refs), explodeChoices(choices, maps), mergeFileContents)", "}, nil, explodeChoices(choices, maps), mergeFileContents)", "TestLinearizableManyDevices"},
 	{"overwrite-seen-stranded", "app/resource.go", "if s.stranded[h.Digest] && !parentsPresent(sv, h) {", "if s.stranded[h.Digest] {", "TestLinearizableManyDevices"},
-	{"fail-committed-write", "app/write.go", "if publishedInRead(cur, published) {\n\t\t\t\t\tif _, err := s.ensureKeys(ctx, resource)", "if false && publishedInRead(cur, published) {\n\t\t\t\t\tif _, err := s.ensureKeys(ctx, resource)", "TestLinearizableManyDevices"},
+	{"fail-committed-write", "pkg/protocol/write.go", "case in.Conflicted && in.Committed:", "case false && in.Conflicted && in.Committed:", "TestLinearizableManyDevices"},
 	{"unmerged-criss-cross-bases", "app/resource.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
 	{"missed-conflict", "app/conflicts.go", "func conflictError(cs []merge.Conflict) error {", "func conflictError(cs []merge.Conflict) error { return nil;", "TestScenarios/conflicting-edits"},
 	{"privilege-escalation", "app/members.go", "if !kept && !s.allows(action, target) {", "if !kept && !s.allows(action, target) && false {", "TestScenarios/membership"},
@@ -145,8 +148,8 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"control-rejected-ref-dedup", "pkg/wsp/chain.go", "if tried[rev] {", "if tried[rev] && false {", "TestScenarios/metadata-control-duplicate"},
 	{"state-work-limit", "pkg/wsp/state.go", "if len(revs) > maxRevisions {", "if len(revs) > maxRevisions && false {", "TestScenarios/metadata-state-count"},
 	{"join-request-work-limit", "pkg/wsp/join.go", "if len(revs) > maxJoinRequestRefs {", "if len(revs) > maxJoinRequestRefs && false {", "TestScenarios/request-flood"},
-	{"request-conflict-display-cap", "app/join_requests.go", "out = append(out, p)", "out = append(out, p); if len(out) >= maxJoinRequests { break }", "TestScenarios/hidden-request-conflict"},
-	{"push-drops-others-change", "app/push.go", "next = merged", "next = local", "TestFileSwarmMatrix"},
+	{"request-conflict-display-cap", "app/join_requests.go", "out = append(out, p)", "out = append(out, p); if len(out) >= s.app.Limits.joinRequests() { break }", "TestScenarios/hidden-request-conflict"},
+	{"push-drops-others-change", "app/push_apply.go", "return mergeFileContents(key, plan.base, local, current)", "_, ok := mergeFileContents(key, plan.base, local, current); return local, ok", "TestFileSwarmMatrix"},
 	{"pull-replaces-change-here", "app/files_write.go", "if sum != prev && !replace {", "if sum != prev && !replace && false {", "TestFileSwarmMatrix"},
 	{"rm-keeps-written-record", "app/push.go", "\t\tdelete(record, p)", "\t\t_, _ = record, p", "TestFileSwarmMatrix"},
 	{"readers-ignore-policy", "app/access.go", "if d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "if true || d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "TestEnvAccessSmoke"},
@@ -160,32 +163,47 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 
 // Mutation experiments edit only disposable copies. A compile error is not a
 // killed mutant: the intended behavioral test must report an actual failure.
+// controls holds the result of each scenario's unmodified control run.
+var controls sync.Map // scenario -> *controlResult
+
+type controlResult struct {
+	once   sync.Once
+	output []byte
+	err    error
+}
+
+// controlRun runs scenario unmodified in repo, once per process.
+func controlRun(t *testing.T, scenario, repo string, env []string) ([]byte, error) {
+	v, _ := controls.LoadOrStore(scenario, &controlResult{})
+	r := v.(*controlResult)
+	r.once.Do(func() {
+		// Windows needs just over five minutes for the complete compaction
+		// control matrix (run 42365186731). Keep all control cases and leave
+		// headroom; a timeout still cannot count as killing the mutant.
+		cmd := exec.Command("go", "test", "-json", "-p=1", "-count=1", "-timeout=10m", "-tags=fixture", "./test/simulation", "-run", "^"+scenario+"$")
+		cmd.Dir = repo
+		cmd.Env = env
+		r.output, r.err = cmd.CombinedOutput()
+	})
+	return r.output, r.err
+}
+
 func TestOracleMutationExperiments(t *testing.T) {
 	t.Parallel()
 	if os.Getenv("ENBU_SIM_MUTATION") != "1" {
 		t.Skip("set ENBU_SIM_MUTATION=1 for isolated source mutation experiments")
 	}
 
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range mutationCases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			// Partition experiments, but run each experiment's complete control
 			// and mutant scenario without inherited exploration partitions.
 			shardCase(t)
-			root := t.TempDir()
-			for _, dir := range []string{"app", "pkg", "test/simulation"} {
-				if e := os.CopyFS(filepath.Join(root, dir), os.DirFS(filepath.Join("../..", dir))); e != nil {
-					t.Fatal(e)
-				}
-			}
-			for _, name := range []string{"go.mod", "go.sum"} {
-				b, e := os.ReadFile(filepath.Join("../..", name))
-				if e != nil {
-					t.Fatal(e)
-				}
-				if e := os.WriteFile(filepath.Join(root, name), b, 0600); e != nil {
-					t.Fatal(e)
-				}
-			}
 			controlArtifacts, err := mutationArtifacts(tc.name, "control")
 			if err != nil {
 				t.Fatal(err)
@@ -194,16 +212,17 @@ func TestOracleMutationExperiments(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Windows needs just over five minutes for the complete compaction
-			// control matrix (run 42365186731). Keep all control cases and leave
-			// headroom; a timeout still cannot count as killing the mutant.
-			control := exec.CommandContext(t.Context(), "go", "test", "-json", "-p=1", "-count=1", "-timeout=10m", "-tags=fixture", "./test/simulation", "-run", "^"+tc.scenario+"$")
-			control.Dir = root
-			control.Env = append(os.Environ(), "GITHUB_SHA="+revision(t), "ENBU_SIM_MUTATION=0", "ENBU_SIM_EXPLORE=1", "ENBU_SIM_CASE_STRIDE=1", "ENBU_SIM_SHARDS=1", "ENBU_SIM_SHARD=0", "ENBU_SIM_ARTIFACTS="+controlArtifacts)
-			if output, err := control.CombinedOutput(); err != nil {
+			env := append(os.Environ(), "GITHUB_SHA="+revision(t), "ENBU_SIM_MUTATION=0", "ENBU_SIM_EXPLORE=1", "ENBU_SIM_CASE_STRIDE=1", "ENBU_SIM_SHARDS=1", "ENBU_SIM_SHARD=0")
+			// The unmodified control runs in this checkout, once per scenario:
+			// every experiment of a scenario shares its result, and the build
+			// cache already holds its packages.
+			if output, err := controlRun(t, tc.scenario, repo, append(env, "ENBU_SIM_ARTIFACTS="+controlArtifacts)); err != nil {
 				t.Fatalf("unmodified control failed; mutant cannot be scored: %v\n%s", err, output)
 			}
-			path := filepath.Join(root, tc.file)
+			// The mutant replaces one file through a build overlay instead of a
+			// copy of the tree: same paths, so only the mutated package and
+			// what imports it are compiled again.
+			path := filepath.Join(repo, tc.file)
 			b, e := os.ReadFile(path)
 			if e != nil {
 				t.Fatal(e)
@@ -212,12 +231,22 @@ func TestOracleMutationExperiments(t *testing.T) {
 			if e != nil {
 				t.Fatalf("%s: %v", tc.file, e)
 			}
-			if e := os.WriteFile(path, b, 0600); e != nil {
+			dir := t.TempDir()
+			mutated := filepath.Join(dir, filepath.Base(tc.file))
+			if e := os.WriteFile(mutated, b, 0600); e != nil {
 				t.Fatal(e)
 			}
-			cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-p=1", "-count=1", "-timeout=10m", "-tags=fixture", "./test/simulation", "-run", "^"+tc.scenario+"$")
-			cmd.Dir = root
-			cmd.Env = append(append([]string(nil), control.Env...), "ENBU_SIM_ARTIFACTS="+mutantArtifacts)
+			overlay, e := json.Marshal(map[string]map[string]string{"Replace": {path: mutated}})
+			if e != nil {
+				t.Fatal(e)
+			}
+			overlayPath := filepath.Join(dir, "overlay.json")
+			if e := os.WriteFile(overlayPath, overlay, 0600); e != nil {
+				t.Fatal(e)
+			}
+			cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-p=1", "-count=1", "-timeout=10m", "-tags=fixture", "-overlay="+overlayPath, "./test/simulation", "-run", "^"+tc.scenario+"$")
+			cmd.Dir = repo
+			cmd.Env = slices.Concat(env, []string{"ENBU_SIM_ARTIFACTS=" + mutantArtifacts})
 			out, e := cmd.CombinedOutput()
 			if e == nil {
 				t.Fatalf("mutant survived:\n%s", out)

@@ -181,7 +181,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		return err
 	}
 	ctx = wsp.WithSerialHeadReads(ctx)
-	if e := w.Devices[0].App.AddSecret(ctx, "default", "BASE", "original"); e != nil {
+	if e := w.Devices[0].App.AddSecret(ctx, app.Env("default"), "BASE", "original"); e != nil {
 		return e
 	}
 	w.Model["default"]["BASE"] = "original"

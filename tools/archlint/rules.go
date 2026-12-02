@@ -8,7 +8,7 @@ package main
 var graph = map[string][]string{
 	".":                       {"app", "cli", "pkg/apperr", "pkg/clock", "pkg/process"},
 	"app":                     {"pkg/age", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/dotenv", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/merge", "pkg/policy", "pkg/protocol", "pkg/provider/git", "pkg/provider/github", "pkg/signing", "pkg/storage", "pkg/winbridge", "pkg/wsp"},
-	"app/apptest":             {"pkg/clock", "pkg/config", "pkg/identity", "pkg/signing", "pkg/storage", "pkg/wsp"},
+	"app/apptest":             {"pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/signing", "pkg/storage", "pkg/wsp"},
 	"assets":                  {},
 	"cli":                     {"app", "desktop", "desktop/rpc", "pkg/age", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/signing", "pkg/winbridge"},
 	"desktop":                 {"app", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/provider/git", "pkg/selfupdate"},
@@ -120,13 +120,10 @@ const (
 // longFiles are over the limit today. Each may not grow; remove its entry once
 // it is split below the limit. Never add one.
 var longFiles = map[string]int{
-	"app/catalog.go":           339,
-	"app/environments.go":      331,
-	"app/history.go":           343,
-	"app/keys.go":              460,
-	"app/keys_test.go":         511,
-	"app/members_test.go":      790,
-	"app/push.go":              442,
-	"app/resource.go":          390,
-	"app/wsp_security_test.go": 664,
+	"app/catalog.go":      339,
+	"app/environments.go": 331,
+	"app/history.go":      343,
+	"app/keys.go":         460,
+	"app/push.go":         442,
+	"app/resource.go":     390,
 }

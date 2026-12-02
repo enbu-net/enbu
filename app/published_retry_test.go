@@ -10,12 +10,15 @@ import (
 )
 
 func TestPublishedAddSurvivesMembershipRetry(t *testing.T) {
+	t.Parallel()
 	for _, laterWrite := range []bool{false, true} {
 		name := "own-publication"
 		if laterWrite {
 			name = "later-writer"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			bob := approved(t, alice)
 			base := alice.Storage
@@ -29,7 +32,7 @@ func TestPublishedAddSurvivesMembershipRetry(t *testing.T) {
 					return nil
 				}
 				moved = true
-				observer := &App{Storage: base, Identities: alice.Identities, CheckpointDir: t.TempDir(), RepositoryDir: alice.RepositoryDir}
+				observer := &App{DataDir: t.TempDir(), Storage: base, Identities: alice.Identities, RepositoryDir: alice.RepositoryDir}
 				s, err := observer.openSession(ctx)
 				if err != nil {
 					return err
@@ -39,11 +42,11 @@ func TestPublishedAddSurvivesMembershipRetry(t *testing.T) {
 					return err
 				}
 				if laterWrite {
-					return bob.EditSecret(ctx, "default", "NEW", "later")
+					return bob.EditSecret(ctx, Env("default"), "NEW", "later")
 				}
 				return nil
 			}})
-			if err := alice.AddSecret(bg, "default", "NEW", "value"); err != nil {
+			if err := alice.AddSecret(bg, Env("default"), "NEW", "value"); err != nil {
 				t.Fatalf("published add became a duplicate: %v", err)
 			}
 			got, err := alice.ListSecrets(bg, "default")

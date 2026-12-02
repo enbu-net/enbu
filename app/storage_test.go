@@ -14,9 +14,12 @@ import (
 )
 
 func TestStorageURLValidation(t *testing.T) {
-	a := &App{}
+	t.Parallel()
+	a := &App{DataDir: t.TempDir()}
 	for _, raw := range []string{"", "https://example.com", "local://host/tmp/store", "local:relative", "local:///tmp/store?x=1", "s3://user:password@bucket", "oci://example.com/repo:tag"} {
 		t.Run(raw, func(t *testing.T) {
+			t.Parallel()
+
 			if _, err := a.openStorage(context.Background(), &config.ProjectConfig{Storage: raw}); err == nil {
 				t.Fatalf("accepted %q", raw)
 			}
@@ -25,7 +28,8 @@ func TestStorageURLValidation(t *testing.T) {
 }
 
 func TestS3StorageConfiguration(t *testing.T) {
-	a := &App{}
+	t.Parallel()
+	a := &App{DataDir: t.TempDir()}
 	cfg := &config.ProjectConfig{Storage: "s3://enbu-test/team/workspace/?endpoint=http://localhost:9000&region=us-east-1&path_style=true"}
 	store, err := a.openStorage(context.Background(), cfg)
 	if err != nil {
@@ -41,17 +45,18 @@ func TestS3StorageConfiguration(t *testing.T) {
 }
 
 func TestHistoryOrdersRapidUpdates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	a := &App{Storage: newMemRegistry(), Identities: &apptest.Identities{}}
+	a := &App{DataDir: t.TempDir(), Storage: newMemRegistry(), Identities: &apptest.Identities{}}
 	prepareApp(t, a, "default")
 	if _, err := a.InitializeRepository(ctx, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(ctx, "default", "KEY", "0"); err != nil {
+	if err := a.AddSecret(ctx, Env("default"), "KEY", "0"); err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 5; i++ {
-		if err := a.EditSecret(ctx, "default", "KEY", fmt.Sprint(i)); err != nil {
+		if err := a.EditSecret(ctx, Env("default"), "KEY", fmt.Sprint(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -69,8 +74,9 @@ func TestHistoryOrdersRapidUpdates(t *testing.T) {
 }
 
 func TestInitializeRejectsCorruptControl(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	a := &App{Storage: newMemRegistry(), Identities: &apptest.Identities{}}
+	a := &App{DataDir: t.TempDir(), Storage: newMemRegistry(), Identities: &apptest.Identities{}}
 	prepareApp(t, a, "default")
 	if _, err := a.InitializeRepository(ctx, InitOptions{}); err != nil {
 		t.Fatal(err)
@@ -97,13 +103,14 @@ func TestInitializeRejectsCorruptControl(t *testing.T) {
 // A repository with no trusted genesis must not adopt a workspace that storage
 // already holds: nothing there says whose it is.
 func TestInitializeRefusesAStorageThatAlreadyHoldsAWorkspace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	a := &App{Storage: newMemRegistry(), Identities: &apptest.Identities{}}
+	a := &App{DataDir: t.TempDir(), Storage: newMemRegistry(), Identities: &apptest.Identities{}}
 	prepareApp(t, a, "default")
 	if _, err := a.InitializeRepository(ctx, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	other := &App{Storage: a.Storage, Identities: &apptest.Identities{}}
+	other := &App{DataDir: t.TempDir(), Storage: a.Storage, Identities: &apptest.Identities{}}
 	prepareApp(t, other, "default") // same workspace id, but no control_genesis
 	if _, err := other.InitializeRepository(ctx, InitOptions{}); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
 		t.Fatalf("adopting an existing workspace without a genesis: %v", err)

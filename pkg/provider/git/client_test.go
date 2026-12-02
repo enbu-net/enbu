@@ -70,6 +70,7 @@ func TestInspectFreshRepositoryWithoutGitCommand(t *testing.T) {
 }
 
 func TestInspectRepositoryFromSubfolder(t *testing.T) {
+	t.Parallel()
 	requireGit(t)
 	dir := t.TempDir()
 	runGit(t, dir, "init")
@@ -89,6 +90,7 @@ func TestInspectRepositoryFromSubfolder(t *testing.T) {
 }
 
 func TestInspectNonRepository(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	repo := inspect(t, dir)
 	if repo.HasGit || repo.HasRemote || repo.Root != fsutil.Canonical(dir) {
@@ -98,6 +100,7 @@ func TestInspectNonRepository(t *testing.T) {
 
 // A folder that only happens to be named .git is not a Git directory.
 func TestInspectIgnoresEmptyDotGitFolder(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o700); err != nil {
 		t.Fatal(err)
@@ -110,6 +113,7 @@ func TestInspectIgnoresEmptyDotGitFolder(t *testing.T) {
 // A worktree's .git is a file naming its Git directory, whose commondir
 // leads to the config of the main repository.
 func TestInspectWorktree(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	mainGit := filepath.Join(base, "main", ".git")
 	fakeGitDir(t, mainGit, "[remote \"origin\"]\n\turl = https://github.com/octo/hello.git\n")
@@ -127,6 +131,7 @@ func TestInspectWorktree(t *testing.T) {
 
 // A submodule's .git file names its Git directory relative to itself.
 func TestInspectRelativeGitFile(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	fakeGitDir(t, filepath.Join(base, ".git", "modules", "lib"), "[remote \"origin\"]\n\turl = https://github.com/octo/lib.git\n")
 	sub := filepath.Join(base, "lib")
@@ -139,6 +144,7 @@ func TestInspectRelativeGitFile(t *testing.T) {
 }
 
 func TestInspectRepositoryInNonASCIIPath(t *testing.T) {
+	t.Parallel()
 	requireGit(t)
 	dir := filepath.Join(t.TempDir(), "日本語 リポジトリ (テスト)")
 	sub := filepath.Join(dir, "サブ フォルダ")
@@ -155,6 +161,7 @@ func TestInspectRepositoryInNonASCIIPath(t *testing.T) {
 }
 
 func TestInspectCanceled(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := NewClient().Inspect(ctx, t.TempDir()); !errors.Is(err, context.Canceled) {
@@ -163,6 +170,7 @@ func TestInspectCanceled(t *testing.T) {
 }
 
 func TestConfigValue(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		config string
@@ -182,6 +190,8 @@ func TestConfigValue(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			if got := configValue([]byte(tt.config), "remote", "origin", "url"); got != tt.want {
 				t.Fatalf("configValue = %q, want %q", got, tt.want)
 			}
@@ -192,6 +202,7 @@ func TestConfigValue(t *testing.T) {
 // A config enbu cannot read still leaves a detected repository, only without
 // a remote.
 func TestInspectUnreadableConfig(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	gitDir := filepath.Join(dir, ".git")
 	writeFile(t, filepath.Join(gitDir, "HEAD"), "ref: refs/heads/main\n")
@@ -206,6 +217,7 @@ func TestInspectUnreadableConfig(t *testing.T) {
 
 // A line longer than any scanner buffer does not hide the values after it.
 func TestConfigValueAfterLongLine(t *testing.T) {
+	t.Parallel()
 	config := "[core]\n\tlong = " + strings.Repeat("x", 128*1024) + "\n[remote \"origin\"]\n\turl = https://github.com/octo/a.git\n"
 	if got := configValue([]byte(config), "remote", "origin", "url"); got != "https://github.com/octo/a.git" {
 		t.Fatalf("configValue = %q", got)

@@ -64,8 +64,8 @@ func (a *App) pullSecretsData(ctx context.Context, env string, emitDone bool) (*
 		return nil, err
 	}
 	defer s.Close()
-	a.emitStepProgress("pull", "pull_secrets", "start")
-	a.emitStepProgress("pull", "decrypt", "start")
+	a.emitStepProgress(opPull, stepPullSecrets, statusStart)
+	a.emitStepProgress(opPull, stepDecrypt, statusStart)
 	read, err := s.readResource(ctx, s.resource(resolved.Name), nil, true)
 	if err != nil {
 		return nil, fmt.Errorf("pulling secrets: %w", err)
@@ -81,7 +81,7 @@ func (a *App) pullSecretsData(ctx context.Context, env string, emitDone bool) (*
 	// still saves it as the file it is.
 	secrets, secretsErr := variablesOf(read.secrets, resolved.Output)
 	if emitDone {
-		a.emitStepProgress("pull", "decrypt", "done")
+		a.emitStepProgress(opPull, stepDecrypt, statusDone)
 	}
 	return &PulledSecrets{
 		Environment: resolved.Name, Output: resolved.Output, Secrets: secrets, Files: fileInfos(files),
@@ -148,11 +148,11 @@ func (a *App) pullToFolder(ctx context.Context, env string, opts PullOptions) (*
 	if err != nil {
 		return nil, err
 	}
-	a.emitStepProgress("pull", "write", "start")
+	a.emitStepProgress(opPull, stepWrite, statusStart)
 	files, err := a.writeFiles(ctx, result.workspace, result.resource, result.files, result.heads, opts)
 	if err != nil {
 		return nil, err
 	}
-	a.emitStepProgress("pull", "write", "done")
+	a.emitStepProgress(opPull, stepWrite, statusDone)
 	return &WrittenFile{Output: result.Output, Count: len(result.Secrets), Files: *files}, nil
 }

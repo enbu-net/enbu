@@ -17,8 +17,11 @@ import (
 )
 
 func TestJoinRequestCleanupToleratesUnsupportedAndAlreadyDeleted(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []error{storage.ErrUnsupported, storage.ErrNotFound, errors.New("offline")} {
 		t.Run(failure.Error(), func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			bob := newDevice(t, alice)
 			ws := mustWorkspace(t, bob)
@@ -85,8 +88,9 @@ func TestJoinRequestCleanupToleratesUnsupportedAndAlreadyDeleted(t *testing.T) {
 // the retry recognises the genesis as this device's own founding, moves the
 // repository pin and publishes nothing again.
 func TestFoundingRecoversWhenThePinWriteFails(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
-	pin := filepath.Join(a.checkpointDir(), "trust.json")
+	pin := filepath.Join(a.CheckpointDir(), "trust.json")
 	cfg := config.NewProject()
 	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
@@ -138,6 +142,7 @@ func TestFoundingRecoversWhenThePinWriteFails(t *testing.T) {
 // Once founding pinned the workspace, signing its genesis is no longer a
 // reason to move the repository pin: returning to it is a change of root.
 func TestCompletedFoundingNeedsNoWriteAndCannotReroot(t *testing.T) {
+	t.Parallel()
 	a := foundingApp(t, nil)
 	real := a.Storage
 	if _, err := a.InitializeRepository(bg, InitOptions{}); err != nil {

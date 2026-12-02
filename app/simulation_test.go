@@ -14,6 +14,7 @@ import (
 // Missing bytes of an acknowledged revision must never be classified as an
 // uncreated environment: mutations would otherwise publish an empty replacement.
 func TestMissingCiphertextNeverBecomesEmptyEnvironment(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	before := revisionsOf(t, a, "default")
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{OpenPayload: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) (io.ReadCloser, error) {
@@ -22,7 +23,7 @@ func TestMissingCiphertextNeverBecomesEmptyEnvironment(t *testing.T) {
 	if _, e := a.ListSecrets(bg, "default"); !apperr.Is(e, apperr.CodeRollback) {
 		t.Fatalf("read: %v", e)
 	}
-	if e := a.AddSecret(bg, "default", "NEW", "value"); !apperr.Is(e, apperr.CodeRollback) {
+	if e := a.AddSecret(bg, Env("default"), "NEW", "value"); !apperr.Is(e, apperr.CodeRollback) {
 		t.Fatalf("write: %v", e)
 	}
 	if got := revisionsOf(t, a, "default"); len(got) != len(before) {
@@ -30,6 +31,7 @@ func TestMissingCiphertextNeverBecomesEmptyEnvironment(t *testing.T) {
 	}
 }
 func TestMissingAcceptedHeadsNeverBecomeEmptyEnvironment(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if _, e := a.ListSecrets(bg, "default"); e != nil {
 		t.Fatal(e)
@@ -54,6 +56,7 @@ func TestMissingAcceptedHeadsNeverBecomeEmptyEnvironment(t *testing.T) {
 // the head itself must not read what is left as the environment: only a
 // compaction record excuses the loss.
 func TestVanishingHeadWithoutCheckpointIsRollback(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	gone := false

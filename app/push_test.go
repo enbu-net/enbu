@@ -16,7 +16,7 @@ func pushPair(t *testing.T) (alice, bob *App) {
 	t.Helper()
 	alice, bob = sharedWorkspace(t)
 	for _, a := range []*App{alice, bob} {
-		a.Runtime = &Runtime{LocalStateDir: t.TempDir()}
+		a.DataDir = t.TempDir()
 		if _, err := a.PullSecretsToFileWith(bg, "default", false); err != nil {
 			t.Fatal(err)
 		}
@@ -60,16 +60,17 @@ func statusOf(t *testing.T, a *App) map[string]string {
 // Two people editing different lines of one .env each push, and both changes
 // are kept: the second push merges, and updates its own copy.
 func TestPushMergesChangesToDifferentLines(t *testing.T) {
+	t.Parallel()
 	alice, bob := pushPair(t)
 	writeHere(t, alice, ".env", "# shared settings\nKEY=v1\nA=1\n")
-	if _, err := alice.PushFiles(bg, "default", PushOptions{}); err != nil {
+	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	writeHere(t, bob, ".env", "KEY=v2\n")
 	if got := statusOf(t, bob)[".env"]; got != FileDiverged {
 		t.Fatalf("bob's status = %s", got)
 	}
-	result, err := bob.PushFiles(bg, "default", PushOptions{})
+	result, err := bob.PushFiles(bg, Env("default"), PushOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,13 +100,14 @@ func TestPushMergesChangesToDifferentLines(t *testing.T) {
 
 // A change that does not merge sends nothing until the person picks a side.
 func TestPushRefusesAConflictUntilForced(t *testing.T) {
+	t.Parallel()
 	alice, bob := pushPair(t)
 	writeHere(t, alice, ".env", "KEY=alice\n")
-	if _, err := alice.PushFiles(bg, "default", PushOptions{}); err != nil {
+	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	writeHere(t, bob, ".env", "KEY=bob\n")
-	if _, err := bob.PushFiles(bg, "default", PushOptions{}); !apperr.Is(err, apperr.CodeFileConflict) {
+	if _, err := bob.PushFiles(bg, Env("default"), PushOptions{}); !apperr.Is(err, apperr.CodeFileConflict) {
 		t.Fatalf("conflicting push = %v", err)
 	}
 	if got := listOK(t, alice)["KEY"]; got != "alice" {
@@ -114,7 +116,7 @@ func TestPushRefusesAConflictUntilForced(t *testing.T) {
 	if readHere(t, bob, ".env") != "KEY=bob\n" {
 		t.Fatal("a refused push changed the copy here")
 	}
-	if _, err := bob.PushFiles(bg, "default", PushOptions{Force: true}); err != nil {
+	if _, err := bob.PushFiles(bg, Env("default"), PushOptions{Force: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, alice)["KEY"]; got != "bob" {
@@ -126,15 +128,16 @@ func TestPushRefusesAConflictUntilForced(t *testing.T) {
 // a named path is added; removing a file keeps the copy here and removes the
 // other members' copies on their next pull.
 func TestPushAddsNamedFilesAndRemoveKeepsTheCopy(t *testing.T) {
+	t.Parallel()
 	alice, bob := pushPair(t)
 	writeHere(t, alice, "certs/a.pem", "cert")
-	if result, err := alice.PushFiles(bg, "default", PushOptions{}); err != nil || len(result.Pushed) != 0 {
+	if result, err := alice.PushFiles(bg, Env("default"), PushOptions{}); err != nil || len(result.Pushed) != 0 {
 		t.Fatalf("push without paths sent a file the environment does not hold: %+v %v", result, err)
 	}
-	if _, err := alice.PushFiles(bg, "default", PushOptions{Paths: []string{"missing.txt"}}); !apperr.Is(err, apperr.CodeFileMissing) {
+	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{Paths: []string{"missing.txt"}}); !apperr.Is(err, apperr.CodeFileMissing) {
 		t.Fatalf("pushing a missing file = %v", err)
 	}
-	if _, err := alice.PushFiles(bg, "default", PushOptions{Paths: []string{"certs/a.pem"}}); err != nil {
+	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{Paths: []string{"certs/a.pem"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := statusOf(t, bob)["certs/a.pem"]; got != FileNew {
@@ -148,10 +151,10 @@ func TestPushAddsNamedFilesAndRemoveKeepsTheCopy(t *testing.T) {
 	}
 	// Someone else's file at a path the environment holds is in the way.
 	writeHere(t, alice, "other.txt", "mine")
-	if _, err := bob.PushFiles(bg, "default", PushOptions{Paths: []string{"other.txt"}}); !apperr.Is(err, apperr.CodeFileMissing) {
+	if _, err := bob.PushFiles(bg, Env("default"), PushOptions{Paths: []string{"other.txt"}}); !apperr.Is(err, apperr.CodeFileMissing) {
 		t.Fatalf("bob pushed a file he does not have: %v", err)
 	}
-	if err := alice.RemoveFiles(bg, "default", []string{"certs/a.pem"}); err != nil {
+	if err := alice.RemoveFiles(bg, Env("default"), []string{"certs/a.pem"}); err != nil {
 		t.Fatal(err)
 	}
 	if readHere(t, alice, "certs/a.pem") != "cert" {
@@ -167,16 +170,17 @@ func TestPushAddsNamedFilesAndRemoveKeepsTheCopy(t *testing.T) {
 	if err != nil || !slices.Equal(written.Files.Removed, []string{"certs/a.pem"}) {
 		t.Fatalf("bob's pull = %+v %v", written, err)
 	}
-	if err := alice.RemoveFiles(bg, "default", []string{"certs/a.pem"}); !apperr.Is(err, apperr.CodeFileMissing) {
+	if err := alice.RemoveFiles(bg, Env("default"), []string{"certs/a.pem"}); !apperr.Is(err, apperr.CodeFileMissing) {
 		t.Fatalf("removing a removed file = %v", err)
 	}
 }
 
 func TestFileStatusNamesEveryState(t *testing.T) {
+	t.Parallel()
 	alice, bob := pushPair(t)
 	for _, p := range []string{"changed", "outdated", "diverged", "missing", "untracked"} {
 		writeHere(t, alice, p, "base")
-		if _, err := alice.PushFiles(bg, "default", PushOptions{Paths: []string{p}}); err != nil {
+		if _, err := alice.PushFiles(bg, Env("default"), PushOptions{Paths: []string{p}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -185,11 +189,11 @@ func TestFileStatusNamesEveryState(t *testing.T) {
 	}
 	writeHere(t, alice, "outdated", "theirs")
 	writeHere(t, alice, "diverged", "theirs")
-	if _, err := alice.PushFiles(bg, "default", PushOptions{}); err != nil {
+	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	writeHere(t, alice, "new", "new")
-	if _, err := alice.PushFiles(bg, "default", PushOptions{Paths: []string{"new"}}); err != nil {
+	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{Paths: []string{"new"}}); err != nil {
 		t.Fatal(err)
 	}
 	writeHere(t, bob, "changed", "mine")
@@ -198,10 +202,10 @@ func TestFileStatusNamesEveryState(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Bob takes a file enbu did not write for him.
-	if err := bob.RemoveFiles(bg, "default", []string{"untracked"}); err != nil {
+	if err := bob.RemoveFiles(bg, Env("default"), []string{"untracked"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.PushFiles(bg, "default", PushOptions{Paths: []string{"untracked"}}); err != nil {
+	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{Paths: []string{"untracked"}}); err != nil {
 		t.Fatal(err)
 	}
 	writeHere(t, bob, "untracked", "mine")
@@ -223,8 +227,9 @@ func TestFileStatusNamesEveryState(t *testing.T) {
 // A .env that is not one enbu can read is still a file: a pull saves it, and
 // only reading its variables fails.
 func TestPullSavesAnEnvFileItCannotRead(t *testing.T) {
+	t.Parallel()
 	a := filesApp(t)
-	if err := a.AddFile(bg, "", ".env", []byte("not a variable\n")); err != nil {
+	if err := a.AddFile(bg, Env(""), ".env", []byte("not a variable\n")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.PullSecretsToFileWith(bg, "", false); err != nil {
@@ -241,6 +246,7 @@ func TestPullSavesAnEnvFileItCannotRead(t *testing.T) {
 // A pull of two heads takes their merge, which no one revision holds; a later
 // push still merges against it instead of calling every change a conflict.
 func TestPushMergesAgainstAPullOfSeveralHeads(t *testing.T) {
+	t.Parallel()
 	alice, bob := pushPair(t)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -265,11 +271,11 @@ func TestPushMergesAgainstAPullOfSeveralHeads(t *testing.T) {
 		}
 	}
 	writeHere(t, bob, ".env", readHere(t, bob, ".env")+"C=3\n")
-	if _, err := bob.PushFiles(bg, "default", PushOptions{}); err != nil {
+	if _, err := bob.PushFiles(bg, Env("default"), PushOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	writeHere(t, alice, ".env", readHere(t, alice, ".env")+"D=4\n")
-	result, err := alice.PushFiles(bg, "default", PushOptions{})
+	result, err := alice.PushFiles(bg, Env("default"), PushOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

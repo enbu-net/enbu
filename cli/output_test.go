@@ -18,6 +18,7 @@ import (
 )
 
 func TestJSONMetadataCommands(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		args []string
@@ -35,7 +36,9 @@ func TestJSONMetadataCommands(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			envelope := executeJSON(t, NewWithApp("test-version", &app.App{}), tt.args...)
+			t.Parallel()
+
+			envelope := executeJSON(t, NewWithApp("test-version", &app.App{DataDir: t.TempDir()}), tt.args...)
 			data := objectField(t, envelope, "data")
 			if got := stringField(t, data, tt.key); got != tt.want {
 				t.Fatalf("%s = %q, want %q", tt.key, got, tt.want)
@@ -45,7 +48,8 @@ func TestJSONMetadataCommands(t *testing.T) {
 }
 
 func TestRootWithoutSubcommandPrintsHelp(t *testing.T) {
-	cmd := NewWithApp("test", &app.App{})
+	t.Parallel()
+	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 	var stdout, stderr bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
@@ -62,6 +66,7 @@ func TestRootWithoutSubcommandPrintsHelp(t *testing.T) {
 }
 
 func TestJSONExecutionErrorsUseOneStdoutObject(t *testing.T) {
+	t.Parallel()
 	tests := [][]string{
 		{"unknown", "--json"},
 		{"--unknown", "--json"},
@@ -72,7 +77,9 @@ func TestJSONExecutionErrorsUseOneStdoutObject(t *testing.T) {
 
 	for _, args := range tests {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			envelope, err := executeJSONResult(t, NewWithApp("test", &app.App{}), args...)
+			t.Parallel()
+
+			envelope, err := executeJSONResult(t, NewWithApp("test", &app.App{DataDir: t.TempDir()}), args...)
 			if err == nil {
 				t.Fatal("execution unexpectedly succeeded")
 			}
@@ -94,7 +101,8 @@ func TestJSONExecutionErrorsUseOneStdoutObject(t *testing.T) {
 }
 
 func TestRenderExecutionErrorHonorsOptionTerminator(t *testing.T) {
-	cmd := NewWithApp("test", &app.App{})
+	t.Parallel()
+	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 	var stdout, stderr bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
@@ -110,7 +118,8 @@ func TestRenderExecutionErrorHonorsOptionTerminator(t *testing.T) {
 }
 
 func TestRenderExecutionErrorSkipsOptionValues(t *testing.T) {
-	cmd := NewWithApp("test", &app.App{})
+	t.Parallel()
+	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 	var stdout, stderr bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
@@ -127,6 +136,7 @@ func TestRenderExecutionErrorSkipsOptionValues(t *testing.T) {
 }
 
 func TestJSONUserInputErrorsAreInvalidArguments(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		args []string
 		code apperr.Code
@@ -144,7 +154,9 @@ func TestJSONUserInputErrorsAreInvalidArguments(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
-			envelope, err := executeJSONResult(t, NewWithApp("test", &app.App{}), tt.args...)
+			t.Parallel()
+
+			envelope, err := executeJSONResult(t, NewWithApp("test", &app.App{DataDir: t.TempDir()}), tt.args...)
 			if !apperr.Is(err, tt.code) {
 				t.Fatalf("error = %v, want %s", err, tt.code)
 			}
@@ -163,6 +175,7 @@ func TestJSONUserInputErrorsAreInvalidArguments(t *testing.T) {
 // or a bad flag says what is wrong, and that no message repeats a value that
 // was typed: it may be a secret given in the wrong place.
 func TestCommandLineMistakes(t *testing.T) {
+	t.Parallel()
 	const secret = "sk-live-0123456789"
 	tests := []struct {
 		args []string
@@ -181,7 +194,9 @@ func TestCommandLineMistakes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
-			cmd := NewWithApp("test", &app.App{})
+			t.Parallel()
+
+			cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 			var stdout, stderr bytes.Buffer
 			cmd.SetOut(&stdout)
 			cmd.SetErr(&stderr)
@@ -202,9 +217,10 @@ func TestCommandLineMistakes(t *testing.T) {
 }
 
 func TestCompletionNoDescriptions(t *testing.T) {
+	t.Parallel()
 	generate := func(t *testing.T, shell string, noDescriptions bool) string {
 		t.Helper()
-		cmd := NewWithApp("test", &app.App{})
+		cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 		var stdout, stderr bytes.Buffer
 		cmd.SetOut(&stdout)
 		cmd.SetErr(&stderr)
@@ -227,6 +243,8 @@ func TestCompletionNoDescriptions(t *testing.T) {
 
 	for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {
 		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
+
 			withDescriptions := generate(t, shell, false)
 			withoutDescriptions := generate(t, shell, true)
 			if withDescriptions == withoutDescriptions {
@@ -237,6 +255,7 @@ func TestCompletionNoDescriptions(t *testing.T) {
 }
 
 func TestJSONAuthLoginEmitsOnlyFinalResult(t *testing.T) {
+	t.Parallel()
 	// The device code goes to stderr; stdout holds only the JSON envelope.
 	login := newAuthLoginCommandWithDeps(authLoginDeps{login: func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
 		return &auth.StoredToken{Username: "octo"}, nil
@@ -250,6 +269,7 @@ func TestJSONAuthLoginEmitsOnlyFinalResult(t *testing.T) {
 }
 
 func TestJSONAuthLogout(t *testing.T) {
+	t.Parallel()
 	called := false
 	logout := newAuthLogoutCommandWithDelete(func(login string) error {
 		called = login == ""
@@ -271,7 +291,7 @@ func TestJSONAuthStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &app.App{RepoDetector: &deleteTestRepoDetector{}}
+	a := &app.App{DataDir: t.TempDir(), RepoDetector: &deleteTestRepoDetector{}}
 	status := newAuthStatusCommandWithDeps(a, authStatusDeps{
 		loadToken: func() (*auth.StoredToken, error) {
 			return &auth.StoredToken{Username: "octo"}, nil
@@ -295,6 +315,7 @@ func TestJSONAuthStatus(t *testing.T) {
 }
 
 func TestEncodeJSONEscapesAsJSONWithoutHTMLEscaping(t *testing.T) {
+	t.Parallel()
 	var output bytes.Buffer
 	if err := encodeJSON(&output, successEnvelope{
 		OK:       true,
@@ -382,7 +403,7 @@ func stringField(t *testing.T, object map[string]any, key string) string {
 
 func TestOrdinaryJSONErrorDoesNotLog(t *testing.T) {
 	t.Setenv("ENBU_DEBUG", "")
-	cmd := NewWithApp("test", &app.App{})
+	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 	var out, stderr bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&stderr)
@@ -393,7 +414,8 @@ func TestOrdinaryJSONErrorDoesNotLog(t *testing.T) {
 }
 
 func TestHelpShowsBooleanFlagsAsSwitches(t *testing.T) {
-	cmd := NewWithApp("test", &app.App{})
+	t.Parallel()
+	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetArgs([]string{"init", "--help"})
@@ -416,6 +438,7 @@ func TestHelpShowsBooleanFlagsAsSwitches(t *testing.T) {
 }
 
 func TestPlainBoolFlagsKeepsContinuationLines(t *testing.T) {
+	t.Parallel()
 	in := "  -y, --yes[=true|false]   Skip it\n      --name string       A name\n                          that goes on\n"
 	want := "  -y, --yes           Skip it\n      --name string   A name\n                      that goes on\n"
 	if got := plainBoolFlags(in); got != want {
@@ -426,8 +449,9 @@ func TestPlainBoolFlagsKeepsContinuationLines(t *testing.T) {
 // TestStorageOverrideOnlyOnInit: other commands read storage from enbu.toml
 // alone, so a mistyped or pasted --storage cannot point one run elsewhere.
 func TestStorageOverrideOnlyOnInit(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{{"pull", "--storage", "oci://example.com/x"}, {"member", "list", "--storage", "oci://example.com/x"}} {
-		_, err := executeJSONResult(t, NewWithApp("test", &app.App{}), append(args, "--json")...)
+		_, err := executeJSONResult(t, NewWithApp("test", &app.App{DataDir: t.TempDir()}), append(args, "--json")...)
 		if !apperr.Is(err, apperr.CodeFlagUnknown) {
 			t.Fatalf("%v: error = %v, want flag_unknown", args, err)
 		}
@@ -435,7 +459,8 @@ func TestStorageOverrideOnlyOnInit(t *testing.T) {
 }
 
 func TestIdentityCreateIsHidden(t *testing.T) {
-	cmd := NewWithApp("test", &app.App{})
+	t.Parallel()
+	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetArgs([]string{"identity", "--help"})

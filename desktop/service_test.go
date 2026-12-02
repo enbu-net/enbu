@@ -27,6 +27,7 @@ import (
 )
 
 func TestValidateRepoPath(t *testing.T) {
+	t.Parallel()
 	repoDir := newGitRepo(t)
 
 	repo, err := validateRepoPath(context.Background(), gitprovider.NewClient(), repoDir)
@@ -42,6 +43,7 @@ func TestValidateRepoPath(t *testing.T) {
 }
 
 func TestProgressEmitsEvents(t *testing.T) {
+	t.Parallel()
 	s := NewService(app.New(clock.New()))
 	// Without an emitter the hooks are no-ops.
 	s.app.Events.OnStepProgress(app.ProgressStep{Op: "pull"})
@@ -69,12 +71,14 @@ func TestProgressEmitsEvents(t *testing.T) {
 }
 
 func TestValidateRepoPathRejectsMissingPath(t *testing.T) {
+	t.Parallel()
 	if _, err := validateRepoPath(context.Background(), gitprovider.NewClient(), filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Fatal("ValidateRepoPath succeeded for missing path")
 	}
 }
 
 func TestSelectRepositoryClassifiesInvalidPaths(t *testing.T) {
+	t.Parallel()
 	filePath := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(filePath, []byte("not a directory"), 0o600); err != nil {
 		t.Fatalf("write fixture: %v", err)
@@ -90,6 +94,7 @@ func TestSelectRepositoryClassifiesInvalidPaths(t *testing.T) {
 }
 
 func TestStartOAuthLogin(t *testing.T) {
+	t.Parallel()
 	a := app.New(clock.New())
 	a.Identities = &apptest.Identities{}
 	s := NewService(a)
@@ -128,11 +133,14 @@ func TestStartOAuthLogin(t *testing.T) {
 // Opening the GitHub page is a convenience: a host without an opener, or one
 // that fails, still gets the code to show.
 func TestStartOAuthLoginShowsTheCodeWhenTheBrowserCannotOpen(t *testing.T) {
+	t.Parallel()
 	for name, open := range map[string]BrowserOpener{
 		"no opener":      nil,
 		"failing opener": func(string) error { return errors.New("no browser") },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			s := NewService(app.New(clock.New()))
 			s.ctx = context.Background()
 			s.openURL = open
@@ -156,6 +164,7 @@ func TestStartOAuthLoginShowsTheCodeWhenTheBrowserCannotOpen(t *testing.T) {
 }
 
 func TestGetOAuthLoginStatus(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		status    OAuthStatus
@@ -169,6 +178,8 @@ func TestGetOAuthLoginStatus(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			s := NewService(app.New(clock.New()))
 			s.sessions["session"] = &oauthSession{
 				cancel:    func() {},
@@ -227,6 +238,7 @@ func TestStartOAuthLoginCancelsFailedContext(t *testing.T) {
 }
 
 func TestStartOAuthLoginClassifiesExpiredContext(t *testing.T) {
+	t.Parallel()
 	s := NewService(app.New(clock.New()))
 	s.ctx = context.Background()
 	s.authLogin = func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {

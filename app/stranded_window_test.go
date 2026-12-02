@@ -13,6 +13,7 @@ import (
 // replaces the stranded one, so a device that reads as soon as it lands sees
 // no conflict, and no withdrawal follows.
 func TestARewrittenWriteReplacesTheStrandedOne(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	n := 0
@@ -23,7 +24,7 @@ func TestARewrittenWriteReplacesTheStrandedOne(t *testing.T) {
 			}
 			n++
 			if n == 1 {
-				if err := alice.EditSecret(bg, "default", "KEY", "later"); err != nil {
+				if err := alice.EditSecret(bg, Env("default"), "KEY", "later"); err != nil {
 					t.Error(err)
 				}
 				if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
@@ -42,7 +43,7 @@ func TestARewrittenWriteReplacesTheStrandedOne(t *testing.T) {
 			return nil
 		},
 	})
-	if err := bob.AddSecret(bg, "default", "FROM_BOB", "b"); err != nil {
+	if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 {
@@ -53,6 +54,7 @@ func TestARewrittenWriteReplacesTheStrandedOne(t *testing.T) {
 // A call that gives up after a compaction stranded its write withdraws the
 // stranded revision, so other devices read no conflict from it.
 func TestAGivenUpWriteWithdrawsTheStrandedOne(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	n := 0
@@ -64,7 +66,7 @@ func TestAGivenUpWriteWithdrawsTheStrandedOne(t *testing.T) {
 			n++
 			switch n {
 			case 1:
-				if err := alice.EditSecret(bg, "default", "KEY", "later"); err != nil {
+				if err := alice.EditSecret(bg, Env("default"), "KEY", "later"); err != nil {
 					t.Error(err)
 				}
 				if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
@@ -76,7 +78,7 @@ func TestAGivenUpWriteWithdrawsTheStrandedOne(t *testing.T) {
 			return next.Publish(ctx, o)
 		},
 	})
-	if err := bob.AddSecret(bg, "default", "FROM_BOB", "b"); err == nil {
+	if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err == nil {
 		t.Fatal("bob's write succeeded")
 	}
 	if n != 3 {

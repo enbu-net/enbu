@@ -13,6 +13,7 @@ import (
 )
 
 func TestNormalizePreservesEveryParallelChildForActionlint(t *testing.T) {
+	t.Parallel()
 	input := []byte("name: test\non: push\njobs:\n  test:\n    runs-on: ubuntu-26.04\n    steps:\n      - parallel:\n          - name: first\n            run: echo first\n            env:\n              VALUE: kept\n          - name: second\n            uses: actions/checkout@v7.0.1\n      - run: echo after\n")
 	data, err := normalize(input)
 	if err != nil {
@@ -28,6 +29,7 @@ func TestNormalizePreservesEveryParallelChildForActionlint(t *testing.T) {
 	}
 }
 func TestNormalizeRejectsMalformedParallelGroups(t *testing.T) {
+	t.Parallel()
 	for _, group := range []string{
 		"parallel: []",
 		"parallel: true",
@@ -36,6 +38,8 @@ func TestNormalizeRejectsMalformedParallelGroups(t *testing.T) {
 		"parallel: [{background: true, run: echo invalid}]",
 	} {
 		t.Run(group, func(t *testing.T) {
+			t.Parallel()
+
 			_, err := normalize([]byte("jobs:\n  test:\n    steps:\n      - " + group + "\n"))
 			if err == nil {
 				t.Fatal("invalid group accepted")
@@ -45,6 +49,7 @@ func TestNormalizeRejectsMalformedParallelGroups(t *testing.T) {
 }
 
 func TestParallelGroupCanQueueMoreThanTenChildren(t *testing.T) {
+	t.Parallel()
 	input := "jobs:\n  test:\n    steps:\n      - parallel: [" + strings.Repeat("{run: echo x},", 14) + "{run: echo x}]\n"
 	data, err := normalize([]byte(input))
 	if err != nil {
@@ -60,6 +65,7 @@ func TestParallelGroupCanQueueMoreThanTenChildren(t *testing.T) {
 	}
 }
 func TestNormalizeLeavesOrdinaryWorkflowsUnchanged(t *testing.T) {
+	t.Parallel()
 	input := []byte("on: push\njobs:\n  test:\n    steps:\n      - run: echo unchanged\n")
 	data, err := normalize(input)
 	if err != nil || !bytes.Equal(data, input) {
@@ -67,6 +73,7 @@ func TestNormalizeLeavesOrdinaryWorkflowsUnchanged(t *testing.T) {
 	}
 }
 func TestDSTTakesItsPlatformsFromThePlanAndFourDisjointLanesPerRunner(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("../../.github/workflows/simulation.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +117,7 @@ func TestDSTTakesItsPlatformsFromThePlanAndFourDisjointLanesPerRunner(t *testing
 			t.Fatal("lane bypasses selection or nested parallelism limit")
 		}
 	}
-	if field(field(job, "env"), "ENBU_SIM_SHARDS").Value != "${{ needs.plan.outputs.mode == 'full' && '32' || '4' }}" {
+	if field(field(job, "env"), "ENBU_SIM_SHARDS").Value != "${{ needs.plan.outputs.mode == 'full' && '32' || '8' }}" {
 		t.Fatal("lane/shard mismatch")
 	}
 }
@@ -120,6 +127,7 @@ func TestDSTTakesItsPlatformsFromThePlanAndFourDisjointLanesPerRunner(t *testing
 // day. The nightly runs start off the hour, at least 30 minutes apart, and
 // in this order, so they do not queue for the same runners.
 func TestNightlySchedulesAreStaggeredOffTheHour(t *testing.T) {
+	t.Parallel()
 	var previous int
 	for i, name := range []string{"ci.yaml", "tobari.yaml", "simulation.yaml"} {
 		schedule := field(field(readYAML(t, "../../.github/workflows/"+name), "on"), "schedule")
@@ -143,6 +151,7 @@ func TestNightlySchedulesAreStaggeredOffTheHour(t *testing.T) {
 }
 
 func TestUbuntuRunnerPolicy(t *testing.T) {
+	t.Parallel()
 	for _, label := range []string{"ubuntu-latest", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-22.04", "ubuntu-26.04-large"} {
 		for _, runner := range []string{"    runs-on: ${{ github.event_name == 'push' && '" + label + "' || 'windows-2025' }}\n", "    runs-on: " + label + "\n", "    runs-on: [self-hosted, " + label + "]\n", "    runs-on: ${{ matrix.runner }}\n    strategy:\n      matrix:\n        runner: [" + label + "]\n", "    runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        include:\n          - os: " + label + "\n"} {
 			if _, err := normalize([]byte("jobs:\n  test:\n" + runner)); err == nil || !strings.Contains(err.Error(), label) {
@@ -160,6 +169,7 @@ func TestUbuntuRunnerPolicy(t *testing.T) {
 // Every workflow still gets its own filename and normalized stdin when the
 // precompiled linter is reused; an error must stop before later workflows.
 func TestLintWorkflowsReusesBinaryAndPreservesFailures(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fixture")
 	}

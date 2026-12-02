@@ -40,7 +40,7 @@ var KeyEpochs = []string{
 func (w *World) KeyEpoch(ctx context.Context, kind string) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
-	if err := a.AddSecret(ctx, "default", "BEFORE", "seen-by-all"); err != nil {
+	if err := a.AddSecret(ctx, app.Env("default"), "BEFORE", "seen-by-all"); err != nil {
 		return err
 	}
 	w.Model["default"]["BEFORE"] = "seen-by-all"
@@ -49,7 +49,7 @@ func (w *World) KeyEpoch(ctx context.Context, kind string) error {
 	case "remove-versus-write":
 		results, err := w.runBatch(ctx, "publish", []func(int) error{
 			func(int) error { return a.RemoveMember(ctx, w.Devices[2].ID) },
-			func(int) error { return b.EditSecret(ctx, "default", "BEFORE", "written-during-removal") },
+			func(int) error { return b.EditSecret(ctx, app.Env("default"), "BEFORE", "written-during-removal") },
 		})
 		if err != nil {
 			return err
@@ -61,7 +61,7 @@ func (w *World) KeyEpoch(ctx context.Context, kind string) error {
 			}
 		}
 		// Whatever the order, one more write settles the value everyone reads.
-		if err := a.EditSecret(ctx, "default", "BEFORE", "after-removal"); err != nil && requireCode(err, apperr.CodeSecretConflict) != nil {
+		if err := a.EditSecret(ctx, app.Env("default"), "BEFORE", "after-removal"); err != nil && requireCode(err, apperr.CodeSecretConflict) != nil {
 			return err
 		}
 		if err := w.settle(ctx, a, "default", "BEFORE", "after-removal"); err != nil {
@@ -119,7 +119,7 @@ func (w *World) KeyEpoch(ctx context.Context, kind string) error {
 			a = w.Devices[0].App
 		}
 		// The next write must not reuse a key the removed device holds.
-		if err := a.EditSecret(ctx, "default", "BEFORE", "after-faulted-rotation"); err != nil {
+		if err := a.EditSecret(ctx, app.Env("default"), "BEFORE", "after-faulted-rotation"); err != nil {
 			return fmt.Errorf("write after the faulted rotation: %w", err)
 		}
 		w.Model["default"]["BEFORE"] = "after-faulted-rotation"
@@ -127,7 +127,7 @@ func (w *World) KeyEpoch(ctx context.Context, kind string) error {
 		if err := a.RemoveMember(ctx, w.Devices[2].ID); err != nil {
 			return err
 		}
-		if err := a.EditSecret(ctx, "default", "BEFORE", "while-away"); err != nil {
+		if err := a.EditSecret(ctx, app.Env("default"), "BEFORE", "while-away"); err != nil {
 			return err
 		}
 		w.Model["default"]["BEFORE"] = "while-away"
@@ -153,6 +153,10 @@ func (w *World) KeyEpoch(ctx context.Context, kind string) error {
 // removed devices refused instead of reading.
 func (w *World) checkMembers(ctx context.Context, removed map[int]bool) error {
 	for _, env := range slices.Sorted(maps.Keys(w.Model)) {
+		mayRead, err := w.readers(ctx, env)
+		if err != nil {
+			return err
+		}
 		for i, d := range w.Devices {
 			got, err := d.App.ListSecrets(ctx, env)
 			if te := w.Tape.Observe("operation", []any{"check-members", []any{i, env, removed[i]}}, []any{got, ErrorCode(err)}); te != nil {
@@ -164,9 +168,7 @@ func (w *World) checkMembers(ctx context.Context, removed map[int]bool) error {
 				}
 				continue
 			}
-			if may, e := w.mayRead(ctx, i, env); e != nil {
-				return e
-			} else if !may {
+			if !mayRead(i) {
 				if len(got) != 0 || requireCode(err, apperr.CodeEnvironmentMissing) != nil && requireCode(err, apperr.CodeAccessDenied) != nil {
 					return &Violation{Kind: "check/denied/" + env, Detail: fmt.Errorf("device %d read what the policy denies: %v %v", i, got, err)}
 				}
@@ -187,7 +189,7 @@ func (w *World) checkMembers(ctx context.Context, removed map[int]bool) error {
 // and records it as what every member must read.
 func (w *World) settle(ctx context.Context, a *app.App, env, key, value string) error {
 	for range 3 {
-		err := a.EditSecret(ctx, env, key, value)
+		err := a.EditSecret(ctx, app.Env(env), key, value)
 		if err == nil {
 			w.Model[env][key] = value
 			return nil

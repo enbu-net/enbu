@@ -15,7 +15,7 @@ import (
 func editTimes(t *testing.T, a *App, n int) {
 	t.Helper()
 	for i := range n {
-		if err := a.EditSecret(bg, "default", "KEY", "v"+string(rune('a'+i))); err != nil {
+		if err := a.EditSecret(bg, Env("default"), "KEY", "v"+string(rune('a'+i))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -34,6 +34,7 @@ func compactionRecords(t *testing.T, a *App) []digest.Digest {
 // A device that accepted a revision the compaction removed reads on: the
 // record in force excuses the revision storage no longer shows.
 func TestCompactionKeepsTheLatestAndOtherDevicesAccept(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if got := listOK(t, bob); got["KEY"] != "v1" { // bob accepts the current head
@@ -61,7 +62,7 @@ func TestCompactionKeepsTheLatestAndOtherDevicesAccept(t *testing.T) {
 	if entries, err := bob.ListHistory(bg, "default"); err != nil || len(entries) != 2 {
 		t.Fatalf("history after compaction = %v, %v", entries, err)
 	}
-	if err := bob.AddSecret(bg, "default", "NEW", "1"); err != nil {
+	if err := bob.AddSecret(bg, Env("default"), "NEW", "1"); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, alice); got["NEW"] != "1" || got["KEY"] != "vd" {
@@ -72,6 +73,7 @@ func TestCompactionKeepsTheLatestAndOtherDevicesAccept(t *testing.T) {
 // The record is what makes a deletion acceptable: deleting the same revisions
 // without one is a rollback to a device that accepted one of them.
 func TestDeletingWithoutARecordIsARollback(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	listOK(t, bob)
@@ -96,6 +98,7 @@ func TestDeletingWithoutARecordIsARollback(t *testing.T) {
 // Two compactions in a row: a device offline across both is excused through
 // the second record, which removed the first one's floor.
 func TestRepeatedCompactionsChainTheirRecords(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	listOK(t, bob)
@@ -120,9 +123,10 @@ func TestRepeatedCompactionsChainTheirRecords(t *testing.T) {
 // against every head as a possible base, so a key the heads hold differently is
 // a conflict, a key they agree on is not, and resolving settles it.
 func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	for _, key := range []string{"SAME", "GONE"} {
-		if err := alice.AddSecret(bg, "default", key, "1"); err != nil {
+		if err := alice.AddSecret(bg, Env("default"), key, "1"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -157,6 +161,7 @@ func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
 }
 
 func TestCompactionChecks(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if _, err := alice.CompactHistory(bg, "default", 0); !apperr.Is(err, apperr.CodeInvalidArgument) {
@@ -165,7 +170,7 @@ func TestCompactionChecks(t *testing.T) {
 	if _, err := bob.CompactHistory(bg, "default", 1); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a member compacted: %v", err)
 	}
-	if err := alice.AddSecret(bg, "default", "OLDER", "1"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "OLDER", "1"); err != nil {
 		t.Fatal(err)
 	}
 	real := alice.Storage
@@ -225,6 +230,7 @@ func publishConcurrent(t *testing.T, a, b *App, fromA, fromB map[string]string) 
 // Heads written on top of the floor after a compaction merge like before: the
 // floor is their merge base, and the parents it names below itself are excused.
 func TestConcurrentHeadsMergeAfterCompaction(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	editTimes(t, alice, 3)
@@ -247,6 +253,7 @@ func TestConcurrentHeadsMergeAfterCompaction(t *testing.T) {
 
 // Revisions that fail verification are deleted too, without a record.
 func TestCompactionDeletesUnverifiableRevisions(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	editTimes(t, alice, 1)
 	s, err := alice.openSession(bg)
@@ -272,6 +279,7 @@ func TestCompactionDeletesUnverifiableRevisions(t *testing.T) {
 // Only revisions storage serves and verification rejects are deleted as junk.
 // One that cannot be fetched right now, and one published after the read, stay.
 func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	editTimes(t, alice, 2)
@@ -332,6 +340,7 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 }
 
 func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
@@ -351,7 +360,7 @@ func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
 					if err := bob.ApproveMember(ctx, request.DeviceID, ""); err != nil {
 						t.Fatal(err)
 					}
-					if err := bob.AddSecret(ctx, "default", "LATE", "new"); err != nil {
+					if err := bob.AddSecret(ctx, Env("default"), "LATE", "new"); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -370,6 +379,7 @@ func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
 // A re-encryption is hidden while its parent is readable. Once compaction
 // removes that parent, warm and cold caches must both show the retained state.
 func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.SyncSecrets(bg, "default"); err != nil {
 		t.Fatal(err)
@@ -384,7 +394,7 @@ func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
 	if err != nil || len(warm) != 1 {
 		t.Fatalf("warm history = %v, %v", warm, err)
 	}
-	a.CacheDir = t.TempDir()
+	a.DataDir = t.TempDir()
 	cold, err := a.ListHistory(bg, "default")
 	if err != nil || len(cold) != 1 || warm[0].Tag != cold[0].Tag {
 		t.Fatalf("cold history = %v, %v; warm = %v", cold, err, warm)
@@ -396,17 +406,18 @@ func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
 // then merged in without its content, so no device is left with a head it
 // must merge without a base.
 func TestAStrandedWriteIsReplaced(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	raceOnPublish(bob, func() {
-		if err := alice.EditSecret(bg, "default", "KEY", "later"); err != nil {
+		if err := alice.EditSecret(bg, Env("default"), "KEY", "later"); err != nil {
 			t.Error(err)
 		}
 		if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := bob.AddSecret(bg, "default", "FROM_BOB", "b"); err != nil {
+	if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
 		t.Fatal(err)
 	}
 	for name, who := range map[string]*App{"alice": alice, "bob": bob} {

@@ -111,7 +111,7 @@ func bootstrapCLIApp(t *testing.T, a *app.App, store storage.Store) *stateRecord
 	t.Helper()
 	rec := &stateRecorder{}
 	a.Storage = storagetest.Wrap(store, rec.hooks())
-	a.CheckpointDir = t.TempDir()
+	a.DataDir = t.TempDir()
 	prepareCLIApp(t, a)
 	if _, err := a.InitializeRepository(context.Background(), app.InitOptions{}); err != nil {
 		t.Fatalf("initialize workspace: %v", err)
@@ -124,14 +124,14 @@ func bootstrapCLIApp(t *testing.T, a *app.App, store storage.Store) *stateRecord
 // holds secrets (none if nil), plus the recorder of its State publishes.
 func newSeededApp(t *testing.T, secrets map[string]string) (*app.App, *stateRecorder) {
 	t.Helper()
-	a := &app.App{
+	a := &app.App{DataDir: t.TempDir(),
 		TokenProvider: &deleteTestTokenProvider{},
 		RepoDetector:  &deleteTestRepoDetector{},
 		Identities:    &apptest.Identities{},
 	}
 	rec := bootstrapCLIApp(t, a, storagetest.NewMemory())
 	for k, v := range secrets {
-		if err := a.AddSecret(context.Background(), "default", k, v); err != nil {
+		if err := a.AddSecret(context.Background(), app.Env("default"), k, v); err != nil {
 			t.Fatal(err)
 		}
 	}

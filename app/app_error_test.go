@@ -12,6 +12,7 @@ import (
 )
 
 func TestExportedOperationNormalizesUnknownError(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("backend failed")
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{

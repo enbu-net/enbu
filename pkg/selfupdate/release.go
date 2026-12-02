@@ -78,6 +78,10 @@ func AssetName(version, goos, goarch string) (string, bool) {
 	default:
 		return "", false
 	}
+	// Intel Macs are not supported, so no release builds for them.
+	if goos == "darwin" && goarch == "amd64" {
+		return "", false
+	}
 	return fmt.Sprintf("enbu-desktop_%s_%s_%s.%s", version, goos, goarch, ext), true
 }
 

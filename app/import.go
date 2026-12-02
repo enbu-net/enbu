@@ -27,36 +27,12 @@ type EnvironmentTarget struct {
 	Incarnation string `json:"incarnation"`
 }
 
-func checkTarget(target EnvironmentTarget) error {
-	if target.WorkspaceID == "" || target.Environment == "" {
-		return apperr.New(apperr.CodeInvalidArgument, "the workspace and environment on screen are required", nil)
-	}
-	return nil
-}
-
-// ImportDotenv adds every variable of a dotenv file to the captured target.
-func (a *App) ImportDotenv(ctx context.Context, target EnvironmentTarget, content []byte, overwrite bool) (result *ImportResult, err error) {
-	defer apperr.NormalizeInto(&err)
-	if err := checkTarget(target); err != nil {
-		return nil, err
-	}
-	secrets, err := dotenv.Parse(content)
-	if err != nil {
-		return nil, apperr.Wrap(apperr.CodeInvalidArgument, "not a valid dotenv file (save it as UTF-8)", err, nil)
-	}
-	return a.importSecrets(ctx, target.Environment, secrets, overwrite, &target)
-}
-
-// ImportSecrets adds every key of secrets to env in one signed state. A key
+// ImportSecrets adds every key of secrets to target in one signed state. A key
 // that already exists with the same value is left alone; one with another
 // value is refused unless overwrite is set, so an import never changes a
 // secret nobody meant to change.
-func (a *App) ImportSecrets(ctx context.Context, env string, secrets map[string]string, overwrite bool) (result *ImportResult, err error) {
+func (a *App) ImportSecrets(ctx context.Context, target EnvironmentTarget, secrets map[string]string, overwrite bool) (result *ImportResult, err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.importSecrets(ctx, env, secrets, overwrite, nil)
-}
-
-func (a *App) importSecrets(ctx context.Context, env string, secrets map[string]string, overwrite bool, expected *EnvironmentTarget) (*ImportResult, error) {
 	if len(secrets) == 0 {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "nothing to import", nil)
 	}
@@ -65,13 +41,13 @@ func (a *App) importSecrets(ctx context.Context, env string, secrets map[string]
 			return nil, err
 		}
 	}
-	s, resolved, reopen, err := a.openTarget(ctx, env, expected)
+	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return nil, err
 	}
-	result := &ImportResult{Environment: resolved.Name, Added: []string{}, Updated: []string{}, Unchanged: []string{}}
+	result = &ImportResult{Environment: resolved.Name, Added: []string{}, Updated: []string{}, Unchanged: []string{}}
 	path := resolved.Output
-	err = a.changeResource(ctx, s, reopen, s.resource(resolved.Name), "import", nil, nil, nil, func(content map[string]string) error {
+	err = a.changeResource(ctx, s, reopen, s.resource(resolved.Name), opImport, nil, nil, nil, func(content map[string]string) error {
 		return editVariables(content, path, func(doc *dotenv.Document) error {
 			return importInto(doc, secrets, overwrite, result)
 		})

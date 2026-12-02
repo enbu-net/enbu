@@ -20,6 +20,7 @@ func conflictsFixture() []app.SecretConflict {
 }
 
 func TestParseChoices(t *testing.T) {
+	t.Parallel()
 	got, err := parseChoices(conflictsFixture(), []string{"A=typed=value"}, []string{"B=1"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -34,6 +35,7 @@ func TestParseChoices(t *testing.T) {
 }
 
 func TestParseChoicesRejectsWhatItCannotMean(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ values, picks, deletes []string }{
 		"not a conflict":     {values: []string{"C=x"}},
 		"missing equals":     {values: []string{"A"}},
@@ -43,6 +45,8 @@ func TestParseChoicesRejectsWhatItCannotMean(t *testing.T) {
 		"delete not on list": {deletes: []string{"C"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			_, err := parseChoices(conflictsFixture(), tc.values, tc.picks, tc.deletes)
 			if !apperr.Is(err, apperr.CodeInvalidArgument) {
 				t.Fatalf("error = %v", err)
@@ -52,6 +56,7 @@ func TestParseChoicesRejectsWhatItCannotMean(t *testing.T) {
 }
 
 func TestResolveListsNothingWhenThereAreNoConflicts(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, map[string]string{"KEY": "value"})
 	cmd := NewWithApp("test", a)
 	var out strings.Builder
@@ -66,6 +71,7 @@ func TestResolveListsNothingWhenThereAreNoConflicts(t *testing.T) {
 }
 
 func TestResolveNeedsTheIDOfTheListing(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, map[string]string{"KEY": "value"})
 	cmd := NewWithApp("test", a)
 	cmd.SetArgs([]string{"resolve", "KEY=other"})
@@ -76,6 +82,7 @@ func TestResolveNeedsTheIDOfTheListing(t *testing.T) {
 }
 
 func TestResolveShowsAndPicksFileVersions(t *testing.T) {
+	t.Parallel()
 	conflicts := []app.SecretConflict{{Key: app.FileKeyPrefix + "a.txt", Candidates: []app.ConflictCandidate{
 		{Value: base64.StdEncoding.EncodeToString([]byte("one\ntwo\n"))},
 		{Value: base64.StdEncoding.EncodeToString([]byte{0, 1, 2})},

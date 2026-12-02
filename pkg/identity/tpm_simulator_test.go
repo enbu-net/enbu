@@ -51,6 +51,7 @@ func (r *recordingTPM) sawInClear(secret []byte) bool {
 // the clear. The ML-KEM seed never reaches the TPM: it is sealed to the ECDH
 // key on the host.
 func TestTPMSimulatorEncryptsSecretsOnTheBus(t *testing.T) {
+	t.Parallel()
 	sim, err := simulator.Get()
 	if err != nil {
 		t.Fatal(err)

@@ -37,6 +37,7 @@ func (v probedVault) Probe(context.Context) error { return v.err }
 // A TPM this user may not open is not replaced by a software key, unless the
 // person asks for the keyring explicitly.
 func TestDeniedHardwareDoesNotFallBack(t *testing.T) {
+	t.Parallel()
 	vault := memoryVault{}
 	m := &Manager{Dir: t.TempDir(), Vault: vault, Hardware: &forbiddenTPM{}}
 	if _, _, _, err := m.Create("ws"); !errors.Is(err, ErrUnavailable) {
@@ -59,6 +60,7 @@ func TestDeniedHardwareDoesNotFallBack(t *testing.T) {
 // A locked keyring is reported as locked, not as missing, and keeps
 // keystore.ErrLocked in the chain for the app to give it its own code.
 func TestLockedKeyringIsReportedAsLocked(t *testing.T) {
+	t.Parallel()
 	locked := fmt.Errorf("%w: unlock it", keystore.ErrLocked)
 	m := &Manager{Dir: t.TempDir(), Vault: probedVault{memoryVault{}, locked}, Hardware: &fakeHardware{unavailable: true}}
 	_, _, _, err := m.Create("ws")
@@ -82,6 +84,7 @@ func TestLockedKeyringIsReportedAsLocked(t *testing.T) {
 
 // The TPM probe tells a TPM the user may not open from a missing one.
 func TestTPMProbeSeparatesDeniedFromMissing(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		err    error
 		denied bool
@@ -90,6 +93,8 @@ func TestTPMProbeSeparatesDeniedFromMissing(t *testing.T) {
 		"missing": {fmt.Errorf("open /dev/tpmrm0: %w", fs.ErrNotExist), false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			b := &TPMBackend{Device: "/dev/tpmrm0", Open: func() (transport.TPMCloser, error) { return nil, tc.err }}
 			if d := b.Probe(); d.Available || d.Denied != tc.denied {
 				t.Fatalf("Probe = %+v", d)

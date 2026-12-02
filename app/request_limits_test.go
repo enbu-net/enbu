@@ -16,6 +16,7 @@ import (
 )
 
 func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	pending := requestJoin(t, bob)
@@ -61,7 +62,7 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("flood changed membership: %v", err)
 	}
-	if err := alice.AddSecret(bg, "default", "DURING_FLOOD", "kept"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "DURING_FLOOD", "kept"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
@@ -75,6 +76,7 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 }
 
 func TestApprovalChecksConflictsBeyondTheDisplayCap(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	pending := requestJoin(t, bob)
@@ -97,9 +99,7 @@ func TestApprovalChecksConflictsBeyondTheDisplayCap(t *testing.T) {
 	if _, err := wsp.PublishJoinRequest(bg, alice.Storage, blob); err != nil {
 		t.Fatal(err)
 	}
-	previous := maxJoinRequests
-	maxJoinRequests = 1
-	t.Cleanup(func() { maxJoinRequests = previous })
+	alice.Limits.JoinRequests = 1
 	displayed, err := alice.ListJoinRequests(bg)
 	if err != nil || len(displayed) != 1 {
 		t.Fatalf("display limit = %d, %v", len(displayed), err)

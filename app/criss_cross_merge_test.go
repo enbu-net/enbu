@@ -40,6 +40,7 @@ func crissCross(t *testing.T, a *App, x, y, left, right map[string]string) {
 // Each head merged the same two earlier heads and then changed one key. Only
 // one head changed each key, so the merge is clean.
 func TestCrissCrossMergesChangesOfOneHeadCleanly(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	crissCross(t, alice,
 		map[string]string{"KEY": "v1", "A": "x"},
@@ -59,8 +60,9 @@ func TestCrissCrossMergesChangesOfOneHeadCleanly(t *testing.T) {
 // then set K0 again while the other kept the merge, so K0 is set.
 // Found by TestLinearizableSessions/devices-2/seed-1000.
 func TestCrissCrossMergesBasesByVariable(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
-	if err := alice.AddSecret(bg, "default", "K0", "a"); err != nil {
+	if err := alice.AddSecret(bg, Env("default"), "K0", "a"); err != nil {
 		t.Fatal(err)
 	}
 	crissCross(t, alice,
@@ -79,6 +81,7 @@ func TestCrissCrossMergesBasesByVariable(t *testing.T) {
 // has to agree against every base, which keeps both values of a key the heads
 // left different.
 func TestCrissCrossWithConflictingBasesKeepsBothValues(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	crissCross(t, alice,
 		map[string]string{"KEY": "x"},
@@ -98,6 +101,7 @@ func TestCrissCrossWithConflictingBasesKeepsBothValues(t *testing.T) {
 // A base sealed with a key this device does not hold makes no virtual base,
 // and the caller falls back to agreement against every head.
 func TestVirtualBaseNeedsEveryBaseReadable(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {

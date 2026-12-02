@@ -13,6 +13,7 @@ import (
 )
 
 func TestListHistory_Empty(t *testing.T) {
+	t.Parallel()
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, nil)
 
@@ -26,6 +27,7 @@ func TestListHistory_Empty(t *testing.T) {
 }
 
 func TestListHistory_AfterAddSecret(t *testing.T) {
+	t.Parallel()
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, map[string]string{"FOO": "bar"})
 
@@ -47,6 +49,7 @@ func TestListHistory_AfterAddSecret(t *testing.T) {
 // Fixed revisions exercise ordering and all diff categories without waiting for
 // the wall clock or repeating the add/edit/delete command tests.
 func TestDiffHistory(t *testing.T) {
+	t.Parallel()
 	a, revs := newHistoryTestApp(t)
 	entries, err := a.ListHistory(context.Background(), "default")
 	if err != nil {
@@ -69,6 +72,8 @@ func TestDiffHistory(t *testing.T) {
 		{"same version", 1, 1, &Diff{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			got, err := a.DiffHistory(context.Background(), "default", tc.from, tc.to)
 			if err != nil {
 				t.Fatal(err)
@@ -105,9 +110,10 @@ func newHistoryTestApp(t *testing.T) (*App, []digest.Digest) {
 }
 
 func TestRestoreHistoryRevisionUsesDisplayedDigestAfterCompaction(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	for _, value := range []string{"v2", "v3"} {
-		if err := a.EditSecret(bg, "default", "KEY", value); err != nil {
+		if err := a.EditSecret(bg, Env("default"), "KEY", value); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -140,6 +146,7 @@ func TestRestoreHistoryRevisionUsesDisplayedDigestAfterCompaction(t *testing.T) 
 }
 
 func TestRestoreHistory(t *testing.T) {
+	t.Parallel()
 	a, _ := newHistoryTestApp(t)
 	if err := a.RestoreHistory(context.Background(), "default", 1); err != nil {
 		t.Fatal(err)
@@ -159,9 +166,12 @@ func TestRestoreHistory(t *testing.T) {
 }
 
 func TestHistoryRejectsInvalidIndices(t *testing.T) {
+	t.Parallel()
 	a, _ := newHistoryTestApp(t)
 	for _, index := range []int{-1, 0, 3} {
 		t.Run(fmt.Sprint(index), func(t *testing.T) {
+			t.Parallel()
+
 			for _, operation := range []struct {
 				name string
 				run  func() error
@@ -171,6 +181,8 @@ func TestHistoryRejectsInvalidIndices(t *testing.T) {
 				{"restore", func() error { return a.RestoreHistory(context.Background(), "default", index) }},
 			} {
 				t.Run(operation.name, func(t *testing.T) {
+					t.Parallel()
+
 					if err := operation.run(); !apperr.Is(err, apperr.CodeInvalidArgument) {
 						t.Fatalf("error = %v, want invalid_argument", err)
 					}

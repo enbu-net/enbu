@@ -37,7 +37,7 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 	case "crash":
 		d.Store.Arm(Fault{Method: "publish", At: 1, Mode: op.Fault})
 		err = catchCrash(func() error {
-			_, err := d.App.ImportSecrets(ctx, op.Env, map[string]string{op.Key: op.Value}, true)
+			_, err := d.App.ImportSecrets(ctx, app.Env(op.Env), map[string]string{op.Key: op.Value}, true)
 			return err
 		})
 		d.Store.Arm(Fault{})
@@ -45,13 +45,13 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 			w.Restart(device)
 		}
 	case "set":
-		_, err = d.App.ImportSecrets(ctx, op.Env, map[string]string{op.Key: op.Value}, true)
+		_, err = d.App.ImportSecrets(ctx, app.Env(op.Env), map[string]string{op.Key: op.Value}, true)
 	case "delete":
-		err = d.App.DeleteSecret(ctx, op.Env, op.Key)
+		err = d.App.DeleteSecret(ctx, app.Env(op.Env), op.Key)
 	case "file":
-		err = d.App.AddFile(ctx, op.Env, op.Key+".txt", []byte("V="+op.Value+"\n"))
+		err = d.App.AddFile(ctx, app.Env(op.Env), op.Key+".txt", []byte("V="+op.Value+"\n"))
 	case "unfile":
-		err = d.App.DeleteFile(ctx, op.Env, op.Key+".txt")
+		err = d.App.RemoveFiles(ctx, app.Env(op.Env), []string{op.Key + ".txt"})
 	case "compact":
 		_, err = d.App.CompactHistory(ctx, op.Env, 1)
 	case "grant", "revoke":
@@ -175,12 +175,12 @@ func (w *World) checkSealed(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		mayRead, err := w.readers(ctx, env)
+		if err != nil {
+			return err
+		}
 		for i, d := range w.Devices {
-			may, err := w.mayRead(ctx, i, env)
-			if err != nil || may {
-				if err != nil {
-					return err
-				}
+			if mayRead(i) {
 				continue
 			}
 			id, err := d.Keys.Load(cfg.WorkspaceID)

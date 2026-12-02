@@ -23,10 +23,13 @@ func (n *noIdentityBackend) Create(string) (*identity.Device, identity.PublicInf
 // init says why no identity could be made, with the same reason doctor shows,
 // instead of an internal error.
 func TestInitReportsAnUnusableIdentityBackend(t *testing.T) {
+	t.Parallel()
 	for name, store := range unusableBackends() {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			a := &App{Storage: newMemRegistry(), TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
-				RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: store, CheckpointDir: t.TempDir()}
+				RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: store, DataDir: t.TempDir()}
 			prepareApp(t, a, "default")
 			_, err := a.InitializeRepository(bg, InitOptions{})
 			if !apperr.Is(err, apperr.CodeIdentityUnavailable) {
@@ -68,13 +71,16 @@ func requireIdentityUnavailable(t *testing.T, err error, reason string) {
 
 // 'enbu identity create' reports an unusable backend the same way init does.
 func TestCreateIdentityReportsAnUnusableIdentityBackend(t *testing.T) {
+	t.Parallel()
 	reasons := map[string]string{
 		"hardware": "hardware identity unavailable: open /dev/tpmrm0: permission denied",
 		"keyring":  "OS keyring unavailable: timed out",
 	}
 	for name, store := range unusableBackends() {
 		t.Run(name, func(t *testing.T) {
-			a := &App{Identities: store}
+			t.Parallel()
+
+			a := &App{DataDir: t.TempDir(), Identities: store}
 			prepareApp(t, a, "default")
 			_, _, err := a.CreateIdentity()
 			requireIdentityUnavailable(t, err, reasons[name])
@@ -95,9 +101,10 @@ func (lostBackend) Info(string) (identity.PublicInfo, error) {
 // A device whose saved keys can no longer be reached says so on every
 // operation, not only init, and the reason does not repeat the sentinel.
 func TestLoadingAnUnreachableIdentityReportsWhy(t *testing.T) {
+	t.Parallel()
 	keys := &apptest.Identities{}
 	a := &App{Storage: newMemRegistry(), TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
-		RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: keys, CheckpointDir: t.TempDir()}
+		RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: keys, DataDir: t.TempDir()}
 	prepareApp(t, a, "default")
 	if _, err := a.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)
@@ -112,6 +119,7 @@ func TestLoadingAnUnreachableIdentityReportsWhy(t *testing.T) {
 // A locked OS keyring gets its own code, so the GUI asks the person to unlock
 // it instead of pointing at doctor for a missing backend.
 func TestLockedKeyringHasItsOwnCode(t *testing.T) {
+	t.Parallel()
 	cause := fmt.Errorf("%w: unlock it", keystore.ErrLocked)
 	err := identityError(&identity.UnavailableError{Reason: cause.Error(), Err: cause})
 	if !apperr.Is(err, apperr.CodeKeyringLocked) {
@@ -125,6 +133,7 @@ func TestLockedKeyringHasItsOwnCode(t *testing.T) {
 // The identity_backend check follows ENBU_IDENTITY_BACKEND: keyring mode is
 // judged by the keyring alone, hardware mode by the hardware alone.
 func TestDoctorIdentityBackendFollowsTheMode(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		d      identity.Diagnosis
 		status string
@@ -135,6 +144,8 @@ func TestDoctorIdentityBackendFollowsTheMode(t *testing.T) {
 		"auto without hardware":                           {identity.Diagnosis{Mode: "auto", FallbackAvailable: true}, "ok"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			r := DoctorReport{Diagnosis: tc.d, Healthy: true}
 			r.addIdentityBackend()
 			if got := r.Checks[0].Status; got != tc.status {

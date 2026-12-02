@@ -12,6 +12,7 @@ import (
 // A device that never saw the repository joins with nothing but an invite
 // code: it writes the same enbu.toml, then asks to join as usual.
 func TestJoinWithInviteCode(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	code, err := alice.InviteCode()
 	if err != nil {
@@ -49,6 +50,7 @@ func TestJoinWithInviteCode(t *testing.T) {
 // A folder of the same workspace follows the invite's storage, which may
 // have moved since the folder was set up.
 func TestInviteIntoTheSameWorkspaceFollowsItsStorage(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	code, err := alice.InviteCode()
 	if err != nil {
@@ -76,6 +78,7 @@ func TestInviteIntoTheSameWorkspaceFollowsItsStorage(t *testing.T) {
 }
 
 func TestInviteCodeRefusesAnotherWorkspaceFolder(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	code, err := alice.InviteCode()
 	if err != nil {
@@ -96,6 +99,7 @@ func TestInviteCodeRefusesAnotherWorkspaceFolder(t *testing.T) {
 }
 
 func TestParseInviteCodeRefusesGarbage(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	code, err := alice.InviteCode()
 	if err != nil {
@@ -109,7 +113,8 @@ func TestParseInviteCodeRefusesGarbage(t *testing.T) {
 }
 
 func TestInviteCodeNeedsAFoundedWorkspace(t *testing.T) {
-	a := &App{RepositoryDir: t.TempDir(), CheckpointDir: t.TempDir()}
+	t.Parallel()
+	a := &App{RepositoryDir: t.TempDir(), DataDir: t.TempDir()}
 	if _, err := a.InviteCode(); err == nil {
 		t.Fatal("invite without a workspace")
 	}
@@ -119,6 +124,7 @@ func TestInviteCodeNeedsAFoundedWorkspace(t *testing.T) {
 // refused before it writes anything; a device that trusts none takes it, and
 // InitializeRepository decides as on any first join.
 func TestInviteWithAnotherTrustRootIsRefusedWhenPinned(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	cfg, err := alice.loadProject()
 	if err != nil {
@@ -154,6 +160,7 @@ func TestInviteWithAnotherTrustRootIsRefusedWhenPinned(t *testing.T) {
 
 // A folder whose enbu.toml cannot be read is not another workspace.
 func TestInviteIntoAnUnreadableConfigIsNotAnotherWorkspace(t *testing.T) {
+	t.Parallel()
 	alice := newEmptyAlice(t)
 	code, err := alice.InviteCode()
 	if err != nil {

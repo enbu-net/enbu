@@ -15,6 +15,7 @@ import (
 // Any newly tagged package must be added explicitly, even if its tagged file is
 // only a helper/init function: it could change the behavior of ordinary tests.
 func TestScenarioTargetsCoverEveryScenarioTaggedPackage(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../Taskfile.yaml")
 	target := field(field(root, "tasks"), "cli/test/scenario")
 	packages := map[string]bool{}
@@ -78,8 +79,11 @@ func TestScenarioTargetsCoverEveryScenarioTaggedPackage(t *testing.T) {
 // Pull requests are the checks; a merge must not queue the same jobs again,
 // and a newer push must replace the run of the push before it.
 func TestPullRequestChecksDoNotRunAgainOnMainAndCancelSupersededRuns(t *testing.T) {
-	for _, name := range []string{"ci.yaml", "preview.yaml", "actionlint.yaml"} {
+	t.Parallel()
+	for _, name := range []string{"ci.yaml", "preview.yaml", "actionlint.yaml", "simulation.yaml"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			root := readYAML(t, "../../.github/workflows/"+name)
 			if field(field(root, "on"), "push") != nil {
 				t.Fatal("main pushes repeat the pull request checks")
@@ -121,6 +125,7 @@ func jobNeeds(job *yaml.Node) []string {
 // A job that starts without needs must wait for the changes job, or a
 // docs-only pull request runs it anyway.
 func TestCIJobsFollowTheChangesSelection(t *testing.T) {
+	t.Parallel()
 	jobs := field(readYAML(t, "../../.github/workflows/ci.yaml"), "jobs")
 	for i := 0; i < len(jobs.Content); i += 2 {
 		name, job := jobs.Content[i].Value, jobs.Content[i+1]
@@ -139,20 +144,20 @@ func TestCIJobsFollowTheChangesSelection(t *testing.T) {
 // job would wait in the same jammed queue as the runs it cancels. A closed
 // event joins the PR's concurrency group with a run whose jobs all skip.
 func TestClosingAPullRequestCancelsItsRunsWithoutARunner(t *testing.T) {
+	t.Parallel()
 	const notClosed = "github.event.action != 'closed'"
 	const prOnly = "${{ github.event_name == 'pull_request' }}"
 	// The group is what does the cancelling: the closed run must land in the
-	// same group as the runs of its pull request (DST: its branch's push runs).
+	// same group as the runs of its pull request.
 	concurrency := map[string][2]string{
-		"ci.yaml":      {"ci-${{ github.event.pull_request.number || github.ref }}", prOnly},
-		"preview.yaml": {"preview-${{ github.event.pull_request.number || github.ref }}", "true"},
-		"simulation.yaml": {
-			"simulation-${{ github.event_name == 'pull_request' && format('push-refs/heads/{0}', github.head_ref) || format('{0}-{1}', github.event_name, github.ref) }}",
-			"${{ github.event_name == 'push' || github.event_name == 'pull_request' }}",
-		},
+		"ci.yaml":         {"ci-${{ github.event.pull_request.number || github.ref }}", prOnly},
+		"preview.yaml":    {"preview-${{ github.event.pull_request.number || github.ref }}", "true"},
+		"simulation.yaml": {"simulation-${{ github.event.pull_request.number || github.ref }}", prOnly},
 	}
 	for name, want := range concurrency {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			root := readYAML(t, "../../.github/workflows/"+name)
 			closed := false
 			for _, n := range field(field(field(root, "on"), "pull_request"), "types").Content {
@@ -186,6 +191,7 @@ func TestClosingAPullRequestCancelsItsRunsWithoutARunner(t *testing.T) {
 // CI already runs every coverage suite on each pull request, so coverage must
 // not run them a second time there: it is a nightly report, also run by hand.
 func TestCoverageRunsOnlyNightlyAndByHand(t *testing.T) {
+	t.Parallel()
 	on := field(readYAML(t, "../../.github/workflows/tobari.yaml"), "on")
 	for i := 0; i < len(on.Content); i += 2 {
 		if event := on.Content[i].Value; event != "schedule" && event != "workflow_dispatch" {
@@ -206,6 +212,7 @@ func TestCoverageRunsOnlyNightlyAndByHand(t *testing.T) {
 }
 
 func TestGoCoverageDoesNotDependOnReactTestResults(t *testing.T) {
+	t.Parallel()
 	root := readYAML(t, "../../.github/workflows/tobari.yaml")
 	jobs := field(root, "jobs")
 	for _, name := range []string{"unit", "scenario", "frontend"} {
