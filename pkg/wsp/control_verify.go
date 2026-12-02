@@ -119,9 +119,29 @@ func VerifyChild(parents []*Verified, blob []byte, get func(digest.Digest) (*Ver
 	if err != nil {
 		return nil, err
 	}
-	b, err := decodeBody(s.Body)
+	c, err := childControl(parents, s.Body)
 	if err != nil {
 		return nil, err
+	}
+	key, err := childAuthorKey(parents, c)
+	if err != nil {
+		return nil, err
+	}
+	if err := signing.Verify(key, signing.DomainControl, s.Body, s.Signature); err != nil {
+		return nil, invalid("control signature: %v", err)
+	}
+	if err := authorizeChange(parents, c, get); err != nil {
+		return nil, err
+	}
+	return &Verified{Control: c, Digest: digest.FromBytes(blob)}, nil
+}
+
+// childControl rebuilds the Control body states, which must name exactly
+// parents and lists what changes in the first of them.
+func childControl(parents []*Verified, body []byte) (Control, error) {
+	b, err := decodeBody(body)
+	if err != nil {
+		return Control{}, err
 	}
 	want := make([]digest.Digest, len(parents))
 	for i, p := range parents {
@@ -129,55 +149,60 @@ func VerifyChild(parents []*Verified, blob []byte, get func(digest.Digest) (*Ver
 	}
 	sortDigests(want)
 	if !slices.Equal(b.Parents, want) {
-		return nil, invalid("control does not name its parents")
+		return Control{}, invalid("control does not name its parents")
 	}
-	// The body lists what changes in the first parent.
 	var base *Verified
 	for _, p := range parents {
 		if p.Digest == want[0] {
 			base = p
 		}
 	}
-	c, err := materialize(b, &base.Control)
-	if err != nil {
-		return nil, err
-	}
+	return materialize(b, &base.Control)
+}
+
+// childAuthorKey checks that c follows every parent, in its workspace and one
+// higher than the highest, and returns the signing key its author has there.
+func childAuthorKey(parents []*Verified, c Control) (signing.PublicKey, error) {
 	height := uint64(0)
 	for _, p := range parents {
 		if c.Workspace != p.Workspace {
-			return nil, invalid("control belongs to another workspace")
+			return signing.PublicKey{}, invalid("control belongs to another workspace")
 		}
 		height = max(height, p.Height)
 	}
 	if c.Height != height+1 {
-		return nil, invalid("control height %d does not follow %d", c.Height, height)
+		return signing.PublicKey{}, invalid("control height %d does not follow %d", c.Height, height)
 	}
 	var key signing.PublicKey
 	for _, p := range parents {
 		author, ok := p.Principal(c.Author)
 		if !ok {
-			return nil, invalid("control author %s is not a principal of parent %s", c.Author, p.Digest)
+			return signing.PublicKey{}, invalid("control author %s is not a principal of parent %s", c.Author, p.Digest)
 		}
 		key = author.Signing
 	}
-	if err := signing.Verify(key, signing.DomainControl, s.Body, s.Signature); err != nil {
-		return nil, invalid("control signature: %v", err)
-	}
+	return key, nil
+}
+
+// authorizeChange: one parent's policy must allow the change; a fork
+// resolution's author must be allowed to change the policy at every parent,
+// and the resolution must be their merge.
+func authorizeChange(parents []*Verified, c Control, get func(digest.Digest) (*Verified, bool)) error {
 	if len(parents) == 1 {
 		if err := authorizeChild(parents[0].Control, c); err != nil {
-			return nil, err
+			return err
 		}
-	} else {
-		for _, p := range parents {
-			if !mayResolve(p.Control, c.Author) {
-				return nil, invalid("control author %s may not join the fork at parent %s", c.Author, p.Digest)
-			}
-		}
-		if err := checkResolution(parents, c, get); err != nil {
-			return nil, err
+		return nil
+	}
+	for _, p := range parents {
+		if !mayResolve(p.Control, c.Author) {
+			return invalid("control author %s may not join the fork at parent %s", c.Author, p.Digest)
 		}
 	}
-	return &Verified{Control: c, Digest: digest.FromBytes(blob)}, nil
+	if err := checkResolution(parents, c, get); err != nil {
+		return err
+	}
+	return nil
 }
 
 // mayResolve reports whether author may join a fork at head: whoever may

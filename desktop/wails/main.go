@@ -203,38 +203,7 @@ func run() error {
 	core.AppVersion = Version
 
 	var mainWindow *application.WebviewWindow
-	wailsApp := application.New(application.Options{
-		Name:        appName,
-		Description: "Keyless .env management",
-		Icon:        assets.Icon,
-		Logger:      wailsLogger(slog.Default()),
-		Services: []application.Service{
-			application.NewService(core),
-		},
-		MarshalError: marshalError,
-		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(web.FrontendFS()),
-		},
-		SingleInstance: singleInstance(runtime.GOOS, os.Getenv, config.DataDir(), config.DefaultDataDir(), func(data application.SecondInstanceData) {
-			slog.Info("second instance launch", "args", data.Args, "cwd", data.WorkingDir)
-			if mainWindow != nil {
-				activate(mainWindow)
-			}
-		}),
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
-		},
-		Linux: application.LinuxOptions{
-			ApplicationID: desktopID,
-		},
-		OnShutdown: func() {
-			cancel()
-			if winbridge.InWSL() {
-				_ = winbridge.Shared().Close()
-			}
-		},
-	})
-
+	wailsApp := application.New(appOptions(core, cancel, &mainWindow))
 	desktop.Attach(ctx, core, desktop.Host{
 		PickDirectory: func(ctx context.Context) (string, error) {
 			return pickDirectory(ctx, wailsApp, mainWindow)
@@ -262,4 +231,40 @@ func run() error {
 	})
 
 	return wailsApp.Run()
+}
+
+// appOptions configures the app around core. A second launch brings
+// *mainWindow forward once it exists; shutting down calls cancel.
+func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **application.WebviewWindow) application.Options {
+	return application.Options{
+		Name:        appName,
+		Description: "Keyless .env management",
+		Icon:        assets.Icon,
+		Logger:      wailsLogger(slog.Default()),
+		Services: []application.Service{
+			application.NewService(core),
+		},
+		MarshalError: marshalError,
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(web.FrontendFS()),
+		},
+		SingleInstance: singleInstance(runtime.GOOS, os.Getenv, config.DataDir(), config.DefaultDataDir(), func(data application.SecondInstanceData) {
+			slog.Info("second instance launch", "args", data.Args, "cwd", data.WorkingDir)
+			if *mainWindow != nil {
+				activate(*mainWindow)
+			}
+		}),
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+		Linux: application.LinuxOptions{
+			ApplicationID: desktopID,
+		},
+		OnShutdown: func() {
+			cancel()
+			if winbridge.InWSL() {
+				_ = winbridge.Shared().Close()
+			}
+		},
+	}
 }

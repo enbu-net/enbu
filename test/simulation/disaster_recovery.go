@@ -52,9 +52,9 @@ func requireReadOnlyStorage(entries []Entry) error {
 func copyRecoveryKeys(src map[string]*keyMaterial) map[string]*keyMaterial {
 	out := make(map[string]*keyMaterial, len(src))
 	for name, material := range src {
-		copy := *material
-		copy.signing = bytes.Clone(material.signing)
-		out[name] = &copy
+		clone := *material
+		clone.signing = bytes.Clone(material.signing)
+		out[name] = &clone
 	}
 	return out
 }

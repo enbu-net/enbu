@@ -174,6 +174,7 @@ type controlResult struct {
 
 // controlRun runs scenario unmodified in repo, once per process.
 func controlRun(t *testing.T, scenario, repo string, env []string) ([]byte, error) {
+	t.Helper()
 	v, _ := controls.LoadOrStore(scenario, &controlResult{})
 	r := v.(*controlResult)
 	r.once.Do(func() {

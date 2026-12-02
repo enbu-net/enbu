@@ -45,11 +45,7 @@ func (FileClient) Inspect(ctx context.Context, path string) (Repository, error) 
 		if err := ctx.Err(); err != nil {
 			return Repository{}, err
 		}
-		gitDir, found, err := findGitDir(dir)
-		if err != nil {
-			return Repository{}, err
-		}
-		if found {
+		if gitDir, found := findGitDir(dir); found {
 			repository.Root = fsutil.Canonical(dir)
 			repository.HasGit = true
 			url := originURL(gitDir)
@@ -65,29 +61,29 @@ func (FileClient) Inspect(ctx context.Context, path string) (Repository, error) 
 
 // findGitDir reports the Git directory of dir: dir/.git itself, or the one a
 // .git file names with "gitdir: ".
-func findGitDir(dir string) (string, bool, error) {
+func findGitDir(dir string) (string, bool) {
 	dotGit := filepath.Join(dir, ".git")
 	info, err := os.Stat(dotGit)
 	if err != nil {
 		// Missing, or a folder this user may not read: no repository here.
-		return "", false, nil //nolint:nilerr // missing or unreadable: no repository here.
+		return "", false
 	}
 	if info.IsDir() {
-		return dotGit, isGitDir(dotGit), nil
+		return dotGit, isGitDir(dotGit)
 	}
 	data, err := os.ReadFile(dotGit)
 	if err != nil {
-		return "", false, nil //nolint:nilerr // an unreadable .git file: no repository here.
+		return "", false // an unreadable .git file: no repository here
 	}
 	line, _, _ := strings.Cut(string(data), "\n")
 	target, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "gitdir: ")
 	if !ok || target == "" {
-		return "", false, nil
+		return "", false
 	}
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(dir, target)
 	}
-	return target, isGitDir(target), nil
+	return target, isGitDir(target)
 }
 
 // isGitDir tells a Git directory from a folder that is only named .git: git

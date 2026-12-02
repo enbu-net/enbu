@@ -23,6 +23,7 @@ type countingLocal struct {
 }
 
 func newCountingLocal(t *testing.T) *countingLocal {
+	t.Helper()
 	return &countingLocal{Store: NewLocal(t.TempDir()), heads: map[Kind]int{}}
 }
 

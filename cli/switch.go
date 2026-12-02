@@ -7,73 +7,65 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newSwitchCommand(a *app.App) *cobra.Command {
-	var (
-		create           bool
-		remove           bool
-		purge            bool
-		purgeIncarnation string
-		list             bool
-		moveOld          string
-		moveNew          string
-		doMove           bool
-		restrict         string
-		unrestrict       string
-	)
+// switchFlags are the options of one `enbu switch`; at most one action.
+type switchFlags struct {
+	create, remove, purge, list bool
+	purgeIncarnation, moveOld   string
+	restrict, unrestrict        string
+}
 
+func newSwitchCommand(a *app.App) *cobra.Command {
+	var f switchFlags
 	cmd := &cobra.Command{
 		Use:   "switch [env]",
 		Short: "Switch, create, or manage environments",
 		Args:  appArgs(cobra.MaximumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			switch {
-			case list:
-				return runSwitchList(cmd, a)
-			case restrict != "":
-				return runSwitchRestrict(cmd, a, restrict, true)
-			case unrestrict != "":
-				return runSwitchRestrict(cmd, a, unrestrict, false)
-			case purgeIncarnation != "":
-				return runSwitchPurgeIncarnation(cmd, a, purgeIncarnation)
-			case doMove:
-				return runSwitchRename(cmd, a, moveOld, moveNew)
-			case remove:
-				if len(args) == 0 {
-					return invalidArgument("environment name required for --delete", nil)
-				}
-				return runSwitchDelete(cmd, a, args[0], purge)
-			case len(args) == 0:
-				return runSwitchList(cmd, a)
-			case create:
-				return runSwitchCreate(cmd, a, args[0])
-			default:
-				return runSwitchTo(cmd, a, args[0])
-			}
+			return f.run(cmd, a, args)
 		},
 	}
-
-	cmd.Flags().BoolVarP(&create, "create", "c", false, "Create a new environment and switch to it")
-	cmd.Flags().BoolVarP(&remove, "delete", "d", false, "Delete an environment")
-	cmd.Flags().StringVar(&purgeIncarnation, "purge-incarnation", "", "Delete the stored revisions of an environment that was deleted without --purge (admin only)")
-	cmd.Flags().BoolVar(&purge, "purge", false, "With --delete, also delete the environment's stored revisions (admin only)")
-	cmd.Flags().BoolVarP(&list, "list", "l", false, "List all environments")
-	cmd.Flags().StringVarP(&moveOld, "move", "m", "", "Rename an environment (old name)")
-	cmd.Flags().StringVar(&restrict, "restrict", "", "Let only an environment's viewers and editors read it (admin only)")
-	cmd.Flags().StringVar(&unrestrict, "unrestrict", "", "Open a restricted environment to every member again")
+	cmd.Flags().BoolVarP(&f.create, "create", "c", false, "Create a new environment and switch to it")
+	cmd.Flags().BoolVarP(&f.remove, "delete", "d", false, "Delete an environment")
+	cmd.Flags().StringVar(&f.purgeIncarnation, "purge-incarnation", "", "Delete the stored revisions of an environment that was deleted without --purge (admin only)")
+	cmd.Flags().BoolVar(&f.purge, "purge", false, "With --delete, also delete the environment's stored revisions (admin only)")
+	cmd.Flags().BoolVarP(&f.list, "list", "l", false, "List all environments")
+	cmd.Flags().StringVarP(&f.moveOld, "move", "m", "", "Rename an environment (old name)")
+	cmd.Flags().StringVar(&f.restrict, "restrict", "", "Let only an environment's viewers and editors read it (admin only)")
+	cmd.Flags().StringVar(&f.unrestrict, "unrestrict", "", "Open a restricted environment to every member again")
 	cmd.MarkFlagsMutuallyExclusive("restrict", "unrestrict")
-
 	cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
-		if moveOld != "" {
-			doMove = true
-			if len(args) == 0 {
-				return invalidArgument("new name required: enbu switch -m <old> <new>", nil)
-			}
-			moveNew = args[0]
+		if f.moveOld != "" && len(args) == 0 {
+			return invalidArgument("new name required: enbu switch -m <old> <new>", nil)
 		}
 		return nil
 	}
-
 	return cmd
+}
+
+func (f *switchFlags) run(cmd *cobra.Command, a *app.App, args []string) error {
+	switch {
+	case f.list:
+		return runSwitchList(cmd, a)
+	case f.restrict != "":
+		return runSwitchRestrict(cmd, a, f.restrict, true)
+	case f.unrestrict != "":
+		return runSwitchRestrict(cmd, a, f.unrestrict, false)
+	case f.purgeIncarnation != "":
+		return runSwitchPurgeIncarnation(cmd, a, f.purgeIncarnation)
+	case f.moveOld != "":
+		return runSwitchRename(cmd, a, f.moveOld, args[0])
+	case f.remove:
+		if len(args) == 0 {
+			return invalidArgument("environment name required for --delete", nil)
+		}
+		return runSwitchDelete(cmd, a, args[0], f.purge)
+	case len(args) == 0:
+		return runSwitchList(cmd, a)
+	case f.create:
+		return runSwitchCreate(cmd, a, args[0])
+	default:
+		return runSwitchTo(cmd, a, args[0])
+	}
 }
 
 func runSwitchRestrict(cmd *cobra.Command, a *app.App, name string, on bool) error {

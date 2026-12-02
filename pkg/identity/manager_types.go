@@ -116,5 +116,5 @@ type HardwareBackend interface {
 // Vault is where a software device keeps its private keys.
 type Vault interface {
 	keystore.Backend
-	Probe(context.Context) error
+	Probe(ctx context.Context) error
 }

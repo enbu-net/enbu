@@ -12,8 +12,8 @@ import (
 
 type Clock interface {
 	Now() time.Time
-	NewTimer(time.Duration) clockwork.Timer
-	AfterFunc(time.Duration, func()) clockwork.Timer
+	NewTimer(d time.Duration) clockwork.Timer
+	AfterFunc(d time.Duration, f func()) clockwork.Timer
 }
 
 func New() Clock { return clockwork.NewRealClock() }

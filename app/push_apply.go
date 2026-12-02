@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"strings"
@@ -92,4 +93,40 @@ func cleanPaths(paths []string) (map[string]bool, error) {
 		clean[c] = true
 	}
 	return clean, nil
+}
+
+// readPushable reads resource for a push: found is false when it has no
+// revision yet, and it fails while the resource holds conflicts.
+func (s *session) readPushable(ctx context.Context, resource string) (read *resourceRead, found bool, err error) {
+	read, err = s.readResource(ctx, resource, nil, true)
+	if err != nil {
+		if IsNotFoundError(err) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if err := conflictError(read.conflicts); err != nil {
+		return nil, false, err
+	}
+	return read, true, nil
+}
+
+// pushNothing settles a push with no file to send, which still merges several
+// heads, takes over a head no current writer signed, or replaces a key wrapped
+// for other readers than the policy's, so a member who cannot read the
+// environment yet only needs a reader to push. done is false while the heads
+// still need a write.
+func (s *session) pushNothing(ctx context.Context, read *resourceRead, resource string) (rotated, done bool, err error) {
+	if read == nil {
+		return false, true, nil
+	}
+	if len(read.heads) != 1 || !s.headCurrent(read.heads[0]) {
+		return false, false, nil
+	}
+	current, err := s.keysCurrent(ctx, resource)
+	if err != nil || current {
+		return false, true, err
+	}
+	rotated, err = s.ensureKeys(ctx, resource)
+	return rotated, true, err
 }

@@ -128,22 +128,11 @@ func (c Control) validateRoster() error {
 		return invalid("control lists more than %d environments", MaxEnvs)
 	}
 	for i, e := range c.Envs {
-		if e.Resource == "" {
-			return invalid("control lists an environment without a resource")
-		}
 		if i > 0 && c.Envs[i-1].Resource >= e.Resource {
 			return invalid("environments must be sorted by unique resource")
 		}
-		if len(e.Labels) > maxLabels {
-			return invalid("environment %s has more than %d labels", e.Resource, maxLabels)
-		}
-		for j, l := range e.Labels {
-			if !policy.ValidLabel(l) {
-				return invalid("environment %s has an invalid label", e.Resource)
-			}
-			if j > 0 && e.Labels[j-1] >= l {
-				return invalid("labels must be sorted and unique")
-			}
+		if err := e.validate(); err != nil {
+			return err
 		}
 	}
 	if len(c.Bindings) > MaxBindings {
@@ -153,22 +142,47 @@ func (c Control) validateRoster() error {
 		if i > 0 && compareBindings(c.Bindings[i-1], b) >= 0 {
 			return invalid("role bindings must be sorted and unique")
 		}
-		if _, ok := c.Principal(b.Device); !ok {
-			return invalid("role binding names %s, which is not a principal", b.Device)
-		}
-		if !policy.ValidRoleName(b.Role) {
-			return invalid("role binding names an invalid role")
-		}
-		if b.Env != "" {
-			if _, ok := c.Env(b.Env); !ok {
-				return invalid("role binding names environment %s, which the control does not list", b.Env)
-			}
+		if err := c.validateBinding(b); err != nil {
+			return err
 		}
 	}
 	for _, set := range c.Compactions {
 		if _, ok := c.Env(set.Resource); !ok {
 			return invalid("compactions name %s, which the control does not list", set.Resource)
 		}
+	}
+	return nil
+}
+
+func (e Env) validate() error {
+	if e.Resource == "" {
+		return invalid("control lists an environment without a resource")
+	}
+	if len(e.Labels) > maxLabels {
+		return invalid("environment %s has more than %d labels", e.Resource, maxLabels)
+	}
+	for _, l := range e.Labels {
+		if !policy.ValidLabel(l) {
+			return invalid("environment %s has an invalid label", e.Resource)
+		}
+	}
+	return validSorted(e.Labels, nil, "labels")
+}
+
+// validateBinding checks that b names a principal, a valid role and, when it
+// is scoped, an environment c lists.
+func (c Control) validateBinding(b Binding) error {
+	if _, ok := c.Principal(b.Device); !ok {
+		return invalid("role binding names %s, which is not a principal", b.Device)
+	}
+	if !policy.ValidRoleName(b.Role) {
+		return invalid("role binding names an invalid role")
+	}
+	if b.Env == "" {
+		return nil
+	}
+	if _, ok := c.Env(b.Env); !ok {
+		return invalid("role binding names environment %s, which the control does not list", b.Env)
 	}
 	return nil
 }

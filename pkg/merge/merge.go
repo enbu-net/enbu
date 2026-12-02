@@ -73,43 +73,58 @@ func MergeWith(bases []map[string]string, heads []map[string]string, choices map
 		bases = []map[string]string{{}}
 	}
 	keys := map[string]bool{}
-	for _, m := range bases {
-		for k := range m {
-			keys[k] = true
+	for _, group := range [][]map[string]string{bases, heads} {
+		for _, m := range group {
+			for k := range m {
+				keys[k] = true
+			}
 		}
 	}
-	for _, m := range heads {
-		for k := range m {
-			keys[k] = true
-		}
-	}
-	out := map[string]string{}
-	var conflicts []Conflict
+	r := result{out: make(map[string]string, len(keys))}
 	for _, k := range slices.Sorted(maps.Keys(keys)) {
-		v, ok := resolveKey(k, bases, heads)
-		if !ok && contents != nil && len(bases) == 1 && len(heads) == 2 {
-			base, ours, theirs := side{bases[0]}.get(k), side{heads[0]}.get(k), side{heads[1]}.get(k)
-			if !base.Deleted && !ours.Deleted && !theirs.Deleted {
-				if text, merged := contents(k, base.Text, ours.Text, theirs.Text); merged {
-					v, ok = Value{Text: text}, true
-				}
-			}
-		}
-		if !ok {
-			if c, picked := choices[k]; picked {
-				if !c.Delete {
-					out[k] = c.Value
-				}
-				continue
-			}
-			conflicts = append(conflicts, Conflict{Key: k, Candidates: candidates(k, heads)})
-			continue
-		}
-		if !v.Deleted {
-			out[k] = v.Text
+		v, ok := mergeKey(k, bases, heads, contents)
+		switch {
+		case !ok:
+			r.conflict(k, choices, heads)
+		case !v.Deleted:
+			r.out[k] = v.Text
 		}
 	}
-	return out, conflicts
+	return r.out, r.conflicts
+}
+
+// mergeKey merges one key: by the base rule, else, for two heads that both
+// changed a value of one base, by contents.
+func mergeKey(key string, bases, heads []map[string]string, contents Contents) (Value, bool) {
+	v, ok := resolveKey(key, bases, heads)
+	if ok || contents == nil || len(bases) != 1 || len(heads) != 2 {
+		return v, ok
+	}
+	base, ours, theirs := side{bases[0]}.get(key), side{heads[0]}.get(key), side{heads[1]}.get(key)
+	if base.Deleted || ours.Deleted || theirs.Deleted {
+		return Value{}, false
+	}
+	text, merged := contents(key, base.Text, ours.Text, theirs.Text)
+	return Value{Text: text}, merged
+}
+
+// result is a merge being built: the merged map and the keys left to a
+// person.
+type result struct {
+	out       map[string]string
+	conflicts []Conflict
+}
+
+// conflict settles key with the person's choice, or lists it as a conflict
+// between the values of heads.
+func (r *result) conflict(key string, choices map[string]Choice, heads []map[string]string) {
+	if c, picked := choices[key]; picked {
+		if !c.Delete {
+			r.out[key] = c.Value
+		}
+		return
+	}
+	r.conflicts = append(r.conflicts, Conflict{Key: key, Candidates: candidates(key, heads)})
 }
 
 // resolveKey applies the single-base rule per base and requires agreement.

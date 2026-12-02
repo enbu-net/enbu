@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"iter"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -94,39 +95,62 @@ func loadCodes(path string) (map[string]string, []string, error) {
 		return nil, nil, err
 	}
 	codes := make(map[string]string)
-	values := make(map[string]string)
+	names := make(map[string]string) // value -> the constant that declared it
 	var violations []string
-	for _, declaration := range file.Decls {
-		gen, ok := declaration.(*ast.GenDecl)
-		if !ok || gen.Tok != token.CONST {
-			continue
+	for name, literal := range codeLiterals(file) {
+		value, err := strconv.Unquote(literal.Value)
+		if err != nil {
+			return nil, nil, err
 		}
-		for _, spec := range gen.Specs {
-			valueSpec, ok := spec.(*ast.ValueSpec)
-			if !ok {
+		if previous, exists := names[value]; exists {
+			violations = append(violations, fmt.Sprintf("pkg/apperr/error.go: duplicate error code %q in %s and %s", value, previous, name))
+		}
+		names[value] = name
+		codes[name] = value
+	}
+	return codes, violations, nil
+}
+
+// codeLiterals yields each Code* constant of file declared as a string
+// literal, in source order.
+func codeLiterals(file *ast.File) iter.Seq2[string, *ast.BasicLit] {
+	return func(yield func(string, *ast.BasicLit) bool) {
+		for _, declaration := range file.Decls {
+			gen, ok := declaration.(*ast.GenDecl)
+			if !ok || gen.Tok != token.CONST {
 				continue
 			}
-			for index, name := range valueSpec.Names {
-				if !strings.HasPrefix(name.Name, "Code") || len(valueSpec.Values) <= index {
-					continue
+			for _, spec := range gen.Specs {
+				valueSpec, ok := spec.(*ast.ValueSpec)
+				if ok && !yieldCodeLiterals(valueSpec, yield) {
+					return
 				}
-				literal, ok := valueSpec.Values[index].(*ast.BasicLit)
-				if !ok || literal.Kind != token.STRING {
-					continue
-				}
-				value, unquoteErr := strconv.Unquote(literal.Value)
-				if unquoteErr != nil {
-					return nil, nil, unquoteErr
-				}
-				if previous, exists := values[value]; exists {
-					violations = append(violations, fmt.Sprintf("pkg/apperr/error.go: duplicate error code %q in %s and %s", value, previous, name.Name))
-				}
-				values[value] = name.Name
-				codes[name.Name] = value
 			}
 		}
 	}
-	return codes, violations, nil
+}
+
+// yieldCodeLiterals yields the Code* names of spec given string literals;
+// false when yield asked to stop.
+func yieldCodeLiterals(spec *ast.ValueSpec, yield func(string, *ast.BasicLit) bool) bool {
+	for index, name := range spec.Names {
+		if !strings.HasPrefix(name.Name, "Code") || len(spec.Values) <= index {
+			continue
+		}
+		literal, ok := spec.Values[index].(*ast.BasicLit)
+		if ok && literal.Kind == token.STRING && !yield(name.Name, literal) {
+			return false
+		}
+	}
+	return true
+}
+
+// goFileInspection collects what one Go file breaks, and which codes it uses.
+type goFileInspection struct {
+	fset       *token.FileSet
+	relative   string
+	violations []string
+	usages     map[string]int
 }
 
 func inspectGoFile(root, path string) ([]string, map[string]int, error) {
@@ -136,46 +160,62 @@ func inspectGoFile(root, path string) ([]string, map[string]int, error) {
 		return nil, nil, err
 	}
 	relative, _ := filepath.Rel(root, path)
-	var violations []string
-	usages := make(map[string]int)
+	in := &goFileInspection{fset: fset, relative: relative, usages: make(map[string]int)}
+	ast.Inspect(file, in.visit)
+	return in.violations, in.usages, nil
+}
 
-	ast.Inspect(file, func(node ast.Node) bool {
-		switch current := node.(type) {
-		case *ast.SelectorExpr:
-			if strings.HasPrefix(current.Sel.Name, "Code") {
-				usages[current.Sel.Name]++
-			}
-		case *ast.CallExpr:
-			if isAppErrorConstructor(current) && len(current.Args) > 0 {
-				index := 0
-				if selectorName(current.Fun) == "Is" {
-					index = 1
-				}
-				if len(current.Args) > index {
-					if literal, ok := current.Args[index].(*ast.BasicLit); ok && literal.Kind == token.STRING {
-						position := fset.Position(literal.Pos())
-						violations = append(violations, fmt.Sprintf("%s:%d: error codes must use a declared constant", relative, position.Line))
-					}
-				}
-			}
-		case *ast.IfStmt:
-			if containsErrorStringInspection(current.Cond) {
-				position := fset.Position(current.Cond.Pos())
-				violations = append(violations, fmt.Sprintf("%s:%d: do not inspect err.Error() to control behavior", relative, position.Line))
-			}
-		case *ast.FuncDecl:
-			if requiresAppNormalization(current) && !hasNormalizeDefer(current.Body) {
-				position := fset.Position(current.Pos())
-				violations = append(violations, fmt.Sprintf("%s:%d: exported app operation %s must defer apperr.NormalizeInto", relative, position.Line, current.Name.Name))
-			}
-			if isDesktopBindingMethod(relative, current) && returnsError(current) && !callsBindingHelper(current.Body) {
-				position := fset.Position(current.Pos())
-				violations = append(violations, fmt.Sprintf("%s:%d: exported desktop.Service method %s must return its error through withRepo, withRepoResult, publicError or publicInto", relative, position.Line, current.Name.Name))
-			}
+func (in *goFileInspection) report(pos token.Pos, format string, args ...any) {
+	line := in.fset.Position(pos).Line
+	in.violations = append(in.violations, fmt.Sprintf("%s:%d: ", in.relative, line)+fmt.Sprintf(format, args...))
+}
+
+func (in *goFileInspection) visit(node ast.Node) bool {
+	switch current := node.(type) {
+	case *ast.SelectorExpr:
+		if strings.HasPrefix(current.Sel.Name, "Code") {
+			in.usages[current.Sel.Name]++
 		}
-		return true
-	})
-	return violations, usages, nil
+	case *ast.CallExpr:
+		if literal := codeLiteralArgument(current); literal != nil {
+			in.report(literal.Pos(), "error codes must use a declared constant")
+		}
+	case *ast.IfStmt:
+		if containsErrorStringInspection(current.Cond) {
+			in.report(current.Cond.Pos(), "do not inspect err.Error() to control behavior")
+		}
+	case *ast.FuncDecl:
+		in.checkFunc(current)
+	}
+	return true
+}
+
+// codeLiteralArgument returns the string literal an apperr constructor got
+// as its code, or nil.
+func codeLiteralArgument(call *ast.CallExpr) *ast.BasicLit {
+	if !isAppErrorConstructor(call) {
+		return nil
+	}
+	index := 0
+	if selectorName(call.Fun) == "Is" {
+		index = 1
+	}
+	if len(call.Args) <= index {
+		return nil
+	}
+	if literal, ok := call.Args[index].(*ast.BasicLit); ok && literal.Kind == token.STRING {
+		return literal
+	}
+	return nil
+}
+
+func (in *goFileInspection) checkFunc(fn *ast.FuncDecl) {
+	if requiresAppNormalization(fn) && !hasNormalizeDefer(fn.Body) {
+		in.report(fn.Pos(), "exported app operation %s must defer apperr.NormalizeInto", fn.Name.Name)
+	}
+	if isDesktopBindingMethod(in.relative, fn) && returnsError(fn) && !callsBindingHelper(fn.Body) {
+		in.report(fn.Pos(), "exported desktop.Service method %s must return its error through withRepo, withRepoResult, publicError or publicInto", fn.Name.Name)
+	}
 }
 
 // apperrPkg is the name of the package that defines AppError.

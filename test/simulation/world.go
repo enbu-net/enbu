@@ -183,7 +183,7 @@ func (w *World) Check(ctx context.Context, env string) error {
 			return fmt.Errorf("observing check (operation error: %v): %w", e, te)
 		}
 		if e != nil {
-			// A member failing to read the modelled state is an oracle failure, so
+			// A member failing to read the modeled state is an oracle failure, so
 			// it must be shrinkable like any other violation.
 			return &Violation{Kind: "check/read/" + env + "/" + ErrorCode(e), Detail: fmt.Errorf("device %d: %w", i, e)}
 		}

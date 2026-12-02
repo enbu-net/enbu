@@ -1,7 +1,7 @@
 package desktop
 
 import (
-	"fmt"
+	"errors"
 	"runtime"
 	"strings"
 
@@ -27,7 +27,7 @@ type RepoInfo struct {
 func (s *Service) BrowseRepository() (_ RepoInfo, err error) {
 	defer publicInto(&err)
 	if s.pickDir == nil {
-		return RepoInfo{}, fmt.Errorf("directory picker is not available")
+		return RepoInfo{}, errors.New("directory picker is not available")
 	}
 	path, err := s.pickDir(s.context())
 	if err != nil {

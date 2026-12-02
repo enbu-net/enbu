@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ func validateRepoPath(
 ) (*SelectedRepo, error) {
 	// A folder name may begin or end with a space, so the path is not trimmed.
 	if strings.TrimSpace(path) == "" {
-		return nil, fmt.Errorf("path is required")
+		return nil, errors.New("path is required")
 	}
 
 	abs, err := filepath.Abs(path)
@@ -38,7 +39,7 @@ func validateRepoPath(
 		return nil, fmt.Errorf("reading path: %w", err)
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("path must be a directory")
+		return nil, errors.New("path must be a directory")
 	}
 
 	repository, err := gitClient.Inspect(ctx, abs)

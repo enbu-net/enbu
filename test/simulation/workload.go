@@ -69,7 +69,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 	written := map[string]bool{}
 	// selected is each person's own environment choice, keyed by the local
 	// state directory (devices of one person share it). Scenarios may already
-	// have chosen one, so start from what is stored; afterwards only modelled
+	// have chosen one, so start from what is stored; afterwards only modeled
 	// switch/create/rename change it. The effective current environment falls
 	// back to "default", else the first environment, when the chosen name is
 	// gone, exactly as a user's stale choice does.
@@ -120,8 +120,8 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			if written[env] && len(history) == 0 {
 				return &Violation{Kind: "history/lost/" + op.Kind, Detail: fmt.Errorf("step %d: %s was written but has no history", step, env)}
 			}
-			// Revisions published only by sync or re-encryption are not modelled;
-			// history may add them, but can never remove a modelled write.
+			// Revisions published only by sync or re-encryption are not modeled;
+			// history may add them, but can never remove a modeled write.
 			hasRevision = written[env] || len(history) > 0
 		}
 		_, exists := m[op.Key]

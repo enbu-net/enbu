@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/enbu-net/enbu/pkg/provider"
 	githubsdk "github.com/google/go-github/v93/github"
@@ -17,7 +18,7 @@ type Client struct {
 var apiBaseURL string
 
 func NewClient(token string) *Client {
-	return newClient(token, http.DefaultClient, apiBaseURL)
+	return newClient(token, &http.Client{Timeout: time.Minute}, apiBaseURL)
 }
 
 func newClient(token string, httpClient *http.Client, baseURL string) *Client {

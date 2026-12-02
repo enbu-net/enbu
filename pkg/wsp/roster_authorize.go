@@ -12,79 +12,119 @@ import (
 // stable order. Bindings dropped with their device or environment need only
 // the removal.
 func requiredActions(parent, child Control) []policy.Request {
-	var out []policy.Request
-	add := func(a policy.Action, t policy.Target) {
-		r := policy.Request{Action: a, Target: t}
-		if !slices.Contains(out, r) {
-			out = append(out, r)
-		}
+	r := requests{seen: map[policy.Request]bool{}}
+	r.principals(parent, child)
+	r.envs(parent, child)
+	r.bindings(parent, child)
+	if !bytes.Equal(parent.Policy, child.Policy) {
+		r.add(policy.PolicyChange, policy.Target{})
 	}
+	if parent.Storage != child.Storage {
+		r.add(policy.StorageMigrate, policy.Target{})
+	}
+	r.compactions(parent, child)
+	return r.out
+}
+
+// requests collects the requests a change needs, each once, in the order
+// they are first named.
+type requests struct {
+	out  []policy.Request
+	seen map[policy.Request]bool
+}
+
+func (r *requests) add(a policy.Action, t policy.Target) {
+	req := policy.Request{Action: a, Target: t}
+	if !r.seen[req] {
+		r.seen[req] = true
+		r.out = append(r.out, req)
+	}
+}
+
+func (r *requests) principals(parent, child Control) {
 	for _, p := range child.Principals {
 		was, ok := parent.Principal(p.ID)
 		switch {
 		case !ok || was.Recipient != p.Recipient:
-			add(policy.MemberApprove, policy.Target{})
+			r.add(policy.MemberApprove, policy.Target{})
 		case was.Name != p.Name:
-			add(policy.MemberRename, policy.Target{Device: string(p.ID)})
+			r.add(policy.MemberRename, policy.Target{Device: string(p.ID)})
 		}
 	}
 	for _, p := range parent.Principals {
 		if _, ok := child.Principal(p.ID); !ok {
-			add(policy.MemberRemove, policy.Target{Device: string(p.ID)})
+			r.add(policy.MemberRemove, policy.Target{Device: string(p.ID)})
 		}
 	}
+}
+
+func (r *requests) envs(parent, child Control) {
 	for _, e := range child.Envs {
 		was, ok := parent.Env(e.Resource)
 		switch {
 		case !ok:
-			add(policy.EnvCreate, policy.Target{})
+			r.add(policy.EnvCreate, policy.Target{})
 			if len(e.Labels) > 0 {
-				add(policy.EnvConfigure, policy.Target{Env: e.Resource})
+				r.add(policy.EnvConfigure, policy.Target{Env: e.Resource})
 			}
 		case !slices.Equal(was.Labels, e.Labels):
-			add(policy.EnvConfigure, policy.Target{Env: e.Resource})
+			r.add(policy.EnvConfigure, policy.Target{Env: e.Resource})
 		}
 	}
 	for _, e := range parent.Envs {
 		if _, ok := child.Env(e.Resource); !ok {
-			add(policy.EnvPurge, policy.Target{Env: e.Resource})
+			r.add(policy.EnvPurge, policy.Target{Env: e.Resource})
 		}
 	}
+}
+
+// bindings compares the role bindings as sets: a team of a thousand members
+// lists thousands, and a lookup per binding in the other list is quadratic.
+func (r *requests) bindings(parent, child Control) {
+	before, after := bindingSet(parent.Bindings), bindingSet(child.Bindings)
 	for _, b := range child.Bindings {
-		if !slices.Contains(parent.Bindings, b) {
-			add(policy.RoleAssign, policy.Target{Role: b.Role, Env: b.Env})
+		if !before[b] {
+			r.add(policy.RoleAssign, policy.Target{Role: b.Role, Env: b.Env})
 		}
 	}
 	for _, b := range parent.Bindings {
-		if slices.Contains(child.Bindings, b) {
+		if after[b] {
 			continue
 		}
 		_, kept := child.Principal(b.Device)
 		if _, envKept := child.Env(b.Env); kept && (b.Env == "" || envKept) {
-			add(policy.RoleUnassign, policy.Target{Role: b.Role, Env: b.Env})
+			r.add(policy.RoleUnassign, policy.Target{Role: b.Role, Env: b.Env})
 		}
 	}
-	if !bytes.Equal(parent.Policy, child.Policy) {
-		add(policy.PolicyChange, policy.Target{})
+}
+
+func bindingSet(bindings []Binding) map[Binding]bool {
+	set := make(map[Binding]bool, len(bindings))
+	for _, b := range bindings {
+		set[b] = true
 	}
-	if parent.Storage != child.Storage {
-		add(policy.StorageMigrate, policy.Target{})
-	}
+	return set
+}
+
+// compactions asks to compact each environment, in resource order, whose
+// compaction records the change sets differently.
+func (r *requests) compactions(parent, child Control) {
 	resources := map[string]bool{}
-	for _, set := range append(slices.Clone(parent.Compactions), child.Compactions...) {
-		resources[set.Resource] = true
+	for _, sets := range [][]CompactionSet{parent.Compactions, child.Compactions} {
+		for _, set := range sets {
+			resources[set.Resource] = true
+		}
 	}
 	var changed []string
-	for r := range resources {
-		if _, ok := child.Env(r); ok && !slices.Equal(parent.CompactionRecords(r), child.CompactionRecords(r)) {
-			changed = append(changed, r)
+	for res := range resources {
+		if _, ok := child.Env(res); ok && !slices.Equal(parent.CompactionRecords(res), child.CompactionRecords(res)) {
+			changed = append(changed, res)
 		}
 	}
 	slices.Sort(changed)
-	for _, r := range changed {
-		add(policy.HistoryCompact, policy.Target{Env: r})
+	for _, res := range changed {
+		r.add(policy.HistoryCompact, policy.Target{Env: res})
 	}
-	return out
 }
 
 // authorizationRoster is the roster a change is judged by: the parent's, plus

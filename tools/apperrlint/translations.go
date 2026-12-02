@@ -65,8 +65,9 @@ func inspectTranslations(root string, codes map[string]string) ([]string, error)
 }
 
 func placeholders(message string) []string {
-	var values []string
-	for _, match := range placeholderPattern.FindAllStringSubmatch(message, -1) {
+	matches := placeholderPattern.FindAllStringSubmatch(message, -1)
+	values := make([]string, 0, len(matches))
+	for _, match := range matches {
 		values = append(values, match[1])
 	}
 	sort.Strings(values)

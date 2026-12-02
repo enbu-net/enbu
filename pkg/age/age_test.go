@@ -90,19 +90,19 @@ func TestRecipientKind(t *testing.T) {
 	}
 }
 
-func taggedHybridRecipient(t testing.TB) string {
-	t.Helper()
+func taggedHybridRecipient(tb testing.TB) string {
+	tb.Helper()
 	k, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	dk, err := mlkem.GenerateKey768()
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	h, err := tag.NewHybridRecipient(append(dk.EncapsulationKey().Bytes(), k.PublicKey().Bytes()...))
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return h.String()
 }

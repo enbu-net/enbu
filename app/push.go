@@ -91,17 +91,13 @@ func (a *App) PushFiles(ctx context.Context, target EnvironmentTarget, opts Push
 		return nil, err
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
-	read, err := s.readResource(ctx, resource, nil, true)
-	if err != nil && !IsNotFoundError(err) {
+	read, found, err := s.readPushable(ctx, resource)
+	if err != nil {
 		s.Close()
 		return nil, err
 	}
 	var view *wsp.StateView
-	if read != nil {
-		if err := conflictError(read.conflicts); err != nil {
-			s.Close()
-			return nil, err
-		}
+	if found {
 		view = read.view
 	}
 	plans, err := a.planPush(ctx, s, view, workspace, resource, explicit)
@@ -110,30 +106,13 @@ func (a *App) PushFiles(ctx context.Context, target EnvironmentTarget, opts Push
 		return nil, err
 	}
 	result = &PushResult{Pushed: []string{}, Merged: []string{}, Unmerged: []string{}}
-	// With no file to send, a push still merges several heads, takes over a
-	// head no current writer signed, or replaces a key wrapped for other
-	// readers than the policy's, so a member who cannot read the environment
-	// yet only needs a reader to push.
-	keysCurrent := true
-	if read != nil {
-		if keysCurrent, err = s.keysCurrent(ctx, resource); err != nil {
+	if len(plans) == 0 {
+		rotated, done, err := s.pushNothing(ctx, read, resource)
+		if err != nil || done {
 			s.Close()
-			return nil, err
+			result.Updated = rotated
+			return result, err
 		}
-	}
-	single := read != nil && len(read.heads) == 1 && s.headCurrent(read.heads[0])
-	if len(plans) == 0 && single && !keysCurrent {
-		rotated, err := s.ensureKeys(ctx, resource)
-		s.Close()
-		if err != nil {
-			return nil, err
-		}
-		result.Updated = rotated
-		return result, nil
-	}
-	if len(plans) == 0 && (read == nil || single) {
-		s.Close()
-		return result, nil
 	}
 	apply := &pushApply{plans: plans, force: opts.Force, final: map[string][]byte{}, result: result}
 	heads, err := a.changeResourceHeads(ctx, s, reopen, resource, opPush, nil, nil, nil, apply.change)

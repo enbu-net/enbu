@@ -38,6 +38,7 @@ func (d *testDAG) resolveKeeping(by actor, heads []*Verified, keep []digest.Dige
 // removed, forks from the older Control to remove alice. carol is an admin of
 // both heads.
 func lateFork(t *testing.T) (d *testDAG, alice, bob, carol actor, removal, forked *Verified) {
+	t.Helper()
 	alice, bob, carol = newActor(t, true), newActor(t, true), newActor(t, true)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p, carol.p)

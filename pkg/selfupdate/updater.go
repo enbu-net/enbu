@@ -55,7 +55,9 @@ func (u *Updater) client() *http.Client {
 	if u.Client != nil {
 		return u.Client
 	}
-	return http.DefaultClient
+	// An update downloads an archive of tens of megabytes; a stalled server
+	// still ends.
+	return &http.Client{Timeout: 10 * time.Minute}
 }
 
 // Looks reports whether a method looks for releases at all: editor
@@ -129,30 +131,10 @@ func (u *Updater) Update(ctx context.Context) (Status, error) {
 		return status, fmt.Errorf("%w: release %s lacks %s, %s or its signature", ErrUnverified, release.Version, asset, checksumsName)
 	}
 
-	checksums, err := u.fetch(ctx, checksumsURL, 1<<20)
+	want, err := u.verifiedChecksum(ctx, checksumsURL, bundleURL, asset)
 	if err != nil {
 		return status, err
 	}
-	bundleJSON, err := u.fetch(ctx, bundleURL, 1<<20)
-	if err != nil {
-		return status, err
-	}
-	trusted, err := u.trustedRoot(ctx)
-	if err != nil {
-		return status, fmt.Errorf("load the Sigstore trusted root: %w", err)
-	}
-	verify := u.verify
-	if verify == nil {
-		verify = VerifyChecksums
-	}
-	if err := verify(trusted, checksums, bundleJSON); err != nil {
-		return status, err
-	}
-	want, err := ChecksumFor(checksums, asset)
-	if err != nil {
-		return status, err
-	}
-
 	downloads, err := privateDir(u.CacheDir, "downloads")
 	if err != nil {
 		return status, err
@@ -178,6 +160,31 @@ func (u *Updater) Update(ctx context.Context) (Status, error) {
 		return status, fmt.Errorf("install %s: %w", release.Version, err)
 	}
 	return Status{Method: u.Method, Current: release.Version, Latest: release.Version, URL: release.URL}, nil
+}
+
+// verifiedChecksum downloads checksums.txt and its Sigstore bundle, verifies
+// the signature, and returns the checksum it lists for asset.
+func (u *Updater) verifiedChecksum(ctx context.Context, checksumsURL, bundleURL, asset string) ([]byte, error) {
+	checksums, err := u.fetch(ctx, checksumsURL, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	bundleJSON, err := u.fetch(ctx, bundleURL, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	trusted, err := u.trustedRoot(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load the Sigstore trusted root: %w", err)
+	}
+	verify := u.verify
+	if verify == nil {
+		verify = VerifyChecksums
+	}
+	if err := verify(trusted, checksums, bundleJSON); err != nil {
+		return nil, err
+	}
+	return ChecksumFor(checksums, asset)
 }
 
 // privateDir creates dir/name for this user alone and refuses one that

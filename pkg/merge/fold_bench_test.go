@@ -11,7 +11,7 @@ import (
 )
 
 // foldCase is n heads forked from one base of keys keys, each head changing a
-// key of its own. With text set, every value is a text file of lines lines
+// key of its own. With text set, every value is a text file of `lines` lines
 // and each head changes one line of the first file, so every step merges it
 // as text.
 func foldCase(n, keys, lines int, text bool) (base map[string]string, heads []map[string]string) {

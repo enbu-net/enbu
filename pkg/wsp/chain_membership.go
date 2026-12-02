@@ -6,7 +6,7 @@ import (
 )
 
 // SameMembersSince reports whether the view has one head and every Control
-// from from (excluded) to that head lists the members from lists: they changed
+// `from` (excluded) to that head lists the members from lists: they changed
 // only the compactions. A removal undone by a later approval does not count as
 // unchanged.
 func (v *ControlView) SameMembersSince(from digest.Digest) bool {
@@ -107,24 +107,13 @@ func (v *ControlView) MembershipUnbroken(head, from digest.Digest, id signing.De
 // Signed states commonly share a Control epoch. Memoizing its decision avoids
 // re-walking the same immutable history for every candidate revision.
 func (v *ControlView) membershipUnbroken(head, from digest.Digest, id signing.DeviceID) bool {
-	older := map[digest.Digest]bool{}
-	queue := []digest.Digest{from}
-	for len(queue) > 0 {
-		d := queue[0]
-		queue = queue[1:]
-		if older[d] {
-			continue
-		}
-		c, ok := v.Get(d)
-		if !ok {
-			return false
-		}
-		older[d] = true
-		queue = append(queue, c.Parents...)
+	older, ok := v.ancestors(from)
+	if !ok {
+		return false
 	}
 	seen := map[digest.Digest]bool{}
 	reached := false
-	queue = []digest.Digest{head}
+	queue := []digest.Digest{head}
 	for len(queue) > 0 {
 		d := queue[0]
 		queue = queue[1:]
@@ -136,21 +125,49 @@ func (v *ControlView) membershipUnbroken(head, from digest.Digest, id signing.De
 		}
 		seen[d] = true
 		c, ok := v.Get(d)
-		if !ok {
+		if !ok || v.removes(c, id) {
 			return false
-		}
-		if _, present := c.Principal(id); !present {
-			for _, p := range c.Parents {
-				parent, ok := v.Get(p)
-				if !ok {
-					return false
-				}
-				if _, wasPresent := parent.Principal(id); wasPresent {
-					return false
-				}
-			}
 		}
 		queue = append(queue, v.countedParents(c)...)
 	}
 	return reached
+}
+
+// ancestors returns from and every Control before it; false when one is
+// missing from the view.
+func (v *ControlView) ancestors(from digest.Digest) (map[digest.Digest]bool, bool) {
+	older := map[digest.Digest]bool{}
+	queue := []digest.Digest{from}
+	for len(queue) > 0 {
+		d := queue[0]
+		queue = queue[1:]
+		if older[d] {
+			continue
+		}
+		c, ok := v.Get(d)
+		if !ok {
+			return nil, false
+		}
+		older[d] = true
+		queue = append(queue, c.Parents...)
+	}
+	return older, true
+}
+
+// removes reports whether c drops id that a parent listed, or a parent is
+// missing from the view.
+func (v *ControlView) removes(c *Verified, id signing.DeviceID) bool {
+	if _, present := c.Principal(id); present {
+		return false
+	}
+	for _, p := range c.Parents {
+		parent, ok := v.Get(p)
+		if !ok {
+			return true
+		}
+		if _, wasPresent := parent.Principal(id); wasPresent {
+			return true
+		}
+	}
+	return false
 }

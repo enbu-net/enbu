@@ -95,48 +95,14 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 	}
 	expiresAt := s.clock.Now().Add(10 * time.Minute)
 	loginCtx, cancel := clock.WithDeadline(s.context(), s.clock, expiresAt)
+	s.replaceOAuthSessions(sessionID, &oauthSession{cancel: cancel, expiresAt: expiresAt, status: OAuthStatus{State: oauthPending}})
+
 	prompted := make(chan auth.DeviceAuthorization, 1)
 	finished := make(chan struct{})
-	s.authMu.Lock()
-	for _, session := range s.sessions {
-		session.cancel()
-	}
-	s.sessions = map[string]*oauthSession{
-		sessionID: {
-			cancel:    cancel,
-			expiresAt: expiresAt,
-			status:    OAuthStatus{State: oauthPending},
-		},
-	}
-	s.authMu.Unlock()
-
 	go func() {
 		defer close(finished)
 		defer cancel()
-		token, err := s.authLogin(loginCtx, func(device auth.DeviceAuthorization) error {
-			// The code is shown in the app; opening the page is a convenience.
-			if s.openURL != nil {
-				if err := s.openURL(device.VerificationURI); err != nil {
-					slog.Warn("could not open the GitHub device page", "err", err)
-				}
-			}
-			prompted <- device
-			return nil
-		})
-		if err != nil {
-			slog.Error("OAuth login failed", "session_id", sessionID, "err", err)
-			state := oauthError
-			payload := apperr.PayloadOf(err)
-			if (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) && !apperr.Is(err, apperr.CodeIdentityUnavailable) {
-				state = oauthExpired
-				payload = expiredLogin()
-			} else if apperr.Is(err, apperr.CodeAccessDenied) {
-				state = oauthDenied
-			}
-			s.setOAuthStatus(sessionID, OAuthStatus{State: state, Error: &payload})
-			return
-		}
-		s.setOAuthStatus(sessionID, OAuthStatus{State: oauthSuccess, Username: token.Username})
+		s.setOAuthStatus(sessionID, s.runOAuthLogin(loginCtx, sessionID, prompted))
 	}()
 
 	select {
@@ -155,6 +121,50 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 		cancel()
 		return OAuthStart{}, s.context().Err()
 	}
+}
+
+// replaceOAuthSessions cancels every login under way and keeps only session.
+func (s *Service) replaceOAuthSessions(id string, session *oauthSession) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	for _, old := range s.sessions {
+		old.cancel()
+	}
+	s.sessions = map[string]*oauthSession{id: session}
+}
+
+// runOAuthLogin signs in, handing the device code to prompted, and returns
+// the status the login ended in.
+func (s *Service) runOAuthLogin(ctx context.Context, sessionID string, prompted chan<- auth.DeviceAuthorization) OAuthStatus {
+	token, err := s.authLogin(ctx, func(device auth.DeviceAuthorization) error {
+		// The code is shown in the app; opening the page is a convenience.
+		if s.openURL != nil {
+			if err := s.openURL(device.VerificationURI); err != nil {
+				slog.Warn("could not open the GitHub device page", "err", err)
+			}
+		}
+		prompted <- device
+		return nil
+	})
+	if err != nil {
+		slog.Error("OAuth login failed", "session_id", sessionID, "err", err)
+		return oauthFailure(err)
+	}
+	return OAuthStatus{State: oauthSuccess, Username: token.Username}
+}
+
+// oauthFailure is the status of a login that failed with err.
+func oauthFailure(err error) OAuthStatus {
+	switch {
+	case (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) && !apperr.Is(err, apperr.CodeIdentityUnavailable):
+		payload := expiredLogin()
+		return OAuthStatus{State: oauthExpired, Error: &payload}
+	case apperr.Is(err, apperr.CodeAccessDenied):
+		payload := apperr.PayloadOf(err)
+		return OAuthStatus{State: oauthDenied, Error: &payload}
+	}
+	payload := apperr.PayloadOf(err)
+	return OAuthStatus{State: oauthError, Error: &payload}
 }
 
 func (s *Service) GetOAuthLoginStatus(sessionID string) OAuthStatus {

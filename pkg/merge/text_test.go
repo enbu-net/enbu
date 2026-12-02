@@ -11,7 +11,7 @@ func TestText(t *testing.T) {
 		name, base, ours, theirs, want string
 		ok                             bool
 	}{
-		{"neighbouring lines", "A=1\nB=2\nC=3\n", "A=9\nB=2\nC=3\n", "A=1\nB=8\nC=3\n", "A=9\nB=8\nC=3\n", true},
+		{"neighboring lines", "A=1\nB=2\nC=3\n", "A=9\nB=2\nC=3\n", "A=1\nB=8\nC=3\n", "A=9\nB=8\nC=3\n", true},
 		{"far apart", "A=1\nB=2\nC=3\nD=4\n", "A=9\nB=2\nC=3\nD=4\n", "A=1\nB=2\nC=3\nD=7\n", "A=9\nB=2\nC=3\nD=7\n", true},
 		{"one side adds at end", "A=1\n", "A=1\n", "A=1\nB=2\n", "A=1\nB=2\n", true},
 		{"both add apart", "# top\nA=1\nB=2\n", "X=0\n# top\nA=1\nB=2\n", "# top\nA=1\nB=2\nC=3\n", "X=0\n# top\nA=1\nB=2\nC=3\n", true},

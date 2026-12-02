@@ -172,7 +172,7 @@ func (c Control) validateStructure() error {
 	if len(c.Parents) > MaxPrincipals {
 		return invalid("control has too many parents")
 	}
-	if err := validDigests(c.Parents, "control parent"); err != nil {
+	if err := validSorted(c.Parents, validDigest, "control parents"); err != nil {
 		return err
 	}
 	if err := c.Author.Validate(); err != nil {

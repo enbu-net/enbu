@@ -177,7 +177,7 @@ func findProjectConfigFrom(dir string) (string, error) {
 		dir = parent
 	}
 
-	return "", fmt.Errorf("enbu.toml not found (run 'enbu init' first)")
+	return "", errors.New("enbu.toml not found (run 'enbu init' first)")
 }
 
 func baseDir(dir string) string {

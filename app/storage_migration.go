@@ -171,51 +171,72 @@ func copyRefs(ctx context.Context, s *session, target storage.Store, refs []migr
 				return storageError(err)
 			}
 		}
-		head, err := s.store.FetchHead(ctx, ref.kind, ref.scope, ref.rev)
+		object, err := migratedObject(ctx, s, ref)
 		if err != nil {
-			return storageError(err)
-		}
-		object := storage.Object{Kind: ref.kind, Scope: ref.scope, Rev: ref.rev, Head: head}
-		if ref.kind == storage.KindState {
-			workspace, resource, decodeErr := wsp.StateResource(head)
-			if decodeErr != nil {
-				return wspError(decodeErr)
-			}
-			state, verifyErr := wsp.VerifyRevision(s.view, workspace, resource, ref.rev, head)
-			if verifyErr != nil {
-				return wspError(verifyErr)
-			}
-			object.Payload, err = wsp.ReadCiphertext(ctx, s.store, state)
-			if err != nil {
-				return storageError(err)
-			}
-		}
-		if ref.kind == storage.KindKeys {
-			payload, err := keysPayloadBytes(ctx, s, ref, head)
-			if err != nil {
-				return err
-			}
-			object.Payload = payload
+			return err
 		}
 		if err := target.Publish(ctx, object); err != nil {
 			return storageError(err)
 		}
-		got, err := target.FetchHead(ctx, ref.kind, ref.scope, ref.rev)
+		if err := checkCopied(ctx, target, object); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migratedObject reads ref from s's storage with its payload, checking a
+// revision or a key bundle against its signed head.
+func migratedObject(ctx context.Context, s *session, ref migrationRef) (storage.Object, error) {
+	head, err := s.store.FetchHead(ctx, ref.kind, ref.scope, ref.rev)
+	if err != nil {
+		return storage.Object{}, storageError(err)
+	}
+	object := storage.Object{Kind: ref.kind, Scope: ref.scope, Rev: ref.rev, Head: head}
+	switch ref.kind {
+	case storage.KindState:
+		workspace, resource, err := wsp.StateResource(head)
 		if err != nil {
-			return storageError(err)
+			return storage.Object{}, wspError(err)
 		}
-		if !bytes.Equal(got, head) {
-			return storageError(storage.ErrCorrupt)
+		state, err := wsp.VerifyRevision(s.view, workspace, resource, ref.rev, head)
+		if err != nil {
+			return storage.Object{}, wspError(err)
 		}
-		if ref.kind == storage.KindState || ref.kind == storage.KindKeys {
-			got, err = storage.ReadPayload(ctx, target, ref.kind, ref.scope, ref.rev, storage.MaxPayloadBytes)
-			if err != nil {
-				return storageError(err)
-			}
-			if !bytes.Equal(got, object.Payload) {
-				return storageError(storage.ErrCorrupt)
-			}
+		if object.Payload, err = wsp.ReadCiphertext(ctx, s.store, state); err != nil {
+			return storage.Object{}, storageError(err)
 		}
+	case storage.KindKeys:
+		if object.Payload, err = keysPayloadBytes(ctx, s, ref, head); err != nil {
+			return storage.Object{}, err
+		}
+	case storage.KindControl, storage.KindRequest, storage.KindCompaction:
+		// The signed head is the whole object.
+	case storage.KindPack:
+		// Packs only save requests; the new storage builds its own.
+		return storage.Object{}, apperr.New(apperr.CodeInternal, "packs are not migrated", nil)
+	}
+	return object, nil
+}
+
+// checkCopied reads object back from target and checks its head and payload.
+func checkCopied(ctx context.Context, target storage.Store, object storage.Object) error {
+	got, err := target.FetchHead(ctx, object.Kind, object.Scope, object.Rev)
+	if err != nil {
+		return storageError(err)
+	}
+	if !bytes.Equal(got, object.Head) {
+		return storageError(storage.ErrCorrupt)
+	}
+	if object.Kind != storage.KindState && object.Kind != storage.KindKeys {
+		return nil
+	}
+	got, err = storage.ReadPayload(ctx, target, object.Kind, object.Scope, object.Rev, storage.MaxPayloadBytes)
+	if err != nil {
+		return storageError(err)
+	}
+	if !bytes.Equal(got, object.Payload) {
+		return storageError(storage.ErrCorrupt)
 	}
 	return nil
 }

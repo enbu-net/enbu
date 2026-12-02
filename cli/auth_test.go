@@ -14,6 +14,7 @@ import (
 )
 
 func deviceLogin(t *testing.T) func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
+	t.Helper()
 	return func(_ context.Context, prompt auth.DevicePrompter) (*auth.StoredToken, error) {
 		if err := prompt(auth.DeviceAuthorization{UserCode: "ABCD-1234", VerificationURI: "https://github.com/login/device"}); err != nil {
 			t.Fatal(err)

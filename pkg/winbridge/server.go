@@ -19,7 +19,7 @@ type Store interface {
 	Create(workspaceID string) (*identity.Device, identity.PublicInfo, string, error)
 	Load(workspaceID string) (*identity.Device, error)
 	Info(workspaceID string) (identity.PublicInfo, error)
-	Doctor(context.Context) identity.Diagnosis
+	Doctor(ctx context.Context) identity.Diagnosis
 }
 
 // Server answers one WSL enbu on r and w. Loaded identities and signers stay
@@ -90,91 +90,106 @@ func (s *Server) hello(raw json.RawMessage) (any, error) {
 	return helloResult{Protocol: Protocol, Version: s.Version}, nil
 }
 
-func (s *Server) dispatch(ctx context.Context, method string, raw json.RawMessage) (any, error) {
-	switch method {
-	case methodCreate:
-		p, err := decode[workspaceParams](raw)
-		if err != nil {
-			return nil, err
-		}
-		d, info, warning, err := s.Identities.Create(p.WorkspaceID)
-		if err != nil {
-			return nil, err
-		}
-		r := s.device(d, info)
-		r.Warning = warning
-		return r, nil
-	case methodLoad:
-		p, err := decode[workspaceParams](raw)
-		if err != nil {
-			return nil, err
-		}
-		d, err := s.Identities.Load(p.WorkspaceID)
-		if err != nil {
-			return nil, err
-		}
-		return s.device(d, identity.PublicInfo{}), nil
-	case methodInfo:
-		p, err := decode[workspaceParams](raw)
-		if err != nil {
-			return nil, err
-		}
-		i, err := s.Identities.Info(p.WorkspaceID)
-		if err != nil {
-			return nil, err
-		}
-		return infoResult{Info: i, Created: i.Created}, nil
-	case methodUnwrap:
-		p, err := decode[unwrapParams](raw)
-		if err != nil {
-			return nil, err
-		}
-		id, err := handle[age.Identity](s, p.Handle)
-		if err != nil {
-			return nil, err
-		}
-		key, err := id.Unwrap(p.Stanzas)
-		if err != nil {
-			return nil, err
-		}
-		return unwrapResult{FileKey: key}, nil
-	case methodSign:
-		p, err := decode[signParams](raw)
-		if err != nil {
-			return nil, err
-		}
-		signer, err := handle[signing.Signer](s, p.Handle)
-		if err != nil {
-			return nil, err
-		}
-		sig, err := signer.Sign(p.Domain, p.Body)
-		if err != nil {
-			return nil, err
-		}
-		return signResult{Signature: sig}, nil
-	case methodClose:
-		p, err := decode[handleParams](raw)
-		if err != nil {
-			return nil, err
-		}
-		c, ok := s.handles[p.Handle]
-		if !ok {
-			return struct{}{}, nil
-		}
-		delete(s.handles, p.Handle)
-		return struct{}{}, c.Close()
-	case methodDoctor:
+// handlers answers each method; a handler decodes its own parameters.
+var handlers = map[string]func(s *Server, ctx context.Context, raw json.RawMessage) (any, error){
+	methodCreate: withParams((*Server).create),
+	methodLoad:   withParams((*Server).load),
+	methodInfo:   withParams((*Server).info),
+	methodUnwrap: withParams((*Server).unwrap),
+	methodSign:   withParams((*Server).sign),
+	methodClose:  withParams((*Server).closeHandle),
+	methodDoctor: func(s *Server, ctx context.Context, _ json.RawMessage) (any, error) {
 		return s.Identities.Doctor(ctx), nil
-	case methodGitHubAuth:
-		p, err := decode[githubAuthParams](raw)
+	},
+	methodGitHubAuth: (*Server).githubAuth,
+}
+
+// withParams decodes a method's parameters before calling fn.
+func withParams[P any](fn func(*Server, context.Context, P) (any, error)) func(*Server, context.Context, json.RawMessage) (any, error) {
+	return func(s *Server, ctx context.Context, raw json.RawMessage) (any, error) {
+		p, err := decode[P](raw)
 		if err != nil {
-			return nil, errors.New("invalid GitHub credential request")
+			return nil, err
 		}
-		if s.GitHubAuth != nil {
-			return s.GitHubAuth(ctx, p.Operation, p.Request)
-		}
+		return fn(s, ctx, p)
+	}
+}
+
+func (s *Server) dispatch(ctx context.Context, method string, raw json.RawMessage) (any, error) {
+	if h, ok := handlers[method]; ok {
+		return h(s, ctx, raw)
 	}
 	return nil, fmt.Errorf("%s %q", errUnknownMethod, method)
+}
+
+func (s *Server) create(_ context.Context, p workspaceParams) (any, error) {
+	d, info, warning, err := s.Identities.Create(p.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	r := s.device(d, info)
+	r.Warning = warning
+	return r, nil
+}
+
+func (s *Server) load(_ context.Context, p workspaceParams) (any, error) {
+	d, err := s.Identities.Load(p.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return s.device(d, identity.PublicInfo{}), nil
+}
+
+func (s *Server) info(_ context.Context, p workspaceParams) (any, error) {
+	i, err := s.Identities.Info(p.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return infoResult{Info: i, Created: i.Created}, nil
+}
+
+func (s *Server) unwrap(_ context.Context, p unwrapParams) (any, error) {
+	id, err := handle[age.Identity](s, p.Handle)
+	if err != nil {
+		return nil, err
+	}
+	key, err := id.Unwrap(p.Stanzas)
+	if err != nil {
+		return nil, err
+	}
+	return unwrapResult{FileKey: key}, nil
+}
+
+func (s *Server) sign(_ context.Context, p signParams) (any, error) {
+	signer, err := handle[signing.Signer](s, p.Handle)
+	if err != nil {
+		return nil, err
+	}
+	sig, err := signer.Sign(p.Domain, p.Body)
+	if err != nil {
+		return nil, err
+	}
+	return signResult{Signature: sig}, nil
+}
+
+func (s *Server) closeHandle(_ context.Context, p handleParams) (any, error) {
+	c, ok := s.handles[p.Handle]
+	if !ok {
+		return struct{}{}, nil
+	}
+	delete(s.handles, p.Handle)
+	return struct{}{}, c.Close()
+}
+
+func (s *Server) githubAuth(ctx context.Context, raw json.RawMessage) (any, error) {
+	p, err := decode[githubAuthParams](raw)
+	if err != nil {
+		return nil, errors.New("invalid GitHub credential request")
+	}
+	if s.GitHubAuth == nil {
+		return nil, fmt.Errorf("%s %q", errUnknownMethod, methodGitHubAuth)
+	}
+	return s.GitHubAuth(ctx, p.Operation, p.Request)
 }
 
 func (s *Server) device(d *identity.Device, info identity.PublicInfo) deviceResult {
