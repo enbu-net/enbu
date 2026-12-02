@@ -163,29 +163,27 @@ func TestPublicPayloadDropsDetailsAndUndeclaredParams(t *testing.T) {
 		t.Fatal("missing stack")
 	}
 }
-func TestReportDoesNotLogSecretDetails(t *testing.T) { //nolint:paralleltest // replaces the default logger
+func TestReportDoesNotLogSecretDetails(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	Report(context.Background(), "test", New(CodeInternal, "secret-value", Params{"token": "secret-value"}))
+	logger := slog.New(slog.NewJSONHandler(&out, nil))
+	ReportTo(context.Background(), logger, "test", New(CodeInternal, "secret-value", Params{"token": "secret-value"}))
 	if strings.Contains(out.String(), "secret-value") || !strings.Contains(out.String(), "error_test.go:") {
 		t.Fatal(out.String())
 	}
 }
 
-func TestReportIncludesSafeHTTPDiagnostics(t *testing.T) { //nolint:paralleltest // replaces the default logger
+func TestReportIncludesSafeHTTPDiagnostics(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+	logger := slog.New(slog.NewJSONHandler(&out, nil))
 	response := &errcode.ErrorResponse{
 		Method:     "GET",
 		URL:        &url.URL{Scheme: "https", Host: "ghcr.io", Path: "/secret-path", RawQuery: "token=secret-value"},
 		StatusCode: http.StatusForbidden,
 		Errors:     errcode.Errors{{Code: "DENIED", Message: "secret-value"}},
 	}
-	Report(context.Background(), "desktop", fmt.Errorf("secret-value: %w", response))
+	ReportTo(context.Background(), logger, "desktop", fmt.Errorf("secret-value: %w", response))
 	var record map[string]any
 	if err := json.Unmarshal(out.Bytes(), &record); err != nil {
 		t.Fatal(err)
@@ -199,12 +197,11 @@ func TestReportIncludesSafeHTTPDiagnostics(t *testing.T) { //nolint:paralleltest
 	}
 }
 
-func TestReportIncludesDiagnosticStage(t *testing.T) { //nolint:paralleltest // replaces the default logger
+func TestReportIncludesDiagnosticStage(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	Report(context.Background(), "desktop", WithStage("init.ensure_control", errors.New("secret-value")))
+	logger := slog.New(slog.NewJSONHandler(&out, nil))
+	ReportTo(context.Background(), logger, "desktop", WithStage("init.ensure_control", errors.New("secret-value")))
 	if !strings.Contains(out.String(), `"stage":"init.ensure_control"`) || strings.Contains(out.String(), "secret-value") {
 		t.Fatal(out.String())
 	}

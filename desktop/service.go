@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -30,6 +31,9 @@ const EventProgress = "enbu:progress"
 // extensions. Every exported method is a frontend operation, and one that
 // fails returns an *Error.
 type Service struct {
+	// log, when set, takes the service's own log lines instead of the
+	// default logger, so a test reads them without changing a global.
+	log        *slog.Logger
 	clock      clock.Clock
 	app        *app.App
 	ctx        context.Context
@@ -184,4 +188,12 @@ func (s *Service) context() context.Context {
 		return s.ctx
 	}
 	return context.Background()
+}
+
+// logger is where the service logs: s.log, or the default logger.
+func (s *Service) logger() *slog.Logger {
+	if s.log != nil {
+		return s.log
+	}
+	return slog.Default()
 }

@@ -24,7 +24,12 @@ var (
 // property reads on Linux, and a lookup of a missing entry elsewhere.
 const probeTimeout = 3 * time.Second
 
-type KeyringBackend struct{ Clock clock.Clock }
+type KeyringBackend struct {
+	Clock clock.Clock
+	// probe, when set, checks the OS keyring instead of probeKeyring; tests
+	// set it so they need not reach the real Secret Service.
+	probe func(context.Context) error
+}
 
 // Probe checks that the OS keyring can store and load keys now, without
 // writing a key and without waiting for an unlock prompt.
@@ -35,6 +40,9 @@ func (k *KeyringBackend) Probe(ctx context.Context) error {
 	}
 	ctx, cancel := clock.WithTimeout(ctx, c, probeTimeout)
 	defer cancel()
+	if k.probe != nil {
+		return k.probe(ctx)
+	}
 	return probeKeyring(ctx)
 }
 

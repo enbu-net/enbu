@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
@@ -23,6 +24,11 @@ func (e *Error) Payload() apperr.Payload { return apperr.PayloadOf(e.err) }
 
 // publicError turns err into the *Error a Service method returns.
 func publicError(err error) error {
+	return publicErrorTo(slog.Default(), err)
+}
+
+// publicErrorTo is publicError reporting err to logger.
+func publicErrorTo(logger *slog.Logger, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -30,7 +36,7 @@ func publicError(err error) error {
 		return public
 	}
 	normalized := apperr.Normalize(err)
-	apperr.Report(context.Background(), "desktop", normalized)
+	apperr.ReportTo(context.Background(), logger, "desktop", normalized)
 	payload := apperr.PayloadOf(normalized)
 	return &Error{err: apperr.New(payload.Code, payload.Message, payload.Params)}
 }

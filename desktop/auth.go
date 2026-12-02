@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/enbu-net/enbu/app"
@@ -75,7 +74,7 @@ func (s *Service) GetAuthStatus() AuthStatus {
 	}
 	_, username, err := s.app.TokenProvider.LoadToken()
 	if err != nil {
-		slog.Debug("GetAuthStatus: not authenticated", "err", err)
+		s.logger().Debug("GetAuthStatus: not authenticated", "err", err)
 		return status
 	}
 	status.Authenticated = true
@@ -83,13 +82,13 @@ func (s *Service) GetAuthStatus() AuthStatus {
 	if repo, err := s.GetRepoStatus(); err == nil && repo.Owner != "" {
 		status.Repo = &repo
 	}
-	slog.Debug("GetAuthStatus", "authenticated", status.Authenticated)
+	s.logger().Debug("GetAuthStatus", "authenticated", status.Authenticated)
 	return status
 }
 
 func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 	defer publicInto(&err)
-	slog.Info("StartOAuthLogin called")
+	s.logger().Info("StartOAuthLogin called")
 	sessionID, err := randomSessionID()
 	if err != nil {
 		return OAuthStart{}, err
@@ -141,14 +140,14 @@ func (s *Service) runOAuthLogin(ctx context.Context, sessionID string, prompted 
 		// The code is shown in the app; opening the page is a convenience.
 		if s.openURL != nil {
 			if err := s.openURL(device.VerificationURI); err != nil {
-				slog.Warn("could not open the GitHub device page", "err", err)
+				s.logger().Warn("could not open the GitHub device page", "err", err)
 			}
 		}
 		prompted <- device
 		return nil
 	})
 	if err != nil {
-		slog.Error("OAuth login failed", "session_id", sessionID, "err", err)
+		s.logger().Error("OAuth login failed", "session_id", sessionID, "err", err)
 		return oauthFailure(err)
 	}
 	return OAuthStatus{State: OAuthSuccess, Username: token.Username}

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -36,6 +37,17 @@ type Runtime struct {
 	// device at a store with it; a person names storage through
 	// InitOptions.Storage.
 	StorageURL string
+	// HTTPTransport, when set, carries the registry requests of ghcr.io
+	// storage instead of http.DefaultTransport, so a test routes them to a
+	// server of its own without changing a process global.
+	HTTPTransport http.RoundTripper
+}
+
+func (a *App) httpTransport() http.RoundTripper {
+	if a.Runtime == nil {
+		return nil
+	}
+	return a.Runtime.HTTPTransport
 }
 
 // runtimeWith is a copy of a's Runtime changed by change.

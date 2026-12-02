@@ -14,6 +14,11 @@ import (
 // text and arbitrary attributes can contain secret values, so logs carry only
 // classification, source stack, and safe structured diagnostic fields.
 func Report(ctx context.Context, operation string, err error) {
+	ReportTo(ctx, slog.Default(), operation, err)
+}
+
+// ReportTo is Report logging to logger.
+func ReportTo(ctx context.Context, logger *slog.Logger, operation string, err error) {
 	if err == nil {
 		return
 	}
@@ -39,7 +44,7 @@ func Report(ctx context.Context, operation string, err error) {
 	if response, ok := errors.AsType[*errcode.ErrorResponse](normalized); ok {
 		attrs = append(attrs, slog.Int("http_status", response.StatusCode))
 	}
-	slog.Default().LogAttrs(ctx, level, "operation failed", attrs...)
+	logger.LogAttrs(ctx, level, "operation failed", attrs...)
 }
 
 type stagedError struct {

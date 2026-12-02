@@ -201,13 +201,11 @@ func (b *concurrentLogBuffer) String() string {
 	return b.buffer.String()
 }
 
-func TestStartOAuthLoginCancelsFailedContext(t *testing.T) { //nolint:paralleltest // replaces the default slog logger
+func TestStartOAuthLoginCancelsFailedContext(t *testing.T) {
+	t.Parallel()
 	var logs concurrentLogBuffer
-	previousLogger := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previousLogger) })
-
 	s := NewService(newTestApp(t))
+	s.log = slog.New(slog.NewTextHandler(&logs, nil))
 	s.ctx = context.Background()
 	var loginContext context.Context
 	s.authLogin = func(ctx context.Context, _ auth.DevicePrompter) (*auth.StoredToken, error) {
