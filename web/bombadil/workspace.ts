@@ -145,6 +145,9 @@ async function until(window: Window, ready: () => boolean, description: string) 
 // extractors can report it as a named property violation in the trace.
 const sourceOnly = "no readable alternate environment";
 
+// Thrown when the page moved on under an action, which then checks nothing.
+const abandoned = new Error("the page moved on");
+
 async function observe(
   document: Document,
   property: string,
@@ -165,7 +168,7 @@ async function observe(
     const result = await run();
     document.documentElement.setAttribute(property, result ?? "ok");
   } catch (error) {
-    if (navigations > 0) return;
+    if (navigations > 0 || error === abandoned) return;
     // oxlint-disable-next-line enbu/no-raw-error-display -- This test diagnostic is read by Bombadil's trace, never rendered.
     document.documentElement.setAttribute(property, String(error));
   } finally {
@@ -290,7 +293,20 @@ const secretRoundTrip = registerCustomAction(
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }
       keyInput.form?.requestSubmit();
-      await until(window, () => importedField() !== undefined, "added secret did not appear");
+      // A switch requested before this action may still land and show
+      // another environment, or the conflict one holds: nothing to check then.
+      const movedOn = () => {
+        const root = panel(document);
+        return (
+          currentEnvironment(root) !== source || Boolean(root?.querySelector("[data-conflict-key]"))
+        );
+      };
+      await until(
+        window,
+        () => importedField() !== undefined || movedOn(),
+        "added secret did not appear",
+      );
+      if (importedField() === undefined) throw abandoned;
       checkImported();
       let picker = await openPicker();
       await until(
