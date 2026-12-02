@@ -160,7 +160,8 @@ func TestLinearizableCompactionRace(t *testing.T) { //nolint:tparallel // its wo
 // devices) had it report a write whose revision readers merge as failed
 // (fail-committed-write). Seed 1182 (five devices) strands a delete on the
 // writer's last attempt: the compaction fails, readers merge the revision
-// whose history is still there, and the write reported a conflict.
+// whose history is still there, and the write reported a conflict
+// (fail-kept-given-up-write).
 func TestLinearizableManyDevices(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, tc := range []struct {

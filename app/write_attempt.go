@@ -223,7 +223,8 @@ func (w *write) publish(ctx context.Context, content envContent, parents []diges
 
 // controlMoved handles a publish that found the member list changed: the call
 // starts over on the new one so removed members are not encrypted for. A
-// revision st already published stays and is merged by the next read.
+// revision st already published stays and is merged by the next read, so a
+// last attempt that gives up reports it when readers keep it.
 func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bool) ([]digest.Digest, bool, error) {
 	w.s.Close()
 	s, err := w.reopen(ctx)
@@ -251,7 +252,8 @@ func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bo
 		return nil, false, apperr.New(apperr.CodeAccessDenied, "you may no longer change this environment; the change was set aside", nil)
 	}
 	if last {
-		return nil, false, apperr.Wrap(apperr.CodeConflict, "workspace members kept changing while saving; try again", errControlMoved, nil)
+		heads, err := w.giveUp(ctx, apperr.Wrap(apperr.CodeConflict, "workspace members kept changing while saving; try again", errControlMoved, nil))
+		return heads, false, err
 	}
 	return nil, true, nil
 }
