@@ -145,7 +145,7 @@ func (a *App) AddVariable(ctx context.Context, target EnvironmentTarget, path, k
 		if _, ok := doc.Values()[key]; ok {
 			return apperr.New(apperr.CodeVariableExists, fmt.Sprintf("variable %s already exists", key), apperr.Params{paramKey: key})
 		}
-		return doc.Set(key, value)
+		return doc.Set(key, value) // a new variable
 	})
 	return err
 }
@@ -165,7 +165,7 @@ func (a *App) EditVariable(ctx context.Context, target EnvironmentTarget, path, 
 		if old == value {
 			return errNoChange
 		}
-		return doc.Set(key, value) // the new value
+		return doc.Set(key, value)
 	})
 	return err
 }
