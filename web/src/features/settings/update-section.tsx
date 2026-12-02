@@ -105,103 +105,128 @@ export function UpdateSection() {
   }
 
   const advice = status ? updateAdvice(status) : null;
-  const releaseLink = status?.url ? (
-    <styled.a
-      href={status.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      fontSize="sm"
-      color="accent.text"
-    >
-      {m.update_releaseNotes()}
-    </styled.a>
-  ) : null;
-
   return (
     <VStack alignItems="stretch" gap="3" w="full">
       {error && <ErrorAlert error={error} onDismiss={() => setError(null)} />}
       <Flex align="center" justify="space-between" gap="3" flexWrap="wrap">
         <Box minW="0" role="status" aria-live="polite">
-          {phase === "idle" && null}
-          {phase === "checking" && (
-            <Text fontSize="sm" color="fg.muted">
-              {m.update_checking()}
-            </Text>
-          )}
-          {phase === "installing" && (
-            <Text fontSize="sm" color="fg.muted">
-              {m.update_installing()}
-            </Text>
-          )}
-          {phase === "installed" && status && (
-            <Text fontSize="sm">{m.update_installed({ version: status.current })}</Text>
-          )}
-          {phase === "checked" && status && (status.method as string) === "development" && (
-            <Text fontSize="sm" color="fg.muted">
-              {m.update_development()}
-            </Text>
-          )}
-          {phase === "checked" &&
-            status &&
-            (status.method as string) !== "development" &&
-            !status.available && <Text fontSize="sm">{m.update_upToDate()}</Text>}
-          {phase === "checked" && status?.available && (
-            <Flex align="center" gap="3" flexWrap="wrap">
-              <Text fontSize="sm" fontWeight="semibold">
-                {m.update_available({ version: status.latest ?? "" })}
-              </Text>
-              {releaseLink}
-            </Flex>
-          )}
+          <UpdateMessage phase={phase} status={status} />
         </Box>
-        <Flex gap="2">
-          {(phase === "idle" ||
-            phase === "checking" ||
-            (phase === "checked" && advice !== "install")) && (
-            <Button
-              size="sm"
-              variant="outline"
-              loading={phase === "checking"}
-              onClick={() => void check()}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              {m.update_check()}
-            </Button>
-          )}
-          {(phase === "installing" || (phase === "checked" && advice === "install")) && (
-            <Button
-              size="sm"
-              colorPalette="accent"
-              loading={phase === "installing"}
-              onClick={() => void install()}
-            >
-              <Download size={14} aria-hidden="true" />
-              {m.update_install()}
-            </Button>
-          )}
-          {phase === "installed" && (
-            <Button size="sm" colorPalette="accent" onClick={() => void restart()}>
-              <RotateCcw size={14} aria-hidden="true" />
-              {m.update_restart()}
-            </Button>
-          )}
-        </Flex>
+        <UpdateButtons
+          phase={phase}
+          advice={advice}
+          onCheck={() => void check()}
+          onInstall={() => void install()}
+          onRestart={() => void restart()}
+        />
       </Flex>
-      {phase === "checked" && advice === "homebrew" && (
-        <Text fontSize="sm" color="fg.muted">
-          {m.update_homebrew()} <Code>{homebrewCommand}</Code>
-        </Text>
-      )}
-      {phase === "checked" && advice === "system_package" && (
-        <Text fontSize="sm" color="fg.muted">
-          {m.update_systemPackage()}
-        </Text>
-      )}
-      {phase === "checked" && advice === "manual" && (
-        <Text fontSize="sm" color="fg.muted">
-          {m.update_manual()}
-        </Text>
-      )}
+      {phase === "checked" && <UpdateInstructions advice={advice} />}
     </VStack>
+  );
+}
+
+type Advice = ReturnType<typeof updateAdvice>;
+
+/** What the last check or install found. */
+function UpdateMessage({ phase, status }: { phase: Phase; status: UpdateStatus | null }) {
+  if (phase === "checking" || phase === "installing") {
+    return (
+      <Text fontSize="sm" color="fg.muted">
+        {phase === "checking" ? m.update_checking() : m.update_installing()}
+      </Text>
+    );
+  }
+  if (!status) return null;
+  if (phase === "installed") {
+    return <Text fontSize="sm">{m.update_installed({ version: status.current })}</Text>;
+  }
+  if (phase !== "checked") return null;
+  if ((status.method as string) === "development") {
+    return (
+      <Text fontSize="sm" color="fg.muted">
+        {m.update_development()}
+      </Text>
+    );
+  }
+  if (!status.available) return <Text fontSize="sm">{m.update_upToDate()}</Text>;
+  return (
+    <Flex align="center" gap="3" flexWrap="wrap">
+      <Text fontSize="sm" fontWeight="semibold">
+        {m.update_available({ version: status.latest ?? "" })}
+      </Text>
+      {status.url && (
+        <styled.a
+          href={status.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          fontSize="sm"
+          color="accent.text"
+        >
+          {m.update_releaseNotes()}
+        </styled.a>
+      )}
+    </Flex>
+  );
+}
+
+/** Check, then install where the app updates itself, then restart. */
+function UpdateButtons({
+  phase,
+  advice,
+  onCheck,
+  onInstall,
+  onRestart,
+}: {
+  phase: Phase;
+  advice: Advice;
+  onCheck: () => void;
+  onInstall: () => void;
+  onRestart: () => void;
+}) {
+  const installs = phase === "installing" || (phase === "checked" && advice === "install");
+  const checks = phase === "idle" || phase === "checking" || (phase === "checked" && !installs);
+  return (
+    <Flex gap="2">
+      {checks && (
+        <Button size="sm" variant="outline" loading={phase === "checking"} onClick={onCheck}>
+          <RefreshCw size={14} aria-hidden="true" />
+          {m.update_check()}
+        </Button>
+      )}
+      {installs && (
+        <Button
+          size="sm"
+          colorPalette="accent"
+          loading={phase === "installing"}
+          onClick={onInstall}
+        >
+          <Download size={14} aria-hidden="true" />
+          {m.update_install()}
+        </Button>
+      )}
+      {phase === "installed" && (
+        <Button size="sm" colorPalette="accent" onClick={onRestart}>
+          <RotateCcw size={14} aria-hidden="true" />
+          {m.update_restart()}
+        </Button>
+      )}
+    </Flex>
+  );
+}
+
+/** How to update an installation the app does not update itself. */
+function UpdateInstructions({ advice }: { advice: Advice }) {
+  if (advice === "homebrew") {
+    return (
+      <Text fontSize="sm" color="fg.muted">
+        {m.update_homebrew()} <Code>{homebrewCommand}</Code>
+      </Text>
+    );
+  }
+  if (advice !== "system_package" && advice !== "manual") return null;
+  return (
+    <Text fontSize="sm" color="fg.muted">
+      {advice === "system_package" ? m.update_systemPackage() : m.update_manual()}
+    </Text>
   );
 }
