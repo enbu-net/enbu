@@ -12,6 +12,7 @@ import (
 // A workspace reached through a symbolic link, as macOS reaches /var through
 // /private/var, still holds the files named through the link.
 func TestFolderPathsThroughALinkedFolder(t *testing.T) {
+	t.Parallel()
 	target := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(target, "certs"), 0o700); err != nil {
 		t.Fatal(err)
@@ -20,7 +21,7 @@ func TestFolderPathsThroughALinkedFolder(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symbolic links unavailable: %v", err)
 	}
-	a := &app.App{RepositoryDir: target}
+	a := &app.App{DataDir: t.TempDir(), RepositoryDir: target}
 	got, err := folderPaths(a, []string{filepath.Join(link, "certs", "a.pem"), filepath.Join(link, ".env")})
 	if err != nil || !slices.Equal(got, []string{"certs/a.pem", ".env"}) {
 		t.Fatalf("folderPaths = %v, %v", got, err)

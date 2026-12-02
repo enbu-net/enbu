@@ -59,6 +59,7 @@ func newTPMDevice(t *testing.T, b *TPMBackend) (*Device, *Metadata) {
 }
 
 func TestTPMRoundTripAndRestart(t *testing.T) {
+	t.Parallel()
 	v := newVirtualTPM(t)
 	b := &TPMBackend{Device: "test", plainSessions: true, Open: func() (transport.TPMCloser, error) { return &virtualTransport{v}, nil }}
 	if d := b.Probe(); !d.Available {
@@ -100,6 +101,7 @@ func TestTPMRoundTripAndRestart(t *testing.T) {
 }
 
 func TestTPMLoadChecksItsMetadata(t *testing.T) {
+	t.Parallel()
 	b := newTPMBackend(t)
 	d, md := newTPMDevice(t, b)
 	_ = d.Close()
@@ -135,6 +137,7 @@ func TestTPMLoadChecksItsMetadata(t *testing.T) {
 }
 
 func TestTPMSignaturesAreLowSAndStopAfterClose(t *testing.T) {
+	t.Parallel()
 	d, _ := newTPMDevice(t, newTPMBackend(t))
 	s := d.Signer
 	half := new(big.Int).Rsh(elliptic.P256().Params().N, 1)
@@ -202,6 +205,7 @@ func (t *countedTransport) Close() error {
 // TestTPMKeysShareOneConnection checks that loading a device opens the TPM
 // and creates the storage primary once, and that closing every key releases it.
 func TestTPMKeysShareOneConnection(t *testing.T) {
+	t.Parallel()
 	counter := &countingTPM{}
 	m := &Manager{Dir: t.TempDir(), Vault: memoryVault{}, Hardware: counter.backend(t)}
 	d, _, _, err := m.Create("o/r")
@@ -239,6 +243,7 @@ func TestTPMKeysShareOneConnection(t *testing.T) {
 // several goroutines over the shared connection; the race detector and the
 // TPM's session checks catch interleaved commands.
 func TestTPMKeysUseOneConnectionConcurrently(t *testing.T) {
+	t.Parallel()
 	b := (&countingTPM{}).backend(t)
 	key, s, err := b.Create(&Metadata{})
 	if err != nil {
@@ -273,6 +278,7 @@ func TestTPMKeysUseOneConnectionConcurrently(t *testing.T) {
 // Name of one TPM's primary with the public area of another, as an interposer
 // that wants the session salt would, and a public area off the template.
 func TestTPMPrimaryNameMustMatchItsPublicArea(t *testing.T) {
+	t.Parallel()
 	primary := func() (*tpm2.TPMTPublic, tpm2.TPM2BName) {
 		t.Helper()
 		v := newVirtualTPM(t)

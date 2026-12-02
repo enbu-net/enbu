@@ -10,6 +10,7 @@ import (
 )
 
 func TestProcessAlive(t *testing.T) {
+	t.Parallel()
 	if !processAlive(os.Getpid()) {
 		t.Error("this process is not alive")
 	}
@@ -37,6 +38,7 @@ func TestWaitForPreviousGivesUpAfterTheTimeout(t *testing.T) {
 }
 
 func TestWritable(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if !writable(dir) {
 		t.Error("temp dir is not writable")

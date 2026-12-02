@@ -14,6 +14,7 @@ import (
 // A Control stores only what it changes, so its size does not grow with the
 // team: approving the twentieth member costs what approving the second did.
 func TestControlSizeDoesNotGrowWithMembers(t *testing.T) {
+	t.Parallel()
 	store, alice, genesis := workspace(t)
 	var first, last int
 	for i := range 20 {
@@ -38,6 +39,7 @@ func TestControlSizeDoesNotGrowWithMembers(t *testing.T) {
 
 // Applying the change of a Control to its parent gives back the Control.
 func TestControlChangeRoundTrips(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, false), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).WithEnv("secrets/a").WithEnv("secrets/b")
 	base.SetCompactionRecords("secrets/a", []digest.Digest{digest.FromString("r1")})
@@ -65,6 +67,7 @@ func TestControlChangeRoundTrips(t *testing.T) {
 // A change has one encoding: naming what does not change, or what is not
 // there, is refused.
 func TestControlChangeMustBeMinimal(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p).canonical()
 	parent := []digest.Digest{digest.FromString("p")}
@@ -96,6 +99,7 @@ func TestControlChangeMustBeMinimal(t *testing.T) {
 // Dropping a principal without unbinding its roles leaves a binding to
 // nobody, which does not validate.
 func TestControlDropNeedsItsBindingsDropped(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
 	b := controlBody{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("p")}, Height: 1, Author: alice.p.ID, Drop: []signing.DeviceID{bob.p.ID}}
@@ -107,6 +111,7 @@ func TestControlDropNeedsItsBindingsDropped(t *testing.T) {
 // A device that accepted a head loads the same view without verifying its
 // ancestors again, in a process that remembers nothing.
 func TestLoadTrustsAcceptedAncestors(t *testing.T) {
+	t.Parallel()
 	store, alice, genesis := workspace(t)
 	for range 3 {
 		addMember(t, store, genesis, alice, newActor(t, false))

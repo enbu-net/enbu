@@ -150,13 +150,13 @@ func (w *World) Bootstrap(ctx context.Context) error {
 func (w *World) Check(ctx context.Context, env string) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	want := w.Model[env]
+	mayRead, err := w.readers(ctx, env)
+	if err != nil {
+		return err
+	}
 	for i, d := range w.Devices {
-		may, err := w.mayRead(ctx, i, env)
-		if err != nil {
-			return err
-		}
 		got, e := d.App.ListSecrets(ctx, env)
-		if !may {
+		if !mayRead(i) {
 			// The policy keeps this device out: it reads nothing, and the
 			// environment does not exist to it.
 			if te := w.Tape.Observe("operation", []any{"check-denied", []any{i, env}}, []any{got, ErrorCode(e)}); te != nil {

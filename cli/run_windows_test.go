@@ -12,6 +12,7 @@ import (
 // TestRunJobHelperProcess is the child of TestKillOnCloseJobEndsProcesses: it
 // waits long enough that only the job can end it in time.
 func TestRunJobHelperProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_TEST_JOB_HELPER") != "1" {
 		return
 	}
@@ -20,6 +21,7 @@ func TestRunJobHelperProcess(t *testing.T) {
 }
 
 func TestKillOnCloseJobEndsProcesses(t *testing.T) {
+	t.Parallel()
 	job, err := newKillOnCloseJob()
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +60,7 @@ func TestKillOnCloseJobEndsProcesses(t *testing.T) {
 }
 
 func TestMergedEnvFoldsCaseOnWindows(t *testing.T) {
+	t.Parallel()
 	got := mergedEnv([]string{"Path=C:\\Windows"}, map[string]string{"PATH": "C:\\tools"}, false)
 	if len(got) != 1 || got[0] != "PATH=C:\\tools" {
 		t.Fatalf("mergedEnv = %q, want one PATH", got)

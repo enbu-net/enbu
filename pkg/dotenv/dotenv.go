@@ -5,9 +5,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -19,14 +19,24 @@ const (
 )
 
 var (
-	ErrInvalid  = errors.New("invalid dotenv")
-	namePattern = regexp.MustCompile(`^[\p{L}_][\p{L}\p{N}\p{M}_]*$`)
-	escaper     = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n", "\r", "\\r", "\t", "\\t", "$", "\\$")
+	ErrInvalid = errors.New("invalid dotenv")
+	escaper    = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n", "\r", "\\r", "\t", "\\t", "$", "\\$")
 )
 
-// ValidName reports whether name can be written as a dotenv variable name.
+// ValidName reports whether name can be written as a dotenv variable name: a
+// letter or underscore, then letters, numbers, marks or underscores. It runs on
+// every key of every revision read, so it is a loop rather than a regexp.
 func ValidName(name string) bool {
-	return len(name) <= MaxKeyBytes && namePattern.MatchString(name)
+	if name == "" || len(name) > MaxKeyBytes {
+		return false
+	}
+	for i, r := range name {
+		ok := r == '_' || unicode.IsLetter(r) || i > 0 && (unicode.IsNumber(r) || unicode.IsMark(r))
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // Parse accepts assignments, optional export, comments, and single/double

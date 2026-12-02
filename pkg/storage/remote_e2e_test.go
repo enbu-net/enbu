@@ -14,6 +14,7 @@ import (
 )
 
 func TestRemoteStorage(t *testing.T) {
+	t.Parallel()
 	t.Run("OCI", func(t *testing.T) {
 		ref := os.Getenv("ENBU_TEST_OCI_REF")
 		if ref == "" {

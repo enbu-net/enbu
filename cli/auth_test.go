@@ -23,6 +23,7 @@ func deviceLogin(t *testing.T) func(context.Context, auth.DevicePrompter) (*auth
 }
 
 func TestAuthLoginShowsTheDeviceCode(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{{"login"}, {"login", "--json"}} {
 		var opened string
 		cmd := jsonTestRoot(newAuthLoginCommandWithDeps(authLoginDeps{login: deviceLogin(t), openBrowser: func(uri string) error { opened = uri; return nil }}))
@@ -46,6 +47,7 @@ func TestAuthLoginShowsTheDeviceCode(t *testing.T) {
 }
 
 func TestAuthLoginOpenFailureUsesManualMessage(t *testing.T) {
+	t.Parallel()
 	cmd := newAuthLoginCommandWithDeps(authLoginDeps{login: deviceLogin(t), openBrowser: func(string) error { return errors.New("headless") }})
 	var output bytes.Buffer
 	cmd.SetOut(&output)
@@ -59,6 +61,7 @@ func TestAuthLoginOpenFailureUsesManualMessage(t *testing.T) {
 }
 
 func TestAuthSwitchUsesTheNamedAccount(t *testing.T) {
+	t.Parallel()
 	var asked string
 	cmd := newAuthSwitchCommandWithDeps(func(login string) (*auth.StoredToken, error) {
 		asked = login
@@ -98,6 +101,7 @@ func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) {
 }
 
 func TestAuthLogoutUserSignsOutOfThatAccount(t *testing.T) {
+	t.Parallel()
 	var removed string
 	cmd := newAuthLogoutCommandWithDelete(func(login string) error {
 		removed = login
@@ -128,6 +132,7 @@ func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) {
 }
 
 func TestAuthResetRequiresConfirmation(t *testing.T) {
+	t.Parallel()
 	cmd := newAuthMaintenanceCommand(true)
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})

@@ -13,6 +13,7 @@ import (
 )
 
 func TestEncryptDecryptForSeveralRecipients(t *testing.T) {
+	t.Parallel()
 	a, err := age.GenerateKeyPair()
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +42,7 @@ func TestEncryptDecryptForSeveralRecipients(t *testing.T) {
 }
 
 func TestEncryptEmptyPlaintext(t *testing.T) {
+	t.Parallel()
 	kp, _ := age.GenerateKeyPair()
 	ciphertext, err := age.EncryptForPublicKeys(nil, []string{kp.PublicKey})
 	if err != nil {
@@ -52,6 +54,7 @@ func TestEncryptEmptyPlaintext(t *testing.T) {
 }
 
 func TestParseRecipientRefusesClassicalKeys(t *testing.T) {
+	t.Parallel()
 	x, _ := agecrypto.GenerateX25519Identity()
 	k, _ := ecdh.P256().GenerateKey(rand.Reader)
 	p := k.PublicKey().Bytes()
@@ -76,6 +79,7 @@ func TestParseRecipientRefusesClassicalKeys(t *testing.T) {
 }
 
 func TestRecipientKind(t *testing.T) {
+	t.Parallel()
 	pq, _ := age.GenerateKeyPair()
 	if got := age.RecipientKind(pq.PublicKey); got != "ML-KEM-768 + X25519" {
 		t.Fatalf("software kind = %q", got)
@@ -103,6 +107,7 @@ func taggedHybridRecipient(tb testing.TB) string {
 }
 
 func TestParseRecipientReusesAParsedRecipient(t *testing.T) {
+	t.Parallel()
 	kp, err := age.GenerateKeyPair()
 	if err != nil {
 		t.Fatal(err)

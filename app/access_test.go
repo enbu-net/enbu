@@ -66,6 +66,7 @@ func restrictedDev(t *testing.T) (alice, bob *App, dev string) {
 }
 
 func TestAViewerReadsButCannotWrite(t *testing.T) {
+	t.Parallel()
 	alice, bob, dev := restrictedDev(t)
 	bobID := signing.DeviceID(mustMember(t, alice, bob).DeviceID)
 	requireCurrentKey(t, alice, dev, bobID)
@@ -109,6 +110,7 @@ func TestAViewerReadsButCannotWrite(t *testing.T) {
 // A revision a device without env.write signed is set aside, even when it
 // reaches storage directly.
 func TestARevisionFromAViewerIsSetAside(t *testing.T) {
+	t.Parallel()
 	alice, bob, dev := restrictedDev(t)
 	bobID := mustMember(t, alice, bob).DeviceID
 	if err := alice.SetRole(bg, bobID, "viewer", "dev", true); err != nil {
@@ -136,6 +138,7 @@ func TestARevisionFromAViewerIsSetAside(t *testing.T) {
 }
 
 func TestARevokedViewerCannotReadNewValues(t *testing.T) {
+	t.Parallel()
 	alice, bob, dev := restrictedDev(t)
 	bobID := mustMember(t, alice, bob).DeviceID
 	if err := alice.SetRole(bg, bobID, "viewer", "dev", true); err != nil {
@@ -159,6 +162,7 @@ func TestARevokedViewerCannotReadNewValues(t *testing.T) {
 // An admin who cannot read an environment still manages members: the
 // environment is left to its readers instead of stopping the change.
 func TestAnAdminWhoCannotReadIsNotBlocked(t *testing.T) {
+	t.Parallel()
 	alice, carol, dev := restrictedDev(t)
 	carolID := mustMember(t, alice, carol).DeviceID
 	if err := alice.SetRole(bg, carolID, "admin", "", true); err != nil {
@@ -190,6 +194,7 @@ func TestAnAdminWhoCannotReadIsNotBlocked(t *testing.T) {
 // accepted it would drop it. So a viewer admin may not remove that author;
 // a writer of the environment can, and takes the head over.
 func TestAViewerAdminRemovesTheHeadAuthor(t *testing.T) {
+	t.Parallel()
 	alice, bob, dev := restrictedDev(t)
 	carol := approved(t, alice)
 	bobID := mustMember(t, alice, bob).DeviceID
@@ -233,6 +238,7 @@ func TestAViewerAdminRemovesTheHeadAuthor(t *testing.T) {
 // keeps that head: the admin accepts it before publishing the change, then
 // takes it over.
 func TestRevokingWriteKeepsTheAuthorsUnreadHead(t *testing.T) {
+	t.Parallel()
 	alice, bob, dev := restrictedDev(t)
 	bobID := mustMember(t, alice, bob).DeviceID
 	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {

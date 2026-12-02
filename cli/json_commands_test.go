@@ -172,17 +172,10 @@ func TestJSONHistoryCommands(t *testing.T) {
 
 func TestJSONInit(t *testing.T) {
 	dir := t.TempDir()
-	original, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(original) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 
 	store := storagetest.NewMemory()
-	a := &app.App{
+	a := &app.App{DataDir: t.TempDir(),
 		Storage:       store,
 		TokenProvider: &deleteTestTokenProvider{},
 		RepoDetector:  &deleteTestRepoDetector{},
@@ -212,19 +205,12 @@ func TestJSONInit(t *testing.T) {
 
 func TestJSONInitJoinWithoutIdentityUpdatesGitignore(t *testing.T) {
 	dir := t.TempDir()
-	original, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(original) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 
 	// Another device already created the workspace and stored a secret. Its
 	// enbu.toml, with the trusted genesis, is what the repository shares.
 	store := storagetest.NewMemory()
-	founder := &app.App{TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{}, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir()}
+	founder := &app.App{DataDir: t.TempDir(), TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{}, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir()}
 	bootstrapCLIApp(t, founder, store)
 	if err := founder.AddSecret(context.Background(), app.Env("default"), "KEY", "value"); err != nil {
 		t.Fatal(err)
@@ -267,14 +253,7 @@ func TestJSONInitJoinWithoutIdentityUpdatesGitignore(t *testing.T) {
 func enterTempRepository(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	original, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(original) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 	content := `version = "v1alpha3"
 default_env = "default"
 
@@ -300,7 +279,7 @@ func (g *jsonInitGit) Inspect(context.Context, string) (gitprovider.Repository, 
 func TestJSONInitAcceptNewGenesis(t *testing.T) {
 	dir := enterTempRepository(t)
 	store := storagetest.NewMemory()
-	founder := &app.App{TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{}, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir()}
+	founder := &app.App{DataDir: t.TempDir(), TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{}, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir()}
 	bootstrapCLIApp(t, founder, store)
 	trusted, err := config.LoadProjectFrom(founder.RepositoryDir)
 	if err != nil {
@@ -322,7 +301,7 @@ func TestJSONInitAcceptNewGenesis(t *testing.T) {
 	}
 
 	newApp := func() *app.App {
-		return &app.App{Storage: store, TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{},
+		return &app.App{DataDir: t.TempDir(), Storage: store, TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{},
 			Identities: &apptest.Identities{}, Git: &jsonInitGit{root: dir}, RepositoryDir: dir}
 	}
 	checkpoints := t.TempDir()
