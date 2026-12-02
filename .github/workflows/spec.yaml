@@ -12,6 +12,11 @@ on:
       - pkg/wsp/control_keep.go
       - pkg/wsp/roster.go
       - pkg/wsp/chain.go
+      - pkg/wsp/join.go
+      - pkg/wsp/keys.go
+      - pkg/protocol/keys.go
+      - app/access.go
+      - app/resource.go
       - pkg/policy/default.rego
       - .github/workflows/spec.yaml
       - Taskfile.yaml
@@ -31,13 +36,17 @@ env:
   QUINT_VERSION: 0.35.0
   APALACHE_VERSION: 0.63.0
   APALACHE_SHA256: 0d135c7a5756a0bb47174a6767ca05dbebbc6ad3e2254f0f19fa574ea86d4da8
+  TAMARIN_VERSION: 1.10.0
+  TAMARIN_SHA256: 538fe055b65f419aac4710015948f0e6a2253d2f61958c136e2d2bd67981028c
+  MAUDE_VERSION: '3.5'
+  MAUDE_SHA256: e74cb8cf91b2d8b45440b54ef037180b581279358facf49f656e5b126eb7d1d3
 
 jobs:
   model:
-    name: Protocol model (Quint, Apalache)
+    name: Protocol model (Quint, Apalache, Tamarin)
     if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
-    # Bounded checking takes about 2 minutes; the nightly simulation adds up
+    # Bounded checking takes about 3 minutes; the nightly simulation adds up
     # to an hour.
     timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
     steps:
@@ -55,12 +64,29 @@ jobs:
           tar -xzf /tmp/apalache.tgz -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/apalache/bin" >> "$GITHUB_PATH"
           java -version
+      - name: Install Tamarin and Maude
+        run: |
+          curl -fsSL -o /tmp/tamarin.tgz "https://github.com/tamarin-prover/tamarin-prover/releases/download/${TAMARIN_VERSION}/tamarin-prover-${TAMARIN_VERSION}-linux64-ubuntu.tar.gz"
+          echo "${TAMARIN_SHA256}  /tmp/tamarin.tgz" | sha256sum -c -
+          curl -fsSL -o /tmp/maude.zip "https://github.com/maude-lang/Maude/releases/download/Maude${MAUDE_VERSION}/Maude-${MAUDE_VERSION}-linux-x86_64.zip"
+          echo "${MAUDE_SHA256}  /tmp/maude.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/tamarin"
+          tar -xzf /tmp/tamarin.tgz -C "$RUNNER_TEMP/tamarin"
+          unzip -q /tmp/maude.zip -d "$RUNNER_TEMP/maude"
+          chmod +x "$RUNNER_TEMP/maude/maude"
+          echo "$RUNNER_TEMP/tamarin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/maude" >> "$GITHUB_PATH"
+      # Joining, approval and key wrapping against storage as the attacker,
+      # for unbounded sessions; about 10 seconds.
+      - name: Prove the join protocol
+        run: task spec/tamarin
       - name: Typecheck and run the examples
         run: task spec/test
       # Every history of three steps (four do not fit in a runner's memory),
-      # and the same with resolutions that keep discarded branches
-      # (Control.Kept). Each check is one solver thread, so both run at once
-      # on the runner's cores; their logs follow in turn.
+      # the same with resolutions that keep discarded branches
+      # (Control.Kept), and the key bundles and takeovers of one environment
+      # one after the other. Each check is one solver thread, so the three
+      # run at once on the runner's cores; their logs follow in turn.
       - name: Bounded model checking
         run: |
           log="$RUNNER_TEMP/bmc"
@@ -69,8 +95,13 @@ jobs:
           safety=$!
           task spec/bmc MODULE=control_choice NEXT=stepChoice LENGTH=3 INVARIANT=choiceSafety SERVER=localhost:8823 > "$log/choice.log" 2>&1 &
           choice=$!
+          {
+            task spec/bmc MODULE=keys LENGTH=3 INVARIANT=keySafety SERVER=localhost:8824 &&
+              task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety SERVER=localhost:8824
+          } > "$log/state.log" 2>&1 &
+          state=$!
           status=0
-          for check in safety:$safety choice:$choice; do
+          for check in safety:$safety choice:$choice state:$state; do
             name=${check%%:*}
             wait "${check#*:}" || { status=1; echo "::error::bounded model checking of $name failed"; }
             echo "::group::$name"

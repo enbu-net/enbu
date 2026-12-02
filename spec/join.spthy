@@ -1,0 +1,140 @@
+theory EnbuJoin
+begin
+
+/*
+ * Joining a workspace, in the symbolic model of Tamarin: the trust root of
+ * enbu.toml (or an invite code), the join request a device publishes
+ * (pkg/wsp/join.go), approval by an admin who compared the device's
+ * fingerprint out of band (enbu member approve), the Control that adds the
+ * device, and a key bundle that wraps an environment key for its recipient
+ * (pkg/wsp/keys.go). spec/README.md maps it to the Go code.
+ *
+ * Storage is the attacker: everything published goes out on the network,
+ * and anything read comes from it, so storage can drop, replay, reorder and
+ * forge whatever it can build. Keys of any device or admin may leak.
+ *
+ * Assumed: the invite (enbu.toml) reaches the joining device unaltered, as a
+ * repository a person clones does; the fingerprint a person reads out reaches
+ * the admin unaltered (a call, a chat the admin trusts); hashes resist
+ * collisions (Fingerprint is the first 80 bits of the DeviceID, the hash of
+ * the signing key, which the model keeps whole).
+ *
+ * Abstracted away: digests of signed bytes (a term stands for its digest),
+ * Control histories (control.qnt), several environments, extensions and
+ * rotations of keys (keys.qnt), and the policy: the founder is the only
+ * admin and reads every environment.
+ */
+
+builtins: hashing, asymmetric-encryption, signing, symmetric-encryption
+
+restriction Equal:
+  "All x y #i. Eq(x, y) @ #i ==> x = y"
+
+// The founder creates the workspace: its genesis names the founder's signing
+// key and recipient, and enbu.toml names the genesis by its digest.
+rule Found:
+  let genesis = <'genesis', ~ws, pk(~skA), pk(~akA)>
+  in
+  [ Fr(~ws), Fr(~skA), Fr(~akA) ]
+  --[ Founded(~ws, pk(~skA)) ]->
+  [ !Admin(~ws, ~skA, ~akA, h(genesis))
+  , !Invite(~ws, h(genesis))
+  , Out(genesis)
+  ]
+
+rule RevealAdmin:
+  [ !Admin(ws, skA, akA, gd) ] --[ RevealAdmin(ws) ]-> [ Out(skA), Out(akA) ]
+
+// A device opens the invite, makes its keys and publishes a self-signed join
+// request r-{digest}; its person reads its fingerprint out to an admin.
+rule Request:
+  let req = <'join', ws, pk(~skD), pk(~akD)>
+  in
+  [ !Invite(ws, gd), Fr(~skD), Fr(~akD) ]
+  --[ Requested(ws, pk(~skD), pk(~akD)) ]->
+  [ !Device(ws, gd, ~skD, ~akD)
+  , !Fingerprint(ws, h(pk(~skD)))
+  , Out(<req, sign(req, ~skD)>)
+  ]
+
+rule RevealDevice:
+  [ !Device(ws, gd, skD, akD) ] --[ RevealDevice(pk(skD)) ]-> [ Out(skD), Out(akD) ]
+
+// The admin approves a request from the list after its fingerprint matched
+// what the person read out: VerifyJoinRequest, then a Control child, signed
+// by the admin, that adds the device's signing key and recipient.
+rule Approve:
+  let req = <'join', ws, pkD, rD>
+      control = <'control', gd, pkD, rD>
+  in
+  [ !Admin(ws, skA, akA, gd), In(<req, sig>), !Fingerprint(ws, h(pkD)) ]
+  --[ Eq(verify(sig, req, pkD), true), Approved(ws, pkD, rD) ]->
+  [ !Member(ws, gd, pkD, rD)
+  , Out(<control, sign(control, skA)>)
+  ]
+
+// The admin writes a secret: a key bundle with a fresh key wrapped for the
+// new member's recipient, and a signed revision sealed with that key.
+rule Write:
+  let bundle = <'keys', gd, pkD, aenc(~k, rD)>
+      state = <'state', gd, senc(~s, ~k)>
+  in
+  [ !Admin(ws, skA, akA, gd), !Member(ws, gd, pkD, rD), Fr(~k), Fr(~s) ]
+  --[ Wrote(ws, pkD, ~s) ]->
+  [ Out(<bundle, sign(bundle, skA)>)
+  , Out(<state, sign(state, skA)>)
+  ]
+
+// The device reads: the genesis must match the digest the invite named, the
+// Control that adds it, the key bundle and the revision must carry the
+// signature of the genesis key, and it opens its own wrap.
+rule Read:
+  let genesis = <'genesis', ws, pkA, rA>
+      control = <'control', h(genesis), pk(skD), pk(akD)>
+      bundle = <'keys', h(genesis), pk(skD), aenc(k, pk(akD))>
+      state = <'state', h(genesis), senc(s, k)>
+  in
+  [ !Device(ws, h(genesis), skD, akD)
+  , In(genesis)
+  , In(<control, csig>)
+  , In(<bundle, ksig>)
+  , In(<state, ssig>)
+  ]
+  --[ Eq(verify(csig, control, pkA), true)
+    , Eq(verify(ksig, bundle, pkA), true)
+    , Eq(verify(ssig, state, pkA), true)
+    , Read(ws, pk(skD), s)
+    ]->
+  [ ]
+
+// The whole flow can run without any key leaking.
+lemma executable:
+  exists-trace
+  "Ex ws pkD s #i #j. Wrote(ws, pkD, s) @ #i & Read(ws, pkD, s) @ #j
+     & not (Ex #r. RevealAdmin(ws) @ #r)
+     & not (Ex #r. RevealDevice(pkD) @ #r)"
+
+// An admin approves only the signing key and recipient a device asked for:
+// storage cannot slip its own key or recipient in, unless it holds the
+// device's signing key.
+lemma approval_authentic:
+  "All ws pkD rD #i. Approved(ws, pkD, rD) @ #i ==>
+     (Ex #j. Requested(ws, pkD, rD) @ #j & #j < #i)
+     | (Ex #r. RevealDevice(pkD) @ #r)"
+
+// What an admin writes for an approved device stays secret, unless the
+// admin's or that device's keys leak.
+lemma secret:
+  "All ws pkD s #i. Wrote(ws, pkD, s) @ #i ==>
+     not (Ex #j. K(s) @ #j)
+     | (Ex #r. RevealAdmin(ws) @ #r)
+     | (Ex #r. RevealDevice(pkD) @ #r)"
+
+// A device reads only what an admin of the workspace its invite named wrote
+// for it: storage cannot found a look-alike workspace or forge a key bundle.
+lemma read_authentic:
+  "All ws pkD s #i. Read(ws, pkD, s) @ #i ==>
+     (Ex #j. Wrote(ws, pkD, s) @ #j & #j < #i)
+     | (Ex #r. RevealAdmin(ws) @ #r)"
+
+end

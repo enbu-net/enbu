@@ -8,26 +8,42 @@ policy accepts. `control_test.qnt` runs the examples of
 agree on the same histories. `control_choice.qnt` adds resolutions that keep
 discarded branches (`Control.Kept`, `wsp.MergeKeeping`).
 
+Two more Quint models cover one environment over a linear history of
+Controls: `keys.qnt` the key bundles (who holds which key, and which key a
+write seals with), `takeover.qnt` which revisions count (write authority and
+`Control.Takeovers`), each with concrete examples (`keys_test.qnt`,
+`takeover_test.qnt`) that pin the counterexamples below. `join.spthy` is a [Tamarin](https://tamarin-prover.com)
+model of joining: the trust root, join requests, approval by fingerprint and
+key wrapping, proved for any number of sessions against storage as the
+attacker.
+
 ```bash
 task spec/test                       # typecheck, run the examples
 task spec/bmc                        # every history of 3 steps, safety
 task spec/bmc INVARIANT=forkResolvable
 task spec/bmc MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety
+task spec/bmc MODULE=keys INVARIANT=keySafety
+task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety
 task spec/simulate STEPS=12 SAMPLES=20000   # deeper histories, sampled
+task spec/tamarin                    # prove the lemmas of join.spthy
 ```
 
 Both need `quint` (`npm install -g @informalsystems/quint`) and
 `apalache-mc` (a release of apalache-mc/apalache, Java 17 or later) on `PATH`.
 A violation leaves the trace in `.tmp/spec/INVARIANT/_apalache-out/`, as TLA+
 and as ITF JSON. Without network access to GitHub, where Quint fetches its Rust
-evaluator, pass `BACKEND=typescript` to `spec/simulate`.
+evaluator, pass `BACKEND=typescript` to `spec/simulate`. `spec/tamarin` needs
+`tamarin-prover` (1.10) and `maude` (3.5) on `PATH`.
 
 CI (`.github/workflows/spec.yaml`) runs the examples and bounded checking on
-pull requests that change the model or the files below, both bounded checks at
-once (each on its own Apalache server, `SERVER=`), in about 3 minutes, and every
-night adds the simulation. `spec/bmc` checks a copy of the model bounded at one
-Control per step, which halves the time without losing a history. Four steps of bounded checking need more than
-the 16 GB of a runner.
+pull requests that change the models or the files below. The two Control
+checks run at once, each on its own Apalache server (`SERVER=`), beside the
+key check (about 1.5 minutes) followed by the takeover check (about half a
+minute), all in about 3 minutes. Tamarin proves `join.spthy` in about 10
+seconds, and every night adds the simulation. `spec/bmc` checks a copy of the
+Control model bounded at one Control per step, which halves the time without
+losing a history. Four steps of the Control model need more than the 16 GB of
+a runner.
 
 ## What the model covers
 
@@ -45,8 +61,8 @@ the 16 GB of a runner.
 Left out: signatures and digests (ids stand for digests; the merge base breaks
 height ties by the smaller id), recipients (no operation changes a principal's
 key), device names, policy changes, more than one environment, environment
-creation and purge, compactions, and SignedStates and key bundles. They come
-next (see Next).
+creation and purge, compactions, and SignedStates and key bundles, which
+`keys.qnt` and `takeover.qnt` model over a linear history of Controls.
 
 ## Properties
 
@@ -97,12 +113,98 @@ count. In the Go code a discarded branch also breaks nobody's membership or
 right to write (`countedParents`), so the remover's writes after the removal
 stay valid.
 
+## Keys (`keys.qnt`)
+
+| Model | Go |
+| --- | --- |
+| `Bundle` | `wsp.Keys`: a key of its own wrapped for its readers and chaining its parents' keys, or an extension (`Extends`) wrapping its base's key for more readers |
+| `keyHeads`, `authorCurrent` | `wsp.KeyHeads`, `wsp.KeysAuthorIsCurrent` |
+| `effective` | `protocol.EffectiveReaders` |
+| `write` | `protocol.PlanKeys` (reuse, extend, rotate) and `openableHeads` |
+| `plant` | any bundle a device that may not read signs as a principal of any Control: `VerifyKeys` and `Keys.validate` (a key of its own lists its author as a reader) |
+| `holds` | who can open a key: its author, the readers it is wrapped for, and whoever holds a key that chains it |
+
+`keySafety` holds for every history of four steps (CI checks three) with
+three devices, at most three Controls, three bundles and two revisions:
+
+- `confidential`: nobody opens a revision unless the policy let them read the
+  environment when it was written or since. A device that never had access,
+  or lost it before the write, opens nothing new whatever bundles it signs.
+  This assumes none of the devices that could read the revision signed a
+  bundle while locked out, since one that read it can always hand on what it
+  read.
+- `readable`: every reader at a revision's Control holds its key.
+
+The first check of the model found a counterexample: a member that may not
+read the environment wraps a key of its own for exactly the readers, and
+their next write reuses it, so the member reads what they write. It came from
+the model leaving out a rule the Go code has: `Keys.validate` refuses a key
+of its own whose author is not among its readers, so the author counts among
+`EffectiveReaders` and such a bundle is never current. Taking the rule out of
+the model brings the counterexample back in two steps; so does extending a
+key after a reader was removed, or rotating to anything but the current
+readers.
+
+## Takeovers (`takeover.qnt`)
+
+| Model | Go |
+| --- | --- |
+| `current` | `AuthorIsCurrent` and `authorMayWrite` (`mayWriteSince`) |
+| `vouched` | `session.vouched` |
+| `trustedHeads` | `session.trustedHeads`: a head that does not count is set aside and its parents stand in for it |
+| `change` | a Control change with `listTakeovers`, over storage as it is when the change is made |
+| `write` | any revision a principal of any Control signs, with any parents: a viewer, a stale writer, a device removed since |
+
+`takeoverSafety` holds for every history of four steps with three devices,
+at most three Controls and three revisions:
+
+- `wroteWithRight`: every head that counts was written by a device the
+  policy let write it under the Control it names.
+- `lateWriteSetAside`: a revision published after a Control took its
+  author's right to write never counts, whatever Control it names.
+- `noResurrection`: a revision that stopped counting never counts again,
+  even when its author may write again.
+- `countedSurvives`: a Control change drops nothing that counted when it was
+  made: every such head is, or is below, a head that counts now.
+
+Checking only the Control a revision names and the current one breaks
+`lateWriteSetAside`, and so does vouching for every revision; a Control that
+lists no takeovers breaks `countedSurvives`. Left out: forks of the Control
+DAG, compactions (`keptByCompaction`) and the revisions a write across a
+compaction strands.
+
+## Joining (`join.spthy`)
+
+| Model | Go |
+| --- | --- |
+| `Found`, `!Invite` | the genesis and the digest `enbu.toml` or an invite code names (`control_genesis`) |
+| `Request` | `wsp.NewJoinRequest`: a request signed with the device's new signing key, naming its recipient |
+| `Approve` | `enbu member approve`: `VerifyJoinRequest`, the fingerprint the person read out, and the Control that adds the device |
+| `Write` | a key bundle wrapping a fresh key for the device's recipient, and a signed revision sealed with it |
+| `Read` | the device checks the genesis against the digest, the signatures of the Control, the bundle and the revision, and opens its wrap |
+
+Proved for any number of sessions, against storage that drops, replays and
+forges anything it can build, with any device's or admin's keys leaking:
+
+- `approval_authentic`: an admin approves only the signing key and recipient
+  a device asked for, unless that device's signing key leaked.
+- `secret`: what an admin writes for an approved device stays secret, unless
+  the admin's or that device's keys leak.
+- `read_authentic`: a device reads only what an admin of the workspace its
+  invite named wrote for it, unless that workspace's admin keys leak.
+
+Each check matters: approving without the fingerprint, or without the join
+request's signature (so the recipient is not bound to the signing key),
+falsifies `approval_authentic` and `secret`; a device that does not check the
+genesis against the digest falsifies `read_authentic`. Assumed: the invite
+reaches the device unaltered and the fingerprint reaches the admin unaltered
+(a wrong invite is a wrong repository), and hashes resist collisions (the
+fingerprint is the first 80 bits of the DeviceID; the model keeps it whole).
+
 ## Next
 
-1. SignedStates, key bundles and compactions in the model, replayed against
-   the Go code from ITF traces (the pure `pkg/protocol` key plan and write
-   decision).
-2. A Tamarin model of join requests, approval by fingerprint, key wrapping and
-   the genesis trust root against an attacker who controls storage.
+1. Replaying the traces of `keys.qnt` and `takeover.qnt` against the Go code
+   (the pure `pkg/protocol` key plan), and compactions in the takeover model.
+2. Key rotation and removal in Tamarin, with the age wraps as KEMs.
 3. Checking the histories of the deterministic simulation (`test/simulation`)
    against the model.
