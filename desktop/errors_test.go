@@ -10,11 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
-	"github.com/enbu-net/enbu/pkg/clock"
 )
 
 func TestPublicErrorKeepsStructuredAppError(t *testing.T) {
@@ -49,7 +46,7 @@ func TestPublicErrorHidesInternalCause(t *testing.T) {
 	}
 }
 
-func TestPublicErrorLogsClassificationWithoutCause(t *testing.T) {
+func TestPublicErrorLogsClassificationWithoutCause(t *testing.T) { //nolint:paralleltest // replaces the default slog logger
 	var logs bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
@@ -74,12 +71,8 @@ func TestPublicErrorLogsClassificationWithoutCause(t *testing.T) {
 // ever sees an internal cause. Called with zero arguments and no workspace,
 // most of them fail.
 func TestEveryServiceMethodFailsWithPublicError(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("GITHUB_TOKEN", "")
-	a := app.New(clock.New())
-	a.Identities = &apptest.Identities{}
-	s := NewService(a)
+	t.Parallel()
+	s := newTestService(t)
 	s.authLogin = func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
 		return nil, errors.New("login cause")
 	}
@@ -87,9 +80,6 @@ func TestEveryServiceMethodFailsWithPublicError(t *testing.T) {
 	value := reflect.ValueOf(s)
 	for i := range value.NumMethod() {
 		method := value.Type().Method(i)
-		if method.Name == "Logout" {
-			continue // it would delete this machine's GitHub token
-		}
 		args := make([]reflect.Value, method.Type.NumIn()-1)
 		for j := range args {
 			args[j] = reflect.Zero(method.Type.In(j + 1))

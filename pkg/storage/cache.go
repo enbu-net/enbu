@@ -28,6 +28,18 @@ type headCache struct {
 
 	mu     sync.Mutex
 	listed map[listing]map[digest.Digest]bool
+	// packs holds, per pack scope, the pack chain this cache loaded, or nil
+	// once it looked and found none that loads.
+	packs map[string]*loadedPack
+	// skipped holds, per pack scope, the listing generation at which its
+	// listings lacked too few heads to load packs for; a new listing counts
+	// again.
+	skipped map[string]int
+	gen     int // listings so far
+	// misses counts, per pack scope, the heads this cache fetched one by one.
+	misses map[string]int
+	// packMu lets one fetch at a time look for a pack.
+	packMu sync.Mutex
 }
 
 type listing struct {
@@ -38,7 +50,7 @@ type listing struct {
 // WithHeadCache returns s with its heads cached under dir. Payloads are not
 // cached: they are read only for the few revisions whose content is used.
 func WithHeadCache(s Store, dir string) Store {
-	return &headCache{Store: s, dir: dir, listed: map[listing]map[digest.Digest]bool{}}
+	return &headCache{Store: s, dir: dir, listed: map[listing]map[digest.Digest]bool{}, packs: map[string]*loadedPack{}, misses: map[string]int{}, skipped: map[string]int{}}
 }
 
 // CanDelete passes on whether the wrapped store can delete.
@@ -60,6 +72,7 @@ func (c *headCache) Discover(ctx context.Context, kind Kind, scope string) ([]di
 	}
 	c.mu.Lock()
 	c.listed[listing{kind, scope}] = set
+	c.gen++
 	c.mu.Unlock()
 	return revs, nil
 }
@@ -78,10 +91,21 @@ func (c *headCache) FetchHead(ctx context.Context, kind Kind, scope string, rev 
 		if head, ok := c.read(rev); ok {
 			return head, nil
 		}
+		if p := c.packFor(ctx, kind, scope); p != nil {
+			if e, ok := p.heads[rev]; ok {
+				c.write(rev, e.head)
+				return slices.Clone(e.head), nil
+			}
+		}
 	}
 	head, err := c.Store.FetchHead(ctx, kind, scope, rev)
 	if err != nil {
 		return nil, err
+	}
+	if ps, ok := packScope(kind, scope); ok {
+		c.mu.Lock()
+		c.misses[ps]++
+		c.mu.Unlock()
 	}
 	c.write(rev, head)
 	return head, nil

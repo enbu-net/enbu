@@ -13,12 +13,12 @@ func TestScenarioTableNamesAreUnique(t *testing.T) {
 }
 
 func TestLookupScenario(t *testing.T) {
-	for _, name := range []string{"history", "disaster-witness-cold", "retained-observer-warm", "observer-control-cold", "observer-state-disjoint-warm", "history-snapshot-pull-rename-cold"} {
+	for _, name := range []string{"history", "disaster-witness-cold", "retained-observer-warm", "observer-control-cold", "observer-state-disjoint-warm", "history-snapshot-pull-rename-cold", "storage-move-two-admins-swapped"} {
 		if _, err := lookupScenario(name); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"nonexistent", "first-member", "retained-observer-delete-warm", "observer-state-conflict-hot", "history-snapshot-pull-cold"} {
+	for _, name := range []string{"nonexistent", "first-member", "retained-observer-delete-warm", "observer-state-conflict-hot", "history-snapshot-pull-cold", "storage-move-nowhere"} {
 		if _, err := lookupScenario(name); err == nil {
 			t.Errorf("%s: want an error", name)
 		}

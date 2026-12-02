@@ -43,6 +43,7 @@ func conflictFixture(t *testing.T) *membersFixture {
 }
 
 func TestConflictsCanBeListedAndResolvedFromTheDesktop(t *testing.T) {
+	t.Parallel()
 	f := conflictFixture(t)
 	if _, err := f.alice.ListSecrets(""); !apperr.Is(err, apperr.CodeSecretConflict) {
 		t.Fatalf("list on a conflict: %v", err)
@@ -73,6 +74,7 @@ func TestConflictsCanBeListedAndResolvedFromTheDesktop(t *testing.T) {
 }
 
 func TestResolvingAConflictCanDeleteTheKey(t *testing.T) {
+	t.Parallel()
 	f := conflictFixture(t)
 	set, err := f.bob.ListConflicts("")
 	if err != nil {
@@ -87,6 +89,7 @@ func TestResolvingAConflictCanDeleteTheKey(t *testing.T) {
 }
 
 func TestResolvingRefusesStaleHeadsAndDuplicateKeys(t *testing.T) {
+	t.Parallel()
 	f := conflictFixture(t)
 	set, err := f.alice.ListConflicts("")
 	if err != nil {

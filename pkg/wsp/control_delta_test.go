@@ -173,9 +173,9 @@ func TestTakeoversAreAControlsOwn(t *testing.T) {
 }
 
 // A Control's storage is inherited, round-trips through the delta only when
-// it changes, moves in a merge only where the branches that moved it agree,
-// and is bounded.
-func TestStorageIsInheritedAndMergedLikeThePolicy(t *testing.T) {
+// it changes, moves in a merge wherever a branch moved it (the smallest URL
+// when they disagree), and is bounded.
+func TestStorageIsInheritedAndMerged(t *testing.T) {
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
 	next := base
@@ -215,7 +215,7 @@ func TestStorageIsInheritedAndMergedLikeThePolicy(t *testing.T) {
 	}{
 		"one branch moves":     {[]Control{next, base}, next.Storage},
 		"both move alike":      {[]Control{next, next}, next.Storage},
-		"branches disagree":    {[]Control{next, other}, ""},
+		"branches disagree":    {[]Control{next, other}, next.Storage}, // the smaller URL
 		"neither branch moves": {[]Control{base, base}, ""},
 	} {
 		if got := union(base, tc.heads).Storage; got != tc.want {
@@ -224,6 +224,38 @@ func TestStorageIsInheritedAndMergedLikeThePolicy(t *testing.T) {
 	}
 	if got := intersection(base, []Control{next, other}).Storage; got != "" {
 		t.Errorf("intersection of disagreeing branches moved to %q", got)
+	}
+
+	// That intersection is stored against a parent that moved: the delta
+	// must say it moves back, or no verifier rebuilds the merge it lists.
+	merged := intersection(base, []Control{next, other})
+	merged.Parents, merged.Height = []digest.Digest{digest.FromString("m")}, 2
+	body = diffControl(&moved, merged)
+	if !body.ClearStorage {
+		t.Fatal("a return to the first storage is not stored")
+	}
+	back, err := applyControl(&moved, body)
+	if err != nil || back.Storage != "" {
+		t.Fatalf("returning to the first storage = %q, %v", back.Storage, err)
+	}
+	unmoved := base
+	unmoved.Parents, unmoved.Height = []digest.Digest{digest.FromString("u")}, 1
+	unmoved.Bindings = append(slices.Clone(unmoved.Bindings), Binding{Device: bob.p.ID, Role: "admin"})
+	for name, bad := range map[string]struct {
+		parent *Control
+		body   controlBody
+	}{
+		"genesis":         {nil, controlBody{Workspace: testWorkspace, Author: alice.p.ID, Policy: []byte("p"), ClearStorage: true}},
+		"never moved":     {&base, diffControl(&base, unmoved)},
+		"clear and named": {&moved, body},
+	} {
+		bad.body.ClearStorage = true
+		if name == "clear and named" {
+			bad.body.Storage = "s3://bucket/third"
+		}
+		if _, err := applyControl(bad.parent, bad.body); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: clearing storage: %v", name, err)
+		}
 	}
 
 	long := next

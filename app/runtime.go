@@ -13,6 +13,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/fsutil"
+	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 // Runtime isolates clocks, identifiers and encryption without
@@ -24,6 +25,10 @@ type Runtime struct {
 	Encrypt func([]byte, []string) ([]byte, error)
 	// Random returns n random bytes, for resource keys and nonces.
 	Random func(n int) ([]byte, error)
+	// OpenStorage opens the backend a valid storage URL names, in place of
+	// the OCI and S3 clients. Unlike App.Storage it still lets the device
+	// follow a storage migration (followStorage).
+	OpenStorage func(storageURL string) (storage.Store, error)
 }
 
 func (a *App) now() time.Time {

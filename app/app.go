@@ -36,8 +36,8 @@ type App struct {
 	Events        EventHandler
 	RepositoryDir string
 	// DataDir holds what this user keeps on this device: the local state,
-	// the rollback checkpoints and the cache. New sets the per-user data
-	// directory (config.DataDir).
+	// the rollback checkpoints, the cache, the identities' metadata and the
+	// GitHub account in use. Production passes config.DataDir.
 	DataDir string
 	// Limits bound the work storage can make this device do. Zero fields
 	// use the defaults; a negative one allows nothing.
@@ -148,7 +148,12 @@ func (a *App) openStorage(ctx context.Context, cfg *config.ProjectConfig) (stora
 		if err != nil {
 			return nil, err
 		}
-		if store, err = a.openBackend(loc); err != nil {
+		if a.Runtime != nil && a.Runtime.OpenStorage != nil {
+			store, err = a.Runtime.OpenStorage(storageURL)
+		} else {
+			store, err = a.openBackend(loc)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -266,31 +271,34 @@ func (a *App) emitStepProgress(op writeOp, step progressStep, status progressSta
 	}
 }
 
-func New(c clock.Clock) *App {
+// New wires the production dependencies around dataDir (DataDir).
+func New(c clock.Clock, dataDir string) *App {
 	gitClient := gitprovider.NewClient()
 	return &App{
-		TokenProvider: &defaultTokenProvider{},
+		TokenProvider: &defaultTokenProvider{accounts: enbuauth.Accounts{DataDir: dataDir}},
 		Runtime:       &Runtime{Clock: c},
-		Identities:    identityStore(c),
+		Identities:    identityStore(c, dataDir),
 		RepoDetector:  &defaultRepoDetector{git: gitClient},
 		Git:           gitClient,
-		DataDir:       config.DataDir(),
+		DataDir:       dataDir,
 	}
 }
 
 // identityStore keeps keys in this OS, or inside WSL in Windows: WSL never
 // uses the Linux keystore, so its keys get the Windows TPM and Hello.
-func identityStore(c clock.Clock) IdentityStore {
+func identityStore(c clock.Clock, dataDir string) IdentityStore {
 	if winbridge.InWSL() {
 		return winbridge.Shared()
 	}
-	return identity.New(c)
+	return identity.New(c, dataDir)
 }
 
-type defaultTokenProvider struct{}
+type defaultTokenProvider struct {
+	accounts enbuauth.Accounts
+}
 
 func (d *defaultTokenProvider) LoadToken() (string, string, error) {
-	token, err := enbuauth.LoadToken()
+	token, err := d.accounts.Load()
 	if err != nil {
 		return "", "", err
 	}

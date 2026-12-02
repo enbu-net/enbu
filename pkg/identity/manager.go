@@ -14,7 +14,6 @@ import (
 
 	"filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/clock"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/keystore"
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -44,8 +43,9 @@ type Manager struct {
 	Hardware HardwareBackend
 }
 
-func New(c clock.Clock) *Manager {
-	return &Manager{Dir: filepath.Join(config.DataDir(), "identities"), Mode: os.Getenv("ENBU_IDENTITY_BACKEND"),
+// New keeps the identities' public metadata under dataDir.
+func New(c clock.Clock, dataDir string) *Manager {
+	return &Manager{Dir: filepath.Join(dataDir, "identities"), Mode: os.Getenv("ENBU_IDENTITY_BACKEND"),
 		Vault: &keystore.KeyringBackend{Clock: c}, Hardware: platformHardware(c)}
 }
 

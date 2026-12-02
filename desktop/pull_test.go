@@ -12,6 +12,7 @@ import (
 // A .env enbu did not write is left alone and reported, and replace
 // overwrites it, as the CLI does with --replace.
 func TestDesktopPullReportsAndCanReplace(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	if err := addShown(t, f.alice, "", "KEY", "v1"); err != nil {
 		t.Fatal(err)
@@ -41,6 +42,7 @@ func TestDesktopPullReportsAndCanReplace(t *testing.T) {
 
 // A file at a new path is saved only once the person agrees to it.
 func TestDesktopPullSavesNewFilesOnlyWhenConfirmed(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	if err := addShown(t, f.alice, "", "KEY", "v1"); err != nil {
 		t.Fatal(err)

@@ -4,12 +4,9 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/policy"
-	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -224,49 +221,6 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 	})
 }
 
-// purge deletes the secrets of resource for good. It takes over s, opened by
-// openPurgeSession. A revision that keeps only the name and the deleted mark
-// replaces the rest, and a compaction removes everything older, so devices
-// that read the environment before accept that it is gone instead of
-// reporting a rollback.
-//
-// Once the tombstone is published the environment is off the list, so a
-// failed compaction cannot be retried by name: the error names the
-// incarnation PurgeIncarnation finishes the job with.
-func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation string) (int, error) {
-	if err := s.mayDelete(resource); err != nil {
-		s.Close()
-		return 0, err
-	}
-	if !storage.CanDelete(s.store) {
-		s.Close()
-		return 0, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
-	}
-	if err := a.changeResource(ctx, s, a.openSession, resource, opRemove, nil, nil, nil, func(secrets map[string]string) error {
-		clear(secrets)
-		secrets[metaName] = name
-		secrets[metaDeleted] = "1"
-		return nil
-	}); err != nil {
-		return 0, err
-	}
-	incomplete := func(err error) error {
-		return apperr.Wrap(apperr.CodePurgeIncomplete,
-			fmt.Sprintf("environment %q was deleted, but its stored revisions remain", name), err,
-			apperr.Params{"name": name, "incarnation": incarnation})
-	}
-	s, err := a.openPurgeSession(ctx)
-	if err != nil {
-		return 0, incomplete(err)
-	}
-	defer s.Close()
-	result, err := s.compactResource(ctx, resource, 1)
-	if err != nil {
-		return 0, incomplete(err)
-	}
-	return result.Removed, nil
-}
-
 // checkDeletable is everything that can make deleting an environment fail, so
 // a caller can find out before it does anything it cannot take back.
 func checkDeletable(cfg *config.ProjectConfig, name string) error {
@@ -338,73 +292,4 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 		local.Previous = newName
 	}
 	return a.saveLocalState(workspace, local)
-}
-
-// PurgeIncarnation deletes the stored revisions of an environment that was
-// deleted without --purge. The incarnation is the one switch --delete printed.
-// An incarnation that a listed environment still uses is refused.
-func (a *App) PurgeIncarnation(ctx context.Context, incarnation string) (deleted int, err error) {
-	defer apperr.NormalizeInto(&err)
-	if _, perr := uuid.Parse(incarnation); perr != nil {
-		return 0, apperr.New(apperr.CodeInvalidArgument, "an incarnation is a UUID", nil)
-	}
-	s, err := a.openPurgeSession(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if err := s.loadEnvironments(ctx); err != nil {
-		s.Close()
-		return 0, err
-	}
-	resource := config.ResourcePrefix + incarnation
-	if err := s.mayDelete(resource); err != nil {
-		s.Close()
-		return 0, err
-	}
-	if err := checkPurgeResource(s.cfg, resource, ""); err != nil {
-		s.Close()
-		return 0, err
-	}
-	name := ""
-	for _, e := range s.catalog {
-		if e.resource == resource {
-			name = e.name
-		}
-	}
-	if name == "" {
-		s.Close()
-		return 0, apperr.New(apperr.CodeInvalidArgument, "storage holds no environment with this incarnation", nil)
-	}
-	return a.purge(ctx, s, resource, name, incarnation)
-}
-
-func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) error {
-	for _, name := range cfg.EnvironmentNames() {
-		if name != except && cfg.Resource(name) == resource {
-			return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("environment %q still uses this storage resource", name), apperr.Params{"name": name})
-		}
-	}
-	return nil
-}
-
-// openPurgeSession opens a session for deleting stored revisions. Before
-// anything is deleted, mayDelete checks that the policy lets this device
-// compact the resource: deleting is not a right that writing to storage
-// gives. A backend that cannot delete fails the first deletion, before
-// anything is gone.
-//
-// Callers check mayDelete on the resource a name stands for before they say
-// whether the name exists, so a device without the right learns nothing
-// about which environments exist from the error it gets.
-func (a *App) openPurgeSession(ctx context.Context) (*session, error) {
-	return a.openSession(ctx)
-}
-
-// mayDelete fails unless the policy lets this device remove stored revisions
-// of resource.
-func (s *session) mayDelete(resource string) error {
-	if !s.allows(policy.HistoryCompact, policy.Target{Env: resource}) {
-		return apperr.New(apperr.CodeAccessDenied, "only a workspace admin can delete stored revisions", nil)
-	}
-	return nil
 }

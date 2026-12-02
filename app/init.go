@@ -140,6 +140,11 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	publicKey := id.Recipient().String()
 	device := signer.Public().DeviceID()
 
+	// A device that joins verifies the whole Control history; the head cache
+	// keeps what it fetched and reads it from packs when other devices left
+	// some.
+	store = storage.WithHeadCache(store, filepath.Join(a.CacheDir(), "heads"))
+	defer a.maintainPacks(ctx, store)
 	s := &session{app: a, store: store, cfg: cfg, workspace: cfg.WorkspaceID, id: id, signer: signer, acceptNewGenesis: opts.AcceptNewGenesis}
 	if err := a.ensureControl(ctx, s, wsp.Principal{ID: device, Signing: signer.Public(), Recipient: publicKey, Name: name}); err != nil {
 		return nil, nil, apperr.WithStage("init.load_control", err)

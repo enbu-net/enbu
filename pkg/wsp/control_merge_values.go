@@ -32,3 +32,16 @@ func commonValue[T any](base Control, heads []Control, get func(Control) T, equa
 	}
 	return first
 }
+
+// movedStorage is the storage the heads moved to: base's when none moved, else
+// the smallest URL any head moved to, so every merge of the same moves goes
+// to the same place.
+func movedStorage(base Control, heads []Control) string {
+	out := base.Storage
+	for _, h := range heads {
+		if h.Storage != base.Storage && (out == base.Storage || h.Storage < out) {
+			out = h.Storage
+		}
+	}
+	return out
+}

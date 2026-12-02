@@ -17,6 +17,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/jonboulle/clockwork"
@@ -37,11 +38,18 @@ type World struct {
 	Clock     string
 	timeline  *clockwork.FakeClock
 	tick, id  uint64
+	// locations holds each storage URL's objects; routes, once storage moves
+	// are enabled (RouteStorage), each device's view of a URL other than
+	// simulationStorage.
+	locations map[string]storage.Store
+	routes    map[int]map[string]*Store
+	routed    bool
 }
 
 func NewWorld(root string, tape *Tape, n int) (*World, error) {
 	w := &World{timeline: clockwork.NewFakeClockAt(time.Unix(1700000000, 0)), Tape: tape, Scheduler: NewScheduler(tape), Root: root, Model: map[string]map[string]string{"default": {}}}
 	memory := storagetest.NewMemory()
+	w.locations = map[string]storage.Store{simulationStorage: memory}
 	for i := range n {
 		dir := filepath.Join(root, fmt.Sprintf("device-%d", i))
 		if e := os.MkdirAll(dir, 0700); e != nil {
@@ -276,7 +284,7 @@ func (w *World) Restart(i int) {
 
 func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 	dir := filepath.Join(w.Root, fmt.Sprintf("device-%d", i))
-	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), StorageURL: "oci://simulation.invalid/workspace", RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}}
+	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), StorageURL: simulationStorage, RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}}
 	a.Runtime = &app.Runtime{Clock: deviceClock{FakeClock: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
 		w.id++
 		return fmt.Sprintf("%08x-0000-4000-8000-%012x", uint32(w.Tape.Recording.Seed), w.id)
@@ -293,6 +301,9 @@ func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 		}, &b)
 		return b, e
 	}}
+	if w.routed {
+		w.route(i, a)
+	}
 	return a
 }
 
