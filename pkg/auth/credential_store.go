@@ -23,7 +23,7 @@ import (
 
 const (
 	tokenKeyringService  = "enbu"
-	tokenKeyringAccount  = "github-oauth"
+	tokenKeyringAccount  = "github-oauth" //nolint:gosec // keyring service and account names, not credentials.
 	tpmSelectionFile     = "tpm-selected"
 	keyringSelectionFile = "keyring-selected"
 	migrationPending     = "cleanup_pending"
@@ -132,7 +132,7 @@ type credentialStores struct {
 func localStores() credentialStores {
 	mode := os.Getenv("ENBU_AUTH_BACKEND")
 	if mode == "" {
-		mode = "auto"
+		mode = backendAuto
 	}
 	dir := authStoreDir()
 	return credentialStores{
@@ -204,7 +204,7 @@ func (s credentialStores) lock() (*os.File, error) {
 
 func (s credentialStores) choose(forceHardware bool) (credentialStore, string, error) {
 	switch s.mode {
-	case "auto", "hardware", "keyring":
+	case backendAuto, backendHardware, backendKeyring:
 	default:
 		return nil, "", apperr.New(apperr.CodeInvalidArgument, "ENBU_AUTH_BACKEND must be auto, hardware, or keyring", nil)
 	}
@@ -212,13 +212,13 @@ func (s credentialStores) choose(forceHardware bool) (credentialStore, string, e
 	if err != nil {
 		return nil, "", err
 	}
-	if s.mode == "keyring" {
+	if s.mode == backendKeyring {
 		if exists || forceHardware {
 			return nil, "", apperr.New(apperr.CodeAuthBackendConflict, "ENBU_AUTH_BACKEND=keyring conflicts with the GitHub TPM store or migration; use auto or hardware", nil)
 		}
 		return s.ring, "", nil
 	}
-	if s.mode == "hardware" && !exists && !forceHardware {
+	if s.mode == backendHardware && !exists && !forceHardware {
 		keyring, err := hasBackendMarker(filepath.Dir(s.path), keyringSelectionFile)
 		if err != nil {
 			return nil, "", err
@@ -236,10 +236,10 @@ func (s credentialStores) choose(forceHardware bool) (credentialStore, string, e
 		return tpmStore{path: s.path, keys: s.tpm}, "", nil
 	}
 	state := tpmStatus(err)
-	if !exists && !forceHardware && s.mode == "auto" && (state == "tpm_absent" || state == "tpm_unsupported") {
+	if !exists && !forceHardware && s.mode == backendAuto && (state == stateTPMAbsent || state == stateTPMUnsupported) {
 		return s.ring, state, nil
 	}
-	if exists && (state == "tpm_absent" || state == "tpm_unsupported") {
+	if exists && (state == stateTPMAbsent || state == stateTPMUnsupported) {
 		return nil, state, apperr.Wrap(apperr.CodeAuthTPMRecovery, "saved GitHub credentials require the original TPM", err, nil)
 	}
 	if apperr.Is(err, apperr.CodeAuthTPMAccessDenied) {
@@ -260,15 +260,15 @@ func tpmStatus(err error) string {
 	case apperr.Is(err, apperr.CodeAuthTPMAccessDenied):
 		return "tpm_permission_denied"
 	case errors.Is(err, fs.ErrNotExist):
-		return "tpm_absent"
+		return stateTPMAbsent
 	case errors.Is(err, identity.ErrTPMUnsupported):
-		return "tpm_unsupported"
+		return stateTPMUnsupported
 	case errors.Is(err, identity.ErrTPMParentChanged):
 		return "tpm_changed"
 	case errors.Is(err, errCorruptStore):
 		return "corrupt"
 	default:
-		return "unavailable"
+		return stateUnavailable
 	}
 }
 

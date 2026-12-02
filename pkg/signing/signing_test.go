@@ -31,8 +31,11 @@ func signers(t *testing.T) map[string]Signer {
 }
 
 func TestSignVerifyRoundTrip(t *testing.T) {
+	t.Parallel()
 	for name, s := range signers(t) {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			sig, err := s.Sign(DomainState, []byte("body"))
 			if err != nil {
 				t.Fatal(err)
@@ -48,8 +51,11 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 }
 
 func TestVerifyRejectsOtherDomain(t *testing.T) {
+	t.Parallel()
 	for name, s := range signers(t) {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			sig, _ := s.Sign(DomainControl, []byte("body"))
 			if Verify(s.Public(), DomainState, []byte("body"), sig) == nil {
 				t.Fatal("signature accepted under a different domain")
@@ -59,6 +65,7 @@ func TestVerifyRejectsOtherDomain(t *testing.T) {
 }
 
 func TestVerifyRejectsWrongKey(t *testing.T) {
+	t.Parallel()
 	ss := signers(t)
 	sig, _ := ss["p256"].Sign(DomainState, []byte("b"))
 	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -72,6 +79,7 @@ func TestVerifyRejectsWrongKey(t *testing.T) {
 }
 
 func TestP256RejectsHighS(t *testing.T) {
+	t.Parallel()
 	s := signers(t)["p256"]
 	sig, _ := s.Sign(DomainState, []byte("b"))
 	n := elliptic.P256().Params().N
@@ -85,6 +93,7 @@ func TestP256RejectsHighS(t *testing.T) {
 }
 
 func TestP256SignatureFoldsHighS(t *testing.T) {
+	t.Parallel()
 	n := elliptic.P256().Params().N
 	r, s := big.NewInt(5), new(big.Int).Sub(n, big.NewInt(3))
 	sig, err := P256Signature(r, s)
@@ -97,6 +106,7 @@ func TestP256SignatureFoldsHighS(t *testing.T) {
 }
 
 func TestP256RejectsBadLengthAndKeys(t *testing.T) {
+	t.Parallel()
 	s := signers(t)["p256"]
 	if Verify(s.Public(), DomainState, []byte("b"), make([]byte, 70)) == nil {
 		t.Fatal("DER-sized signature accepted")
@@ -114,6 +124,7 @@ func TestP256RejectsBadLengthAndKeys(t *testing.T) {
 }
 
 func TestDeviceIDIsDeterministicAndKeyBound(t *testing.T) {
+	t.Parallel()
 	ss := signers(t)
 	a, b := ss["p256"].Public(), ss["ed25519"].Public()
 	again := PublicKey{Alg: a.Alg, Bytes: append([]byte(nil), a.Bytes...)}
@@ -137,6 +148,7 @@ func TestDeviceIDIsDeterministicAndKeyBound(t *testing.T) {
 }
 
 func TestFingerprintFormat(t *testing.T) {
+	t.Parallel()
 	id := DeviceID(strings.Repeat("ab", 32))
 	if got := id.Fingerprint(); got != "abab-abab-abab-abab-abab" {
 		t.Fatalf("fingerprint %q", got)
@@ -147,6 +159,7 @@ func TestFingerprintFormat(t *testing.T) {
 }
 
 func TestP256FromUncompressed(t *testing.T) {
+	t.Parallel()
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	raw, err := k.PublicKey.Bytes()
 	if err != nil {
@@ -162,6 +175,7 @@ func TestP256FromUncompressed(t *testing.T) {
 }
 
 func TestP256SignatureRejectsValuesThatCannotBeASignature(t *testing.T) {
+	t.Parallel()
 	n := elliptic.P256().Params().N
 	one := big.NewInt(1)
 	for name, rs := range map[string][2]*big.Int{
@@ -175,6 +189,8 @@ func TestP256SignatureRejectsValuesThatCannotBeASignature(t *testing.T) {
 		"oversize s": {one, new(big.Int).Lsh(one, 300)},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			if sig, err := P256Signature(rs[0], rs[1]); err == nil || sig != nil {
 				t.Fatalf("accepted (%v, %v): %x %v", rs[0], rs[1], sig, err)
 			}
@@ -183,9 +199,12 @@ func TestP256SignatureRejectsValuesThatCannotBeASignature(t *testing.T) {
 }
 
 func TestDomainWithTheSeparatorIsRejected(t *testing.T) {
+	t.Parallel()
 	// ("a\x00b", "c") and ("a", "b\x00c") would otherwise sign the same bytes.
 	for name, s := range signers(t) {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			if _, err := s.Sign("a\x00b", []byte("c")); !errors.Is(err, ErrInvalidDomain) {
 				t.Fatalf("sign with a NUL domain: %v", err)
 			}
@@ -201,6 +220,7 @@ func TestDomainWithTheSeparatorIsRejected(t *testing.T) {
 }
 
 func TestEd25519RejectsBadSignatures(t *testing.T) {
+	t.Parallel()
 	s := signers(t)["ed25519"]
 	sig, _ := s.Sign(DomainState, []byte("body"))
 	tampered := append([]byte(nil), sig...)
@@ -213,6 +233,7 @@ func TestEd25519RejectsBadSignatures(t *testing.T) {
 }
 
 func TestP256RejectsTamperedR(t *testing.T) {
+	t.Parallel()
 	s := signers(t)["p256"]
 	sig, _ := s.Sign(DomainState, []byte("body"))
 	sig[0] ^= 1
@@ -222,6 +243,7 @@ func TestP256RejectsTamperedR(t *testing.T) {
 }
 
 func TestVerifyWithAnInvalidKeyReportsTheKey(t *testing.T) {
+	t.Parallel()
 	sig := make([]byte, 64)
 	for name, pk := range map[string]PublicKey{
 		"unknown algorithm": {Alg: "rsa", Bytes: []byte{1}},
@@ -236,6 +258,7 @@ func TestVerifyWithAnInvalidKeyReportsTheKey(t *testing.T) {
 }
 
 func TestSignerConstructorsRejectBadKeys(t *testing.T) {
+	t.Parallel()
 	other, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if _, err := NewP256Signer(other); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("P-384 key: %v", err)
@@ -264,7 +287,55 @@ func TestSignerConstructorsRejectBadKeys(t *testing.T) {
 }
 
 func TestFingerprintOfAShortIDIsNotTruncated(t *testing.T) {
+	t.Parallel()
 	if got := DeviceID("abcd").Fingerprint(); got != "abcd" {
 		t.Fatalf("fingerprint = %q", got)
+	}
+}
+
+// A remembered valid signature must never vouch for anything else: another
+// body, domain, key or signature still fails, and a valid one keeps verifying.
+func TestRememberedSignaturesVouchOnlyForTheirInputs(t *testing.T) {
+	t.Parallel()
+	all := signers(t)
+	for name, s := range all {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			sig, err := s.Sign(DomainState, []byte("body"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 2 { // the second call is answered from memory
+				if err := Verify(s.Public(), DomainState, []byte("body"), sig); err != nil {
+					t.Fatal(err)
+				}
+			}
+			flipped := append([]byte(nil), sig...)
+			flipped[len(flipped)-1] ^= 1
+			other := all["ed25519"]
+			if name == "ed25519" {
+				other = all["p256"]
+			}
+			for label, err := range map[string]error{
+				"body":      Verify(s.Public(), DomainState, []byte("body2"), sig),
+				"domain":    Verify(s.Public(), DomainControl, []byte("body"), sig),
+				"key":       Verify(other.Public(), DomainState, []byte("body"), sig),
+				"signature": Verify(s.Public(), DomainState, []byte("body"), flipped),
+			} {
+				if err == nil {
+					t.Errorf("another %s verified after a valid signature was remembered", label)
+				}
+			}
+		})
+	}
+}
+
+func TestVerifiedKeyFramesEachInput(t *testing.T) {
+	t.Parallel()
+	pk := PublicKey{Alg: Ed25519, Bytes: []byte("ab")}
+	shifted := PublicKey{Alg: Ed25519, Bytes: []byte("a")}
+	if verifiedKey(pk, []byte("c"), []byte("d")) == verifiedKey(shifted, []byte("bc"), []byte("d")) {
+		t.Fatal("moving a byte between inputs kept the key")
 	}
 }

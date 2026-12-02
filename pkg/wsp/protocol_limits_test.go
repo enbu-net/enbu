@@ -46,6 +46,7 @@ func TestControlBudgetCountsMalformedAndMissingObjects(t *testing.T) {
 }
 
 func TestControlReadsARejectedReferenceOnce(t *testing.T) {
+	t.Parallel()
 	base, _, genesis := workspace(t)
 	bad := digest.FromString("repeated invalid control")
 	reads := 0
@@ -119,6 +120,7 @@ func TestControlCountsGenesisAgainstItsByteBudget(t *testing.T) {
 }
 
 func TestStateLoadingBoundsAggregateInvalidHeadBytes(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	refs := make([]digest.Digest, 40)
 	for i := range refs {
@@ -143,6 +145,7 @@ func TestStateLoadingBoundsAggregateInvalidHeadBytes(t *testing.T) {
 }
 
 func TestControlDiscoveryOrderDoesNotChangeAncestorReads(t *testing.T) {
+	t.Parallel()
 	// Serial reads, as the simulation makes them: parallel batches fetch in any order.
 	ctx := WithSerialHeadReads(context.Background())
 	base, alice, genesis := workspace(t)

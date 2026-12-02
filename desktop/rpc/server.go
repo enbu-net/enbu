@@ -205,11 +205,9 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			s.resolve(msg)
 			continue
 		}
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
+		s.wg.Go(func() {
 			s.handle(msg)
-		}()
+		})
 	}
 	cancel()
 	s.failPending()
@@ -323,7 +321,7 @@ func invoke(method reflect.Value, args []reflect.Value) (any, error) {
 	for _, v := range out {
 		if v.Type() == errorType {
 			if !v.IsNil() {
-				err = v.Interface().(error)
+				err, _ = reflect.TypeAssert[error](v)
 			}
 			continue
 		}

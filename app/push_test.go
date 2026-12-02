@@ -60,6 +60,7 @@ func statusOf(t *testing.T, a *App) map[string]string {
 // Two people editing different lines of one .env each push, and both changes
 // are kept: the second push merges, and updates its own copy.
 func TestPushMergesChangesToDifferentLines(t *testing.T) {
+	t.Parallel()
 	alice, bob := pushPair(t)
 	writeHere(t, alice, ".env", "# shared settings\nKEY=v1\nA=1\n")
 	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{}); err != nil {
@@ -99,6 +100,7 @@ func TestPushMergesChangesToDifferentLines(t *testing.T) {
 
 // A change that does not merge sends nothing until the person picks a side.
 func TestPushRefusesAConflictUntilForced(t *testing.T) {
+	t.Parallel()
 	alice, bob := pushPair(t)
 	writeHere(t, alice, ".env", "KEY=alice\n")
 	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{}); err != nil {
@@ -126,6 +128,7 @@ func TestPushRefusesAConflictUntilForced(t *testing.T) {
 // a named path is added; removing a file keeps the copy here and removes the
 // other members' copies on their next pull.
 func TestPushAddsNamedFilesAndRemoveKeepsTheCopy(t *testing.T) {
+	t.Parallel()
 	alice, bob := pushPair(t)
 	writeHere(t, alice, "certs/a.pem", "cert")
 	if result, err := alice.PushFiles(bg, Env("default"), PushOptions{}); err != nil || len(result.Pushed) != 0 {
@@ -173,6 +176,7 @@ func TestPushAddsNamedFilesAndRemoveKeepsTheCopy(t *testing.T) {
 }
 
 func TestFileStatusNamesEveryState(t *testing.T) {
+	t.Parallel()
 	alice, bob := pushPair(t)
 	for _, p := range []string{"changed", "outdated", "diverged", "missing", "untracked"} {
 		writeHere(t, alice, p, "base")
@@ -223,6 +227,7 @@ func TestFileStatusNamesEveryState(t *testing.T) {
 // A .env that is not one enbu can read is still a file: a pull saves it, and
 // only reading its variables fails.
 func TestPullSavesAnEnvFileItCannotRead(t *testing.T) {
+	t.Parallel()
 	a := filesApp(t)
 	if err := a.AddFile(bg, Env(""), ".env", []byte("not a variable\n")); err != nil {
 		t.Fatal(err)
@@ -241,6 +246,7 @@ func TestPullSavesAnEnvFileItCannotRead(t *testing.T) {
 // A pull of two heads takes their merge, which no one revision holds; a later
 // push still merges against it instead of calling every change a conflict.
 func TestPushMergesAgainstAPullOfSeveralHeads(t *testing.T) {
+	t.Parallel()
 	alice, bob := pushPair(t)
 	s, err := alice.openSession(bg)
 	if err != nil {

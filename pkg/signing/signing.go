@@ -10,11 +10,13 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
 	"strings"
+	"sync"
 )
 
 type Algorithm string
@@ -165,6 +167,18 @@ func Verify(pk PublicKey, domain string, body, sig []byte) error {
 		return err
 	}
 	msg := Message(domain, body)
+	key := verifiedKey(pk, msg, sig)
+	if verified.has(key) {
+		return nil
+	}
+	if err := verify(pk, msg, sig); err != nil {
+		return err
+	}
+	verified.add(key)
+	return nil
+}
+
+func verify(pk PublicKey, msg, sig []byte) error {
 	switch pk.Alg {
 	case Ed25519:
 		if len(sig) != ed25519.SignatureSize || !ed25519.Verify(pk.Bytes, msg, sig) {
@@ -185,6 +199,60 @@ func Verify(pk PublicKey, domain string, body, sig []byte) error {
 		}
 	}
 	return nil
+}
+
+// verified remembers the signatures this process found valid, by a digest of
+// everything Verify checks: the same key, message and signature always verify
+// alike, and a device that loads the same Controls and revisions again (the
+// desktop app, a test of many devices) need not repeat the curve arithmetic.
+// Failures are not remembered, so nothing about them is cached.
+var verified = verifiedSet{set: map[[32]byte]struct{}{}}
+
+// maxVerified bounds the remembered signatures; the set starts over when full.
+const maxVerified = 1 << 16
+
+type verifiedSet struct {
+	mu  sync.Mutex
+	set map[[32]byte]struct{}
+}
+
+func (v *verifiedSet) has(k [32]byte) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	_, ok := v.set[k]
+	return ok
+}
+
+func (v *verifiedSet) add(k [32]byte) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.set) >= maxVerified {
+		clear(v.set)
+	}
+	v.set[k] = struct{}{}
+}
+
+// ForgetVerified forgets every remembered signature, so the next Verify of
+// each costs what it costs a process that just started.
+func ForgetVerified() {
+	verified.mu.Lock()
+	defer verified.mu.Unlock()
+	clear(verified.set)
+}
+
+// verifiedKey is a digest of the algorithm, key, message and signature, each
+// length-prefixed so no two inputs share an encoding.
+func verifiedKey(pk PublicKey, msg, sig []byte) [32]byte {
+	h := sha256.New()
+	for _, part := range [][]byte{[]byte(pk.Alg), pk.Bytes, msg, sig} {
+		var n [8]byte
+		binary.BigEndian.PutUint64(n[:], uint64(len(part)))
+		h.Write(n[:])
+		h.Write(part)
+	}
+	var k [32]byte
+	h.Sum(k[:0])
+	return k
 }
 
 func halfOrder() *big.Int {
@@ -224,7 +292,8 @@ func (s *ed25519Signer) Public() PublicKey {
 	if len(s.key) != ed25519.PrivateKeySize {
 		return PublicKey{}
 	}
-	return PublicKey{Alg: Ed25519, Bytes: append([]byte(nil), s.key.Public().(ed25519.PublicKey)...)}
+	public, _ := s.key.Public().(ed25519.PublicKey)
+	return PublicKey{Alg: Ed25519, Bytes: append([]byte(nil), public...)}
 }
 func (s *ed25519Signer) Sign(domain string, body []byte) ([]byte, error) {
 	if err := ValidateDomain(domain); err != nil {

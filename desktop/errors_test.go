@@ -10,15 +10,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/enbu-net/enbu/app/apptest"
-
 	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
 )
 
 func TestPublicErrorKeepsStructuredAppError(t *testing.T) {
+	t.Parallel()
 	err := publicError(fmt.Errorf("wrapped: %w", apperr.New(apperr.CodeEnvironmentMissing, "environment missing", apperr.Params{"name": "dev"})))
 	if !apperr.Is(err, apperr.CodeEnvironmentMissing) {
 		t.Fatalf("code lost: %v", err)
@@ -32,6 +32,7 @@ func TestPublicErrorKeepsStructuredAppError(t *testing.T) {
 }
 
 func TestPublicErrorHidesInternalCause(t *testing.T) {
+	t.Parallel()
 	err := publicError(errors.New("token=secret"))
 	if strings.Contains(err.Error(), "secret") {
 		t.Fatalf("error message leaks the cause: %q", err.Error())
@@ -94,7 +95,7 @@ func TestEveryServiceMethodFailsWithPublicError(t *testing.T) {
 			args[j] = reflect.Zero(method.Type.In(j + 1))
 		}
 		for _, out := range value.Method(i).Call(args) {
-			err, ok := out.Interface().(error)
+			err, ok := reflect.TypeAssert[error](out)
 			if !ok || err == nil {
 				continue
 			}

@@ -9,11 +9,14 @@ import (
 // merges a branch from before its approval against the real base instead of
 // treating every difference as a conflict.
 func TestNewMemberMergesWithHistoricalKey(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, value string
 		deleted     bool
 	}{{"same", "v1", false}, {"edit", "restored", false}, {"empty", "", false}, {"delete", "", true}} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			s, err := alice.openSession(bg)
 			if err != nil {

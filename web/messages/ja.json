@@ -238,6 +238,8 @@
   "transfer_addTitle": "追加",
   "transfer_pullTitle": "取得",
   "transfer_deleteTitle": "シークレットの削除",
+  "transfer_you": "あなた",
+  "transfer_registry": "レジストリ",
   "transfer_steps_pull_recipients": "メンバーの公開鍵を取得中...",
   "transfer_steps_pull_secrets": "Storage から暗号文を取得中...",
   "transfer_steps_encrypt": "全メンバー宛てに age で暗号化中...",

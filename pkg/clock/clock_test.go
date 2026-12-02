@@ -10,6 +10,7 @@ import (
 )
 
 func TestTimeoutUsesClockAndPreservesContext(t *testing.T) {
+	t.Parallel()
 	c := clockwork.NewFakeClockAt(time.Unix(100, 0))
 	type key struct{}
 	parent := context.WithValue(t.Context(), key{}, "kept")
@@ -27,15 +28,16 @@ func TestTimeoutUsesClockAndPreservesContext(t *testing.T) {
 	c.Advance(time.Nanosecond)
 	<-ctx.Done()
 	<-child.Done()
-	if ctx.Err() != context.DeadlineExceeded || context.Cause(ctx) != context.DeadlineExceeded {
+	if ctx.Err() != context.DeadlineExceeded || !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 		t.Fatalf("wrong expiry: %v %v", ctx.Err(), context.Cause(ctx))
 	}
-	if child.Err() != context.DeadlineExceeded || context.Cause(child) != context.DeadlineExceeded {
+	if child.Err() != context.DeadlineExceeded || !errors.Is(context.Cause(child), context.DeadlineExceeded) {
 		t.Fatalf("standard child lost deadline semantics: %v %v", child.Err(), context.Cause(child))
 	}
 }
 
 func TestParentCancellationAndEarlierDeadline(t *testing.T) {
+	t.Parallel()
 	for _, cause := range []error{errors.New("parent stopped"), context.DeadlineExceeded} {
 		c := clockwork.NewFakeClock()
 		parent, stop := context.WithCancelCause(t.Context())
@@ -43,7 +45,7 @@ func TestParentCancellationAndEarlierDeadline(t *testing.T) {
 		stop(cause)
 		<-ctx.Done()
 		cancel()
-		if ctx.Err() != context.Canceled || context.Cause(ctx) != cause {
+		if ctx.Err() != context.Canceled || !errors.Is(context.Cause(ctx), cause) {
 			t.Fatalf("parent cancellation changed: %v %v", ctx.Err(), context.Cause(ctx))
 		}
 	}
@@ -65,6 +67,7 @@ func TestParentCancellationAndEarlierDeadline(t *testing.T) {
 }
 
 func TestImmediateCancellationAndDeadline(t *testing.T) {
+	t.Parallel()
 	c := clockwork.NewFakeClock()
 	parent, stop := context.WithCancel(t.Context())
 	stop()
@@ -81,6 +84,7 @@ func TestImmediateCancellationAndDeadline(t *testing.T) {
 }
 
 func TestWaitUsesClockAndCancellation(t *testing.T) {
+	t.Parallel()
 	c := clockwork.NewFakeClock()
 	done := make(chan error, 1)
 	go func() { done <- Wait(t.Context(), c, time.Minute) }()
@@ -97,7 +101,7 @@ func TestWaitUsesClockAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancel()
-	if err := <-done; err != context.Canceled {
+	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("wait ignored cancellation: %v", err)
 	}
 }
@@ -115,10 +119,11 @@ func (c readyClock) NewTimer(d time.Duration) clockwork.Timer {
 	return timer
 }
 func TestWaitCancellationWinsWhenBothSignalsAreReady(t *testing.T) {
-	for i := 0; i < 100; i++ {
+	t.Parallel()
+	for range 100 {
 		ctx, cancel := context.WithCancel(t.Context())
 		c := readyClock{clockwork.NewFakeClock(), cancel}
-		if err := Wait(ctx, c, time.Second); err != context.Canceled {
+		if err := Wait(ctx, c, time.Second); !errors.Is(err, context.Canceled) {
 			t.Fatalf("both ready: got %v", err)
 		}
 	}

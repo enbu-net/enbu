@@ -3,11 +3,12 @@ package simulation
 import (
 	"context"
 	"fmt"
-	"github.com/enbu-net/enbu/app"
 	"maps"
 	"os"
 	"reflect"
 	"slices"
+
+	"github.com/enbu-net/enbu/app"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"

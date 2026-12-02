@@ -121,6 +121,7 @@ func member(p person) person {
 // Two admins approving different devices at once keep both. The intersection
 // used to drop them both without telling anyone.
 func TestMergeKeepsConcurrentApprovals(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, dave := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -134,6 +135,7 @@ func TestMergeKeepsConcurrentApprovals(t *testing.T) {
 }
 
 func TestMergeLetsARemovalAndADemotionWin(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, dave := newActor(t, true), newActor(t, true), newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p, carol.p, dave.p)
@@ -145,6 +147,7 @@ func TestMergeLetsARemovalAndADemotionWin(t *testing.T) {
 }
 
 func TestMergeKeepsAPromotionAndARecipientChange(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, other := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p, carol.p)
@@ -159,6 +162,7 @@ func TestMergeKeepsAPromotionAndARecipientChange(t *testing.T) {
 // A principal two branches changed or added differently is left out; an
 // admin approves it again.
 func TestMergeLeavesOutConflictingChanges(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, dave, x, y := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false), newActor(t, false), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p, carol.p)
@@ -175,6 +179,7 @@ func TestMergeLeavesOutConflictingChanges(t *testing.T) {
 // A device added as an admin on one branch and as a member on another joins
 // as an admin: a role one branch gave counts, as any addition does.
 func TestMergeKeepsARoleOneBranchGave(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -188,6 +193,7 @@ func TestMergeKeepsARoleOneBranchGave(t *testing.T) {
 // listed it. Its branch counts for nothing: it cannot add anyone, even through
 // a member it promoted.
 func TestMergeDiscardsTheBranchOfARemovedAdmin(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, mallory := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -211,6 +217,7 @@ func TestMergeDiscardsTheBranchOfARemovedAdmin(t *testing.T) {
 // nobody, so the fork cannot be joined, as before; it does not bring the
 // removed admin back.
 func TestMergeOfARemovedAdminRemovingItsRemover(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, mallory := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -224,6 +231,7 @@ func TestMergeOfARemovedAdminRemovingItsRemover(t *testing.T) {
 // Two admins removing each other discard both branches; the merge keeps what
 // every head keeps, and an admin of both joins them.
 func TestMergeOfMutualRemovalKeepsTheIntersection(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, dave := newActor(t, true), newActor(t, true), newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p, carol.p)
@@ -238,6 +246,7 @@ func TestMergeOfMutualRemovalKeepsTheIntersection(t *testing.T) {
 
 // A change by an admin that its own branch later removed still counts.
 func TestMergeKeepsChangesOfAnAdminRemovedOnItsOwnBranch(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, dave, erin := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -249,6 +258,7 @@ func TestMergeKeepsChangesOfAnAdminRemovedOnItsOwnBranch(t *testing.T) {
 }
 
 func TestMergeFailsWithoutAnAdmin(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, true)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -319,6 +329,7 @@ func sortedDigests(ds ...digest.Digest) []digest.Digest {
 // A compaction replaces the records it covers and another adds its own; the
 // merge keeps the new records of both and none that a branch replaced.
 func TestMergeCompactionsKeepsAdditionsAndReplacements(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
 	r1, r2, r3 := digest.FromString("r1"), digest.FromString("r2"), digest.FromString("r3")
 	d, genesis := newDAG(t, alice)
@@ -348,6 +359,7 @@ func TestMergeCompactionsKeepsAdditionsAndReplacements(t *testing.T) {
 // through a branch it forked from an older Control: that is the attack of a
 // revoked admin deleting newer revisions under a record it signs afterwards.
 func TestMergeCompactionsDiscardsTheBranchOfARemovedAdmin(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
 	r1, forged := digest.FromString("r1"), digest.FromString("forged")
 	d, genesis := newDAG(t, alice)
@@ -368,6 +380,7 @@ func TestMergeCompactionsDiscardsTheBranchOfARemovedAdmin(t *testing.T) {
 
 // When every branch is discarded only the records every head lists stay.
 func TestMergeCompactionsOfMutualRemovalKeepsTheIntersection(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, true)
 	r1, r2, r3 := digest.FromString("r1"), digest.FromString("r2"), digest.FromString("r3")
 	d, genesis := newDAG(t, alice)
@@ -387,6 +400,7 @@ func named(p person, name string) person {
 // A merge keeps the name each admin approved a device under, and a resolution
 // may not rename anyone: names are part of what every verifier recomputes.
 func TestMergeKeepsNamesAndRefusesARenamingResolution(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol, dave := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, named(bob.p, "bob"))
@@ -409,6 +423,7 @@ func TestMergeKeepsNamesAndRefusesARenamingResolution(t *testing.T) {
 }
 
 func TestControlRefusesAnUnsafeName(t *testing.T) {
+	t.Parallel()
 	alice := newActor(t, true)
 	if _, err := SignControl(nil, withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, named(alice.p, "a\nb")), alice.signer); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("control with an unsafe name signed: %v", err)

@@ -16,10 +16,10 @@ import (
 // as text.
 func foldCase(n, keys, lines int, text bool) (base map[string]string, heads []map[string]string) {
 	base = map[string]string{}
-	for k := 0; k < keys; k++ {
+	for k := range keys {
 		if text {
 			var b strings.Builder
-			for l := 0; l < lines; l++ {
+			for l := range lines {
 				fmt.Fprintf(&b, "line %d of file %d\n", l, k)
 			}
 			base[fmt.Sprintf("F%04d", k)] = b.String()
@@ -27,11 +27,9 @@ func foldCase(n, keys, lines int, text bool) (base map[string]string, heads []ma
 			base[fmt.Sprintf("K%04d", k)] = fmt.Sprintf("value-%d", k)
 		}
 	}
-	for h := 0; h < n; h++ {
+	for h := range n {
 		head := make(map[string]string, len(base))
-		for k, v := range base {
-			head[k] = v
-		}
+		maps.Copy(head, base)
 		if text {
 			lines := strings.SplitAfter(head["F0000"], "\n")
 			lines[h*2] = fmt.Sprintf("changed by head %d\n", h)
@@ -92,7 +90,7 @@ func TestFoldWithMatchesFoldingEveryKey(t *testing.T) {
 		}
 		return m
 	}
-	for i := 0; i < 2000; i++ {
+	for i := range 2000 {
 		n := 2 + r.IntN(MaxFoldHeads-1)
 		heads := make([]map[string]string, n)
 		for h := range heads {
@@ -138,16 +136,12 @@ func TestFoldWithMatchesFoldingEveryKey(t *testing.T) {
 // with x first, against the older base, reads x's carried value as a change:
 // a conflict nobody caused, which only the orders nearer rules out.
 func TestFoldMergesNearerHeadsFirst(t *testing.T) {
+	t.Parallel()
 	type m = map[string]string
 	const b = 2 // heads: d, x, b
 	heads := []m{{"K0": "v"}, {"K0": "w", "K1": "a"}, {"K0": "v", "K1": "b"}}
 	near := func(set []int, next int) bool {
-		for _, i := range append(slices.Clone(set), next) {
-			if i == b {
-				return false
-			}
-		}
-		return true
+		return !slices.Contains(append(slices.Clone(set), next), b)
 	}
 	bases := func(merged []int, next int) ([]m, error) {
 		if near(merged, next) {
@@ -177,6 +171,7 @@ func TestFoldMergesNearerHeadsFirst(t *testing.T) {
 // then stands against the base. b's 1 is not a change of b's own, so it does
 // not conflict with c: whoever wrote the 1 already saw it reverted.
 func TestFoldKeepsARevertOverACarriedValue(t *testing.T) {
+	t.Parallel()
 	type m = map[string]string
 	const c = 2 // heads: a, b, c
 	heads := []m{{"K": "0", "B": "a"}, {"K": "1", "B": "b"}, {"K": "2", "B": "a"}}
@@ -202,6 +197,7 @@ func TestFoldKeepsARevertOverACarriedValue(t *testing.T) {
 // hand-built Nearer: heads in groups, where heads of one group share more
 // history with each other than with the rest, and group 0 most.
 func TestOrdersMergeNearerHeadsFirst(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		group []int // group of each head; a lower group is nearer
@@ -214,6 +210,8 @@ func TestOrdersMergeNearerHeadsFirst(t *testing.T) {
 		{"two heads have one order each way", []int{0, 1}, [][]int{{0, 1}, {1, 0}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			// The history a set shares with the next head is the history
 			// of the farthest group among them.
 			shared := func(merged []int, next int) int {

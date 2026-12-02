@@ -32,7 +32,7 @@ type FileRecord struct {
 // LocalStatePath is the file of the local state of a workspace in the data
 // directory dir.
 func LocalStatePath(dir, workspaceID string) string {
-	return filepath.Join(dir, "state", uuidOrHash(workspaceID)+".toml")
+	return filepath.Join(dir, stateDir, uuidOrHash(workspaceID)+".toml")
 }
 
 // LoadLocalStateFrom reads local state for one explicitly selected device.
@@ -65,3 +65,6 @@ func SaveLocalStateTo(dir, workspaceID string, cfg *LocalConfig) error {
 }
 
 func uuidOrHash(id string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(id))) }
+
+// stateDir holds the per-user local state of each workspace.
+const stateDir = "state"

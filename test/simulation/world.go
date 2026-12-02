@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -41,7 +42,7 @@ type World struct {
 func NewWorld(root string, tape *Tape, n int) (*World, error) {
 	w := &World{timeline: clockwork.NewFakeClockAt(time.Unix(1700000000, 0)), Tape: tape, Scheduler: NewScheduler(tape), Root: root, Model: map[string]map[string]string{"default": {}}}
 	memory := storagetest.NewMemory()
-	for i := 0; i < n; i++ {
+	for i := range n {
 		dir := filepath.Join(root, fmt.Sprintf("device-%d", i))
 		if e := os.MkdirAll(dir, 0700); e != nil {
 			return nil, e
@@ -60,8 +61,7 @@ func ErrorCode(e error) string {
 	if errors.Is(e, ErrCrash) {
 		return "crash"
 	}
-	var a *apperr.Error
-	if errors.As(e, &a) {
+	if a, ok := errors.AsType[*apperr.Error](e); ok {
 		return string(a.Code())
 	}
 	if errors.Is(e, context.Canceled) {
@@ -150,13 +150,13 @@ func (w *World) Bootstrap(ctx context.Context) error {
 func (w *World) Check(ctx context.Context, env string) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	want := w.Model[env]
+	mayRead, err := w.readers(ctx, env)
+	if err != nil {
+		return err
+	}
 	for i, d := range w.Devices {
-		may, err := w.mayRead(ctx, i, env)
-		if err != nil {
-			return err
-		}
 		got, e := d.App.ListSecrets(ctx, env)
-		if !may {
+		if !mayRead(i) {
 			// The policy keeps this device out: it reads nothing, and the
 			// environment does not exist to it.
 			if te := w.Tape.Observe("operation", []any{"check-denied", []any{i, env}}, []any{got, ErrorCode(e)}); te != nil {
@@ -180,7 +180,8 @@ func (w *World) Check(ctx context.Context, env string) error {
 			return &Violation{Kind: "check/read/" + env + "/" + ErrorCode(e), Detail: fmt.Errorf("device %d: %w", i, e)}
 		}
 		if !reflect.DeepEqual(got, want) {
-			kind := "model/" + env
+			var kind strings.Builder
+			kind.WriteString("model/" + env)
 			all := map[string]bool{}
 			for key := range want {
 				all[key] = true
@@ -197,11 +198,11 @@ func (w *World) Check(ctx context.Context, env string) error {
 				gv, gok := got[key]
 				wv, wok := want[key]
 				if gok != wok || gv != wv {
-					kind += "/" + key
+					kind.WriteString("/" + key)
 					break
 				}
 			}
-			return &Violation{Kind: kind, Detail: fmt.Errorf("reference mismatch device %d env %s: got %v want %v", i, env, got, want)}
+			return &Violation{Kind: kind.String(), Detail: fmt.Errorf("reference mismatch device %d env %s: got %v want %v", i, env, got, want)}
 		}
 	}
 	return nil
@@ -260,9 +261,7 @@ func (w *World) Batch(ctx context.Context, hold string, ops []func(int) error) e
 }
 func clone(m map[string]string) map[string]string {
 	out := map[string]string{}
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	return out
 }
 

@@ -154,7 +154,7 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 		if known[scope] {
 			continue
 		}
-		if examined >= maxExaminedScopes {
+		if examined >= s.app.Limits.examinedScopes() {
 			break
 		}
 		examined++
@@ -228,8 +228,7 @@ func (e trustedUnreadable) Error() string { return e.err.Error() }
 func (e trustedUnreadable) Unwrap() error { return e.err }
 
 func unwrapTrusted(err error) error {
-	var t trustedUnreadable
-	if errors.As(err, &t) {
+	if t, ok := errors.AsType[trustedUnreadable](err); ok {
 		return t.err
 	}
 	return err
@@ -268,8 +267,7 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 		return e, true, nil
 	}
 	r, err := s.mergeResourceHeads(ctx, resource, sv, heads, nil)
-	var noMatch *agecrypto.NoIdentityMatchError
-	if errors.As(err, &noMatch) {
+	if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok {
 		// Not re-encrypted for this device yet: it still exists, by its
 		// storage name until someone syncs it.
 		return e, true, nil
@@ -329,6 +327,9 @@ func (s *session) rememberName(resource string, heads []digest.Digest, name stri
 	sorted := slices.Clone(heads)
 	slices.Sort(sorted)
 	entry := nameCacheEntry{Heads: sorted, Name: name, Deleted: deleted}
+	if prev, ok := s.names[resource]; ok && prev.Name == name && prev.Deleted == deleted && slices.Equal(prev.Heads, sorted) {
+		return // already on disk: names are read from it for every session
+	}
 	s.names[resource] = entry
 	if err := os.MkdirAll(s.app.CheckpointDir(), 0o700); err != nil {
 		return

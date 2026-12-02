@@ -15,6 +15,7 @@ import (
 const nonASCIIName = "日本語 フォルダ (テスト) ドが émoji🔑"
 
 func TestCanonicalKeepsNonASCIIPaths(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), nonASCIIName)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -34,6 +35,7 @@ func TestCanonicalKeepsNonASCIIPaths(t *testing.T) {
 // The CLI (the working directory), git (forward slashes on Windows) and a
 // folder picker spell one folder differently; all must compare equal.
 func TestCanonicalJoinsSpellingsOfOneFolder(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), nonASCIIName)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -59,6 +61,7 @@ func TestCanonicalJoinsSpellingsOfOneFolder(t *testing.T) {
 }
 
 func TestCanonicalResolvesSymbolicLinks(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	target := filepath.Join(base, nonASCIIName)
 	if err := os.Mkdir(target, 0o700); err != nil {
@@ -75,6 +78,7 @@ func TestCanonicalResolvesSymbolicLinks(t *testing.T) {
 
 // A path that does not exist yet still gets an absolute, clean spelling.
 func TestCanonicalOfAMissingPath(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), nonASCIIName, "まだ無い")
 	got := Canonical(dir + string(filepath.Separator))
 	if !filepath.IsAbs(got) || filepath.Base(got) != norm.NFC.String("まだ無い") {
@@ -83,6 +87,7 @@ func TestCanonicalOfAMissingPath(t *testing.T) {
 }
 
 func TestSameOrMissing(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	a := filepath.Join(dir, "a")
 	b := filepath.Join(dir, "b")

@@ -70,14 +70,14 @@ func findGitDir(dir string) (string, bool, error) {
 	info, err := os.Stat(dotGit)
 	if err != nil {
 		// Missing, or a folder this user may not read: no repository here.
-		return "", false, nil
+		return "", false, nil //nolint:nilerr // missing or unreadable: no repository here.
 	}
 	if info.IsDir() {
 		return dotGit, isGitDir(dotGit), nil
 	}
 	data, err := os.ReadFile(dotGit)
 	if err != nil {
-		return "", false, nil
+		return "", false, nil //nolint:nilerr // an unreadable .git file: no repository here.
 	}
 	line, _, _ := strings.Cut(string(data), "\n")
 	target, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "gitdir: ")
@@ -122,7 +122,7 @@ func originURL(gitDir string) string {
 func configValue(data []byte, section, subsection, key string) string {
 	var value string
 	inSection := false
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "[") {
 			name, sub, rest := parseHeader(line)

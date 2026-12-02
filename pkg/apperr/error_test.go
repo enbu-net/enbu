@@ -6,17 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/newmo-oss/ergo"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/newmo-oss/ergo"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 )
 
 func TestErrorWrapPreservesCauseAndCode(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("disk full")
 	err := Wrap(CodeUnavailable, "saving config", cause, Params{"path": "enbu.toml"})
 
@@ -32,6 +33,7 @@ func TestErrorWrapPreservesCauseAndCode(t *testing.T) {
 }
 
 func TestParamsAreDefensivelyCopied(t *testing.T) {
+	t.Parallel()
 	input := Params{"name": "default"}
 	err := New(CodeEnvironmentMissing, "environment missing", input)
 	input["name"] = "changed"
@@ -44,6 +46,7 @@ func TestParamsAreDefensivelyCopied(t *testing.T) {
 }
 
 func TestNormalize(t *testing.T) {
+	t.Parallel()
 	cause := errors.New("boom")
 	normalized := Normalize(cause)
 	if !Is(normalized, CodeInternal) || !errors.Is(normalized, cause) {
@@ -51,7 +54,7 @@ func TestNormalize(t *testing.T) {
 	}
 
 	known := New(CodeConflict, "changed", nil)
-	if got := Normalize(known); got != known {
+	if got := Normalize(known); !errors.Is(got, known) {
 		t.Fatal("Normalize changed a direct AppError")
 	}
 
@@ -64,6 +67,7 @@ func TestNormalize(t *testing.T) {
 }
 
 func TestPayloadAndExitCode(t *testing.T) {
+	t.Parallel()
 	err := Wrap(CodeInternal, "reading secret", errors.New("token=secret"), nil)
 	payload := PayloadOf(err)
 	if payload.Message != "An unexpected error occurred." {
@@ -83,6 +87,7 @@ func TestPayloadAndExitCode(t *testing.T) {
 }
 
 func TestPayloadRejectsUnknownCode(t *testing.T) {
+	t.Parallel()
 	payload := PayloadOf(New(Code("future_code"), "token=secret", Params{"token": "secret"}))
 	if payload.Code != CodeInternal {
 		t.Fatalf("code = %q, want %q", payload.Code, CodeInternal)
@@ -96,6 +101,7 @@ func TestPayloadRejectsUnknownCode(t *testing.T) {
 }
 
 func TestTypedNilError(t *testing.T) {
+	t.Parallel()
 	var typedNil *Error
 	wrapped := fmt.Errorf("wrapping: %w", typedNil)
 
@@ -112,6 +118,7 @@ func TestTypedNilError(t *testing.T) {
 }
 
 func TestPayloadOfInternalHidesParams(t *testing.T) {
+	t.Parallel()
 	err := Wrap(CodeInternal, "reading secret", errors.New("cause"), Params{"token": "secret-value"})
 	payload := PayloadOf(err)
 	if len(payload.Params) != 0 {
@@ -120,6 +127,7 @@ func TestPayloadOfInternalHidesParams(t *testing.T) {
 }
 
 func TestWorkspaceSecurityCodes(t *testing.T) {
+	t.Parallel()
 	for _, code := range []Code{CodeNotMember, CodeUntrusted, CodeRollback, CodeIncompatibleStorage, CodeReencryptIncomplete} {
 		if !IsKnownCode(code) {
 			t.Fatalf("%q is not a known code", code)
@@ -145,6 +153,7 @@ func TestWorkspaceSecurityCodes(t *testing.T) {
 }
 
 func TestPublicPayloadDropsDetailsAndUndeclaredParams(t *testing.T) {
+	t.Parallel()
 	err := Wrap(CodeSecretMissing, "token=secret", errors.New("private cause"), Params{"key": "NAME", "token": "secret"})
 	p := PayloadOf(err)
 	if p.Message != `Secret "NAME" does not exist.` || p.Params["key"] != "NAME" || len(p.Params) != 1 {
@@ -202,12 +211,14 @@ func TestReportIncludesDiagnosticStage(t *testing.T) {
 }
 
 func TestNormalizePreservesWrappedText(t *testing.T) {
+	t.Parallel()
 	original := fmt.Errorf("syncing: %w", New(CodeConflict, "changed", nil))
 	if got := Normalize(original); got.Error() != original.Error() {
 		t.Fatalf("got %q want %q", got, original)
 	}
 }
 func TestMissingPublicParameterIsInternal(t *testing.T) {
+	t.Parallel()
 	for _, params := range []Params{nil, {"key": ""}} {
 		if p := PayloadOf(New(CodeSecretMissing, "detail", params)); p.Code != CodeInternal || len(p.Params) != 0 {
 			t.Fatal(p)
@@ -215,6 +226,7 @@ func TestMissingPublicParameterIsInternal(t *testing.T) {
 	}
 }
 func TestIdentityPayloadDoesNotExposeBackendReason(t *testing.T) {
+	t.Parallel()
 	p := PayloadOf(New(CodeIdentityUnavailable, "private cause", Params{"reason": "secret-value"}))
 	if strings.Contains(p.Message, "secret-value") || len(p.Params) != 0 {
 		t.Fatal(p)

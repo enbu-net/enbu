@@ -8,6 +8,7 @@ import (
 )
 
 func TestManagerPassesClockToKeyStores(t *testing.T) {
+	t.Parallel()
 	c := clockwork.NewFakeClock()
 	m := New(c)
 	if m.Vault.(*keystore.KeyringBackend).Clock != c {

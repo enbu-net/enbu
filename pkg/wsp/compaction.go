@@ -222,7 +222,7 @@ func Consolidate(records []*VerifiedCompaction, g *Graph, kept map[digest.Digest
 		if !applied {
 			continue
 		}
-		r := records[i]
+		r := records[i] //nolint:gosec // countedRecords returns one entry per record.
 		keepsOne := false
 		for _, d := range r.Removed {
 			if kept[d] {

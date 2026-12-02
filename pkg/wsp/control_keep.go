@@ -60,15 +60,18 @@ func mergeJoin(heads []*Verified, get func(digest.Digest) (*Verified, bool), kee
 
 // countedParents returns the Controls through which the history of c counts:
 // its parent, or for a resolution the base and the heads whose branches
-// stand (every head when none does). A discarded branch changed nothing, so a removal on it, such as one
-// a removed admin forked from an older Control, does not break anyone's
-// membership or right to write (MembershipUnbroken, Since).
+// stand (every head when none does). A discarded branch changed nothing, so
+// a removal on it, such as one a removed admin forked from an older Control,
+// does not break anyone's membership or right to write (MembershipUnbroken,
+// Since).
 func (v *ControlView) countedParents(c *Verified) []digest.Digest {
 	if len(c.Parents) < 2 {
 		return c.Parents
 	}
 	if cached, ok := v.counted.Load(c.Digest); ok {
-		return cached.([]digest.Digest)
+		if out, ok := cached.([]digest.Digest); ok {
+			return out
+		}
 	}
 	out := c.Parents
 	heads := make([]*Verified, 0, len(c.Parents))
@@ -201,4 +204,26 @@ func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, si
 	next.Principals, next.Bindings, next.Envs, next.Policy, next.Compactions, next.Storage = merged.Principals, merged.Bindings, merged.Envs, merged.Policy, merged.Compactions, merged.Storage
 	next.Kept = slices.Clone(keep)
 	return publishChild(ctx, store, view, view.Heads, next, signer)
+}
+
+// validateKept requires Kept to be sorted, unique parents of a resolution.
+func (c Control) validateKept() error {
+	if len(c.Kept) == 0 {
+		return nil
+	}
+	if len(c.Parents) < 2 {
+		return invalid("only a resolution keeps branches")
+	}
+	for i, d := range c.Kept {
+		if i > 0 && c.Kept[i-1] >= d {
+			return invalid("kept heads must be sorted and unique")
+		}
+		if !slices.Contains(c.Parents, d) {
+			return invalid("kept head %s is not a parent", d)
+		}
+	}
+	if len(c.Kept) == len(c.Parents) {
+		return invalid("a resolution cannot keep every parent")
+	}
+	return nil
 }

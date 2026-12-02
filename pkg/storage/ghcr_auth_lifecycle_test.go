@@ -11,9 +11,12 @@ import (
 )
 
 func TestGHCRDeletionAuthenticationChangesAfterListing(t *testing.T) {
+	t.Parallel()
 	for _, ownerType := range []string{"User", "Organization"} {
 		for _, change := range []string{"logout", "401", "403", "rotate"} {
 			t.Run(ownerType+"/"+change, func(t *testing.T) {
+				t.Parallel()
+
 				// Phase changes happen in the completed listing response, before the
 				// deleter requests its next token. No wall-clock ordering is involved.
 				var phase atomic.Int32 // listing, deletion boundary, reauthenticated

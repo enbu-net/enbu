@@ -3,10 +3,10 @@ package wsp
 import (
 	"context"
 	"errors"
-	"github.com/enbu-net/enbu/pkg/clock"
 	"slices"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/storage"
 	digest "github.com/opencontainers/go-digest"
 )
@@ -39,6 +39,7 @@ func (f stateFixture) listCompactions(t *testing.T, by actor, resource string, r
 }
 
 func TestCompactionsComeFromTheControl(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	a, b := digest.FromString("a"), digest.FromString("b")
 	listed := f.publishCompaction(t, f.compaction(a, b))
@@ -76,6 +77,7 @@ func TestCompactionsComeFromTheControl(t *testing.T) {
 }
 
 func TestCompactionValidation(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	a, b := digest.FromString("a"), digest.FromString("b")
 	for name, c := range map[string]Compaction{
@@ -103,6 +105,7 @@ func TestCompactionValidation(t *testing.T) {
 }
 
 func TestControlCompactionsValidation(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	head, _ := f.view.Head()
 	a, b := digest.FromString("a"), digest.FromString("b")
@@ -157,13 +160,14 @@ func graphOf(revs map[string][]string) (*Graph, map[string]digest.Digest) {
 }
 
 func TestComputeExcusesThroughLaterCompactions(t *testing.T) {
+	t.Parallel()
 	// History old <- f1 <- f2 <- head. A first compaction kept f1 and removed
 	// old; a second kept f2 and removed f1. A device that accepted old must be
 	// excused through both.
 	g, _ := graphOf(map[string][]string{"f2": {"f1"}, "head": {"f2"}})
 	old, f1, f2 := digest.FromString("old"), digest.FromString("f1"), digest.FromString("f2")
-	first := &VerifiedCompaction{Compaction: Compaction{Floor: f1, Removed: []digest.Digest{old}}}
-	second := &VerifiedCompaction{Compaction: Compaction{Floor: f2, Removed: []digest.Digest{f1}}}
+	first := &VerifiedCompaction{Floor: f1, Removed: []digest.Digest{old}}
+	second := &VerifiedCompaction{Floor: f2, Removed: []digest.Digest{f1}}
 	c := Compute([]*VerifiedCompaction{first, second}, g)
 	if !c.Excuses(old) || !c.Excuses(f1) {
 		t.Fatalf("excused = %v", c.Removed)
@@ -183,9 +187,10 @@ func TestComputeExcusesThroughLaterCompactions(t *testing.T) {
 // f1, but not mid, so neither f1 nor f2 descends from the other. The removed
 // floor must not count, or no head would be above every floor.
 func TestComputeIgnoresAFloorBeingDeleted(t *testing.T) {
+	t.Parallel()
 	g, ids := graphOf(map[string][]string{"f1": {"old"}, "f2": {"mid"}, "head": {"f2"}})
-	first := &VerifiedCompaction{Compaction: Compaction{Floor: ids["f1"], Removed: []digest.Digest{ids["old"]}}}
-	second := &VerifiedCompaction{Compaction: Compaction{Floor: ids["f2"], Removed: []digest.Digest{ids["f1"], ids["mid"]}}}
+	first := &VerifiedCompaction{Floor: ids["f1"], Removed: []digest.Digest{ids["old"]}}
+	second := &VerifiedCompaction{Floor: ids["f2"], Removed: []digest.Digest{ids["f1"], ids["mid"]}}
 	c := Compute([]*VerifiedCompaction{first, second}, g)
 	if len(c.Floors) != 1 || c.Floors[0] != ids["f2"] {
 		t.Fatalf("floors = %v", c.Floors)
@@ -201,9 +206,10 @@ func TestComputeIgnoresAFloorBeingDeleted(t *testing.T) {
 // Any revision no record removes is merged, also one built on missing
 // history. One the record removes is not, though it is still there.
 func TestMergeable(t *testing.T) {
+	t.Parallel()
 	g, ids := graphOf(map[string][]string{"base": {"old"}, "floor": {"base"}, "late": {"base"}, "stale": {"gone"}})
-	first := &VerifiedCompaction{Compaction: Compaction{Floor: ids["base"], Removed: []digest.Digest{ids["old"]}}}
-	second := &VerifiedCompaction{Compaction: Compaction{Floor: ids["floor"], Removed: []digest.Digest{ids["base"]}}}
+	first := &VerifiedCompaction{Floor: ids["base"], Removed: []digest.Digest{ids["old"]}}
+	second := &VerifiedCompaction{Floor: ids["floor"], Removed: []digest.Digest{ids["base"]}}
 	c := Compute([]*VerifiedCompaction{first, second}, g)
 	if !c.Mergeable(ids["floor"]) || !c.Mergeable(ids["late"]) || !c.Mergeable(ids["stale"]) {
 		t.Fatal("a revision no record removes cannot be merged")
@@ -216,14 +222,15 @@ func TestMergeable(t *testing.T) {
 // A compaction lists what the records it read excuse and replaces them, so a
 // device offline across every compaction is still excused by its records.
 func TestConsolidateReplacesCountedRecords(t *testing.T) {
+	t.Parallel()
 	// old <- f1 <- mid <- f2 <- head. Two earlier compactions removed old (floor
 	// f1) and older (floor old, excused through the first). This one keeps f2
 	// and head and removes f1 and mid.
 	g, ids := graphOf(map[string][]string{"f1": {"old"}, "mid": {"f1"}, "f2": {"mid"}, "head": {"f2"}})
-	older := &VerifiedCompaction{Compaction: Compaction{Floor: ids["old"], Removed: []digest.Digest{digest.FromString("older")}}, Digest: digest.FromString("r-older")}
-	first := &VerifiedCompaction{Compaction: Compaction{Floor: ids["f1"], Removed: []digest.Digest{ids["old"]}}, Digest: digest.FromString("r-first")}
+	older := &VerifiedCompaction{Floor: ids["old"], Removed: []digest.Digest{digest.FromString("older")}, Digest: digest.FromString("r-older")}
+	first := &VerifiedCompaction{Floor: ids["f1"], Removed: []digest.Digest{ids["old"]}, Digest: digest.FromString("r-first")}
 	// Its floor is neither shown nor excused: it counts for nothing and stays.
-	stray := &VerifiedCompaction{Compaction: Compaction{Floor: digest.FromString("elsewhere"), Removed: []digest.Digest{digest.FromString("other")}}, Digest: digest.FromString("r-stray")}
+	stray := &VerifiedCompaction{Floor: digest.FromString("elsewhere"), Removed: []digest.Digest{digest.FromString("other")}, Digest: digest.FromString("r-stray")}
 	kept := map[digest.Digest]bool{ids["f2"]: true, ids["head"]: true}
 	list, replaced := Consolidate([]*VerifiedCompaction{older, first, stray}, g, kept, []digest.Digest{ids["f1"], ids["mid"]})
 	want := []digest.Digest{digest.FromString("older"), ids["old"], ids["f1"], ids["mid"]}
@@ -241,7 +248,7 @@ func TestConsolidateReplacesCountedRecords(t *testing.T) {
 	// deletions are done.
 	after, _ := graphOf(map[string][]string{"head": {"f2"}})
 	after.Add(ids["f2"], []digest.Digest{ids["mid"]})
-	next := &VerifiedCompaction{Compaction: Compaction{Floor: ids["f2"], Removed: list}}
+	next := &VerifiedCompaction{Floor: ids["f2"], Removed: list}
 	c := Compute([]*VerifiedCompaction{next, stray}, after)
 	for _, d := range []digest.Digest{digest.FromString("older"), ids["old"], ids["f1"], ids["mid"]} {
 		if !c.Excuses(d) {
@@ -253,8 +260,9 @@ func TestConsolidateReplacesCountedRecords(t *testing.T) {
 // A concurrent compaction with a higher floor lists a revision this one keeps,
 // and may still be deleting it: its record must stay to excuse that revision.
 func TestConsolidateKeepsARecordListingAKeptRevision(t *testing.T) {
+	t.Parallel()
 	g, ids := graphOf(map[string][]string{"low": {"old"}, "high": {"low"}, "head": {"high"}})
-	other := &VerifiedCompaction{Compaction: Compaction{Floor: ids["high"], Removed: []digest.Digest{ids["low"]}}, Digest: digest.FromString("r-other")}
+	other := &VerifiedCompaction{Floor: ids["high"], Removed: []digest.Digest{ids["low"]}, Digest: digest.FromString("r-other")}
 	kept := map[digest.Digest]bool{ids["low"]: true, ids["high"]: true, ids["head"]: true}
 	list, replaced := Consolidate([]*VerifiedCompaction{other}, g, kept, []digest.Digest{ids["old"]})
 	if len(replaced) != 0 {
@@ -266,6 +274,7 @@ func TestConsolidateKeepsARecordListingAKeptRevision(t *testing.T) {
 }
 
 func TestRecordsFor(t *testing.T) {
+	t.Parallel()
 	for n, want := range map[int]int{0: 0, 1: 1, MaxCompactionRemoved: 1, MaxCompactionRemoved + 1: 2} {
 		if got := RecordsFor(n); got != want {
 			t.Errorf("RecordsFor(%d) = %d, want %d", n, got, want)
@@ -274,6 +283,7 @@ func TestRecordsFor(t *testing.T) {
 }
 
 func TestAboveFloors(t *testing.T) {
+	t.Parallel()
 	g, ids := graphOf(map[string][]string{"floor": nil, "head": {"floor"}, "late": {"gone"}})
 	c := Compacted{Floors: []digest.Digest{ids["floor"]}}
 	if !c.AboveFloors(g, ids["head"]) || !c.AboveFloors(g, ids["floor"]) {
@@ -288,6 +298,7 @@ func TestAboveFloors(t *testing.T) {
 }
 
 func TestCheckpointExcusesCompactedHeads(t *testing.T) {
+	t.Parallel()
 	cps := OpenCheckpoints(t.TempDir(), testWorkspace, digest.FromString("genesis"), clock.New())
 	g, ids := graphOf(map[string][]string{"old": nil})
 	if err := cps.AcceptStates(testResource, g, nil, []digest.Digest{ids["old"]}, d("control")); err != nil {
@@ -310,14 +321,15 @@ func TestCheckpointExcusesCompactedHeads(t *testing.T) {
 }
 
 func TestPublishedStatePreservesCompactionFloor(t *testing.T) {
+	t.Parallel()
 	floor, removed, late, next := digest.FromString("floor"), digest.FromString("removed"), digest.FromString("late"), digest.FromString("next")
-	floorState := &VerifiedState{Digest: floor, State: State{Parents: []digest.Digest{removed}}}
-	lateState := &VerifiedState{Digest: late, State: State{Parents: []digest.Digest{removed}}}
+	floorState := &VerifiedState{Digest: floor, Parents: []digest.Digest{removed}}
+	lateState := &VerifiedState{Digest: late, Parents: []digest.Digest{removed}}
 	sv := &StateView{Graph: NewGraph(), States: map[digest.Digest]*VerifiedState{floor: floorState, late: lateState},
 		Compacted: Compacted{Floors: []digest.Digest{floor}, Removed: map[digest.Digest]bool{removed: true}}}
 	sv.Graph.Add(floor, floorState.Parents)
 	sv.Graph.Add(late, lateState.Parents)
-	after := sv.With(&VerifiedState{Digest: next, State: State{Parents: []digest.Digest{floor}}})
+	after := sv.With(&VerifiedState{Digest: next, Parents: []digest.Digest{floor}})
 	if !after.Compacted.Excuses(removed) {
 		t.Fatal("published view lost the compaction record")
 	}

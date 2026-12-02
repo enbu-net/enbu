@@ -17,6 +17,7 @@ func atomicProjectFixture(name string) *ProjectConfig {
 }
 
 func TestSaveProjectToDoesNotReplaceAncestorConfiguration(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	original, err := MarshalProject(atomicProjectFixture("parent"))
 	if err != nil {
@@ -73,8 +74,11 @@ func TestSaveProjectDiscoversImplicitAncestorDestination(t *testing.T) {
 }
 
 func TestSaveProjectPreservesRegularFilePermissions(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []os.FileMode{0o600, 0o640, 0o644} {
 		t.Run(mode.String(), func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			path := filepath.Join(dir, "enbu.toml")
 			if err := SaveProjectTo(dir, atomicProjectFixture("before")); err != nil {
@@ -98,6 +102,7 @@ func TestSaveProjectPreservesRegularFilePermissions(t *testing.T) {
 }
 
 func TestNewProjectConfigurationIsPrivate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := SaveProjectTo(dir, atomicProjectFixture("default")); err != nil {
 		t.Fatal(err)
@@ -112,8 +117,11 @@ func TestNewProjectConfigurationIsPrivate(t *testing.T) {
 }
 
 func TestSaveProjectReplacesLinksWithoutChangingTheirTargets(t *testing.T) {
+	t.Parallel()
 	for _, link := range []string{"hard", "symbolic"} {
 		t.Run(link, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			target := filepath.Join(dir, "unrelated.toml")
 			original, err := MarshalProject(atomicProjectFixture("before"))
@@ -161,6 +169,7 @@ func TestSaveProjectReplacesLinksWithoutChangingTheirTargets(t *testing.T) {
 }
 
 func TestSaveProjectCleansTemporaryFileAfterRenameFailure(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "enbu.toml")
 	if err := os.Mkdir(path, 0o700); err != nil {

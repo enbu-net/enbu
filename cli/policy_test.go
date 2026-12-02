@@ -11,6 +11,7 @@ import (
 )
 
 func TestPolicyShowCheckAndSet(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	shown := executeJSON(t, NewWithApp("test", alice), "policy", "show", "--json")
 	if got := stringField(t, objectField(t, shown, "data"), "policy"); got != string(policy.DefaultSource()) {
@@ -38,6 +39,7 @@ func TestPolicyShowCheckAndSet(t *testing.T) {
 }
 
 func TestPolicySetShowsTheChangeAndAsks(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	narrower := bytes.Replace(policy.DefaultSource(), []byte(`{"member.approve", "policy.change", "storage.migrate"}`), []byte(`{"member.approve", "policy.change"}`), 1)
 	path := filepath.Join(t.TempDir(), "policy.rego")
@@ -59,6 +61,7 @@ func TestPolicySetShowsTheChangeAndAsks(t *testing.T) {
 }
 
 func TestMemberRoleAndRestrict(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)
 	deviceID, _ := requestJoin(t, bob)
@@ -87,6 +90,7 @@ func TestMemberRoleAndRestrict(t *testing.T) {
 
 // The confirmation would read the same stdin the policy came from.
 func TestPolicySetFromStdinNeedsYes(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	narrower := bytes.Replace(policy.DefaultSource(), []byte(`{"member.approve", "policy.change", "storage.migrate"}`), []byte(`{"member.approve", "policy.change"}`), 1)
 	run := func(args ...string) error {

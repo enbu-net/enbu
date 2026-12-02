@@ -3,6 +3,7 @@ package simulation
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -21,9 +22,7 @@ func (w *World) FoundingProbe(ctx context.Context, fault Fault) (map[string]int,
 	initial := catchCrash(func() error { _, err := d.App.InitializeRepository(ctx, app.InitOptions{}); return err })
 	hits := d.Store.faultHits
 	counts := map[string]int{}
-	for method, n := range d.Store.calls {
-		counts[method] = n
-	}
+	maps.Copy(counts, d.Store.calls)
 	if err := w.Tape.Observe("founding-result", fault, ErrorCode(initial)); err != nil {
 		return nil, err
 	}

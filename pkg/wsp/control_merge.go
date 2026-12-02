@@ -90,28 +90,10 @@ func union(base Control, heads []Control) Control {
 			}
 		}
 	}
-	out.Policy = base.Policy
-	var changed [][]byte
-	for _, h := range heads {
-		if !bytes.Equal(h.Policy, base.Policy) && !slices.ContainsFunc(changed, func(p []byte) bool { return bytes.Equal(p, h.Policy) }) {
-			changed = append(changed, h.Policy)
-		}
-	}
-	if len(changed) == 1 {
-		out.Policy = changed[0]
-	}
-	// The storage moves like the policy: only when the branches that moved
-	// it agree where to.
-	out.Storage = base.Storage
-	var moved []string
-	for _, h := range heads {
-		if h.Storage != base.Storage && !slices.Contains(moved, h.Storage) {
-			moved = append(moved, h.Storage)
-		}
-	}
-	if len(moved) == 1 {
-		out.Storage = moved[0]
-	}
+	// The policy and the storage move only when the branches that changed
+	// them agree on where to.
+	out.Policy = agreedChange(base, heads, policyOf, bytes.Equal)
+	out.Storage = agreedChange(base, heads, storageOf, sameString)
 	out.Compactions = mergeCompactions(base, heads, true)
 	return tidy(out)
 }
@@ -151,14 +133,8 @@ func intersection(base Control, heads []Control) Control {
 			out.Bindings = append(out.Bindings, b)
 		}
 	}
-	out.Policy = base.Policy
-	if !slices.ContainsFunc(heads[1:], func(h Control) bool { return !bytes.Equal(h.Policy, heads[0].Policy) }) {
-		out.Policy = heads[0].Policy
-	}
-	out.Storage = base.Storage
-	if !slices.ContainsFunc(heads[1:], func(h Control) bool { return h.Storage != heads[0].Storage }) {
-		out.Storage = heads[0].Storage
-	}
+	out.Policy = commonValue(base, heads, policyOf, bytes.Equal)
+	out.Storage = commonValue(base, heads, storageOf, sameString)
 	out.Compactions = mergeCompactions(base, heads, false)
 	return tidy(out)
 }

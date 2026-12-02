@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
@@ -106,14 +105,14 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 		return nil, err
 	}
 	if len(revs) > maxControls {
-		return nil, invalid("control DAG is too large")
+		return nil, invalid(msgControlTooLarge)
 	}
 	genesisBlob, err := store.FetchHead(ctx, storage.KindControl, "", genesis)
 	if err != nil {
 		return nil, fmt.Errorf("reading genesis control: %w", err)
 	}
 	if len(genesisBlob) > maxControlBytes {
-		return nil, invalid("control DAG is too large")
+		return nil, invalid(msgControlTooLarge)
 	}
 	root, err := VerifyGenesis(workspace, genesisBlob, genesis)
 	if err != nil {
@@ -135,7 +134,7 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 			continue
 		}
 		if len(tried) >= maxControls {
-			return nil, invalid("control DAG is too large")
+			return nil, invalid(msgControlTooLarge)
 		}
 		tried[rev] = true
 		blob, err := heads.fetch(ctx, rev, maxControls-len(tried)+1, func(d digest.Digest) bool { return tried[d] })
@@ -146,7 +145,7 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 			return nil, err
 		}
 		if len(blob) > maxControlBytes-total {
-			return nil, invalid("control DAG is too large")
+			return nil, invalid(msgControlTooLarge)
 		}
 		total += len(blob)
 		// Storage still shows every Control a load uses, so it reads the
@@ -248,86 +247,6 @@ func sortVerified(vs []*Verified) {
 			vs[j], vs[j-1] = vs[j-1], vs[j]
 		}
 	}
-}
-
-// FounderRoles are the roles the founder gets in the default policy.
-var FounderRoles = []string{"admin", "member"}
-
-// NewGenesis signs the genesis Control for a workspace founded by founder,
-// with the default policy and FounderRoles, and returns its stored bytes and digest, without publishing anything. A caller
-// that must record the digest locally can do that first and publish afterwards,
-// so a failure to record it never leaves a published control nobody trusts.
-func NewGenesis(workspace string, founder Principal, signer signing.Signer) ([]byte, digest.Digest, error) {
-	c := Control{Workspace: workspace, Principals: []Principal{founder}, Author: founder.ID, Policy: policy.DefaultSource()}
-	for _, role := range FounderRoles {
-		c.Bindings = append(c.Bindings, Binding{Device: founder.ID, Role: role})
-	}
-	blob, err := SignControl(nil, c, signer)
-	if err != nil {
-		return nil, "", err
-	}
-	d := digest.FromBytes(blob)
-	if _, err := VerifyGenesis(workspace, blob, d); err != nil {
-		return nil, "", err
-	}
-	return blob, d, nil
-}
-
-func publishControl(ctx context.Context, store storage.Store, blob []byte) error {
-	return store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(blob), Head: blob})
-}
-
-// PublishGenesis stores a genesis Control from NewGenesis.
-func PublishGenesis(ctx context.Context, store storage.Store, blob []byte) error {
-	return publishControl(ctx, store, blob)
-}
-
-// FindGenesis returns the genesis Control of workspace that author signed, or
-// nil when storage shows none. Only the author's key can sign one, so a
-// founder whose publish reply was lost recognises its own genesis by it. When
-// there are several, the smallest digest wins.
-func FindGenesis(ctx context.Context, store storage.Store, workspace string, author signing.DeviceID) (*Verified, error) {
-	revs, err := store.Discover(ctx, storage.KindControl, "")
-	if err != nil {
-		return nil, err
-	}
-	if len(revs) > maxControls {
-		return nil, invalid("control DAG is too large")
-	}
-	revs = append([]digest.Digest(nil), revs...)
-	sortDigests(revs)
-	for _, rev := range revs {
-		blob, err := store.FetchHead(ctx, storage.KindControl, "", rev)
-		switch {
-		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
-			continue
-		case err != nil:
-			return nil, err
-		}
-		if len(blob) > maxControlBytes {
-			continue
-		}
-		if v, err := VerifyGenesis(workspace, blob, rev); err == nil && v.Author == author {
-			return v, nil
-		}
-	}
-	return nil, nil
-}
-
-// CreateControl signs and publishes the genesis Control.
-func CreateControl(ctx context.Context, store storage.Store, workspace string, founder Principal, signer signing.Signer) (*Verified, error) {
-	blob, d, err := NewGenesis(workspace, founder, signer)
-	if err != nil {
-		return nil, err
-	}
-	v, err := VerifyGenesis(workspace, blob, d)
-	if err != nil {
-		return nil, err
-	}
-	if err := PublishGenesis(ctx, store, blob); err != nil {
-		return nil, err
-	}
-	return v, nil
 }
 
 // UpdateControl signs and publishes the successor of the view's only head.
@@ -531,7 +450,9 @@ type membershipQuery struct {
 func (v *ControlView) MembershipUnbroken(head, from digest.Digest, id signing.DeviceID) bool {
 	key := membershipQuery{head: head, from: from, id: id}
 	if cached, ok := v.membership.Load(key); ok {
-		return cached.(bool)
+		if unbroken, ok := cached.(bool); ok {
+			return unbroken
+		}
 	}
 	result := v.membershipUnbroken(head, from, id)
 	v.membership.Store(key, result)
@@ -588,3 +509,5 @@ func (v *ControlView) membershipUnbroken(head, from digest.Digest, id signing.De
 	}
 	return reached
 }
+
+const msgControlTooLarge = "control DAG is too large"

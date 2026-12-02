@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -52,13 +53,13 @@ func SaveToken(token *StoredToken) error {
 	}
 	if winbridge.InWSL() {
 		return saveWithSelection(token.UserID, func() error {
-			_, err := accountOperation("save", accountRequest{Token: token})
+			_, err := accountOperation(opSave, accountRequest{Token: token})
 			return err
 		})
 	}
 	s := localStores()
 	return s.withLock(func() error {
-		_, err := s.execute("save", accountRequest{Token: token, selectLocally: true})
+		_, err := s.execute(opSave, accountRequest{Token: token, selectLocally: true})
 		return err
 	})
 }
@@ -95,13 +96,13 @@ func LoadToken() (*StoredToken, error) {
 	if token := TokenFromEnvironment(); token != nil {
 		return token, nil
 	}
-	result, err := readAccountOperation("load", "")
+	result, err := readAccountOperation(opLoad, "")
 	return result.Token, err
 }
 
 // Accounts lists saved accounts, the most recent sign-in last, and the one in use.
 func Accounts() (logins []string, current string, err error) {
-	result, err := readAccountOperation("list", "")
+	result, err := readAccountOperation(opList, "")
 	return result.Logins, result.Current, err
 }
 
@@ -109,13 +110,13 @@ func Accounts() (logins []string, current string, err error) {
 func SwitchAccount(login string) (*StoredToken, error) {
 	request := accountRequest{Login: login}
 	if winbridge.InWSL() {
-		result, err := accountOperation("switch", request)
+		result, err := accountOperation(opSwitch, request)
 		return selectAccount(result, err)
 	}
 	s := localStores()
 	var token *StoredToken
 	err := s.withLock(func() error {
-		result, err := s.execute("switch", request)
+		result, err := s.execute(opSwitch, request)
 		token, err = selectAccount(result, err)
 		return err
 	})
@@ -142,12 +143,12 @@ func DeleteAccount(login string) error {
 		if strings.TrimSpace(login) == "" {
 			return apperr.New(apperr.CodeInvalidArgument, "on WSL, use enbu auth logout --user LOGIN", nil)
 		}
-		_, err := accountOperation("delete", accountRequest{Login: login, Active: loadActive()})
+		_, err := accountOperation(opDelete, accountRequest{Login: login, Active: loadActive()})
 		return err
 	}
 	s := localStores()
 	return s.withLock(func() error {
-		_, err := s.execute("delete", accountRequest{Login: login, Active: loadActive()})
+		_, err := s.execute(opDelete, accountRequest{Login: login, Active: loadActive()})
 		return err
 	})
 }
@@ -197,14 +198,14 @@ func ServeGitHubAuth(_ context.Context, operation string, raw json.RawMessage) (
 		return s.diagnose(), nil
 	case "open_device_browser":
 		return struct{}{}, openBrowser(deviceVerificationURL)
-	case "migrate", "reset":
+	case opMigrate, opReset:
 		return struct{}{}, s.maintain(operation)
-	case "save", "delete", "load", "list", "switch":
+	case opSave, opDelete, opLoad, opList, opSwitch:
 		var request accountRequest
 		if err := decodeStrict(raw, &request); err != nil {
 			return nil, err
 		}
-		if operation == "save" || operation == "delete" {
+		if operation == opSave || operation == opDelete {
 			var result accountResult
 			err := s.withLock(func() error {
 				var err error
@@ -232,7 +233,7 @@ func (s credentialStores) execute(operation string, request accountRequest) (acc
 	accounts := stored.Accounts
 	i := currentIndex(accounts, request.Active)
 	switch operation {
-	case "save":
+	case opSave:
 		if err := validateStoredToken(request.Token); err != nil {
 			return result, err
 		}
@@ -242,26 +243,27 @@ func (s credentialStores) execute(operation string, request accountRequest) (acc
 				kept = append(kept, account)
 			}
 		}
-		stored.Accounts = append(kept, *request.Token)
+		kept = append(kept, *request.Token)
+		stored.Accounts = kept
 		save := func() error { return authStoreError(store.save(stored)) }
 		if request.selectLocally {
 			return result, saveWithSelection(request.Token.UserID, save)
 		}
 		return result, save()
-	case "delete", "switch":
-		if operation == "switch" || request.Login != "" {
+	case opDelete, opSwitch:
+		if operation == opSwitch || request.Login != "" {
 			if i = indexOf(accounts, request.Login); i < 0 {
 				return result, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("not signed in as %q: run 'enbu auth login' to add the account", request.Login), nil)
 			}
 		}
-		if operation == "delete" {
+		if operation == opDelete {
 			if i < 0 {
 				return result, nil
 			}
-			stored.Accounts = append(accounts[:i:i], accounts[i+1:]...)
+			stored.Accounts = slices.Concat(accounts[:i], accounts[i+1:])
 			return result, authStoreError(store.save(stored))
 		}
-	case "list":
+	case opList:
 		for _, account := range accounts {
 			result.Logins = append(result.Logins, account.Username)
 		}
@@ -269,7 +271,7 @@ func (s credentialStores) execute(operation string, request accountRequest) (acc
 			result.Current = accounts[i].Username
 		}
 		return result, nil
-	case "load":
+	case opLoad:
 	default:
 		return result, errors.New("unknown GitHub credential operation")
 	}

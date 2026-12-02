@@ -7,6 +7,7 @@ import (
 )
 
 func TestReadmittedObserverKeepsStateAcceptedInNewEpoch(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	carol := approved(t, alice)

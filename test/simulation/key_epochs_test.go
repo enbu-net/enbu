@@ -12,7 +12,7 @@ func TestKeyEpochMatrix(t *testing.T) {
 		if !ownsIndex(t, index) {
 			continue
 		}
-		for seed := uint64(0); seed < 6; seed++ {
+		for seed := range uint64(6) {
 			t.Run(fmt.Sprintf("%s/seed-%d", kind, seed), func(t *testing.T) { exercise(t, seed, Plan{Devices: 4, KeyEpoch: kind}) })
 		}
 	}

@@ -3,8 +3,11 @@ package config
 import "testing"
 
 func TestEnvironmentNamesCannotAliasPortableOutputs(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{".", "..", "prod.", "enbu:name", "x/y", `x\y`} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			if ValidEnvironmentName(name) {
 				t.Fatal("accepted a name whose output aliases another path")
 			}
@@ -13,6 +16,7 @@ func TestEnvironmentNamesCannotAliasPortableOutputs(t *testing.T) {
 }
 
 func TestReservedEnvironmentNameHasPrefixedOutput(t *testing.T) {
+	t.Parallel()
 	cfg := &ProjectConfig{Environments: map[string]EnvironmentConfig{"CON": {}, "NUL": {}}}
 	for _, name := range []string{"CON", "NUL"} {
 		env, err := cfg.Environment(name)
@@ -23,6 +27,7 @@ func TestReservedEnvironmentNameHasPrefixedOutput(t *testing.T) {
 }
 
 func TestEnvironmentNamesFoldCase(t *testing.T) {
+	t.Parallel()
 	cfg := &ProjectConfig{Environments: map[string]EnvironmentConfig{"prod": {}, "staging": {}}}
 	if !cfg.HasEnvironmentFold("PROD", "") || !cfg.HasEnvironmentFold("PROD", "staging") {
 		t.Fatal("a case-only twin was not found")

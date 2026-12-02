@@ -64,6 +64,7 @@ func reads(t *testing.T, c Control, who actor, env string) bool {
 }
 
 func TestRequiredActions(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, false), newActor(t, false)
 	base := withPeople(Control{Envs: []Env{{Resource: prod}}}, alice.p, bob.p)
 	base.SetCompactionRecords(prod, []digest.Digest{digest.FromString("r")})
@@ -101,6 +102,8 @@ func TestRequiredActions(t *testing.T) {
 		"storage": {func(c *Control) { c.Storage = "s3://bucket/next" }, []policy.Request{{Action: policy.StorageMigrate}}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			next := base
 			next.Principals = slices.Clone(base.Principals)
 			next.Bindings = slices.Clone(base.Bindings)
@@ -116,6 +119,7 @@ func TestRequiredActions(t *testing.T) {
 }
 
 func TestAChildMustChangeSomething(t *testing.T) {
+	t.Parallel()
 	alice := newActor(t, true)
 	d, genesis := newDAG(t, alice)
 	if _, err := d.change(genesis, alice, func(*Control) {}); !errors.Is(err, ErrInvalid) {
@@ -124,6 +128,7 @@ func TestAChildMustChangeSomething(t *testing.T) {
 }
 
 func TestAMemberCreatesEnvironmentsButGivesNoRoles(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -147,6 +152,7 @@ func TestAMemberCreatesEnvironmentsButGivesNoRoles(t *testing.T) {
 }
 
 func TestAnAdminGivesOnlyRolesOnEnvironmentsItReads(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p, carol.p)
@@ -199,6 +205,7 @@ func generous(t *testing.T) []byte {
 }
 
 func TestNoPolicyLetsANonReaderGrantReading(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, true)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -217,6 +224,7 @@ func TestNoPolicyLetsANonReaderGrantReading(t *testing.T) {
 }
 
 func TestThePolicyDecidesWhoChangesIt(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, true)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -241,6 +249,7 @@ func TestThePolicyDecidesWhoChangesIt(t *testing.T) {
 }
 
 func TestGenesisUsesTheDefaultPolicy(t *testing.T) {
+	t.Parallel()
 	alice := newActor(t, true)
 	blob, d, err := NewGenesis(testWorkspace, alice.p.Principal, alice.signer)
 	if err != nil {
@@ -256,6 +265,7 @@ func TestGenesisUsesTheDefaultPolicy(t *testing.T) {
 }
 
 func TestUpdateControlRefusesWhatThePolicyForbids(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := storagetest.NewMemory()
 	alice, bob := newActor(t, true), newActor(t, false)
@@ -277,6 +287,7 @@ func TestUpdateControlRefusesWhatThePolicyForbids(t *testing.T) {
 }
 
 func TestMergeTakesThePolicyOneBranchChanged(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -302,6 +313,7 @@ func TestMergeTakesThePolicyOneBranchChanged(t *testing.T) {
 // Each branch was allowed, but together they would let carol read prod,
 // which neither allows: the join keeps only what both heads keep.
 func TestMergeLetsNobodyReadWhatNoHeadAllows(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.mustChange(d.child(genesis, alice, alice.p, bob.p), alice, restrictedProd(alice))
@@ -348,6 +360,7 @@ func (d *testDAG) resolveMerged(by actor, heads []*Verified) (*Verified, error) 
 // A member that lost its role on one branch cannot keep changing the
 // Control through another.
 func TestMergeDiscardsTheBranchOfADemotedMember(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -363,6 +376,7 @@ func TestMergeDiscardsTheBranchOfADemotedMember(t *testing.T) {
 }
 
 func TestResolutionNeedsTheRightToChangeThePolicy(t *testing.T) {
+	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, false), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)
@@ -382,6 +396,7 @@ func TestResolutionNeedsTheRightToChangeThePolicy(t *testing.T) {
 }
 
 func TestValidateRoster(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID, Envs: []Env{{Resource: prod}}}, alice.p)
 	for name, mutate := range map[string]func(*Control){

@@ -82,10 +82,13 @@ func boundaryCertificates(t *testing.T, fault string) (tls.Certificate, tls.Cert
 }
 
 func TestRemoteTLSCertificateBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, backend := range []string{"oci", "s3"} {
 		for _, fault := range []string{"unknown-authority", "wrong-host", "expired", "not-yet-valid"} {
 			for _, operation := range []string{"discover", "head", "blob"} {
 				t.Run(backend+"/"+fault+"/"+operation, func(t *testing.T) {
+					t.Parallel()
+
 					valid, bad, roots := boundaryCertificates(t, fault)
 					var active atomic.Pointer[tls.Certificate]
 					active.Store(&valid)
@@ -207,19 +210,16 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 					before := requests.Load()
 					active.Store(&bad)
 					err = attempt()
-					var verification *tls.CertificateVerificationError
-					if !errors.As(err, &verification) {
+					if _, ok := errors.AsType[*tls.CertificateVerificationError](err); !ok {
 						t.Fatalf("expected certificate verification failure: %v", err)
 					}
 					switch fault {
 					case "unknown-authority":
-						var cause x509.UnknownAuthorityError
-						if !errors.As(err, &cause) {
+						if _, ok := errors.AsType[x509.UnknownAuthorityError](err); !ok {
 							t.Fatalf("wrong certificate failure: %v", err)
 						}
 					case "wrong-host":
-						var cause x509.HostnameError
-						if !errors.As(err, &cause) {
+						if _, ok := errors.AsType[x509.HostnameError](err); !ok {
 							t.Fatalf("wrong certificate failure: %v", err)
 						}
 					default:

@@ -9,6 +9,7 @@ import (
 )
 
 func TestCallWithTimeoutReturnsResult(t *testing.T) {
+	t.Parallel()
 	c := clockwork.NewFakeClock()
 	ref, nativeErr, err := callWithTimeout(c, time.Second, func() (uintptr, uintptr) { return 7, 9 }, func(uintptr, uintptr) { t.Error("abandoned a completed call") })
 	if err != nil || ref != 7 || nativeErr != 9 {
@@ -17,6 +18,7 @@ func TestCallWithTimeoutReturnsResult(t *testing.T) {
 }
 
 func TestCallWithTimeoutAbandonsBlockedCall(t *testing.T) {
+	t.Parallel()
 	c := clockwork.NewFakeClock()
 	release := make(chan struct{})
 	released := make(chan [2]uintptr, 1)

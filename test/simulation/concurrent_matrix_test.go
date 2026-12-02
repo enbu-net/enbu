@@ -64,7 +64,7 @@ func TestConcurrentOperationMatrix(t *testing.T) {
 				if !ownsIndex(t, index-1) {
 					continue
 				}
-				for seed := uint64(0); seed < 4; seed++ {
+				for seed := range uint64(4) {
 					t.Run(fmt.Sprintf("%s/%s/same-%t/seed-%d", left, right, same, seed), func(t *testing.T) {
 						exercise(t, seed, Plan{Devices: 3, Concurrent: &ConcurrentCase{Left: left, Right: right, SameKey: same}})
 					})
@@ -78,7 +78,7 @@ func TestConcurrentAdditions(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	for _, same := range []bool{false, true} {
-		for seed := uint64(0); seed < 4; seed++ {
+		for seed := range uint64(4) {
 			t.Run(fmt.Sprintf("same-%t/seed-%d", same, seed), func(t *testing.T) {
 				t.Parallel()
 				shardCase(t)

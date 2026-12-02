@@ -105,7 +105,7 @@ func collect(dir string) ([]entry, error) {
 		if err != nil {
 			return err
 		}
-		data, err := os.ReadFile(p)
+		data, err := os.ReadFile(p) //nolint:gosec // reads the build output this tool was pointed at.
 		if err != nil {
 			return err
 		}
@@ -192,14 +192,14 @@ func writeTarGz(w io.Writer, files []entry, mtime time.Time) error {
 			dirs[d] = true
 			if err := tw.WriteHeader(&tar.Header{
 				Typeflag: tar.TypeDir, Name: d + "/", Mode: 0o755, ModTime: mtime,
-				Uname: "root", Gname: "root", Format: tar.FormatPAX,
+				Uname: rootUser, Gname: rootUser, Format: tar.FormatPAX,
 			}); err != nil {
 				return err
 			}
 		}
 		if err := tw.WriteHeader(&tar.Header{
 			Typeflag: tar.TypeReg, Name: e.name, Mode: int64(mode(e)), Size: int64(len(e.data)), ModTime: mtime,
-			Uname: "root", Gname: "root", Format: tar.FormatPAX,
+			Uname: rootUser, Gname: rootUser, Format: tar.FormatPAX,
 		}); err != nil {
 			return err
 		}
@@ -230,8 +230,11 @@ func writeFile(name string, build func(io.Writer) error) error {
 		return err
 	}
 	tmp := name + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil { //nolint:gosec // a public release asset.
 		return err
 	}
 	return os.Rename(tmp, name)
 }
+
+// rootUser owns every entry of an archive, whoever built it.
+const rootUser = "root"

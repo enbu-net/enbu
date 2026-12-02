@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -24,6 +25,7 @@ import (
 )
 
 func TestOCIRejectsInvalidPayloadDigest(t *testing.T) {
+	t.Parallel()
 	head := []byte("head")
 	object := Object{Kind: KindState, Scope: StateScope("team", "default"), Rev: digest.FromBytes(head), Head: head, Payload: []byte("payload")}
 	_, raw, _, err := manifestFor(object)
@@ -65,6 +67,7 @@ func TestOCIRejectsInvalidPayloadDigest(t *testing.T) {
 }
 
 func TestRemoteInterruptedResponseBody(t *testing.T) {
+	t.Parallel()
 	for _, transport := range []string{"http", "https"} {
 		for _, backend := range []string{"oci", "s3"} {
 			for _, phase := range []string{"manifest", "frame", "head", "payload"} {
@@ -73,6 +76,8 @@ func TestRemoteInterruptedResponseBody(t *testing.T) {
 				}
 				for _, interruption := range []string{"cancel", "disconnect"} {
 					t.Run(transport+"/"+backend+"/"+phase+"/"+interruption, func(t *testing.T) {
+						t.Parallel()
+
 						watchdog, stop := context.WithTimeout(t.Context(), 10*time.Second)
 						defer stop()
 						head := bytes.Repeat([]byte("signed-header-fixture"), 32)
@@ -135,9 +140,7 @@ func TestRemoteInterruptedResponseBody(t *testing.T) {
 									target = start >= payloadAt
 								}
 							}
-							for key, values := range recorder.Header() {
-								w.Header()[key] = values
-							}
+							maps.Copy(w.Header(), recorder.Header())
 							w.WriteHeader(recorder.Code)
 							body := recorder.Body.Bytes()
 							if r.Method == http.MethodGet && target && len(body) > 1 && armed.Load() && triggered.CompareAndSwap(false, true) {

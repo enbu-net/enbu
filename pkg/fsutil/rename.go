@@ -4,10 +4,11 @@ package fsutil
 
 import (
 	"context"
-	"github.com/enbu-net/enbu/pkg/clock"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/enbu-net/enbu/pkg/clock"
 )
 
 // renameAttempts and renameBackoff bound how long Rename keeps retrying: seven
@@ -33,7 +34,9 @@ func Rename(oldpath, newpath string) error {
 	if err := renameRetrying(oldpath, newpath); err != nil {
 		return err
 	}
-	_ = syncRenamed(oldpath, newpath)
+	if !skipSync.Load() {
+		_ = syncRenamed(oldpath, newpath)
+	}
 	return nil
 }
 
@@ -66,4 +69,18 @@ func retry(op func() error, transient func(error) bool, sleep func(time.Duration
 		sleep(delay)
 		delay *= 2
 	}
+}
+
+// ReadFile is os.ReadFile, retrying the transient failures Rename retries: on
+// Windows a reader that opens a file while another process or goroutine
+// replaces it gets a sharing violation until the replacement is done.
+func ReadFile(path string) ([]byte, error) {
+	c := clock.New()
+	var b []byte
+	err := retry(func() error {
+		var err error
+		b, err = os.ReadFile(path)
+		return err
+	}, transientRenameError, func(d time.Duration) { _ = clock.Wait(context.Background(), c, d) })
+	return b, err
 }

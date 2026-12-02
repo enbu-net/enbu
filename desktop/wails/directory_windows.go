@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+
 	"github.com/ncruces/zenity"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )

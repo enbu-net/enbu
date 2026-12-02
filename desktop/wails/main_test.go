@@ -30,6 +30,7 @@ func (w *fakeWindow) UnMinimise() { w.calls = append(w.calls, "unminimise") }
 func (w *fakeWindow) Focus() { w.calls = append(w.calls, "focus") }
 
 func TestActivate(t *testing.T) {
+	t.Parallel()
 	w := &fakeWindow{}
 	activate(w)
 	want := []string{"show", "unminimise", "focus"}
@@ -39,6 +40,7 @@ func TestActivate(t *testing.T) {
 }
 
 func TestSingleInstanceNeedsSessionBusOnLinux(t *testing.T) {
+	t.Parallel()
 	env := func(vars map[string]string) func(string) string {
 		return func(name string) string { return vars[name] }
 	}
@@ -58,6 +60,7 @@ func TestSingleInstanceNeedsSessionBusOnLinux(t *testing.T) {
 }
 
 func TestSingleInstanceIDFollowsTheDataDirectory(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	def := filepath.Join(root, "home", ".local", "share", "enbu")
 	if err := os.MkdirAll(def, 0o700); err != nil {
@@ -108,7 +111,7 @@ func TestSingleInstanceIDFollowsTheDataDirectory(t *testing.T) {
 	if !strings.HasPrefix(a, desktopID+".") {
 		t.Fatalf("singleInstanceID() = %q, want the %q prefix", a, desktopID)
 	}
-	for _, element := range strings.Split(a, ".") {
+	for element := range strings.SplitSeq(a, ".") {
 		if element == "" || element[0] >= '0' && element[0] <= '9' {
 			t.Fatalf("singleInstanceID() = %q is not a valid D-Bus name", a)
 		}
@@ -116,6 +119,7 @@ func TestSingleInstanceIDFollowsTheDataDirectory(t *testing.T) {
 }
 
 func TestWailsLoggerDropsDebugRecords(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	app := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	logger := wailsLogger(app).With("component", "wails")
@@ -133,6 +137,7 @@ func TestWailsLoggerDropsDebugRecords(t *testing.T) {
 }
 
 func TestMarshalErrorCarriesPayloadWithoutCause(t *testing.T) {
+	t.Parallel()
 	var payload apperr.Payload
 	if err := json.Unmarshal(marshalError(fmt.Errorf("wrapped: %w", apperr.New(apperr.CodeEnvironmentMissing, "missing", apperr.Params{"name": "dev"}))), &payload); err != nil {
 		t.Fatal(err)

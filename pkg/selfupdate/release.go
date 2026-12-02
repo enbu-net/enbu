@@ -64,11 +64,11 @@ func Latest(ctx context.Context, client *http.Client) (Release, error) {
 func AssetName(version, goos, goarch string) (string, bool) {
 	var ext string
 	switch goos {
-	case "linux":
+	case goosLinux:
 		ext = "tar.gz"
-	case "darwin":
+	case goosDarwin:
 		ext = "dmg"
-	case "windows":
+	case goosWindows:
 		ext = "zip"
 	default:
 		return "", false

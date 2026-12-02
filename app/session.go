@@ -199,8 +199,7 @@ func (a *App) resolveFork(ctx context.Context, s *session) (bool, error) {
 	// Keep the branch this device accepted first, so a device that lost its
 	// role cannot void it by forking from an older Control (wsp.KeepAccepted).
 	v, err := wsp.ResolveFork(ctx, s.store, s.view, signer, s.view.KeepAccepted(s.accepted))
-	var fork *wsp.ForkError
-	if errors.As(err, &fork) {
+	if _, ok := errors.AsType[*wsp.ForkError](err); ok {
 		return true, nil // another admin joined it at the same time; join again
 	}
 	if err != nil {

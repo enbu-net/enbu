@@ -13,8 +13,9 @@ import (
 )
 
 func TestIdentityCommandsWithoutAuthentication(t *testing.T) {
+	t.Parallel()
 	store := &apptest.Identities{}
-	a := &app.App{Identities: store, RepoDetector: &deleteTestRepoDetector{}}
+	a := &app.App{DataDir: t.TempDir(), Identities: store, RepoDetector: &deleteTestRepoDetector{}}
 	prepareCLIApp(t, a)
 	created := executeJSON(t, NewWithApp("test", a), "identity", "create", "--json")
 	shown := executeJSON(t, NewWithApp("test", a), "identity", "show", "--json")
@@ -25,7 +26,7 @@ func TestIdentityCommandsWithoutAuthentication(t *testing.T) {
 		t.Fatal("backend omitted")
 	}
 	// Doctor needs neither token provider nor repository detector.
-	doctor := executeJSON(t, NewWithApp("test", &app.App{Identities: store}), "doctor", "--json")
+	doctor := executeJSON(t, NewWithApp("test", &app.App{DataDir: t.TempDir(), Identities: store}), "doctor", "--json")
 	if objectField(t, doctor, "data")["fallback_available"] != true {
 		t.Fatal("fallback result omitted")
 	}
@@ -54,7 +55,8 @@ func (*lockedDoctorKeyStore) Doctor(context.Context) identity.Diagnosis {
 // A denied TPM and a locked keyring are each said in plain words, in the
 // text output and in the JSON, so the person knows what to fix.
 func TestDoctorReportsDeniedHardwareAndLockedKeyring(t *testing.T) {
-	a := &app.App{Identities: &lockedDoctorKeyStore{}, RepositoryDir: t.TempDir()}
+	t.Parallel()
+	a := &app.App{DataDir: t.TempDir(), Identities: &lockedDoctorKeyStore{}, RepositoryDir: t.TempDir()}
 	cmd := NewWithApp("test", a)
 	var out bytes.Buffer
 	cmd.SetOut(&out)
@@ -77,7 +79,8 @@ func TestDoctorReportsDeniedHardwareAndLockedKeyring(t *testing.T) {
 }
 
 func TestDoctorReportsEachBackend(t *testing.T) {
-	a := &app.App{Identities: &doctorKeyStore{}, RepositoryDir: t.TempDir()}
+	t.Parallel()
+	a := &app.App{DataDir: t.TempDir(), Identities: &doctorKeyStore{}, RepositoryDir: t.TempDir()}
 	cmd := NewWithApp("test", a)
 	var out bytes.Buffer
 	cmd.SetOut(&out)

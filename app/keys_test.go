@@ -69,7 +69,7 @@ func keysFor(t *testing.T, observer, holder *App, env string) map[digest.Digest]
 			t.Fatal(err)
 		}
 		payloads[rev] = p
-		if key, err := age.Decrypt(p.Wrapped, d.Identity); err == nil {
+		if key, err := age.DecryptAny(p.Wrapped, d.Identity); err == nil {
 			keys[rev] = key
 		}
 	}
@@ -104,6 +104,7 @@ func keysFor(t *testing.T, observer, holder *App, env string) map[digest.Digest]
 }
 
 func TestWritesReuseTheKeyWhileTheReadersStay(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	before := len(bundlesOf(t, alice, "default"))
 	for _, v := range []string{"v2", "v3"} {
@@ -120,6 +121,7 @@ func TestWritesReuseTheKeyWhileTheReadersStay(t *testing.T) {
 // extends the old one, so the new member reads the revisions from before its
 // approval and storage grows by one wrap, not one per reader.
 func TestApprovalChainsTheHistoryForTheNewMember(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	old := headState(t, alice, "default")
 	bob := approved(t, alice)
@@ -147,10 +149,11 @@ func TestApprovalChainsTheHistoryForTheNewMember(t *testing.T) {
 // cannot reach, while what it already could read stays readable to it: no
 // key reaches back into the future.
 func TestRemovedMemberCannotReachTheNewKey(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	seen := headState(t, alice, "default")
-	if err := alice.RemoveMember(bg, string(selfID(t, bob))); err != nil {
+	if err := alice.RemoveMember(bg, selfID(t, bob)); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.EditSecret(bg, Env("default"), "KEY", "after-removal"); err != nil {
@@ -182,8 +185,11 @@ func selfID(t *testing.T, a *App) string {
 // that a removed member signed, is never reused: the writer publishes a new
 // bundle wrapped for the readers it verified.
 func TestWriterReplacesABundleItCannotTrust(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []string{"not wrapped for the writer", "signed by a removed member"} {
 		t.Run(tc, func(t *testing.T) {
+			t.Parallel()
+
 			alice := newAlice(t)
 			bob := approved(t, alice)
 			s, err := alice.openSession(bg)
@@ -233,6 +239,7 @@ func plantedReaders(t *testing.T, a *App, rev digest.Digest, resource string) {
 // Two devices that change the key at once publish two bundles; the next
 // change chains both, so whoever reads after it reaches both branches.
 func TestConcurrentRotationsAreJoinedByTheNext(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	// Both sessions read the bundles before either publishes.
@@ -278,6 +285,7 @@ func TestConcurrentRotationsAreJoinedByTheNext(t *testing.T) {
 // A revision whose key no bundle this device can open leads to reads as
 // "not shared with this device", the same error decrypting for someone else gave.
 func TestUnreachableKeyReadsAsNotForThisDevice(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -292,8 +300,7 @@ func TestUnreachableKeyReadsAsNotForThisDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.decrypt(bg, sv.States[rev])
-	var noMatch *agecrypto.NoIdentityMatchError
-	if !errors.As(err, &noMatch) {
+	if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
 		t.Fatalf("unreachable key: %v", err)
 	}
 	// A bundle storage lost is a rollback, not a key this device lacks.
@@ -310,6 +317,7 @@ func TestUnreachableKeyReadsAsNotForThisDevice(t *testing.T) {
 // one the parent committed to is ignored, so it cannot stop a newer member
 // from reading the history.
 func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	old := headState(t, alice, "default")
@@ -352,13 +360,14 @@ func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapped, Chain: []wsp.ChainedKey{{Parent: old.Keys, Sealed: sealed}}})
+	readers := []signing.DeviceID{signer.Public().DeviceID(), signing.DeviceID(selfID(t, carol))}
+	slices.Sort(readers)
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: wrapsAt(readers, map[signing.DeviceID][]byte{signing.DeviceID(selfID(t, carol)): wrapped}),
+		Chain: []wsp.ChainedKey{{Parent: old.Keys, Sealed: sealed}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	resource := old.Resource
-	readers := []signing.DeviceID{signer.Public().DeviceID(), signing.DeviceID(selfID(t, carol))}
-	slices.Sort(readers)
 	k := wsp.Keys{Workspace: ws, Resource: resource, Parents: []digest.Digest{old.Keys}, Control: knew,
 		Readers: readers, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
@@ -403,6 +412,7 @@ func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
 // or a payload that does not chain the parents it names. Neither stops a
 // write, the history read, or a newcomer reading the history.
 func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	bobs, err := bob.openSession(bg)
@@ -444,8 +454,9 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	}
 	zero := make([]byte, wsp.KeySize)
 	sealed := make([]byte, 64)
-	plant(zero, wsp.KeysPayload{Wrapped: []byte("not an age file"), Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: sealed}}})
-	plant(zero, wsp.KeysPayload{Wrapped: []byte("chains nothing")})
+	alicesID := signing.DeviceID(selfID(t, alice))
+	plant(zero, wsp.KeysPayload{Wrapped: wrapsAt(readers, map[signing.DeviceID][]byte{alicesID: []byte("not an age file")}), Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: sealed}}})
+	plant(zero, wsp.KeysPayload{Wrapped: wrapsAt(readers, map[signing.DeviceID][]byte{alicesID: []byte("chains nothing")})})
 	// A key alice opens, whose chain entry for the head carries another key:
 	// it must not take the head's place when alice rotates.
 	members, err := alice.ListMembers(bg)
@@ -467,7 +478,7 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plant(opened, wsp.KeysPayload{Wrapped: wrapped, Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: wrong}}})
+	plant(opened, wsp.KeysPayload{Wrapped: wrapsAt(readers, map[signing.DeviceID][]byte{alicesID: wrapped}), Chain: []wsp.ChainedKey{{Parent: head.Keys, Sealed: wrong}}})
 
 	if err := alice.EditSecret(bg, Env("default"), "KEY", "after-planting"); err != nil {
 		t.Fatalf("write with planted bundles: %v", err)
@@ -493,6 +504,7 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 // head cache: a device that already holds their heads asks storage again
 // only for the one the revision names.
 func TestExtensionChainsReadThroughTheHeadCache(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	// The first member's key is wrapped at the far end of the chain.
 	first := approved(t, alice)
@@ -526,4 +538,14 @@ func (c *countingStore) FetchHead(ctx context.Context, kind storage.Kind, scope 
 	}
 	c.heads[kind]++
 	return c.Store.FetchHead(ctx, kind, scope, rev)
+}
+
+// wrapsAt lays out wraps in the order of readers, as a bundle's payload holds
+// them; a reader without one gets an empty wrap.
+func wrapsAt(readers []signing.DeviceID, wraps map[signing.DeviceID][]byte) [][]byte {
+	out := make([][]byte, len(readers))
+	for i, r := range readers {
+		out[i] = wraps[r]
+	}
+	return out
 }

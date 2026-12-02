@@ -238,6 +238,8 @@
   "transfer_addTitle": "Adding",
   "transfer_pullTitle": "Pulling",
   "transfer_deleteTitle": "Deleting Secret",
+  "transfer_you": "YOU",
+  "transfer_registry": "REGISTRY",
   "transfer_steps_pull_recipients": "Fetching recipient public keys...",
   "transfer_steps_pull_secrets": "Fetching encrypted secrets from storage...",
   "transfer_steps_encrypt": "Encrypting for every member with age...",

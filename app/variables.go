@@ -116,9 +116,7 @@ func explode(m map[string]string) map[string]string {
 		out[layoutKey] = v
 		delete(out, fileKey(output))
 	}
-	for k, v := range doc.Values() {
-		out[k] = v
-	}
+	maps.Copy(out, doc.Values())
 	return out
 }
 

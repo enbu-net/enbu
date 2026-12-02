@@ -33,12 +33,10 @@ func Report(ctx context.Context, operation string, err error) {
 		}
 		attrs = append(attrs, slog.String("cause_type", fmt.Sprintf("%T", cause)))
 	}
-	var staged stagedError
-	if errors.As(normalized, &staged) {
+	if staged, ok := errors.AsType[stagedError](normalized); ok {
 		attrs = append(attrs, slog.String("stage", staged.stage))
 	}
-	var response *errcode.ErrorResponse
-	if errors.As(normalized, &response) {
+	if response, ok := errors.AsType[*errcode.ErrorResponse](normalized); ok {
 		attrs = append(attrs, slog.Int("http_status", response.StatusCode))
 	}
 	slog.Default().LogAttrs(ctx, level, "operation failed", attrs...)

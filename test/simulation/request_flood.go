@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -41,7 +41,7 @@ func (w *World) RequestFlood(ctx context.Context) error {
 	for i := range refs {
 		refs[i] = digest.FromString(fmt.Sprintf("attacker-request-%d", i))
 	}
-	sort.Slice(refs, func(i, j int) bool { return refs[i] < refs[j] })
+	slices.Sort(refs)
 	requestReads := 0
 	base := w.Devices[0].Store.Store
 	attacked := storagetest.Wrap(base, storagetest.Hooks{
@@ -179,7 +179,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 	defer func() { _ = spamSigner.Close() }()
 	// These are genuine, distinct, self-signed requests of another non-member.
 	// They fill the display window without adding another request of the target.
-	for i := 0; i < 255; i++ {
+	for i := range 255 {
 		id, info, _, err := spammer.Create(fmt.Sprintf("%s/filler-%d", cfg.WorkspaceID, i))
 		if err != nil {
 			return err

@@ -1,0 +1,170 @@
+version: "2"
+
+# tools/archlint (run by `task cli/check`) adds the rules golangci-lint cannot
+# express: the pinned package graph, the packages that may not do I/O, the
+# files that may start processes, and file length.
+
+run:
+  build-tags: [fixture]
+
+linters:
+  enable:
+    # Mistakes that compile.
+    - asasalint
+    - bidichk
+    - bodyclose
+    - durationcheck
+    - errorlint
+    - exhaustive
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - gochecknoinits
+    - gocritic
+    - nilerr
+    - nilnesserr
+    - noctx
+    - reassign
+    - unconvert
+    - wastedassign
+    # Security.
+    - gosec
+    - forbidigo
+    # Hard-coded strings.
+    - goconst
+    # Size of a function.
+    - funlen
+    - gocognit
+    # Housekeeping.
+    - modernize
+    - nolintlint
+
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+        - shadow
+    errorlint:
+      # A type assertion on an error is deliberate here: apperr and desktop
+      # match their own type without unwrapping, on purpose.
+      asserts: false
+    exhaustive:
+      default-signifies-exhaustive: true
+      # Error codes are an open set; a switch picks the few it handles.
+      ignore-types: 'apperr\.Code$'
+    gocritic:
+      enabled-tags: [diagnostic]
+      disabled-checks:
+        # Style, or false positives on `if err := check(err); err != nil`.
+        - ifElseChain
+        - singleCaseSwitch
+        - sloppyReassign
+        # filepath.Join cleans "a/b" on every OS.
+        - filepathJoin
+        - uncheckedInlineErr
+    gosec:
+      excludes:
+        # Paths come from the repository or the user's own arguments; pulls
+        # write through os.Root (app/files_write.go).
+        - G304
+        - G703
+        # `enbu run` starts the user's command by design; the files that may
+        # start a process are pinned by tools/archlint.
+        - G204
+        - G702
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^time\.(Now|Since|Until|Sleep|After|Tick|NewTimer|NewTicker)$'
+          msg: take time from pkg/clock so tests and simulations control it
+        - pattern: '^(fmt\.Print.*|print|println)$'
+          msg: write to the command's or the caller's writer
+        - pattern: '^os\.Exit$'
+          msg: return an error; only main decides the exit code
+        - pattern: '^panic$'
+          msg: return an error
+    goconst:
+      # A string written three times, or a literal that repeats an existing
+      # constant, becomes (or uses) a named constant.
+      min-len: 2
+      min-occurrences: 3
+      match-constant: true
+      ignore-calls: false
+      # Format strings and separators are not names.
+      ignore-string-values:
+        - '^[^a-zA-Z]*$'
+        # The conventional slog attribute of an error.
+        - '^err$'
+        - '^[ %:,.()\[\]\n\t]*(%[-+# 0-9.]*[a-zA-Z][ %:,.()\[\]\n\t]*)+$'
+    funlen:
+      lines: 100
+      statements: -1
+      ignore-comments: true
+    gocognit:
+      min-complexity: 40
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    rules:
+      # Tests may panic on a bad fixture, use wall time and build their own
+      # inputs; their size is checked by tools/archlint.
+      - path: '(_test\.go$|^test/|/apptest/|/storagetest/)'
+        linters:
+          - bodyclose
+          - forcetypeassert
+          - forbidigo
+          - funlen
+          - gocognit
+          - goconst
+          - gosec
+          - noctx
+          - nilerr
+      - path: '(_test\.go$|^test/)'
+        linters: [errorlint]
+        text: 'non-wrapping format verb'
+      - path: '(_test\.go$|^test/)'
+        linters: [gocritic]
+        text: '^(deferInLoop|exitAfterDefer):'
+      # A process may outlive the call that started it (`enbu run`, the
+      # Windows bridge, a relaunch). tools/archlint pins which files may
+      # start one.
+      - linters: [noctx]
+        text: 'os/exec'
+      # Only main and the tools' main functions choose an exit code.
+      - path: '^(main\.go|tools/[^/]+/main\.go|desktop/wails/main\.go)$'
+        linters: [forbidigo]
+        text: 'os\.Exit|fmt\.Print'
+
+      # The package graph is a table of package names.
+      - path: '^tools/archlint/rules\.go$'
+        linters: [goconst]
+      # Hard-coded strings in app/ and cli/ are being replaced together with
+      # the refactor of app/; remove this entry when it lands.
+      - path: '^(app|cli)/'
+        linters: [goconst]
+
+      # Known debt: functions over the size limits. Remove an entry when its
+      # function is split; never add one.
+      - path: '^app/(exposed|init|push|storage_migration|write|compact|keys)\.go$'
+        linters: [funlen, gocognit]
+        text: "(exposed|formerReaders|initializeRepository|pushFiles|migrateStorage|changeResourceHeads|compactResource|openKey)"
+      - path: '^pkg/wsp/(chain|control_delta)\.go$'
+        linters: [funlen, gocognit]
+        text: "(LoadControl|applyControl)"
+      - path: '^pkg/dotenv/(dotenv|merge)\.go$'
+        linters: [gocognit]
+        text: "`(Parse|Merge)`"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

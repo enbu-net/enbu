@@ -153,6 +153,10 @@ func (w *World) KeyEpoch(ctx context.Context, kind string) error {
 // removed devices refused instead of reading.
 func (w *World) checkMembers(ctx context.Context, removed map[int]bool) error {
 	for _, env := range slices.Sorted(maps.Keys(w.Model)) {
+		mayRead, err := w.readers(ctx, env)
+		if err != nil {
+			return err
+		}
 		for i, d := range w.Devices {
 			got, err := d.App.ListSecrets(ctx, env)
 			if te := w.Tape.Observe("operation", []any{"check-members", []any{i, env, removed[i]}}, []any{got, ErrorCode(err)}); te != nil {
@@ -164,9 +168,7 @@ func (w *World) checkMembers(ctx context.Context, removed map[int]bool) error {
 				}
 				continue
 			}
-			if may, e := w.mayRead(ctx, i, env); e != nil {
-				return e
-			} else if !may {
+			if !mayRead(i) {
 				if len(got) != 0 || requireCode(err, apperr.CodeEnvironmentMissing) != nil && requireCode(err, apperr.CodeAccessDenied) != nil {
 					return &Violation{Kind: "check/denied/" + env, Detail: fmt.Errorf("device %d read what the policy denies: %v %v", i, got, err)}
 				}
@@ -186,7 +188,7 @@ func (w *World) checkMembers(ctx context.Context, removed map[int]bool) error {
 // settle writes value to key from a, resolving any conflict the case left,
 // and records it as what every member must read.
 func (w *World) settle(ctx context.Context, a *app.App, env, key, value string) error {
-	for attempt := 0; attempt < 3; attempt++ {
+	for range 3 {
 		err := a.EditSecret(ctx, app.Env(env), key, value)
 		if err == nil {
 			w.Model[env][key] = value

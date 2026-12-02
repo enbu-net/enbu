@@ -13,6 +13,7 @@ import (
 )
 
 func TestExplainTPMOpenError(t *testing.T) {
+	t.Parallel()
 	if explainTPMOpenError(nil) != nil {
 		t.Fatal("nil error must stay nil")
 	}
@@ -26,12 +27,13 @@ func TestExplainTPMOpenError(t *testing.T) {
 		t.Fatalf("missing device error = %v", err)
 	}
 	other := errors.New("boom")
-	if explainTPMOpenError(other) != other {
+	if !errors.Is(explainTPMOpenError(other), other) {
 		t.Fatal("other errors must pass through unchanged")
 	}
 }
 
 func TestPlatformHardwareUsesResourceManager(t *testing.T) {
+	t.Parallel()
 	b, ok := platformHardware(clock.New()).(*TPMBackend)
 	if !ok || b.Device != "/dev/tpmrm0" {
 		t.Fatalf("platformHardware(clock.New()) = %#v, want the TPM backend on /dev/tpmrm0", platformHardware(clock.New()))

@@ -82,6 +82,7 @@ func readFile(t *testing.T, path string) string {
 }
 
 func TestInstallLinuxReplacesTheBinary(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "enbu-desktop")
 	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
@@ -106,6 +107,7 @@ func TestInstallLinuxReplacesTheBinary(t *testing.T) {
 }
 
 func TestInstallKeepsTheAppWhenTheArchiveLacksTheBinary(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "enbu-desktop")
 	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
@@ -126,6 +128,7 @@ func TestInstallKeepsTheAppWhenTheArchiveLacksTheBinary(t *testing.T) {
 }
 
 func TestInstallWindowsMovesTheRunningBinaryAside(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "enbu-desktop.exe")
 	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
@@ -150,6 +153,7 @@ func TestInstallWindowsMovesTheRunningBinaryAside(t *testing.T) {
 }
 
 func TestSwapDirs(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "enbu-desktop.app")
 	next := target + ".new"
@@ -175,12 +179,14 @@ func TestSwapDirs(t *testing.T) {
 }
 
 func TestInstallRefusesOtherSystems(t *testing.T) {
+	t.Parallel()
 	if err := Install(context.Background(), "plan9", open(t, os.Args[0]), "b"); err == nil {
 		t.Error("Install(plan9) = nil")
 	}
 }
 
 func TestInstallIgnoresAFileOutsideItsStagingPath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "enbu-desktop")
 	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
@@ -208,6 +214,7 @@ func TestInstallIgnoresAFileOutsideItsStagingPath(t *testing.T) {
 }
 
 func TestConcurrentInstallAndCleanupCannotTouchActiveStaging(t *testing.T) {
+	t.Parallel()
 	target := filepath.Join(t.TempDir(), "enbu-desktop")
 	if err := os.WriteFile(target, []byte("old"), 0o755); err != nil {
 		t.Fatal(err)
@@ -251,6 +258,7 @@ func TestConcurrentInstallAndCleanupCannotTouchActiveStaging(t *testing.T) {
 }
 
 func TestCleanupLeavesUnrelatedSiblings(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "enbu-desktop")
 	for _, file := range []string{target, target + ".old"} {
@@ -273,8 +281,11 @@ func TestCleanupLeavesUnrelatedSiblings(t *testing.T) {
 }
 
 func TestAbandonedStagingIsRemoved(t *testing.T) {
+	t.Parallel()
 	for _, operation := range []string{"cleanup", "install"} {
 		t.Run(operation, func(t *testing.T) {
+			t.Parallel()
+
 			target := filepath.Join(t.TempDir(), "enbu-desktop")
 			staging, err := os.MkdirTemp(filepath.Dir(target), stagingPrefix(target)+"*-stage")
 			if err != nil {
@@ -309,6 +320,7 @@ func TestAbandonedStagingIsRemoved(t *testing.T) {
 }
 
 func TestRetryCanStageBesideAnUnremovableDirectory(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("requires Unix directory permissions for an unprivileged user")
 	}

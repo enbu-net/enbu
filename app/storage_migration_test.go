@@ -24,7 +24,7 @@ import (
 
 func migrationApp(t *testing.T) *App {
 	t.Helper()
-	a := &App{Storage: newMemRegistry(), Identities: &apptest.Identities{}}
+	a := &App{DataDir: t.TempDir(), Storage: newMemRegistry(), Identities: &apptest.Identities{}}
 	prepareApp(t, a, "default")
 	if _, err := a.InitializeRepository(context.Background(), InitOptions{}); err != nil {
 		t.Fatal(err)
@@ -39,6 +39,7 @@ func migrationApp(t *testing.T) *App {
 }
 
 func TestMigrateStoragePreservesHistoryAndOldStorage(t *testing.T) {
+	t.Parallel()
 	a := migrationApp(t)
 	ctx := context.Background()
 	old := a.Storage
@@ -71,6 +72,7 @@ func TestMigrateStoragePreservesHistoryAndOldStorage(t *testing.T) {
 }
 
 func TestMigrateStorageFailureLeavesConfigUnchangedAndCanRetry(t *testing.T) {
+	t.Parallel()
 	a := migrationApp(t)
 	ctx := context.Background()
 	s, err := a.openSession(ctx)
@@ -102,6 +104,7 @@ func TestMigrateStorageFailureLeavesConfigUnchangedAndCanRetry(t *testing.T) {
 }
 
 func TestMigrateStorageRefusesSourceChanges(t *testing.T) {
+	t.Parallel()
 	a := migrationApp(t)
 	ctx := context.Background()
 	s, err := a.openSession(ctx)
@@ -131,6 +134,7 @@ func TestMigrateStorageRefusesSourceChanges(t *testing.T) {
 }
 
 func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
+	t.Parallel()
 	a := migrationApp(t)
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
@@ -185,6 +189,7 @@ func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 }
 
 func TestMigrateStorageRejectsCorruptCopy(t *testing.T) {
+	t.Parallel()
 	a := migrationApp(t)
 	ctx := context.Background()
 	s, err := a.openSession(ctx)
@@ -207,6 +212,7 @@ func TestMigrateStorageRejectsCorruptCopy(t *testing.T) {
 }
 
 func TestMigrateStorageRefusesAnotherWorkspace(t *testing.T) {
+	t.Parallel()
 	a := migrationApp(t)
 	other := migrationApp(t)
 	ctx := context.Background()
@@ -252,6 +258,7 @@ func TestMigrateStorageUpdatesAncestorConfig(t *testing.T) {
 }
 
 func TestMigrateStorageRefusesCompactionOnlyDestination(t *testing.T) {
+	t.Parallel()
 	a := migrationApp(t)
 	ctx := context.Background()
 	target := newMemRegistry()
@@ -272,6 +279,7 @@ func TestMigrateStorageRefusesCompactionOnlyDestination(t *testing.T) {
 }
 
 func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
+	t.Parallel()
 	a := migrationApp(t)
 	ctx := context.Background()
 	if err := a.CreateEnvironment(bg, "prod"); err != nil {
@@ -313,6 +321,7 @@ func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 // A stale listing that leaves out key bundles still copies the bundle every
 // revision names, so the copy opens.
 func TestMigrateStorageCopiesBundlesTheListingMissed(t *testing.T) {
+	t.Parallel()
 	a := migrationApp(t)
 	ctx := context.Background()
 	old := a.Storage
@@ -344,6 +353,7 @@ func TestMigrateStorageCopiesBundlesTheListingMissed(t *testing.T) {
 // A bundle naming an ancestor nobody can use (here junk under a bundle name)
 // does not stop the migration: that ancestor closes only its own route.
 func TestMigrateStorageSkipsAnUnusableAncestorBundle(t *testing.T) {
+	t.Parallel()
 	a := migrationApp(t)
 	ctx := context.Background()
 	s, err := a.openSession(ctx)
@@ -368,7 +378,7 @@ func TestMigrateStorageSkipsAnUnusableAncestorBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: []byte("w"), Chain: []wsp.ChainedKey{{Parent: junkRev, Sealed: chained}}})
+	payload, err := wsp.EncodeKeysPayload(wsp.KeysPayload{Wrapped: [][]byte{[]byte("w")}, Chain: []wsp.ChainedKey{{Parent: junkRev, Sealed: chained}}})
 	if err != nil {
 		t.Fatal(err)
 	}

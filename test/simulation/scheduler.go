@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"runtime/debug"
@@ -76,14 +77,12 @@ func (s *Scheduler) Run(ctx context.Context, jobs []func(*Actor) error) ([]error
 	for i, job := range jobs {
 		a := &Actor{id: i, events: make(chan request), ctx: ctx}
 		actors[i] = a
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			var e error
 			func() {
 				defer func() {
 					if r := recover(); r != nil {
-						if r == ErrCrash {
+						if crash, ok := r.(error); ok && errors.Is(crash, ErrCrash) {
 							e = ErrCrash
 						} else {
 							e = fmt.Errorf("actor panic: %v\n%s", r, debug.Stack())
@@ -96,7 +95,7 @@ func (s *Scheduler) Run(ctx context.Context, jobs []func(*Actor) error) ([]error
 			case a.events <- request{done: true, err: e}:
 			case <-ctx.Done():
 			}
-		}()
+		})
 		if e := receive(i); e != nil {
 			return nil, e
 		}
