@@ -165,7 +165,7 @@ func (s *session) setCompactions(ctx context.Context, resource string, records [
 	// A concurrent change may have joined this Control into one that lists
 	// other records, such as a fork resolution discarding it because its
 	// author was removed. Nothing may be deleted on records out of force.
-	view, err := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), []digest.Digest{v.Digest})
+	view, err := s.app.Limits.Protocol.LoadControlWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace, digest.Digest(s.cfg.ControlGenesis), []digest.Digest{v.Digest})
 	if err != nil {
 		return wspError(err)
 	}
@@ -187,7 +187,7 @@ func (s *session) compactions(ctx context.Context, resource string) ([]*wsp.Veri
 	for _, h := range s.view.Heads {
 		cp = append(cp, h.Digest)
 	}
-	view, err := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), cp)
+	view, err := s.app.Limits.Protocol.LoadControlWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace, digest.Digest(s.cfg.ControlGenesis), cp)
 	if err != nil {
 		return nil, wspError(err)
 	}
@@ -260,7 +260,7 @@ func (s *session) judge(ctx context.Context, resource, scope string, rev digest.
 	st, err := wsp.VerifyRevision(s.view, s.workspace, resource, rev, head)
 	if errors.Is(err, wsp.ErrUnknownStateControl) {
 		// Members changed since this session read the Control.
-		view, lerr := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
+		view, lerr := s.app.Limits.Protocol.LoadControlWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
 		if lerr != nil {
 			return nil, false, wspError(lerr)
 		}

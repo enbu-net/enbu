@@ -45,6 +45,10 @@ type ControlView struct {
 	limits     Limits   // what loads against this view may read
 	membership sync.Map // immutable view: membershipQuery -> bool
 	counted    sync.Map // resolution digest -> []digest.Digest (countedParents)
+	// memo, when LoadControlWith built the view, remembers the resource
+	// views LoadStates builds on it, under memoKey (see ControlMemo).
+	memo    *ControlMemo
+	memoKey [32]byte
 }
 
 // Get returns a verified Control of the DAG by digest.
@@ -94,7 +98,7 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 // LoadControl is LoadControl within l.
 func (l Limits) LoadControl(ctx context.Context, store storage.Store, workspace string, genesis digest.Digest, cp []digest.Digest) (*ControlView, error) {
 	if err := validDigest(genesis); err != nil {
-		return nil, invalid("trusted genesis digest: %v", err)
+		return nil, invalid(msgTrustedGenesis, err)
 	}
 	// List first: a cache in front of storage answers only for listed revisions,
 	// and the genesis is normally one of them.
@@ -102,6 +106,11 @@ func (l Limits) LoadControl(ctx context.Context, store storage.Store, workspace 
 	if err != nil {
 		return nil, err
 	}
+	return l.loadControl(ctx, store, workspace, genesis, cp, revs)
+}
+
+// loadControl is LoadControl on the Controls revs storage listed.
+func (l Limits) loadControl(ctx context.Context, store storage.Store, workspace string, genesis digest.Digest, cp, revs []digest.Digest) (*ControlView, error) {
 	if len(revs) > l.controls() {
 		return nil, invalid(msgControlTooLarge)
 	}

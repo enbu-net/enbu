@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -124,14 +125,14 @@ func (s *Store) effect(method string, input any, f func(string) (any, error)) er
 		}
 		// Responses carry whole objects; their digest tells a replay apart as
 		// well and keeps the recording small.
-		response, me := json.Marshal(out)
+		response, me := responseDigest(out)
 		if me != nil {
 			return me
 		}
 		if te := s.Tape.Observe("storage-response", nil, struct {
 			Output string
 			Error  string
-		}{fmt.Sprintf("%x", sha256.Sum256(response)), code}); te != nil {
+		}{response, code}); te != nil {
 			return te
 		}
 		return e
@@ -174,7 +175,15 @@ func (s *Store) Publish(ctx context.Context, o storage.Object) error {
 	if o.Kind == storage.KindKeys {
 		method = "publish-keys"
 	}
-	return s.effect(method, o, func(mode string) (any, error) {
+	// The request names the object and the digests of its bytes: the same
+	// tells a replay apart, without encoding the payload at every publish.
+	request := struct {
+		Kind          storage.Kind
+		Scope         string
+		Rev           digest.Digest
+		Head, Payload string
+	}{o.Kind, o.Scope, o.Rev, bytesDigest(o.Head), bytesDigest(o.Payload)}
+	return s.effect(method, request, func(mode string) (any, error) {
 		if e := before(ctx, mode); e != nil {
 			return nil, e
 		}
@@ -227,10 +236,7 @@ func (s *Store) OpenPayload(ctx context.Context, k storage.Kind, scope string, r
 			return nil, storage.ErrNotFound
 		}
 		short = mode == "short"
-		return struct {
-			Data  []byte
-			Short bool
-		}{data, short}, e
+		return payloadResponse{data, short}, e
 	})
 	if e != nil {
 		return nil, e
@@ -306,3 +312,34 @@ func (s *Store) Delete(ctx context.Context, k storage.Kind, scope string, r dige
 	})
 }
 func (s *Store) Arm(f Fault) { s.Fault = f; s.calls = map[string]int{}; s.ordinal = 0; s.faultHits = 0 }
+
+// payloadResponse is what OpenPayload records.
+type payloadResponse struct {
+	Data  []byte
+	Short bool
+}
+
+// bytesDigest is the SHA-256 of b, in hex.
+func bytesDigest(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// responseDigest is the digest a storage response is recorded as. Heads and
+// payloads are hashed as they are; listings, small, through JSON.
+func responseDigest(out any) (string, error) {
+	switch v := out.(type) {
+	case []byte:
+		return bytesDigest(v), nil
+	case payloadResponse:
+		if v.Short {
+			return "short:" + bytesDigest(v.Data), nil
+		}
+		return bytesDigest(v.Data), nil
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return "", err
+	}
+	return bytesDigest(b), nil
+}

@@ -206,6 +206,25 @@ func LoadStates(ctx context.Context, store storage.Store, view *ControlView, wor
 	if len(revs) > view.limits.revisions() {
 		return nil, invalid("resource has too many revisions")
 	}
+	var key [32]byte
+	if view.memo != nil {
+		key = stateKey(view.memoKey, workspace, resource, revs, also)
+		if sv, ok := view.memo.state(key); ok {
+			return sv, nil
+		}
+	}
+	sv, err := loadStates(ctx, store, view, workspace, resource, scope, revs, also)
+	if err != nil {
+		return nil, err
+	}
+	if view.memo != nil {
+		view.memo.putState(key, sv)
+	}
+	return sv, nil
+}
+
+// loadStates is LoadStates on the revisions revs storage listed.
+func loadStates(ctx context.Context, store storage.Store, view *ControlView, workspace, resource, scope string, revs, also []digest.Digest) (*StateView, error) {
 	l := stateLoader{
 		view: view, workspace: workspace, resource: resource, tried: map[digest.Digest]bool{},
 		sv: &StateView{Graph: NewGraph(), States: map[digest.Digest]*VerifiedState{}},

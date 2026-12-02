@@ -1,0 +1,172 @@
+package wsp
+
+import (
+	"context"
+	"crypto/sha256"
+	"slices"
+	"sync"
+
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/opencontainers/go-digest"
+)
+
+// ControlMemo remembers the views LoadControl built. A view is a function of
+// the workspace, the trusted genesis, the Controls storage lists (each named
+// by the digest of its content) and the checkpoint: given the same four, a
+// load verifies the same objects into the same view. So a load that finds the
+// same listing and checkpoint takes the view built before after listing
+// alone, instead of fetching and checking every Control again. Every read
+// and write of a device opens a session that loads the Control, most of them
+// on a DAG that has not changed.
+//
+// One device keeps one (app.Memory); a view says what this device accepted,
+// so devices never share one. The zero value is ready to use.
+type ControlMemo struct {
+	mu      sync.Mutex
+	entries []controlMemoEntry // newest last
+	// states are the resource views LoadStates built on views of this memo.
+	states []stateMemoEntry // newest last
+}
+
+type stateMemoEntry struct {
+	key  [32]byte
+	view StateView
+}
+
+// stateMemoSize bounds the resource views a ControlMemo keeps: every
+// environment of a workspace is read for its name on most operations.
+const stateMemoSize = 64
+
+type controlMemoEntry struct {
+	key  [32]byte
+	view *ControlView
+}
+
+// msgTrustedGenesis is the error a malformed trusted genesis digest gives.
+const msgTrustedGenesis = "trusted genesis digest: %v"
+
+// controlMemoSize bounds the views a ControlMemo keeps: a session loads the
+// same view a few times (its own, then the newest for compactions), and a
+// write adds one Control.
+const controlMemoSize = 8
+
+func (m *ControlMemo) get(key [32]byte) *ControlView {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.entries {
+		if e.key == key {
+			return e.view
+		}
+	}
+	return nil
+}
+
+func (m *ControlMemo) put(key [32]byte, v *ControlView) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.entries) >= controlMemoSize {
+		m.entries = slices.Delete(m.entries, 0, 1)
+	}
+	m.entries = append(m.entries, controlMemoEntry{key: key, view: v})
+}
+
+// controlKey names what a view is a function of.
+func controlKey(workspace string, genesis digest.Digest, revs, cp []digest.Digest) [32]byte {
+	h := sha256.New()
+	write := func(s string) {
+		h.Write([]byte(s))
+		h.Write([]byte{0})
+	}
+	write(workspace)
+	write(string(genesis))
+	listed := slices.Clone(revs)
+	sortDigests(listed)
+	for _, d := range listed {
+		write(string(d))
+	}
+	write("checkpoint")
+	accepted := slices.Clone(cp)
+	sortDigests(accepted)
+	for _, d := range slices.Compact(accepted) {
+		write(string(d))
+	}
+	var key [32]byte
+	h.Sum(key[:0])
+	return key
+}
+
+// LoadControlWith is LoadControl remembering its views in memo (see
+// ControlMemo). A nil memo remembers nothing.
+func (l Limits) LoadControlWith(ctx context.Context, store storage.Store, memo *ControlMemo, workspace string, genesis digest.Digest, cp []digest.Digest) (*ControlView, error) {
+	if memo == nil {
+		return l.LoadControl(ctx, store, workspace, genesis, cp)
+	}
+	if err := validDigest(genesis); err != nil {
+		return nil, invalid(msgTrustedGenesis, err)
+	}
+	revs, err := store.Discover(ctx, storage.KindControl, "")
+	if err != nil {
+		return nil, err
+	}
+	key := controlKey(workspace, genesis, revs, cp)
+	if v := memo.get(key); v != nil {
+		return v, nil
+	}
+	v, err := l.loadControl(ctx, store, workspace, genesis, cp, revs)
+	if err != nil {
+		return nil, err
+	}
+	v.memo, v.memoKey = memo, key
+	memo.put(key, v)
+	return v, nil
+}
+
+// stateKey names what LoadStates builds on a remembered view: the view, the
+// resource, what storage lists of it and the revisions the caller added.
+// Revisions are named by the digest of their content, so the same names
+// verify into the same view.
+func stateKey(view [32]byte, workspace, resource string, revs, also []digest.Digest) [32]byte {
+	h := sha256.New()
+	h.Write(view[:])
+	write := func(s string) {
+		h.Write([]byte(s))
+		h.Write([]byte{0})
+	}
+	write(workspace)
+	write(resource)
+	for _, list := range [][]digest.Digest{revs, also} {
+		sorted := slices.Clone(list)
+		sortDigests(sorted)
+		for _, d := range slices.Compact(sorted) {
+			write(string(d))
+		}
+		write("also")
+	}
+	var key [32]byte
+	h.Sum(key[:0])
+	return key
+}
+
+// state is a copy of the resource view remembered under key, if any. The copy
+// shares the graph and the verified revisions, which nobody changes, and has
+// no compaction records, which the caller fills in.
+func (m *ControlMemo) state(key [32]byte) (*StateView, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.states {
+		if m.states[i].key == key {
+			sv := m.states[i].view
+			return &sv, true
+		}
+	}
+	return nil, false
+}
+
+func (m *ControlMemo) putState(key [32]byte, sv *StateView) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.states) >= stateMemoSize {
+		m.states = slices.Delete(m.states, 0, 1)
+	}
+	m.states = append(m.states, stateMemoEntry{key: key, view: *sv})
+}
