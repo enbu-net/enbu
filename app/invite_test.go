@@ -26,7 +26,7 @@ func TestJoinWithInviteCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Chat apps wrap long lines.
-	if err := bob.AcceptInvite(bg, " " + code[:20] + "\n" + code[20:] + " "); err != nil {
+	if err := bob.AcceptInvite(bg, " "+code[:20]+"\n"+code[20:]+" "); err != nil {
 		t.Fatal(err)
 	}
 	want, _ := alice.loadProject()
