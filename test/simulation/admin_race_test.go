@@ -12,7 +12,7 @@ func TestConcurrentAdminMatrix(t *testing.T) {
 		if !ownsIndex(t, index) {
 			continue
 		}
-		for seed := uint64(0); seed < 4; seed++ {
+		for seed := range uint64(4) {
 			t.Run(fmt.Sprintf("%s/seed-%d", kind, seed), func(t *testing.T) { exercise(t, seed, Plan{Devices: 5, AdminRace: kind}) })
 		}
 	}

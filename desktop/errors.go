@@ -26,8 +26,7 @@ func publicError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var public *Error
-	if errors.As(err, &public) {
+	if public, ok := errors.AsType[*Error](err); ok {
 		return public
 	}
 	normalized := apperr.Normalize(err)

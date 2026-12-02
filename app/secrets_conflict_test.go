@@ -3,9 +3,10 @@ package app
 import (
 	"context"
 	"errors"
-	"github.com/enbu-net/enbu/pkg/dotenv"
 	"io"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/dotenv"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -318,7 +319,7 @@ func TestResolveRefusesWhenAValueAppearedAfterTheListing(t *testing.T) {
 func TestReadingOpensOnlyTheCiphertextsItUses(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		if err := alice.EditSecret(bg, Env("default"), "KEY", "v"+string(rune('2'+i))); err != nil {
 			t.Fatal(err)
 		}

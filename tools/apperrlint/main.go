@@ -35,7 +35,7 @@ func main() {
 }
 
 func run(root string) ([]string, error) {
-	codes, violations, err := loadCodes(filepath.Join(root, "pkg", "apperr", "error.go"))
+	codes, violations, err := loadCodes(filepath.Join(root, "pkg", apperrPkg, "error.go"))
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func run(root string) ([]string, error) {
 		}
 		normalized := string(filepath.Separator) + filepath.Clean(path)
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") ||
-			strings.Contains(normalized, string(filepath.Separator)+"pkg"+string(filepath.Separator)+"apperr"+string(filepath.Separator)) ||
+			strings.Contains(normalized, string(filepath.Separator)+"pkg"+string(filepath.Separator)+apperrPkg+string(filepath.Separator)) ||
 			strings.Contains(normalized, string(filepath.Separator)+"tools"+string(filepath.Separator)+"apperrlint") {
 			return nil
 		}
@@ -103,7 +103,10 @@ func loadCodes(path string) (map[string]string, []string, error) {
 			continue
 		}
 		for _, spec := range gen.Specs {
-			valueSpec := spec.(*ast.ValueSpec)
+			valueSpec, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
 			for index, name := range valueSpec.Names {
 				if !strings.HasPrefix(name.Name, "Code") || len(valueSpec.Values) <= index {
 					continue
@@ -235,7 +238,7 @@ func isAppErrorConstructor(call *ast.CallExpr) bool {
 	case "New", "Wrap", "Is":
 		selector, ok := call.Fun.(*ast.SelectorExpr)
 		ident, identOK := selector.X.(*ast.Ident)
-		return ok && identOK && ident.Name == "apperr"
+		return ok && identOK && ident.Name == apperrPkg
 	default:
 		return false
 	}
@@ -296,7 +299,7 @@ func hasNormalizeDefer(body *ast.BlockStmt) bool {
 			continue
 		}
 		ident, identOK := selector.X.(*ast.Ident)
-		if identOK && ident.Name == "apperr" && selector.Sel.Name == "NormalizeInto" {
+		if identOK && ident.Name == apperrPkg && selector.Sel.Name == "NormalizeInto" {
 			return true
 		}
 	}
@@ -375,3 +378,6 @@ func containsCode(codes map[string]string, value string) bool {
 	}
 	return false
 }
+
+// apperrPkg is the name of the package that defines AppError.
+const apperrPkg = "apperr"

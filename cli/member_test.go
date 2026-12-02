@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,7 +96,7 @@ func TestMemberApproveFlow(t *testing.T) {
 func TestMemberCommandsNeedExplicitDeviceWithoutTerminal(t *testing.T) {
 	t.Parallel()
 	alice := newFounder(t)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		requestJoin(t, newJoiner(t, alice))
 	}
 	// Two candidates and no terminal: refuse rather than guess.
@@ -315,7 +316,7 @@ func TestFinishMemberChangeNamesTheCommand(t *testing.T) {
 	var out strings.Builder
 	cmd.SetErr(&out)
 	err := apperr.New(apperr.CodeReencryptIncomplete, "incomplete", nil)
-	if got := finishMemberChange(cmd, "remove", "abc", err); got != err {
+	if got := finishMemberChange(cmd, "remove", "abc", err); !errors.Is(got, err) {
 		t.Fatalf("error = %v", got)
 	}
 	if !strings.Contains(out.String(), "enbu member remove --device abc") {

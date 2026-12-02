@@ -8,7 +8,7 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/minio/minio-go/v7"
@@ -202,7 +202,7 @@ func (s s3) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Dig
 			}
 		}
 	}
-	sort.Slice(revs, func(i, j int) bool { return revs[i] < revs[j] })
+	slices.Sort(revs)
 	return revs, ctx.Err()
 }
 

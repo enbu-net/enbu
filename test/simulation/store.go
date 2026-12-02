@@ -21,7 +21,7 @@ var ErrCrash = errors.New("simulated device crash")
 func catchCrash(run func() error) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			if recovered == ErrCrash {
+			if crash, ok := recovered.(error); ok && errors.Is(crash, ErrCrash) {
 				err = ErrCrash
 			} else {
 				panic(recovered)

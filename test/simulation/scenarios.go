@@ -38,8 +38,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 	if name == "access-policy" {
 		return w.AccessPolicy(ctx)
 	}
-	if strings.HasPrefix(name, "retained-observer-") {
-		cache := strings.TrimPrefix(name, "retained-observer-")
+	if cache, ok := strings.CutPrefix(name, "retained-observer-"); ok {
 		if cache != "warm" && cache != "cold" {
 			return fmt.Errorf("invalid retained observer scenario %q", name)
 		}
@@ -48,40 +47,40 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 	if name == "observer-control-cold" || name == "observer-control-warm" {
 		return w.ObserverControlEquivocation(ctx, name == "observer-control-cold")
 	}
-	if strings.HasPrefix(name, "observer-state-") {
-		parts := strings.Split(strings.TrimPrefix(name, "observer-state-"), "-")
+	if after, ok0 := strings.CutPrefix(name, "observer-state-"); ok0 {
+		parts := strings.Split(after, "-")
 		if len(parts) != 2 || parts[0] != "conflict" && parts[0] != "disjoint" || parts[1] != "warm" && parts[1] != "cold" {
 			return fmt.Errorf("invalid observer state scenario %q", name)
 		}
 		return w.ObserverStateEquivocation(ctx, parts[0] == "conflict", parts[1] == "cold")
 	}
-	if strings.HasPrefix(name, "history-snapshot-") {
-		parts := strings.Split(strings.TrimPrefix(name, "history-snapshot-"), "-")
+	if after, ok0 := strings.CutPrefix(name, "history-snapshot-"); ok0 {
+		parts := strings.Split(after, "-")
 		if len(parts) != 3 || parts[2] != "warm" && parts[2] != "cold" {
 			return fmt.Errorf("invalid history snapshot scenario %q", name)
 		}
 		return w.HistorySnapshot(ctx, parts[0], parts[1], parts[2] == "cold")
 	}
-	if strings.HasPrefix(name, "disaster-") {
-		mode := strings.TrimPrefix(name, "disaster-")
+	if after, ok0 := strings.CutPrefix(name, "disaster-"); ok0 {
+		mode := after
 		cold := strings.HasSuffix(mode, "-cold")
 		mode = strings.TrimSuffix(strings.TrimSuffix(mode, "-cold"), "-warm")
 		return w.DisasterRecovery(ctx, mode, cold)
 	}
-	if strings.HasPrefix(name, "metadata-") {
-		return w.MetadataFlood(ctx, strings.TrimPrefix(name, "metadata-"))
+	if after, ok0 := strings.CutPrefix(name, "metadata-"); ok0 {
+		return w.MetadataFlood(ctx, after)
 	}
-	if strings.HasPrefix(name, "contention-") {
-		return w.Contention(ctx, strings.TrimPrefix(name, "contention-"))
+	if after, ok0 := strings.CutPrefix(name, "contention-"); ok0 {
+		return w.Contention(ctx, after)
 	}
-	if strings.HasPrefix(name, "output-boundary-") {
-		return w.OutputBoundary(ctx, strings.TrimPrefix(name, "output-boundary-"))
+	if after, ok0 := strings.CutPrefix(name, "output-boundary-"); ok0 {
+		return w.OutputBoundary(ctx, after)
 	}
 	if strings.HasPrefix(name, "wire-format-") {
 		return w.WireAttacks(ctx, name == "wire-format-cold")
 	}
-	if strings.HasPrefix(name, "partial-key-") {
-		return w.PartialKeys(ctx, strings.TrimPrefix(name, "partial-key-"))
+	if after, ok0 := strings.CutPrefix(name, "partial-key-"); ok0 {
+		return w.PartialKeys(ctx, after)
 	}
 	switch name {
 	case "portable-config":
@@ -284,8 +283,7 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 		}
 		for _, head := range states.Heads {
 			_, err := decryptWith(ctx, w.Devices[0].Store, view, head, id.Identity)
-			var noMatch *agecrypto.NoIdentityMatchError
-			if !errors.As(err, &noMatch) {
+			if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
 				return fmt.Errorf("removed key could decrypt a value written after the removal: %v", err)
 			}
 		}

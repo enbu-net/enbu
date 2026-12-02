@@ -11,13 +11,37 @@ import (
 
 func newHistoryCommand(a *app.App) *cobra.Command {
 	var env string
+	listCmd := newHistoryListCommand(a, &env)
+	// `enbu history` alone lists, like `git log`.
+	cmd := &cobra.Command{
+		Use:   "history",
+		Short: "List and restore secret history",
+		Args:  appArgs(cobra.NoArgs),
+		RunE:  listCmd.RunE,
+	}
+	cmd.Flags().StringVarP(&env, "env", "e", "", "Environment name")
+	subs := []*cobra.Command{
+		listCmd,
+		newHistoryDiffCommand(a, &env),
+		newHistoryRestoreCommand(a, &env),
+		newHistoryReviewCommand(a, &env),
+		newHistoryCompactCommand(a, &env),
+		newHistoryExposedCommand(a, &env),
+	}
+	for _, sub := range subs {
+		sub.Flags().StringVarP(&env, "env", "e", "", "Environment name")
+		cmd.AddCommand(sub)
+	}
+	return cmd
+}
 
+func newHistoryListCommand(a *app.App, env *string) *cobra.Command {
 	listCmd := &cobra.Command{
 		Use:   "list",
 		Short: "List history entries",
 		Args:  appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			entries, err := a.ListHistory(cmd.Context(), env)
+			entries, err := a.ListHistory(cmd.Context(), *env)
 			if err != nil {
 				return err
 			}
@@ -32,7 +56,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 					})
 				}
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(cmd, a, env),
+					"environment": resolvedEnvironmentName(cmd, a, *env),
 					"entries":     result,
 				})
 			}
@@ -52,16 +76,10 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 			return nil
 		},
 	}
+	return listCmd
+}
 
-	// `enbu history` alone lists, like `git log`.
-	cmd := &cobra.Command{
-		Use:   "history",
-		Short: "List and restore secret history",
-		Args:  appArgs(cobra.NoArgs),
-		RunE:  listCmd.RunE,
-	}
-	cmd.Flags().StringVarP(&env, "env", "e", "", "Environment name")
-
+func newHistoryDiffCommand(a *app.App, env *string) *cobra.Command {
 	diffCmd := &cobra.Command{
 		Use:   "diff <from> <to>",
 		Short: "Show diff between two history entries",
@@ -76,14 +94,14 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 				return invalidArgument("invalid version number "+args[1], err)
 			}
 
-			diff, err := a.DiffHistory(cmd.Context(), env, from, to)
+			diff, err := a.DiffHistory(cmd.Context(), *env, from, to)
 			if err != nil {
 				return err
 			}
 
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(cmd, a, env),
+					"environment": resolvedEnvironmentName(cmd, a, *env),
 					"from":        from,
 					"to":          to,
 					"added":       nonNilStrings(diff.Added),
@@ -109,7 +127,10 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 			return nil
 		},
 	}
+	return diffCmd
+}
 
+func newHistoryRestoreCommand(a *app.App, env *string) *cobra.Command {
 	restoreCmd := &cobra.Command{
 		Use:   "restore <version>",
 		Short: "Restore secrets to a previous history entry",
@@ -119,19 +140,22 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return invalidArgument("invalid version number "+args[0], err)
 			}
-			if err := a.RestoreHistory(cmd.Context(), env, idx); err != nil {
+			if err := a.RestoreHistory(cmd.Context(), *env, idx); err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(cmd, a, env),
+					"environment": resolvedEnvironmentName(cmd, a, *env),
 					"version":     idx,
 				})
 			}
 			return nil
 		},
 	}
+	return restoreCmd
+}
 
+func newHistoryReviewCommand(a *app.App, env *string) *cobra.Command {
 	var reviewBaseline string
 	reviewCmd := &cobra.Command{
 		Use:   "review <revision>",
@@ -141,7 +165,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 			if cmd.Flags().Changed("accept") && reviewBaseline == "" {
 				return invalidArgument("--accept requires the baseline from a recovery preview", nil)
 			}
-			review, err := a.ReviewRemovedRevision(cmd.Context(), env, args[0], reviewBaseline)
+			review, err := a.ReviewRemovedRevision(cmd.Context(), *env, args[0], reviewBaseline)
 			if err != nil {
 				return err
 			}
@@ -179,7 +203,10 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 		},
 	}
 	reviewCmd.Flags().StringVar(&reviewBaseline, "accept", "", "Apply the revision using the baseline from its preview")
+	return reviewCmd
+}
 
+func newHistoryCompactCommand(a *app.App, env *string) *cobra.Command {
 	var keep int
 	compactCmd := &cobra.Command{
 		Use:   "compact --keep N",
@@ -193,13 +220,13 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 			if !cmd.Flags().Changed("keep") {
 				return invalidArgument("--keep is required: how many of the latest revisions to keep", nil)
 			}
-			result, err := a.CompactHistory(cmd.Context(), env, keep)
+			result, err := a.CompactHistory(cmd.Context(), *env, keep)
 			if err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(cmd, a, env),
+					"environment": resolvedEnvironmentName(cmd, a, *env),
 					"kept":        result.Kept,
 					"removed":     result.Removed,
 				})
@@ -209,7 +236,10 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 		},
 	}
 	compactCmd.Flags().IntVar(&keep, "keep", 0, "How many of the latest revisions to keep")
+	return compactCmd
+}
 
+func newHistoryExposedCommand(a *app.App, env *string) *cobra.Command {
 	exposedCmd := &cobra.Command{
 		Use:   "exposed",
 		Short: "List values a device that lost access could read",
@@ -221,7 +251,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 			"removed by 'enbu history compact' are not listed.",
 		Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			values, err := a.ExposedValues(cmd.Context(), env)
+			values, err := a.ExposedValues(cmd.Context(), *env)
 			if err != nil {
 				return err
 			}
@@ -230,7 +260,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 					values = []app.ExposedValue{}
 				}
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(cmd, a, env),
+					"environment": resolvedEnvironmentName(cmd, a, *env),
 					"exposed":     values,
 				})
 			}
@@ -254,13 +284,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 			return nil
 		},
 	}
-
-	for _, sub := range []*cobra.Command{listCmd, diffCmd, restoreCmd, reviewCmd, compactCmd, exposedCmd} {
-		sub.Flags().StringVarP(&env, "env", "e", "", "Environment name")
-		cmd.AddCommand(sub)
-	}
-
-	return cmd
+	return exposedCmd
 }
 
 // exposedDeviceText names a device the way the member list does, and says

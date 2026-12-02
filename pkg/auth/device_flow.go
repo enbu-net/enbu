@@ -35,7 +35,7 @@ var (
 	// Keep these private while allowing E2E builds to route the complete device
 	// flow through a local stub with linker flags.
 	githubDeviceCodeURL = "https://github.com/login/device/code"
-	githubTokenURL      = "https://github.com/login/oauth/access_token"
+	githubTokenURL      = "https://github.com/login/oauth/access_token" //nolint:gosec // public OAuth endpoints, not credentials.
 	githubDeviceURL     = "https://github.com/login/device"
 )
 
@@ -143,7 +143,7 @@ func (c *deviceFlowClient) login(
 			if errors.Is(err, context.DeadlineExceeded) && parent.Err() == nil {
 				return nil, apperr.New(
 					apperr.CodeAuthExpired,
-					"device code expired, please try again",
+					msgDeviceCodeExpired,
 					nil,
 				)
 			}
@@ -151,7 +151,7 @@ func (c *deviceFlowClient) login(
 		}
 
 		if !c.clock.Now().Before(expiresAt) && parent.Err() == nil {
-			return nil, apperr.New(apperr.CodeAuthExpired, "device code expired, please try again", nil)
+			return nil, apperr.New(apperr.CodeAuthExpired, msgDeviceCodeExpired, nil)
 		}
 
 		response, err := c.requestToken(ctx, clientID, device.DeviceCode)
@@ -177,7 +177,7 @@ func (c *deviceFlowClient) login(
 		case "expired_token", "token_expired":
 			return nil, apperr.New(
 				apperr.CodeAuthExpired,
-				"device code expired, please try again",
+				msgDeviceCodeExpired,
 				nil,
 			)
 		case "access_denied":

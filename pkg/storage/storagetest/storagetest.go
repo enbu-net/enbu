@@ -105,7 +105,7 @@ func (m *Memory) Discover(ctx context.Context, kind storage.Kind, scope string) 
 			}
 		}
 	}
-	sort.Slice(revs, func(i, j int) bool { return revs[i] < revs[j] })
+	slices.Sort(revs)
 	return revs, nil
 }
 
@@ -297,13 +297,12 @@ func Contract(t *testing.T, s storage.Store) {
 	// Concurrent writers never overwrite each other.
 	var wg sync.WaitGroup
 	var objs []storage.Object
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		objs = append(objs, Object(storage.KindState, other, fmt.Sprintf("concurrent-%d", i), "cipher"))
 	}
 	errs := make([]error, len(objs))
 	for i := range objs {
-		wg.Add(1)
-		go func() { defer wg.Done(); errs[i] = s.Publish(ctx, objs[i]) }()
+		wg.Go(func() { ; errs[i] = s.Publish(ctx, objs[i]) })
 	}
 	wg.Wait()
 	for i, err := range errs {
@@ -354,7 +353,7 @@ func sortedScopes(scopes ...string) []string {
 }
 
 func sortedRevs(revs ...digest.Digest) []digest.Digest {
-	sort.Slice(revs, func(i, j int) bool { return revs[i] < revs[j] })
+	slices.Sort(revs)
 	return revs
 }
 

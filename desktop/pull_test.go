@@ -1,11 +1,12 @@
 package desktop
 
 import (
-	"github.com/enbu-net/enbu/app"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enbu-net/enbu/app"
 )
 
 // A .env enbu did not write is left alone and reported, and replace

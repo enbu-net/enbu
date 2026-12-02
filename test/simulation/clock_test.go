@@ -19,7 +19,7 @@ func TestMultiUserClockProfiles(t *testing.T) {
 			if !ownsIndex(t, index-1) {
 				continue
 			}
-			for seed := uint64(0); seed < 4; seed++ {
+			for seed := range uint64(4) {
 				t.Run(fmt.Sprintf("%s/%s/seed-%d", clock, scenario, seed), func(t *testing.T) {
 					exercise(t, seed, Plan{Devices: 3, Clock: clock, Scenario: scenario})
 				})
@@ -42,7 +42,7 @@ func TestClockReadsDoNotAdvanceTimers(t *testing.T) {
 				c := d.App.Runtime.Clock
 				before := c.Now()
 				ctx, cancel := clock.WithTimeout(t.Context(), c, time.Second)
-				for i := 0; i < 1000; i++ {
+				for range 1000 {
 					if !c.Now().Equal(before) || ctx.Err() != nil {
 						t.Fatal("reading time advanced the clock")
 					}
@@ -74,7 +74,7 @@ func TestClockProfilesWithCompoundRaces(t *testing.T) {
 					if !ownsIndex(t, index-1) {
 						continue
 					}
-					for seed := uint64(0); seed < 4; seed++ {
+					for seed := range uint64(4) {
 						t.Run(fmt.Sprintf("%s/%s/%s/%s/seed-%d", profile, control, fault, resolution, seed), func(t *testing.T) {
 							exercise(t, seed, Plan{Devices: 4, Clock: profile, Compound: &CompoundCase{Control: control, Fault: fault, Resolution: resolution}})
 						})

@@ -3,9 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
-	"github.com/enbu-net/enbu/app"
 	"strings"
 	"testing"
+
+	"github.com/enbu-net/enbu/app"
 )
 
 func TestHistoryWithoutASubcommandLists(t *testing.T) {

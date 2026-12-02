@@ -9,7 +9,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
-	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -64,73 +63,6 @@ type Control struct {
 
 // maxStorageURL bounds Control.Storage.
 const maxStorageURL = 2048
-
-// TakeoverSet lists the heads of one resource a Control vouches for.
-type TakeoverSet struct {
-	Resource string          `cbor:"resource"`
-	Heads    []digest.Digest `cbor:"heads"` // sorted, unique, not empty
-}
-
-// maxTakeoverSet bounds the heads one resource lists.
-const maxTakeoverSet = 4096
-
-// TakeoverHeads returns the heads c vouches for in resource.
-func (c Control) TakeoverHeads(resource string) []digest.Digest {
-	for _, set := range c.Takeovers {
-		if set.Resource == resource {
-			return set.Heads
-		}
-	}
-	return nil
-}
-
-// CompactionSet lists the records in force for one resource.
-type CompactionSet struct {
-	Resource string          `cbor:"resource"`
-	Records  []digest.Digest `cbor:"records"` // sorted, unique, not empty
-}
-
-// maxCompactionSet bounds the records one resource lists, beyond the
-// MaxCompactions a compaction leaves, so a fork resolution joining several
-// compactions still fits.
-const maxCompactionSet = 4096
-
-// CompactionRecords returns the records c lists for resource.
-func (c Control) CompactionRecords(resource string) []digest.Digest {
-	for _, set := range c.Compactions {
-		if set.Resource == resource {
-			return set.Records
-		}
-	}
-	return nil
-}
-
-// SetCompactionRecords makes records the records of resource; none removes it.
-func (c *Control) SetCompactionRecords(resource string, records []digest.Digest) {
-	records = append([]digest.Digest(nil), records...)
-	sortDigests(records)
-	records = slices.Compact(records)
-	sets := slices.DeleteFunc(cloneCompactions(c.Compactions), func(set CompactionSet) bool { return set.Resource == resource })
-	if len(records) > 0 {
-		sets = append(sets, CompactionSet{Resource: resource, Records: records})
-	}
-	slices.SortFunc(sets, func(a, b CompactionSet) int { return strings.Compare(a.Resource, b.Resource) })
-	if len(sets) == 0 {
-		sets = nil
-	}
-	c.Compactions = sets
-}
-
-func cloneCompactions(sets []CompactionSet) []CompactionSet {
-	if sets == nil {
-		return nil
-	}
-	out := make([]CompactionSet, len(sets))
-	for i, set := range sets {
-		out[i] = CompactionSet{Resource: set.Resource, Records: slices.Clone(set.Records)}
-	}
-	return out
-}
 
 // Verified is a Control whose signature chain has been checked. Digest is the
 // digest of the stored SignedControl bytes.
@@ -237,13 +169,8 @@ func (c Control) validateStructure() error {
 	if len(c.Parents) > MaxPrincipals {
 		return invalid("control has too many parents")
 	}
-	for i, p := range c.Parents {
-		if err := validDigest(p); err != nil {
-			return invalid("control parent: %v", err)
-		}
-		if i > 0 && c.Parents[i-1] >= p {
-			return invalid("control parents must be sorted and unique")
-		}
+	if err := validDigests(c.Parents, "control parent"); err != nil {
+		return err
 	}
 	if err := c.Author.Validate(); err != nil {
 		return invalid("control author: %v", err)
@@ -256,58 +183,13 @@ func (c Control) validateStructure() error {
 			return invalid("principals must be sorted by unique device id")
 		}
 	}
-	for i, set := range c.Compactions {
-		if set.Resource == "" {
-			return invalid("compactions name no resource")
-		}
-		if i > 0 && c.Compactions[i-1].Resource >= set.Resource {
-			return invalid("compactions must be sorted by unique resource")
-		}
-		if n := len(set.Records); n == 0 || n > maxCompactionSet {
-			return invalid("compactions of %s must list 1..%d records", set.Resource, maxCompactionSet)
-		}
-		for j, d := range set.Records {
-			if err := validDigest(d); err != nil {
-				return invalid("compaction record: %v", err)
-			}
-			if j > 0 && set.Records[j-1] >= d {
-				return invalid("compaction records must be sorted and unique")
-			}
-		}
-	}
-	for i, set := range c.Takeovers {
-		if set.Resource == "" {
-			return invalid("takeovers name no resource")
-		}
-		if i > 0 && c.Takeovers[i-1].Resource >= set.Resource {
-			return invalid("takeovers must be sorted by unique resource")
-		}
-		if n := len(set.Heads); n == 0 || n > maxTakeoverSet {
-			return invalid("takeovers of %s must list 1..%d heads", set.Resource, maxTakeoverSet)
-		}
-		for j, d := range set.Heads {
-			if err := validDigest(d); err != nil {
-				return invalid("takeover head: %v", err)
-			}
-			if j > 0 && set.Heads[j-1] >= d {
-				return invalid("takeover heads must be sorted and unique")
-			}
-		}
-	}
-	return c.validateRoster()
-}
-
-func validDigest(d digest.Digest) error {
-	if storage.IsSHA256(d) {
-		return nil
-	}
-	if err := d.Validate(); err != nil {
+	if err := validResourceSets(c.Compactions, compactionSets); err != nil {
 		return err
 	}
-	if d.Algorithm() != digest.SHA256 {
-		return invalid("unsupported digest algorithm")
+	if err := validResourceSets(c.Takeovers, takeoverSets); err != nil {
+		return err
 	}
-	return nil
+	return c.validateRoster()
 }
 
 // Canonical sorts principals so equal sets share one encoding.
@@ -395,42 +277,6 @@ func materialize(b controlBody, base *Control) (Control, error) {
 		return Control{}, err
 	}
 	return c, nil
-}
-
-// VerifyGenesis accepts a genesis SignedControl whose stored digest is the
-// trusted one from the bootstrap information. The author signs with its own
-// key listed in the control, and the control's policy must let it change the
-// policy.
-func VerifyGenesis(workspace string, blob []byte, trusted digest.Digest) (*Verified, error) {
-	if d := digest.FromBytes(blob); d != trusted {
-		return nil, invalid("genesis control digest %s does not match the trusted %s", d, trusted)
-	}
-	s, err := DecodeSigned(blob)
-	if err != nil {
-		return nil, err
-	}
-	c, err := decodeControl(s.Body, nil)
-	if err != nil {
-		return nil, err
-	}
-	if len(c.Parents) != 0 || c.Workspace != workspace {
-		return nil, invalid("not the genesis control of this workspace")
-	}
-	author, ok := c.Principal(c.Author)
-	if !ok {
-		return nil, invalid("genesis author is not a principal of the control")
-	}
-	if err := signing.Verify(author.Signing, signing.DomainControl, s.Body, s.Signature); err != nil {
-		return nil, invalid("genesis signature: %v", err)
-	}
-	d, err := decideControl(c)
-	if err != nil {
-		return nil, err
-	}
-	if !d.Allowed(string(c.Author), policy.PolicyChange, policy.Target{}) {
-		return nil, invalid("the genesis policy does not let its author change it")
-	}
-	return &Verified{Control: c, Digest: trusted}, nil
 }
 
 // VerifyChild verifies blob as a Control whose parents are all verified. Its

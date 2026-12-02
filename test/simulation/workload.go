@@ -28,7 +28,7 @@ func Generate(seed uint64, steps, devices int) []Action {
 	r := rand.New(rand.NewPCG(seed, 0x4f504552))
 	out := make([]Action, 0, steps)
 	kinds := []string{"add", "edit", "delete", "import", "read", "sync", "restart", "pull", "history", "invalid", "create-env", "switch-env", "rename-env", "delete-env", "compact", "members", "rejoin", "role"}
-	for i := 0; i < steps; i++ {
+	for i := range steps {
 		out = append(out, Action{Kind: kinds[r.IntN(len(kinds))], Device: r.IntN(devices), Key: fmt.Sprintf("K_%d", r.IntN(12)), Value: fmt.Sprintf("v_%d_%d", i, r.Uint64()), Environment: fmt.Sprintf("env_%d", r.IntN(3)), Admin: r.IntN(2) == 0})
 		if i%16 == 7 {
 			left := r.IntN(devices)

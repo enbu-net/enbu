@@ -3,6 +3,7 @@ package selfupdate
 import (
 	"os"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -10,12 +11,7 @@ func TestDetect(t *testing.T) {
 	t.Parallel()
 	writable := func(dirs ...string) func(string) bool {
 		return func(dir string) bool {
-			for _, d := range dirs {
-				if d == dir {
-					return true
-				}
-			}
-			return false
+			return slices.Contains(dirs, dir)
 		}
 	}
 	exists := func(paths ...string) func(string) bool { return writable(paths...) }

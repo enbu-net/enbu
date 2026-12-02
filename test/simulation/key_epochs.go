@@ -188,7 +188,7 @@ func (w *World) checkMembers(ctx context.Context, removed map[int]bool) error {
 // settle writes value to key from a, resolving any conflict the case left,
 // and records it as what every member must read.
 func (w *World) settle(ctx context.Context, a *app.App, env, key, value string) error {
-	for attempt := 0; attempt < 3; attempt++ {
+	for range 3 {
 		err := a.EditSecret(ctx, app.Env(env), key, value)
 		if err == nil {
 			w.Model[env][key] = value

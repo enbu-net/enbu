@@ -71,7 +71,7 @@ func openProjectLockDir(root *os.Root) (*os.Root, error) {
 			return nil, createErr
 		}
 		defer func() { _ = os.RemoveAll(temp) }()
-		if err := os.WriteFile(filepath.Join(temp, ignoreName), []byte(ignoreRule), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(temp, ignoreName), []byte(ignoreRule), 0o644); err != nil { //nolint:gosec // a .gitignore rule, meant to be shared through Git.
 			return nil, err
 		}
 		renameErr := root.Rename(filepath.Base(temp), name)

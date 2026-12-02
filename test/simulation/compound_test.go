@@ -16,7 +16,7 @@ func TestCompoundMultiUserMatrix(t *testing.T) {
 				if !ownsIndex(t, index-1) {
 					continue
 				}
-				for seed := uint64(0); seed < 4; seed++ {
+				for seed := range uint64(4) {
 					t.Run(fmt.Sprintf("%s/%s/%s/seed-%d", control, fault, resolution, seed), func(t *testing.T) {
 						exercise(t, seed, Plan{Devices: 4, Compound: &CompoundCase{Control: control, Fault: fault, Resolution: resolution}})
 					})
