@@ -34,6 +34,8 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 	t.Parallel()
 	for name, s := range signers(t) {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			sig, err := s.Sign(DomainState, []byte("body"))
 			if err != nil {
 				t.Fatal(err)
@@ -52,6 +54,8 @@ func TestVerifyRejectsOtherDomain(t *testing.T) {
 	t.Parallel()
 	for name, s := range signers(t) {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			sig, _ := s.Sign(DomainControl, []byte("body"))
 			if Verify(s.Public(), DomainState, []byte("body"), sig) == nil {
 				t.Fatal("signature accepted under a different domain")
@@ -185,6 +189,8 @@ func TestP256SignatureRejectsValuesThatCannotBeASignature(t *testing.T) {
 		"oversize s": {one, new(big.Int).Lsh(one, 300)},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			if sig, err := P256Signature(rs[0], rs[1]); err == nil || sig != nil {
 				t.Fatalf("accepted (%v, %v): %x %v", rs[0], rs[1], sig, err)
 			}
@@ -197,6 +203,8 @@ func TestDomainWithTheSeparatorIsRejected(t *testing.T) {
 	// ("a\x00b", "c") and ("a", "b\x00c") would otherwise sign the same bytes.
 	for name, s := range signers(t) {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			if _, err := s.Sign("a\x00b", []byte("c")); !errors.Is(err, ErrInvalidDomain) {
 				t.Fatalf("sign with a NUL domain: %v", err)
 			}
@@ -292,6 +300,8 @@ func TestRememberedSignaturesVouchOnlyForTheirInputs(t *testing.T) {
 	all := signers(t)
 	for name, s := range all {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			sig, err := s.Sign(DomainState, []byte("body"))
 			if err != nil {
 				t.Fatal(err)

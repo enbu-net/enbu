@@ -249,6 +249,8 @@ func TestProjectLockRejectsSymlinks(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{".gitignore", "project.lock"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			lockDir := filepath.Join(dir, config.ProjectLockDir)
 			if err := os.Mkdir(lockDir, 0o700); err != nil {

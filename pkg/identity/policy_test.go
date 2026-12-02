@@ -93,6 +93,8 @@ func TestTPMProbeSeparatesDeniedFromMissing(t *testing.T) {
 		"missing": {fmt.Errorf("open /dev/tpmrm0: %w", fs.ErrNotExist), false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			b := &TPMBackend{Device: "/dev/tpmrm0", Open: func() (transport.TPMCloser, error) { return nil, tc.err }}
 			if d := b.Probe(); d.Available || d.Denied != tc.denied {
 				t.Fatalf("Probe = %+v", d)

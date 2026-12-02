@@ -478,6 +478,8 @@ func TestMembershipContinuityChecksEveryForkBranch(t *testing.T) {
 		{"continuous", "missing", false},
 	} {
 		t.Run(tc.head+"/"+tc.from, func(t *testing.T) {
+			t.Parallel()
+
 			head, from := hashes[tc.head], hashes[tc.from]
 			if got := view.MembershipUnbroken(head, from, id); got != tc.want {
 				t.Fatalf("got %t want %t", got, tc.want)

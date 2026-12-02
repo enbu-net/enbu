@@ -18,6 +18,8 @@ func TestHistoryPreservesAncestryAcrossUnreadableRevisions(t *testing.T) {
 	for _, backward := range []bool{false, true} {
 		for _, gap := range []int{1, 2} {
 			t.Run(fmt.Sprintf("backward-%t/gap-%d", backward, gap), func(t *testing.T) {
+				t.Parallel()
+
 				currentKey, historicalKey := mustKeyPair(t), mustKeyPair(t)
 				a := newTestApp(t, "owner", "repo", "default", currentKey, nil)
 				s, err := a.openSession(bg)

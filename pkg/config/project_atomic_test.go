@@ -77,6 +77,8 @@ func TestSaveProjectPreservesRegularFilePermissions(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []os.FileMode{0o600, 0o640, 0o644} {
 		t.Run(mode.String(), func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			path := filepath.Join(dir, "enbu.toml")
 			if err := SaveProjectTo(dir, atomicProjectFixture("before")); err != nil {
@@ -118,6 +120,8 @@ func TestSaveProjectReplacesLinksWithoutChangingTheirTargets(t *testing.T) {
 	t.Parallel()
 	for _, link := range []string{"hard", "symbolic"} {
 		t.Run(link, func(t *testing.T) {
+			t.Parallel()
+
 			dir := t.TempDir()
 			target := filepath.Join(dir, "unrelated.toml")
 			original, err := MarshalProject(atomicProjectFixture("before"))

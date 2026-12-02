@@ -284,6 +284,8 @@ func TestAbandonedStagingIsRemoved(t *testing.T) {
 	t.Parallel()
 	for _, operation := range []string{"cleanup", "install"} {
 		t.Run(operation, func(t *testing.T) {
+			t.Parallel()
+
 			target := filepath.Join(t.TempDir(), "enbu-desktop")
 			staging, err := os.MkdirTemp(filepath.Dir(target), stagingPrefix(target)+"*-stage")
 			if err != nil {

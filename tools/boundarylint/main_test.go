@@ -74,6 +74,8 @@ func (s *session) compactResource() { _ = s.store.Delete(ctx, kind, scope, rev) 
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			files := token.NewFileSet()
 			file, err := parser.ParseFile(files, tc.path, tc.source, parser.SkipObjectResolution)
 			if err != nil {
