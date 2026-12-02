@@ -42,7 +42,7 @@ func collectRefs(ctx context.Context, s *session, strict bool) ([]migrationRef, 
 			return nil, err
 		}
 	}
-	requests, err := wsp.ListJoinRequests(ctx, s.store, s.workspace)
+	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace)
 	if err != nil {
 		return nil, wspError(err)
 	}

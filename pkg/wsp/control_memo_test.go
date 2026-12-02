@@ -167,3 +167,20 @@ func TestStatesMissingARevisionAreNotRemembered(t *testing.T) {
 		t.Fatalf("the memo kept a view missing a revision: %v, %v", again, err)
 	}
 }
+
+func TestEachDeviceVerifiesTheControlsItReads(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, alice, genesis := workspace(t)
+	v := addMember(t, store, genesis, alice, newActor(t, false))
+	one, other := &ControlMemo{}, &ControlMemo{}
+	if _, err := (Limits{}).LoadControlWith(ctx, store, one, testWorkspace, genesis, nil); err != nil {
+		t.Fatal(err)
+	}
+	if one.verifieds().control(v.Digest) == nil {
+		t.Fatal("the device that read the Control does not remember verifying it")
+	}
+	if other.verifieds().control(v.Digest) != nil {
+		t.Fatal("another device takes the Control as verified without reading it")
+	}
+}

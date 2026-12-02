@@ -18,16 +18,17 @@ import (
 // and every operation reads the files.
 //
 // It also keeps the Control views this device built (wsp.ControlMemo), which
-// depend only on what storage lists and what this device accepted.
+// depend only on what storage lists and what this device accepted, and the
+// Controls, key bundles and join requests it verified, so each simulated
+// device checks what it reads itself.
 //
 // And it keeps the resource keys this device's identity unwrapped, by key
 // bundle: a bundle is named by the digest of its content, so its wrap for a
 // device opens to the same key every time, and a hardware identity takes a
 // TPM or Secure Enclave operation for each.
 //
-// What is content-addressed and holds for every device alike, the verified
-// Controls, key bundles and join requests and the compiled policies, stays
-// in wsp's process-wide caches.
+// Compiled policies, their decisions and verified signatures, pure answers
+// alike for every device, stay in process-wide caches.
 type Memory struct {
 	heads    *storage.HeadMemory
 	writers  *writerMemory

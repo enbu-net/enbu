@@ -29,6 +29,18 @@ type ControlMemo struct {
 	// revisions are the revisions verified on views of this memo, with the
 	// size of their metadata.
 	revisions map[digest.Digest]rememberedRevision
+	// objects are the Controls, key bundles and join requests this device
+	// verified.
+	objects *Verifieds
+}
+
+func (m *ControlMemo) verifieds() *Verifieds {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.objects == nil {
+		m.objects = &Verifieds{}
+	}
+	return m.objects
 }
 
 type rememberedRevision struct {
@@ -140,7 +152,7 @@ func (l Limits) LoadControlWith(ctx context.Context, store storage.Store, memo *
 	if v := memo.get(key); v != nil {
 		return v, nil
 	}
-	v, err := l.loadControl(ctx, store, workspace, genesis, cp, revs)
+	v, err := l.loadControl(ctx, store, memo, workspace, genesis, cp, revs)
 	if err != nil {
 		return nil, err
 	}

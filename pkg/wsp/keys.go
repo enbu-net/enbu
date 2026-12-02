@@ -292,17 +292,18 @@ func LoadKeys(ctx context.Context, store storage.Store, view *ControlView, works
 	return out, nil
 }
 
-// verifyKeysCached verifies a key bundle once per process: a bundle verified
-// before is taken again while its Control is still in view.
+// verifyKeysCached verifies a key bundle once per device (see Verifieds): a
+// bundle verified before is taken again while its Control is still in view.
 func verifyKeysCached(view *ControlView, workspace, resource string, rev digest.Digest, blob []byte) (*VerifiedKeys, error) {
-	if c := cachedKeys(rev); c != nil && c.Workspace == workspace && c.Resource == resource {
+	objects := view.objectsOrProcess()
+	if c := objects.keyBundle(rev); c != nil && c.Workspace == workspace && c.Resource == resource {
 		if _, ok := view.Get(c.Control); ok {
 			return c, nil
 		}
 	}
 	k, err := VerifyKeys(view, workspace, resource, rev, blob)
 	if err == nil {
-		rememberKeys(k)
+		objects.rememberKeys(k)
 	}
 	return k, err
 }
