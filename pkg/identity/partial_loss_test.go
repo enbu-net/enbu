@@ -2,6 +2,7 @@ package identity
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -15,7 +16,7 @@ func TestVaultLossPreservesTheDevice(t *testing.T) {
 	t.Parallel()
 	m := &Manager{Dir: t.TempDir(), Mode: "keyring", Vault: memoryVault{}}
 	const ws = "team/workspace"
-	d, info, _, err := m.Create(ws)
+	d, info, _, err := m.Create(context.Background(), ws)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +34,7 @@ func TestVaultLossPreservesTheDevice(t *testing.T) {
 	delete(vault, md.Reference)
 	// Construct a new manager so no process-owned handle can hide the loss.
 	m = &Manager{Dir: m.Dir, Mode: "keyring", Vault: vault}
-	if _, _, _, err := m.Create(ws); !errors.Is(err, fs.ErrNotExist) {
+	if _, _, _, err := m.Create(context.Background(), ws); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Create after material loss = %v", err)
 	}
 	if len(vault) != 0 {
@@ -43,7 +44,7 @@ func TestVaultLossPreservesTheDevice(t *testing.T) {
 		t.Fatal("key loss rewrote public identity metadata")
 	}
 	vault[md.Reference] = saved
-	d, restored, _, err := m.Create(ws)
+	d, restored, _, err := m.Create(context.Background(), ws)
 	if err != nil {
 		t.Fatal(err)
 	}

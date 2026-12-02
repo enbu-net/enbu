@@ -391,7 +391,7 @@ func TestWriteStateRefusesToPublishAfterTheControlMoved(t *testing.T) {
 func principalOf(t *testing.T, d *App) wsp.Principal {
 	t.Helper()
 	ws := mustWorkspace(t, d)
-	id, _, _, err := d.Identities.Create(ws)
+	id, _, _, err := d.Identities.Create(context.Background(), ws)
 	if err != nil {
 		t.Fatal(err)
 	}

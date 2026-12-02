@@ -82,7 +82,7 @@ func TestApprovalChecksConflictsBeyondTheDisplayCap(t *testing.T) {
 	pending := requestJoin(t, bob)
 	ws := mustWorkspace(t, alice)
 	other := newDevice(t, alice)
-	recipient, _, _, err := other.Identities.Create(ws)
+	recipient, _, _, err := other.Identities.Create(context.Background(), ws)
 	if err != nil {
 		t.Fatal(err)
 	}

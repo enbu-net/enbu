@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
-	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"oras.land/oras-go/v2/registry/remote/auth"
@@ -102,7 +101,7 @@ func (a *App) loadProject() (*config.ProjectConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, perr := uuid.Parse(cfg.WorkspaceID); perr == nil {
+	if cfg.HasWorkspaceID() {
 		// A broken local state must not silently send commands to the team default.
 		local, err := a.loadLocalState(cfg.WorkspaceID)
 		if err != nil {
@@ -130,7 +129,7 @@ func (a *App) WorkspaceID() (id string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
+	if !cfg.HasWorkspaceID() {
 		return "", apperr.New(apperr.CodeNotInitialized, "invalid or missing workspace ID (run enbu init)", nil)
 	}
 	return cfg.WorkspaceID, nil
@@ -219,7 +218,7 @@ func (a *App) ociCredential(registry string) auth.CredentialFunc {
 }
 
 func (a *App) workspaceStorage(ctx context.Context, cfg *config.ProjectConfig) (storage.Store, error) {
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
+	if !cfg.HasWorkspaceID() {
 		return nil, apperr.New(apperr.CodeNotInitialized, "workspace ID missing or invalid", nil)
 	}
 	store, err := a.openStorage(ctx, cfg)

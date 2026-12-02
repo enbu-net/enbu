@@ -4,6 +4,7 @@ package auth
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -166,22 +167,22 @@ func TestTPMCredentialsThroughBridge(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "external-token")
 	tokenBackend = forbiddenKeyring{}
 	c := pipeAuthBridge(t)
-	if err := c.GitHubAuth("save", accountRequest{Token: testAccount(1)}, nil); err != nil {
+	if err := c.GitHubAuth(context.Background(), "save", accountRequest{Token: testAccount(1)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var result accountResult
-	if err := c.GitHubAuth("load", accountRequest{}, &result); err != nil ||
+	if err := c.GitHubAuth(context.Background(), "load", accountRequest{}, &result); err != nil ||
 		result.Token == nil || *result.Token != *testAccount(1) {
 		t.Fatalf("remote account incorrect: %v", err)
 	}
 	var d CredentialDiagnosis
-	if err := c.GitHubAuth("diagnose", struct{}{}, &d); err != nil || d.Backend != "tpm" {
+	if err := c.GitHubAuth(context.Background(), "diagnose", struct{}{}, &d); err != nil || d.Backend != "tpm" {
 		t.Fatalf("remote TPM diagnosis = %+v, %v", d, err)
 	}
-	if err := c.GitHubAuth("delete", accountRequest{}, nil); err != nil {
+	if err := c.GitHubAuth(context.Background(), "delete", accountRequest{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.GitHubAuth("load", accountRequest{}, nil); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+	if err := c.GitHubAuth(context.Background(), "load", accountRequest{}, nil); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("empty remote TPM store = %v", err)
 	}
 	if got, err := loadToken(); err != nil || got.AccessToken != "external-token" {

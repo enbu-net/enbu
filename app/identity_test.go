@@ -56,7 +56,7 @@ func TestInitializeReusesSavedIdentityAfterRegistrationFailure(t *testing.T) {
 			t.Fatalf("registration error missing diagnostic stage: %v", err)
 		}
 	}
-	saved, err := manager.Info(testWorkspaceID)
+	saved, err := manager.Info(context.Background(), testWorkspaceID)
 	if err != nil {
 		t.Fatal(err)
 	}

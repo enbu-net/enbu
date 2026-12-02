@@ -27,11 +27,11 @@ type MemberInfo struct {
 	Self  bool          `json:"self"`
 }
 
-func (a *App) selfDevice(workspace string) signing.DeviceID {
+func (a *App) selfDevice(ctx context.Context, workspace string) signing.DeviceID {
 	if a.Identities == nil {
 		return ""
 	}
-	info, err := a.Identities.Info(workspace)
+	info, err := a.Identities.Info(ctx, workspace)
 	if err != nil {
 		return ""
 	}
@@ -45,7 +45,7 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 	if err != nil {
 		return nil, err
 	}
-	self := a.selfDevice(s.workspace)
+	self := a.selfDevice(ctx, s.workspace)
 	for _, p := range s.head.Principals {
 		roles := []RoleBinding{}
 		for _, b := range s.head.Bindings {

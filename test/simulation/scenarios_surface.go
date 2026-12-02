@@ -39,10 +39,10 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if got, e := a.DefaultStorageURL(ctx); e != nil || got != "oci://ghcr.io/team/workspace-enbu" {
 		return fmt.Errorf("default storage: %s %v", got, e)
 	}
-	if _, _, e := a.CreateIdentity(); e != nil {
+	if _, _, e := a.CreateIdentity(ctx); e != nil {
 		return e
 	}
-	if _, e := a.IdentityInfo(); e != nil {
+	if _, e := a.IdentityInfo(ctx); e != nil {
 		return e
 	}
 	a.DiagnoseIdentity(ctx)
@@ -57,7 +57,7 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if err := w.Observe("diagnose", nil, report, nil); err != nil {
 		return err
 	}
-	if _, e := a.IdentityInfo(); e != nil {
+	if _, e := a.IdentityInfo(ctx); e != nil {
 		return e
 	}
 	if _, e := a.ListEnvironments(ctx); e != nil {

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -26,7 +27,7 @@ type CredentialDiagnosis struct {
 func DiagnoseCredentials() CredentialDiagnosis {
 	var d CredentialDiagnosis
 	if winbridge.InWSL() {
-		if err := winbridge.Shared().GitHubAuth("diagnose", struct{}{}, &d); err != nil {
+		if err := winbridge.Shared().GitHubAuth(context.TODO(), "diagnose", struct{}{}, &d); err != nil {
 			d.State = "bridge_unavailable"
 		}
 	} else {
@@ -92,7 +93,7 @@ func keyringStatus(err error) string {
 // ResetCredentials resets the selected credential store without changing Workspace Identity.
 func ResetCredentials() error {
 	if winbridge.InWSL() {
-		return bridgeAuthError(winbridge.Shared().GitHubAuth(opReset, struct{}{}, nil))
+		return bridgeAuthError(winbridge.Shared().GitHubAuth(context.TODO(), opReset, struct{}{}, nil))
 	}
 	return localStores().reset()
 }

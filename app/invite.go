@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"io"
 	"strings"
-	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -77,7 +76,7 @@ func ParseInviteCode(code string) (*config.ProjectConfig, error) {
 	if err != nil {
 		return nil, invalid
 	}
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil || cfg.ControlGenesis == "" || cfg.Storage == "" {
+	if !cfg.HasWorkspaceID() || cfg.ControlGenesis == "" || cfg.Storage == "" {
 		return nil, invalid
 	}
 	return cfg, nil

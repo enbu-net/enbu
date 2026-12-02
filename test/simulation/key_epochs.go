@@ -245,7 +245,7 @@ func (w *World) keyInvariants(ctx context.Context, removed map[int]bool) error {
 			return err
 		}
 		for i, d := range w.Devices {
-			id, err := d.Keys.Load(cfg.WorkspaceID)
+			id, err := d.Keys.Load(ctx, cfg.WorkspaceID)
 			if err != nil {
 				return err
 			}
@@ -274,7 +274,7 @@ func (w *World) keyInvariants(ctx context.Context, removed map[int]bool) error {
 	}
 	// A removed key still opens what it was given before its removal.
 	for i := range removed {
-		id, err := w.Devices[i].Keys.Load(cfg.WorkspaceID)
+		id, err := w.Devices[i].Keys.Load(ctx, cfg.WorkspaceID)
 		if err != nil {
 			return err
 		}

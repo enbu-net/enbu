@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/mlkem"
 	"crypto/rand"
@@ -19,7 +20,7 @@ import (
 // when it is available (unless Mode says otherwise), else in software, with a
 // warning that says so. Once creation has started, a failure is returned
 // rather than silently selecting another backend.
-func (m *Manager) Create(workspaceID string) (d *Device, info PublicInfo, warning string, err error) {
+func (m *Manager) Create(ctx context.Context, workspaceID string) (d *Device, info PublicInfo, warning string, err error) {
 	mode, err := m.mode()
 	if err != nil {
 		return nil, info, "", err
@@ -34,12 +35,12 @@ func (m *Manager) Create(workspaceID string) (d *Device, info PublicInfo, warnin
 	}
 	defer func() { _ = lock.Close() }()
 	if _, err := os.Stat(path); err == nil {
-		d, info, err := m.loadSaved(workspaceID)
+		d, info, err := m.loadSaved(ctx, workspaceID)
 		return d, info, "", err
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, info, "", err
 	}
-	d, md, warning, err := m.createKeys(mode)
+	d, md, warning, err := m.createKeys(ctx, mode)
 	if err != nil {
 		return nil, info, warning, err
 	}
@@ -56,8 +57,8 @@ func (m *Manager) Create(workspaceID string) (d *Device, info PublicInfo, warnin
 }
 
 // loadSaved returns the keys of workspaceID saved before.
-func (m *Manager) loadSaved(workspaceID string) (*Device, PublicInfo, error) {
-	d, err := m.Load(workspaceID)
+func (m *Manager) loadSaved(ctx context.Context, workspaceID string) (*Device, PublicInfo, error) {
+	d, err := m.Load(ctx, workspaceID)
 	if err != nil {
 		return nil, PublicInfo{}, err
 	}
@@ -71,7 +72,7 @@ func (m *Manager) loadSaved(workspaceID string) (*Device, PublicInfo, error) {
 
 // createKeys creates keys in hardware when mode allows and it is available,
 // else in software with a warning that says why.
-func (m *Manager) createKeys(mode string) (*Device, *Metadata, string, error) {
+func (m *Manager) createKeys(ctx context.Context, mode string) (*Device, *Metadata, string, error) {
 	warning := ""
 	if mode != modeKeyring {
 		probe := Diagnosis{Reason: "hardware backend unavailable"}
@@ -89,7 +90,7 @@ func (m *Manager) createKeys(mode string) (*Device, *Metadata, string, error) {
 		}
 		warning = "Hardware identity unavailable: " + probe.Reason
 	}
-	d, md, err := m.createSoftware()
+	d, md, err := m.createSoftware(ctx)
 	if err != nil {
 		return nil, nil, warning, err
 	}
@@ -126,8 +127,8 @@ func (m *Manager) createHardware() (*Device, *Metadata, error) {
 	return &Device{Identity: id, Signer: signer}, md, nil
 }
 
-func (m *Manager) createSoftware() (*Device, *Metadata, error) {
-	backend, vault, err := m.softwareVault()
+func (m *Manager) createSoftware(ctx context.Context) (*Device, *Metadata, error) {
+	backend, vault, err := m.softwareVault(ctx)
 	if err != nil {
 		return nil, nil, err
 	}

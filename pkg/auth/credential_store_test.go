@@ -143,35 +143,35 @@ func TestGitHubCredentialBridgeAccountOperations(t *testing.T) { //nolint:parall
 	stubBackend(t)
 	c := pipeAuthBridge(t)
 	for id := int64(1); id <= 2; id++ {
-		if err := c.GitHubAuth("save", accountRequest{Token: testAccount(id)}, nil); err != nil {
+		if err := c.GitHubAuth(context.Background(), "save", accountRequest{Token: testAccount(id)}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var d CredentialDiagnosis
-	if err := c.GitHubAuth("diagnose", struct{}{}, &d); err != nil || d.Backend != "keyring" || !d.SignedIn {
+	if err := c.GitHubAuth(context.Background(), "diagnose", struct{}{}, &d); err != nil || d.Backend != "keyring" || !d.SignedIn {
 		t.Fatalf("remote diagnosis = %+v, %v", d, err)
 	}
 	var result accountResult
-	if err := c.GitHubAuth("list", accountRequest{Active: 1}, &result); err != nil || result.Current != "account-1" || result.Token != nil || len(result.Logins) != 2 {
+	if err := c.GitHubAuth(context.Background(), "list", accountRequest{Active: 1}, &result); err != nil || result.Current != "account-1" || result.Token != nil || len(result.Logins) != 2 {
 		t.Fatalf("remote accounts incorrect: %v", err)
 	}
-	if err := c.GitHubAuth("switch", accountRequest{Login: "account-2"}, &result); err != nil ||
+	if err := c.GitHubAuth(context.Background(), "switch", accountRequest{Login: "account-2"}, &result); err != nil ||
 		result.Token == nil || *result.Token != *testAccount(2) {
 		t.Fatalf("remote switch incorrect: %v", err)
 	}
-	if err := c.GitHubAuth("delete", accountRequest{Active: 1}, nil); err != nil {
+	if err := c.GitHubAuth(context.Background(), "delete", accountRequest{Active: 1}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.GitHubAuth("reset", struct{}{}, nil); err != nil {
+	if err := c.GitHubAuth(context.Background(), "reset", struct{}{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.GitHubAuth("load", accountRequest{}, nil); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+	if err := c.GitHubAuth(context.Background(), "load", accountRequest{}, nil); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("remote load after reset = %v", err)
 	}
-	if err := c.GitHubAuth("save", map[string]string{"path": "arbitrary"}, nil); err == nil {
+	if err := c.GitHubAuth(context.Background(), "save", map[string]string{"path": "arbitrary"}, nil); err == nil {
 		t.Fatal("the bridge accepted a filesystem path")
 	}
-	if err := c.GitHubAuth("keyring.load", map[string]string{"service": "enbu"}, nil); err == nil {
+	if err := c.GitHubAuth(context.Background(), "keyring.load", map[string]string{"service": "enbu"}, nil); err == nil {
 		t.Fatal("the bridge accepted a keyring entry")
 	}
 }

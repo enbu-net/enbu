@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"uuid"
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -126,15 +125,15 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 			cfg.WorkspaceID = a.newID()
 		}
 	}
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
-		return nil, nil, apperr.WithStage("init.validate_workspace", fmt.Errorf("invalid workspace ID: %w", err))
+	if !cfg.HasWorkspaceID() {
+		return nil, nil, apperr.WithStage("init.validate_workspace", fmt.Errorf("invalid workspace ID %q", cfg.WorkspaceID))
 	}
 	// Save the workspace binding before registration, so a failed registration
 	// retries the same local identity rather than generating another key.
 	if err := a.saveProject(cfg); err != nil {
 		return nil, nil, apperr.WithStage("init.save_config", err)
 	}
-	d, info, warning, err := a.Identities.Create(cfg.WorkspaceID)
+	d, info, warning, err := a.Identities.Create(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return nil, nil, apperr.WithStage("init.create_identity", identityError(err))
 	}
@@ -250,9 +249,10 @@ func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 	return ghcrStorageURL(path), nil
 }
 
-// ociRepositoryName is the OCI distribution spec's repository name grammar.
+// ghcrFolderSeparator is what a folder name may not keep in a package name.
 var ghcrFolderSeparator = regexp.MustCompile(`[^a-z0-9]+`)
 
+// ociRepositoryName is the OCI distribution spec's repository name grammar.
 var ociRepositoryName = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$`)
 
 // ensureControl verifies the workspace's Control, creating the genesis Control

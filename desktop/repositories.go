@@ -198,7 +198,7 @@ func (s *Service) repoInfo(repo *SelectedRepo) (RepoInfo, error) {
 			} else if cfg.Storage != "" {
 				info.StorageDraft = &cfg.Storage
 			}
-			_, identityErr := a.IdentityInfo()
+			_, identityErr := a.IdentityInfo(s.context())
 			info.Initialized = info.StorageConfigured && identityErr == nil
 		}
 		return info, nil

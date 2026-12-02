@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"testing"
 
 	"github.com/enbu-net/enbu/app/apptest"
@@ -11,7 +12,7 @@ func TestIdentityInfoReportsTheDeviceFingerprint(t *testing.T) {
 	t.Parallel()
 	a := &App{DataDir: t.TempDir(), Storage: newMemRegistry(), Identities: &apptest.Identities{}}
 	prepareApp(t, a, "default")
-	created, _, err := a.CreateIdentity()
+	created, _, err := a.CreateIdentity(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -25,7 +26,7 @@ func TestIdentityInfoReportsTheDeviceFingerprint(t *testing.T) {
 	if created.DeviceID == created.Recipient {
 		t.Fatal("device id must not be the recipient")
 	}
-	shown, err := a.IdentityInfo()
+	shown, err := a.IdentityInfo(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

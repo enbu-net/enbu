@@ -3,6 +3,7 @@
 package identity
 
 import (
+	"context"
 	"os"
 	"testing"
 )
@@ -40,12 +41,12 @@ func TestSecureEnclaveNativeLifecycle(t *testing.T) {
 		t.Fatalf("native hardware unavailable: %+v", d)
 	}
 	m := &Manager{Dir: t.TempDir(), Mode: "hardware", Hardware: b}
-	d, info, _, err := m.Create("o/r")
+	d, info, _, err := m.Create(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = d.Close()
-	loaded, err := m.Load("o/r")
+	loaded, err := m.Load(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}

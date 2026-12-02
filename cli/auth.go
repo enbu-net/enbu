@@ -279,7 +279,7 @@ func (deps authStatusDeps) identityKey(cmd *cobra.Command, a *app.App) any {
 		return nil
 	}
 	workspaceID, _ := a.WorkspaceID()
-	info, err := deps.identityStore.Info(workspaceID)
+	info, err := deps.identityStore.Info(cmd.Context(), workspaceID)
 	if err != nil {
 		humanPrintf(cmd, "Identity: not initialized (%v)\n", err)
 		return nil

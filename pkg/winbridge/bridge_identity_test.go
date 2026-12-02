@@ -20,7 +20,7 @@ func TestIdentityRoundTrip(t *testing.T) {
 	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 
-	device, info, _, err := c.Create("ws")
+	device, info, _, err := c.Create(context.Background(), "ws")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,21 +40,21 @@ func TestIdentityRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	again, _, _, err := c.Create("ws")
+	again, _, _, err := c.Create(context.Background(), "ws")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if again.Identity.Recipient().String() != info.Recipient {
 		t.Fatal("Create made a second identity for the same workspace")
 	}
-	loaded, err := c.Load("ws")
+	loaded, err := c.Load(context.Background(), "ws")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if pt, err := enbuage.Decrypt(ct, loaded.Identity); err != nil || string(pt) != "secret" {
 		t.Fatalf("decrypt with loaded = %q, %v", pt, err)
 	}
-	shown, err := c.Info("ws")
+	shown, err := c.Info(context.Background(), "ws")
 	if err != nil || shown.Recipient != info.Recipient || shown.Created {
 		t.Fatalf("Info = %+v, %v", shown, err)
 	}
@@ -63,7 +63,7 @@ func TestIdentityRoundTrip(t *testing.T) {
 func TestAnotherRecipientIsNotAnError(t *testing.T) {
 	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
-	device, _, _, err := c.Create("ws")
+	device, _, _, err := c.Create(context.Background(), "ws")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestAnotherRecipientIsNotAnError(t *testing.T) {
 		t.Fatalf("err = %v, want NoIdentityMatchError", err)
 	}
 	// The stream is still usable after a stanza that is not ours.
-	if _, err := c.Info("ws"); err != nil {
+	if _, err := c.Info(context.Background(), "ws"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -89,7 +89,7 @@ func TestAnotherRecipientIsNotAnError(t *testing.T) {
 func TestSignerRoundTrip(t *testing.T) {
 	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
-	device, _, _, err := c.Create("ws")
+	device, _, _, err := c.Create(context.Background(), "ws")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestSignerRoundTrip(t *testing.T) {
 	if err := signing.Verify(s.Public(), signing.DomainState, []byte("body"), sig); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := c.Load("ws")
+	loaded, err := c.Load(context.Background(), "ws")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +119,10 @@ func TestSignerRoundTrip(t *testing.T) {
 func TestMissingIdentityIsNotExist(t *testing.T) {
 	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
-	if _, err := c.Load("nope"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := c.Load(context.Background(), "nope"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Load = %v, want fs.ErrNotExist", err)
 	}
-	if _, err := c.Info("nope"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := c.Info(context.Background(), "nope"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Info = %v, want fs.ErrNotExist", err)
 	}
 }
@@ -131,7 +131,7 @@ func TestGitHubAuthDoesNotExposeOldKeyringRPC(t *testing.T) {
 	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
 	for _, method := range []string{"keyring.load", "keyring.store", "keyring.delete"} {
-		err := c.call(method, map[string]string{"service": "enbu", "key": "github-oauth"}, nil)
+		err := c.call(context.Background(), method, map[string]string{"service": "enbu", "key": "github-oauth"}, nil)
 		if err == nil || !strings.Contains(err.Error(), errUnknownMethod) {
 			t.Fatalf("%s = %v, want unknown method", method, err)
 		}
@@ -155,12 +155,12 @@ func TestNoBridgeIsUnavailable(t *testing.T) {
 	c := &Client{Dial: func(context.Context) (*Conn, error) {
 		return nil, errors.New("the Windows enbu.exe was not found on PATH")
 	}}
-	_, err := c.Load("ws")
+	_, err := c.Load(context.Background(), "ws")
 	var unavailable *identity.UnavailableError
 	if !errors.As(err, &unavailable) || !strings.Contains(unavailable.Reason, "not found on PATH") {
 		t.Fatalf("Load = %v, want unavailable with the reason", err)
 	}
-	if err := c.GitHubAuth("load", struct{}{}, nil); !errors.Is(err, identity.ErrUnavailable) {
+	if err := c.GitHubAuth(context.Background(), "load", struct{}{}, nil); !errors.Is(err, identity.ErrUnavailable) {
 		t.Fatalf("credential load = %v, want ErrUnavailable", err)
 	}
 	d := c.Doctor(context.Background())

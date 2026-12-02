@@ -1,6 +1,7 @@
 package wsp
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -69,7 +70,7 @@ func acceptView(c *Checkpoints, sv *StateView) error {
 	for i, h := range sv.Heads {
 		heads[i] = h.Digest
 	}
-	return c.AcceptStates(testResource, sv.Graph, nil, heads, d("control"))
+	return c.AcceptStates(context.Background(), testResource, sv.Graph, nil, heads, d("control"))
 }
 
 func controlView(names ...string) *ControlView {
@@ -86,25 +87,25 @@ func controlView(names ...string) *ControlView {
 func TestControlCheckpointNeverMovesBack(t *testing.T) {
 	t.Parallel()
 	cps := OpenCheckpoints(t.TempDir(), testWorkspace, d("genesis"), clock.New())
-	if err := cps.AcceptControl(controlView("g1")); err != nil {
+	if err := cps.AcceptControl(context.Background(), controlView("g1")); err != nil {
 		t.Fatal(err)
 	}
 	// A view that no longer holds g1 is a rollback.
-	if err := cps.AcceptControl(controlView("other")); !errors.Is(err, ErrRollback) {
+	if err := cps.AcceptControl(context.Background(), controlView("other")); !errors.Is(err, ErrRollback) {
 		t.Fatalf("control view without the accepted head: %v", err)
 	}
 	// A newer view that still holds g1 advances the checkpoint.
 	newer := controlView("g1", "g2")
 	newer.Heads = newer.Heads[:0]
 	newer.Heads = append(newer.Heads, newer.verified[d("g2")])
-	if err := cps.AcceptControl(newer); err != nil {
+	if err := cps.AcceptControl(context.Background(), newer); err != nil {
 		t.Fatal(err)
 	}
 	got, err := cps.Control()
 	if err != nil || len(got) != 1 || got[0] != d("g2") {
 		t.Fatalf("accepted control heads = %v %v", got, err)
 	}
-	if err := cps.AcceptControl(controlView("g1")); !errors.Is(err, ErrRollback) {
+	if err := cps.AcceptControl(context.Background(), controlView("g1")); !errors.Is(err, ErrRollback) {
 		t.Fatalf("older control view: %v", err)
 	}
 }
@@ -186,7 +187,7 @@ func TestAcceptanceEpochPersistsAndAdvancesWithoutChangingHeads(t *testing.T) {
 	cps := OpenCheckpoints(dir, testWorkspace, d("genesis"), clock.New())
 	view := stateView(map[string][]string{"head": nil})
 	for _, epoch := range []digest.Digest{d("before-removal"), d("after-readmission")} {
-		if err := cps.AcceptStates(testResource, view.Graph, nil, []digest.Digest{d("head")}, epoch); err != nil {
+		if err := cps.AcceptStates(context.Background(), testResource, view.Graph, nil, []digest.Digest{d("head")}, epoch); err != nil {
 			t.Fatal(err)
 		}
 		fresh := OpenCheckpoints(dir, testWorkspace, d("genesis"), clock.New())

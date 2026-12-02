@@ -189,7 +189,7 @@ func (s *session) readResourceWith(ctx context.Context, resource string, opts re
 		if err != nil || !opts.record {
 			return r, err
 		}
-		err = s.cps.AcceptStates(resource, sv.Graph, sv.Compacted.Excuses, r.parents(), s.head.Digest)
+		err = s.cps.AcceptStates(ctx, resource, sv.Graph, sv.Compacted.Excuses, r.parents(), s.head.Digest)
 		if err == nil {
 			return r, nil
 		}

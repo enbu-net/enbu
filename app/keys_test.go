@@ -55,7 +55,7 @@ func headState(t *testing.T, a *App, env string) *wsp.VerifiedState {
 func keysFor(t *testing.T, observer, holder *App, env string) map[digest.Digest][]byte {
 	t.Helper()
 	ws := mustWorkspace(t, holder)
-	d, err := holder.Identities.Load(ws)
+	d, err := holder.Identities.Load(context.Background(), ws)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestRemovedMemberCannotReachTheNewKey(t *testing.T) {
 func selfID(t *testing.T, a *App) string {
 	t.Helper()
 	ws := mustWorkspace(t, a)
-	return string(a.selfDevice(ws))
+	return string(a.selfDevice(bg, ws))
 }
 
 // A head bundle that lists this device but does not wrap the key for it, or

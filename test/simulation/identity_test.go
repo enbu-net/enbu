@@ -1,11 +1,14 @@
 package simulation
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestSyntheticIdentityCreationContract(t *testing.T) {
 	t.Parallel()
 	keys := &Keys{Tape: NewTape(5, "")}
-	first, info, _, err := keys.Create("workspace")
+	first, info, _, err := keys.Create(context.Background(), "workspace")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -13,7 +16,7 @@ func TestSyntheticIdentityCreationContract(t *testing.T) {
 	if !info.Created || info.Algorithm != "MLKEM768-X25519" || info.DeviceID == "" {
 		t.Fatalf("new identity metadata: %+v", info)
 	}
-	again, reused, _, err := keys.Create("workspace")
+	again, reused, _, err := keys.Create(context.Background(), "workspace")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,11 +29,11 @@ func TestSyntheticIdentityCreationContract(t *testing.T) {
 func TestSyntheticIdentitiesAreScopedPerWorkspace(t *testing.T) {
 	t.Parallel()
 	keys := &Keys{Tape: NewTape(5, "")}
-	_, a, _, err := keys.Create("a")
+	_, a, _, err := keys.Create(context.Background(), "a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, b, _, err := keys.Create("b")
+	_, b, _, err := keys.Create(context.Background(), "b")
 	if err != nil {
 		t.Fatal(err)
 	}

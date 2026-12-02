@@ -43,7 +43,7 @@ func TestRestartReconstructsProcessDependenciesFromDurableFixtures(t *testing.T)
 		t.Fatal(err)
 	}
 	keys := w.Devices[1].Keys
-	before, err := keys.Info(cfg.WorkspaceID)
+	before, err := keys.Info(context.Background(), cfg.WorkspaceID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestRestartReconstructsProcessDependenciesFromDurableFixtures(t *testing.T)
 	if current, err := fresh.CurrentEnvironment(ctx); err != nil || current != "personal" {
 		t.Fatalf("personal selection lost: %s %v", current, err)
 	}
-	info, err := w.Devices[1].Keys.Info(cfg.WorkspaceID)
+	info, err := w.Devices[1].Keys.Info(context.Background(), cfg.WorkspaceID)
 	if err != nil || info != before {
 		t.Fatalf("durable device keys lost: %+v %v", info, err)
 	}

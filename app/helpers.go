@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,11 +15,11 @@ import (
 const DefaultEnvironment = config.DefaultEnvironment
 
 // loadDevice loads this device's keys for workspaceID.
-func loadDevice(store IdentityStore, workspaceID string) (*identity.Device, error) {
+func loadDevice(ctx context.Context, store IdentityStore, workspaceID string) (*identity.Device, error) {
 	if store == nil {
 		return nil, fmt.Errorf("identity store is not initialized")
 	}
-	d, err := store.Load(workspaceID)
+	d, err := store.Load(ctx, workspaceID)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, apperr.New(apperr.CodeNotInitialized, "no identity found (run 'enbu init' first)", nil)
 	}

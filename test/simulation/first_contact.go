@@ -83,7 +83,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	malicious := storagetest.NewMemory()
 	adversary := w.Devices[attacker]
 	adversary.Store.Store = malicious
-	key, _, _, err := adversary.Keys.Create(cfg.WorkspaceID)
+	key, _, _, err := adversary.Keys.Create(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -171,7 +171,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 		if err := firstContactPins(newcomer, cfg.WorkspaceID, wsp.Root{}); err != nil {
 			return err
 		}
-		info, err := newcomer.Keys.Info(cfg.WorkspaceID)
+		info, err := newcomer.Keys.Info(ctx, cfg.WorkspaceID)
 		if err != nil {
 			return err
 		}
@@ -297,7 +297,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	}
 	for _, index := range []int{verified, fooled} {
 		d := w.Devices[index]
-		key, err := d.Keys.Load(cfg.WorkspaceID)
+		key, err := d.Keys.Load(ctx, cfg.WorkspaceID)
 		if err != nil {
 			return err
 		}

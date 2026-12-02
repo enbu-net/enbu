@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -16,7 +17,7 @@ type noIdentityBackend struct {
 	reason string
 }
 
-func (n *noIdentityBackend) Create(string) (*identity.Device, identity.PublicInfo, string, error) {
+func (n *noIdentityBackend) Create(context.Context, string) (*identity.Device, identity.PublicInfo, string, error) {
 	return nil, identity.PublicInfo{}, "", &identity.UnavailableError{Reason: n.reason}
 }
 
@@ -82,7 +83,7 @@ func TestCreateIdentityReportsAnUnusableIdentityBackend(t *testing.T) {
 
 			a := &App{DataDir: t.TempDir(), Identities: store}
 			prepareApp(t, a, "default")
-			_, _, err := a.CreateIdentity()
+			_, _, err := a.CreateIdentity(context.Background())
 			requireIdentityUnavailable(t, err, reasons[name])
 		})
 	}
@@ -90,11 +91,11 @@ func TestCreateIdentityReportsAnUnusableIdentityBackend(t *testing.T) {
 
 type lostBackend struct{ *apptest.Identities }
 
-func (lostBackend) Load(string) (*identity.Device, error) {
+func (lostBackend) Load(context.Context, string) (*identity.Device, error) {
 	return nil, &identity.UnavailableError{Reason: "keyring unavailable", Err: fmt.Errorf("dbus: no reply")}
 }
 
-func (lostBackend) Info(string) (identity.PublicInfo, error) {
+func (lostBackend) Info(context.Context, string) (identity.PublicInfo, error) {
 	return identity.PublicInfo{}, &identity.UnavailableError{Reason: "keyring unavailable"}
 }
 
@@ -112,7 +113,7 @@ func TestLoadingAnUnreachableIdentityReportsWhy(t *testing.T) {
 	a.Identities = lostBackend{keys}
 	_, err := a.openSession(bg)
 	requireIdentityUnavailable(t, err, "keyring unavailable")
-	_, err = a.IdentityInfo()
+	_, err = a.IdentityInfo(context.Background())
 	requireIdentityUnavailable(t, err, "keyring unavailable")
 }
 

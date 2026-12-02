@@ -1,6 +1,7 @@
 package wsp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -207,14 +208,14 @@ func (t *Trust) Check(root Root, repo string, mode PinMode) error {
 // unknown), keeping and reporting a different pin as a *TrustRootChangedError
 // unless mode lets it be replaced. It returns the different root that was
 // pinned before, for the workspace or the repository, or a zero Root.
-func (t *Trust) Pin(root Root, repo string, mode PinMode) (Root, error) {
+func (t *Trust) Pin(ctx context.Context, root Root, repo string, mode PinMode) (Root, error) {
 	if root.Workspace == "" {
 		return Root{}, invalid("trust root has no workspace")
 	}
 	if err := validDigest(root.Genesis); err != nil {
 		return Root{}, invalid("trusted genesis digest: %v", err)
 	}
-	release, err := lockFile(t.path, t.clock)
+	release, err := lockFile(ctx, t.path, t.clock)
 	if err != nil {
 		return Root{}, err
 	}

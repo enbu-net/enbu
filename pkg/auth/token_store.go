@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 
@@ -26,7 +27,7 @@ type storedAccounts struct {
 func accountOperation(operation string, request accountRequest) (accountResult, error) {
 	var result accountResult
 	if winbridge.InWSL() {
-		err := winbridge.Shared().GitHubAuth(operation, request, &result)
+		err := winbridge.Shared().GitHubAuth(context.TODO(), operation, request, &result)
 		return result, bridgeAuthError(err)
 	}
 	return localStores().execute(operation, request)

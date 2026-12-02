@@ -76,7 +76,7 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 		ws, _ := d.WorkspaceID()
-		if err := alice.ApproveMember(ctx, string(d.selfDevice(ws)), ""); err != nil {
+		if err := alice.ApproveMember(ctx, string(d.selfDevice(context.Background(), ws)), ""); err != nil {
 			t.Fatal(err)
 		}
 		return d
@@ -139,7 +139,7 @@ func TestADeviceThatCannotFollowSaysWhereTheWorkspaceMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws, _ := bob.WorkspaceID()
-	if err := alice.ApproveMember(ctx, string(bob.selfDevice(ws)), ""); err != nil {
+	if err := alice.ApproveMember(ctx, string(bob.selfDevice(context.Background(), ws)), ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.ChangeStorage(ctx, newURL); err != nil {

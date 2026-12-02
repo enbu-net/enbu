@@ -109,10 +109,11 @@ func (op Operation) onMissing() protocol.OnMissing {
 		return protocol.MissingSkip
 	case OpEdit, OpResolve:
 		return protocol.MissingFail
-	case OpAdd, OpRemove, OpImport, OpPush, OpPull:
+	default:
+		// add, remove, import, push and pull, and the environment's own
+		// create, rename and restore, write a first revision.
 		return protocol.MissingCreate
 	}
-	return protocol.MissingCreate
 }
 
 func publishedInRead(read *resourceRead, published []digest.Digest) bool {

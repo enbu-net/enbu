@@ -357,7 +357,7 @@ func (w *World) envAccessInvariants(ctx context.Context, n int, m *envAccessMode
 		return &Violation{Kind: "env-access/key-heads", Detail: fmt.Errorf("step %d: dev has %d key heads", n, len(heads))}
 	}
 	for i, d := range w.Devices {
-		id, err := d.Keys.Load(cfg.WorkspaceID)
+		id, err := d.Keys.Load(ctx, cfg.WorkspaceID)
 		if err != nil {
 			return err
 		}
@@ -399,7 +399,7 @@ func (w *World) plantRevision(ctx context.Context, actor int, resource, name, va
 	if len(heads) != 1 {
 		return fmt.Errorf("planting into %s with %d key heads", resource, len(heads))
 	}
-	id, err := d.Keys.Load(cfg.WorkspaceID)
+	id, err := d.Keys.Load(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}

@@ -101,7 +101,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 		if err := d.App.WaitForApproval(ctx); err != nil {
 			return fmt.Errorf("approved newcomer still waits: %w", err)
 		}
-		id, err := d.Keys.Load(cfg.WorkspaceID)
+		id, err := d.Keys.Load(ctx, cfg.WorkspaceID)
 		if err != nil {
 			return err
 		}

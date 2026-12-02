@@ -183,7 +183,7 @@ func (w *World) checkSealed(ctx context.Context) error {
 			if mayRead(i) {
 				continue
 			}
-			id, err := d.Keys.Load(cfg.WorkspaceID)
+			id, err := d.Keys.Load(ctx, cfg.WorkspaceID)
 			if err != nil {
 				return err
 			}

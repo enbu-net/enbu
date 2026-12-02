@@ -14,7 +14,7 @@ import (
 // KeyStore is the part of an identity store these helpers need. It matches
 // app.IdentityStore without importing app, which would be a cycle for app's own tests.
 type KeyStore interface {
-	Create(workspaceID string) (*identity.Device, identity.PublicInfo, string, error)
+	Create(ctx context.Context, workspaceID string) (*identity.Device, identity.PublicInfo, string, error)
 }
 
 // Control makes this device the founder of the workspace configured in repoDir:
@@ -29,7 +29,7 @@ func Control(ctx context.Context, store storage.Store, repoDir string, ids KeySt
 	if cfg.ControlGenesis != "" {
 		return nil
 	}
-	d, _, _, err := ids.Create(cfg.WorkspaceID)
+	d, _, _, err := ids.Create(ctx, cfg.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -47,7 +47,7 @@ func Control(ctx context.Context, store storage.Store, repoDir string, ids KeySt
 // JoinRequest makes this device ask to join the workspace, as `enbu init` does
 // for a device that is not a member. It returns the device id.
 func JoinRequest(ctx context.Context, store storage.Store, workspaceID string, ids KeyStore, c clock.Clock) (string, error) {
-	d, _, _, err := ids.Create(workspaceID)
+	d, _, _, err := ids.Create(ctx, workspaceID)
 	if err != nil {
 		return "", err
 	}
