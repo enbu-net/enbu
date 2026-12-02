@@ -89,7 +89,7 @@ pkg/fsutil/              → atomic file replacement (WriteFileAtomic) and a ren
 pkg/clock/               → injectable clock for timeouts and timestamps
 pkg/apperr/              → application error type, codes, and normalization helpers
 pkg/selfupdate/          → desktop app updates: who updates an installation (Detect), the newest GitHub release, Sigstore verification of checksums.txt, replacing the binary or .app, relaunch
-spec/                    → Quint model of the Control DAG (control.qnt), resolutions keeping discarded branches (control_choice.qnt), its examples (control_test.qnt), key bundles (keys.qnt), write authority and takeovers (takeover.qnt), the Tamarin model of joining (join.spthy) and what they cover and found (README.md)
+spec/                    → Quint model of the Control DAG (control.qnt), resolutions keeping discarded branches (control_choice.qnt), its examples (control_test.qnt), key bundles (keys.qnt), write authority and takeovers (takeover.qnt) with their examples (keys_test.qnt, takeover_test.qnt), the Tamarin model of joining (join.spthy) and what they cover and found (README.md)
 test/                    → scenario tests (build tag: scenario); test/simulation the deterministic simulation; test/perf performance at scale
 ```
 

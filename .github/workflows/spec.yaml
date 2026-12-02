@@ -46,7 +46,7 @@ jobs:
     name: Protocol model (Quint, Apalache, Tamarin)
     if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
-    # Bounded checking takes about 2 minutes; the nightly simulation adds up
+    # Bounded checking takes about 3 minutes; the nightly simulation adds up
     # to an hour.
     timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
     steps:

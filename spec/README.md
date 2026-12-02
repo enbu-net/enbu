@@ -11,7 +11,8 @@ discarded branches (`Control.Kept`, `wsp.MergeKeeping`).
 Two more Quint models cover one environment over a linear history of
 Controls: `keys.qnt` the key bundles (who holds which key, and which key a
 write seals with), `takeover.qnt` which revisions count (write authority and
-`Control.Takeovers`). `join.spthy` is a [Tamarin](https://tamarin-prover.com)
+`Control.Takeovers`), each with concrete examples (`keys_test.qnt`,
+`takeover_test.qnt`) that pin the counterexamples below. `join.spthy` is a [Tamarin](https://tamarin-prover.com)
 model of joining: the trust root, join requests, approval by fingerprint and
 key wrapping, proved for any number of sessions against storage as the
 attacker.
@@ -35,12 +36,14 @@ evaluator, pass `BACKEND=typescript` to `spec/simulate`. `spec/tamarin` needs
 `tamarin-prover` (1.10) and `maude` (3.5) on `PATH`.
 
 CI (`.github/workflows/spec.yaml`) runs the examples and bounded checking on
-pull requests that change the model or the files below, both bounded checks at
-once (each on its own Apalache server, `SERVER=`) with the key and takeover
-models after each other beside them, in about 3 minutes, proves `join.spthy`
-in about 10 seconds, and every night adds the simulation. `spec/bmc` checks a copy of the model bounded at one
-Control per step, which halves the time without losing a history. Four steps of bounded checking need more than
-the 16 GB of a runner.
+pull requests that change the models or the files below. The two Control
+checks run at once, each on its own Apalache server (`SERVER=`), beside the
+key check (about 1.5 minutes) followed by the takeover check (about half a
+minute), all in about 3 minutes. Tamarin proves `join.spthy` in about 10
+seconds, and every night adds the simulation. `spec/bmc` checks a copy of the
+Control model bounded at one Control per step, which halves the time without
+losing a history. Four steps of the Control model need more than the 16 GB of
+a runner.
 
 ## What the model covers
 

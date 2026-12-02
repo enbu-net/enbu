@@ -114,6 +114,11 @@ module takeover {
   val heads: Set[int] = trustedHeads(live, top)
   val nowSetAside: Set[int] = live.filter(i => not(trusted(i, top)))
 
+  // listTakeovers: the heads that count now whose author a Control with
+  // principals m and writers w makes a non-member or takes env.write from.
+  def takeoversFor(m: Set[Dev], w: Set[Dev]): Set[int] =
+    heads.filter(h => current(h, top) and not(m.contains(revs.get(h).author) and w.contains(revs.get(h).author)))
+
   // ------------------------------------------------------------- actions
 
   action init = {
@@ -139,7 +144,7 @@ module takeover {
     nondet m = DEVICES.powerset().oneOf()
     nondet w = DEVICES.powerset().oneOf()
     val now = trustedHeads(live, top)
-    val taken = now.filter(h => current(h, top) and not(m.contains(revs.get(h).author) and w.contains(revs.get(h).author)))
+    val taken = takeoversFor(m, w)
     all {
       nControls < MAX_CONTROLS,
       controls.get(top).members.contains(d),
