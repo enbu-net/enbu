@@ -1,11 +1,80 @@
 package main
 
 import (
+	"go/build"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v4"
 )
+
+// Scenario tags exist only in the CLI mocks and scenario harness. Re-running
+// unrelated app/desktop/core/DST tests with that tag repeats the unit job.
+// Any newly tagged package must be added explicitly, even if its tagged file is
+// only a helper/init function: it could change the behavior of ordinary tests.
+func TestScenarioTargetsCoverEveryScenarioTaggedPackage(t *testing.T) {
+	t.Parallel()
+	root := readYAML(t, "../../Taskfile.yaml")
+	target := field(field(root, "tasks"), "cli/test/scenario")
+	packages := map[string]bool{}
+	for _, cmd := range field(target, "cmds").Content {
+		if strings.HasPrefix(cmd.Value, "go test ") {
+			for arg := range strings.FieldsSeq(cmd.Value) {
+				if after, ok := strings.CutPrefix(arg, "./"); ok {
+					packages[after] = true
+				}
+			}
+		}
+	}
+	if packages["..."] || len(packages) == 0 {
+		t.Fatal("scenario suite repeats all unit/DST packages or has no target")
+	}
+	base := build.Default
+	base.BuildTags = append(append([]string(nil), base.BuildTags...), "fixture")
+	scenario := base
+	scenario.BuildTags = append(append([]string(nil), base.BuildTags...), "scenario")
+	scanned := 0
+	err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			switch entry.Name() {
+			case ".git", ".tmp", ".kotowari", "node_modules", "vendor":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		included, err := scenario.MatchFile(filepath.Dir(path), entry.Name())
+		if err != nil || !included {
+			return err
+		}
+		included, err = base.MatchFile(filepath.Dir(path), entry.Name())
+		if err != nil || included {
+			return err
+		}
+		scanned++
+		relative, err := filepath.Rel("../..", filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		if !packages[filepath.ToSlash(relative)] {
+			t.Errorf("scenario-tagged package %s is omitted: %s", relative, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scanned == 0 {
+		t.Fatal("no scenario-tagged files were inspected")
+	}
+}
 
 // Pull requests are the checks; a merge must not queue the same jobs again,
 // and a newer push must replace the run of the push before it.
