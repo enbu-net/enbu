@@ -80,7 +80,7 @@ jobs:
           # dpkg: apt resolving local .deb files against the image's package
           # lists failed whenever the archive had moved on.
           comm -13 "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" | cut -d' ' -f1 |
-            xargs dpkg -L | sort -u | while read -r f; do
+            xargs -r dpkg -L | sort -u | while IFS= read -r f; do
               if [ -L "$f" ] || [ -f "$f" ]; then printf '%s\n' "${f#/}"; fi
             done > "$RUNNER_TEMP/files"
           sudo tar -C / --no-recursion --xattrs --xattrs-include=security.capability \

@@ -48,7 +48,16 @@ runs:
           docker rm "$id" >/dev/null
           zstd -dc "$dir/files.tar.zst" | sudo tar -C / -x --keep-directory-symlink \
             --xattrs --xattrs-include=security.capability || return 1
+          # The caches dpkg triggers would rebuild: shared libraries, GSettings
+          # schemas and GIO modules (files no package lists, so the bundle
+          # lacks them).
           sudo ldconfig
+          if command -v glib-compile-schemas >/dev/null; then
+            sudo glib-compile-schemas /usr/share/glib-2.0/schemas
+          fi
+          for q in /usr/lib/*/glib-2.0/gio-querymodules; do
+            if [ -x "$q" ]; then sudo "$q" "$(dirname "$(dirname "$q")")/gio/modules"; fi
+          done
           # shellcheck disable=SC2086
           $check >/dev/null
         }
