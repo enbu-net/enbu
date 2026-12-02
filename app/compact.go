@@ -58,7 +58,7 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 	if err := s.mayDelete(resource); err != nil {
 		return nil, err
 	}
-	read, err := s.readResource(ctx, resource, nil, true)
+	read, err := s.readResource(ctx, resource, true)
 	if IsNotFoundError(err) {
 		return &CompactResult{}, nil
 	}
@@ -84,76 +84,19 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 	slices.Sort(removed)
 	scope := storage.StateScope(s.workspace, resource)
 	result = &CompactResult{Kept: len(kept)}
-	// Publish the records and the Control listing them before deleting
-	// anything: a device must never see a revision it accepted gone without
-	// the record that excuses it.
-	var replaced []digest.Digest
-	if len(removed) > 0 {
-		if !storage.CanDelete(s.store) {
-			return nil, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
-		}
-		var list []digest.Digest
-		if list, replaced, err = s.consolidate(ctx, resource, sv.Graph, kept, removed); err != nil {
-			return nil, err
-		}
-		published, err := s.publishCompaction(ctx, resource, floor, list)
-		if err != nil {
-			return nil, err
-		}
-		// A record identical to one published now is not replaced by it.
-		replaced = slices.DeleteFunc(replaced, func(d digest.Digest) bool { return slices.Contains(published, d) })
-		if err := s.registerCompaction(ctx, resource, replaced, published); err != nil {
-			return nil, err
-		}
-	}
-	// List after the records. A revision published since the read above may
-	// be built on what they remove: its author writes again above the floor
-	// once it sees the records, and one this listing shows stops the
-	// deletions, so readers merge it against its merge base. A listing may
-	// lag, with no bound, so a revision can escape both; readers then merge
-	// it against every head as a possible base, and nothing is lost.
-	// Revisions that failed to verify carry no authority and need no record,
-	// but they take space and count against the listing too.
-	listed, err := s.store.Discover(ctx, storage.KindState, scope)
+	replaced, err := s.recordCompaction(ctx, resource, sv.Graph, floor, kept, removed)
 	if err != nil {
-		return nil, storageError(err)
+		return nil, err
 	}
-	var junk []digest.Digest
-	var late []*wsp.VerifiedState
-	for _, d := range listed {
-		if _, verified := sv.States[d]; verified || kept[d] {
-			continue
-		}
-		st, bad, err := s.judge(ctx, resource, scope, d)
-		if errors.Is(err, wsp.ErrUnknownStateControl) {
-			// Signed under a Control newer than this session's: it may be a
-			// late write on what the records remove.
-			return nil, apperr.New(apperr.CodeConflict, "the environment changed while compacting; run compaction again", nil)
-		}
-		if err != nil {
-			return nil, err
-		}
-		if bad {
-			junk = append(junk, d)
-		}
-		if st != nil {
-			late = append(late, st)
-		}
-	}
-	deleting := map[digest.Digest]bool{}
-	for _, d := range append(slices.Clone(removed), junk...) {
-		deleting[d] = true
-	}
-	for _, st := range late {
-		if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {
-			return nil, apperr.New(apperr.CodeConflict, "the environment changed while compacting; run compaction again", nil)
-		}
+	junk, err := s.checkLateWrites(ctx, resource, scope, sv, kept, removed)
+	if err != nil {
+		return nil, err
 	}
 	if len(removed)+len(junk) == 0 {
 		return result, nil
 	}
 	if !storage.CanDelete(s.store) {
-		return nil, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
+		return nil, apperr.New(apperr.CodeInvalidArgument, msgCannotDelete, nil)
 	}
 	for _, d := range append(removed, junk...) {
 		if err := s.store.Delete(ctx, storage.KindState, scope, d); err != nil && !errorsIsNotFound(err) {
@@ -171,16 +114,16 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 // consolidate reads the records of resource in force and returns what this
 // compaction lists in their place and which of them it replaces
 // (wsp.Consolidate). It refuses a compaction that would leave more than
-// wsp.MaxCompactions records in the Control.
+// Limits.Compactions records in the Control.
 func (s *session) consolidate(ctx context.Context, resource string, g *wsp.Graph, kept map[digest.Digest]bool, removed []digest.Digest) (list, replaced []digest.Digest, err error) {
 	records, err := wsp.LoadCompactions(ctx, s.store, s.head, s.workspace, resource)
 	if err != nil {
 		return nil, nil, wspError(err)
 	}
 	list, replaced = wsp.Consolidate(records, g, kept, removed)
-	if left := len(s.head.CompactionRecords(resource)) - len(replaced) + wsp.RecordsFor(len(list)); left > wsp.MaxCompactions {
+	if left := len(s.head.CompactionRecords(resource)) - len(replaced) + wsp.RecordsFor(len(list)); left > s.app.Limits.compactions() {
 		return nil, nil, apperr.New(apperr.CodeInvalidArgument,
-			fmt.Sprintf("compacting would leave %d compaction records, more than the %d a compaction may leave", left, wsp.MaxCompactions), nil)
+			fmt.Sprintf("compacting would leave %d compaction records, more than the %d a compaction may leave", left, s.app.Limits.compactions()), nil)
 	}
 	return list, replaced, nil
 }
@@ -222,7 +165,7 @@ func (s *session) setCompactions(ctx context.Context, resource string, records [
 	// A concurrent change may have joined this Control into one that lists
 	// other records, such as a fork resolution discarding it because its
 	// author was removed. Nothing may be deleted on records out of force.
-	view, err := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), []digest.Digest{v.Digest})
+	view, err := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), []digest.Digest{v.Digest})
 	if err != nil {
 		return wspError(err)
 	}
@@ -244,7 +187,7 @@ func (s *session) compactions(ctx context.Context, resource string) ([]*wsp.Veri
 	for _, h := range s.view.Heads {
 		cp = append(cp, h.Digest)
 	}
-	view, err := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), cp)
+	view, err := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), cp)
 	if err != nil {
 		return nil, wspError(err)
 	}
@@ -317,7 +260,7 @@ func (s *session) judge(ctx context.Context, resource, scope string, rev digest.
 	st, err := wsp.VerifyRevision(s.view, s.workspace, resource, rev, head)
 	if errors.Is(err, wsp.ErrUnknownStateControl) {
 		// Members changed since this session read the Control.
-		view, lerr := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
+		view, lerr := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
 		if lerr != nil {
 			return nil, false, wspError(lerr)
 		}

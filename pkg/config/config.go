@@ -43,6 +43,13 @@ type ProjectConfig struct {
 	Current string `toml:"-"`
 }
 
+// HasWorkspaceID reports whether WorkspaceID is a UUID, the form every
+// workspace ID takes.
+func (c *ProjectConfig) HasWorkspaceID() bool {
+	_, err := uuid.Parse(c.WorkspaceID)
+	return err == nil
+}
+
 type EnvironmentConfig struct {
 	// Output is the file a pull writes, derived from the name.
 	Output string
@@ -177,7 +184,7 @@ func findProjectConfigFrom(dir string) (string, error) {
 		dir = parent
 	}
 
-	return "", fmt.Errorf("enbu.toml not found (run 'enbu init' first)")
+	return "", errors.New("enbu.toml not found (run 'enbu init' first)")
 }
 
 func baseDir(dir string) string {

@@ -44,7 +44,7 @@ export function createBackendMock() {
     AddSecret: vi.fn(async () => {}),
     EditSecret: vi.fn(async () => {}),
     DeleteSecret: vi.fn(async () => {}),
-    PullSecrets: vi.fn(),
+    PullFiles: vi.fn(),
     ListConflicts: vi.fn(),
     ResolveConflicts: vi.fn(async () => {}),
     FileStatus: vi.fn(async (env: string = "default") => ({

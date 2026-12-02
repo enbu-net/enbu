@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/enbu-net/enbu/app"
@@ -36,13 +35,15 @@ type OAuthStart struct {
 	VerificationURI string    `json:"verification_uri"`
 }
 
-// The states of OAuthStatus.
+// OAuthState is where a GitHub sign-in stands.
+type OAuthState string
+
 const (
-	oauthPending = "pending"
-	oauthSuccess = "success"
-	oauthError   = "error"
-	oauthExpired = "expired"
-	oauthDenied  = "denied"
+	OAuthPending OAuthState = "pending"
+	OAuthSuccess OAuthState = "success"
+	OAuthError   OAuthState = "error"
+	OAuthExpired OAuthState = "expired"
+	OAuthDenied  OAuthState = "denied"
 )
 
 // expiredLogin is the error of a sign-in that ran out of time.
@@ -51,7 +52,7 @@ func expiredLogin() apperr.Payload {
 }
 
 type OAuthStatus struct {
-	State    string          `json:"state"`
+	State    OAuthState      `json:"state"`
 	Error    *apperr.Payload `json:"error,omitempty"`
 	Username string          `json:"username,omitempty"`
 }
@@ -63,7 +64,7 @@ func (s *Service) GetAuthStatus() AuthStatus {
 	s.repoMu.Unlock()
 	if path != "" {
 		if cfg, err := config.LoadProjectFrom(path); err == nil {
-			status.WorkspaceConfigured = cfg.Storage != "" && !strings.HasPrefix(cfg.Storage, "oci://ghcr.io/")
+			status.WorkspaceConfigured = cfg.Storage != "" && !app.UsesGitHubLogin(cfg.Storage)
 		}
 	}
 	if logins, _, err := s.accounts.Accounts(); err == nil {
@@ -82,7 +83,7 @@ func (s *Service) GetAuthStatus() AuthStatus {
 	if repo, err := s.GetRepoStatus(); err == nil && repo.Owner != "" {
 		status.Repo = &repo
 	}
-	slog.Info("GetAuthStatus", "authenticated", status.Authenticated, "username", status.Username, "repo", status.Repo)
+	slog.Debug("GetAuthStatus", "authenticated", status.Authenticated)
 	return status
 }
 
@@ -95,48 +96,14 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 	}
 	expiresAt := s.clock.Now().Add(10 * time.Minute)
 	loginCtx, cancel := clock.WithDeadline(s.context(), s.clock, expiresAt)
+	s.replaceOAuthSessions(sessionID, &oauthSession{cancel: cancel, expiresAt: expiresAt, status: OAuthStatus{State: OAuthPending}})
+
 	prompted := make(chan auth.DeviceAuthorization, 1)
 	finished := make(chan struct{})
-	s.authMu.Lock()
-	for _, session := range s.sessions {
-		session.cancel()
-	}
-	s.sessions = map[string]*oauthSession{
-		sessionID: {
-			cancel:    cancel,
-			expiresAt: expiresAt,
-			status:    OAuthStatus{State: oauthPending},
-		},
-	}
-	s.authMu.Unlock()
-
 	go func() {
 		defer close(finished)
 		defer cancel()
-		token, err := s.authLogin(loginCtx, func(device auth.DeviceAuthorization) error {
-			// The code is shown in the app; opening the page is a convenience.
-			if s.openURL != nil {
-				if err := s.openURL(device.VerificationURI); err != nil {
-					slog.Warn("could not open the GitHub device page", "err", err)
-				}
-			}
-			prompted <- device
-			return nil
-		})
-		if err != nil {
-			slog.Error("OAuth login failed", "session_id", sessionID, "err", err)
-			state := oauthError
-			payload := apperr.PayloadOf(err)
-			if (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) && !apperr.Is(err, apperr.CodeIdentityUnavailable) {
-				state = oauthExpired
-				payload = expiredLogin()
-			} else if apperr.Is(err, apperr.CodeAccessDenied) {
-				state = oauthDenied
-			}
-			s.setOAuthStatus(sessionID, OAuthStatus{State: state, Error: &payload})
-			return
-		}
-		s.setOAuthStatus(sessionID, OAuthStatus{State: oauthSuccess, Username: token.Username})
+		s.setOAuthStatus(sessionID, s.runOAuthLogin(loginCtx, sessionID, prompted))
 	}()
 
 	select {
@@ -144,7 +111,7 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 		return OAuthStart{SessionID: sessionID, ExpiresAt: expiresAt, UserCode: device.UserCode, VerificationURI: device.VerificationURI}, nil
 	case <-finished:
 		status := s.GetOAuthLoginStatus(sessionID)
-		if status.State == oauthSuccess {
+		if status.State == OAuthSuccess {
 			return OAuthStart{SessionID: sessionID, ExpiresAt: expiresAt}, nil
 		}
 		if status.Error == nil {
@@ -157,18 +124,62 @@ func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {
 	}
 }
 
+// replaceOAuthSessions cancels every login under way and keeps only session.
+func (s *Service) replaceOAuthSessions(id string, session *oauthSession) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	for _, old := range s.sessions {
+		old.cancel()
+	}
+	s.sessions = map[string]*oauthSession{id: session}
+}
+
+// runOAuthLogin signs in, handing the device code to prompted, and returns
+// the status the login ended in.
+func (s *Service) runOAuthLogin(ctx context.Context, sessionID string, prompted chan<- auth.DeviceAuthorization) OAuthStatus {
+	token, err := s.authLogin(ctx, func(device auth.DeviceAuthorization) error {
+		// The code is shown in the app; opening the page is a convenience.
+		if s.openURL != nil {
+			if err := s.openURL(device.VerificationURI); err != nil {
+				slog.Warn("could not open the GitHub device page", "err", err)
+			}
+		}
+		prompted <- device
+		return nil
+	})
+	if err != nil {
+		slog.Error("OAuth login failed", "session_id", sessionID, "err", err)
+		return oauthFailure(err)
+	}
+	return OAuthStatus{State: OAuthSuccess, Username: token.Username}
+}
+
+// oauthFailure is the status of a login that failed with err.
+func oauthFailure(err error) OAuthStatus {
+	switch {
+	case (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) && !apperr.Is(err, apperr.CodeIdentityUnavailable):
+		payload := expiredLogin()
+		return OAuthStatus{State: OAuthExpired, Error: &payload}
+	case apperr.Is(err, apperr.CodeAccessDenied):
+		payload := apperr.PayloadOf(err)
+		return OAuthStatus{State: OAuthDenied, Error: &payload}
+	}
+	payload := apperr.PayloadOf(err)
+	return OAuthStatus{State: OAuthError, Error: &payload}
+}
+
 func (s *Service) GetOAuthLoginStatus(sessionID string) OAuthStatus {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
 	session, ok := s.sessions[sessionID]
 	if !ok {
 		payload := expiredLogin()
-		return OAuthStatus{State: oauthExpired, Error: &payload}
+		return OAuthStatus{State: OAuthExpired, Error: &payload}
 	}
-	if !s.clock.Now().Before(session.expiresAt) && session.status.State == oauthPending {
+	if !s.clock.Now().Before(session.expiresAt) && session.status.State == OAuthPending {
 		session.cancel()
 		payload := expiredLogin()
-		session.status = OAuthStatus{State: oauthExpired, Error: &payload}
+		session.status = OAuthStatus{State: OAuthExpired, Error: &payload}
 	}
 	return session.status
 }
@@ -187,10 +198,10 @@ func (s *Service) CancelOAuthLogin(sessionID string) {
 func (s *Service) setOAuthStatus(sessionID string, status OAuthStatus) {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
-	if session, ok := s.sessions[sessionID]; ok && session.status.State == oauthPending {
+	if session, ok := s.sessions[sessionID]; ok && session.status.State == OAuthPending {
 		if !s.clock.Now().Before(session.expiresAt) {
 			payload := expiredLogin()
-			session.status = OAuthStatus{State: oauthExpired, Error: &payload}
+			session.status = OAuthStatus{State: OAuthExpired, Error: &payload}
 		} else {
 			session.status = status
 		}

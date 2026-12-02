@@ -33,23 +33,9 @@ Without a terminal, pass --yes to send without asking.`,
 					return err
 				}
 				if len(list) == 0 {
-					// No file to send, but the push may still bring the
-					// environment up to date for the current members.
-					result, err := a.PushFiles(cmd.Context(), app.Env(envName), app.PushOptions{})
-					if err != nil {
-						return err
-					}
-					return printPush(cmd, a, envName, result)
+					return pushNoFiles(cmd, a, envName)
 				}
-				if !interactive(cmd) {
-					return invalidArgument("push asks before sending files; pass --yes to send them without a terminal", nil)
-				}
-				cmd.PrintErrln("These files will be sent to the environment:")
-				for _, p := range list {
-					cmd.PrintErrf("  %s\n", p)
-				}
-				ok, err := confirm(cmd, "Send them?")
-				if err != nil || !ok {
+				if ok, err := confirmPush(cmd, list); err != nil || !ok {
 					return err
 				}
 				paths = list
@@ -62,9 +48,9 @@ Without a terminal, pass --yes to send without asking.`,
 		},
 	}
 
-	cmd.Flags().StringVarP(&envName, "env", "e", "", "Environment to use (overrides current)")
+	cmd.Flags().StringVarP(&envName, flagEnv, "e", "", usageEnv)
 	cmd.Flags().BoolVar(&force, "force", false, "Send your version even where someone else changed the file in a way that does not merge")
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Send without showing the list and asking")
+	cmd.Flags().BoolVarP(&yes, flagYes, "y", false, "Send without showing the list and asking")
 	return cmd
 }
 
@@ -80,7 +66,7 @@ func pushList(cmd *cobra.Command, a *app.App, envName string, paths []string) ([
 	}
 	var out []string
 	for _, f := range status.Files {
-		if f.State == app.FileChanged || f.State == app.FileDiverged {
+		if f.Pushable {
 			out = append(out, f.Path)
 		}
 	}
@@ -90,14 +76,14 @@ func pushList(cmd *cobra.Command, a *app.App, envName string, paths []string) ([
 func printPush(cmd *cobra.Command, a *app.App, envName string, result *app.PushResult) error {
 	if jsonEnabled(cmd) {
 		return writeJSON(cmd, map[string]any{
-			"action":      "push",
-			"environment": resolvedEnvironmentName(cmd, a, envName),
-			"pushed":      nonNil(result.Pushed),
-			"merged":      nonNil(result.Merged),
-			"unmerged":    nonNil(result.Unmerged),
+			keyAction:      "push",
+			keyEnvironment: resolvedEnvironmentName(cmd, a, envName),
+			"pushed":       nonNil(result.Pushed),
+			"merged":       nonNil(result.Merged),
+			"unmerged":     nonNil(result.Unmerged),
 		})
 	}
-	for _, m := range result.Messages() {
+	for _, m := range pushMessages(result) {
 		cmd.PrintErrln(m)
 	}
 	return nil
@@ -108,4 +94,26 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return slices.Clone(s)
+}
+
+// confirmPush shows the files a push will send and asks before sending them.
+func confirmPush(cmd *cobra.Command, list []string) (bool, error) {
+	if !interactive(cmd) {
+		return false, invalidArgument("push asks before sending files; pass --yes to send them without a terminal", nil)
+	}
+	cmd.PrintErrln("These files will be sent to the environment:")
+	for _, p := range list {
+		cmd.PrintErrf("  %s\n", p)
+	}
+	return confirm(cmd, "Send them?")
+}
+
+// pushNoFiles sends no file, but may still bring the environment up to date for
+// the current members.
+func pushNoFiles(cmd *cobra.Command, a *app.App, envName string) error {
+	result, err := a.PushFiles(cmd.Context(), app.Env(envName), app.PushOptions{})
+	if err != nil {
+		return err
+	}
+	return printPush(cmd, a, envName, result)
 }

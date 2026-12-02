@@ -35,6 +35,7 @@ func changeInput(t *rapid.T) ChangeInput {
 }
 
 func TestDecideReadProperties(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		in := readInput(t)
 		got := DecideRead(in)
@@ -56,6 +57,7 @@ func TestDecideReadProperties(t *testing.T) {
 }
 
 func TestDecideChangeProperties(t *testing.T) {
+	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
 		in := changeInput(t)
 		got := DecideChange(in)
@@ -82,6 +84,7 @@ func TestDecideChangeProperties(t *testing.T) {
 }
 
 func TestDecideChange(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		in   ChangeInput

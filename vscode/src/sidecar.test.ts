@@ -159,7 +159,7 @@ describe.skipIf(process.platform === "win32")("startSidecar", () => {
         log: () => {},
         onExit: () => {},
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/ENOENT/);
   });
 
   it("fails without reporting an exit when enbu exits before the handshake", async () => {

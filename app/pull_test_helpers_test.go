@@ -25,14 +25,14 @@ func TestPullWritesAndReadsJapaneseSecretName(t *testing.T) {
 	if err := alice.AddSecret(bg, Env("default"), "こんにちは", "Hello"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.PullSecretsToFileWith(bg, "default", false); err != nil {
+	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(alice.RepositoryDir, ".env"))
 	if err != nil || !strings.Contains(string(got), "こんにちは=\"Hello\"") {
 		t.Fatalf("written file = %q, %v", got, err)
 	}
-	if _, err := alice.PullSecretsToFileWith(bg, "default", false); err != nil {
+	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {
 		t.Fatalf("pulling again: %v", err)
 	}
 }
@@ -40,12 +40,12 @@ func TestPullWritesAndReadsJapaneseSecretName(t *testing.T) {
 // asEnvContent is what an environment holding vars as its variables stores:
 // the .env file with them (written in sorted order), beside the meta keys. A
 // .env file m already holds keeps its variables, under the bare ones.
-func asEnvContent(m map[string]string) map[string]string { return asEnvContentFor(".env", m) }
+func asEnvContent(m map[string]string) envContent { return asEnvContentFor(".env", m) }
 
 // asEnvContentFor is asEnvContent for the environment whose .env file is path.
-func asEnvContentFor(path string, m map[string]string) map[string]string {
+func asEnvContentFor(path string, m map[string]string) envContent {
 	out := map[string]string{}
-	vars, err := variablesOf(m, path)
+	vars, err := envContent(m).variables(path)
 	if err != nil {
 		panic(err)
 	}

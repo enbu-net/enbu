@@ -28,7 +28,7 @@ func approved(t *testing.T, alice *App) *App {
 func mustMember(t *testing.T, observer, who *App) MemberInfo {
 	t.Helper()
 	ws, _ := who.WorkspaceID()
-	want := who.selfDevice(ws)
+	want := who.selfDevice(context.Background(), ws)
 	members, err := observer.ListMembers(bg)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestForgedJoinRequestsAreIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = vs.Close() }()
-	id, _, _, err := victim.Identities.Create(ws)
+	id, _, _, err := victim.Identities.Create(context.Background(), ws)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,8 +364,8 @@ func TestHistoricalStateOfARemovedAuthorStillVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer as.Close()
-	read, err := as.readResource(bg, as.resource(bobsEnv), nil, true)
-	if err != nil || explode(read.secrets)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Author != as.self() {
+	read, err := as.readResource(bg, as.resource(bobsEnv), true)
+	if err != nil || explode(read.content)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Author != as.self() {
 		t.Fatalf("the removal did not take over the environment: %+v %v", read, err)
 	}
 	sv, err := as.loadResource(bg, as.resource(bobsEnv))
@@ -431,7 +431,7 @@ func encryptedForCurrent(t *testing.T, a *App, env string) bool {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource(env), nil, true)
+	read, err := s.readResource(bg, s.resource(env), true)
 	if err != nil {
 		t.Fatal(err)
 	}

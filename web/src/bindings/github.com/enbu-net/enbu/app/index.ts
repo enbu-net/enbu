@@ -3,6 +3,7 @@
 
 export {
     ConflictCandidate,
+    ConflictChoice,
     ConflictSet,
     Diff,
     EnvInfo,
@@ -14,15 +15,24 @@ export {
     FilesStatus,
     FilesWritten,
     HistoryEntry,
+    InitMode,
     InitResult,
     JoinRequestInfo,
+    KeyConflict,
     MemberInfo,
+    Operation,
     ProgressStep,
     PushResult,
     RemovalReview,
     RoleBinding,
     RoleInfo,
-    SecretChoice,
-    SecretConflict,
+    Step,
+    StepStatus,
+    Warning,
+    WarningCode,
     WrittenFile
+} from "./models.js";
+
+export type {
+    FileCondition
 } from "./models.js";

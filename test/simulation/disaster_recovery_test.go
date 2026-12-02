@@ -8,7 +8,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
 
-func TestRecoveryProbeRejectsRecordedStorageWrites(t *testing.T) {
+func TestRecoveryProbeRejectsRecordedStorageWrites(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, method := range []string{"publish", "delete"} {
 		t.Run(method, func(t *testing.T) {
@@ -39,7 +39,7 @@ func TestRecoveryProbeRejectsRecordedStorageWrites(t *testing.T) {
 	}
 }
 
-func TestDisasterRecoverySmoke(t *testing.T) {
+func TestDisasterRecoverySmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, mode := range []string{"witness", "all-stale", "compacted", "compacted-no-record", "compacted-old-data"} {
 		t.Run(mode, func(t *testing.T) {

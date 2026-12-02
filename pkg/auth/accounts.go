@@ -12,7 +12,6 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/fsutil"
-	"github.com/enbu-net/enbu/pkg/winbridge"
 )
 
 // activeAccount names the account in use by its GitHub user ID, which stays
@@ -26,6 +25,15 @@ type activeAccount struct {
 // accounts is in use.
 type Accounts struct {
 	DataDir string
+	// Store is the OS user's credential store; nil is SystemCredentials.
+	Store *CredentialStore
+}
+
+func (a Accounts) store() *CredentialStore {
+	if a.Store == nil {
+		return SystemCredentials()
+	}
+	return a.Store
 }
 
 // activePath is where this data directory records the account in use.
@@ -36,16 +44,17 @@ func (a Accounts) Save(token *StoredToken) error {
 	if err := validateStoredToken(token); err != nil {
 		return err
 	}
-	if TokenFromEnvironment() != nil {
+	c := a.store()
+	if c.envToken() != nil {
 		return nil
 	}
-	if winbridge.InWSL() {
+	if c.Bridge {
 		return a.saveWithSelection(token.UserID, func() error {
-			_, err := accountOperation(opSave, accountRequest{Token: token})
+			_, err := c.operation(opSave, accountRequest{Token: token})
 			return err
 		})
 	}
-	s := localStores()
+	s := c.local()
 	return s.withLock(func() error {
 		_, err := s.execute(opSave, accountRequest{Token: token, selectIn: &a})
 		return err
@@ -67,12 +76,15 @@ func (a Accounts) saveWithSelection(userID int64, save func() error) error {
 }
 
 // TokenFromEnvironment returns the ephemeral GitHub credential, if supplied.
-func TokenFromEnvironment() *StoredToken {
-	token := os.Getenv("GITHUB_TOKEN")
+func TokenFromEnvironment() *StoredToken { return (&CredentialStore{}).envToken() }
+
+// envToken is GITHUB_TOKEN as c's environment sets it, or nil.
+func (c *CredentialStore) envToken() *StoredToken {
+	token := c.getenv("GITHUB_TOKEN")
 	if token == "" {
 		return nil
 	}
-	actor := os.Getenv("GITHUB_ACTOR")
+	actor := c.getenv("GITHUB_ACTOR")
 	if actor == "" {
 		actor = "github-actions"
 	}
@@ -81,7 +93,7 @@ func TokenFromEnvironment() *StoredToken {
 
 // Load returns GITHUB_TOKEN when it is set, otherwise the account in use.
 func (a Accounts) Load() (*StoredToken, error) {
-	if token := TokenFromEnvironment(); token != nil {
+	if token := a.store().envToken(); token != nil {
 		return token, nil
 	}
 	result, err := a.read(opLoad, "")
@@ -97,11 +109,12 @@ func (a Accounts) List() (logins []string, current string, err error) {
 // Switch makes a signed-in account the account in use in this data directory.
 func (a Accounts) Switch(login string) (*StoredToken, error) {
 	request := accountRequest{Login: login}
-	if winbridge.InWSL() {
-		result, err := accountOperation(opSwitch, request)
+	c := a.store()
+	if c.Bridge {
+		result, err := c.operation(opSwitch, request)
 		return a.selectAccount(result, err)
 	}
-	s := localStores()
+	s := c.local()
 	var token *StoredToken
 	err := s.withLock(func() error {
 		result, err := s.execute(opSwitch, request)
@@ -127,14 +140,15 @@ func (a Accounts) selectAccount(result accountResult, err error) (*StoredToken, 
 // Delete signs out of the matching account. Local stores also allow the
 // account in use, since their result is not subject to bridge timeouts.
 func (a Accounts) Delete(login string) error {
-	if winbridge.InWSL() {
+	c := a.store()
+	if c.Bridge {
 		if strings.TrimSpace(login) == "" {
 			return apperr.New(apperr.CodeInvalidArgument, "on WSL, use enbu auth logout --user LOGIN", nil)
 		}
-		_, err := accountOperation(opDelete, accountRequest{Login: login, Active: a.loadActive()})
+		_, err := c.operation(opDelete, accountRequest{Login: login, Active: a.loadActive()})
 		return err
 	}
-	s := localStores()
+	s := c.local()
 	return s.withLock(func() error {
 		_, err := s.execute(opDelete, accountRequest{Login: login, Active: a.loadActive()})
 		return err
@@ -142,7 +156,7 @@ func (a Accounts) Delete(login string) error {
 }
 
 func (a Accounts) read(operation, login string) (accountResult, error) {
-	return accountOperation(operation, accountRequest{Login: login, Active: a.loadActive()})
+	return a.store().operation(operation, accountRequest{Login: login, Active: a.loadActive()})
 }
 
 // loadActive is the user ID this data directory chose, or 0. A missing or

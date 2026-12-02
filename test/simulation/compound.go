@@ -33,7 +33,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 		return err
 	}
 	w.Model["production"] = map[string]string{"SENTINEL": "production-only"}
-	if _, err := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"K": "original", "UNRELATED": "kept"}, true); err != nil {
+	if _, err := a.ImportVariables(ctx, app.Env("default"), map[string]string{"K": "original", "UNRELATED": "kept"}, true); err != nil {
 		return err
 	}
 	w.Model["default"] = map[string]string{"K": "original", "UNRELATED": "kept"}
@@ -58,7 +58,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 		return err
 	}
 	for _, result := range results {
-		if result != nil && ErrorCode(result) != string(apperr.CodeSecretConflict) {
+		if result != nil && ErrorCode(result) != string(apperr.CodeEditConflict) {
 			return result
 		}
 	}
@@ -108,14 +108,14 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 			if err := requireCode(err, apperr.CodeControlForked); err != nil {
 				return fmt.Errorf("control fork failed to block device %d: %w", i, err)
 			}
-			if err := requireCode(w.Devices[i].App.ResolveSecrets(ctx, "default", []string{"stale"}, []app.SecretChoice{{Key: "K", Value: "forbidden"}}), apperr.CodeControlForked); err != nil {
+			if err := requireCode(w.Devices[i].App.ResolveConflicts(ctx, "default", []string{"stale"}, []app.ConflictChoice{{Key: "K", Value: "forbidden"}}), apperr.CodeControlForked); err != nil {
 				return err
 			}
 			continue
 		}
 		// Joined: the removed writer is out, and a remaining member sees only
 		// the unresolved data conflict.
-		want := apperr.CodeSecretConflict
+		want := apperr.CodeEditConflict
 		if i == 2 && c.Control == "remove-writer" {
 			want = apperr.CodeNotMember
 		}
@@ -132,7 +132,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 	// the fork was already joined, the data conflict remains.
 	want := apperr.CodeReencryptIncomplete
 	if !forked {
-		want = apperr.CodeSecretConflict
+		want = apperr.CodeEditConflict
 	}
 	if _, err := a.ListSecrets(ctx, "default"); requireCode(err, want) != nil {
 		return fmt.Errorf("a after the control update (forked=%t): %w", forked, err)
@@ -180,21 +180,21 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 	if err != nil {
 		return err
 	}
-	rightChoice := app.SecretChoice{Key: "K", Value: "left-resolution"}
+	rightChoice := app.ConflictChoice{Key: "K", Value: "left-resolution"}
 	switch c.Resolution {
 	case "different":
 		rightChoice.Value = "right-resolution"
 	case "delete":
-		rightChoice = app.SecretChoice{Key: "K", Delete: true}
+		rightChoice = app.ConflictChoice{Key: "K", Delete: true}
 	}
 	w.Devices[1].Store.Arm(Fault{Method: "publish", At: 1, Mode: c.Fault})
 	results, err = w.runBatch(ctx, "publish", []func(int) error{
 		func(int) error {
-			return a.ResolveSecrets(ctx, "default", slices.Clone(set.Heads), []app.SecretChoice{{Key: "K", Value: "left-resolution"}})
+			return a.ResolveConflicts(ctx, "default", slices.Clone(set.Heads), []app.ConflictChoice{{Key: "K", Value: "left-resolution"}})
 		},
 		func(int) error {
 			return catchCrash(func() error {
-				return b.ResolveSecrets(ctx, "default", slices.Clone(set.Heads), []app.SecretChoice{rightChoice})
+				return b.ResolveConflicts(ctx, "default", slices.Clone(set.Heads), []app.ConflictChoice{rightChoice})
 			})
 		},
 	})
@@ -223,7 +223,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 		if err != nil {
 			return err
 		}
-		if err := a.ResolveSecrets(ctx, "default", set.Heads, []app.SecretChoice{{Key: "K", Value: "final-resolution"}}); err != nil {
+		if err := a.ResolveConflicts(ctx, "default", set.Heads, []app.ConflictChoice{{Key: "K", Value: "final-resolution"}}); err != nil {
 			return err
 		}
 		w.Model["default"]["K"] = "final-resolution"
@@ -238,7 +238,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 			return err
 		}
 	}
-	if err := a.SyncSecrets(ctx, "default"); err != nil {
+	if err := a.SyncEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	if _, err := a.CompactHistory(ctx, "default", 1); err != nil {
@@ -269,7 +269,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 
 func (w *World) compoundCandidates(ctx context.Context, device int, want map[app.ConflictCandidate]bool) error {
 	a := w.Devices[device].App
-	if _, err := a.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeSecretConflict) != nil {
+	if _, err := a.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
 		return fmt.Errorf("compound device %d read unresolved conflict: %v", device, err)
 	}
 	set, err := a.ListConflicts(ctx, "default")

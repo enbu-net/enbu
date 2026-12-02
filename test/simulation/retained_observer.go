@@ -31,7 +31,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	list := func() ([]digest.Digest, error) { return w.Devices[2].Store.Discover(ctx, storage.KindState, scope) }
 	before := maps.Clone(w.Model["default"])
 	before["K0"], before["K1"], before["UNRELATED"] = "resolved", "original", "kept"
-	if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), before, true); err != nil {
+	if _, err := w.Devices[0].App.ImportVariables(ctx, app.Env("default"), before, true); err != nil {
 		return err
 	}
 	w.Model["default"] = maps.Clone(before)
@@ -96,7 +96,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	results, err := w.runDeviceBatch(ctx, "publish", []int{0, 2}, []func(int) error{
 		func(i int) error { return w.Devices[i].App.DeleteSecret(ctx, app.Env("default"), "K0") },
 		func(i int) error {
-			_, err := w.Devices[i].App.ImportSecrets(ctx, app.Env("default"), map[string]string{"K1": "right"}, true)
+			_, err := w.Devices[i].App.ImportVariables(ctx, app.Env("default"), map[string]string{"K1": "right"}, true)
 			return err
 		},
 	})

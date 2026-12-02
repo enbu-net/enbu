@@ -45,15 +45,15 @@ func (c *Client) CheckProtocol(ctx context.Context) error {
 	return err
 }
 
-func (c *Client) call(method string, params, result any) error {
-	_, err := c.open(method, params, result)
+func (c *Client) call(ctx context.Context, method string, params, result any) error {
+	_, err := c.open(ctx, method, params, result)
 	return err
 }
 
 // open is call for a request that opens handles: it also returns the
 // connection they belong to.
-func (c *Client) open(method string, params, result any) (uint64, error) {
-	ctx, done, err := c.begin(context.Background())
+func (c *Client) open(ctx context.Context, method string, params, result any) (uint64, error) {
+	ctx, done, err := c.begin(ctx)
 	if err != nil {
 		return 0, err
 	}

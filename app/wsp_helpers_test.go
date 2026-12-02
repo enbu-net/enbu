@@ -177,7 +177,7 @@ func mustWorkspace(t *testing.T, a *App) string {
 
 // loadSigner returns the saved signing key of a's device in workspace.
 func loadSigner(a *App, workspace string) (signing.Signer, error) {
-	d, err := a.Identities.Load(workspace)
+	d, err := a.Identities.Load(context.Background(), workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func loadSigner(a *App, workspace string) (signing.Signer, error) {
 
 // createSigner creates or reuses a's device in workspace and returns its signing key.
 func createSigner(a *App, workspace string) (signing.Signer, error) {
-	d, _, _, err := a.Identities.Create(workspace)
+	d, _, _, err := a.Identities.Create(context.Background(), workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -213,4 +213,10 @@ func resourceOf(t *testing.T, a *App, env string) string {
 func targetOf(t *testing.T, a *App, env string) EnvironmentTarget {
 	t.Helper()
 	return EnvironmentTarget{WorkspaceID: mustWorkspace(t, a), Environment: env, Incarnation: strings.TrimPrefix(resourceOf(t, a, env), config.ResourcePrefix)}
+}
+
+// setStorageURL points a at the storage url names, in place of enbu.toml's
+// (Runtime.StorageURL); "" lets it read enbu.toml again.
+func setStorageURL(a *App, url string) {
+	a.Runtime = a.runtimeWith(func(r *Runtime) { r.StorageURL = url })
 }

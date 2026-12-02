@@ -60,6 +60,7 @@ func storageOf(t *testing.T, a *App) string {
 // new storage lacks (a write that landed in the old storage after the copy
 // included), saves the new URL, and writes where everyone reads.
 func TestADeviceFollowsAStorageMigration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	oldURL, newURL := localStorageURL(t), localStorageURL(t)
 	alice := localDevice(t, nil)
@@ -75,7 +76,7 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 		ws, _ := d.WorkspaceID()
-		if err := alice.ApproveMember(ctx, string(d.selfDevice(ws)), ""); err != nil {
+		if err := alice.ApproveMember(ctx, string(d.selfDevice(context.Background(), ws)), ""); err != nil {
 			t.Fatal(err)
 		}
 		return d
@@ -93,11 +94,11 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 	}
 
 	// carol, still on the old storage, writes there without looking.
-	carol.StorageURL = oldURL
+	setStorageURL(carol, oldURL)
 	if err := carol.AddSecret(ctx, Env("default"), "LATE", "carol"); err != nil {
 		t.Fatal(err)
 	}
-	carol.StorageURL = ""
+	setStorageURL(carol, "")
 
 	// bob's next operation follows the move and writes in the new storage.
 	if err := bob.AddSecret(ctx, Env("default"), "BOB", "bob"); err != nil {
@@ -122,6 +123,7 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 // keeps its enbu.toml, and follows once the storage is reachable. A storage
 // override keeps a device where it is.
 func TestADeviceThatCannotFollowSaysWhereTheWorkspaceMoved(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	oldURL := localStorageURL(t)
 	newURL, dir := localStorage(t)
@@ -137,18 +139,18 @@ func TestADeviceThatCannotFollowSaysWhereTheWorkspaceMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws, _ := bob.WorkspaceID()
-	if err := alice.ApproveMember(ctx, string(bob.selfDevice(ws)), ""); err != nil {
+	if err := alice.ApproveMember(ctx, string(bob.selfDevice(context.Background(), ws)), ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.ChangeStorage(ctx, newURL); err != nil {
 		t.Fatal(err)
 	}
 
-	bob.StorageURL = oldURL
+	setStorageURL(bob, oldURL)
 	if got := listOK(t, bob); got["KEY"] != "v1" {
 		t.Fatalf("bob reads %v through the override", got)
 	}
-	bob.StorageURL = ""
+	setStorageURL(bob, "")
 	if got := storageOf(t, bob); got != oldURL {
 		t.Fatalf("an override moved bob to %s", got)
 	}

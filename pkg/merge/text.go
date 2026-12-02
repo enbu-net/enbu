@@ -14,7 +14,7 @@ const maxTextLines = 2000
 // changed the same way takes it, and a part both changed differently is a
 // conflict (ok is false). Inside a part both changed, lines are compared one by
 // one when no side added or removed lines there, so two people changing
-// neighbouring lines, such as two variables of a .env, do not conflict. Any of
+// neighboring lines, such as two variables of a .env, do not conflict. Any of
 // the three that is not UTF-8 is a conflict: Text never merges binary data.
 func Text(base, ours, theirs string) (merged string, ok bool) {
 	if !utf8.ValidString(base) || !utf8.ValidString(ours) || !utf8.ValidString(theirs) {

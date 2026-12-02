@@ -1,6 +1,7 @@
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../../lib/backend";
+import { OAuthState } from "../../lib/types";
 import {
   container,
   queryButton,
@@ -32,7 +33,7 @@ beforeEach(() => {
     verification_uri: "https://github.com/login/device",
     expires_at: new Date(Date.now() + 60000).toISOString(),
   });
-  mocked.GetOAuthLoginStatus.mockResolvedValue({ state: "pending" });
+  mocked.GetOAuthLoginStatus.mockResolvedValue({ state: OAuthState.OAuthPending });
 });
 describe("AddAccount", () => {
   it("starts in a dedicated screen with code copy and browser actions", async () => {
@@ -51,7 +52,7 @@ describe("AddAccount", () => {
     expect(done).toHaveBeenCalledTimes(1);
   });
   it("refreshes accounts and returns to settings after approval", async () => {
-    mocked.GetOAuthLoginStatus.mockResolvedValueOnce({ state: "success" });
+    mocked.GetOAuthLoginStatus.mockResolvedValueOnce({ state: OAuthState.OAuthSuccess });
     const done = vi.fn(),
       refresh = vi.fn(async () => {}),
       reloadRepo = vi.fn(async () => {});

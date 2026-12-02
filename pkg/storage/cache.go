@@ -25,6 +25,7 @@ import (
 type headCache struct {
 	Store
 	dir string
+	mem *HeadMemory
 
 	mu     sync.Mutex
 	listed map[listing]map[digest.Digest]bool
@@ -47,10 +48,11 @@ type listing struct {
 	scope string
 }
 
-// WithHeadCache returns s with its heads cached under dir. Payloads are not
-// cached: they are read only for the few revisions whose content is used.
-func WithHeadCache(s Store, dir string) Store {
-	return &headCache{Store: s, dir: dir, listed: map[listing]map[digest.Digest]bool{}, packs: map[string]*loadedPack{}, misses: map[string]int{}, skipped: map[string]int{}}
+// WithHeadCache returns s with its heads cached under dir, and mirrored in
+// mem when it is not nil. Payloads are not cached: they are read only for the
+// few revisions whose content is used.
+func WithHeadCache(s Store, dir string, mem *HeadMemory) Store {
+	return &headCache{Store: s, dir: dir, mem: mem, listed: map[listing]map[digest.Digest]bool{}, packs: map[string]*loadedPack{}, misses: map[string]int{}, skipped: map[string]int{}}
 }
 
 // CanDelete passes on whether the wrapped store can delete.
@@ -111,18 +113,25 @@ func (c *headCache) FetchHead(ctx context.Context, kind Kind, scope string, rev 
 	return head, nil
 }
 
-// memoryHeads mirrors in memory the heads this process read from or wrote to
-// each cache directory, so an operation that walks every Control and key
-// bundle does not read a file for each one again. It is keyed by directory
-// and answers only while the file it mirrors is still there unchanged (same
-// size and modification time), so it answers exactly what that directory
-// would: a removed or damaged file is never answered from memory, and whether
-// an entry was evicted never changes what a read returns or fetches.
-var memoryHeads = struct {
-	sync.Mutex
+// HeadMemory mirrors in memory the heads read from or written to cache
+// directories, so an operation that walks every Control and key bundle does
+// not read a file for each one again. Whoever owns it (the App) shares it
+// between the caches it opens. It is keyed by directory and answers only
+// while the file it mirrors is still there unchanged (same size and
+// modification time), so it answers exactly what that directory would: a
+// removed or damaged file is never answered from memory, and whether an entry
+// was evicted never changes what a read returns or fetches. A nil HeadMemory
+// remembers nothing.
+type HeadMemory struct {
+	mu    sync.Mutex
 	heads map[memoryKey]memoryHead
 	bytes int
-}{heads: map[memoryKey]memoryHead{}}
+}
+
+// NewHeadMemory returns an empty HeadMemory.
+func NewHeadMemory() *HeadMemory {
+	return &HeadMemory{heads: map[memoryKey]memoryHead{}}
+}
 
 type memoryKey struct {
 	dir string
@@ -135,34 +144,41 @@ type memoryHead struct {
 	mod  time.Time
 }
 
-// maxMemoryHeadBytes bounds memoryHeads; when full it starts over, for every
+// maxMemoryHeadBytes bounds a HeadMemory; when full it starts over, for every
 // directory at once.
 const maxMemoryHeadBytes = 64 << 20
 
 // remember mirrors head, which the file at its path holds now.
 func (c *headCache) remember(rev digest.Digest, head []byte) {
+	if c.mem == nil {
+		return
+	}
 	info, err := os.Stat(c.path(rev))
 	if err != nil || info.Size() != int64(len(head)) {
 		return
 	}
-	memoryHeads.Lock()
-	defer memoryHeads.Unlock()
+	m := c.mem
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	key := memoryKey{c.dir, rev}
-	if old, ok := memoryHeads.heads[key]; ok {
-		memoryHeads.bytes -= len(old.head)
+	if old, ok := m.heads[key]; ok {
+		m.bytes -= len(old.head)
 	}
-	if memoryHeads.bytes+len(head) > maxMemoryHeadBytes {
-		clear(memoryHeads.heads)
-		memoryHeads.bytes = 0
+	if m.bytes+len(head) > maxMemoryHeadBytes {
+		clear(m.heads)
+		m.bytes = 0
 	}
-	memoryHeads.heads[key] = memoryHead{head: slices.Clone(head), size: info.Size(), mod: info.ModTime()}
-	memoryHeads.bytes += len(head)
+	m.heads[key] = memoryHead{head: slices.Clone(head), size: info.Size(), mod: info.ModTime()}
+	m.bytes += len(head)
 }
 
 func (c *headCache) recall(rev digest.Digest) ([]byte, bool) {
-	memoryHeads.Lock()
-	m, ok := memoryHeads.heads[memoryKey{c.dir, rev}]
-	memoryHeads.Unlock()
+	if c.mem == nil {
+		return nil, false
+	}
+	c.mem.mu.Lock()
+	m, ok := c.mem.heads[memoryKey{c.dir, rev}]
+	c.mem.mu.Unlock()
 	if !ok {
 		return nil, false
 	}
@@ -175,12 +191,16 @@ func (c *headCache) recall(rev digest.Digest) ([]byte, bool) {
 }
 
 func (c *headCache) forget(rev digest.Digest) {
-	memoryHeads.Lock()
-	defer memoryHeads.Unlock()
+	if c.mem == nil {
+		return
+	}
+	m := c.mem
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	key := memoryKey{c.dir, rev}
-	if m, ok := memoryHeads.heads[key]; ok {
-		memoryHeads.bytes -= len(m.head)
-		delete(memoryHeads.heads, key)
+	if h, ok := m.heads[key]; ok {
+		m.bytes -= len(h.head)
+		delete(m.heads, key)
 	}
 }
 

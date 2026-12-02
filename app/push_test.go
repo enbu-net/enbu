@@ -17,7 +17,7 @@ func pushPair(t *testing.T) (alice, bob *App) {
 	alice, bob = sharedWorkspace(t)
 	for _, a := range []*App{alice, bob} {
 		a.DataDir = t.TempDir()
-		if _, err := a.PullSecretsToFileWith(bg, "default", false); err != nil {
+		if _, err := a.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -44,13 +44,13 @@ func readHere(t *testing.T, a *App, path string) string {
 	return string(data)
 }
 
-func statusOf(t *testing.T, a *App) map[string]string {
+func statusOf(t *testing.T, a *App) map[string]FileCondition {
 	t.Helper()
 	st, err := a.FileStatus(bg, "default")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]string{}
+	out := map[string]FileCondition{}
 	for _, f := range st.Files {
 		out[f.Path] = f.State
 	}
@@ -209,9 +209,9 @@ func TestFileStatusNamesEveryState(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeHere(t, bob, "untracked", "mine")
-	want := map[string]string{
+	want := map[string]FileCondition{
 		".env": FileSynced, "changed": FileChanged, "outdated": FileOutdated, "diverged": FileDiverged,
-		"missing": FileMissing, "untracked": FileBlocked, "new": FileNew,
+		"missing": FileMissing, "untracked": FileUntracked, "new": FileNew,
 	}
 	got := statusOf(t, bob)
 	for p, s := range want {
@@ -221,6 +221,15 @@ func TestFileStatusNamesEveryState(t *testing.T) {
 	}
 	if len(got) != len(want) {
 		t.Errorf("status = %v", got)
+	}
+	st, err := bob.FileStatus(bg, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range st.Files {
+		if f.Pushable != (f.State == FileChanged || f.State == FileDiverged) {
+			t.Errorf("%s (%s): pushable = %v", f.Path, f.State, f.Pushable)
+		}
 	}
 }
 
@@ -232,13 +241,13 @@ func TestPullSavesAnEnvFileItCannotRead(t *testing.T) {
 	if err := a.AddFile(bg, Env(""), ".env", []byte("not a variable\n")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.PullSecretsToFileWith(bg, "", false); err != nil {
+	if _, err := a.PullToFolder(bg, "", PullOptions{ConfirmAll: true}); err != nil {
 		t.Fatal(err)
 	}
 	if readHere(t, a, ".env") != "not a variable\n" {
 		t.Fatal("the file was not saved as it is")
 	}
-	if _, err := a.PullSecretsData(bg, ""); !apperr.Is(err, apperr.CodeOutputUnreadable) {
+	if _, err := a.PullEnvironment(bg, ""); !apperr.Is(err, apperr.CodeOutputUnreadable) {
 		t.Fatalf("reading its variables = %v", err)
 	}
 }
@@ -253,7 +262,7 @@ func TestPushMergesAgainstAPullOfSeveralHeads(t *testing.T) {
 		t.Fatal(err)
 	}
 	resource := s.resource("default")
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil {
 		s.Close()
 		t.Fatal(err)

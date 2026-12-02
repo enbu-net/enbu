@@ -1,0 +1,254 @@
+package policy
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/open-policy-agent/opa/v1/ast"
+	"github.com/open-policy-agent/opa/v1/rego"
+)
+
+// A decision of a thousand devices holds tens of thousands of grants, so the
+// policy's document is read from OPA's own values instead of going through
+// JSON, which took most of an evaluation.
+
+// output is the document a policy produced: its grants, read as OPA left
+// them, and its roles as JSON.
+type output struct {
+	grants ast.Value // nil when the policy has no grants
+	roles  json.RawMessage
+}
+
+// keepTerm hands an evaluation's result over as OPA's own term.
+func keepTerm(t *ast.Term, _ *rego.EvalContext) (any, error) { return t, nil }
+
+func readOutput(v any) (*output, error) {
+	t, ok := v.(*ast.Term)
+	if !ok {
+		return nil, fmt.Errorf("%w: the policy produced no document", ErrInvalidDecision)
+	}
+	doc, ok := t.Value.(ast.Object)
+	if !ok {
+		return nil, fmt.Errorf("%w: the policy document is not an object", ErrInvalidDecision)
+	}
+	out := &output{}
+	if g := doc.Get(ast.InternedTerm("grants")); g != nil {
+		out.grants = g.Value
+	}
+	if r := doc.Get(ast.InternedTerm("roles")); r != nil {
+		j, err := ast.JSON(r.Value)
+		if err == nil {
+			out.roles, err = json.Marshal(j)
+		}
+		if err != nil {
+			return nil, rolesError(err)
+		}
+	}
+	return out, nil
+}
+
+func rolesError(err error) error { return fmt.Errorf("%w: roles: %w", ErrInvalidDecision, err) }
+
+// withUnlisted is roster as a policy sees it: with UnlistedEnv.
+func withUnlisted(roster Roster) Roster {
+	envs := make([]Env, len(roster.Envs), len(roster.Envs)+1)
+	copy(envs, roster.Envs)
+	envs = append(envs, Env{ID: UnlistedEnv, Labels: []string{}})
+	roster.Envs = envs
+	return roster
+}
+
+func decide(roster Roster, out *output) (*Decision, error) {
+	d := &Decision{listed: make(map[string]bool, len(roster.Envs))}
+	for _, e := range roster.Envs {
+		if e.ID != UnlistedEnv {
+			d.listed[e.ID] = true
+		}
+	}
+	if out.roles == nil || bytes.Equal(out.roles, []byte("null")) {
+		return nil, fmt.Errorf("%w: the policy declares no roles", ErrInvalidDecision)
+	}
+	var roles map[string]Role
+	if err := strictUnmarshal(out.roles, &roles); err != nil {
+		return nil, rolesError(err)
+	}
+	if len(roles) > maxRoles {
+		return nil, fmt.Errorf("%w: the policy declares %d roles, more than %d", ErrInvalidDecision, len(roles), maxRoles)
+	}
+	for name, r := range roles {
+		r.Name = name
+		if err := r.validate(); err != nil {
+			return nil, err
+		}
+		d.Roles = append(d.Roles, r)
+	}
+	slices.SortFunc(d.Roles, func(a, b Role) int { return strings.Compare(a.Name, b.Name) })
+
+	if out.grants == nil {
+		return d, nil
+	}
+	ix := roster.index()
+	grants, err := readGrants(out.grants, ix)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range grants {
+		if err := g.validate(ix, d); err != nil {
+			return nil, err
+		}
+	}
+	slices.SortFunc(grants, compareGrants)
+	grants = slices.CompactFunc(grants, func(a, b Grant) bool { return compareGrants(a, b) == 0 })
+	for _, g := range grants {
+		if g.Target.Env == UnlistedEnv {
+			d.unlisted = append(d.unlisted, g)
+		} else {
+			d.Grants = append(d.Grants, g)
+		}
+	}
+	return d, nil
+}
+
+// readGrants reads a set or array of grants, each an object of exactly the
+// documented fields, taking every id from the roster so a decision kept in
+// memory holds no copy of them.
+func readGrants(v ast.Value, ix rosterIndex) ([]Grant, error) {
+	var items []*ast.Term
+	switch v := v.(type) {
+	case ast.Set:
+		items = v.Slice()
+	case *ast.Array:
+		for i := range v.Len() {
+			items = append(items, v.Elem(i))
+		}
+	case ast.Null:
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("%w: grants are not a set", ErrInvalidDecision)
+	}
+	if len(items) > maxGrants {
+		return nil, fmt.Errorf("%w: the policy returned %d grants, more than %d", ErrInvalidDecision, len(items), maxGrants)
+	}
+	grants := make([]Grant, 0, len(items))
+	for _, item := range items {
+		g, err := readGrant(item.Value, ix)
+		if err != nil {
+			return nil, err
+		}
+		grants = append(grants, g)
+	}
+	return grants, nil
+}
+
+func readGrant(v ast.Value, ix rosterIndex) (Grant, error) {
+	var g Grant
+	err := readFields(v, func(key string, value ast.Value) error {
+		switch key {
+		case "device":
+			s, err := readString(value)
+			g.Device = ix.canonical(s)
+			return err
+		case "action":
+			s, err := readString(value)
+			g.Action = canonicalAction(s)
+			return err
+		case "target":
+			return readFields(value, func(key string, value ast.Value) error {
+				s, err := readString(value)
+				switch key {
+				case "env":
+					g.Target.Env = ix.canonical(s)
+				case "device":
+					g.Target.Device = ix.canonical(s)
+				case "role":
+					g.Target.Role = s
+				default:
+					return fmt.Errorf("unknown target field %q", key)
+				}
+				return err
+			})
+		}
+		return fmt.Errorf("unknown grant field %q", key)
+	})
+	if err != nil {
+		return Grant{}, fmt.Errorf("%w: grants: %w", ErrInvalidDecision, err)
+	}
+	return g, nil
+}
+
+// readFields calls f for each field of an object whose keys are strings.
+func readFields(v ast.Value, f func(key string, value ast.Value) error) error {
+	obj, ok := v.(ast.Object)
+	if !ok {
+		return fmt.Errorf("%v is not an object", v)
+	}
+	return obj.Iter(func(k, value *ast.Term) error {
+		key, ok := k.Value.(ast.String)
+		if !ok {
+			return fmt.Errorf("field %v is not a string", k)
+		}
+		return f(string(key), value.Value)
+	})
+}
+
+// readString reads a string; null reads as empty, as JSON would have.
+func readString(v ast.Value) (string, error) {
+	switch v := v.(type) {
+	case ast.String:
+		return string(v), nil
+	case ast.Null:
+		return "", nil
+	}
+	return "", fmt.Errorf("%v is not a string", v)
+}
+
+// canonicalAction returns the Action constant named s, or s.
+func canonicalAction(s string) Action {
+	for a := range actionKinds {
+		if string(a) == s {
+			return a
+		}
+	}
+	return Action(s)
+}
+
+func strictUnmarshal(raw []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+// rosterIndex answers whether a roster lists a device or an environment in
+// constant time, for checks that run once per grant.
+type rosterIndex struct {
+	devices, envs map[string]bool
+	ids           map[string]string // every device and environment id, by itself
+}
+
+func (r Roster) index() rosterIndex {
+	ix := rosterIndex{
+		devices: make(map[string]bool, len(r.Devices)),
+		envs:    make(map[string]bool, len(r.Envs)),
+		ids:     make(map[string]string, len(r.Devices)+len(r.Envs)),
+	}
+	for _, d := range r.Devices {
+		ix.devices[d.ID] = true
+		ix.ids[d.ID] = d.ID
+	}
+	for _, e := range r.Envs {
+		ix.envs[e.ID] = true
+		ix.ids[e.ID] = e.ID
+	}
+	return ix
+}
+
+// canonical returns the roster's own copy of id, or id when it lists none.
+func (ix rosterIndex) canonical(id string) string {
+	if c, ok := ix.ids[id]; ok {
+		return c
+	}
+	return id
+}

@@ -72,10 +72,10 @@ func (w *World) CompactionRace(ctx context.Context, c CompactionRaceCase) error 
 		}
 	}
 	d := w.Devices[0]
-	real := d.Store.Store
-	defer func() { d.Store.Store = real; d.Store.Arm(Fault{}) }()
+	inner := d.Store.Store
+	defer func() { d.Store.Store = inner; d.Store.Arm(Fault{}) }()
 	listings, fetches := 0, 0
-	d.Store.Store = storagetest.Wrap(real, storagetest.Hooks{
+	d.Store.Store = storagetest.Wrap(inner, storagetest.Hooks{
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
 			if kind == storage.KindState && scope == latest.Scope {
 				listings++
@@ -147,7 +147,7 @@ func (w *World) CompactionRace(ctx context.Context, c CompactionRaceCase) error 
 	if c.Fault != "" && (err == nil || d.Store.faultHits != 1) {
 		return fmt.Errorf("compaction fault not reached: %v hits=%d", err, d.Store.faultHits)
 	}
-	d.Store.Store = real
+	d.Store.Store = inner
 	d.Store.Arm(Fault{})
 	left, err := d.Store.Discover(ctx, storage.KindState, late.Scope)
 	if err != nil {

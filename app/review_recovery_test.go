@@ -85,7 +85,7 @@ func TestJoinRequestCleanupToleratesUnsupportedAndAlreadyDeleted(t *testing.T) {
 }
 
 // The pins are written after the genesis is public. When that write fails,
-// the retry recognises the genesis as this device's own founding, moves the
+// the retry recognizes the genesis as this device's own founding, moves the
 // repository pin and publishes nothing again.
 func TestFoundingRecoversWhenThePinWriteFails(t *testing.T) {
 	t.Parallel()
@@ -144,7 +144,7 @@ func TestFoundingRecoversWhenThePinWriteFails(t *testing.T) {
 func TestCompletedFoundingNeedsNoWriteAndCannotReroot(t *testing.T) {
 	t.Parallel()
 	a := foundingApp(t, nil)
-	real := a.Storage
+	storeReal := a.Storage
 	if _, err := a.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestCompletedFoundingNeedsNoWriteAndCannotReroot(t *testing.T) {
 		t.Fatal(err)
 	}
 	writes := 0
-	a.Storage = storagetest.Wrap(real, storagetest.Hooks{Publish: func(context.Context, storage.Store, storage.Object) error {
+	a.Storage = storagetest.Wrap(storeReal, storagetest.Hooks{Publish: func(context.Context, storage.Store, storage.Object) error {
 		writes++
 		return errors.New("read-only credential")
 	}})
@@ -178,7 +178,7 @@ func TestCompletedFoundingNeedsNoWriteAndCannotReroot(t *testing.T) {
 	if err := config.SaveProjectTo(a.RepositoryDir, original); err != nil {
 		t.Fatal(err)
 	}
-	a.Storage = real
+	a.Storage = storeReal
 	if _, err := a.InitializeRepository(bg, InitOptions{}); !apperr.Is(err, apperr.CodeTrustRootChanged) {
 		t.Fatalf("an earlier own founding rerooted the checkout: %v", err)
 	}

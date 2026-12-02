@@ -17,7 +17,7 @@ import (
 
 // The hidden bridge command answers the WSL side on stdout and nothing else:
 // any other output would break the stream.
-func TestIdentityBridgeServesOnStdio(t *testing.T) {
+func TestIdentityBridgeServesOnStdio(t *testing.T) { //nolint:paralleltest // replaces inWSL
 	notInWSL(t)
 	a := &app.App{DataDir: t.TempDir(), Identities: &identity.Manager{Dir: t.TempDir(), Mode: "keyring", Vault: identityMemVault{}}}
 	cmd := NewWithApp("v9.9.9", a)

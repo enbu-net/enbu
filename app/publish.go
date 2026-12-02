@@ -23,7 +23,7 @@ var errControlMoved = errors.New("workspace members changed while writing")
 // new ciphertext to someone who was removed in the meantime, and leave a head
 // that someone approved in the meantime cannot read.
 func (s *session) controlUnchanged(ctx context.Context) error {
-	view, err := wsp.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
+	view, err := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
 	if err != nil {
 		return wspError(err)
 	}
@@ -33,23 +33,23 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 	return nil
 }
 
-// writeState encrypts secrets with the resource key of the verified readers
+// writeState encrypts content with the resource key of the verified readers
 // (writeKeys) and publishes a
 // revision that merges parents. Storage has no compare-and-swap, so publishing
 // never replaces anything: a concurrent writer's revision stays beside this one
 // and the next reader merges them. The revision is returned once it is
 // published, even when the error says members changed meanwhile.
-func (s *session) writeState(ctx context.Context, resource string, secrets map[string]string, parents []digest.Digest) (*wsp.VerifiedState, error) {
+func (s *session) writeState(ctx context.Context, resource string, content envContent, parents []digest.Digest) (*wsp.VerifiedState, error) {
 	if err := s.requireWrite(resource); err != nil {
 		return nil, err
 	}
-	return s.publishState(ctx, resource, secrets, parents)
+	return s.publishState(ctx, resource, content, parents)
 }
 
 // publishState is writeState without the policy check, which readers repeat
 // on every revision they accept.
-func (s *session) publishState(ctx context.Context, resource string, secrets map[string]string, parents []digest.Digest) (*wsp.VerifiedState, error) {
-	keys, ciphertext, err := s.seal(ctx, resource, encodeSecrets(secrets))
+func (s *session) publishState(ctx context.Context, resource string, content envContent, parents []digest.Digest) (*wsp.VerifiedState, error) {
+	keys, ciphertext, err := s.seal(ctx, resource, content.encode())
 	if err != nil {
 		return nil, err
 	}
@@ -70,10 +70,10 @@ func (s *session) publishState(ctx context.Context, resource string, secrets map
 	}
 	obj := storage.Object{Kind: storage.KindState, Scope: next.Scope(), Rev: rev, Head: blob, Payload: ciphertext}
 	if err := s.store.Publish(ctx, obj); err != nil {
-		return nil, fmt.Errorf("saving encrypted secrets: %w", storageError(err))
+		return nil, fmt.Errorf("saving the encrypted revision: %w", storageError(err))
 	}
 	if strings.HasPrefix(resource, config.ResourcePrefix) {
-		s.rememberName(resource, []digest.Digest{rev}, secrets[metaName], secrets[metaDeleted] != "")
+		s.rememberName(resource, []digest.Digest{rev}, content.name(), content.deleted())
 	}
 	// Members may have changed while we were publishing. The revision stays, and
 	// the caller publishes again for the new recipient set on top of it.
@@ -91,7 +91,7 @@ func (s *session) publishState(ctx context.Context, resource string, secrets map
 // deletions, so a revision below its floor reports errStranded, and the caller
 // writes again on top of the floor instead of acknowledging a write readers
 // will set aside.
-func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.VerifiedState) error {
+func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.VerifiedState, stranded map[digest.Digest]bool) error {
 	for attempt := 0; ; attempt++ {
 		sv, err := s.loadResource(ctx, resource, st.Digest)
 		if err != nil {
@@ -104,7 +104,7 @@ func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.
 			}
 			sv.Compacted = wsp.Compute(records, sv.Graph)
 		}
-		err = s.acceptView(resource, sv)
+		err = s.acceptView(ctx, resource, sv, stranded)
 		if err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {
 			return errStranded
 		}
@@ -117,11 +117,13 @@ func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.
 // errStranded is a published revision below a compaction floor.
 var errStranded = errors.New("the published revision was built on history a compaction removes")
 
-func (s *session) acceptView(resource string, sv *wsp.StateView) error {
-	heads := s.trustedHeads(sv)
+// acceptView makes the heads this device trusts in sv its checkpoint; stranded
+// are revisions a write set aside (trustedHeadsExcept).
+func (s *session) acceptView(ctx context.Context, resource string, sv *wsp.StateView, stranded map[digest.Digest]bool) error {
+	heads := s.trustedHeadsExcept(sv, stranded)
 	digests := make([]digest.Digest, len(heads))
 	for i, h := range heads {
 		digests[i] = h.Digest
 	}
-	return s.cps.AcceptStates(resource, sv.Graph, sv.Compacted.Excuses, digests, s.head.Digest)
+	return s.cps.AcceptStates(ctx, resource, sv.Graph, sv.Compacted.Excuses, digests, s.head.Digest)
 }

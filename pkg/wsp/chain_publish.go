@@ -46,14 +46,19 @@ func PublishGenesis(ctx context.Context, store storage.Store, blob []byte) error
 
 // FindGenesis returns the genesis Control of workspace that author signed, or
 // nil when storage shows none. Only the author's key can sign one, so a
-// founder whose publish reply was lost recognises its own genesis by it. When
+// founder whose publish reply was lost recognizes its own genesis by it. When
 // there are several, the smallest digest wins.
 func FindGenesis(ctx context.Context, store storage.Store, workspace string, author signing.DeviceID) (*Verified, error) {
+	return Limits{}.FindGenesis(ctx, store, workspace, author)
+}
+
+// FindGenesis is FindGenesis within l.
+func (l Limits) FindGenesis(ctx context.Context, store storage.Store, workspace string, author signing.DeviceID) (*Verified, error) {
 	revs, err := store.Discover(ctx, storage.KindControl, "")
 	if err != nil {
 		return nil, err
 	}
-	if len(revs) > maxControls {
+	if len(revs) > l.controls() {
 		return nil, invalid(msgControlTooLarge)
 	}
 	revs = append([]digest.Digest(nil), revs...)
@@ -66,14 +71,14 @@ func FindGenesis(ctx context.Context, store storage.Store, workspace string, aut
 		case err != nil:
 			return nil, err
 		}
-		if len(blob) > maxControlBytes {
+		if len(blob) > l.controlBytes() {
 			continue
 		}
 		if v, err := VerifyGenesis(workspace, blob, rev); err == nil && v.Author == author {
 			return v, nil
 		}
 	}
-	return nil, nil
+	return nil, nil //nolint:nilnil // documented above: nil when storage shows none.
 }
 
 // CreateControl signs and publishes the genesis Control.
@@ -109,8 +114,8 @@ var ErrNotKept = errors.New("the control does not hold this change")
 // CheckControlKept runs mutate on the head of view and publishes nothing: it
 // returns the head when mutate changes nothing there, and ErrNotKept when it
 // would. It tells whether a change already published survived a merge.
-func CheckControlKept(view *ControlView, signer signing.Signer, mutate func(*Control) error) (*Verified, error) {
-	return updateControl(context.Background(), nil, view, signer, mutate, true)
+func CheckControlKept(ctx context.Context, view *ControlView, signer signing.Signer, mutate func(*Control) error) (*Verified, error) {
+	return updateControl(ctx, nil, view, signer, mutate, true)
 }
 
 func updateControl(ctx context.Context, store storage.Store, view *ControlView, signer signing.Signer, mutate func(*Control) error, check bool) (*Verified, error) {
@@ -125,6 +130,7 @@ func updateControl(ctx context.Context, store storage.Store, view *ControlView, 
 	next.Envs = cloneEnvs(head.Envs)
 	next.Policy = slices.Clone(head.Policy)
 	next.Takeovers = nil // a Control's own, never inherited
+	next.Kept = nil
 	next.Parents = []digest.Digest{head.Digest}
 	next.Height = head.Height + 1
 	next.Author = signer.Public().DeviceID()
@@ -138,52 +144,25 @@ func updateControl(ctx context.Context, store storage.Store, view *ControlView, 
 	if err := next.Validate(); err != nil {
 		return nil, err
 	}
-	if len(requiredActions(head.Control, next)) == 0 {
+	if len(requiredActions(&head.Control, &next)) == 0 {
 		return head, nil // nothing to change, so nothing to publish
 	}
 	if check {
 		return nil, ErrNotKept
 	}
-	if err := authorizeChild(head.Control, next); err != nil {
+	if err := authorizeChild(&head.Control, &next); err != nil {
 		if errors.Is(err, ErrInvalid) {
 			return nil, fmt.Errorf("%w: %w", ErrNotAllowed, err)
 		}
 		return nil, err
 	}
-	return publishChild(ctx, store, view, []*Verified{head}, next, signer)
-}
-
-// ResolveFork publishes the Control that joins every head of a forked view:
-// their 3-way Merge. signer must be allowed to change the policy of every
-// head (CanResolve).
-func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, signer signing.Signer) (*Verified, error) {
-	if !view.Forked() {
-		return nil, errors.New("the workspace control is not forked")
-	}
-	author := signer.Public().DeviceID()
-	next := Control{Workspace: view.Workspace, Author: author}
-	var maxHeight uint64
-	if !view.CanResolve(author) {
-		return nil, ErrNotAllowed
-	}
-	for _, h := range view.Heads {
-		next.Parents = append(next.Parents, h.Digest)
-		maxHeight = max(maxHeight, h.Height)
-	}
-	sortDigests(next.Parents)
-	next.Height = maxHeight + 1
-	merged, err := Merge(view.Heads, view.Get)
-	if err != nil {
-		return nil, err
-	}
-	next.Principals, next.Bindings, next.Envs, next.Policy, next.Compactions, next.Storage = merged.Principals, merged.Bindings, merged.Envs, merged.Policy, merged.Compactions, merged.Storage
-	return publishChild(ctx, store, view, view.Heads, next, signer)
+	return publishChild(ctx, store, view, []*Verified{head}, &next, signer)
 }
 
 // CanResolve reports whether author may join the heads of a forked view.
 func (v *ControlView) CanResolve(author signing.DeviceID) bool {
 	for _, h := range v.Heads {
-		if !mayResolve(h.Control, author) {
+		if !mayResolve(&h.Control, author) {
 			return false
 		}
 	}
@@ -201,14 +180,14 @@ func cloneEnvs(envs []Env) []Env {
 	return out
 }
 
-func publishChild(ctx context.Context, store storage.Store, view *ControlView, parents []*Verified, next Control, signer signing.Signer) (*Verified, error) {
+func publishChild(ctx context.Context, store storage.Store, view *ControlView, parents []*Verified, next *Control, signer signing.Signer) (*Verified, error) {
 	base := parents[0]
 	for _, p := range parents {
 		if p.Digest < base.Digest {
 			base = p
 		}
 	}
-	blob, err := SignControl(&base.Control, next, signer)
+	blob, err := SignControl(&base.Control, *next, signer)
 	if err != nil {
 		return nil, err
 	}

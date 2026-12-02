@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"sort"
+	"strconv"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/opencontainers/go-digest"
@@ -30,7 +31,7 @@ func (a *App) DiffHistory(ctx context.Context, env string, fromIdx, toIdx int) (
 	if err != nil {
 		return nil, err
 	}
-	return diffSecrets(displayKeys(from, h.output), displayKeys(to, h.output)), nil
+	return diffContent(from.display(h.output), to.display(h.output)), nil
 }
 
 // RestoreHistory publishes the content of a retained revision as a new revision.
@@ -85,24 +86,25 @@ func (a *App) restoreHistory(ctx context.Context, h *historyView, snapshot map[s
 	h.s = nil // changeResource closes the session when it finishes.
 	cfg := s.cfg
 	reopen := func(ctx context.Context) (*session, error) { return a.openSessionWith(ctx, cfg) }
-	return a.changeResource(ctx, s, reopen, h.resource, "restore", nil, nil, nil, func(current map[string]string) error {
+	_, err := a.changeResource(ctx, s, reopen, writeRequest{resource: h.resource, op: "restore", change: func(current envContent) error {
 		// The environment keeps its current name: restoring a revision from
 		// before a rename must not undo the rename.
 		maps.DeleteFunc(current, func(k, _ string) bool { return !isEnvMetaKey(k) })
 		maps.Copy(current, snapshot)
 		return nil
-	})
+	}})
+	return err
 }
 
 func invalidHistoryIndexError(index, count int) error {
 	return apperr.New(
 		apperr.CodeInvalidArgument,
 		fmt.Sprintf("version %d not found (history has %d entries)", index, count),
-		apperr.Params{"index": fmt.Sprint(index)},
+		apperr.Params{"index": strconv.Itoa(index)},
 	)
 }
 
-func diffSecrets(from, to map[string]string) *Diff {
+func diffContent(from, to map[string]string) *Diff {
 	d := &Diff{}
 	for k := range to {
 		if _, ok := from[k]; !ok {

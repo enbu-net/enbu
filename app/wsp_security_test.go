@@ -27,7 +27,7 @@ func TestJoinApproveAndShareSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Pending || res.Fingerprint == "" || res.Mode != "join" || !res.HasSecrets {
+	if !res.Pending || res.Fingerprint == "" || res.Mode != "join" || !res.HasContent {
 		t.Fatalf("join result: %+v", res)
 	}
 	// A pending device is not a principal: it can neither read nor write.
@@ -123,7 +123,7 @@ func TestRecipientInjection(t *testing.T) {
 		t.Fatalf("members: %+v %v", members, err)
 	}
 	// The ciphertext alice just wrote cannot be opened with the attacker's key.
-	read, err := s.readResource(bg, s.resource("default"), nil, true)
+	read, err := s.readResource(bg, s.resource("default"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestRecipientInjection(t *testing.T) {
 
 // A fake secret is a state somebody else made up. Without a member's signature
 // it is skipped, and it does not stop the real secrets from being read or written.
-func TestFakeSecretRejected(t *testing.T) {
+func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests share one fixture
 	t.Parallel()
 	alice := newAlice(t)
 	attacker := newDevice(t, alice)
@@ -151,7 +151,7 @@ func TestFakeSecretRejected(t *testing.T) {
 	defer s.Close()
 	ws := mustWorkspace(t, alice)
 	resource := s.resource("default")
-	payload := sealFor(t, alice.Storage, attacker, ws, resource, s.head.Digest, encodeSecrets(map[string]string{"KEY": "evil"}), members[0].Recipient)
+	payload := sealFor(t, alice.Storage, attacker, ws, resource, s.head.Digest, envContent{"KEY": "evil"}.encode(), members[0].Recipient)
 	forged := payload.ciphertext
 	t.Run("unsigned state", func(t *testing.T) {
 		junk := []byte("not a signed state")
@@ -225,7 +225,7 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 	// aside: it is not accepted as current and does not change what is read.
 	cur, _ := alice.openSession(bg)
 	defer cur.Close()
-	ciphertext := sealFor(t, alice.Storage, bob, cur.workspace, cur.resource("default"), bobsView.head.Digest, encodeSecrets(map[string]string{"KEY": "bob"}), mustRecipient(t, alice))
+	ciphertext := sealFor(t, alice.Storage, bob, cur.workspace, cur.resource("default"), bobsView.head.Digest, envContent{"KEY": "bob"}.encode(), mustRecipient(t, alice))
 	sv, err := cur.loadResource(bg, cur.resource("default"))
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestRemoveMemberReencryptsWithoutThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldRead, err := before.readResource(bg, before.resource("default"), nil, true)
+	oldRead, err := before.readResource(bg, before.resource("default"), true)
 	before.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestRemoveMemberReencryptsWithoutThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource("default"), nil, true)
+	read, err := s.readResource(bg, s.resource("default"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,8 +318,8 @@ func TestStateRollbackDetected(t *testing.T) {
 		}
 	}
 	// Storage serves the previous, genuinely signed state again.
-	real := alice.Storage
-	alice.Storage = hide(real, newest)
+	storeReal := alice.Storage
+	alice.Storage = hide(storeReal, newest)
 	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("old state accepted: %v", err)
 	}
@@ -347,8 +347,8 @@ func TestControlRollbackDetected(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Storage hides the approval.
-	real := alice.Storage
-	alice.Storage = hide(real, cur.head.Digest)
+	storeReal := alice.Storage
+	alice.Storage = hide(storeReal, cur.head.Digest)
 	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("old control accepted: %v", err)
 	}
@@ -413,7 +413,7 @@ func TestSigningKeyIsNotStoredInWorkspaceStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = signer.Close() }()
-	if alice.selfDevice(ws) != signer.Public().DeviceID() {
+	if alice.selfDevice(context.Background(), ws) != signer.Public().DeviceID() {
 		t.Fatal("device id mismatch")
 	}
 	// Storage holds only public material: the control lists the public key and
@@ -497,7 +497,7 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource("default"), nil, true)
+	read, err := s.readResource(bg, s.resource("default"), true)
 	if err != nil {
 		t.Fatal(err)
 	}

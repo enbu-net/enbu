@@ -111,7 +111,7 @@ func (w *World) localProcessPair(ctx context.Context, otherCheckout bool, c Conc
 	if err := w.Check(ctx, "default"); err != nil {
 		return err
 	}
-	if err := primary.App.SyncSecrets(ctx, "default"); err != nil {
+	if err := primary.App.SyncEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	for i := range w.Devices {

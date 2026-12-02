@@ -2,9 +2,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { displayError, type DisplayError } from "../lib/app-error";
-import type { ProgressStep } from "../lib/types";
 import { TransferModal } from "./transfer-modal";
 import { openDialog, pressEscape } from "../test/dom";
+import { Operation, Step, StepStatus, type ProgressStep } from "../lib/types";
 
 const progress = vi.hoisted(() => {
   const listeners = new Set<(step: ProgressStep) => void>();
@@ -45,7 +45,7 @@ describe("TransferModal", () => {
       root.render(
           <TransferModal
             open
-            operation="add"
+            operation={Operation.OpAdd}
             error={error}
             onClose={onClose}
           />,
@@ -55,10 +55,10 @@ describe("TransferModal", () => {
 
   it("simulates fallback steps and classifies transfer direction", () => {
     renderModal();
-    expect(container.textContent).toContain("Fetching recipient public keys");
+    expect(container.textContent).toContain("Fetching the encrypted environment from storage");
     expect(container.querySelector("[data-transfer-direction]")?.getAttribute("data-transfer-direction")).toBe("download");
 
-    void act(() => vi.advanceTimersByTime(2400));
+    void act(() => vi.advanceTimersByTime(1200));
     expect(container.textContent).toContain("Encrypting for every member with age");
     expect(container.querySelector("[data-transfer-direction]")?.getAttribute("data-transfer-direction")).toBe("local");
 
@@ -69,10 +69,10 @@ describe("TransferModal", () => {
 
   it("shows backend progress and terminal completion", () => {
     renderModal();
-    act(() => progress.emit({ op: "add", step: "push", status: "start" }));
+    act(() => progress.emit({ op: Operation.OpAdd, step: Step.StepPush, status: StepStatus.StepStart }));
     expect(container.textContent).toContain("Publishing the signed revision to storage");
 
-    act(() => progress.emit({ op: "add", step: "push", status: "done" }));
+    act(() => progress.emit({ op: Operation.OpAdd, step: Step.StepPush, status: StepStatus.StepDone }));
     expect(container.textContent).toContain("Done ✓");
     void act(() => vi.advanceTimersByTime(2400));
     expect(container.textContent).toContain("Done ✓");

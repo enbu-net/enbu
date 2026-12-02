@@ -53,6 +53,10 @@ type Control struct {
 	// right only when the Control that took it away lists the head, so
 	// every device decides alike whatever it had seen (session.trustedHeads).
 	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"` // sorted by unique resource
+	// Kept are the parents of a resolution whose branches it keeps although
+	// the merge would discard them (MergeKeeping): the branch its author's
+	// device accepted first. Like Takeovers they belong to this Control alone.
+	Kept []digest.Digest `cbor:"kept,omitempty"` // sorted, unique, a subset of Parents
 	// Storage is the storage URL the workspace lives in once an admin moved
 	// it (storage.migrate); empty means the one enbu.toml names. A device
 	// that finds this Control in other storage moves there, so a device
@@ -70,7 +74,7 @@ type Verified struct {
 	Digest digest.Digest
 }
 
-func (c Control) Principal(id signing.DeviceID) (Principal, bool) {
+func (c *Control) Principal(id signing.DeviceID) (Principal, bool) {
 	// A verified Control lists its principals sorted by id, so look up by
 	// halves; a Control being edited may not be sorted yet.
 	if i, ok := slices.BinarySearchFunc(c.Principals, id, func(p Principal, id signing.DeviceID) int {
@@ -91,14 +95,14 @@ func (c Control) Principal(id signing.DeviceID) (Principal, bool) {
 // whether who may do what is unchanged. They may differ in their compactions
 // and in which unlabeled environments they list, since the policy decides
 // about an unlisted environment as about an unlabeled one.
-func (c Control) SameMembers(o Control) bool {
-	c, o = c.canonical(), o.canonical()
-	return samePrincipals(c.Principals, o.Principals) && slices.Equal(c.Bindings, o.Bindings) && bytes.Equal(c.Policy, o.Policy) && sameLabels(c, o) && sameLabels(o, c)
+func (c *Control) SameMembers(o *Control) bool {
+	cc, oc := c.canonical(), o.canonical()
+	return samePrincipals(cc.Principals, oc.Principals) && slices.Equal(cc.Bindings, oc.Bindings) && bytes.Equal(cc.Policy, oc.Policy) && sameLabels(&cc, &oc) && sameLabels(&oc, &cc)
 }
 
 // sameLabels reports whether every environment c lists has the labels o
 // gives it, none when o does not list it.
-func sameLabels(c, o Control) bool {
+func sameLabels(c, o *Control) bool {
 	for _, e := range c.Envs {
 		other, _ := o.Env(e.Resource)
 		if !slices.Equal(e.Labels, other.Labels) {
@@ -110,7 +114,7 @@ func sameLabels(c, o Control) bool {
 
 // Recipients returns the age recipients of every principal. It is the only
 // source of the encryption recipient set.
-func (c Control) Recipients() []string {
+func (c *Control) Recipients() []string {
 	out := make([]string, len(c.Principals))
 	for i, p := range c.Principals {
 		out[i] = p.Recipient
@@ -119,7 +123,7 @@ func (c Control) Recipients() []string {
 }
 
 // Validate checks the structure of a Control, independent of who signed it.
-func (c Control) Validate() error {
+func (c *Control) Validate() error {
 	if err := c.validateStructure(); err != nil {
 		return err
 	}
@@ -151,7 +155,7 @@ func validatePrincipal(p Principal) error {
 
 // validateStructure is Validate without checking each principal's keys,
 // which a Control read from storage checks only for the principals it adds.
-func (c Control) validateStructure() error {
+func (c *Control) validateStructure() error {
 	if c.Workspace == "" {
 		return invalid("control has no workspace")
 	}
@@ -168,7 +172,7 @@ func (c Control) validateStructure() error {
 	if len(c.Parents) > MaxPrincipals {
 		return invalid("control has too many parents")
 	}
-	if err := validDigests(c.Parents, "control parent"); err != nil {
+	if err := validSorted(c.Parents, validDigest, "control parents"); err != nil {
 		return err
 	}
 	if err := c.Author.Validate(); err != nil {
@@ -188,18 +192,22 @@ func (c Control) validateStructure() error {
 	if err := validResourceSets(c.Takeovers, takeoverSets); err != nil {
 		return err
 	}
+	if err := c.validateKept(); err != nil {
+		return err
+	}
 	return c.validateRoster()
 }
 
 // Canonical sorts principals so equal sets share one encoding.
-func (c Control) canonical() Control {
-	c.Principals = append([]Principal(nil), c.Principals...)
-	sort.Slice(c.Principals, func(i, j int) bool { return c.Principals[i].ID < c.Principals[j].ID })
-	c.Bindings = slices.Clone(c.Bindings)
-	slices.SortFunc(c.Bindings, compareBindings)
-	c.Bindings = slices.Compact(c.Bindings)
-	envs := make([]Env, len(c.Envs))
-	for i, e := range c.Envs {
+func (c *Control) canonical() Control {
+	out := *c
+	out.Principals = append([]Principal(nil), out.Principals...)
+	sort.Slice(out.Principals, func(i, j int) bool { return out.Principals[i].ID < out.Principals[j].ID })
+	out.Bindings = slices.Clone(out.Bindings)
+	slices.SortFunc(out.Bindings, compareBindings)
+	out.Bindings = slices.Compact(out.Bindings)
+	envs := make([]Env, len(out.Envs))
+	for i, e := range out.Envs {
 		e.Labels = slices.Clone(e.Labels)
 		slices.Sort(e.Labels)
 		e.Labels = slices.Compact(e.Labels)
@@ -209,12 +217,12 @@ func (c Control) canonical() Control {
 		envs[i] = e
 	}
 	slices.SortFunc(envs, compareEnvs)
-	c.Envs = envs
-	if len(c.Bindings) == 0 {
-		c.Bindings = nil
+	out.Envs = envs
+	if len(out.Bindings) == 0 {
+		out.Bindings = nil
 	}
-	if len(c.Envs) == 0 {
-		c.Envs = nil
+	if len(out.Envs) == 0 {
+		out.Envs = nil
 	}
-	return c
+	return out
 }

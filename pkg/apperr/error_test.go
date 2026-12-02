@@ -163,7 +163,7 @@ func TestPublicPayloadDropsDetailsAndUndeclaredParams(t *testing.T) {
 		t.Fatal("missing stack")
 	}
 }
-func TestReportDoesNotLogSecretDetails(t *testing.T) {
+func TestReportDoesNotLogSecretDetails(t *testing.T) { //nolint:paralleltest // replaces the default logger
 	var out bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
@@ -174,7 +174,7 @@ func TestReportDoesNotLogSecretDetails(t *testing.T) {
 	}
 }
 
-func TestReportIncludesSafeHTTPDiagnostics(t *testing.T) {
+func TestReportIncludesSafeHTTPDiagnostics(t *testing.T) { //nolint:paralleltest // replaces the default logger
 	var out bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
@@ -199,7 +199,7 @@ func TestReportIncludesSafeHTTPDiagnostics(t *testing.T) {
 	}
 }
 
-func TestReportIncludesDiagnosticStage(t *testing.T) {
+func TestReportIncludesDiagnosticStage(t *testing.T) { //nolint:paralleltest // replaces the default logger
 	var out bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
@@ -230,5 +230,13 @@ func TestIdentityPayloadDoesNotExposeBackendReason(t *testing.T) {
 	p := PayloadOf(New(CodeIdentityUnavailable, "private cause", Params{"reason": "secret-value"}))
 	if strings.Contains(p.Message, "secret-value") || len(p.Params) != 0 {
 		t.Fatal(p)
+	}
+}
+
+func TestListParamReadsAsAList(t *testing.T) {
+	t.Parallel()
+	p := PayloadOf(New(CodeImportConflict, "import conflicts", Params{"count": "2", "keys": List([]string{"A", "B"})}))
+	if p.Params["keys"] != "A\nB" || p.Message != "2 variables already have different values: A, B. Use --overwrite to replace them." {
+		t.Fatalf("payload = %#v", p)
 	}
 }

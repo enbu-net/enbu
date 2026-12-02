@@ -187,7 +187,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 		start := len(w.Tape.Recording.Entries)
 		got, err := w.Devices[i].App.ListSecrets(ctx, "default")
 		if conflict {
-			if e := requireCode(err, apperr.CodeSecretConflict); e != nil || got != nil {
+			if e := requireCode(err, apperr.CodeEditConflict); e != nil || got != nil {
 				return fmt.Errorf("combined view failed to preserve conflict: %v", err)
 			}
 			set, err := w.Devices[i].App.ListConflicts(ctx, "default")
@@ -229,7 +229,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 		if err := requireCode(w.Devices[i].App.AddSecret(ctx, app.Env("default"), "MUST_NOT_WRITE", "equivocation-canary"), apperr.CodeRollback); err != nil {
 			return err
 		}
-		if err := requireCode(w.Devices[i].App.SyncSecrets(ctx, "default"), apperr.CodeRollback); err != nil {
+		if err := requireCode(w.Devices[i].App.SyncEnvironment(ctx, "default"), apperr.CodeRollback); err != nil {
 			return err
 		}
 		return requireMetadataOnlyStorage(w.Tape.Recording.Entries[start:])
@@ -257,11 +257,11 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 		}
 	}
 	if conflict {
-		if err := w.Devices[0].App.ResolveSecrets(ctx, "default", heads, []app.SecretChoice{{Key: "BASE", Value: "resolved"}}); err != nil {
+		if err := w.Devices[0].App.ResolveConflicts(ctx, "default", heads, []app.ConflictChoice{{Key: "BASE", Value: "resolved"}}); err != nil {
 			return err
 		}
 		union["BASE"] = "resolved"
-	} else if err := w.Devices[0].App.SyncSecrets(ctx, "default"); err != nil {
+	} else if err := w.Devices[0].App.SyncEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	merged, err := nextPublication()

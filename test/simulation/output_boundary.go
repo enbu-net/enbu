@@ -24,7 +24,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 		a := w.Devices[1].App
 		before := map[string]string{"BASE": "old-private-a", "TOKEN": "old-private-b"}
 		after := map[string]string{"BASE": "new-private-a", "TOKEN": "new-private-b"}
-		if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), before, true); err != nil {
+		if _, err := w.Devices[0].App.ImportVariables(ctx, app.Env("default"), before, true); err != nil {
 			return err
 		}
 		w.Model["default"] = before
@@ -61,7 +61,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 				return r, err
 			}
 			fired = true
-			_, peerErr = w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), after, true)
+			_, peerErr = w.Devices[0].App.ImportVariables(ctx, app.Env("default"), after, true)
 			if peerErr == nil {
 				switch kind {
 				case "removed-hardlink":
@@ -73,7 +73,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 			}
 			return r, nil
 		}})
-		written, pullErr := a.PullSecretsToFileWith(callCtx, "default", replace)
+		written, pullErr := a.PullToFolder(callCtx, "default", app.PullOptions{Replace: replace, ConfirmAll: true})
 		store.Store = base
 		cancel()
 		if !fired || peerErr != nil {
@@ -92,7 +92,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 			if err != nil || string(got) != string(original) {
 				return fmt.Errorf("canceled output lost local data: %v", err)
 			}
-			if _, err := a.PullSecretsToFileWith(ctx, "default", replace); err != nil {
+			if _, err := a.PullToFolder(ctx, "default", app.PullOptions{Replace: replace, ConfirmAll: true}); err != nil {
 				return err
 			}
 			before = after // A fresh request must see the peer's complete update.
@@ -148,8 +148,8 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 		if kind == "removed-hardlink" {
 			for _, run := range []func() error{
 				func() error { _, err := a.ListSecrets(ctx, "default"); return err },
-				func() error { return a.PullSecretsToFile(ctx, "default") },
-				func() error { return a.SyncSecrets(ctx, "default") },
+				func() error { return pullAll(ctx, a, "default") },
+				func() error { return a.SyncEnvironment(ctx, "default") },
 			} {
 				if err := requireCode(run(), apperr.CodeNotMember); err != nil {
 					return fmt.Errorf("revoked reader began another export: %w", err)

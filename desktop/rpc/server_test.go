@@ -186,6 +186,7 @@ func TestRejectsBadRequests(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			c := startServer(t)
 			c.send(tt.raw)
 			resp := c.receive()
@@ -215,19 +216,19 @@ func TestEventsBecomeNotifications(t *testing.T) {
 	c.receive()
 
 	// The pipe blocks the writer until the test reads.
-	go c.app.Events.OnProgress("fetching")
+	go c.app.Events.OnStepProgress(app.ProgressStep{Op: app.OpPull, Step: app.StepDecrypt, Status: app.StepStart})
 	msg := c.receive()
 	if msg.Method != methodEvent || msg.ID != nil {
 		t.Fatalf("message = %+v, want an event notification", msg)
 	}
 	var params struct {
-		Name string `json:"name"`
-		Data string `json:"data"`
+		Name string           `json:"name"`
+		Data app.ProgressStep `json:"data"`
 	}
 	if err := json.Unmarshal(msg.Params, &params); err != nil {
 		t.Fatalf("unmarshal params: %v", err)
 	}
-	if params.Name != desktop.EventProgressMessage || params.Data != "fetching" {
+	if params.Name != desktop.EventProgress || params.Data.Step != app.StepDecrypt {
 		t.Errorf("event = %+v", params)
 	}
 }
@@ -313,12 +314,9 @@ func TestPanicRepliesInternalAndKeepsServing(t *testing.T) {
 	}
 }
 
-func TestOversizedMessageIsRejectedAndServingGoesOn(t *testing.T) { //nolint:paralleltest // lowers the package-wide maxMessageSize
-	old := maxMessageSize
-	maxMessageSize = 1 << 10
-	t.Cleanup(func() { maxMessageSize = old })
-
-	c := startServer(t)
+func TestOversizedMessageIsRejectedAndServingGoesOn(t *testing.T) {
+	t.Parallel()
+	c := startServerWith(t, func(s *Server) { s.MaxMessageSize = 1 << 10 })
 	c.send(`{"jsonrpc":"2.0","id":1,"method":"AddSecret","params":["dev","KEY","` + strings.Repeat("x", 4<<10) + `"]}`)
 	resp := c.receive()
 	if resp.Error == nil || resp.Error.Code != codeInvalidRequest || string(resp.ID) != "null" {
@@ -366,7 +364,7 @@ func TestServiceStopsWritingAfterServeReturns(t *testing.T) {
 		t.Fatalf("Serve() error = %v", err)
 	}
 	out.closed = true
-	a.Events.OnProgress("late")
+	a.Events.OnStepProgress(app.ProgressStep{Op: app.OpPull, Step: app.StepDecrypt, Status: app.StepDone})
 	if _, err := core.BrowseRepository(); err == nil {
 		t.Error("BrowseRepository after Serve returned succeeded, want no picker")
 	}

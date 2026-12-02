@@ -60,7 +60,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 		return fmt.Errorf("founder history is not linear")
 	}
 	oldState := states.Heads[0]
-	if err := w.ShareByInvite(0); err != nil {
+	if err := w.ShareByInvite(ctx, 0); err != nil {
 		return err
 	}
 	for i := 1; i < len(w.Devices); i++ {
@@ -70,7 +70,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 			return err
 		}
 		d.ID = result.DeviceID
-		if !result.Pending || !result.KeyCreated || !result.HasSecrets {
+		if !result.Pending || !result.KeyCreated || !result.HasContent {
 			return fmt.Errorf("late joiner result: %+v", result)
 		}
 		localFile := filepath.Join(d.App.RepositoryDir, ".env")
@@ -82,7 +82,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 				return fmt.Errorf("unapproved newcomer read %s: %v", env, err)
 			}
 		}
-		if err := requireCode(d.App.PullSecretsToFile(ctx, "default"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(pullAll(ctx, d.App, "default"), apperr.CodeNotMember); err != nil {
 			return err
 		}
 		if err := w.checkOutput("pending-onboarding-file", localFile, map[string]string{"LOCAL_ONLY": "personal"}); err != nil {
@@ -101,7 +101,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 		if err := d.App.WaitForApproval(ctx); err != nil {
 			return fmt.Errorf("approved newcomer still waits: %w", err)
 		}
-		id, err := d.Keys.Load(cfg.WorkspaceID)
+		id, err := d.Keys.Load(ctx, cfg.WorkspaceID)
 		if err != nil {
 			return err
 		}

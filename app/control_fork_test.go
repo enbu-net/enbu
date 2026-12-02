@@ -253,7 +253,7 @@ func TestResolvingAControlForkReportsIncompleteReencryption(t *testing.T) {
 	if cur.head == nil {
 		t.Fatal("the join was not published")
 	}
-	if err := alice.SyncSecrets(bg, "default"); err != nil {
+	if err := alice.SyncEnvironment(bg, "default"); err != nil {
 		t.Fatal(err)
 	}
 	requireUnreadableBy(t, alice, dave)
@@ -274,6 +274,7 @@ func TestControlForkReportsAnAdminsUnusableKeys(t *testing.T) {
 // the fork, as for any change the join left out, not that the device it
 // promoted is no longer a member.
 func TestAPromotionRacingARemovalReportsTheFork(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {

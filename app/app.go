@@ -3,14 +3,13 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
-	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/wsp"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 
@@ -28,7 +27,6 @@ type App struct {
 	Runtime *Runtime
 
 	Storage       storage.Store
-	StorageURL    string
 	TokenProvider TokenProvider
 	Identities    IdentityStore
 	RepoDetector  RepoDetector
@@ -42,6 +40,9 @@ type App struct {
 	// Limits bound the work storage can make this device do. Zero fields
 	// use the defaults; a negative one allows nothing.
 	Limits Limits
+	// Memory keeps what operations read from the data directory for the
+	// next ones. Nil keeps nothing.
+	Memory *Memory
 }
 
 // Limits bound the work anyone able to write to storage can make an
@@ -53,11 +54,21 @@ type Limits struct {
 	// environment, trusted or not (256): examining one lists and fetches
 	// revisions, and anyone able to write to storage can create scopes.
 	ExaminedScopes int
+	// Compactions caps the compaction records of one environment a
+	// compaction may leave in the Control (wsp.MaxCompactions, its most).
+	Compactions int
+	// Protocol bounds what one load of the Control, an environment's
+	// revisions or its key bundles reads.
+	Protocol wsp.Limits
 }
 
 func (l Limits) joinRequests() int { return orDefault(l.JoinRequests, 256) }
 
 func (l Limits) examinedScopes() int { return orDefault(l.ExaminedScopes, 256) }
+
+func (l Limits) compactions() int {
+	return min(orDefault(l.Compactions, wsp.MaxCompactions), wsp.MaxCompactions)
+}
 
 func orDefault(n, def int) int {
 	switch {
@@ -90,11 +101,11 @@ func (a *App) CheckpointDir() string { return filepath.Join(a.dataDir(), "checkp
 // LocalStateDir holds the per-user local state (config.LoadLocalStateFrom).
 func (a *App) LocalStateDir() string { return a.dataDir() }
 
-func (a *App) SetRepositoryDir(dir string) {
-	a.RepositoryDir = dir
-	if detector, ok := a.RepoDetector.(*defaultRepoDetector); ok {
-		detector.dir = dir
-	}
+// ForRepository returns a copy of a that works in the repository at dir.
+func (a *App) ForRepository(dir string) *App {
+	c := *a
+	c.RepositoryDir = dir
+	return &c
 }
 
 // loadProject reads enbu.toml and the environment this user switched to.
@@ -103,7 +114,7 @@ func (a *App) loadProject() (*config.ProjectConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, perr := uuid.Parse(cfg.WorkspaceID); perr == nil {
+	if cfg.HasWorkspaceID() {
 		// A broken local state must not silently send commands to the team default.
 		local, err := a.loadLocalState(cfg.WorkspaceID)
 		if err != nil {
@@ -131,16 +142,16 @@ func (a *App) WorkspaceID() (id string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
+	if !cfg.HasWorkspaceID() {
 		return "", apperr.New(apperr.CodeNotInitialized, "invalid or missing workspace ID (run enbu init)", nil)
 	}
 	return cfg.WorkspaceID, nil
 }
 
-func (a *App) openStorage(ctx context.Context, cfg *config.ProjectConfig) (storage.Store, error) {
+func (a *App) openStorage(cfg *config.ProjectConfig) (storage.Store, error) {
 	storageURL := cfg.Storage
-	if a.StorageURL != "" {
-		storageURL = a.StorageURL
+	if override := a.storageOverride(); override != "" {
+		storageURL = override
 	}
 	store := a.Storage
 	if store == nil {
@@ -157,9 +168,8 @@ func (a *App) openStorage(ctx context.Context, cfg *config.ProjectConfig) (stora
 			return nil, err
 		}
 	}
-	if ref, ok := strings.CutPrefix(storageURL, "oci://"); ok {
-		ref, _, _ = strings.Cut(ref, "?")
-		store = withGHCRAccess(store, ref)
+	if loc, err := parseStorageURL(storageURL); err == nil && loc.isGHCR() {
+		store = withGHCRAccess(store, loc.ref())
 	}
 	return store, nil
 }
@@ -177,11 +187,11 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 			return nil, apperr.Wrap(apperr.CodeInvalidArgument, "invalid S3 configuration", err, nil)
 		}
 		return storage.NewS3(client, loc.Host, strings.Trim(loc.Path, "/")), nil
-	case "oci":
+	case schemeOCI:
 		// ghcr.io uses enbu's GitHub login; any other registry uses the Docker
 		// credential configuration.
 		credential := a.ociCredential(loc.Host)
-		if loc.Host == "ghcr.io" {
+		if loc.isGHCR() {
 			// Deleting needs the GitHub Packages API, which the same token can reach.
 			return storage.NewGHCR(loc.ref(), credential, func() (string, error) {
 				token, _, err := a.TokenProvider.LoadToken()
@@ -198,11 +208,11 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 // login for ghcr.io, or nil, which makes the OCI store read the Docker
 // credential configuration.
 func (a *App) ociCredential(registry string) auth.CredentialFunc {
-	if registry != "ghcr.io" {
+	if registry != storage.GHCRHost {
 		return nil
 	}
 	return func(_ context.Context, host string) (auth.Credential, error) {
-		if host != "ghcr.io" {
+		if host != storage.GHCRHost {
 			return auth.EmptyCredential, nil
 		}
 		if a.TokenProvider == nil {
@@ -220,15 +230,21 @@ func (a *App) ociCredential(registry string) auth.CredentialFunc {
 	}
 }
 
-func (a *App) workspaceStorage(ctx context.Context, cfg *config.ProjectConfig) (storage.Store, error) {
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil {
+func (a *App) workspaceStorage(cfg *config.ProjectConfig) (storage.Store, error) {
+	if !cfg.HasWorkspaceID() {
 		return nil, apperr.New(apperr.CodeNotInitialized, "workspace ID missing or invalid", nil)
 	}
-	store, err := a.openStorage(ctx, cfg)
+	store, err := a.openStorage(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return storage.WithHeadCache(store, filepath.Join(a.CacheDir(), "heads")), nil
+	return a.headCache(store), nil
+}
+
+// headCache caches store's heads in this device's cache directory, mirrored
+// in a.Memory.
+func (a *App) headCache(store storage.Store) storage.Store {
+	return storage.WithHeadCache(store, filepath.Join(a.CacheDir(), headCacheDir), a.Memory.headMemory())
 }
 
 func storageError(err error) error {
@@ -241,7 +257,7 @@ func storageError(err error) error {
 	case errors.Is(err, storage.ErrCorrupt):
 		return apperr.Wrap(apperr.CodeUntrusted, "stored data does not match its name", err, nil)
 	case errors.Is(err, storage.ErrUnsupported):
-		return apperr.Wrap(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", err, nil)
+		return apperr.Wrap(apperr.CodeInvalidArgument, msgCannotDelete, err, nil)
 	case errors.As(err, &response) && response.StatusCode == http.StatusForbidden:
 		return apperr.Wrap(apperr.CodeAccessDenied, "storage access was denied", err, nil)
 	default:
@@ -249,24 +265,12 @@ func storageError(err error) error {
 	}
 }
 
-func (a *App) emit(msg string) {
-	if a.Events != nil {
-		a.Events.OnProgress(msg)
-	}
-}
-
-func (a *App) emitRetry(attempt, max int) {
-	if a.Events != nil {
-		a.Events.OnConflictRetry(attempt, max)
-	}
-}
-
-func (a *App) emitStepProgress(op writeOp, step progressStep, status progressStatus) {
+func (a *App) emitStepProgress(op Operation, step Step, status StepStatus) {
 	if a.Events != nil {
 		a.Events.OnStepProgress(ProgressStep{
-			Op:     string(op),
-			Step:   string(step),
-			Status: string(status),
+			Op:     op,
+			Step:   step,
+			Status: status,
 		})
 	}
 }
@@ -281,6 +285,7 @@ func New(c clock.Clock, dataDir string) *App {
 		RepoDetector:  &defaultRepoDetector{git: gitClient},
 		Git:           gitClient,
 		DataDir:       dataDir,
+		Memory:        NewMemory(),
 	}
 }
 
@@ -307,20 +312,18 @@ func (d *defaultTokenProvider) LoadToken() (string, string, error) {
 
 type defaultRepoDetector struct {
 	git gitprovider.Client
-	dir string
 }
 
-func (d *defaultRepoDetector) LoadRepo() (string, string, error) {
-	dir := d.dir
+func (d *defaultRepoDetector) LoadRepo(ctx context.Context, dir string) (string, string, error) {
 	if dir == "" {
 		dir = "."
 	}
-	repository, err := d.git.Inspect(context.Background(), dir)
+	repository, err := d.git.Inspect(ctx, dir)
 	if err != nil {
 		return "", "", err
 	}
 	if !repository.HasRemote {
-		return "", "", fmt.Errorf("git remote not found")
+		return "", "", errors.New("git remote not found")
 	}
 	return config.ParseGitHubRemote(repository.OriginURL)
 }

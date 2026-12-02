@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,6 +30,30 @@ type Runtime struct {
 	// the OCI and S3 clients. Unlike App.Storage it still lets the device
 	// follow a storage migration (followStorage).
 	OpenStorage func(storageURL string) (storage.Store, error)
+	// StorageURL, when set, is the storage every operation uses instead of
+	// enbu.toml's, and the one a new workspace is founded at. A device with
+	// one never follows a storage migration. Tests and simulations point a
+	// device at a store with it; a person names storage through
+	// InitOptions.Storage.
+	StorageURL string
+}
+
+// runtimeWith is a copy of a's Runtime changed by change.
+func (a *App) runtimeWith(change func(*Runtime)) *Runtime {
+	var r Runtime
+	if a.Runtime != nil {
+		r = *a.Runtime
+	}
+	change(&r)
+	return &r
+}
+
+// storageOverride is Runtime.StorageURL, or "".
+func (a *App) storageOverride() string {
+	if a.Runtime == nil {
+		return ""
+	}
+	return a.Runtime.StorageURL
 }
 
 func (a *App) now() time.Time {
@@ -86,4 +111,36 @@ func (a *App) lockLocalState(ctx context.Context) (*os.File, error) {
 	}
 	defer func() { _ = root.Close() }()
 	return fsutil.LockFileContext(ctx, a.clock(), root, "local.lock")
+}
+
+// updateLocalState runs change on this user's local state of workspace under
+// lockLocalState and saves the result. When change fails nothing is saved;
+// errNoChange means it only read, and updateLocalState returns nil.
+func (a *App) updateLocalState(ctx context.Context, workspace string, change func(*config.LocalConfig) error) error {
+	lock, err := a.lockLocalState(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	local, err := a.loadLocalState(workspace)
+	if err != nil {
+		return err
+	}
+	if err := change(local); errors.Is(err, errNoChange) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return a.saveLocalState(workspace, local)
+}
+
+// withFolder opens the workspace's folder for fn. Every file enbu reads or
+// writes there goes through the os.Root, so it stays inside the folder.
+func (a *App) withFolder(fn func(*os.Root) error) error {
+	root, err := os.OpenRoot(a.folder())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return fn(root)
 }

@@ -43,7 +43,7 @@ func genesisInConfig(t *testing.T, a *App) string {
 }
 
 // A publish whose reply was lost has stored the genesis although init failed.
-// The retry recognises the genesis by this device's signature and adopts it
+// The retry recognizes the genesis by this device's signature and adopts it
 // instead of refusing the storage or founding a second workspace.
 func TestLostPublishReplyAdoptsTheOwnGenesisOnRetry(t *testing.T) {
 	t.Parallel()

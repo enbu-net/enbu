@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strconv"
 	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -32,8 +33,17 @@ type session struct {
 	view      *wsp.ControlView
 	head      *wsp.Verified // the only head; nil while the Control is forked
 	cps       *wsp.Checkpoints
-	id        identity.Identity
-	signer    signing.Signer
+	// accepted are the Control heads this device accepted before this
+	// session, which a fork resolution keeps (wsp.KeepAccepted).
+	accepted []digest.Digest
+	id       identity.Identity
+	signer   signing.Signer
+	openMode
+	sessionCache
+}
+
+// openMode is how a session treats the trust state it opens with.
+type openMode struct {
 	// acceptNewGenesis replaces a different pinned trust root instead of failing.
 	acceptNewGenesis bool
 	// founded is set when this device founded the workspace and has not pinned
@@ -43,16 +53,16 @@ type session struct {
 	diagnostic bool
 	// replaced is the root that acceptNewGenesis replaced, or a zero Root.
 	replaced wsp.Root
-	// stranded are revisions this session published below a compaction
-	// floor. They are read as set aside, because the session writes their
-	// change again above the floor.
-	stranded map[digest.Digest]bool
-	// plain caches decrypted revisions for the life of the session.
-	plain map[digest.Digest]map[string]string
+}
+
+// sessionCache holds what a session read or decided, for its own life.
+type sessionCache struct {
+	// plain caches decrypted revisions.
+	plain map[digest.Digest]envContent
 	// keys holds the resource keys and bundles the session opened.
 	keys *keyRing
-	// decisions caches what each Control's policy decided, per resource.
-	decisions map[decisionKey]*policy.Decision
+	// decisions caches what each Control's policy decided.
+	decisions map[digest.Digest]*policy.Decision
 	writers   map[writerKey]bool // mayWriteSince, by writerKey
 	// catalog is every environment resource storage holds, once
 	// loadEnvironments has read them into cfg.Environments.
@@ -131,8 +141,12 @@ func wspError(err error) error {
 				changed.Configured.Workspace, configured, changed.Pinned.Workspace, changed.Pinned.Genesis),
 			err, apperr.Params{"pinned": string(changed.Pinned.Genesis), "configured": configured,
 				"pinned_workspace": changed.Pinned.Workspace, "configured_workspace": changed.Configured.Workspace})
+	case errors.As(err, &fork) && fork.Unjoinable:
+		return apperr.Wrap(apperr.CodeControlUnjoinable, "no device may join the competing member changes, as when the only two admins removed each other; "+
+			"an admin creates the workspace again (delete enbu.toml, run 'enbu init --storage NEW_LOCATION'), "+
+			"and every other device joins it after running 'enbu init --accept-new-genesis' with the new enbu.toml", err, apperr.Params{paramHeads: strconv.Itoa(len(fork.Heads))})
 	case errors.As(err, &fork):
-		return apperr.Wrap(apperr.CodeControlForked, "two admins changed the members at the same time; it is resolved when an admin of both changes opens enbu", err, apperr.Params{"heads": fmt.Sprint(len(fork.Heads))})
+		return apperr.Wrap(apperr.CodeControlForked, "two admins changed the members at the same time; it is resolved when an admin of both changes opens enbu", err, apperr.Params{paramHeads: strconv.Itoa(len(fork.Heads))})
 	case errors.Is(err, wsp.ErrNotAllowed):
 		return apperr.Wrap(apperr.CodeAccessDenied, "the workspace policy does not allow this change", err, nil)
 	case errors.Is(err, wsp.ErrRollback):
@@ -179,7 +193,7 @@ func (a *App) openControlHops(ctx context.Context, cfg *config.ProjectConfig, ho
 			}
 		}
 		if !resolved {
-			return nil, wspError(&wsp.ForkError{Heads: s.view.Heads})
+			return nil, wspError(&wsp.ForkError{Heads: s.view.Heads, Unjoinable: s.view.Unjoinable()})
 		}
 	}
 }
@@ -189,13 +203,13 @@ func (a *App) openControlHops(ctx context.Context, cfg *config.ProjectConfig, ho
 const forkRetries = 3
 
 // resolveFork publishes the 3-way merge of the competing heads (see
-// wsp.MergePrincipals). It reports false, publishing nothing, when this device
+// wsp.Merge), keeping the branch this device accepted first. It reports false, publishing nothing, when this device
 // is not an admin of every head.
 func (a *App) resolveFork(ctx context.Context, s *session) (bool, error) {
 	if a.Identities == nil {
 		return false, nil
 	}
-	d, err := a.Identities.Load(s.workspace)
+	d, err := a.Identities.Load(ctx, s.workspace)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil // a device without keys cannot join the heads; it reports the fork
 	}
@@ -208,7 +222,9 @@ func (a *App) resolveFork(ctx context.Context, s *session) (bool, error) {
 	if !s.view.CanResolve(author) {
 		return false, nil
 	}
-	v, err := wsp.ResolveFork(ctx, s.store, s.view, signer)
+	// Keep the branch this device accepted first, so a device that lost its
+	// role cannot void it by forking from an older Control (wsp.KeepAccepted).
+	v, err := wsp.ResolveFork(ctx, s.store, s.view, signer, s.view.KeepAccepted(s.accepted))
 	if _, ok := errors.AsType[*wsp.ForkError](err); ok {
 		return true, nil // another admin joined it at the same time; join again
 	}
@@ -243,7 +259,7 @@ func (a *App) openControlView(ctx context.Context) (*session, error) {
 }
 
 func (a *App) openControlViewWith(ctx context.Context, cfg *config.ProjectConfig) (*session, error) {
-	store, err := a.workspaceStorage(ctx, cfg)
+	store, err := a.workspaceStorage(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +297,8 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if err != nil {
 		return err
 	}
-	view, err := wsp.LoadControl(ctx, s.store, s.workspace, genesis, cp)
+	s.accepted = cp
+	view, err := s.app.Limits.Protocol.LoadControl(ctx, s.store, s.workspace, genesis, cp)
 	if errors.Is(err, storage.ErrNotFound) {
 		return apperr.Wrap(apperr.CodeIncompatibleStorage, "storage has no workspace control; use an empty location", err, nil)
 	}
@@ -297,14 +314,14 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	}
 	// Pin only a genesis that verified, so a typo or an unreachable storage
 	// never becomes the trust root.
-	previous, err := trust.Pin(root, repo, mode)
+	previous, err := trust.Pin(ctx, root, repo, mode)
 	if err != nil {
 		return wspError(err)
 	}
 	if mode == wsp.PinReplace {
 		s.replaced = previous
 	}
-	if err := s.cps.AcceptControl(view); err != nil {
+	if err := s.cps.AcceptControl(ctx, view); err != nil {
 		return wspError(err)
 	}
 	s.view, s.head = view, nil
@@ -354,7 +371,7 @@ func (a *App) openSessionWith(ctx context.Context, cfg *config.ProjectConfig) (*
 	if err != nil {
 		return nil, err
 	}
-	d, err := loadDevice(a.Identities, s.workspace)
+	d, err := loadDevice(ctx, a.Identities, s.workspace)
 	if err != nil {
 		return nil, err
 	}

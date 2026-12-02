@@ -75,14 +75,19 @@ export enum Code {
     CodeIncompatibleStorage = "incompatible_storage",
 
     /**
-     * concurrent edits changed a secret differently; a person must choose
+     * concurrent edits changed a variable or file differently; a person must choose
      */
-    CodeSecretConflict = "secret_conflict",
+    CodeEditConflict = "edit_conflict",
 
     /**
      * two admins changed the members at once; an admin's next operation resolves it
      */
     CodeControlForked = "control_forked",
+
+    /**
+     * the members forked and no device may join the heads; the workspace is founded again
+     */
+    CodeControlUnjoinable = "control_unjoinable",
     CodeRemovalWriteRace = "removal_write_race",
     CodeRecoveryPreviewChanged = "recovery_preview_changed",
 
@@ -158,6 +163,9 @@ export enum Code {
     CodeFlagInvalid = "flag_invalid",
 };
 
+/**
+ * Params are the values an error's localized message names.
+ */
 export type Params = { [_ in string]?: string };
 
 export class Payload {

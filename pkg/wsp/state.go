@@ -36,9 +36,9 @@ type VerifiedState struct {
 }
 
 // Scope is the storage listing bucket of the state's resource.
-func (s State) Scope() string { return storage.StateScope(s.Workspace, s.Resource) }
+func (s *State) Scope() string { return storage.StateScope(s.Workspace, s.Resource) }
 
-func (s State) validate() error {
+func (s *State) validate() error {
 	if s.Workspace == "" || s.Resource == "" {
 		return invalid("state has no workspace or resource")
 	}
@@ -72,7 +72,7 @@ func (s State) validate() error {
 const MaxParents = 64
 
 // SignState signs s, whose Author must be signer, and returns the stored bytes.
-func SignState(s State, signer signing.Signer) ([]byte, error) {
+func SignState(s State, signer signing.Signer) ([]byte, error) { //nolint:gocritic // hugeParam: signs a sorted copy, never the caller's value
 	sortDigests(s.Parents)
 	if err := s.validate(); err != nil {
 		return nil, err
@@ -171,7 +171,6 @@ func (sv *StateView) MissingParents() []digest.Digest {
 	return out
 }
 
-// maxRevisions bounds how many revisions one load reads.
 // StateResource reads the workspace and resource a stored state names, without
 // verifying anything. The answer is untrusted; it only tells a caller that
 // found a revision by listing storage which resource to verify it against.
@@ -190,13 +189,6 @@ func StateResource(blob []byte) (workspace, resource string, err error) {
 	return s.Workspace, s.Resource, nil
 }
 
-var (
-	maxRevisions = 20000
-	// Bound aggregate metadata bytes, including invalid objects. One parallel
-	// prefetch batch can already be in flight; no later batch is started.
-	maxStateBytes = 32 << 20
-)
-
 // LoadStates reads the head of every revision of a resource that storage lists,
 // plus any ancestors the listing missed, and verifies each against the Control
 // DAG. It never transfers a ciphertext: the DAG needs only the heads, and a
@@ -211,60 +203,87 @@ func LoadStates(ctx context.Context, store storage.Store, view *ControlView, wor
 	if err != nil {
 		return nil, err
 	}
-	if len(revs) > maxRevisions {
+	if len(revs) > view.limits.revisions() {
 		return nil, invalid("resource has too many revisions")
 	}
-	sv := &StateView{Graph: NewGraph(), States: map[digest.Digest]*VerifiedState{}}
-	tried := map[digest.Digest]bool{}
+	l := stateLoader{
+		view: view, workspace: workspace, resource: resource, tried: map[digest.Digest]bool{},
+		sv: &StateView{Graph: NewGraph(), States: map[digest.Digest]*VerifiedState{}},
+	}
 	// also names revisions the caller knows exist, such as one it just published
 	// that a stale listing may not show yet.
-	totalBytes := 0
-	queue := append(append([]digest.Digest(nil), revs...), also...)
-	for len(queue) > 0 {
-		batch := make([]digest.Digest, 0, headFetches)
-		for len(queue) > 0 && len(batch) < headFetches {
-			rev := queue[0]
-			queue = queue[1:]
-			if tried[rev] {
-				continue
-			}
-			tried[rev] = true
-			if len(tried) > maxRevisions {
-				return nil, invalid("resource has too many revisions")
-			}
-			batch = append(batch, rev)
+	l.queue = append(append([]digest.Digest(nil), revs...), also...)
+	for len(l.queue) > 0 {
+		batch, err := l.next()
+		if err != nil {
+			return nil, err
 		}
 		fetched, err := prefetchHeads(ctx, store, scope, batch)
 		if err != nil {
 			return nil, err
 		}
 		for _, rev := range batch {
-			f := fetched[rev]
-			switch {
-			case errors.Is(f.err, storage.ErrNotFound), errors.Is(f.err, storage.ErrCorrupt):
-				sv.Unavailable = append(sv.Unavailable, rev)
-				sv.Skipped++
-				continue
+			if err := l.accept(rev, fetched[rev]); err != nil {
+				return nil, err
 			}
-			if len(f.head) > maxStateBytes-totalBytes {
-				return nil, invalid("resource metadata exceeds the read budget")
-			}
-			totalBytes += len(f.head)
-			st, err := VerifyRevision(view, workspace, resource, rev, f.head)
-			if err != nil {
-				sv.Skipped++
-				continue
-			}
-			sv.States[rev] = st
-			sv.Graph.Add(rev, st.Parents)
-			queue = append(queue, st.Parents...)
 		}
 	}
-
-	for _, d := range sv.Graph.Heads() {
-		sv.Heads = append(sv.Heads, sv.States[d])
+	for _, d := range l.sv.Graph.Heads() {
+		l.sv.Heads = append(l.sv.Heads, l.sv.States[d])
 	}
-	return sv, nil
+	return l.sv, nil
+}
+
+// stateLoader walks a resource's revisions from the listed ones to their
+// ancestors, a batch of head fetches at a time.
+type stateLoader struct {
+	view                *ControlView
+	workspace, resource string
+	sv                  *StateView
+	queue               []digest.Digest
+	tried               map[digest.Digest]bool
+	totalBytes          int
+}
+
+// next takes the next batch of revisions not tried yet off the queue.
+func (l *stateLoader) next() ([]digest.Digest, error) {
+	batch := make([]digest.Digest, 0, headFetches)
+	for len(l.queue) > 0 && len(batch) < headFetches {
+		rev := l.queue[0]
+		l.queue = l.queue[1:]
+		if l.tried[rev] {
+			continue
+		}
+		l.tried[rev] = true
+		if len(l.tried) > l.view.limits.revisions() {
+			return nil, invalid("resource has too many revisions")
+		}
+		batch = append(batch, rev)
+	}
+	return batch, nil
+}
+
+// accept verifies one fetched head and queues its parents. A head storage
+// lost or damaged, or one that does not verify, is skipped.
+func (l *stateLoader) accept(rev digest.Digest, f fetchedHead) error {
+	if errors.Is(f.err, storage.ErrNotFound) || errors.Is(f.err, storage.ErrCorrupt) {
+		l.sv.Unavailable = append(l.sv.Unavailable, rev)
+		l.sv.Skipped++
+		return nil
+	}
+	if len(f.head) > l.view.limits.stateBytes()-l.totalBytes {
+		return invalid("resource metadata exceeds the read budget")
+	}
+	l.totalBytes += len(f.head)
+	st, err := VerifyRevision(l.view, l.workspace, l.resource, rev, f.head)
+	if err != nil {
+		l.sv.Skipped++
+		return nil //nolint:nilerr // a revision that does not verify carries no authority.
+	}
+	l.sv.States[rev] = st
+	l.sv.Graph.Add(rev, st.Parents)
+	l.queue = append(l.queue, st.Parents...)
+	return nil
 }
 
 // With returns a copy of the view that also holds st, such as a revision the

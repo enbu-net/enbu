@@ -3,12 +3,9 @@ package cli
 import (
 	"bytes"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"sync"
-
-	"golang.org/x/term"
 )
 
 // concealed replaces a secret value in the command's output.
@@ -52,11 +49,6 @@ func outputFor(w io.Writer, values [][]byte, disabled bool) io.Writer {
 		return w
 	}
 	return &masker{w: w, values: values}
-}
-
-func isTerminal(w io.Writer) bool {
-	f, ok := w.(*os.File)
-	return ok && term.IsTerminal(int(f.Fd()))
 }
 
 // masker writes through to w with every secret value replaced by concealed.

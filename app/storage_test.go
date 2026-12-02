@@ -21,7 +21,7 @@ func TestStorageURLValidation(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			t.Parallel()
 
-			if _, err := a.openStorage(context.Background(), &config.ProjectConfig{Storage: raw}); err == nil {
+			if _, err := a.openStorage(&config.ProjectConfig{Storage: raw}); err == nil {
 				t.Fatalf("accepted %q", raw)
 			}
 		})
@@ -32,7 +32,7 @@ func TestS3StorageConfiguration(t *testing.T) {
 	t.Parallel()
 	a := &App{DataDir: t.TempDir()}
 	cfg := &config.ProjectConfig{Storage: "s3://enbu-test/team/workspace/?endpoint=http://localhost:9000&region=us-east-1&path_style=true"}
-	store, err := a.openStorage(context.Background(), cfg)
+	store, err := a.openStorage(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestS3StorageConfiguration(t *testing.T) {
 		t.Fatal("no S3 store")
 	}
 	cfg.Storage = "s3://enbu-test/team/workspace/?endpoint=https://example.com/path"
-	if _, err := a.openStorage(context.Background(), cfg); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if _, err := a.openStorage(cfg); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("invalid S3 endpoint: %v", err)
 	}
 }

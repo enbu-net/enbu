@@ -64,8 +64,9 @@ const (
 	codeApplication    = -32000
 )
 
-// maxMessageSize bounds one message; a variable so tests can lower it.
-var maxMessageSize = 16 << 20
+// defaultMaxMessageSize bounds one message unless Server.MaxMessageSize says
+// otherwise.
+const defaultMaxMessageSize = 16 << 20
 
 type message struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -120,6 +121,9 @@ type eventParams struct {
 
 // Server is one connection to one client.
 type Server struct {
+	// MaxMessageSize bounds one message (16 MiB when zero).
+	MaxMessageSize int
+
 	core    *desktop.Service
 	methods map[string]reflect.Value
 
@@ -177,7 +181,7 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	reader := bufio.NewReaderSize(r, 64<<10)
 	var readErr error
 	for {
-		line, err := readLine(reader)
+		line, err := readLine(reader, s.maxMessageSize())
 		if errors.Is(err, errTooLong) {
 			s.reply(nil, nil, &Error{Code: codeInvalidRequest, Message: "message too large"})
 			continue
@@ -216,9 +220,16 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 
 var errTooLong = errors.New("rpc message too large")
 
+func (s *Server) maxMessageSize() int {
+	if s.MaxMessageSize > 0 {
+		return s.MaxMessageSize
+	}
+	return defaultMaxMessageSize
+}
+
 // readLine reads one message. A line over maxMessageSize is skipped to its end
 // and reported as errTooLong, so the next message is read as usual.
-func readLine(r *bufio.Reader) ([]byte, error) {
+func readLine(r *bufio.Reader, maxMessageSize int) ([]byte, error) {
 	var line []byte
 	tooLong := false
 	for {
@@ -261,7 +272,7 @@ func (s *Server) handle(msg message) {
 			ProtocolVersion: ProtocolVersion,
 			AppVersion:      s.core.GetAppVersion(),
 			Methods:         Methods,
-			Events:          []string{desktop.EventProgress, desktop.EventProgressMessage, desktop.EventConflictRetry},
+			Events:          []string{desktop.EventProgress},
 		}, nil)
 		return
 	}

@@ -19,7 +19,7 @@ func threeHeads(t *testing.T, a *App, x, left, middle, right map[string]string) 
 	}
 	defer s.Close()
 	resource := s.resource("default")
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestThreeHeadsKeepARealConflict(t *testing.T) {
 		map[string]string{"KEY": "a"},
 		map[string]string{"KEY": "c"},
 	)
-	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeSecretConflict) {
+	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("conflicting heads merged silently: %v", err)
 	}
 	set, err := alice.ListConflicts(bg, "default")
@@ -88,7 +88,7 @@ func TestThreeMergeBasesMergeOneAtATime(t *testing.T) {
 	}
 	defer s.Close()
 	resource := s.resource("default")
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,9 @@ import (
 
 func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error {
 	migrationApp := *a
-	migrationApp.StorageURL = ""
+	migrationRuntime := *a.Runtime
+	migrationRuntime.StorageURL = ""
+	migrationApp.Runtime = &migrationRuntime
 	migrationCfg, e := config.LoadProjectFrom(a.RepositoryDir)
 	if e != nil {
 		return e
@@ -29,17 +31,18 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if e != nil || after.Storage != migrationCfg.Storage {
 		return fmt.Errorf("failed migration changed config: %v", e)
 	}
-	a.SetRepositoryDir(a.RepositoryDir)
-	if _, e := a.WorkspaceID(); e != nil {
+	if id, e := a.WorkspaceID(); e != nil {
 		return e
+	} else if other, e := a.ForRepository(a.RepositoryDir).WorkspaceID(); e != nil || other != id {
+		return fmt.Errorf("the same repository through ForRepository: %s %v", other, e)
 	}
-	if got, e := a.DefaultStorageURL(); e != nil || got != "oci://ghcr.io/team/workspace-enbu" {
+	if got, e := a.DefaultStorageURL(ctx); e != nil || got != "oci://ghcr.io/team/workspace-enbu" {
 		return fmt.Errorf("default storage: %s %v", got, e)
 	}
-	if _, _, e := a.CreateIdentity(); e != nil {
+	if _, _, e := a.CreateIdentity(ctx); e != nil {
 		return e
 	}
-	if _, e := a.IdentityInfo(); e != nil {
+	if _, e := a.IdentityInfo(ctx); e != nil {
 		return e
 	}
 	a.DiagnoseIdentity(ctx)
@@ -54,7 +57,7 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if err := w.Observe("diagnose", nil, report, nil); err != nil {
 		return err
 	}
-	if _, e := a.IdentityInfo(); e != nil {
+	if _, e := a.IdentityInfo(ctx); e != nil {
 		return e
 	}
 	if _, e := a.ListEnvironments(ctx); e != nil {
@@ -83,11 +86,11 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if e := requireCode(a.ApproveMember(ctx, "bad-id", ""), apperr.CodeInvalidArgument); e != nil {
 		return e
 	}
-	if _, e := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+	if _, e := a.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
 		return fmt.Errorf("import conflict: %v", e)
 	}
 	target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: strings.TrimPrefix(defaultResource, config.ResourcePrefix)}
-	if _, e := a.ImportSecrets(ctx, target, map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+	if _, e := a.ImportVariables(ctx, target, map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
 		return fmt.Errorf("screen import conflict: %v", e)
 	}
 	// A change from a screen of an environment since re-created writes nothing.
@@ -186,7 +189,7 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 }
 
 func (w *World) scenarioFileOutput(ctx context.Context, a, b *app.App) error {
-	if e := a.PullSecretsToFile(ctx, "default"); e != nil {
+	if e := pullAll(ctx, a, "default"); e != nil {
 		return e
 	}
 	path := filepath.Join(a.RepositoryDir, ".env")
@@ -201,17 +204,17 @@ func (w *World) scenarioFileOutput(ctx context.Context, a, b *app.App) error {
 		return e
 	}
 	// A file changed here is left alone, whatever it holds.
-	kept, e := a.PullSecretsToFileWith(ctx, "default", false)
+	kept, e := a.PullToFolder(ctx, "default", app.PullOptions{ConfirmAll: true})
 	if e != nil {
 		return e
 	}
 	if got, _ := os.ReadFile(path); string(got) != "invalid dotenv !!!" || len(kept.Files.Blocked) != 1 {
 		return fmt.Errorf("pull replaced a file changed here: %+v", kept.Files)
 	}
-	if _, e := a.PullSecretsToFileWith(ctx, "default", true); e != nil {
+	if _, e := a.PullToFolder(ctx, "default", app.PullOptions{Replace: true, ConfirmAll: true}); e != nil {
 		return e
 	}
-	data, _, count, pe := a.PullSecrets(ctx, "default")
+	data, _, count, pe := a.PullDotEnv(ctx, "default")
 	if pe != nil || count != len(w.Model["default"]) || !strings.Contains(string(data), "BASE=") {
 		return fmt.Errorf("pull bytes: count %d error %v", count, pe)
 	}

@@ -36,7 +36,7 @@ func newMemberInviteCommand(a *app.App) *cobra.Command {
 }
 
 func newMemberListCommand(a *app.App) *cobra.Command {
-	return &cobra.Command{Use: "list", Short: "List the members of this workspace", Args: appArgs(cobra.NoArgs),
+	return &cobra.Command{Use: wordList, Short: "List the members of this workspace", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			members, err := a.ListMembers(cmd.Context())
 			if err != nil {
@@ -78,67 +78,94 @@ func newMemberRequestsCommand(a *app.App) *cobra.Command {
 		}}
 }
 
+// approveFlags are the options of one `enbu member approve`.
+type approveFlags struct {
+	device, name string
+	yes          bool
+}
+
 func newMemberApproveCommand(a *app.App) *cobra.Command {
-	var device string
-	var yes bool
-	var name string
+	var f approveFlags
 	cmd := &cobra.Command{Use: "approve", Short: "Approve a device that asked to join", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			requests, err := a.ListJoinRequests(cmd.Context())
-			if err != nil {
-				return err
-			}
-			candidates := make([]memberTarget, len(requests))
-			for i, r := range requests {
-				candidates[i] = memberTarget{deviceID: r.DeviceID, fingerprint: r.Fingerprint,
-					detail: joinDetail(r.Name, age.RecipientKind(r.Recipient), "requested "+r.RequestedAt.Local().Format(time.DateTime))}
-			}
-			if len(candidates) == 0 && device == "" {
-				if jsonEnabled(cmd) {
-					return invalidArgument("no pending requests", nil)
-				}
-				cmd.Println("No pending requests")
-				return nil
-			}
-			if device != "" && !slices.ContainsFunc(candidates, func(c memberTarget) bool { return c.matches(device) }) {
-				// Approving a member again finishes a re-encryption that
-				// stopped part way; it gives nobody new access.
-				members, err := a.ListMembers(cmd.Context())
-				if err != nil {
-					return err
-				}
-				if i := slices.IndexFunc(memberCandidates(members, false), func(c memberTarget) bool { return c.matches(device) }); i >= 0 {
-					target := memberCandidates(members, false)[i]
-					if err := finishMemberChange(cmd, "approve", target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, "")); err != nil {
-						return err
-					}
-					if jsonEnabled(cmd) {
-						return writeJSON(cmd, map[string]any{"action": "approve", "device_id": target.deviceID, "fingerprint": target.fingerprint})
-					}
-					cmd.Printf("%s is already a member; its secrets are re-encrypted\n", target.fingerprint)
-					return nil
-				}
-			}
-			target, err := choose(cmd, device, "Approve which device?", candidates)
-			if err != nil {
-				return err
-			}
-			if err := confirmTarget(cmd, device != "", yes, "Approving gives this device access to every secret.", target); err != nil {
-				return err
-			}
-			if err := finishMemberChange(cmd, "approve", target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, name)); err != nil {
-				return err
-			}
-			if jsonEnabled(cmd) {
-				return writeJSON(cmd, map[string]any{"action": "approve", "device_id": target.deviceID, "fingerprint": target.fingerprint})
-			}
-			cmd.Printf("Approved %s and re-encrypted secrets for it\n", target.fingerprint)
-			return nil
+			return f.run(cmd, a)
 		}}
-	cmd.Flags().StringVar(&device, "device", "", "Device id or fingerprint (skips the list)")
-	cmd.Flags().StringVar(&name, "name", "", "Name for the member (default: the name the device asked under, which it chose itself)")
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip the fingerprint confirmation")
+	cmd.Flags().StringVar(&f.device, flagDevice, "", usageDevice)
+	cmd.Flags().StringVar(&f.name, flagName, "", "Name for the member (default: the name the device asked under, which it chose itself)")
+	cmd.Flags().BoolVarP(&f.yes, flagYes, "y", false, "Skip the fingerprint confirmation")
 	return cmd
+}
+
+func (f *approveFlags) run(cmd *cobra.Command, a *app.App) error {
+	candidates, err := joinCandidates(cmd, a)
+	if err != nil {
+		return err
+	}
+	if len(candidates) == 0 && f.device == "" {
+		if jsonEnabled(cmd) {
+			return invalidArgument("no pending requests", nil)
+		}
+		cmd.Println("No pending requests")
+		return nil
+	}
+	if f.device != "" && !slices.ContainsFunc(candidates, func(c memberTarget) bool { return c.matches(f.device) }) {
+		if done, err := f.reapprove(cmd, a); done || err != nil {
+			return err
+		}
+	}
+	target, err := choose(cmd, f.device, "Approve which device?", candidates)
+	if err != nil {
+		return err
+	}
+	if err := confirmTarget(cmd, f.device != "", f.yes, "Approving gives this device access to every secret.", target); err != nil {
+		return err
+	}
+	if err := finishMemberChange(cmd, actionApprove, target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, f.name)); err != nil {
+		return err
+	}
+	return reportApproved(cmd, target, "Approved %s and re-encrypted secrets for it\n")
+}
+
+// joinCandidates lists the devices that asked to join.
+func joinCandidates(cmd *cobra.Command, a *app.App) ([]memberTarget, error) {
+	requests, err := a.ListJoinRequests(cmd.Context())
+	if err != nil {
+		return nil, err
+	}
+	candidates := make([]memberTarget, len(requests))
+	for i, r := range requests {
+		candidates[i] = memberTarget{deviceID: r.DeviceID, fingerprint: r.Fingerprint,
+			detail: joinDetail(r.Name, age.RecipientKind(r.Recipient), "requested "+r.RequestedAt.Local().Format(time.DateTime))}
+	}
+	return candidates, nil
+}
+
+// reapprove approves f.device again when it is already a member, which
+// finishes a re-encryption that stopped part way and gives nobody new
+// access. It reports whether f.device was a member.
+func (f *approveFlags) reapprove(cmd *cobra.Command, a *app.App) (bool, error) {
+	members, err := a.ListMembers(cmd.Context())
+	if err != nil {
+		return true, err
+	}
+	current := memberCandidates(members, false)
+	i := slices.IndexFunc(current, func(c memberTarget) bool { return c.matches(f.device) })
+	if i < 0 {
+		return false, nil
+	}
+	target := current[i]
+	if err := finishMemberChange(cmd, actionApprove, target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, "")); err != nil {
+		return true, err
+	}
+	return true, reportApproved(cmd, target, "%s is already a member; its secrets are re-encrypted\n")
+}
+
+func reportApproved(cmd *cobra.Command, target memberTarget, message string) error {
+	if jsonEnabled(cmd) {
+		return writeJSON(cmd, map[string]any{keyAction: actionApprove, keyDeviceID: target.deviceID, keyFingerprint: target.fingerprint})
+	}
+	cmd.Printf(message, target.fingerprint)
+	return nil
 }
 
 func newMemberRemoveCommand(a *app.App) *cobra.Command {
@@ -155,11 +182,11 @@ func newMemberRemoveCommand(a *app.App) *cobra.Command {
 				!slices.ContainsFunc(append(candidates, selfTarget(members)...), func(c memberTarget) bool { return c.matches(device) }) {
 				// A device already removed: running the removal again
 				// finishes a re-encryption that stopped part way.
-				if err := finishMemberChange(cmd, "remove", device, a.RemoveMember(cmd.Context(), device)); err != nil {
+				if err := finishMemberChange(cmd, actionRemove, device, a.RemoveMember(cmd.Context(), device)); err != nil {
 					return err
 				}
 				if jsonEnabled(cmd) {
-					return writeJSON(cmd, map[string]any{"action": "remove", "device_id": device, "fingerprint": signing.DeviceID(device).Fingerprint()})
+					return writeJSON(cmd, map[string]any{keyAction: actionRemove, keyDeviceID: device, keyFingerprint: signing.DeviceID(device).Fingerprint()})
 				}
 				cmd.Printf("%s was already removed; the environments you read now have keys it cannot open\n", signing.DeviceID(device).Fingerprint())
 				return nil
@@ -171,18 +198,18 @@ func newMemberRemoveCommand(a *app.App) *cobra.Command {
 			if err := confirmTarget(cmd, device != "", yes, "Removing replaces the key of each environment this device could read: now for those you read, and for the others when their readers next write. Secrets it already read cannot be revoked; rotate them.", target); err != nil {
 				return err
 			}
-			if err := finishMemberChange(cmd, "remove", target.deviceID, a.RemoveMember(cmd.Context(), target.deviceID)); err != nil {
+			if err := finishMemberChange(cmd, actionRemove, target.deviceID, a.RemoveMember(cmd.Context(), target.deviceID)); err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {
-				return writeJSON(cmd, map[string]any{"action": "remove", "device_id": target.deviceID, "fingerprint": target.fingerprint})
+				return writeJSON(cmd, map[string]any{keyAction: actionRemove, keyDeviceID: target.deviceID, keyFingerprint: target.fingerprint})
 			}
 			cmd.Printf("Removed %s\n", target.fingerprint)
 			cmd.Println(exposedHint)
 			return nil
 		}}
-	cmd.Flags().StringVar(&device, "device", "", "Device id or fingerprint (skips the list)")
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip the confirmation")
+	cmd.Flags().StringVar(&device, flagDevice, "", usageDevice)
+	cmd.Flags().BoolVarP(&yes, flagYes, "y", false, "Skip the confirmation")
 	return cmd
 }
 

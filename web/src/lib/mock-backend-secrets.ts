@@ -8,6 +8,7 @@ import type {
   WorkspaceResponse,
   WrittenFile,
 } from "./types";
+import { FileCondition } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
 import {
@@ -24,7 +25,7 @@ import {
 
 export const secretMethods = {
   async GetWorkspace(repoPath: string): Promise<WorkspaceResponse> {
-    const repo = mockRepoHistory.find((repo) => repo.path === mock.selectedRepoPath);
+    const repo = mockRepoHistory.find((r) => r.path === mock.selectedRepoPath);
     if (!repo || repo.path !== repoPath) throw createAppError("conflict");
     const environment = currentEnvName();
     const conflicts = Object.hasOwn(mock.conflictsByEnv, environment)
@@ -96,7 +97,7 @@ export const secretMethods = {
     const name = env || currentEnvName();
     const conflicted = mock.conflictsByEnv[name]?.conflicts.map((c) => c.key) ?? [];
     if (conflicted.length > 0)
-      throw createAppError("secret_conflict", { keys: conflicted.join(", ") });
+      throw createAppError("edit_conflict", { keys: conflicted.join("\n") });
     return { environment: name, secrets: [...secretsForEnv(name)] };
   },
 
@@ -117,8 +118,8 @@ export const secretMethods = {
     value: string,
   ): Promise<void> {
     checkShown(repoPath, target);
-    const s = secretsForEnv(target.environment).find((s) => s.key === key);
-    if (s) s.value = value;
+    const secret = secretsForEnv(target.environment).find((s) => s.key === key);
+    if (secret) secret.value = value;
   },
 
   async DeleteSecret(repoPath: string, target: EnvironmentTarget, key: string): Promise<void> {
@@ -127,7 +128,7 @@ export const secretMethods = {
     mock.secretsByEnv[name] = secretsForEnv(name).filter((s) => s.key !== key);
   },
 
-  async PullSecrets(
+  async PullFiles(
     env: string,
     replace: boolean,
     confirm: string[],
@@ -140,23 +141,29 @@ export const secretMethods = {
     const name = env || currentEnvName();
     for (const file of filesForEnv(name)) {
       const take = replace || replaceFiles.includes(file.path);
-      if (file.state === "new" && !confirm.includes(file.path)) pending.push(file.path);
+      if (file.state === FileCondition.FileNew && !confirm.includes(file.path))
+        pending.push(file.path);
       else if (
-        (file.state === "changed" || file.state === "diverged" || file.state === "untracked") &&
+        (file.state === FileCondition.FileChanged ||
+          file.state === FileCondition.FileDiverged ||
+          file.state === FileCondition.FileUntracked) &&
         !take
       )
         blocked.push(file.path);
-      else if (file.state === "removed") removed.push(file.path);
+      else if (file.state === FileCondition.FileRemoved) removed.push(file.path);
       else {
-        if (file.state !== "synced") written.push(file.path);
-        file.state = "synced";
+        if (file.state !== FileCondition.FileSynced) written.push(file.path);
+        file.state = FileCondition.FileSynced;
+        file.pushable = false;
       }
     }
-    mock.filesByEnv[name] = filesForEnv(name).filter((file) => file.state !== "removed");
+    mock.filesByEnv[name] = filesForEnv(name).filter(
+      (file) => file.state !== FileCondition.FileRemoved,
+    );
     return {
       output: ".env",
       count: secretsForEnv(name).length,
-      files: { written, pending, blocked, removed },
+      files: { written, pending, blocked, removed, warnings: [] },
     };
   },
 
@@ -165,7 +172,11 @@ export const secretMethods = {
     return {
       environment: name,
       output: ".env",
-      files: filesForEnv(name).map((file) => ({ path: file.path, state: file.state })),
+      files: filesForEnv(name).map((file) => ({
+        path: file.path,
+        state: file.state,
+        pushable: file.pushable,
+      })),
     };
   },
 } satisfies Partial<Backend>;

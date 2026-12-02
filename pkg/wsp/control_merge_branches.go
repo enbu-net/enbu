@@ -8,38 +8,35 @@ import (
 )
 
 // mergeBranches finds the base of heads and what each branch counts as: its
-// head, or the base when the branch is discarded. standing is how many count.
-func mergeBranches(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (*Verified, []Control, int, error) {
-	if len(heads) < 2 {
-		return nil, nil, 0, invalid("a merge needs at least two heads")
-	}
-	ancestors := make([]map[digest.Digest]*Verified, len(heads))
-	for i, h := range heads {
-		a, err := controlAncestors(h, get)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-		ancestors[i] = a
-	}
-	base := mergeBase(ancestors)
-	if base == nil {
-		return nil, nil, 0, invalid("the competing controls share no ancestor")
-	}
-	baseAncestors, err := controlAncestors(base, get)
+// head, or the base when the branch is discarded. The branches of keep count
+// although they would be discarded; keep naming any other head is an error,
+// so one merge has one encoding. stands tells which branches count.
+func mergeBranches(heads []*Verified, get func(digest.Digest) (*Verified, bool), keep []digest.Digest) (*Verified, []Control, []bool, error) {
+	ancestors, base, baseAncestors, err := branches(heads, get)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, nil, err
 	}
 	effective := make([]Control, len(heads))
-	standing := 0
+	stands := make([]bool, len(heads))
+	kept := 0
 	for i, h := range heads {
 		effective[i] = h.Control
-		if branchStands(i, heads, ancestors[i], baseAncestors, base) {
-			standing++
-		} else {
+		stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)
+		if slices.Contains(keep, h.Digest) {
+			if stands[i] {
+				return nil, nil, nil, invalid("kept head %s is not discarded", h.Digest)
+			}
+			stands[i] = true
+			kept++
+		}
+		if !stands[i] {
 			effective[i] = base.Control
 		}
 	}
-	return base, effective, standing, nil
+	if kept != len(keep) {
+		return nil, nil, nil, invalid("a kept head is not one of the joined heads")
+	}
+	return base, effective, stands, nil
 }
 
 // branchStands reports whether the branch of head i counts. A Control on it
@@ -71,10 +68,11 @@ func branchStands(i int, heads []*Verified, ancestors, baseAncestors map[digest.
 	return true
 }
 
-func mergePrincipal(id signing.DeviceID, base Control, heads []Control) (Principal, bool) {
+func mergePrincipal(id signing.DeviceID, base *Control, heads []Control) (Principal, bool) {
 	b, inBase := base.Principal(id)
 	var listed []Principal
-	for _, h := range heads {
+	for i := range heads {
+		h := &heads[i]
 		if p, ok := h.Principal(id); ok {
 			listed = append(listed, p)
 		} else if inBase {

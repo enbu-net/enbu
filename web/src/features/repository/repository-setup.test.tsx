@@ -2,7 +2,7 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../../lib/backend";
 import { createAppError } from "../../lib/app-error";
-import { type InitResult, type RepoInfo } from "../../lib/types";
+import { InitMode, type InitResult, type RepoInfo } from "../../lib/types";
 import {
   container,
   queryButton,
@@ -55,7 +55,12 @@ describe("RepositorySetup", () => {
   it("founds a workspace in suggested GHCR storage without a Git remote", async () => {
     mocked.SuggestStorage.mockResolvedValueOnce("oci://ghcr.io/octo/app-enbu");
     mocked.Initialize.mockResolvedValueOnce(
-      initResult({ founded: true, storage: "oci://ghcr.io/octo/app-enbu" }),
+      initResult({
+        founded: true,
+        storage: "oci://ghcr.io/octo/app-enbu",
+        ghcr_owner: "octo",
+        ghcr_package: "app-enbu",
+      }),
     );
     const reloadRepo = vi.fn(async () => {});
     act(() => root.render(withSession(<RepositorySetup step="found" />, { reloadRepo })));
@@ -209,13 +214,12 @@ function storage(url: string): string {
 function initResult(overrides: Partial<InitResult> = {}): InitResult {
   return {
     public_key: "age1test",
-    username: "octo",
     environment: "default",
     workspace_id: "w",
     control_genesis: "",
     key_created: false,
-    mode: "join",
-    has_secrets: false,
+    mode: InitMode.InitModeJoin,
+    has_content: false,
     can_decrypt: null,
     device_id: "d".repeat(64),
     fingerprint: "aaaa-bbbb",
@@ -223,6 +227,7 @@ function initResult(overrides: Partial<InitResult> = {}): InitResult {
     pending: false,
     storage: "oci://registry.example/team",
     founded: false,
+    warnings: [],
     ...overrides,
   };
 }

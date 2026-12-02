@@ -13,15 +13,15 @@ import (
 // /private/var, still holds the files named through the link.
 func TestFolderPathsThroughALinkedFolder(t *testing.T) {
 	t.Parallel()
-	real := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(real, "certs"), 0o700); err != nil {
+	target := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(target, "certs"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	link := filepath.Join(t.TempDir(), "linked")
-	if err := os.Symlink(real, link); err != nil {
+	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symbolic links unavailable: %v", err)
 	}
-	a := &app.App{DataDir: t.TempDir(), RepositoryDir: real}
+	a := &app.App{DataDir: t.TempDir(), RepositoryDir: target}
 	got, err := folderPaths(a, []string{filepath.Join(link, "certs", "a.pem"), filepath.Join(link, ".env")})
 	if err != nil || !slices.Equal(got, []string{"certs/a.pem", ".env"}) {
 		t.Fatalf("folderPaths = %v, %v", got, err)

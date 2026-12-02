@@ -20,7 +20,7 @@ import (
 // OCI objects provide no cross-registry lock or atomic redirect for old clients.
 func (a *App) ChangeStorage(ctx context.Context, storageURL string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	if a.StorageURL != "" {
+	if a.storageOverride() != "" {
 		return apperr.New(apperr.CodeInvalidArgument, "storage migration cannot use a storage override", nil)
 	}
 	s, err := a.openSession(ctx)
@@ -38,7 +38,7 @@ func (a *App) ChangeStorage(ctx context.Context, storageURL string) (err error) 
 	next.Storage = storageURL
 	targetApp := *a
 	targetApp.Storage = nil
-	target, err := targetApp.openStorage(ctx, &next)
+	target, err := targetApp.openStorage(&next)
 	if err != nil {
 		return err
 	}
@@ -50,35 +50,8 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if err != nil {
 		return err
 	}
-	// A retry may find the objects from an earlier partial copy, but must never
-	// mix another workspace or new target-side writes into this migration.
-	allowed := map[migrationRef]bool{}
-	for _, ref := range refs {
-		allowed[ref] = true
-	}
-	scopes, err := target.Scopes(ctx)
-	if err != nil {
-		return storageError(err)
-	}
-	if len(scopes) > a.Limits.examinedScopes() {
-		return apperr.New(apperr.CodeInvalidArgument, "destination has too many scopes to inspect safely", nil)
-	}
-	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction, storage.KindKeys} {
-		buckets := []string{""}
-		if kind == storage.KindState || kind == storage.KindCompaction || kind == storage.KindKeys {
-			buckets = scopes
-		}
-		for _, scope := range buckets {
-			revs, err := target.Discover(ctx, kind, scope)
-			if err != nil {
-				return storageError(err)
-			}
-			for _, rev := range revs {
-				if !allowed[migrationRef{kind, scope, rev}] {
-					return apperr.New(apperr.CodeInvalidArgument, "destination contains data outside this migration; choose an empty destination", nil)
-				}
-			}
-		}
+	if err := a.checkDestination(ctx, target, refs); err != nil {
+		return err
 	}
 	if err := copyRefs(ctx, s, target, refs, false); err != nil {
 		return err
@@ -91,14 +64,14 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	// Look again at the source itself: following a move another admin made
 	// meanwhile would take this lock a second time and never return.
 	pinned := *a
-	pinned.StorageURL = s.cfg.Storage
+	pinned.Runtime = a.runtimeWith(func(r *Runtime) { r.StorageURL = s.cfg.Storage })
 	fresh, err := pinned.openSession(ctx)
 	if err != nil {
 		return err
 	}
 	defer fresh.Close()
 	if moved := fresh.head.Storage; moved != "" && moved != s.cfg.Storage {
-		return apperr.New(apperr.CodeConflict, "another admin moved the workspace during this migration; retry", apperr.Params{"storage": moved})
+		return apperr.New(apperr.CodeConflict, "another admin moved the workspace during this migration; retry", apperr.Params{paramStorage: moved})
 	}
 	after, err := migrationRefs(ctx, fresh)
 	if err != nil {
@@ -114,20 +87,8 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if current.Storage != s.cfg.Storage || current.ControlGenesis != next.ControlGenesis || current.WorkspaceID != next.WorkspaceID {
 		return apperr.New(apperr.CodeInvalidArgument, "workspace configuration changed during migration; retry", nil)
 	}
-	// Record the move in the Control, in the old storage and the new: a
-	// device still holding the old enbu.toml finds it there and follows
-	// (followStorage) instead of writing where nobody reads any more.
-	if fresh.head.Storage != next.Storage {
-		v, err := wsp.UpdateControl(ctx, fresh.store, fresh.view, fresh.signer, func(c *wsp.Control) error {
-			c.Storage = next.Storage
-			return nil
-		})
-		if err != nil {
-			return wspError(err)
-		}
-		if err := copyRefs(ctx, fresh, target, []migrationRef{{storage.KindControl, "", v.Digest}}, false); err != nil {
-			return err
-		}
+	if err := recordMove(ctx, fresh, target, next.Storage); err != nil {
+		return err
 	}
 	// Keep edits made to output names or environments while copying.
 	current.Storage = next.Storage
@@ -171,51 +132,72 @@ func copyRefs(ctx context.Context, s *session, target storage.Store, refs []migr
 				return storageError(err)
 			}
 		}
-		head, err := s.store.FetchHead(ctx, ref.kind, ref.scope, ref.rev)
+		object, err := migratedObject(ctx, s, ref)
 		if err != nil {
-			return storageError(err)
-		}
-		object := storage.Object{Kind: ref.kind, Scope: ref.scope, Rev: ref.rev, Head: head}
-		if ref.kind == storage.KindState {
-			workspace, resource, decodeErr := wsp.StateResource(head)
-			if decodeErr != nil {
-				return wspError(decodeErr)
-			}
-			state, verifyErr := wsp.VerifyRevision(s.view, workspace, resource, ref.rev, head)
-			if verifyErr != nil {
-				return wspError(verifyErr)
-			}
-			object.Payload, err = wsp.ReadCiphertext(ctx, s.store, state)
-			if err != nil {
-				return storageError(err)
-			}
-		}
-		if ref.kind == storage.KindKeys {
-			payload, err := keysPayloadBytes(ctx, s, ref, head)
-			if err != nil {
-				return err
-			}
-			object.Payload = payload
+			return err
 		}
 		if err := target.Publish(ctx, object); err != nil {
 			return storageError(err)
 		}
-		got, err := target.FetchHead(ctx, ref.kind, ref.scope, ref.rev)
+		if err := checkCopied(ctx, target, object); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migratedObject reads ref from s's storage with its payload, checking a
+// revision or a key bundle against its signed head.
+func migratedObject(ctx context.Context, s *session, ref migrationRef) (storage.Object, error) {
+	head, err := s.store.FetchHead(ctx, ref.kind, ref.scope, ref.rev)
+	if err != nil {
+		return storage.Object{}, storageError(err)
+	}
+	object := storage.Object{Kind: ref.kind, Scope: ref.scope, Rev: ref.rev, Head: head}
+	switch ref.kind {
+	case storage.KindState:
+		workspace, resource, err := wsp.StateResource(head)
 		if err != nil {
-			return storageError(err)
+			return storage.Object{}, wspError(err)
 		}
-		if !bytes.Equal(got, head) {
-			return storageError(storage.ErrCorrupt)
+		state, err := wsp.VerifyRevision(s.view, workspace, resource, ref.rev, head)
+		if err != nil {
+			return storage.Object{}, wspError(err)
 		}
-		if ref.kind == storage.KindState || ref.kind == storage.KindKeys {
-			got, err = storage.ReadPayload(ctx, target, ref.kind, ref.scope, ref.rev, storage.MaxPayloadBytes)
-			if err != nil {
-				return storageError(err)
-			}
-			if !bytes.Equal(got, object.Payload) {
-				return storageError(storage.ErrCorrupt)
-			}
+		if object.Payload, err = wsp.ReadCiphertext(ctx, s.store, state); err != nil {
+			return storage.Object{}, storageError(err)
 		}
+	case storage.KindKeys:
+		if object.Payload, err = keysPayloadBytes(ctx, s, ref, head); err != nil {
+			return storage.Object{}, err
+		}
+	case storage.KindControl, storage.KindRequest, storage.KindCompaction:
+		// The signed head is the whole object.
+	case storage.KindPack:
+		// Packs only save requests; the new storage builds its own.
+		return storage.Object{}, apperr.New(apperr.CodeInternal, "packs are not migrated", nil)
+	}
+	return object, nil
+}
+
+// checkCopied reads object back from target and checks its head and payload.
+func checkCopied(ctx context.Context, target storage.Store, object storage.Object) error {
+	got, err := target.FetchHead(ctx, object.Kind, object.Scope, object.Rev)
+	if err != nil {
+		return storageError(err)
+	}
+	if !bytes.Equal(got, object.Head) {
+		return storageError(storage.ErrCorrupt)
+	}
+	if object.Kind != storage.KindState && object.Kind != storage.KindKeys {
+		return nil
+	}
+	got, err = storage.ReadPayload(ctx, target, object.Kind, object.Scope, object.Rev, storage.MaxPayloadBytes)
+	if err != nil {
+		return storageError(err)
+	}
+	if !bytes.Equal(got, object.Payload) {
+		return storageError(storage.ErrCorrupt)
 	}
 	return nil
 }
@@ -229,7 +211,7 @@ func copyRefs(ctx context.Context, s *session, target storage.Store, refs []migr
 // store handed in) stays where it is.
 func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session, error) {
 	to := s.head.Storage
-	if to == "" || to == s.cfg.Storage || a.StorageURL != "" || a.Storage != nil {
+	if to == "" || to == s.cfg.Storage || a.storageOverride() != "" || a.Storage != nil {
 		return s, nil
 	}
 	defer s.Close()
@@ -237,7 +219,7 @@ func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session
 	// whose head names other storage again must not move this device
 	// around forever.
 	if hops >= maxStorageHops {
-		return nil, apperr.New(apperr.CodeStorageMoved, "the workspace's storage keeps moving", apperr.Params{"storage": to})
+		return nil, apperr.New(apperr.CodeStorageMoved, "the workspace's storage keeps moving", apperr.Params{paramStorage: to})
 	}
 	next := *s.cfg
 	next.Storage = to
@@ -248,7 +230,7 @@ func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session
 		if apperr.Is(err, apperr.CodeGHCRAccessDenied) {
 			return nil, err
 		}
-		return nil, apperr.Wrap(apperr.CodeStorageMoved, "could not follow the workspace to its new storage", err, apperr.Params{"storage": to})
+		return nil, apperr.Wrap(apperr.CodeStorageMoved, "could not follow the workspace to its new storage", err, apperr.Params{paramStorage: to})
 	}
 	return a.openControlHops(ctx, moved, hops+1)
 }
@@ -258,7 +240,7 @@ func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session
 // one of them may have saved its move already, and it finds the resolution,
 // and follows it, only where it now lives.
 func (a *App) carryResolution(ctx context.Context, s *session, v *wsp.Verified) error {
-	if a.StorageURL != "" || a.Storage != nil {
+	if a.storageOverride() != "" || a.Storage != nil {
 		return nil
 	}
 	refs := []migrationRef{}
@@ -275,7 +257,7 @@ func (a *App) carryResolution(ctx context.Context, s *session, v *wsp.Verified) 
 		done[to] = true
 		next := *s.cfg
 		next.Storage = to
-		target, err := a.workspaceStorage(ctx, &next)
+		target, err := a.workspaceStorage(&next)
 		if err != nil {
 			return err
 		}
@@ -290,7 +272,7 @@ func (a *App) carryResolution(ctx context.Context, s *session, v *wsp.Verified) 
 const maxStorageHops = 4
 
 func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig) (*config.ProjectConfig, error) {
-	target, err := a.workspaceStorage(ctx, next)
+	target, err := a.workspaceStorage(next)
 	if err != nil {
 		return nil, err
 	}

@@ -309,7 +309,7 @@ func TestRemovalReadFailureReportsIncompleteReEncryption(t *testing.T) {
 	}
 }
 
-func TestRemoveMemberRejectsUnavailableRevisionMetadata(t *testing.T) {
+func TestRemoveMemberRejectsUnavailableRevisionMetadata(t *testing.T) { //nolint:tparallel // its subtests share one fixture
 	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)

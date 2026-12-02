@@ -11,13 +11,6 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// maxControls bounds how many Controls one load reads, and maxControlBytes how
-// many bytes it reads in total. Both are variables so tests can lower them.
-var (
-	maxControls     = 10000
-	maxControlBytes = 32 << 20
-)
-
 // ErrControlFork marks a Control DAG with more than one head. Nothing proceeds
 // until a device that may change the policy of every head publishes a
 // resolution Control.
@@ -28,9 +21,16 @@ var ErrControlFork = errors.New("workspace control forked")
 var ErrNotAllowed = errors.New("the workspace policy does not allow this change")
 
 // ForkError carries the competing heads so an admin can resolve them.
-type ForkError struct{ Heads []*Verified }
+// Unjoinable reports that no principal may resolve them (ControlView.Unjoinable).
+type ForkError struct {
+	Heads      []*Verified
+	Unjoinable bool
+}
 
 func (e *ForkError) Error() string {
+	if e.Unjoinable {
+		return fmt.Sprintf("%v: %d competing heads that no principal may join", ErrControlFork, len(e.Heads))
+	}
 	return fmt.Sprintf("%v: %d competing heads; an admin must resolve the fork", ErrControlFork, len(e.Heads))
 }
 
@@ -42,7 +42,9 @@ type ControlView struct {
 	Genesis    digest.Digest
 	Heads      []*Verified // sorted by digest
 	verified   map[digest.Digest]*Verified
+	limits     Limits   // what loads against this view may read
 	membership sync.Map // immutable view: membershipQuery -> bool
+	counted    sync.Map // resolution digest -> []digest.Digest (countedParents)
 }
 
 // Get returns a verified Control of the DAG by digest.
@@ -67,7 +69,7 @@ func (v *ControlView) Forked() bool { return len(v.Heads) > 1 }
 // Head returns the single head, or a *ForkError when the DAG forked.
 func (v *ControlView) Head() (*Verified, error) {
 	if v.Forked() {
-		return nil, &ForkError{Heads: v.Heads}
+		return nil, &ForkError{Heads: v.Heads, Unjoinable: v.Unjoinable()}
 	}
 	return v.Heads[0], nil
 }
@@ -86,6 +88,11 @@ type pendingControl struct {
 // cp, if not nil, holds the heads this client accepted before; each must still
 // be part of the DAG, otherwise storage hid something it showed us earlier.
 func LoadControl(ctx context.Context, store storage.Store, workspace string, genesis digest.Digest, cp []digest.Digest) (*ControlView, error) {
+	return Limits{}.LoadControl(ctx, store, workspace, genesis, cp)
+}
+
+// LoadControl is LoadControl within l.
+func (l Limits) LoadControl(ctx context.Context, store storage.Store, workspace string, genesis digest.Digest, cp []digest.Digest) (*ControlView, error) {
 	if err := validDigest(genesis); err != nil {
 		return nil, invalid("trusted genesis digest: %v", err)
 	}
@@ -95,74 +102,107 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 	if err != nil {
 		return nil, err
 	}
-	if len(revs) > maxControls {
+	if len(revs) > l.controls() {
 		return nil, invalid(msgControlTooLarge)
 	}
 	genesisBlob, err := store.FetchHead(ctx, storage.KindControl, "", genesis)
 	if err != nil {
 		return nil, fmt.Errorf("reading genesis control: %w", err)
 	}
-	if len(genesisBlob) > maxControlBytes {
+	if len(genesisBlob) > l.controlBytes() {
 		return nil, invalid(msgControlTooLarge)
 	}
 	root, err := VerifyGenesis(workspace, genesisBlob, genesis)
 	if err != nil {
 		return nil, err
 	}
-	view := &ControlView{Workspace: workspace, Genesis: genesis, verified: map[digest.Digest]*Verified{genesis: root}}
-	pending := map[digest.Digest]pendingControl{}
-	total := len(genesisBlob)
-	tried := map[digest.Digest]bool{genesis: true}
+	view := &ControlView{Workspace: workspace, Genesis: genesis, limits: l, verified: map[digest.Digest]*Verified{genesis: root}}
 	queue := append([]digest.Digest(nil), revs...)
 	sortDigests(queue)
-	heads := newHeadBatches(store, storage.KindControl, "", queue)
-	// Traverse once in a stable order. Rejected/missing refs consume the work
-	// budget too, and must not be fetched again through another parent edge.
+	ld := &controlLoad{limits: l, workspace: workspace, heads: newHeadBatches(store, storage.KindControl, "", queue),
+		pending: map[digest.Digest]*pendingControl{}, total: len(genesisBlob), tried: map[digest.Digest]bool{genesis: true}}
+	if err := ld.fetch(ctx, queue); err != nil {
+		return nil, err
+	}
+	view.accept(ld.pending, acceptedBefore(cp, ld.pending))
+	view.findHeads()
+	for _, d := range cp {
+		if _, ok := view.verified[d]; !ok {
+			return nil, fmt.Errorf("%w: accepted control %s is missing from storage", ErrRollback, d)
+		}
+	}
+	return view, nil
+}
+
+// controlLoad is what one LoadControl fetched so far.
+type controlLoad struct {
+	limits    Limits
+	workspace string
+	heads     *headBatches
+	pending   map[digest.Digest]*pendingControl
+	tried     map[digest.Digest]bool
+	total     int
+}
+
+// fetch fetches the Controls of queue and their ancestors into pending.
+// Traverse once in a stable order. Rejected/missing refs consume the work
+// budget too, and must not be fetched again through another parent edge.
+func (ld *controlLoad) fetch(ctx context.Context, queue []digest.Digest) error {
+	l := ld.limits
 	for len(queue) > 0 {
 		rev := queue[0]
 		queue = queue[1:]
-		if tried[rev] {
+		if ld.tried[rev] {
 			continue
 		}
-		if len(tried) >= maxControls {
-			return nil, invalid(msgControlTooLarge)
+		if len(ld.tried) >= l.controls() {
+			return invalid(msgControlTooLarge)
 		}
-		tried[rev] = true
-		blob, err := heads.fetch(ctx, rev, maxControls-len(tried)+1, func(d digest.Digest) bool { return tried[d] })
+		ld.tried[rev] = true
+		blob, err := ld.heads.fetch(ctx, rev, l.controls()-len(ld.tried)+1, func(d digest.Digest) bool { return ld.tried[d] })
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
 			continue // listed but damaged/unavailable: it carries no authority
 		case err != nil:
-			return nil, err
+			return err
 		}
-		if len(blob) > maxControlBytes-total {
-			return nil, invalid(msgControlTooLarge)
+		if len(blob) > l.controlBytes()-ld.total {
+			return invalid(msgControlTooLarge)
 		}
-		total += len(blob)
-		// Storage still shows every Control a load uses, so it reads the
-		// same; only checking again what this process verified is skipped.
-		if v := cachedControl(rev); v != nil && v.Workspace == workspace {
-			pending[rev] = pendingControl{body: controlBody{Parents: v.Parents}, cached: v}
-			queue = append(queue, v.Parents...)
-			continue
-		}
-		s, err := DecodeSigned(blob)
-		if err != nil {
-			continue
-		}
-		b, err := decodeBody(s.Body)
-		if err != nil || b.Workspace != workspace || len(b.Parents) == 0 || !sortedUnique(b.Parents, compareDigests) {
-			continue
-		}
-		pending[rev] = pendingControl{blob: blob, body: b}
+		ld.total += len(blob)
 		// Parents omitted by discovery can still be fetched by their digest.
-		queue = append(queue, b.Parents...)
+		queue = append(queue, ld.take(rev, blob)...)
 	}
-	// This device verified every Control up to the heads it accepted before:
-	// checking them again on every load would cost a policy evaluation per
-	// Control, which a team of a thousand makes minutes. They are the same
-	// bytes, since storage returns a head only under its digest, so only
-	// their content is rebuilt.
+	return nil
+}
+
+// take adds the Control rev, stored as blob, to pending when it can be one
+// of this workspace, and returns its parents.
+func (ld *controlLoad) take(rev digest.Digest, blob []byte) []digest.Digest {
+	// Storage still shows every Control a load uses, so it reads the same;
+	// only checking again what this process verified is skipped.
+	if v := cachedControl(rev); v != nil && v.Workspace == ld.workspace {
+		ld.pending[rev] = &pendingControl{body: controlBody{Parents: v.Parents}, cached: v}
+		return v.Parents
+	}
+	s, err := DecodeSigned(blob)
+	if err != nil {
+		return nil
+	}
+	b, err := decodeBody(s.Body)
+	if err != nil || b.Workspace != ld.workspace || len(b.Parents) == 0 || !sortedUnique(b.Parents, compareDigests) {
+		return nil
+	}
+	ld.pending[rev] = &pendingControl{blob: blob, body: b}
+	return b.Parents
+}
+
+// acceptedBefore are the Controls of pending up to cp, the heads this device
+// accepted before. This device verified every one of them: checking them
+// again on every load would cost a policy evaluation per Control, which a
+// team of a thousand makes minutes. They are the same bytes, since storage
+// returns a head only under its digest, so only their content is rebuilt.
+func acceptedBefore(cp []digest.Digest, pending map[digest.Digest]*pendingControl) map[digest.Digest]bool {
 	accepted := map[digest.Digest]bool{}
 	for walk := slices.Clone(cp); len(walk) > 0; {
 		d := walk[len(walk)-1]
@@ -175,61 +215,77 @@ func LoadControl(ctx context.Context, store storage.Store, workspace string, gen
 			walk = append(walk, p.body.Parents...)
 		}
 	}
-	// Accept Controls whose parents are all accepted, until nothing changes.
+	return accepted
+}
+
+// accept verifies the Controls of pending whose parents are all verified,
+// until nothing changes.
+func (v *ControlView) accept(pending map[digest.Digest]*pendingControl, accepted map[digest.Digest]bool) {
 	for progress := true; progress; {
 		progress = false
 		for rev, p := range pending {
-			parents := make([]*Verified, 0, len(p.body.Parents))
-			ready := true
-			for _, parent := range p.body.Parents {
-				pv, ok := view.verified[parent]
-				if !ok {
-					ready = false
-					break
-				}
-				parents = append(parents, pv)
-			}
+			parents, ready := v.parentsOf(p.body.Parents)
 			if !ready {
 				continue
 			}
 			delete(pending, rev)
 			progress = true
-			if p.cached != nil {
-				view.verified[rev] = p.cached
-				continue
-			}
-			if accepted[rev] {
-				if c, err := applyControl(&parents[0].Control, p.body); err == nil {
-					v := &Verified{Control: c, Digest: rev}
-					view.verified[rev] = v
-					rememberControl(v)
-					continue
-				}
-			}
-			if v, err := VerifyChild(parents, p.blob, view.Get); err == nil && v.Digest == rev {
-				view.verified[rev] = v
-				rememberControl(v)
+			if verified := v.verifyPending(rev, p, parents, accepted[rev]); verified != nil {
+				v.verified[rev] = verified
 			}
 		}
 	}
+}
+
+// parentsOf are the verified Controls of digests, or false when one is not
+// verified.
+func (v *ControlView) parentsOf(digests []digest.Digest) ([]*Verified, bool) {
+	parents := make([]*Verified, 0, len(digests))
+	for _, d := range digests {
+		pv, ok := v.verified[d]
+		if !ok {
+			return nil, false
+		}
+		parents = append(parents, pv)
+	}
+	return parents, true
+}
+
+// verifyPending is the Control rev, whose parents are verified, or nil when it
+// does not verify. One this device accepted before is only rebuilt.
+func (v *ControlView) verifyPending(rev digest.Digest, p *pendingControl, parents []*Verified, accepted bool) *Verified {
+	if p.cached != nil {
+		return p.cached
+	}
+	if accepted {
+		if c, err := applyControl(&parents[0].Control, &p.body); err == nil {
+			out := &Verified{Control: c, Digest: rev}
+			rememberControl(out)
+			return out
+		}
+	}
+	if out, err := VerifyChild(parents, p.blob, v.Get); err == nil && out.Digest == rev {
+		rememberControl(out)
+		return out
+	}
+	return nil
+}
+
+// findHeads sets Heads: the verified Controls no verified Control names as a
+// parent.
+func (v *ControlView) findHeads() {
 	childOf := map[digest.Digest]bool{}
-	for _, v := range view.verified {
-		for _, p := range v.Parents {
+	for _, c := range v.verified {
+		for _, p := range c.Parents {
 			childOf[p] = true
 		}
 	}
-	for d, v := range view.verified {
+	for d, c := range v.verified {
 		if !childOf[d] {
-			view.Heads = append(view.Heads, v)
+			v.Heads = append(v.Heads, c)
 		}
 	}
-	sortVerified(view.Heads)
-	for _, d := range cp {
-		if _, ok := view.verified[d]; !ok {
-			return nil, fmt.Errorf("%w: accepted control %s is missing from storage", ErrRollback, d)
-		}
-	}
-	return view, nil
+	sortVerified(v.Heads)
 }
 
 func sortVerified(vs []*Verified) {

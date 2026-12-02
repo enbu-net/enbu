@@ -14,9 +14,11 @@ import { defined } from "../test/must";
 
 setupDom();
 
+function noop(): void {}
+
 function Harness({
   dismissible = true,
-  onClose = () => {},
+  onClose = noop,
 }: {
   dismissible?: boolean;
   onClose?: () => void;

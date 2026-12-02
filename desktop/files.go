@@ -9,8 +9,8 @@ import (
 
 // FileStatus compares the files in the folder with env's (see app.FileStatus).
 func (s *Service) FileStatus(env string) (app.FilesStatus, error) {
-	return withRepoResult(s, func() (app.FilesStatus, error) {
-		status, err := s.app.FileStatus(s.context(), env)
+	return withRepoResult(s, func(a *app.App) (app.FilesStatus, error) {
+		status, err := a.FileStatus(s.context(), env)
 		if err != nil {
 			return app.FilesStatus{}, err
 		}
@@ -23,7 +23,7 @@ func (s *Service) FileStatus(env string) (app.FilesStatus, error) {
 // picks a file and where the team's pulls save it; when the folder already
 // holds that content there, it counts as written by enbu here.
 func (s *Service) AddFile(repoPath string, target app.EnvironmentTarget, path, content string) error {
-	return s.withRepo(s.onShownRepo(repoPath, func() error {
+	return s.withRepo(s.onShownRepo(repoPath, func(a *app.App) error {
 		if err := requireShown(target); err != nil {
 			return err
 		}
@@ -31,7 +31,7 @@ func (s *Service) AddFile(repoPath string, target app.EnvironmentTarget, path, c
 		if err != nil {
 			return apperr.Wrap(apperr.CodeInvalidArgument, "the file content is not base64", err, nil)
 		}
-		return s.app.AddFile(s.context(), target, path, data)
+		return a.AddFile(s.context(), target, path, data)
 	}))
 }
 
@@ -39,14 +39,14 @@ func (s *Service) AddFile(repoPath string, target app.EnvironmentTarget, path, c
 // frontend showed (see app.PushFiles): paths, or every changed file when
 // empty. force keeps the local version over a change that does not merge.
 func (s *Service) PushFiles(repoPath string, target app.EnvironmentTarget, paths []string, force bool) (app.PushResult, error) {
-	return withRepoResult(s, func() (app.PushResult, error) {
-		if !s.matchesSelectedRepository(repoPath) {
+	return withRepoResult(s, func(a *app.App) (app.PushResult, error) {
+		if !s.matchesSelectedRepository(repoPath) || a.RepositoryDir != repoPath {
 			return app.PushResult{}, errRepositoryChanged()
 		}
 		if err := requireShown(target); err != nil {
 			return app.PushResult{}, err
 		}
-		result, err := s.app.PushFiles(s.context(), target, app.PushOptions{Paths: paths, Force: force})
+		result, err := a.PushFiles(s.context(), target, app.PushOptions{Paths: paths, Force: force})
 		if err != nil {
 			return app.PushResult{}, err
 		}
@@ -57,10 +57,10 @@ func (s *Service) PushFiles(repoPath string, target app.EnvironmentTarget, paths
 // RemoveFiles removes the files at paths from the environment the frontend
 // showed; the copies in the folder stay.
 func (s *Service) RemoveFiles(repoPath string, target app.EnvironmentTarget, paths []string) error {
-	return s.withRepo(s.onShownRepo(repoPath, func() error {
+	return s.withRepo(s.onShownRepo(repoPath, func(a *app.App) error {
 		if err := requireShown(target); err != nil {
 			return err
 		}
-		return s.app.RemoveFiles(s.context(), target, paths)
+		return a.RemoveFiles(s.context(), target, paths)
 	}))
 }

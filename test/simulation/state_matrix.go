@@ -133,11 +133,11 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	case "initialize":
 		out, err = a.InitializeRepository(ctx, app.InitOptions{})
 	case "resolve-stale":
-		err = a.ResolveSecrets(ctx, env, []string{"stale"}, []app.SecretChoice{{Key: "BASE", Value: "must-not-commit"}})
+		err = a.ResolveConflicts(ctx, env, []string{"stale"}, []app.ConflictChoice{{Key: "BASE", Value: "must-not-commit"}})
 	case "resolve-empty":
-		err = a.ResolveSecrets(ctx, env, nil, []app.SecretChoice{{Key: "BASE", Value: "must-not-commit"}})
+		err = a.ResolveConflicts(ctx, env, nil, []app.ConflictChoice{{Key: "BASE", Value: "must-not-commit"}})
 	case "file-pull":
-		err = a.PullSecretsToFile(ctx, env)
+		err = pullAll(ctx, a, env)
 	case "add":
 		err = a.AddSecret(ctx, app.Env(env), "BASE", "changed")
 	case "edit":
@@ -145,13 +145,13 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	case "delete":
 		err = a.DeleteSecret(ctx, app.Env(env), "BASE")
 	case "import":
-		out, err = a.ImportSecrets(ctx, app.Env(env), map[string]string{"BASE": "changed"}, true)
+		out, err = a.ImportVariables(ctx, app.Env(env), map[string]string{"BASE": "changed"}, true)
 	case "read":
 		out, err = a.ListSecrets(ctx, env)
 	case "pull":
-		out, err = a.PullSecretsData(ctx, env)
+		out, err = a.PullEnvironment(ctx, env)
 	case "sync":
-		err = a.SyncSecrets(ctx, env)
+		err = a.SyncEnvironment(ctx, env)
 	case "history":
 		out, err = a.ListHistory(ctx, env)
 	case "diff":
@@ -208,7 +208,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 				return err
 			}
 		case "pull":
-			if !reflect.DeepEqual(out.(*app.PulledSecrets).Secrets, want) {
+			if !reflect.DeepEqual(out.(*app.PulledEnvironment).Variables, want) {
 				return fmt.Errorf("pull differs from model")
 			}
 		case "history":

@@ -57,7 +57,7 @@ func TestCanceledPullPreservesOriginalOutput(t *testing.T) {
 			if phase == "write-replace" {
 				a.Events = &cancelPullEvents{cancel: cancel}
 			}
-			written, err := a.PullSecretsToFileWith(ctx, "default", phase == "write-replace")
+			written, err := a.PullToFolder(ctx, "default", PullOptions{Replace: phase == "write-replace", ConfirmAll: true})
 			if !errors.Is(ctx.Err(), context.Canceled) {
 				t.Fatalf("cancellation point not reached: states=%d blobs=%d", states, blobs)
 			}
@@ -69,7 +69,7 @@ func TestCanceledPullPreservesOriginalOutput(t *testing.T) {
 				t.Errorf("canceled pull changed the original file: %q err=%v", got, err)
 			}
 			a.Events = nil
-			if _, err := a.PullSecretsToFileWith(t.Context(), "default", false); err != nil {
+			if _, err := a.PullToFolder(t.Context(), "default", PullOptions{ConfirmAll: true}); err != nil {
 				t.Fatalf("fresh pull did not recover: %v", err)
 			}
 		})

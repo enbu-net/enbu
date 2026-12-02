@@ -2,7 +2,7 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../lib/backend";
 import type { Session } from "../lib/session";
-import { noRepo, type RepoInfo } from "../lib/types";
+import { InitMode, noRepo, type RepoInfo } from "../lib/types";
 import { container, queryButton, root, settle, setupDom, typeInto, withSession } from "../test/dom";
 import { HomePage } from "./index";
 import { defined } from "../test/must";
@@ -142,11 +142,22 @@ describe("HomePage", () => {
       );
     });
     vi.mocked(backend.Initialize).mockResolvedValue({
+      public_key: "",
+      environment: "default",
+      workspace_id: "ws",
+      control_genesis: "",
+      storage,
+      key_created: true,
+      mode: InitMode.$zero,
+      has_content: false,
+      can_decrypt: null,
+      device_id: "",
+      fingerprint: "test-fingerprint",
+      name: "test@device",
       founded: true,
       pending: false,
-      storage,
-      fingerprint: "test-fingerprint",
-    } as Awaited<ReturnType<typeof backend.Initialize>>);
+      warnings: [],
+    });
     await renderHome({ status, repo, refresh, reloadRepo });
     expect(container.querySelector("#init-storage")).toHaveProperty("value", storage);
     const found = queryButton("Found workspace");

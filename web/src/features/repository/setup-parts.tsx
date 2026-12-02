@@ -6,6 +6,7 @@ import { PageCenter } from "../../components/layout";
 import { type DisplayError } from "../../lib/app-error";
 import type { InitResult } from "../../lib/types";
 import { m } from "../../paraglide/messages";
+import { WarningList } from "../../components/warning-list";
 
 export function SetupScreen({
   title,
@@ -80,22 +81,20 @@ export function InitDone({
   result: InitResult;
   onContinue: () => Promise<void>;
 }) {
-  const ghcr = result.storage.startsWith("oci://ghcr.io/")
-    ? result.storage.slice("oci://ghcr.io/".length).split("/")
-    : null;
   return (
     <SetupScreen
       title={result.founded ? m.init_foundedTitle() : m.init_title()}
       error={null}
       onDismissError={() => {}}
     >
+      <WarningList warnings={result.warnings} />
       {result.replaced_genesis && (
         <Text fontSize="sm">{m.init_replacedGenesis({ was: result.replaced_genesis })}</Text>
       )}
       {result.founded && (
         <Text>
-          {ghcr?.[0] !== undefined && ghcr.length >= 2
-            ? m.init_ghcrHint({ owner: ghcr[0], pkg: ghcr.slice(1).join("/") })
+          {result.ghcr_owner !== undefined && result.ghcr_package !== undefined
+            ? m.init_ghcrHint({ owner: result.ghcr_owner, pkg: result.ghcr_package })
             : m.init_inviteNext()}
         </Text>
       )}

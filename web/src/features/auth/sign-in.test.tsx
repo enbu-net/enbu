@@ -1,6 +1,7 @@
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../../lib/backend";
+import { OAuthState } from "../../lib/types";
 import type { Session } from "../../lib/session";
 import { container, queryButton, root, setupDom, withSession } from "../../test/dom";
 import { SignIn } from "./sign-in";
@@ -69,7 +70,10 @@ describe("SignIn", () => {
   it("reloads the session once the browser finishes signing in", async () => {
     const refresh = vi.fn(async () => {});
     const reloadRepo = vi.fn(async () => {});
-    mocked.GetOAuthLoginStatus.mockResolvedValue({ state: "success", username: "octo" });
+    mocked.GetOAuthLoginStatus.mockResolvedValue({
+      state: OAuthState.OAuthSuccess,
+      username: "octo",
+    });
     renderSignIn({ refresh, reloadRepo });
 
     await connect();
@@ -94,7 +98,7 @@ describe("SignIn", () => {
   });
 
   it("cancels and resets a pending OAuth login", async () => {
-    mocked.GetOAuthLoginStatus.mockResolvedValue({ state: "pending" });
+    mocked.GetOAuthLoginStatus.mockResolvedValue({ state: OAuthState.OAuthPending });
     renderSignIn();
 
     await connect();

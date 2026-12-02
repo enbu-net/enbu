@@ -106,14 +106,14 @@ func (w *World) Share(from int) error {
 
 // ShareByInvite hands the founder's workspace to every other device the way a
 // person without Git does: the admin's invite code, pasted on each device.
-func (w *World) ShareByInvite(from int) error {
+func (w *World) ShareByInvite(ctx context.Context, from int) error {
 	code, e := w.Devices[from].App.InviteCode()
 	if e != nil {
 		return e
 	}
 	for i, d := range w.Devices {
 		if i != from {
-			if e := d.App.AcceptInvite(code); e != nil {
+			if e := d.App.AcceptInvite(ctx, code); e != nil {
 				return e
 			}
 		}
@@ -183,7 +183,7 @@ func (w *World) Check(ctx context.Context, env string) error {
 			return fmt.Errorf("observing check (operation error: %v): %w", e, te)
 		}
 		if e != nil {
-			// A member failing to read the modelled state is an oracle failure, so
+			// A member failing to read the modeled state is an oracle failure, so
 			// it must be shrinkable like any other violation.
 			return &Violation{Kind: "check/read/" + env + "/" + ErrorCode(e), Detail: fmt.Errorf("device %d: %w", i, e)}
 		}
@@ -284,8 +284,8 @@ func (w *World) Restart(i int) {
 
 func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 	dir := filepath.Join(w.Root, fmt.Sprintf("device-%d", i))
-	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), StorageURL: simulationStorage, RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}}
-	a.Runtime = &app.Runtime{Clock: deviceClock{FakeClock: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
+	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}, Memory: app.NewMemory()}
+	a.Runtime = &app.Runtime{StorageURL: simulationStorage, Clock: deviceClock{FakeClock: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
 		w.id++
 		return fmt.Sprintf("%08x-0000-4000-8000-%012x", uint32(w.Tape.Recording.Seed), w.id)
 	}, Encrypt: func(p []byte, r []string) ([]byte, error) {
@@ -309,7 +309,9 @@ func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 
 type simulationRepo struct{}
 
-func (simulationRepo) LoadRepo() (string, string, error) { return "team", "workspace", nil }
+func (simulationRepo) LoadRepo(context.Context, string) (string, string, error) {
+	return "team", "workspace", nil
+}
 
 type simulationToken struct{}
 

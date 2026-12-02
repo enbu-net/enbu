@@ -3,6 +3,7 @@ import { AppError, asPayload, createAppError } from "./app-error";
 import { isRecord } from "./guards";
 import { host } from "./host";
 // In a VS Code webview the bindings reach the service through the extension host.
+// oxlint-disable-next-line import/no-unassigned-import -- loaded for that side effect
 import "./platform";
 
 type DesktopService = typeof Service;

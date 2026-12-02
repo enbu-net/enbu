@@ -110,8 +110,8 @@ func (c *headCache) packFor(ctx context.Context, kind Kind, scope string) *loade
 // and the cache still answers only for listed ones.
 func (c *headCache) loadPacks(ctx context.Context, ps string) (*loadedPack, error) {
 	p, err := loadPacks(ctx, c, ps)
-	if err != nil || p == nil {
-		return p, err
+	if err != nil {
+		return nil, err
 	}
 	// Only heads a listing showed: a pack that names unlisted ones would
 	// otherwise make the cache write a file for each.
@@ -184,9 +184,10 @@ func (c *headCache) maintainPack(ctx context.Context, ps string) error {
 	if n < minPackHeads {
 		return nil
 	}
-	// Extend the newest chain, not one this process loaded earlier.
+	// Extend the newest chain, not one this process loaded earlier, or
+	// start one.
 	p, err := c.loadPacks(ctx, ps)
-	if err != nil {
+	if err != nil && !errors.Is(err, errNoPack) {
 		return err
 	}
 	var missing []packEntry

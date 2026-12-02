@@ -87,6 +87,19 @@ func (a *App) ensureGitignoreRules(rules []string) error {
 		return err
 	}
 	existing, bom := strings.CutPrefix(string(data), "\uFEFF")
+	content := gitignoreContent(existing, rules)
+	if content == existing {
+		return nil
+	}
+	if bom {
+		content = "\uFEFF" + content
+	}
+	return fsutil.WriteFileAtomic(path, []byte(content), perm)
+}
+
+// gitignoreContent is existing, a .gitignore, with enbu's defaults put first
+// and rules added at the end where they are not already in force.
+func gitignoreContent(existing string, rules []string) string {
 	listed := make(map[string]bool)
 	for line := range strings.SplitSeq(existing, "\n") {
 		listed[strings.TrimSuffix(line, "\r")] = true
@@ -126,11 +139,5 @@ func (a *App) ensureGitignoreRules(rules []string) error {
 	if len(outputs) > 0 {
 		content = strings.TrimSuffix(content, "\n") + "\n\n# enbu - secret outputs\n" + strings.Join(outputs, "\n") + "\n"
 	}
-	if content == existing {
-		return nil
-	}
-	if bom {
-		content = "\uFEFF" + content
-	}
-	return fsutil.WriteFileAtomic(path, []byte(content), perm)
+	return content
 }

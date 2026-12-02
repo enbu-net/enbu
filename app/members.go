@@ -27,11 +27,11 @@ type MemberInfo struct {
 	Self  bool          `json:"self"`
 }
 
-func (a *App) selfDevice(workspace string) signing.DeviceID {
+func (a *App) selfDevice(ctx context.Context, workspace string) signing.DeviceID {
 	if a.Identities == nil {
 		return ""
 	}
-	info, err := a.Identities.Info(workspace)
+	info, err := a.Identities.Info(ctx, workspace)
 	if err != nil {
 		return ""
 	}
@@ -45,7 +45,7 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 	if err != nil {
 		return nil, err
 	}
-	self := a.selfDevice(s.workspace)
+	self := a.selfDevice(ctx, s.workspace)
 	for _, p := range s.head.Principals {
 		roles := []RoleBinding{}
 		for _, b := range s.head.Bindings {
@@ -54,12 +54,12 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 			}
 		}
 		members = append(members, MemberInfo{DeviceID: string(p.ID), Fingerprint: p.ID.Fingerprint(), Name: p.Name, Recipient: p.Recipient,
-			Algorithm: string(p.Signing.Alg), ManagesMembers: manages(s.head.Control, p.ID), Roles: roles, Self: p.ID == self})
+			Algorithm: string(p.Signing.Alg), ManagesMembers: manages(&s.head.Control, p.ID), Roles: roles, Self: p.ID == self})
 	}
 	return members, nil
 }
 
-func manages(c wsp.Control, device signing.DeviceID) bool {
+func manages(c *wsp.Control, device signing.DeviceID) bool {
 	ok, _ := c.Allows(device, policy.MemberApprove, policy.Target{})
 	return ok
 }
@@ -106,7 +106,7 @@ func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 	removal := &memberRemoval{device: device}
 	return a.changeMembers(ctx, true, removal, policy.MemberRemove, policy.Target{Device: deviceID}, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); !member {
-			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
+			return apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
 		}
 		c.RemovePrincipal(device)
 		if err := requireAdmin(c); err != nil {
@@ -195,19 +195,9 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		return err
 	}
 	var v *wsp.Verified
-	if _, member := s.head.Principal(signing.DeviceID(target.Device)); target.Device != "" && !member {
-		// A removal that was published but not fully re-encrypted is
-		// finished by running it again. The policy decides only about
-		// current devices, so an admin who may approve devices may finish it.
-		if !finishable || !s.wasPrincipal(signing.DeviceID(target.Device)) {
-			s.Close()
-			if kept {
-				return wsp.ErrNotKept // the join removed the device
-			}
-			return apperr.New(apperr.CodeInvalidArgument, "device is not a member", nil)
-		}
-		action, target = policy.MemberApprove, policy.Target{}
-		err = errAlreadyChanged
+	if action, target, err = s.changeTarget(finishable, kept, action, target); err != nil && !errors.Is(err, errAlreadyChanged) {
+		s.Close()
+		return err
 	}
 	// A change found again after a fork was allowed by the head it was
 	// published on; the join may have taken that right away (another admin
@@ -220,27 +210,12 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 	if err == nil && kept {
 		// A change that cannot be made on the joined head at all (the other
 		// admin removed the device it promotes) was not kept either.
-		if _, err = wsp.CheckControlKept(s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) }); err != nil {
+		if _, err = wsp.CheckControlKept(ctx, s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) }); err != nil {
 			s.Close()
 			return wsp.ErrNotKept
 		}
 	} else if err == nil {
-		v, err = wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
-			// A change may take env.write from the author of a head this
-			// device has not accepted yet; once it is published, that head
-			// would no longer be trusted here and its content would be lost.
-			// Accept what the current Control authorizes first, as a removal
-			// does, so the head is taken over instead.
-			if removal == nil {
-				if err := s.acceptReadable(ctx); err != nil {
-					return err
-				}
-			}
-			if err := mutate(s, c); err != nil {
-				return err
-			}
-			return s.listTakeovers(ctx, c)
-		})
+		v, err = s.publishMemberChange(ctx, removal == nil, mutate)
 		if removal != nil {
 			removal.before = s.head.Digest
 		}
@@ -265,6 +240,29 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 			return err
 		}
 	}
+	return a.reencryptAfterChange(ctx, removal)
+}
+
+// changeTarget is what a member change must be allowed to do. A change about
+// a device that is no longer a member returns errAlreadyChanged when it may
+// finish a removal that was published but not fully re-encrypted: the policy
+// decides only about current devices, so an admin who may approve devices may
+// finish it.
+func (s *session) changeTarget(finishable, kept bool, action policy.Action, target policy.Target) (policy.Action, policy.Target, error) {
+	if _, member := s.head.Principal(signing.DeviceID(target.Device)); target.Device == "" || member {
+		return action, target, nil
+	}
+	if !finishable || !s.wasPrincipal(signing.DeviceID(target.Device)) {
+		if kept {
+			return action, target, wsp.ErrNotKept // the join removed the device
+		}
+		return action, target, apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
+	}
+	return policy.MemberApprove, policy.Target{}, errAlreadyChanged
+}
+
+// reencryptAfterChange brings the keys up to date after a Control change.
+func (a *App) reencryptAfterChange(ctx context.Context, removal *memberRemoval) error {
 	// Every Control change may change who reads or writes an environment
 	// (a role, a label, the policy), so each one brings the keys up to date.
 	// The Control is already committed here, so a failure leaves access
@@ -273,7 +271,7 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 	if err := a.reencryptAll(ctx, removal); err != nil {
 		if targets := removalReviewTargets(err); len(targets) != 0 {
 			return apperr.Wrap(apperr.CodeRemovalWriteRace, "member removed but concurrent revisions need review before re-encryption", err, apperr.Params{
-				"targets": strings.Join(targets, "\n"),
+				"targets": apperr.List(targets),
 			})
 		}
 		return apperr.Wrap(apperr.CodeReencryptIncomplete, "access changed but re-encryption is incomplete; run the same command again to finish", err, nil)
@@ -281,9 +279,29 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 	return nil
 }
 
+// publishMemberChange publishes mutate's change to the Control head with the
+// takeovers it needs. A change may take env.write from the author of a head
+// this device has not accepted yet; once it is published, that head would no
+// longer be trusted here and its content would be lost. Unless the change is
+// a removal (accept false), which does so itself, what the current Control
+// authorizes is accepted first, so the head is taken over instead.
+func (s *session) publishMemberChange(ctx context.Context, accept bool, mutate func(*session, *wsp.Control) error) (*wsp.Verified, error) {
+	return wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
+		if accept {
+			if err := s.acceptReadable(ctx); err != nil {
+				return err
+			}
+		}
+		if err := mutate(s, c); err != nil {
+			return err
+		}
+		return s.listTakeovers(ctx, c)
+	})
+}
+
 func removalReviewTargets(err error) []string {
 	switch e := err.(type) {
-	case *removalWriteRace:
+	case *removalWriteRaceError:
 		return []string{e.resource + " " + e.revision.String()}
 	case interface{ Unwrap() []error }:
 		var targets []string
@@ -328,7 +346,7 @@ func (s *session) acceptCurrentStates(ctx context.Context) error {
 		} else if !ok {
 			continue
 		}
-		_, err := s.readResourceChecked(ctx, t.resource, nil, true, checkRemovalMetadata)
+		_, err := s.readResourceWith(ctx, t.resource, readOptions{record: true, check: checkRemovalMetadata})
 		if IsNotFoundError(err) {
 			continue // An environment without revisions has nothing to preserve.
 		}
@@ -352,7 +370,7 @@ func (s *session) acceptReadable(ctx context.Context) error {
 		} else if !ok {
 			continue
 		}
-		_, err := s.readResourceChecked(ctx, t.resource, nil, true, checkRemovalMetadata)
+		_, err := s.readResourceWith(ctx, t.resource, readOptions{record: true, check: checkRemovalMetadata})
 		if IsNotFoundError(err) {
 			continue
 		}

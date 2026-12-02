@@ -4,15 +4,19 @@ package protocol
 type FileState string
 
 const (
-	FileSynced   FileState = "synced"    // the same here and in the environment
-	FileChanged  FileState = "changed"   // changed here: push sends it
-	FileOutdated FileState = "outdated"  // changed in the environment: pull brings it
-	FileDiverged FileState = "diverged"  // changed here and in the environment: push merges them
-	FileNew      FileState = "new"       // in the environment, not here yet: pull asks before writing it
-	FileMissing  FileState = "missing"   // written here before and gone since: pull writes it again
-	FileBlocked  FileState = "untracked" // a file enbu did not write is in the way: pull --replace overwrites it, push sends it
-	FileRemoved  FileState = "removed"   // no longer in the environment: pull removes the copy here if nobody changed it
+	FileSynced    FileState = "synced"    // the same here and in the environment
+	FileChanged   FileState = "changed"   // changed here: push sends it
+	FileOutdated  FileState = "outdated"  // changed in the environment: pull brings it
+	FileDiverged  FileState = "diverged"  // changed here and in the environment: push merges them
+	FileNew       FileState = "new"       // in the environment, not here yet: pull asks before writing it
+	FileMissing   FileState = "missing"   // written here before and gone since: pull writes it again
+	FileUntracked FileState = "untracked" // a file enbu did not write is in the way: pull --replace overwrites it, push sends it
+	FileRemoved   FileState = "removed"   // no longer in the environment: pull removes the copy here if nobody changed it
 )
+
+// Pushable reports whether a push that names no file sends a file in state s:
+// one changed here. An untracked file is sent only when a person names it.
+func (s FileState) Pushable() bool { return s == FileChanged || s == FileDiverged }
 
 // Local is what a device finds at a file's path.
 type Local int
@@ -50,11 +54,11 @@ func ClassifyFile(f FileFacts) FileState {
 	case f.Local == LocalAbsent:
 		return FileNew
 	case f.Local == LocalBlocked:
-		return FileBlocked
+		return FileUntracked
 	case f.Here == f.There:
 		return FileSynced
 	case !known:
-		return FileBlocked
+		return FileUntracked
 	case f.Here == f.Recorded:
 		return FileOutdated
 	case f.There == f.Recorded:

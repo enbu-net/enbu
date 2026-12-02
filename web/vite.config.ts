@@ -69,8 +69,25 @@ export default defineConfig(({ mode }) => ({
       typeAware: true,
       typeCheck: true,
     },
-    plugins: ["react", "typescript", "oxc", "jsx-a11y", "import"],
+    plugins: ["react", "typescript", "oxc", "jsx-a11y", "import", "unicorn", "promise", "vitest"],
+    categories: { correctness: "error", suspicious: "error", perf: "error" },
     rules: {
+      // The automatic JSX runtime needs no React in scope.
+      "react/react-in-jsx-scope": "off",
+      // TypeScript's noImplicitReturns and switch-exhaustiveness-check cover
+      // returns; this rule flags exhaustive switches and effect cleanups.
+      "typescript/consistent-return": "off",
+      // vi.fn() takes its type from vi.mocked() and the module it stands in for.
+      "vitest/require-mock-type-parameters": "off",
+      // fast-check is used through its namespace (fc.property, fc.array).
+      "import/no-named-as-default-member": "off",
+      // The VS Code webview API's postMessage takes no target origin, and
+      // nothing here calls window.postMessage.
+      "unicorn/require-post-message-target-origin": "off",
+      // Vitest takes a message as expect's second argument.
+      "vitest/valid-expect": ["error", { maxArgs: 2 }],
+      // Stylesheets load for their side effect.
+      "import/no-unassigned-import": ["error", { allow: ["**/*.css"] }],
       // An async event handler is fine; React ignores what it returns.
       "typescript/no-misused-promises": ["error", { checksVoidReturn: { attributes: false } }],
       "typescript/await-thenable": "error",
@@ -301,6 +318,17 @@ export default defineConfig(({ mode }) => ({
         // Park UI's generated components keep their upstream code.
         files: ["src/components/ui/**"],
         rules: { "typescript/strict-boolean-expressions": "off" },
+      },
+      {
+        // Tests, scripts and the Bombadil spec drive one screen or one
+        // process step by step: each await waits for the one before it.
+        files: ["**/*.test.ts", "**/*.test.tsx", "src/test/**", "scripts/**", "bombadil/**"],
+        rules: {
+          "no-await-in-loop": "off",
+          // A helper beside the test that uses it reads better than one at
+          // the top, and a test's speed does not hang on it.
+          "unicorn/consistent-function-scoping": "off",
+        },
       },
       {
         // Command-line scripts are untyped JavaScript.

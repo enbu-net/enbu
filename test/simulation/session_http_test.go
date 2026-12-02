@@ -219,17 +219,17 @@ func (r sessionRoute) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // The native session tests swap http.DefaultTransport, so they stay serial:
 // Go runs every parallel test of the package only after the serial ones end.
-func TestNativeSessionTeamSmoke(t *testing.T) {
+func TestNativeSessionTeamSmoke(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
 	shardCase(t)
 	nativeSessionTeam(t, 3, "frozen", "logout", false)
 }
 
-func TestNativeReadOnlyTeamSmoke(t *testing.T) {
+func TestNativeReadOnlyTeamSmoke(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
 	shardCase(t)
 	nativeSessionTeam(t, 3, "frozen", "pull-only", false)
 }
 
-func TestNativeTransientTeamSmoke(t *testing.T) {
+func TestNativeTransientTeamSmoke(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
 	for _, mode := range []string{"throttled", "unavailable"} {
 		for _, committed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/committed-%t", mode, committed), func(t *testing.T) {
@@ -240,7 +240,7 @@ func TestNativeTransientTeamSmoke(t *testing.T) {
 	}
 }
 
-func TestNativeSessionTeamClocks(t *testing.T) {
+func TestNativeSessionTeamClocks(t *testing.T) { //nolint:paralleltest // replaces http.DefaultTransport
 	exploration(t)
 	for _, devices := range []int{2, 3, 8} {
 		for _, clock := range []string{"", "frozen", "backward", "skewed"} {
@@ -291,7 +291,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	sessions := make([]*httpSession, devices)
 	configure := func(i int) {
 		world.Devices[i].App.Storage = nil
-		world.Devices[i].App.StorageURL = "oci://ghcr.io/team/secrets"
+		world.Devices[i].App.Runtime.StorageURL = "oci://ghcr.io/team/secrets"
 		world.Devices[i].App.TokenProvider = sessions[i]
 	}
 	for i := range devices {
@@ -416,7 +416,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 			func() error {
 				return writer.App.AddSecret(ctx, app.Env("default"), "MUST_NOT_ACK_READ_ONLY", "blocked")
 			},
-			func() error { return writer.App.SyncSecrets(ctx, "default") },
+			func() error { return writer.App.SyncEnvironment(ctx, "default") },
 		} {
 			var denied *errcode.ErrorResponse
 			if err := call(); !errors.As(err, &denied) || denied.StatusCode != http.StatusForbidden {
@@ -467,7 +467,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	if err := requireCode(writer.App.SetRole(ctx, writer.ID, "admin", "", true), apperr.CodeAccessDenied); err != nil {
 		t.Fatal(err)
 	}
-	if err := writer.App.SyncSecrets(ctx, "default"); err != nil {
+	if err := writer.App.SyncEnvironment(ctx, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if _, exists := world.Model["default"]["OWN"]; exists {

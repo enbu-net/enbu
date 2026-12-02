@@ -10,8 +10,9 @@ import type {
   JoinRequestInfo,
   MemberInfo,
   RoleInfo,
-  SecretChoice,
+  ConflictChoice,
 } from "./types";
+import { FileCondition } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
 import {
@@ -40,8 +41,8 @@ export const fileMethods = {
       throw createAppError("file_too_large", { path, limit: "64 KiB", total: "1 MiB" });
     }
     const files = filesForEnv(target.environment).filter((file) => file.path !== path);
-    files.push({ path, state: "synced" });
-    mock.filesByEnv[target.environment] = files.sort((a, b) => a.path.localeCompare(b.path));
+    files.push({ path, state: FileCondition.FileSynced, pushable: false });
+    mock.filesByEnv[target.environment] = files.toSorted((a, b) => a.path.localeCompare(b.path));
   },
 
   async PushFiles(
@@ -51,16 +52,20 @@ export const fileMethods = {
     _force: boolean,
   ): Promise<PushResult> {
     checkShown(repoPath, target);
-    const result: PushResult = { pushed: [], merged: [], unmerged: [], updated: false };
+    const result: PushResult = {
+      pushed: [],
+      merged: [],
+      unmerged: [],
+      updated: false,
+      warnings: [],
+    };
     for (const file of filesForEnv(target.environment)) {
-      const send =
-        paths.length > 0
-          ? paths.includes(file.path)
-          : file.state === "changed" || file.state === "diverged";
+      const send = paths.length > 0 ? paths.includes(file.path) : file.pushable;
       if (!send) continue;
       result.pushed.push(file.path);
-      if (file.state === "diverged") result.merged.push(file.path);
-      file.state = "synced";
+      if (file.state === FileCondition.FileDiverged) result.merged.push(file.path);
+      file.state = FileCondition.FileSynced;
+      file.pushable = false;
     }
     return result;
   },
@@ -80,18 +85,18 @@ export const fileMethods = {
     const name = env || currentEnvName();
     return mock.conflictsByEnv[name] ?? { environment: name, id: "", heads: [], conflicts: [] };
   },
-  async ResolveConflicts(env: string, heads: string[], choices: SecretChoice[]): Promise<void> {
+  async ResolveConflicts(env: string, heads: string[], choices: ConflictChoice[]): Promise<void> {
     const name = env || currentEnvName();
     const set = mock.conflictsByEnv[name];
     if (!set || set.heads.join() !== heads.join()) throw createAppError("conflict");
     if (set.conflicts.some((c) => !choices.some((choice) => choice.key === c.key))) {
-      throw createAppError("secret_conflict", { keys: set.conflicts.map((c) => c.key).join(", ") });
+      throw createAppError("edit_conflict", { keys: set.conflicts.map((c) => c.key).join("\n") });
     }
     const secrets = secretsForEnv(name).filter((s) => !choices.some((c) => c.key === s.key));
     for (const choice of choices) {
       if (!choice.delete) secrets.push({ key: choice.key, value: choice.value });
     }
-    mock.secretsByEnv[name] = secrets.sort((a, b) => a.key.localeCompare(b.key));
+    mock.secretsByEnv[name] = secrets.toSorted((a, b) => a.key.localeCompare(b.key));
     const { [name]: _resolved, ...rest } = mock.conflictsByEnv;
     mock.conflictsByEnv = rest;
   },
@@ -126,7 +131,7 @@ export const fileMethods = {
     history.push({ timestamp: new Date().toISOString(), secrets: { ...entry.secrets } });
     mock.secretsByEnv[name] = Object.entries(entry.secrets)
       .map(([key, value]) => ({ key, value }))
-      .sort((a, b) => a.key.localeCompare(b.key));
+      .toSorted((a, b) => a.key.localeCompare(b.key));
   },
   async ListMembers(): Promise<MemberInfo[]> {
     return [...mock.members];

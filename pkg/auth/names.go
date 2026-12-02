@@ -18,13 +18,12 @@ const (
 
 // Operations on the account store, also sent across the Windows bridge.
 const (
-	opSave    = "save"
-	opLoad    = "load"
-	opList    = "list"
-	opSwitch  = "switch"
-	opDelete  = "delete"
-	opMigrate = "migrate"
-	opReset   = "reset"
+	opSave   = "save"
+	opLoad   = "load"
+	opList   = "list"
+	opSwitch = "switch"
+	opDelete = "delete"
+	opReset  = "reset"
 )
 
 const msgDeviceCodeExpired = "device code expired, please try again"

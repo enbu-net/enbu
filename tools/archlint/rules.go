@@ -102,6 +102,25 @@ var processFiles = map[string]string{
 	"tools/workflowlint/main.go":      "runs actionlint",
 }
 
+// envFiles may read the process environment. Every variable enbu reads is a
+// setting a person can change without enbu asking, so they are kept in a few
+// reviewed places; everything else takes the value as a parameter.
+var envFiles = map[string]string{ //nolint:gosec // file paths and reasons, not credentials.
+	"cli/output.go":                         "ENBU_DEBUG shows the causes of errors",
+	"cli/run.go":                            "`enbu run` hands the environment to the command",
+	"desktop/wails/main.go":                 "the single-instance lock follows the data directory variables",
+	"desktop/wails/protocol_linux.go":       "XDG directories and AppImage path for the enbu:// handler",
+	"main_coverage.go":                      "where coverage builds write their profile",
+	"pkg/auth/credential_store.go":          "ENBU_AUTH_BACKEND, and the GitHub variables of CI that override the saved accounts",
+	"pkg/auth/device_flow.go":               "ENBU_CLIENT_ID",
+	"pkg/config/datadir.go":                 "XDG and ENBU data directory",
+	"pkg/identity/hardware_identitytest.go": "the TPM simulator of identity tests",
+	"pkg/identity/manager.go":               "ENBU_IDENTITY_BACKEND",
+	"pkg/selfupdate/process.go":             "the relaunched app keeps the environment",
+	"pkg/storage/s3.go":                     "the AWS region variables",
+	"pkg/winbridge/wsl.go":                  "WSL's own variables tell that enbu runs inside WSL",
+}
+
 // unsafeFiles may import unsafe.
 var unsafeFiles = map[string]string{
 	"cli/run_windows.go":                 "Job Object structures for `enbu run`",

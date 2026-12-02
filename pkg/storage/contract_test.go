@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -27,7 +28,10 @@ import (
 	"oras.land/oras-go/v2/registry/remote/auth"
 )
 
-func TestMemoryContract(t *testing.T) { storagetest.Contract(t, storagetest.NewMemory()) }
+func TestMemoryContract(t *testing.T) {
+	t.Parallel()
+	storagetest.Contract(t, storagetest.NewMemory())
+}
 
 func TestLocalContract(t *testing.T) {
 	t.Parallel()
@@ -35,37 +39,47 @@ func TestLocalContract(t *testing.T) {
 	storagetest.Contract(t, st)
 }
 
-func minis3Client(t *testing.T) *minio.Client {
+// minis3 rewires a package-level credential lookup whenever a server
+// starts, so the tests share one server and keep apart by bucket.
+var (
+	minis3Server = sync.OnceValues(minis3.Run)
+	minis3Bucket atomic.Int64
+)
+
+func minis3Client(t *testing.T) (*minio.Client, string) {
 	t.Helper()
-	server, err := minis3.Run()
+	server, err := minis3Server()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = server.Close() })
 	client, err := minio.New(server.Addr(), &minio.Options{Region: "us-east-1", Creds: credentials.NewStaticV4("test", "test", ""), Secure: false, BucketLookup: minio.BucketLookupPath})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.MakeBucket(context.Background(), "enbu-test", minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
+	bucket := fmt.Sprintf("enbu-test-%d", minis3Bucket.Add(1))
+	if err := client.MakeBucket(context.Background(), bucket, minio.MakeBucketOptions{Region: "us-east-1"}); err != nil {
 		t.Fatal(err)
 	}
-	return client
+	return client, bucket
 }
 
 func TestS3Contract(t *testing.T) {
-	client := minis3Client(t)
-	storagetest.Contract(t, storage.NewS3(client, "enbu-test", "workspace"))
+	t.Parallel()
+	client, bucket := minis3Client(t)
+	storagetest.Contract(t, storage.NewS3(client, bucket, "workspace"))
 }
 
 func TestS3BucketRootContract(t *testing.T) {
-	client := minis3Client(t)
-	storagetest.Contract(t, storage.NewS3(client, "enbu-test", ""))
+	t.Parallel()
+	client, bucket := minis3Client(t)
+	storagetest.Contract(t, storage.NewS3(client, bucket, ""))
 }
 
 func TestS3PrefixesAreIsolated(t *testing.T) {
-	client := minis3Client(t)
+	t.Parallel()
+	client, bucket := minis3Client(t)
 	ctx := context.Background()
-	a, b := storage.NewS3(client, "enbu-test", "a"), storage.NewS3(client, "enbu-test", "b")
+	a, b := storage.NewS3(client, bucket, "a"), storage.NewS3(client, bucket, "b")
 	o := storagetest.Object(storage.KindControl, "", "head", "")
 	if err := a.Publish(ctx, o); err != nil {
 		t.Fatal(err)
@@ -76,9 +90,10 @@ func TestS3PrefixesAreIsolated(t *testing.T) {
 }
 
 func TestS3DiscoverPaginates(t *testing.T) {
-	client := minis3Client(t)
+	t.Parallel()
+	client, bucket := minis3Client(t)
 	ctx := context.Background()
-	st := storage.NewS3(client, "enbu-test", "ws")
+	st := storage.NewS3(client, bucket, "ws")
 	const n = 1003
 	for i := range n {
 		if err := st.Publish(ctx, storagetest.Object(storage.KindRequest, "", fmt.Sprintf("request-%d", i), "")); err != nil {
@@ -92,9 +107,10 @@ func TestS3DiscoverPaginates(t *testing.T) {
 }
 
 func TestS3FetchRejectsTamperedAndMalformedObjects(t *testing.T) {
-	client := minis3Client(t)
+	t.Parallel()
+	client, bucket := minis3Client(t)
 	ctx := context.Background()
-	st := storage.NewS3(client, "enbu-test", "ws")
+	st := storage.NewS3(client, bucket, "ws")
 	o := storagetest.Object(storage.KindControl, "", "head-control", "")
 	if err := st.Publish(ctx, o); err != nil {
 		t.Fatal(err)
@@ -102,7 +118,7 @@ func TestS3FetchRejectsTamperedAndMalformedObjects(t *testing.T) {
 	name, _ := storage.Name(o.Kind, o.Scope, o.Rev)
 	key := "ws/revisions/" + name
 	for _, body := range []string{"", "garbage", "\x01\x0dhead-controlX"} {
-		if _, err := client.PutObject(ctx, "enbu-test", key, strings.NewReader(body), int64(len(body)), minio.PutObjectOptions{}); err != nil {
+		if _, err := client.PutObject(ctx, bucket, key, strings.NewReader(body), int64(len(body)), minio.PutObjectOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := st.FetchHead(ctx, o.Kind, o.Scope, o.Rev); !errors.Is(err, storage.ErrCorrupt) {

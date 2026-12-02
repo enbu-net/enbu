@@ -22,7 +22,7 @@ func (w *World) GeneratedTeamGroup(ctx context.Context, key, value string) error
 	results, err := w.runDeviceBatch(ctx, "publish", []int{0, 1, target}, []func(int) error{
 		func(int) error { return w.Devices[0].App.RemoveMember(ctx, w.Devices[target].ID) },
 		func(int) error { return w.Devices[1].App.AddSecret(ctx, app.Env("default"), key, value) },
-		func(int) error { return w.Devices[target].App.SyncSecrets(ctx, "default") },
+		func(int) error { return w.Devices[target].App.SyncEnvironment(ctx, "default") },
 	})
 	if err != nil {
 		return err
@@ -60,7 +60,7 @@ func (w *World) GeneratedTeamGroup(ctx context.Context, key, value string) error
 	// does not imply equal heads. Seal every observer's accepted ancestry
 	// before the next generated group changes these values again.
 	for i, device := range w.Devices {
-		if err := device.App.SyncSecrets(ctx, "default"); err != nil {
+		if err := device.App.SyncEnvironment(ctx, "default"); err != nil {
 			return fmt.Errorf("seal continuing observer %d: %w", i, err)
 		}
 	}

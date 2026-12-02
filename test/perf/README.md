@@ -45,4 +45,9 @@ nightly run, and puts the table in the run summary.
   checkpoints, so an approval at 260 members takes about 0.25 s instead of
   22 s.
 - A device that has never seen the workspace verifies every Control, each
-  against its parent's policy: about half a minute at 1000 members.
+  against its parent's policy: about half a minute at 1000 members, one
+  evaluation of about 0.13 s per Control. One evaluation answers for every
+  environment, the ones a Control does not list included (the policy sees
+  them as the environment `*`), and a change is judged by `allow_change`
+  alone, so the first read of a device that joined takes about 1 s at 1000
+  members instead of over a minute.

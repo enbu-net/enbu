@@ -37,10 +37,10 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 		d.App.DataDir = person.App.DataDir
 		d.App.Runtime.Clock = person.App.Runtime.Clock
 		d.App.Runtime.NewID = person.App.Runtime.NewID
-		d.App.StorageURL = "oci://simulation.invalid/second-workspace"
+		d.App.Runtime.StorageURL = "oci://simulation.invalid/second-workspace"
 		if joinedStorage {
 			d.Store.Store = person.Store.Store
-			d.App.StorageURL = person.App.StorageURL
+			d.App.Runtime.StorageURL = person.App.Runtime.StorageURL
 		}
 		d.Store.advance = person.Store.advance
 	}
@@ -111,7 +111,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 	}
 	for index, world := range []*World{w, other} {
 		value := fmt.Sprintf("workspace-%d", index)
-		if _, err := world.Devices[0].App.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": value, "TOKEN": value}, true); err != nil {
+		if _, err := world.Devices[0].App.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": value, "TOKEN": value}, true); err != nil {
 			return err
 		}
 		world.Model["default"] = map[string]string{"BASE": value, "TOKEN": value}
@@ -317,7 +317,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 		return err
 	}
 	// Membership changes in one workspace never touch the other's keys.
-	before, err := other.Devices[1].Keys.Info(secondConfig.WorkspaceID)
+	before, err := other.Devices[1].Keys.Info(ctx, secondConfig.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -327,7 +327,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 	if err := checkBoth(); err != nil {
 		return err
 	}
-	after, err := other.Devices[1].Keys.Info(secondConfig.WorkspaceID)
+	after, err := other.Devices[1].Keys.Info(ctx, secondConfig.WorkspaceID)
 	if err != nil {
 		return err
 	}

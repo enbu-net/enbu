@@ -47,6 +47,8 @@ type controlBody struct {
 	// Takeovers are the Control's own (Control.Takeovers): no parent has
 	// them, so they are stored whole.
 	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"`
+	// Kept is the Control's own too (Control.Kept).
+	Kept []digest.Digest `cbor:"kept,omitempty"`
 	// Storage is the new storage URL, omitted when it is unchanged.
 	Storage string `cbor:"storage,omitempty"`
 	// ClearStorage returns the workspace to the storage enbu.toml first
@@ -56,70 +58,50 @@ type controlBody struct {
 
 // diffControl is the body that turns base into c. base is nil for a genesis.
 // Both must be canonical.
-func diffControl(base *Control, c Control) controlBody {
+func diffControl(base *Control, c *Control) controlBody {
 	b := controlBody{Workspace: c.Workspace, Parents: c.Parents, Height: c.Height, Author: c.Author}
 	var from Control
 	if base != nil {
 		from = *base
 	}
-	was := make(map[signing.DeviceID]Principal, len(from.Principals))
-	for _, p := range from.Principals {
-		was[p.ID] = p
-	}
-	now := make(map[signing.DeviceID]bool, len(c.Principals))
-	for _, p := range c.Principals {
-		now[p.ID] = true
-		if old, ok := was[p.ID]; !ok || !samePrincipal(old, p) {
-			b.Put = append(b.Put, p)
-		}
-	}
-	for _, p := range from.Principals {
-		if !now[p.ID] {
-			b.Drop = append(b.Drop, p.ID)
-		}
-	}
+	b.Put, b.Drop = diffKeyed(from.Principals, c.Principals, func(p Principal) signing.DeviceID { return p.ID }, samePrincipal)
 	b.Bind, b.Unbind = diffSorted(from.Bindings, c.Bindings, compareBindings)
-	wasEnv := make(map[string]Env, len(from.Envs))
-	for _, e := range from.Envs {
-		wasEnv[e.Resource] = e
-	}
-	nowEnv := make(map[string]bool, len(c.Envs))
-	for _, e := range c.Envs {
-		nowEnv[e.Resource] = true
-		if old, ok := wasEnv[e.Resource]; !ok || !sameEnv(old, e) {
-			b.PutEnvs = append(b.PutEnvs, e)
-		}
-	}
-	for _, e := range from.Envs {
-		if !nowEnv[e.Resource] {
-			b.DropEnvs = append(b.DropEnvs, e.Resource)
-		}
-	}
-	wasSet := make(map[string][]digest.Digest, len(from.Compactions))
-	for _, set := range from.Compactions {
-		wasSet[set.Resource] = set.Records
-	}
-	nowSet := make(map[string]bool, len(c.Compactions))
-	for _, set := range c.Compactions {
-		nowSet[set.Resource] = true
-		if old, ok := wasSet[set.Resource]; !ok || !slices.Equal(old, set.Records) {
-			b.PutCompactions = append(b.PutCompactions, set)
-		}
-	}
-	for _, set := range from.Compactions {
-		if !nowSet[set.Resource] {
-			b.DropCompactions = append(b.DropCompactions, set.Resource)
-		}
-	}
+	b.PutEnvs, b.DropEnvs = diffKeyed(from.Envs, c.Envs, func(e Env) string { return e.Resource }, sameEnv)
+	b.PutCompactions, b.DropCompactions = diffKeyed(from.Compactions, c.Compactions, func(set CompactionSet) string { return set.Resource },
+		func(a, b CompactionSet) bool { return slices.Equal(a.Records, b.Records) })
 	if base == nil || !bytes.Equal(from.Policy, c.Policy) {
 		b.Policy = c.Policy
 	}
 	b.Takeovers = c.Takeovers
+	b.Kept = c.Kept
 	if base == nil || from.Storage != c.Storage {
 		b.Storage = c.Storage
 		b.ClearStorage = base != nil && c.Storage == ""
 	}
 	return b
+}
+
+// diffKeyed is what changes was into now, items named by key: the items of
+// now that are new or differ, in now's order, and the keys of was's items now
+// lacks, in was's order.
+func diffKeyed[T any, K comparable](was, now []T, key func(T) K, same func(a, b T) bool) (put []T, drop []K) {
+	before := make(map[K]T, len(was))
+	for _, x := range was {
+		before[key(x)] = x
+	}
+	after := make(map[K]bool, len(now))
+	for _, x := range now {
+		after[key(x)] = true
+		if old, ok := before[key(x)]; !ok || !same(old, x) {
+			put = append(put, x)
+		}
+	}
+	for _, x := range was {
+		if !after[key(x)] {
+			drop = append(drop, key(x))
+		}
+	}
+	return put, drop
 }
 
 // diffSorted returns what is in now but not in was, and what is in was but
@@ -172,7 +154,7 @@ func compareCompactionSets(a, b CompactionSet) int { return strings.Compare(a.Re
 // It checks that the body is canonical and changes only what it names, and
 // validates every principal it puts; the principals it keeps were validated
 // with base. The caller validates the structure of the result.
-func applyControl(base *Control, b controlBody) (Control, error) {
+func applyControl(base *Control, b *controlBody) (Control, error) {
 	if (base == nil) != (len(b.Parents) == 0) {
 		return Control{}, invalid("control body does not match its base")
 	}
@@ -188,105 +170,25 @@ func applyControl(base *Control, b controlBody) (Control, error) {
 	}
 	c := Control{Workspace: b.Workspace, Parents: b.Parents, Height: b.Height, Author: b.Author, Policy: from.Policy, Storage: from.Storage}
 
-	principals := make(map[signing.DeviceID]Principal, len(from.Principals)+len(b.Put))
-	for _, p := range from.Principals {
-		principals[p.ID] = p
+	var err error
+	if c.Principals, err = applyKeyed(from.Principals, b.Put, b.Drop, func(p Principal) signing.DeviceID { return p.ID }, samePrincipal, validatePrincipal,
+		comparePrincipals, keyedMessages{"control drops %s, which is not a principal", "control puts principal %s unchanged", "control both drops and puts %s"}); err != nil {
+		return Control{}, err
 	}
-	for _, id := range b.Drop {
-		if _, ok := principals[id]; !ok {
-			return Control{}, invalid("control drops %s, which is not a principal", id)
-		}
-		delete(principals, id)
-	}
-	for _, p := range b.Put {
-		if old, ok := principals[p.ID]; ok && samePrincipal(old, p) {
-			return Control{}, invalid("control puts principal %s unchanged", p.ID)
-		}
-		if slices.Contains(b.Drop, p.ID) {
-			return Control{}, invalid("control both drops and puts %s", p.ID)
-		}
-		if err := validatePrincipal(p); err != nil {
-			return Control{}, err
-		}
-		principals[p.ID] = p
-	}
-	c.Principals = make([]Principal, 0, len(principals))
-	for _, p := range principals {
-		c.Principals = append(c.Principals, p)
-	}
-	slices.SortFunc(c.Principals, comparePrincipals)
-
-	bindings, err := applySorted(from.Bindings, b.Bind, b.Unbind, compareBindings)
-	if err != nil {
+	if c.Bindings, err = applySorted(from.Bindings, b.Bind, b.Unbind, compareBindings); err != nil {
 		return Control{}, invalid("role bindings: %v", err)
 	}
-	c.Bindings = bindings
-
-	envs := make(map[string]Env, len(from.Envs)+len(b.PutEnvs))
-	for _, e := range from.Envs {
-		envs[e.Resource] = e
+	if c.Envs, err = applyKeyed(from.Envs, b.PutEnvs, b.DropEnvs, func(e Env) string { return e.Resource }, sameEnv, nil, compareEnvs,
+		keyedMessages{"control drops environment %s, which it does not list", "control puts environment %s unchanged", "control both drops and puts environment %s"}); err != nil {
+		return Control{}, err
 	}
-	for _, r := range b.DropEnvs {
-		if _, ok := envs[r]; !ok {
-			return Control{}, invalid("control drops environment %s, which it does not list", r)
-		}
-		delete(envs, r)
+	if c.Compactions, err = applyKeyed(from.Compactions, b.PutCompactions, b.DropCompactions, func(set CompactionSet) string { return set.Resource },
+		func(a, b CompactionSet) bool { return slices.Equal(a.Records, b.Records) }, nil, compareCompactionSets,
+		keyedMessages{"control drops compactions of %s, which it does not list", "control puts compactions of %s unchanged", "control both drops and puts compactions of %s"}); err != nil {
+		return Control{}, err
 	}
-	for _, e := range b.PutEnvs {
-		if old, ok := envs[e.Resource]; ok && sameEnv(old, e) {
-			return Control{}, invalid("control puts environment %s unchanged", e.Resource)
-		}
-		if slices.Contains(b.DropEnvs, e.Resource) {
-			return Control{}, invalid("control both drops and puts environment %s", e.Resource)
-		}
-		envs[e.Resource] = e
-	}
-	for _, e := range envs {
-		c.Envs = append(c.Envs, e)
-	}
-	slices.SortFunc(c.Envs, compareEnvs)
-
-	sets := make(map[string]CompactionSet, len(from.Compactions)+len(b.PutCompactions))
-	for _, set := range from.Compactions {
-		sets[set.Resource] = set
-	}
-	for _, r := range b.DropCompactions {
-		if _, ok := sets[r]; !ok {
-			return Control{}, invalid("control drops compactions of %s, which it does not list", r)
-		}
-		delete(sets, r)
-	}
-	for _, set := range b.PutCompactions {
-		if old, ok := sets[set.Resource]; ok && slices.Equal(old.Records, set.Records) {
-			return Control{}, invalid("control puts compactions of %s unchanged", set.Resource)
-		}
-		if slices.Contains(b.DropCompactions, set.Resource) {
-			return Control{}, invalid("control both drops and puts compactions of %s", set.Resource)
-		}
-		sets[set.Resource] = set
-	}
-	for _, set := range sets {
-		c.Compactions = append(c.Compactions, set)
-	}
-	slices.SortFunc(c.Compactions, compareCompactionSets)
-
-	if b.Policy != nil {
-		if base != nil && bytes.Equal(b.Policy, from.Policy) {
-			return Control{}, invalid("control names its unchanged policy")
-		}
-		c.Policy = b.Policy
-	}
-	if b.Storage != "" {
-		if base != nil && b.Storage == from.Storage {
-			return Control{}, invalid("control names its unchanged storage")
-		}
-		c.Storage = b.Storage
-	}
-	if b.ClearStorage {
-		if base == nil || b.Storage != "" || from.Storage == "" {
-			return Control{}, invalid("control clears storage it does not name")
-		}
-		c.Storage = ""
+	if err := applyValues(base, b, &c); err != nil {
+		return Control{}, err
 	}
 	if len(c.Bindings) == 0 {
 		c.Bindings = nil
@@ -298,7 +200,73 @@ func applyControl(base *Control, b controlBody) (Control, error) {
 		c.Compactions = nil
 	}
 	c.Takeovers = b.Takeovers // validated with the rest of the structure
+	c.Kept = b.Kept
 	return c, nil
+}
+
+// applyValues sets the policy and storage the change b makes to base on c,
+// which starts with base's.
+func applyValues(base *Control, b *controlBody, c *Control) error {
+	if b.Policy != nil {
+		if base != nil && bytes.Equal(b.Policy, base.Policy) {
+			return invalid("control names its unchanged policy")
+		}
+		c.Policy = b.Policy
+	}
+	if b.Storage != "" {
+		if base != nil && b.Storage == base.Storage {
+			return invalid("control names its unchanged storage")
+		}
+		c.Storage = b.Storage
+	}
+	if b.ClearStorage {
+		if base == nil || b.Storage != "" || base.Storage == "" {
+			return invalid("control clears storage it does not name")
+		}
+		c.Storage = ""
+	}
+	return nil
+}
+
+// keyedMessages are the error messages of applyKeyed, each formatting a key.
+type keyedMessages struct{ dropMissing, putUnchanged, dropAndPut string }
+
+// applyKeyed applies a change, items to put and keys to drop, to was, items
+// named by key, refusing a change that drops what was lacks, puts an item
+// unchanged or both drops and puts one. check, when set, validates each item
+// put.
+func applyKeyed[T any, K comparable](was, put []T, drop []K, key func(T) K, same func(a, b T) bool, check func(T) error, compare func(a, b T) int, msg keyedMessages) ([]T, error) {
+	items := make(map[K]T, len(was)+len(put))
+	for _, x := range was {
+		items[key(x)] = x
+	}
+	for _, k := range drop {
+		if _, ok := items[k]; !ok {
+			return nil, invalid(msg.dropMissing, k)
+		}
+		delete(items, k)
+	}
+	for _, x := range put {
+		k := key(x)
+		if old, ok := items[k]; ok && same(old, x) {
+			return nil, invalid(msg.putUnchanged, k)
+		}
+		if slices.Contains(drop, k) {
+			return nil, invalid(msg.dropAndPut, k)
+		}
+		if check != nil {
+			if err := check(x); err != nil {
+				return nil, err
+			}
+		}
+		items[k] = x
+	}
+	out := make([]T, 0, len(items))
+	for _, x := range items {
+		out = append(out, x)
+	}
+	slices.SortFunc(out, compare)
+	return out, nil
 }
 
 // applySorted adds and removes items of a sorted, unique list, refusing to

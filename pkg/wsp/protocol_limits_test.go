@@ -14,13 +14,12 @@ import (
 )
 
 func TestControlBudgetCountsMalformedAndMissingObjects(t *testing.T) {
+	t.Parallel()
 	for _, missing := range []bool{false, true} {
 		t.Run(fmt.Sprintf("missing-%t", missing), func(t *testing.T) {
+			t.Parallel()
 			base, _, genesis := workspace(t)
 			refs := []digest.Digest{digest.FromString("bad-a"), digest.FromString("bad-b")}
-			previous := maxControls
-			maxControls = 2
-			t.Cleanup(func() { maxControls = previous })
 			reads := 0
 			store := storagetest.Wrap(base, storagetest.Hooks{
 				Discover: func(context.Context, storage.Store, storage.Kind, string) ([]digest.Digest, error) { return refs, nil },
@@ -35,7 +34,7 @@ func TestControlBudgetCountsMalformedAndMissingObjects(t *testing.T) {
 					return []byte("invalid"), nil
 				},
 			})
-			if _, err := LoadControl(context.Background(), store, testWorkspace, genesis, nil); !errors.Is(err, ErrInvalid) {
+			if _, err := (Limits{Controls: 2}).LoadControl(context.Background(), store, testWorkspace, genesis, nil); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("untrusted controls bypassed count budget: %v", err)
 			}
 			if reads > 2 {
@@ -71,20 +70,20 @@ func TestControlReadsARejectedReferenceOnce(t *testing.T) {
 }
 
 func TestControlChecksByteBudgetAfterTheLastHead(t *testing.T) {
+	t.Parallel()
 	for _, over := range []bool{false, true} {
 		t.Run(fmt.Sprintf("over-%t", over), func(t *testing.T) {
+			t.Parallel()
 			base, _, genesis := workspace(t)
 			root, err := base.FetchHead(context.Background(), storage.KindControl, "", genesis)
 			if err != nil {
 				t.Fatal(err)
 			}
 			junk := []byte("invalid control metadata")
-			previous := maxControlBytes
-			maxControlBytes = len(root) + len(junk)
+			limits := Limits{ControlBytes: len(root) + len(junk)}
 			if over {
-				maxControlBytes--
+				limits.ControlBytes--
 			}
-			t.Cleanup(func() { maxControlBytes = previous })
 			bad := digest.FromBytes(junk)
 			store := storagetest.Wrap(base, storagetest.Hooks{
 				Discover: func(context.Context, storage.Store, storage.Kind, string) ([]digest.Digest, error) {
@@ -97,7 +96,7 @@ func TestControlChecksByteBudgetAfterTheLastHead(t *testing.T) {
 					return junk, nil
 				},
 			})
-			_, err = LoadControl(context.Background(), store, testWorkspace, genesis, nil)
+			_, err = limits.LoadControl(context.Background(), store, testWorkspace, genesis, nil)
 			if over != errors.Is(err, ErrInvalid) {
 				t.Fatalf("last-head byte budget over=%t: %v", over, err)
 			}
@@ -106,15 +105,13 @@ func TestControlChecksByteBudgetAfterTheLastHead(t *testing.T) {
 }
 
 func TestControlCountsGenesisAgainstItsByteBudget(t *testing.T) {
+	t.Parallel()
 	base, _, genesis := workspace(t)
 	blob, err := base.FetchHead(context.Background(), storage.KindControl, "", genesis)
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := maxControlBytes
-	maxControlBytes = len(blob) - 1
-	t.Cleanup(func() { maxControlBytes = previous })
-	if _, err := LoadControl(context.Background(), base, testWorkspace, genesis, nil); !errors.Is(err, ErrInvalid) {
+	if _, err := (Limits{ControlBytes: len(blob) - 1}).LoadControl(context.Background(), base, testWorkspace, genesis, nil); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("genesis bypassed byte budget: %v", err)
 	}
 }
@@ -199,19 +196,18 @@ func TestControlDiscoveryOrderDoesNotChangeAncestorReads(t *testing.T) {
 }
 
 func TestStateReadBudgetPermitsExactTotal(t *testing.T) {
+	t.Parallel()
 	f := newStateFixture(t)
 	rev := f.publish(t, f.state(f.alice), f.alice, "one legitimate state")
 	head, err := f.store.FetchHead(context.Background(), storage.KindState, storage.StateScope(testWorkspace, testResource), rev)
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := maxStateBytes
-	maxStateBytes = len(head)
-	t.Cleanup(func() { maxStateBytes = previous })
+	f.view.limits = Limits{StateBytes: len(head)}
 	if view, err := LoadStates(context.Background(), f.store, f.view, testWorkspace, testResource); err != nil || view.Graph.Len() != 1 {
 		t.Fatalf("exact state byte budget = %v, %v", view, err)
 	}
-	maxStateBytes--
+	f.view.limits.StateBytes--
 	if _, err := LoadStates(context.Background(), f.store, f.view, testWorkspace, testResource); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("over state byte budget = %v", err)
 	}

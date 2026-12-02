@@ -81,16 +81,16 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 		case "delete":
 			return a.DeleteSecret(ctx, app.Env("default"), "BASE")
 		case "import":
-			_, e := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"NEXT": "new"}, true)
+			_, e := a.ImportVariables(ctx, app.Env("default"), map[string]string{"NEXT": "new"}, true)
 			return e
 		case "sync":
-			return a.SyncSecrets(ctx, "default")
+			return a.SyncEnvironment(ctx, "default")
 		case "pull":
-			_, e := a.PullSecretsData(ctx, "default")
+			_, e := a.PullEnvironment(ctx, "default")
 			return e
 		case "pull-file":
 			// The file here is not one enbu wrote; replace takes the team's.
-			_, err := a.PullSecretsToFileWith(ctx, "default", true)
+			_, err := a.PullToFolder(ctx, "default", app.PullOptions{Replace: true, ConfirmAll: true})
 			return err
 		case "history":
 			_, e := a.ListHistory(ctx, "default")
@@ -227,7 +227,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 			return nil, fmt.Errorf("recovery %+v: %w", p, e)
 		}
 	}
-	if e := a.SyncSecrets(ctx, "default"); e != nil {
+	if e := a.SyncEnvironment(ctx, "default"); e != nil {
 		return nil, e
 	}
 	if p.Operation == "remove" {
@@ -251,4 +251,10 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 		}
 	}
 	return counts, nil
+}
+
+// pullAll writes every file of env, new paths included.
+func pullAll(ctx context.Context, a *app.App, env string) error {
+	_, err := a.PullToFolder(ctx, env, app.PullOptions{ConfirmAll: true})
+	return err
 }

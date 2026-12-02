@@ -11,10 +11,6 @@ import (
 )
 
 func NewWithApp(version string, a *app.App) *cobra.Command {
-	// Flags belong to one command invocation. Sharing a service between commands
-	// must not mutate another invocation's storage override.
-	commandApp := *a
-	a = &commandApp
 	var (
 		jsonOutput  bool
 		showVersion bool
@@ -28,7 +24,7 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if showVersion {
 				if jsonEnabled(cmd) {
-					return writeJSON(cmd, map[string]string{"version": version})
+					return writeJSON(cmd, map[string]string{keyVersion: version})
 				}
 				cmd.Printf("%s version %s\n", cmd.Name(), version)
 				return nil
@@ -49,7 +45,18 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 		defaultHelp(cmd, nil)
 	})
 
-	rootCmd.AddCommand(
+	rootCmd.AddCommand(subcommands(version, a, rootCmd)...)
+	rejectUnknownSubcommands(rootCmd)
+	// pflag spells every boolean flag "--name[=true|false]"; the flags are
+	// switches, so help shows them as such.
+	rootCmd.SetUsageTemplate(strings.ReplaceAll(rootCmd.UsageTemplate(), "FlagUsages |", "FlagUsages | plainBoolFlags |"))
+
+	return rootCmd
+}
+
+// subcommands are the commands of enbu, in the order help lists them.
+func subcommands(version string, a *app.App, root *cobra.Command) []*cobra.Command {
+	return []*cobra.Command{
 		newAuthCommand(a),
 		newInitCommand(a),
 		newJoinCommand(a),
@@ -68,14 +75,8 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 		newResolveCommand(a),
 		newHistoryCommand(a),
 		newRPCCommand(version, a),
-		newCompletionCommand(rootCmd),
-	)
-	rejectUnknownSubcommands(rootCmd)
-	// pflag spells every boolean flag "--name[=true|false]"; the flags are
-	// switches, so help shows them as such.
-	rootCmd.SetUsageTemplate(strings.ReplaceAll(rootCmd.UsageTemplate(), "FlagUsages |", "FlagUsages | plainBoolFlags |"))
-
-	return rootCmd
+		newCompletionCommand(root),
+	}
 }
 
 func init() { cobra.AddTemplateFunc("plainBoolFlags", plainBoolFlags) } //nolint:gochecknoinits // cobra template functions are global; registering once avoids a race between commands.
@@ -146,7 +147,7 @@ func unknownCommand(cmd *cobra.Command, typed string, cause error) error {
 	if suggestions := cmd.SuggestionsFor(typed); len(suggestions) > 0 {
 		return apperr.Wrap(apperr.CodeUnknownCommandSuggestion, "unknown command", cause, apperr.Params{"suggestion": cmd.CommandPath() + " " + suggestions[0]})
 	}
-	return apperr.Wrap(apperr.CodeUnknownCommand, "unknown command", cause, apperr.Params{"command": cmd.CommandPath()})
+	return apperr.Wrap(apperr.CodeUnknownCommand, "unknown command", cause, apperr.Params{keyCommand: cmd.CommandPath()})
 }
 
 // flagError names a flag only when it is one enbu defines, and never its
@@ -157,11 +158,11 @@ func flagError(cmd *cobra.Command, err error) error {
 	var invalid *pflag.InvalidValueError
 	switch {
 	case errors.As(err, &notExist):
-		return apperr.Wrap(apperr.CodeFlagUnknown, "unknown flag", err, apperr.Params{"command": cmd.CommandPath()})
+		return apperr.Wrap(apperr.CodeFlagUnknown, "unknown flag", err, apperr.Params{keyCommand: cmd.CommandPath()})
 	case errors.As(err, &required):
-		return apperr.Wrap(apperr.CodeFlagInvalid, "flag needs a value", err, apperr.Params{"command": cmd.CommandPath(), "flag": "--" + required.GetFlag().Name})
+		return apperr.Wrap(apperr.CodeFlagInvalid, "flag needs a value", err, apperr.Params{keyCommand: cmd.CommandPath(), "flag": "--" + required.GetFlag().Name})
 	case errors.As(err, &invalid):
-		return apperr.Wrap(apperr.CodeFlagInvalid, "invalid flag value", err, apperr.Params{"command": cmd.CommandPath(), "flag": "--" + invalid.GetFlag().Name})
+		return apperr.Wrap(apperr.CodeFlagInvalid, "invalid flag value", err, apperr.Params{keyCommand: cmd.CommandPath(), "flag": "--" + invalid.GetFlag().Name})
 	}
 	return apperr.Wrap(apperr.CodeUsageInvalid, "invalid command options", err, apperr.Params{"usage": cmd.UseLine()})
 }

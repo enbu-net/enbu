@@ -43,7 +43,7 @@ func TestGeneratedGroupsUseDistinctDevicesAndPreservePriorState(t *testing.T) {
 		{Kind: "read", Device: 3},
 	}})
 }
-func TestGeneratedConcurrentWorkloads(t *testing.T) {
+func TestGeneratedConcurrentWorkloads(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	for devices := 3; devices <= 8; devices++ {

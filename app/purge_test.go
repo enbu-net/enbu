@@ -46,12 +46,12 @@ func TestDeleteEnvironmentPurgingChecksEverythingBeforeDeleting(t *testing.T) {
 	if err := alice.SwitchEnvironment(bg, "default"); err != nil {
 		t.Fatal(err)
 	}
-	real := alice.Storage
-	alice.Storage = noDelete{real}
+	storeReal := alice.Storage
+	alice.Storage = noDelete{storeReal}
 	if _, err := alice.DeleteEnvironment(bg, "dev", true); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("a backend that cannot delete: %v", err)
 	}
-	alice.Storage = real
+	alice.Storage = storeReal
 	if envs, _ := alice.ListEnvironments(bg); len(envs) != 2 {
 		t.Fatalf("the environment was removed anyway: %+v", envs)
 	}
@@ -122,8 +122,8 @@ func TestPurgeIncarnationReclaimsWhatAPlainDeleteLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, "secrets/"+incarnation, nil, false)
-	if err != nil || len(withoutMeta(read.secrets)) != 0 || read.secrets[metaDeleted] == "" {
+	read, err := s.readResource(bg, "secrets/"+incarnation, false)
+	if err != nil || len(read.content.visible()) != 0 || read.content[metaDeleted] == "" {
 		t.Fatalf("what a purge left = %v, %v", read, err)
 	}
 }
@@ -170,8 +170,8 @@ func TestPurgeThatStopsAfterTheTombstoneNamesTheIncarnation(t *testing.T) {
 		t.Fatal(err)
 	}
 	incarnation := resourceOf(t, alice, "dev")[len("secrets/"):]
-	real := alice.Storage
-	alice.Storage = storagetest.Wrap(real, storagetest.Hooks{
+	storeReal := alice.Storage
+	alice.Storage = storagetest.Wrap(storeReal, storagetest.Hooks{
 		Delete: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) error {
 			return errors.New("storage went away")
 		},
@@ -184,7 +184,7 @@ func TestPurgeThatStopsAfterTheTombstoneNamesTheIncarnation(t *testing.T) {
 	if deleted.Purged != 0 {
 		t.Fatalf("deletion: %+v", deleted)
 	}
-	alice.Storage = real
+	alice.Storage = storeReal
 	if envs, _ := alice.ListEnvironments(bg); len(envs) != 1 {
 		t.Fatalf("the tombstone did not take it off the list: %+v", envs)
 	}

@@ -32,8 +32,8 @@ const (
 // Values of the identity backend mode.
 const (
 	modeAuto     = "auto"
-	modeHardware = "hardware"
-	modeKeyring  = "keyring"
+	ModeHardware = "hardware"
+	ModeKeyring  = "keyring"
 )
 
 type Manager struct {
@@ -41,19 +41,21 @@ type Manager struct {
 	Mode     string
 	Vault    Vault
 	Hardware HardwareBackend
+	// Clock paces the wait for the creation lock; nil is the real clock.
+	Clock clock.Clock
 }
 
 // New keeps the identities' public metadata under dataDir.
 func New(c clock.Clock, dataDir string) *Manager {
 	return &Manager{Dir: filepath.Join(dataDir, "identities"), Mode: os.Getenv("ENBU_IDENTITY_BACKEND"),
-		Vault: &keystore.KeyringBackend{Clock: c}, Hardware: platformHardware(c)}
+		Vault: &keystore.KeyringBackend{Clock: c}, Hardware: platformHardware(c), Clock: c}
 }
 
 func (m *Manager) mode() (string, error) {
 	switch m.Mode {
 	case "", modeAuto:
 		return modeAuto, nil
-	case modeHardware, modeKeyring:
+	case ModeHardware, ModeKeyring:
 		return m.Mode, nil
 	default:
 		return "", fmt.Errorf("invalid ENBU_IDENTITY_BACKEND %q (supported: auto, hardware, keyring)", m.Mode)
@@ -69,8 +71,8 @@ func (m *Manager) vault(string) Vault { return m.Vault }
 
 // softwareVault returns the OS keyring for a new software key, or why it
 // cannot take one: missing, or locked until the person unlocks it.
-func (m *Manager) softwareVault() (string, Vault, error) {
-	if err := probeVault(context.Background(), m.Vault); err != nil {
+func (m *Manager) softwareVault(ctx context.Context) (string, Vault, error) {
+	if err := probeVault(ctx, m.Vault); err != nil {
 		return "", nil, keyringUnavailable(err)
 	}
 	return backendKeyring, m.Vault, nil
@@ -131,7 +133,10 @@ func (m *Manager) read(workspaceID string) (*Metadata, error) {
 // Load opens the saved keys of workspaceID and checks them against the
 // metadata, so a swapped blob or vault entry cannot change the device's
 // recipient or DeviceID.
-func (m *Manager) Load(workspaceID string) (*Device, error) {
+func (m *Manager) Load(ctx context.Context, workspaceID string) (*Device, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	mode, err := m.mode()
 	if err != nil {
 		return nil, err
@@ -140,8 +145,11 @@ func (m *Manager) Load(workspaceID string) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	if mode == modeHardware && softwareBackend(md.Backend) || mode == modeKeyring && !softwareBackend(md.Backend) {
+	if mode == ModeHardware && softwareBackend(md.Backend) || mode == ModeKeyring && !softwareBackend(md.Backend) {
 		return nil, fmt.Errorf("saved identity backend %s does not satisfy %s", md.Backend, mode)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	var d *Device
 	if softwareBackend(md.Backend) {
@@ -217,8 +225,8 @@ func (m *Manager) loadHardware(md *Metadata) (*Device, error) {
 }
 
 // Info checks that the saved keys still open before reporting them.
-func (m *Manager) Info(workspaceID string) (PublicInfo, error) {
-	d, err := m.Load(workspaceID)
+func (m *Manager) Info(ctx context.Context, workspaceID string) (PublicInfo, error) {
+	d, err := m.Load(ctx, workspaceID)
 	if err != nil {
 		return PublicInfo{}, err
 	}

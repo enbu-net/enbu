@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -56,7 +57,7 @@ func normalize(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	if len(doc.Content) != 1 {
-		return nil, fmt.Errorf("expected one workflow document")
+		return nil, errors.New("expected one workflow document")
 	}
 	jobs := field(doc.Content[0], "jobs")
 	if jobs != nil {

@@ -26,7 +26,7 @@ func TestStorageErrorClassifiesRegistryForbidden(t *testing.T) {
 
 type failingRepoDetector struct{}
 
-func (failingRepoDetector) LoadRepo() (string, string, error) {
+func (failingRepoDetector) LoadRepo(context.Context, string) (string, string, error) {
 	return "", "", errors.New("git remote not found")
 }
 
@@ -76,10 +76,10 @@ func TestInitializeWithoutStorageOutsideGitHubFails(t *testing.T) {
 func TestInitializeExplicitStorageSkipsTheDefault(t *testing.T) {
 	t.Parallel()
 	a := newFreshApp(t, failingRepoDetector{})
-	a.StorageURL = "oci://registry.example.com/team/secrets"
-	result, err := a.InitializeRepository(context.Background(), InitOptions{})
-	if err != nil || result.Storage != a.StorageURL {
-		t.Fatalf("storage %q %v, want %q", result.Storage, err, a.StorageURL)
+	want := "oci://registry.example.com/team/secrets"
+	result, err := a.InitializeRepository(context.Background(), InitOptions{Storage: &want})
+	if err != nil || result.Storage != want {
+		t.Fatalf("storage %q %v, want %q", result.Storage, err, want)
 	}
 }
 
@@ -136,7 +136,7 @@ func TestDefaultStorageUsesSignedInAccountWithoutGit(t *testing.T) {
 			a := newFreshApp(t, failingRepoDetector{})
 			a.RepositoryDir = filepath.Join(t.TempDir(), tc.name)
 			a.TokenProvider = &staticTokenProvider{token: "tok", username: "Octo"}
-			got, err := a.DefaultStorageURL()
+			got, err := a.DefaultStorageURL(bg)
 			if want := "oci://ghcr.io/octo/" + tc.want + "-enbu"; err != nil || got != want {
 				t.Fatalf("got %q, %v; want %q", got, err, want)
 			}
@@ -148,7 +148,7 @@ func TestDefaultStorageWithoutGitRequiresAccount(t *testing.T) {
 	t.Parallel()
 	a := newFreshApp(t, failingRepoDetector{})
 	a.TokenProvider = failingTokenProvider{}
-	if _, err := a.DefaultStorageURL(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+	if _, err := a.DefaultStorageURL(bg); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -157,7 +157,7 @@ func TestInitializeWithoutGitDefaultsToAccountGHCR(t *testing.T) {
 	t.Parallel()
 	a := newFreshApp(t, failingRepoDetector{})
 	a.TokenProvider = &staticTokenProvider{token: "tok", username: "octo"}
-	want, err := a.DefaultStorageURL()
+	want, err := a.DefaultStorageURL(bg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,9 +177,22 @@ func TestDefaultStorageUsesWorkingDirectoryWhenRepositoryDirIsEmpty(t *testing.T
 		a := newFreshApp(t, failingRepoDetector{})
 		a.RepositoryDir = path
 		a.TokenProvider = &staticTokenProvider{token: "tok", username: "octo"}
-		got, err := a.DefaultStorageURL()
+		got, err := a.DefaultStorageURL(bg)
 		if err != nil || got != "oci://ghcr.io/octo/my-project-enbu" {
 			t.Fatalf("path %q: %q %v", path, got, err)
 		}
+	}
+}
+
+// A cancelled look at the Git remote stops the default: it never falls back to
+// the account, which a founding would then write into enbu.toml.
+func TestDefaultStorageStopsWhenCancelled(t *testing.T) {
+	t.Parallel()
+	a := newFreshApp(t, failingRepoDetector{})
+	a.TokenProvider = &staticTokenProvider{token: "tok", username: "octo"}
+	ctx, cancel := context.WithCancel(bg)
+	cancel()
+	if got, err := a.DefaultStorageURL(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %q, %v", got, err)
 	}
 }

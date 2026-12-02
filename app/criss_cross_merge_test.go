@@ -18,7 +18,7 @@ func crissCross(t *testing.T, a *App, x, y, left, right map[string]string) {
 	}
 	defer s.Close()
 	resource := s.resource("default")
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestCrissCrossWithConflictingBasesKeepsBothValues(t *testing.T) {
 		map[string]string{"KEY": "x"},
 		map[string]string{"KEY": "y"},
 	)
-	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeSecretConflict) {
+	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("conflicting bases merged silently: %v", err)
 	}
 	set, err := alice.ListConflicts(bg, "default")
@@ -109,11 +109,11 @@ func TestVirtualBaseNeedsEveryBaseReadable(t *testing.T) {
 	}
 	defer s.Close()
 	resource := s.resource("default")
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := sealFor(t, alice.Storage, alice, s.workspace, resource, s.head.Digest, encodeSecrets(asEnvContent(map[string]string{"KEY": "old"})), mustKeyPair(t).PublicKey)
+	payload := sealFor(t, alice.Storage, alice, s.workspace, resource, s.head.Digest, asEnvContent(map[string]string{"KEY": "old"}).encode(), mustKeyPair(t).PublicKey)
 	old := publishRevision(t, alice.Storage, alice, s.workspace, resource, s.head.Digest, payload, read.parents()...)
 	refs := append(read.parents(), old)
 	sv, err := s.loadResource(bg, resource)

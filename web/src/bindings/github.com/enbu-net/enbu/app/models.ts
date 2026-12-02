@@ -5,6 +5,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as protocol$0 from "../pkg/protocol/models.js";
+
 export class ConflictCandidate {
     "value": string;
     "deleted": boolean;
@@ -31,8 +35,40 @@ export class ConflictCandidate {
 }
 
 /**
+ * ConflictChoice settles one conflicted key with a value, or by deleting it.
+ */
+export class ConflictChoice {
+    "key": string;
+    "value": string;
+    "delete": boolean;
+
+    /** Creates a new ConflictChoice instance. */
+    constructor($$source: Partial<ConflictChoice> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+        if (!("delete" in $$source)) {
+            this["delete"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConflictChoice instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConflictChoice {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConflictChoice($$parsedSource as Partial<ConflictChoice>);
+    }
+}
+
+/**
  * ConflictSet is what a person looked at when deciding: the conflicted keys and
- * the heads they were computed from. ResolveSecrets must be given the same
+ * the heads they were computed from. ResolveConflicts must be given the same
  * Heads, so a value that appeared since is shown to the person rather than
  * swept away by a choice made without seeing it.
  */
@@ -44,7 +80,7 @@ export class ConflictSet {
      */
     "id": string;
     "heads": string[];
-    "conflicts": SecretConflict[];
+    "conflicts": KeyConflict[];
 
     /** Creates a new ConflictSet instance. */
     constructor($$source: Partial<ConflictSet> = {}) {
@@ -303,11 +339,21 @@ export class ExposedValue {
 }
 
 /**
+ * FileCondition is how a file here compares with the environment.
+ */
+export type FileCondition = protocol$0.FileState;
+
+/**
  * FileState is how one file here compares with the environment.
  */
 export class FileState {
     "path": string;
-    "state": string;
+    "state": FileCondition;
+
+    /**
+     * Pushable says whether a push that names no file sends this one.
+     */
+    "pushable": boolean;
 
     /** Creates a new FileState instance. */
     constructor($$source: Partial<FileState> = {}) {
@@ -315,7 +361,10 @@ export class FileState {
             this["path"] = "";
         }
         if (!("state" in $$source)) {
-            this["state"] = "";
+            this["state"] = protocol$0.FileState.$zero;
+        }
+        if (!("pushable" in $$source)) {
+            this["pushable"] = false;
         }
 
         Object.assign(this, $$source);
@@ -397,6 +446,12 @@ export class FilesWritten {
      */
     "removed": string[];
 
+    /**
+     * Warnings are what went wrong without failing the pull, such as a
+     * .gitignore it could not update or a file it could not remove.
+     */
+    "warnings": Warning[];
+
     /** Creates a new FilesWritten instance. */
     constructor($$source: Partial<FilesWritten> = {}) {
         if (!("written" in $$source)) {
@@ -411,6 +466,9 @@ export class FilesWritten {
         if (!("removed" in $$source)) {
             this["removed"] = [];
         }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -423,6 +481,7 @@ export class FilesWritten {
         const $$createField1_0 = $$createType0;
         const $$createField2_0 = $$createType0;
         const $$createField3_0 = $$createType0;
+        const $$createField4_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("written" in $$parsedSource) {
             $$parsedSource["written"] = $$createField0_0($$parsedSource["written"]);
@@ -435,6 +494,9 @@ export class FilesWritten {
         }
         if ("removed" in $$parsedSource) {
             $$parsedSource["removed"] = $$createField3_0($$parsedSource["removed"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField4_0($$parsedSource["warnings"]);
         }
         return new FilesWritten($$parsedSource as Partial<FilesWritten>);
     }
@@ -469,9 +531,22 @@ export class HistoryEntry {
     }
 }
 
+/**
+ * InitMode says whether init set this device up as a member or left a join
+ * request.
+ */
+export enum InitMode {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    InitModeInitialize = "initialize",
+    InitModeJoin = "join",
+};
+
 export class InitResult {
     "public_key": string;
-    "username": string;
     "environment": string;
     "workspace_id": string;
 
@@ -481,8 +556,8 @@ export class InitResult {
     "control_genesis": string;
     "storage": string;
     "key_created": boolean;
-    "mode": string;
-    "has_secrets": boolean;
+    "mode": InitMode;
+    "has_content": boolean;
     "can_decrypt": boolean | null;
     "device_id": string;
     "fingerprint": string;
@@ -509,13 +584,18 @@ export class InitResult {
      */
     "replaced_genesis"?: string;
 
+    /**
+     * GHCROwner and GHCRPackage name the package when the storage is on
+     * ghcr.io: GHCR creates it private to its founder, who lets teammates in.
+     */
+    "ghcr_owner"?: string;
+    "ghcr_package"?: string;
+    "warnings": Warning[];
+
     /** Creates a new InitResult instance. */
     constructor($$source: Partial<InitResult> = {}) {
         if (!("public_key" in $$source)) {
             this["public_key"] = "";
-        }
-        if (!("username" in $$source)) {
-            this["username"] = "";
         }
         if (!("environment" in $$source)) {
             this["environment"] = "";
@@ -533,10 +613,10 @@ export class InitResult {
             this["key_created"] = false;
         }
         if (!("mode" in $$source)) {
-            this["mode"] = "";
+            this["mode"] = InitMode.$zero;
         }
-        if (!("has_secrets" in $$source)) {
-            this["has_secrets"] = false;
+        if (!("has_content" in $$source)) {
+            this["has_content"] = false;
         }
         if (!("can_decrypt" in $$source)) {
             this["can_decrypt"] = null;
@@ -556,6 +636,9 @@ export class InitResult {
         if (!("pending" in $$source)) {
             this["pending"] = false;
         }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -564,7 +647,11 @@ export class InitResult {
      * Creates a new InitResult instance from a string or object.
      */
     static createFrom($$source: any = {}): InitResult {
+        const $$createField17_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField17_0($$parsedSource["warnings"]);
+        }
         return new InitResult($$parsedSource as Partial<InitResult>);
     }
 }
@@ -612,6 +699,39 @@ export class JoinRequestInfo {
     static createFrom($$source: any = {}): JoinRequestInfo {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new JoinRequestInfo($$parsedSource as Partial<JoinRequestInfo>);
+    }
+}
+
+/**
+ * KeyConflict is a key that concurrent edits changed differently. Nothing
+ * is chosen for the user: they pick one candidate, or give a new value.
+ */
+export class KeyConflict {
+    "key": string;
+    "candidates": ConflictCandidate[];
+
+    /** Creates a new KeyConflict instance. */
+    constructor($$source: Partial<KeyConflict> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("candidates" in $$source)) {
+            this["candidates"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeyConflict instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeyConflict {
+        const $$createField1_0 = $$createType10;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("candidates" in $$parsedSource) {
+            $$parsedSource["candidates"] = $$createField1_0($$parsedSource["candidates"]);
+        }
+        return new KeyConflict($$parsedSource as Partial<KeyConflict>);
     }
 }
 
@@ -672,7 +792,7 @@ export class MemberInfo {
      * Creates a new MemberInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): MemberInfo {
-        const $$createField6_0 = $$createType8;
+        const $$createField6_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("roles" in $$parsedSource) {
             $$parsedSource["roles"] = $$createField6_0($$parsedSource["roles"]);
@@ -681,32 +801,46 @@ export class MemberInfo {
     }
 }
 
+/**
+ * Operation names an operation in progress events, and what a write does to
+ * a resource with no trusted revision (onMissing).
+ */
+export enum Operation {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    OpAdd = "add",
+    OpEdit = "edit",
+    OpDelete = "delete",
+    OpRemove = "remove",
+    OpImport = "import",
+    OpPush = "push",
+    OpPull = "pull",
+    OpResolve = "resolve",
+    OpSync = "sync",
+};
+
+/**
+ * ProgressStep reports that an operation started or finished one of its
+ * steps.
+ */
 export class ProgressStep {
-    /**
-     * "add" | "pull" | "sync" | "delete"
-     */
-    "op": string;
-
-    /**
-     * "encrypt" | "push" | "pull_secrets" | "pull_recipients" | "reencrypt" | "decrypt" | "write"
-     */
-    "step": string;
-
-    /**
-     * "start" | "done"
-     */
-    "status": string;
+    "op": Operation;
+    "step": Step;
+    "status": StepStatus;
 
     /** Creates a new ProgressStep instance. */
     constructor($$source: Partial<ProgressStep> = {}) {
         if (!("op" in $$source)) {
-            this["op"] = "";
+            this["op"] = Operation.$zero;
         }
         if (!("step" in $$source)) {
-            this["step"] = "";
+            this["step"] = Step.$zero;
         }
         if (!("status" in $$source)) {
-            this["status"] = "";
+            this["status"] = StepStatus.$zero;
         }
 
         Object.assign(this, $$source);
@@ -748,6 +882,11 @@ export class PushResult {
      */
     "updated": boolean;
 
+    /**
+     * Warnings are what went wrong without failing the push.
+     */
+    "warnings": Warning[];
+
     /** Creates a new PushResult instance. */
     constructor($$source: Partial<PushResult> = {}) {
         if (!("pushed" in $$source)) {
@@ -762,6 +901,9 @@ export class PushResult {
         if (!("updated" in $$source)) {
             this["updated"] = false;
         }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -773,6 +915,7 @@ export class PushResult {
         const $$createField0_0 = $$createType0;
         const $$createField1_0 = $$createType0;
         const $$createField2_0 = $$createType0;
+        const $$createField4_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("pushed" in $$parsedSource) {
             $$parsedSource["pushed"] = $$createField0_0($$parsedSource["pushed"]);
@@ -782,6 +925,9 @@ export class PushResult {
         }
         if ("unmerged" in $$parsedSource) {
             $$parsedSource["unmerged"] = $$createField2_0($$parsedSource["unmerged"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField4_0($$parsedSource["warnings"]);
         }
         return new PushResult($$parsedSource as Partial<PushResult>);
     }
@@ -811,7 +957,7 @@ export class RemovalReview {
      * Creates a new RemovalReview instance from a string or object.
      */
     static createFrom($$source: any = {}): RemovalReview {
-        const $$createField0_0 = $$createType9;
+        const $$createField0_0 = $$createType13;
         const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diff" in $$parsedSource) {
@@ -886,8 +1032,8 @@ export class RoleInfo {
      * Creates a new RoleInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): RoleInfo {
-        const $$createField2_0 = $$createType10;
-        const $$createField3_0 = $$createType10;
+        const $$createField2_0 = $$createType14;
+        const $$createField3_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("title" in $$parsedSource) {
             $$parsedSource["title"] = $$createField2_0($$parsedSource["title"]);
@@ -900,69 +1046,98 @@ export class RoleInfo {
 }
 
 /**
- * SecretChoice settles one conflicted key with a value, or by deleting it.
+ * Step is one step of an operation.
  */
-export class SecretChoice {
-    "key": string;
-    "value": string;
-    "delete": boolean;
+export enum Step {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
 
-    /** Creates a new SecretChoice instance. */
-    constructor($$source: Partial<SecretChoice> = {}) {
-        if (!("key" in $$source)) {
-            this["key"] = "";
+    StepFetch = "fetch",
+    StepEncrypt = "encrypt",
+    StepPush = "push",
+    StepDecrypt = "decrypt",
+    StepWrite = "write",
+};
+
+/**
+ * StepStatus says whether a step started or finished.
+ */
+export enum StepStatus {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    StepStart = "start",
+    StepDone = "done",
+};
+
+/**
+ * Warning is something that went wrong without failing an operation. The GUI
+ * shows its own text for Code; Message says it in English for the CLI and
+ * the logs.
+ */
+export class Warning {
+    "code": WarningCode;
+    "path"?: string;
+    "message": string;
+
+    /** Creates a new Warning instance. */
+    constructor($$source: Partial<Warning> = {}) {
+        if (!("code" in $$source)) {
+            this["code"] = WarningCode.$zero;
         }
-        if (!("value" in $$source)) {
-            this["value"] = "";
-        }
-        if (!("delete" in $$source)) {
-            this["delete"] = false;
+        if (!("message" in $$source)) {
+            this["message"] = "";
         }
 
         Object.assign(this, $$source);
     }
 
     /**
-     * Creates a new SecretChoice instance from a string or object.
+     * Creates a new Warning instance from a string or object.
      */
-    static createFrom($$source: any = {}): SecretChoice {
+    static createFrom($$source: any = {}): Warning {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new SecretChoice($$parsedSource as Partial<SecretChoice>);
+        return new Warning($$parsedSource as Partial<Warning>);
     }
 }
 
 /**
- * SecretConflict is a key that concurrent edits changed differently. Nothing
- * is chosen for the user: they pick one candidate, or give a new value.
+ * WarningCode names something that went wrong without failing an operation.
  */
-export class SecretConflict {
-    "key": string;
-    "candidates": ConflictCandidate[];
-
-    /** Creates a new SecretConflict instance. */
-    constructor($$source: Partial<SecretConflict> = {}) {
-        if (!("key" in $$source)) {
-            this["key"] = "";
-        }
-        if (!("candidates" in $$source)) {
-            this["candidates"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
+export enum WarningCode {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
 
     /**
-     * Creates a new SecretConflict instance from a string or object.
+     * WarningGitignore: .gitignore could not be updated, so Git may pick up
+     * the files enbu wrote.
      */
-    static createFrom($$source: any = {}): SecretConflict {
-        const $$createField1_0 = $$createType12;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("candidates" in $$parsedSource) {
-            $$parsedSource["candidates"] = $$createField1_0($$parsedSource["candidates"]);
-        }
-        return new SecretConflict($$parsedSource as Partial<SecretConflict>);
-    }
-}
+    WarningGitignore = "gitignore",
+
+    /**
+     * WarningRemove: a file the environment no longer has could not be
+     * removed here; the next pull tries again.
+     */
+    WarningRemove = "remove",
+
+    /**
+     * WarningWriteBack: the merged content of a pushed file could not be
+     * written over the copy here; a pull brings it.
+     */
+    WarningWriteBack = "write_back",
+
+    /**
+     * WarningSoftwareIdentity: the device keys were created in software
+     * because the hardware could not be used.
+     */
+    WarningSoftwareIdentity = "software_identity",
+};
 
 /**
  * WrittenFile describes what a pull wrote.
@@ -1003,7 +1178,7 @@ export class WrittenFile {
      * Creates a new WrittenFile instance from a string or object.
      */
     static createFrom($$source: any = {}): WrittenFile {
-        const $$createField2_0 = $$createType13;
+        const $$createField2_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
@@ -1014,16 +1189,18 @@ export class WrittenFile {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = SecretConflict.createFrom;
+const $$createType1 = KeyConflict.createFrom;
 const $$createType2 = $Create.Array($$createType1);
 const $$createType3 = ExposedDevice.createFrom;
 const $$createType4 = $Create.Array($$createType3);
 const $$createType5 = FileState.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = RoleBinding.createFrom;
+const $$createType7 = Warning.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = Diff.createFrom;
-const $$createType10 = $Create.Map($Create.Any, $Create.Any);
-const $$createType11 = ConflictCandidate.createFrom;
+const $$createType9 = ConflictCandidate.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = RoleBinding.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = FilesWritten.createFrom;
+const $$createType13 = Diff.createFrom;
+const $$createType14 = $Create.Map($Create.Any, $Create.Any);
+const $$createType15 = FilesWritten.createFrom;

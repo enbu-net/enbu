@@ -11,7 +11,6 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/keystore"
-	"github.com/enbu-net/enbu/pkg/winbridge"
 )
 
 // memoryBackend is an in-memory OS keyring.
@@ -36,124 +35,124 @@ func (m memoryBackend) Delete(service, key string) error {
 	return nil
 }
 
-// stubBackend replaces tokenBackend with an in-memory store for the duration of the test.
-func stubBackend(t *testing.T) {
-	t.Helper()
-	t.Setenv("GITHUB_TOKEN", "")
-	t.Setenv("ENBU_AUTH_BACKEND", "keyring")
-	originalRouting := winbridge.InWSL
-	winbridge.InWSL = func() bool { return false }
-	t.Cleanup(func() { winbridge.InWSL = originalRouting })
-	origDir := authStoreDir
-	dir := filepath.Join(t.TempDir(), "github-auth")
-	authStoreDir = func() string { return dir }
-	t.Cleanup(func() { authStoreDir = origDir })
-	orig := tokenBackend
-	tokenBackend = memoryBackend{}
-	t.Cleanup(func() { tokenBackend = orig })
-	useDataDir(t, t.TempDir())
+// accountsFixture is a credential store of the test's own: an in-memory
+// keyring, a folder for the TPM-sealed file, its own environment and a data
+// directory, so tests run in parallel.
+type accountsFixture struct {
+	store    *CredentialStore
+	env      map[string]string
+	accounts Accounts
 }
 
-// testAccounts is what the helpers below act on. Tests in this package run
-// one at a time: they replace the process-wide credential store.
-var testAccounts Accounts
+func stubBackend(t *testing.T) *accountsFixture {
+	t.Helper()
+	f := &accountsFixture{env: map[string]string{}}
+	f.store = &CredentialStore{
+		Mode:    "keyring",
+		Dir:     filepath.Join(t.TempDir(), "github-auth"),
+		Keyring: memoryBackend{},
+		Getenv:  func(key string) string { return f.env[key] },
+	}
+	f.accounts = Accounts{DataDir: t.TempDir(), Store: f.store}
+	return f
+}
 
 // useDataDir makes dir the data directory that records the account in use.
-func useDataDir(t *testing.T, dir string) {
-	t.Helper()
-	orig := testAccounts
-	testAccounts = Accounts{DataDir: dir}
-	t.Cleanup(func() { testAccounts = orig })
-}
+func (f *accountsFixture) useDataDir(dir string) { f.accounts.DataDir = dir }
 
-func saveToken(token *StoredToken) error               { return testAccounts.Save(token) }
-func loadToken() (*StoredToken, error)                 { return testAccounts.Load() }
-func deleteAccount(login string) error                 { return testAccounts.Delete(login) }
-func switchAccount(login string) (*StoredToken, error) { return testAccounts.Switch(login) }
-func listAccounts() ([]string, string, error)          { return testAccounts.List() }
+func (f *accountsFixture) saveToken(token *StoredToken) error { return f.accounts.Save(token) }
+func (f *accountsFixture) loadToken() (*StoredToken, error)   { return f.accounts.Load() }
+func (f *accountsFixture) deleteAccount(login string) error   { return f.accounts.Delete(login) }
+func (f *accountsFixture) switchAccount(login string) (*StoredToken, error) {
+	return f.accounts.Switch(login)
+}
+func (f *accountsFixture) listAccounts() ([]string, string, error) { return f.accounts.List() }
 
 // A locked keyring is reported with its own code on every token operation.
 func TestTokenStoreReportsALockedKeyring(t *testing.T) {
-	stubBackend(t)
-	tokenBackend = &errorBackend{err: fmt.Errorf("%w: test", keystore.ErrLocked)}
-	if _, err := loadToken(); !apperr.Is(err, apperr.CodeKeyringLocked) {
+	t.Parallel()
+	f := stubBackend(t)
+	f.store.Keyring = &errorBackend{err: fmt.Errorf("%w: test", keystore.ErrLocked)}
+	if _, err := f.loadToken(); !apperr.Is(err, apperr.CodeKeyringLocked) {
 		t.Fatalf("LoadToken = %v", err)
 	}
-	if err := saveToken(&StoredToken{AccessToken: "t", Username: "u", UserID: 1}); !apperr.Is(err, apperr.CodeKeyringLocked) {
+	if err := f.saveToken(&StoredToken{AccessToken: "t", Username: "u", UserID: 1}); !apperr.Is(err, apperr.CodeKeyringLocked) {
 		t.Fatalf("SaveToken = %v", err)
 	}
-	if err := deleteAccount(""); !apperr.Is(err, apperr.CodeKeyringLocked) {
+	if err := f.deleteAccount(""); !apperr.Is(err, apperr.CodeKeyringLocked) {
 		t.Fatalf("DeleteToken = %v", err)
 	}
 }
 
 func TestTokenStoreRoundTrip(t *testing.T) {
-	stubBackend(t)
+	t.Parallel()
+	f := stubBackend(t)
 
 	want := &StoredToken{AccessToken: "token", Username: "octo", UserID: 123}
-	if err := saveToken(want); err != nil {
+	if err := f.saveToken(want); err != nil {
 		t.Fatalf("SaveToken: %v", err)
 	}
-	got, err := loadToken()
+	got, err := f.loadToken()
 	if err != nil || *got != *want {
 		t.Fatalf("LoadToken = %#v, %v", got, err)
 	}
 
 	renamed := &StoredToken{AccessToken: "new-token", Username: "renamed-octo", UserID: want.UserID}
-	if err := saveToken(renamed); err != nil {
+	if err := f.saveToken(renamed); err != nil {
 		t.Fatalf("SaveToken after rename: %v", err)
 	}
-	got, err = loadToken()
+	got, err = f.loadToken()
 	if err != nil || *got != *renamed {
 		t.Fatalf("LoadToken after rename = %#v, %v", got, err)
 	}
 
-	if err := deleteAccount(""); err != nil {
+	if err := f.deleteAccount(""); err != nil {
 		t.Fatalf("DeleteToken: %v", err)
 	}
-	if _, err := loadToken(); err == nil {
+	if _, err := f.loadToken(); err == nil {
 		t.Fatal("LoadToken succeeded after deletion")
 	}
 }
 
 func TestTokenStoreSaveErrorPropagated(t *testing.T) {
-	stubBackend(t)
-	orig := tokenBackend
-	tokenBackend = &errorBackend{err: errors.New("disk full")}
-	t.Cleanup(func() { tokenBackend = orig })
+	t.Parallel()
+	f := stubBackend(t)
+	f.store.Keyring = &errorBackend{err: errors.New("disk full")}
 
-	err := saveToken(&StoredToken{AccessToken: "token", Username: "octo", UserID: 123})
+	err := f.saveToken(&StoredToken{AccessToken: "token", Username: "octo", UserID: 123})
 	if err == nil {
 		t.Fatal("expected error from SaveToken, got nil")
 	}
 }
 
 func TestGitHubTokenIsEphemeral(t *testing.T) {
-	stubBackend(t)
-	t.Setenv("GITHUB_TOKEN", "ci-token")
-	t.Setenv("GITHUB_ACTOR", "ci-user")
-	token, err := loadToken()
+	t.Parallel()
+	f := stubBackend(t)
+	f.env["GITHUB_TOKEN"] = "ci-token"
+	f.env["GITHUB_ACTOR"] = "ci-user"
+	token, err := f.loadToken()
 	if err != nil || token.AccessToken != "ci-token" || token.Username != "ci-user" {
 		t.Fatalf("LoadToken = %#v, %v", token, err)
 	}
 	// Env token must NOT be persisted in the backend.
-	if _, err := tokenBackend.Load(tokenKeyringService, tokenKeyringAccount); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := f.store.Keyring.Load(tokenKeyringService, tokenKeyringAccount); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("GITHUB_TOKEN was persisted in backend")
 	}
 }
 
 func TestDeleteTokenRemovesStoredToken(t *testing.T) {
-	stubBackend(t)
-	if err := saveToken(&StoredToken{AccessToken: "token", Username: "octo", UserID: 123}); err != nil {
+	t.Parallel()
+	f := stubBackend(t)
+	if err := f.saveToken(&StoredToken{AccessToken: "token", Username: "octo", UserID: 123}); err != nil {
 		t.Fatalf("SaveToken: %v", err)
 	}
-	if err := deleteAccount(""); err != nil {
+	if err := f.deleteAccount(""); err != nil {
 		t.Fatalf("DeleteToken: %v", err)
 	}
-	if _, err := tokenBackend.Load(tokenKeyringService, tokenKeyringAccount); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := f.store.Keyring.Load(tokenKeyringService, tokenKeyringAccount); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("token still stored: %v", err)
 	}
-	if err := deleteAccount(""); err != nil {
+	if err := f.deleteAccount(""); err != nil {
 		t.Fatalf("DeleteToken without a token: %v", err)
 	}
 }
@@ -166,65 +165,67 @@ func (e *errorBackend) Load(_, _ string) ([]byte, error)  { return nil, e.err }
 func (e *errorBackend) Delete(_, _ string) error          { return e.err }
 
 func TestSigningInAddsAnAccountAndUsesIt(t *testing.T) {
-	stubBackend(t)
+	t.Parallel()
+	f := stubBackend(t)
 	work := &StoredToken{AccessToken: "work-token", Username: "octo-work", UserID: 1}
 	home := &StoredToken{AccessToken: "home-token", Username: "octo", UserID: 2}
 	for _, token := range []*StoredToken{work, home} {
-		if err := saveToken(token); err != nil {
-			t.Fatalf("saveToken(%s): %v", token.Username, err)
+		if err := f.saveToken(token); err != nil {
+			t.Fatalf("f.saveToken(%s): %v", token.Username, err)
 		}
 	}
-	logins, current, err := listAccounts()
+	logins, current, err := f.listAccounts()
 	if err != nil || !reflect.DeepEqual(logins, []string{"octo-work", "octo"}) || current != "octo" {
 		t.Fatalf("Accounts = %v, %q, %v", logins, current, err)
 	}
 
-	if _, err := switchAccount("OCTO-WORK"); err != nil {
+	if _, err := f.switchAccount("OCTO-WORK"); err != nil {
 		t.Fatalf("SwitchAccount: %v", err)
 	}
-	if got, err := loadToken(); err != nil || *got != *work {
+	if got, err := f.loadToken(); err != nil || *got != *work {
 		t.Fatalf("LoadToken after switch = %#v, %v", got, err)
 	}
-	if _, err := switchAccount("nobody"); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if _, err := f.switchAccount("nobody"); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("SwitchAccount to an unknown login = %v", err)
 	}
 
 	// Signing in again replaces the token, keeps one entry, and uses it.
 	again := &StoredToken{AccessToken: "home-token-2", Username: "octo", UserID: 2}
-	if err := saveToken(again); err != nil {
+	if err := f.saveToken(again); err != nil {
 		t.Fatalf("SaveToken again: %v", err)
 	}
-	if logins, current, _ := listAccounts(); !reflect.DeepEqual(logins, []string{"octo-work", "octo"}) || current != "octo" {
+	if logins, current, _ := f.listAccounts(); !reflect.DeepEqual(logins, []string{"octo-work", "octo"}) || current != "octo" {
 		t.Fatalf("Accounts after signing in again = %v, %q", logins, current)
 	}
-	if got, err := loadToken(); err != nil || *got != *again {
+	if got, err := f.loadToken(); err != nil || *got != *again {
 		t.Fatalf("LoadToken after signing in again = %#v, %v", got, err)
 	}
 }
 
 func TestSigningOutFallsBackToTheLatestAccount(t *testing.T) {
-	stubBackend(t)
+	t.Parallel()
+	f := stubBackend(t)
 	for i, login := range []string{"a", "b", "c"} {
-		if err := saveToken(&StoredToken{AccessToken: "t-" + login, Username: login, UserID: int64(i + 1)}); err != nil {
+		if err := f.saveToken(&StoredToken{AccessToken: "t-" + login, Username: login, UserID: int64(i + 1)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := switchAccount("a"); err != nil {
+	if _, err := f.switchAccount("a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteAccount("b"); err != nil {
-		t.Fatalf("deleteAccount(b): %v", err)
+	if err := f.deleteAccount("b"); err != nil {
+		t.Fatalf("f.deleteAccount(b): %v", err)
 	}
-	if logins, current, _ := listAccounts(); !reflect.DeepEqual(logins, []string{"a", "c"}) || current != "a" {
+	if logins, current, _ := f.listAccounts(); !reflect.DeepEqual(logins, []string{"a", "c"}) || current != "a" {
 		t.Fatalf("Accounts after signing out of another account = %v, %q", logins, current)
 	}
-	if err := deleteAccount(""); err != nil {
+	if err := f.deleteAccount(""); err != nil {
 		t.Fatalf("DeleteToken: %v", err)
 	}
-	if logins, current, _ := listAccounts(); !reflect.DeepEqual(logins, []string{"c"}) || current != "c" {
+	if logins, current, _ := f.listAccounts(); !reflect.DeepEqual(logins, []string{"c"}) || current != "c" {
 		t.Fatalf("Accounts after signing out of the one in use = %v, %q", logins, current)
 	}
-	if err := deleteAccount("a"); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if err := f.deleteAccount("a"); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("DeleteAccount of an account not signed in = %v", err)
 	}
 }
@@ -232,90 +233,93 @@ func TestSigningOutFallsBackToTheLatestAccount(t *testing.T) {
 // Each data directory chooses its own account from the one keyring, so two
 // people can try a workspace on one computer.
 func TestEachDataDirectoryChoosesItsAccount(t *testing.T) {
-	stubBackend(t)
+	t.Parallel()
+	f := stubBackend(t)
 	first, second := t.TempDir(), t.TempDir()
-	useDataDir(t, first)
-	if err := saveToken(&StoredToken{AccessToken: "ta", Username: "alice", UserID: 1}); err != nil {
+	f.useDataDir(first)
+	if err := f.saveToken(&StoredToken{AccessToken: "ta", Username: "alice", UserID: 1}); err != nil {
 		t.Fatal(err)
 	}
-	useDataDir(t, second)
-	if err := saveToken(&StoredToken{AccessToken: "tb", Username: "bob", UserID: 2}); err != nil {
+	f.useDataDir(second)
+	if err := f.saveToken(&StoredToken{AccessToken: "tb", Username: "bob", UserID: 2}); err != nil {
 		t.Fatal(err)
 	}
-	useDataDir(t, first)
-	if got, err := loadToken(); err != nil || got.Username != "alice" {
+	f.useDataDir(first)
+	if got, err := f.loadToken(); err != nil || got.Username != "alice" {
 		t.Fatalf("LoadToken in the first data directory = %#v, %v", got, err)
 	}
-	useDataDir(t, second)
-	if got, err := loadToken(); err != nil || got.Username != "bob" {
+	f.useDataDir(second)
+	if got, err := f.loadToken(); err != nil || got.Username != "bob" {
 		t.Fatalf("LoadToken in the second data directory = %#v, %v", got, err)
 	}
 
 	// A data directory that chose nothing, or holds a damaged choice, uses the latest sign-in.
 	third := t.TempDir()
-	useDataDir(t, third)
+	f.useDataDir(third)
 	if err := os.WriteFile(filepath.Join(third, "github-account.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := loadToken(); err != nil || got.Username != "bob" {
+	if got, err := f.loadToken(); err != nil || got.Username != "bob" {
 		t.Fatalf("LoadToken with a damaged choice = %#v, %v", got, err)
 	}
-	if _, err := switchAccount("alice"); err != nil {
+	if _, err := f.switchAccount("alice"); err != nil {
 		t.Fatal(err)
 	}
 
 }
 
 func TestInvalidKeyringEntryRequiresReset(t *testing.T) {
-	stubBackend(t)
-	if err := tokenBackend.Store(tokenKeyringService, tokenKeyringAccount, []byte(`{"unexpected":"data"}`)); err != nil {
+	t.Parallel()
+	f := stubBackend(t)
+	if err := f.store.Keyring.Store(tokenKeyringService, tokenKeyringAccount, []byte(`{"unexpected":"data"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadToken(); err == nil {
+	if _, err := f.loadToken(); err == nil {
 		t.Fatal("loaded invalid keyring data")
 	}
 	token := &StoredToken{AccessToken: "new", Username: "octo", UserID: 1}
-	if err := saveToken(token); err == nil {
+	if err := f.saveToken(token); err == nil {
 		t.Fatal("overwrote invalid keyring data")
 	}
-	if err := ResetCredentials(); err != nil {
+	if err := f.store.Reset(); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveToken(token); err != nil {
+	if err := f.saveToken(token); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestAFailedSignInChangesNothing(t *testing.T) {
-	stubBackend(t)
+	t.Parallel()
+	f := stubBackend(t)
 	work := &StoredToken{AccessToken: "w", Username: "work", UserID: 1}
 	home := &StoredToken{AccessToken: "h", Username: "home", UserID: 2}
 	for _, tok := range []*StoredToken{work, home} {
-		if err := saveToken(tok); err != nil {
+		if err := f.saveToken(tok); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := switchAccount("work"); err != nil {
+	if _, err := f.switchAccount("work"); err != nil {
 		t.Fatal(err)
 	}
 
 	// The keyring refuses the new token.
-	stored := tokenBackend
-	tokenBackend = &readOnlyBackend{Backend: stored}
-	if err := saveToken(&StoredToken{AccessToken: "n", Username: "new", UserID: 3}); err == nil {
+	stored := f.store.Keyring
+	f.store.Keyring = &readOnlyBackend{Backend: stored}
+	if err := f.saveToken(&StoredToken{AccessToken: "n", Username: "new", UserID: 3}); err == nil {
 		t.Fatal("SaveToken succeeded with a read-only keyring")
 	}
-	tokenBackend = stored
-	if logins, current, err := listAccounts(); err != nil || len(logins) != 2 || current != "work" {
+	f.store.Keyring = stored
+	if logins, current, err := f.listAccounts(); err != nil || len(logins) != 2 || current != "work" {
 		t.Fatalf("after a failed keyring write: %v %q %v", logins, current, err)
 	}
 
 	// The data directory cannot record the choice.
-	useDataDir(t, filepath.Join(writeFile(t), "dir"))
-	if err := saveToken(&StoredToken{AccessToken: "n", Username: "new", UserID: 3}); err == nil {
+	f.useDataDir(filepath.Join(writeFile(t), "dir"))
+	if err := f.saveToken(&StoredToken{AccessToken: "n", Username: "new", UserID: 3}); err == nil {
 		t.Fatal("SaveToken succeeded without a data directory")
 	}
-	if logins, _, err := listAccounts(); err != nil || len(logins) != 2 {
+	if logins, _, err := f.listAccounts(); err != nil || len(logins) != 2 {
 		t.Fatalf("after a failed choice: %v %v", logins, err)
 	}
 }
@@ -336,10 +340,10 @@ func writeFile(t *testing.T) string {
 }
 
 func TestBridgeLogoutRequiresAnExplicitAccount(t *testing.T) {
-	previous := winbridge.InWSL
-	t.Cleanup(func() { winbridge.InWSL = previous })
-	winbridge.InWSL = func() bool { return true }
-	if err := deleteAccount(""); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	t.Parallel()
+	f := stubBackend(t)
+	f.store.Bridge = true
+	if err := f.deleteAccount(""); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("unqualified bridge logout: %v", err)
 	}
 }
@@ -347,13 +351,33 @@ func TestBridgeLogoutRequiresAnExplicitAccount(t *testing.T) {
 // Accounts without a data directory never write the selection into the
 // working directory.
 func TestAccountsWithoutDataDirSelectNothing(t *testing.T) {
-	stubBackend(t)
-	useDataDir(t, "")
+	f := stubBackend(t)
+	f.useDataDir("")
 	t.Chdir(t.TempDir())
-	if err := saveToken(&StoredToken{AccessToken: "t", Username: "u", UserID: 1}); err == nil {
+	if err := f.saveToken(&StoredToken{AccessToken: "t", Username: "u", UserID: 1}); err == nil {
 		t.Fatal("saved an account without a data directory")
 	}
 	if _, err := os.Stat("github-account.json"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("selection written to the working directory: %v", err)
+	}
+}
+
+// A store written by a build that still migrated legacy keyring accounts
+// carries fields this build no longer knows; it reads as invalid, and the
+// person recovers with `enbu auth reset --yes`.
+func TestOlderStoreFieldsAreRejected(t *testing.T) {
+	t.Parallel()
+	for _, data := range []string{
+		`{"accounts":[],"migration":"complete"}`,
+		`{"accounts":[],"legacy_digest":"abc"}`,
+	} {
+		var stored storedAccounts
+		if err := decodeStrict([]byte(data), &stored); err == nil {
+			t.Fatalf("decodeStrict(%s) accepted removed fields", data)
+		}
+	}
+	var stored storedAccounts
+	if err := decodeStrict([]byte(`{"accounts":[]}`), &stored); err != nil {
+		t.Fatalf("decodeStrict rejected a current store: %v", err)
 	}
 }

@@ -18,7 +18,7 @@ interface TransferModalProps {
 export function TransferModal({ open, operation, error, onClose }: TransferModalProps) {
   const { currentStep, isDone } = useTransferProgress(open, operation);
   const titleId = useId();
-  if (!open || !operation) return null;
+  if (!open || operation === null) return null;
 
   const stepType = currentStep?.step;
   const direction = transferDirection(stepType);
@@ -81,7 +81,7 @@ export function TransferModal({ open, operation, error, onClose }: TransferModal
             <User size={30} />
           </TransferNode>
           {!error && !isDone && (
-            <TransferPacket direction={direction} keys={stepType === "pull_recipients"} />
+            <TransferPacket direction={direction} />
           )}
           {(isDone || error) && <TransferResult failed={!!error} />}
           <TransferNode active={direction === "download"} label={m.transfer_registry()}>

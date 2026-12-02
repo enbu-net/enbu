@@ -165,7 +165,7 @@ func buildCLI(t *testing.T, host string, testTransport bool) string {
 	return binary
 }
 
-func TestIdentityCLI(t *testing.T) {
+func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyring and TPM of this machine
 	registry := httptest.NewServer(newRegistry())
 	defer registry.Close()
 	host := "localhost:" + strings.Split(registry.Listener.Addr().String(), ":")[1]

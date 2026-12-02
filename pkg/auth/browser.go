@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -12,7 +13,7 @@ const deviceVerificationURL = "https://github.com/login/device"
 
 func OpenBrowser(url string) error {
 	if url == deviceVerificationURL && winbridge.InWSL() {
-		return bridgeAuthError(winbridge.Shared().GitHubAuth("open_device_browser", struct{}{}, nil))
+		return bridgeAuthError(winbridge.Shared().GitHubAuth(context.TODO(), "open_device_browser", struct{}{}, nil))
 	}
 	return openBrowser(url)
 }

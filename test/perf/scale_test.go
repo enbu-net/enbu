@@ -44,7 +44,9 @@ func knob(t *testing.T, name string, def int) int {
 
 type repoDetector struct{}
 
-func (repoDetector) LoadRepo() (string, string, error) { return "team", "workspace", nil }
+func (repoDetector) LoadRepo(context.Context, string) (string, string, error) {
+	return "team", "workspace", nil
+}
 
 type tokenProvider struct{}
 
@@ -84,7 +86,8 @@ func (w *world) newDevice(i int) *device {
 // appFor is a new process of d: nothing in memory but what its files keep.
 func (w *world) appFor(d *device) *app.App {
 	return &app.App{Storage: w.store, Identities: d.ids, RepositoryDir: d.dir,
-		DataDir: filepath.Join(d.dir, "data"), StorageURL: "oci://perf.invalid/workspace", RepoDetector: repoDetector{}, TokenProvider: tokenProvider{}}
+		DataDir: filepath.Join(d.dir, "data"), RepoDetector: repoDetector{}, TokenProvider: tokenProvider{}, Memory: app.NewMemory(),
+		Runtime: &app.Runtime{StorageURL: "oci://perf.invalid/workspace"}}
 }
 
 // measure runs op, records how long it took and what it asked of storage,
@@ -174,7 +177,7 @@ func (w *world) mustRead(d *device, env string, want map[string]string) {
 // runs every operation whose cost grows with the team, checking results as
 // it goes and failing when any operation exceeds the budget or storage
 // objects outgrow their limits.
-func TestWorkspaceAtScale(t *testing.T) {
+func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the time of each operation
 	members := knob(t, "ENBU_PERF_MEMBERS", 6)
 	envs := knob(t, "ENBU_PERF_ENVS", 4)
 	budget := 2 * time.Minute
@@ -209,7 +212,7 @@ func TestWorkspaceAtScale(t *testing.T) {
 			w.measure("create an environment", func() error { return founder.app.CreateEnvironment(w.ctx, env) })
 		}
 		w.measure("import 20 values into "+env, func() error {
-			_, err := founder.app.ImportSecrets(w.ctx, app.Env(env), data[env], true)
+			_, err := founder.app.ImportVariables(w.ctx, app.Env(env), data[env], true)
 			return err
 		})
 	}
@@ -298,7 +301,7 @@ func TestWorkspaceAtScale(t *testing.T) {
 		w.mustRead(newcomer, "default", data["default"])
 		return nil
 	})
-	w.measure("write joining the heads", func() error { return newcomer.app.SyncSecrets(w.ctx, "default") })
+	w.measure("write joining the heads", func() error { return newcomer.app.SyncEnvironment(w.ctx, "default") })
 
 	// Per-environment access: restrict one environment and give a few
 	// devices its editor role; each change re-keys it for its readers.

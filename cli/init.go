@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/spf13/cobra"
@@ -10,20 +9,24 @@ import (
 
 func newInitCommand(a *app.App) *cobra.Command {
 	var acceptNewGenesis bool
-	var name string
+	var name, storage string
 	cmd := &cobra.Command{Use: "init", Short: "Start a workspace, or set this device up in the one enbu.toml names", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
-		result, err := a.InitializeRepository(cmd.Context(), app.InitOptions{AcceptNewGenesis: acceptNewGenesis, Name: name})
+		opts := app.InitOptions{AcceptNewGenesis: acceptNewGenesis, Name: name}
+		if cmd.Flags().Changed(flagStorage) {
+			opts.Storage = &storage
+		}
+		result, err := a.InitializeRepository(cmd.Context(), opts)
 		if err != nil {
 			return err
 		}
 		if jsonEnabled(cmd) {
-			return writeJSON(cmd, result, result.Warnings...)
+			return writeJSON(cmd, result, app.WarningMessages(result.Warnings)...)
 		}
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Workspace: %s\nStorage: %s\nDevice: %s\nRecipient: %s\n", result.WorkspaceID, result.Storage, result.Name, result.PublicKey)
 		if result.ReplacedGenesis != "" {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Trust root replaced:\n  was %s\n  now %s\n", result.ReplacedGenesis, result.ControlGenesis)
 		}
-		for _, warning := range result.Warnings {
+		for _, warning := range app.WarningMessages(result.Warnings) {
 			cmd.PrintErrln(warning)
 		}
 		if hint := ghcrAccessHint(result); hint != "" {
@@ -39,8 +42,8 @@ func newInitCommand(a *app.App) *cobra.Command {
 		}
 		return nil
 	}}
-	cmd.Flags().StringVar(&a.StorageURL, "storage", a.StorageURL, "Storage URL for a new workspace, options in its query: s3://bucket/prefix?region=REGION&endpoint=URL&path_style=true, oci://host/repo?plain_http=true (default: GHCR from the GitHub origin remote)")
-	cmd.Flags().StringVar(&name, "name", "", "Name admins see for this device (default: user@computer)")
+	cmd.Flags().StringVar(&storage, flagStorage, "", "Storage URL for a new workspace, options in its query: s3://bucket/prefix?region=REGION&endpoint=URL&path_style=true, oci://host/repo?plain_http=true (default: GHCR from the GitHub origin remote)")
+	cmd.Flags().StringVar(&name, flagName, "", "Name admins see for this device (default: user@computer)")
 	cmd.Flags().BoolVar(&acceptNewGenesis, "accept-new-genesis", false, "Trust the control_genesis in enbu.toml although this device trusted another one (only after an admin confirms the workspace was re-created)")
 	return cmd
 }
@@ -49,10 +52,9 @@ func newInitCommand(a *app.App) *cobra.Command {
 // in: GHCR creates the package private to its creator, so others cannot even
 // leave a join request until it inherits the repository's access.
 func ghcrAccessHint(result *app.InitResult) string {
-	path, ok := strings.CutPrefix(result.Storage, "oci://ghcr.io/")
-	if !result.Founded || !ok {
+	if !result.Founded || result.GHCRPackage == "" {
 		return ""
 	}
-	owner, pkg, _ := strings.Cut(path, "/")
+	owner, pkg := result.GHCROwner, result.GHCRPackage
 	return fmt.Sprintf("GHCR created the package %s private to you. So that teammates can join, open it on GitHub (%s → Packages → %s → Package settings), grant teammates access. If the project is on GitHub, you can connect its repository and turn on 'Inherit access from repository'.", pkg, owner, pkg)
 }

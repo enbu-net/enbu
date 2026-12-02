@@ -20,7 +20,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 	for i := range w.Devices {
 		base[fmt.Sprintf("OWN_%d", i)] = "original"
 	}
-	if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), base, true); err != nil {
+	if _, err := w.Devices[0].App.ImportVariables(ctx, app.Env("default"), base, true); err != nil {
 		return err
 	}
 	w.Model["default"] = clone(base)
@@ -96,10 +96,10 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 				if scene == "conflicting-import" {
 					values["L"] = "second-" + value
 				}
-				_, err := a.ImportSecrets(ctx, app.Env("default"), values, true)
+				_, err := a.ImportVariables(ctx, app.Env("default"), values, true)
 				return err
 			default:
-				return a.SyncSecrets(ctx, "default")
+				return a.SyncEnvironment(ctx, "default")
 			}
 		}
 	}
@@ -108,7 +108,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 		return err
 	}
 	for i, result := range results {
-		if result != nil && (len(candidates) == 0 || ErrorCode(result) != string(apperr.CodeSecretConflict)) {
+		if result != nil && (len(candidates) == 0 || ErrorCode(result) != string(apperr.CodeEditConflict)) {
 			return fmt.Errorf("swarm %s actor %d: %w", scene, i, result)
 		}
 	}
@@ -118,7 +118,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 	}
 	if len(candidates) > 0 {
 		for i, d := range w.Devices {
-			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeSecretConflict) != nil {
+			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
 				return fmt.Errorf("swarm conflict readable on device %d: %v", i, err)
 			}
 			set, err := d.App.ListConflicts(ctx, "default")
@@ -140,13 +140,13 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 		if err != nil {
 			return err
 		}
-		choices := []app.SecretChoice{{Key: "K", Value: "resolved"}}
+		choices := []app.ConflictChoice{{Key: "K", Value: "resolved"}}
 		want["K"] = "resolved"
 		if scene == "conflicting-import" {
-			choices = append(choices, app.SecretChoice{Key: "L", Delete: true})
+			choices = append(choices, app.ConflictChoice{Key: "L", Delete: true})
 			delete(want, "L")
 		}
-		if err := w.Devices[0].App.ResolveSecrets(ctx, "default", set.Heads, choices); err != nil {
+		if err := w.Devices[0].App.ResolveConflicts(ctx, "default", set.Heads, choices); err != nil {
 			return err
 		}
 	}
@@ -169,7 +169,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 		return err
 	}
 	for _, v := range slices.Backward(w.Devices) {
-		if err := v.App.SyncSecrets(ctx, "default"); err != nil {
+		if err := v.App.SyncEnvironment(ctx, "default"); err != nil {
 			return err
 		}
 	}

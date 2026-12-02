@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/merge"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -17,11 +17,11 @@ import (
 
 // resourceRead is the current content of one environment: every head storage
 // shows, decrypted and merged against their merge base. A key the heads changed
-// differently is a conflict and is absent from secrets until a person chooses.
+// differently is a conflict and is absent from content until a person chooses.
 type resourceRead struct {
 	view      *wsp.StateView
 	heads     []*wsp.VerifiedState
-	secrets   map[string]string
+	content   envContent
 	conflicts []merge.Conflict
 }
 
@@ -59,13 +59,8 @@ func (s *session) loadResourceWith(ctx context.Context, resource string, checkUn
 			}
 			return sv, storageError(storage.ErrNotFound)
 		}
-		// Load compaction records only when something is missing.
-		if (checkUnavailable && len(sv.Unavailable) > 0) || len(sv.Graph.Missing()) > 0 || s.cps.CheckStates(resource, sv.Graph, nil) != nil {
-			records, err := s.compactions(ctx, resource)
-			if err != nil {
-				return nil, err
-			}
-			sv.Compacted = wsp.Compute(records, sv.Graph)
+		if err := s.loadCompacted(ctx, resource, sv, checkUnavailable); err != nil {
+			return nil, err
 		}
 		err = s.cps.CheckStates(resource, sv.Graph, sv.Compacted.Excuses)
 		if err == nil {
@@ -89,15 +84,17 @@ func (s *session) loadResourceWith(ctx context.Context, resource string, checkUn
 // that other processes of this device accepted meanwhile.
 const acceptedRetries = 2
 
-// ciphertextGone is a verified revision whose ciphertext storage no longer has.
-type ciphertextGone struct{ rev digest.Digest }
+// ciphertextGoneError is a verified revision whose ciphertext storage no longer has.
+type ciphertextGoneError struct{ rev digest.Digest }
 
-func (e ciphertextGone) Error() string { return "the ciphertext of " + e.rev.String() + " is gone" }
+func (e ciphertextGoneError) Error() string {
+	return "the ciphertext of " + e.rev.String() + " is gone"
+}
 
 // decrypt reads the ciphertext of one verified revision, checks it is the one
 // the signed State names, and decrypts it. This is the only place a revision's
 // blob is transferred, so only revisions whose content is used cost anything.
-func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (map[string]string, error) {
+func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (envContent, error) {
 	// A merge of several heads reads the same bases for many steps.
 	if m, ok := s.plain[st.Digest]; ok {
 		return maps.Clone(m), nil
@@ -107,18 +104,18 @@ func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (map[strin
 		return nil, err
 	}
 	if s.plain == nil {
-		s.plain = map[digest.Digest]map[string]string{}
+		s.plain = map[digest.Digest]envContent{}
 	}
 	s.plain[st.Digest] = m
 	return maps.Clone(m), nil
 }
 
-func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (map[string]string, error) {
+func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (envContent, error) {
 	ciphertext, err := wsp.ReadCiphertext(ctx, s.store, st)
 	// A signed state exists, so a missing blob is lost data, never an empty
-	// environment. Treating it as not-found lets mutations replace its secrets.
+	// environment. Treating it as not-found lets mutations replace its content.
 	if errors.Is(err, storage.ErrNotFound) {
-		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, errors.Join(ciphertextGone{st.Digest}, err)))
+		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, errors.Join(ciphertextGoneError{st.Digest}, err)))
 	}
 	if err != nil {
 		return nil, wspError(err)
@@ -127,19 +124,64 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (m
 	if err != nil {
 		return nil, err
 	}
-	return decodeSecrets(plaintext)
+	return decodeContent(plaintext)
+}
+
+// readOptions shape readResourceWith. choices settles conflicts a person has
+// already decided. With record set the verified view becomes this device's
+// checkpoint. check vets the view before it is merged. also names revisions
+// the caller published that a stale listing may not show yet, and stranded
+// those a write published below a compaction floor and writes again
+// (trustedHeadsExcept).
+type readOptions struct {
+	choices  map[string]merge.Choice
+	record   bool
+	check    func(*wsp.StateView) error
+	also     []digest.Digest
+	stranded map[digest.Digest]bool
 }
 
 // readResource returns the merged current content of env. The heads must have
 // been written by current members, except heads this device already accepted
-// (so an admin can take over what a since-removed member last wrote). choices
-// settles conflicts a person has already decided. With record set the verified
-// view becomes this device's checkpoint.
-func (s *session) readResource(ctx context.Context, resource string, choices map[string]merge.Choice, record bool, also ...digest.Digest) (*resourceRead, error) {
-	return s.readResourceChecked(ctx, resource, choices, record, nil, also...)
+// (so an admin can take over what a since-removed member last wrote).
+func (s *session) readResource(ctx context.Context, resource string, record bool) (*resourceRead, error) {
+	return s.readResourceWith(ctx, resource, readOptions{record: record})
 }
 
-func (s *session) readResourceChecked(ctx context.Context, resource string, choices map[string]merge.Choice, record bool, check func(*wsp.StateView) error, also ...digest.Digest) (*resourceRead, error) {
+// loadForRead loads resource for a read that already found the revisions in
+// gone without their ciphertext, and runs the read's check.
+func (s *session) loadForRead(ctx context.Context, resource string, opts readOptions, gone []digest.Digest) (*wsp.StateView, error) {
+	sv, err := s.loadResourceWith(ctx, resource, opts.check != nil, opts.also...)
+	if len(gone) > 0 {
+		// A revision whose ciphertext went missing may be left out only
+		// when a record in force removes it.
+		if err = s.checkGone(ctx, resource, sv, err, gone); err != nil {
+			return nil, err
+		}
+	}
+	if sv != nil && opts.check != nil {
+		if checkErr := opts.check(sv); checkErr != nil {
+			return nil, checkErr
+		}
+	}
+	return sv, err
+}
+
+// loadCompacted loads the compaction records of resource into sv, only when
+// something is missing.
+func (s *session) loadCompacted(ctx context.Context, resource string, sv *wsp.StateView, checkUnavailable bool) error {
+	if (!checkUnavailable || len(sv.Unavailable) == 0) && len(sv.Graph.Missing()) == 0 && s.cps.CheckStates(resource, sv.Graph, nil) == nil {
+		return nil
+	}
+	records, err := s.compactions(ctx, resource)
+	if err != nil {
+		return err
+	}
+	sv.Compacted = wsp.Compute(records, sv.Graph)
+	return nil
+}
+
+func (s *session) readResourceWith(ctx context.Context, resource string, opts readOptions) (*resourceRead, error) {
 	// A device the policy no longer lets read may still hold an old key;
 	// it reads nothing, as it will when the next write replaces the key.
 	if ok, err := s.canRead(resource); err != nil {
@@ -149,34 +191,22 @@ func (s *session) readResourceChecked(ctx context.Context, resource string, choi
 	}
 	var gone []digest.Digest
 	for attempt := 0; ; attempt++ {
-		sv, err := s.loadResourceWith(ctx, resource, check != nil, also...)
-		if len(gone) > 0 {
-			// A revision whose ciphertext went missing may be left out only
-			// when a record in force removes it.
-			if err = s.checkGone(ctx, resource, sv, err, gone); err != nil {
-				return nil, err
-			}
-		}
-		if sv != nil && check != nil {
-			if checkErr := check(sv); checkErr != nil {
-				return nil, checkErr
-			}
-		}
+		sv, err := s.loadForRead(ctx, resource, opts, gone)
 		if err != nil {
 			return nil, err
 		}
-		r, err := s.mergeResource(ctx, resource, sv, choices)
-		if g := (ciphertextGone{}); errors.As(err, &g) && attempt < acceptedRetries {
+		r, err := s.mergeResourceHeads(ctx, resource, sv, s.trustedHeadsExcept(sv, opts.stranded), opts.choices)
+		if g := (ciphertextGoneError{}); errors.As(err, &g) && attempt < acceptedRetries {
 			// A compaction may have deleted a revision after the listing
 			// above showed it. Read again: its record then excuses
 			// the revision, and only a real loss stays a rollback.
 			gone = append(gone, g.rev)
 			continue
 		}
-		if err != nil || !record {
+		if err != nil || !opts.record {
 			return r, err
 		}
-		err = s.cps.AcceptStates(resource, sv.Graph, sv.Compacted.Excuses, r.parents(), s.head.Digest)
+		err = s.cps.AcceptStates(ctx, resource, sv.Graph, sv.Compacted.Excuses, r.parents(), s.head.Digest)
 		if err == nil {
 			return r, nil
 		}
@@ -224,51 +254,47 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		return nil, wspError(fmt.Errorf("%w: no revision of %s was written by a current member", wsp.ErrInvalid, resource))
 	}
 	r := &resourceRead{view: sv, heads: heads}
-	maps := make([]map[string]string, len(r.heads))
+	plains := make([]map[string]string, len(r.heads))
 	for i, h := range r.heads {
-		secrets, err := s.decrypt(ctx, h)
+		plain, err := s.decrypt(ctx, h)
 		if err != nil {
 			return nil, err
 		}
-		maps[i] = secrets
+		plains[i] = plain
 	}
-	if len(maps) == 1 {
-		r.secrets = maps[0]
-	} else {
-		for i := range maps {
-			maps[i] = explode(maps[i])
-		}
-		if missing := sv.MissingParents(); len(missing) > 0 {
-			return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
-		}
-		refs := r.parents()
-		if len(maps) > merge.MaxFoldHeads {
-			bases, err := s.baseContents(ctx, sv, sv.Graph.MergeBases(refs), maps)
-			if err != nil {
-				return nil, err
-			}
-			for i := range bases {
-				bases[i] = explode(bases[i])
-			}
-			r.secrets, r.conflicts = merge.MergeWith(bases, maps, explodeChoices(choices, maps), mergeFileContents)
-			r.secrets, r.conflicts = implode(r.secrets, r.conflicts, maps)
-			settleMetaConflicts(r)
-			return r, nil
-		}
-		// Heads are merged one at a time, each against its bases with the
-		// heads merged before it.
-		secrets, conflicts, err := merge.FoldWith(maps, func(merged []int, next int) ([]map[string]string, error) {
-			bases, err := s.baseContents(ctx, sv, sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(maps, merged), maps[next]))
-			for i := range bases {
-				bases[i] = explode(bases[i])
-			}
-			return bases, err
-		}, nearerHeads(sv.Graph, refs), explodeChoices(choices, maps), mergeFileContents)
-		if err != nil {
-			return nil, err
-		}
-		r.secrets, r.conflicts = implode(secrets, conflicts, maps)
+	if len(plains) == 1 {
+		r.content = plains[0]
+		settleMetaConflicts(r)
+		return r, nil
 	}
+	for i := range plains {
+		plains[i] = explode(plains[i])
+	}
+	if missing := sv.MissingParents(); len(missing) > 0 {
+		return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
+	}
+	refs := r.parents()
+	// Each step merges against the bases of the next head and the heads
+	// merged before it; many heads merge at once against the bases of all.
+	bases := func(merged []int, next int) ([]map[string]string, error) {
+		var refsOf []digest.Digest
+		of := plains
+		if next == merge.AllHeads {
+			refsOf = sv.Graph.MergeBases(refs)
+		} else {
+			refsOf, of = sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(plains, merged), plains[next])
+		}
+		b, err := s.baseContents(ctx, sv, refsOf, of)
+		for i := range b {
+			b[i] = explode(b[i])
+		}
+		return b, err
+	}
+	merged, conflicts, err := merge.MergeHeads(plains, bases, nearerHeads(sv.Graph, refs), explodeChoices(choices, plains), mergeFileContents)
+	if err != nil {
+		return nil, err
+	}
+	r.content, r.conflicts = implode(merged, conflicts, plains)
 	settleMetaConflicts(r)
 	return r, nil
 }
@@ -287,16 +313,30 @@ func parentsPresent(sv *wsp.StateView, h *wsp.VerifiedState) bool {
 // written by a current member, or be one this device accepted while its author
 // was a member (so an admin can take over what a since-removed member last
 // wrote). A head failing both is not an error, because anyone able to write to
-// storage can publish one; it is set aside and its parents stand in for it, so
-// it neither injects content nor blocks reading.
+// storage can publish one; it is set aside and its parents stand in for it
+// (protocol.TrustedHeads), so it neither injects content nor blocks reading.
 func (s *session) trustedHeads(sv *wsp.StateView) []*wsp.VerifiedState {
-	trusted := func(h *wsp.VerifiedState) bool {
-		// A revision this call published below a compaction floor is
-		// written again above it, so it is set aside here, unless its
-		// history is still there: then every reader merges it as an
-		// ordinary head and may already have seen it, so the write again
-		// must merge it too instead of overwriting what it conflicts with.
-		if s.stranded[h.Digest] && !parentsPresent(sv, h) {
+	return s.trustedHeadsExcept(sv, nil)
+}
+
+// trustedHeadsExcept is trustedHeads that also sets aside the revisions in
+// stranded: a write published them below a compaction floor and writes their
+// change again above it.
+func (s *session) trustedHeadsExcept(sv *wsp.StateView, stranded map[digest.Digest]bool) []*wsp.VerifiedState {
+	state := func(rev string) *wsp.VerifiedState {
+		if st, ok := sv.States[digest.Digest(rev)]; ok {
+			return st
+		}
+		i := slices.IndexFunc(sv.Heads, func(h *wsp.VerifiedState) bool { return string(h.Digest) == rev })
+		return sv.Heads[i]
+	}
+	trusted := func(rev string) bool {
+		h := state(rev)
+		// A stranded revision whose history is still there is merged as
+		// an ordinary head: every reader may already have seen it, so the
+		// write again must merge it too instead of overwriting what it
+		// conflicts with.
+		if stranded[h.Digest] && !parentsPresent(sv, h) {
 			return false
 		}
 		// A revision a compaction record removes is history, even while
@@ -313,40 +353,32 @@ func (s *session) trustedHeads(sv *wsp.StateView) []*wsp.VerifiedState {
 		// history it removed.
 		return wsp.AuthorIsCurrent(s.view, s.head, h) == nil && s.authorMayWrite(h) || s.vouched(h) || s.keptByCompaction(sv, h)
 	}
-	var heads []*wsp.VerifiedState
-	seen := map[digest.Digest]bool{}
-	queue := slices.Clone(sv.Heads)
-	for len(queue) > 0 {
-		h := queue[0]
-		queue = queue[1:]
-		if seen[h.Digest] {
-			continue
-		}
-		seen[h.Digest] = true
-		if trusted(h) {
-			heads = append(heads, h)
-			continue
-		}
-		for _, p := range h.Parents {
-			if parent, ok := sv.States[p]; ok {
-				queue = append(queue, parent)
+	picked := protocol.TrustedHeads(protocol.Revisions{
+		Heads: stateNames(sv.Heads),
+		Parents: func(rev string) []string {
+			var present []string
+			for _, p := range state(rev).Parents {
+				if _, ok := sv.States[p]; ok {
+					present = append(present, string(p))
+				}
 			}
-		}
+			return present
+		},
+		Covers: func(rev, ancestor string) bool {
+			return sv.Graph.Ancestors(digest.Digest(rev))[digest.Digest(ancestor)]
+		},
+	}, trusted)
+	out := make([]*wsp.VerifiedState, len(picked))
+	for i, rev := range picked {
+		out[i] = state(rev)
 	}
-	// A parent that stands in for a set-aside head may already be covered by another head.
-	var out []*wsp.VerifiedState
-	for _, h := range heads {
-		covered := false
-		for _, other := range heads {
-			if other.Digest != h.Digest && sv.Graph.Ancestors(other.Digest)[h.Digest] {
-				covered = true
-				break
-			}
-		}
-		if !covered {
-			out = append(out, h)
-		}
+	return out
+}
+
+func stateNames(states []*wsp.VerifiedState) []string {
+	out := make([]string, len(states))
+	for i, st := range states {
+		out[i] = string(st.Digest)
 	}
-	slices.SortFunc(out, func(a, b *wsp.VerifiedState) int { return strings.Compare(string(a.Digest), string(b.Digest)) })
 	return out
 }

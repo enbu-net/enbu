@@ -155,13 +155,13 @@ function DashboardTabs({
       variant="line"
     >
       <Tabs.List w="full" h="auto" display="flex" gap="0" overflow="hidden">
-        {tabs.map((tab) => (
-          <DashboardTab key={tab.value} value={tab.value} icon={tab.icon} label={tab.label()} />
+        {tabs.map((t) => (
+          <DashboardTab key={t.value} value={t.value} icon={t.icon} label={t.label()} />
         ))}
       </Tabs.List>
-      {tabs.map((tab) => (
-        <DashboardTabContent key={tab.value} value={tab.value}>
-          {tab.render(context)}
+      {tabs.map((t) => (
+        <DashboardTabContent key={t.value} value={t.value}>
+          {t.render(context)}
         </DashboardTabContent>
       ))}
     </Tabs.Root>

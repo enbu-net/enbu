@@ -1,8 +1,9 @@
 import { useEffect, useReducer, type ReactNode } from "react";
-import { AlertCircle, CheckCircle2, KeyRound, Lock } from "lucide-react";
+import { AlertCircle, CheckCircle2, Lock } from "lucide-react";
 import { Box, VStack } from "../../styled-system/jsx";
 import { Text } from "./ui";
 import { onProgress } from "../lib/platform";
+import { Operation, Step } from "../lib/types";
 import { m } from "../paraglide/messages";
 import {
   progressReducer,
@@ -15,45 +16,47 @@ export type { TransferOperation };
 /** Which way the current step moves data: to the registry, from it, or on this device. */
 export type TransferDirection = "upload" | "download" | "local";
 
-// The label of each progress step the backend reports.
-const stepLabels: Record<string, () => string> = {
-  pull_recipients: m.transfer_steps_pull_recipients,
-  pull_secrets: m.transfer_steps_pull_secrets,
-  encrypt: m.transfer_steps_encrypt,
-  push: m.transfer_steps_push,
-  decrypt: m.transfer_steps_decrypt,
-  write: m.transfer_steps_write,
-  reencrypt: m.transfer_steps_reencrypt,
-};
-
 /** The label of a step, or "" for a step without one. */
-export function stepLabel(step: string | undefined): string {
-  const label = step === undefined ? undefined : stepLabels[step];
-  return label ? label() : "";
+export function stepLabel(step: Step | undefined): string {
+  switch (step) {
+    case Step.StepFetch:
+      return m.transfer_steps_fetch();
+    case Step.StepEncrypt:
+      return m.transfer_steps_encrypt();
+    case Step.StepPush:
+      return m.transfer_steps_push();
+    case Step.StepDecrypt:
+      return m.transfer_steps_decrypt();
+    case Step.StepWrite:
+      return m.transfer_steps_write();
+    case Step.$zero:
+    case undefined:
+      return "";
+  }
 }
 
 export function transferTitle(operation: TransferOperation): string {
   switch (operation) {
-    case "add":
+    case Operation.OpAdd:
       return m.transfer_addTitle();
-    case "push":
+    case Operation.OpPush:
       return m.transfer_pushTitle();
-    case "pull":
+    case Operation.OpPull:
       return m.transfer_pullTitle();
-    case "delete":
+    case Operation.OpDelete:
       return m.transfer_deleteTitle();
   }
 }
 
-export function transferDirection(step: string | undefined): TransferDirection {
-  if (step === "push" || step === "reencrypt") return "upload";
-  if (step === "pull_secrets" || step === "pull_recipients") return "download";
+export function transferDirection(step: Step | undefined): TransferDirection {
+  if (step === Step.StepPush) return "upload";
+  if (step === Step.StepFetch) return "download";
   return "local";
 }
 
 /** Whether a step works on this device alone (the "local" direction of a known step). */
-export function isLocalStep(step: string | undefined): boolean {
-  return step === "encrypt" || step === "decrypt" || step === "write";
+export function isLocalStep(step: Step | undefined): boolean {
+  return step === Step.StepEncrypt || step === Step.StepDecrypt || step === Step.StepWrite;
 }
 
 /** How often a fallback step follows the last, in milliseconds. */
@@ -70,7 +73,7 @@ export function useTransferProgress(open: boolean, operation: TransferOperation 
   if (state.operation !== current) dispatch({ type: "start", operation: current });
 
   useEffect(() => {
-    if (!current) return;
+    if (current === null) return;
     const unsubscribe = onProgress((step) => dispatch({ type: "reported", step }));
     const timer = setInterval(() => dispatch({ type: "tick" }), fallbackInterval);
     return () => {
@@ -128,9 +131,8 @@ const packetAnimation: Record<TransferDirection, string> = {
   local: "pulse-packet 1.2s ease-in-out infinite",
 };
 
-/** The packet that moves between the ends: a key for the recipients, else a lock. */
-export function TransferPacket({ direction, keys }: { direction: TransferDirection; keys: boolean }) {
-  const Icon = keys ? KeyRound : Lock;
+/** The packet that moves between the ends: a lock. */
+export function TransferPacket({ direction }: { direction: TransferDirection }) {
   return (
     <Box
       data-transfer-direction={direction}
@@ -151,7 +153,7 @@ export function TransferPacket({ direction, keys }: { direction: TransferDirecti
         alignItems="center"
         justifyContent="center"
       >
-        <Icon size={16} style={{ color: "var(--colors-accent-default)" }} />
+        <Lock size={16} style={{ color: "var(--colors-accent-default)" }} />
       </Box>
     </Box>
   );

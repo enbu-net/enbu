@@ -18,7 +18,7 @@ type TakeoverSet struct {
 const maxTakeoverSet = 4096
 
 // TakeoverHeads returns the heads c vouches for in resource.
-func (c Control) TakeoverHeads(resource string) []digest.Digest {
+func (c *Control) TakeoverHeads(resource string) []digest.Digest {
 	for _, set := range c.Takeovers {
 		if set.Resource == resource {
 			return set.Heads
@@ -39,7 +39,7 @@ type CompactionSet struct {
 const maxCompactionSet = 4096
 
 // CompactionRecords returns the records c lists for resource.
-func (c Control) CompactionRecords(resource string) []digest.Digest {
+func (c *Control) CompactionRecords(resource string) []digest.Digest {
 	for _, set := range c.Compactions {
 		if set.Resource == resource {
 			return set.Records
@@ -112,22 +112,8 @@ func validResourceSets[S resourceSet](sets []S, kind setKind) error {
 		if n := len(set.digests()); n == 0 || n > kind.limit {
 			return invalid("%ss of %s must list 1..%d %ss", kind.name, resource, kind.limit, kind.item)
 		}
-		if err := validDigests(set.digests(), kind.name+" "+kind.item); err != nil {
+		if err := validSorted(set.digests(), validDigest, kind.name+" "+kind.item+"s"); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-// validDigests checks that ds are sorted, unique SHA-256 digests; what names
-// one of them in errors.
-func validDigests(ds []digest.Digest, what string) error {
-	for i, d := range ds {
-		if err := validDigest(d); err != nil {
-			return invalid("%s: %v", what, err)
-		}
-		if i > 0 && ds[i-1] >= d {
-			return invalid("%ss must be sorted and unique", what)
 		}
 	}
 	return nil

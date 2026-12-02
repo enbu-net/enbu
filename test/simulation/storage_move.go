@@ -37,7 +37,7 @@ func (w *World) RouteStorage() {
 }
 
 func (w *World) route(i int, a *app.App) {
-	a.Storage, a.StorageURL = nil, ""
+	a.Storage, a.Runtime.StorageURL = nil, ""
 	a.Runtime.OpenStorage = func(url string) (storage.Store, error) {
 		home := w.Devices[i].Store
 		if url == simulationStorage {

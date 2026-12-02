@@ -123,6 +123,7 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 }
 
 func TestCIStatusFailsStackedPullRequests(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("the workflow shell is unavailable")
@@ -140,6 +141,7 @@ func TestCIStatusFailsStackedPullRequests(t *testing.T) {
 		{"main", "pull_request", "main"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			cmd := exec.CommandContext(t.Context(), bash, "-eu", "-o", "pipefail", "-c", script)
 			cmd.Env = append(os.Environ(), results, "GITHUB_EVENT_NAME="+tc.event, "BASE="+tc.base)
 			out, err := cmd.CombinedOutput()

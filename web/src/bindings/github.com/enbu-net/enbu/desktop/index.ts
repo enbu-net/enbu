@@ -8,9 +8,9 @@ export {
 
 export {
     AuthStatus,
-    ConflictRetry,
     IdentityDiagnosis,
     OAuthStart,
+    OAuthState,
     OAuthStatus,
     RepoInfo,
     SecretItem,

@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/keystore"
@@ -15,7 +13,6 @@ import (
 
 type keyringStore struct {
 	backend keystore.Backend
-	dir     string
 }
 
 func (s keyringStore) read() ([]byte, error) {
@@ -56,18 +53,11 @@ func (s keyringStore) save(stored storedAccounts) error {
 	if !bytes.Equal(saved, data) {
 		return errors.New("verifying saved GitHub token failed")
 	}
-	return markBackend(s.dir, keyringSelectionFile)
+	return nil
 }
 
 func (s keyringStore) reset() error {
-	if err := s.deleteEntry(); err != nil {
-		return err
-	}
-	err := os.Remove(filepath.Join(s.dir, keyringSelectionFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
+	return s.deleteEntry()
 }
 
 func (s keyringStore) deleteEntry() error {

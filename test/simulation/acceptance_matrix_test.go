@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestAcceptanceEpochSurvivesReadmissionAndAuthorRemoval(t *testing.T) {
+func TestAcceptanceEpochSurvivesReadmissionAndAuthorRemoval(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -28,7 +28,7 @@ func TestAcceptanceEpochSurvivesReadmissionAndAuthorRemoval(t *testing.T) {
 	}
 }
 
-func TestAcceptanceEpochSmoke(t *testing.T) {
+func TestAcceptanceEpochSmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, after := range []bool{false, true} {
 		t.Run(fmt.Sprintf("accepted-after-%t", after), func(t *testing.T) {

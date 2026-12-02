@@ -14,15 +14,6 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-type retryEvents struct {
-	recordingEvents
-	retries [][2]int
-}
-
-func (e *retryEvents) OnConflictRetry(attempt, limit int) {
-	e.retries = append(e.retries, [2]int{attempt, limit})
-}
-
 // sharedWorkspace is a workspace with two members who see the same storage.
 func sharedWorkspace(t *testing.T) (alice, bob *App) {
 	t.Helper()
@@ -83,7 +74,7 @@ func TestConcurrentWritesOfDifferentKeysBothSurvive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource("default"), nil, false)
+	read, err := s.readResource(bg, s.resource("default"), false)
 	if err != nil || len(read.heads) != 1 || len(read.heads[0].Parents) != 2 {
 		t.Fatalf("heads did not converge: %+v %v", read, err)
 	}
@@ -93,23 +84,30 @@ func TestConcurrentWritesOfDifferentKeysBothSurvive(t *testing.T) {
 func TestHeadThatAppearsWhileEditingIsMergedBeforePublishing(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
-	events := &retryEvents{}
+	events := &recordingEvents{}
 	alice.Events = events
 	raced := false
-	err := alice.changeSecret(bg, Env("default"), "add", nil, nil, func(secrets map[string]string) error {
+	err := alice.changeEnvironment(bg, Env("default"), writeRequest{op: "add", change: func(secrets envContent) error {
 		if !raced {
 			raced = true
 			if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
 				t.Error(err)
 			}
 		}
-		return editVariables(secrets, ".env", func(doc *dotenv.Document) error { return doc.Set("FROM_ALICE", "a") })
-	})
+		return secrets.editVariables(".env", func(doc *dotenv.Document) error { return doc.Set("FROM_ALICE", "a") })
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events.retries) != 1 {
-		t.Fatalf("retries = %v, want one", events.retries)
+	// Each attempt starts by reading: a second read is the one retry.
+	reads := 0
+	for _, step := range events.steps {
+		if step.Step == StepFetch && step.Status == StepStart {
+			reads++
+		}
+	}
+	if reads != 2 {
+		t.Fatalf("attempts = %d, want two: %v", reads, events.steps)
 	}
 	got := listOK(t, alice)
 	if got["FROM_ALICE"] != "a" || got["FROM_BOB"] != "b" {
@@ -130,13 +128,13 @@ func TestConcurrentEditsOfOneKeyStopForAPersonToChoose(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, who := range []*App{alice, bob} {
-		if _, err := who.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeSecretConflict) {
+		if _, err := who.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeEditConflict) {
 			t.Fatalf("list on a conflict: %v", err)
 		}
-		if _, _, _, err := who.PullSecrets(bg, "default"); !apperr.Is(err, apperr.CodeSecretConflict) {
+		if _, _, _, err := who.PullDotEnv(bg, "default"); !apperr.Is(err, apperr.CodeEditConflict) {
 			t.Fatalf("pull on a conflict: %v", err)
 		}
-		if err := who.AddSecret(bg, Env("default"), "OTHER", "x"); !apperr.Is(err, apperr.CodeSecretConflict) {
+		if err := who.AddSecret(bg, Env("default"), "OTHER", "x"); !apperr.Is(err, apperr.CodeEditConflict) {
 			t.Fatalf("write on a conflict: %v", err)
 		}
 	}
@@ -154,14 +152,14 @@ func TestConcurrentEditsOfOneKeyStopForAPersonToChoose(t *testing.T) {
 	}
 
 	// Settling every conflict publishes a merge revision.
-	if err := bob.ResolveSecrets(bg, "default", set.Heads, []SecretChoice{}); !apperr.Is(err, apperr.CodeSecretConflict) {
+	if err := bob.ResolveConflicts(bg, "default", set.Heads, []ConflictChoice{}); !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("resolving nothing: %v", err)
 	}
-	twice := []SecretChoice{{Key: "KEY", Value: "a"}, {Key: "KEY", Delete: true}}
-	if err := bob.ResolveSecrets(bg, "default", set.Heads, twice); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	twice := []ConflictChoice{{Key: "KEY", Value: "a"}, {Key: "KEY", Delete: true}}
+	if err := bob.ResolveConflicts(bg, "default", set.Heads, twice); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("a key decided twice: %v", err)
 	}
-	if err := bob.ResolveSecrets(bg, "default", set.Heads, []SecretChoice{{Key: "KEY", Value: "alice's"}}); err != nil {
+	if err := bob.ResolveConflicts(bg, "default", set.Heads, []ConflictChoice{{Key: "KEY", Value: "alice's"}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, who := range []*App{alice, bob} {
@@ -193,7 +191,7 @@ func TestResolveCanDeleteAndLateWritesStillConflict(t *testing.T) {
 	if !deleted {
 		t.Fatal("the deletion is not offered as a candidate")
 	}
-	if err := alice.ResolveSecrets(bg, "default", set.Heads, []SecretChoice{{Key: "KEY", Delete: true}}); err != nil {
+	if err := alice.ResolveConflicts(bg, "default", set.Heads, []ConflictChoice{{Key: "KEY", Delete: true}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, bob); len(got) != 0 {
@@ -209,7 +207,7 @@ func TestStaleListingMakesAForkNotALostUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Alice's storage view does not list bob's revision yet.
-	real := alice.Storage
+	storeReal := alice.Storage
 	bs, err := bob.openSession(bg)
 	if err != nil {
 		t.Fatal(err)
@@ -220,11 +218,11 @@ func TestStaleListingMakesAForkNotALostUpdate(t *testing.T) {
 		t.Fatalf("bob's view: %v", err)
 	}
 	newest := sv.Heads[0].Digest
-	alice.Storage = hide(real, newest)
+	alice.Storage = hide(storeReal, newest)
 	if err := alice.AddSecret(bg, Env("default"), "FROM_ALICE", "a"); err != nil {
 		t.Fatal(err)
 	}
-	alice.Storage = real
+	alice.Storage = storeReal
 	for _, who := range []*App{alice, bob} {
 		got := listOK(t, who)
 		if got["FROM_ALICE"] != "a" || got["FROM_BOB"] != "b" {
@@ -233,12 +231,12 @@ func TestStaleListingMakesAForkNotALostUpdate(t *testing.T) {
 	}
 }
 
-func TestSyncSecretsCancellation(t *testing.T) {
+func TestSyncEnvironmentCancellation(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := a.SyncSecrets(ctx, "default"); !errors.Is(err, context.Canceled) {
+	if err := a.SyncEnvironment(ctx, "default"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want cancellation", err)
 	}
 }
@@ -247,14 +245,14 @@ func TestSecretsChangingEveryAttemptEventuallyReportsAConflict(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	n := 0
-	err := alice.changeSecret(bg, Env("default"), "add", nil, nil, func(secrets map[string]string) error {
+	err := alice.changeEnvironment(bg, Env("default"), writeRequest{op: "add", change: func(secrets envContent) error {
 		n++
 		if err := bob.AddSecret(bg, Env("default"), "BUSY"+string(rune('a'+n)), "x"); err != nil {
 			t.Error(err)
 		}
 		secrets["MINE"] = "1"
 		return nil
-	})
+	}})
 	if !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("a storage that changes on every attempt: %v", err)
 	}
@@ -289,7 +287,7 @@ func TestResolveRefusesWhenAValueAppearedAfterTheListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	read, err := s.readResource(bg, s.resource("default"), nil, false)
+	read, err := s.readResource(bg, s.resource("default"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +298,7 @@ func TestResolveRefusesWhenAValueAppearedAfterTheListing(t *testing.T) {
 	baseRev := read.heads[0].Parents
 	publishRevision(t, alice.Storage, bob, s.workspace, s.resource("default"), s.head.Digest, third, baseRev...)
 
-	err = alice.ResolveSecrets(bg, "default", set.Heads, []SecretChoice{{Key: "KEY", Value: "alice's"}})
+	err = alice.ResolveConflicts(bg, "default", set.Heads, []ConflictChoice{{Key: "KEY", Value: "alice's"}})
 	if !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("resolving against a stale listing: %v", err)
 	}
@@ -308,7 +306,7 @@ func TestResolveRefusesWhenAValueAppearedAfterTheListing(t *testing.T) {
 	if err != nil || fresh.ID == set.ID || len(fresh.Conflicts[0].Candidates) != 3 {
 		t.Fatalf("the new value is not offered: %+v %v", fresh, err)
 	}
-	if err := alice.ResolveSecrets(bg, "default", fresh.Heads, []SecretChoice{{Key: "KEY", Value: "alice's"}}); err != nil {
+	if err := alice.ResolveConflicts(bg, "default", fresh.Heads, []ConflictChoice{{Key: "KEY", Value: "alice's"}}); err != nil {
 		t.Fatalf("resolving the listing that was shown: %v", err)
 	}
 }

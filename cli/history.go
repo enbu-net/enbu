@@ -19,7 +19,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 		Args:  appArgs(cobra.NoArgs),
 		RunE:  listCmd.RunE,
 	}
-	cmd.Flags().StringVarP(&env, "env", "e", "", "Environment name")
+	cmd.Flags().StringVarP(&env, flagEnv, "e", "", "Environment name")
 	subs := []*cobra.Command{
 		listCmd,
 		newHistoryDiffCommand(a, &env),
@@ -29,7 +29,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 		newHistoryExposedCommand(a, &env),
 	}
 	for _, sub := range subs {
-		sub.Flags().StringVarP(&env, "env", "e", "", "Environment name")
+		sub.Flags().StringVarP(&env, flagEnv, "e", "", "Environment name")
 		cmd.AddCommand(sub)
 	}
 	return cmd
@@ -37,7 +37,7 @@ func newHistoryCommand(a *app.App) *cobra.Command {
 
 func newHistoryListCommand(a *app.App, env *string) *cobra.Command {
 	listCmd := &cobra.Command{
-		Use:   "list",
+		Use:   wordList,
 		Short: "List history entries",
 		Args:  appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -56,8 +56,8 @@ func newHistoryListCommand(a *app.App, env *string) *cobra.Command {
 					})
 				}
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(cmd, a, *env),
-					"entries":     result,
+					keyEnvironment: resolvedEnvironmentName(cmd, a, *env),
+					"entries":      result,
 				})
 			}
 			if len(entries) == 0 {
@@ -101,12 +101,12 @@ func newHistoryDiffCommand(a *app.App, env *string) *cobra.Command {
 
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(cmd, a, *env),
-					"from":        from,
-					"to":          to,
-					"added":       nonNilStrings(diff.Added),
-					"removed":     nonNilStrings(diff.Removed),
-					"modified":    nonNilStrings(diff.Modified),
+					keyEnvironment: resolvedEnvironmentName(cmd, a, *env),
+					"from":         from,
+					"to":           to,
+					"added":        nonNilStrings(diff.Added),
+					keyRemoved:     nonNilStrings(diff.Removed),
+					"modified":     nonNilStrings(diff.Modified),
 				})
 			}
 
@@ -145,8 +145,8 @@ func newHistoryRestoreCommand(a *app.App, env *string) *cobra.Command {
 			}
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(cmd, a, *env),
-					"version":     idx,
+					keyEnvironment: resolvedEnvironmentName(cmd, a, *env),
+					keyVersion:     idx,
 				})
 			}
 			return nil
@@ -175,7 +175,7 @@ func newHistoryReviewCommand(a *app.App, env *string) *cobra.Command {
 					"baseline": review.Baseline,
 					"kept":     nonNilStrings(review.Kept),
 					"added":    nonNilStrings(review.Diff.Added),
-					"removed":  nonNilStrings(review.Diff.Removed),
+					keyRemoved: nonNilStrings(review.Diff.Removed),
 					"modified": nonNilStrings(review.Diff.Modified),
 				})
 			}
@@ -226,9 +226,9 @@ func newHistoryCompactCommand(a *app.App, env *string) *cobra.Command {
 			}
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(cmd, a, *env),
-					"kept":        result.Kept,
-					"removed":     result.Removed,
+					keyEnvironment: resolvedEnvironmentName(cmd, a, *env),
+					"kept":         result.Kept,
+					keyRemoved:     result.Removed,
 				})
 			}
 			cmd.Printf("Deleted %d stored revision(s), kept %d\n", result.Removed, result.Kept)
@@ -260,8 +260,8 @@ func newHistoryExposedCommand(a *app.App, env *string) *cobra.Command {
 					values = []app.ExposedValue{}
 				}
 				return writeJSON(cmd, map[string]any{
-					"environment": resolvedEnvironmentName(cmd, a, *env),
-					"exposed":     values,
+					keyEnvironment: resolvedEnvironmentName(cmd, a, *env),
+					"exposed":      values,
 				})
 			}
 			if len(values) == 0 {

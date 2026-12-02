@@ -11,7 +11,7 @@ import (
 // SignControl signs c with signer, which must be c.Author, and returns the
 // SignedControl bytes as stored. base is the Control of c's first parent,
 // which the stored form lists only the changes to; nil for a genesis.
-func SignControl(base *Control, c Control, signer signing.Signer) ([]byte, error) {
+func SignControl(base *Control, c Control, signer signing.Signer) ([]byte, error) { //nolint:gocritic // hugeParam: signs a canonical copy, never the caller's value
 	c = c.canonical()
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -26,7 +26,7 @@ func SignControl(base *Control, c Control, signer signing.Signer) ([]byte, error
 		b := base.canonical()
 		base = &b
 	}
-	body, err := encMode.Marshal(diffControl(base, c))
+	body, err := encMode.Marshal(diffControl(base, &c))
 	if err != nil {
 		return nil, err
 	}
@@ -53,10 +53,10 @@ func decodeControl(body []byte, base *Control) (Control, error) {
 	if err != nil {
 		return Control{}, err
 	}
-	return materialize(b, base)
+	return materialize(&b, base)
 }
 
-func materialize(b controlBody, base *Control) (Control, error) {
+func materialize(b *controlBody, base *Control) (Control, error) {
 	c, err := applyControl(base, b)
 	if err != nil {
 		return Control{}, err
@@ -93,7 +93,7 @@ func VerifyGenesis(workspace string, blob []byte, trusted digest.Digest) (*Verif
 	if err := signing.Verify(author.Signing, signing.DomainControl, s.Body, s.Signature); err != nil {
 		return nil, invalid("genesis signature: %v", err)
 	}
-	d, err := decideControl(c)
+	d, err := decideControl(&c)
 	if err != nil {
 		return nil, err
 	}
@@ -119,9 +119,29 @@ func VerifyChild(parents []*Verified, blob []byte, get func(digest.Digest) (*Ver
 	if err != nil {
 		return nil, err
 	}
-	b, err := decodeBody(s.Body)
+	c, err := childControl(parents, s.Body)
 	if err != nil {
 		return nil, err
+	}
+	key, err := childAuthorKey(parents, &c)
+	if err != nil {
+		return nil, err
+	}
+	if err := signing.Verify(key, signing.DomainControl, s.Body, s.Signature); err != nil {
+		return nil, invalid("control signature: %v", err)
+	}
+	if err := authorizeChange(parents, &c, get); err != nil {
+		return nil, err
+	}
+	return &Verified{Control: c, Digest: digest.FromBytes(blob)}, nil
+}
+
+// childControl rebuilds the Control body states, which must name exactly
+// parents and lists what changes in the first of them.
+func childControl(parents []*Verified, body []byte) (Control, error) {
+	b, err := decodeBody(body)
+	if err != nil {
+		return Control{}, err
 	}
 	want := make([]digest.Digest, len(parents))
 	for i, p := range parents {
@@ -129,80 +149,86 @@ func VerifyChild(parents []*Verified, blob []byte, get func(digest.Digest) (*Ver
 	}
 	sortDigests(want)
 	if !slices.Equal(b.Parents, want) {
-		return nil, invalid("control does not name its parents")
+		return Control{}, invalid("control does not name its parents")
 	}
-	// The body lists what changes in the first parent.
 	var base *Verified
 	for _, p := range parents {
 		if p.Digest == want[0] {
 			base = p
 		}
 	}
-	c, err := materialize(b, &base.Control)
-	if err != nil {
-		return nil, err
-	}
+	return materialize(&b, &base.Control)
+}
+
+// childAuthorKey checks that c follows every parent, in its workspace and one
+// higher than the highest, and returns the signing key its author has there.
+func childAuthorKey(parents []*Verified, c *Control) (signing.PublicKey, error) {
 	height := uint64(0)
 	for _, p := range parents {
 		if c.Workspace != p.Workspace {
-			return nil, invalid("control belongs to another workspace")
+			return signing.PublicKey{}, invalid("control belongs to another workspace")
 		}
 		height = max(height, p.Height)
 	}
 	if c.Height != height+1 {
-		return nil, invalid("control height %d does not follow %d", c.Height, height)
+		return signing.PublicKey{}, invalid("control height %d does not follow %d", c.Height, height)
 	}
 	var key signing.PublicKey
 	for _, p := range parents {
 		author, ok := p.Principal(c.Author)
 		if !ok {
-			return nil, invalid("control author %s is not a principal of parent %s", c.Author, p.Digest)
+			return signing.PublicKey{}, invalid("control author %s is not a principal of parent %s", c.Author, p.Digest)
 		}
 		key = author.Signing
 	}
-	if err := signing.Verify(key, signing.DomainControl, s.Body, s.Signature); err != nil {
-		return nil, invalid("control signature: %v", err)
-	}
+	return key, nil
+}
+
+// authorizeChange: one parent's policy must allow the change; a fork
+// resolution's author must be allowed to change the policy at every parent,
+// and the resolution must be their merge.
+func authorizeChange(parents []*Verified, c *Control, get func(digest.Digest) (*Verified, bool)) error {
 	if len(parents) == 1 {
-		if err := authorizeChild(parents[0].Control, c); err != nil {
-			return nil, err
+		if err := authorizeChild(&parents[0].Control, c); err != nil {
+			return err
 		}
-	} else {
-		for _, p := range parents {
-			if !mayResolve(p.Control, c.Author) {
-				return nil, invalid("control author %s may not join the fork at parent %s", c.Author, p.Digest)
-			}
-		}
-		if err := checkResolution(parents, c, get); err != nil {
-			return nil, err
+		return nil
+	}
+	for _, p := range parents {
+		if !mayResolve(&p.Control, c.Author) {
+			return invalid("control author %s may not join the fork at parent %s", c.Author, p.Digest)
 		}
 	}
-	return &Verified{Control: c, Digest: digest.FromBytes(blob)}, nil
+	if err := checkResolution(parents, c, get); err != nil {
+		return err
+	}
+	return nil
 }
 
 // mayResolve reports whether author may join a fork at head: whoever may
 // change head's policy. The joined Control is computed, so its author decides
 // nothing; the rule only keeps devices without authority from writing
 // Controls.
-func mayResolve(head Control, author signing.DeviceID) bool {
+func mayResolve(head *Control, author signing.DeviceID) bool {
 	d, err := head.Decision()
 	return err == nil && d.Allowed(string(author), policy.PolicyChange, policy.Target{})
 }
 
 // checkResolution requires a resolution to list exactly the 3-way merge of its
-// parents, so whoever signs it decides nothing: every device that may join
-// all heads would publish the same Control.
-func checkResolution(parents []*Verified, c Control, get func(digest.Digest) (*Verified, bool)) error {
+// parents, keeping the branches it names (Kept), so whoever signs it decides
+// only which discarded branches stand, a choice any admin of every head could
+// make with an ordinary change anyway.
+func checkResolution(parents []*Verified, c *Control, get func(digest.Digest) (*Verified, bool)) error {
 	if get == nil {
 		return invalid("resolution cannot be checked without its ancestors")
 	}
 	heads := append([]*Verified(nil), parents...)
 	sortVerified(heads)
-	want, err := Merge(heads, get)
+	want, err := MergeKeeping(heads, get, c.Kept)
 	if err != nil {
 		return err
 	}
-	if !sameContent(c, want) || len(c.Takeovers) != 0 {
+	if !sameContent(c, &want) || len(c.Takeovers) != 0 {
 		return invalid("resolution does not list the merge of its parents")
 	}
 	return nil

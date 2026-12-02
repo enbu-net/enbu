@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -10,7 +11,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/dotenv"
 )
 
-var errNoChange = fmt.Errorf("secret unchanged")
+var errNoChange = errors.New("secret unchanged")
 
 // WorkspaceSnapshot combines the current environment and its content from
 // the same verified session and project configuration.
@@ -36,7 +37,7 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 	}
 	env := s.cfg.CurrentEnvironment()
 	snapshot = WorkspaceSnapshot{
-		WorkspaceID: s.workspace, Environments: environmentInfos(s.cfg, s.head.Control, env), Environment: env,
+		WorkspaceID: s.workspace, Environments: environmentInfos(s.cfg, &s.head.Control, env), Environment: env,
 		HiddenEnvironments: s.hiddenEnvironments,
 	}
 	// An invalid explicit default still needs to show available environments
@@ -47,7 +48,7 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 	} else if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
-	read, err := s.readResource(ctx, s.resource(env), nil, true)
+	read, err := s.readResource(ctx, s.resource(env), true)
 	if IsNotFoundError(err) {
 		return snapshot, nil
 	}
@@ -56,7 +57,7 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 	}
 	if len(read.conflicts) != 0 {
 		snapshot.Conflicts = read.conflictSet(env)
-	} else if snapshot.Secrets, err = variablesOf(read.secrets, config.DefaultOutput(env)); err != nil {
+	} else if snapshot.Secrets, err = read.content.variables(config.DefaultOutput(env)); err != nil {
 		return WorkspaceSnapshot{}, err
 	}
 	return snapshot, nil
@@ -69,7 +70,7 @@ func (a *App) ListSecrets(ctx context.Context, env string) (result map[string]st
 		return nil, err
 	}
 	defer s.Close()
-	read, err := s.readResource(ctx, s.resource(resolved.Name), nil, true)
+	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
 	if IsNotFoundError(err) {
 		return map[string]string{}, nil
 	}
@@ -79,7 +80,7 @@ func (a *App) ListSecrets(ctx context.Context, env string) (result map[string]st
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	return variablesOf(read.secrets, resolved.Output)
+	return read.content.variables(resolved.Output)
 }
 
 // AddSecret adds the variable key to target's .env. A target a frontend
@@ -90,9 +91,9 @@ func (a *App) AddSecret(ctx context.Context, target EnvironmentTarget, key, valu
 	if err := validateSecretName(key); err != nil {
 		return err
 	}
-	return a.changeVariables(ctx, target, opAdd, func(vars map[string]string, doc *dotenv.Document) error {
+	return a.changeVariables(ctx, target, OpAdd, func(vars map[string]string, doc *dotenv.Document) error {
 		if _, ok := vars[key]; ok {
-			return apperr.New(apperr.CodeSecretExists, fmt.Sprintf("secret %s already exists", key), apperr.Params{"key": key})
+			return apperr.New(apperr.CodeSecretExists, fmt.Sprintf("secret %s already exists", key), apperr.Params{paramKey: key})
 		}
 		return doc.Set(key, value)
 	})
@@ -104,10 +105,10 @@ func (a *App) EditSecret(ctx context.Context, target EnvironmentTarget, key, val
 	if err := validateSecretName(key); err != nil {
 		return err
 	}
-	return a.changeVariables(ctx, target, opEdit, func(vars map[string]string, doc *dotenv.Document) error {
+	return a.changeVariables(ctx, target, OpEdit, func(vars map[string]string, doc *dotenv.Document) error {
 		old, ok := vars[key]
 		if !ok {
-			return apperr.New(apperr.CodeSecretMissing, fmt.Sprintf("secret %s does not exist", key), apperr.Params{"key": key})
+			return apperr.New(apperr.CodeSecretMissing, fmt.Sprintf("secret %s does not exist", key), apperr.Params{paramKey: key})
 		}
 		if old == value {
 			return errNoChange
@@ -118,7 +119,7 @@ func (a *App) EditSecret(ctx context.Context, target EnvironmentTarget, key, val
 
 func validateSecretName(key string) error {
 	if !dotenv.ValidName(key) {
-		return apperr.New(apperr.CodeSecretNameInvalid, "secret name is not a dotenv variable name", apperr.Params{"key": strconv.QuoteToASCII(key)})
+		return apperr.New(apperr.CodeSecretNameInvalid, "secret name is not a dotenv variable name", apperr.Params{paramKey: strconv.QuoteToASCII(key)})
 	}
 	return nil
 }
@@ -126,7 +127,7 @@ func validateSecretName(key string) error {
 // DeleteSecret removes the variable key from target's .env.
 func (a *App) DeleteSecret(ctx context.Context, target EnvironmentTarget, key string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.changeVariables(ctx, target, opDelete, func(vars map[string]string, doc *dotenv.Document) error {
+	return a.changeVariables(ctx, target, OpDelete, func(vars map[string]string, doc *dotenv.Document) error {
 		if _, ok := vars[key]; !ok {
 			return errNoChange
 		}
@@ -134,7 +135,7 @@ func (a *App) DeleteSecret(ctx context.Context, target EnvironmentTarget, key st
 		return nil
 	})
 }
-func (a *App) SyncSecrets(ctx context.Context, env string) (err error) {
+func (a *App) SyncEnvironment(ctx context.Context, env string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.changeSecret(ctx, Env(env), opSync, nil, nil, func(map[string]string) error { return nil })
+	return a.changeEnvironment(ctx, Env(env), writeRequest{op: OpSync, change: func(envContent) error { return nil }})
 }

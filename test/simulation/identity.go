@@ -34,7 +34,7 @@ func (k *Keys) state(ws string) *keyMaterial {
 	return k.workspaces[ws]
 }
 
-func (k *Keys) Load(ws string) (*identity.Device, error) {
+func (k *Keys) Load(_ context.Context, ws string) (*identity.Device, error) {
 	m := k.state(ws)
 	if m.age == "" {
 		return nil, fs.ErrNotExist
@@ -48,7 +48,7 @@ func (k *Keys) Load(ws string) (*identity.Device, error) {
 
 // Signer returns the signing key of ws, for drivers that sign on the device's behalf.
 func (k *Keys) Signer(ws string) (signing.Signer, error) {
-	d, err := k.Load(ws)
+	d, err := k.Load(context.Background(), ws)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +61,7 @@ func keyInfo(d *identity.Device) identity.PublicInfo {
 		DeviceID: string(id), Fingerprint: id.Fingerprint()}
 }
 
-func (k *Keys) Create(ws string) (*identity.Device, identity.PublicInfo, string, error) {
+func (k *Keys) Create(ctx context.Context, ws string) (*identity.Device, identity.PublicInfo, string, error) {
 	m := k.state(ws)
 	created := m.age == ""
 	if created {
@@ -81,7 +81,7 @@ func (k *Keys) Create(ws string) (*identity.Device, identity.PublicInfo, string,
 			return nil, identity.PublicInfo{}, "", err
 		}
 	}
-	d, err := k.Load(ws)
+	d, err := k.Load(ctx, ws)
 	if err != nil {
 		return nil, identity.PublicInfo{}, "", err
 	}
@@ -90,8 +90,8 @@ func (k *Keys) Create(ws string) (*identity.Device, identity.PublicInfo, string,
 	return d, info, "", nil
 }
 
-func (k *Keys) Info(ws string) (identity.PublicInfo, error) {
-	d, err := k.Load(ws)
+func (k *Keys) Info(ctx context.Context, ws string) (identity.PublicInfo, error) {
+	d, err := k.Load(ctx, ws)
 	if err != nil {
 		return identity.PublicInfo{}, err
 	}

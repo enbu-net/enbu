@@ -29,11 +29,11 @@ After that, change the files here and send the changes with 'enbu push'.`,
 			}
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, map[string]any{
-					"action":      "add",
-					"environment": resolvedEnvironmentName(cmd, a, envName),
-					"files":       paths,
-					"pushed":      result.Pushed,
-					"merged":      result.Merged,
+					keyAction:      "add",
+					keyEnvironment: resolvedEnvironmentName(cmd, a, envName),
+					keyFiles:       paths,
+					"pushed":       result.Pushed,
+					"merged":       result.Merged,
 				})
 			}
 			for _, p := range paths {
@@ -43,6 +43,6 @@ After that, change the files here and send the changes with 'enbu push'.`,
 		},
 	}
 
-	cmd.Flags().StringVarP(&envName, "env", "e", "", "Environment to use (overrides current)")
+	cmd.Flags().StringVarP(&envName, flagEnv, "e", "", usageEnv)
 	return cmd
 }

@@ -40,7 +40,7 @@ func TestDesktopFilesAddPushStatusAndRemove(t *testing.T) {
 	if err := f.alice.AddFile(f.alice.repoPath, target, ".env", content); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.alice.PullSecrets("", false, []string{".env"}, nil); err != nil {
+	if _, err := f.alice.PullFiles("", false, []string{".env"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(f.alice.repoPath, ".env"), []byte("A=2\n"), 0o600); err != nil {

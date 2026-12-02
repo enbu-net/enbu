@@ -15,10 +15,10 @@ import (
 // response to a temporarily unavailable backend is part of the team contract.
 type lockedDeviceKeys struct{ *Keys }
 
-func (k lockedDeviceKeys) Create(string) (*identity.Device, identity.PublicInfo, string, error) {
+func (k lockedDeviceKeys) Create(context.Context, string) (*identity.Device, identity.PublicInfo, string, error) {
 	return nil, identity.PublicInfo{}, "", &identity.UnavailableError{Reason: "simulated locked key store"}
 }
-func (k lockedDeviceKeys) Load(string) (*identity.Device, error) {
+func (k lockedDeviceKeys) Load(context.Context, string) (*identity.Device, error) {
 	return nil, &identity.UnavailableError{Reason: "simulated locked key store"}
 }
 
@@ -37,8 +37,8 @@ func (w *World) LockedDevice(ctx context.Context) error {
 		{"init", func() error { _, err := d.App.InitializeRepository(ctx, app.InitOptions{}); return err }},
 		{"read", func() error { _, err := d.App.ListSecrets(ctx, "default"); return err }},
 		{"write", func() error { return d.App.EditSecret(ctx, app.Env("default"), "BASE", "must-not-commit") }},
-		{"pull", func() error { return d.App.PullSecretsToFile(ctx, "default") }},
-		{"sync", func() error { return d.App.SyncSecrets(ctx, "default") }},
+		{"pull", func() error { return pullAll(ctx, d.App, "default") }},
+		{"sync", func() error { return d.App.SyncEnvironment(ctx, "default") }},
 	} {
 		err := op.run()
 		if check := requireCode(err, apperr.CodeIdentityUnavailable); check != nil {
@@ -69,7 +69,7 @@ func (w *World) LockedDevice(ctx context.Context) error {
 	}
 	w.Model["default"]["AFTER_UNLOCK"] = "kept"
 	// The file here is not one enbu wrote: taking the team's state replaces it.
-	if _, err := w.Devices[1].App.PullSecretsToFileWith(ctx, "default", true); err != nil {
+	if _, err := w.Devices[1].App.PullToFolder(ctx, "default", app.PullOptions{Replace: true, ConfirmAll: true}); err != nil {
 		return err
 	}
 	expected := clone(w.Model["default"])

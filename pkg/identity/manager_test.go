@@ -134,7 +134,7 @@ func roundTrip(t *testing.T, d *Device, recipient string) {
 func TestManagerSoftwareFallbackReuseAndMetadata(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
-	d, info, warning, err := m.Create("owner/repo")
+	d, info, warning, err := m.Create(context.Background(), "owner/repo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestManagerSoftwareFallbackReuseAndMetadata(t *testing.T) {
 	}
 	roundTrip(t, d, info.Recipient)
 
-	again, info2, warning, err := m.Create("owner/repo")
+	again, info2, warning, err := m.Create(context.Background(), "owner/repo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestManagerSoftwareFallbackReuseAndMetadata(t *testing.T) {
 		t.Fatalf("did not reuse: %+v %q", info2, warning)
 	}
 	roundTrip(t, again, info.Recipient)
-	if got, err := m.Info("owner/repo"); err != nil || got.DeviceID != info.DeviceID {
+	if got, err := m.Info(context.Background(), "owner/repo"); err != nil || got.DeviceID != info.DeviceID {
 		t.Fatalf("Info = %+v %v", got, err)
 	}
 
@@ -183,7 +183,7 @@ func TestManagerCreatesHybridHardwareDevice(t *testing.T) {
 	t.Parallel()
 	h := newFakeHardware()
 	m := &Manager{Dir: t.TempDir(), Vault: memoryVault{}, Hardware: h}
-	d, info, warning, err := m.Create("o/r")
+	d, info, warning, err := m.Create(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestManagerCreatesHybridHardwareDevice(t *testing.T) {
 	if err != nil || len(md.SealedSeed) == 0 {
 		t.Fatalf("the ML-KEM seed is not sealed: %+v %v", md, err)
 	}
-	loaded, err := m.Load("o/r")
+	loaded, err := m.Load(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestManagerCreatesHybridHardwareDevice(t *testing.T) {
 	if err := saveJSON(m.Path("o/r"), md); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Load("o/r"); err == nil {
+	if _, err := m.Load(context.Background(), "o/r"); err == nil {
 		t.Fatal("loaded a device with a corrupted sealed seed")
 	}
 }
@@ -224,7 +224,7 @@ func TestManagerNeverReplacesSavedOrPartiallyCreatedKey(t *testing.T) {
 			h := newFakeHardware()
 			h.createError = errors.New("creation failed")
 			m := &Manager{Dir: t.TempDir(), Mode: mode, Vault: memoryVault{}, Hardware: h}
-			if _, _, _, err := m.Create("o/r"); err == nil {
+			if _, _, _, err := m.Create(context.Background(), "o/r"); err == nil {
 				t.Fatal("silently fell back after create failure")
 			}
 			if len(m.Vault.(memoryVault)) != 0 {
@@ -234,7 +234,7 @@ func TestManagerNeverReplacesSavedOrPartiallyCreatedKey(t *testing.T) {
 			if err := saveJSON(m.Path("o/r"), md); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, _, err := m.Create("o/r"); err == nil {
+			if _, _, _, err := m.Create(context.Background(), "o/r"); err == nil {
 				t.Fatal("silently replaced broken saved key")
 			}
 			if h.creates != 1 || h.loads != 1 {
@@ -260,7 +260,7 @@ func TestManagerDetectsTampering(t *testing.T) {
 			t.Parallel()
 
 			m := newManager(t)
-			d, _, _, err := m.Create("o/r")
+			d, _, _, err := m.Create(context.Background(), "o/r")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -288,7 +288,7 @@ func TestManagerDetectsTampering(t *testing.T) {
 				t.Fatal(err)
 			}
 			before, _ := os.ReadFile(m.Path("o/r"))
-			if _, _, _, err := m.Create("o/r"); err == nil {
+			if _, _, _, err := m.Create(context.Background(), "o/r"); err == nil {
 				t.Fatal("accepted tampered identity")
 			}
 			after, _ := os.ReadFile(m.Path("o/r"))
@@ -303,16 +303,16 @@ func TestBackendSelectionAndDoctor(t *testing.T) {
 	t.Parallel()
 	m := newManager(t)
 	m.Mode = "hardware"
-	if _, _, _, err := m.Create("o/r"); !errors.Is(err, ErrUnavailable) {
+	if _, _, _, err := m.Create(context.Background(), "o/r"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("hardware mode fell back: %v", err)
 	}
 	m.Mode = "unknown"
-	if _, _, _, err := m.Create("o/r"); err == nil {
+	if _, _, _, err := m.Create(context.Background(), "o/r"); err == nil {
 		t.Fatal("accepted invalid mode")
 	}
 	m.Mode = "keyring"
 	m.Hardware.(*fakeHardware).unavailable = false
-	d, info, warning, err := m.Create("o/r")
+	d, info, warning, err := m.Create(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestBackendSelectionAndDoctor(t *testing.T) {
 		t.Fatalf("explicit keyring: %+v %q", info, warning)
 	}
 	m.Mode = "hardware"
-	if _, err := m.Load("o/r"); err == nil {
+	if _, err := m.Load(context.Background(), "o/r"); err == nil {
 		t.Fatal("hardware mode loaded keyring identity")
 	}
 	diag := m.Doctor(context.Background())
@@ -419,7 +419,7 @@ func TestManagerRefusesIdentityFromOlderEnbu(t *testing.T) {
 	if err := os.WriteFile(m.Path("o/r"), legacy, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, _, _, err := m.Create("o/r")
+	_, _, _, err := m.Create(context.Background(), "o/r")
 	if _, ok := errors.AsType[*UnavailableError](err); !ok {
 		t.Fatalf("Create() error = %v, want UnavailableError", err)
 	}

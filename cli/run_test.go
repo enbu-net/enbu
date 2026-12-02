@@ -49,7 +49,7 @@ func runWith(t *testing.T, env []string, args ...string) (string, error) {
 	return out.String(), err
 }
 
-func TestRunInjectsSecretsIntoTheCommand(t *testing.T) {
+func TestRunInjectsSecretsIntoTheCommand(t *testing.T) { //nolint:paralleltest // sets environment variables
 	out, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,OTHER", "KEY=from-shell"},
 		append([]string{"run", "--no-masking", "--"}, helperCommand()...)...)
 	if err != nil {
@@ -62,7 +62,7 @@ func TestRunInjectsSecretsIntoTheCommand(t *testing.T) {
 
 // Output that is not a terminal has the secret values concealed; values too
 // short to mask, and values that came from the shell, pass through.
-func TestRunMasksSecretsInOutput(t *testing.T) {
+func TestRunMasksSecretsInOutput(t *testing.T) { //nolint:paralleltest // sets environment variables
 	out, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,OTHER"},
 		append([]string{"run", "--"}, helperCommand()...)...)
 	if err != nil {
@@ -73,7 +73,7 @@ func TestRunMasksSecretsInOutput(t *testing.T) {
 	}
 }
 
-func TestRunPreserveEnvKeepsShellValues(t *testing.T) {
+func TestRunPreserveEnvKeepsShellValues(t *testing.T) { //nolint:paralleltest // sets environment variables
 	out, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,OTHER", "KEY=from-shell"},
 		append([]string{"run", "--preserve-env", "--"}, helperCommand()...)...)
 	if err != nil {
@@ -84,7 +84,7 @@ func TestRunPreserveEnvKeepsShellValues(t *testing.T) {
 	}
 }
 
-func TestRunPropagatesTheExitCode(t *testing.T) {
+func TestRunPropagatesTheExitCode(t *testing.T) { //nolint:paralleltest // sets environment variables
 	_, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY", "ENBU_TEST_EXIT=7"},
 		append([]string{"run", "--"}, helperCommand()...)...)
 	var exit *apperr.ExitError

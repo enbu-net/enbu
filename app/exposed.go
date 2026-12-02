@@ -86,41 +86,58 @@ func (h *historyView) formerReaders(ctx context.Context) (map[signing.DeviceID]*
 			}
 			r := former[id]
 			if r == nil {
-				r = &formerReader{device: ExposedDevice{DeviceID: string(id), Fingerprint: id.Fingerprint()}, bundles: map[digest.Digest]bool{}}
-				if p, ok := s.head.Principal(id); ok {
-					r.device.Name, r.device.Member = p.Name, true
-				}
+				r = h.newFormerReader(id)
 				former[id] = r
 			}
 			if r.device.Name == "" {
-				if c, ok := s.view.Get(k.Control); ok {
-					if p, ok := c.Principal(id); ok {
-						r.device.Name = p.Name
-					}
-				}
+				r.device.Name = h.nameUnder(k.Control, id)
 			}
-			// The key of a bundle opens every bundle its chain leads to.
-			queue := []digest.Digest{d}
-			for len(queue) > 0 {
-				b := queue[0]
-				queue = queue[1:]
-				if r.bundles[b] {
-					continue
-				}
-				r.bundles[b] = true
-				if parent, ok := bundles[b]; ok {
-					queue = append(queue, parent.Parents...)
-				}
-				// An extension has the same key as the bundle it extends.
-				for _, e := range h.s.children(h.resource, b) {
-					if e.Extends == b {
-						queue = append(queue, e.Digest)
-					}
-				}
-			}
+			h.reach(r.bundles, d)
 		}
 	}
 	return former, nil
+}
+
+// newFormerReader starts the record of id, a device that may no longer read.
+func (h *historyView) newFormerReader(id signing.DeviceID) *formerReader {
+	r := &formerReader{device: ExposedDevice{DeviceID: string(id), Fingerprint: id.Fingerprint()}, bundles: map[digest.Digest]bool{}}
+	if p, ok := h.s.head.Principal(id); ok {
+		r.device.Name, r.device.Member = p.Name, true
+	}
+	return r
+}
+
+// nameUnder is the name of id under the Control control, or "".
+func (h *historyView) nameUnder(control digest.Digest, id signing.DeviceID) string {
+	if c, ok := h.s.view.Get(control); ok {
+		if p, ok := c.Principal(id); ok {
+			return p.Name
+		}
+	}
+	return ""
+}
+
+// reach adds to reached every bundle the key of d opens: the bundles its
+// chain leads to, and the extensions of each, which have the same key.
+func (h *historyView) reach(reached map[digest.Digest]bool, d digest.Digest) {
+	bundles := h.s.ring().bundles
+	queue := []digest.Digest{d}
+	for len(queue) > 0 {
+		b := queue[0]
+		queue = queue[1:]
+		if reached[b] {
+			continue
+		}
+		reached[b] = true
+		if parent, ok := bundles[b]; ok {
+			queue = append(queue, parent.Parents...)
+		}
+		for _, e := range h.s.children(h.resource, b) {
+			if e.Extends == b {
+				queue = append(queue, e.Digest)
+			}
+		}
+	}
 }
 
 func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
@@ -128,106 +145,26 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 	if err != nil || len(former) == 0 {
 		return nil, err
 	}
-	read, err := h.s.readResource(ctx, h.resource, nil, false)
+	read, err := h.s.readResource(ctx, h.resource, false)
 	if IsNotFoundError(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	// While heads conflict, each head's value is a candidate a person may
-	// keep, so each is checked.
-	var current []map[string]string
-	if len(read.conflicts) == 0 {
-		current = append(current, withoutEnvMeta(read.secrets))
-	} else {
-		for _, head := range read.heads {
-			// A head published after the history was listed is verified
-			// all the same.
-			if _, ok := h.states[head.Digest]; !ok {
-				h.states[head.Digest] = head
-			}
-			m, err := h.content(ctx, head.Digest)
-			if err != nil {
-				return nil, err
-			}
-			current = append(current, m)
-		}
-	}
-
-	// seen[device][value]: every value the device could read, under any
-	// variable name or file path, since a value moved to another name is
-	// just as known.
-	seen := map[signing.DeviceID]map[string]bool{}
-	note := func(id signing.DeviceID, value string) {
-		if seen[id] == nil {
-			seen[id] = map[string]bool{}
-		}
-		seen[id][value] = true
+	current, err := h.currentContents(ctx, read)
+	if err != nil {
+		return nil, err
 	}
 	ids := slices.Sorted(maps.Keys(former))
-	for _, d := range slices.Sorted(maps.Keys(h.states)) {
-		st := h.states[d]
-		var could []signing.DeviceID
-		for _, id := range ids {
-			if former[id].bundles[st.Keys] {
-				could = append(could, id)
-			}
-		}
-		if len(could) == 0 {
-			continue
-		}
-		m, err := h.content(ctx, d)
-		if err != nil {
-			if isNoKey(err) {
-				// What this device cannot read it cannot compare either.
-				continue
-			}
-			return nil, err
-		}
-		vars, err := variablesOf(m, h.output)
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range could {
-			for k, v := range m {
-				if isFileKey(k) && k != fileKey(h.output) {
-					note(id, v)
-				}
-			}
-			for _, v := range vars {
-				note(id, v)
-			}
-		}
+	seen, err := h.seenValues(ctx, former, ids)
+	if err != nil {
+		return nil, err
 	}
-
 	exposedTo := map[[2]string]map[signing.DeviceID]bool{}
-	add := func(file, variable, value string) {
-		if value == "" {
-			return
-		}
-		for _, id := range ids {
-			if seen[id][value] {
-				at := [2]string{file, variable}
-				if exposedTo[at] == nil {
-					exposedTo[at] = map[signing.DeviceID]bool{}
-				}
-				exposedTo[at][id] = true
-			}
-		}
-	}
 	for _, now := range current {
-		vars, err := variablesOf(now, h.output)
-		if err != nil {
+		if err := h.noteExposed(exposedTo, now, seen, ids); err != nil {
 			return nil, err
-		}
-		for name, v := range vars {
-			add(h.output, name, v)
-		}
-		for k, v := range now {
-			if isFileKey(k) && k != fileKey(h.output) {
-				add(strings.TrimPrefix(k, filePrefix), "", v)
-			}
 		}
 	}
 	var out []ExposedValue
@@ -244,6 +181,114 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 		return cmp.Or(strings.Compare(a.File, b.File), strings.Compare(a.Variable, b.Variable))
 	})
 	return out, nil
+}
+
+// currentContents are the current contents of the environment. While heads
+// conflict, each head's value is a candidate a person may keep, so each is
+// checked.
+func (h *historyView) currentContents(ctx context.Context, read *resourceRead) ([]envContent, error) {
+	if len(read.conflicts) == 0 {
+		return []envContent{read.content.body()}, nil
+	}
+	var current []envContent
+	for _, head := range read.heads {
+		// A head published after the history was listed is verified all
+		// the same.
+		if _, ok := h.states[head.Digest]; !ok {
+			h.states[head.Digest] = head
+		}
+		m, err := h.content(ctx, head.Digest)
+		if err != nil {
+			return nil, err
+		}
+		current = append(current, m)
+	}
+	return current, nil
+}
+
+// seenValues are, per former reader, every value it could read, under any
+// variable name or file path, since a value moved to another name is just as
+// known.
+func (h *historyView) seenValues(ctx context.Context, former map[signing.DeviceID]*formerReader, ids []signing.DeviceID) (map[signing.DeviceID]map[string]bool, error) {
+	seen := map[signing.DeviceID]map[string]bool{}
+	for _, d := range slices.Sorted(maps.Keys(h.states)) {
+		st := h.states[d]
+		var could []signing.DeviceID
+		for _, id := range ids {
+			if former[id].bundles[st.Keys] {
+				could = append(could, id)
+			}
+		}
+		if len(could) == 0 {
+			continue
+		}
+		m, err := h.content(ctx, d)
+		if isNoKey(err) {
+			// What this device cannot read it cannot compare either.
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		values, err := h.values(m)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range could {
+			if seen[id] == nil {
+				seen[id] = map[string]bool{}
+			}
+			for _, v := range values {
+				seen[id][v.value] = true
+			}
+		}
+	}
+	return seen, nil
+}
+
+// placedValue is a value with the file, and the variable of the .env, it is
+// at.
+type placedValue struct{ file, variable, value string }
+
+// values are the variables of m's .env and the contents of its other files.
+func (h *historyView) values(m envContent) ([]placedValue, error) {
+	vars, err := m.variables(h.output)
+	if err != nil {
+		return nil, err
+	}
+	var out []placedValue
+	for name, v := range vars {
+		out = append(out, placedValue{h.output, name, v})
+	}
+	for k, v := range m {
+		if isFileKey(k) && k != fileKey(h.output) {
+			out = append(out, placedValue{strings.TrimPrefix(k, filePrefix), "", v})
+		}
+	}
+	return out, nil
+}
+
+// noteExposed records in exposedTo which former readers saw each value of now.
+func (h *historyView) noteExposed(exposedTo map[[2]string]map[signing.DeviceID]bool, now envContent, seen map[signing.DeviceID]map[string]bool, ids []signing.DeviceID) error {
+	values, err := h.values(now)
+	if err != nil {
+		return err
+	}
+	for _, v := range values {
+		if v.value == "" {
+			continue
+		}
+		at := [2]string{v.file, v.variable}
+		for _, id := range ids {
+			if seen[id][v.value] {
+				if exposedTo[at] == nil {
+					exposedTo[at] = map[signing.DeviceID]bool{}
+				}
+				exposedTo[at][id] = true
+			}
+		}
+	}
+	return nil
 }
 
 func isNoKey(err error) bool {

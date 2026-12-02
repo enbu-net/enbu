@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -123,7 +124,7 @@ func TestNewestJoinRequestNameWins(t *testing.T) {
 		t.Fatal(err)
 	}
 	workspace := mustWorkspace(t, bob)
-	d, err := bob.Identities.Load(workspace)
+	d, err := bob.Identities.Load(context.Background(), workspace)
 	if err != nil {
 		t.Fatal(err)
 	}

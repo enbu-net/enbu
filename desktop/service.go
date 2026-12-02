@@ -21,18 +21,9 @@ type (
 	EventEmitter    func(name string, data any)
 )
 
-// Events the frontend can subscribe to.
-const (
-	EventProgress        = "enbu:progress"
-	EventProgressMessage = "enbu:progress_message"
-	EventConflictRetry   = "enbu:conflict_retry"
-)
-
-// ConflictRetry reports that a publish found new heads and starts over.
-type ConflictRetry struct {
-	Attempt     int `json:"attempt"`
-	MaxAttempts int `json:"max_attempts"`
-}
+// EventProgress is the event that carries an operation's progress
+// (app.ProgressStep) to the frontend.
+const EventProgress = "enbu:progress"
 
 // Service is everything the frontend can call: the desktop app binds its
 // exported methods, and desktop/rpc serves the same methods to editor
@@ -111,21 +102,9 @@ func Attach(ctx context.Context, s *Service, host Host) {
 // events delivers the app's progress to the frontend.
 type events struct{ s *Service }
 
-func (e events) OnProgress(msg string) {
-	e.emit(EventProgressMessage, msg)
-}
-
 func (e events) OnStepProgress(step app.ProgressStep) {
-	e.emit(EventProgress, step)
-}
-
-func (e events) OnConflictRetry(attempt, maxAttempts int) {
-	e.emit(EventConflictRetry, ConflictRetry{Attempt: attempt, MaxAttempts: maxAttempts})
-}
-
-func (e events) emit(name string, data any) {
 	if emit := e.s.emit; emit != nil {
-		emit(name, data)
+		emit(EventProgress, step)
 	}
 }
 
@@ -136,17 +115,18 @@ func (s *Service) GetAppVersion() string {
 	return "(unset)"
 }
 
-func (s *Service) withRepo(fn func() error) error {
-	_, err := withRepoResult(s, func() (struct{}, error) {
-		return struct{}{}, fn()
+func (s *Service) withRepo(fn func(*app.App) error) error {
+	_, err := withRepoResult(s, func(a *app.App) (struct{}, error) {
+		return struct{}{}, fn(a)
 	})
 	return err
 }
 
-func withRepoResult[T any](s *Service, fn func() (T, error)) (T, error) {
-	s.repoMu.Lock()
-	path := s.repoPath
-	s.repoMu.Unlock()
+// withRepoResult runs fn with an App for the selected repository. Each call
+// gets its own App, so a long operation holds nothing up and a selection made
+// meanwhile does not move it to another repository.
+func withRepoResult[T any](s *Service, fn func(*app.App) (T, error)) (T, error) {
+	path := s.selectedRepository()
 	var zero T
 	if path == "" {
 		return zero, publicError(errors.New("select a workspace folder first"))
@@ -155,27 +135,30 @@ func withRepoResult[T any](s *Service, fn func() (T, error)) (T, error) {
 	return v, publicError(err)
 }
 
-func withRepoPathResult[T any](s *Service, path string, fn func() (T, error)) (T, error) {
-	s.repoMu.Lock()
-	defer s.repoMu.Unlock()
-	// A queued call can outlive the RPC connection while waiting for this lock.
+func withRepoPathResult[T any](s *Service, path string, fn func(*app.App) (T, error)) (T, error) {
+	// A queued call can outlive the RPC connection.
 	if err := s.context().Err(); err != nil {
 		var zero T
 		return zero, err
 	}
-	s.app.SetRepositoryDir(path)
-	return fn()
+	return fn(s.app.ForRepository(path))
 }
 
 // onShownRepo wraps, for withRepo, a change the frontend made on the screen of
 // repoPath: it fails with CodeConflict when another repository is selected now.
-func (s *Service) onShownRepo(repoPath string, fn func() error) func() error {
-	return func() error {
-		if !s.matchesSelectedRepository(repoPath) {
+func (s *Service) onShownRepo(repoPath string, fn func(*app.App) error) func(*app.App) error {
+	return func(a *app.App) error {
+		if !s.matchesSelectedRepository(repoPath) || a.RepositoryDir != repoPath {
 			return errRepositoryChanged()
 		}
-		return fn()
+		return fn(a)
 	}
+}
+
+func (s *Service) selectedRepository() string {
+	s.repoMu.Lock()
+	defer s.repoMu.Unlock()
+	return s.repoPath
 }
 
 // requireShown refuses a target without the workspace and environment the
@@ -191,9 +174,9 @@ func errRepositoryChanged() error {
 	return apperr.New(apperr.CodeConflict, "the selected repository changed; look at it again", nil)
 }
 
-// matchesSelectedRepository is called inside withRepoResult's lock.
+// matchesSelectedRepository reports whether path is the selected repository.
 func (s *Service) matchesSelectedRepository(path string) bool {
-	return path != "" && s.repoPath == path && s.app.RepositoryDir == path
+	return path != "" && s.selectedRepository() == path
 }
 
 func (s *Service) context() context.Context {

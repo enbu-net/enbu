@@ -69,7 +69,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 	written := map[string]bool{}
 	// selected is each person's own environment choice, keyed by the local
 	// state directory (devices of one person share it). Scenarios may already
-	// have chosen one, so start from what is stored; afterwards only modelled
+	// have chosen one, so start from what is stored; afterwards only modeled
 	// switch/create/rename change it. The effective current environment falls
 	// back to "default", else the first environment, when the chosen name is
 	// gone, exactly as a user's stale choice does.
@@ -120,8 +120,8 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			if written[env] && len(history) == 0 {
 				return &Violation{Kind: "history/lost/" + op.Kind, Detail: fmt.Errorf("step %d: %s was written but has no history", step, env)}
 			}
-			// Revisions published only by sync or re-encryption are not modelled;
-			// history may add them, but can never remove a modelled write.
+			// Revisions published only by sync or re-encryption are not modeled;
+			// history may add them, but can never remove a modeled write.
 			hasRevision = written[env] || len(history) > 0
 		}
 		_, exists := m[op.Key]
@@ -140,7 +140,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			if e == nil {
 				// A clean merged read can still have sibling heads. Seal the
 				// group before later sequential operations such as compaction.
-				e = w.Devices[0].App.SyncSecrets(ctx, "default")
+				e = w.Devices[0].App.SyncEnvironment(ctx, "default")
 			}
 		case "add":
 			e = a.AddSecret(ctx, app.Env(env), op.Key, op.Value)
@@ -165,22 +165,22 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			e = a.DeleteSecret(ctx, app.Env(env), op.Key)
 			delete(m, op.Key)
 		case "import":
-			out, e = a.ImportSecrets(ctx, app.Env(env), map[string]string{op.Key: op.Value}, true)
+			out, e = a.ImportVariables(ctx, app.Env(env), map[string]string{op.Key: op.Value}, true)
 			m[op.Key] = op.Value
 			written[env] = written[env] || e == nil
 		case "read":
 			out, e = a.ListSecrets(ctx, env)
 		case "sync":
-			e = a.SyncSecrets(ctx, env)
+			e = a.SyncEnvironment(ctx, env)
 		case "restart":
 			w.Restart(op.Device)
 		case "pull":
-			var data *app.PulledSecrets
-			data, e = a.PullSecretsData(ctx, env)
+			var data *app.PulledEnvironment
+			data, e = a.PullEnvironment(ctx, env)
 			out = data
 			if e == nil {
-				if !reflect.DeepEqual(data.Secrets, m) {
-					return &Violation{Kind: "pull/reference/" + env, Detail: fmt.Errorf("step %d: pulled %v want %v", step, data.Secrets, m)}
+				if !reflect.DeepEqual(data.Variables, m) {
+					return &Violation{Kind: "pull/reference/" + env, Detail: fmt.Errorf("step %d: pulled %v want %v", step, data.Variables, m)}
 				}
 			}
 			if !hasRevision {

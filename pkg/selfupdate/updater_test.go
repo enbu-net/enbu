@@ -172,6 +172,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestLatestReadsTheGitHubRelease(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Accept") != "application/vnd.github+json" {
 			t.Errorf("Accept = %q", r.Header.Get("Accept"))
@@ -179,11 +180,8 @@ func TestLatestReadsTheGitHubRelease(t *testing.T) {
 		_, _ = w.Write([]byte(`{"tag_name":"v0.10.0","html_url":"https://github.com/enbu-net/enbu/releases/tag/v0.10.0","assets":[{"name":"checksums.txt","browser_download_url":"https://example.invalid/checksums.txt"}]}`))
 	}))
 	defer srv.Close()
-	old := latestURL
-	latestURL = srv.URL
-	defer func() { latestURL = old }()
 
-	release, err := Latest(context.Background(), srv.Client())
+	release, err := latestFrom(context.Background(), srv.Client(), srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,15 +191,13 @@ func TestLatestReadsTheGitHubRelease(t *testing.T) {
 }
 
 func TestLatestReportsDownloadFailures(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "rate limited", http.StatusForbidden)
 	}))
 	defer srv.Close()
-	old := latestURL
-	latestURL = srv.URL
-	defer func() { latestURL = old }()
 
-	if _, err := Latest(context.Background(), srv.Client()); !errors.Is(err, ErrDownload) {
+	if _, err := latestFrom(context.Background(), srv.Client(), srv.URL); !errors.Is(err, ErrDownload) {
 		t.Errorf("Latest() = %v, want ErrDownload", err)
 	}
 }

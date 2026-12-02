@@ -45,18 +45,48 @@ tasks:
     cmds:
       - quint typecheck control.qnt
       - quint typecheck control_test.qnt
+      - quint typecheck control_choice.qnt
+      - quint typecheck keys.qnt
+      - quint typecheck takeover.qnt
+      - quint typecheck keys_test.qnt
+      - quint typecheck takeover_test.qnt
       - quint test --backend typescript control_test.qnt
+      - quint test --backend typescript control_choice.qnt
+      - quint test --backend typescript keys_test.qnt
+      - quint test --backend typescript takeover_test.qnt
 
   spec/bmc:
-    desc: Bounded model checking of spec/control.qnt with Apalache to LENGTH steps (3) for INVARIANT (safety)
+    desc: Bounded model checking of spec/MODULE.qnt (control; keys, takeover) with Apalache, NEXT (step) to LENGTH steps (3), for INVARIANT (safety); SERVER (localhost:8822) is the Apalache server Quint compiles with
     vars:
+      MODULE: '{{.MODULE | default "control"}}'
+      NEXT: '{{.NEXT | default "step"}}'
       LENGTH: '{{.LENGTH | default "3"}}'
       INVARIANT: '{{.INVARIANT | default "safety"}}'
+      # The Apalache server Quint compiles with; checks run at once need one each.
+      SERVER: '{{.SERVER | default "localhost:8822"}}'
       OUT: '{{.ROOT_DIR}}/.tmp/spec/{{.INVARIANT}}'
     cmds:
+      # Every step publishes at most one Control, so a copy of the model
+      # bounded at genesis plus LENGTH loses no history and gives the solver
+      # smaller arrays: about half the time of the model's own bound.
       - mkdir -p '{{.OUT}}'
-      - quint compile --target tlaplus spec/control.qnt > '{{.OUT}}/control.tla'
-      - cd '{{.OUT}}' && apalache-mc check --init=init --next=step --inv={{.INVARIANT}} --length={{.LENGTH}} control.tla
+      - cp spec/*.qnt '{{.OUT}}/'
+      - |
+        sed -i 's/pure val MAX_CONTROLS: int = [0-9]*/pure val MAX_CONTROLS: int = {{add .LENGTH 1}}/' '{{.OUT}}/control.qnt'
+        grep -q 'MAX_CONTROLS: int = {{add .LENGTH 1}}$' '{{.OUT}}/control.qnt'
+      - quint compile --target tlaplus --server-endpoint {{.SERVER}} --main {{.MODULE}} '{{.OUT}}/{{.MODULE}}.qnt' > '{{.OUT}}/{{.MODULE}}.tla'
+      - cd '{{.OUT}}' && apalache-mc check --init=init --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
+
+  spec/tamarin:
+    desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping) with Tamarin for unbounded sessions; needs tamarin-prover and maude
+    env:
+      # Tamarin prints the lemmas with Unicode symbols.
+      LC_ALL: C.UTF-8
+    cmds:
+      - |
+        out=$(tamarin-prover --prove spec/join.spthy 2>&1) || { echo "$out"; exit 1; }
+        echo "$out" | sed -n '/summary of summaries/,$p'
+        if echo "$out" | grep -qE 'falsified|analysis incomplete'; then exit 1; fi
 
   spec/simulate:
     desc: Random simulation of spec/control.qnt, SAMPLES histories (1000) of up to STEPS steps (10), checking INVARIANT (safety) with the Quint BACKEND (rust)

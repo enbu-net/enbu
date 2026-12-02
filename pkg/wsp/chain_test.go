@@ -162,10 +162,10 @@ func TestConcurrentUpdateForksAndIsResolvedByAnAdmin(t *testing.T) {
 	if _, err := UpdateControl(ctx, store, view, alice.signer, func(*Control) error { return nil }); !errors.Is(err, ErrControlFork) {
 		t.Fatalf("update on a forked DAG: %v", err)
 	}
-	if _, err := ResolveFork(ctx, store, view, carol.signer); err == nil {
+	if _, err := ResolveFork(ctx, store, view, carol.signer, nil); err == nil {
 		t.Fatal("a member resolved the fork")
 	}
-	resolved, err := ResolveFork(ctx, store, view, alice.signer)
+	resolved, err := ResolveFork(ctx, store, view, alice.signer, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,12 +179,13 @@ func TestConcurrentUpdateForksAndIsResolvedByAnAdmin(t *testing.T) {
 			t.Fatalf("%s was dropped", p.p.ID.Fingerprint())
 		}
 	}
-	if _, err := ResolveFork(ctx, store, head2view(t, store, genesis), alice.signer); err == nil {
+	if _, err := ResolveFork(ctx, store, head2view(t, store, genesis), alice.signer, nil); err == nil {
 		t.Fatal("resolved a DAG that is not forked")
 	}
 }
 
 func head2view(t *testing.T, store storage.Store, genesis digest.Digest) *ControlView {
+	t.Helper()
 	return load(t, store, genesis)
 }
 
@@ -237,6 +238,7 @@ func TestLoadControlDetectsAHiddenAcceptedControl(t *testing.T) {
 }
 
 func TestLoadControlSkipsDamagedAndRefusesAnOversizedDAG(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store, alice, genesis := workspace(t)
 	bob := newActor(t, false)
@@ -256,10 +258,7 @@ func TestLoadControlSkipsDamagedAndRefusesAnOversizedDAG(t *testing.T) {
 
 	carol := newActor(t, false)
 	addMember(t, store, genesis, alice, carol)
-	old := maxControls
-	maxControls = 1
-	t.Cleanup(func() { maxControls = old })
-	if _, err := LoadControl(ctx, store, testWorkspace, genesis, nil); !errors.Is(err, ErrInvalid) {
+	if _, err := (Limits{Controls: 1}).LoadControl(ctx, store, testWorkspace, genesis, nil); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("oversized DAG: %v", err)
 	}
 }
@@ -351,7 +350,7 @@ func TestSameMembersSince(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if load(t, store, genesis).SameMembersSince(compacted.Digest) || labeled.SameMembers(compacted.Control) {
+	if load(t, store, genesis).SameMembersSince(compacted.Digest) || labeled.SameMembers(&compacted.Control) {
 		t.Fatal("a label change did not move the members")
 	}
 
@@ -369,7 +368,7 @@ func TestSameMembersSince(t *testing.T) {
 	}
 	people := withPeople(Control{}, alice.p)
 	people.Envs = removed.Envs
-	if !removed.SameMembers(people) {
+	if !removed.SameMembers(&people) {
 		t.Fatal("SameMembers")
 	}
 }

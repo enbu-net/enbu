@@ -39,8 +39,9 @@ const (
 	CodeUntrusted              Code = "untrusted_state"      // signature, author or encoding failed verification
 	CodeRollback               Code = "rollback_detected"    // storage returned something older than accepted
 	CodeIncompatibleStorage    Code = "incompatible_storage" // storage lacks a workspace control
-	CodeSecretConflict         Code = "secret_conflict"      // concurrent edits changed a secret differently; a person must choose
+	CodeEditConflict           Code = "edit_conflict"        // concurrent edits changed a variable or file differently; a person must choose
 	CodeControlForked          Code = "control_forked"       // two admins changed the members at once; an admin's next operation resolves it
+	CodeControlUnjoinable      Code = "control_unjoinable"   // the members forked and no device may join the heads; the workspace is founded again
 	CodeRemovalWriteRace       Code = "removal_write_race"
 	CodeRecoveryPreviewChanged Code = "recovery_preview_changed"
 	CodeReencryptIncomplete    Code = "reencrypt_incomplete" // access changed but some environment keys are not replaced yet
@@ -71,7 +72,16 @@ const (
 	CodeFlagInvalid              Code = "flag_invalid"
 )
 
+// Params are the values an error's localized message names.
 type Params map[string]string
+
+// ListSeparator separates the items of a list param. No item may contain it:
+// file paths refuse control characters and keys are names.
+const ListSeparator = "\n"
+
+// List encodes items as one list param, which a frontend splits on
+// ListSeparator and shows as a list.
+func List(items []string) string { return strings.Join(items, ListSeparator) }
 
 type Payload struct {
 	Code    Code   `json:"code"`
@@ -178,7 +188,8 @@ func PayloadOf(err error) Payload {
 	}
 	pairs := make([]string, 0, len(params)*2)
 	for key, value := range params {
-		pairs = append(pairs, "{"+key+"}", value)
+		// A list param reads as a comma-separated list in the message.
+		pairs = append(pairs, "{"+key+"}", strings.ReplaceAll(value, ListSeparator, ", "))
 	}
 	return Payload{Code: appErr.code, Message: strings.NewReplacer(pairs...).Replace(definition.message), Params: params}
 }

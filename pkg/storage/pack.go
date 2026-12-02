@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -207,53 +208,24 @@ func (p *loadedPack) entry(rev digest.Digest) (packEntry, bool) {
 	return e, ok
 }
 
+// errNoPack reports that scope has no pack chain that loads.
+var errNoPack = errors.New("no pack chain loads")
+
 // loadPacks reads the most complete pack chain of scope that loads, from the
-// packs storage lists now.
+// packs storage lists now, or fails with errNoPack.
 func loadPacks(ctx context.Context, s Store, scope string) (*loadedPack, error) {
 	revs, err := s.Discover(ctx, KindPack, scope)
-	if err != nil || len(revs) == 0 {
+	if err != nil {
 		return nil, err
 	}
 	if len(revs) > maxPackCandidates {
 		revs = revs[len(revs)-maxPackCandidates:]
 	}
-	listed := map[digest.Digest]bool{}
-	heads := map[digest.Digest]packHead{}
-	for _, rev := range revs {
-		listed[rev] = true
-		b, err := s.FetchHead(ctx, KindPack, scope, rev)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			continue
-		}
-		if h, err := decodePackHead(b); err == nil {
-			heads[rev] = h
-		}
+	heads, listed, err := fetchPackHeads(ctx, s, scope, revs)
+	if err != nil {
+		return nil, err
 	}
-	order := make([]digest.Digest, 0, len(heads))
-	for rev := range heads {
-		order = append(order, rev)
-	}
-	// The most complete chain first; the digest breaks ties so every device
-	// picks the same one.
-	slices.SortFunc(order, func(a, b digest.Digest) int {
-		if heads[a].total != heads[b].total {
-			if heads[a].total > heads[b].total {
-				return -1
-			}
-			return 1
-		}
-		if a < b {
-			return -1
-		}
-		if a > b {
-			return 1
-		}
-		return 0
-	})
-	for i, rev := range order {
+	for i, rev := range packOrder(heads) {
 		if i == maxPackTries {
 			break
 		}
@@ -265,7 +237,44 @@ func loadPacks(ctx context.Context, s Store, scope string) (*loadedPack, error) 
 			return p, nil
 		}
 	}
-	return nil, nil
+	return nil, errNoPack
+}
+
+// fetchPackHeads reads the heads of the packs revs names, skipping any that
+// fails to fetch or decode; listed holds every rev.
+func fetchPackHeads(ctx context.Context, s Store, scope string, revs []digest.Digest) (map[digest.Digest]packHead, map[digest.Digest]bool, error) {
+	listed := make(map[digest.Digest]bool, len(revs))
+	heads := make(map[digest.Digest]packHead, len(revs))
+	for _, rev := range revs {
+		listed[rev] = true
+		b, err := s.FetchHead(ctx, KindPack, scope, rev)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, nil, ctx.Err()
+			}
+			continue
+		}
+		if h, err := decodePackHead(b); err == nil {
+			heads[rev] = h
+		}
+	}
+	return heads, listed, nil
+}
+
+// packOrder lists the packs the most complete chain first; the digest breaks
+// ties so every device picks the same one.
+func packOrder(heads map[digest.Digest]packHead) []digest.Digest {
+	order := make([]digest.Digest, 0, len(heads))
+	for rev := range heads {
+		order = append(order, rev)
+	}
+	slices.SortFunc(order, func(a, b digest.Digest) int {
+		if c := cmp.Compare(heads[b].total, heads[a].total); c != 0 {
+			return c
+		}
+		return cmp.Compare(a, b)
+	})
+	return order
 }
 
 func loadChain(ctx context.Context, s Store, scope string, top digest.Digest, heads map[digest.Digest]packHead, listed map[digest.Digest]bool) (*loadedPack, error) {

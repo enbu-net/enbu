@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"testing"
@@ -40,25 +41,25 @@ func (lockedVault) Load(string, string) ([]byte, error) { return nil, errNoReply
 func TestKeyringFailuresAreUnavailable(t *testing.T) {
 	t.Parallel()
 	m := &Manager{Dir: t.TempDir(), Mode: "keyring", Vault: brokenVault{memoryVault{}}}
-	if _, _, _, err := m.Create("ws"); !errors.Is(err, ErrUnavailable) || !errors.Is(err, errNoReply) {
+	if _, _, _, err := m.Create(context.Background(), "ws"); !errors.Is(err, ErrUnavailable) || !errors.Is(err, errNoReply) {
 		t.Fatalf("Create with a failing store = %v", err)
 	}
 
 	vault := memoryVault{}
 	m = &Manager{Dir: t.TempDir(), Mode: "keyring", Vault: vault}
-	if _, _, _, err := m.Create("ws"); err != nil {
+	if _, _, _, err := m.Create(context.Background(), "ws"); err != nil {
 		t.Fatal(err)
 	}
 	m.Vault = lockedVault{vault}
-	if _, err := m.Load("ws"); !errors.Is(err, ErrUnavailable) {
+	if _, err := m.Load(context.Background(), "ws"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("Load from a locked keyring = %v", err)
 	}
 	m.Vault = nil
-	if _, err := m.Load("ws"); !errors.Is(err, ErrUnavailable) {
+	if _, err := m.Load(context.Background(), "ws"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("Load without a keyring = %v", err)
 	}
 	m.Vault = memoryVault{}
-	if _, err := m.Load("ws"); errors.Is(err, ErrUnavailable) || !errors.Is(err, fs.ErrNotExist) {
+	if _, err := m.Load(context.Background(), "ws"); errors.Is(err, ErrUnavailable) || !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Load of a missing entry = %v, want fs.ErrNotExist and not unavailable", err)
 	}
 }

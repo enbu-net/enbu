@@ -16,6 +16,8 @@ vi.mock("@wailsio/runtime", async (importOriginal) => ({
 vi.useFakeTimers();
 const { asProgressStep, installExternalLinkHandling, onProgress, openURL } =
   await import("./platform");
+// The import above is the module's setup; its timers are checked once, here.
+// oxlint-disable-next-line vitest/no-standalone-expect -- see above
 expect(vi.getTimerCount()).toBeGreaterThan(0);
 vi.clearAllTimers();
 vi.useRealTimers();
@@ -60,10 +62,11 @@ describe("platform", () => {
 });
 
 describe("asProgressStep", () => {
-  it("reads a step whose fields are strings and refuses anything else", () => {
+  it("reads a step whose fields are known values and refuses anything else", () => {
     const step = { op: "push", step: "encrypt", status: "start" };
     expect(asProgressStep({ ...step, extra: 1 })).toEqual(step);
     expect(asProgressStep({ ...step, status: 1 })).toBeUndefined();
+    expect(asProgressStep({ ...step, step: "reencrypt" })).toBeUndefined();
     expect(asProgressStep("push")).toBeUndefined();
   });
 });

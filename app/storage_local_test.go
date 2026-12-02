@@ -24,7 +24,7 @@ func TestLocalStorageNativePath(t *testing.T) {
 	path := "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/")
 	raw := (&url.URL{Scheme: "local", Path: path}).String()
 	a := &App{DataDir: t.TempDir()}
-	store, err := a.openStorage(context.Background(), &config.ProjectConfig{Storage: raw})
+	store, err := a.openStorage(&config.ProjectConfig{Storage: raw})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestLocalWorkspaceWithoutGitHub(t *testing.T) {
 	ctx := context.Background()
 	a := &App{RepositoryDir: t.TempDir(), Identities: &apptest.Identities{}, DataDir: t.TempDir()}
 	path := "/" + strings.TrimPrefix(filepath.ToSlash(t.TempDir()), "/")
-	a.StorageURL = (&url.URL{Scheme: "local", Path: path}).String()
+	setStorageURL(a, (&url.URL{Scheme: "local", Path: path}).String())
 	initialized, err := a.InitializeRepository(ctx, InitOptions{})
 	if err != nil {
 		t.Fatal(err)

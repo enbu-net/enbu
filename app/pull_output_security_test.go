@@ -41,7 +41,7 @@ func TestPullReplacesOutputWithoutFollowingLinks(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				written, err := a.PullSecretsToFileWith(t.Context(), "default", replace)
+				written, err := a.PullToFolder(t.Context(), "default", PullOptions{Replace: replace, ConfirmAll: true})
 				if err != nil {
 					t.Fatal(err)
 				}

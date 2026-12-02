@@ -1,13 +1,14 @@
 // The preview backend's data and the helpers its methods share.
-import type {
-  ConflictSet,
-  Diff,
-  EnvInfo,
-  FileState,
-  EnvironmentTarget,
-  JoinRequestInfo,
-  MemberInfo,
-  RepoInfo,
+import {
+  FileCondition,
+  type ConflictSet,
+  type Diff,
+  type EnvInfo,
+  type FileState,
+  type EnvironmentTarget,
+  type JoinRequestInfo,
+  type MemberInfo,
+  type RepoInfo,
 } from "./types";
 import { createAppError } from "./app-error";
 
@@ -48,12 +49,15 @@ export const mockHistoryByEnv: Record<
   ],
 };
 
+function sortedKeys(record: Record<string, string>): string[] {
+  return Object.keys(record).toSorted();
+}
+
 export function diffSecrets(from: Record<string, string>, to: Record<string, string>): Diff {
-  const keys = (record: Record<string, string>) => Object.keys(record).sort();
   return {
-    added: keys(to).filter((key) => !(key in from)),
-    removed: keys(from).filter((key) => !(key in to)),
-    modified: keys(to).filter((key) => key in from && from[key] !== to[key]),
+    added: sortedKeys(to).filter((key) => !(key in from)),
+    removed: sortedKeys(from).filter((key) => !(key in to)),
+    modified: sortedKeys(to).filter((key) => key in from && from[key] !== to[key]),
   };
 }
 
@@ -154,12 +158,12 @@ export const mock: MockState = {
   },
   filesByEnv: {
     development: [
-      { path: ".env", state: "synced" },
-      { path: "certs/dev.pem", state: "changed" },
-      { path: "config/app.json", state: "outdated" },
+      { path: ".env", state: FileCondition.FileSynced, pushable: false },
+      { path: "certs/dev.pem", state: FileCondition.FileChanged, pushable: true },
+      { path: "config/app.json", state: FileCondition.FileOutdated, pushable: false },
     ],
-    production: [{ path: ".env", state: "synced" }],
-    staging: [{ path: ".env", state: "synced" }],
+    production: [{ path: ".env", state: FileCondition.FileSynced, pushable: false }],
+    staging: [{ path: ".env", state: FileCondition.FileSynced, pushable: false }],
   },
   conflictsByEnv: {
     staging: {

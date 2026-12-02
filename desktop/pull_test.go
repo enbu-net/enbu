@@ -21,7 +21,7 @@ func TestDesktopPullReportsAndCanReplace(t *testing.T) {
 	if err := os.WriteFile(path, []byte("LOCAL_ONLY=\"1\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := f.alice.PullSecrets("", false, []string{".env"}, nil)
+	result, err := f.alice.PullFiles("", false, []string{".env"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestDesktopPullReportsAndCanReplace(t *testing.T) {
 	if got, _ := os.ReadFile(path); string(got) != "LOCAL_ONLY=\"1\"\n" {
 		t.Fatalf("the file was overwritten without replace:\n%s", got)
 	}
-	result, err = f.alice.PullSecrets("", true, []string{".env"}, nil)
+	result, err = f.alice.PullFiles("", true, []string{".env"}, nil)
 	if err != nil || len(result.Files.Blocked) != 0 {
 		t.Fatalf("replace: %+v %v", result, err)
 	}
@@ -51,14 +51,14 @@ func TestDesktopPullSavesNewFilesOnlyWhenConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(f.alice.repoPath, "certs", "a.pem")
-	result, err := f.alice.PullSecrets("", false, nil, nil)
+	result, err := f.alice.PullFiles("", false, nil, nil)
 	if err != nil || len(result.Files.Pending) != 2 || result.Files.Pending[1] != "certs/a.pem" {
 		t.Fatalf("pull = %+v, %v", result, err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("saved without confirmation: %v", err)
 	}
-	result, err = f.alice.PullSecrets("", false, result.Files.Pending, nil)
+	result, err = f.alice.PullFiles("", false, result.Files.Pending, nil)
 	if err != nil || len(result.Files.Written) != 2 {
 		t.Fatalf("confirmed pull = %+v, %v", result, err)
 	}

@@ -115,11 +115,12 @@ func TestRecordsOfARemovedAdminStayInForce(t *testing.T) {
 // Records no Control lists, however many, change nothing: reads and
 // compactions fetch only the listed ones by name.
 func TestUnlistedRecordsAreIgnored(t *testing.T) {
-	old := wsp.MaxCompactions
-	wsp.MaxCompactions = 1
-	t.Cleanup(func() { wsp.MaxCompactions = old })
+	t.Parallel()
+	limit := 1
 	alice := newAlice(t)
+	alice.Limits.Compactions = limit
 	bob := approved(t, alice)
+	bob.Limits.Compactions = limit
 	listOK(t, bob)
 	editTimes(t, alice, 2)
 	s, err := alice.openSession(bg)

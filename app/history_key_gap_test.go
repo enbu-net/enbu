@@ -33,7 +33,7 @@ func TestHistoryPreservesAncestryAcrossUnreadableRevisions(t *testing.T) {
 					at = 4000
 				}
 				publish := func(recipient string, values map[string]string, parents ...digest.Digest) digest.Digest {
-					cipher := sealFor(t, a.Storage, a, workspace, s.resource("default"), s.head.Digest, encodeSecrets(asEnvContent(values)), recipient)
+					cipher := sealFor(t, a.Storage, a, workspace, s.resource("default"), s.head.Digest, asEnvContent(values).encode(), recipient)
 					rev := publishRevisionAt(t, a.Storage, a, workspace, s.resource("default"), s.head.Digest, cipher, at, parents...)
 					if backward {
 						at -= 1000
@@ -82,8 +82,8 @@ func TestHistoryShowsARevisionOnceItsKeyIsChained(t *testing.T) {
 	workspace, resource, control := mustWorkspace(t, a), s.resource("default"), s.head.Digest
 	s.Close()
 	first := publishRevision(t, a.Storage, a, workspace, resource, control,
-		sealFor(t, a.Storage, a, workspace, resource, control, encodeSecrets(asEnvContent(map[string]string{"A": "1"})), currentKey.PublicKey))
-	hidden := sealFor(t, a.Storage, a, workspace, resource, control, encodeSecrets(asEnvContent(map[string]string{"A": "2"})), historicalKey.PublicKey)
+		sealFor(t, a.Storage, a, workspace, resource, control, asEnvContent(map[string]string{"A": "1"}).encode(), currentKey.PublicKey))
+	hidden := sealFor(t, a.Storage, a, workspace, resource, control, asEnvContent(map[string]string{"A": "2"}).encode(), historicalKey.PublicKey)
 	publishRevision(t, a.Storage, a, workspace, resource, control, hidden, first)
 	if entries, err := a.ListHistory(bg, "default"); err != nil || len(entries) != 1 {
 		t.Fatalf("before the chain: %v %v", entries, err)
@@ -140,7 +140,7 @@ func TestHistoryRechecksARepeatOnceItsParentIsReadable(t *testing.T) {
 	workspace, resource, control := mustWorkspace(t, a), s.resource("default"), s.head.Digest
 	s.Close()
 	seal := func(values map[string]string, recipient string) sealed {
-		return sealFor(t, a.Storage, a, workspace, resource, control, encodeSecrets(asEnvContent(values)), recipient)
+		return sealFor(t, a.Storage, a, workspace, resource, control, asEnvContent(values).encode(), recipient)
 	}
 	first := publishRevision(t, a.Storage, a, workspace, resource, control, seal(map[string]string{"A": "1"}, currentKey.PublicKey))
 	hidden := seal(map[string]string{"A": "2"}, historicalKey.PublicKey)

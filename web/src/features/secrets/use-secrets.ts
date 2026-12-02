@@ -1,7 +1,12 @@
 import { useState } from "react";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import type { DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { EnvironmentTarget, SecretChoice, WrittenFile } from "../../lib/types";
+import {
+  Operation,
+  type EnvironmentTarget,
+  type ConflictChoice,
+  type WrittenFile,
+} from "../../lib/types";
 import { useAction } from "../../lib/use-action";
 import type { RunTransfer } from "../dashboard/use-transfer";
 
@@ -31,8 +36,9 @@ export function useSecrets({
   setError: (error: DisplayError | null) => void;
 }) {
   const env = target.environment;
-  const [pulling, setPulling] = useState(false);
-  const [resolving, setResolving] = useState(false);
+  const pulling = useAction();
+  const resolving = useAction();
+  const changing = useAction();
   // A pull's notice belongs to the environment it pulled: its buttons pull
   // again, so it is hidden once another environment is shown.
   const noticeKey = JSON.stringify([repoPath, target]);
@@ -41,58 +47,43 @@ export function useSecrets({
   const [pulls, setPulls] = useState(0);
 
   async function change(action: () => Promise<void>): Promise<boolean> {
-    try {
-      await action();
-      return true;
-    } catch (err) {
-      const display = toDisplayError(err);
-      if (display.code === "conflict") await refresh();
-      setError(display);
-      return false;
+    const failed = await changing.run(action);
+    if (failed) {
+      if (failed.code === "conflict") await refresh();
+      setError(failed);
     }
+    return failed === null;
   }
 
   // A file at a path this computer has not saved before waits until the
   // person agrees to it, so a member cannot quietly place files here, and a
   // file changed here is replaced only when the person asks.
   async function pull(confirm: string[] = [], replaceFiles: string[] = []) {
-    setPulling(true);
-    try {
-      await transfer("pull", async () => {
-        const result = await backend.PullSecrets(env, false, confirm, replaceFiles);
+    const failed = await pulling.run(() =>
+      transfer(Operation.OpPull, async () => {
+        const result = await backend.PullFiles(env, false, confirm, replaceFiles);
         setPulled(notablePull(result) ? { key: noticeKey, result } : null);
         await refresh();
-      });
-    } catch (err) {
-      setError(toDisplayError(err));
-    } finally {
-      setPulling(false);
-      setPulls((n) => n + 1);
-    }
+      }),
+    );
+    setPulls((n) => n + 1);
+    if (failed) setError(failed);
   }
 
-  async function resolve(heads: string[], choices: SecretChoice[]) {
-    setResolving(true);
-    let failure: DisplayError | null = null;
-    try {
-      await backend.ResolveConflicts(env, heads, choices);
-    } catch (err) {
-      failure = toDisplayError(err);
-    } finally {
-      setResolving(false);
-    }
+  async function resolve(heads: string[], choices: ConflictChoice[]) {
+    const failed = await resolving.run(() => backend.ResolveConflicts(env, heads, choices));
     // If someone wrote meanwhile, this shows the values they added.
     await refresh();
-    if (failure) setError(failure);
+    if (failed) setError(failed);
   }
 
   return {
-    pulling,
+    pulling: pulling.busy,
     pullNotice: pulled?.key === noticeKey ? pulled.result : null,
     dismissPull: () => setPulled(null),
     pulls,
     pull,
-    resolving,
+    resolving: resolving.busy,
     resolve,
     switchTo: (environment: string) =>
       change(async () => {
@@ -107,14 +98,14 @@ export function useSecrets({
       }),
     remove: (key: string) =>
       change(() =>
-        transfer("delete", async () => {
+        transfer(Operation.OpDelete, async () => {
           await backend.DeleteSecret(repoPath, target, key);
           await refresh();
         }),
       ),
     add: (key: string, value: string) =>
       change(() =>
-        transfer("add", async () => {
+        transfer(Operation.OpAdd, async () => {
           await backend.AddSecret(repoPath, target, key, value);
           await refresh();
         }),

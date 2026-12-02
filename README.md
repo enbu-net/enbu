@@ -400,12 +400,7 @@ On a Linux server, enable TPM 2.0 and check that your user can open
 prints a device code you can enter from another machine's browser. TPM-backed
 GitHub credentials work without a graphical session, D-Bus, or Secret Service.
 
-If a previous version saved your accounts in the OS keyring, unlock it and run
-`enbu auth migrate`. The command merges accounts by GitHub User ID, keeps
-existing TPM entries for duplicates, and verifies the TPM copy before
-deleting the old entry. If cleanup fails, run the same command again.
-`enbu doctor` reports the GitHub store separately from Identity. It reports
-`legacy_unchecked` if the old keyring entry's presence is unknown.
+`enbu doctor` reports the GitHub store separately from Identity.
 
 After a TPM clear, replacement, or loss of the credential file, try restoring
 the original TPM and files. If recovery is impossible, run
@@ -487,7 +482,11 @@ Storage is untrusted. A name is only a locator; signatures are the authority:
   If two admins change the members at once, the Control forks and everything waits until an
   admin of both changes runs enbu. That joins them with a 3-way merge: approvals and promotions
   from both sides are kept, a removal or demotion wins, and the concurrent changes of an admin
-  the other side removed or demoted are discarded.
+  the other side removed or demoted are discarded. A removed admin can still publish from an
+  older Control, so when both sides are discarded, the device that joins them keeps the side it
+  had already accepted. If the only two admins remove each other, nobody can join them and every
+  command stops with `control_unjoinable`: an admin creates the workspace again. Keep at least
+  three admins; the desktop app reminds admins while there are fewer.
 - **Signed State** binds a ciphertext digest, its parent revisions and its key bundle to the
   device that wrote it. Readers verify the author and signature before decrypting, and set aside
   anything published by a non-member or by a device the policy does not let write the environment.

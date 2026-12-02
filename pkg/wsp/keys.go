@@ -88,7 +88,7 @@ type VerifiedKeys struct {
 const KeySize = chacha20poly1305.KeySize
 
 // Scope is the storage listing bucket of the bundle, the scope of its resource.
-func (k Keys) Scope() string { return storage.StateScope(k.Workspace, k.Resource) }
+func (k *Keys) Scope() string { return storage.StateScope(k.Workspace, k.Resource) }
 
 // KeyCommitment is what a bundle signs about its key. The key is random and
 // 256 bits, so its hash reveals nothing about it.
@@ -98,42 +98,32 @@ func KeyCommitment(key []byte) []byte {
 }
 
 // Opens reports whether key is the key this bundle signed for.
-func (k Keys) Opens(key []byte) bool {
+func (k *Keys) Opens(key []byte) bool {
 	return len(key) == KeySize && subtle.ConstantTimeCompare(KeyCommitment(key), k.KeyCommit) == 1
 }
 
 // Reads reports whether the key is wrapped for device in this bundle. A
 // device may also read a bundle that extends one wrapped for it.
-func (k Keys) Reads(device signing.DeviceID) bool {
+func (k *Keys) Reads(device signing.DeviceID) bool {
 	_, ok := slices.BinarySearch(k.Readers, device)
 	return ok
 }
 
-func (k Keys) validate() error {
+func (k *Keys) validate() error {
 	if k.Workspace == "" || k.Resource == "" {
 		return invalid("keys have no workspace or resource")
 	}
 	if len(k.Parents) > MaxParents {
 		return invalid("keys have too many parents")
 	}
-	for i, p := range k.Parents {
-		if err := validDigest(p); err != nil {
-			return invalid("keys parent: %v", err)
-		}
-		if i > 0 && k.Parents[i-1] >= p {
-			return invalid("keys parents must be sorted and unique")
-		}
+	if err := validSorted(k.Parents, validDigest, "keys parents"); err != nil {
+		return err
 	}
 	if len(k.Readers) == 0 || len(k.Readers) > MaxPrincipals {
 		return invalid("keys must have 1..%d readers", MaxPrincipals)
 	}
-	for i, r := range k.Readers {
-		if err := r.Validate(); err != nil {
-			return invalid("keys reader: %v", err)
-		}
-		if i > 0 && k.Readers[i-1] >= r {
-			return invalid("keys readers must be sorted and unique")
-		}
+	if err := validSorted(k.Readers, signing.DeviceID.Validate, "keys readers"); err != nil {
+		return err
 	}
 	if err := validDigest(k.Control); err != nil {
 		return invalid("keys control: %v", err)
@@ -179,7 +169,7 @@ func compareDigests(a, b digest.Digest) int {
 }
 
 // SignKeys signs k, whose Author must be signer, and returns the stored head.
-func SignKeys(k Keys, signer signing.Signer) ([]byte, error) {
+func SignKeys(k Keys, signer signing.Signer) ([]byte, error) { //nolint:gocritic // hugeParam: signs a sorted copy, never the caller's value
 	k.Parents = slices.Clone(k.Parents)
 	sortDigests(k.Parents)
 	k.Readers = slices.Clone(k.Readers)
@@ -272,9 +262,6 @@ func FetchKeys(ctx context.Context, store storage.Store, view *ControlView, work
 	return VerifyKeys(view, workspace, resource, rev, blob)
 }
 
-// maxKeys bounds how many bundles of one resource a load reads.
-var maxKeys = 4096
-
 // LoadKeys reads and verifies every bundle of a resource that storage lists.
 // Damaged and unauthorized bundles are left out; they carry no authority.
 func LoadKeys(ctx context.Context, store storage.Store, view *ControlView, workspace, resource string) (map[digest.Digest]*VerifiedKeys, error) {
@@ -282,7 +269,7 @@ func LoadKeys(ctx context.Context, store storage.Store, view *ControlView, works
 	if err != nil {
 		return nil, err
 	}
-	if len(revs) > maxKeys {
+	if len(revs) > view.limits.keys() {
 		return nil, invalid("resource has too many key bundles")
 	}
 	out := map[digest.Digest]*VerifiedKeys{}
@@ -292,18 +279,7 @@ func LoadKeys(ctx context.Context, store storage.Store, view *ControlView, works
 		blob, err := heads.fetch(ctx, rev, len(revs), nil)
 		var k *VerifiedKeys
 		if err == nil {
-			// A bundle this process verified is not checked again; its
-			// Control must still be in this view.
-			if c := cachedKeys(rev); c != nil && c.Workspace == workspace && c.Resource == resource {
-				if _, ok := view.Get(c.Control); ok {
-					k = c
-				}
-			}
-			if k == nil {
-				if k, err = VerifyKeys(view, workspace, resource, rev, blob); err == nil {
-					rememberKeys(k)
-				}
-			}
+			k, err = verifyKeysCached(view, workspace, resource, rev, blob)
 		}
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt), errors.Is(err, ErrInvalid), errors.Is(err, ErrUnknownStateControl):
@@ -314,6 +290,21 @@ func LoadKeys(ctx context.Context, store storage.Store, view *ControlView, works
 		out[rev] = k
 	}
 	return out, nil
+}
+
+// verifyKeysCached verifies a key bundle once per process: a bundle verified
+// before is taken again while its Control is still in view.
+func verifyKeysCached(view *ControlView, workspace, resource string, rev digest.Digest, blob []byte) (*VerifiedKeys, error) {
+	if c := cachedKeys(rev); c != nil && c.Workspace == workspace && c.Resource == resource {
+		if _, ok := view.Get(c.Control); ok {
+			return c, nil
+		}
+	}
+	k, err := VerifyKeys(view, workspace, resource, rev, blob)
+	if err == nil {
+		rememberKeys(k)
+	}
+	return k, err
 }
 
 // KeyHeads returns the bundles no other bundle among all names as a parent,

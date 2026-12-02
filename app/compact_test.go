@@ -8,7 +8,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
-	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -151,8 +150,8 @@ func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
 	if err != nil || len(set.Conflicts) != 2 || set.Conflicts[0].Key != "GONE" || set.Conflicts[1].Key != "KEY" {
 		t.Fatalf("conflicts = %+v %v", set, err)
 	}
-	choices := []SecretChoice{{Key: "GONE", Delete: true}, {Key: "KEY", Value: "late"}}
-	if err := alice.ResolveSecrets(bg, "default", set.Heads, choices); err != nil {
+	choices := []ConflictChoice{{Key: "GONE", Delete: true}, {Key: "KEY", Value: "late"}}
+	if err := alice.ResolveConflicts(bg, "default", set.Heads, choices); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, alice); got["KEY"] != "late" || got["SAME"] != "1" || got["GONE"] != "" {
@@ -173,12 +172,12 @@ func TestCompactionChecks(t *testing.T) {
 	if err := alice.AddSecret(bg, Env("default"), "OLDER", "1"); err != nil {
 		t.Fatal(err)
 	}
-	real := alice.Storage
-	alice.Storage = noDelete{real}
+	storeReal := alice.Storage
+	alice.Storage = noDelete{storeReal}
 	if _, err := alice.CompactHistory(bg, "default", 1); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("a backend that cannot delete: %v", err)
 	}
-	alice.Storage = real
+	alice.Storage = storeReal
 
 	// Nothing older than what is kept: nothing to do.
 	n := len(revisionsOf(t, alice, "default"))
@@ -207,7 +206,7 @@ func publishConcurrent(t *testing.T, a, b *App, fromA, fromB map[string]string) 
 	}
 	defer s.Close()
 	resource := s.resource("default")
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil || len(read.heads) != 1 {
 		t.Fatalf("read before the concurrent writes: %v", err)
 	}
@@ -217,7 +216,7 @@ func publishConcurrent(t *testing.T, a, b *App, fromA, fromB map[string]string) 
 		secrets map[string]string
 	}{{a, fromA}, {b, fromB}} {
 		secrets := map[string]string{}
-		maps.Copy(secrets, read.secrets)
+		maps.Copy(secrets, read.content)
 		maps.Copy(secrets, w.secrets)
 		cipher, err := encryptForTest(s, resource, secrets)
 		if err != nil {
@@ -243,7 +242,7 @@ func TestConcurrentHeadsMergeAfterCompaction(t *testing.T) {
 			t.Fatalf("%s reads %v", name, got)
 		}
 	}
-	if err := alice.SyncSecrets(bg, "default"); err != nil {
+	if err := alice.SyncEnvironment(bg, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, bob); got["A"] != "1" || got["B"] != "2" {
@@ -289,7 +288,7 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 	}
 	resource := s.resource("default")
 	scope := storage.StateScope(s.workspace, resource)
-	read, err := s.readResource(bg, resource, nil, false)
+	read, err := s.readResource(bg, resource, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,10 +303,10 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	real := alice.Storage
+	storeReal := alice.Storage
 	var late digest.Digest
 	listings := 0
-	alice.Storage = storagetest.Wrap(real, storagetest.Hooks{
+	alice.Storage = storagetest.Wrap(storeReal, storagetest.Hooks{
 		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
 			if rev == unreachable.Rev {
 				return nil, storage.ErrNotFound
@@ -317,7 +316,7 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
 			if kind == storage.KindState {
 				if listings++; listings == 2 { // the compaction's own listing, after its read
-					late = publishRevision(t, real, bob, read.heads[0].Workspace, resource, control, cipher, read.heads[0].Digest)
+					late = publishRevision(t, storeReal, bob, read.heads[0].Workspace, resource, control, cipher, read.heads[0].Digest)
 				}
 			}
 			return next.Discover(ctx, kind, scope)
@@ -326,7 +325,7 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
 		t.Fatal(err)
 	}
-	alice.Storage = real
+	alice.Storage = storeReal
 	left := map[digest.Digest]bool{}
 	for _, d := range revisionsOf(t, alice, "default") {
 		left[d] = true
@@ -381,7 +380,7 @@ func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
 func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)
-	if err := a.SyncSecrets(bg, "default"); err != nil {
+	if err := a.SyncEnvironment(bg, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if entries, err := a.ListHistory(bg, "default"); err != nil || len(entries) != 1 {
@@ -443,11 +442,12 @@ func TestAStrandedWriteIsReplaced(t *testing.T) {
 // records than it accepts however often an environment is compacted. A device
 // offline across every compaction is excused by the latest records alone.
 func TestRepeatedCompactionsKeepOneRecordSet(t *testing.T) {
-	old := wsp.MaxCompactions
-	wsp.MaxCompactions = 1
-	t.Cleanup(func() { wsp.MaxCompactions = old })
+	t.Parallel()
+	limit := 1
 	alice := newAlice(t)
+	alice.Limits.Compactions = limit
 	bob := approved(t, alice)
+	bob.Limits.Compactions = limit
 	listOK(t, bob) // bob accepts the first revision, then stays offline
 	for round := range 5 {
 		editTimes(t, alice, 2)
@@ -474,10 +474,10 @@ func TestRepeatedCompactionsKeepOneRecordSet(t *testing.T) {
 // would leave more records than a read accepts publishes and deletes nothing,
 // and the environment stays readable and compactable.
 func TestCompactionRefusesToLeaveTooManyRecords(t *testing.T) {
-	old := wsp.MaxCompactions
-	wsp.MaxCompactions = 2
-	t.Cleanup(func() { wsp.MaxCompactions = old })
+	t.Parallel()
+	limit := 2
 	alice := newAlice(t)
+	alice.Limits.Compactions = limit
 	editTimes(t, alice, 2)
 	s, err := alice.openSession(bg)
 	if err != nil {
@@ -508,7 +508,7 @@ func TestCompactionRefusesToLeaveTooManyRecords(t *testing.T) {
 		t.Fatalf("revisions %d -> %d", len(before), len(after))
 	}
 	listOK(t, alice)
-	wsp.MaxCompactions = 3
+	alice.Limits.Compactions = 3
 	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
 		t.Fatal(err)
 	}

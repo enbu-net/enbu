@@ -19,6 +19,7 @@ import (
 )
 
 func TestJSONSecretCommands(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		command string
@@ -34,20 +35,28 @@ func TestJSONSecretCommands(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			a, _ := newSeededApp(t, tt.initial)
 			a.DataDir = t.TempDir()
-			t.Chdir(a.RepositoryDir)
 			if tt.initial != nil {
-				if _, err := a.PullSecretsToFileWith(context.Background(), "default", false); err != nil {
+				if _, err := a.PullToFolder(context.Background(), "default", app.PullOptions{ConfirmAll: true}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if tt.here != "" {
-				if err := os.WriteFile(".env", []byte(tt.here), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(a.RepositoryDir, ".env"), []byte(tt.here), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			commandArgs := append([]string{tt.command, "--json"}, tt.args...)
+			commandArgs := []string{tt.command, "--json"}
+			for _, arg := range tt.args {
+				// Paths are relative to the working directory, which a
+				// parallel test leaves alone.
+				if arg == ".env" {
+					arg = filepath.Join(a.RepositoryDir, arg)
+				}
+				commandArgs = append(commandArgs, arg)
+			}
 			envelope := executeJSON(t, NewWithApp("test", a), commandArgs...)
 			data := objectField(t, envelope, "data")
 			if got := stringField(t, data, "action"); got != tt.command {
@@ -67,7 +76,8 @@ func TestJSONSecretCommands(t *testing.T) {
 }
 
 func TestJSONPullReturnsSecretsWithoutWritingFile(t *testing.T) {
-	dir := enterTempRepository(t)
+	t.Parallel()
+	dir := tempRepository(t)
 	a, _ := newSeededApp(t, map[string]string{
 		"API_KEY":   "secret",
 		"MULTILINE": "first\nsecond",
@@ -87,6 +97,7 @@ func TestJSONPullReturnsSecretsWithoutWritingFile(t *testing.T) {
 }
 
 func TestJSONSwitchOperations(t *testing.T) {
+	t.Parallel()
 	a := switchApp(t)
 
 	create := executeJSON(t, NewWithApp("test", a), "switch", "--create", "staging", "--json")
@@ -118,7 +129,8 @@ func TestJSONSwitchOperations(t *testing.T) {
 }
 
 func TestJSONHistoryCommands(t *testing.T) {
-	enterTempRepository(t)
+	t.Parallel()
+	tempRepository(t)
 	a, _ := newSeededApp(t, nil)
 	ctx := context.Background()
 	// Each change leaves a signed history snapshot.
@@ -171,8 +183,8 @@ func TestJSONHistoryCommands(t *testing.T) {
 }
 
 func TestJSONInit(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Chdir(dir)
 
 	store := storagetest.NewMemory()
 	a := &app.App{DataDir: t.TempDir(),
@@ -181,6 +193,7 @@ func TestJSONInit(t *testing.T) {
 		RepoDetector:  &deleteTestRepoDetector{},
 		Identities:    &apptest.Identities{},
 		Git:           &jsonInitGit{root: dir},
+		RepositoryDir: dir,
 	}
 	envelope := executeJSON(t, NewWithApp("test", a), "init", "--json")
 	data := objectField(t, envelope, "data")
@@ -204,8 +217,8 @@ func TestJSONInit(t *testing.T) {
 }
 
 func TestJSONInitJoinWithoutIdentityUpdatesGitignore(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Chdir(dir)
 
 	// Another device already created the workspace and stored a secret. Its
 	// enbu.toml, with the trusted genesis, is what the repository shares.
@@ -250,10 +263,9 @@ func TestJSONInitJoinWithoutIdentityUpdatesGitignore(t *testing.T) {
 	}
 }
 
-func enterTempRepository(t *testing.T) string {
+func tempRepository(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	t.Chdir(dir)
 	content := `version = "v1alpha3"
 default_env = "default"
 
@@ -277,7 +289,8 @@ func (g *jsonInitGit) Inspect(context.Context, string) (gitprovider.Repository, 
 // A device that trusts one genesis refuses an enbu.toml naming another until
 // init runs with --accept-new-genesis, which reports what it replaced.
 func TestJSONInitAcceptNewGenesis(t *testing.T) {
-	dir := enterTempRepository(t)
+	t.Parallel()
+	dir := tempRepository(t)
 	store := storagetest.NewMemory()
 	founder := &app.App{DataDir: t.TempDir(), TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{}, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir()}
 	bootstrapCLIApp(t, founder, store)

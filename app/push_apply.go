@@ -1,14 +1,14 @@
 package app
 
 import (
+	"context"
 	"encoding/base64"
-	"fmt"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
-// pushApply writes the planned files of a push into the secrets of each
+// pushApply writes the planned files of a push into the content of each
 // attempt, keeping what it sent in final and result.
 type pushApply struct {
 	plans  []pushPlan
@@ -18,8 +18,8 @@ type pushApply struct {
 }
 
 // change is the mutation of one attempt: it starts again from the plans, as
-// the secrets of every attempt may differ.
-func (p *pushApply) change(secrets map[string]string) error {
+// the content of every attempt may differ.
+func (p *pushApply) change(content envContent) error {
 	clear(p.final)
 	p.result.Pushed, p.result.Merged = []string{}, []string{}
 	var conflicts []string
@@ -27,7 +27,7 @@ func (p *pushApply) change(secrets map[string]string) error {
 	for _, plan := range p.plans {
 		key := fileKey(plan.path)
 		local := base64.StdEncoding.EncodeToString(plan.local)
-		current, has := secrets[key]
+		current, has := content[key]
 		if has && current == local {
 			p.final[plan.path] = plan.local
 			continue
@@ -45,17 +45,16 @@ func (p *pushApply) change(secrets map[string]string) error {
 			return err
 		}
 		p.final[plan.path] = data
-		secrets[key] = next
+		content[key] = next
 		p.result.Pushed = append(p.result.Pushed, plan.path)
 		changed = true
-		if err := checkFiles(secrets, plan.path); err != nil {
+		if err := content.checkFiles(plan.path); err != nil {
 			return err
 		}
 	}
 	if len(conflicts) > 0 {
-		paths := strings.Join(conflicts, ", ")
-		return apperr.New(apperr.CodeFileConflict, fmt.Sprintf("%s changed here and in the environment differently", paths),
-			apperr.Params{"paths": paths})
+		return apperr.New(apperr.CodeFileConflict, strings.Join(conflicts, ", ")+" changed here and in the environment differently",
+			apperr.Params{"paths": apperr.List(conflicts)})
 	}
 	if !changed {
 		return errNoChange
@@ -92,4 +91,40 @@ func cleanPaths(paths []string) (map[string]bool, error) {
 		clean[c] = true
 	}
 	return clean, nil
+}
+
+// readPushable reads resource for a push: found is false when it has no
+// revision yet, and it fails while the resource holds conflicts.
+func (s *session) readPushable(ctx context.Context, resource string) (read *resourceRead, found bool, err error) {
+	read, err = s.readResource(ctx, resource, true)
+	if err != nil {
+		if IsNotFoundError(err) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if err := conflictError(read.conflicts); err != nil {
+		return nil, false, err
+	}
+	return read, true, nil
+}
+
+// pushNothing settles a push with no file to send, which still merges several
+// heads, takes over a head no current writer signed, or replaces a key wrapped
+// for other readers than the policy's, so a member who cannot read the
+// environment yet only needs a reader to push. done is false while the heads
+// still need a write.
+func (s *session) pushNothing(ctx context.Context, read *resourceRead, resource string) (rotated, done bool, err error) {
+	if read == nil {
+		return false, true, nil
+	}
+	if len(read.heads) != 1 || !s.headCurrent(read.heads[0]) {
+		return false, false, nil
+	}
+	current, err := s.keysCurrent(ctx, resource)
+	if err != nil || current {
+		return false, true, err
+	}
+	rotated, err = s.ensureKeys(ctx, resource)
+	return rotated, true, err
 }

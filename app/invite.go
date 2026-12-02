@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"io"
 	"strings"
-	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -77,7 +76,7 @@ func ParseInviteCode(code string) (*config.ProjectConfig, error) {
 	if err != nil {
 		return nil, invalid
 	}
-	if _, err := uuid.Parse(cfg.WorkspaceID); err != nil || cfg.ControlGenesis == "" || cfg.Storage == "" {
+	if !cfg.HasWorkspaceID() || cfg.ControlGenesis == "" || cfg.Storage == "" {
 		return nil, invalid
 	}
 	return cfg, nil
@@ -89,13 +88,13 @@ func ParseInviteCode(code string) (*config.ProjectConfig, error) {
 // have moved since; one of another workspace is refused.
 // Trust is unchanged: the trust root this device pinned for the workspace
 // still has to match, or InitializeRepository stops with trust_root_changed.
-func (a *App) AcceptInvite(code string) (err error) {
+func (a *App) AcceptInvite(ctx context.Context, code string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	invite, err := ParseInviteCode(code)
 	if err != nil {
 		return err
 	}
-	lock, err := a.lockProject(context.Background())
+	lock, err := a.lockProject(ctx)
 	if err != nil {
 		return err
 	}

@@ -24,7 +24,7 @@ func (w *World) settleFileConflict(ctx context.Context, path string, published m
 		}
 		return nil
 	}
-	if ErrorCode(err) != string(apperr.CodeSecretConflict) {
+	if ErrorCode(err) != string(apperr.CodeEditConflict) {
 		return err
 	}
 	if len(published) < 2 {
@@ -54,11 +54,11 @@ func (w *World) settleFileConflict(ctx context.Context, path string, published m
 	if err != nil {
 		return err
 	}
-	choice := app.SecretChoice{Key: set.Conflicts[0].Key, Delete: want.Deleted}
+	choice := app.ConflictChoice{Key: set.Conflicts[0].Key, Delete: want.Deleted}
 	if !want.Deleted {
 		choice.Value = encodedLike(set.Conflicts[0].Candidates, want.Value)
 	}
-	return w.Devices[0].App.ResolveSecrets(ctx, fileEnv, set.Heads, []app.SecretChoice{choice})
+	return w.Devices[0].App.ResolveConflicts(ctx, fileEnv, set.Heads, []app.ConflictChoice{choice})
 }
 
 // candidateList orders candidates for the tape, which records JSON.

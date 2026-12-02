@@ -1,6 +1,7 @@
 import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../../lib/backend";
+import { FileCondition } from "../../lib/types";
 import { container, openDialog, queryButton, root, setupDom } from "../../test/dom";
 import { changedFiles, toBase64 } from "./file-state";
 import { FilesPanel } from "./files-panel";
@@ -42,9 +43,9 @@ describe("files panel", () => {
         environment: "default",
         output: ".env",
         files: [
-          { path: "a", state: "changed" },
-          { path: "b", state: "outdated" },
-          { path: "c", state: "diverged" },
+          { path: "a", state: FileCondition.FileChanged, pushable: true },
+          { path: "b", state: FileCondition.FileOutdated, pushable: false },
+          { path: "c", state: FileCondition.FileDiverged, pushable: true },
         ],
       }),
     ).toEqual(["a", "c"]);
@@ -79,7 +80,7 @@ describe("files panel", () => {
     mocked.FileStatus.mockResolvedValue({
       environment: "default",
       output: ".env",
-      files: [{ path: ".env", state: "synced" }],
+      files: [{ path: ".env", state: FileCondition.FileSynced, pushable: false }],
     });
     await renderPanel();
     await act(async () => queryButton("Stop sharing .env")?.click());

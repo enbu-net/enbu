@@ -40,24 +40,12 @@ is safe: run 'enbu join' again to keep waiting.`,
 		Args: appArgs(cobra.MaximumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 1 {
-				if err := a.AcceptInvite(args[0]); err != nil {
+				if err := a.AcceptInvite(cmd.Context(), args[0]); err != nil {
 					return err
 				}
 			}
-			cfg, err := config.LoadProjectFrom(a.RepositoryDir)
-			if err != nil {
+			if err := deps.prepareJoin(cmd, a); err != nil {
 				return err
-			}
-			// Without a trust root there is nothing to join, and init would
-			// found a second workspace instead.
-			if cfg.ControlGenesis == "" {
-				return apperr.New(apperr.CodeNotInitialized, "enbu.toml names no workspace to join", nil)
-			}
-			if app.UsesGitHubLogin(cfg.Storage) && !deps.signedIn() {
-				humanErrorf(cmd, "This workspace is on GHCR. Sign in to GitHub first.\n")
-				if _, err := signInWithDeviceFlow(cmd, deps.authLoginDeps); err != nil {
-					return err
-				}
 			}
 			result, err := a.InitializeRepository(cmd.Context(), app.InitOptions{Name: name})
 			if err != nil {
@@ -73,22 +61,47 @@ is safe: run 'enbu join' again to keep waiting.`,
 					return err
 				}
 			}
-			if jsonEnabled(cmd) {
-				return writeJSON(cmd, map[string]any{
-					"workspace_id": result.WorkspaceID,
-					"device":       result.Name,
-					"fingerprint":  result.Fingerprint,
-					"approved":     true,
-				})
-			}
-			if result.Pending {
-				humanPrintf(cmd, "✓ Approved. Run 'enbu pull' to get the secrets.\n")
-			} else {
-				humanPrintf(cmd, "✓ This device is already a member. Run 'enbu pull' to get the secrets.\n")
-			}
-			return nil
+			return reportJoined(cmd, result)
 		},
 	}
-	cmd.Flags().StringVar(&name, "name", "", "Name admins see for this device (default: user@computer)")
+	cmd.Flags().StringVar(&name, flagName, "", "Name admins see for this device (default: user@computer)")
 	return cmd
+}
+
+// prepareJoin checks that enbu.toml names a workspace, and signs in to
+// GitHub first when the workspace is on GHCR.
+func (deps joinDeps) prepareJoin(cmd *cobra.Command, a *app.App) error {
+	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
+	if err != nil {
+		return err
+	}
+	// Without a trust root there is nothing to join, and init would found a
+	// second workspace instead.
+	if cfg.ControlGenesis == "" {
+		return apperr.New(apperr.CodeNotInitialized, "enbu.toml names no workspace to join", nil)
+	}
+	if app.UsesGitHubLogin(cfg.Storage) && !deps.signedIn() {
+		humanErrorf(cmd, "This workspace is on GHCR. Sign in to GitHub first.\n")
+		if _, err := signInWithDeviceFlow(cmd, deps.authLoginDeps); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func reportJoined(cmd *cobra.Command, result *app.InitResult) error {
+	if jsonEnabled(cmd) {
+		return writeJSON(cmd, map[string]any{
+			"workspace_id": result.WorkspaceID,
+			keyDevice:      result.Name,
+			keyFingerprint: result.Fingerprint,
+			"approved":     true,
+		})
+	}
+	if result.Pending {
+		humanPrintf(cmd, "✓ Approved. Run 'enbu pull' to get the secrets.\n")
+	} else {
+		humanPrintf(cmd, "✓ This device is already a member. Run 'enbu pull' to get the secrets.\n")
+	}
+	return nil
 }

@@ -1,13 +1,20 @@
-import type { ProgressStep } from "../lib/types";
+import { Operation, Step, StepStatus, type ProgressStep } from "../lib/types";
 
-export type TransferOperation = "add" | "push" | "pull" | "delete";
+/** The operations the progress modal shows. */
+export type TransferOperation =
+  | Operation.OpAdd
+  | Operation.OpPush
+  | Operation.OpPull
+  | Operation.OpDelete;
+
+const writeSteps = [Step.StepFetch, Step.StepEncrypt, Step.StepPush];
 
 /** The steps each operation usually goes through, shown while the backend reports none. */
-export const fallbackSteps: Record<TransferOperation, string[]> = {
-  add: ["pull_recipients", "pull_secrets", "encrypt", "push"],
-  push: ["pull_secrets", "encrypt", "push"],
-  pull: ["pull_secrets", "decrypt", "write"],
-  delete: ["pull_recipients", "pull_secrets", "encrypt", "push"],
+export const fallbackSteps: Record<TransferOperation, Step[]> = {
+  [Operation.OpAdd]: writeSteps,
+  [Operation.OpPush]: writeSteps,
+  [Operation.OpPull]: [Step.StepFetch, Step.StepDecrypt, Step.StepWrite],
+  [Operation.OpDelete]: writeSteps,
 };
 
 /** What the progress modal shows for one operation (null: none runs). */
@@ -26,14 +33,18 @@ export type TransferProgressEvent =
   | { type: "tick" };
 
 function fallbackStep(operation: TransferOperation, index: number): ProgressStep {
-  return { op: operation, step: fallbackSteps[operation][index] ?? "", status: "start" };
+  return {
+    op: operation,
+    step: fallbackSteps[operation][index] ?? Step.$zero,
+    status: StepStatus.StepStart,
+  };
 }
 
 /** The progress of an operation that just started: its first fallback step. */
 export function startProgress(operation: TransferOperation | null): TransferProgress {
   return {
     operation,
-    step: operation ? fallbackStep(operation, 0) : null,
+    step: operation === null ? null : fallbackStep(operation, 0),
     done: false,
     reported: false,
     fallbackIndex: 0,
@@ -56,11 +67,11 @@ export function progressReducer(
         ...state,
         step: event.step,
         reported: true,
-        done: state.done || event.step.status === "done",
+        done: state.done || event.step.status === StepStatus.StepDone,
       };
     case "tick": {
       const { operation, reported, done, fallbackIndex } = state;
-      if (!operation || reported || done) return state;
+      if (operation === null || reported || done) return state;
       if (fallbackIndex >= fallbackSteps[operation].length - 1) return state;
       return {
         ...state,

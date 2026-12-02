@@ -30,7 +30,7 @@ var errCorruptStore = errors.New("GitHub TPM store is corrupt; run 'enbu auth re
 type tpmKeys interface {
 	ProbeECDH() error
 	CreateECDH() ([]byte, identity.TPMObject, identity.HardwareKey, error)
-	LoadECDH([]byte, identity.TPMObject) (identity.HardwareKey, error)
+	LoadECDH(parent []byte, obj identity.TPMObject) (identity.HardwareKey, error)
 }
 
 type tpmStore struct {
@@ -114,7 +114,7 @@ func (s tpmStore) load() (storedAccounts, error) {
 	}
 	defer clear(data)
 	var stored storedAccounts
-	if decodeStrict(data, &stored) != nil || validateAccounts(stored.Accounts) != nil || !stored.validMigration() {
+	if decodeStrict(data, &stored) != nil || validateAccounts(stored.Accounts) != nil {
 		return storedAccounts{}, errCorruptStore
 	}
 	return stored, nil
@@ -123,12 +123,12 @@ func (s tpmStore) load() (storedAccounts, error) {
 func (s tpmStore) save(stored storedAccounts) error { return s.write(stored, false) }
 
 func (s tpmStore) reset() error {
-	// A reset starts a new empty store and retires the legacy entry for this
-	// store. It can recover from a TPM clear without reading the old key.
+	// A reset starts a new empty store. It can recover from a TPM clear
+	// without reading the old key.
 	if _, err := regularFile(s.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return s.write(storedAccounts{Migration: migrationComplete}, true)
+	return s.write(storedAccounts{}, true)
 }
 
 func (s tpmStore) write(stored storedAccounts, reset bool) error {

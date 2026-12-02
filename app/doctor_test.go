@@ -22,7 +22,7 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-func doctorCheck(t *testing.T, r DoctorReport, name, env, status string) DiagnosticCheck {
+func doctorCheck(t *testing.T, r DoctorReport, name CheckName, env string, status CheckStatus) DiagnosticCheck {
 	t.Helper()
 	for _, c := range r.Checks {
 		if c.Name == name && c.Environment == env {
@@ -77,10 +77,10 @@ func TestDoctorHealthyWorkspaceIsReadOnlyAndRedactsSecrets(t *testing.T) {
 	if !r.Healthy {
 		t.Fatalf("report: %+v", r)
 	}
-	for _, name := range []string{"config", "storage", "control", "membership", "encryption_key"} {
+	for _, name := range []CheckName{CheckConfig, CheckStorage, CheckControl, CheckMembership, CheckEncryptionKey} {
 		doctorCheck(t, r, name, "", "ok")
 	}
-	for _, name := range []string{"history", "decrypt", "conflicts"} {
+	for _, name := range []CheckName{CheckHistory, CheckDecrypt, CheckConflicts} {
 		doctorCheck(t, r, name, "default", "ok")
 	}
 	doctorCheck(t, r, "history", "empty", "ok")
@@ -197,7 +197,7 @@ func TestDoctorChecksGitHubTokenAndRedactsProviderErrors(t *testing.T) {
 			t.Parallel()
 
 			a := newAlice(t)
-			a.StorageURL = "oci://ghcr.io/owner/repo"
+			setStorageURL(a, "oci://ghcr.io/owner/repo")
 			calls := 0
 			r := a.diagnose(bg, func(ctx context.Context, token string) error {
 				calls++
@@ -212,9 +212,9 @@ func TestDoctorChecksGitHubTokenAndRedactsProviderErrors(t *testing.T) {
 				}
 				return nil
 			})
-			status := "ok"
+			status := CheckOK
 			if !valid {
-				status = "fail"
+				status = CheckFail
 			}
 			doctorCheck(t, r, "github_auth", "", status)
 			// The independent storage/control checks continue after an API failure.
@@ -280,7 +280,7 @@ func TestDoctorGHCRWithoutTokenProviderDoesNotPanic(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)
 	a.TokenProvider = nil
-	a.StorageURL = "oci://ghcr.io/owner/repo"
+	setStorageURL(a, "oci://ghcr.io/owner/repo")
 	r := a.Diagnose(bg)
 	doctorCheck(t, r, "github_auth", "", "fail")
 	credential := a.ociCredential("ghcr.io")
@@ -293,7 +293,7 @@ func TestDoctorReportsEnvironmentAuthenticationSeparatelyFromCredentialStorage(t
 	t.Setenv("GITHUB_TOKEN", "test-environment-credential")
 	t.Setenv("ENBU_AUTH_BACKEND", "invalid")
 	a := newAlice(t)
-	a.StorageURL = "oci://ghcr.io/owner/repo"
+	setStorageURL(a, "oci://ghcr.io/owner/repo")
 	a.TokenProvider = &defaultTokenProvider{}
 	r := a.diagnose(bg, func(_ context.Context, token string) error {
 		if token != "test-environment-credential" {
@@ -373,7 +373,7 @@ type doctorKeys struct {
 	device *identity.Device
 }
 
-func (s doctorKeys) Load(string) (*identity.Device, error) { return s.device, nil }
+func (s doctorKeys) Load(context.Context, string) (*identity.Device, error) { return s.device, nil }
 
 func TestDoctorChecksApprovedEncryptionRecipientWithoutHistory(t *testing.T) {
 	t.Parallel()
@@ -382,7 +382,7 @@ func TestDoctorChecksApprovedEncryptionRecipientWithoutHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	approved, err := a.Identities.Load(cfg.WorkspaceID)
+	approved, err := a.Identities.Load(context.Background(), cfg.WorkspaceID)
 	if err != nil {
 		t.Fatal(err)
 	}

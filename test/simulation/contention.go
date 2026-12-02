@@ -35,10 +35,10 @@ func (w *World) Contention(ctx context.Context, mode string) error {
 		case "delete":
 			return a.DeleteSecret(ctx, app.Env("default"), "BASE")
 		case "import":
-			_, err := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "accepted", "OWN": "accepted"}, true)
+			_, err := a.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "accepted", "OWN": "accepted"}, true)
 			return err
 		case "sync":
-			return a.SyncSecrets(ctx, "default")
+			return a.SyncEnvironment(ctx, "default")
 		default:
 			return fmt.Errorf("unknown contention operation %q", op)
 		}

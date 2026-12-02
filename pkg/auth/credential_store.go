@@ -1,46 +1,71 @@
 package auth
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/keystore"
+	"github.com/enbu-net/enbu/pkg/winbridge"
 	"github.com/google/go-tpm/tpm2"
 )
 
 const (
-	tokenKeyringService  = "enbu"
-	tokenKeyringAccount  = "github-oauth" //nolint:gosec // keyring service and account names, not credentials.
-	tpmSelectionFile     = "tpm-selected"
-	keyringSelectionFile = "keyring-selected"
-	migrationPending     = "cleanup_pending"
-	migrationComplete    = "complete"
+	tokenKeyringService = "enbu"
+	tokenKeyringAccount = "github-oauth" //nolint:gosec // keyring service and account names, not credentials.
+	tpmSelectionFile    = "tpm-selected"
 )
 
-var (
-	tokenBackend = keystore.New()
-	authStoreDir = func() string { return filepath.Join(config.DefaultDataDir(), "github-auth") }
-	systemTPM    = func() tpmKeys {
-		if tpm := identity.SystemTPM(); tpm != nil {
-			return tpm
-		}
-		return nil
+// CredentialStore is where this OS user keeps the GitHub accounts it signed
+// in with: an encrypted file sealed by the TPM, or the OS keyring, or, inside
+// WSL, the Windows enbu.exe. Accounts use SystemCredentials unless given one.
+type CredentialStore struct {
+	// Mode is ENBU_AUTH_BACKEND: auto (""), hardware or keyring.
+	Mode string
+	// Dir holds the TPM-sealed file and its lock.
+	Dir string
+	// Keyring is the OS keyring.
+	Keyring keystore.Backend
+	// Bridge hands every operation to the Windows enbu.exe (inside WSL).
+	Bridge bool
+	// Getenv reads GITHUB_TOKEN and GITHUB_ACTOR; nil is os.Getenv.
+	Getenv func(string) string
+	// tpm opens this machine's TPM, or returns nil without one.
+	tpm func() tpmKeys
+}
+
+// SystemCredentials is this OS user's credential store.
+func SystemCredentials() *CredentialStore {
+	return &CredentialStore{
+		Mode:    os.Getenv("ENBU_AUTH_BACKEND"),
+		Dir:     filepath.Join(config.DefaultDataDir(), "github-auth"),
+		Keyring: keystore.New(),
+		Bridge:  winbridge.InWSL(),
+		tpm: func() tpmKeys {
+			if tpm := identity.SystemTPM(); tpm != nil {
+				return tpm
+			}
+			return nil
+		},
 	}
-)
+}
+
+func (c *CredentialStore) getenv(key string) string {
+	if c.Getenv == nil {
+		return os.Getenv(key)
+	}
+	return c.Getenv(key)
+}
 
 type credentialStore interface {
 	load() (storedAccounts, error)
-	save(storedAccounts) error
+	save(accounts storedAccounts) error
 	reset() error
 	diagnose() CredentialDiagnosis
 }
@@ -52,20 +77,24 @@ type credentialStores struct {
 	ring keyringStore
 }
 
-func localStores() credentialStores {
-	mode := os.Getenv("ENBU_AUTH_BACKEND")
+// local is the store on this OS, never the bridge.
+func (c *CredentialStore) local() credentialStores {
+	mode := c.Mode
 	if mode == "" {
 		mode = backendAuto
 	}
-	dir := authStoreDir()
+	var tpm tpmKeys
+	if c.tpm != nil {
+		tpm = c.tpm()
+	}
 	return credentialStores{
-		mode: mode, path: filepath.Join(dir, storeFile),
-		tpm: systemTPM(), ring: keyringStore{backend: tokenBackend, dir: dir},
+		mode: mode, path: filepath.Join(c.Dir, storeFile),
+		tpm: tpm, ring: keyringStore{backend: c.Keyring},
 	}
 }
 
 func (s credentialStores) hasTPMStore() (bool, error) {
-	if _, err := privateDirectory(filepath.Dir(s.path)); err != nil {
+	if err := checkPrivateDirectory(filepath.Dir(s.path)); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, nil
 		}
@@ -94,15 +123,15 @@ func markBackend(dir, name string) error {
 	return fsutil.WriteFileAtomic(filepath.Join(dir, name), nil, 0o600)
 }
 
-func privateDirectory(path string) (os.FileInfo, error) {
+func checkPrivateDirectory(path string) error {
 	fi, err := os.Lstat(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !fi.IsDir() || insecurePermissions(fi) {
-		return nil, errors.New("GitHub credential directory must be a private directory")
+		return errors.New("GitHub credential directory must be a private directory")
 	}
-	return fi, nil
+	return nil
 }
 
 func insecurePermissions(fi os.FileInfo) bool {
@@ -115,7 +144,7 @@ func (s credentialStores) lock() (*os.File, error) {
 	if err := fsutil.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	if _, err := privateDirectory(dir); err != nil {
+	if err := checkPrivateDirectory(dir); err != nil {
 		return nil, err
 	}
 	lock := filepath.Join(dir, "accounts.lock")
@@ -125,7 +154,7 @@ func (s credentialStores) lock() (*os.File, error) {
 	return fsutil.LockFile(lock, true)
 }
 
-func (s credentialStores) choose(forceHardware bool) (credentialStore, string, error) {
+func (s credentialStores) choose() (credentialStore, string, error) {
 	switch s.mode {
 	case backendAuto, backendHardware, backendKeyring:
 	default:
@@ -136,19 +165,10 @@ func (s credentialStores) choose(forceHardware bool) (credentialStore, string, e
 		return nil, "", err
 	}
 	if s.mode == backendKeyring {
-		if exists || forceHardware {
-			return nil, "", apperr.New(apperr.CodeAuthBackendConflict, "ENBU_AUTH_BACKEND=keyring conflicts with the GitHub TPM store or migration; use auto or hardware", nil)
+		if exists {
+			return nil, "", apperr.New(apperr.CodeAuthBackendConflict, "ENBU_AUTH_BACKEND=keyring conflicts with the GitHub TPM store; use auto or hardware", nil)
 		}
 		return s.ring, "", nil
-	}
-	if s.mode == backendHardware && !exists && !forceHardware {
-		keyring, err := hasBackendMarker(filepath.Dir(s.path), keyringSelectionFile)
-		if err != nil {
-			return nil, "", err
-		}
-		if keyring {
-			return nil, "", apperr.New(apperr.CodeAuthBackendConflict, "saved GitHub credentials use the OS keyring; run 'enbu auth migrate' to move them to the TPM", nil)
-		}
 	}
 	if s.tpm == nil {
 		err = identity.ErrTPMUnsupported
@@ -159,7 +179,7 @@ func (s credentialStores) choose(forceHardware bool) (credentialStore, string, e
 		return tpmStore{path: s.path, keys: s.tpm}, "", nil
 	}
 	state := tpmStatus(err)
-	if !exists && !forceHardware && s.mode == backendAuto && (state == stateTPMAbsent || state == stateTPMUnsupported) {
+	if !exists && s.mode == backendAuto && (state == stateTPMAbsent || state == stateTPMUnsupported) {
 		return s.ring, state, nil
 	}
 	if exists && (state == stateTPMAbsent || state == stateTPMUnsupported) {
@@ -192,72 +212,6 @@ func tpmStatus(err error) string {
 		return "corrupt"
 	default:
 		return stateUnavailable
-	}
-}
-
-func (s credentialStores) migrate(store credentialStore) error {
-	current, err := store.load()
-	if err != nil || current.Migration == migrationComplete {
-		return err
-	}
-	legacy, err := s.ring.read()
-	if errors.Is(err, fs.ErrNotExist) {
-		current.Migration, current.LegacyDigest = migrationComplete, ""
-		return store.save(current)
-	}
-	if err != nil {
-		return keyringError("reading the legacy GitHub entry", err)
-	}
-	defer clear(legacy)
-	sum := sha256.Sum256(legacy)
-	digest := hex.EncodeToString(sum[:])
-	if current.Migration != migrationPending {
-		accounts, err := parseAccounts(legacy)
-		if err != nil {
-			return err
-		}
-		seen := make(map[int64]bool, len(current.Accounts))
-		for _, token := range current.Accounts {
-			seen[token.UserID] = true
-		}
-		merged := accounts[:0]
-		for _, token := range accounts {
-			if !seen[token.UserID] {
-				merged = append(merged, token)
-			}
-		}
-		current.Accounts = append(merged, current.Accounts...)
-		current.Migration, current.LegacyDigest = migrationPending, digest
-		if err := store.save(current); err != nil {
-			return err
-		}
-		verified, err := store.load()
-		if err != nil {
-			return err
-		}
-		if verified.Migration != current.Migration || verified.LegacyDigest != current.LegacyDigest ||
-			!slices.Equal(verified.Accounts, current.Accounts) {
-			return errors.New("verifying GitHub credential migration failed")
-		}
-	} else if digest != current.LegacyDigest {
-		return errors.New("the legacy GitHub entry changed after migration; its credentials were kept")
-	}
-	if err := s.ring.deleteEntry(); err != nil {
-		return err
-	}
-	current.Migration, current.LegacyDigest = migrationComplete, ""
-	return store.save(current)
-}
-
-func (s storedAccounts) validMigration() bool {
-	switch s.Migration {
-	case migrationPending:
-		digest, err := hex.DecodeString(s.LegacyDigest)
-		return err == nil && len(digest) == sha256.Size
-	case "", migrationComplete:
-		return s.LegacyDigest == ""
-	default:
-		return false
 	}
 }
 

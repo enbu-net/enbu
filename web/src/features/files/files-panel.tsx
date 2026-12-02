@@ -5,8 +5,14 @@ import { Button, Heading, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { List } from "../../components/list";
 import { Notice } from "../../components/notice";
+import { WarningList } from "../../components/warning-list";
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
-import type { EnvironmentTarget, FileState, PushResult } from "../../lib/types";
+import {
+  FileCondition,
+  type EnvironmentTarget,
+  type FileState,
+  type PushResult,
+} from "../../lib/types";
 import type { RunTransfer } from "../dashboard/use-transfer";
 import { m } from "../../paraglide/messages";
 import { FilePathModal } from "./file-path-modal";
@@ -180,6 +186,10 @@ function PushedNotice({ result, onDismiss }: { result: PushResult; onDismiss: ()
       {result.merged.length > 0 && (
         <Text fontSize="sm">{m.files_merged({ paths: result.merged.join(", ") })}</Text>
       )}
+      {result.unmerged.length > 0 && (
+        <Text fontSize="sm">{m.files_unmerged({ paths: result.unmerged.join(", ") })}</Text>
+      )}
+      <WarningList warnings={result.warnings} />
     </Notice>
   );
 }
@@ -206,7 +216,7 @@ function FileRow({ file, onRemove }: { file: FileState; onRemove: () => void }) 
           {fileStateLabel(file.state)}
         </Text>
       </Box>
-      {file.state !== "removed" && (
+      {file.state !== FileCondition.FileRemoved && (
         <Button
           size="sm"
           variant="ghost"

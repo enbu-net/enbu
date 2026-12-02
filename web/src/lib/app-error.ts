@@ -58,12 +58,26 @@ export function displayError(code: ErrorCode, params: Record<string, string> = {
 
 export function formatDisplayError(error: DisplayError, locale: Locale = getLocale()): string {
   // Every error_* message takes string params; their generated types differ only by name.
+  // The message is picked by the error code, so import/namespace cannot check its name.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion, import/namespace -- see above
   const format = m[`error_${error.code}`] as (
     inputs: Readonly<Record<string, string>>,
     options: { locale: Locale },
   ) => string;
-  return format(error.params, { locale });
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  const params = Object.fromEntries(
+    Object.entries(error.params).map(([name, value]) => [name, list.format(splitList(value))]),
+  );
+  return format(params, { locale });
+}
+
+/** The items of a list param, which the backend separates with newlines. */
+export function listParam(error: DisplayError, name: string): string[] {
+  return splitList(error.params[name] ?? "");
+}
+
+function splitList(value: string): string[] {
+  return value.split("\n").filter((item) => item !== "");
 }
 
 function isErrorCode(code: string): code is ErrorCode {

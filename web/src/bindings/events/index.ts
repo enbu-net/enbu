@@ -9,17 +9,7 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
- * Name of the custom event "enbu:conflict_retry".
- */
-export const EnbuConflictRetry = "enbu:conflict_retry";
-
-/**
  * Name of the custom event "enbu:progress".
  */
 export const EnbuProgress = "enbu:progress";
-
-/**
- * Name of the custom event "enbu:progress_message".
- */
-export const EnbuProgressMessage = "enbu:progress_message";
 

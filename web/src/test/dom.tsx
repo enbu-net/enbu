@@ -154,8 +154,8 @@ export function submitForm(field: HTMLElement | null) {
  */
 export function renderHook<A extends unknown[], R>(hook: (...args: A) => R, ...args: A) {
   const seen: { current?: R } = {};
-  function Probe({ args }: { args: A }) {
-    seen.current = hook(...args);
+  function Probe({ args: probeArgs }: { args: A }) {
+    seen.current = hook(...probeArgs);
     return null;
   }
   act(() => root.render(<Probe args={args} />));

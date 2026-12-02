@@ -14,38 +14,10 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// An environment names itself inside its own encrypted revisions, under keys
-// no dotenv variable can have (a variable name has no ':'). So only members
-// can read the list of environments, any member can create or rename one, and
-// a rename made at the same time as an edit merges like any other change.
-const (
-	metaPrefix = "enbu:"
-	// metaName is the environment's name.
-	metaName = metaPrefix + "name"
-	// metaDeleted marks an environment deleted without purging its revisions.
-	metaDeleted = metaPrefix + "deleted"
-)
-
-func isMetaKey(key string) bool { return strings.HasPrefix(key, metaPrefix) }
-
-// withoutMeta is what a person sees of a revision: its variables.
-func withoutMeta(m map[string]string) map[string]string {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		if !isMetaKey(k) {
-			out[k] = v
-		}
-	}
-	return out
-}
-
 // settleMetaConflicts decides conflicts on the environment's own keys (not its
 // files, which a person chooses like variables) the same way on
 // every device, so two people renaming an environment at once never stop its
-// secrets from being read: the smaller name wins, and a deletion only when
+// content from being read: the smaller name wins, and a deletion only when
 // every side deleted.
 func settleMetaConflicts(r *resourceRead) {
 	kept := r.conflicts[:0]
@@ -61,13 +33,13 @@ func settleMetaConflicts(r *resourceRead) {
 			}
 		}
 		if len(texts) == 0 {
-			delete(r.secrets, c.Key)
+			delete(r.content, c.Key)
 			continue
 		}
-		if r.secrets == nil {
-			r.secrets = map[string]string{}
+		if r.content == nil {
+			r.content = map[string]string{}
 		}
-		r.secrets[c.Key] = slices.Min(texts)
+		r.content[c.Key] = slices.Min(texts)
 	}
 	r.conflicts = kept
 }
@@ -81,7 +53,7 @@ type catalogEntry struct {
 }
 
 // loadEnvironments fills the session's Environments from storage: every
-// secrets resource with a revision a current member wrote, named by its own
+// environment resource with a revision a current member wrote, named by its own
 // metadata. Until secrets/default has a revision, the implicit "default"
 // stands for it.
 func (s *session) loadEnvironments(ctx context.Context) error {
@@ -122,7 +94,7 @@ func (s *session) loadEnvironments(ctx context.Context) error {
 	return nil
 }
 
-// environmentCatalog lists every secrets resource of the workspace that holds a
+// environmentCatalog lists every environment resource of the workspace that holds a
 // revision by a current member, deleted ones included, named uniquely. A
 // resource this device read before must still be readable: storage that stops
 // listing it is a rollback, not an environment nobody needs.
@@ -131,6 +103,35 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 	if err != nil {
 		return nil, err
 	}
+	resources, err := s.catalogResources(ctx, accepted)
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(resources)
+	resources = slices.Compact(resources)
+	wasAccepted := map[string]bool{}
+	for _, r := range accepted {
+		wasAccepted[r] = true
+	}
+	var entries []catalogEntry
+	for _, resource := range resources {
+		e, ok, err := s.describeEnvironment(ctx, resource)
+		if err != nil {
+			if e, ok, err = s.unreadableEntry(resource, wasAccepted[resource], err); err != nil {
+				return nil, err
+			}
+		}
+		if ok {
+			entries = append(entries, e)
+		}
+	}
+	nameEntries(entries)
+	return entries, nil
+}
+
+// catalogResources are the environment resources this device accepted, plus
+// those storage holds scopes of, up to the examined limit.
+func (s *session) catalogResources(ctx context.Context, accepted []string) ([]string, error) {
 	known := map[string]bool{}
 	resources := []string{}
 	for _, r := range accepted {
@@ -166,63 +167,49 @@ func (s *session) environmentCatalog(ctx context.Context) ([]catalogEntry, error
 			resources = append(resources, resource)
 		}
 	}
-	slices.Sort(resources)
-	resources = slices.Compact(resources)
-	wasAccepted := map[string]bool{}
-	for _, r := range accepted {
-		wasAccepted[r] = true
-	}
-	var entries []catalogEntry
-	for _, resource := range resources {
-		e, ok, err := s.describeEnvironment(ctx, resource)
-		if err != nil {
-			switch {
-			case s.diagnostic:
-				// A diagnosis reports what is wrong with each environment.
-				entries = append(entries, catalogEntry{resource: resource})
-				continue
-			case wasAccepted[resource]:
-				// One this device may no longer read stays hidden, whatever
-				// storage does to it.
-				if ok, rerr := s.canRead(resource); rerr != nil {
-					return nil, rerr
-				} else if !ok {
-					entries = append(entries, catalogEntry{resource: resource, hidden: true})
-					continue
-				}
-				// Keep it listed under the name it had when this device
-				// last read it, so reading it reports what is wrong while
-				// the other environments stay usable. Without that name
-				// nobody can tell which environment storage hides.
-				s.loadNames()
-				known, ok := s.names[resource]
-				if !ok {
-					return nil, unwrapTrusted(err)
-				}
-				entries = append(entries, catalogEntry{name: known.Name, resource: resource, deleted: known.Deleted})
-				continue
-			case errors.As(err, new(trustedUnreadable)):
-				return nil, unwrapTrusted(err)
-			}
-			continue // anyone able to write to storage can leave junk there
-		}
-		if ok {
-			entries = append(entries, e)
-		}
-	}
-	nameEntries(entries)
-	return entries, nil
+	return resources, nil
 }
 
-// trustedUnreadable marks a resource a current member wrote that could not be
-// read.
-type trustedUnreadable struct{ err error }
+// unreadableEntry is the entry of resource, which describing failed with err,
+// or false when the catalog leaves it out.
+func (s *session) unreadableEntry(resource string, accepted bool, err error) (catalogEntry, bool, error) {
+	switch {
+	case s.diagnostic:
+		// A diagnosis reports what is wrong with each environment.
+		return catalogEntry{resource: resource}, true, nil
+	case accepted:
+		// One this device may no longer read stays hidden, whatever
+		// storage does to it.
+		if ok, rerr := s.canRead(resource); rerr != nil {
+			return catalogEntry{}, false, rerr
+		} else if !ok {
+			return catalogEntry{resource: resource, hidden: true}, true, nil
+		}
+		// Keep it listed under the name it had when this device last read
+		// it, so reading it reports what is wrong while the other
+		// environments stay usable. Without that name nobody can tell which
+		// environment storage hides.
+		s.loadNames()
+		known, ok := s.names[resource]
+		if !ok {
+			return catalogEntry{}, false, unwrapTrusted(err)
+		}
+		return catalogEntry{name: known.Name, resource: resource, deleted: known.Deleted}, true, nil
+	case errors.As(err, new(trustedUnreadableError)):
+		return catalogEntry{}, false, unwrapTrusted(err)
+	}
+	return catalogEntry{}, false, nil // anyone able to write to storage can leave junk there
+}
 
-func (e trustedUnreadable) Error() string { return e.err.Error() }
-func (e trustedUnreadable) Unwrap() error { return e.err }
+// trustedUnreadableError marks a resource a current member wrote that could not be
+// read.
+type trustedUnreadableError struct{ err error }
+
+func (e trustedUnreadableError) Error() string { return e.err.Error() }
+func (e trustedUnreadableError) Unwrap() error { return e.err }
 
 func unwrapTrusted(err error) error {
-	if t, ok := errors.AsType[trustedUnreadable](err); ok {
+	if t, ok := errors.AsType[trustedUnreadableError](err); ok {
 		return t.err
 	}
 	return err
@@ -269,10 +256,10 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 	if err != nil {
 		// A current member wrote it, so this is no junk to skip: storage that
 		// loses part of it is hiding an environment.
-		return e, false, trustedUnreadable{err}
+		return e, false, trustedUnreadableError{err}
 	}
-	e.name = r.secrets[metaName]
-	e.deleted = r.secrets[metaDeleted] != ""
+	e.name = r.content[metaName]
+	e.deleted = r.content[metaDeleted] != ""
 	s.rememberName(resource, refs, e.name, e.deleted)
 	return e, true, nil
 }

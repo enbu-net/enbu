@@ -2,6 +2,7 @@ package identity
 
 import (
 	"bytes"
+	"context"
 	"crypto/elliptic"
 	"encoding/binary"
 	"math/big"
@@ -35,7 +36,7 @@ func newTPMBackend(t *testing.T) *TPMBackend {
 	return &TPMBackend{Device: "test", plainSessions: true, Open: virtualOpener(newVirtualTPM(t))}
 }
 
-func virtualOpener(v interface{ Execute([]byte) []byte }) func() (transport.TPMCloser, error) {
+func virtualOpener(v interface{ Execute(command []byte) []byte }) func() (transport.TPMCloser, error) {
 	return func() (transport.TPMCloser, error) { return &funcTransport{v.Execute}, nil }
 }
 
@@ -47,7 +48,7 @@ func (t *funcTransport) Close() error                  { return nil }
 func newTPMDevice(t *testing.T, b *TPMBackend) (*Device, *Metadata) {
 	t.Helper()
 	m := &Manager{Dir: t.TempDir(), Vault: memoryVault{}, Hardware: b}
-	d, _, _, err := m.Create("o/r")
+	d, _, _, err := m.Create(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +67,7 @@ func TestTPMRoundTripAndRestart(t *testing.T) {
 		t.Fatalf("probe: %+v", d)
 	}
 	m := &Manager{Dir: t.TempDir(), Vault: memoryVault{}, Hardware: b}
-	d, info, _, err := m.Create("o/r")
+	d, info, _, err := m.Create(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestTPMRoundTripAndRestart(t *testing.T) {
 	if err := v.Restore(snapshot); err != nil {
 		t.Fatal(err)
 	}
-	d, err = m.Load("o/r")
+	d, err = m.Load(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func TestTPMRoundTripAndRestart(t *testing.T) {
 	}
 }
 
-func TestTPMLoadChecksItsMetadata(t *testing.T) {
+func TestTPMLoadChecksItsMetadata(t *testing.T) { //nolint:tparallel // its subtests share one fixture
 	t.Parallel()
 	b := newTPMBackend(t)
 	d, md := newTPMDevice(t, b)
@@ -208,7 +209,7 @@ func TestTPMKeysShareOneConnection(t *testing.T) {
 	t.Parallel()
 	counter := &countingTPM{}
 	m := &Manager{Dir: t.TempDir(), Vault: memoryVault{}, Hardware: counter.backend(t)}
-	d, _, _, err := m.Create("o/r")
+	d, _, _, err := m.Create(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +218,7 @@ func TestTPMKeysShareOneConnection(t *testing.T) {
 		t.Fatalf("%d TPM connections left open after closing every key", counter.open)
 	}
 	counter.opens, counter.primaries = 0, 0
-	d, err = m.Load("o/r")
+	d, err = m.Load(context.Background(), "o/r")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -286,12 +286,13 @@ func TestJSONAuthLogout(t *testing.T) {
 }
 
 func TestJSONAuthStatus(t *testing.T) {
-	enterTempRepository(t)
+	t.Parallel()
+	dir := tempRepository(t)
 	keyPair, err := age.GenerateKeyPair()
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &app.App{DataDir: t.TempDir(), RepoDetector: &deleteTestRepoDetector{}}
+	a := &app.App{DataDir: t.TempDir(), RepoDetector: &deleteTestRepoDetector{}, RepositoryDir: dir}
 	status := newAuthStatusCommandWithDeps(a, authStatusDeps{
 		loadToken: func() (*auth.StoredToken, error) {
 			return &auth.StoredToken{Username: "octo"}, nil

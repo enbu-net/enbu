@@ -7,8 +7,8 @@ import {
   type RuntimeTransport,
 } from "@wailsio/runtime";
 import * as BackendEvents from "../bindings/events";
-import type { ProgressStep } from "./types";
-import { isRecord } from "./guards";
+import { Operation, Step, StepStatus, type ProgressStep } from "./types";
+import { isOneOf, isRecord } from "./guards";
 import { host } from "./host";
 import { vscodeBridge, type VsCodeBridge } from "./vscode";
 
@@ -70,7 +70,11 @@ export async function readClipboard(): Promise<string> {
 export function asProgressStep(value: unknown): ProgressStep | undefined {
   if (!isRecord(value)) return undefined;
   const { op, step, status } = value;
-  if (typeof op !== "string" || typeof step !== "string" || typeof status !== "string") {
+  if (
+    !isOneOf(Object.values(Operation), op) ||
+    !isOneOf(Object.values(Step), step) ||
+    !isOneOf(Object.values(StepStatus), status)
+  ) {
     return undefined;
   }
   return { op, step, status };

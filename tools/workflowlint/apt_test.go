@@ -12,6 +12,7 @@ import (
 // Every package set a job installs must be one the toolchain workflow
 // publishes, or every job using it would fall back to the Ubuntu archive.
 func TestToolchainPublishesEveryAptPackageSet(t *testing.T) {
+	t.Parallel()
 	script, err := os.ReadFile("../../.github/actions/apt-packages/bundle.sh")
 	if err != nil {
 		t.Fatal(err)

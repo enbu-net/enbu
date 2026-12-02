@@ -56,13 +56,7 @@ func TestProgressEmitsEvents(t *testing.T) {
 	}})
 	step := app.ProgressStep{Op: "pull", Step: "decrypt", Status: "done"}
 	s.app.Events.OnStepProgress(step)
-	s.app.Events.OnProgress("decrypting")
-	s.app.Events.OnConflictRetry(2, 5)
-	want := []event{
-		{EventProgress, step},
-		{EventProgressMessage, "decrypting"},
-		{EventConflictRetry, ConflictRetry{Attempt: 2, MaxAttempts: 5}},
-	}
+	want := []event{{EventProgress, step}}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("events = %#v, want %#v", events, want)
 	}
@@ -166,7 +160,7 @@ func TestGetOAuthLoginStatus(t *testing.T) {
 		name      string
 		status    OAuthStatus
 		expiresAt time.Time
-		want      string
+		want      OAuthState
 	}{
 		{name: "success", status: OAuthStatus{State: "success"}, expiresAt: time.Now().Add(time.Minute), want: "success"},
 		{name: "denied", status: OAuthStatus{State: "denied"}, expiresAt: time.Now().Add(time.Minute), want: "denied"},

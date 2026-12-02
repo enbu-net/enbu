@@ -14,6 +14,7 @@ import (
 )
 
 func deviceLogin(t *testing.T) func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
+	t.Helper()
 	return func(_ context.Context, prompt auth.DevicePrompter) (*auth.StoredToken, error) {
 		if err := prompt(auth.DeviceAuthorization{UserCode: "ABCD-1234", VerificationURI: "https://github.com/login/device"}); err != nil {
 			t.Fatal(err)
@@ -89,7 +90,7 @@ func TestAuthSwitchUsesTheNamedAccount(t *testing.T) {
 	}
 }
 
-func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) {
+func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) { //nolint:paralleltest // replaces winbridge.InWSL
 	original := winbridge.InWSL
 	t.Cleanup(func() { winbridge.InWSL = original })
 	winbridge.InWSL = func() bool { return true }
@@ -133,7 +134,7 @@ func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) {
 
 func TestAuthResetRequiresConfirmation(t *testing.T) {
 	t.Parallel()
-	cmd := newAuthMaintenanceCommand(true)
+	cmd := newAuthResetCommand()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--yes") {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -30,7 +31,7 @@ func (g rpcFolderInspector) Inspect(_ context.Context, path string) (gitprovider
 	return gitprovider.Repository{Root: path}, nil
 }
 
-func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
+func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) { //nolint:tparallel // each world runs under a wall-clock watchdog
 	t.Parallel()
 	for _, op := range []string{"edit", "remove"} {
 		for _, committed := range []bool{false, true} {
@@ -149,9 +150,10 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) {
 						t.Fatal("RPC did not finish after disconnect")
 					}
 					world.Devices[0].Store.Store = base
-					gui, err := config.LoadGUI(a.DataDir)
-					if err != nil || gui.SelectedRepo != originalDir {
-						t.Errorf("canceled switch changed persistent selection: %+v err=%v", gui, err)
+					// The switch no longer waits for the write, which stays in
+					// the repository it started in.
+					if entries, err := os.ReadDir(other); err != nil || len(entries) != 0 {
+						t.Errorf("the write moved to the repository selected meanwhile: %v %v", entries, err)
 					}
 					for _, value := range []string{initial, requested, peer} {
 						if strings.Contains(output.String(), value) {

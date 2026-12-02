@@ -1,9 +1,11 @@
 package desktop
 
 import (
-	"fmt"
+	"errors"
 	"runtime"
 	"strings"
+
+	"github.com/enbu-net/enbu/app"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -27,7 +29,7 @@ type RepoInfo struct {
 func (s *Service) BrowseRepository() (_ RepoInfo, err error) {
 	defer publicInto(&err)
 	if s.pickDir == nil {
-		return RepoInfo{}, fmt.Errorf("directory picker is not available")
+		return RepoInfo{}, errors.New("directory picker is not available")
 	}
 	path, err := s.pickDir(s.context())
 	if err != nil {
@@ -64,7 +66,6 @@ func (s *Service) SelectRepository(path string) (_ RepoInfo, err error) {
 	saveErr := config.SaveGUI(s.app.DataDir, cfg)
 	if saveErr == nil {
 		s.repoPath = repo.Path
-		s.app.SetRepositoryDir(repo.Path)
 	}
 	s.repoMu.Unlock()
 	if saveErr != nil {
@@ -179,7 +180,6 @@ func (s *Service) loadSelectedRepo() {
 		return
 	}
 	s.repoPath = repo.Path
-	s.app.SetRepositoryDir(repo.Path)
 }
 
 func (s *Service) repoInfo(repo *SelectedRepo) (RepoInfo, error) {
@@ -189,7 +189,7 @@ func (s *Service) repoInfo(repo *SelectedRepo) (RepoInfo, error) {
 		Repo:      repo.Repo,
 		HasRemote: repo.HasRemote,
 	}
-	return withRepoPathResult(s, repo.Path, func() (RepoInfo, error) {
+	return withRepoPathResult(s, repo.Path, func(a *app.App) (RepoInfo, error) {
 		if cfg, err := config.LoadProjectFrom(repo.Path); err == nil {
 			info.WorkspaceID = cfg.WorkspaceID
 			info.StorageConfigured = cfg.Storage != "" && cfg.ControlGenesis != ""
@@ -198,7 +198,7 @@ func (s *Service) repoInfo(repo *SelectedRepo) (RepoInfo, error) {
 			} else if cfg.Storage != "" {
 				info.StorageDraft = &cfg.Storage
 			}
-			_, identityErr := s.app.IdentityInfo()
+			_, identityErr := a.IdentityInfo(s.context())
 			info.Initialized = info.StorageConfigured && identityErr == nil
 		}
 		return info, nil

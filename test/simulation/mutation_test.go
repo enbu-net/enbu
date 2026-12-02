@@ -73,7 +73,7 @@ func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
 	}
 }
 
-func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
+func TestMutationTargetsMatchLFAndCRLF(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, tc := range mutationCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -113,9 +113,9 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"lost-update", "app/secrets.go", "return doc.Set(key, value)", "return nil", "TestScenarios/concurrent-keys"},
 	{"accept-stranded-write", "app/publish.go", "if err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {", "if false && err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {", "TestLinearizableCompactionRace"},
 	{"set-aside-escaped-write", "pkg/wsp/compaction.go", "func (c Compacted) Mergeable(d digest.Digest) bool { return !c.listed[d] }", "func (c Compacted) Mergeable(d digest.Digest) bool { return false }", "TestLinearizableCompactionRace"},
-	{"delete-under-late-write", "app/compact.go", "if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "if false && slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "TestLinearizableCompactionRace"},
-	{"fold-every-order", "app/resource.go", "}, nearerHeads(sv.Graph, refs), explodeChoices(choices, maps), mergeFileContents)", "}, nil, explodeChoices(choices, maps), mergeFileContents)", "TestLinearizableManyDevices"},
-	{"overwrite-seen-stranded", "app/resource.go", "if s.stranded[h.Digest] && !parentsPresent(sv, h) {", "if s.stranded[h.Digest] {", "TestLinearizableManyDevices"},
+	{"delete-under-late-write", "app/compact_record.go", "if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "if false && slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "TestLinearizableCompactionRace"},
+	{"fold-every-order", "app/resource.go", "merge.MergeHeads(plains, bases, nearerHeads(sv.Graph, refs), explodeChoices(choices, plains), mergeFileContents)", "merge.MergeHeads(plains, bases, nil, explodeChoices(choices, plains), mergeFileContents)", "TestLinearizableManyDevices"},
+	{"overwrite-seen-stranded", "app/resource.go", "if stranded[h.Digest] && !parentsPresent(sv, h) {", "if stranded[h.Digest] {", "TestLinearizableManyDevices"},
 	{"fail-committed-write", "pkg/protocol/write.go", "case in.Conflicted && in.Committed:", "case false && in.Conflicted && in.Committed:", "TestLinearizableManyDevices"},
 	{"unmerged-criss-cross-bases", "app/resource_base.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
 	{"missed-conflict", "app/conflicts.go", "func conflictError(cs []merge.Conflict) error {", "func conflictError(cs []merge.Conflict) error { return nil;", "TestScenarios/conflicting-edits"},
@@ -132,21 +132,21 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	// TestReadmittedMemberCannotReviveOldState covers AuthorIsCurrent itself.
 	{"skip-state-signature-verification", "pkg/wsp/state.go", "if err := signing.Verify(author.Signing, signing.DomainState, signed.Body, signed.Signature); err != nil {", "if err := signing.Verify(author.Signing, signing.DomainState, signed.Body, signed.Signature); err != nil && false {", "TestScenarios/forged-state-signature"},
 	{"merge-takes-a-disputed-policy", "pkg/wsp/control_merge_values.go", "if len(changed) == 1 {\n\t\treturn changed[0]", "if len(changed) >= 1 {\n\t\treturn changed[0]", "TestAccessRaceSmoke/policy-two-different"},
-	{"control-parent-admin-check", "pkg/wsp/control_verify.go", "if err := authorizeChild(parents[0].Control, c); err != nil {", "if err := authorizeChild(parents[0].Control, c); err != nil && false {", "TestAuthorityAttackSmoke/member-promotes-self"},
+	{"control-parent-admin-check", "pkg/wsp/control_verify.go", "if err := authorizeChild(&parents[0].Control, c); err != nil {", "if err := authorizeChild(&parents[0].Control, c); err != nil && false {", "TestAuthorityAttackSmoke/member-promotes-self"},
 	{"compaction-listed-only", "pkg/wsp/compaction.go", "for _, rev := range head.CompactionRecords(resource) {", "revs, _ := store.Discover(ctx, storage.KindCompaction, scope); for _, rev := range revs {", "TestAuthorityAttackSmoke/member-excuses-rollback"},
-	{"compaction-merge-authority", "pkg/wsp/control_merge_branches.go", "if branchStands(i, heads, ancestors[i], baseAncestors, base) {", "if true || branchStands(i, heads, ancestors[i], baseAncestors, base) {", "TestAuthorityAttackSmoke/removed-admin-excuses-rollback"},
+	{"compaction-merge-authority", "pkg/wsp/control_merge_branches.go", "stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)", "stands[i] = true || branchStands(i, heads, ancestors[i], baseAncestors, base)", "TestAuthorityAttackSmoke/removed-admin-excuses-rollback"},
 	{"fork-resolution-authority", "pkg/wsp/control_verify.go", "if err := checkResolution(parents, c, get); err != nil {", "if err := checkResolution(parents, c, get); err != nil && false {", "TestAuthorityAttackSmoke/fork-promotes-member"},
-	{"control-work-limit", "pkg/wsp/chain.go", "if len(revs) > maxControls {", "if len(revs) > maxControls && false {", "TestScenarios/metadata-control-count"},
-	{"skip-head-recheck", "app/write.go", "if !sameHeads(s.trustedHeads(latest), cur.heads) {", "if false && !sameHeads(s.trustedHeads(latest), cur.heads) {", "TestScenarios/contention-edit-exhausted"},
-	{"premature-retry-exhaustion", "app/write.go", "const maxRetries = 3", "const maxRetries = 1", "TestScenarios/contention-edit-yield"},
-	{"unbounded-retries", "app/write.go", "attempt < attempts", "true", "TestScenarios/contention-edit-exhausted"},
-	{"discard-pull-context", "app/pull.go", "func (a *App) PullSecretsToFileWith(ctx context.Context, env string, replace bool) (written *WrittenFile, err error) {", "func (a *App) PullSecretsToFileWith(ctx context.Context, env string, replace bool) (written *WrittenFile, err error) { ctx = context.Background();", "TestActualContextCancellationRecovery/pull-file/blob-context-before"},
+	{"control-work-limit", "pkg/wsp/chain.go", "if len(revs) > l.controls() {", "if len(revs) > l.controls() && false {", "TestScenarios/metadata-control-count"},
+	{"skip-head-recheck", "app/write_attempt.go", "return latest, !sameHeads(w.s.trustedHeadsExcept(latest, w.stranded), cur.heads), nil", "return latest, false, nil", "TestScenarios/contention-edit-exhausted"},
+	{"premature-retry-exhaustion", "app/write.go", "maxRetries      = 3", "maxRetries      = 1", "TestScenarios/contention-edit-yield"},
+	{"unbounded-retries", "app/write.go", "for attempt := range attempts {", "for attempt := 0; ; attempt++ {", "TestScenarios/contention-edit-exhausted"},
+	{"discard-pull-context", "app/pull.go", "func (a *App) PullToFolder(ctx context.Context, env string, opts PullOptions) (written *WrittenFile, err error) {", "func (a *App) PullToFolder(ctx context.Context, env string, opts PullOptions) (written *WrittenFile, err error) { ctx = context.Background();", "TestActualContextCancellationRecovery/pull-file/blob-context-before"},
 	{"permissive-wire-decoder", "pkg/wsp/codec.go", "func decodeCanonical(data []byte, v any) error {", "func decodeCanonical(data []byte, v any) error { if err := cbor.Unmarshal(data, v); err != nil { return invalid(\"decode: %v\", err) }; return nil;", "TestScenarios/wire-format-warm"},
 	{"unsafe-output-overwrite", "app/files_write.go", "f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)", "f, err := root.OpenFile(native, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)", "TestScenarios/output-boundary-hardlink"},
 	{"case-sensitive-environment-collision", "pkg/config/environments.go", "existing != except && strings.EqualFold(existing, name)", "existing != except && existing == name", "TestScenarios/portable-config"},
 	{"trailing-dot-environment", "pkg/config/environments.go", " || strings.HasSuffix(name, \".\")", "", "TestScenarios/portable-config"},
-	{"control-rejected-ref-dedup", "pkg/wsp/chain.go", "if tried[rev] {", "if tried[rev] && false {", "TestScenarios/metadata-control-duplicate"},
-	{"state-work-limit", "pkg/wsp/state.go", "if len(revs) > maxRevisions {", "if len(revs) > maxRevisions && false {", "TestScenarios/metadata-state-count"},
+	{"control-rejected-ref-dedup", "pkg/wsp/chain.go", "if ld.tried[rev] {", "if ld.tried[rev] && false {", "TestScenarios/metadata-control-duplicate"},
+	{"state-work-limit", "pkg/wsp/state.go", "if len(revs) > view.limits.revisions() {", "if len(revs) > view.limits.revisions() && false {", "TestScenarios/metadata-state-count"},
 	{"join-request-work-limit", "pkg/wsp/join.go", "if len(revs) > maxJoinRequestRefs {", "if len(revs) > maxJoinRequestRefs && false {", "TestScenarios/request-flood"},
 	{"request-conflict-display-cap", "app/join_requests.go", "out = append(out, p)", "out = append(out, p); if len(out) >= s.app.Limits.joinRequests() { break }", "TestScenarios/hidden-request-conflict"},
 	{"push-drops-others-change", "app/push_apply.go", "return mergeFileContents(key, plan.base, local, current)", "_, ok := mergeFileContents(key, plan.base, local, current); return local, ok", "TestFileSwarmMatrix"},
@@ -174,6 +174,7 @@ type controlResult struct {
 
 // controlRun runs scenario unmodified in repo, once per process.
 func controlRun(t *testing.T, scenario, repo string, env []string) ([]byte, error) {
+	t.Helper()
 	v, _ := controls.LoadOrStore(scenario, &controlResult{})
 	r := v.(*controlResult)
 	r.once.Do(func() {

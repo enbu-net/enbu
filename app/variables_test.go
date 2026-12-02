@@ -20,7 +20,7 @@ func TestHeadsAddingAVariableInDifferentPlacesStayADotenv(t *testing.T) {
 	heads := []map[string]string{explode(envFile("K0=a\nK1=x\n")), explode(envFile("K1=x\nK0=b\n"))}
 	merged, conflicts := merge.MergeWith([]map[string]string{base}, heads, nil, mergeFileContents)
 	merged, conflicts = implode(merged, conflicts, heads)
-	vars, err := variablesOf(merged, ".env")
+	vars, err := envContent(merged).variables(".env")
 	if err != nil {
 		t.Fatalf("the merge is no .env: %v", err)
 	}

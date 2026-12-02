@@ -2,6 +2,7 @@ import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { AppError, createAppError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
+import { FileCondition } from "../../lib/types";
 import {
   container,
   labelledInput,
@@ -147,8 +148,8 @@ describe("Dashboard secrets and files", () => {
       environment: "default",
       output: ".env",
       files: [
-        { path: ".env", state: "synced" },
-        { path: "certs/server.pem", state: "changed" },
+        { path: ".env", state: FileCondition.FileSynced, pushable: false },
+        { path: "certs/server.pem", state: FileCondition.FileChanged, pushable: true },
       ],
     });
     mocked.PushFiles.mockReset();
@@ -159,6 +160,7 @@ describe("Dashboard secrets and files", () => {
       merged: [],
       unmerged: [],
       updated: false,
+      warnings: [],
     });
     await renderDashboard();
     await settle();
@@ -191,15 +193,15 @@ describe("Dashboard secrets and files", () => {
   });
 
   it("saves files at new paths only after the user agrees", async () => {
-    mocked.PullSecrets.mockReset();
-    mocked.PullSecrets.mockResolvedValueOnce({
+    mocked.PullFiles.mockReset();
+    mocked.PullFiles.mockResolvedValueOnce({
       output: ".env",
       count: 1,
-      files: { written: [], pending: ["certs/server.pem"], blocked: [], removed: [] },
+      files: { written: [], pending: ["certs/server.pem"], blocked: [], removed: [], warnings: [] },
     }).mockResolvedValueOnce({
       output: ".env",
       count: 1,
-      files: { written: ["certs/server.pem"], pending: [], blocked: [], removed: [] },
+      files: { written: ["certs/server.pem"], pending: [], blocked: [], removed: [], warnings: [] },
     });
     await renderDashboard();
     vi.useFakeTimers();
@@ -207,14 +209,14 @@ describe("Dashboard secrets and files", () => {
       queryButton("Pull")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, [], []);
+    expect(mocked.PullFiles).toHaveBeenLastCalledWith("default", false, [], []);
     expect(container.textContent).toContain("has not saved before: certs/server.pem");
 
     await act(async () => {
       queryButton("Save these files")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, ["certs/server.pem"], []);
+    expect(mocked.PullFiles).toHaveBeenLastCalledWith("default", false, ["certs/server.pem"], []);
     expect(container.textContent).toContain("Saved files: certs/server.pem");
   });
 
@@ -253,10 +255,10 @@ describe("Dashboard secrets and files", () => {
     const row = container.querySelector('input[aria-label="Value: KEY"]');
     expect(row).not.toBeNull();
 
-    mocked.PullSecrets.mockResolvedValueOnce({
+    mocked.PullFiles.mockResolvedValueOnce({
       output: ".env",
       count: 1,
-      files: { written: [], pending: [], blocked: [], removed: [] },
+      files: { written: [], pending: [], blocked: [], removed: [], warnings: [] },
     });
     mocked.GetWorkspace.mockClear();
     mocked.GetWorkspace.mockImplementationOnce(() => new Promise(() => {}));
@@ -281,14 +283,14 @@ describe("Dashboard secrets and files", () => {
       current = environment;
     });
     let finishPull!: () => void;
-    mocked.PullSecrets.mockImplementationOnce(async () => {
+    mocked.PullFiles.mockImplementationOnce(async () => {
       await new Promise<void>((resolve) => {
         finishPull = resolve;
       });
       return {
         output: ".env",
         count: 1,
-        files: { written: [], pending: [], blocked: [], removed: [] },
+        files: { written: [], pending: [], blocked: [], removed: [], warnings: [] },
       };
     });
     await renderDashboard();

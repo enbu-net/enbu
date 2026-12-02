@@ -36,6 +36,7 @@ func newMembersFixture(t *testing.T) *membersFixture {
 			t.Fatal(err)
 		}
 		a := newTestApp(t)
+		a.RepositoryDir = dir // for tests that call the app directly
 		s := NewService(a)
 		s.repoPath = dir
 		return s, a
@@ -112,7 +113,7 @@ func TestMembersApprovalFlow(t *testing.T) {
 	}
 }
 
-func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) {
+func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) { //nolint:tparallel // its subtests share one fixture
 	t.Parallel()
 	f := newMembersFixture(t)
 	for name, id := range map[string]string{

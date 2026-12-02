@@ -25,7 +25,7 @@ func TestTheProcessBridge(t *testing.T) {
 	t.Setenv(serveEnv, t.TempDir())
 	c := &Client{Dial: func(context.Context) (*Conn, error) { return Exec(exe) }}
 	t.Cleanup(func() { _ = c.Close() })
-	device, info, _, err := c.Create("ws")
+	device, info, _, err := c.Create(context.Background(), "ws")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestAnExeThatCannotStartNamesInterop(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "enbu.exe")
 	c := &Client{Dial: func(context.Context) (*Conn, error) { return Exec(missing) }}
-	_, err := c.Info("ws")
+	_, err := c.Info(context.Background(), "ws")
 	if !errors.Is(err, identity.ErrUnavailable) || !strings.Contains(err.Error(), "interop") || !strings.Contains(err.Error(), missing) {
 		t.Fatalf("Info = %v, want unavailable naming the path and interop", err)
 	}
@@ -137,7 +137,7 @@ func TestAnOlderExeIsNamed(t *testing.T) {
 	c := &Client{Dial: func(context.Context) (*Conn, error) {
 		return &Conn{R: io.NopCloser(strings.NewReader("")), W: nopWriteCloser{io.Discard}, Close: func() error { return nil }}, nil
 	}}
-	_, err := c.Info("ws")
+	_, err := c.Info(context.Background(), "ws")
 	if !errors.Is(err, identity.ErrUnavailable) || !strings.Contains(err.Error(), "same version") {
 		t.Fatalf("Info = %v, want a version hint", err)
 	}
@@ -298,7 +298,7 @@ func TestOpenClassifiesStartupDeadline(t *testing.T) {
 	}}
 	done := make(chan error, 1)
 	go func() {
-		_, err := client.Info("ws")
+		_, err := client.Info(context.Background(), "ws")
 		done <- err
 	}()
 	select {

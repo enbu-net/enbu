@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -48,7 +49,7 @@ func (a *App) EnvironmentCatalog(ctx context.Context) (c EnvCatalog, err error) 
 	}
 	defer s.Close()
 	return EnvCatalog{
-		Environments: environmentInfos(s.cfg, s.head.Control, s.cfg.CurrentEnvironment()),
+		Environments: environmentInfos(s.cfg, &s.head.Control, s.cfg.CurrentEnvironment()),
 		Hidden:       s.hiddenEnvironments,
 	}, nil
 }
@@ -66,7 +67,7 @@ func (a *App) openCatalog(ctx context.Context) (*session, error) {
 	return s, nil
 }
 
-func environmentInfos(cfg *config.ProjectConfig, control wsp.Control, current string) []EnvInfo {
+func environmentInfos(cfg *config.ProjectConfig, control *wsp.Control, current string) []EnvInfo {
 	names := cfg.EnvironmentNames()
 	envs := make([]EnvInfo, len(names))
 	for i, name := range names {
@@ -95,7 +96,7 @@ func (a *App) CurrentEnvironment(ctx context.Context) (name string, err error) {
 func (a *App) SwitchEnvironment(ctx context.Context, name string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	if !config.ValidEnvironmentName(name) {
-		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("invalid environment name %q", name), apperr.Params{"name": name})
+		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf(msgInvalidEnvNameFmt, name), apperr.Params{paramName: name})
 	}
 	s, err := a.openCatalog(ctx)
 	if err != nil {
@@ -103,36 +104,29 @@ func (a *App) SwitchEnvironment(ctx context.Context, name string) (err error) {
 	}
 	defer s.Close()
 	if !s.cfg.HasEnvironment(name) {
-		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist (use create to add it)", name), apperr.Params{"name": name})
+		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist (use create to add it)", name), apperr.Params{paramName: name})
 	}
 	previous := s.cfg.CurrentEnvironment()
 	if previous == name {
 		return nil
 	}
-	return a.setCurrent(s.workspace, name, previous)
+	return a.setCurrent(ctx, s.workspace, name, previous)
 }
 
 // setCurrent records name as this user's environment. It is personal, so it
 // goes to the local state.
-func (a *App) setCurrent(workspace, name, previous string) error {
-	lock, err := a.lockLocalState(context.Background())
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	local, err := a.loadLocalState(workspace)
-	if err != nil {
-		return err
-	}
-	local.Current, local.Previous = name, previous
-	return a.saveLocalState(workspace, local)
+func (a *App) setCurrent(ctx context.Context, workspace, name, previous string) error {
+	return a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		local.Current, local.Previous = name, previous
+		return nil
+	})
 }
 
 func (a *App) SwitchPrevious(ctx context.Context) (name string, err error) {
 	defer apperr.NormalizeInto(&err)
 	local, err := a.loadLocal()
 	if err != nil || local.Previous == "" {
-		return "", fmt.Errorf("no previous environment")
+		return "", errors.New("no previous environment")
 	}
 	if err := a.SwitchEnvironment(ctx, local.Previous); err != nil {
 		return "", err
@@ -145,7 +139,7 @@ func (a *App) SwitchPrevious(ctx context.Context) (name string, err error) {
 func (a *App) CreateEnvironment(ctx context.Context, name string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	if !config.ValidEnvironmentName(name) {
-		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("invalid environment name %q", name), apperr.Params{"name": name})
+		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf(msgInvalidEnvNameFmt, name), apperr.Params{paramName: name})
 	}
 	s, err := a.openCatalog(ctx)
 	if err != nil {
@@ -153,17 +147,17 @@ func (a *App) CreateEnvironment(ctx context.Context, name string) (err error) {
 	}
 	if s.cfg.HasEnvironmentFold(name, "") {
 		s.Close()
-		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", name), apperr.Params{"name": name})
+		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", name), apperr.Params{paramName: name})
 	}
 	workspace, previous := s.workspace, s.cfg.CurrentEnvironment()
 	resource := config.ResourcePrefix + a.newID()
-	if err := a.changeResource(ctx, s, a.openSession, resource, "create", nil, nil, nil, func(secrets map[string]string) error {
-		secrets[metaName] = name
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: "create", change: func(content envContent) error {
+		content.rename(name)
 		return nil
-	}); err != nil {
+	}}); err != nil {
 		return err
 	}
-	return a.setCurrent(workspace, name, previous)
+	return a.setCurrent(ctx, workspace, name, previous)
 }
 
 // EnvironmentDeletion is what deleting an environment did to its stored
@@ -177,7 +171,7 @@ type EnvironmentDeletion struct {
 
 // DeleteEnvironment takes an environment off the list. Any member can: it
 // publishes a revision that marks the environment deleted and keeps its
-// secrets, so a mistake or a member with bad intent loses nothing. With purge
+// content, so a mistake or a member with bad intent loses nothing. With purge
 // its stored revisions are deleted instead (admin only).
 func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (deletion EnvironmentDeletion, err error) {
 	defer apperr.NormalizeInto(&err)
@@ -214,24 +208,24 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 		return deletion, err
 	}
 	deletion.Incarnation = incarnation
-	return deletion, a.changeResource(ctx, s, a.openSession, resource, opRemove, nil, nil, nil, func(secrets map[string]string) error {
-		secrets[metaName] = name
-		secrets[metaDeleted] = "1"
+	_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(content envContent) error {
+		content.markDeleted(name)
 		return nil
-	})
+	}})
+	return deletion, err
 }
 
 // checkDeletable is everything that can make deleting an environment fail, so
 // a caller can find out before it does anything it cannot take back.
 func checkDeletable(cfg *config.ProjectConfig, name string) error {
 	if !cfg.HasEnvironment(name) {
-		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist", name), apperr.Params{"name": name})
+		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist", name), apperr.Params{paramName: name})
 	}
 	if cfg.CurrentEnvironment() == name {
 		return apperr.New(
 			apperr.CodeInvalidArgument,
 			fmt.Sprintf("cannot delete the current environment %q (switch to another first)", name),
-			apperr.Params{"name": name},
+			apperr.Params{paramName: name},
 		)
 	}
 	return nil
@@ -242,7 +236,7 @@ func checkDeletable(cfg *config.ProjectConfig, name string) error {
 func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	if !config.ValidEnvironmentName(newName) {
-		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("invalid environment name %q", newName), apperr.Params{"name": newName})
+		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf(msgInvalidEnvNameFmt, newName), apperr.Params{paramName: newName})
 	}
 	s, err := a.openCatalog(ctx)
 	if err != nil {
@@ -250,46 +244,39 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 	}
 	if !s.cfg.HasEnvironment(oldName) {
 		s.Close()
-		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist", oldName), apperr.Params{"name": oldName})
+		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist", oldName), apperr.Params{paramName: oldName})
 	}
 	if oldName == newName || s.cfg.HasEnvironmentFold(newName, oldName) {
 		s.Close()
-		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", newName), apperr.Params{"name": newName})
+		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", newName), apperr.Params{paramName: newName})
 	}
 	workspace := s.workspace
-	if err := a.changeResource(ctx, s, a.openSession, s.resource(oldName), "rename", nil, nil, nil, func(secrets map[string]string) error {
-		secrets[metaName] = newName
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: s.resource(oldName), op: "rename", change: func(content envContent) error {
+		content.rename(newName)
 		// The environment's .env file is named after it, so it moves along.
 		from, to := fileKey(config.DefaultOutput(oldName)), fileKey(config.DefaultOutput(newName))
-		if data, ok := secrets[from]; ok && from != to {
-			if _, taken := secrets[to]; taken {
-				return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("the environment already has a file %s", config.DefaultOutput(newName)), apperr.Params{"name": newName})
+		if data, ok := content[from]; ok && from != to {
+			if _, taken := content[to]; taken {
+				return apperr.New(apperr.CodeInvalidArgument, "the environment already has a file "+config.DefaultOutput(newName), apperr.Params{paramName: newName})
 			}
-			secrets[to] = data
-			delete(secrets, from)
+			content[to] = data
+			delete(content, from)
 		}
 		return nil
-	}); err != nil {
+	}}); err != nil {
 		return err
 	}
 	// Follow the rename in this user's own choice too.
-	lock, err := a.lockLocalState(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = lock.Close() }()
-	local, err := a.loadLocalState(workspace)
-	if err != nil {
-		return err
-	}
-	if local.Current != oldName && local.Previous != oldName {
+	return a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		if local.Current != oldName && local.Previous != oldName {
+			return errNoChange
+		}
+		if local.Current == oldName {
+			local.Current = newName
+		}
+		if local.Previous == oldName {
+			local.Previous = newName
+		}
 		return nil
-	}
-	if local.Current == oldName {
-		local.Current = newName
-	}
-	if local.Previous == oldName {
-		local.Previous = newName
-	}
-	return a.saveLocalState(workspace, local)
+	})
 }

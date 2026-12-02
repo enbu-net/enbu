@@ -152,7 +152,7 @@ describe("HistoryTab", () => {
     expect(container.textContent).toContain("Revision 1");
     expect(container.textContent).toContain("Latest");
     expect(container.textContent).not.toContain("Revision 3");
-    expect(container.textContent).toContain("Secrets changed remotely");
+    expect(container.textContent).toContain("The environment changed remotely");
   });
 
   it("refreshes the target before restoring history in a recreated environment", async () => {

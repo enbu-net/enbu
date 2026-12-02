@@ -9,7 +9,26 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 )
+
+// GHCRHost is GitHub's container registry, which enbu reaches with the
+// GitHub login and deletes from through the GitHub Packages API.
+const GHCRHost = "ghcr.io"
+
+// GHCRPackage splits a repository reference such as ghcr.io/owner/repo-enbu
+// into its owner and package. It reports false for other registries.
+func GHCRPackage(ref string) (owner, pkg string, ok bool) {
+	host, path, ok := strings.Cut(ref, "/")
+	if !ok || host != GHCRHost {
+		return "", "", false
+	}
+	owner, pkg, ok = strings.Cut(path, "/")
+	if !ok || owner == "" || pkg == "" {
+		return "", "", false
+	}
+	return owner, pkg, true
+}
 
 // GHCRPackages deletes package versions of ghcr.io through the GitHub Packages
 // API. The token needs read:packages and delete:packages.
@@ -26,12 +45,8 @@ type GHCRPackages struct {
 // GHCRPackagesFor builds a deleter for a repository reference such as
 // ghcr.io/owner/repo-enbu. It reports false for other registries.
 func GHCRPackagesFor(ref string, token func() (string, error)) (*GHCRPackages, bool) {
-	host, path, ok := strings.Cut(ref, "/")
-	if !ok || host != "ghcr.io" {
-		return nil, false
-	}
-	owner, pkg, ok := strings.Cut(path, "/")
-	if !ok || owner == "" || pkg == "" {
+	owner, pkg, ok := GHCRPackage(ref)
+	if !ok {
 		return nil, false
 	}
 	return &GHCRPackages{Token: token, Owner: owner, Package: pkg}, true
@@ -44,21 +59,25 @@ func (g *GHCRPackages) base() string {
 	return "https://api.github.com"
 }
 
-func (g *GHCRPackages) do(ctx context.Context, method, path string, out any) (int, error) {
+// defaultAPIClient serves a GHCRPackages without a Client: one call of the
+// Packages API is small, so a stuck server fails it instead of hanging.
+var defaultAPIClient = &http.Client{Timeout: 2 * time.Minute}
+
+func (g *GHCRPackages) do(ctx context.Context, method, path string, out any) error {
 	token, err := g.Token()
 	if err != nil {
-		return 0, err
+		return err
 	}
 	req, err := http.NewRequestWithContext(ctx, method, g.base()+path, nil)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	client := g.Client
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultAPIClient
 	}
 	// The Packages API is the authority for both the target version and its
 	// deletion. Redirects can forward its token to another port or plaintext
@@ -68,29 +87,29 @@ func (g *GHCRPackages) do(ctx context.Context, method, path string, out any) (in
 	apiClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := apiClient.Do(req)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return resp.StatusCode, err
+		return err
 	}
 	if resp.StatusCode >= 300 {
-		return resp.StatusCode, fmt.Errorf("GitHub Packages API %s %s: %s", method, path, resp.Status)
+		return fmt.Errorf("GitHub Packages API %s %s: %s", method, path, resp.Status)
 	}
 	if out != nil {
 		if err := json.Unmarshal(body, out); err != nil {
-			return resp.StatusCode, err
+			return err
 		}
 	}
-	return resp.StatusCode, nil
+	return nil
 }
 
 func (g *GHCRPackages) packagePath(ctx context.Context) (string, error) {
 	var owner struct {
 		Type string `json:"type"`
 	}
-	if _, err := g.do(ctx, http.MethodGet, "/users/"+url.PathEscape(g.Owner), &owner); err != nil {
+	if err := g.do(ctx, http.MethodGet, "/users/"+url.PathEscape(g.Owner), &owner); err != nil {
 		return "", err
 	}
 	scope := "users/"
@@ -116,7 +135,7 @@ func (g *GHCRPackages) DeleteTag(ctx context.Context, tag string) error {
 				} `json:"container"`
 			} `json:"metadata"`
 		}
-		if _, err := g.do(ctx, http.MethodGet, fmt.Sprintf("%s/versions?per_page=100&page=%d", pkg, page), &versions); err != nil {
+		if err := g.do(ctx, http.MethodGet, fmt.Sprintf("%s/versions?per_page=100&page=%d", pkg, page), &versions); err != nil {
 			return err
 		}
 		for _, v := range versions {
@@ -127,7 +146,7 @@ func (g *GHCRPackages) DeleteTag(ctx context.Context, tag string) error {
 			if len(tags) > 1 {
 				return fmt.Errorf("refusing to delete %s: its package version also carries %s", tag, strings.Join(without(tags, tag), ", "))
 			}
-			_, err := g.do(ctx, http.MethodDelete, fmt.Sprintf("%s/versions/%d", pkg, v.ID), nil)
+			err := g.do(ctx, http.MethodDelete, fmt.Sprintf("%s/versions/%d", pkg, v.ID), nil)
 			return err
 		}
 		if len(versions) < 100 {

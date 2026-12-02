@@ -88,7 +88,7 @@ func TestHistoryDecryptsOnlyWhatIsNew(t *testing.T) {
 	if err := a.EditSecret(ctx, Env("default"), "A", "2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SyncSecrets(ctx, "default"); err != nil { // repeats the content
+	if err := a.SyncEnvironment(ctx, "default"); err != nil { // repeats the content
 		t.Fatal(err)
 	}
 	calls := countCalls(a)
@@ -164,7 +164,7 @@ func TestWriteAcceptsWhatAnotherProcessAcceptedMeanwhile(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	twin := *a // same storage, keys and checkpoint, as a second process
-	real := a.Storage
+	storeReal := a.Storage
 	raceOnPublish(a, func() {
 		if err := twin.AddSecret(context.Background(), Env("default"), "B", "2"); err != nil {
 			t.Fatal(err)
@@ -173,7 +173,7 @@ func TestWriteAcceptsWhatAnotherProcessAcceptedMeanwhile(t *testing.T) {
 	if err := a.AddSecret(context.Background(), Env("default"), "C", "3"); err != nil {
 		t.Fatal(err)
 	}
-	a.Storage = real
+	a.Storage = storeReal
 	got, err := a.ListSecrets(context.Background(), "default")
 	if err != nil || got["B"] != "2" || got["C"] != "3" {
 		t.Fatalf("secrets = %v, %v", got, err)
@@ -186,9 +186,9 @@ func TestReadAcceptsWhatAnotherProcessAcceptedAfterListing(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	twin := *a // same storage, keys and checkpoint, as a second process
-	real := a.Storage
+	storeReal := a.Storage
 	done := false
-	a.Storage = storagetest.Wrap(real, storagetest.Hooks{
+	a.Storage = storagetest.Wrap(storeReal, storagetest.Hooks{
 		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
 			revs, err := next.Discover(ctx, kind, scope)
 			if kind == storage.KindState && !done {
@@ -213,9 +213,9 @@ func TestReadRecordsAfterAnotherProcessAcceptedMeanwhile(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	twin := *a // same storage, keys and checkpoint, as a second process
-	real := a.Storage
+	storeReal := a.Storage
 	done := false
-	a.Storage = storagetest.Wrap(real, storagetest.Hooks{
+	a.Storage = storagetest.Wrap(storeReal, storagetest.Hooks{
 		OpenPayload: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
 			if !done {
 				done = true
@@ -246,10 +246,10 @@ func TestWriteDoesNotForgetARevisionDeletedDuringPublish(t *testing.T) {
 	}
 	scope := storage.StateScope(s.workspace, resource)
 	s.Close()
-	real := a.Storage
+	storeReal := a.Storage
 	raceOnPublish(a, func() {
 		for _, d := range accepted {
-			if err := real.Delete(context.Background(), storage.KindState, scope, d); err != nil {
+			if err := storeReal.Delete(context.Background(), storage.KindState, scope, d); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -294,7 +294,7 @@ func TestHistoryIndexTrustsLocalDisplayFlags(t *testing.T) {
 func TestHistoryRepeatBecomesVisibleWhenParentDisappears(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
-	if err := a.SyncSecrets(context.Background(), "default"); err != nil {
+	if err := a.SyncEnvironment(context.Background(), "default"); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := a.ListHistory(context.Background(), "default")

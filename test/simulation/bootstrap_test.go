@@ -13,7 +13,7 @@ import (
 
 // enbu.toml names a genesis only once its publish was confirmed. A retry after
 // a lost reply finds the genesis this device signed and adopts it.
-func TestFoundingRetriesExactControlAfterLostReply(t *testing.T) {
+func TestFoundingRetriesExactControlAfterLostReply(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, mode := range []string{"before", "after", "crash-before", "crash-after"} {
 		t.Run(mode, func(t *testing.T) {

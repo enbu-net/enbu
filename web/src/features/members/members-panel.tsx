@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import type { DisplayError } from "../../lib/app-error";
+import { FewAdminsHint } from "./few-admins-hint";
 import { InviteDialog } from "./invite-dialog";
 import { RolesDialog } from "./roles-dialog";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
@@ -92,6 +93,7 @@ export function MembersPanel({
               setApproving(request);
             }}
           />
+          {selfAdmin && <FewAdminsHint members={members} />}
           <MemberList
             members={members}
             onRemove={(member, trigger) => {

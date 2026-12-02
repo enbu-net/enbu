@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { listParam, toDisplayError, type DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { EnvironmentTarget, PushResult } from "../../lib/types";
+import { Operation, type EnvironmentTarget, type PushResult } from "../../lib/types";
+import { useAction } from "../../lib/use-action";
 import { useQuery } from "../../lib/use-query";
 import type { RunTransfer } from "../dashboard/use-transfer";
 
@@ -28,11 +29,11 @@ export function useFiles({
   onError: (error: DisplayError) => void;
 }) {
   const env = target.environment;
-  const [pushing, setPushing] = useState(false);
+  const pushing = useAction();
+  const adding = useAction();
+  const removing = useAction();
   const [pushed, setPushed] = useState<PushResult | null>(null);
   const [conflict, setConflict] = useState<string[] | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState(false);
   // A failed read shows no list; a conflict or an unreachable storage shows
   // elsewhere on the screen.
   const { data: status = null, reload: load } = useQuery(
@@ -42,65 +43,61 @@ export function useFiles({
         return await backend.FileStatus(env);
       } catch (err) {
         const display = toDisplayError(err);
-        if (display.code !== "secret_conflict") onError(display);
+        if (display.code !== "edit_conflict") onError(display);
         return null;
       }
     },
   );
 
-  /** Runs one operation with its own busy flag; resolves whether it worked. */
+  /** Runs one operation through its own action; resolves whether it worked. */
   async function operate(
-    setBusy: (busy: boolean) => void,
+    operation: ReturnType<typeof useAction>,
     action: () => Promise<void>,
     onFailure?: (error: DisplayError) => void,
   ): Promise<boolean> {
-    setBusy(true);
-    try {
+    const failed = await operation.run(async () => {
       await action();
       await onChanged();
-      return true;
-    } catch (err) {
-      const display = toDisplayError(err);
-      onFailure?.(display);
-      onError(display);
-      return false;
-    } finally {
-      setBusy(false);
-      await load();
+    });
+    if (failed) {
+      onFailure?.(failed);
+      onError(failed);
     }
+    await load();
+    return failed === null;
   }
 
   const push = (paths: string[], force: boolean) =>
     operate(
-      setPushing,
+      pushing,
       async () => {
-        await transfer("push", async () => {
+        await transfer(Operation.OpPush, async () => {
           setPushed(await backend.PushFiles(repoPath, target, paths, force));
         });
         setConflict(null);
       },
       (display) => {
         if (display.code === "file_conflict" && !force) {
-          setConflict((display.params.paths ?? "").split(", ").filter(Boolean));
+          setConflict(listParam(display, "paths"));
         }
       },
     );
 
   const add = (path: string, content: string) =>
-    operate(setAdding, () =>
-      transfer("add", () => backend.AddFile(repoPath, target, path, content)),
+    operate(adding, () =>
+      transfer(Operation.OpAdd, () => backend.AddFile(repoPath, target, path, content)),
     );
 
   const remove = (path: string) =>
-    operate(setRemoving, () => backend.RemoveFiles(repoPath, target, [path]));
+    operate(removing, () => backend.RemoveFiles(repoPath, target, [path]));
 
   return {
     status,
     pushed,
     conflict,
-    pushing,
-    adding,
-    removing,
+    pushing: pushing.busy,
+    adding: adding.busy,
+    removing: removing.busy,
     dismissPushed: () => setPushed(null),
     dismissConflict: () => setConflict(null),
     push,

@@ -54,7 +54,7 @@ func newMemberRoleCommand(a *app.App) *cobra.Command {
 				return err
 			}
 			if jsonEnabled(cmd) {
-				return writeJSON(cmd, map[string]any{"action": "role", "device_id": target.deviceID, "role": role, "env": env, "given": !remove})
+				return writeJSON(cmd, map[string]any{keyAction: "role", keyDeviceID: target.deviceID, "role": role, "env": env, "given": !remove})
 			}
 			where := ""
 			if env != "" {
@@ -72,10 +72,10 @@ func newMemberRoleCommand(a *app.App) *cobra.Command {
 			}
 			return nil
 		}}
-	cmd.Flags().StringVar(&device, "device", "", "Device id or fingerprint (skips the list)")
-	cmd.Flags().StringVar(&env, "env", "", "The environment, for a role given per environment")
-	cmd.Flags().BoolVar(&remove, "remove", false, "Take the role away instead of giving it")
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Skip the confirmation")
+	cmd.Flags().StringVar(&device, flagDevice, "", usageDevice)
+	cmd.Flags().StringVar(&env, flagEnv, "", "The environment, for a role given per environment")
+	cmd.Flags().BoolVar(&remove, flagRemove, false, "Take the role away instead of giving it")
+	cmd.Flags().BoolVarP(&yes, flagYes, "y", false, "Skip the confirmation")
 	return cmd
 }
 

@@ -12,35 +12,29 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-type decisionKey struct {
-	control  digest.Digest
-	resource string
-}
-
-// decisionAt is what the policy of Control c decides with resource listed:
-// an environment c does not list yet counts as listed and unlabeled, as it
-// will be once a change names it. Evaluating is deterministic, so a session
-// evaluates each Control once per resource.
-func (s *session) decisionAt(c *wsp.Verified, resource string) (*policy.Decision, error) {
-	key := decisionKey{c.Digest, resource}
-	if d, ok := s.decisions[key]; ok {
+// decisionAt is what the policy of Control c decides. It answers for an
+// environment c does not list yet as for policy.UnlistedEnv: unlabeled, as
+// it will be once a change names it. Evaluating is deterministic, so a
+// session evaluates each Control once.
+func (s *session) decisionAt(c *wsp.Verified) (*policy.Decision, error) {
+	if d, ok := s.decisions[c.Digest]; ok {
 		return d, nil
 	}
-	d, err := c.WithEnv(resource).Decision()
+	d, err := c.Decision()
 	if err != nil {
 		return nil, wspError(err)
 	}
 	if s.decisions == nil {
-		s.decisions = map[decisionKey]*policy.Decision{}
+		s.decisions = map[digest.Digest]*policy.Decision{}
 	}
-	s.decisions[key] = d
+	s.decisions[c.Digest] = d
 	return d, nil
 }
 
 // readers are the devices the current policy lets read resource: the ones a
 // new key bundle of resource is wrapped for.
 func (s *session) readers(resource string) ([]wsp.Principal, error) {
-	d, err := s.decisionAt(s.head, resource)
+	d, err := s.decisionAt(s.head)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +58,7 @@ func (s *session) canRead(resource string) (bool, error) {
 
 // mayWrite reports whether the current policy lets this device write resource.
 func (s *session) mayWrite(resource string) (bool, error) {
-	d, err := s.decisionAt(s.head, resource)
+	d, err := s.decisionAt(s.head)
 	if err != nil {
 		return false, err
 	}
@@ -160,7 +154,7 @@ func (s *session) listTakeovers(ctx context.Context, next *wsp.Control) error {
 				continue
 			}
 			if d == nil {
-				if d, err = next.WithEnv(t.resource).Decision(); err != nil {
+				if d, err = next.Decision(); err != nil {
 					return wspError(err)
 				}
 			}
@@ -207,6 +201,6 @@ func (s *session) wroteWithRight(h *wsp.VerifiedState, controls []*wsp.Verified)
 	if len(controls) == 0 {
 		return false
 	}
-	d, err := s.decisionAt(controls[0], h.Resource)
+	d, err := s.decisionAt(controls[0])
 	return err == nil && d.Allowed(string(h.Author), policy.EnvWrite, policy.Target{Env: h.Resource})
 }

@@ -196,7 +196,7 @@ func (s *Store) FetchHead(ctx context.Context, k storage.Kind, scope string, r d
 		}
 		return out, e
 	})
-	return
+	return out, err
 }
 func (s *Store) OpenPayload(ctx context.Context, k storage.Kind, scope string, r digest.Digest) (io.ReadCloser, error) {
 	var data []byte
@@ -261,7 +261,7 @@ func (s *Store) Discover(ctx context.Context, k storage.Kind, scope string) (out
 		}
 		return out, e
 	})
-	return
+	return out, err
 }
 func (s *Store) Scopes(ctx context.Context) (out []string, err error) {
 	err = s.effect("scopes", nil, func(mode string) (any, error) {
@@ -275,7 +275,7 @@ func (s *Store) Scopes(ctx context.Context) (out []string, err error) {
 		}
 		return out, e
 	})
-	return
+	return out, err
 }
 
 // CanDelete reports what the wrapped store reports.

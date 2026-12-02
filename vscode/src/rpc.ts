@@ -218,12 +218,14 @@ function appErrorPayload(data: unknown): AppErrorPayload | undefined {
   return { code: data.code, message, params };
 }
 
+function strings(list: unknown): string[] {
+  return Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : [];
+}
+
 function initializeResult(value: unknown): InitializeResult | undefined {
   if (!isRecord(value)) return undefined;
   const { protocol_version, app_version, methods, events } = value;
   if (typeof protocol_version !== "number" || typeof app_version !== "string") return undefined;
-  const strings = (list: unknown) =>
-    Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : [];
   return { protocol_version, app_version, methods: strings(methods), events: strings(events) };
 }
 
