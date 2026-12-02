@@ -16,6 +16,7 @@ func newTestClient(t *testing.T, token string, handler http.HandlerFunc) *Client
 }
 
 func TestGetUser(t *testing.T) {
+	t.Parallel()
 	client := newTestClient(t, "test-token", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/user" {
 			t.Errorf("path = %q, want /user", r.URL.Path)
@@ -38,6 +39,7 @@ func TestGetUser(t *testing.T) {
 	}
 }
 func TestGetUserUnauthorized(t *testing.T) {
+	t.Parallel()
 	client := newTestClient(t, "bad-token", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = json.NewEncoder(w).Encode(map[string]string{"message": "Bad credentials"})

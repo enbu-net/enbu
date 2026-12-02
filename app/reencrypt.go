@@ -39,7 +39,7 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 	// for the old recipient set, and the error should name all of them.
 	var errs []error
 	if unexamined > 0 {
-		errs = append(errs, fmt.Errorf("storage holds %d more scopes than the %d examined; environments among them were not re-encrypted", unexamined, maxExaminedScopes))
+		errs = append(errs, fmt.Errorf("storage holds %d more scopes than the %d examined; environments among them were not re-encrypted", unexamined, a.Limits.examinedScopes()))
 	}
 	for _, t := range targets {
 		s, err := a.openSession(ctx)
@@ -148,12 +148,6 @@ func (s *session) checkRemovalRace(target environmentResource, view *wsp.StateVi
 	return errors.Join(races...)
 }
 
-// maxExaminedScopes bounds how many scopes missing from enbu.toml are examined
-// for an environment. Examining one lists and fetches revisions, and anyone
-// able to write to storage can create scopes, so the bound counts every scope
-// examined, trusted or not, to keep a membership change bounded.
-var maxExaminedScopes = 256
-
 // maxResourceProbes bounds how many revisions of one listed scope are read to
 // learn which resource it holds.
 const maxResourceProbes = 16
@@ -166,7 +160,7 @@ type environmentResource struct {
 // environmentResources lists the environments storage names, then any other
 // secrets resource storage holds a trusted revision of. A scope that holds only
 // revisions from non-members is skipped: anyone able to write to storage can
-// make one, and it has no content to re-encrypt. At most maxExaminedScopes
+// make one, and it has no content to re-encrypt. At most Limits.ExaminedScopes
 // unlisted scopes are examined; unexamined counts the rest.
 func (s *session) environmentResources(ctx context.Context) (out []environmentResource, unexamined int, err error) {
 	known := map[string]bool{}
@@ -210,7 +204,7 @@ func (s *session) environmentResources(ctx context.Context) (out []environmentRe
 		if known[scope] {
 			continue
 		}
-		if examined >= maxExaminedScopes {
+		if examined >= s.app.Limits.examinedScopes() {
 			unexamined++
 			continue
 		}

@@ -39,6 +39,7 @@ func TestTheProcessBridge(t *testing.T) {
 }
 
 func TestDetect(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name, content string) string {
 		p := filepath.Join(dir, name)
@@ -100,6 +101,7 @@ func TestLocate(t *testing.T) {
 }
 
 func TestCloseKillsAStuckExe(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sleep")
 	}
@@ -120,6 +122,7 @@ func TestCloseKillsAStuckExe(t *testing.T) {
 }
 
 func TestAnExeThatCannotStartNamesInterop(t *testing.T) {
+	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "enbu.exe")
 	c := &Client{Dial: func(context.Context) (*Conn, error) { return Exec(missing) }}
 	_, err := c.Info("ws")
@@ -129,6 +132,7 @@ func TestAnExeThatCannotStartNamesInterop(t *testing.T) {
 }
 
 func TestAnOlderExeIsNamed(t *testing.T) {
+	t.Parallel()
 	// An enbu.exe without the bridge prints its usage error and exits.
 	c := &Client{Dial: func(context.Context) (*Conn, error) {
 		return &Conn{R: io.NopCloser(strings.NewReader("")), W: nopWriteCloser{io.Discard}, Close: func() error { return nil }}, nil
@@ -144,6 +148,7 @@ type nopWriteCloser struct{ io.Writer }
 func (nopWriteCloser) Close() error { return nil }
 
 func TestCloseDoesNotWaitForDial(t *testing.T) {
+	t.Parallel()
 	started := make(chan context.Context, 1)
 	release := make(chan struct{})
 	defer close(release)
@@ -181,6 +186,7 @@ func TestCloseDoesNotWaitForDial(t *testing.T) {
 }
 
 func TestCanceledDialDiscardsLateConnection(t *testing.T) {
+	t.Parallel()
 	started, release, discarded := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	r, w := io.Pipe()
 	defer func() { _ = r.Close(); _ = w.Close() }()
@@ -219,6 +225,7 @@ func TestCanceledDialDiscardsLateConnection(t *testing.T) {
 }
 
 func TestCanceledStartupDoesNotOverlapRetries(t *testing.T) {
+	t.Parallel()
 	attempts := make(chan struct{}, 8)
 	release := make(chan struct{})
 	client := &Client{Dial: func(ctx context.Context) (*Conn, error) {
@@ -281,6 +288,7 @@ func TestCanceledStartupDoesNotOverlapRetries(t *testing.T) {
 }
 
 func TestOpenClassifiesStartupDeadline(t *testing.T) {
+	t.Parallel()
 	fake := clockwork.NewFakeClock()
 	started := make(chan struct{})
 	client := &Client{Clock: fake, Dial: func(ctx context.Context) (*Conn, error) {

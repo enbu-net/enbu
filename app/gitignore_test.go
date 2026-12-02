@@ -23,7 +23,7 @@ func ensureGitignoreIn(t *testing.T, dir string, cfg *config.ProjectConfig) stri
 	if cfg == nil {
 		cfg = &config.ProjectConfig{}
 	}
-	if err := (&App{RepositoryDir: dir}).ensureGitignore(cfg); err != nil {
+	if err := (&App{DataDir: t.TempDir(), RepositoryDir: dir}).ensureGitignore(cfg); err != nil {
 		t.Fatalf("ensureGitignore: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
@@ -34,6 +34,7 @@ func ensureGitignoreIn(t *testing.T, dir string, cfg *config.ProjectConfig) stri
 }
 
 func TestEnsureGitignoreCreatesNewFile(t *testing.T) {
+	t.Parallel()
 	content := ensureGitignoreIn(t, t.TempDir(), nil)
 	for _, entry := range baseGitignoreEntries {
 		if !strings.Contains(content, entry) {
@@ -43,6 +44,7 @@ func TestEnsureGitignoreCreatesNewFile(t *testing.T) {
 }
 
 func TestEnsureGitignoreKeepsExistingRulesAfterDefaults(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	existing := "node_modules/\n*.log\n"
 	writeGitignore(t, dir, existing)
@@ -58,6 +60,7 @@ func TestEnsureGitignoreKeepsExistingRulesAfterDefaults(t *testing.T) {
 }
 
 func TestEnsureGitignoreNoDuplicates(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	existing := "/.enbu.toml.lock\n.env\n.env.*\n!.env.example\n"
 	writeGitignore(t, dir, existing)
@@ -67,6 +70,7 @@ func TestEnsureGitignoreNoDuplicates(t *testing.T) {
 }
 
 func TestEnsureGitignorePartialExisting(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeGitignore(t, dir, ".env\n")
 	content := ensureGitignoreIn(t, dir, nil)
@@ -79,6 +83,7 @@ func TestEnsureGitignorePartialExisting(t *testing.T) {
 }
 
 func TestEnsureGitignorePreservesExistingRuleWithoutTrailingNewline(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeGitignore(t, dir, "node_modules/")
 	if content := ensureGitignoreIn(t, dir, nil); !strings.HasSuffix(content, "\nnode_modules/") {
@@ -87,6 +92,7 @@ func TestEnsureGitignorePreservesExistingRuleWithoutTrailingNewline(t *testing.T
 }
 
 func TestEnsureGitignoreCustomOutputs(t *testing.T) {
+	t.Parallel()
 	cfg := &config.ProjectConfig{Environments: map[string]config.EnvironmentConfig{
 		"a": {Output: "secrets.json"},
 		"b": {Output: "config/dev.env"},
@@ -105,6 +111,7 @@ func TestEnsureGitignoreCustomOutputs(t *testing.T) {
 }
 
 func TestGitignoreLiteralMatchesOnlyThePath(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]string{
 		"secrets.json":   "secrets.json",
 		"!literal.env":   `\!literal.env`,
@@ -138,6 +145,7 @@ func TestGitignoreLiteralMatchesOnlyThePath(t *testing.T) {
 }
 
 func TestGitignoreMatchesNormalizedOutput(t *testing.T) {
+	t.Parallel()
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is not installed")
@@ -165,6 +173,7 @@ func TestGitignoreMatchesNormalizedOutput(t *testing.T) {
 }
 
 func TestGitignoreKeepsConfiguredExampleOutputSecret(t *testing.T) {
+	t.Parallel()
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is not installed")
@@ -198,6 +207,7 @@ func TestGitignoreKeepsConfiguredExampleOutputSecret(t *testing.T) {
 }
 
 func TestGitignorePreservesFirstRuleAndHistoricalExampleExclusion(t *testing.T) {
+	t.Parallel()
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is not installed")

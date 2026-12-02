@@ -11,6 +11,7 @@ import (
 )
 
 func TestNewProjectWorkspaceIDs(t *testing.T) {
+	t.Parallel()
 	first := NewProject()
 	second := NewProject()
 	if first.WorkspaceID == second.WorkspaceID {
@@ -28,6 +29,7 @@ func TestNewProjectWorkspaceIDs(t *testing.T) {
 }
 
 func TestParseGitHubRemote(t *testing.T) {
+	t.Parallel()
 	for _, remote := range []string{
 		"git@github.com:enbu-net/enbu.git",
 		"git@github.com:enbu-net/enbu",
@@ -45,6 +47,7 @@ func TestParseGitHubRemote(t *testing.T) {
 }
 
 func TestParseGitHubRemoteRejectsOthers(t *testing.T) {
+	t.Parallel()
 	for _, remote := range []string{
 		"not-a-url",
 		"git@github.com",
@@ -65,14 +68,7 @@ func TestParseGitHubRemoteRejectsOthers(t *testing.T) {
 
 func TestLoadProjectConfig(t *testing.T) {
 	dir := t.TempDir()
-	origDir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(origDir) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 
 	content := `version = "v1alpha3"` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), []byte(content), 0o644); err != nil {
@@ -92,6 +88,7 @@ func TestLoadProjectConfig(t *testing.T) {
 // so a file from before that lists them loads with none and writes back
 // without them.
 func TestProjectFileHoldsNoEnvironments(t *testing.T) {
+	t.Parallel()
 	cfg, err := ParseProject(`version = "v1alpha3"
 workspace_id = "0192f3a0-7c1e-4a55-9d3c-000000000000"
 default_env = "prod"
@@ -118,6 +115,7 @@ output = ".env.production"
 }
 
 func TestCurrentEnvironmentFallsBackToDefaultThenTheFirst(t *testing.T) {
+	t.Parallel()
 	cfg := &ProjectConfig{Environments: map[string]EnvironmentConfig{"prod": {}, "dev": {}}}
 	if got := cfg.CurrentEnvironment(); got != "dev" {
 		t.Fatalf("without default: %q", got)
@@ -145,16 +143,9 @@ func TestCurrentEnvironmentFallsBackToDefaultThenTheFirst(t *testing.T) {
 
 func TestLoadProjectConfigNotFound(t *testing.T) {
 	dir := t.TempDir()
-	origDir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(origDir) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 
-	_, err = LoadProject()
+	_, err := LoadProject()
 	if err == nil {
 		t.Fatal("expected error when enbu.toml not found")
 	}
@@ -165,19 +156,12 @@ func TestLoadProjectUnsupportedVersion(t *testing.T) {
 	for _, v := range versions {
 		t.Run(v, func(t *testing.T) {
 			dir := t.TempDir()
-			origDir, err := os.Getwd()
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.Chdir(origDir) })
-			if err := os.Chdir(dir); err != nil {
-				t.Fatal(err)
-			}
+			t.Chdir(dir)
 			content := fmt.Sprintf("version = %q\n", v)
 			if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			_, err = LoadProject()
+			_, err := LoadProject()
 			if err == nil {
 				t.Fatalf("expected error for version %q", v)
 			}
@@ -187,14 +171,7 @@ func TestLoadProjectUnsupportedVersion(t *testing.T) {
 
 func TestSaveProject(t *testing.T) {
 	dir := t.TempDir()
-	origDir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(origDir) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	t.Chdir(dir)
 
 	cfg := NewProject()
 	if err := SaveProjectTo("", cfg); err != nil {
@@ -214,6 +191,7 @@ func TestSaveProject(t *testing.T) {
 }
 
 func TestValidEnvironmentName(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		want bool
@@ -270,6 +248,7 @@ func TestLoadLocalState_Missing(t *testing.T) {
 }
 
 func TestLocalStatePath(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	path := LocalStatePath(data, "MyOrg/MyRepo")
 	want := filepath.Join(data, "state", uuidOrHash("MyOrg/MyRepo")+".toml")
@@ -279,6 +258,7 @@ func TestLocalStatePath(t *testing.T) {
 }
 
 func TestControlGenesisSurvivesSaveAndLoad(t *testing.T) {
+	t.Parallel()
 	cfg := NewProject()
 	cfg.ControlGenesis = "sha256:" + strings.Repeat("a", 64)
 	dir := t.TempDir()
@@ -295,6 +275,7 @@ func TestControlGenesisSurvivesSaveAndLoad(t *testing.T) {
 }
 
 func TestProjectWithoutControlGenesisOmitsTheKey(t *testing.T) {
+	t.Parallel()
 	b, err := MarshalProject(NewProject())
 	if err != nil {
 		t.Fatal(err)

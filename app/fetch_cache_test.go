@@ -46,6 +46,7 @@ func countCalls(a *App) *storageCalls {
 }
 
 func TestReadsUseCachedHeads(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1", "B": "2", "C": "3"})
 	calls := countCalls(a)
 	got, err := a.ListSecrets(context.Background(), "default")
@@ -65,6 +66,7 @@ func TestReadsUseCachedHeads(t *testing.T) {
 // it and once more just before publishing, then checks storage once more
 // before advancing its checkpoint.
 func TestWriteChecksStorageAfterPublishing(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	calls := countCalls(a)
 	if err := a.AddSecret(context.Background(), Env("default"), "B", "2"); err != nil {
@@ -80,6 +82,7 @@ func TestWriteChecksStorageAfterPublishing(t *testing.T) {
 }
 
 func TestHistoryDecryptsOnlyWhatIsNew(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	if err := a.EditSecret(ctx, Env("default"), "A", "2"); err != nil {
@@ -132,6 +135,7 @@ func TestHistoryDecryptsOnlyWhatIsNew(t *testing.T) {
 // The index only remembers flags; a revision it names that is no longer in the
 // verified history is not listed.
 func TestHistoryIndexCannotAddRevisions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	s, err := a.openSession(ctx)
@@ -157,6 +161,7 @@ func TestHistoryIndexCannotAddRevisions(t *testing.T) {
 // publishing. Recording what this write published then needs a fresh look at
 // storage, or the checkpoint would see a rollback.
 func TestWriteAcceptsWhatAnotherProcessAcceptedMeanwhile(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	twin := *a // same storage, keys and checkpoint, as a second process
 	real := a.Storage
@@ -178,6 +183,7 @@ func TestWriteAcceptsWhatAnotherProcessAcceptedMeanwhile(t *testing.T) {
 // Another process of the same device can accept a head after this read listed
 // storage. The read fetches that head by name instead of calling it a rollback.
 func TestReadAcceptsWhatAnotherProcessAcceptedAfterListing(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	twin := *a // same storage, keys and checkpoint, as a second process
 	real := a.Storage
@@ -204,6 +210,7 @@ func TestReadAcceptsWhatAnotherProcessAcceptedAfterListing(t *testing.T) {
 // records what it read. The read then reads again rather than reporting a
 // rollback or recording heads older than the accepted one.
 func TestReadRecordsAfterAnotherProcessAcceptedMeanwhile(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	twin := *a // same storage, keys and checkpoint, as a second process
 	real := a.Storage
@@ -226,6 +233,7 @@ func TestReadRecordsAfterAnotherProcessAcceptedMeanwhile(t *testing.T) {
 }
 
 func TestWriteDoesNotForgetARevisionDeletedDuringPublish(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	s, err := a.openSession(context.Background())
 	if err != nil {
@@ -263,6 +271,7 @@ func TestWriteDoesNotForgetARevisionDeletedDuringPublish(t *testing.T) {
 // Local flags are display hints trusted as written. They cannot add revisions,
 // but editing them can hide entries and change the numeric history indices.
 func TestHistoryIndexTrustsLocalDisplayFlags(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	entries, err := a.ListHistory(context.Background(), "default")
 	if err != nil || len(entries) != 1 {
@@ -283,6 +292,7 @@ func TestHistoryIndexTrustsLocalDisplayFlags(t *testing.T) {
 }
 
 func TestHistoryRepeatBecomesVisibleWhenParentDisappears(t *testing.T) {
+	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	if err := a.SyncSecrets(context.Background(), "default"); err != nil {
 		t.Fatal(err)

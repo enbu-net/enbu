@@ -6,6 +6,7 @@ import (
 )
 
 func TestText(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, base, ours, theirs, want string
 		ok                             bool
@@ -35,6 +36,7 @@ func TestText(t *testing.T) {
 }
 
 func TestTextRefusesHugeFiles(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	for i := range maxTextLines + 1 {
 		b.WriteString(strings.Repeat("x", i%7) + "\n")

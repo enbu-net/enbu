@@ -36,6 +36,7 @@ func referenceMap(v referenceValue) map[string]string {
 	return out
 }
 func TestExhaustiveThreeWayValueMatrix(t *testing.T) {
+	t.Parallel()
 	for bi, base := range referenceDomain {
 		for li, left := range referenceDomain {
 			for ri, right := range referenceDomain {

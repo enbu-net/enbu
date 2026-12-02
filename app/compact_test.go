@@ -34,6 +34,7 @@ func compactionRecords(t *testing.T, a *App) []digest.Digest {
 // A device that accepted a revision the compaction removed reads on: the
 // record in force excuses the revision storage no longer shows.
 func TestCompactionKeepsTheLatestAndOtherDevicesAccept(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if got := listOK(t, bob); got["KEY"] != "v1" { // bob accepts the current head
@@ -72,6 +73,7 @@ func TestCompactionKeepsTheLatestAndOtherDevicesAccept(t *testing.T) {
 // The record is what makes a deletion acceptable: deleting the same revisions
 // without one is a rollback to a device that accepted one of them.
 func TestDeletingWithoutARecordIsARollback(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	listOK(t, bob)
@@ -96,6 +98,7 @@ func TestDeletingWithoutARecordIsARollback(t *testing.T) {
 // Two compactions in a row: a device offline across both is excused through
 // the second record, which removed the first one's floor.
 func TestRepeatedCompactionsChainTheirRecords(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	listOK(t, bob)
@@ -120,6 +123,7 @@ func TestRepeatedCompactionsChainTheirRecords(t *testing.T) {
 // against every head as a possible base, so a key the heads hold differently is
 // a conflict, a key they agree on is not, and resolving settles it.
 func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	for _, key := range []string{"SAME", "GONE"} {
 		if err := alice.AddSecret(bg, Env("default"), key, "1"); err != nil {
@@ -157,6 +161,7 @@ func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
 }
 
 func TestCompactionChecks(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if _, err := alice.CompactHistory(bg, "default", 0); !apperr.Is(err, apperr.CodeInvalidArgument) {
@@ -225,6 +230,7 @@ func publishConcurrent(t *testing.T, a, b *App, fromA, fromB map[string]string) 
 // Heads written on top of the floor after a compaction merge like before: the
 // floor is their merge base, and the parents it names below itself are excused.
 func TestConcurrentHeadsMergeAfterCompaction(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	editTimes(t, alice, 3)
@@ -247,6 +253,7 @@ func TestConcurrentHeadsMergeAfterCompaction(t *testing.T) {
 
 // Revisions that fail verification are deleted too, without a record.
 func TestCompactionDeletesUnverifiableRevisions(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	editTimes(t, alice, 1)
 	s, err := alice.openSession(bg)
@@ -272,6 +279,7 @@ func TestCompactionDeletesUnverifiableRevisions(t *testing.T) {
 // Only revisions storage serves and verification rejects are deleted as junk.
 // One that cannot be fetched right now, and one published after the read, stay.
 func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	editTimes(t, alice, 2)
@@ -332,6 +340,7 @@ func TestCompactionKeepsRevisionsItCannotJudge(t *testing.T) {
 }
 
 func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {
@@ -370,6 +379,7 @@ func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
 // A re-encryption is hidden while its parent is readable. Once compaction
 // removes that parent, warm and cold caches must both show the retained state.
 func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
+	t.Parallel()
 	a := newAlice(t)
 	if err := a.SyncSecrets(bg, "default"); err != nil {
 		t.Fatal(err)
@@ -396,6 +406,7 @@ func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
 // then merged in without its content, so no device is left with a head it
 // must merge without a base.
 func TestAStrandedWriteIsReplaced(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	raceOnPublish(bob, func() {

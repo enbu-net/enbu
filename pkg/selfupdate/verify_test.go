@@ -33,6 +33,7 @@ func fixture(t *testing.T) (root.TrustedMaterial, []byte, []byte) {
 }
 
 func TestVerifyChecksumsAcceptsTheReleaseSignature(t *testing.T) {
+	t.Parallel()
 	trusted, checksums, bundleJSON := fixture(t)
 	if err := VerifyChecksums(trusted, checksums, bundleJSON); err != nil {
 		t.Fatalf("VerifyChecksums() = %v", err)
@@ -40,6 +41,7 @@ func TestVerifyChecksumsAcceptsTheReleaseSignature(t *testing.T) {
 }
 
 func TestVerifyChecksumsRefusesChangedContent(t *testing.T) {
+	t.Parallel()
 	trusted, checksums, bundleJSON := fixture(t)
 	changed := bytes.Replace(checksums, []byte("73ebe49f"), []byte("00000000"), 1)
 	if bytes.Equal(changed, checksums) {
@@ -51,6 +53,7 @@ func TestVerifyChecksumsRefusesChangedContent(t *testing.T) {
 }
 
 func TestVerifyChecksumsRefusesABrokenBundle(t *testing.T) {
+	t.Parallel()
 	trusted, checksums, _ := fixture(t)
 	if err := VerifyChecksums(trusted, checksums, []byte(`{}`)); !errors.Is(err, ErrUnverified) {
 		t.Fatalf("VerifyChecksums(empty bundle) = %v, want ErrUnverified", err)
@@ -58,6 +61,7 @@ func TestVerifyChecksumsRefusesABrokenBundle(t *testing.T) {
 }
 
 func TestSignerIdentity(t *testing.T) {
+	t.Parallel()
 	for _, san := range []string{
 		"https://github.com/enbu-net/enbu/.github/workflows/release-build.yaml@refs/heads/main",
 		"https://github.com/enbu-net/enbu/.github/workflows/release-build.yaml@refs/tags/v1.2.3",
@@ -79,6 +83,7 @@ func TestSignerIdentity(t *testing.T) {
 }
 
 func TestChecksumFor(t *testing.T) {
+	t.Parallel()
 	_, checksums, _ := fixture(t)
 	sum, err := ChecksumFor(checksums, "enbu-desktop_v0.9.0_linux_amd64.tar.gz")
 	if err != nil {
@@ -96,6 +101,7 @@ func TestChecksumFor(t *testing.T) {
 }
 
 func TestVerifyFile(t *testing.T) {
+	t.Parallel()
 	want := sha256.Sum256([]byte("archive"))
 	if err := VerifyFile(strings.NewReader("archive"), want[:]); err != nil {
 		t.Errorf("VerifyFile(match) = %v", err)

@@ -54,7 +54,7 @@ func OpenCheckpoints(dir, workspace string, genesis digest.Digest, c clock.Clock
 }
 
 func (c *Checkpoints) read() (checkpointFile, error) {
-	b, err := os.ReadFile(c.path)
+	b, err := fsutil.ReadFile(c.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return checkpointFile{Version: checkpointVersion}, nil
 	}

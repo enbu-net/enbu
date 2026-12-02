@@ -4,7 +4,25 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 )
+
+// skipSync turns every sync of this process off; see SkipSyncInTests.
+var skipSync atomic.Bool
+
+// SkipSyncInTests stops this process from syncing files and directories
+// after writing them. A sync only matters when the machine loses power, which
+// no test does, and it costs most of the time of tests that write state. Call
+// it from TestMain, before any test runs; never from a program.
+func SkipSyncInTests() { skipSync.Store(true) }
+
+// Sync syncs f, unless SkipSyncInTests turned syncs off.
+func Sync(f *os.File) error {
+	if skipSync.Load() {
+		return nil
+	}
+	return f.Sync()
+}
 
 // TempPrefix starts the name of every temporary file WriteFileAtomic creates.
 const TempPrefix = ".enbu-tmp-"
@@ -33,6 +51,7 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 
 // WriteFileAtomicWith is WriteFileAtomic with the steps of opts.
 func WriteFileAtomicWith(path string, data []byte, perm os.FileMode, opts AtomicOptions) error {
+	opts.NoSync = opts.NoSync || skipSync.Load()
 	tmp, err := os.CreateTemp(filepath.Dir(path), TempPrefix+"*")
 	if err != nil {
 		return err
