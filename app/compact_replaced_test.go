@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -32,7 +33,10 @@ func TestACompactionDeletesTheRecordsItReplaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if listed := compactionRecords(t, alice); len(stored) != len(listed) {
-		t.Fatalf("storage holds %d records, the Control lists %d", len(stored), len(listed))
+	listed := compactionRecords(t, alice)
+	slices.Sort(stored)
+	slices.Sort(listed)
+	if len(listed) == 0 || !slices.Equal(stored, listed) {
+		t.Fatalf("storage holds records %v, the Control lists %v", stored, listed)
 	}
 }
