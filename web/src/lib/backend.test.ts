@@ -42,12 +42,12 @@ describe("serviceBackend", () => {
   }
 
   it("calls every method of the service with its arguments and result", async () => {
-    const AddSecret = vi.fn(async () => {});
+    const AddVariable = vi.fn(async () => {});
     const GetAppVersion = vi.fn(async () => "1.2.3");
-    const backend = service({ AddSecret, GetAppVersion });
+    const backend = service({ AddVariable, GetAppVersion });
     const target = { workspace_id: "w", environment: "default", incarnation: "i" };
-    await backend.AddSecret("/repo", target, "TOKEN", "secret");
-    expect(AddSecret).toHaveBeenCalledWith("/repo", target, "TOKEN", "secret");
+    await backend.AddVariable("/repo", target, ".env", "TOKEN", "secret");
+    expect(AddVariable).toHaveBeenCalledWith("/repo", target, ".env", "TOKEN", "secret");
     await expect(backend.GetAppVersion()).resolves.toBe("1.2.3");
   });
 

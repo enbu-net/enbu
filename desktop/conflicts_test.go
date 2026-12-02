@@ -21,7 +21,7 @@ func conflictFixture(t *testing.T) *membersFixture {
 	if err := addShown(t, f.alice, "", "KEY", "base"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.bob.ListSecrets(""); err != nil {
+	if _, err := f.bob.ListVariables("", ""); err != nil {
 		t.Fatal(err)
 	}
 	raced := false
@@ -45,7 +45,7 @@ func conflictFixture(t *testing.T) *membersFixture {
 func TestConflictsCanBeListedAndResolvedFromTheDesktop(t *testing.T) {
 	t.Parallel()
 	f := conflictFixture(t)
-	if _, err := f.alice.ListSecrets(""); !apperr.Is(err, apperr.CodeEditConflict) {
+	if _, err := f.alice.ListVariables("", ""); !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("list on a conflict: %v", err)
 	}
 	set, err := f.alice.ListConflicts("")
@@ -63,8 +63,8 @@ func TestConflictsCanBeListedAndResolvedFromTheDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, who := range []*Service{f.alice, f.bob} {
-		got, err := who.ListSecrets("")
-		if err != nil || len(got.Secrets) != 1 || got.Secrets[0].Value != "bob's" {
+		got, err := who.ListVariables("", "")
+		if err != nil || len(got.Files[0].Variables) != 1 || got.Files[0].Variables[0].Value != "bob's" {
 			t.Fatalf("after resolving: %+v %v", got, err)
 		}
 	}
@@ -83,7 +83,7 @@ func TestResolvingAConflictCanDeleteTheKey(t *testing.T) {
 	if err := f.bob.ResolveConflicts("", set.Heads, []app.ConflictChoice{{Key: "KEY", Delete: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := f.alice.ListSecrets(""); err != nil || len(got.Secrets) != 0 {
+	if got, err := f.alice.ListVariables("", ""); err != nil || len(got.Files[0].Variables) != 0 {
 		t.Fatalf("after deleting: %+v %v", got, err)
 	}
 }
@@ -109,7 +109,7 @@ func TestResolvingRefusesStaleHeadsAndDuplicateKeys(t *testing.T) {
 	if !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("nothing decided: %v", err)
 	}
-	if _, err := f.alice.ListSecrets(""); !apperr.Is(err, apperr.CodeEditConflict) {
+	if _, err := f.alice.ListVariables("", ""); !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("still conflicted: %v", err)
 	}
 }

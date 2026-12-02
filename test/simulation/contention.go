@@ -29,11 +29,11 @@ func (w *World) Contention(ctx context.Context, mode string) error {
 	apply := func() error {
 		switch op {
 		case "add":
-			return a.AddSecret(ctx, app.Env("default"), "OWN", "accepted")
+			return a.AddVariable(ctx, app.Env("default"), "", "OWN", "accepted")
 		case "edit":
-			return a.EditSecret(ctx, app.Env("default"), "BASE", "accepted")
+			return a.EditVariable(ctx, app.Env("default"), "", "BASE", "accepted")
 		case "delete":
-			return a.DeleteSecret(ctx, app.Env("default"), "BASE")
+			return a.DeleteVariable(ctx, app.Env("default"), "", "BASE")
 		case "import":
 			_, err := a.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "accepted", "OWN": "accepted"}, true)
 			return err
@@ -93,7 +93,7 @@ func (w *World) Contention(ctx context.Context, mode string) error {
 					peer := 1 + commits%(len(w.Devices)-1)
 					key := fmt.Sprintf("PEER_%d", commits)
 					value := fmt.Sprintf("device-%d-acknowledged", peer)
-					if err := w.Devices[peer].App.AddSecret(ctx, app.Env("default"), key, value); err != nil {
+					if err := w.Devices[peer].App.AddVariable(ctx, app.Env("default"), "", key, value); err != nil {
 						return nil, err
 					}
 					w.Model["default"][key] = value
@@ -147,7 +147,7 @@ func (w *World) Contention(ctx context.Context, mode string) error {
 	if err := w.Check(ctx, "default"); err != nil {
 		return err
 	}
-	if err := w.Devices[1].App.AddSecret(ctx, app.Env("default"), "AFTER_CONTENTION", "team-progress"); err != nil {
+	if err := w.Devices[1].App.AddVariable(ctx, app.Env("default"), "", "AFTER_CONTENTION", "team-progress"); err != nil {
 		return err
 	}
 	w.Model["default"]["AFTER_CONTENTION"] = "team-progress"

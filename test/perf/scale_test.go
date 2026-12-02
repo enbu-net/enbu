@@ -162,7 +162,7 @@ func secretsOf(env string, n int) map[string]string {
 
 func (w *world) mustRead(d *device, env string, want map[string]string) {
 	w.t.Helper()
-	got, err := d.app.ListSecrets(w.ctx, env)
+	got, err := d.app.ListVariables(w.ctx, env, "")
 	if err != nil {
 		w.t.Fatalf("read %s: %v", env, err)
 	}
@@ -261,12 +261,12 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 	writers := []*device{w.devices[1], w.devices[members/2], w.devices[members-2]}
 	for i, d := range writers {
 		key, value := fmt.Sprintf("WRITE_%d", i), fmt.Sprintf("by-writer-%d", i)
-		w.measure("write one value (idle since joining)", func() error { return d.app.AddSecret(w.ctx, app.Env("default"), key, value) })
+		w.measure("write one value (idle since joining)", func() error { return d.app.AddVariable(w.ctx, app.Env("default"), "", key, value) })
 		data["default"][key] = value
 	}
 	for i, d := range writers {
 		key, value := fmt.Sprintf("WRITE_AGAIN_%d", i), fmt.Sprintf("by-writer-%d", i)
-		w.measure("write one value (up to date)", func() error { return d.app.AddSecret(w.ctx, app.Env("default"), key, value) })
+		w.measure("write one value (up to date)", func() error { return d.app.AddVariable(w.ctx, app.Env("default"), "", key, value) })
 		data["default"][key] = value
 	}
 	w.measure("read after writes", func() error {
@@ -284,7 +284,7 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 				// A writer whose environment kept changing while it saved
 				// is told so and tries again, as a person would.
 				for range 5 {
-					errs[i] = d.app.AddSecret(w.ctx, app.Env("default"), fmt.Sprintf("CONCURRENT_%d", i), "v")
+					errs[i] = d.app.AddVariable(w.ctx, app.Env("default"), "", fmt.Sprintf("CONCURRENT_%d", i), "v")
 					if !apperr.Is(errs[i], apperr.CodeConflict) {
 						return
 					}
@@ -314,7 +314,7 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 	outsider := w.devices[4] // not an editor
 	w.measure("access checks after restricting", func() error {
 		w.mustRead(editors[0], restricted, data[restricted])
-		if _, err := outsider.app.ListSecrets(w.ctx, restricted); !apperr.Is(err, apperr.CodeEnvironmentMissing) && !apperr.Is(err, apperr.CodeAccessDenied) {
+		if _, err := outsider.app.ListVariables(w.ctx, restricted, ""); !apperr.Is(err, apperr.CodeEnvironmentMissing) && !apperr.Is(err, apperr.CodeAccessDenied) {
 			return fmt.Errorf("a device without the role read %s: %v", restricted, err)
 		}
 		return nil
@@ -325,11 +325,13 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 	for _, d := range removed {
 		w.measure("remove a member", func() error { return w.admin().app.RemoveMember(w.ctx, d.id) })
 	}
-	w.measure("write after removals", func() error { return w.admin().app.AddSecret(w.ctx, app.Env("default"), "AFTER_REMOVAL", "secret") })
+	w.measure("write after removals", func() error {
+		return w.admin().app.AddVariable(w.ctx, app.Env("default"), "", "AFTER_REMOVAL", "secret")
+	})
 	data["default"]["AFTER_REMOVAL"] = "secret"
 	w.measure("removed devices read nothing new", func() error {
 		for _, d := range removed {
-			got, err := d.app.ListSecrets(w.ctx, "default")
+			got, err := d.app.ListVariables(w.ctx, "default", "")
 			if err == nil && got["AFTER_REMOVAL"] != "" {
 				return fmt.Errorf("a removed device read a value written after its removal")
 			}
@@ -339,7 +341,7 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 
 	// History: many revisions, then compaction down to the latest.
 	for i := range 20 {
-		if err := w.admin().app.AddSecret(w.ctx, app.Env("default"), fmt.Sprintf("HISTORY_%02d", i), "h"); err != nil {
+		if err := w.admin().app.AddVariable(w.ctx, app.Env("default"), "", fmt.Sprintf("HISTORY_%02d", i), "h"); err != nil {
 			t.Fatal(err)
 		}
 		data["default"][fmt.Sprintf("HISTORY_%02d", i)] = "h"

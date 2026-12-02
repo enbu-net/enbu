@@ -21,7 +21,7 @@ func TestImportSecretsAddsUpdatesAndKeepsTheRest(t *testing.T) {
 	}
 	// A different value for an existing key is refused unless overwriting is asked for.
 	_, err = alice.ImportVariables(bg, Env("default"), map[string]string{"KEY": "v2"}, false)
-	if !apperr.Is(err, apperr.CodeSecretExists) {
+	if !apperr.Is(err, apperr.CodeVariableExists) {
 		t.Fatalf("existing key silently changed: %v", err)
 	}
 	got := mustSecrets(t, alice, "default")
@@ -65,7 +65,7 @@ func TestImportSecretsRejectsNothing(t *testing.T) {
 func TestImportConflictPublicPayloadListsAllKeys(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
-	if err := alice.AddSecret(bg, Env("default"), "OTHER", "old"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "OTHER", "old"); err != nil {
 		t.Fatal(err)
 	}
 	_, err := alice.ImportVariables(bg, Env("default"), map[string]string{"KEY": "changed", "OTHER": "changed"}, false)

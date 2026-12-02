@@ -18,7 +18,7 @@ func (w *World) LocalProcesses(ctx context.Context) error {
 	if err := w.Devices[0].App.CreateEnvironment(ctx, "process-selection"); err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.AddSecret(ctx, app.Env("process-selection"), "SENTINEL", "kept"); err != nil {
+	if err := w.Devices[0].App.AddVariable(ctx, app.Env("process-selection"), "", "SENTINEL", "kept"); err != nil {
 		return err
 	}
 	w.Model["process-selection"] = map[string]string{"SENTINEL": "kept"}

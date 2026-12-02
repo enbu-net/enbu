@@ -110,7 +110,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"control-view-forgets-checkpoint-witness", "pkg/wsp/checkpoint.go", "return f, nil", "f.Control = nil\n\treturn f, nil", "TestObserverControlEquivocationSmoke"},
 	{"decrypt-before-checkpoint-check", "app/resource.go", "err = s.cps.CheckStates(resource, sv.Graph, sv.Compacted.Excuses)", "err = nil", "TestObserverEquivocationSmoke/disjoint"},
 	{"reader-view-excuses-missing-head", "pkg/wsp/checkpoint.go", "return func(d digest.Digest) bool { return g.Has(d) || excused != nil && excused(d) }", "return func(d digest.Digest) bool { return true }", "TestObserverEquivocationSmoke/disjoint"},
-	{"lost-update", "app/secrets.go", "return doc.Set(key, value)", "return nil", "TestScenarios/concurrent-keys"},
+	{"lost-update", "app/variables_edit.go", "return doc.Set(key, value) // the new value", "return nil", "TestScenarios/concurrent-keys"},
 	{"accept-stranded-write", "app/publish.go", "if err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {", "if false && err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {", "TestLinearizableCompactionRace"},
 	{"set-aside-escaped-write", "pkg/wsp/compaction.go", "func (c Compacted) Mergeable(d digest.Digest) bool { return !c.listed[d] }", "func (c Compacted) Mergeable(d digest.Digest) bool { return false }", "TestLinearizableCompactionRace"},
 	{"delete-under-late-write", "app/compact_record.go", "if slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "if false && slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return deleting[p] }) {", "TestLinearizableCompactionRace"},

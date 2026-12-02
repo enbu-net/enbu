@@ -45,7 +45,7 @@ func (w *World) AccessRace(ctx context.Context, kind string) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
 	d2, d3 := w.Devices[2].ID, w.Devices[3].ID
-	if err := a.AddSecret(ctx, app.Env("default"), "ACKNOWLEDGED", "kept"); err != nil {
+	if err := a.AddVariable(ctx, app.Env("default"), "", "ACKNOWLEDGED", "kept"); err != nil {
 		return err
 	}
 	w.Model["default"]["ACKNOWLEDGED"] = "kept"
@@ -156,7 +156,7 @@ func (w *World) AccessRace(ctx context.Context, kind string) error {
 	}
 	// An ordinary operation of a, which may change the policy in every
 	// head, joins any fork.
-	if _, err := a.ListSecrets(ctx, "default"); err != nil {
+	if _, err := a.ListVariables(ctx, "default", ""); err != nil {
 		return err
 	}
 	actual, err := w.roleSets(ctx)

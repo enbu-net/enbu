@@ -173,7 +173,7 @@ func (w *World) CompactionRace(ctx context.Context, c CompactionRaceCase) error 
 	if _, err := w.Devices[0].App.CompactHistory(ctx, "default", 1); err != nil {
 		return err
 	}
-	if err := w.Devices[2].App.AddSecret(ctx, app.Env("default"), "RECOVERED", "yes"); err != nil {
+	if err := w.Devices[2].App.AddVariable(ctx, app.Env("default"), "", "RECOVERED", "yes"); err != nil {
 		return err
 	}
 	w.Model["default"]["RECOVERED"] = "yes"

@@ -67,7 +67,7 @@ func TestThreeHeadsKeepARealConflict(t *testing.T) {
 		map[string]string{"KEY": "a"},
 		map[string]string{"KEY": "c"},
 	)
-	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeEditConflict) {
+	if _, err := alice.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("conflicting heads merged silently: %v", err)
 	}
 	set, err := alice.ListConflicts(bg, "default")

@@ -28,7 +28,7 @@ func (w *World) fileLifecycle(ctx context.Context) error {
 	if err := os.WriteFile(path, []byte("BASE=original\nLOCAL=mine\n"), 0600); err != nil {
 		return err
 	}
-	if err := b.AddSecret(ctx, app.Env("default"), "TOKEN", "shared"); err != nil {
+	if err := b.AddVariable(ctx, app.Env("default"), "", "TOKEN", "shared"); err != nil {
 		return err
 	}
 	written, err := a.PullToFolder(ctx, "default", app.PullOptions{ConfirmAll: true})
@@ -55,7 +55,7 @@ func (w *World) fileLifecycle(ctx context.Context) error {
 	}
 	w.Model["default"] = merged
 	// Without a change here, a pull follows the environment.
-	if err := b.DeleteSecret(ctx, app.Env("default"), "TOKEN"); err != nil {
+	if err := b.DeleteVariable(ctx, app.Env("default"), "", "TOKEN"); err != nil {
 		return err
 	}
 	delete(merged, "TOKEN")

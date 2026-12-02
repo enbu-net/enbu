@@ -180,9 +180,9 @@ func TestRejectsBadRequests(t *testing.T) {
 		{"invalid JSON", `{`, codeParseError},
 		{"wrong version", `{"jsonrpc":"1.0","id":1,"method":"GetAppVersion"}`, codeInvalidRequest},
 		{"unknown method", `{"jsonrpc":"2.0","id":1,"method":"Start"}`, codeMethodNotFound},
-		{"params not an array", `{"jsonrpc":"2.0","id":1,"method":"ListSecrets","params":{"env":"dev"}}`, codeInvalidParams},
-		{"too many params", `{"jsonrpc":"2.0","id":1,"method":"ListSecrets","params":["dev","x"]}`, codeInvalidParams},
-		{"wrong param type", `{"jsonrpc":"2.0","id":1,"method":"ListSecrets","params":[1]}`, codeInvalidParams},
+		{"params not an array", `{"jsonrpc":"2.0","id":1,"method":"ListVariables","params":{"env":"dev"}}`, codeInvalidParams},
+		{"too many params", `{"jsonrpc":"2.0","id":1,"method":"ListVariables","params":["dev","",""]}`, codeInvalidParams},
+		{"wrong param type", `{"jsonrpc":"2.0","id":1,"method":"ListVariables","params":[1]}`, codeInvalidParams},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -295,11 +295,11 @@ func TestPendingCallsFailWhenClientLeaves(t *testing.T) {
 func TestPanicRepliesInternalAndKeepsServing(t *testing.T) {
 	t.Parallel()
 	c := startServerWith(t, func(s *Server) {
-		s.methods["ListSecrets"] = reflect.ValueOf(func(env string) (desktop.SecretsResponse, error) {
+		s.methods["ListVariables"] = reflect.ValueOf(func(env, path string) (desktop.VariablesResponse, error) {
 			panic("secret value " + env)
 		})
 	})
-	c.request(1, "ListSecrets", "dev")
+	c.request(1, "ListVariables", "dev", "")
 	resp := c.receive()
 	if resp.Error == nil || resp.Error.Data == nil || resp.Error.Data.Code != apperr.CodeInternal {
 		t.Fatalf("error = %+v, want an internal application error", resp.Error)
@@ -317,7 +317,7 @@ func TestPanicRepliesInternalAndKeepsServing(t *testing.T) {
 func TestOversizedMessageIsRejectedAndServingGoesOn(t *testing.T) {
 	t.Parallel()
 	c := startServerWith(t, func(s *Server) { s.MaxMessageSize = 1 << 10 })
-	c.send(`{"jsonrpc":"2.0","id":1,"method":"AddSecret","params":["dev","KEY","` + strings.Repeat("x", 4<<10) + `"]}`)
+	c.send(`{"jsonrpc":"2.0","id":1,"method":"AddVariable","params":["dev","KEY","` + strings.Repeat("x", 4<<10) + `"]}`)
 	resp := c.receive()
 	if resp.Error == nil || resp.Error.Code != codeInvalidRequest || string(resp.ID) != "null" {
 		t.Fatalf("response = %+v, want an invalid request error", resp)

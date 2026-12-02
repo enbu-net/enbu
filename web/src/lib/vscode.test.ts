@@ -14,17 +14,17 @@ function setup() {
 describe("VsCodeBridge", () => {
   it("posts calls with fresh ids and resolves each with its own result", async () => {
     const { bridge, posted, reply } = setup();
-    const first = bridge.call("ListSecrets", ["dev"]);
+    const first = bridge.call("ListVariables", ["dev", ".env"]);
     const second = bridge.call("GetAppVersion", []);
     expect(posted).toEqual([
-      { type: "call", id: 1, method: "ListSecrets", params: ["dev"] },
+      { type: "call", id: 1, method: "ListVariables", params: ["dev", ".env"] },
       { type: "call", id: 2, method: "GetAppVersion", params: [] },
     ]);
 
     reply({ type: "result", id: 2, result: "1.2.3" });
-    reply({ type: "result", id: 1, result: { environment: "dev", secrets: [] } });
+    reply({ type: "result", id: 1, result: { environment: "dev", files: [] } });
     await expect(second).resolves.toBe("1.2.3");
-    await expect(first).resolves.toEqual({ environment: "dev", secrets: [] });
+    await expect(first).resolves.toEqual({ environment: "dev", files: [] });
   });
 
   it("rejects with the AppError payload as the cause", async () => {

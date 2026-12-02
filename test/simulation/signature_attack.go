@@ -89,7 +89,7 @@ func (w *World) StateSignatureAttack(ctx context.Context) error {
 			return err
 		}
 		key := fmt.Sprintf("VALID_AFTER_ATTACK_%d", index)
-		if err := w.Devices[(index+1)%len(w.Devices)].App.AddSecret(ctx, app.Env("default"), key, "accepted"); err != nil {
+		if err := w.Devices[(index+1)%len(w.Devices)].App.AddVariable(ctx, app.Env("default"), "", key, "accepted"); err != nil {
 			return err
 		}
 		w.Model["default"][key] = "accepted"

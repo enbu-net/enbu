@@ -128,7 +128,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 		return err
 	}
 	if duplicate {
-		got, err := a.ListSecrets(ctx, "default")
+		got, err := a.ListVariables(ctx, "default", "")
 		if err != nil || !reflect.DeepEqual(got, w.Model["default"]) {
 			return fmt.Errorf("duplicate invalid refs changed accepted data: %v", err)
 		}
@@ -138,7 +138,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 	} else if mode == "compaction-count" {
 		// Records are fetched by the names the Control lists, so a flood of
 		// listed ones is never read and changes nothing.
-		got, err := a.ListSecrets(ctx, "default")
+		got, err := a.ListVariables(ctx, "default", "")
 		if err != nil || !reflect.DeepEqual(got, w.Model["default"]) {
 			return fmt.Errorf("compaction flood changed accepted data: %v", err)
 		}
@@ -150,8 +150,8 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 			name string
 			run  func() error
 		}{
-			{"read", func() error { _, err := a.ListSecrets(ctx, "default"); return err }},
-			{"edit", func() error { return a.EditSecret(ctx, app.Env("default"), "BASE", "must-not-commit") }},
+			{"read", func() error { _, err := a.ListVariables(ctx, "default", ""); return err }},
+			{"edit", func() error { return a.EditVariable(ctx, app.Env("default"), "", "BASE", "must-not-commit") }},
 			{"pull", func() error { return pullAll(ctx, a, "default") }},
 			{"sync", func() error { return a.SyncEnvironment(ctx, "default") }},
 			{"compact", func() error { _, err := a.CompactHistory(ctx, "default", 1); return err }},
@@ -187,7 +187,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 	if err != nil || !reflect.DeepEqual(members, after) {
 		return fmt.Errorf("metadata flood changed membership: %v", err)
 	}
-	if err := w.Devices[1].App.EditSecret(ctx, app.Env("default"), "BASE", "teammate-after-metadata-flood"); err != nil {
+	if err := w.Devices[1].App.EditVariable(ctx, app.Env("default"), "", "BASE", "teammate-after-metadata-flood"); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "teammate-after-metadata-flood"

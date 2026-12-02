@@ -119,7 +119,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 		if err := world.Devices[0].App.CreateEnvironment(ctx, env); err != nil {
 			return err
 		}
-		if err := world.Devices[0].App.AddSecret(ctx, app.Env(env), "TOKEN", value+"-environment"); err != nil {
+		if err := world.Devices[0].App.AddVariable(ctx, app.Env(env), "", "TOKEN", value+"-environment"); err != nil {
 			return err
 		}
 		world.Model[env] = map[string]string{"TOKEN": value + "-environment"}
@@ -153,9 +153,11 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 	err = func() error {
 		defer func() { w.Devices[1] = teammate }()
 		return w.Batch(ctx, "publish", []func(int) error{
-			func(int) error { return w.Devices[0].App.AddSecret(ctx, app.Env("default"), "SIMULTANEOUS", "first") },
 			func(int) error {
-				return other.Devices[0].App.AddSecret(ctx, app.Env("default"), "SIMULTANEOUS", "second")
+				return w.Devices[0].App.AddVariable(ctx, app.Env("default"), "", "SIMULTANEOUS", "first")
+			},
+			func(int) error {
+				return other.Devices[0].App.AddVariable(ctx, app.Env("default"), "", "SIMULTANEOUS", "second")
 			},
 		})
 	}()
@@ -190,10 +192,10 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 					}
 				}
 				cancel()
-				neighborErr = neighbor.Devices[0].App.AddSecret(ctx, app.Env("default"), key, "neighbor-acknowledged")
+				neighborErr = neighbor.Devices[0].App.AddVariable(ctx, app.Env("default"), "", key, "neighbor-acknowledged")
 				return c.Err()
 			}})
-			err := writer.Devices[0].App.AddSecret(callCtx, app.Env("default"), key, "writer-uncertain")
+			err := writer.Devices[0].App.AddVariable(callCtx, app.Env("default"), "", key, "writer-uncertain")
 			store.Store = base
 			cancel()
 			if !fired || !errors.Is(err, context.Canceled) || neighborErr != nil {
@@ -218,7 +220,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 				return err
 			}
 			if !committed {
-				if err := writer.Devices[0].App.AddSecret(ctx, app.Env("default"), key, "writer-retried"); err != nil {
+				if err := writer.Devices[0].App.AddVariable(ctx, app.Env("default"), "", key, "writer-retried"); err != nil {
 					return err
 				}
 				writer.Model["default"][key] = "writer-retried"
@@ -292,7 +294,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 	if err := w.Devices[0].App.RemoveMember(ctx, w.Devices[1].ID); err != nil {
 		return err
 	}
-	if _, err := w.Devices[1].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
+	if _, err := w.Devices[1].App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeNotMember) != nil {
 		return fmt.Errorf("first workspace removal failed: %v", err)
 	}
 	if err := other.Check(ctx, "default"); err != nil {
@@ -355,7 +357,7 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 	if err := config.SaveProjectTo(w.Devices[0].App.RepositoryDir, secondConfig); err != nil {
 		return err
 	}
-	if _, err := w.Devices[0].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeTrustRootChanged) != nil {
+	if _, err := w.Devices[0].App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeTrustRootChanged) != nil {
 		return fmt.Errorf("foreign workspace config accepted: %v", err)
 	}
 	if err := config.SaveProjectTo(w.Devices[0].App.RepositoryDir, firstConfig); err != nil {

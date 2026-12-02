@@ -218,17 +218,17 @@ func (w *World) linearCall(ctx context.Context, device int, op LinearOp) linearO
 	case "set":
 		_, err = a.ImportVariables(ctx, app.Env("default"), map[string]string{op.Key: op.Value}, true)
 	case "add":
-		err = a.AddSecret(ctx, app.Env("default"), op.Key, op.Value)
+		err = a.AddVariable(ctx, app.Env("default"), "", op.Key, op.Value)
 	case "edit":
-		err = a.EditSecret(ctx, app.Env("default"), op.Key, op.Value)
+		err = a.EditVariable(ctx, app.Env("default"), "", op.Key, op.Value)
 	case "delete":
-		err = a.DeleteSecret(ctx, app.Env("default"), op.Key)
+		err = a.DeleteVariable(ctx, app.Env("default"), "", op.Key)
 	case "sync":
 		err = a.SyncEnvironment(ctx, "default")
 	case "compact":
 		_, err = a.CompactHistory(ctx, "default", 1)
 	case "read":
-		out.Values, err = a.ListSecrets(ctx, "default")
+		out.Values, err = a.ListVariables(ctx, "default", "")
 	case "resolve":
 		var set *app.ConflictSet
 		set, err = a.ListConflicts(ctx, "default")

@@ -35,7 +35,7 @@ describe("workspaceFromSnapshot", () => {
         { name: "dev", current: true },
       ],
       hidden_environments: 1,
-      secrets: { environment: "dev", secrets: [] },
+      variables: { environment: "dev", output: ".env", files: [] },
       conflicts: null,
     });
     expect(data.environments.map((env) => env.name)).toEqual(["dev", "prod"]);

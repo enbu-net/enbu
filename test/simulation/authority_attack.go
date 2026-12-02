@@ -24,14 +24,14 @@ var AuthorityAttacks = []string{"member-promotes-self", "member-removes-admin", 
 func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	a := w.Devices[0].App
-	if err := a.AddSecret(ctx, app.Env("default"), "BASE", "accepted"); err != nil {
+	if err := a.AddVariable(ctx, app.Env("default"), "", "BASE", "accepted"); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "accepted"
 	if err := a.CreateEnvironment(ctx, "sentinel"); err != nil {
 		return err
 	}
-	if err := a.AddSecret(ctx, app.Env("sentinel"), "SENTINEL", "kept"); err != nil {
+	if err := a.AddVariable(ctx, app.Env("sentinel"), "", "SENTINEL", "kept"); err != nil {
 		return err
 	}
 	w.Model["sentinel"] = map[string]string{"SENTINEL": "kept"}
@@ -61,7 +61,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 				if i == 1 {
 					continue
 				}
-				if _, err := d.App.ListSecrets(ctx, "default"); err != nil {
+				if _, err := d.App.ListVariables(ctx, "default", ""); err != nil {
 					return err
 				}
 			}
@@ -149,10 +149,10 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 			}
 			w.Restart(i)
 			d := w.Devices[i]
-			_, err := d.App.ListSecrets(ctx, "default")
+			_, err := d.App.ListVariables(ctx, "default", "")
 			if apperr.Is(err, apperr.CodeReencryptIncomplete) {
 				// Joining the fork re-encrypts, which meets the rollback first.
-				_, err = d.App.ListSecrets(ctx, "default")
+				_, err = d.App.ListVariables(ctx, "default", "")
 			}
 			if requireCode(err, apperr.CodeRollback) != nil {
 				return fmt.Errorf("unauthorized compaction excused rollback on device %d: %v", i, err)
@@ -233,7 +233,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		}
 	}
 	if mode == "removed-admin-rejoins-self" || mode == "removed-admin-excuses-rollback" {
-		if _, err := w.Devices[1].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
+		if _, err := w.Devices[1].App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeNotMember) != nil {
 			return fmt.Errorf("removed attacker regained access: %v", err)
 		}
 		if _, err := w.Devices[1].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
@@ -247,7 +247,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		if err := w.Check(ctx, env); err != nil {
 			return err
 		}
-		if err := w.Devices[0].App.AddSecret(ctx, app.Env(env), "AFTER_ATTACK", "legitimate"); err != nil {
+		if err := w.Devices[0].App.AddVariable(ctx, app.Env(env), "", "AFTER_ATTACK", "legitimate"); err != nil {
 			return err
 		}
 		w.Model[env]["AFTER_ATTACK"] = "legitimate"
@@ -332,10 +332,10 @@ func (w *World) forkResolutionAttack(ctx context.Context, mode string, cfg *conf
 		if i == 0 {
 			continue
 		}
-		if _, err := w.Devices[i].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeControlForked) != nil {
+		if _, err := w.Devices[i].App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeControlForked) != nil {
 			return fmt.Errorf("malicious resolution bypassed fork: %v", err)
 		}
 	}
-	_, err = w.Devices[0].App.ListSecrets(ctx, "default")
+	_, err = w.Devices[0].App.ListVariables(ctx, "default", "")
 	return err
 }

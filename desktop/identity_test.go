@@ -54,8 +54,8 @@ func TestDesktopFilesAddPushStatusAndRemove(t *testing.T) {
 	if err != nil || len(pushed.Pushed) != 1 {
 		t.Fatalf("push = %+v %v", pushed, err)
 	}
-	secrets, err := f.alice.ListSecrets("")
-	if err != nil || len(secrets.Secrets) != 1 || secrets.Secrets[0].Value != "2" {
+	secrets, err := f.alice.ListVariables("", "")
+	if err != nil || len(secrets.Files[0].Variables) != 1 || secrets.Files[0].Variables[0].Value != "2" {
 		t.Fatalf("secrets = %+v %v", secrets, err)
 	}
 	if err := f.alice.RemoveFiles(f.alice.repoPath, target, []string{".env"}); err != nil {
@@ -80,8 +80,8 @@ func TestGetWorkspaceRejectsAStaleRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	if snapshot.WorkspaceID != f.workspace || len(snapshot.Environments) != 1 ||
-		!snapshot.Environments[0].IsCurrent || snapshot.Environments[0].Name != snapshot.Secrets.Environment ||
-		len(snapshot.Secrets.Secrets) != 1 || snapshot.Secrets.Secrets[0].Key != "KEY" || snapshot.Conflicts != nil {
+		!snapshot.Environments[0].IsCurrent || snapshot.Environments[0].Name != snapshot.Variables.Environment ||
+		len(snapshot.Variables.Files[0].Variables) != 1 || snapshot.Variables.Files[0].Variables[0].Key != "KEY" || snapshot.Conflicts != nil {
 		t.Fatalf("inconsistent workspace snapshot: %+v", snapshot)
 	}
 }
@@ -107,8 +107,8 @@ func TestRestoreHistoryRejectsAStaleCheckoutOfTheSameWorkspace(t *testing.T) {
 	if err := f.alice.RestoreHistory(f.bob.repoPath, target, entries[0].Tag); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("restore with a stale checkout: %v", err)
 	}
-	current, err := f.alice.ListSecrets("default")
-	if err != nil || len(current.Secrets) != 1 || current.Secrets[0].Value != "after" {
+	current, err := f.alice.ListVariables("default", "")
+	if err != nil || len(current.Files[0].Variables) != 1 || current.Files[0].Variables[0].Value != "after" {
 		t.Fatalf("current value after stale restore: %+v, %v", current, err)
 	}
 	if err := f.alice.RestoreHistory(f.alice.repoPath, target, entries[0].Tag); err != nil {

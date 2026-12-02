@@ -86,32 +86,35 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if e := requireCode(a.ApproveMember(ctx, "bad-id", ""), apperr.CodeInvalidArgument); e != nil {
 		return e
 	}
-	if _, e := a.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+	if _, e := a.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeVariableExists) != nil {
 		return fmt.Errorf("import conflict: %v", e)
 	}
 	target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: strings.TrimPrefix(defaultResource, config.ResourcePrefix)}
-	if _, e := a.ImportVariables(ctx, target, map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeSecretExists) != nil {
+	if _, e := a.ImportVariables(ctx, target, map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeVariableExists) != nil {
 		return fmt.Errorf("screen import conflict: %v", e)
 	}
 	// A change from a screen of an environment since re-created writes nothing.
 	stale := target
 	stale.Incarnation = "replaced"
-	if e := requireCode(a.AddSecret(ctx, stale, "STALE", "x"), apperr.CodeConflict); e != nil {
+	if e := requireCode(a.AddVariable(ctx, stale, "", "STALE", "x"), apperr.CodeConflict); e != nil {
 		return e
 	}
-	if e := requireCode(a.EditSecret(ctx, stale, "BASE", "x"), apperr.CodeConflict); e != nil {
+	if e := requireCode(a.EditVariable(ctx, stale, "", "BASE", "x"), apperr.CodeConflict); e != nil {
 		return e
 	}
-	if e := requireCode(a.DeleteSecret(ctx, stale, "BASE"), apperr.CodeConflict); e != nil {
+	if e := requireCode(a.DeleteVariable(ctx, stale, "", "BASE"), apperr.CodeConflict); e != nil {
 		return e
 	}
-	if e := a.AddSecret(ctx, target, "SHOWN", "1"); e != nil {
+	if e := a.AddVariable(ctx, target, "", "SHOWN", "1"); e != nil {
 		return e
 	}
-	if e := a.EditSecret(ctx, target, "SHOWN", "2"); e != nil {
+	if e := a.EditVariable(ctx, target, "", "SHOWN", "2"); e != nil {
 		return e
 	}
-	if e := a.DeleteSecret(ctx, target, "SHOWN"); e != nil {
+	if e := a.DeleteVariable(ctx, target, "", "SHOWN"); e != nil {
+		return e
+	}
+	if e := setVariablesSurface(ctx, a, stale); e != nil {
 		return e
 	}
 	// Files: refused paths and a stale screen write nothing; a new path
@@ -219,4 +222,29 @@ func (w *World) scenarioFileOutput(ctx context.Context, a, b *app.App) error {
 		return fmt.Errorf("pull bytes: count %d error %v", count, pe)
 	}
 	return w.fileLifecycle(ctx)
+}
+
+// setVariablesSurface sets and unsets variables of a key-value file other
+// than the environment's .env: a stale screen writes nothing, a new file
+// starts with the variables set, and unsetting the last one removes it.
+func setVariablesSurface(ctx context.Context, a *app.App, stale app.EnvironmentTarget) error {
+	const path = "config/app.env"
+	if _, e := a.SetVariables(ctx, stale, path, map[string]string{"PORT": "1"}, nil); requireCode(e, apperr.CodeConflict) != nil {
+		return fmt.Errorf("stale set: %v", e)
+	}
+	if _, e := a.SetVariables(ctx, app.Env("default"), path, map[string]string{"bad name": "1"}, nil); requireCode(e, apperr.CodeVariableNameInvalid) != nil {
+		return fmt.Errorf("invalid name: %v", e)
+	}
+	if _, e := a.SetVariables(ctx, app.Env("default"), path, map[string]string{"PORT": "8080", "HOST": "local"}, nil); e != nil {
+		return e
+	}
+	values, e := a.ListVariables(ctx, "default", path)
+	if e != nil {
+		return e
+	}
+	if values["PORT"] != "8080" || values["HOST"] != "local" || len(values) != 2 {
+		return fmt.Errorf("set variables read back as %v", values)
+	}
+	_, e = a.SetVariables(ctx, app.Env("default"), path, nil, []string{"PORT", "HOST"})
+	return e
 }

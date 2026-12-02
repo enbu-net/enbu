@@ -45,7 +45,7 @@ func TestNewMemberMergesWithHistoricalKey(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := bob.ListSecrets(bg, "default")
+			got, err := bob.ListVariables(bg, "default", "")
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("merge against the pre-approval base: %v %v", got, err)
 			}

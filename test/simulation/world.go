@@ -141,10 +141,10 @@ func (w *World) Bootstrap(ctx context.Context) error {
 			if !r.Pending {
 				return fmt.Errorf("unapproved device did not remain pending")
 			}
-			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
+			if _, err := d.App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeNotMember) != nil {
 				return fmt.Errorf("pending device could read: %v", err)
 			}
-			if err := requireCode(d.App.AddSecret(ctx, app.Env("default"), "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
+			if err := requireCode(d.App.AddVariable(ctx, app.Env("default"), "", "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
 				return err
 			}
 			e := w.Devices[0].App.ApproveMember(ctx, d.ID, "")
@@ -163,7 +163,7 @@ func (w *World) Check(ctx context.Context, env string) error {
 		return err
 	}
 	for i, d := range w.Devices {
-		got, e := d.App.ListSecrets(ctx, env)
+		got, e := d.App.ListVariables(ctx, env, "")
 		if !mayRead(i) {
 			// The policy keeps this device out: it reads nothing, and the
 			// environment does not exist to it.

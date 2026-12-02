@@ -122,6 +122,19 @@ enbu push                        # send what you changed (shows the list first)
 enbu rm certs/server.pem         # stop sharing it; your copy stays
 ```
 
+A file of `KEY=VALUE` lines, whatever its name, can also be changed one
+variable at a time, here and in the desktop app's Variables tab:
+
+```bash
+enbu set config/app.env PORT=8080   # set a variable (a new file starts with it)
+enbu set .env API_TOKEN             # asks for the value without showing it
+enbu unset config/app.env PORT      # remove it
+```
+
+A value given as `KEY=VALUE` stays in your shell history; leave out `=VALUE`
+for secrets. Your copy is updated only while it still holds what enbu last
+wrote there.
+
 Each environment has its own files: `enbu add --env prod .env.prod`, and the
 environment's own `.env` is `.env` for `default` and `.env.NAME` otherwise.
 
@@ -521,6 +534,7 @@ environment names or contents.
 1. `enbu add PATH` — Starts sharing a file: encrypts the environment with its key (wrapped for the devices that may read it), signs a new revision, and publishes it
 2. `enbu push` — Sends the files changed here, merged 3-way with changes others made since your last pull, as a new revision. With nothing changed here it still publishes when the environment has several heads to merge, and otherwise replaces a key not wrapped for exactly the current readers
 3. `enbu rm PATH` — Stops sharing a file and publishes a new revision
+   `enbu set PATH KEY[=VALUE]...` / `enbu unset PATH KEY...` — Change variables of a key-value file and publish a new revision
 4. `enbu pull` — Merges the current revisions, decrypts with your private key, saves the files
 5. `enbu member approve` / `enbu member remove` / `enbu member role` — Change the member list or the roles, then replace the key of every environment whose readers changed and that you may read. An environment you may not read gets its new key the next time one of its readers writes to it. If that stops part way, running the same command again finishes it
 6. `enbu resolve` — Chooses between versions of a variable or a file that two people changed at the same time

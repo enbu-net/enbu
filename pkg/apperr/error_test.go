@@ -154,9 +154,9 @@ func TestWorkspaceSecurityCodes(t *testing.T) {
 
 func TestPublicPayloadDropsDetailsAndUndeclaredParams(t *testing.T) {
 	t.Parallel()
-	err := Wrap(CodeSecretMissing, "token=secret", errors.New("private cause"), Params{"key": "NAME", "token": "secret"})
+	err := Wrap(CodeVariableMissing, "token=secret", errors.New("private cause"), Params{"key": "NAME", "token": "secret"})
 	p := PayloadOf(err)
-	if p.Message != `Secret "NAME" does not exist.` || p.Params["key"] != "NAME" || len(p.Params) != 1 {
+	if p.Message != `Variable "NAME" does not exist.` || p.Params["key"] != "NAME" || len(p.Params) != 1 {
 		t.Fatalf("unsafe payload: %#v", p)
 	}
 	if ergo.StackTraceOf(err) == nil {
@@ -220,7 +220,7 @@ func TestNormalizePreservesWrappedText(t *testing.T) {
 func TestMissingPublicParameterIsInternal(t *testing.T) {
 	t.Parallel()
 	for _, params := range []Params{nil, {"key": ""}} {
-		if p := PayloadOf(New(CodeSecretMissing, "detail", params)); p.Code != CodeInternal || len(p.Params) != 0 {
+		if p := PayloadOf(New(CodeVariableMissing, "detail", params)); p.Code != CodeInternal || len(p.Params) != 0 {
 			t.Fatal(p)
 		}
 	}

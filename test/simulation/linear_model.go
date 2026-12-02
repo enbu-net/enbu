@@ -311,12 +311,12 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 			return unchanged
 		}
 		return nil
-	case string(apperr.CodeSecretExists):
+	case string(apperr.CodeVariableExists):
 		if in.Kind == "add" && s.missed(in) && s.present(in.Key) {
 			return unchanged
 		}
 		return nil
-	case string(apperr.CodeSecretMissing):
+	case string(apperr.CodeVariableMissing):
 		if in.Kind == "edit" && s.missed(in) && !s.present(in.Key) {
 			return unchanged
 		}
