@@ -238,7 +238,7 @@ func TestPullSavesAnEnvFileItCannotRead(t *testing.T) {
 	if readHere(t, a, ".env") != "not a variable\n" {
 		t.Fatal("the file was not saved as it is")
 	}
-	if _, err := a.PullSecretsData(bg, ""); !apperr.Is(err, apperr.CodeOutputUnreadable) {
+	if _, err := a.PullEnvironment(bg, ""); !apperr.Is(err, apperr.CodeOutputUnreadable) {
 		t.Fatalf("reading its variables = %v", err)
 	}
 }

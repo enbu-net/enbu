@@ -50,7 +50,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 	if baseline != "" && baseline != version {
 		return nil, apperr.New(apperr.CodeRecoveryPreviewChanged, "the revision's recovery preview is out of date", nil)
 	}
-	var current map[string]string
+	var current envContent
 	if len(heads) != 0 {
 		read, err := s.mergeResourceHeads(ctx, resource, view, heads, nil)
 		if err != nil {
@@ -59,7 +59,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 		if err := conflictError(read.conflicts); err != nil {
 			return nil, err
 		}
-		current = read.secrets
+		current = read.content
 	}
 	// Heads already covered by the reviewed revision are ancestors, so the
 	// regular merge should not compare their older values as separate branches.
@@ -74,8 +74,8 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 	// A conflicting variable or file keeps its current value. Variables are
 	// lines of the environment's .env file, so this works on them laid out
 	// as keys.
-	output := envOutput(merged.secrets)
-	exploded, explodedCurrent := explode(merged.secrets), explode(current)
+	output := merged.content.output()
+	exploded, explodedCurrent := explode(merged.content), explode(current)
 	kept := make([]string, 0, len(merged.conflicts))
 	for _, conflict := range merged.conflicts {
 		key := conflict.Key
@@ -87,7 +87,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 			exploded[key] = value
 		}
 	}
-	merged.secrets, _ = implode(exploded, nil, nil)
+	merged.content, _ = implode(exploded, nil, nil)
 	if baseline != "" {
 		// A concurrent change after this point is merged as a separate write.
 		// Confirm the preview still names the current heads immediately before writing.
@@ -101,7 +101,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 		}
 		// The normal write fence checks Control again before publishing. A
 		// role change during the review requires reopening with the new Control.
-		st, err := s.writeState(ctx, resource, merged.secrets, merged.parents())
+		st, err := s.writeState(ctx, resource, merged.content, merged.parents())
 		if errors.Is(err, errControlMoved) {
 			return nil, apperr.Wrap(apperr.CodeRecoveryPreviewChanged, "workspace members changed during recovery", err, nil)
 		}
@@ -114,13 +114,13 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 			return nil, err
 		}
 	}
-	return &RemovalReview{Diff: *diffSecrets(displayKeys(withoutEnvMeta(current), output), displayKeys(withoutEnvMeta(merged.secrets), output)), Baseline: version, Kept: kept}, nil
+	return &RemovalReview{Diff: *diffContent((current.body()).display(output), (merged.content.body()).display(output)), Baseline: version, Kept: kept}, nil
 }
 
 func (a *App) openReviewResource(ctx context.Context, env string) (*session, string, error) {
 	if id, raw := strings.CutPrefix(env, "secrets/"); raw {
 		if !config.ValidEnvironmentName(id) {
-			return nil, "", apperr.New(apperr.CodeInvalidArgument, "invalid secrets resource", nil)
+			return nil, "", apperr.New(apperr.CodeInvalidArgument, "invalid environment resource", nil)
 		}
 		s, err := a.openSession(ctx)
 		return s, env, err

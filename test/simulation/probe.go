@@ -81,12 +81,12 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 		case "delete":
 			return a.DeleteSecret(ctx, app.Env("default"), "BASE")
 		case "import":
-			_, e := a.ImportSecrets(ctx, app.Env("default"), map[string]string{"NEXT": "new"}, true)
+			_, e := a.ImportVariables(ctx, app.Env("default"), map[string]string{"NEXT": "new"}, true)
 			return e
 		case "sync":
-			return a.SyncSecrets(ctx, "default")
+			return a.SyncEnvironment(ctx, "default")
 		case "pull":
-			_, e := a.PullSecretsData(ctx, "default")
+			_, e := a.PullEnvironment(ctx, "default")
 			return e
 		case "pull-file":
 			// The file here is not one enbu wrote; replace takes the team's.
@@ -227,7 +227,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 			return nil, fmt.Errorf("recovery %+v: %w", p, e)
 		}
 	}
-	if e := a.SyncSecrets(ctx, "default"); e != nil {
+	if e := a.SyncEnvironment(ctx, "default"); e != nil {
 		return nil, e
 	}
 	if p.Operation == "remove" {

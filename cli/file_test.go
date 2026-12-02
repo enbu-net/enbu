@@ -118,11 +118,11 @@ func TestRunTakesVariablesFromANamedFile(t *testing.T) {
 	if _, _, err := run(t, a, "", "run", "--file", ".env.missing", "--", "true"); !apperr.Is(err, apperr.CodeFileMissing) {
 		t.Fatalf("missing file = %v", err)
 	}
-	result, err := a.PullSecretsData(context.Background(), "default")
+	result, err := a.PullEnvironment(context.Background(), "default")
 	if err != nil {
 		t.Fatal(err)
 	}
-	vars, err := result.Variables(".env.local")
+	vars, err := result.FileVariables(".env.local")
 	if err != nil || vars["FROM_LOCAL"] != "yes" || vars["FROM_ENV"] != "" {
 		t.Fatalf("variables = %v, %v", vars, err)
 	}

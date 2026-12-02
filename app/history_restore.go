@@ -30,7 +30,7 @@ func (a *App) DiffHistory(ctx context.Context, env string, fromIdx, toIdx int) (
 	if err != nil {
 		return nil, err
 	}
-	return diffSecrets(displayKeys(from, h.output), displayKeys(to, h.output)), nil
+	return diffContent(from.display(h.output), to.display(h.output)), nil
 }
 
 // RestoreHistory publishes the content of a retained revision as a new revision.
@@ -85,7 +85,7 @@ func (a *App) restoreHistory(ctx context.Context, h *historyView, snapshot map[s
 	h.s = nil // changeResource closes the session when it finishes.
 	cfg := s.cfg
 	reopen := func(ctx context.Context) (*session, error) { return a.openSessionWith(ctx, cfg) }
-	_, err := a.changeResource(ctx, s, reopen, writeRequest{resource: h.resource, op: "restore", change: func(current map[string]string) error {
+	_, err := a.changeResource(ctx, s, reopen, writeRequest{resource: h.resource, op: "restore", change: func(current envContent) error {
 		// The environment keeps its current name: restoring a revision from
 		// before a rename must not undo the rename.
 		maps.DeleteFunc(current, func(k, _ string) bool { return !isEnvMetaKey(k) })
@@ -103,7 +103,7 @@ func invalidHistoryIndexError(index, count int) error {
 	)
 }
 
-func diffSecrets(from, to map[string]string) *Diff {
+func diffContent(from, to map[string]string) *Diff {
 	d := &Diff{}
 	for k := range to {
 		if _, ok := from[k]; !ok {

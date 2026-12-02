@@ -191,7 +191,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 	for _, env := range []string{"default", "staging"} {
 		old := maps.Clone(w.Model[env])
 		old["A"], old["B"] = env+"-old-a", env+"-old-b"
-		if _, err := a.ImportSecrets(ctx, app.Env(env), old, true); err != nil {
+		if _, err := a.ImportVariables(ctx, app.Env(env), old, true); err != nil {
 			return err
 		}
 		w.Model[env] = old
@@ -222,7 +222,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 	for _, env := range []string{"default", "staging"} {
 		latest := maps.Clone(w.Model[env])
 		latest["A"], latest["B"] = env+"-latest-a", env+"-latest-b"
-		if _, err := w.Devices[1].App.ImportSecrets(ctx, app.Env(env), latest, true); err != nil {
+		if _, err := w.Devices[1].App.ImportVariables(ctx, app.Env(env), latest, true); err != nil {
 			return err
 		}
 		w.Model[env] = latest

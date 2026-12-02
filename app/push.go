@@ -224,7 +224,7 @@ func (s *session) fileBase(ctx context.Context, view *wsp.StateView, resource, p
 	if err != nil {
 		return "", false
 	}
-	return matches(merged.secrets)
+	return matches(merged.content)
 }
 
 // recordPushed records what the environment now holds for the pushed files,
@@ -289,12 +289,12 @@ func (a *App) RemoveFiles(ctx context.Context, target EnvironmentTarget, paths [
 		return err
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
-	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpDelete, change: func(secrets map[string]string) error {
+	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpDelete, change: func(content envContent) error {
 		for _, p := range paths {
-			if _, ok := secrets[fileKey(p)]; !ok {
+			if _, ok := content[fileKey(p)]; !ok {
 				return apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", strconv.QuoteToASCII(p)), apperr.Params{"path": p})
 			}
-			delete(secrets, fileKey(p))
+			delete(content, fileKey(p))
 		}
 		return nil
 	}})

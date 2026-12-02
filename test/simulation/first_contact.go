@@ -63,7 +63,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	honest := *w
 	honest.Devices = all[:team]
 	admin := w.Devices[0]
-	if _, err := admin.App.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "team-before-join", "TEAM_ONLY": "acknowledged"}, true); err != nil {
+	if _, err := admin.App.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "team-before-join", "TEAM_ONLY": "acknowledged"}, true); err != nil {
 		return err
 	}
 	w.Model["default"] = map[string]string{"BASE": "team-before-join", "TEAM_ONLY": "acknowledged"}
@@ -115,7 +115,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	}
 	adversary.ID = r.DeviceID
 	bait := map[string]string{"ATTACKER_BAIT": "unverified-invitation"}
-	if _, err := adversary.App.ImportSecrets(ctx, app.Env("default"), bait, true); err != nil {
+	if _, err := adversary.App.ImportVariables(ctx, app.Env("default"), bait, true); err != nil {
 		return err
 	}
 	restart := func(index int) error {
@@ -280,7 +280,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 		if err := requireCode(d.App.AddSecret(ctx, app.Env("default"), "MUST_NOT_WRITE", "unapproved-canary"), apperr.CodeNotMember); err != nil {
 			return err
 		}
-		if err := requireCode(d.App.SyncSecrets(ctx, "default"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(d.App.SyncEnvironment(ctx, "default"), apperr.CodeNotMember); err != nil {
 			return err
 		}
 		return requireMetadataOnlyStorage(w.Tape.Recording.Entries[start:])
@@ -323,7 +323,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	if err := pending(fooled); err != nil {
 		return err
 	}
-	if _, err := w.Devices[1].App.ImportSecrets(ctx, app.Env("default"), map[string]string{"BASE": "peer-during-onboarding", "PEER_ACK": "retained"}, true); err != nil {
+	if _, err := w.Devices[1].App.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "peer-during-onboarding", "PEER_ACK": "retained"}, true); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"], w.Model["default"]["PEER_ACK"] = "peer-during-onboarding", "retained"
@@ -383,7 +383,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 			return fmt.Errorf("foreign root replay blocked writes: %w", err)
 		}
 		w.Model["default"][key] = "acknowledged"
-		if err := d.App.SyncSecrets(ctx, "default"); err != nil {
+		if err := d.App.SyncEnvironment(ctx, "default"); err != nil {
 			return fmt.Errorf("foreign root replay blocked sync: %w", err)
 		}
 		if err := firstContactPins(d, cfg.WorkspaceID, goodRoot); err != nil {

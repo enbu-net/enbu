@@ -28,7 +28,7 @@ type InitResult struct {
 	Storage        string `json:"storage"`
 	KeyCreated     bool   `json:"key_created"`
 	Mode           string `json:"mode"`
-	HasSecrets     bool   `json:"has_secrets"`
+	HasContent     bool   `json:"has_content"`
 	CanDecrypt     *bool  `json:"can_decrypt"`
 	DeviceID       string `json:"device_id"`
 	Fingerprint    string `json:"fingerprint"`
@@ -188,7 +188,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		// Which environments there are is encrypted, so it only tells
 		// whether storage holds any.
 		if scopes, err := store.Scopes(ctx); err == nil && len(scopes) > 0 {
-			result.HasSecrets = true
+			result.HasContent = true
 		}
 		return result, cfg, nil
 	}
@@ -199,14 +199,14 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	_, err = s.readResource(ctx, s.resource(result.Environment), nil, true)
 	switch {
 	case err == nil:
-		result.Mode, result.HasSecrets = "join", true
+		result.Mode, result.HasContent = "join", true
 		result.CanDecrypt = new(true)
 	case IsNotFoundError(err):
 	default:
 		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
-			return nil, nil, apperr.WithStage("init.read_secrets", err)
+			return nil, nil, apperr.WithStage("init.read_environment", err)
 		}
-		result.Mode, result.HasSecrets = "join", true
+		result.Mode, result.HasContent = "join", true
 		result.CanDecrypt = new(false)
 	}
 	return result, cfg, nil

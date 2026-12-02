@@ -159,7 +159,7 @@ func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
 	if err := checkObserver(want); err != nil {
 		return err
 	}
-	if err := w.Devices[1].App.SyncSecrets(ctx, "default"); err != nil {
+	if err := w.Devices[1].App.SyncEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	w.Model["default"] = clone(want)

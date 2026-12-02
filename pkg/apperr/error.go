@@ -39,7 +39,7 @@ const (
 	CodeUntrusted              Code = "untrusted_state"      // signature, author or encoding failed verification
 	CodeRollback               Code = "rollback_detected"    // storage returned something older than accepted
 	CodeIncompatibleStorage    Code = "incompatible_storage" // storage lacks a workspace control
-	CodeSecretConflict         Code = "secret_conflict"      // concurrent edits changed a secret differently; a person must choose
+	CodeEditConflict           Code = "edit_conflict"        // concurrent edits changed a variable or file differently; a person must choose
 	CodeControlForked          Code = "control_forked"       // two admins changed the members at once; an admin's next operation resolves it
 	CodeControlUnjoinable      Code = "control_unjoinable"   // the members forked and no device may join the heads; the workspace is founded again
 	CodeRemovalWriteRace       Code = "removal_write_race"

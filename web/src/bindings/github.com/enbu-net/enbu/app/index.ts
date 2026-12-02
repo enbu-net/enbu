@@ -3,6 +3,7 @@
 
 export {
     ConflictCandidate,
+    ConflictChoice,
     ConflictSet,
     Diff,
     EnvInfo,
@@ -16,6 +17,7 @@ export {
     HistoryEntry,
     InitResult,
     JoinRequestInfo,
+    KeyConflict,
     MemberInfo,
     Operation,
     ProgressStep,
@@ -23,8 +25,6 @@ export {
     RemovalReview,
     RoleBinding,
     RoleInfo,
-    SecretChoice,
-    SecretConflict,
     Step,
     StepStatus,
     Warning,

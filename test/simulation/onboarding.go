@@ -70,7 +70,7 @@ func (w *World) FirstMember(ctx context.Context) error {
 			return err
 		}
 		d.ID = result.DeviceID
-		if !result.Pending || !result.KeyCreated || !result.HasSecrets {
+		if !result.Pending || !result.KeyCreated || !result.HasContent {
 			return fmt.Errorf("late joiner result: %+v", result)
 		}
 		localFile := filepath.Join(d.App.RepositoryDir, ".env")

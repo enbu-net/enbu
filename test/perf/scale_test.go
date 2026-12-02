@@ -212,7 +212,7 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 			w.measure("create an environment", func() error { return founder.app.CreateEnvironment(w.ctx, env) })
 		}
 		w.measure("import 20 values into "+env, func() error {
-			_, err := founder.app.ImportSecrets(w.ctx, app.Env(env), data[env], true)
+			_, err := founder.app.ImportVariables(w.ctx, app.Env(env), data[env], true)
 			return err
 		})
 	}
@@ -301,7 +301,7 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 		w.mustRead(newcomer, "default", data["default"])
 		return nil
 	})
-	w.measure("write joining the heads", func() error { return newcomer.app.SyncSecrets(w.ctx, "default") })
+	w.measure("write joining the heads", func() error { return newcomer.app.SyncEnvironment(w.ctx, "default") })
 
 	// Per-environment access: restrict one environment and give a few
 	// devices its editor role; each change re-keys it for its readers.

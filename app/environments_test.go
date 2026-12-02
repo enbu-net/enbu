@@ -227,7 +227,7 @@ func TestEnvironmentsSharingANameAreBothMarked(t *testing.T) {
 		t.Fatal(err)
 	}
 	twin := config.ResourcePrefix + "00000000-0000-4000-8000-000000000001"
-	if _, err := a.changeResource(bg, s, a.openSession, writeRequest{resource: twin, op: "create", change: func(m map[string]string) error {
+	if _, err := a.changeResource(bg, s, a.openSession, writeRequest{resource: twin, op: "create", change: func(m envContent) error {
 		m[metaName] = "PROD"
 		return nil
 	}}); err != nil {
@@ -249,16 +249,16 @@ func TestEnvironmentsSharingANameAreBothMarked(t *testing.T) {
 // reads and writes for a person to choose.
 func TestMetadataConflictsSettleTheSameEverywhere(t *testing.T) {
 	t.Parallel()
-	r := &resourceRead{secrets: map[string]string{"K": "v"}, conflicts: []merge.Conflict{
+	r := &resourceRead{content: map[string]string{"K": "v"}, conflicts: []merge.Conflict{
 		{Key: metaName, Candidates: []merge.Value{{Text: "zeta"}, {Text: "alpha"}, {Deleted: true}}},
 		{Key: metaDeleted, Candidates: []merge.Value{{Deleted: true}, {Deleted: true}}},
 		{Key: "K", Candidates: []merge.Value{{Text: "1"}, {Text: "2"}}},
 	}}
 	settleMetaConflicts(r)
-	if r.secrets[metaName] != "alpha" || len(r.conflicts) != 1 || r.conflicts[0].Key != "K" {
+	if r.content[metaName] != "alpha" || len(r.conflicts) != 1 || r.conflicts[0].Key != "K" {
 		t.Fatalf("settled = %+v", r)
 	}
-	if _, ok := r.secrets[metaDeleted]; ok {
+	if _, ok := r.content[metaDeleted]; ok {
 		t.Fatal("a deletion nobody kept survived")
 	}
 }

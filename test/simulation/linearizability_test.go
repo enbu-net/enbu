@@ -82,7 +82,7 @@ func read(values map[string]string) linearOutput { return linearOutput{Values: v
 // anomalies; these histories pin both sides without running the application.
 func TestLinearModel(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
-	conflict := code(apperr.CodeSecretConflict)
+	conflict := code(apperr.CodeEditConflict)
 	resolve := linearOutput{Conflicts: map[string][]string{"K": {"a", "b"}}}
 	for _, tc := range []struct {
 		name string

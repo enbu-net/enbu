@@ -27,7 +27,7 @@ it.`,
 			case jsonEnabled(cmd):
 				return f.json(cmd, a)
 			case f.toStdout:
-				dotenv, _, _, err := a.PullSecrets(cmd.Context(), f.envName)
+				dotenv, _, _, err := a.PullDotEnv(cmd.Context(), f.envName)
 				if err != nil {
 					return err
 				}
@@ -48,14 +48,14 @@ func (f *pullFlags) json(cmd *cobra.Command, a *app.App) error {
 	if f.toStdout {
 		return invalidArgument("--stdout cannot be used with --json", nil)
 	}
-	result, err := a.PullSecretsData(cmd.Context(), f.envName)
+	result, err := a.PullEnvironment(cmd.Context(), f.envName)
 	if err != nil {
 		return err
 	}
 	return writeJSON(cmd, map[string]any{
 		"environment": result.Environment,
-		"count":       len(result.Secrets),
-		"secrets":     result.Secrets,
+		"count":       len(result.Variables),
+		"secrets":     result.Variables,
 		"files":       result.Files,
 	})
 }

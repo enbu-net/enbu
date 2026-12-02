@@ -11,7 +11,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
-// purge deletes the secrets of resource for good. It takes over s, opened by
+// purge deletes the revisions of resource for good. It takes over s, opened by
 // openPurgeSession. A revision that keeps only the name and the deleted mark
 // replaces the rest, and a compaction removes everything older, so devices
 // that read the environment before accept that it is gone instead of
@@ -29,10 +29,9 @@ func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation
 		s.Close()
 		return 0, apperr.New(apperr.CodeInvalidArgument, "this storage cannot delete stored revisions", nil)
 	}
-	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(secrets map[string]string) error {
-		clear(secrets)
-		secrets[metaName] = name
-		secrets[metaDeleted] = "1"
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(content envContent) error {
+		clear(content)
+		content.markDeleted(name)
 		return nil
 	}}); err != nil {
 		return 0, err

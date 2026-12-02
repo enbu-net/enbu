@@ -283,7 +283,7 @@ export function Logout(login: string): $CancellablePromise<void> {
 }
 
 /**
- * PullSecrets writes the environment's secrets to its output file and its
+ * PullFiles writes the environment's secrets to its output file and its
  * files into the folder. With replace the file's current content is dropped,
  * including a file enbu cannot read (output_unreadable), which a pull
  * otherwise refuses to overwrite, and files enbu did not write are replaced.
@@ -291,8 +291,8 @@ export function Logout(login: string): $CancellablePromise<void> {
  * pull) the person agreed to save, and replaceFiles the files in the way
  * (WrittenFile.Files.Blocked) they agreed to have replaced.
  */
-export function PullSecrets(env: string, replace: boolean, confirm: string[], replaceFiles: string[]): $CancellablePromise<app$0.WrittenFile> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullSecrets", env, replace, confirm, replaceFiles).then(($result: any) => {
+export function PullFiles(env: string, replace: boolean, confirm: string[], replaceFiles: string[]): $CancellablePromise<app$0.WrittenFile> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullFiles", env, replace, confirm, replaceFiles).then(($result: any) => {
         return $$createType26($result);
     });
 }
@@ -341,7 +341,7 @@ export function RenameEnvironment(name: string, newName: string): $CancellablePr
  * ConflictSet.Heads the person decided from; if anyone wrote since, nothing is
  * published and the call fails with CodeConflict.
  */
-export function ResolveConflicts(env: string, heads: string[], choices: app$0.SecretChoice[]): $CancellablePromise<void> {
+export function ResolveConflicts(env: string, heads: string[], choices: app$0.ConflictChoice[]): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ResolveConflicts", env, heads, choices);
 }
 

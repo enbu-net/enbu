@@ -7,13 +7,13 @@ export type TransferOperation =
   | Operation.OpPull
   | Operation.OpDelete;
 
-const writeSteps = [Step.StepPullSecrets, Step.StepEncrypt, Step.StepPush];
+const writeSteps = [Step.StepFetch, Step.StepEncrypt, Step.StepPush];
 
 /** The steps each operation usually goes through, shown while the backend reports none. */
 export const fallbackSteps: Record<TransferOperation, Step[]> = {
   [Operation.OpAdd]: writeSteps,
   [Operation.OpPush]: writeSteps,
-  [Operation.OpPull]: [Step.StepPullSecrets, Step.StepDecrypt, Step.StepWrite],
+  [Operation.OpPull]: [Step.StepFetch, Step.StepDecrypt, Step.StepWrite],
   [Operation.OpDelete]: writeSteps,
 };
 

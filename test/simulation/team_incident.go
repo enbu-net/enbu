@@ -46,7 +46,7 @@ func (w *World) TeamIncident(ctx context.Context) error {
 		return err
 	}
 	for _, d := range w.Devices {
-		if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeSecretConflict) != nil {
+		if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
 			return fmt.Errorf("release conflict bypassed: %v", err)
 		}
 	}
@@ -54,7 +54,7 @@ func (w *World) TeamIncident(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := a.ResolveSecrets(ctx, "default", set.Heads, []app.SecretChoice{{Key: "BASE", Value: "reviewed-release"}}); err != nil {
+	if err := a.ResolveConflicts(ctx, "default", set.Heads, []app.ConflictChoice{{Key: "BASE", Value: "reviewed-release"}}); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "reviewed-release"

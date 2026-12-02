@@ -246,7 +246,7 @@ func TestPullRefusesPlantedPathsAndLinks(t *testing.T) {
 	t.Parallel()
 	alice := filesApp(t)
 	// A member writing the reserved key directly, past AddFile's checks.
-	err := alice.changeSecret(bg, Env(""), writeRequest{op: "add", change: func(secrets map[string]string) error {
+	err := alice.changeEnvironment(bg, Env(""), writeRequest{op: "add", change: func(secrets envContent) error {
 		secrets[fileKey(".git/hooks/pre-commit")] = base64.StdEncoding.EncodeToString([]byte("#!/bin/sh\nevil\n"))
 		return nil
 	}})
@@ -349,19 +349,19 @@ func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
 	if err != nil || len(set.Conflicts) != 1 || set.Conflicts[0].Key != fileKey("a.txt") {
 		t.Fatalf("conflicts = %+v, %v", set, err)
 	}
-	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); !apperr.Is(err, apperr.CodeSecretConflict) {
+	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("pull during a conflict = %v", err)
 	}
 	// A value typed for a file, not one of its stored versions, would leave
 	// every reader unable to decode the environment.
 	for _, bad := range []string{"typed text", base64.StdEncoding.EncodeToString(make([]byte, MaxFileBytes+1))} {
-		err := alice.ResolveSecrets(bg, "default", set.Heads, []SecretChoice{{Key: fileKey("a.txt"), Value: bad}})
+		err := alice.ResolveConflicts(bg, "default", set.Heads, []ConflictChoice{{Key: fileKey("a.txt"), Value: bad}})
 		if !apperr.Is(err, apperr.CodeInvalidArgument) && !apperr.Is(err, apperr.CodeFileTooLarge) {
 			t.Fatalf("resolving a file with a value that is not one = %v", err)
 		}
 	}
 	pick := set.Conflicts[0].Candidates[0].Value
-	if err := alice.ResolveSecrets(bg, "default", set.Heads, []SecretChoice{{Key: fileKey("a.txt"), Value: pick}}); err != nil {
+	if err := alice.ResolveConflicts(bg, "default", set.Heads, []ConflictChoice{{Key: fileKey("a.txt"), Value: pick}}); err != nil {
 		t.Fatal(err)
 	}
 	if files, err := alice.ListFiles(bg, "default"); err != nil || len(files) != 2 {
@@ -377,7 +377,7 @@ func TestFilesOfRefusesWhatEnbuWouldNotStore(t *testing.T) {
 		"not NFC":        {fileKey(named): enc([]byte("x"))},
 		"file too large": {fileKey("big.bin"): enc(make([]byte, MaxFileBytes+1))},
 	} {
-		if _, err := filesOf(m); err == nil {
+		if _, err := envContent(m).files(); err == nil {
 			t.Errorf("%s: filesOf accepted it", name)
 		}
 	}
@@ -385,7 +385,7 @@ func TestFilesOfRefusesWhatEnbuWouldNotStore(t *testing.T) {
 	for i := range MaxFiles + 1 {
 		many[fileKey(fmt.Sprintf("f%d.txt", i))] = enc([]byte("x"))
 	}
-	if _, err := filesOf(many); !apperr.Is(err, apperr.CodeFileTooLarge) {
+	if _, err := envContent(many).files(); !apperr.Is(err, apperr.CodeFileTooLarge) {
 		t.Errorf("too many files = %v", err)
 	}
 }

@@ -36,7 +36,7 @@ func TestWorkspaceInNonASCIIPaths(t *testing.T) {
 	}
 
 	vars := map[string]string{"GREETING": "こんにちは 世界", "PATH_JA": `C:\Users\山田 太郎`}
-	if _, err := a.ImportSecrets(bg, Env("default"), vars, false); err != nil {
+	if _, err := a.ImportVariables(bg, Env("default"), vars, false); err != nil {
 		t.Fatal(err)
 	}
 	written, err := a.PullToFolder(bg, "default", PullOptions{ConfirmAll: true})

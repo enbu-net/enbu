@@ -96,7 +96,7 @@ export const accountMethods = {
       control_genesis: "",
       key_created: true,
       mode: "initialize",
-      has_secrets: false,
+      has_content: false,
       can_decrypt: null,
       device_id: selfMember().device_id,
       fingerprint: selfMember().fingerprint,

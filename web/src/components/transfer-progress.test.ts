@@ -20,7 +20,7 @@ describe("progressReducer", () => {
   it("starts on the first fallback step, or nothing without an operation", () => {
     expect(startProgress(Operation.OpPull).step).toEqual({
       op: Operation.OpPull,
-      step: Step.StepPullSecrets,
+      step: Step.StepFetch,
       status: StepStatus.StepStart,
     });
     expect(startProgress(null).step).toBeNull();

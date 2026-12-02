@@ -55,7 +55,7 @@ func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, 
 		if err := conflictError(read.conflicts); err != nil {
 			return nil, err
 		}
-		if files, err = filesOf(read.secrets); err != nil {
+		if files, err = read.content.files(); err != nil {
 			return nil, err
 		}
 	}

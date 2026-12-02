@@ -266,7 +266,7 @@ func (w *World) MergeCase(ctx context.Context, c MergeCase) error {
 	a := w.Devices[0].App
 	if !clean {
 		for _, d := range w.Devices {
-			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeSecretConflict) != nil {
+			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
 				return fmt.Errorf("merge silently chose a value: %v", err)
 			}
 		}
@@ -279,7 +279,7 @@ func (w *World) MergeCase(ctx context.Context, c MergeCase) error {
 			if err != nil {
 				return err
 			}
-			if err := requireCode(a.ResolveSecrets(ctx, "default", set.Heads, []app.SecretChoice{{Key: "K", Value: "stale"}}), apperr.CodeConflict); err != nil {
+			if err := requireCode(a.ResolveConflicts(ctx, "default", set.Heads, []app.ConflictChoice{{Key: "K", Value: "stale"}}), apperr.CodeConflict); err != nil {
 				return err
 			}
 			headRefs = append(headRefs, node.Rev)
@@ -303,14 +303,14 @@ func (w *World) MergeCase(ctx context.Context, c MergeCase) error {
 		if !reflect.DeepEqual(actualCandidates, expectedCandidates) {
 			return fmt.Errorf("merge candidates got %v want %v", actualCandidates, expectedCandidates)
 		}
-		if err := requireCode(a.ResolveSecrets(ctx, "default", set.Heads, nil), apperr.CodeSecretConflict); err != nil {
+		if err := requireCode(a.ResolveConflicts(ctx, "default", set.Heads, nil), apperr.CodeEditConflict); err != nil {
 			return err
 		}
 		value = mergeDatum{Present: !c.DeleteChoice, Value: "resolved"}
 		if c.DeleteChoice {
 			value.Value = ""
 		}
-		if err := a.ResolveSecrets(ctx, "default", set.Heads, []app.SecretChoice{{Key: "K", Value: value.Value, Delete: !value.Present}}); err != nil {
+		if err := a.ResolveConflicts(ctx, "default", set.Heads, []app.ConflictChoice{{Key: "K", Value: value.Value, Delete: !value.Present}}); err != nil {
 			return err
 		}
 	} else {
@@ -318,7 +318,7 @@ func (w *World) MergeCase(ctx context.Context, c MergeCase) error {
 		if err := w.Check(ctx, "default"); err != nil {
 			return err
 		}
-		if err := a.SyncSecrets(ctx, "default"); err != nil {
+		if err := a.SyncEnvironment(ctx, "default"); err != nil {
 			return err
 		}
 	}
@@ -365,16 +365,16 @@ func (w *World) twoKeyMerge(ctx context.Context) error {
 	if len(set.Conflicts) != 2 || set.Conflicts[0].Key != "A" || set.Conflicts[1].Key != "B" {
 		return fmt.Errorf("lost independent key conflict: %+v", set)
 	}
-	if err := requireCode(a.ResolveSecrets(ctx, "default", set.Heads, []app.SecretChoice{{Key: "A", Value: "chosen"}}), apperr.CodeSecretConflict); err != nil {
+	if err := requireCode(a.ResolveConflicts(ctx, "default", set.Heads, []app.ConflictChoice{{Key: "A", Value: "chosen"}}), apperr.CodeEditConflict); err != nil {
 		return err
 	}
 	for _, d := range w.Devices {
-		if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeSecretConflict) != nil {
+		if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
 			return fmt.Errorf("partial resolution became readable: %v", err)
 		}
 	}
-	choices := []app.SecretChoice{{Key: "A", Value: "chosen"}, {Key: "B", Delete: true}, {Key: "UNRELATED", Delete: true}, {Key: "UNKNOWN", Value: "must-not-appear"}}
-	if err := a.ResolveSecrets(ctx, "default", set.Heads, choices); err != nil {
+	choices := []app.ConflictChoice{{Key: "A", Value: "chosen"}, {Key: "B", Delete: true}, {Key: "UNRELATED", Delete: true}, {Key: "UNKNOWN", Value: "must-not-appear"}}
+	if err := a.ResolveConflicts(ctx, "default", set.Heads, choices); err != nil {
 		return err
 	}
 	w.Model["default"] = map[string]string{"A": "chosen", "LEFT": "added", "RIGHT": "added", "UNRELATED": "kept"}

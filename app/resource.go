@@ -17,11 +17,11 @@ import (
 
 // resourceRead is the current content of one environment: every head storage
 // shows, decrypted and merged against their merge base. A key the heads changed
-// differently is a conflict and is absent from secrets until a person chooses.
+// differently is a conflict and is absent from content until a person chooses.
 type resourceRead struct {
 	view      *wsp.StateView
 	heads     []*wsp.VerifiedState
-	secrets   map[string]string
+	content   envContent
 	conflicts []merge.Conflict
 }
 
@@ -97,7 +97,7 @@ func (e ciphertextGone) Error() string { return "the ciphertext of " + e.rev.Str
 // decrypt reads the ciphertext of one verified revision, checks it is the one
 // the signed State names, and decrypts it. This is the only place a revision's
 // blob is transferred, so only revisions whose content is used cost anything.
-func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (map[string]string, error) {
+func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (envContent, error) {
 	// A merge of several heads reads the same bases for many steps.
 	if m, ok := s.plain[st.Digest]; ok {
 		return maps.Clone(m), nil
@@ -107,16 +107,16 @@ func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (map[strin
 		return nil, err
 	}
 	if s.plain == nil {
-		s.plain = map[digest.Digest]map[string]string{}
+		s.plain = map[digest.Digest]envContent{}
 	}
 	s.plain[st.Digest] = m
 	return maps.Clone(m), nil
 }
 
-func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (map[string]string, error) {
+func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (envContent, error) {
 	ciphertext, err := wsp.ReadCiphertext(ctx, s.store, st)
 	// A signed state exists, so a missing blob is lost data, never an empty
-	// environment. Treating it as not-found lets mutations replace its secrets.
+	// environment. Treating it as not-found lets mutations replace its content.
 	if errors.Is(err, storage.ErrNotFound) {
 		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, errors.Join(ciphertextGone{st.Digest}, err)))
 	}
@@ -127,7 +127,7 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (m
 	if err != nil {
 		return nil, err
 	}
-	return decodeSecrets(plaintext)
+	return decodeContent(plaintext)
 }
 
 // readOptions shape readResourceWith. choices settles conflicts a person has
@@ -239,14 +239,14 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 	r := &resourceRead{view: sv, heads: heads}
 	plains := make([]map[string]string, len(r.heads))
 	for i, h := range r.heads {
-		secrets, err := s.decrypt(ctx, h)
+		plain, err := s.decrypt(ctx, h)
 		if err != nil {
 			return nil, err
 		}
-		plains[i] = secrets
+		plains[i] = plain
 	}
 	if len(plains) == 1 {
-		r.secrets = plains[0]
+		r.content = plains[0]
 		settleMetaConflicts(r)
 		return r, nil
 	}
@@ -273,11 +273,11 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		}
 		return b, err
 	}
-	secrets, conflicts, err := merge.MergeHeads(plains, bases, nearerHeads(sv.Graph, refs), explodeChoices(choices, plains), mergeFileContents)
+	merged, conflicts, err := merge.MergeHeads(plains, bases, nearerHeads(sv.Graph, refs), explodeChoices(choices, plains), mergeFileContents)
 	if err != nil {
 		return nil, err
 	}
-	r.secrets, r.conflicts = implode(secrets, conflicts, plains)
+	r.content, r.conflicts = implode(merged, conflicts, plains)
 	settleMetaConflicts(r)
 	return r, nil
 }

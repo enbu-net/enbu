@@ -56,7 +56,7 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 	}
 	if len(read.conflicts) != 0 {
 		snapshot.Conflicts = read.conflictSet(env)
-	} else if snapshot.Secrets, err = variablesOf(read.secrets, config.DefaultOutput(env)); err != nil {
+	} else if snapshot.Secrets, err = read.content.variables(config.DefaultOutput(env)); err != nil {
 		return WorkspaceSnapshot{}, err
 	}
 	return snapshot, nil
@@ -79,7 +79,7 @@ func (a *App) ListSecrets(ctx context.Context, env string) (result map[string]st
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	return variablesOf(read.secrets, resolved.Output)
+	return read.content.variables(resolved.Output)
 }
 
 // AddSecret adds the variable key to target's .env. A target a frontend
@@ -134,7 +134,7 @@ func (a *App) DeleteSecret(ctx context.Context, target EnvironmentTarget, key st
 		return nil
 	})
 }
-func (a *App) SyncSecrets(ctx context.Context, env string) (err error) {
+func (a *App) SyncEnvironment(ctx context.Context, env string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.changeSecret(ctx, Env(env), writeRequest{op: OpSync, change: func(map[string]string) error { return nil }})
+	return a.changeEnvironment(ctx, Env(env), writeRequest{op: OpSync, change: func(envContent) error { return nil }})
 }

@@ -232,7 +232,7 @@ func node(s linearState) linearNode { return linearNode{state: s, key: s.String(
 // application promises it. A write that finished before another started is
 // seen by it. Writes that overlap may instead fork: the later one in the
 // linearization then joins the key's candidates, and while any key has more
-// than one, reads and writes fail with secret_conflict until resolved. The
+// than one, reads and writes fail with edit_conflict until resolved. The
 // model allows a fork but never requires one, so a schedule where one writer
 // saw the other is accepted as an ordinary overwrite.
 func linearModel() porcupine.Model {
@@ -290,7 +290,7 @@ func linearStep(s linearState, in linearInput, out linearOutput) []any {
 	unchanged := []any{s}
 	conflicted := s.conflicted()
 	switch out.Code {
-	case string(apperr.CodeSecretConflict):
+	case string(apperr.CodeEditConflict):
 		if !conflicted || in.Kind == "resolve" {
 			return nil
 		}

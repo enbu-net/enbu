@@ -51,7 +51,7 @@ matches and nothing is changed, so a value you have not seen is never replaced.`
 				return err
 			}
 			// The heads just listed are the ones the choices were made against.
-			if err := a.ResolveSecrets(cmd.Context(), envName, set.Heads, choices); err != nil {
+			if err := a.ResolveConflicts(cmd.Context(), envName, set.Heads, choices); err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {
@@ -119,14 +119,14 @@ func fileCandidate(encoded string) string {
 	return "\n      " + strings.ReplaceAll(text, "\n", "\n      ")
 }
 
-func parseChoices(conflicts []app.SecretConflict, values, picks, deletes []string) ([]app.SecretChoice, error) {
-	byKey := map[string]app.SecretConflict{}
+func parseChoices(conflicts []app.KeyConflict, values, picks, deletes []string) ([]app.ConflictChoice, error) {
+	byKey := map[string]app.KeyConflict{}
 	for _, c := range conflicts {
 		byKey[c.Key] = c
 		byKey[conflictName(c.Key)] = c
 	}
-	var choices []app.SecretChoice
-	set := func(key string, choice app.SecretChoice) error {
+	var choices []app.ConflictChoice
+	set := func(key string, choice app.ConflictChoice) error {
 		c, ok := byKey[key]
 		if !ok {
 			return apperr.New(apperr.CodeInvalidArgument, key+" has no conflict to resolve", apperr.Params{"key": key})
@@ -143,7 +143,7 @@ func parseChoices(conflicts []app.SecretConflict, values, picks, deletes []strin
 		if c, ok := byKey[key]; ok && strings.HasPrefix(c.Key, app.FileKeyPrefix) {
 			return nil, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("choose a version of %s with --pick %s=N", key, key), nil)
 		}
-		if err := set(key, app.SecretChoice{Value: value}); err != nil {
+		if err := set(key, app.ConflictChoice{Value: value}); err != nil {
 			return nil, err
 		}
 	}
@@ -155,12 +155,12 @@ func parseChoices(conflicts []app.SecretConflict, values, picks, deletes []strin
 			return nil, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("--pick %q does not name a candidate of a conflicted key", kn), nil)
 		}
 		cand := c.Candidates[idx-1]
-		if err := set(key, app.SecretChoice{Value: cand.Value, Delete: cand.Deleted}); err != nil {
+		if err := set(key, app.ConflictChoice{Value: cand.Value, Delete: cand.Deleted}); err != nil {
 			return nil, err
 		}
 	}
 	for _, key := range deletes {
-		if err := set(key, app.SecretChoice{Delete: true}); err != nil {
+		if err := set(key, app.ConflictChoice{Delete: true}); err != nil {
 			return nil, err
 		}
 	}

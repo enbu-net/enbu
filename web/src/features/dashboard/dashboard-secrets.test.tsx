@@ -192,8 +192,8 @@ describe("Dashboard secrets and files", () => {
   });
 
   it("saves files at new paths only after the user agrees", async () => {
-    mocked.PullSecrets.mockReset();
-    mocked.PullSecrets.mockResolvedValueOnce({
+    mocked.PullFiles.mockReset();
+    mocked.PullFiles.mockResolvedValueOnce({
       output: ".env",
       count: 1,
       files: { written: [], pending: ["certs/server.pem"], blocked: [], removed: [], warnings: [] },
@@ -208,14 +208,14 @@ describe("Dashboard secrets and files", () => {
       queryButton("Pull")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, [], []);
+    expect(mocked.PullFiles).toHaveBeenLastCalledWith("default", false, [], []);
     expect(container.textContent).toContain("has not saved before: certs/server.pem");
 
     await act(async () => {
       queryButton("Save these files")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(mocked.PullSecrets).toHaveBeenLastCalledWith("default", false, ["certs/server.pem"], []);
+    expect(mocked.PullFiles).toHaveBeenLastCalledWith("default", false, ["certs/server.pem"], []);
     expect(container.textContent).toContain("Saved files: certs/server.pem");
   });
 
@@ -254,7 +254,7 @@ describe("Dashboard secrets and files", () => {
     const row = container.querySelector('input[aria-label="Value: KEY"]');
     expect(row).not.toBeNull();
 
-    mocked.PullSecrets.mockResolvedValueOnce({
+    mocked.PullFiles.mockResolvedValueOnce({
       output: ".env",
       count: 1,
       files: { written: [], pending: [], blocked: [], removed: [], warnings: [] },
@@ -282,7 +282,7 @@ describe("Dashboard secrets and files", () => {
       current = environment;
     });
     let finishPull!: () => void;
-    mocked.PullSecrets.mockImplementationOnce(async () => {
+    mocked.PullFiles.mockImplementationOnce(async () => {
       await new Promise<void>((resolve) => {
         finishPull = resolve;
       });

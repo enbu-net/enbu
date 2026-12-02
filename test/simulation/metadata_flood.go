@@ -153,7 +153,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 			{"read", func() error { _, err := a.ListSecrets(ctx, "default"); return err }},
 			{"edit", func() error { return a.EditSecret(ctx, app.Env("default"), "BASE", "must-not-commit") }},
 			{"pull", func() error { return pullAll(ctx, a, "default") }},
-			{"sync", func() error { return a.SyncSecrets(ctx, "default") }},
+			{"sync", func() error { return a.SyncEnvironment(ctx, "default") }},
 			{"compact", func() error { _, err := a.CompactHistory(ctx, "default", 1); return err }},
 		} {
 			err := op.run()

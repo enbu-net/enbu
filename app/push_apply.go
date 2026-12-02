@@ -9,7 +9,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
-// pushApply writes the planned files of a push into the secrets of each
+// pushApply writes the planned files of a push into the content of each
 // attempt, keeping what it sent in final and result.
 type pushApply struct {
 	plans  []pushPlan
@@ -19,8 +19,8 @@ type pushApply struct {
 }
 
 // change is the mutation of one attempt: it starts again from the plans, as
-// the secrets of every attempt may differ.
-func (p *pushApply) change(secrets map[string]string) error {
+// the content of every attempt may differ.
+func (p *pushApply) change(content envContent) error {
 	clear(p.final)
 	p.result.Pushed, p.result.Merged = []string{}, []string{}
 	var conflicts []string
@@ -28,7 +28,7 @@ func (p *pushApply) change(secrets map[string]string) error {
 	for _, plan := range p.plans {
 		key := fileKey(plan.path)
 		local := base64.StdEncoding.EncodeToString(plan.local)
-		current, has := secrets[key]
+		current, has := content[key]
 		if has && current == local {
 			p.final[plan.path] = plan.local
 			continue
@@ -46,10 +46,10 @@ func (p *pushApply) change(secrets map[string]string) error {
 			return err
 		}
 		p.final[plan.path] = data
-		secrets[key] = next
+		content[key] = next
 		p.result.Pushed = append(p.result.Pushed, plan.path)
 		changed = true
-		if err := checkFiles(secrets, plan.path); err != nil {
+		if err := content.checkFiles(plan.path); err != nil {
 			return err
 		}
 	}

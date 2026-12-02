@@ -99,7 +99,7 @@ func newHistoryTestApp(t *testing.T) (*App, []digest.Digest) {
 	defer s.Close()
 	ws := mustWorkspace(t, a)
 	publish := func(env string, at int64, secrets map[string]string, parents ...digest.Digest) digest.Digest {
-		ciphertext := sealFor(t, a.Storage, a, ws, s.resource(env), s.head.Digest, encodeSecrets(asEnvContentFor(config.DefaultOutput(env), secrets)), kp.PublicKey)
+		ciphertext := sealFor(t, a.Storage, a, ws, s.resource(env), s.head.Digest, asEnvContentFor(config.DefaultOutput(env), secrets).encode(), kp.PublicKey)
 		return publishRevisionAt(t, a.Storage, a, ws, s.resource(env), s.head.Digest, ciphertext, at, parents...)
 	}
 	old := publish("default", 1000, map[string]string{"UNCHANGED": "same", "A_CHANGED": "old", "Z_CHANGED": "old", "A_OLD": "removed", "Z_OLD": "removed"})

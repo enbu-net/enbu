@@ -23,7 +23,7 @@ func (w *World) SecretFormats(ctx context.Context) error {
 		"COMMENT_EQUALS":    "#literal=value # still literal",
 		"QUOTES":            "single' double\" backslash\\",
 	}
-	if _, err := w.Devices[0].App.ImportSecrets(ctx, app.Env("default"), values, true); err != nil {
+	if _, err := w.Devices[0].App.ImportVariables(ctx, app.Env("default"), values, true); err != nil {
 		return err
 	}
 	maps.Copy(w.Model["default"], values)
@@ -31,7 +31,7 @@ func (w *World) SecretFormats(ctx context.Context) error {
 		return err
 	}
 	for i, d := range w.Devices {
-		data, _, count, err := d.App.PullSecrets(ctx, "default")
+		data, _, count, err := d.App.PullDotEnv(ctx, "default")
 		if err != nil {
 			return err
 		}
@@ -50,7 +50,7 @@ func (w *World) SecretFormats(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := w.Devices[1].App.SyncSecrets(ctx, "default"); err != nil {
+	if err := w.Devices[1].App.SyncEnvironment(ctx, "default"); err != nil {
 		return err
 	}
 	if _, err := w.Devices[0].App.CompactHistory(ctx, "default", 1); err != nil {

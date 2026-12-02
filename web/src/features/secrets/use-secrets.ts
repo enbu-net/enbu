@@ -4,7 +4,7 @@ import { backend } from "../../lib/backend";
 import {
   Operation,
   type EnvironmentTarget,
-  type SecretChoice,
+  type ConflictChoice,
   type WrittenFile,
 } from "../../lib/types";
 import { useAction } from "../../lib/use-action";
@@ -64,7 +64,7 @@ export function useSecrets({
     setPulling(true);
     try {
       await transfer(Operation.OpPull, async () => {
-        const result = await backend.PullSecrets(env, false, confirm, replaceFiles);
+        const result = await backend.PullFiles(env, false, confirm, replaceFiles);
         setPulled(notablePull(result) ? { key: noticeKey, result } : null);
         await refresh();
       });
@@ -76,7 +76,7 @@ export function useSecrets({
     }
   }
 
-  async function resolve(heads: string[], choices: SecretChoice[]) {
+  async function resolve(heads: string[], choices: ConflictChoice[]) {
     setResolving(true);
     let failure: DisplayError | null = null;
     try {
