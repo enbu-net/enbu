@@ -84,6 +84,21 @@ func TestRemovingEveryVariableOfAKeyValueFileMerges(t *testing.T) {
 	}
 }
 
+// An empty file no head changed stays through a merge.
+func TestAnEmptyFileSurvivesAMerge(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"config/empty.env", ".env"} {
+		base := kvFileAt(path, "")
+		ours, theirs := kvFileAt(path, ""), kvFileAt(path, "")
+		ours[fileKey("a.txt")] = base64.StdEncoding.EncodeToString([]byte("a\n"))
+		theirs[fileKey("b.txt")] = base64.StdEncoding.EncodeToString([]byte("b\n"))
+		merged, conflicts := mergeKV(t, base, ours, theirs)
+		if v, ok := merged[fileKey(path)]; len(conflicts) != 0 || !ok || v != "" {
+			t.Fatalf("%s: merged %v, conflicts %v", path, merged, conflicts)
+		}
+	}
+}
+
 // Two people writing one variable of another key-value file at once see it
 // as the conflict and settle it by its key; different variables both
 // survive.

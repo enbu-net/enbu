@@ -233,7 +233,9 @@ func implodeFile(merged map[string]string, conflicts []merge.Conflict, heads []m
 			merged[f.varKey(k)] = vars[k]
 		}
 	}
-	if data := layout.Bytes(); len(data) > 0 {
+	// A file the merge kept stays, even empty; one only variables came to
+	// (its file removed) exists while it has some.
+	if data := layout.Bytes(); hadLayout || len(data) > 0 {
 		merged[key] = base64.StdEncoding.EncodeToString(data)
 	} else {
 		delete(merged, key)
