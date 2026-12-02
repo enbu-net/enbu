@@ -158,13 +158,15 @@ func TestLinearizableCompactionRace(t *testing.T) { //nolint:tparallel // its wo
 // write its change again over a conflict other devices had already seen, so
 // the conflict vanished unresolved (overwrite-seen-stranded); seed 1094 (four
 // devices) had it report a write whose revision readers merge as failed
-// (fail-committed-write).
+// (fail-committed-write). Seed 1182 (five devices) strands a delete on the
+// writer's last attempt: the compaction fails, readers merge the revision
+// whose history is still there, and the write reported a conflict.
 func TestLinearizableManyDevices(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, tc := range []struct {
 		seed    uint64
 		devices int
-	}{{1015, 5}, {1094, 4}, {1081, 3}} {
+	}{{1015, 5}, {1094, 4}, {1081, 3}, {1182, 5}} {
 		t.Run(fmt.Sprintf("devices-%d/seed-%d", tc.devices, tc.seed), func(t *testing.T) {
 			exercise(t, tc.seed, Plan{Devices: tc.devices, Linearizable: new(GenerateLinearizable(tc.seed, tc.devices, 4))})
 		})

@@ -93,13 +93,32 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 		// Say so before reading: the change itself may not apply either.
 		return nil, err
 	}
-	for attempt := range attempts {
+	for attempt := 0; attempt < attempts; attempt++ {
+		stranded := len(w.stranded)
 		heads, again, err := w.attempt(ctx, attempt == attempts-1)
 		if err != nil || !again {
 			return heads, err
 		}
+		// A revision a compaction stranded on the last attempt is not
+		// contention: it stays in effect for readers while its history is
+		// there, so failing would report a change every device may see.
+		// Writing it again on what the compaction keeps replaces it.
+		if attempt == attempts-1 && len(w.stranded) > stranded && attempts < maxAttemptsWithStranded(w.req.op) {
+			attempts++
+		}
 	}
 	return nil, apperr.New(apperr.CodeConflict, fmt.Sprintf("the environment changed by other users while saving; failed after %d attempts", attempts), nil)
+}
+
+// strandedAttempts bounds the attempts a write adds for revisions a
+// compaction stranded on its last one.
+const strandedAttempts = 2
+
+func maxAttemptsWithStranded(op Operation) int {
+	if op == OpSync {
+		return maxSyncAttempts + strandedAttempts
+	}
+	return maxRetries + strandedAttempts
 }
 
 // onMissing is what op does to a resource with no trusted revision.
