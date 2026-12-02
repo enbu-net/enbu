@@ -87,6 +87,7 @@ func TestImportRules(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f, err := parseFile(tc.path, []byte(tc.source))
 			if err != nil {
 				t.Fatal(err)
@@ -121,6 +122,7 @@ func TestFileLength(t *testing.T) {
 		{name: "simulation code is test code", path: "test/simulation/x.go", source: "package simulation\n" + long},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f, err := parseFile(tc.path, []byte(tc.source))
 			if err != nil {
 				t.Fatal(err)
@@ -193,6 +195,7 @@ func TestEnvironmentReads(t *testing.T) {
 		{name: "another package's Getenv is not the environment", path: "app/x.go", source: `package app; import "github.com/enbu-net/enbu/pkg/config"; var _ = config.Getenv`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f, err := parseFile(tc.path, []byte(tc.source))
 			if err != nil {
 				t.Fatal(err)

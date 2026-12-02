@@ -166,6 +166,7 @@ func TestPacksCarryNoAuthority(t *testing.T) {
 		"kind of a scope": {packHead{total: 1, count: 1, payload: sha256.Sum256(append([]byte{'s'}, payload[1:]...))}, append([]byte{'s'}, payload[1:]...)},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			s := newCountingLocal(t)
 			publishControls(t, s, 0, minPackHeads)
 			head := tc.head.encode()

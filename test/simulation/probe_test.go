@@ -83,6 +83,7 @@ func TestActualContextCancellationRecovery(t *testing.T) {
 	t.Parallel()
 	for _, op := range []string{"edit", "approve", "remove", "compact", "purge", "pull-file"} {
 		t.Run(op, func(t *testing.T) {
+			t.Parallel()
 			measured := baseline(t, 79, Plan{Devices: 3, Probe: &Probe{Operation: op}})
 			counts := countsBetween(t, measured, "probe-start", "probe-result")
 			methods := []string{"publish", "delete"}

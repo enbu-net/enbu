@@ -27,7 +27,10 @@ import (
 	"oras.land/oras-go/v2/registry/remote/auth"
 )
 
-func TestMemoryContract(t *testing.T) { storagetest.Contract(t, storagetest.NewMemory()) }
+func TestMemoryContract(t *testing.T) {
+	t.Parallel()
+	storagetest.Contract(t, storagetest.NewMemory())
+}
 
 func TestLocalContract(t *testing.T) {
 	t.Parallel()

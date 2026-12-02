@@ -65,6 +65,7 @@ func TestPlanKeys(t *testing.T) {
 			KeyPlan{Choice: KeyRotate}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := PlanKeys(tc.in); fmt.Sprint(got) != fmt.Sprint(tc.want) {
 				t.Fatalf("PlanKeys = %+v, want %+v", got, tc.want)
 			}
