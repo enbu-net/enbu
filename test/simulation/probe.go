@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // Probe explores a failure at one exact external call of a public operation.
@@ -25,7 +24,7 @@ type Probe struct {
 var ProbeOperations = []string{"add", "edit", "delete", "import", "sync", "pull", "pull-file", "history", "diff", "restore", "compact", "purge", "approve", "remove", "admin"}
 
 func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	a := w.Devices[0].App
 	store := w.Devices[0].Store
 	if e := a.AddVariable(ctx, app.Env("default"), "", "BASE", "original"); e != nil {

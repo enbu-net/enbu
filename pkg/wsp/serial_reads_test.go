@@ -97,3 +97,51 @@ func TestCorruptHeadIsRetainedInBothModes(t *testing.T) {
 		}
 	}
 }
+
+func TestHeadOrderPicksTheSerialFetchOrderAndTheFirstFailure(t *testing.T) {
+	t.Parallel()
+	memory := storagetest.NewMemory()
+	scope := storage.StateScope("ws", "resource")
+	var revs []digest.Digest
+	for _, name := range []string{"a", "b", "c"} {
+		o := storagetest.Object(storage.KindState, scope, name, "ciphertext")
+		if err := memory.Publish(context.Background(), o); err != nil {
+			t.Fatal(err)
+		}
+		revs = append(revs, o.Rev)
+	}
+	reversed := func(n int) []int {
+		out := make([]int, n)
+		for i := range out {
+			out[i] = n - 1 - i
+		}
+		return out
+	}
+	var observed []digest.Digest
+	store := storagetest.Wrap(memory, storagetest.Hooks{FetchHead: func(ctx context.Context, next storage.Store, k storage.Kind, s string, r digest.Digest) ([]byte, error) {
+		observed = append(observed, r)
+		return next.FetchHead(ctx, k, s, r)
+	}})
+	got, err := prefetchHeads(WithHeadOrder(context.Background(), reversed), store, scope, revs)
+	if err != nil || len(got) != len(revs) {
+		t.Fatalf("fetch: %v %v", got, err)
+	}
+	if want := []digest.Digest{revs[2], revs[1], revs[0]}; !reflect.DeepEqual(observed, want) {
+		t.Fatalf("order not followed: %v", observed)
+	}
+
+	// Whichever terminal failure the order reaches first is the one returned.
+	first, second := io.ErrClosedPipe, io.ErrUnexpectedEOF
+	failing := storagetest.Wrap(memory, storagetest.Hooks{FetchHead: func(_ context.Context, _ storage.Store, _ storage.Kind, _ string, r digest.Digest) ([]byte, error) {
+		if r == revs[0] {
+			return nil, first
+		}
+		return nil, second
+	}})
+	if _, err := prefetchHeads(WithHeadOrder(context.Background(), reversed), failing, scope, revs); !errors.Is(err, second) {
+		t.Fatalf("reversed order returned %v", err)
+	}
+	if _, err := prefetchHeads(WithSerialHeadReads(context.Background()), failing, scope, revs); !errors.Is(err, first) {
+		t.Fatalf("listed order returned %v", err)
+	}
+}

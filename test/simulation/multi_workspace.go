@@ -20,7 +20,7 @@ import (
 // MultipleWorkspaces gives each person two repositories,
 // sharing their durable identity namespace, cache, checkpoints and personal state.
 func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	other, err := NewWorld(filepath.Join(w.Root, "second-workspace"), w.Tape, len(w.Devices))
 	if err != nil {
 		return err

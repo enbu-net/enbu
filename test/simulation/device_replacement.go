@@ -16,7 +16,7 @@ import (
 // DeviceReplacement restores a checkout without the lost laptop's private keys.
 // The old laptop remains an attacker holding those keys and registry access.
 func (w *World) DeviceReplacement(ctx context.Context) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	target := len(w.Devices) - 1
 	a := w.Devices[0].App
 	if err := a.CreateEnvironment(ctx, "production"); err != nil {

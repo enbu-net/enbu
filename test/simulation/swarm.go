@@ -9,13 +9,12 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // Swarm uses application operations, rather than constructed revisions, to
 // force every writer past its initial read before any writer can publish.
 func (w *World) Swarm(ctx context.Context, scene string) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	base := map[string]string{"K": "original", "L": "original", "UNRELATED": "kept"}
 	for i := range w.Devices {
 		base[fmt.Sprintf("OWN_%d", i)] = "original"

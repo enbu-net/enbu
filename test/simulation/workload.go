@@ -12,7 +12,6 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 type Action struct {
@@ -68,7 +67,7 @@ func (w *World) Workload(ctx context.Context, actions []Action, checkEvery int) 
 	if checkEvery <= 0 {
 		checkEvery = defaultCheckEvery
 	}
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	w.readerMemo = map[string]readerAnswer{}
 	defer func() { w.readerMemo = nil }()
 	initialMembers, err := w.Devices[0].App.ListMembers(ctx)

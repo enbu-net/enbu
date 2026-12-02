@@ -7,7 +7,6 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 type ConcurrentCase struct {
@@ -22,7 +21,7 @@ var ConcurrentOperations = []string{"edit", "delete", "import", "sync"}
 // ConcurrentCase forces both writers to the publication boundary. Different
 // keys must compose; different changes to the same key must remain a conflict.
 func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	devices := c.Devices
 	if len(devices) == 0 {
 		devices = []int{0, 1}

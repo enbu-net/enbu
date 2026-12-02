@@ -51,7 +51,7 @@ func (w *World) changeFixtureControl(ctx context.Context, mutate func(*wsp.Contr
 }
 
 func (w *World) AcceptanceCase(ctx context.Context, c AcceptanceCase) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	root, err := w.publishMergeNode(ctx, 0, map[string]string{"BASE": "kept"})
 	if err != nil {
 		return err

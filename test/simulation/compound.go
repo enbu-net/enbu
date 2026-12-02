@@ -9,7 +9,6 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 type CompoundCase struct{ Control, Fault, Resolution string }
@@ -21,7 +20,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 	if !slices.Contains([]string{"remove-writer", "demote-admin"}, c.Control) || !slices.Contains([]string{"crash-before", "crash-after", "after"}, c.Fault) || !slices.Contains([]string{"same", "different", "delete"}, c.Resolution) {
 		return fmt.Errorf("invalid compound case %+v", c)
 	}
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
 	if err := a.CreateEnvironment(ctx, "production"); err != nil {
 		return err

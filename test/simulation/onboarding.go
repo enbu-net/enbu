@@ -17,7 +17,7 @@ import (
 // FirstMember starts before the ordinary all-member bootstrap. A real new
 // teammate has never held a key that can decrypt the founder's old ciphertext.
 func (w *World) FirstMember(ctx context.Context) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	founder := w.Devices[0]
 	result, err := founder.App.InitializeRepository(ctx, app.InitOptions{})
 	if err != nil {

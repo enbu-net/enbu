@@ -11,7 +11,6 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/policy"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // AccessRaces are two admins changing roles, an environment's restriction or
@@ -42,7 +41,7 @@ func otherPolicy() []byte {
 }
 
 func (w *World) AccessRace(ctx context.Context, kind string) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	a, b := w.Devices[0].App, w.Devices[1].App
 	d2, d3 := w.Devices[2].ID, w.Devices[3].ID
 	if err := a.AddVariable(ctx, app.Env("default"), "", "ACKNOWLEDGED", "kept"); err != nil {

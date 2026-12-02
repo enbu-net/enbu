@@ -48,7 +48,7 @@ func firstContactPins(d *Device, workspace string, want wsp.Root) error {
 // roots/fingerprints represent independent out-of-band information, not a UI
 // confirmation or a claim that TOFU authenticates a malicious first invitation.
 func (w *World) FirstContact(ctx context.Context, cold bool) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	team := len(w.Devices) - 3
 	if team < 2 {
 		return fmt.Errorf("first contact needs a team, two joiners and an attacker")

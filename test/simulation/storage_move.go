@@ -9,7 +9,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // simulationStorage is the URL every simulated workspace starts in.
@@ -103,7 +102,7 @@ func (w *World) agreeOnStorage(ctx context.Context, want string) error {
 }
 
 func (w *World) StorageMove(ctx context.Context, kind string) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	w.RouteStorage()
 	admin := w.Devices[0].App
 	const next, last = "oci://simulation.invalid/moved", "oci://simulation.invalid/moved-again"

@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	mathrand "math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/enbu-net/enbu/app"
@@ -55,6 +57,27 @@ type World struct {
 	named          map[string]string
 	namedAt        uint64
 	namedNext      int
+	// headOrder picks the order a serial head fetch takes, from the seed.
+	headOrder *seededOrder
+}
+
+type seededOrder struct {
+	mu  sync.Mutex
+	rng *mathrand.Rand
+}
+
+// serialReads makes ctx fetch heads one at a time, in an order the seed
+// picks: the real fetch runs a batch in parallel, so heads come back, and a
+// terminal failure stops the batch, in any order.
+func (w *World) serialReads(ctx context.Context) context.Context {
+	return wsp.WithHeadOrder(ctx, func(n int) []int {
+		if n < 2 {
+			return []int{0}[:n]
+		}
+		w.headOrder.mu.Lock()
+		defer w.headOrder.mu.Unlock()
+		return w.headOrder.rng.Perm(n)
+	})
 }
 
 // advance moves time on at every storage boundary and counts the writes.
@@ -69,7 +92,7 @@ func (w *World) advance(method string) {
 }
 
 func NewWorld(root string, tape *Tape, n int) (*World, error) {
-	w := &World{timeline: clockwork.NewFakeClockAt(time.Unix(1700000000, 0)), Tape: tape, Scheduler: NewScheduler(tape), Root: root, Model: map[string]map[string]string{"default": {}}}
+	w := &World{timeline: clockwork.NewFakeClockAt(time.Unix(1700000000, 0)), Tape: tape, Scheduler: NewScheduler(tape), headOrder: &seededOrder{rng: mathrand.New(mathrand.NewPCG(tape.Recording.Seed, 0x48454144))}, Root: root, Model: map[string]map[string]string{"default": {}}}
 	memory := storagetest.NewMemory()
 	w.locations = map[string]storage.Store{simulationStorage: memory}
 	for i := range n {
@@ -144,7 +167,7 @@ func (w *World) ShareByInvite(ctx context.Context, from int) error {
 }
 
 func (w *World) Bootstrap(ctx context.Context) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	for i, d := range w.Devices {
 		if i > 0 {
 			if e := w.Share(0); e != nil {
@@ -193,7 +216,7 @@ func (w *World) CheckDevices(ctx context.Context, env string, devices []int) err
 // CheckEnvironments checks every env on each listed device, reading them all
 // in one ListVariablesOf call per device.
 func (w *World) CheckEnvironments(ctx context.Context, envs []string, devices []int) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	mayRead := make([]func(int) bool, len(envs))
 	for j, env := range envs {
 		var err error

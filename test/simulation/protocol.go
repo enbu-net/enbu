@@ -10,7 +10,6 @@ import (
 
 	"github.com/anishathalye/porcupine"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // ProtocolCase widens the linearizability check from the secrets of one
@@ -110,7 +109,7 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 // against protocolModel, then that no device the final Control keeps out of
 // an environment can decrypt what was written to it last.
 func (w *World) ProtocolSessions(ctx context.Context, c ProtocolCase) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	if len(c.Hold) != len(c.Rounds) {
 		return fmt.Errorf("protocol case has %d rounds and %d holds", len(c.Rounds), len(c.Hold))
 	}

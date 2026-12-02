@@ -93,7 +93,7 @@ func (m *envAccessModel) writes(i int) bool {
 // exactly when the model says it may, the newest key opens for exactly the
 // readers, and no data is written again by a change of access.
 func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	a := w.Devices[0].App
 	if err := a.CreateEnvironment(ctx, "dev"); err != nil {
 		return err

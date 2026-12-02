@@ -10,7 +10,6 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
-	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -22,7 +21,7 @@ type CompactionRaceCase struct {
 // CompactionRace publishes between the compactor's verified read and its own
 // listing. A transient fetch failure is not evidence that an object is junk.
 func (w *World) CompactionRace(ctx context.Context, c CompactionRaceCase) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	switch c.Publication {
 	case "valid", "junk", "missing", "corrupt", "offline", "cancelled", "new-control":
 	default:

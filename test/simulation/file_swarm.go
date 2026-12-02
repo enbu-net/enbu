@@ -15,7 +15,6 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/dotenv"
-	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // FileSwarmCase is a run of the file workflow (add, push, pull, rm) by every
@@ -49,7 +48,7 @@ type fileOwner struct {
 // a change made elsewhere, a conflict keeps every side, and once everyone
 // has pushed and pulled, every folder holds the same files as the model.
 func (w *World) FileSwarm(ctx context.Context, c FileSwarmCase) error {
-	ctx = wsp.WithSerialHeadReads(ctx)
+	ctx = w.serialReads(ctx)
 	switch c.Scene {
 	case "random":
 		return w.fileRandom(ctx, c.Rounds)
