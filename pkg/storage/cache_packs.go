@@ -113,8 +113,10 @@ func (c *headCache) loadPacks(ctx context.Context, ps string) (*loadedPack, erro
 	if err != nil || p == nil {
 		return p, err
 	}
+	// Only heads a listing showed: a pack that names unlisted ones would
+	// otherwise make the cache write a file for each.
 	for rev, e := range p.heads {
-		if digest.FromBytes(e.head) == rev {
+		if c.wasListed(e.kind, ps, rev) {
 			c.write(rev, e.head)
 		}
 	}

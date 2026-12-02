@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -280,4 +282,37 @@ func (p *payloadCounter) OpenPayload(ctx context.Context, kind Kind, scope strin
 		p.n.Add(1)
 	}
 	return p.Store.OpenPayload(ctx, kind, scope, rev)
+}
+
+// A pack's heads go to disk only when a listing shows them: a pack naming
+// heads storage does not list writes no file for them.
+func TestPacksKeepOnlyListedHeads(t *testing.T) {
+	ctx := context.Background()
+	s := newCountingLocal(t)
+	revs := publishControls(t, s, 0, minPackHeads+packAfterMisses)
+	var entries []packEntry
+	for _, rev := range revs {
+		head, err := s.FetchHead(ctx, KindControl, "", rev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, packEntry{kind: KindControl, rev: rev, head: head})
+	}
+	stray := []byte("control nobody listed")
+	entries = append(entries, packEntry{kind: KindControl, rev: digest.FromBytes(stray), head: stray})
+	if _, err := publishPack(ctx, s.Store, "", nil, entries); err != nil {
+		t.Fatal(err)
+	}
+	clear(s.heads)
+	dir := t.TempDir()
+	readAll(t, s, dir)
+	if s.heads[KindPack] != 1 {
+		t.Fatalf("pack not loaded: %v", s.heads)
+	}
+	if _, err := os.Stat(filepath.Join(dir, digest.FromBytes(stray).Encoded())); !os.IsNotExist(err) {
+		t.Fatalf("unlisted head written: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, revs[len(revs)-1].Encoded())); err != nil {
+		t.Fatalf("listed head not kept: %v", err)
+	}
 }

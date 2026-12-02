@@ -393,7 +393,7 @@ func (w *world) writeReport(members, envs int) {
 	}
 	if len(w.footprint) > 0 {
 		b.WriteString("\n| Stored kind | Objects | Total | Largest |\n|---|---:|---:|---:|\n")
-		for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindKeys, storage.KindCompaction} {
+		for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindKeys, storage.KindCompaction, storage.KindPack} {
 			if z := w.footprint[kind]; z != nil {
 				fmt.Fprintf(&b, "| %s | %d | %s | %s |\n", kind, z.Objects, human(z.Bytes), human(z.Largest))
 			}
