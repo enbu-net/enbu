@@ -86,7 +86,7 @@ func (w *world) newDevice(i int) *device {
 // appFor is a new process of d: nothing in memory but what its files keep.
 func (w *world) appFor(d *device) *app.App {
 	return &app.App{Storage: w.store, Identities: d.ids, RepositoryDir: d.dir,
-		DataDir: filepath.Join(d.dir, "data"), RepoDetector: repoDetector{}, TokenProvider: tokenProvider{},
+		DataDir: filepath.Join(d.dir, "data"), RepoDetector: repoDetector{}, TokenProvider: tokenProvider{}, Memory: app.NewMemory(),
 		Runtime: &app.Runtime{StorageURL: "oci://perf.invalid/workspace"}}
 }
 
