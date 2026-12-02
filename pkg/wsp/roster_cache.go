@@ -75,20 +75,21 @@ func remember[T any](mu *sync.Mutex, m *map[digest.Digest]T, d digest.Digest, v 
 	(*m)[d] = v
 }
 
-func recall[T any](mu *sync.Mutex, m map[digest.Digest]T, d digest.Digest) T {
+// recall reads the map under mu too: remember replaces it when it is full.
+func recall[T any](mu *sync.Mutex, m *map[digest.Digest]T, d digest.Digest) T {
 	mu.Lock()
 	defer mu.Unlock()
-	return m[d]
+	return (*m)[d]
 }
 
-func (c *Verifieds) control(d digest.Digest) *Verified { return recall(&c.mu, c.controls, d) }
+func (c *Verifieds) control(d digest.Digest) *Verified { return recall(&c.mu, &c.controls, d) }
 func (c *Verifieds) rememberControl(v *Verified)       { remember(&c.mu, &c.controls, v.Digest, v) }
 func (c *Verifieds) keyBundle(d digest.Digest) *VerifiedKeys {
-	return recall(&c.mu, c.keys, d)
+	return recall(&c.mu, &c.keys, d)
 }
 func (c *Verifieds) rememberKeys(k *VerifiedKeys) { remember(&c.mu, &c.keys, k.Digest, k) }
 func (c *Verifieds) joinRequest(d digest.Digest) *JoinRequest {
-	return recall(&c.mu, c.requests, d)
+	return recall(&c.mu, &c.requests, d)
 }
 func (c *Verifieds) rememberJoinRequest(d digest.Digest, r *JoinRequest) {
 	remember(&c.mu, &c.requests, d, r)
