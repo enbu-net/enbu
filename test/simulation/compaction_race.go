@@ -50,6 +50,13 @@ func (w *World) CompactionRace(ctx context.Context, c CompactionRaceCase) error 
 		return err
 	}
 	w.Model["default"] = map[string]string{"K": "current"}
+	if c.Fault != "" {
+		// A compaction deletes what the one before it listed: list the
+		// history first, so the raced compaction has deletions to fail.
+		if _, err := w.Devices[0].App.CompactHistory(ctx, "default", 1); err != nil {
+			return err
+		}
+	}
 	lateValues := map[string]string{"K": "current", "LATE": "retained"}
 	var late storage.Object
 	// The new-control revision can only be signed once its Control is published.

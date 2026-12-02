@@ -241,12 +241,16 @@ earlier heads) there are several merge bases; they are merged into one first, an
 only bases that conflict among themselves make each key agree against every base. Revisions are not trimmed automatically, because a
 revision found late needs its merge base.
 
-`enbu history compact --keep N` (admin only) deletes an environment's revisions
-older than the latest N. The revision N-1 steps behind the head, following first
-parents, becomes the *floor*: it and every revision descending from it stay, and
-everything else is deleted. Before deleting, the admin publishes a compaction
-record listing what goes, then a Control that lists the record's digest under the
-environment. A record has no signature of its own: the Control is its authority,
+`enbu history compact --keep N` (admin only) removes an environment's revisions
+older than the latest N from its history. The revision N-1 steps behind the head,
+following first parents, becomes the *floor*: it and every revision descending
+from it stay, and everything else leaves the history. The admin publishes a
+compaction record listing what goes, then a Control that lists the record's digest
+under the environment. Storage deletes those revisions one compaction later: each
+compaction deletes only what records already in force listed before it, so a
+write that a listing missed still finds its merge base in storage until the next
+compaction, instead of showing other devices a conflict until its author writes
+it again. A record has no signature of its own: the Control is its authority,
 and a device counts only the records the Control head lists, fetched by name. An
 admin who was removed or demoted cannot put a record in force: a Control it signs
 on an older Control is a branch the 3-way merge discards, so its records stay out

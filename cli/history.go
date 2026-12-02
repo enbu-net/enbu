@@ -211,9 +211,10 @@ func newHistoryCompactCommand(a *app.App, env *string) *cobra.Command {
 	compactCmd := &cobra.Command{
 		Use:   "compact --keep N",
 		Short: "Delete stored revisions older than the latest N (admin only)",
-		Long: "Delete the stored revisions of an environment older than the latest N, so storage\n" +
-			"and reads stop growing with its history. The deleted versions leave the history.\n" +
-			"Other devices accept the deletion through a record the workspace control lists.\n" +
+		Long: "Remove the revisions of an environment older than the latest N from its history, so\n" +
+			"storage and reads stop growing with it. Storage deletes them on the next compaction,\n" +
+			"which keeps a late write's merge base until then. Other devices accept the removal\n" +
+			"through a record the workspace control lists.\n" +
 			"Admin only, and only on storage that can delete.",
 		Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -229,9 +230,10 @@ func newHistoryCompactCommand(a *app.App, env *string) *cobra.Command {
 					keyEnvironment: resolvedEnvironmentName(cmd, a, *env),
 					"kept":         result.Kept,
 					keyRemoved:     result.Removed,
+					"deleted":      result.Deleted,
 				})
 			}
-			cmd.Printf("Deleted %d stored revision(s), kept %d\n", result.Removed, result.Kept)
+			cmd.Printf("Removed %d revision(s) from the history, kept %d; deleted %d stored revision(s) earlier compactions removed\n", result.Removed, result.Kept, result.Deleted)
 			return nil
 		},
 	}

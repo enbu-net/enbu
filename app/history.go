@@ -114,13 +114,30 @@ func openHistoryView(ctx context.Context, s *session, env string) (*historyView,
 	return h, nil
 }
 
-func (h *historyView) load(ctx context.Context, resource string) error {
-	s := h.s
-	sv, err := s.loadResource(ctx, resource)
+// loadHistory is resource's view with what the records in force removed;
+// found is false when it has no revision.
+func (s *session) loadHistory(ctx context.Context, resource string) (sv *wsp.StateView, found bool, err error) {
+	sv, err = s.loadResource(ctx, resource)
 	if IsNotFoundError(err) {
-		return nil
+		return nil, false, nil
 	}
 	if err != nil {
+		return nil, false, err
+	}
+	if sv.Compacted.Removed == nil {
+		records, err := s.compactions(ctx, resource)
+		if err != nil {
+			return nil, false, err
+		}
+		sv.Compacted = wsp.Compute(records, sv.Graph)
+	}
+	return sv, true, nil
+}
+
+func (h *historyView) load(ctx context.Context, resource string) error {
+	s := h.s
+	sv, found, err := s.loadHistory(ctx, resource)
+	if err != nil || !found {
 		return err
 	}
 	h.states = historyStates(sv, s.trustedHeads(sv))
@@ -243,7 +260,9 @@ func historyStates(sv *wsp.StateView, heads []*wsp.VerifiedState) map[digest.Dig
 	out := map[digest.Digest]*wsp.VerifiedState{}
 	for _, h := range heads {
 		for d := range sv.Graph.Ancestors(h.Digest) {
-			if st, ok := sv.States[d]; ok {
+			// A revision a record lists is gone, though storage keeps it
+			// until the next compaction deletes it.
+			if st, ok := sv.States[d]; ok && sv.Compacted.Mergeable(d) {
 				out[d] = st
 			}
 		}

@@ -147,6 +147,24 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	if err != nil {
 		return nil, false, err
 	}
+	// Settled as a read of these revisions as heads would settle them.
+	states := make([]*wsp.VerifiedState, len(refs))
+	for i, ref := range refs {
+		states[i] = sv.States[ref]
+	}
+	if conflicts, err = s.settleSubsumed(ctx, sv, states, contents, merged, conflicts); err != nil {
+		return nil, false, err
+	}
 	merged, conflicts = implode(merged, conflicts, contents)
 	return merged, len(conflicts) == 0, nil
+}
+
+// parentsPresent reports whether storage still holds every parent of h.
+func parentsPresent(sv *wsp.StateView, h *wsp.VerifiedState) bool {
+	for _, p := range h.Parents {
+		if _, ok := sv.States[p]; !ok {
+			return false
+		}
+	}
+	return true
 }

@@ -46,11 +46,11 @@ func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation
 		return 0, incomplete(err)
 	}
 	defer s.Close()
-	result, err := s.compactResource(ctx, resource, 1)
+	result, err := s.compactResource(ctx, resource, 1, true)
 	if err != nil {
 		return 0, incomplete(err)
 	}
-	return result.Removed, nil
+	return result.Deleted, nil
 }
 
 // PurgeIncarnation deletes the stored revisions of an environment that was

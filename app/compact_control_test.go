@@ -98,8 +98,14 @@ func TestRecordsOfARemovedAdminStayInForce(t *testing.T) {
 	carol := approved(t, alice)
 	listOK(t, carol) // carol accepts the first revision, then stays offline
 	editTimes(t, bob, 3)
-	if result, err := bob.CompactHistory(bg, "default", 1); err != nil || result.Removed == 0 {
-		t.Fatalf("compaction = %+v, %v", result, err)
+	// The second compaction deletes what the first one listed.
+	for range 2 {
+		if _, err := bob.CompactHistory(bg, "default", 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left := revisionsOf(t, bob, "default"); len(left) != 1 {
+		t.Fatalf("revisions left = %d", len(left))
 	}
 	if err := alice.RemoveMember(bg, mustMember(t, alice, bob).DeviceID); err != nil {
 		t.Fatal(err)

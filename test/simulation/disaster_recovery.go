@@ -245,6 +245,13 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 			if result == nil || result.Removed == 0 || result.Kept != 1 {
 				return fmt.Errorf("recovery fixture did not actually compact %s: %+v", env, result)
 			}
+			// The next compaction deletes what this one listed.
+			if result, err = a.CompactHistory(ctx, env, 1); err != nil {
+				return err
+			}
+			if result.Deleted == 0 {
+				return fmt.Errorf("recovery fixture did not delete what it compacted in %s: %+v", env, result)
+			}
 			cfg, err := config.LoadProjectFrom(a.RepositoryDir)
 			if err != nil {
 				return err
