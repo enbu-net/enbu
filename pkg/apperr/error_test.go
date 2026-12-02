@@ -163,7 +163,7 @@ func TestPublicPayloadDropsDetailsAndUndeclaredParams(t *testing.T) {
 		t.Fatal("missing stack")
 	}
 }
-func TestReportDoesNotLogSecretDetails(t *testing.T) {
+func TestReportDoesNotLogSecretDetails(t *testing.T) { //nolint:paralleltest // replaces the default logger
 	var out bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
@@ -174,7 +174,7 @@ func TestReportDoesNotLogSecretDetails(t *testing.T) {
 	}
 }
 
-func TestReportIncludesSafeHTTPDiagnostics(t *testing.T) {
+func TestReportIncludesSafeHTTPDiagnostics(t *testing.T) { //nolint:paralleltest // replaces the default logger
 	var out bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))
@@ -199,7 +199,7 @@ func TestReportIncludesSafeHTTPDiagnostics(t *testing.T) {
 	}
 }
 
-func TestReportIncludesDiagnosticStage(t *testing.T) {
+func TestReportIncludesDiagnosticStage(t *testing.T) { //nolint:paralleltest // replaces the default logger
 	var out bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&out, nil)))

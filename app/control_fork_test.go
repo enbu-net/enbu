@@ -274,6 +274,7 @@ func TestControlForkReportsAnAdminsUnusableKeys(t *testing.T) {
 // the fork, as for any change the join left out, not that the device it
 // promoted is no longer a member.
 func TestAPromotionRacingARemovalReportsTheFork(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	if err := alice.SetRole(bg, mustMember(t, alice, bob).DeviceID, "admin", "", true); err != nil {

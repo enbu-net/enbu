@@ -285,7 +285,7 @@ func TestJSONAuthLogout(t *testing.T) {
 	}
 }
 
-func TestJSONAuthStatus(t *testing.T) {
+func TestJSONAuthStatus(t *testing.T) { //nolint:paralleltest // changes the working directory
 	enterTempRepository(t)
 	keyPair, err := age.GenerateKeyPair()
 	if err != nil {

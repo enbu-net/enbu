@@ -112,7 +112,7 @@ func TestMembersApprovalFlow(t *testing.T) {
 	}
 }
 
-func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) {
+func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) { //nolint:tparallel // its subtests share one fixture
 	t.Parallel()
 	f := newMembersFixture(t)
 	for name, id := range map[string]string{

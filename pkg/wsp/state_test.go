@@ -332,7 +332,7 @@ func TestLoadStatesNeverOpensABlob(t *testing.T) {
 	}
 }
 
-func TestLoadStatesCountsDuplicateRequestedRevisionOnce(t *testing.T) {
+func TestLoadStatesCountsDuplicateRequestedRevisionOnce(t *testing.T) { //nolint:paralleltest // replaces maxRevisions
 	f := newStateFixture(t)
 	rev := f.publish(t, f.state(f.alice), f.alice, "root")
 	old := maxRevisions

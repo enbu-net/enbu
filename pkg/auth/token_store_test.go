@@ -73,7 +73,7 @@ func switchAccount(login string) (*StoredToken, error) { return testAccounts.Swi
 func listAccounts() ([]string, string, error)          { return testAccounts.List() }
 
 // A locked keyring is reported with its own code on every token operation.
-func TestTokenStoreReportsALockedKeyring(t *testing.T) {
+func TestTokenStoreReportsALockedKeyring(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	tokenBackend = &errorBackend{err: fmt.Errorf("%w: test", keystore.ErrLocked)}
 	if _, err := loadToken(); !apperr.Is(err, apperr.CodeKeyringLocked) {
@@ -87,7 +87,7 @@ func TestTokenStoreReportsALockedKeyring(t *testing.T) {
 	}
 }
 
-func TestTokenStoreRoundTrip(t *testing.T) {
+func TestTokenStoreRoundTrip(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 
 	want := &StoredToken{AccessToken: "token", Username: "octo", UserID: 123}
@@ -116,7 +116,7 @@ func TestTokenStoreRoundTrip(t *testing.T) {
 	}
 }
 
-func TestTokenStoreSaveErrorPropagated(t *testing.T) {
+func TestTokenStoreSaveErrorPropagated(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	orig := tokenBackend
 	tokenBackend = &errorBackend{err: errors.New("disk full")}
@@ -142,7 +142,7 @@ func TestGitHubTokenIsEphemeral(t *testing.T) {
 	}
 }
 
-func TestDeleteTokenRemovesStoredToken(t *testing.T) {
+func TestDeleteTokenRemovesStoredToken(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	if err := saveToken(&StoredToken{AccessToken: "token", Username: "octo", UserID: 123}); err != nil {
 		t.Fatalf("SaveToken: %v", err)
@@ -165,7 +165,7 @@ func (e *errorBackend) Store(_, _ string, _ []byte) error { return e.err }
 func (e *errorBackend) Load(_, _ string) ([]byte, error)  { return nil, e.err }
 func (e *errorBackend) Delete(_, _ string) error          { return e.err }
 
-func TestSigningInAddsAnAccountAndUsesIt(t *testing.T) {
+func TestSigningInAddsAnAccountAndUsesIt(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	work := &StoredToken{AccessToken: "work-token", Username: "octo-work", UserID: 1}
 	home := &StoredToken{AccessToken: "home-token", Username: "octo", UserID: 2}
@@ -202,7 +202,7 @@ func TestSigningInAddsAnAccountAndUsesIt(t *testing.T) {
 	}
 }
 
-func TestSigningOutFallsBackToTheLatestAccount(t *testing.T) {
+func TestSigningOutFallsBackToTheLatestAccount(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	for i, login := range []string{"a", "b", "c"} {
 		if err := saveToken(&StoredToken{AccessToken: "t-" + login, Username: login, UserID: int64(i + 1)}); err != nil {
@@ -231,7 +231,7 @@ func TestSigningOutFallsBackToTheLatestAccount(t *testing.T) {
 
 // Each data directory chooses its own account from the one keyring, so two
 // people can try a workspace on one computer.
-func TestEachDataDirectoryChoosesItsAccount(t *testing.T) {
+func TestEachDataDirectoryChoosesItsAccount(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	first, second := t.TempDir(), t.TempDir()
 	useDataDir(t, first)
@@ -266,7 +266,7 @@ func TestEachDataDirectoryChoosesItsAccount(t *testing.T) {
 
 }
 
-func TestInvalidKeyringEntryRequiresReset(t *testing.T) {
+func TestInvalidKeyringEntryRequiresReset(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	if err := tokenBackend.Store(tokenKeyringService, tokenKeyringAccount, []byte(`{"unexpected":"data"}`)); err != nil {
 		t.Fatal(err)
@@ -286,7 +286,7 @@ func TestInvalidKeyringEntryRequiresReset(t *testing.T) {
 	}
 }
 
-func TestAFailedSignInChangesNothing(t *testing.T) {
+func TestAFailedSignInChangesNothing(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	work := &StoredToken{AccessToken: "w", Username: "work", UserID: 1}
 	home := &StoredToken{AccessToken: "h", Username: "home", UserID: 2}
@@ -335,7 +335,7 @@ func writeFile(t *testing.T) string {
 	return path
 }
 
-func TestBridgeLogoutRequiresAnExplicitAccount(t *testing.T) {
+func TestBridgeLogoutRequiresAnExplicitAccount(t *testing.T) { //nolint:paralleltest // replaces winbridge.InWSL
 	previous := winbridge.InWSL
 	t.Cleanup(func() { winbridge.InWSL = previous })
 	winbridge.InWSL = func() bool { return true }

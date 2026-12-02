@@ -73,7 +73,7 @@ func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
 	}
 }
 
-func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
+func TestMutationTargetsMatchLFAndCRLF(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, tc := range mutationCases {
 		t.Run(tc.name, func(t *testing.T) {

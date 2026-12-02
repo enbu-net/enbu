@@ -154,7 +154,7 @@ func baseline(t *testing.T, seed uint64, plan Plan) *Tape {
 	}
 	return tape
 }
-func TestSimulation(t *testing.T) {
+func TestSimulation(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	seeds := integer(t, "ENBU_SIM_SEEDS", 2)
 	steps := integer(t, "ENBU_SIM_STEPS", 16)
@@ -304,7 +304,7 @@ func exploration(t *testing.T) {
 		t.Skip("set ENBU_SIM_EXPLORE=1 for complete simulation matrices")
 	}
 }
-func TestSimulationSmoke(t *testing.T) {
+func TestSimulationSmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for i, plan := range []Plan{
 		{Devices: 3, Concurrent: &ConcurrentCase{Left: "edit", Right: "delete", SameKey: true}},

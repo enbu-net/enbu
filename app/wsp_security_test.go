@@ -138,7 +138,7 @@ func TestRecipientInjection(t *testing.T) {
 
 // A fake secret is a state somebody else made up. Without a member's signature
 // it is skipped, and it does not stop the real secrets from being read or written.
-func TestFakeSecretRejected(t *testing.T) {
+func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests share one fixture
 	t.Parallel()
 	alice := newAlice(t)
 	attacker := newDevice(t, alice)

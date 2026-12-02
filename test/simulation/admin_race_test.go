@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestConcurrentAdminMatrix(t *testing.T) {
+func TestConcurrentAdminMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	for index, kind := range AdminRaces {

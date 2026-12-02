@@ -11,6 +11,7 @@ import (
 // A write answer outlives the process on disk, and a damaged file only
 // means evaluating again.
 func TestWriteAnswersPersist(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	control := digest.FromString("control")
 	may := writerAnswer{device: "device-a", resource: "secrets/x"}

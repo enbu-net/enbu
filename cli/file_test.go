@@ -128,7 +128,7 @@ func TestRunTakesVariablesFromANamedFile(t *testing.T) {
 	}
 }
 
-func TestPullAsksOnATerminalBeforeSavingNewFiles(t *testing.T) {
+func TestPullAsksOnATerminalBeforeSavingNewFiles(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
 	if err := a.AddFile(context.Background(), app.Env("default"), "config/app.json", []byte("{}")); err != nil {

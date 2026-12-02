@@ -66,7 +66,7 @@ func TestJSONSecretCommands(t *testing.T) {
 	}
 }
 
-func TestJSONPullReturnsSecretsWithoutWritingFile(t *testing.T) {
+func TestJSONPullReturnsSecretsWithoutWritingFile(t *testing.T) { //nolint:paralleltest // changes the working directory
 	dir := enterTempRepository(t)
 	a, _ := newSeededApp(t, map[string]string{
 		"API_KEY":   "secret",
@@ -86,7 +86,7 @@ func TestJSONPullReturnsSecretsWithoutWritingFile(t *testing.T) {
 	}
 }
 
-func TestJSONSwitchOperations(t *testing.T) {
+func TestJSONSwitchOperations(t *testing.T) { //nolint:paralleltest // changes the working directory
 	a := switchApp(t)
 
 	create := executeJSON(t, NewWithApp("test", a), "switch", "--create", "staging", "--json")
@@ -117,7 +117,7 @@ func TestJSONSwitchOperations(t *testing.T) {
 	}
 }
 
-func TestJSONHistoryCommands(t *testing.T) {
+func TestJSONHistoryCommands(t *testing.T) { //nolint:paralleltest // changes the working directory
 	enterTempRepository(t)
 	a, _ := newSeededApp(t, nil)
 	ctx := context.Background()
@@ -276,7 +276,7 @@ func (g *jsonInitGit) Inspect(context.Context, string) (gitprovider.Repository, 
 
 // A device that trusts one genesis refuses an enbu.toml naming another until
 // init runs with --accept-new-genesis, which reports what it replaced.
-func TestJSONInitAcceptNewGenesis(t *testing.T) {
+func TestJSONInitAcceptNewGenesis(t *testing.T) { //nolint:paralleltest // changes the working directory
 	dir := enterTempRepository(t)
 	store := storagetest.NewMemory()
 	founder := &app.App{DataDir: t.TempDir(), TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{}, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir()}

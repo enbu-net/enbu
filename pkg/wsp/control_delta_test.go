@@ -133,6 +133,7 @@ func TestLoadTrustsAcceptedAncestors(t *testing.T) {
 // Takeovers belong to the Control that lists them: they survive the round
 // trip, a child does not inherit them, and they must be well formed.
 func TestTakeoversAreAControlsOwn(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
 	heads := []digest.Digest{digest.FromString("h1"), digest.FromString("h2")}
@@ -176,6 +177,7 @@ func TestTakeoversAreAControlsOwn(t *testing.T) {
 // it changes, moves in a merge wherever a branch moved it (the smallest URL
 // when they disagree), and is bounded.
 func TestStorageIsInheritedAndMerged(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p).canonical()
 	next := base

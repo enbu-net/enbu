@@ -36,6 +36,7 @@ func staleRemoval(t *testing.T, s *session, victim string) {
 // plain merge would take both out. carol accepted the removal first, so her
 // device keeps that branch when it joins the fork.
 func TestLateForkOfARemovedAdminKeepsTheBranchAcceptedFirst(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	aliceID := mustMember(t, alice, alice).DeviceID
 	bob, bobID := makeAdmin(t, alice)
@@ -74,6 +75,7 @@ func TestLateForkOfARemovedAdminKeepsTheBranchAcceptedFirst(t *testing.T) {
 // every device stops with control_unjoinable, which tells them to found the
 // workspace again, instead of waiting for an admin that cannot come.
 func TestMutualRemovalOfTheOnlyAdminsIsUnjoinable(t *testing.T) {
+	t.Parallel()
 	alice := newAlice(t)
 	aliceID := mustMember(t, alice, alice).DeviceID
 	bob, bobID := makeAdmin(t, alice)

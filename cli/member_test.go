@@ -174,7 +174,7 @@ func withTerminal(t *testing.T, answer string) func(*cobra.Command) {
 	return func(c *cobra.Command) { c.SetIn(strings.NewReader(answer)) }
 }
 
-func TestApproveAsksToCompareTheFingerprint(t *testing.T) {
+func TestApproveAsksToCompareTheFingerprint(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
 	for name, tc := range map[string]struct {
 		answer   string
 		approved bool
@@ -205,7 +205,7 @@ func TestApproveAsksToCompareTheFingerprint(t *testing.T) {
 	}
 }
 
-func TestYesSkipsTheConfirmationButNotTheChoice(t *testing.T) {
+func TestYesSkipsTheConfirmationButNotTheChoice(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
 	alice := newFounder(t)
 	requestJoin(t, newJoiner(t, alice))
 	in := withTerminal(t, "") // no answer is ever given
@@ -220,7 +220,7 @@ func TestYesSkipsTheConfirmationButNotTheChoice(t *testing.T) {
 	}
 }
 
-func TestExplicitDeviceNeedsNoPrompt(t *testing.T) {
+func TestExplicitDeviceNeedsNoPrompt(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
 	alice := newFounder(t)
 	id, _ := requestJoin(t, newJoiner(t, alice))
 	in := withTerminal(t, "")
@@ -232,7 +232,7 @@ func TestExplicitDeviceNeedsNoPrompt(t *testing.T) {
 	}
 }
 
-func TestGrantingAdminAsksForConfirmation(t *testing.T) {
+func TestGrantingAdminAsksForConfirmation(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)
 	id, _ := requestJoin(t, bob)

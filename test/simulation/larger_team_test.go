@@ -12,7 +12,7 @@ func TestLargerTeamSmoke(t *testing.T) {
 	exercise(t, 269, Plan{Devices: 9, Clock: "frozen", Swarm: "disjoint-mixed"})
 }
 
-func TestLargerTeamRejectsInvalidCountsBeforeBootstrap(t *testing.T) {
+func TestLargerTeamRejectsInvalidCountsBeforeBootstrap(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, count := range []int{-1, 0, 1, 33, 4096} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
@@ -31,7 +31,7 @@ func TestLargerTeamRejectsInvalidCountsBeforeBootstrap(t *testing.T) {
 }
 
 // Serial: indexedCase sets ENBU_SIM_CASE_STRIDE for each case.
-func TestLargerTeamClocks(t *testing.T) {
+func TestLargerTeamClocks(t *testing.T) { //nolint:paralleltest // sets environment variables
 	exploration(t)
 	scenes := []string{"swarm-disjoint-add", "swarm-disjoint-mixed", "swarm-identical-edit", "swarm-identical-delete", "swarm-distinct-edit", "swarm-edit-delete", "swarm-conflicting-import", "swarm-offline-observer", "team-incident"}
 	for _, mode := range []string{"witness", "all-stale", "compacted", "compacted-no-record", "compacted-old-data"} {

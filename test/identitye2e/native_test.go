@@ -17,7 +17,7 @@ import (
 // This opt-in test builds the production CLI without identitytest. It uses the
 // host TPM through /dev/tpmrm0 or Windows TBS; only the OCI/GitHub HTTP services
 // are local fixtures. No persistent TPM handles or real repository data are used.
-func TestNativeTPMCLI(t *testing.T) {
+func TestNativeTPMCLI(t *testing.T) { //nolint:paralleltest // uses the real keyring and TPM of this machine
 	if os.Getenv("ENBU_TEST_NATIVE_IDENTITY") != "1" {
 		t.Skip("set ENBU_TEST_NATIVE_IDENTITY=1 with access to a real TPM 2.0")
 	}

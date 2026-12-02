@@ -442,7 +442,7 @@ func TestAStrandedWriteIsReplaced(t *testing.T) {
 // Each compaction replaces the records it read, so a read never meets more
 // records than it accepts however often an environment is compacted. A device
 // offline across every compaction is excused by the latest records alone.
-func TestRepeatedCompactionsKeepOneRecordSet(t *testing.T) {
+func TestRepeatedCompactionsKeepOneRecordSet(t *testing.T) { //nolint:paralleltest // replaces wsp.MaxCompactions
 	old := wsp.MaxCompactions
 	wsp.MaxCompactions = 1
 	t.Cleanup(func() { wsp.MaxCompactions = old })
@@ -473,7 +473,7 @@ func TestRepeatedCompactionsKeepOneRecordSet(t *testing.T) {
 // Records that do not count (their floor is gone) stay. A compaction that
 // would leave more records than a read accepts publishes and deletes nothing,
 // and the environment stays readable and compactable.
-func TestCompactionRefusesToLeaveTooManyRecords(t *testing.T) {
+func TestCompactionRefusesToLeaveTooManyRecords(t *testing.T) { //nolint:paralleltest // replaces wsp.MaxCompactions
 	old := wsp.MaxCompactions
 	wsp.MaxCompactions = 2
 	t.Cleanup(func() { wsp.MaxCompactions = old })

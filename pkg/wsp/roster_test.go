@@ -424,6 +424,7 @@ func TestValidateRoster(t *testing.T) {
 }
 
 func TestAnAdminMovesTheStorage(t *testing.T) {
+	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	d, genesis := newDAG(t, alice)
 	base := d.child(genesis, alice, alice.p, bob.p)

@@ -7,6 +7,7 @@ import (
 )
 
 func TestImportRules(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, path, source, diagnostic string
 	}{
@@ -86,6 +87,7 @@ func TestImportRules(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f, err := parseFile(tc.path, []byte(tc.source))
 			if err != nil {
 				t.Fatal(err)
@@ -108,6 +110,7 @@ func TestImportRules(t *testing.T) {
 }
 
 func TestFileLength(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("var _ = 1\n", maxCodeLines)
 	commented := "package x\n" + strings.Repeat("// comment\n\n", 2*maxCodeLines) + long[:len(long)-len("var _ = 1\n")]
 	for _, tc := range []struct {
@@ -119,6 +122,7 @@ func TestFileLength(t *testing.T) {
 		{name: "simulation code is test code", path: "test/simulation/x.go", source: "package simulation\n" + long},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f, err := parseFile(tc.path, []byte(tc.source))
 			if err != nil {
 				t.Fatal(err)
@@ -140,6 +144,7 @@ func TestFileLength(t *testing.T) {
 }
 
 func TestCodeLinesCountsMultilineLiterals(t *testing.T) {
+	t.Parallel()
 	src := "package x\n\n// doc\nvar s = `a\nb\nc`\n/* block\ncomment */\n"
 	if got := codeLines([]byte(src)); got != 4 {
 		t.Fatalf("codeLines = %d, want 4", got)
@@ -147,6 +152,7 @@ func TestCodeLinesCountsMultilineLiterals(t *testing.T) {
 }
 
 func TestGraphFollowsLayers(t *testing.T) {
+	t.Parallel()
 	if violations := checkGraph(); len(violations) > 0 {
 		t.Fatal(strings.Join(violations, "\n"))
 	}
@@ -163,6 +169,7 @@ func TestGraphFollowsLayers(t *testing.T) {
 }
 
 func TestRepositoryFollowsTheRules(t *testing.T) {
+	t.Parallel()
 	files, err := load("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -173,6 +180,7 @@ func TestRepositoryFollowsTheRules(t *testing.T) {
 }
 
 func TestEnvironmentReads(t *testing.T) {
+	t.Parallel()
 	const diagnostic = "reads the environment"
 	for _, tc := range []struct {
 		name, path, source string
@@ -187,6 +195,7 @@ func TestEnvironmentReads(t *testing.T) {
 		{name: "another package's Getenv is not the environment", path: "app/x.go", source: `package app; import "github.com/enbu-net/enbu/pkg/config"; var _ = config.Getenv`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f, err := parseFile(tc.path, []byte(tc.source))
 			if err != nil {
 				t.Fatal(err)
@@ -200,6 +209,7 @@ func TestEnvironmentReads(t *testing.T) {
 }
 
 func TestEnvFilesExist(t *testing.T) {
+	t.Parallel()
 	joined := strings.Join(check(nil), "\n")
 	if !strings.Contains(joined, "envFiles lists pkg/storage/s3.go, which reads no environment variable") {
 		t.Fatalf("a stale envFiles entry was not reported:\n%s", joined)

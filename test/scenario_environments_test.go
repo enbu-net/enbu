@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestScenario_EnvironmentSecretsAreIsolated(t *testing.T) {
+func TestScenario_EnvironmentSecretsAreIsolated(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -25,7 +25,7 @@ func TestScenario_EnvironmentSecretsAreIsolated(t *testing.T) {
 	)
 }
 
-func TestScenario_MultiEnvironmentSameRecipient(t *testing.T) {
+func TestScenario_MultiEnvironmentSameRecipient(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -42,7 +42,7 @@ func TestScenario_MultiEnvironmentSameRecipient(t *testing.T) {
 	)
 }
 
-func TestScenario_EnvironmentIndependentEditsAndDeletes(t *testing.T) {
+func TestScenario_EnvironmentIndependentEditsAndDeletes(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),
@@ -82,7 +82,7 @@ func TestScenario_EnvironmentIndependentEditsAndDeletes(t *testing.T) {
 	)
 }
 
-func TestScenario_ApprovalReEncryptsEveryEnvironment(t *testing.T) {
+func TestScenario_ApprovalReEncryptsEveryEnvironment(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob", "charlie"),
 		Register("alice"),
@@ -102,7 +102,7 @@ func TestScenario_ApprovalReEncryptsEveryEnvironment(t *testing.T) {
 	)
 }
 
-func TestScenario_LateJoinerGetsAllEnvironments(t *testing.T) {
+func TestScenario_LateJoinerGetsAllEnvironments(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob", "charlie"),
 		Register("alice"),
@@ -121,7 +121,7 @@ func TestScenario_LateJoinerGetsAllEnvironments(t *testing.T) {
 	)
 }
 
-func TestScenario_ConcurrentPushesOnDifferentEnvironments(t *testing.T) {
+func TestScenario_ConcurrentPushesOnDifferentEnvironments(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob", "charlie"),
 		Register("alice"),
@@ -156,7 +156,7 @@ func TestScenario_ConcurrentPushesOnDifferentEnvironments(t *testing.T) {
 	)
 }
 
-func TestScenario_DefaultEnvironmentUsedWhenNoEnvFlag(t *testing.T) {
+func TestScenario_DefaultEnvironmentUsedWhenNoEnvFlag(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),
@@ -167,7 +167,7 @@ func TestScenario_DefaultEnvironmentUsedWhenNoEnvFlag(t *testing.T) {
 	)
 }
 
-func TestScenario_EnvFlagOverridesDefault(t *testing.T) {
+func TestScenario_EnvFlagOverridesDefault(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),
@@ -181,7 +181,7 @@ func TestScenario_EnvFlagOverridesDefault(t *testing.T) {
 	)
 }
 
-func TestScenario_EditInOneEnvDoesNotAffectOther(t *testing.T) {
+func TestScenario_EditInOneEnvDoesNotAffectOther(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -200,7 +200,7 @@ func TestScenario_EditInOneEnvDoesNotAffectOther(t *testing.T) {
 	)
 }
 
-func TestScenario_PushOnEmptyEnvironmentIsNoop(t *testing.T) {
+func TestScenario_PushOnEmptyEnvironmentIsNoop(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -213,7 +213,7 @@ func TestScenario_PushOnEmptyEnvironmentIsNoop(t *testing.T) {
 	)
 }
 
-func TestScenario_ManyUsersAllEnvironments(t *testing.T) {
+func TestScenario_ManyUsersAllEnvironments(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob", "charlie", "dave", "eve"),
 		Register("alice"),
@@ -234,7 +234,7 @@ func TestScenario_ManyUsersAllEnvironments(t *testing.T) {
 	)
 }
 
-func TestScenario_DeleteAllSecretsInEnvironment(t *testing.T) {
+func TestScenario_DeleteAllSecretsInEnvironment(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),

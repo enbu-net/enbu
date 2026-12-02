@@ -9,7 +9,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/clock"
 )
 
-func TestMultiUserClockProfiles(t *testing.T) {
+func TestMultiUserClockProfiles(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -28,7 +28,7 @@ func TestMultiUserClockProfiles(t *testing.T) {
 	}
 }
 
-func TestClockReadsDoNotAdvanceTimers(t *testing.T) {
+func TestClockReadsDoNotAdvanceTimers(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	for _, profile := range []string{"", "frozen", "backward", "skewed"} {
 		t.Run(profile, func(t *testing.T) {
@@ -62,7 +62,7 @@ func TestClockReadsDoNotAdvanceTimers(t *testing.T) {
 	}
 }
 
-func TestClockProfilesWithCompoundRaces(t *testing.T) {
+func TestClockProfilesWithCompoundRaces(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	exploration(t)
 	index := 0

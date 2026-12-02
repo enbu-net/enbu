@@ -12,7 +12,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
-func TestScenario_SingleUserAddPull(t *testing.T) {
+func TestScenario_SingleUserAddPull(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),
@@ -22,7 +22,7 @@ func TestScenario_SingleUserAddPull(t *testing.T) {
 	)
 }
 
-func TestScenario_JoinFlowRequiresApproval(t *testing.T) {
+func TestScenario_JoinFlowRequiresApproval(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -36,7 +36,7 @@ func TestScenario_JoinFlowRequiresApproval(t *testing.T) {
 	)
 }
 
-func TestScenario_ThreeUsersSequentialJoin(t *testing.T) {
+func TestScenario_ThreeUsersSequentialJoin(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob", "charlie"),
 		Register("alice"),
@@ -54,7 +54,7 @@ func TestScenario_ThreeUsersSequentialJoin(t *testing.T) {
 	)
 }
 
-func TestScenario_EditUpdatesAValue(t *testing.T) {
+func TestScenario_EditUpdatesAValue(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),
@@ -66,7 +66,7 @@ func TestScenario_EditUpdatesAValue(t *testing.T) {
 	)
 }
 
-func TestScenario_DeleteSecret(t *testing.T) {
+func TestScenario_DeleteSecret(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),
@@ -78,7 +78,7 @@ func TestScenario_DeleteSecret(t *testing.T) {
 	)
 }
 
-func TestScenario_DeleteMissingSecretIsNoop(t *testing.T) {
+func TestScenario_DeleteMissingSecretIsNoop(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),
@@ -88,7 +88,7 @@ func TestScenario_DeleteMissingSecretIsNoop(t *testing.T) {
 	)
 }
 
-func TestScenario_DeleteBeforeFirstSecretIsNoop(t *testing.T) {
+func TestScenario_DeleteBeforeFirstSecretIsNoop(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),
@@ -97,7 +97,7 @@ func TestScenario_DeleteBeforeFirstSecretIsNoop(t *testing.T) {
 	)
 }
 
-func TestScenario_SpecialCharacterValues(t *testing.T) {
+func TestScenario_SpecialCharacterValues(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	testCases := []struct{ key, value string }{
 		{"JAPANESE", "日本語のシークレット"},
 		{"EMOJI", "🔑🔒✨"},
@@ -127,7 +127,7 @@ func TestScenario_SpecialCharacterValues(t *testing.T) {
 	RunScenario(t, steps...)
 }
 
-func TestScenario_ManySecrets(t *testing.T) {
+func TestScenario_ManySecrets(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	steps := []Step{
 		Users("alice"),
 		Register("alice"),
@@ -151,7 +151,7 @@ func TestScenario_ManySecrets(t *testing.T) {
 	RunScenario(t, steps...)
 }
 
-func TestScenario_PullNoSecrets(t *testing.T) {
+func TestScenario_PullNoSecrets(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),
@@ -159,7 +159,7 @@ func TestScenario_PullNoSecrets(t *testing.T) {
 	)
 }
 
-func TestScenario_PushWithNothingChangedIdempotent(t *testing.T) {
+func TestScenario_PushWithNothingChangedIdempotent(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -175,7 +175,7 @@ func TestScenario_PushWithNothingChangedIdempotent(t *testing.T) {
 
 // Storage has no compare-and-swap, so concurrent writers publish side by side.
 // Every add that reports success must still be there afterwards, for everyone.
-func TestScenario_ConcurrentAdds(t *testing.T) {
+func TestScenario_ConcurrentAdds(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	names := []string{"alice", "bob", "carol", "dave"}
 	steps := []Step{Users(names...)}
 	for _, n := range names {
@@ -223,7 +223,7 @@ func TestScenario_ConcurrentAdds(t *testing.T) {
 // Two people changing one key at the same time is the one case that needs a
 // person: a push that finds the other change refuses, and pushes that raced
 // keep both values until someone chooses.
-func TestScenario_ConcurrentEditsOfOneKeyNeedAChoice(t *testing.T) {
+func TestScenario_ConcurrentEditsOfOneKeyNeedAChoice(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -286,7 +286,7 @@ func TestScenario_ConcurrentEditsOfOneKeyNeedAChoice(t *testing.T) {
 	)
 }
 
-func TestScenario_AddAfterPushPreservesRecipients(t *testing.T) {
+func TestScenario_AddAfterPushPreservesRecipients(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -299,7 +299,7 @@ func TestScenario_AddAfterPushPreservesRecipients(t *testing.T) {
 	)
 }
 
-func TestScenario_PendingDeviceCannotAddUntilApproved(t *testing.T) {
+func TestScenario_PendingDeviceCannotAddUntilApproved(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -313,7 +313,7 @@ func TestScenario_PendingDeviceCannotAddUntilApproved(t *testing.T) {
 	)
 }
 
-func TestScenario_RemovedMemberLosesAccess(t *testing.T) {
+func TestScenario_RemovedMemberLosesAccess(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -328,7 +328,7 @@ func TestScenario_RemovedMemberLosesAccess(t *testing.T) {
 	)
 }
 
-func TestScenario_PushBeforeFirstSecretThenTeamCanPull(t *testing.T) {
+func TestScenario_PushBeforeFirstSecretThenTeamCanPull(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob"),
 		Register("alice"),
@@ -339,7 +339,7 @@ func TestScenario_PushBeforeFirstSecretThenTeamCanPull(t *testing.T) {
 	)
 }
 
-func TestScenario_RotateSharedSecretForWholeTeam(t *testing.T) {
+func TestScenario_RotateSharedSecretForWholeTeam(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice", "bob", "charlie"),
 		Register("alice"),
@@ -359,7 +359,7 @@ func TestScenario_RotateSharedSecretForWholeTeam(t *testing.T) {
 	)
 }
 
-func TestScenario_FullLifecycleMultiStage(t *testing.T) {
+func TestScenario_FullLifecycleMultiStage(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("founder", "early-hire", "intern", "contractor"),
 		Register("founder"),
@@ -385,7 +385,7 @@ func TestScenario_FullLifecycleMultiStage(t *testing.T) {
 	)
 }
 
-func TestScenario_HistoryAddRestore(t *testing.T) {
+func TestScenario_HistoryAddRestore(t *testing.T) { //nolint:paralleltest // changes the working directory and replaces os.Stdout
 	RunScenario(t,
 		Users("alice"),
 		Register("alice"),

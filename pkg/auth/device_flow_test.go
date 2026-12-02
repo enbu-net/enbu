@@ -17,7 +17,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
-func TestDeviceLoginEndToEnd(t *testing.T) {
+func TestDeviceLoginEndToEnd(t *testing.T) { //nolint:paralleltest // replaces the credential store globals and sets environment variables
 	stubBackend(t)
 	originalUser := getGitHubUser
 	getGitHubUser = func(_ context.Context, token string) (string, int64, error) {

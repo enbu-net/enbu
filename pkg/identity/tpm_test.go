@@ -100,7 +100,7 @@ func TestTPMRoundTripAndRestart(t *testing.T) {
 	}
 }
 
-func TestTPMLoadChecksItsMetadata(t *testing.T) {
+func TestTPMLoadChecksItsMetadata(t *testing.T) { //nolint:tparallel // its subtests share one fixture
 	t.Parallel()
 	b := newTPMBackend(t)
 	d, md := newTPMDevice(t, b)

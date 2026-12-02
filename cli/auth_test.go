@@ -90,7 +90,7 @@ func TestAuthSwitchUsesTheNamedAccount(t *testing.T) {
 	}
 }
 
-func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) {
+func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) { //nolint:paralleltest // replaces winbridge.InWSL
 	original := winbridge.InWSL
 	t.Cleanup(func() { winbridge.InWSL = original })
 	winbridge.InWSL = func() bool { return true }

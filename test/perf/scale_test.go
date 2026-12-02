@@ -174,7 +174,7 @@ func (w *world) mustRead(d *device, env string, want map[string]string) {
 // runs every operation whose cost grows with the team, checking results as
 // it goes and failing when any operation exceeds the budget or storage
 // objects outgrow their limits.
-func TestWorkspaceAtScale(t *testing.T) {
+func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the time of each operation
 	members := knob(t, "ENBU_PERF_MEMBERS", 6)
 	envs := knob(t, "ENBU_PERF_ENVS", 4)
 	budget := 2 * time.Minute

@@ -91,6 +91,7 @@ func packsIn(t *testing.T, s Store, scope string) []packHead {
 // A device that fetched many heads one by one packs them, and the next
 // device that has not seen them reads them from the pack.
 func TestPacksServeHeadsTheNextDeviceLacks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newCountingLocal(t)
 	publishControls(t, s, 0, 100)
@@ -121,6 +122,7 @@ func TestPacksServeHeadsTheNextDeviceLacks(t *testing.T) {
 // A writer adds a pack of only what the chain lacks, on top of it, until the
 // chain is maxPackDepth long; then it packs everything again.
 func TestPacksExtendTheChainThenStartOver(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newCountingLocal(t)
 	n := 0
@@ -149,6 +151,7 @@ func TestPacksExtendTheChainThenStartOver(t *testing.T) {
 // holds heads under other names is set aside, the heads come one by one, and
 // a pack never answers for a revision the listing does not show.
 func TestPacksCarryNoAuthority(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	good := packEntry{kind: KindControl, head: []byte("control one")}
 	good.rev = digest.FromBytes(good.head)
@@ -163,6 +166,7 @@ func TestPacksCarryNoAuthority(t *testing.T) {
 		"kind of a scope": {packHead{total: 1, count: 1, payload: sha256.Sum256(append([]byte{'s'}, payload[1:]...))}, append([]byte{'s'}, payload[1:]...)},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			s := newCountingLocal(t)
 			publishControls(t, s, 0, minPackHeads)
 			head := tc.head.encode()
@@ -191,6 +195,7 @@ func TestPacksCarryNoAuthority(t *testing.T) {
 }
 
 func TestPackEncodingIsStrict(t *testing.T) {
+	t.Parallel()
 	h := packHead{total: 3, count: 1, base: digest.FromString("base"), payload: sha256.Sum256([]byte("p"))}
 	got, err := decodePackHead(h.encode())
 	if err != nil || got != h {
@@ -224,6 +229,7 @@ func TestPackEncodingIsStrict(t *testing.T) {
 // The heads of one operation are fetched concurrently and through several
 // stores over one cache directory: the pack chain is read once.
 func TestPacksLoadOncePerDirectory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newCountingLocal(t)
 	publishControls(t, s, 0, minPackHeads+packAfterMisses)
@@ -288,6 +294,7 @@ func (p *payloadCounter) OpenPayload(ctx context.Context, kind Kind, scope strin
 // A pack's heads go to disk only when a listing shows them: a pack naming
 // heads storage does not list writes no file for them.
 func TestPacksKeepOnlyListedHeads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newCountingLocal(t)
 	revs := publishControls(t, s, 0, minPackHeads+packAfterMisses)

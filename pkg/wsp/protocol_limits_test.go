@@ -13,7 +13,7 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-func TestControlBudgetCountsMalformedAndMissingObjects(t *testing.T) {
+func TestControlBudgetCountsMalformedAndMissingObjects(t *testing.T) { //nolint:paralleltest // replaces maxControls
 	for _, missing := range []bool{false, true} {
 		t.Run(fmt.Sprintf("missing-%t", missing), func(t *testing.T) {
 			base, _, genesis := workspace(t)
@@ -70,7 +70,7 @@ func TestControlReadsARejectedReferenceOnce(t *testing.T) {
 	}
 }
 
-func TestControlChecksByteBudgetAfterTheLastHead(t *testing.T) {
+func TestControlChecksByteBudgetAfterTheLastHead(t *testing.T) { //nolint:paralleltest // replaces maxControlBytes
 	for _, over := range []bool{false, true} {
 		t.Run(fmt.Sprintf("over-%t", over), func(t *testing.T) {
 			base, _, genesis := workspace(t)
@@ -105,7 +105,7 @@ func TestControlChecksByteBudgetAfterTheLastHead(t *testing.T) {
 	}
 }
 
-func TestControlCountsGenesisAgainstItsByteBudget(t *testing.T) {
+func TestControlCountsGenesisAgainstItsByteBudget(t *testing.T) { //nolint:paralleltest // replaces maxControlBytes
 	base, _, genesis := workspace(t)
 	blob, err := base.FetchHead(context.Background(), storage.KindControl, "", genesis)
 	if err != nil {
@@ -198,7 +198,7 @@ func TestControlDiscoveryOrderDoesNotChangeAncestorReads(t *testing.T) {
 	}
 }
 
-func TestStateReadBudgetPermitsExactTotal(t *testing.T) {
+func TestStateReadBudgetPermitsExactTotal(t *testing.T) { //nolint:paralleltest // replaces maxStateBytes
 	f := newStateFixture(t)
 	rev := f.publish(t, f.state(f.alice), f.alice, "one legitimate state")
 	head, err := f.store.FetchHead(context.Background(), storage.KindState, storage.StateScope(testWorkspace, testResource), rev)

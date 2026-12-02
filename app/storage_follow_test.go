@@ -60,6 +60,7 @@ func storageOf(t *testing.T, a *App) string {
 // new storage lacks (a write that landed in the old storage after the copy
 // included), saves the new URL, and writes where everyone reads.
 func TestADeviceFollowsAStorageMigration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	oldURL, newURL := localStorageURL(t), localStorageURL(t)
 	alice := localDevice(t, nil)
@@ -122,6 +123,7 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 // keeps its enbu.toml, and follows once the storage is reachable. A storage
 // override keeps a device where it is.
 func TestADeviceThatCannotFollowSaysWhereTheWorkspaceMoved(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	oldURL := localStorageURL(t)
 	newURL, dir := localStorage(t)

@@ -39,6 +39,9 @@ linters:
     - wastedassign
     # Test helpers report the caller's line.
     - thelper
+    # Tests run in parallel, or say on their line why they cannot.
+    - paralleltest
+    - tparallel
     # Security.
     - gosec
     - forbidigo
@@ -135,6 +138,10 @@ linters:
       min-complexity: 25
     nestif:
       min-complexity: 5
+    paralleltest:
+      # Subtests may run in order; tparallel asks for the reason when the
+      # test around them is parallel.
+      ignore-missing-subtests: true
     nakedret:
       max-func-lines: 0
     misspell:
