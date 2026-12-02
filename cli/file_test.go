@@ -25,11 +25,26 @@ func secretsOf(t *testing.T, a interface {
 
 func run(t *testing.T, a *app.App, in string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
+	return runOn(t, a, false, in, args...)
+}
+
+// runAtTerminal is run with a person at a terminal answering in.
+func runAtTerminal(t *testing.T, a *app.App, in string, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	return runOn(t, a, true, in, args...)
+}
+
+func runOn(t *testing.T, a *app.App, tty bool, in string, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
 	var out, errOut bytes.Buffer
 	cmd := NewWithApp("test", a)
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
 	cmd.SetIn(strings.NewReader(in))
+	if tty {
+		cmd.SetIn(ttyReader{strings.NewReader(in)})
+		cmd.SetErr(ttyWriter{&errOut})
+	}
 	cmd.SetArgs(args)
 	err = cmd.Execute()
 	return out.String(), errOut.String(), err
@@ -74,23 +89,19 @@ func TestAddStatusPushAndRm(t *testing.T) {
 	if _, _, err := run(t, a, "", "push"); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("push without a terminal = %v", err)
 	}
-	old := stdioIsTerminal
-	stdioIsTerminal = func() bool { return true }
-	t.Cleanup(func() { stdioIsTerminal = old })
-	_, stderr, err := run(t, a, "n\n", "push")
+	_, stderr, err := runAtTerminal(t, a, "n\n", "push")
 	if err != nil || !strings.Contains(stderr, ".env") || strings.Contains(stderr, "certs/server.pem\n") {
 		t.Fatalf("push list = %q, %v", stderr, err)
 	}
 	if got := secretsOf(t, a); got["API_KEY"] != "one" {
 		t.Fatalf("a declined push sent %v", got)
 	}
-	if _, _, err := run(t, a, "y\n", "push"); err != nil {
+	if _, _, err := runAtTerminal(t, a, "y\n", "push"); err != nil {
 		t.Fatal(err)
 	}
 	if got := secretsOf(t, a); got["API_KEY"] != "two" {
 		t.Fatalf("pushed = %v", got)
 	}
-	stdioIsTerminal = old
 
 	if _, _, err := run(t, a, "", "rm", filepath.Join("certs", "server.pem")); err != nil {
 		t.Fatal(err)
@@ -128,20 +139,18 @@ func TestRunTakesVariablesFromANamedFile(t *testing.T) {
 	}
 }
 
-func TestPullAsksOnATerminalBeforeSavingNewFiles(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
+func TestPullAsksOnATerminalBeforeSavingNewFiles(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
 	if err := a.AddFile(context.Background(), app.Env("default"), "config/app.json", []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
-	old := stdioIsTerminal
-	stdioIsTerminal = func() bool { return true }
-	t.Cleanup(func() { stdioIsTerminal = old })
 	for _, answer := range []string{"n\n", "y\n"} {
 		var stderr bytes.Buffer
 		cmd := NewWithApp("test", a)
-		cmd.SetErr(&stderr)
-		cmd.SetIn(strings.NewReader(answer))
+		cmd.SetErr(ttyWriter{&stderr})
+		cmd.SetIn(ttyReader{strings.NewReader(answer)})
 		cmd.SetArgs([]string{"pull"})
 		if err := cmd.Execute(); err != nil {
 			t.Fatal(err)

@@ -28,12 +28,22 @@ func interactive(cmd *cobra.Command) bool {
 	if jsonEnabled(cmd) {
 		return false
 	}
-	return stdioIsTerminal()
+	return isTerminal(cmd.InOrStdin()) && isTerminal(cmd.ErrOrStderr())
 }
 
-// stdioIsTerminal is a variable so tests can drive the prompts without a TTY.
-var stdioIsTerminal = func() bool {
-	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
+// terminal is a stream that says whether a person is at the other end, as a
+// test's stand-in for a TTY does.
+type terminal interface{ IsTerminal() bool }
+
+func isTerminal(stream any) bool {
+	switch s := stream.(type) {
+	case terminal:
+		return s.IsTerminal()
+	case *os.File:
+		return term.IsTerminal(int(s.Fd()))
+	default:
+		return false
+	}
 }
 
 // pick shows items and returns the index of the chosen one. The menu is drawn

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,15 +167,26 @@ func TestMemberRoleAdminGivesAndTakes(t *testing.T) {
 }
 
 // withTerminal makes the prompts believe stdio is a terminal and answers them.
+// withTerminal makes a command read answer from a person at a terminal.
 func withTerminal(t *testing.T, answer string) func(*cobra.Command) {
 	t.Helper()
-	old := stdioIsTerminal
-	stdioIsTerminal = func() bool { return true }
-	t.Cleanup(func() { stdioIsTerminal = old })
-	return func(c *cobra.Command) { c.SetIn(strings.NewReader(answer)) }
+	return func(c *cobra.Command) {
+		c.SetIn(ttyReader{strings.NewReader(answer)})
+		c.SetErr(ttyWriter{c.ErrOrStderr()})
+	}
 }
 
-func TestApproveAsksToCompareTheFingerprint(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
+// ttyReader and ttyWriter stand in for a terminal's input and output.
+type ttyReader struct{ io.Reader }
+
+func (ttyReader) IsTerminal() bool { return true }
+
+type ttyWriter struct{ io.Writer }
+
+func (ttyWriter) IsTerminal() bool { return true }
+
+func TestApproveAsksToCompareTheFingerprint(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		answer   string
 		approved bool
@@ -187,6 +199,7 @@ func TestApproveAsksToCompareTheFingerprint(t *testing.T) { //nolint:paralleltes
 		"anything":     {"sure\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			alice := newFounder(t)
 			requestJoin(t, newJoiner(t, alice))
 			in := withTerminal(t, tc.answer)
@@ -205,7 +218,8 @@ func TestApproveAsksToCompareTheFingerprint(t *testing.T) { //nolint:paralleltes
 	}
 }
 
-func TestYesSkipsTheConfirmationButNotTheChoice(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
+func TestYesSkipsTheConfirmationButNotTheChoice(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	requestJoin(t, newJoiner(t, alice))
 	in := withTerminal(t, "") // no answer is ever given
@@ -220,7 +234,8 @@ func TestYesSkipsTheConfirmationButNotTheChoice(t *testing.T) { //nolint:paralle
 	}
 }
 
-func TestExplicitDeviceNeedsNoPrompt(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
+func TestExplicitDeviceNeedsNoPrompt(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	id, _ := requestJoin(t, newJoiner(t, alice))
 	in := withTerminal(t, "")
@@ -232,7 +247,8 @@ func TestExplicitDeviceNeedsNoPrompt(t *testing.T) { //nolint:paralleltest // re
 	}
 }
 
-func TestGrantingAdminAsksForConfirmation(t *testing.T) { //nolint:paralleltest // replaces stdioIsTerminal
+func TestGrantingAdminAsksForConfirmation(t *testing.T) {
+	t.Parallel()
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)
 	id, _ := requestJoin(t, bob)
@@ -332,6 +348,7 @@ func TestFinishMemberChangeNamesTheCommand(t *testing.T) {
 // A member who may not read an environment sees how many are hidden, not
 // their names.
 func TestSwitchListCountsHiddenEnvironments(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)
@@ -345,7 +362,6 @@ func TestSwitchListCountsHiddenEnvironments(t *testing.T) {
 	if err := alice.RestrictEnvironment(ctx, "prod", true); err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir(bob.RepositoryDir)
 	out, _, err := run(t, bob, "", "switch", "--list")
 	if err != nil {
 		t.Fatal(err)
@@ -358,13 +374,13 @@ func TestSwitchListCountsHiddenEnvironments(t *testing.T) {
 		t.Fatalf("hidden = %v", data["hidden"])
 	}
 	// alice reads prod, so nothing is hidden from her.
-	t.Chdir(alice.RepositoryDir)
 	if out, _, err := run(t, alice, "", "switch", "--list"); err != nil || !strings.Contains(out, "prod") || strings.Contains(out, "hidden") {
 		t.Fatalf("alice's list: %v\n%s", err, out)
 	}
 }
 
 func TestHistoryExposedListsWhatARemovedDeviceRead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	alice := newFounder(t)
 	bob := newJoiner(t, alice)
@@ -372,7 +388,6 @@ func TestHistoryExposedListsWhatARemovedDeviceRead(t *testing.T) {
 	if err := alice.ApproveMember(ctx, deviceID, "bob-laptop"); err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir(alice.RepositoryDir)
 	if out, _, err := run(t, alice, "", "history", "exposed"); err != nil || !strings.Contains(out, "No value") {
 		t.Fatalf("before the removal: %v\n%s", err, out)
 	}
