@@ -79,6 +79,9 @@ func (w *World) Scenario(ctx context.Context, name string) error {
 	if strings.HasPrefix(name, "wire-format-") {
 		return w.WireAttacks(ctx, name == "wire-format-cold")
 	}
+	if after, ok0 := strings.CutPrefix(name, "storage-move-"); ok0 {
+		return w.StorageMove(ctx, after)
+	}
 	if after, ok0 := strings.CutPrefix(name, "partial-key-"); ok0 {
 		return w.PartialKeys(ctx, after)
 	}

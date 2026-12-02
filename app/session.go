@@ -199,6 +199,9 @@ func (a *App) resolveFork(ctx context.Context, s *session) (bool, error) {
 	if err := a.acceptControlHead(ctx, v); err != nil {
 		return false, err
 	}
+	if err := a.carryResolution(ctx, s, v); err != nil {
+		return false, err
+	}
 	// The resolution may have dropped readers the current keys are still
 	// wrapped for, so it replaces them exactly as a removal does. A failure
 	// fails the operation that joined, even a read: the join is published and

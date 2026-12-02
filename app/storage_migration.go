@@ -88,11 +88,18 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 		return err
 	}
 	defer func() { _ = lock.Close() }()
-	fresh, err := a.openSession(ctx)
+	// Look again at the source itself: following a move another admin made
+	// meanwhile would take this lock a second time and never return.
+	pinned := *a
+	pinned.StorageURL = s.cfg.Storage
+	fresh, err := pinned.openSession(ctx)
 	if err != nil {
 		return err
 	}
 	defer fresh.Close()
+	if moved := fresh.head.Storage; moved != "" && moved != s.cfg.Storage {
+		return apperr.New(apperr.CodeConflict, "another admin moved the workspace during this migration; retry", apperr.Params{"storage": moved})
+	}
 	after, err := migrationRefs(ctx, fresh)
 	if err != nil {
 		return err
@@ -244,6 +251,39 @@ func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session
 		return nil, apperr.Wrap(apperr.CodeStorageMoved, "could not follow the workspace to its new storage", err, apperr.Params{"storage": to})
 	}
 	return a.openControlHops(ctx, moved, hops+1)
+}
+
+// carryResolution copies the Control DAG and its resolution v into every
+// storage a joined head moved to and v does not: two admins moved at once,
+// one of them may have saved its move already, and it finds the resolution,
+// and follows it, only where it now lives.
+func (a *App) carryResolution(ctx context.Context, s *session, v *wsp.Verified) error {
+	if a.StorageURL != "" || a.Storage != nil {
+		return nil
+	}
+	refs := []migrationRef{}
+	for _, rev := range s.view.Digests() {
+		refs = append(refs, migrationRef{storage.KindControl, "", rev})
+	}
+	refs = append(refs, migrationRef{storage.KindControl, "", v.Digest})
+	done := map[string]bool{"": true, s.cfg.Storage: true, v.Control.Storage: true}
+	for _, h := range s.view.Heads {
+		to := h.Control.Storage
+		if done[to] {
+			continue
+		}
+		done[to] = true
+		next := *s.cfg
+		next.Storage = to
+		target, err := a.workspaceStorage(ctx, &next)
+		if err != nil {
+			return err
+		}
+		if err := copyRefs(ctx, s, target, refs, true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // maxStorageHops bounds how many storage moves one open follows.

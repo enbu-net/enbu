@@ -148,7 +148,12 @@ func (a *App) openStorage(ctx context.Context, cfg *config.ProjectConfig) (stora
 		if err != nil {
 			return nil, err
 		}
-		if store, err = a.openBackend(loc); err != nil {
+		if a.Runtime != nil && a.Runtime.OpenStorage != nil {
+			store, err = a.Runtime.OpenStorage(storageURL)
+		} else {
+			store, err = a.openBackend(loc)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
