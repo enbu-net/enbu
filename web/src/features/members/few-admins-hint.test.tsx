@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
+import { act } from "react";
 import { container, root, setupDom } from "../../test/dom";
 import { FewAdminsHint } from "./few-admins-hint";
 

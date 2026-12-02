@@ -5,13 +5,11 @@ import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { ErrorAlert } from "../../components/error-alert";
 import { Notice } from "../../components/notice";
 import { SectionHeader } from "../../components/layout";
-import { toDisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import type { EnvInfo } from "../../lib/types";
 import type { Workspace } from "../dashboard/use-workspace";
 import { EnvironmentNameModal } from "../secrets/environment-selector";
 import { AccessDialog } from "./access-dialog";
-import { useAction } from "../../lib/use-action";
+import { useEnvironmentChanges } from "./use-environments";
 import { List } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { EnvironmentRow, PurgeCheckbox, PurgeEarlier } from "./environment-row";
@@ -27,19 +25,10 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
   const [deleting, setDeleting] = useState<EnvInfo | null>(null);
   const [access, setAccess] = useState<string | null>(null);
   const [purge, setPurge] = useState(false);
-  const { busy, error, setError, run } = useAction();
-  // What the last deletion left behind, and what a purge deleted.
-  const [kept, setKept] = useState<{ name: string; incarnation: string } | null>(null);
-  const [purged, setPurged] = useState<number | null>(null);
+  const changes = useEnvironmentChanges(workspace.refresh);
+  const { busy, error, setError, kept, purged, purgeIncarnation } = changes;
   const triggerRef = useRef<HTMLElement | null>(null);
   const accessEnvironment = workspace.environments.find((e) => e.name === access);
-
-  function purgeIncarnation(incarnation: string) {
-    return run(async () => {
-      setPurged(await backend.PurgeIncarnation(incarnation));
-      setKept(null);
-    }).then((failed) => failed === null);
-  }
 
   return (
     <>
@@ -50,7 +39,7 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
         </Box>
       )}
       {kept && (
-        <Notice onDismiss={() => setKept(null)}>
+        <Notice onDismiss={changes.dismissKept}>
           <Text fontSize="sm">{m.environments_kept({ name: kept.name })}</Text>
           <Button
             size="sm"
@@ -63,7 +52,7 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
         </Notice>
       )}
       {purged !== null && (
-        <Notice onDismiss={() => setPurged(null)}>
+        <Notice onDismiss={changes.dismissPurged}>
           <Text fontSize="sm">{m.environments_purged({ count: String(purged) })}</Text>
         </Notice>
       )}
@@ -113,14 +102,7 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
         onValueChange={setNewName}
         onClose={() => setRenaming(null)}
         onCreate={async () => {
-          const from = renaming?.name ?? "";
-          const to = newName.trim();
-          await run(async () => {
-            if (to !== from) {
-              await backend.RenameEnvironment(from, to);
-              await workspace.refresh();
-            }
-          });
+          await changes.rename(renaming?.name ?? "", newName.trim());
           setRenaming(null);
         }}
       />
@@ -134,21 +116,7 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
         triggerRef={triggerRef}
         onClose={() => setDeleting(null)}
         onConfirm={async () => {
-          const name = deleting?.name ?? "";
-          await run(async () => {
-            const result = await backend.DeleteEnvironment(name, purge).catch((err: unknown) => {
-              // The environment is gone from the list, so offer to finish the
-              // purge here instead of asking for its incarnation.
-              const shown = toDisplayError(err);
-              if (shown.code === "purge_incomplete" && shown.params.incarnation) {
-                setKept({ name, incarnation: shown.params.incarnation });
-              }
-              throw err;
-            });
-            setKept(result.incarnation ? { name, incarnation: result.incarnation } : null);
-            setPurged(purge ? result.purged : null);
-            await workspace.refresh();
-          });
+          await changes.remove(deleting?.name ?? "", purge);
           setDeleting(null);
         }}
       >

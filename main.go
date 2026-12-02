@@ -11,6 +11,7 @@ import (
 	enbucli "github.com/enbu-net/enbu/cli"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/clock"
+	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/process"
 	"github.com/spf13/cobra"
 )
@@ -38,7 +39,7 @@ func execute() int {
 		stop()
 	}()
 
-	service := app.New(clock.New())
+	service := app.New(clock.New(), config.DataDir())
 	command := enbucli.NewWithApp(getVersion(), service)
 	if err := executeCommand(ctx, command); err != nil {
 		return apperr.ExitCode(err)

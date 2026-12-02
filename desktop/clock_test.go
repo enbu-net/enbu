@@ -11,9 +11,9 @@ import (
 )
 
 func TestOAuthExpiryUsesAppClock(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	c := clockwork.NewFakeClock()
-	s := NewService(app.New(c))
+	s := NewService(app.New(c, t.TempDir()))
 	s.ctx = t.Context()
 	s.openURL = func(string) error { return nil }
 	canceled := make(chan struct{})

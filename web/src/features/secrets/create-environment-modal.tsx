@@ -1,8 +1,7 @@
 import { useState, type RefObject } from "react";
-import { backend } from "../../lib/backend";
-import { useAction } from "../../lib/use-action";
 import type { DisplayError } from "../../lib/app-error";
 import { EnvironmentNameModal } from "./environment-selector";
+import { useCreateEnvironment } from "./use-secrets";
 
 /** Creates an environment under the name typed and switches to it. */
 export function CreateEnvironmentModal({
@@ -19,7 +18,7 @@ export function CreateEnvironmentModal({
   onError: (error: DisplayError | null) => void;
 }) {
   const [name, setName] = useState("");
-  const { busy, run } = useAction();
+  const { busy, create } = useCreateEnvironment(refresh);
   function close() {
     setName("");
     onClose();
@@ -38,11 +37,7 @@ export function CreateEnvironmentModal({
         const created = name.trim();
         if (!created) return;
         onError(null);
-        const failed = await run(async () => {
-          await backend.CreateEnvironment(created);
-          await backend.SwitchEnvironment(created);
-          await refresh();
-        });
+        const failed = await create(created);
         if (failed) onError(failed);
         else close();
       }}

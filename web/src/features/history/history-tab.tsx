@@ -1,14 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Box, HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { Notice } from "../../components/notice";
 import { SectionHeader } from "../../components/layout";
-import { toDisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
-import type { Diff, EnvironmentTarget, HistoryEntry } from "../../lib/types";
-import type { Workspace } from "../dashboard/use-workspace";
-import { useAction } from "../../lib/use-action";
+import type { EnvironmentTarget } from "../../lib/types";
+import { resolveWorkspaceEnvironment, type Workspace } from "../dashboard/use-workspace";
+import { useHistory } from "./use-history";
+import { revisionRange, type RevisionRange } from "./revision-range";
 import { List, LoadingStatus } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { ExposedSection } from "./exposed-section";
@@ -21,9 +20,7 @@ import { RevisionRow, RevisionSelect, DiffView, selectStyles } from "./revision-
 export function HistoryTab({ repoPath, workspace }: { repoPath: string; workspace: Workspace }) {
   const envId = useId();
   const [picked, setPicked] = useState("");
-  const selected = workspace.environments.find(({ name }) => name === picked);
-  const env =
-    selected?.name ?? (workspace.currentEnvironment || workspace.environments[0]?.name || "");
+  const env = resolveWorkspaceEnvironment(picked, workspace.environments);
   const incarnation = workspace.environments.find(({ name }) => name === env)?.incarnation ?? "";
   return (
     <>
@@ -73,63 +70,10 @@ function HistoryContent({
   const env = target.environment;
   const fromId = useId();
   const toId = useId();
-  const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
-  const [from, setFrom] = useState(0);
-  const [to, setTo] = useState(0);
-  const [diff, setDiff] = useState<Diff | null>(null);
-  const [restored, setRestored] = useState<number | null>(null);
-  const { busy, error, setError, run } = useAction();
-  const request = useRef(0);
-  const mounted = useRef(false);
-
-  const load = useCallback(
-    async (name: string) => {
-      // A newer load, for example after picking another environment, wins.
-      const id = ++request.current;
-      setError(null);
-      setDiff(null);
-      // Drop the previous list, so its entries cannot be acted on in another environment.
-      setEntries(null);
-      try {
-        const list = await backend.ListHistory(name);
-        if (id !== request.current) return;
-        setEntries(list);
-        setTo(list.length);
-        setFrom(Math.max(1, list.length - 1));
-      } catch (err) {
-        if (id === request.current) setError(toDisplayError(err));
-      }
-    },
-    [setError],
-  );
-
-  useEffect(() => {
-    mounted.current = true;
-    void load(env);
-    return () => {
-      mounted.current = false;
-      request.current++;
-    };
-  }, [env, load]);
-
-  const restore = (entry: HistoryEntry) =>
-    run(async () => {
-      try {
-        await backend.RestoreHistory(repoPath, target, entry.tag);
-      } catch (err) {
-        if (mounted.current && toDisplayError(err).code === "conflict") {
-          await refresh();
-          if (mounted.current) await load(env);
-        }
-        throw err;
-      }
-      if (mounted.current) {
-        setRestored(entry.index);
-        await Promise.all([load(env), refresh()]);
-      } else {
-        await refresh();
-      }
-    });
+  const history = useHistory(repoPath, target, refresh);
+  const { entries, diff, restored, busy, error, restore } = history;
+  const [range, setRange] = useState<RevisionRange | null>(null);
+  const { from, to } = revisionRange(entries?.length ?? 0, range);
 
   const newestFirst = [...(entries ?? [])].reverse();
 
@@ -137,11 +81,11 @@ function HistoryContent({
     <>
       {error && (
         <Box mb="4">
-          <ErrorAlert error={error} onDismiss={() => setError(null)} />
+          <ErrorAlert error={error} onDismiss={history.dismiss} />
         </Box>
       )}
       {restored !== null && (
-        <Notice onDismiss={() => setRestored(null)}>
+        <Notice onDismiss={history.dismissRestored}>
           {m.history_restored({ index: String(restored) })}
         </Notice>
       )}
@@ -170,18 +114,26 @@ function HistoryContent({
                 <styled.label htmlFor={fromId} fontSize="sm" color="fg.muted">
                   {m.history_from()}
                 </styled.label>
-                <RevisionSelect id={fromId} entries={newestFirst} value={from} onChange={setFrom} />
+                <RevisionSelect
+                  id={fromId}
+                  entries={newestFirst}
+                  value={from}
+                  onChange={(value) => setRange({ length: entries.length, from: value, to })}
+                />
                 <styled.label htmlFor={toId} fontSize="sm" color="fg.muted">
                   {m.history_to()}
                 </styled.label>
-                <RevisionSelect id={toId} entries={newestFirst} value={to} onChange={setTo} />
+                <RevisionSelect
+                  id={toId}
+                  entries={newestFirst}
+                  value={to}
+                  onChange={(value) => setRange({ length: entries.length, from, to: value })}
+                />
                 <Button
                   size="sm"
                   variant="outline"
                   loading={busy}
-                  onClick={() =>
-                    void run(async () => setDiff(await backend.DiffHistory(env, from, to)))
-                  }
+                  onClick={() => void history.compare(from, to)}
                 >
                   {m.history_compare()}
                 </Button>

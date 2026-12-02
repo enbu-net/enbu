@@ -33,24 +33,24 @@ const vscodeThemeKind = "data-vscode-theme-kind";
 /** The theme the host asks for: VS Code's color theme in a webview, the OS setting elsewhere. */
 export function systemTheme(host: Host = currentHost): Theme {
   if (host === "vscode") {
-    const kind = document.body?.getAttribute(vscodeThemeKind);
+    const kind = document.body.getAttribute(vscodeThemeKind);
     if (kind)
       return kind === "vscode-light" || kind === "vscode-high-contrast-light" ? "light" : "dark";
   }
-  return window.matchMedia?.(darkQuery).matches ? "dark" : "light";
+  return window.matchMedia(darkQuery).matches ? "dark" : "light";
 }
 
 /** Calls onChange when the host's theme may have changed; returns the unsubscribe function. */
 export function watchSystemTheme(onChange: () => void, host: Host = currentHost): () => void {
-  const media = window.matchMedia?.(darkQuery);
-  media?.addEventListener("change", onChange);
+  const media = window.matchMedia(darkQuery);
+  media.addEventListener("change", onChange);
   let observer: MutationObserver | undefined;
-  if (host === "vscode" && document.body) {
+  if (host === "vscode") {
     observer = new MutationObserver(onChange);
     observer.observe(document.body, { attributes: true, attributeFilter: [vscodeThemeKind] });
   }
   return () => {
-    media?.removeEventListener("change", onChange);
+    media.removeEventListener("change", onChange);
     observer?.disconnect();
   };
 }

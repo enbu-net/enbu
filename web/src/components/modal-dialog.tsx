@@ -41,19 +41,19 @@ export function ModalDialog({
   children,
 }: {
   labelledBy: string;
-  describedBy?: string;
-  dismissible?: boolean;
+  describedBy?: string | undefined;
+  dismissible?: boolean | undefined;
   /** The control to focus first, when it is not the first one in the dialog. */
-  initialFocusRef?: RefObject<HTMLElement | null>;
+  initialFocusRef?: RefObject<HTMLElement | null> | undefined;
   /**
    * Where focus goes after closing, when the control that opened the dialog
    * is gone by then (such as an item of a menu that closed).
    */
-  returnFocusRef?: RefObject<HTMLElement | null>;
+  returnFocusRef?: RefObject<HTMLElement | null> | undefined;
   /** 480px wide in place of 440px. */
-  wide?: boolean;
+  wide?: boolean | undefined;
   /** Blurs the page behind the backdrop. */
-  blur?: boolean;
+  blur?: boolean | undefined;
   onClose: () => void;
   children: ReactNode;
 }) {

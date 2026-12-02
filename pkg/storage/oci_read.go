@@ -133,6 +133,12 @@ func repositoryUnknown(err error) bool {
 	return errors.As(err, &resp) && resp.StatusCode == http.StatusNotFound
 }
 
+// tagListPageSize asks the registry for this many tags a page, so a listing
+// takes fewer requests; a registry may answer with fewer (GHCR about 100).
+// Listings do not start part way with "last": a registry may drop the first
+// tag after a "last" that is not itself a tag (distribution does).
+const tagListPageSize = 1000
+
 func (s ociStore) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error) {
 	prefix, err := namePrefix(kind, scope)
 	if err != nil {

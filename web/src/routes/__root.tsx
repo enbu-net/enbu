@@ -13,13 +13,11 @@ export const Route = createRootRoute({
 
 function RootWithProviders() {
   return (
-    <>
-      <UserErrorGate>
-        <SessionProvider>
-          <RootLayout />
-        </SessionProvider>
-      </UserErrorGate>
-    </>
+    <UserErrorGate>
+      <SessionProvider>
+        <RootLayout />
+      </SessionProvider>
+    </UserErrorGate>
   );
 }
 

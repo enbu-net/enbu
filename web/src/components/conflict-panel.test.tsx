@@ -1,5 +1,5 @@
+import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { act } from "react-dom/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ConflictSet } from "../lib/types";
 import { ConflictPanel } from "./conflict-panel";
@@ -38,9 +38,7 @@ describe("ConflictPanel", () => {
     root = createRoot(container);
     act(() => {
       root.render(
-        <>
-          <ConflictPanel set={set} loading={false} onResolve={onResolve} />
-        </>,
+          <ConflictPanel set={set} loading={false} onResolve={onResolve} />,
       );
     });
   });
@@ -51,7 +49,7 @@ describe("ConflictPanel", () => {
   });
 
   const resolveButton = () =>
-    [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Use these values"));
+    [...container.querySelectorAll("button")].find((b) => b.textContent.includes("Use these values"));
   const radios = (key: string) =>
     [...container.querySelectorAll<HTMLInputElement>(`[data-conflict-key="${key}"] input[type=radio]`)];
 

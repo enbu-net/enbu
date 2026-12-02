@@ -5,8 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
 	gitprovider "github.com/enbu-net/enbu/pkg/provider/git"
 )
@@ -19,10 +17,10 @@ func (g cancelingInspector) Inspect(_ context.Context, path string) (gitprovider
 }
 
 func TestCanceledSelectionDoesNotPersist(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	a := app.New(clock.New())
+	a := newTestApp(t)
 	a.RepositoryDir = t.TempDir()
 	original := a.RepositoryDir
 	a.Git = cancelingInspector{cancel}
@@ -34,7 +32,7 @@ func TestCanceledSelectionDoesNotPersist(t *testing.T) {
 	if a.RepositoryDir != original {
 		t.Fatal("canceled selection changed application workspace")
 	}
-	gui, err := config.LoadGUI()
+	gui, err := config.LoadGUI(a.DataDir)
 	if err == nil && gui.SelectedRepo != "" {
 		t.Fatal("canceled selection persisted a workspace")
 	}
@@ -43,7 +41,7 @@ func TestCanceledSelectionDoesNotPersist(t *testing.T) {
 func TestCanceledRepositoryCallDoesNotRun(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	s.ctx = ctx
 	original := s.app.RepositoryDir
 	cancel()
@@ -58,19 +56,20 @@ func TestCanceledRepositoryCallDoesNotRun(t *testing.T) {
 }
 
 func TestCanceledRemovalPreservesSelection(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
 	path := t.TempDir()
-	if err := config.SaveGUI(&config.GUIConfig{SelectedRepo: path, RepoHistory: []string{path}}); err != nil {
+	a := newTestApp(t)
+	if err := config.SaveGUI(a.DataDir, &config.GUIConfig{SelectedRepo: path, RepoHistory: []string{path}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	s := NewService(app.New(clock.New()))
+	s := NewService(a)
 	s.ctx = ctx
 	cancel()
 	if err := s.RemoveRepository(path); err == nil {
 		t.Fatalf("removal error = %v", err)
 	}
-	gui, err := config.LoadGUI()
+	gui, err := config.LoadGUI(a.DataDir)
 	if err != nil || gui.SelectedRepo != path || len(gui.RepoHistory) != 1 {
 		t.Fatalf("canceled removal changed selection: %+v err=%v", gui, err)
 	}

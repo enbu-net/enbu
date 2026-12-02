@@ -21,6 +21,7 @@ import (
 type meter struct {
 	storage.Store
 	requests, up, down atomic.Int64
+	objects            atomic.Int64 // in storage, for the cost of a listing
 }
 
 // usage is what an operation asked of storage.
@@ -40,7 +41,11 @@ func (u usage) since(before usage) usage {
 func (m *meter) Publish(ctx context.Context, o storage.Object) error {
 	m.requests.Add(1)
 	m.up.Add(int64(len(o.Head) + len(o.Payload)))
-	return m.Store.Publish(ctx, o)
+	err := m.Store.Publish(ctx, o)
+	if err == nil {
+		m.objects.Add(1)
+	}
+	return err
 }
 
 func (m *meter) FetchHead(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
@@ -65,19 +70,30 @@ func (m *meter) OpenPayload(ctx context.Context, kind storage.Kind, scope string
 	return io.NopCloser(bytes.NewReader(payload)), nil
 }
 
+// listPage is how many tags one listing request returns, as the OCI store
+// asks for. An OCI listing pages through every tag of the repository, so it
+// costs a request for each page of everything in storage.
+const listPage = 1000
+
+func (m *meter) listing() { m.requests.Add(m.objects.Load()/listPage + 1) }
+
 func (m *meter) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
-	m.requests.Add(1)
+	m.listing()
 	return m.Store.Discover(ctx, kind, scope)
 }
 
 func (m *meter) Scopes(ctx context.Context) ([]string, error) {
-	m.requests.Add(1)
+	m.listing()
 	return m.Store.Scopes(ctx)
 }
 
 func (m *meter) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
 	m.requests.Add(1)
-	return m.Store.Delete(ctx, kind, scope, rev)
+	err := m.Store.Delete(ctx, kind, scope, rev)
+	if err == nil {
+		m.objects.Add(-1)
+	}
+	return err
 }
 
 // sizes is what storage holds of one kind of object.
@@ -119,7 +135,7 @@ func footprint(ctx context.Context, s storage.Store) (map[storage.Kind]*sizes, e
 		}
 		return nil
 	}
-	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest} {
+	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindPack} {
 		if err := add(kind, ""); err != nil {
 			return nil, err
 		}
@@ -129,7 +145,7 @@ func footprint(ctx context.Context, s storage.Store) (map[storage.Kind]*sizes, e
 		return nil, err
 	}
 	for _, scope := range scopes {
-		for _, kind := range []storage.Kind{storage.KindState, storage.KindKeys, storage.KindCompaction} {
+		for _, kind := range []storage.Kind{storage.KindState, storage.KindKeys, storage.KindCompaction, storage.KindPack} {
 			if err := add(kind, scope); err != nil {
 				return nil, err
 			}

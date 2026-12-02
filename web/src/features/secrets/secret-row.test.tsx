@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import {
   clipboardWrite,
   container,
@@ -11,6 +11,7 @@ import {
   typeInto,
 } from "../../test/dom";
 import { SecretRow } from "./secret-row";
+import { defined } from "../../test/must";
 
 // Secret values go through the host's clipboard; here that is the page's.
 vi.mock("../../lib/platform", async (importOriginal) => ({
@@ -29,15 +30,13 @@ function renderSecretRow(props: {
 }) {
   act(() => {
     root.render(
-      <>
-        <SecretRow
-          secretKey={props.secretKey}
-          secretValue={props.secretValue}
-          onEdit={props.onEdit ?? (async () => {})}
-          onDelete={props.onDelete ?? (async () => {})}
-          deleteLabel={props.deleteLabel ?? "Delete"}
-        />
-      </>,
+      <SecretRow
+        secretKey={props.secretKey}
+        secretValue={props.secretValue}
+        onEdit={props.onEdit ?? (async () => {})}
+        onDelete={props.onDelete ?? (async () => {})}
+        deleteLabel={props.deleteLabel ?? "Delete"}
+      />,
     );
   });
 }
@@ -126,7 +125,7 @@ describe("SecretRow", () => {
   it("does not submit when an IME candidate is confirmed", async () => {
     const onEdit = vi.fn(async () => {});
     renderSecretRow({ secretKey: "API_KEY", secretValue: "super-secret", onEdit });
-    const input = queryInput("super-secret")!;
+    const input = defined(queryInput("super-secret"));
     typeInto(input, "変換");
     for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
       const enter = new KeyboardEvent("keydown", {
@@ -152,7 +151,7 @@ describe("SecretRow", () => {
       true,
     );
     act(() => queryButton("Show value")?.click());
-    const editor = container.querySelector("textarea")!;
+    const editor = defined(container.querySelector("textarea"));
     expect(editor.value).toBe("header\nbody\nfooter");
     act(() => {
       editor.focus();
@@ -160,7 +159,9 @@ describe("SecretRow", () => {
     });
     expect(onEdit).not.toHaveBeenCalled();
     const changed = "header\nnew body\nfooter";
-    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    const setValue = defined(
+      defined(Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")).set,
+    );
     act(() => {
       setValue.call(editor, changed);
       editor.dispatchEvent(new Event("input", { bubbles: true }));
@@ -177,8 +178,10 @@ describe("SecretRow", () => {
     const onEdit = vi.fn(async () => {});
     renderSecretRow({ secretKey: "PEM", secretValue: original, onEdit });
     act(() => queryButton("Show value")?.click());
-    const editor = container.querySelector("textarea")!;
-    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    const editor = defined(container.querySelector("textarea"));
+    const setValue = defined(
+      defined(Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")).set,
+    );
     await act(async () => {
       setValue.call(editor, changed);
       editor.setSelectionRange(caret, caret);
@@ -193,8 +196,10 @@ describe("SecretRow", () => {
     const onEdit = vi.fn(async () => {});
     renderSecretRow({ secretKey: "PEM", secretValue: "header\r\n\nbody", onEdit });
     act(() => queryButton("Show value")?.click());
-    const editor = container.querySelector("textarea")!;
-    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    const editor = defined(container.querySelector("textarea"));
+    const setValue = defined(
+      defined(Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")).set,
+    );
     async function input(value: string, inputType: string, caret: number) {
       await act(async () => {
         setValue.call(editor, value);

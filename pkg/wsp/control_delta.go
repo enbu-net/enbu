@@ -49,9 +49,11 @@ type controlBody struct {
 	Takeovers []TakeoverSet `cbor:"takeovers,omitempty"`
 	// Kept is the Control's own too (Control.Kept).
 	Kept []digest.Digest `cbor:"kept,omitempty"`
-	// Storage is the new storage URL, omitted when it is unchanged. Once
-	// set it is never cleared.
+	// Storage is the new storage URL, omitted when it is unchanged.
 	Storage string `cbor:"storage,omitempty"`
+	// ClearStorage returns the workspace to the storage enbu.toml first
+	// named: the merge of two moves to different storage moves nowhere.
+	ClearStorage bool `cbor:"clear_storage,omitempty"`
 }
 
 // diffControl is the body that turns base into c. base is nil for a genesis.
@@ -118,6 +120,7 @@ func diffControl(base *Control, c Control) controlBody {
 	b.Kept = c.Kept
 	if base == nil || from.Storage != c.Storage {
 		b.Storage = c.Storage
+		b.ClearStorage = base != nil && c.Storage == ""
 	}
 	return b
 }
@@ -281,6 +284,12 @@ func applyControl(base *Control, b controlBody) (Control, error) {
 			return Control{}, invalid("control names its unchanged storage")
 		}
 		c.Storage = b.Storage
+	}
+	if b.ClearStorage {
+		if base == nil || b.Storage != "" || from.Storage == "" {
+			return Control{}, invalid("control clears storage it does not name")
+		}
+		c.Storage = ""
 	}
 	if len(c.Bindings) == 0 {
 		c.Bindings = nil

@@ -1,4 +1,4 @@
-import { act } from "react-dom/test-utils";
+import { act } from "react";
 import { Dashboard } from "../features/dashboard/dashboard";
 import type { RepoInfo } from "../lib/types";
 import { root, settle } from "./dom";
@@ -15,11 +15,7 @@ export const repo = (overrides: Partial<RepoInfo> = {}): RepoInfo => ({
 
 export async function renderDashboard(info = repo()) {
   await act(async () => {
-    root.render(
-      <>
-        <Dashboard repo={info} />
-      </>,
-    );
+    root.render(<Dashboard repo={info} />);
   });
   await settle();
 }

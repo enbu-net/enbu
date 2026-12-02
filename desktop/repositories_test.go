@@ -5,14 +5,12 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/clock"
 )
 
 func TestBrowseRepositoryCancellationKeepsTheSelection(t *testing.T) {
 	t.Parallel()
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	s.ctx = context.Background()
 	s.repoPath = "existing"
 	s.pickDir = func(context.Context) (string, error) { return "", nil }
@@ -23,7 +21,7 @@ func TestBrowseRepositoryCancellationKeepsTheSelection(t *testing.T) {
 }
 func TestBrowseRepositoryStillReportsPickerFailures(t *testing.T) {
 	t.Parallel()
-	s := NewService(app.New(clock.New()))
+	s := NewService(newTestApp(t))
 	s.ctx = context.Background()
 	s.repoPath = "existing"
 	s.pickDir = func(context.Context) (string, error) { return "", errors.New("synthetic native failure") }

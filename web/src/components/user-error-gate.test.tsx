@@ -25,11 +25,9 @@ describe("UserErrorGate", () => {
   it("localizes unhandled rejection errors without exposing their details", async () => {
     act(() => {
       root.render(
-        <>
           <UserErrorGate>
             <div>content</div>
-          </UserErrorGate>
-        </>,
+          </UserErrorGate>,
       );
     });
 
@@ -54,11 +52,9 @@ describe("UserErrorGate", () => {
 
     await act(async () => {
       root.render(
-        <>
           <UserErrorGate>
             <Broken />
-          </UserErrorGate>
-        </>,
+          </UserErrorGate>,
       );
       await Promise.resolve();
     });

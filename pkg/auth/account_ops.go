@@ -16,7 +16,8 @@ type accountRequest struct {
 	Active int64        `json:"active,omitempty"`
 	Login  string       `json:"login,omitempty"`
 
-	selectLocally bool
+	// selectIn makes a saved account the one in use there.
+	selectIn *Accounts
 }
 
 type accountResult struct {
@@ -91,8 +92,8 @@ func (s credentialStores) execute(operation string, request accountRequest) (acc
 		kept = append(kept, *request.Token)
 		stored.Accounts = kept
 		save := func() error { return authStoreError(store.save(stored)) }
-		if request.selectLocally {
-			return result, saveWithSelection(request.Token.UserID, save)
+		if request.selectIn != nil {
+			return result, request.selectIn.saveWithSelection(request.Token.UserID, save)
 		}
 		return result, save()
 	case opDelete, opSwitch:

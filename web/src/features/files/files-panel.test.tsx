@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import { container, openDialog, queryButton, root, setupDom } from "../../test/dom";
 import { changedFiles, toBase64 } from "./file-state";

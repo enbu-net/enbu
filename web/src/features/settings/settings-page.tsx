@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Braces, ListTree } from "lucide-react";
 import { Box, Flex, VStack, styled } from "styled-system/jsx";
 import { Button, Input, Text } from "../../components/ui";
@@ -7,7 +7,6 @@ import { LanguageSelector } from "../../components/language-selector";
 import { SectionHeader } from "../../components/layout";
 import { ThemeSelector } from "../../components/theme-selector";
 import { displayError, type DisplayError } from "../../lib/app-error";
-import { backend } from "../../lib/backend";
 import {
   clipboardClearRange,
   sidebarWidthRange,
@@ -22,13 +21,13 @@ import { getLocale, setLocale } from "../../paraglide/runtime";
 import { AccountList } from "./account-list";
 import { Section } from "./section";
 import { SettingsJsonEditor } from "./settings-json-editor";
+import { useAppVersion } from "./use-settings-backend";
 import { StorageSection } from "./storage-section";
 import { UpdateSection } from "./update-section";
 import {
   type SettingsDocument,
   settingsDocument,
   parseSettingsDocument,
-  settingsSchema,
 } from "./settings-document";
 
 function Row({ label, hint, children }: { label: ReactNode; hint?: string; children: ReactNode }) {
@@ -80,8 +79,10 @@ function NumberSetting({
   range: { min: number; max: number };
   onCommit: (value: number) => void;
 }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
+  // What the person typed, until the setting changes from elsewhere.
+  const [typed, setTyped] = useState({ value, text: String(value) });
+  const text = typed.value === value ? typed.text : String(value);
+  const setText = (next: string) => setTyped({ value, text: next });
   const commit = (next: string) => {
     const number = Number(next);
     if (
@@ -208,14 +209,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
   const [view, setView] = useState<"form" | "json">("form");
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<DisplayError | null>(null);
-  const [version, setVersion] = useState("");
-
-  useEffect(() => {
-    backend
-      .GetAppVersion()
-      .then(setVersion)
-      .catch(() => {});
-  }, []);
+  const version = useAppVersion();
 
   /** Applies the JSON view; returns whether it was valid. */
   function applyDraft(): boolean {
@@ -223,7 +217,8 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
     try {
       next = parseSettingsDocument(draft, getLocale());
     } catch (err) {
-      console.error("invalid settings", err);
+      // A typo in the JSON is the person's to fix, not an app failure: warn, do not error.
+      console.warn("invalid settings", err);
       setError(displayError("invalid_argument"));
       return false;
     }
@@ -268,13 +263,7 @@ export function SettingsPage({ onAddAccount }: { onAddAccount: () => void }) {
           </Box>
         )}
         {view === "json" ? (
-          <SettingsJsonEditor
-            value={draft}
-            schema={settingsSchema()}
-            fontSize={Math.max(fontSizeRange.min, settings.fontSize - 1)}
-            onChange={setDraft}
-            onSave={() => void applyDraft()}
-          />
+          <SettingsJsonEditor value={draft} onChange={setDraft} onSave={() => void applyDraft()} />
         ) : (
           <SettingsForm settings={settings} version={version} onAddAccount={onAddAccount} />
         )}

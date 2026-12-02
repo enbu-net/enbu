@@ -90,10 +90,12 @@ func union(base Control, heads []Control) Control {
 			}
 		}
 	}
-	// The policy and the storage move only when the branches that changed
-	// them agree on where to.
+	// The policy moves only when the branches that changed it agree on
+	// where to. The storage moves wherever a branch moved it: an admin whose
+	// move saw no other already saved it to enbu.toml, and no device can tell
+	// which one, so a merge staying behind would strand that admin.
 	out.Policy = agreedChange(base, heads, policyOf, bytes.Equal)
-	out.Storage = agreedChange(base, heads, storageOf, sameString)
+	out.Storage = movedStorage(base, heads)
 	out.Compactions = mergeCompactions(base, heads, true)
 	return tidy(out)
 }

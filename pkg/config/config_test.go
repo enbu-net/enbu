@@ -212,21 +212,22 @@ func TestValidEnvironmentName(t *testing.T) {
 }
 
 func TestLocalState_RoundTrip(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
+	data := t.TempDir()
 
 	want := &LocalConfig{Previous: "dev"}
-	if err := SaveLocalStateTo(DataDir(), "myorg/myrepo", want); err != nil {
+	if err := SaveLocalStateTo(data, "myorg/myrepo", want); err != nil {
 		t.Fatalf("SaveLocalState: %v", err)
 	}
 
-	got, err := LoadLocalStateFrom(DataDir(), "myorg/myrepo")
+	got, err := LoadLocalStateFrom(data, "myorg/myrepo")
 	if err != nil {
 		t.Fatalf("LoadLocalState: %v", err)
 	}
 	if got.Previous != want.Previous {
 		t.Errorf("Previous = %q, want %q", got.Previous, want.Previous)
 	}
-	info, err := os.Stat(filepath.Join(DataDir(), "state", uuidOrHash("myorg/myrepo")+".toml"))
+	info, err := os.Stat(filepath.Join(data, "state", uuidOrHash("myorg/myrepo")+".toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,9 +237,10 @@ func TestLocalState_RoundTrip(t *testing.T) {
 }
 
 func TestLoadLocalState_Missing(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Parallel()
+	data := t.TempDir()
 
-	cfg, err := LoadLocalStateFrom(DataDir(), "noorg/norepo")
+	cfg, err := LoadLocalStateFrom(data, "noorg/norepo")
 	if err != nil {
 		t.Fatalf("LoadLocalState: %v", err)
 	}

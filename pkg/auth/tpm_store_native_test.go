@@ -19,16 +19,16 @@ func TestTPMNativeCredentialLifecycle(t *testing.T) {
 	if d := DiagnoseCredentials(); d.Backend != "tpm" || d.State != "available" {
 		t.Fatalf("native TPM unavailable: %+v", d)
 	}
-	if err := SaveToken(want); err != nil {
+	if err := saveToken(want); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := LoadToken(); err != nil || *got != *want {
+	if got, err := loadToken(); err != nil || *got != *want {
 		t.Fatalf("could not reload the native TPM account: %v", err)
 	}
-	if err := DeleteAccount(""); err != nil {
+	if err := deleteAccount(""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadToken(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+	if _, err := loadToken(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("load after deletion = %v", err)
 	}
 }

@@ -1,4 +1,4 @@
-import { act } from "react-dom/test-utils";
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../../lib/backend";
 import { container, queryButton, renderAndSettle, setupDom } from "../../test/dom";

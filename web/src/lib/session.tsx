@@ -11,6 +11,7 @@ import {
 import { backend } from "./backend";
 import { createAuthRefresher, type AuthRefreshOptions } from "./auth-refresh";
 import { noRepo, type AuthStatus, type RepoInfo } from "./types";
+import { useQuery } from "./use-query";
 
 /**
  * What every screen needs to know: who is signed in and which repository the
@@ -26,6 +27,8 @@ export type Session = {
   /** Shows a repository the backend just selected or set up. */
   setRepo: (repo: RepoInfo) => void;
   reloadRepo: () => Promise<void>;
+  /** Reads the sign-in and the repository again, after an account or a workspace changed. */
+  reloadAll: () => Promise<void>;
 };
 
 export const SessionContext = createContext<Session>({
@@ -35,6 +38,7 @@ export const SessionContext = createContext<Session>({
   refresh: async () => {},
   setRepo: () => {},
   reloadRepo: async () => {},
+  reloadAll: async () => {},
 });
 
 export function useSession() {
@@ -42,9 +46,16 @@ export function useSession() {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<AuthStatus | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [repo, setRepoState] = useState<RepoInfo | null>(null);
+  // undefined until the first answer; null when it failed.
+  const [status, setStatus] = useState<AuthStatus | null | undefined>(undefined);
+  const repoQuery = useQuery("repo", () =>
+    backend.GetRepoStatus().catch((err: unknown) => {
+      console.error("loading the selected repository failed", err);
+      return noRepo;
+    }),
+  );
+  const repo = repoQuery.data ?? null;
+  const { reload: reloadRepo, setData: setRepoState } = repoQuery;
 
   const refresher = useRef(
     createAuthRefresher({
@@ -57,34 +68,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const reloadRepo = useCallback(async () => {
-    try {
-      setRepoState(await backend.GetRepoStatus());
-    } catch (err) {
-      console.error("loading the selected repository failed", err);
-      setRepoState(noRepo);
-    }
-  }, []);
-
   // Whether a workspace is configured depends on the repository.
   const setRepo = useCallback(
     (next: RepoInfo) => {
       setRepoState(next);
       void refresh({ force: true, invalidate: true });
     },
-    [refresh],
+    [refresh, setRepoState],
   );
 
+  const reloadAll = useCallback(async () => {
+    await Promise.all([refresh({ force: true, invalidate: true }), reloadRepo()]);
+  }, [refresh, reloadRepo]);
+
   useEffect(() => {
-    void Promise.all([reloadRepo(), refresh({ force: true })]).finally(() => setLoading(false));
+    void refresh({ force: true });
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [refresh, reloadRepo]);
+  }, [refresh]);
 
   const session = useMemo(
-    () => ({ status, loading, repo, refresh, setRepo, reloadRepo }),
-    [status, loading, repo, refresh, setRepo, reloadRepo],
+    () => ({
+      status: status ?? null,
+      loading: status === undefined || repo === null,
+      repo,
+      refresh,
+      setRepo,
+      reloadRepo,
+      reloadAll,
+    }),
+    [status, repo, refresh, setRepo, reloadRepo, reloadAll],
   );
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }

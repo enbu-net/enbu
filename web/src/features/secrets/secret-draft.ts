@@ -1,5 +1,3 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
-
 /** How a value shows in a textarea, which knows only LF newlines. */
 export function textareaValue(value: string): string {
   return value.replace(/\r\n?/g, "\n");
@@ -41,61 +39,76 @@ export function applyTextareaEdit(previous: string, next: string, caret: number)
   return before + edit + after;
 }
 
-/**
- * The draft of a secret's value while it is edited. The textarea shows LF
- * newlines only, so the draft keeps the original bytes itself, including a
- * short undo history of its own for the native undo and redo. A new saved
- * value starts the draft again.
- */
-export function useSecretDraft(saved: string) {
-  const [value, setValue] = useState(saved);
-  const history = useRef({ values: [saved], index: 0 });
+/** A raw-value undo history: the textarea's own one has lost CR and CRLF bytes. */
+type DraftHistory = { values: string[]; index: number };
 
-  useEffect(() => {
-    setValue(saved);
-    history.current = { values: [saved], index: 0 };
-  }, [saved]);
+/** The draft of a secret's value: its bytes, the saved value it started from, and its history. */
+export type Draft = { saved: string; value: string; history: DraftHistory };
 
-  function editTextarea(event: ChangeEvent<HTMLTextAreaElement>) {
-    const { value: shown, selectionStart } = event.target;
-    const { inputType } = event.nativeEvent as InputEvent;
-    const step = inputType === "historyUndo" ? -1 : inputType === "historyRedo" ? 1 : 0;
-    const past = history.current;
-    if (step !== 0) {
-      // The native undo stack restores the visible text, which has already
-      // lost the original CR and CRLF bytes.
-      for (let i = past.index + step; i >= 0 && i < past.values.length; i += step) {
-        if (textareaValue(past.values[i]) === shown) {
-          past.index = i;
-          setValue(past.values[i]);
-          return;
-        }
-      }
-      if (textareaValue(saved) === shown) {
-        setValue(saved);
-        history.current = { values: [saved], index: 0 };
-        return;
-      }
-      // The browser may retain more undo steps than the raw-value history.
-      // Keep the current draft if a mixed-newline snapshot cannot be restored.
-      if (value.includes("\r") || past.values.length > 1) return;
+export type DraftEvent =
+  | { type: "reset"; saved: string }
+  | { type: "set"; value: string }
+  | { type: "restartHistory" }
+  /** A textarea edit: what it shows now, the caret, and the native input type. */
+  | { type: "edit"; shown: string; caret: number; inputType: string };
+
+/** How many raw values the undo history keeps. */
+const historyLimit = 16;
+
+export function startDraft(saved: string): Draft {
+  return { saved, value: saved, history: { values: [saved], index: 0 } };
+}
+
+function undoStep(inputType: string): number {
+  if (inputType === "historyUndo") return -1;
+  return inputType === "historyRedo" ? 1 : 0;
+}
+
+/** The value the native undo or redo shows, found in the raw history, or null. */
+function restore(draft: Draft, shown: string, step: number): Draft | null {
+  const { values, index } = draft.history;
+  for (let i = index + step; i >= 0 && i < values.length; i += step) {
+    const value = values[i];
+    if (value !== undefined && textareaValue(value) === shown) {
+      return { ...draft, value, history: { values, index: i } };
     }
-    const updated = applyTextareaEdit(value, shown, step === 0 ? selectionStart : shown.length);
-    if (updated === value) return;
-    if (value.includes("\r") || past.values.length > 1) {
-      const values = [...past.values.slice(0, past.index + 1), updated].slice(-16);
-      history.current = { values, index: values.length - 1 };
-    }
-    setValue(updated);
   }
+  if (textareaValue(draft.saved) === shown) return startDraft(draft.saved);
+  return null;
+}
 
-  return {
-    value,
-    setValue,
-    editTextarea,
-    /** Starts the undo history at the current draft, when the field changes kind. */
-    restartHistory: () => {
-      history.current = { values: [value], index: 0 };
-    },
-  };
+function edit(draft: Draft, shown: string, caret: number, inputType: string): Draft {
+  const step = undoStep(inputType);
+  const tracked = draft.value.includes("\r") || draft.history.values.length > 1;
+  if (step !== 0) {
+    const restored = restore(draft, shown, step);
+    if (restored) return restored;
+    // The browser may retain more undo steps than the raw-value history.
+    // Keep the current draft if a mixed-newline snapshot cannot be restored.
+    if (tracked) return draft;
+  }
+  const value = applyTextareaEdit(draft.value, shown, step === 0 ? caret : shown.length);
+  if (value === draft.value) return draft;
+  if (!tracked) return { ...draft, value };
+  const { values, index } = draft.history;
+  const kept = [...values.slice(0, index + 1), value].slice(-historyLimit);
+  return { ...draft, value, history: { values: kept, index: kept.length - 1 } };
+}
+
+/**
+ * The draft's state. The textarea shows LF newlines only, so the draft keeps
+ * the original bytes itself, with a short undo history of its own for the
+ * native undo and redo.
+ */
+export function draftReducer(draft: Draft, event: DraftEvent): Draft {
+  switch (event.type) {
+    case "reset":
+      return startDraft(event.saved);
+    case "set":
+      return { ...draft, value: event.value };
+    case "restartHistory":
+      return { ...draft, history: { values: [draft.value], index: 0 } };
+    case "edit":
+      return edit(draft, event.shown, event.caret, event.inputType);
+  }
 }

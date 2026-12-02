@@ -63,9 +63,8 @@ describe("contentSecurityPolicy", () => {
 
   it("denies by default and allows scripts only by nonce or from the extension", () => {
     expect(policy).toMatch(/^default-src 'none';/);
-    expect(policy).toContain(
-      "script-src 'nonce-n0nce' https://*.vscode-cdn.net 'wasm-unsafe-eval'",
-    );
+    expect(policy).toContain("script-src 'nonce-n0nce' https://*.vscode-cdn.net;");
+    expect(policy).not.toContain("worker-src");
     expect(policy).not.toContain(" 'unsafe-eval'");
     expect(policy).not.toMatch(/script-src[^;]*'unsafe-inline'/);
   });

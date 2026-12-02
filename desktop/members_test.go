@@ -28,8 +28,6 @@ type membersFixture struct {
 
 func newMembersFixture(t *testing.T) *membersFixture {
 	t.Helper()
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	t.Setenv("GITHUB_TOKEN", "")
 	storageDir := t.TempDir()
 	cfg := config.NewProject()
 	cfg.Storage = "local:///" + strings.TrimPrefix(filepath.ToSlash(storageDir), "/")
@@ -37,9 +35,7 @@ func newMembersFixture(t *testing.T) *membersFixture {
 		if err := config.SaveProjectTo(dir, cfg); err != nil {
 			t.Fatal(err)
 		}
-		a := app.New(clock.New())
-		a.Identities = &apptest.Identities{}
-		a.DataDir = t.TempDir()
+		a := newTestApp(t)
 		s := NewService(a)
 		s.repoPath = dir
 		return s, a
@@ -79,6 +75,7 @@ func (f *membersFixture) another(t *testing.T) string {
 }
 
 func TestMembersApprovalFlow(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	requests, err := f.alice.ListJoinRequests()
 	if err != nil || len(requests) != 1 || requests[0].DeviceID != f.bobDevice || requests[0].Fingerprint != signing.DeviceID(f.bobDevice).Fingerprint() {
@@ -116,6 +113,7 @@ func TestMembersApprovalFlow(t *testing.T) {
 }
 
 func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	for name, id := range map[string]string{
 		"never asked": strings.Repeat("a", 64),
@@ -136,6 +134,7 @@ func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) {
 }
 
 func TestRemovingTheLastAdminOrAStrangerFails(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	members, err := f.alice.ListMembers()
 	if err != nil || len(members) != 1 {
@@ -153,6 +152,7 @@ func TestRemovingTheLastAdminOrAStrangerFails(t *testing.T) {
 }
 
 func TestOnlyAnAdminCanChangeMembers(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	if err := f.alice.ApproveMember(f.bobDevice, ""); err != nil {
 		t.Fatal(err)

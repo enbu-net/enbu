@@ -70,13 +70,13 @@ func NewService(a *app.App) *Service {
 		openURL:  auth.OpenBrowser,
 		git:      a.Git,
 		sessions: make(map[string]*oauthSession),
-		accounts: savedAccounts{},
+		accounts: savedAccounts{a},
 	}
 	if a.Runtime != nil && a.Runtime.Clock != nil {
 		s.clock = a.Runtime.Clock
 	}
 	s.authLogin = func(ctx context.Context, prompt auth.DevicePrompter) (*auth.StoredToken, error) {
-		return (auth.Client{Clock: s.clock}).Login(ctx, prompt)
+		return (auth.Client{Clock: s.clock, Accounts: auth.Accounts{DataDir: s.app.DataDir}}).Login(ctx, prompt)
 	}
 	if s.git == nil {
 		s.git = gitprovider.NewClient()

@@ -10,6 +10,7 @@ import (
 // Deleting without purge keeps the revisions and names the incarnation that
 // PurgeIncarnation deletes them by later, as `enbu switch --delete` prints it.
 func TestDeleteEnvironmentKeepsRevisionsUntilPurged(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	if err := f.alice.ApproveMember(f.bobDevice, ""); err != nil {
 		t.Fatal(err)
@@ -42,6 +43,7 @@ func TestDeleteEnvironmentKeepsRevisionsUntilPurged(t *testing.T) {
 }
 
 func TestDeleteEnvironmentCanPurgeRevisions(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	if err := f.alice.CreateEnvironment("staging"); err != nil {
 		t.Fatal(err)
@@ -62,6 +64,7 @@ func TestDeleteEnvironmentCanPurgeRevisions(t *testing.T) {
 }
 
 func TestDeleteEnvironmentRejectsUnknownName(t *testing.T) {
+	t.Parallel()
 	f := newMembersFixture(t)
 	deleted, err := f.alice.DeleteEnvironment("missing", false)
 	if err == nil || deleted != (app.EnvironmentDeletion{}) {

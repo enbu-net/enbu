@@ -16,6 +16,7 @@ import { DashboardTab, DashboardTabContent } from "./dashboard-tabs";
 import { m } from "../../paraglide/messages";
 import { useTransfer, type RunTransfer } from "./use-transfer";
 import { useWorkspace, type Workspace } from "./use-workspace";
+import { addRecoveryTargets, waitingFingerprint } from "./dashboard-state";
 import { PendingApproval } from "./pending-approval";
 import { JoinRequestsBanner, usePendingJoinRequests } from "./join-requests-banner";
 
@@ -76,17 +77,10 @@ export function Dashboard({ repo }: { repo: RepoInfo }) {
   const workspace = useWorkspace(repo.path ?? "");
   const transfer = useTransfer();
   const [recovery, setRecovery] = useState<string[]>([]);
-  const [tab, setTab] = useState(tabs[0].value);
-  // Once this device is told it is not a member yet, it stays on the waiting
-  // screen until a check succeeds: a check that fails for another reason, such
-  // as the network, shows its error there and the device keeps asking.
+  const [tab, setTab] = useState(tabs[0]?.value ?? "secrets");
   const [waitingAs, setWaitingAs] = useState<string | null>(null);
-  if (workspace.error?.code === "not_member") {
-    const fingerprint = workspace.error.params.fingerprint ?? "";
-    if (waitingAs !== fingerprint) setWaitingAs(fingerprint);
-  } else if (!workspace.error && !workspace.loading && waitingAs !== null) {
-    setWaitingAs(null);
-  }
+  const waiting = waitingFingerprint(waitingAs, workspace);
+  if (waiting !== waitingAs) setWaitingAs(waiting);
   const pending = waitingAs !== null;
   const joinRequests = usePendingJoinRequests(repo.path ?? "", pending);
   const context: TabContext = {
@@ -94,8 +88,7 @@ export function Dashboard({ repo }: { repo: RepoInfo }) {
     workspace,
     transfer: transfer.run,
     recoveryTargets: recovery.join("\n"),
-    rememberRecovery: (targets) =>
-      setRecovery((prior) => [...new Set([...prior, ...targets.split("\n")])]),
+    rememberRecovery: (targets) => setRecovery((prior) => addRecoveryTargets(prior, targets)),
     clearRecovery: (target) => setRecovery((prior) => prior.filter((item) => item !== target)),
   };
 
@@ -112,7 +105,7 @@ export function Dashboard({ repo }: { repo: RepoInfo }) {
         </Flex>
 
         {pending ? (
-          <PendingApproval fingerprint={waitingAs ?? ""} onCheck={workspace.recheck}>
+          <PendingApproval fingerprint={waitingAs} onCheck={workspace.refresh}>
             {workspace.error && workspace.error.code !== "not_member" && (
               <ErrorAlert error={workspace.error} />
             )}

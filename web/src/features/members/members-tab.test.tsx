@@ -1,5 +1,5 @@
+import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { act } from "react-dom/test-utils";
 import { backend } from "../../lib/backend";
 import type { MemberInfo } from "../../lib/types";
 import { container, queryButton, root, settle, setupDom } from "../../test/dom";
@@ -27,14 +27,12 @@ const member = (fingerprint: string): MemberInfo => ({
 function renderTab(repoPath: string) {
   act(() => {
     root.render(
-      <>
-        <MembersTab
-          repoPath={repoPath}
-          recoveryTargets=""
-          rememberRecovery={vi.fn()}
-          clearRecovery={vi.fn()}
-        />
-      </>,
+      <MembersTab
+        repoPath={repoPath}
+        recoveryTargets=""
+        rememberRecovery={vi.fn()}
+        clearRecovery={vi.fn()}
+      />,
     );
   });
 }

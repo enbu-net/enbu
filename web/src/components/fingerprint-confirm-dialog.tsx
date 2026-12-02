@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useId, useState } from "react";
+import { type ReactNode, type RefObject, useId, useState } from "react";
 import { Box, HStack, VStack, styled } from "styled-system/jsx";
 import { hstack } from "styled-system/patterns";
 import { UserCheck } from "lucide-react";
@@ -11,22 +11,12 @@ import { ModalDialog } from "./modal-dialog";
  * device before trusting it. Approving needs an explicit acknowledgement, so a
  * stray Enter cannot grant access to every secret.
  */
-export function FingerprintConfirmDialog({
-  open,
-  title,
-  fingerprint,
-  warning,
-  acknowledgeLabel,
-  cancelLabel,
-  confirmLabel,
-  loading,
-  triggerRef,
-  onClose,
-  onConfirm,
-  children,
-  pasteLabel,
-}: {
-  open: boolean;
+export function FingerprintConfirmDialog(props: FingerprintConfirmProps & { open: boolean }) {
+  // Closing unmounts the body, so the next opening starts unacknowledged.
+  return props.open ? <FingerprintConfirmBody {...props} /> : null;
+}
+
+type FingerprintConfirmProps = {
   title: string;
   fingerprint: string;
   warning: string;
@@ -44,7 +34,22 @@ export function FingerprintConfirmDialog({
    * instead of ticking acknowledgeLabel: enbu compares, not the eye.
    */
   pasteLabel?: string;
-}) {
+};
+
+function FingerprintConfirmBody({
+  title,
+  fingerprint,
+  warning,
+  acknowledgeLabel,
+  cancelLabel,
+  confirmLabel,
+  loading,
+  triggerRef,
+  onClose,
+  onConfirm,
+  children,
+  pasteLabel,
+}: FingerprintConfirmProps) {
   const titleId = useId();
   const warningId = useId();
   const pasteId = useId();
@@ -52,19 +57,12 @@ export function FingerprintConfirmDialog({
   const [acknowledged, setAcknowledged] = useState(false);
   const [pasted, setPasted] = useState("");
 
-  useEffect(() => {
-    if (!open) {
-      setAcknowledged(false);
-      setPasted("");
-    }
-  }, [open]);
   const matches = pasted !== "" && sameFingerprint(pasted, fingerprint);
   // Only once a whole fingerprint is typed, so a slow typist sees no error.
   const mismatch =
     !matches && plainFingerprint(pasted).length >= plainFingerprint(fingerprint).length;
   const ready = pasteLabel ? matches : acknowledged;
 
-  if (!open) return null;
   return (
     <ModalDialog
       labelledBy={titleId}
@@ -154,12 +152,12 @@ export function FingerprintConfirmDialog({
   );
 }
 
-/** Fingerprints match whatever case, spaces or dashes a chat app added. */
 /** A fingerprint without case, spaces or separators, as people copy it. */
 function plainFingerprint(value: string): string {
   return value.toLowerCase().replace(/[^0-9a-z]/g, "");
 }
 
+/** Fingerprints match whatever case, spaces or dashes a chat app added. */
 export function sameFingerprint(a: string, b: string): boolean {
   return plainFingerprint(a) !== "" && plainFingerprint(a) === plainFingerprint(b);
 }
