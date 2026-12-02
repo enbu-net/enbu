@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 
+	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/merge"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -30,10 +32,12 @@ func (s *session) settleSubsumed(ctx context.Context, sv *wsp.StateView, heads [
 	kept := conflicts[:0]
 	for _, c := range conflicts {
 		v, ok, err := p.settle(ctx, c.Key)
-		if err != nil {
+		if err != nil && !errors.Is(err, errUnreadableRevision) {
 			return nil, err
 		}
-		if !ok {
+		// A revision this device cannot open, such as one from before it
+		// joined, leaves the conflict as it is.
+		if err != nil || !ok {
 			kept = append(kept, c)
 			continue
 		}
@@ -45,6 +49,10 @@ func (s *session) settleSubsumed(ctx context.Context, sv *wsp.StateView, heads [
 	}
 	return kept, nil
 }
+
+// errUnreadableRevision is a revision settleSubsumed looks into that this
+// device cannot open.
+var errUnreadableRevision = errors.New("a revision of the history cannot be opened here")
 
 // pastValues looks into the history of the heads settleSubsumed settles,
 // decrypting each revision and merging each pair of heads once.
@@ -180,6 +188,9 @@ func (p *pastValues) content(ctx context.Context, rev digest.Digest) (content ma
 		return nil, false, nil
 	}
 	plain, err := p.s.decrypt(ctx, st)
+	if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok {
+		return nil, false, errUnreadableRevision
+	}
 	if err != nil {
 		return nil, false, err
 	}
