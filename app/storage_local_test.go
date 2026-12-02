@@ -51,10 +51,10 @@ func TestLocalWorkspaceWithoutGitHub(t *testing.T) {
 	if id, err := uuid.Parse(initialized.WorkspaceID); err != nil || id.String() != initialized.WorkspaceID {
 		t.Fatalf("invalid initialized workspace ID: %+v, %v", initialized, err)
 	}
-	if err := a.AddSecret(ctx, Env("default"), "API_KEY", "secret"); err != nil {
+	if err := a.AddVariable(ctx, Env("default"), "", "API_KEY", "secret"); err != nil {
 		t.Fatal(err)
 	}
-	secrets, err := a.ListSecrets(ctx, "default")
+	secrets, err := a.ListVariables(ctx, "default", "")
 	if err != nil || secrets["API_KEY"] != "secret" {
 		t.Fatalf("%v %v", secrets, err)
 	}
@@ -68,7 +68,7 @@ func TestLocalWorkspaceWithoutGitHub(t *testing.T) {
 	}
 	// This checkout pinned the original workspace, so another one is a change
 	// of trust root before the genesis is even verified.
-	if _, err := a.ListSecrets(ctx, "default"); !apperr.Is(err, apperr.CodeTrustRootChanged) {
+	if _, err := a.ListVariables(ctx, "default", ""); !apperr.Is(err, apperr.CodeTrustRootChanged) {
 		t.Fatalf("workspace mismatch: %v", err)
 	}
 }

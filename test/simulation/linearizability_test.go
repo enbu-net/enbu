@@ -100,7 +100,7 @@ func TestLinearModel(t *testing.T) { //nolint:tparallel // its worlds run one af
 		{"conflict blocks writes", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "K", "b", ok()).op(0, 5, 6, "read", "", "", conflict).op(0, 7, 8, "set", "L", "c", ok()), false},
 		{"conflict reported for writes", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "K", "b", ok()).op(0, 5, 6, "set", "L", "c", conflict), true},
 		{"resolve sees a lost candidate", history{}.op(0, 1, 4, "set", "K", "a", ok()).op(1, 2, 3, "set", "K", "b", ok()).op(0, 5, 6, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"K": {"a"}}}), false},
-		{"delete then edit is missing", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(0, 3, 4, "delete", "K", "", ok()).op(1, 5, 6, "edit", "K", "b", code(apperr.CodeSecretMissing)), true},
+		{"delete then edit is missing", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(0, 3, 4, "delete", "K", "", ok()).op(1, 5, 6, "edit", "K", "b", code(apperr.CodeVariableMissing)), true},
 		{"edit resurrects a deleted key", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(0, 3, 4, "delete", "K", "", ok()).op(1, 5, 6, "edit", "K", "b", ok()), false},
 		{"edit racing a delete forks", history{}.op(0, 1, 2, "set", "K", "a", ok()).op(0, 3, 6, "delete", "K", "", ok()).op(1, 4, 5, "edit", "K", "b", ok()).op(0, 7, 8, "resolve", "", "r", linearOutput{Conflicts: map[string][]string{"K": {deleted, "b"}}}), true},
 		{"add racing a set of an existing key", history{}.op(0, 1, 2, "set", "K", "initial", ok()).op(0, 3, 6, "set", "K", "a", ok()).op(1, 4, 5, "add", "K", "b", ok()).op(0, 7, 8, "read", "", "", conflict), false},

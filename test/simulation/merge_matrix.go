@@ -254,7 +254,7 @@ func (w *World) MergeCase(ctx context.Context, c MergeCase) error {
 			if err := w.Tape.Observe("erase-fixture-cache", i, nil); err != nil {
 				return err
 			}
-			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeRollback) != nil {
+			if _, err := d.App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeRollback) != nil {
 				return fmt.Errorf("missing merge base was accepted: %v", err)
 			}
 		}
@@ -266,7 +266,7 @@ func (w *World) MergeCase(ctx context.Context, c MergeCase) error {
 	a := w.Devices[0].App
 	if !clean {
 		for _, d := range w.Devices {
-			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
+			if _, err := d.App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeEditConflict) != nil {
 				return fmt.Errorf("merge silently chose a value: %v", err)
 			}
 		}
@@ -369,7 +369,7 @@ func (w *World) twoKeyMerge(ctx context.Context) error {
 		return err
 	}
 	for _, d := range w.Devices {
-		if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
+		if _, err := d.App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeEditConflict) != nil {
 			return fmt.Errorf("partial resolution became readable: %v", err)
 		}
 	}

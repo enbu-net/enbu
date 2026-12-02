@@ -19,7 +19,7 @@ func TestRemoveMemberStopsWhenLatestValueCannotBeAccepted(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	target := mustMember(t, alice, bob).DeviceID
-	if err := bob.AddSecret(bg, Env("default"), "LATEST", "bob"); err != nil {
+	if err := bob.AddVariable(bg, Env("default"), "", "LATEST", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	base := alice.Storage
@@ -83,7 +83,7 @@ func checkConcurrentRemovalWrite(t *testing.T, late bool) {
 		Publish: func(ctx context.Context, next storage.Store, object storage.Object) error {
 			switch object.Kind { //nolint:exhaustive // only these kinds race with the removal.
 			case storage.KindControl:
-				if err := bob.AddSecret(ctx, Env("default"), "LATEST", "bob"); err != nil {
+				if err := bob.AddVariable(ctx, Env("default"), "", "LATEST", "bob"); err != nil {
 					return err
 				}
 				history, err := bob.ListHistory(ctx, "default")
@@ -120,7 +120,7 @@ func checkConcurrentRemovalWrite(t *testing.T, late bool) {
 		t.Fatalf("concurrent revision was lost: %v", err)
 	}
 	alice.Storage = base
-	if err := alice.AddSecret(bg, Env("default"), "CONTINUING", "alice"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "CONTINUING", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	preview, err := alice.ReviewRemovedRevision(bg, "default", latest.String(), "")
@@ -130,7 +130,7 @@ func checkConcurrentRemovalWrite(t *testing.T, late bool) {
 	if got := listOK(t, alice)["LATEST"]; got != "" {
 		t.Fatalf("inspection accepted the revision: %q", got)
 	}
-	if err := alice.AddSecret(bg, Env("default"), "AFTER_PREVIEW", "keep"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "AFTER_PREVIEW", "keep"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := alice.ReviewRemovedRevision(bg, cfg.Resource("default"), latest.String(), preview.Baseline); !apperr.Is(err, apperr.CodeRecoveryPreviewChanged) {
@@ -162,7 +162,7 @@ func TestReviewRemovedRevisionRefusesRecoveryIfAdministratorIsDemoted(t *testing
 	alice.Storage = storagetest.Wrap(base, storagetest.Hooks{
 		Publish: func(ctx context.Context, next storage.Store, object storage.Object) error {
 			if object.Kind == storage.KindControl {
-				if err := bob.AddSecret(ctx, Env("default"), "LATEST", "bob"); err != nil {
+				if err := bob.AddVariable(ctx, Env("default"), "", "LATEST", "bob"); err != nil {
 					return err
 				}
 			}
@@ -220,7 +220,7 @@ func TestReviewRemovedRevisionRecoversAllReportedResources(t *testing.T) {
 	if err := bob.CreateEnvironment(bg, "qa"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.AddSecret(bg, Env("qa"), "BASE", "qa"); err != nil {
+	if err := bob.AddVariable(bg, Env("qa"), "", "BASE", "qa"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := bob.loadProject()
@@ -234,7 +234,7 @@ func TestReviewRemovedRevisionRecoversAllReportedResources(t *testing.T) {
 		Publish: func(ctx context.Context, next storage.Store, object storage.Object) error {
 			if object.Kind == storage.KindControl {
 				for _, env := range []string{"default", "qa"} {
-					if err := bob.AddSecret(ctx, Env(env), "LATEST", "bob"); err != nil {
+					if err := bob.AddVariable(ctx, Env(env), "", "LATEST", "bob"); err != nil {
 						return err
 					}
 				}
@@ -251,7 +251,7 @@ func TestReviewRemovedRevisionRecoversAllReportedResources(t *testing.T) {
 		t.Fatalf("recovery targets: %v", lines)
 	}
 	alice.Storage = base
-	if err := alice.AddSecret(bg, Env("default"), "LATEST", "different"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "LATEST", "different"); err != nil {
 		t.Fatal(err)
 	}
 	for _, line := range lines {
@@ -314,7 +314,7 @@ func TestRemoveMemberRejectsUnavailableRevisionMetadata(t *testing.T) { //nolint
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	target := mustMember(t, alice, bob).DeviceID
-	if err := bob.AddSecret(bg, Env("default"), "LATEST", "bob"); err != nil {
+	if err := bob.AddVariable(bg, Env("default"), "", "LATEST", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := bob.openSession(bg)
@@ -350,7 +350,7 @@ func TestRemoveMemberRejectsUnavailableRevisionMetadata(t *testing.T) { //nolint
 					return next.Discover(ctx, kind, scope)
 				},
 			})
-			got, err := alice.ListSecrets(bg, "default")
+			got, err := alice.ListVariables(bg, "default", "")
 			if err != nil || got["KEY"] != "v1" {
 				t.Fatalf("ordinary read result = %v, %v", got, err)
 			}
@@ -369,7 +369,7 @@ func TestRemoveMemberRechecksControlAfterAcceptingStates(t *testing.T) {
 	if err := alice.SetRole(bg, bobID, "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.AddSecret(bg, Env("default"), "LATEST", "bob"); err != nil {
+	if err := bob.AddVariable(bg, Env("default"), "", "LATEST", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	demoted := false

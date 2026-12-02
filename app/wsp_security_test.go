@@ -31,18 +31,18 @@ func TestJoinApproveAndShareSecrets(t *testing.T) {
 		t.Fatalf("join result: %+v", res)
 	}
 	// A pending device is not a principal: it can neither read nor write.
-	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
+	if _, err := bob.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device read secrets: %v", err)
 	}
-	if err := bob.AddSecret(bg, Env("default"), "BOB", "x"); !apperr.Is(err, apperr.CodeNotMember) {
+	if err := bob.AddVariable(bg, Env("default"), "", "BOB", "x"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device wrote secrets: %v", err)
 	}
 	// Environment names are encrypted, so a pending device cannot even tell
 	// which ones exist.
-	if _, err := bob.ListSecrets(bg, "missing"); !apperr.Is(err, apperr.CodeNotMember) {
+	if _, err := bob.ListVariables(bg, "missing", ""); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device read an unknown environment: %v", err)
 	}
-	if err := bob.AddSecret(bg, Env("missing"), "BOB", "x"); !apperr.Is(err, apperr.CodeNotMember) {
+	if err := bob.AddVariable(bg, Env("missing"), "", "BOB", "x"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("pending device wrote an unknown environment: %v", err)
 	}
 	// Alice picks bob from the list.
@@ -57,14 +57,14 @@ func TestJoinApproveAndShareSecrets(t *testing.T) {
 		t.Fatalf("approved request still listed: %+v", reqs)
 	}
 	// Approval re-encrypts, so bob decrypts what alice wrote before.
-	got, err := bob.ListSecrets(bg, "default")
+	got, err := bob.ListVariables(bg, "default", "")
 	if err != nil || !reflect.DeepEqual(got, map[string]string{"KEY": "v1"}) {
 		t.Fatalf("bob reads: %v %v", got, err)
 	}
-	if err := bob.AddSecret(bg, Env("default"), "BOB", "x"); err != nil {
+	if err := bob.AddVariable(bg, Env("default"), "", "BOB", "x"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err = alice.ListSecrets(bg, "default"); err != nil || got["BOB"] != "x" {
+	if got, err = alice.ListVariables(bg, "default", ""); err != nil || got["BOB"] != "x" {
 		t.Fatalf("alice reads bob's write: %v %v", got, err)
 	}
 	members, err := alice.ListMembers(bg)
@@ -115,7 +115,7 @@ func TestRecipientInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := alice.AddSecret(bg, Env("default"), "NEW", "secret"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "NEW", "secret"); err != nil {
 		t.Fatal(err)
 	}
 	members, err := alice.ListMembers(bg)
@@ -158,7 +158,7 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: storage.StateScope(ws, resource), Rev: digest.FromBytes(junk), Head: junk, Payload: forged}); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := alice.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" {
+		if got, err := alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
 			t.Fatalf("unsigned state changed the secrets: %v %v", got, err)
 		}
 	})
@@ -182,22 +182,22 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: st.Scope(), Rev: digest.FromBytes(blob), Head: blob, Payload: forged}); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := alice.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" {
+		if got, err := alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
 			t.Fatalf("state naming an unknown control blocked reads: %v %v", got, err)
 		}
-		if err := alice.AddSecret(bg, Env("default"), "BESIDE_UNKNOWN_CONTROL", "ok"); err != nil {
+		if err := alice.AddVariable(bg, Env("default"), "", "BESIDE_UNKNOWN_CONTROL", "ok"); err != nil {
 			t.Fatalf("state naming an unknown control blocked writes: %v", err)
 		}
 	})
 	t.Run("state signed by a non-principal", func(t *testing.T) {
 		publishRevision(t, alice.Storage, attacker, ws, resource, s.head.Digest, payload, revisionsOf(t, alice, "default")[0])
-		if got, err := alice.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" {
+		if got, err := alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
 			t.Fatalf("outsider-signed state changed the secrets: %v %v", got, err)
 		}
-		if err := alice.AddSecret(bg, Env("default"), "X", "y"); err != nil {
+		if err := alice.AddVariable(bg, Env("default"), "", "X", "y"); err != nil {
 			t.Fatalf("write beside a forged state: %v", err)
 		}
-		if got, err := alice.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" || got["X"] != "y" {
+		if got, err := alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" || got["X"] != "y" {
 			t.Fatalf("secrets: %v %v", got, err)
 		}
 	})
@@ -218,7 +218,7 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Bob can no longer operate through the app.
-	if err := bob.AddSecret(bg, Env("default"), "LATE", "x"); !apperr.Is(err, apperr.CodeNotMember) {
+	if err := bob.AddVariable(bg, Env("default"), "", "LATE", "x"); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("removed member wrote: %v", err)
 	}
 	// And a revision he signs by hand, claiming the control he knew, is set
@@ -231,12 +231,12 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	publishRevision(t, alice.Storage, bob, cur.workspace, cur.resource("default"), bobsView.head.Digest, ciphertext, sv.Heads[0].Digest)
-	got, err := alice.ListSecrets(bg, "default")
+	got, err := alice.ListVariables(bg, "default", "")
 	if err != nil || got["KEY"] != "v1" {
 		t.Fatalf("removed member's revision changed the secrets: %v %v", got, err)
 	}
 	// Alice writes on top of what she trusts, and keeps working.
-	if err := alice.AddSecret(bg, Env("default"), "AFTER", "ok"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "AFTER", "ok"); err != nil {
 		t.Fatal(err)
 	}
 	// Re-admitting the same signing key must not revive the old-control
@@ -247,11 +247,11 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 	if err := alice.ApproveMember(bg, string(bobsID), ""); err != nil {
 		t.Fatal(err)
 	}
-	got, err = alice.ListSecrets(bg, "default")
+	got, err = alice.ListVariables(bg, "default", "")
 	if err != nil || got["KEY"] != "v1" || got["AFTER"] != "ok" {
 		t.Fatalf("readmission revived stale content: %v %v", got, err)
 	}
-	if err := bob.AddSecret(bg, Env("default"), "READMITTED", "fresh"); err != nil {
+	if err := bob.AddVariable(bg, Env("default"), "", "READMITTED", "fresh"); err != nil {
 		t.Fatalf("fresh write after readmission: %v", err)
 	}
 }
@@ -287,7 +287,7 @@ func TestRemoveMemberReencryptsWithoutThem(t *testing.T) {
 		t.Fatalf("the removal rewrote the data: %+v", read.heads)
 	}
 	requireCurrentKey(t, alice, s.resource("default"), signing.DeviceID(id))
-	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
+	if _, err := bob.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("removed member still reads: %v", err)
 	}
 	// Removing again only finishes a re-encryption that stopped part way;
@@ -305,10 +305,10 @@ func TestStateRollbackDetected(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
 	oldRevs := revisionsOf(t, alice, "default")
-	if err := alice.EditSecret(bg, Env("default"), "KEY", "v2"); err != nil {
+	if err := alice.EditVariable(bg, Env("default"), "", "KEY", "v2"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.ListSecrets(bg, "default"); err != nil { // accepts v2
+	if _, err := alice.ListVariables(bg, "default", ""); err != nil { // accepts v2
 		t.Fatal(err)
 	}
 	var newest digest.Digest
@@ -320,16 +320,16 @@ func TestStateRollbackDetected(t *testing.T) {
 	// Storage serves the previous, genuinely signed state again.
 	storeReal := alice.Storage
 	alice.Storage = hide(storeReal, newest)
-	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeRollback) {
+	if _, err := alice.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("old state accepted: %v", err)
 	}
-	if err := alice.AddSecret(bg, Env("default"), "N", "x"); !apperr.Is(err, apperr.CodeRollback) {
+	if err := alice.AddVariable(bg, Env("default"), "", "N", "x"); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("write on top of a rolled-back state: %v", err)
 	}
 	// A device with no checkpoint cannot tell; that limitation is documented.
 	fresh := newDevice(t, alice)
 	fresh.Identities, fresh.DataDir, fresh.Storage = alice.Identities, t.TempDir(), alice.Storage
-	if got, err := fresh.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" {
+	if got, err := fresh.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
 		t.Fatalf("fresh client: %v %v", got, err)
 	}
 }
@@ -349,7 +349,7 @@ func TestControlRollbackDetected(t *testing.T) {
 	// Storage hides the approval.
 	storeReal := alice.Storage
 	alice.Storage = hide(storeReal, cur.head.Digest)
-	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeRollback) {
+	if _, err := alice.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("old control accepted: %v", err)
 	}
 	if _, err := alice.ListMembers(bg); !apperr.Is(err, apperr.CodeRollback) {
@@ -430,7 +430,7 @@ func TestHistoryByARemovedMemberCanBeDiffedAndRestored(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
 	bob := approved(t, alice)
-	if err := bob.AddSecret(bg, Env("default"), "BOB", "from bob"); err != nil {
+	if err := bob.AddVariable(bg, Env("default"), "", "BOB", "from bob"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.RemoveMember(bg, mustMember(t, alice, bob).DeviceID); err != nil {
@@ -451,12 +451,12 @@ func TestHistoryByARemovedMemberCanBeDiffedAndRestored(t *testing.T) {
 	if err := alice.RestoreHistory(bg, "default", len(entries)); err != nil {
 		t.Fatalf("restore a removed member's revision: %v", err)
 	}
-	got, err := alice.ListSecrets(bg, "default")
+	got, err := alice.ListVariables(bg, "default", "")
 	if err != nil || got["BOB"] != "from bob" {
 		t.Fatalf("restored secrets: %v %v", got, err)
 	}
 	// The removed member cannot read anything any more.
-	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
+	if _, err := bob.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("removed member: %v", err)
 	}
 }
@@ -489,7 +489,7 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 			return next.Discover(ctx, kind, scope)
 		},
 	})
-	if err := alice.AddSecret(bg, Env("default"), "NEW", "value"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "NEW", "value"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := alice.openSession(bg)
@@ -532,7 +532,7 @@ func TestWriteGivesUpWithAConflictWhenTheMembersKeepChanging(t *testing.T) {
 			return next.Discover(ctx, kind, scope)
 		},
 	})
-	err := alice.AddSecret(bg, Env("default"), "NEW", "value")
+	err := alice.AddVariable(bg, Env("default"), "", "NEW", "value")
 	if !apperr.Is(err, apperr.CodeConflict) || !errors.Is(err, errControlMoved) {
 		t.Fatalf("members kept changing: %v", err)
 	}

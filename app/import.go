@@ -38,7 +38,7 @@ func (a *App) ImportVariables(ctx context.Context, target EnvironmentTarget, var
 		return nil, apperr.New(apperr.CodeInvalidArgument, "nothing to import", nil)
 	}
 	for _, key := range slices.Sorted(maps.Keys(vars)) {
-		if err := validateSecretName(key); err != nil {
+		if err := validateVariableName(key); err != nil {
 			return nil, err
 		}
 	}
@@ -87,7 +87,7 @@ func importInto(doc *dotenv.Document, vars map[string]string, overwrite bool, re
 			if len(conflicts) > 1 {
 				return apperr.New(apperr.CodeImportConflict, "import conflicts", apperr.Params{"count": strconv.Itoa(len(conflicts)), "keys": apperr.List(conflicts)})
 			}
-			return apperr.New(apperr.CodeSecretExists,
+			return apperr.New(apperr.CodeVariableExists,
 				fmt.Sprintf("%d secret(s) already exist with another value (use --overwrite to replace them): %s", len(conflicts), strings.Join(conflicts, ", ")),
 				apperr.Params{paramKey: apperr.List(conflicts)})
 		}

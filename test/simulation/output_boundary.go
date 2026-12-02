@@ -147,7 +147,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 		}
 		if kind == "removed-hardlink" {
 			for _, run := range []func() error{
-				func() error { _, err := a.ListSecrets(ctx, "default"); return err },
+				func() error { _, err := a.ListVariables(ctx, "default", ""); return err },
 				func() error { return pullAll(ctx, a, "default") },
 				func() error { return a.SyncEnvironment(ctx, "default") },
 			} {

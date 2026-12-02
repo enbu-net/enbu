@@ -61,7 +61,7 @@ func newTestApp(t *testing.T, owner, repo, env string, kp *age.KeyPair, secrets 
 
 	// pre-populate secrets if provided
 	for k, v := range secrets {
-		if err := a.AddSecret(context.Background(), Env(env), k, v); err != nil {
+		if err := a.AddVariable(context.Background(), Env(env), "", k, v); err != nil {
 			t.Fatalf("AddSecret %s: %v", k, err)
 		}
 	}
@@ -85,7 +85,7 @@ func TestListSecrets_ReturnsStoredSecrets(t *testing.T) {
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, map[string]string{"FOO": "bar", "BAZ": "qux"})
 
-	secrets, err := a.ListSecrets(context.Background(), "default")
+	secrets, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil {
 		t.Fatalf("ListSecrets: %v", err)
 	}
@@ -98,22 +98,22 @@ func TestSecretNamesSupportUnicodeLetters(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
 	for _, name := range []string{"", "BAD-NAME", "1START", "BAD\nKEY"} {
-		if err := alice.AddSecret(context.Background(), Env("default"), name, "value"); !apperr.Is(err, apperr.CodeSecretNameInvalid) {
+		if err := alice.AddVariable(context.Background(), Env("default"), "", name, "value"); !apperr.Is(err, apperr.CodeVariableNameInvalid) {
 			t.Errorf("AddSecret(%q) = %v", name, err)
 		} else if payload := apperr.PayloadOf(err); payload.Params["key"] != strconv.QuoteToASCII(name) || !strings.Contains(payload.Message, payload.Params["key"]) {
 			t.Errorf("AddSecret(%q) payload = %+v", name, payload)
 		}
 	}
-	if err := alice.AddSecret(context.Background(), Env("default"), "こんにちは", "Hello"); err != nil {
+	if err := alice.AddVariable(context.Background(), Env("default"), "", "こんにちは", "Hello"); err != nil {
 		t.Fatalf("AddSecret(Japanese) = %v", err)
 	}
-	if err := alice.EditSecret(context.Background(), Env("default"), "こんにちは", "こんにちは"); err != nil {
+	if err := alice.EditVariable(context.Background(), Env("default"), "", "こんにちは", "こんにちは"); err != nil {
 		t.Fatalf("EditSecret(Japanese) = %v", err)
 	}
 	if _, err := alice.ImportVariables(context.Background(), Env("default"), map[string]string{"GOOD": "value", "日本語_2": "value"}, false); err != nil {
 		t.Fatalf("ImportVariables(Japanese) = %v", err)
 	}
-	secrets, err := alice.ListSecrets(context.Background(), "default")
+	secrets, err := alice.ListVariables(context.Background(), "default", "")
 	if err != nil || len(secrets) != 4 || secrets["KEY"] != "v1" || secrets["こんにちは"] != "こんにちは" || secrets["日本語_2"] != "value" {
 		t.Fatalf("unicode names did not persist: %v, %v", secrets, err)
 	}
@@ -124,7 +124,7 @@ func TestListSecrets_ReturnsEmptyMapWhenNoSecrets(t *testing.T) {
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, nil)
 
-	secrets, err := a.ListSecrets(context.Background(), "default")
+	secrets, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil {
 		t.Fatalf("ListSecrets: %v", err)
 	}

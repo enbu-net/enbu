@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { Download } from "lucide-react";
-import { HStack } from "styled-system/jsx";
+import { Flex, HStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
+import { NativeSelect } from "../../components/ui/native-select";
 import { ConflictPanel } from "../../components/conflict-panel";
 import { SectionHeader } from "../../components/layout";
 import { List, LoadingStatus } from "../../components/list";
@@ -16,6 +17,7 @@ import { EnvironmentSelector } from "./environment-selector";
 import { AddSecretForm, PullNotice } from "./secret-notices";
 import { SecretRow } from "./secret-row";
 import { useSecrets } from "./use-secrets";
+import { shownVariableFile, variableFileChoices, variablesOf } from "./variable-files";
 
 /** The variables and files of the environment chosen at the top, with pulling and adding. */
 export function SecretsTab({
@@ -27,7 +29,7 @@ export function SecretsTab({
   workspace: Workspace;
   transfer: RunTransfer;
 }) {
-  const { currentEnvironment: env, secrets, conflicts, refresh, setError } = workspace;
+  const { currentEnvironment: env, variables, conflicts, refresh, setError } = workspace;
   const incarnation = workspace.environments.find(({ name }) => env === name)?.incarnation ?? "";
   const repoPath = repo.path ?? "";
   const target: EnvironmentTarget = {
@@ -35,11 +37,16 @@ export function SecretsTab({
     environment: env,
     incarnation,
   };
-  const actions = useSecrets({ repoPath, target, transfer, refresh, setError });
+  // Any file of the environment that reads as KEY=VALUE lines can be edited
+  // here; the picked one stays while the environment still has it.
+  const [pickedFile, setPickedFile] = useState("");
+  const path = shownVariableFile(pickedFile, variables);
+  const fileChoices = variableFileChoices(variables);
+  const actions = useSecrets({ repoPath, target, path, transfer, refresh, setError });
   const addEnvironmentTriggerRef = useRef<HTMLButtonElement>(null);
   const [creatingEnvironment, setCreatingEnvironment] = useState(false);
-  const rowKey = (key: string) => JSON.stringify([env, incarnation, key]);
-  const list = secrets?.secrets ?? [];
+  const rowKey = (key: string) => JSON.stringify([env, incarnation, path, key]);
+  const list = variablesOf(variables, path);
 
   return (
     <>
@@ -79,7 +86,25 @@ export function SecretsTab({
       )}
       {/* Only the first load shows the spinner: a refresh keeps the rows, and
           with them the focused input, mounted. */}
-      {workspace.loading && !secrets ? (
+      {env && fileChoices.length > 1 && (
+        <Flex alignItems="center" gap="2" mb="2">
+          <styled.label htmlFor="variable-file-select" fontSize="sm" color="fg.muted">
+            {m.dashboard_variableFile()}
+          </styled.label>
+          <NativeSelect
+            id="variable-file-select"
+            value={path}
+            onChange={(event) => setPickedFile(event.target.value)}
+          >
+            {fileChoices.map((choice) => (
+              <option key={choice} value={choice}>
+                {choice}
+              </option>
+            ))}
+          </NativeSelect>
+        </Flex>
+      )}
+      {workspace.loading && !variables ? (
         <LoadingStatus />
       ) : !env ? null : conflicts && conflicts.conflicts.length > 0 ? (
         <ConflictPanel
@@ -89,7 +114,7 @@ export function SecretsTab({
           onResolve={(choices) => actions.resolve(conflicts.heads, choices)}
         />
       ) : (
-        <List data-testid="secret-list" data-environment={secrets?.environment}>
+        <List data-testid="secret-list" data-environment={variables?.environment} data-file={path}>
           {list.map((secret) => (
             <SecretRow
               key={rowKey(secret.key)}
@@ -113,9 +138,9 @@ export function SecretsTab({
       )}
       {env && (
         <AddSecretForm
-          key={JSON.stringify([env, incarnation])}
+          key={JSON.stringify([env, incarnation, path])}
           existingKeys={list.map((secret) => secret.key)}
-          onDuplicate={(key) => setError(displayError("secret_already_exists", { key }))}
+          onDuplicate={(key) => setError(displayError("variable_already_exists", { key }))}
           onAdd={actions.add}
         />
       )}

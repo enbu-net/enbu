@@ -62,7 +62,7 @@ func TestCrissCrossMergesChangesOfOneHeadCleanly(t *testing.T) {
 func TestCrissCrossMergesBasesByVariable(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
-	if err := alice.AddSecret(bg, Env("default"), "K0", "a"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "K0", "a"); err != nil {
 		t.Fatal(err)
 	}
 	crissCross(t, alice,
@@ -89,7 +89,7 @@ func TestCrissCrossWithConflictingBasesKeepsBothValues(t *testing.T) {
 		map[string]string{"KEY": "x"},
 		map[string]string{"KEY": "y"},
 	)
-	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeEditConflict) {
+	if _, err := alice.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("conflicting bases merged silently: %v", err)
 	}
 	set, err := alice.ListConflicts(bg, "default")

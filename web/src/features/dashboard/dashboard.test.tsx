@@ -39,9 +39,10 @@ describe("Dashboard", () => {
         { name: "development", current: current === "development" },
         { name: "staging", current: current === "staging" },
       ],
-      secrets: {
+      variables: {
         environment: current,
-        secrets: [{ key: "KEY", value: `${current}-value` }],
+        output: ".env",
+        files: [{ path: ".env", variables: [{ key: "KEY", value: `${current}-value` }] }],
       },
     }));
     mocked.SwitchEnvironment.mockImplementation(async (env) => {
@@ -100,7 +101,7 @@ describe("Dashboard", () => {
   it("marks an empty secret list with the environment that finished loading", async () => {
     mocked.GetWorkspace.mockResolvedValueOnce({
       ...snapshot,
-      secrets: { environment: "default", secrets: [] },
+      variables: { environment: "default", output: ".env", files: [] },
     });
     await renderDashboard();
 

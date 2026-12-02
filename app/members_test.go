@@ -207,10 +207,10 @@ func TestMembershipChangeReportsIncompleteReencryption(t *testing.T) {
 			if bob != nil {
 				// Bob may read now, but nobody has wrapped the key for him:
 				// he is told so rather than shown an internal error.
-				if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeKeyNotShared) {
+				if _, err := bob.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeKeyNotShared) {
 					t.Fatalf("reading before the key is shared: %v, want key_not_shared", err)
 				}
-				if err := bob.AddSecret(bg, Env("default"), "BOB", "1"); !apperr.Is(err, apperr.CodeKeyNotShared) {
+				if err := bob.AddVariable(bg, Env("default"), "", "BOB", "1"); !apperr.Is(err, apperr.CodeKeyNotShared) {
 					t.Fatalf("writing before the key is shared: %v, want key_not_shared", err)
 				}
 			}
@@ -229,7 +229,7 @@ func TestMembershipChangeReportsIncompleteReencryption(t *testing.T) {
 				t.Fatal("the environment is still encrypted for the old member list")
 			}
 			if bob != nil {
-				if _, err := bob.ListSecrets(bg, "default"); err != nil {
+				if _, err := bob.ListVariables(bg, "default", ""); err != nil {
 					t.Fatalf("approved member cannot read: %v", err)
 				}
 			}
@@ -315,7 +315,7 @@ func TestReencryptionTriesEveryEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	dev := resourceOf(t, alice, "dev")
-	if err := alice.AddSecret(bg, Env("dev"), "K", "v"); err != nil {
+	if err := alice.AddVariable(bg, Env("dev"), "", "K", "v"); err != nil {
 		t.Fatal(err)
 	}
 	device := requestJoin(t, newDevice(t, alice))
@@ -470,7 +470,7 @@ func TestPushWithNothingChangedReencryptsForCurrentMembers(t *testing.T) {
 	if !result.Updated || len(result.Pushed) != 0 {
 		t.Fatalf("result = %+v, want an update with no file pushed", result)
 	}
-	if got, err := bob.ListSecrets(bg, "default"); err != nil || got["KEY"] != "v1" {
+	if got, err := bob.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
 		t.Fatalf("bob reads %v, %v", got, err)
 	}
 

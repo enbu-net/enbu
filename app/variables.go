@@ -3,30 +3,92 @@ package app
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"maps"
+	"os"
 	"slices"
 
+	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
 	"github.com/enbu-net/enbu/pkg/merge"
+	"github.com/opencontainers/go-digest"
 )
 
-// An environment holds files only. Its variables are the lines of one of
-// them, the environment's .env file (ResolvedEnvironment.Output: .env for
-// default, .env.NAME otherwise), a file like any other: the variable
-// operations below edit its lines in place, keeping its comments and order,
-// and a pull writes it with the rest.
+// VariablesResult is what a change of variables did here besides the
+// environment.
+type VariablesResult struct {
+	Path string `json:"path"`
+	// Local says whether the copy here now holds the environment's file: it
+	// is updated only while it holds what enbu last wrote, so a change made
+	// here is never lost, and a path this device never saved is not created.
+	Local bool `json:"local"`
+	// Warnings are what went wrong here without failing the change.
+	Warnings []Warning `json:"warnings"`
+}
 
-// changeVariables is changeEnvironment for the variables of target.
-func (a *App) changeVariables(ctx context.Context, target EnvironmentTarget, op Operation, edit func(vars map[string]string, doc *dotenv.Document) error) error {
+// changeVariables is changeEnvironment for the variables of the key-value
+// file at path (the environment's .env file when empty), and then brings the
+// copy here up to date (updateLocalCopy).
+func (a *App) changeVariables(ctx context.Context, target EnvironmentTarget, path string, op Operation, edit func(*dotenv.Document) error) (*VariablesResult, error) {
 	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	path := resolved.Output
-	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: s.resource(resolved.Name), op: op, change: func(content envContent) error {
-		return content.editVariables(path, func(doc *dotenv.Document) error { return edit(doc.Values(), doc) })
+	if path, err = variablePath(path, resolved); err != nil {
+		s.Close()
+		return nil, err
+	}
+	workspace, resource := s.workspace, s.resource(resolved.Name)
+	var final string
+	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: op, change: func(content envContent) error {
+		err := content.editVariables(path, edit)
+		final = content[fileKey(path)]
+		return err
 	}})
-	return err
+	if err != nil {
+		return nil, err
+	}
+	result := &VariablesResult{Path: path, Warnings: []Warning{}}
+	err = a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
+		return a.withFolder(func(root *os.Root) error {
+			result.Local, result.Warnings = updateLocalCopy(root, localFiles(local, resource), path, final, heads)
+			return nil
+		})
+	})
+	return result, err
+}
+
+// updateLocalCopy writes encoded, the environment's file at path now (empty
+// when it left the environment), over the copy here, and records it, when
+// the copy holds what enbu last wrote there. It reports whether the copy now
+// holds the environment's file.
+func updateLocalCopy(root *os.Root, record map[string]config.FileRecord, path, encoded string, heads []digest.Digest) (bool, []Warning) {
+	rec, known := record[path]
+	if !known || !regularFile(root, path) {
+		return false, []Warning{}
+	}
+	if encoded == "" {
+		removed, err := removeWritten(root, path, rec.Digest)
+		if err != nil {
+			return false, []Warning{pathWarning(WarningRemove, "remove", path, err)}
+		}
+		if removed {
+			delete(record, path)
+		}
+		return removed, []Warning{}
+	}
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return false, []Warning{}
+	}
+	if _, err := writeFile(root, path, data, rec.Digest, false); err != nil {
+		if errors.Is(err, errFileInTheWay) {
+			return false, []Warning{}
+		}
+		return false, []Warning{pathWarning(WarningWriteBack, "write", path, err)}
+	}
+	record[path] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(heads)}
+	return true, []Warning{}
 }
 
 // Concurrent changes merge variable by variable, as they did when variables

@@ -53,11 +53,11 @@ func TestHistoryOrdersRapidUpdates(t *testing.T) {
 	if _, err := a.InitializeRepository(ctx, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(ctx, Env("default"), "KEY", "0"); err != nil {
+	if err := a.AddVariable(ctx, Env("default"), "", "KEY", "0"); err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 5; i++ {
-		if err := a.EditSecret(ctx, Env("default"), "KEY", fmt.Sprint(i)); err != nil {
+		if err := a.EditVariable(ctx, Env("default"), "", "KEY", fmt.Sprint(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,7 +68,7 @@ func TestHistoryOrdersRapidUpdates(t *testing.T) {
 	if err := a.RestoreHistory(ctx, "default", 1); err != nil {
 		t.Fatal(err)
 	}
-	secrets, err := a.ListSecrets(ctx, "default")
+	secrets, err := a.ListVariables(ctx, "default", "")
 	if err != nil || secrets["KEY"] != "0" {
 		t.Fatalf("%v %v", secrets, err)
 	}

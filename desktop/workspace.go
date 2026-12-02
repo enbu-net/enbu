@@ -2,25 +2,37 @@ package desktop
 
 import (
 	"log/slog"
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 )
 
-type SecretsResponse struct {
-	Environment string       `json:"environment"`
-	Secrets     []SecretItem `json:"secrets"`
+// VariablesResponse is the key-value files of an environment, the files
+// whose content reads as KEY=VALUE lines, whatever their names.
+type VariablesResponse struct {
+	Environment string `json:"environment"`
+	// Output is the environment's .env file, offered to start when the
+	// environment has no key-value file yet.
+	Output string         `json:"output"`
+	Files  []VariableFile `json:"files"`
+}
+
+// VariableFile is one key-value file and its variables, sorted by name.
+type VariableFile struct {
+	Path      string         `json:"path"`
+	Variables []VariableItem `json:"variables"`
 }
 
 type WorkspaceResponse struct {
 	WorkspaceID  string        `json:"workspace_id"`
 	Environments []app.EnvInfo `json:"environments"`
 	// HiddenEnvironments counts the environments this device may not read.
-	HiddenEnvironments int              `json:"hidden_environments"`
-	Secrets            SecretsResponse  `json:"secrets"`
-	Conflicts          *app.ConflictSet `json:"conflicts"`
+	HiddenEnvironments int               `json:"hidden_environments"`
+	Variables          VariablesResponse `json:"variables"`
+	Conflicts          *app.ConflictSet  `json:"conflicts"`
 }
 
 func (s *Service) GetWorkspace(repoPath string) (WorkspaceResponse, error) {
@@ -36,13 +48,13 @@ func (s *Service) GetWorkspace(repoPath string) (WorkspaceResponse, error) {
 			WorkspaceID:        snapshot.WorkspaceID,
 			Environments:       snapshot.Environments,
 			HiddenEnvironments: snapshot.HiddenEnvironments,
-			Secrets:            SecretsResponse{Environment: snapshot.Environment, Secrets: secretItems(snapshot.Secrets)},
+			Variables:          VariablesResponse{Environment: snapshot.Environment, Output: snapshot.Output, Files: variableFiles(snapshot.Variables)},
 			Conflicts:          snapshot.Conflicts,
 		}, nil
 	})
 }
 
-type SecretItem struct {
+type VariableItem struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
 }
@@ -156,66 +168,73 @@ func (s *Service) PurgeIncarnation(incarnation string) (int, error) {
 	})
 }
 
-func (s *Service) ListSecrets(env string) (SecretsResponse, error) {
-	return withRepoResult(s, func(a *app.App) (SecretsResponse, error) {
+// ListVariables reads the variables of the key-value file at path in env
+// (the current environment when empty; its .env file when path is empty).
+func (s *Service) ListVariables(env, path string) (VariablesResponse, error) {
+	return withRepoResult(s, func(a *app.App) (VariablesResponse, error) {
 		if env == "" {
 			// Name the environment first, so a switch meanwhile cannot pair
 			// its name with another environment's values.
 			current, err := a.CurrentEnvironment(s.context())
 			if err != nil {
-				return SecretsResponse{}, err
+				return VariablesResponse{}, err
 			}
 			env = current
 		}
-		secrets, err := a.ListSecrets(s.context(), env)
+		vars, err := a.ListVariables(s.context(), env, path)
 		if err != nil {
-			return SecretsResponse{}, err
+			return VariablesResponse{}, err
 		}
-		return SecretsResponse{Environment: env, Secrets: secretItems(secrets)}, nil
+		return VariablesResponse{Environment: env, Files: []VariableFile{{Path: path, Variables: variableItems(vars)}}}, nil
 	})
 }
 
-func secretItems(secrets map[string]string) []SecretItem {
-	keys := make([]string, 0, len(secrets))
-	for key := range secrets {
-		keys = append(keys, key)
+func variableFiles(files []app.VariableFile) []VariableFile {
+	out := make([]VariableFile, 0, len(files))
+	for _, f := range files {
+		out = append(out, VariableFile{Path: f.Path, Variables: variableItems(f.Variables)})
 	}
-	sort.Strings(keys)
-	items := make([]SecretItem, 0, len(keys))
-	for _, key := range keys {
-		items = append(items, SecretItem{Key: key, Value: secrets[key]})
+	return out
+}
+
+func variableItems(vars map[string]string) []VariableItem {
+	items := make([]VariableItem, 0, len(vars))
+	for _, key := range slices.Sorted(maps.Keys(vars)) {
+		items = append(items, VariableItem{Key: key, Value: vars[key]})
 	}
 	return items
 }
 
-// AddSecret, EditSecret and DeleteSecret change the repository and environment
-// the frontend showed, named by repoPath and target. If the selected repository
-// or the environment's incarnation changed since, they write nothing and fail
-// with CodeConflict, so a screen left over from a switch cannot write elsewhere.
-func (s *Service) AddSecret(repoPath string, target app.EnvironmentTarget, key, value string) error {
+// AddVariable, EditVariable and DeleteVariable change a variable of the
+// key-value file at path in the repository and environment the frontend
+// showed, named by repoPath and target. If the selected repository or the
+// environment's incarnation changed since, they write nothing and fail with
+// CodeConflict, so a screen left over from a switch cannot write elsewhere.
+// The copy of the file here follows while it holds what enbu last wrote.
+func (s *Service) AddVariable(repoPath string, target app.EnvironmentTarget, path, key, value string) error {
 	return s.withRepo(s.onShownRepo(repoPath, func(a *app.App) error {
 		if err := requireShown(target); err != nil {
 			return err
 		}
-		return a.AddSecret(s.context(), target, key, value)
+		return a.AddVariable(s.context(), target, path, key, value)
 	}))
 }
 
-func (s *Service) EditSecret(repoPath string, target app.EnvironmentTarget, key, value string) error {
+func (s *Service) EditVariable(repoPath string, target app.EnvironmentTarget, path, key, value string) error {
 	return s.withRepo(s.onShownRepo(repoPath, func(a *app.App) error {
 		if err := requireShown(target); err != nil {
 			return err
 		}
-		return a.EditSecret(s.context(), target, key, value)
+		return a.EditVariable(s.context(), target, path, key, value)
 	}))
 }
 
-func (s *Service) DeleteSecret(repoPath string, target app.EnvironmentTarget, key string) error {
+func (s *Service) DeleteVariable(repoPath string, target app.EnvironmentTarget, path, key string) error {
 	return s.withRepo(s.onShownRepo(repoPath, func(a *app.App) error {
 		if err := requireShown(target); err != nil {
 			return err
 		}
-		return a.DeleteSecret(s.context(), target, key)
+		return a.DeleteVariable(s.context(), target, path, key)
 	}))
 }
 

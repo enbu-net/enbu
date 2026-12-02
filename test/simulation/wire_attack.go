@@ -277,7 +277,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 						return fmt.Errorf("malformed request listed: %v %v", requests, err)
 					}
 				default:
-					got, err := d.App.ListSecrets(ctx, "default")
+					got, err := d.App.ListVariables(ctx, "default", "")
 					if err != nil || !reflect.DeepEqual(got, w.Model["default"]) {
 						return fmt.Errorf("malformed %s affected data: %v", source.kind, err)
 					}
@@ -304,7 +304,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 			}
 		}
 	}
-	if err := w.Devices[1].App.EditSecret(ctx, app.Env("default"), "BASE", "team-after-wire-attacks"); err != nil {
+	if err := w.Devices[1].App.EditVariable(ctx, app.Env("default"), "", "BASE", "team-after-wire-attacks"); err != nil {
 		return err
 	}
 	w.Model["default"]["BASE"] = "team-after-wire-attacks"

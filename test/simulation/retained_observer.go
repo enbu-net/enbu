@@ -44,7 +44,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	}
 	// The retired branch changes K0 itself. A branch that only carried a
 	// value forward would merge cleanly, so it could not compete.
-	if err := w.Devices[2].App.EditSecret(ctx, app.Env("default"), "K0", "retained"); err != nil {
+	if err := w.Devices[2].App.EditVariable(ctx, app.Env("default"), "", "K0", "retained"); err != nil {
 		return err
 	}
 	after, err := list()
@@ -63,7 +63,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	retired := added[0]
 	accepted := maps.Clone(before)
 	accepted["K0"] = "retained"
-	got, err := w.Devices[1].App.ListSecrets(ctx, "default")
+	got, err := w.Devices[1].App.ListVariables(ctx, "default", "")
 	if err != nil || !reflect.DeepEqual(got, accepted) {
 		return fmt.Errorf("observer did not accept pre-removal snapshot: %v", err)
 	}
@@ -76,7 +76,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	if err != nil {
 		return err
 	}
-	got, err = w.Devices[2].App.ListSecrets(ctx, "default")
+	got, err = w.Devices[2].App.ListVariables(ctx, "default", "")
 	if requireCode(err, apperr.CodeNotMember) != nil || got != nil {
 		return fmt.Errorf("removed synchronizer retained read authority: %v", err)
 	}
@@ -86,7 +86,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[2].ID, ""); err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.EditSecret(ctx, app.Env("default"), "K0", "original"); err != nil {
+	if err := w.Devices[0].App.EditVariable(ctx, app.Env("default"), "", "K0", "original"); err != nil {
 		return err
 	}
 	refs, err = list()
@@ -94,7 +94,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 		return err
 	}
 	results, err := w.runDeviceBatch(ctx, "publish", []int{0, 2}, []func(int) error{
-		func(i int) error { return w.Devices[i].App.DeleteSecret(ctx, app.Env("default"), "K0") },
+		func(i int) error { return w.Devices[i].App.DeleteVariable(ctx, app.Env("default"), "", "K0") },
 		func(i int) error {
 			_, err := w.Devices[i].App.ImportVariables(ctx, app.Env("default"), map[string]string{"K1": "right"}, true)
 			return err
@@ -131,7 +131,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 		w.Restart(1)
 	}
 	for i, d := range w.Devices {
-		got, err := d.App.ListSecrets(ctx, "default")
+		got, err := d.App.ListVariables(ctx, "default", "")
 		if err != nil || !reflect.DeepEqual(got, want) {
 			return fmt.Errorf("device %d kept the branch the removal set aside: %v %v", i, got, err)
 		}
@@ -140,7 +140,7 @@ func (w *World) RetainedObserver(ctx context.Context, cold bool) error {
 	for i := range w.Devices {
 		w.Restart(i)
 		key := fmt.Sprintf("AFTER_RETAINED_%d", i)
-		if err := w.Devices[i].App.AddSecret(ctx, app.Env("default"), key, "acknowledged"); err != nil {
+		if err := w.Devices[i].App.AddVariable(ctx, app.Env("default"), "", key, "acknowledged"); err != nil {
 			return err
 		}
 		w.Model["default"][key] = "acknowledged"

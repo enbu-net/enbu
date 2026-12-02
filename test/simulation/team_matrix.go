@@ -71,11 +71,11 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 	write := func(int) error {
 		switch c.Write {
 		case "add":
-			return b.AddSecret(ctx, app.Env("default"), "NEW", "changed")
+			return b.AddVariable(ctx, app.Env("default"), "", "NEW", "changed")
 		case "edit":
-			return b.EditSecret(ctx, app.Env("default"), "BASE", "changed")
+			return b.EditVariable(ctx, app.Env("default"), "", "BASE", "changed")
 		case "delete":
-			return b.DeleteSecret(ctx, app.Env("default"), "BASE")
+			return b.DeleteVariable(ctx, app.Env("default"), "", "BASE")
 		case "import":
 			_, err := b.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "changed"}, true)
 			return err
@@ -116,14 +116,14 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 		removed = 2
 	}
 	if removed >= 0 {
-		if err := requireCode(w.Devices[removed].App.AddSecret(ctx, app.Env("default"), "UNAUTHORIZED", "x"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(w.Devices[removed].App.AddVariable(ctx, app.Env("default"), "", "UNAUTHORIZED", "x"), apperr.CodeNotMember); err != nil {
 			return err
 		}
-		if _, err := w.Devices[removed].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
+		if _, err := w.Devices[removed].App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeNotMember) != nil {
 			return fmt.Errorf("removed device can still read: %v", err)
 		}
 	}
-	got, err := a.ListSecrets(ctx, "default")
+	got, err := a.ListVariables(ctx, "default", "")
 	if err != nil {
 		return err
 	}
@@ -142,7 +142,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 			if _, err := a.ReviewRemovedRevision(ctx, env, revision, preview.Baseline); err != nil {
 				return fmt.Errorf("acknowledged change could not be recovered: %w", err)
 			}
-			recovered, err := a.ListSecrets(ctx, "default")
+			recovered, err := a.ListVariables(ctx, "default", "")
 			if err != nil || !reflect.DeepEqual(recovered, after) {
 				return fmt.Errorf("review failed to preserve acknowledged change: %v, %w", recovered, err)
 			}
@@ -161,7 +161,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 		// whose common base predates the returning member's access. That
 		// device must retain every differing value until an existing member
 		// with the old key syncs the heads; it must never guess a base.
-		joined, readErr := w.Devices[3].App.ListSecrets(ctx, "default")
+		joined, readErr := w.Devices[3].App.ListVariables(ctx, "default", "")
 		if err := w.Tape.Observe("joiner-read", c, []any{joined, ErrorCode(readErr)}); err != nil {
 			return err
 		}
@@ -234,7 +234,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 		if err := w.Check(ctx, "default"); err != nil {
 			return err
 		}
-		if err := w.Devices[removed].App.AddSecret(ctx, app.Env("default"), "AFTER_READMISSION", "new-control"); err != nil {
+		if err := w.Devices[removed].App.AddVariable(ctx, app.Env("default"), "", "AFTER_READMISSION", "new-control"); err != nil {
 			return err
 		}
 		w.Model["default"]["AFTER_READMISSION"] = "new-control"

@@ -102,10 +102,10 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 		if _, err := wsp.PublishJoinRequest(ctx, w.Devices[attacker].Store, replayedRequest); err != nil {
 			return err
 		}
-		if _, err := w.Devices[attacker].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
+		if _, err := w.Devices[attacker].App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeNotMember) != nil {
 			return fmt.Errorf("replayed request restored membership: %v", err)
 		}
-		if err := requireCode(w.Devices[attacker].App.AddSecret(ctx, app.Env("default"), "REPLAYED_REQUEST", "must-not-commit"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(w.Devices[attacker].App.AddVariable(ctx, app.Env("default"), "", "REPLAYED_REQUEST", "must-not-commit"), apperr.CodeNotMember); err != nil {
 			return err
 		}
 	}
@@ -135,7 +135,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 	if err := requireCode(w.Devices[0].App.ApproveMember(ctx, w.Devices[attacker].ID, ""), apperr.CodeInvalidArgument); err != nil {
 		return fmt.Errorf("ambiguous requests accepted: %w", err)
 	}
-	if _, err := w.Devices[attacker].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
+	if _, err := w.Devices[attacker].App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeNotMember) != nil {
 		return fmt.Errorf("ambiguous requester gained access: %v", err)
 	}
 	// Valid proof of possession still grants no read/write authority until approval.
@@ -146,7 +146,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 	if !result.Pending {
 		return fmt.Errorf("request implicitly approved")
 	}
-	if _, err := w.Devices[attacker].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
+	if _, err := w.Devices[attacker].App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeNotMember) != nil {
 		return fmt.Errorf("pending requester gained access: %v", err)
 	}
 	requests, err := w.Devices[0].App.ListJoinRequests(ctx)

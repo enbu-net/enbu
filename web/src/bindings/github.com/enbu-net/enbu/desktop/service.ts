@@ -46,13 +46,15 @@ export function AddFile(repoPath: string, target: app$0.EnvironmentTarget, path:
 }
 
 /**
- * AddSecret, EditSecret and DeleteSecret change the repository and environment
- * the frontend showed, named by repoPath and target. If the selected repository
- * or the environment's incarnation changed since, they write nothing and fail
- * with CodeConflict, so a screen left over from a switch cannot write elsewhere.
+ * AddVariable, EditVariable and DeleteVariable change a variable of the
+ * key-value file at path in the repository and environment the frontend
+ * showed, named by repoPath and target. If the selected repository or the
+ * environment's incarnation changed since, they write nothing and fail with
+ * CodeConflict, so a screen left over from a switch cannot write elsewhere.
+ * The copy of the file here follows while it holds what enbu last wrote.
  */
-export function AddSecret(repoPath: string, target: app$0.EnvironmentTarget, key: string, value: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AddSecret", repoPath, target, key, value);
+export function AddVariable(repoPath: string, target: app$0.EnvironmentTarget, path: string, key: string, value: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AddVariable", repoPath, target, path, key, value);
 }
 
 /**
@@ -108,8 +110,8 @@ export function DeleteEnvironment(name: string, purge: boolean): $CancellablePro
     });
 }
 
-export function DeleteSecret(repoPath: string, target: app$0.EnvironmentTarget, key: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteSecret", repoPath, target, key);
+export function DeleteVariable(repoPath: string, target: app$0.EnvironmentTarget, path: string, key: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteVariable", repoPath, target, path, key);
 }
 
 /**
@@ -128,8 +130,8 @@ export function DiffHistory(env: string, $from: number, to: number): $Cancellabl
     });
 }
 
-export function EditSecret(repoPath: string, target: app$0.EnvironmentTarget, key: string, value: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EditSecret", repoPath, target, key, value);
+export function EditVariable(repoPath: string, target: app$0.EnvironmentTarget, path: string, key: string, value: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EditVariable", repoPath, target, path, key, value);
 }
 
 /**
@@ -267,8 +269,12 @@ export function ListRoles(): $CancellablePromise<app$0.RoleInfo[]> {
     });
 }
 
-export function ListSecrets(env: string): $CancellablePromise<$models.SecretsResponse> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListSecrets", env).then(($result: any) => {
+/**
+ * ListVariables reads the variables of the key-value file at path in env
+ * (the current environment when empty; its .env file when path is empty).
+ */
+export function ListVariables(env: string, path: string): $CancellablePromise<$models.VariablesResponse> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListVariables", env, path).then(($result: any) => {
         return $$createType25($result);
     });
 }
@@ -443,7 +449,7 @@ const $$createType21 = $Create.Array($$createType20);
 const $$createType22 = $Create.Array($$createType0);
 const $$createType23 = app$0.RoleInfo.createFrom;
 const $$createType24 = $Create.Array($$createType23);
-const $$createType25 = $models.SecretsResponse.createFrom;
+const $$createType25 = $models.VariablesResponse.createFrom;
 const $$createType26 = app$0.WrittenFile.createFrom;
 const $$createType27 = app$0.PushResult.createFrom;
 const $$createType28 = app$0.RemovalReview.createFrom;

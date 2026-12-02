@@ -226,12 +226,54 @@ export class RepoInfo {
     }
 }
 
-export class SecretItem {
+/**
+ * UpdateStatus is what the settings screen shows about updates.
+ */
+export const UpdateStatus = selfupdate$0.Status;
+
+/**
+ * UpdateStatus is what the settings screen shows about updates.
+ */
+export type UpdateStatus = selfupdate$0.Status;
+
+/**
+ * VariableFile is one key-value file and its variables, sorted by name.
+ */
+export class VariableFile {
+    "path": string;
+    "variables": VariableItem[];
+
+    /** Creates a new VariableFile instance. */
+    constructor($$source: Partial<VariableFile> = {}) {
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("variables" in $$source)) {
+            this["variables"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new VariableFile instance from a string or object.
+     */
+    static createFrom($$source: any = {}): VariableFile {
+        const $$createField1_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("variables" in $$parsedSource) {
+            $$parsedSource["variables"] = $$createField1_0($$parsedSource["variables"]);
+        }
+        return new VariableFile($$parsedSource as Partial<VariableFile>);
+    }
+}
+
+export class VariableItem {
     "key": string;
     "value": string;
 
-    /** Creates a new SecretItem instance. */
-    constructor($$source: Partial<SecretItem> = {}) {
+    /** Creates a new VariableItem instance. */
+    constructor($$source: Partial<VariableItem> = {}) {
         if (!("key" in $$source)) {
             this["key"] = "";
         }
@@ -243,52 +285,55 @@ export class SecretItem {
     }
 
     /**
-     * Creates a new SecretItem instance from a string or object.
+     * Creates a new VariableItem instance from a string or object.
      */
-    static createFrom($$source: any = {}): SecretItem {
+    static createFrom($$source: any = {}): VariableItem {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new SecretItem($$parsedSource as Partial<SecretItem>);
+        return new VariableItem($$parsedSource as Partial<VariableItem>);
     }
 }
 
-export class SecretsResponse {
+/**
+ * VariablesResponse is the key-value files of an environment, the files
+ * whose content reads as KEY=VALUE lines, whatever their names.
+ */
+export class VariablesResponse {
     "environment": string;
-    "secrets": SecretItem[];
 
-    /** Creates a new SecretsResponse instance. */
-    constructor($$source: Partial<SecretsResponse> = {}) {
+    /**
+     * Output is the environment's .env file, offered to start when the
+     * environment has no key-value file yet.
+     */
+    "output": string;
+    "files": VariableFile[];
+
+    /** Creates a new VariablesResponse instance. */
+    constructor($$source: Partial<VariablesResponse> = {}) {
         if (!("environment" in $$source)) {
             this["environment"] = "";
         }
-        if (!("secrets" in $$source)) {
-            this["secrets"] = [];
+        if (!("output" in $$source)) {
+            this["output"] = "";
+        }
+        if (!("files" in $$source)) {
+            this["files"] = [];
         }
 
         Object.assign(this, $$source);
     }
 
     /**
-     * Creates a new SecretsResponse instance from a string or object.
+     * Creates a new VariablesResponse instance from a string or object.
      */
-    static createFrom($$source: any = {}): SecretsResponse {
-        const $$createField1_0 = $$createType6;
+    static createFrom($$source: any = {}): VariablesResponse {
+        const $$createField2_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("secrets" in $$parsedSource) {
-            $$parsedSource["secrets"] = $$createField1_0($$parsedSource["secrets"]);
+        if ("files" in $$parsedSource) {
+            $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
         }
-        return new SecretsResponse($$parsedSource as Partial<SecretsResponse>);
+        return new VariablesResponse($$parsedSource as Partial<VariablesResponse>);
     }
 }
-
-/**
- * UpdateStatus is what the settings screen shows about updates.
- */
-export const UpdateStatus = selfupdate$0.Status;
-
-/**
- * UpdateStatus is what the settings screen shows about updates.
- */
-export type UpdateStatus = selfupdate$0.Status;
 
 export class WorkspaceResponse {
     "workspace_id": string;
@@ -298,7 +343,7 @@ export class WorkspaceResponse {
      * HiddenEnvironments counts the environments this device may not read.
      */
     "hidden_environments": number;
-    "secrets": SecretsResponse;
+    "variables": VariablesResponse;
     "conflicts": app$0.ConflictSet | null;
 
     /** Creates a new WorkspaceResponse instance. */
@@ -312,8 +357,8 @@ export class WorkspaceResponse {
         if (!("hidden_environments" in $$source)) {
             this["hidden_environments"] = 0;
         }
-        if (!("secrets" in $$source)) {
-            this["secrets"] = (new SecretsResponse());
+        if (!("variables" in $$source)) {
+            this["variables"] = (new VariablesResponse());
         }
         if (!("conflicts" in $$source)) {
             this["conflicts"] = null;
@@ -326,15 +371,15 @@ export class WorkspaceResponse {
      * Creates a new WorkspaceResponse instance from a string or object.
      */
     static createFrom($$source: any = {}): WorkspaceResponse {
-        const $$createField1_0 = $$createType8;
-        const $$createField3_0 = $$createType9;
-        const $$createField4_0 = $$createType11;
+        const $$createField1_0 = $$createType10;
+        const $$createField3_0 = $$createType11;
+        const $$createField4_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("environments" in $$parsedSource) {
             $$parsedSource["environments"] = $$createField1_0($$parsedSource["environments"]);
         }
-        if ("secrets" in $$parsedSource) {
-            $$parsedSource["secrets"] = $$createField3_0($$parsedSource["secrets"]);
+        if ("variables" in $$parsedSource) {
+            $$parsedSource["variables"] = $$createField3_0($$parsedSource["variables"]);
         }
         if ("conflicts" in $$parsedSource) {
             $$parsedSource["conflicts"] = $$createField4_0($$parsedSource["conflicts"]);
@@ -349,10 +394,12 @@ const $$createType1 = RepoInfo.createFrom;
 const $$createType2 = $Create.Nullable($$createType1);
 const $$createType3 = apperr$0.Payload.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = SecretItem.createFrom;
+const $$createType5 = VariableItem.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = app$0.EnvInfo.createFrom;
+const $$createType7 = VariableFile.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = SecretsResponse.createFrom;
-const $$createType10 = app$0.ConflictSet.createFrom;
-const $$createType11 = $Create.Nullable($$createType10);
+const $$createType9 = app$0.EnvInfo.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = VariablesResponse.createFrom;
+const $$createType12 = app$0.ConflictSet.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);

@@ -61,7 +61,7 @@ func (w *World) Refounding(ctx context.Context) error {
 		return err
 	}
 	for _, d := range w.Devices {
-		if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeTrustRootChanged) != nil {
+		if _, err := d.App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeTrustRootChanged) != nil {
 			return fmt.Errorf("shared root silently trusted: %v", err)
 		}
 	}
@@ -78,7 +78,7 @@ func (w *World) Refounding(ctx context.Context) error {
 	if err := config.SaveProjectTo(d.App.RepositoryDir, old); err != nil {
 		return err
 	}
-	got, err := d.App.ListSecrets(ctx, "default")
+	got, err := d.App.ListVariables(ctx, "default", "")
 	if err != nil {
 		return err
 	}
@@ -115,14 +115,14 @@ func (w *World) Refounding(ctx context.Context) error {
 	if err := requireCode(w.Devices[0].App.SetRole(ctx, w.Devices[0].ID, "admin", "", true), apperr.CodeAccessDenied); err != nil {
 		return err
 	}
-	if err := w.Devices[0].App.AddSecret(ctx, app.Env("default"), "AFTER_REFOUND", "new workspace"); err != nil {
+	if err := w.Devices[0].App.AddVariable(ctx, app.Env("default"), "", "AFTER_REFOUND", "new workspace"); err != nil {
 		return err
 	}
 	w.Model["default"]["AFTER_REFOUND"] = "new workspace"
 	if err := config.SaveProjectTo(w.Devices[0].App.RepositoryDir, old); err != nil {
 		return err
 	}
-	if _, err := w.Devices[0].App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeTrustRootChanged) != nil {
+	if _, err := w.Devices[0].App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeTrustRootChanged) != nil {
 		return fmt.Errorf("old root silently restored: %v", err)
 	}
 	if err := config.SaveProjectTo(w.Devices[0].App.RepositoryDir, &next); err != nil {

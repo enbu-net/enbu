@@ -143,17 +143,17 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				e = w.Devices[0].App.SyncEnvironment(ctx, "default")
 			}
 		case "add":
-			e = a.AddSecret(ctx, app.Env(env), op.Key, op.Value)
+			e = a.AddVariable(ctx, app.Env(env), "", op.Key, op.Value)
 			if exists {
-				expected = string(apperr.CodeSecretExists)
+				expected = string(apperr.CodeVariableExists)
 			} else {
 				m[op.Key] = op.Value
 				written[env] = written[env] || e == nil
 			}
 		case "edit":
-			e = a.EditSecret(ctx, app.Env(env), op.Key, op.Value)
+			e = a.EditVariable(ctx, app.Env(env), "", op.Key, op.Value)
 			if !exists {
-				expected = string(apperr.CodeSecretMissing)
+				expected = string(apperr.CodeVariableMissing)
 				if !hasRevision {
 					expected = string(apperr.CodeArtifactNotFound)
 				}
@@ -162,14 +162,14 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 				written[env] = written[env] || e == nil
 			}
 		case "delete":
-			e = a.DeleteSecret(ctx, app.Env(env), op.Key)
+			e = a.DeleteVariable(ctx, app.Env(env), "", op.Key)
 			delete(m, op.Key)
 		case "import":
 			out, e = a.ImportVariables(ctx, app.Env(env), map[string]string{op.Key: op.Value}, true)
 			m[op.Key] = op.Value
 			written[env] = written[env] || e == nil
 		case "read":
-			out, e = a.ListSecrets(ctx, env)
+			out, e = a.ListVariables(ctx, env, "")
 		case "sync":
 			e = a.SyncEnvironment(ctx, env)
 		case "restart":
@@ -261,7 +261,7 @@ func (w *World) Workload(ctx context.Context, actions []Action) error {
 			target := 1 + op.Device%(len(w.Devices)-1)
 			e = w.Devices[0].App.RemoveMember(ctx, w.Devices[target].ID)
 			if e == nil {
-				_, denied := w.Devices[target].App.ListSecrets(ctx, "default")
+				_, denied := w.Devices[target].App.ListVariables(ctx, "default", "")
 				if err := requireCode(denied, apperr.CodeNotMember); err != nil {
 					return err
 				}

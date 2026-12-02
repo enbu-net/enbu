@@ -32,7 +32,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 		writers--
 		d := w.Devices[writers]
 		d.Store.Arm(Fault{Method: "*", Mode: "partition"})
-		if _, err := d.App.ListSecrets(ctx, "default"); !errors.Is(err, ErrOffline) {
+		if _, err := d.App.ListVariables(ctx, "default", ""); !errors.Is(err, ErrOffline) {
 			return fmt.Errorf("partitioned observer: expected offline error, got %v", err)
 		}
 	}
@@ -86,11 +86,11 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 			a := w.Devices[actor].App
 			switch kind {
 			case "add":
-				return a.AddSecret(ctx, app.Env("default"), key, value)
+				return a.AddVariable(ctx, app.Env("default"), "", key, value)
 			case "edit":
-				return a.EditSecret(ctx, app.Env("default"), key, value)
+				return a.EditVariable(ctx, app.Env("default"), "", key, value)
 			case "delete":
-				return a.DeleteSecret(ctx, app.Env("default"), key)
+				return a.DeleteVariable(ctx, app.Env("default"), "", key)
 			case "import":
 				values := map[string]string{key: value}
 				if scene == "conflicting-import" {
@@ -118,7 +118,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 	}
 	if len(candidates) > 0 {
 		for i, d := range w.Devices {
-			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
+			if _, err := d.App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeEditConflict) != nil {
 				return fmt.Errorf("swarm conflict readable on device %d: %v", i, err)
 			}
 			set, err := d.App.ListConflicts(ctx, "default")
@@ -162,7 +162,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 		key := fmt.Sprintf("AFTER_%d", i)
 		want[key] = "acknowledged"
 		ops[i] = func(actor int) error {
-			return w.Devices[actor].App.AddSecret(ctx, app.Env("default"), key, "acknowledged")
+			return w.Devices[actor].App.AddVariable(ctx, app.Env("default"), "", key, "acknowledged")
 		}
 	}
 	if err := w.Batch(ctx, "publish", ops); err != nil {

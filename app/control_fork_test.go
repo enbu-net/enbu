@@ -55,8 +55,8 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 
 	for name, run := range map[string]func() error{
 		"members": func() error { _, err := eve.ListMembers(bg); return err },
-		"list":    func() error { _, err := eve.ListSecrets(bg, "default"); return err },
-		"write":   func() error { return eve.AddSecret(bg, Env("default"), "X", "y") },
+		"list":    func() error { _, err := eve.ListVariables(bg, "default", ""); return err },
+		"write":   func() error { return eve.AddVariable(bg, Env("default"), "", "X", "y") },
 		"carol":   func() error { _, err := carol.ListMembers(bg); return err },
 	} {
 		if err := run(); !apperr.Is(err, apperr.CodeControlForked) {
@@ -64,7 +64,7 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 		}
 	}
 
-	if err := alice.AddSecret(bg, Env("default"), "AFTER", "ok"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "AFTER", "ok"); err != nil {
 		t.Fatalf("an admin's write during a fork: %v", err)
 	}
 	cur, err := alice.openControlView(bg)
@@ -141,10 +141,10 @@ func TestControlForkStopsAnAdminDemotedOnOneSide(t *testing.T) {
 		t.Fatalf("the second concurrent change must report the fork: %v", err)
 	}
 
-	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeControlForked) {
+	if _, err := bob.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeControlForked) {
 		t.Fatalf("a demoted admin joined the fork: %v", err)
 	}
-	if _, err := alice.ListSecrets(bg, "default"); err != nil {
+	if _, err := alice.ListVariables(bg, "default", ""); err != nil {
 		t.Fatal(err)
 	}
 	members, err := bob.ListMembers(bg)
@@ -227,7 +227,7 @@ func TestResolvingAControlForkReencryptsForTheSurvivors(t *testing.T) {
 	}
 	// dave was not on one of the sides, so the resolution drops him and he can
 	// no longer decrypt what is stored now.
-	if _, err := dave.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
+	if _, err := dave.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("a dropped member still reads: %v", err)
 	}
 	requireUnreadableBy(t, alice, dave)
@@ -241,7 +241,7 @@ func TestResolvingAControlForkReportsIncompleteReencryption(t *testing.T) {
 	alice, dave := forkDroppingDave(t)
 	base := alice.Storage
 	alice.Storage = failStatePublishes(base, nil)
-	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeReencryptIncomplete) {
+	if _, err := alice.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeReencryptIncomplete) {
 		t.Fatalf("a read that joined the fork without re-encrypting: %v", err)
 	}
 	alice.Storage = base

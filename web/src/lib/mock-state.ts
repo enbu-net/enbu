@@ -83,6 +83,28 @@ export function secretsForEnv(env: string): { key: string; value: string }[] {
   return (mock.secretsByEnv[name] ??= []);
 }
 
+/** The environment's .env file in the preview. */
+export const mockOutput = ".env";
+
+/** The variables of the key-value file at path: the .env file's are secretsForEnv's. */
+export function variablesFor(env: string, path: string): { key: string; value: string }[] {
+  if (path === mockOutput) return secretsForEnv(env);
+  const files = (mock.otherVariablesByEnv[env || currentEnvName()] ??= {});
+  return (files[path] ??= []);
+}
+
+/** The key-value files of env with at least one variable, sorted by path. */
+export function variableFilesFor(
+  env: string,
+): { path: string; variables: { key: string; value: string }[] }[] {
+  const name = env || currentEnvName();
+  const paths = [mockOutput, ...Object.keys(mock.otherVariablesByEnv[name] ?? {})];
+  return paths
+    .map((path) => ({ path, variables: [...variablesFor(name, path)] }))
+    .filter((file) => file.variables.length > 0)
+    .toSorted((a, b) => a.path.localeCompare(b.path));
+}
+
 // Two signed-in accounts, so the preview shows switching and signing out.
 // A sign-in the preview pretends to complete after two polls, adding this account.
 export const mockSignInAccount = "mona";
@@ -108,8 +130,8 @@ export function selfMember(): MemberInfo {
   return self;
 }
 
-export function setSecret(env: string, key: string, value: string) {
-  const secrets = secretsForEnv(env);
+export function setSecret(env: string, key: string, value: string, path: string = mockOutput) {
+  const secrets = variablesFor(env, path);
   const existing = secrets.find((s) => s.key === key);
   if (existing) {
     existing.value = value;
@@ -122,6 +144,8 @@ export function setSecret(env: string, key: string, value: string) {
 interface MockState {
   envs: EnvInfo[];
   secretsByEnv: Record<string, { key: string; value: string }[]>;
+  /** Key-value files other than the .env file, by environment and path. */
+  otherVariablesByEnv: Record<string, Record<string, { key: string; value: string }[]>>;
   filesByEnv: Record<string, FileState[]>;
   conflictsByEnv: Record<string, ConflictSet>;
   members: MemberInfo[];
@@ -155,6 +179,14 @@ export const mock: MockState = {
       { key: "API_KEY", value: "sk-stg-abc123" },
       { key: "DATABASE_URL", value: "postgres://staging.example.com:5432/enbu" },
     ],
+  },
+  otherVariablesByEnv: {
+    development: {
+      "config/app.env": [
+        { key: "LOG_LEVEL", value: "debug" },
+        { key: "PORT", value: "8080" },
+      ],
+    },
   },
   filesByEnv: {
     development: [

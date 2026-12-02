@@ -42,14 +42,14 @@ func TestPublishedAddSurvivesMembershipRetry(t *testing.T) {
 					return err
 				}
 				if laterWrite {
-					return bob.EditSecret(ctx, Env("default"), "NEW", "later")
+					return bob.EditVariable(ctx, Env("default"), "", "NEW", "later")
 				}
 				return nil
 			}})
-			if err := alice.AddSecret(bg, Env("default"), "NEW", "value"); err != nil {
+			if err := alice.AddVariable(bg, Env("default"), "", "NEW", "value"); err != nil {
 				t.Fatalf("published add became a duplicate: %v", err)
 			}
-			got, err := alice.ListSecrets(bg, "default")
+			got, err := alice.ListVariables(bg, "default", "")
 			want := "value"
 			if laterWrite {
 				want = "later"

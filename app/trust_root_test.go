@@ -56,8 +56,8 @@ func TestChangedGenesisStopsEveryOperation(t *testing.T) {
 	before := revisionsOf(t, alice, "default")
 
 	ops := map[string]func() error{
-		"list":    func() error { _, err := alice.ListSecrets(bg, "default"); return err },
-		"add":     func() error { return alice.AddSecret(bg, Env("default"), "NEW", "leaked") },
+		"list":    func() error { _, err := alice.ListVariables(bg, "default", ""); return err },
+		"add":     func() error { return alice.AddVariable(bg, Env("default"), "", "NEW", "leaked") },
 		"members": func() error { _, err := alice.ListMembers(bg); return err },
 		"history": func() error { _, err := alice.ListHistory(bg, "default"); return err },
 		"init":    func() error { _, err := alice.InitializeRepository(bg, InitOptions{}); return err },
@@ -96,12 +96,12 @@ func TestAcceptNewGenesisReplacesThePin(t *testing.T) {
 	if !result.Pending {
 		t.Fatal("alice is not a member of the new Control, so she must wait for approval")
 	}
-	if _, err := alice.ListSecrets(bg, "default"); apperr.Is(err, apperr.CodeTrustRootChanged) {
+	if _, err := alice.ListVariables(bg, "default", ""); apperr.Is(err, apperr.CodeTrustRootChanged) {
 		t.Fatalf("the accepted genesis is still rejected: %v", err)
 	}
 	// Accepting is not sticky: going back is another change of trust root.
 	setGenesis(t, alice, trusted)
-	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeTrustRootChanged) {
+	if _, err := alice.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeTrustRootChanged) {
 		t.Fatalf("the old genesis was accepted again silently: %v", err)
 	}
 	// Accepting the same genesis again reports no replacement.
@@ -197,7 +197,7 @@ func TestChangedWorkspaceAndGenesisStillStops(t *testing.T) {
 
 	for name, op := range map[string]func() error{
 		"init": func() error { _, err := alice.InitializeRepository(bg, InitOptions{}); return err },
-		"list": func() error { _, err := alice.ListSecrets(bg, "default"); return err },
+		"list": func() error { _, err := alice.ListVariables(bg, "default", ""); return err },
 	} {
 		err := op()
 		var ae *apperr.Error
@@ -236,7 +236,7 @@ func TestFoundingAgainInTheSameCheckoutMovesThePin(t *testing.T) {
 	if result.ReplacedGenesis != "" || result.Pending {
 		t.Fatalf("result = %+v", result)
 	}
-	if _, err := alice.ListSecrets(bg, "default"); err != nil && !IsNotFoundError(err) {
+	if _, err := alice.ListVariables(bg, "default", ""); err != nil && !IsNotFoundError(err) {
 		t.Fatalf("the new workspace is not usable: %v", err)
 	}
 	trust := alice.trust()

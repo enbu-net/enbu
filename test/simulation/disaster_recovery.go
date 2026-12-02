@@ -344,7 +344,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 		}
 		for _, env := range []string{"default", "staging"} {
 			start := len(w.Tape.Recording.Entries)
-			got, err := d.App.ListSecrets(ctx, env)
+			got, err := d.App.ListVariables(ctx, env, "")
 			if mode == "compacted-no-record" || mode == "compacted-old-data" || mode == "witness" && i == 0 {
 				if err := requireCode(err, apperr.CodeRollback); err != nil {
 					return fmt.Errorf("retained witness accepted a rolled-back store: %w", err)
@@ -352,7 +352,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 				if got != nil {
 					return fmt.Errorf("rollback rejection exposed partial secrets")
 				}
-				if err := requireCode(d.App.AddSecret(ctx, app.Env(env), "MUST_NOT_WRITE", "recovery-canary"), apperr.CodeRollback); err != nil {
+				if err := requireCode(d.App.AddVariable(ctx, app.Env(env), "", "MUST_NOT_WRITE", "recovery-canary"), apperr.CodeRollback); err != nil {
 					return err
 				}
 			} else {
@@ -376,7 +376,7 @@ func (w *World) DisasterRecovery(ctx context.Context, mode string, cold bool) er
 		if err := w.Check(ctx, env); err != nil {
 			return err
 		}
-		if err := w.Devices[len(w.Devices)-1].App.AddSecret(ctx, app.Env(env), "RECOVERED", "acknowledged-after-recovery"); err != nil {
+		if err := w.Devices[len(w.Devices)-1].App.AddVariable(ctx, app.Env(env), "", "RECOVERED", "acknowledged-after-recovery"); err != nil {
 			return err
 		}
 		w.Model[env]["RECOVERED"] = "acknowledged-after-recovery"

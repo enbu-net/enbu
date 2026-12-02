@@ -58,10 +58,10 @@ describe("in a VS Code webview", () => {
     reply({ type: "result", result: null });
     await expect(envs).resolves.toEqual([]);
 
-    const secrets = backend.ListSecrets("dev");
+    const variables = backend.ListVariables("dev", ".env");
     await Promise.resolve();
-    reply({ type: "result", result: { environment: "dev", secrets: null } });
-    await expect(secrets).resolves.toMatchObject({ environment: "dev", secrets: [] });
+    reply({ type: "result", result: { environment: "dev", output: ".env", files: null } });
+    await expect(variables).resolves.toMatchObject({ environment: "dev", files: [] });
   });
 
   it("rejects with the AppError the service returned", async () => {

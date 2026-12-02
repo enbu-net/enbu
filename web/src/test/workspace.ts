@@ -9,7 +9,7 @@ export function testWorkspace(environments: EnvInfo[], hiddenEnvironments = 0): 
     environments,
     hiddenEnvironments,
     currentEnvironment: environments.find((env) => env.current)?.name ?? "",
-    secrets: null,
+    variables: null,
     conflicts: null,
     loading: false,
     error: null,

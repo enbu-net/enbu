@@ -47,7 +47,7 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 	case "set":
 		_, err = d.App.ImportVariables(ctx, app.Env(op.Env), map[string]string{op.Key: op.Value}, true)
 	case "delete":
-		err = d.App.DeleteSecret(ctx, app.Env(op.Env), op.Key)
+		err = d.App.DeleteVariable(ctx, app.Env(op.Env), "", op.Key)
 	case "file":
 		err = d.App.AddFile(ctx, app.Env(op.Env), op.Key+".txt", []byte("V="+op.Value+"\n"))
 	case "unfile":

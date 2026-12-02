@@ -45,21 +45,21 @@ describe("display errors", () => {
     expect(formatDisplayError(error, "en")).toBe("Access was denied.");
   });
 
-  it("explains a secret name that cannot be pulled into .env", () => {
+  it("explains a name a key-value file cannot hold", () => {
     const key = String.raw`"BAD\nKEY"`;
-    const error = toDisplayError(new AppError({ code: "secret_name_invalid", params: { key } }));
+    const error = toDisplayError(new AppError({ code: "variable_name_invalid", params: { key } }));
 
     expect(formatDisplayError(error, "ja")).toContain(
-      `シークレット名 ${key} は .env に書き出せません`,
+      `${key} は key-value ファイルの変数名として使えません`,
     );
     expect(formatDisplayError(error, "en")).toContain(
-      `Secret name ${key} cannot be written to .env`,
+      `${key} is not a variable name a key-value file can hold`,
     );
   });
 
   it("preserves replacement-token characters in params", () => {
-    const error = displayError("secret_not_found", { key: "$&$'$`" });
+    const error = displayError("variable_not_found", { key: "$&$'$`" });
 
-    expect(formatDisplayError(error, "en")).toBe('Secret "$&$\'$`" does not exist.');
+    expect(formatDisplayError(error, "en")).toBe('Variable "$&$\'$`" does not exist.');
   });
 });

@@ -4,7 +4,7 @@ import type {
   EnvironmentDeletion,
   FilesStatus,
   EnvironmentTarget,
-  SecretsResponse,
+  VariablesResponse,
   WorkspaceResponse,
   WrittenFile,
 } from "./types";
@@ -21,6 +21,9 @@ import {
   checkShown,
   setSecret,
   mock,
+  mockOutput,
+  variablesFor,
+  variableFilesFor,
 } from "./mock-state";
 
 export const secretMethods = {
@@ -31,12 +34,12 @@ export const secretMethods = {
     const conflicts = Object.hasOwn(mock.conflictsByEnv, environment)
       ? mock.conflictsByEnv[environment]
       : null;
-    const secrets = conflicts ? [] : [...secretsForEnv(environment)];
+    const files = conflicts ? [] : variableFilesFor(environment);
     return {
       workspace_id: repo.workspace_id ?? "",
       environments: [...mock.envs],
       hidden_environments: 0,
-      secrets: { environment, secrets },
+      variables: { environment, output: mockOutput, files },
       conflicts: conflicts ?? null,
     };
   },
@@ -73,6 +76,10 @@ export const secretMethods = {
       mock.secretsByEnv[newName] = mock.secretsByEnv[name];
       delete mock.secretsByEnv[name];
     }
+    if (mock.otherVariablesByEnv[name]) {
+      mock.otherVariablesByEnv[newName] = mock.otherVariablesByEnv[name];
+      delete mock.otherVariablesByEnv[name];
+    }
     if (mock.filesByEnv[name]) {
       mock.filesByEnv[newName] = mock.filesByEnv[name];
       delete mock.filesByEnv[name];
@@ -83,6 +90,7 @@ export const secretMethods = {
     if (currentEnvName() === name) throw createAppError("invalid_argument", { name });
     mock.envs = mock.envs.filter((e) => e.name !== name);
     delete mock.secretsByEnv[name];
+    delete mock.otherVariablesByEnv[name];
     delete mock.filesByEnv[name];
     return purge
       ? { purged: mockHistoryByEnv[name]?.length ?? 0 }
@@ -93,39 +101,55 @@ export const secretMethods = {
     return 1;
   },
 
-  async ListSecrets(env: string): Promise<SecretsResponse> {
+  async ListVariables(env: string, path: string): Promise<VariablesResponse> {
     const name = env || currentEnvName();
     const conflicted = mock.conflictsByEnv[name]?.conflicts.map((c) => c.key) ?? [];
     if (conflicted.length > 0)
       throw createAppError("edit_conflict", { keys: conflicted.join("\n") });
-    return { environment: name, secrets: [...secretsForEnv(name)] };
+    const file = path || mockOutput;
+    return {
+      environment: name,
+      output: mockOutput,
+      files: [{ path: file, variables: [...variablesFor(name, file)] }],
+    };
   },
 
-  async AddSecret(
+  async AddVariable(
     repoPath: string,
     target: EnvironmentTarget,
+    path: string,
     key: string,
     value: string,
   ): Promise<void> {
     checkShown(repoPath, target);
-    setSecret(target.environment, key, value);
+    if (variablesFor(target.environment, path).some((s) => s.key === key))
+      throw createAppError("variable_already_exists", { key });
+    setSecret(target.environment, key, value, path);
   },
 
-  async EditSecret(
+  async EditVariable(
     repoPath: string,
     target: EnvironmentTarget,
+    path: string,
     key: string,
     value: string,
   ): Promise<void> {
     checkShown(repoPath, target);
-    const secret = secretsForEnv(target.environment).find((s) => s.key === key);
-    if (secret) secret.value = value;
+    const variable = variablesFor(target.environment, path).find((s) => s.key === key);
+    if (!variable) throw createAppError("variable_not_found", { key });
+    variable.value = value;
   },
 
-  async DeleteSecret(repoPath: string, target: EnvironmentTarget, key: string): Promise<void> {
+  async DeleteVariable(
+    repoPath: string,
+    target: EnvironmentTarget,
+    path: string,
+    key: string,
+  ): Promise<void> {
     checkShown(repoPath, target);
-    const name = target.environment;
-    mock.secretsByEnv[name] = secretsForEnv(name).filter((s) => s.key !== key);
+    const variables = variablesFor(target.environment, path);
+    const index = variables.findIndex((s) => s.key === key);
+    if (index >= 0) variables.splice(index, 1);
   },
 
   async PullFiles(

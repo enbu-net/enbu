@@ -56,7 +56,7 @@ func restrictedDev(t *testing.T) (alice, bob *App, dev string) {
 	alice = newAlice(t)
 	bob = approved(t, alice)
 	dev = addEnvironmentOn(t, alice, "dev")
-	if err := alice.AddSecret(bg, Env("dev"), "K", "v1"); err != nil {
+	if err := alice.AddVariable(bg, Env("dev"), "", "K", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.RestrictEnvironment(bg, "dev", true); err != nil {
@@ -96,7 +96,7 @@ func TestAViewerReadsButCannotWrite(t *testing.T) {
 	if got, err := readAs(t, bob, dev); err != nil || got["K"] != "v1" {
 		t.Fatalf("the viewer reads %v, %v", got, err)
 	}
-	if err := bob.AddSecret(bg, Env("dev"), "K", "bob"); !apperr.Is(err, apperr.CodeAccessDenied) {
+	if err := bob.AddVariable(bg, Env("dev"), "", "K", "bob"); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a viewer wrote: %v", err)
 	}
 	if c, err := bob.EnvironmentCatalog(bg); err != nil || c.Hidden != 0 {
@@ -151,7 +151,7 @@ func TestARevokedViewerCannotReadNewValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
-	if err := alice.EditSecret(bg, Env("dev"), "K", "v2"); err != nil {
+	if err := alice.EditVariable(bg, Env("dev"), "", "K", "v2"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := readAs(t, bob, dev); err == nil {
@@ -208,10 +208,10 @@ func TestAViewerAdminRemovesTheHeadAuthor(t *testing.T) {
 	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
+	if err := bob.EditVariable(bg, Env("dev"), "", "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+	if got, err := carol.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" {
 		t.Fatalf("carol reads %v, %v", got, err)
 	}
 	// Carol may not write dev, so she cannot take bob's head over, but her
@@ -220,16 +220,16 @@ func TestAViewerAdminRemovesTheHeadAuthor(t *testing.T) {
 		t.Fatalf("a viewer admin removing the head's author: %v", err)
 	}
 	for name, d := range map[string]*App{"alice": alice, "carol": carol} {
-		if got, err := d.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		if got, err := d.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" {
 			t.Fatalf("%s reads %v, %v", name, got, err)
 		}
 	}
 	// The next writer takes it over and replaces the key bob held.
-	if err := alice.EditSecret(bg, Env("dev"), "K", "alice"); err != nil {
+	if err := alice.EditVariable(bg, Env("dev"), "", "K", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))
-	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "alice" {
+	if got, err := carol.ListVariables(bg, "dev", ""); err != nil || got["K"] != "alice" {
 		t.Fatalf("carol reads %v, %v", got, err)
 	}
 }
@@ -244,7 +244,7 @@ func TestRevokingWriteKeepsTheAuthorsUnreadHead(t *testing.T) {
 	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
+	if err := bob.EditVariable(bg, Env("dev"), "", "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	before := len(revisionsOf(t, alice, "dev"))
@@ -254,7 +254,7 @@ func TestRevokingWriteKeepsTheAuthorsUnreadHead(t *testing.T) {
 	if after := len(revisionsOf(t, alice, "dev")); after != before+1 {
 		t.Fatalf("the head was not taken over: %d -> %d revisions", before, after)
 	}
-	if got, err := alice.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+	if got, err := alice.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" {
 		t.Fatalf("alice reads %v, %v", got, err)
 	}
 	requireCurrentKey(t, alice, dev, signing.DeviceID(bobID))

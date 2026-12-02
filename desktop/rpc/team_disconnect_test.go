@@ -50,7 +50,7 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) { //nolint:tparallel
 					const requested = "private-unacknowledged-canary"
 					const peer = "private-peer-canary"
 					a := world.Devices[0].App
-					if err := a.AddSecret(ctx, app.Env("default"), "BASE", initial); err != nil {
+					if err := a.AddVariable(ctx, app.Env("default"), "", "BASE", initial); err != nil {
 						t.Fatal(err)
 					}
 					world.Model["default"] = map[string]string{"BASE": initial}
@@ -121,7 +121,7 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) { //nolint:tparallel
 							t.Fatal(err)
 						}
 						target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: incarnation}
-						send(1, "EditSecret", originalDir, target, "BASE", requested)
+						send(1, "EditVariable", originalDir, target, "", "BASE", requested)
 					} else {
 						send(1, "RemoveMember", world.Devices[1].ID)
 					}
@@ -131,7 +131,7 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) { //nolint:tparallel
 						t.Fatal("RPC publication boundary not reached")
 					}
 					// The real teammate commits while the RPC writer is paused.
-					if err := world.Devices[2].App.AddSecret(ctx, app.Env("default"), "PEER", peer); err != nil {
+					if err := world.Devices[2].App.AddVariable(ctx, app.Env("default"), "", "PEER", peer); err != nil {
 						t.Fatal(err)
 					}
 					send(2, "SelectRepository", other)
@@ -181,14 +181,14 @@ func TestTeamPublicationSurvivesRPCDisconnect(t *testing.T) { //nolint:tparallel
 					if err := world.Check(ctx, "default"); err != nil {
 						t.Fatal(err)
 					}
-					if err := a.EditSecret(ctx, app.Env("default"), "BASE", "after-reconnect"); err != nil {
+					if err := a.EditVariable(ctx, app.Env("default"), "", "BASE", "after-reconnect"); err != nil {
 						t.Fatal(err)
 					}
 					world.Model["default"]["BASE"] = "after-reconnect"
 					if err := world.Check(ctx, "default"); err != nil {
 						t.Fatal(err)
 					}
-					got, err := world.Devices[2].App.ListSecrets(ctx, "default")
+					got, err := world.Devices[2].App.ListVariables(ctx, "default", "")
 					if err != nil || !reflect.DeepEqual(got, world.Model["default"]) {
 						t.Fatalf("teammate update lost after reconnect: %v", err)
 					}

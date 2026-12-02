@@ -200,11 +200,11 @@ func shown(t *testing.T, s *Service, env string) (string, app.EnvironmentTarget)
 func addShown(t *testing.T, s *Service, env, key, value string) error {
 	t.Helper()
 	repo, target := shown(t, s, env)
-	return s.AddSecret(repo, target, key, value)
+	return s.AddVariable(repo, target, "", key, value)
 }
 
 func editShown(t *testing.T, s *Service, env, key, value string) error {
 	t.Helper()
 	repo, target := shown(t, s, env)
-	return s.EditSecret(repo, target, key, value)
+	return s.EditVariable(repo, target, "", key, value)
 }

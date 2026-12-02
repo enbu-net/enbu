@@ -60,7 +60,7 @@ func TestHistoryPreservesAncestryAcrossUnreadableRevisions(t *testing.T) {
 				if err := a.RestoreHistory(bg, "default", 1); err != nil {
 					t.Fatal(err)
 				}
-				values, err := a.ListSecrets(bg, "default")
+				values, err := a.ListVariables(bg, "default", "")
 				if err != nil || !reflect.DeepEqual(values, oldValues) {
 					t.Fatalf("restoring index 1 selected the wrong side of the key gap: %v %v", values, err)
 				}
