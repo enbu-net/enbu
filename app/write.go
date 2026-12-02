@@ -171,7 +171,7 @@ func (s *session) withdrawStranded(ctx context.Context, resource string, strande
 		return
 	}
 	if st, err := s.writeState(ctx, resource, cur.secrets, parents); err == nil {
-		_ = s.acceptPublished(ctx, resource, st)
+		_ = s.acceptPublished(ctx, resource, st, stranded)
 	}
 }
 

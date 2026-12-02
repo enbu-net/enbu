@@ -158,12 +158,18 @@ func (s *Service) PurgeIncarnation(incarnation string) (int, error) {
 
 func (s *Service) ListSecrets(env string) (SecretsResponse, error) {
 	return withRepoResult(s, func(a *app.App) (SecretsResponse, error) {
+		if env == "" {
+			// Name the environment first, so a switch meanwhile cannot pair
+			// its name with another environment's values.
+			current, err := a.CurrentEnvironment(s.context())
+			if err != nil {
+				return SecretsResponse{}, err
+			}
+			env = current
+		}
 		secrets, err := a.ListSecrets(s.context(), env)
 		if err != nil {
 			return SecretsResponse{}, err
-		}
-		if env == "" {
-			env, _ = a.CurrentEnvironment(s.context())
 		}
 		return SecretsResponse{Environment: env, Secrets: secretItems(secrets)}, nil
 	})

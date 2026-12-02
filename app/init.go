@@ -219,6 +219,11 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 	defer apperr.NormalizeInto(&err)
 	owner, repo, repoErr := a.RepoDetector.LoadRepo(ctx, a.RepositoryDir)
+	if repoErr != nil && ctx.Err() != nil {
+		// Without this, a cancelled look at the remote would found the
+		// workspace under the account instead.
+		return "", ctx.Err()
+	}
 	path := strings.ToLower(owner) + "/" + strings.ToLower(repo) + "-enbu"
 	if repoErr == nil && ociRepositoryName.MatchString(path) {
 		return ghcrStorageURL(path), nil

@@ -183,3 +183,16 @@ func TestDefaultStorageUsesWorkingDirectoryWhenRepositoryDirIsEmpty(t *testing.T
 		}
 	}
 }
+
+// A cancelled look at the Git remote stops the default: it never falls back to
+// the account, which a founding would then write into enbu.toml.
+func TestDefaultStorageStopsWhenCancelled(t *testing.T) {
+	t.Parallel()
+	a := newFreshApp(t, failingRepoDetector{})
+	a.TokenProvider = &staticTokenProvider{token: "tok", username: "octo"}
+	ctx, cancel := context.WithCancel(bg)
+	cancel()
+	if got, err := a.DefaultStorageURL(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}

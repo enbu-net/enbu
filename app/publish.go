@@ -91,7 +91,7 @@ func (s *session) publishState(ctx context.Context, resource string, secrets map
 // deletions, so a revision below its floor reports errStranded, and the caller
 // writes again on top of the floor instead of acknowledging a write readers
 // will set aside.
-func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.VerifiedState) error {
+func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.VerifiedState, stranded map[digest.Digest]bool) error {
 	for attempt := 0; ; attempt++ {
 		sv, err := s.loadResource(ctx, resource, st.Digest)
 		if err != nil {
@@ -104,7 +104,7 @@ func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.
 			}
 			sv.Compacted = wsp.Compute(records, sv.Graph)
 		}
-		err = s.acceptView(resource, sv)
+		err = s.acceptView(resource, sv, stranded)
 		if err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {
 			return errStranded
 		}
@@ -117,8 +117,10 @@ func (s *session) acceptPublished(ctx context.Context, resource string, st *wsp.
 // errStranded is a published revision below a compaction floor.
 var errStranded = errors.New("the published revision was built on history a compaction removes")
 
-func (s *session) acceptView(resource string, sv *wsp.StateView) error {
-	heads := s.trustedHeads(sv)
+// acceptView makes the heads this device trusts in sv its checkpoint; stranded
+// are revisions a write set aside (trustedHeadsExcept).
+func (s *session) acceptView(resource string, sv *wsp.StateView, stranded map[digest.Digest]bool) error {
+	heads := s.trustedHeadsExcept(sv, stranded)
 	digests := make([]digest.Digest, len(heads))
 	for i, h := range heads {
 		digests[i] = h.Digest

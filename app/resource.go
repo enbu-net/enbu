@@ -260,8 +260,11 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 	// Each step merges against the bases of the next head and the heads
 	// merged before it; many heads merge at once against the bases of all.
 	bases := func(merged []int, next int) ([]map[string]string, error) {
-		refsOf, of := sv.Graph.MergeBases(refs), plains
-		if next != merge.AllHeads {
+		var refsOf []digest.Digest
+		of := plains
+		if next == merge.AllHeads {
+			refsOf = sv.Graph.MergeBases(refs)
+		} else {
 			refsOf, of = sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(plains, merged), plains[next])
 		}
 		b, err := s.baseContents(ctx, sv, refsOf, of)

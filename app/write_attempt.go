@@ -208,7 +208,7 @@ func (w *write) publish(ctx context.Context, content map[string]string, parents 
 	if err != nil {
 		return nil, false, fmt.Errorf("saving encrypted secrets: %w", err)
 	}
-	if err := w.s.acceptPublished(ctx, w.req.resource, st); errors.Is(err, errStranded) {
+	if err := w.s.acceptPublished(ctx, w.req.resource, st, w.stranded); errors.Is(err, errStranded) {
 		// A compaction may be deleting the history st was built on. Write
 		// the change again on what it keeps; withdrawStranded then
 		// replaces st.
