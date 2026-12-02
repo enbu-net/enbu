@@ -384,6 +384,8 @@ func TestBootstrapRequiresTrustedGenesis(t *testing.T) {
 func TestIncompatibleStorageRejected(t *testing.T) {
 	t.Parallel()
 	t.Run("storage already holds a workspace", func(t *testing.T) {
+		t.Parallel()
+
 		alice := newAlice(t)
 		other := &App{Storage: alice.Storage, Identities: &apptest.Identities{}, DataDir: t.TempDir()}
 		prepareApp(t, other, "default")
@@ -392,6 +394,8 @@ func TestIncompatibleStorageRejected(t *testing.T) {
 		}
 	})
 	t.Run("genesis expected but storage empty", func(t *testing.T) {
+		t.Parallel()
+
 		alice := newAlice(t)
 		other := &App{DataDir: t.TempDir(), Storage: newMemRegistry(), Identities: &apptest.Identities{}, RepositoryDir: alice.RepositoryDir}
 		if _, err := other.InitializeRepository(bg, InitOptions{}); !apperr.Is(err, apperr.CodeIncompatibleStorage) {

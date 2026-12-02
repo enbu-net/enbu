@@ -241,6 +241,8 @@ func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
 	}{{"set-aside", false, false}, {"vouched", true, false}, {"built-on", true, true}} {
 		vouched := c.vouched
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
 			alice, bob := sharedWorkspace(t)
 			if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
 				t.Fatal(err)

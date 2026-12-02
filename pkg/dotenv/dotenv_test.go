@@ -101,6 +101,8 @@ func TestParseRejectsInvalidInput(t *testing.T) {
 		"long key":       []byte(strings.Repeat("A", MaxKeyBytes+1) + "=value"),
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			if _, err := Parse(data); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("Parse error = %v", err)
 			}

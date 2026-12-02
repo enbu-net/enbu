@@ -152,6 +152,8 @@ func TestDefaultPolicyAllowChange(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			got, err := p.AllowChange(t.Context(), r, Change{Required: tt.required, Signers: tt.signers})
 			if err != nil {
 				t.Fatal(err)
@@ -308,6 +310,8 @@ func TestCompileRejects(t *testing.T) {
 	}
 	for name, src := range tests {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			_, err := Compile(t.Context(), []byte(src))
 			if !errors.Is(err, ErrInvalidPolicy) {
 				t.Errorf("err = %v, want ErrInvalidPolicy", err)
@@ -342,6 +346,8 @@ roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description
 	}
 	for name, src := range tests {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			_, err := compile(t, src).Evaluate(t.Context(), team())
 			if !errors.Is(err, ErrInvalidDecision) {
 				t.Errorf("err = %v, want ErrInvalidDecision", err)
@@ -357,6 +363,8 @@ roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description
 		"no roles":                   "package enbu\n\nallow_change := true\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			if _, err := compile(t, src).AllowChange(t.Context(), team(), approve); !errors.Is(err, ErrInvalidDecision) {
 				t.Errorf("err = %v, want ErrInvalidDecision", err)
 			}
@@ -379,6 +387,8 @@ func TestEvaluateRejectsInvalidRosters(t *testing.T) {
 		"bad role name":         func(r *Roster) { r.Bindings = append(r.Bindings, Binding{Device: "dev", Role: "Bad Role"}) },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			r := team()
 			mutate(&r)
 			if _, err := p.Evaluate(t.Context(), r); err == nil {
