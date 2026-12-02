@@ -364,7 +364,7 @@ func (w *World) Restart(i int) {
 
 func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 	dir := filepath.Join(w.Root, fmt.Sprintf("device-%d", i))
-	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}, Memory: app.NewMemory()}
+	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}, Memory: app.NewMemory().KeepKeys()}
 	a.Runtime = &app.Runtime{StorageURL: simulationStorage, Clock: deviceClock{FakeClock: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
 		w.id++
 		return fmt.Sprintf("%08x-0000-4000-8000-%012x", uint32(w.Tape.Recording.Seed), w.id)

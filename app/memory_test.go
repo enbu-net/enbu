@@ -10,7 +10,7 @@ func TestReadsRememberTheKeysTheyUnwrapped(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	alice := newAlice(t)
-	alice.Memory = NewMemory()
+	alice.Memory = NewMemory().KeepKeys()
 	if err := alice.AddVariable(ctx, Env("default"), "", "FIRST", "one"); err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +33,22 @@ func TestReadsRememberTheKeysTheyUnwrapped(t *testing.T) {
 	got, err := alice.ListVariables(ctx, "default", "")
 	if err != nil || got["FIRST"] != "one" {
 		t.Fatalf("read with remembered keys = %v, %v", got, err)
+	}
+}
+
+func TestMemoryKeepsNoKeysUnlessAsked(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice := newAlice(t)
+	alice.Memory = NewMemory()
+	if err := alice.AddVariable(ctx, Env("default"), "", "FIRST", "one"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.ListVariables(ctx, "default", ""); err != nil {
+		t.Fatal(err)
+	}
+	if memory := alice.Memory.keyMemory(); memory != nil {
+		t.Fatalf("a Memory nobody asked to keep keys keeps %d", len(memory.keys))
 	}
 }
 

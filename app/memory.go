@@ -22,10 +22,13 @@ import (
 // Controls, key bundles and join requests it verified, so each simulated
 // device checks what it reads itself.
 //
-// And it keeps the resource keys this device's identity unwrapped, by key
-// bundle: a bundle is named by the digest of its content, so its wrap for a
-// device opens to the same key every time, and a hardware identity takes a
-// TPM or Secure Enclave operation for each.
+// And, only when asked (KeepKeys), it keeps the resource keys this device's
+// identity unwrapped, by key bundle: a bundle is named by the digest of its
+// content, so its wrap for a device opens to the same key every time, and a
+// hardware identity takes a TPM or Secure Enclave operation for each. The
+// simulation asks, since its devices open the same bundles thousands of
+// times; a real process does not, so a long-running one (the desktop app)
+// holds no unwrapped key between operations.
 //
 // Compiled policies, their decisions and verified signatures, pure answers
 // alike for every device, stay in process-wide caches.
@@ -71,9 +74,15 @@ func (m *keyMemory) put(bundle string, device signing.DeviceID, key []byte) {
 	m.keys[keyMemoryKey{bundle, device}] = slices.Clone(key)
 }
 
-// NewMemory returns an empty Memory.
+// NewMemory returns an empty Memory that keeps no unwrapped keys.
 func NewMemory() *Memory {
-	return &Memory{heads: storage.NewHeadMemory(), writers: newWriterMemory(), controls: &wsp.ControlMemo{}, keys: &keyMemory{}}
+	return &Memory{heads: storage.NewHeadMemory(), writers: newWriterMemory(), controls: &wsp.ControlMemo{}}
+}
+
+// KeepKeys makes m keep the resource keys its App unwraps, and returns m.
+func (m *Memory) KeepKeys() *Memory {
+	m.keys = &keyMemory{}
+	return m
 }
 
 func (m *Memory) headMemory() *storage.HeadMemory {
