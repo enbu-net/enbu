@@ -25,12 +25,15 @@ export function notablePull(result: WrittenFile): boolean {
 export function useSecrets({
   repoPath,
   target,
+  path,
   transfer,
   refresh,
   setError,
 }: {
   repoPath: string;
   target: EnvironmentTarget;
+  /** The key-value file whose variables the screen changes. */
+  path: string;
   transfer: RunTransfer;
   refresh: () => Promise<void>;
   setError: (error: DisplayError | null) => void;
@@ -93,20 +96,20 @@ export function useSecrets({
       }),
     edit: (key: string, value: string) =>
       change(async () => {
-        await backend.EditSecret(repoPath, target, key, value);
+        await backend.EditVariable(repoPath, target, path, key, value);
         await refresh();
       }),
     remove: (key: string) =>
       change(() =>
         transfer(Operation.OpDelete, async () => {
-          await backend.DeleteSecret(repoPath, target, key);
+          await backend.DeleteVariable(repoPath, target, path, key);
           await refresh();
         }),
       ),
     add: (key: string, value: string) =>
       change(() =>
         transfer(Operation.OpAdd, async () => {
-          await backend.AddSecret(repoPath, target, key, value);
+          await backend.AddVariable(repoPath, target, path, key, value);
           await refresh();
         }),
       ),

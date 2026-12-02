@@ -20,10 +20,10 @@ func TestMissingCiphertextNeverBecomesEmptyEnvironment(t *testing.T) {
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{OpenPayload: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) (io.ReadCloser, error) {
 		return nil, storage.ErrNotFound
 	}})
-	if _, e := a.ListSecrets(bg, "default"); !apperr.Is(e, apperr.CodeRollback) {
+	if _, e := a.ListVariables(bg, "default", ""); !apperr.Is(e, apperr.CodeRollback) {
 		t.Fatalf("read: %v", e)
 	}
-	if e := a.AddSecret(bg, Env("default"), "NEW", "value"); !apperr.Is(e, apperr.CodeRollback) {
+	if e := a.AddVariable(bg, Env("default"), "", "NEW", "value"); !apperr.Is(e, apperr.CodeRollback) {
 		t.Fatalf("write: %v", e)
 	}
 	if got := revisionsOf(t, a, "default"); len(got) != len(before) {
@@ -33,7 +33,7 @@ func TestMissingCiphertextNeverBecomesEmptyEnvironment(t *testing.T) {
 func TestMissingAcceptedHeadsNeverBecomeEmptyEnvironment(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)
-	if _, e := a.ListSecrets(bg, "default"); e != nil {
+	if _, e := a.ListVariables(bg, "default", ""); e != nil {
 		t.Fatal(e)
 	}
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{FetchHead: func(ctx context.Context, s storage.Store, k storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
@@ -47,7 +47,7 @@ func TestMissingAcceptedHeadsNeverBecomeEmptyEnvironment(t *testing.T) {
 		}
 		return s.Discover(ctx, k, scope)
 	}})
-	if _, e := a.ListSecrets(bg, "default"); !apperr.Is(e, apperr.CodeRollback) {
+	if _, e := a.ListVariables(bg, "default", ""); !apperr.Is(e, apperr.CodeRollback) {
 		t.Fatalf("read: %v", e)
 	}
 }
@@ -72,7 +72,7 @@ func TestVanishingHeadWithoutCheckpointIsRollback(t *testing.T) {
 			return s.Discover(ctx, k, scope)
 		},
 	})
-	if _, e := bob.ListSecrets(bg, "default"); !apperr.Is(e, apperr.CodeRollback) {
+	if _, e := bob.ListVariables(bg, "default", ""); !apperr.Is(e, apperr.CodeRollback) {
 		t.Fatalf("read: %v", e)
 	}
 }

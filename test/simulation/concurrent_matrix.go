@@ -86,11 +86,11 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 			a := w.Devices[actor].App
 			switch kind {
 			case "add":
-				return a.AddSecret(ctx, app.Env("default"), keys[i], values[i])
+				return a.AddVariable(ctx, app.Env("default"), "", keys[i], values[i])
 			case "edit":
-				return a.EditSecret(ctx, app.Env("default"), keys[i], values[i])
+				return a.EditVariable(ctx, app.Env("default"), "", keys[i], values[i])
 			case "delete":
-				return a.DeleteSecret(ctx, app.Env("default"), keys[i])
+				return a.DeleteVariable(ctx, app.Env("default"), "", keys[i])
 			case "import":
 				_, err := a.ImportVariables(ctx, app.Env("default"), map[string]string{keys[i]: values[i]}, true)
 				return err
@@ -129,7 +129,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 	}
 	if conflict {
 		for _, d := range w.Devices {
-			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
+			if _, err := d.App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeEditConflict) != nil {
 				return fmt.Errorf("conflicting %+v was readable: %v", c, err)
 			}
 		}

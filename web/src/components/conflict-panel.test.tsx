@@ -11,13 +11,17 @@ const set: ConflictSet = {
   conflicts: [
     {
       key: "API_KEY",
+      path: ".env",
+      name: "API_KEY",
       candidates: [
         { value: "alice", deleted: false },
         { value: "bob", deleted: false },
       ],
     },
     {
-      key: "OLD",
+      key: "enbu:var:config/app.env:OLD",
+      path: "config/app.env",
+      name: "OLD",
       candidates: [
         { value: "kept", deleted: false },
         { value: "", deleted: true },
@@ -54,7 +58,8 @@ describe("ConflictPanel", () => {
     [...container.querySelectorAll<HTMLInputElement>(`[data-conflict-key="${key}"] input[type=radio]`)];
 
   it("shows every candidate, including a deletion", () => {
-    expect(container.textContent).toContain("API_KEY");
+    expect(container.textContent).toContain(".env: API_KEY");
+    expect(container.textContent).toContain("config/app.env: OLD");
     expect(container.textContent).toContain("alice");
     expect(container.textContent).toContain("bob");
     expect(container.textContent).toContain("(deleted)");
@@ -69,12 +74,12 @@ describe("ConflictPanel", () => {
 
   it("passes one decision per key, deleting where the deletion was chosen", () => {
     act(() => radios("API_KEY")[1]?.click());
-    act(() => radios("OLD")[1]?.click());
+    act(() => radios("enbu:var:config/app.env:OLD")[1]?.click());
     expect(resolveButton()?.disabled).toBe(false);
     act(() => resolveButton()?.click());
     expect(onResolve).toHaveBeenCalledWith([
       { key: "API_KEY", value: "bob", delete: false },
-      { key: "OLD", value: "", delete: true },
+      { key: "enbu:var:config/app.env:OLD", value: "", delete: true },
     ]);
   });
 });

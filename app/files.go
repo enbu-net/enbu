@@ -39,11 +39,15 @@ type EnvironmentFile struct {
 	Size int    `json:"size"`
 }
 
-// displayKey is how a person sees key: a variable by its name, a file as
+// displayKey is how a person sees key: a variable of the environment's .env
+// by its name, one of another key-value file as PATH:NAME, a file as
 // file:PATH.
 func displayKey(key string) string {
 	if path, ok := strings.CutPrefix(key, filePrefix); ok {
 		return "file:" + path
+	}
+	if path, name, ok := splitVarKey(key); ok {
+		return path + ":" + name
 	}
 	return key
 }

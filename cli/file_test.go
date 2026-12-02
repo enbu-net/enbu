@@ -13,10 +13,10 @@ import (
 )
 
 func secretsOf(t *testing.T, a interface {
-	ListSecrets(ctx context.Context, env string) (map[string]string, error)
+	ListVariables(ctx context.Context, env, path string) (map[string]string, error)
 }) map[string]string {
 	t.Helper()
-	got, err := a.ListSecrets(context.Background(), "default")
+	got, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,7 +34,7 @@ func raceOnControl(a *App, other func()) {
 func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
-	if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
+	if err := alice.EditVariable(bg, Env("default"), "", "KEY", "before"); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, bob); got["KEY"] != "before" {
@@ -42,7 +42,7 @@ func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 	}
 	bobID := mustMember(t, alice, bob).DeviceID
 	raceOnControl(alice, func() {
-		if err := bob.EditSecret(bg, Env("default"), "KEY", "raced the revocation"); err != nil {
+		if err := bob.EditVariable(bg, Env("default"), "", "KEY", "raced the revocation"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -52,7 +52,7 @@ func TestWriteSetAsideByARevocationStaysAsideAfterRegrant(t *testing.T) {
 	if got := listOK(t, alice); got["KEY"] != "before" {
 		t.Fatalf("after the revocation alice reads %v", got)
 	}
-	if err := alice.AddSecret(bg, Env("default"), "LATER", "x"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "LATER", "x"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.SetRole(bg, bobID, memberRole, "", true); err != nil {
@@ -143,10 +143,10 @@ func TestAViewerKeepsAnAcceptedHeadBeforeItsTakeover(t *testing.T) {
 	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
+	if err := bob.EditVariable(bg, Env("dev"), "", "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+	if got, err := carol.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" {
 		t.Fatalf("carol reads %v, %v", got, err)
 	}
 	read := false
@@ -154,7 +154,7 @@ func TestAViewerKeepsAnAcceptedHeadBeforeItsTakeover(t *testing.T) {
 		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
 			if o.Kind == storage.KindState && !read {
 				read = true
-				if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+				if got, err := carol.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" {
 					t.Errorf("before the takeover carol reads %v, %v", got, err)
 				}
 			}
@@ -184,14 +184,14 @@ func TestAViewerDropsARacedWriteTheRevocationDidNotVouchFor(t *testing.T) {
 	if err := alice.SetRole(bg, carolID, "viewer", "dev", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, Env("dev"), "K", "vouched"); err != nil {
+	if err := bob.EditVariable(bg, Env("dev"), "", "K", "vouched"); err != nil {
 		t.Fatal(err)
 	}
 	raceOnControl(alice, func() {
-		if err := bob.EditSecret(bg, Env("dev"), "K", "raced"); err != nil {
+		if err := bob.EditVariable(bg, Env("dev"), "", "K", "raced"); err != nil {
 			t.Error(err)
 		}
-		if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "raced" {
+		if got, err := carol.ListVariables(bg, "dev", ""); err != nil || got["K"] != "raced" {
 			t.Errorf("before the revocation carol reads %v, %v", got, err)
 		}
 	})
@@ -199,7 +199,7 @@ func TestAViewerDropsARacedWriteTheRevocationDidNotVouchFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, d := range map[string]*App{"alice": alice, "carol": carol} {
-		if got, err := d.ListSecrets(bg, "dev"); err != nil || got["K"] != "vouched" {
+		if got, err := d.ListVariables(bg, "dev", ""); err != nil || got["K"] != "vouched" {
 			t.Fatalf("after the revocation %s reads %v, %v", name, got, err)
 		}
 	}
@@ -212,10 +212,10 @@ func TestAViewerDropsARacedWriteTheRevocationDidNotVouchFor(t *testing.T) {
 func TestACompactionFloorOutlivesItsAuthorsRight(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
-	if err := alice.EditSecret(bg, Env("default"), "KEY", "alice"); err != nil {
+	if err := alice.EditVariable(bg, Env("default"), "", "KEY", "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, Env("default"), "KEY", "bob"); err != nil {
+	if err := bob.EditVariable(bg, Env("default"), "", "KEY", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
@@ -244,7 +244,7 @@ func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
 			t.Parallel()
 
 			alice, bob := sharedWorkspace(t)
-			if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
+			if err := alice.EditVariable(bg, Env("default"), "", "KEY", "before"); err != nil {
 				t.Fatal(err)
 			}
 			bobID := mustMember(t, alice, bob).DeviceID
@@ -268,7 +268,7 @@ func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
 					if c.builtOn {
 						// Alice writes on top of bob's revision, so it is no
 						// head when she revokes bob: her head keeps it.
-						if err := alice.AddSecret(bg, Env("default"), "OTHER", "alice"); err != nil {
+						if err := alice.AddVariable(bg, Env("default"), "", "OTHER", "alice"); err != nil {
 							t.Error(err)
 						}
 					}
@@ -276,7 +276,7 @@ func TestAWriteRacingItsRevocationReportsWhatReadersSee(t *testing.T) {
 					return err
 				},
 			})
-			err := bob.EditSecret(bg, Env("default"), "KEY", "bob")
+			err := bob.EditVariable(bg, Env("default"), "", "KEY", "bob")
 			want := "before"
 			if vouched {
 				want = "bob"
@@ -309,13 +309,13 @@ func TestAVouchSurvivesAForkedControl(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := alice.EditSecret(bg, Env("dev"), "K", "alice"); err != nil {
+	if err := alice.EditVariable(bg, Env("dev"), "", "K", "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.EditSecret(bg, Env("dev"), "K", "bob"); err != nil {
+	if err := bob.EditVariable(bg, Env("dev"), "", "K", "bob"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := carol.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+	if got, err := carol.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" {
 		t.Fatalf("carol reads %v, %v", got, err)
 	}
 	// Carol, who may not write dev, revokes bob while alice changes
@@ -329,7 +329,7 @@ func TestAVouchSurvivesAForkedControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, d := range map[string]*App{"alice": alice, "carol": carol, "dave": dave} {
-		if got, err := d.ListSecrets(bg, "dev"); err != nil || got["K"] != "bob" {
+		if got, err := d.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" {
 			t.Fatalf("after the fork %s reads %v, %v", name, got, err)
 		}
 	}
@@ -340,7 +340,7 @@ func TestAVouchSurvivesAForkedControl(t *testing.T) {
 func TestASecondRemovalIgnoresAWriteTheFirstSetAside(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
-	if err := alice.EditSecret(bg, Env("default"), "KEY", "before"); err != nil {
+	if err := alice.EditVariable(bg, Env("default"), "", "KEY", "before"); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, bob); got["KEY"] != "before" {
@@ -348,7 +348,7 @@ func TestASecondRemovalIgnoresAWriteTheFirstSetAside(t *testing.T) {
 	}
 	bobID := mustMember(t, alice, bob).DeviceID
 	raceOnControl(alice, func() {
-		if err := bob.EditSecret(bg, Env("default"), "KEY", "raced the removal"); err != nil {
+		if err := bob.EditVariable(bg, Env("default"), "", "KEY", "raced the removal"); err != nil {
 			t.Error(err)
 		}
 	})
@@ -382,13 +382,13 @@ func TestARemovalVouchesForADeletionPastTheScanBudget(t *testing.T) {
 	if err := bob.CreateEnvironment(bg, "gone"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.AddSecret(bg, Env("gone"), "K", "v"); err != nil {
+	if err := bob.AddVariable(bg, Env("gone"), "", "K", "v"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.EditSecret(bg, Env("gone"), "K", "alice"); err != nil {
+	if err := alice.EditVariable(bg, Env("gone"), "", "K", "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := bob.ListSecrets(bg, "gone"); err != nil || got["K"] != "alice" {
+	if got, err := bob.ListVariables(bg, "gone", ""); err != nil || got["K"] != "alice" {
 		t.Fatalf("bob reads %v, %v", got, err)
 	}
 	if err := bob.SwitchEnvironment(bg, "default"); err != nil {

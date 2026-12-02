@@ -28,10 +28,10 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	a := w.Devices[0].App
 	store := w.Devices[0].Store
-	if e := a.AddSecret(ctx, app.Env("default"), "BASE", "original"); e != nil {
+	if e := a.AddVariable(ctx, app.Env("default"), "", "BASE", "original"); e != nil {
 		return nil, e
 	}
-	if e := a.EditSecret(ctx, app.Env("default"), "BASE", "latest"); e != nil {
+	if e := a.EditVariable(ctx, app.Env("default"), "", "BASE", "latest"); e != nil {
 		return nil, e
 	}
 	before := map[string]string{"BASE": "latest"}
@@ -58,7 +58,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 		if e := a.CreateEnvironment(ctx, "temporary"); e != nil {
 			return nil, e
 		}
-		if e := a.AddSecret(ctx, app.Env("temporary"), "TEMP", "x"); e != nil {
+		if e := a.AddVariable(ctx, app.Env("temporary"), "", "TEMP", "x"); e != nil {
 			return nil, e
 		}
 		if e := a.SwitchEnvironment(ctx, "default"); e != nil {
@@ -75,11 +75,11 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 	invoke := func() error {
 		switch p.Operation {
 		case "add":
-			return a.AddSecret(ctx, app.Env("default"), "NEXT", "new")
+			return a.AddVariable(ctx, app.Env("default"), "", "NEXT", "new")
 		case "edit":
-			return a.EditSecret(ctx, app.Env("default"), "BASE", "edited")
+			return a.EditVariable(ctx, app.Env("default"), "", "BASE", "edited")
 		case "delete":
-			return a.DeleteSecret(ctx, app.Env("default"), "BASE")
+			return a.DeleteVariable(ctx, app.Env("default"), "", "BASE")
 		case "import":
 			_, e := a.ImportVariables(ctx, app.Env("default"), map[string]string{"NEXT": "new"}, true)
 			return e
@@ -171,7 +171,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 	if p.Fault.Method != "" && hits == 0 {
 		return nil, fmt.Errorf("unreached fault: %+v calls %v", p, counts)
 	}
-	got, e := a.ListSecrets(ctx, "default")
+	got, e := a.ListVariables(ctx, "default", "")
 	if e != nil {
 		return nil, e
 	}

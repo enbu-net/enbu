@@ -60,7 +60,7 @@ func TestEnvironmentsLiveInStorage(t *testing.T) {
 	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, Env("staging"), "TOKEN", "s"); err != nil {
+	if err := alice.AddVariable(bg, Env("staging"), "", "TOKEN", "s"); err != nil {
 		t.Fatal(err)
 	}
 	if got := envNames(t, bob); !sameNames(got, "default", "staging") {
@@ -77,7 +77,7 @@ func TestEnvironmentsLiveInStorage(t *testing.T) {
 	if current, err := alice.CurrentEnvironment(bg); err != nil || current != "default" {
 		t.Fatalf("alice's current = %q, %v", current, err)
 	}
-	got, err := alice.ListSecrets(bg, "stage")
+	got, err := alice.ListVariables(bg, "stage", "")
 	if err != nil || len(got) != 1 || got["TOKEN"] != "s" {
 		t.Fatalf("secrets after rename = %v, %v", got, err)
 	}
@@ -100,7 +100,7 @@ func TestRenameKeepsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"1", "2"} {
-		if err := a.AddSecret(bg, Env("staging"), "K"+v, v); err != nil {
+		if err := a.AddVariable(bg, Env("staging"), "", "K"+v, v); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -133,7 +133,7 @@ func TestDeleteKeepsRevisionsUntilPurged(t *testing.T) {
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(bg, Env("staging"), "TOKEN", "kept"); err != nil {
+	if err := a.AddVariable(bg, Env("staging"), "", "TOKEN", "kept"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.DeleteEnvironment(bg, "staging", false); !apperr.Is(err, apperr.CodeInvalidArgument) {
@@ -160,7 +160,7 @@ func TestDeleteKeepsRevisionsUntilPurged(t *testing.T) {
 	if resourceOf(t, a, "staging") == old {
 		t.Fatal("a re-created environment reused the deleted one's storage")
 	}
-	if got, err := a.ListSecrets(bg, "staging"); err != nil || len(got) != 0 {
+	if got, err := a.ListVariables(bg, "staging", ""); err != nil || len(got) != 0 {
 		t.Fatalf("re-created environment = %v, %v", got, err)
 	}
 	if _, err := a.PurgeIncarnation(bg, deleted.Incarnation); err != nil {
@@ -178,10 +178,10 @@ func TestEnvironmentNameIsNotASecret(t *testing.T) {
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(bg, Env("staging"), "TOKEN", "v"); err != nil {
+	if err := a.AddVariable(bg, Env("staging"), "", "TOKEN", "v"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := a.ListSecrets(bg, "staging")
+	got, err := a.ListVariables(bg, "staging", "")
 	if err != nil || len(got) != 1 {
 		t.Fatalf("secrets = %v, %v", got, err)
 	}
@@ -196,10 +196,10 @@ func TestEnvironmentNameIsNotASecret(t *testing.T) {
 		t.Fatalf(".env.staging = %q", data)
 	}
 	snapshot, err := a.ReadWorkspace(bg)
-	if err != nil || len(snapshot.Secrets) != 1 {
+	if err != nil || len(snapshot.FileVariables(snapshot.Output)) != 1 {
 		t.Fatalf("snapshot = %+v, %v", snapshot, err)
 	}
-	if err := a.AddSecret(bg, Env("staging"), metaName, "x"); !apperr.Is(err, apperr.CodeSecretNameInvalid) {
+	if err := a.AddVariable(bg, Env("staging"), "", metaName, "x"); !apperr.Is(err, apperr.CodeVariableNameInvalid) {
 		t.Fatalf("a secret took enbu's key: %v", err)
 	}
 }
@@ -272,7 +272,7 @@ func TestHiddenEnvironmentIsARollback(t *testing.T) {
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(bg, Env("staging"), "TOKEN", "v"); err != nil {
+	if err := a.AddVariable(bg, Env("staging"), "", "TOKEN", "v"); err != nil {
 		t.Fatal(err)
 	}
 	hidden := storage.StateScope(mustWorkspace(t, a), resourceOf(t, a, "staging"))
@@ -294,10 +294,10 @@ func TestHiddenEnvironmentIsARollback(t *testing.T) {
 	if err != nil || len(envs) != 2 {
 		t.Fatalf("environments: %+v %v", envs, err)
 	}
-	if _, err := a.ListSecrets(bg, "staging"); !apperr.Is(err, apperr.CodeRollback) {
+	if _, err := a.ListVariables(bg, "staging", ""); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("hidden environment: %v", err)
 	}
-	if _, err := a.ListSecrets(bg, "default"); err != nil {
+	if _, err := a.ListVariables(bg, "default", ""); err != nil {
 		t.Fatalf("another environment: %v", err)
 	}
 }

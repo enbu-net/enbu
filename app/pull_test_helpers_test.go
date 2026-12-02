@@ -22,7 +22,7 @@ func writeOutput(t *testing.T, a *App, content string) string {
 func TestPullWritesAndReadsJapaneseSecretName(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
-	if err := alice.AddSecret(bg, Env("default"), "こんにちは", "Hello"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "こんにちは", "Hello"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {

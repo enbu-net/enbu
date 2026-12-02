@@ -29,7 +29,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 	if err := w.Share(0); err != nil {
 		return err
 	}
-	if err := a.AddSecret(ctx, app.Env("production"), "SENTINEL", "production-only"); err != nil {
+	if err := a.AddVariable(ctx, app.Env("production"), "", "SENTINEL", "production-only"); err != nil {
 		return err
 	}
 	w.Model["production"] = map[string]string{"SENTINEL": "production-only"}
@@ -47,12 +47,14 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 		return err
 	}
 	w.Devices[3].Store.Arm(Fault{Method: "*", Mode: "partition"})
-	if _, err := w.Devices[3].App.ListSecrets(ctx, "default"); !errors.Is(err, ErrOffline) {
+	if _, err := w.Devices[3].App.ListVariables(ctx, "default", ""); !errors.Is(err, ErrOffline) {
 		return fmt.Errorf("compound observer was not partitioned: %v", err)
 	}
 	results, err := w.runDeviceBatch(ctx, "publish", []int{0, 2}, []func(int) error{
-		func(i int) error { return w.Devices[i].App.EditSecret(ctx, app.Env("default"), "K", "first-writer") },
-		func(i int) error { return w.Devices[i].App.DeleteSecret(ctx, app.Env("default"), "K") },
+		func(i int) error {
+			return w.Devices[i].App.EditVariable(ctx, app.Env("default"), "", "K", "first-writer")
+		},
+		func(i int) error { return w.Devices[i].App.DeleteVariable(ctx, app.Env("default"), "", "K") },
 	})
 	if err != nil {
 		return err
@@ -100,7 +102,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 	// when the batch returns; the stopped devices then see the merged Control.
 	forked := false
 	for n, i := range stopped {
-		_, err := w.Devices[i].App.ListSecrets(ctx, "default")
+		_, err := w.Devices[i].App.ListVariables(ctx, "default", "")
 		if n == 0 {
 			forked = ErrorCode(err) == string(apperr.CodeControlForked)
 		}
@@ -134,7 +136,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 	if !forked {
 		want = apperr.CodeEditConflict
 	}
-	if _, err := a.ListSecrets(ctx, "default"); requireCode(err, want) != nil {
+	if _, err := a.ListVariables(ctx, "default", ""); requireCode(err, want) != nil {
 		return fmt.Errorf("a after the control update (forked=%t): %w", forked, err)
 	}
 	members, err := a.ListMembers(ctx)
@@ -157,14 +159,14 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 		return fmt.Errorf("compound membership got %v want %v", actual, expected)
 	}
 	if c.Control == "remove-writer" {
-		if err := requireCode(w.Devices[2].App.AddSecret(ctx, app.Env("default"), "FORBIDDEN", "x"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(w.Devices[2].App.AddVariable(ctx, app.Env("default"), "", "FORBIDDEN", "x"), apperr.CodeNotMember); err != nil {
 			return err
 		}
-		if _, err := w.Devices[2].App.ListSecrets(ctx, "production"); requireCode(err, apperr.CodeNotMember) != nil {
+		if _, err := w.Devices[2].App.ListVariables(ctx, "production", ""); requireCode(err, apperr.CodeNotMember) != nil {
 			return fmt.Errorf("removed writer could read second environment: %v", err)
 		}
 	}
-	production, err := a.ListSecrets(ctx, "production")
+	production, err := a.ListVariables(ctx, "production", "")
 	if err != nil {
 		return err
 	}
@@ -260,7 +262,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 	if err := w.Check(ctx, "production"); err != nil {
 		return err
 	}
-	if err := w.Devices[3].App.AddSecret(ctx, app.Env("default"), "RETURNED", "after-compaction"); err != nil {
+	if err := w.Devices[3].App.AddVariable(ctx, app.Env("default"), "", "RETURNED", "after-compaction"); err != nil {
 		return err
 	}
 	w.Model["default"]["RETURNED"] = "after-compaction"
@@ -269,7 +271,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 
 func (w *World) compoundCandidates(ctx context.Context, device int, want map[app.ConflictCandidate]bool) error {
 	a := w.Devices[device].App
-	if _, err := a.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeEditConflict) != nil {
+	if _, err := a.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeEditConflict) != nil {
 		return fmt.Errorf("compound device %d read unresolved conflict: %v", device, err)
 	}
 	set, err := a.ListConflicts(ctx, "default")

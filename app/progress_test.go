@@ -67,7 +67,7 @@ func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 		events := &recordingEvents{}
 		a.Events = events
-		if err := a.DeleteSecret(context.Background(), Env("default"), "MISSING"); err != nil {
+		if err := a.DeleteVariable(context.Background(), Env("default"), "", "MISSING"); err != nil {
 			t.Fatal(err)
 		}
 		assertLastStep(t, events.steps, ProgressStep{Op: "delete", Step: StepFetch, Status: "done"})

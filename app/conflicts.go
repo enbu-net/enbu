@@ -18,7 +18,11 @@ import (
 // KeyConflict is a key that concurrent edits changed differently. Nothing
 // is chosen for the user: they pick one candidate, or give a new value.
 type KeyConflict struct {
-	Key        string              `json:"key"`
+	Key string `json:"key"`
+	// Path is the file the conflict is in, and Name the variable of that
+	// key-value file, empty when the whole file is the conflict.
+	Path       string              `json:"path"`
+	Name       string              `json:"name"`
 	Candidates []ConflictCandidate `json:"candidates"`
 }
 
@@ -59,7 +63,7 @@ func (a *App) ListConflicts(ctx context.Context, env string) (set *ConflictSet, 
 
 func (r *resourceRead) conflictSet(env string) *ConflictSet {
 	heads := headNames(r.parents())
-	return &ConflictSet{Environment: env, ID: conflictID(heads), Heads: heads, Conflicts: toKeyConflicts(r.conflicts)}
+	return &ConflictSet{Environment: env, ID: conflictID(heads), Heads: heads, Conflicts: toKeyConflicts(r.conflicts, r.content.output())}
 }
 
 func conflictID(heads []string) string {
@@ -126,10 +130,17 @@ func checkFileChoice(c ConflictChoice) error {
 	return nil
 }
 
-func toKeyConflicts(cs []merge.Conflict) []KeyConflict {
+// toKeyConflicts are cs as a person reads them; output is the environment's
+// own .env, whose variables are plain keys.
+func toKeyConflicts(cs []merge.Conflict, output string) []KeyConflict {
 	out := make([]KeyConflict, len(cs))
 	for i, c := range cs {
-		out[i] = KeyConflict{Key: c.Key}
+		out[i] = KeyConflict{Key: c.Key, Path: output, Name: c.Key}
+		if path, ok := strings.CutPrefix(c.Key, filePrefix); ok {
+			out[i].Path, out[i].Name = path, ""
+		} else if path, name, ok := splitVarKey(c.Key); ok {
+			out[i].Path, out[i].Name = path, name
+		}
 		for _, v := range c.Candidates {
 			out[i].Candidates = append(out[i].Candidates, ConflictCandidate{Value: v.Text, Deleted: v.Deleted})
 		}
@@ -143,7 +154,7 @@ func conflictError(cs []merge.Conflict) error {
 	}
 	keys := make([]string, len(cs))
 	for i, c := range cs {
-		keys[i] = c.Key
+		keys[i] = displayKey(c.Key)
 	}
 	return apperr.New(apperr.CodeEditConflict, fmt.Sprintf("concurrent edits changed %s differently; choose a value with 'enbu resolve'", strings.Join(keys, ", ")),
 		apperr.Params{"keys": apperr.List(keys)})

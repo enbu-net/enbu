@@ -163,10 +163,10 @@ func (w *World) Bootstrap(ctx context.Context) error {
 			if !r.Pending {
 				return fmt.Errorf("unapproved device did not remain pending")
 			}
-			if _, err := d.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeNotMember) != nil {
+			if _, err := d.App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeNotMember) != nil {
 				return fmt.Errorf("pending device could read: %v", err)
 			}
-			if err := requireCode(d.App.AddSecret(ctx, app.Env("default"), "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
+			if err := requireCode(d.App.AddVariable(ctx, app.Env("default"), "", "UNAPPROVED", "x"), apperr.CodeNotMember); err != nil {
 				return err
 			}
 			e := w.Devices[0].App.ApproveMember(ctx, d.ID, "")
@@ -191,7 +191,7 @@ func (w *World) CheckDevices(ctx context.Context, env string, devices []int) err
 }
 
 // CheckEnvironments checks every env on each listed device, reading them all
-// in one ListSecretsOf call per device.
+// in one ListVariablesOf call per device.
 func (w *World) CheckEnvironments(ctx context.Context, envs []string, devices []int) error {
 	ctx = wsp.WithSerialHeadReads(ctx)
 	mayRead := make([]func(int) bool, len(envs))
@@ -202,11 +202,11 @@ func (w *World) CheckEnvironments(ctx context.Context, envs []string, devices []
 		}
 	}
 	for _, i := range devices {
-		results, err := w.Devices[i].App.ListSecretsOf(ctx, envs)
+		results, err := w.Devices[i].App.ListVariablesOf(ctx, envs)
 		for j, env := range envs {
 			got, e := map[string]string(nil), err
 			if err == nil {
-				got, e = results[j].Secrets, results[j].Err
+				got, e = results[j].Variables, results[j].Err
 			}
 			if v := w.checkRead(i, env, mayRead[j](i), got, e); v != nil {
 				return v

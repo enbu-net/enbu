@@ -26,7 +26,7 @@ func (w *World) scenarioEnvironments(ctx context.Context, a, b *app.App) error {
 	if current, e := b.CurrentEnvironment(ctx); e != nil || current != "default" {
 		return fmt.Errorf("personal environment leaked: %s %v", current, e)
 	}
-	if e := a.AddSecret(ctx, app.Env("staging"), "ONLY", "staging"); e != nil {
+	if e := a.AddVariable(ctx, app.Env("staging"), "", "ONLY", "staging"); e != nil {
 		return e
 	}
 	w.Model["staging"]["ONLY"] = "staging"
@@ -97,7 +97,7 @@ func (w *World) scenarioEnvironments(ctx context.Context, a, b *app.App) error {
 
 func (w *World) scenarioHistory(ctx context.Context, a, b *app.App) error {
 	before := clone(w.Model["default"])
-	if e := a.EditSecret(ctx, app.Env("default"), "BASE", "changed"); e != nil {
+	if e := a.EditVariable(ctx, app.Env("default"), "", "BASE", "changed"); e != nil {
 		return e
 	}
 	w.Model["default"]["BASE"] = "changed"
@@ -179,7 +179,7 @@ func (w *World) scenarioMembership(ctx context.Context, a, b *app.App) error {
 	if err := requireKeyHeadsClosed(ctx, w.Devices[0].Store, view, cfg.WorkspaceID, cfg.Resource("default"), id.Identity); err != nil {
 		return err
 	}
-	if e := a.AddSecret(ctx, app.Env("default"), "AFTER_REMOVAL", "value"); e != nil {
+	if e := a.AddVariable(ctx, app.Env("default"), "", "AFTER_REMOVAL", "value"); e != nil {
 		return e
 	}
 	w.Model["default"]["AFTER_REMOVAL"] = "value"
@@ -194,10 +194,10 @@ func (w *World) scenarioMembership(ctx context.Context, a, b *app.App) error {
 		}
 	}
 
-	if _, e := b.ListSecrets(ctx, "default"); requireCode(e, apperr.CodeNotMember) != nil {
+	if _, e := b.ListVariables(ctx, "default", ""); requireCode(e, apperr.CodeNotMember) != nil {
 		return fmt.Errorf("removed device read: %v", e)
 	}
-	if e := requireCode(b.AddSecret(ctx, app.Env("default"), "UNAUTHORIZED", "value"), apperr.CodeNotMember); e != nil {
+	if e := requireCode(b.AddVariable(ctx, app.Env("default"), "", "UNAUTHORIZED", "value"), apperr.CodeNotMember); e != nil {
 		return e
 	}
 	r, e := b.InitializeRepository(ctx, app.InitOptions{})
@@ -231,7 +231,7 @@ func (w *World) scenarioConcurrentKeys(ctx context.Context, a, b *app.App) error
 	var ops []func(int) error
 	for range w.Devices {
 		ops = append(ops, func(i int) error {
-			return w.Devices[i].App.AddSecret(ctx, app.Env("default"), fmt.Sprintf("FROM_%d", i), "kept")
+			return w.Devices[i].App.AddVariable(ctx, app.Env("default"), "", fmt.Sprintf("FROM_%d", i), "kept")
 		})
 	}
 	if e := w.Batch(ctx, "publish", ops); e != nil {
@@ -250,7 +250,7 @@ func (w *World) scenarioConcurrentKeys(ctx context.Context, a, b *app.App) error
 }
 
 func (w *World) scenarioConflictingEdits(ctx context.Context, a, b *app.App) error {
-	if e := w.Batch(ctx, "publish", []func(int) error{func(int) error { return a.EditSecret(ctx, app.Env("default"), "BASE", "alice") }, func(int) error { return b.EditSecret(ctx, app.Env("default"), "BASE", "bob") }}); e != nil {
+	if e := w.Batch(ctx, "publish", []func(int) error{func(int) error { return a.EditVariable(ctx, app.Env("default"), "", "BASE", "alice") }, func(int) error { return b.EditVariable(ctx, app.Env("default"), "", "BASE", "bob") }}); e != nil {
 		return e
 	}
 	set, e := a.ListConflicts(ctx, "default")
@@ -260,7 +260,7 @@ func (w *World) scenarioConflictingEdits(ctx context.Context, a, b *app.App) err
 	if len(set.Conflicts) != 1 || set.Conflicts[0].Key != "BASE" {
 		return fmt.Errorf("concurrent edits not reported: %+v", set)
 	}
-	if _, e := a.ListSecrets(ctx, "default"); requireCode(e, apperr.CodeEditConflict) != nil {
+	if _, e := a.ListVariables(ctx, "default", ""); requireCode(e, apperr.CodeEditConflict) != nil {
 		return fmt.Errorf("conflicted read accepted: %v", e)
 	}
 	if e := requireCode(a.ResolveConflicts(ctx, "default", []string{"obsolete"}, []app.ConflictChoice{{Key: "BASE", Value: "lost"}}), apperr.CodeConflict); e != nil {
@@ -286,10 +286,10 @@ func (w *World) scenarioControlFork(ctx context.Context, a, b *app.App) error {
 	// a is an admin of both heads, so a change of a's that forked joins
 	// the heads at once when the join keeps it; otherwise everyone else
 	// sees the fork until a's next operation joins them.
-	if _, e := w.Devices[2].App.ListSecrets(ctx, "default"); e != nil && requireCode(e, apperr.CodeControlForked) != nil {
+	if _, e := w.Devices[2].App.ListVariables(ctx, "default", ""); e != nil && requireCode(e, apperr.CodeControlForked) != nil {
 		return fmt.Errorf("forked read: %v", e)
 	}
-	if _, e := a.ListSecrets(ctx, "default"); e != nil {
+	if _, e := a.ListVariables(ctx, "default", ""); e != nil {
 		return e
 	}
 	return w.Check(ctx, "default")
@@ -305,7 +305,7 @@ func (w *World) scenarioTrustRoot(ctx context.Context, a, b *app.App) error {
 	if e := config.SaveProjectTo(a.RepositoryDir, c); e != nil {
 		return e
 	}
-	for _, op := range []func() error{func() error { _, e := a.ListSecrets(ctx, "default"); return e }, func() error { return a.AddSecret(ctx, app.Env("default"), "EVIL", "x") }, func() error { _, e := a.ListMembers(ctx); return e }} {
+	for _, op := range []func() error{func() error { _, e := a.ListVariables(ctx, "default", ""); return e }, func() error { return a.AddVariable(ctx, app.Env("default"), "", "EVIL", "x") }, func() error { _, e := a.ListMembers(ctx); return e }} {
 		if e := requireCode(op(), apperr.CodeTrustRootChanged); e != nil {
 			return e
 		}

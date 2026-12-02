@@ -127,10 +127,10 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 	left, right := maps.Clone(w.Model["default"]), maps.Clone(w.Model["default"])
 	if conflict {
 		left["BASE"], right["BASE"] = "left", "right"
-		err = w.Devices[0].App.EditSecret(ctx, app.Env("default"), "BASE", "left")
+		err = w.Devices[0].App.EditVariable(ctx, app.Env("default"), "", "BASE", "left")
 	} else {
 		left["LEFT"], right["RIGHT"] = "acknowledged-left", "acknowledged-right"
-		err = w.Devices[0].App.AddSecret(ctx, app.Env("default"), "LEFT", left["LEFT"])
+		err = w.Devices[0].App.AddVariable(ctx, app.Env("default"), "", "LEFT", left["LEFT"])
 	}
 	if err != nil {
 		return err
@@ -143,9 +143,9 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 		return err
 	}
 	if conflict {
-		err = w.Devices[1].App.EditSecret(ctx, app.Env("default"), "BASE", "right")
+		err = w.Devices[1].App.EditVariable(ctx, app.Env("default"), "", "BASE", "right")
 	} else {
-		err = w.Devices[1].App.AddSecret(ctx, app.Env("default"), "RIGHT", right["RIGHT"])
+		err = w.Devices[1].App.AddVariable(ctx, app.Env("default"), "", "RIGHT", right["RIGHT"])
 	}
 	if err != nil {
 		return err
@@ -169,7 +169,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 	}
 	for i, want := range []map[string]string{left, right} {
 		start := len(w.Tape.Recording.Entries)
-		got, err := w.Devices[i].App.ListSecrets(ctx, "default")
+		got, err := w.Devices[i].App.ListVariables(ctx, "default", "")
 		if err != nil || !reflect.DeepEqual(got, want) {
 			return fmt.Errorf("isolated reader %d lost its accepted branch: %v", i, err)
 		}
@@ -185,7 +185,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 	slices.Sort(heads)
 	checkUnion := func(i int) error {
 		start := len(w.Tape.Recording.Entries)
-		got, err := w.Devices[i].App.ListSecrets(ctx, "default")
+		got, err := w.Devices[i].App.ListVariables(ctx, "default", "")
 		if conflict {
 			if e := requireCode(err, apperr.CodeEditConflict); e != nil || got != nil {
 				return fmt.Errorf("combined view failed to preserve conflict: %v", err)
@@ -222,11 +222,11 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 			w.Restart(i)
 		}
 		start := len(w.Tape.Recording.Entries)
-		got, err := w.Devices[i].App.ListSecrets(ctx, "default")
+		got, err := w.Devices[i].App.ListVariables(ctx, "default", "")
 		if e := requireCode(err, apperr.CodeRollback); e != nil || got != nil {
 			return fmt.Errorf("reader %d accepted a view hiding its acknowledged head: %v", i, err)
 		}
-		if err := requireCode(w.Devices[i].App.AddSecret(ctx, app.Env("default"), "MUST_NOT_WRITE", "equivocation-canary"), apperr.CodeRollback); err != nil {
+		if err := requireCode(w.Devices[i].App.AddVariable(ctx, app.Env("default"), "", "MUST_NOT_WRITE", "equivocation-canary"), apperr.CodeRollback); err != nil {
 			return err
 		}
 		if err := requireCode(w.Devices[i].App.SyncEnvironment(ctx, "default"), apperr.CodeRollback); err != nil {
@@ -288,7 +288,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 	}
 	for i, d := range w.Devices {
 		key := fmt.Sprintf("AFTER_VIEW_%d", i)
-		if err := d.App.AddSecret(ctx, app.Env("default"), key, "acknowledged"); err != nil {
+		if err := d.App.AddVariable(ctx, app.Env("default"), "", key, "acknowledged"); err != nil {
 			return err
 		}
 		w.Model["default"][key] = "acknowledged"

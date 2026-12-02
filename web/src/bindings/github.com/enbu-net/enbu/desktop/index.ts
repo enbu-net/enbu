@@ -13,8 +13,9 @@ export {
     OAuthState,
     OAuthStatus,
     RepoInfo,
-    SecretItem,
-    SecretsResponse,
     UpdateStatus,
+    VariableFile,
+    VariableItem,
+    VariablesResponse,
     WorkspaceResponse
 } from "./models.js";

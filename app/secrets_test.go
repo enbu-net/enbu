@@ -61,7 +61,7 @@ func newTestApp(t *testing.T, owner, repo, env string, kp *age.KeyPair, secrets 
 
 	// pre-populate secrets if provided
 	for k, v := range secrets {
-		if err := a.AddSecret(context.Background(), Env(env), k, v); err != nil {
+		if err := a.AddVariable(context.Background(), Env(env), "", k, v); err != nil {
 			t.Fatalf("AddSecret %s: %v", k, err)
 		}
 	}
@@ -85,7 +85,7 @@ func TestListSecrets_ReturnsStoredSecrets(t *testing.T) {
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, map[string]string{"FOO": "bar", "BAZ": "qux"})
 
-	secrets, err := a.ListSecrets(context.Background(), "default")
+	secrets, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil {
 		t.Fatalf("ListSecrets: %v", err)
 	}
@@ -98,22 +98,22 @@ func TestSecretNamesSupportUnicodeLetters(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
 	for _, name := range []string{"", "BAD-NAME", "1START", "BAD\nKEY"} {
-		if err := alice.AddSecret(context.Background(), Env("default"), name, "value"); !apperr.Is(err, apperr.CodeSecretNameInvalid) {
+		if err := alice.AddVariable(context.Background(), Env("default"), "", name, "value"); !apperr.Is(err, apperr.CodeVariableNameInvalid) {
 			t.Errorf("AddSecret(%q) = %v", name, err)
 		} else if payload := apperr.PayloadOf(err); payload.Params["key"] != strconv.QuoteToASCII(name) || !strings.Contains(payload.Message, payload.Params["key"]) {
 			t.Errorf("AddSecret(%q) payload = %+v", name, payload)
 		}
 	}
-	if err := alice.AddSecret(context.Background(), Env("default"), "こんにちは", "Hello"); err != nil {
+	if err := alice.AddVariable(context.Background(), Env("default"), "", "こんにちは", "Hello"); err != nil {
 		t.Fatalf("AddSecret(Japanese) = %v", err)
 	}
-	if err := alice.EditSecret(context.Background(), Env("default"), "こんにちは", "こんにちは"); err != nil {
+	if err := alice.EditVariable(context.Background(), Env("default"), "", "こんにちは", "こんにちは"); err != nil {
 		t.Fatalf("EditSecret(Japanese) = %v", err)
 	}
 	if _, err := alice.ImportVariables(context.Background(), Env("default"), map[string]string{"GOOD": "value", "日本語_2": "value"}, false); err != nil {
 		t.Fatalf("ImportVariables(Japanese) = %v", err)
 	}
-	secrets, err := alice.ListSecrets(context.Background(), "default")
+	secrets, err := alice.ListVariables(context.Background(), "default", "")
 	if err != nil || len(secrets) != 4 || secrets["KEY"] != "v1" || secrets["こんにちは"] != "こんにちは" || secrets["日本語_2"] != "value" {
 		t.Fatalf("unicode names did not persist: %v, %v", secrets, err)
 	}
@@ -124,7 +124,7 @@ func TestListSecrets_ReturnsEmptyMapWhenNoSecrets(t *testing.T) {
 	kp := mustKeyPair(t)
 	a := newTestApp(t, "owner", "repo", "default", kp, nil)
 
-	secrets, err := a.ListSecrets(context.Background(), "default")
+	secrets, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil {
 		t.Fatalf("ListSecrets: %v", err)
 	}
@@ -185,32 +185,32 @@ func prepareApp(t *testing.T, a *App, env string) {
 	}
 }
 
-func TestListSecretsOfAnswersLikeListSecretsForEach(t *testing.T) {
+func TestListVariablesOfAnswersLikeListVariablesForEach(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	alice := newAlice(t)
-	if err := alice.AddSecret(ctx, Env("default"), "FIRST", "one"); err != nil {
+	if err := alice.AddVariable(ctx, Env("default"), "", "FIRST", "one"); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.CreateEnvironment(ctx, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(ctx, Env("staging"), "OTHER", "two"); err != nil {
+	if err := alice.AddVariable(ctx, Env("staging"), "", "OTHER", "two"); err != nil {
 		t.Fatal(err)
 	}
 	envs := []string{"default", "staging", "missing"}
-	results, err := alice.ListSecretsOf(ctx, envs)
+	results, err := alice.ListVariablesOf(ctx, envs)
 	if err != nil || len(results) != len(envs) {
-		t.Fatalf("ListSecretsOf = %v, %v", results, err)
+		t.Fatalf("ListVariablesOf = %v, %v", results, err)
 	}
 	for i, env := range envs {
-		want, wantErr := alice.ListSecrets(ctx, env)
-		if apperr.CodeOf(results[i].Err) != apperr.CodeOf(wantErr) || len(results[i].Secrets) != len(want) {
-			t.Fatalf("%s: got %v, %v; ListSecrets %v, %v", env, results[i].Secrets, results[i].Err, want, wantErr)
+		want, wantErr := alice.ListVariables(ctx, env, "")
+		if apperr.CodeOf(results[i].Err) != apperr.CodeOf(wantErr) || len(results[i].Variables) != len(want) {
+			t.Fatalf("%s: got %v, %v; ListVariables %v, %v", env, results[i].Variables, results[i].Err, want, wantErr)
 		}
 		for k, v := range want {
-			if results[i].Secrets[k] != v {
-				t.Fatalf("%s: got %v want %v", env, results[i].Secrets, want)
+			if results[i].Variables[k] != v {
+				t.Fatalf("%s: got %v want %v", env, results[i].Variables, want)
 			}
 		}
 	}

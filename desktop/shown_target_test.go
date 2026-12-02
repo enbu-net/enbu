@@ -38,11 +38,11 @@ func selectRepo(s *Service, dir string) {
 
 func valueOf(t *testing.T, s *Service, key string) string {
 	t.Helper()
-	got, err := s.ListSecrets("default")
+	got, err := s.ListVariables("default", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range got.Secrets {
+	for _, item := range got.Files[0].Variables {
 		if item.Key == key {
 			return item.Value
 		}
@@ -77,12 +77,14 @@ func TestSecretChangesFromAScreenOfAnotherRepositoryWriteNothing(t *testing.T) {
 
 	for name, change := range map[string]func(string, app.EnvironmentTarget) error{
 		"add": func(repo string, target app.EnvironmentTarget) error {
-			return s.AddSecret(repo, target, "NEW", "draft")
+			return s.AddVariable(repo, target, "", "NEW", "draft")
 		},
 		"edit": func(repo string, target app.EnvironmentTarget) error {
-			return s.EditSecret(repo, target, "KEY", "draft")
+			return s.EditVariable(repo, target, "", "KEY", "draft")
 		},
-		"delete": func(repo string, target app.EnvironmentTarget) error { return s.DeleteSecret(repo, target, "GONE") },
+		"delete": func(repo string, target app.EnvironmentTarget) error {
+			return s.DeleteVariable(repo, target, "", "GONE")
+		},
 	} {
 		// The stale screen of A, and a repository path that names B with A's workspace.
 		if err := change(repoA, targetA); !apperr.Is(err, apperr.CodeConflict) {
@@ -101,7 +103,7 @@ func TestSecretChangesFromAScreenOfAnotherRepositoryWriteNothing(t *testing.T) {
 	if got := valueOf(t, s, "NEW"); got != "" {
 		t.Fatalf("B got NEW = %q", got)
 	}
-	if err := s.EditSecret(b, targetB, "KEY", "edited-b"); err != nil {
+	if err := s.EditVariable(b, targetB, "", "KEY", "edited-b"); err != nil {
 		t.Fatalf("edit from the screen of B: %v", err)
 	}
 	selectRepo(s, a)
@@ -135,20 +137,20 @@ func TestSecretChangesToARecreatedEnvironmentWriteNothing(t *testing.T) {
 	if err := addShown(t, s, "staging", "KEY", "new"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.EditSecret(repo, old, "KEY", "draft-of-old"); !apperr.Is(err, apperr.CodeConflict) {
+	if err := s.EditVariable(repo, old, "", "KEY", "draft-of-old"); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("edit of the old staging: %v", err)
 	}
-	if err := s.DeleteSecret(repo, old, "KEY"); !apperr.Is(err, apperr.CodeConflict) {
+	if err := s.DeleteVariable(repo, old, "", "KEY"); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("delete in the old staging: %v", err)
 	}
-	if err := s.AddSecret(repo, old, "OTHER", "draft-of-old"); !apperr.Is(err, apperr.CodeConflict) {
+	if err := s.AddVariable(repo, old, "", "OTHER", "draft-of-old"); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("add to the old staging: %v", err)
 	}
-	got, err := s.ListSecrets("staging")
-	if err != nil || len(got.Secrets) != 1 || got.Secrets[0].Value != "new" {
+	got, err := s.ListVariables("staging", "")
+	if err != nil || len(got.Files[0].Variables) != 1 || got.Files[0].Variables[0].Value != "new" {
 		t.Fatalf("new staging = %+v, %v", got, err)
 	}
-	if err := s.EditSecret(repo, app.EnvironmentTarget{}, "KEY", "x"); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if err := s.EditVariable(repo, app.EnvironmentTarget{}, "", "KEY", "x"); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("edit without a target: %v", err)
 	}
 }
@@ -163,15 +165,15 @@ func TestWritesRefuseATargetWithoutTheShownWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo, full := shown(t, s, "default")
-	before, err := s.ListSecrets("default")
+	before, err := s.ListVariables("default", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	writes := map[string]func(app.EnvironmentTarget) error{
-		"AddSecret":    func(target app.EnvironmentTarget) error { return s.AddSecret(repo, target, "NEW", "v") },
-		"EditSecret":   func(target app.EnvironmentTarget) error { return s.EditSecret(repo, target, "KEY", "changed") },
-		"DeleteSecret": func(target app.EnvironmentTarget) error { return s.DeleteSecret(repo, target, "KEY") },
-		"AddFile":      func(target app.EnvironmentTarget) error { return s.AddFile(repo, target, "a.txt", "YQ==") },
+		"AddVariable":    func(target app.EnvironmentTarget) error { return s.AddVariable(repo, target, "", "NEW", "v") },
+		"EditVariable":   func(target app.EnvironmentTarget) error { return s.EditVariable(repo, target, "", "KEY", "changed") },
+		"DeleteVariable": func(target app.EnvironmentTarget) error { return s.DeleteVariable(repo, target, "", "KEY") },
+		"AddFile":        func(target app.EnvironmentTarget) error { return s.AddFile(repo, target, "a.txt", "YQ==") },
 		"PushFiles": func(target app.EnvironmentTarget) error {
 			_, err := s.PushFiles(repo, target, nil, false)
 			return err
@@ -185,11 +187,11 @@ func TestWritesRefuseATargetWithoutTheShownWorkspace(t *testing.T) {
 			}
 		}
 	}
-	after, err := s.ListSecrets("default")
+	after, err := s.ListVariables("default", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(after.Secrets) != len(before.Secrets) || valueOf(t, s, "KEY") != "original" {
-		t.Fatalf("a refused write changed the environment: %+v", after.Secrets)
+	if len(after.Files[0].Variables) != len(before.Files[0].Variables) || valueOf(t, s, "KEY") != "original" {
+		t.Fatalf("a refused write changed the environment: %+v", after.Files[0].Variables)
 	}
 }

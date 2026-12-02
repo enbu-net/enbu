@@ -1,6 +1,6 @@
 import type { DisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { ConflictSet, EnvInfo, SecretsResponse, WorkspaceResponse } from "../../lib/types";
+import type { ConflictSet, EnvInfo, VariablesResponse, WorkspaceResponse } from "../../lib/types";
 import { useQuery } from "../../lib/use-query";
 
 /** The environment to show: the one asked for while it exists, else the current one, else the first. */
@@ -19,7 +19,8 @@ export type WorkspaceData = {
   /** How many environments the policy does not let this device read. */
   hiddenEnvironments: number;
   currentEnvironment: string;
-  secrets: SecretsResponse | null;
+  /** The key-value files of the environment and their variables. */
+  variables: VariablesResponse | null;
   /** Set while concurrent edits stop reading until someone chooses a value. */
   conflicts: ConflictSet | null;
 };
@@ -41,7 +42,7 @@ export const emptyWorkspace: WorkspaceData = {
   environments: [],
   hiddenEnvironments: 0,
   currentEnvironment: "",
-  secrets: null,
+  variables: null,
   conflicts: null,
 };
 
@@ -51,8 +52,8 @@ export function workspaceFromSnapshot(snapshot: WorkspaceResponse): WorkspaceDat
     workspaceID: snapshot.workspace_id,
     environments: snapshot.environments.toSorted((a, b) => a.name.localeCompare(b.name)),
     hiddenEnvironments: snapshot.hidden_environments,
-    currentEnvironment: snapshot.secrets.environment,
-    secrets: snapshot.secrets,
+    currentEnvironment: snapshot.variables.environment,
+    variables: snapshot.variables,
     conflicts: snapshot.conflicts,
   };
 }

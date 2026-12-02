@@ -14,7 +14,7 @@ import (
 func editTimes(t *testing.T, a *App, n int) {
 	t.Helper()
 	for i := range n {
-		if err := a.EditSecret(bg, Env("default"), "KEY", "v"+string(rune('a'+i))); err != nil {
+		if err := a.EditVariable(bg, Env("default"), "", "KEY", "v"+string(rune('a'+i))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -61,7 +61,7 @@ func TestCompactionKeepsTheLatestAndOtherDevicesAccept(t *testing.T) {
 	if entries, err := bob.ListHistory(bg, "default"); err != nil || len(entries) != 2 {
 		t.Fatalf("history after compaction = %v, %v", entries, err)
 	}
-	if err := bob.AddSecret(bg, Env("default"), "NEW", "1"); err != nil {
+	if err := bob.AddVariable(bg, Env("default"), "", "NEW", "1"); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, alice); got["NEW"] != "1" || got["KEY"] != "vd" {
@@ -89,7 +89,7 @@ func TestDeletingWithoutARecordIsARollback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeRollback) {
+	if _, err := bob.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("error = %v, want rollback", err)
 	}
 }
@@ -125,7 +125,7 @@ func TestARevisionBuiltOnRemovedHistoryConflicts(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
 	for _, key := range []string{"SAME", "GONE"} {
-		if err := alice.AddSecret(bg, Env("default"), key, "1"); err != nil {
+		if err := alice.AddVariable(bg, Env("default"), "", key, "1"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -169,7 +169,7 @@ func TestCompactionChecks(t *testing.T) {
 	if _, err := bob.CompactHistory(bg, "default", 1); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a member compacted: %v", err)
 	}
-	if err := alice.AddSecret(bg, Env("default"), "OLDER", "1"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "OLDER", "1"); err != nil {
 		t.Fatal(err)
 	}
 	storeReal := alice.Storage
@@ -359,7 +359,7 @@ func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
 					if err := bob.ApproveMember(ctx, request.DeviceID, ""); err != nil {
 						t.Fatal(err)
 					}
-					if err := bob.AddSecret(ctx, Env("default"), "LATE", "new"); err != nil {
+					if err := bob.AddVariable(ctx, Env("default"), "", "LATE", "new"); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -409,14 +409,14 @@ func TestAStrandedWriteIsReplaced(t *testing.T) {
 	alice := newAlice(t)
 	bob := approved(t, alice)
 	raceOnPublish(bob, func() {
-		if err := alice.EditSecret(bg, Env("default"), "KEY", "later"); err != nil {
+		if err := alice.EditVariable(bg, Env("default"), "", "KEY", "later"); err != nil {
 			t.Error(err)
 		}
 		if _, err := alice.CompactHistory(bg, "default", 1); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := bob.AddSecret(bg, Env("default"), "FROM_BOB", "b"); err != nil {
+	if err := bob.AddVariable(bg, Env("default"), "", "FROM_BOB", "b"); err != nil {
 		t.Fatal(err)
 	}
 	for name, who := range map[string]*App{"alice": alice, "bob": bob} {

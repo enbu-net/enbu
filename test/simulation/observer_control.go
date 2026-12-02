@@ -134,7 +134,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 		if e := requireCode(err, code); e != nil || members != nil {
 			return fmt.Errorf("reader %d exposed a rejected member view: %v", i, err)
 		}
-		secrets, err := a.ListSecrets(ctx, "default")
+		secrets, err := a.ListVariables(ctx, "default", "")
 		if e := requireCode(err, code); e != nil || secrets != nil {
 			return fmt.Errorf("reader %d exposed secrets under a rejected Control: %v", i, err)
 		}
@@ -143,10 +143,12 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 			run  func() error
 		}{
 			{"add", func() error {
-				return a.AddSecret(ctx, app.Env("default"), "MUST_NOT_WRITE", "control-equivocation-canary")
+				return a.AddVariable(ctx, app.Env("default"), "", "MUST_NOT_WRITE", "control-equivocation-canary")
 			}},
-			{"edit", func() error { return a.EditSecret(ctx, app.Env("default"), "BASE", "control-equivocation-canary") }},
-			{"delete", func() error { return a.DeleteSecret(ctx, app.Env("default"), "BASE") }},
+			{"edit", func() error {
+				return a.EditVariable(ctx, app.Env("default"), "", "BASE", "control-equivocation-canary")
+			}},
+			{"delete", func() error { return a.DeleteVariable(ctx, app.Env("default"), "", "BASE") }},
 			{"sync", func() error { return a.SyncEnvironment(ctx, "default") }},
 			{"resolve secrets", func() error { return a.ResolveConflicts(ctx, "default", slices.Clone(seen.Heads), nil) }},
 			{"restore history", func() error { return a.RestoreHistory(ctx, "default", 1) }},
@@ -235,7 +237,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 		}
 	}
 	// Device 0 is an admin of both heads, so its next operation joins them.
-	if _, err := w.Devices[0].App.ListSecrets(ctx, "default"); err != nil {
+	if _, err := w.Devices[0].App.ListVariables(ctx, "default", ""); err != nil {
 		return err
 	}
 	resolution, err := nextControl()
@@ -296,7 +298,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 			return err
 		}
 		key := fmt.Sprintf("AFTER_CONTROL_VIEW_%d", i)
-		if err := d.App.AddSecret(ctx, app.Env("default"), key, "acknowledged"); err != nil {
+		if err := d.App.AddVariable(ctx, app.Env("default"), "", key, "acknowledged"); err != nil {
 			return err
 		}
 		w.Model["default"][key] = "acknowledged"

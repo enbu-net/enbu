@@ -67,7 +67,7 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &oldURL}); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(ctx, Env("default"), "KEY", "v1"); err != nil {
+	if err := alice.AddVariable(ctx, Env("default"), "", "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	join := func() *App {
@@ -95,13 +95,13 @@ func TestADeviceFollowsAStorageMigration(t *testing.T) {
 
 	// carol, still on the old storage, writes there without looking.
 	setStorageURL(carol, oldURL)
-	if err := carol.AddSecret(ctx, Env("default"), "LATE", "carol"); err != nil {
+	if err := carol.AddVariable(ctx, Env("default"), "", "LATE", "carol"); err != nil {
 		t.Fatal(err)
 	}
 	setStorageURL(carol, "")
 
 	// bob's next operation follows the move and writes in the new storage.
-	if err := bob.AddSecret(ctx, Env("default"), "BOB", "bob"); err != nil {
+	if err := bob.AddVariable(ctx, Env("default"), "", "BOB", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if got := storageOf(t, bob); got != newURL {
@@ -131,7 +131,7 @@ func TestADeviceThatCannotFollowSaysWhereTheWorkspaceMoved(t *testing.T) {
 	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &oldURL}); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(ctx, Env("default"), "KEY", "v1"); err != nil {
+	if err := alice.AddVariable(ctx, Env("default"), "", "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	bob := localDevice(t, alice)
@@ -161,7 +161,7 @@ func TestADeviceThatCannotFollowSaysWhereTheWorkspaceMoved(t *testing.T) {
 	if err := os.WriteFile(dir, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := bob.ListSecrets(ctx, "default")
+	_, err := bob.ListVariables(ctx, "default", "")
 	if !apperr.Is(err, apperr.CodeStorageMoved) || apperr.PayloadOf(err).Params["storage"] != newURL {
 		t.Fatalf("unreachable new storage: %v", err)
 	}

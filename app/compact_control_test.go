@@ -75,10 +75,10 @@ func TestARemovedAdminCannotExcuseARollback(t *testing.T) {
 	}
 	// alice is an admin of both heads and joins them, then re-encrypts, which
 	// fails on the missing revision; the forged record stays out of force.
-	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeReencryptIncomplete) {
+	if _, err := alice.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeReencryptIncomplete) {
 		t.Fatalf("read joining the removed admin's Control: %v", err)
 	}
-	if _, err := alice.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeRollback) {
+	if _, err := alice.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("read after the removed admin's compaction: %v", err)
 	}
 	if got := compactionRecords(t, alice); len(got) != 0 {
@@ -161,7 +161,7 @@ func TestPurgeKeepsTheRecordsThatExcuseIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"a", "b", "c"} {
-		if err := alice.AddSecret(bg, Env("staging"), "K"+v, v); err != nil {
+		if err := alice.AddVariable(bg, Env("staging"), "", "K"+v, v); err != nil {
 			t.Fatal(err)
 		}
 	}

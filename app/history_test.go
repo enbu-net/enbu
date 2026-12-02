@@ -113,7 +113,7 @@ func TestRestoreHistoryRevisionUsesDisplayedDigestAfterCompaction(t *testing.T) 
 	t.Parallel()
 	a := newAlice(t)
 	for _, value := range []string{"v2", "v3"} {
-		if err := a.EditSecret(bg, Env("default"), "KEY", value); err != nil {
+		if err := a.EditVariable(bg, Env("default"), "", "KEY", value); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -151,7 +151,7 @@ func TestRestoreHistory(t *testing.T) {
 	if err := a.RestoreHistory(context.Background(), "default", 1); err != nil {
 		t.Fatal(err)
 	}
-	got, err := a.ListSecrets(context.Background(), "default")
+	got, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil {
 		t.Fatal(err)
 	}

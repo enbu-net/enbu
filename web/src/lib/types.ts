@@ -7,8 +7,9 @@ export type {
   OAuthStart,
   OAuthStatus,
   RepoInfo,
-  SecretItem,
-  SecretsResponse,
+  VariableFile,
+  VariableItem,
+  VariablesResponse,
   WorkspaceResponse,
 } from "../bindings/github.com/enbu-net/enbu/desktop/models";
 export type {

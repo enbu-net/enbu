@@ -24,6 +24,10 @@ export const snapshot = {
   workspace_id: "workspace-a",
   environments: [{ name: "default", current: true }],
   hidden_environments: 0,
-  secrets: { environment: "default", secrets: [{ key: "KEY", value: "value" }] },
+  variables: {
+    environment: "default",
+    output: ".env",
+    files: [{ path: ".env", variables: [{ key: "KEY", value: "value" }] }],
+  },
   conflicts: null,
 };

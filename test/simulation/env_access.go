@@ -98,7 +98,7 @@ func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
 	if err := a.CreateEnvironment(ctx, "dev"); err != nil {
 		return err
 	}
-	if err := a.AddSecret(ctx, app.Env("dev"), "K", "v0"); err != nil {
+	if err := a.AddVariable(ctx, app.Env("dev"), "", "K", "v0"); err != nil {
 		return err
 	}
 	w.Model["dev"] = map[string]string{"K": "v0"}
@@ -150,7 +150,7 @@ func (w *World) EnvAccess(ctx context.Context, steps []EnvAccessStep) error {
 			err = role("member", step.Op == "grant-member", m.member)
 		case "write":
 			value := fmt.Sprintf("v%d", n+1)
-			werr := w.Devices[step.Device].App.EditSecret(ctx, app.Env("dev"), "K", value)
+			werr := w.Devices[step.Device].App.EditVariable(ctx, app.Env("dev"), "", "K", value)
 			if te := w.Tape.Observe("operation", []any{"env-access-write", []any{n, step.Device}}, ErrorCode(werr)); te != nil {
 				return te
 			}
@@ -302,7 +302,7 @@ func (w *World) envAccessInvariants(ctx context.Context, n int, m *envAccessMode
 	}
 	// Each device reads exactly what the model allows.
 	for i, d := range w.Devices {
-		got, err := d.App.ListSecrets(ctx, "dev")
+		got, err := d.App.ListVariables(ctx, "dev", "")
 		if te := w.Tape.Observe("operation", []any{"env-access-read", []any{n, i}}, []any{got, ErrorCode(err)}); te != nil {
 			return te
 		}

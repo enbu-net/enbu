@@ -49,7 +49,7 @@ func TestReadsUseCachedHeads(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1", "B": "2", "C": "3"})
 	calls := countCalls(a)
-	got, err := a.ListSecrets(context.Background(), "default")
+	got, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,13 +69,13 @@ func TestWriteChecksStorageAfterPublishing(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
 	calls := countCalls(a)
-	if err := a.AddSecret(context.Background(), Env("default"), "B", "2"); err != nil {
+	if err := a.AddVariable(context.Background(), Env("default"), "", "B", "2"); err != nil {
 		t.Fatal(err)
 	}
 	if calls.stateListings.Load() != 4 {
 		t.Fatalf("state listings = %d, want 4", calls.stateListings.Load())
 	}
-	got, err := a.ListSecrets(context.Background(), "default")
+	got, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil || got["B"] != "2" {
 		t.Fatalf("secrets = %v, %v", got, err)
 	}
@@ -85,7 +85,7 @@ func TestHistoryDecryptsOnlyWhatIsNew(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
-	if err := a.EditSecret(ctx, Env("default"), "A", "2"); err != nil {
+	if err := a.EditVariable(ctx, Env("default"), "", "A", "2"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.SyncEnvironment(ctx, "default"); err != nil { // repeats the content
@@ -118,7 +118,7 @@ func TestHistoryDecryptsOnlyWhatIsNew(t *testing.T) {
 		t.Fatalf("diff = %+v with %d blobs, want A modified from 2 blobs", diff, calls.blobs.Load())
 	}
 
-	if err := a.AddSecret(ctx, Env("default"), "B", "3"); err != nil {
+	if err := a.AddVariable(ctx, Env("default"), "", "B", "3"); err != nil {
 		t.Fatal(err)
 	}
 	calls.blobs.Store(0)
@@ -166,15 +166,15 @@ func TestWriteAcceptsWhatAnotherProcessAcceptedMeanwhile(t *testing.T) {
 	twin := *a // same storage, keys and checkpoint, as a second process
 	storeReal := a.Storage
 	raceOnPublish(a, func() {
-		if err := twin.AddSecret(context.Background(), Env("default"), "B", "2"); err != nil {
+		if err := twin.AddVariable(context.Background(), Env("default"), "", "B", "2"); err != nil {
 			t.Fatal(err)
 		}
 	})
-	if err := a.AddSecret(context.Background(), Env("default"), "C", "3"); err != nil {
+	if err := a.AddVariable(context.Background(), Env("default"), "", "C", "3"); err != nil {
 		t.Fatal(err)
 	}
 	a.Storage = storeReal
-	got, err := a.ListSecrets(context.Background(), "default")
+	got, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil || got["B"] != "2" || got["C"] != "3" {
 		t.Fatalf("secrets = %v, %v", got, err)
 	}
@@ -193,14 +193,14 @@ func TestReadAcceptsWhatAnotherProcessAcceptedAfterListing(t *testing.T) {
 			revs, err := next.Discover(ctx, kind, scope)
 			if kind == storage.KindState && !done {
 				done = true
-				if err := twin.AddSecret(ctx, Env("default"), "B", "2"); err != nil {
+				if err := twin.AddVariable(ctx, Env("default"), "", "B", "2"); err != nil {
 					t.Fatal(err)
 				}
 			}
 			return revs, err
 		},
 	})
-	got, err := a.ListSecrets(context.Background(), "default")
+	got, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil || got["A"] != "1" || got["B"] != "2" {
 		t.Fatalf("secrets = %v, %v", got, err)
 	}
@@ -219,14 +219,14 @@ func TestReadRecordsAfterAnotherProcessAcceptedMeanwhile(t *testing.T) {
 		OpenPayload: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
 			if !done {
 				done = true
-				if err := twin.AddSecret(ctx, Env("default"), "B", "2"); err != nil {
+				if err := twin.AddVariable(ctx, Env("default"), "", "B", "2"); err != nil {
 					t.Fatal(err)
 				}
 			}
 			return next.OpenPayload(ctx, kind, scope, rev)
 		},
 	})
-	got, err := a.ListSecrets(context.Background(), "default")
+	got, err := a.ListVariables(context.Background(), "default", "")
 	if err != nil || got["B"] != "2" {
 		t.Fatalf("secrets = %v, %v", got, err)
 	}
@@ -254,7 +254,7 @@ func TestWriteDoesNotForgetARevisionDeletedDuringPublish(t *testing.T) {
 			}
 		}
 	})
-	if err := a.AddSecret(context.Background(), Env("default"), "B", "2"); !apperr.Is(err, apperr.CodeRollback) {
+	if err := a.AddVariable(context.Background(), Env("default"), "", "B", "2"); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("write error = %v, want rollback", err)
 	}
 	s, err = a.openSession(context.Background())

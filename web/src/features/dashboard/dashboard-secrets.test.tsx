@@ -42,9 +42,10 @@ describe("Dashboard secrets and files", () => {
       key?.form?.requestSubmit();
       await vi.advanceTimersByTimeAsync(1000);
     });
-    expect(mocked.AddSecret).toHaveBeenCalledWith(
+    expect(mocked.AddVariable).toHaveBeenCalledWith(
       "/a",
       { workspace_id: "workspace-a", environment: "default", incarnation: "" },
+      ".env",
       "NEW",
       "v",
     );
@@ -62,22 +63,60 @@ describe("Dashboard secrets and files", () => {
     const target = { workspace_id: "workspace-a", environment: "default", incarnation: "inc-a" };
     typeInto(queryInput("value"), "changed");
     await act(async () => queryButton("Save")?.click());
-    expect(mocked.EditSecret).toHaveBeenCalledWith("/a", target, "KEY", "changed");
+    expect(mocked.EditVariable).toHaveBeenCalledWith("/a", target, ".env", "KEY", "changed");
     await act(async () => queryButton("Delete")?.click());
     await act(async () => queryButton("Delete", openDialog() ?? container)?.click());
     await settle();
-    expect(mocked.DeleteSecret).toHaveBeenCalledWith("/a", target, "KEY");
+    expect(mocked.DeleteVariable).toHaveBeenCalledWith("/a", target, ".env", "KEY");
   });
 
   it("reloads the workspace when a save is refused because the screen changed", async () => {
     await renderDashboard();
     const loads = mocked.GetWorkspace.mock.calls.length;
-    mocked.EditSecret.mockRejectedValueOnce(createAppError("conflict"));
+    mocked.EditVariable.mockRejectedValueOnce(createAppError("conflict"));
     typeInto(queryInput("value"), "draft");
     await act(async () => queryButton("Save")?.click());
     await settle();
     expect(mocked.GetWorkspace.mock.calls.length).toBeGreaterThan(loads);
     expect(container.textContent).toContain("Try again");
+  });
+
+  // Any key-value file can be picked; its variables show and change by its path.
+  it("edits the variables of the key-value file picked", async () => {
+    mocked.GetWorkspace.mockResolvedValue({
+      ...snapshot,
+      variables: {
+        environment: "default",
+        output: ".env",
+        files: [
+          { path: ".env", variables: [{ key: "KEY", value: "value" }] },
+          { path: "config/app.env", variables: [{ key: "PORT", value: "8080" }] },
+        ],
+      },
+    });
+    mocked.AddVariable.mockClear();
+    await renderDashboard();
+    const select = container.querySelector<HTMLSelectElement>("#variable-file-select");
+    expect(select?.value).toBe(".env");
+    await act(async () => {
+      if (!select) return;
+      select.value = "config/app.env";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const list = container.querySelector('[data-testid="secret-list"]');
+    expect(list?.getAttribute("data-file")).toBe("config/app.env");
+    expect(list?.textContent).toContain("PORT");
+    expect(list?.textContent).not.toContain("KEY");
+    typeInto(labelledInput("Key"), "HOST");
+    await act(async () => queryButton("Add")?.click());
+    await settle();
+    expect(mocked.AddVariable).toHaveBeenCalledWith(
+      "/a",
+      { workspace_id: "workspace-a", environment: "default", incarnation: "" },
+      "config/app.env",
+      "HOST",
+      "",
+    );
   });
 
   it("shows a workspace that cannot load as a display error", async () => {
@@ -88,14 +127,14 @@ describe("Dashboard secrets and files", () => {
   });
 
   it("trims duplicate keys before validation and does not call the backend", async () => {
-    mocked.AddSecret.mockClear();
+    mocked.AddVariable.mockClear();
     await renderDashboard();
 
     typeInto(labelledInput("Key"), " KEY ");
     act(() => queryButton("Add")?.click());
 
-    expect(mocked.AddSecret).not.toHaveBeenCalled();
-    expect(container.textContent).toContain('Secret "KEY" already exists.');
+    expect(mocked.AddVariable).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Variable "KEY" already exists.');
   });
 
   it("asks for a value when concurrent edits conflict, then shows the resolved secrets", async () => {
@@ -106,6 +145,8 @@ describe("Dashboard secrets and files", () => {
       conflicts: [
         {
           key: "KEY",
+          path: ".env",
+          name: "KEY",
           candidates: [
             { value: "alice", deleted: false },
             { value: "bob", deleted: false },
@@ -115,7 +156,7 @@ describe("Dashboard secrets and files", () => {
     };
     mocked.GetWorkspace.mockResolvedValueOnce({
       ...snapshot,
-      secrets: { environment: "default", secrets: [] },
+      variables: { environment: "default", output: ".env", files: [] },
       conflicts: set,
     });
     mocked.ResolveConflicts.mockResolvedValueOnce(undefined);
@@ -224,12 +265,12 @@ describe("Dashboard secrets and files", () => {
     mocked.GetWorkspace.mockResolvedValueOnce({
       ...snapshot,
       environments: [{ name: "staging", current: false }],
-      secrets: { environment: "", secrets: [] },
+      variables: { environment: "", output: "", files: [] },
     });
     mocked.GetWorkspace.mockResolvedValueOnce({
       ...snapshot,
       environments: [{ name: "staging", current: true }],
-      secrets: { ...snapshot.secrets, environment: "staging" },
+      variables: { ...snapshot.variables, environment: "staging" },
     });
     await renderDashboard();
     expect(labelledInput("Key")).toBeNull();
@@ -274,9 +315,15 @@ describe("Dashboard secrets and files", () => {
     mocked.GetWorkspace.mockImplementation(async () => ({
       ...snapshot,
       environments: ["default", "staging"].map((name) => ({ name, current: name === current })),
-      secrets: {
+      variables: {
         environment: current,
-        secrets: [{ key: current === "staging" ? "STAGING_KEY" : "DEFAULT_KEY", value: "v" }],
+        output: ".env",
+        files: [
+          {
+            path: ".env",
+            variables: [{ key: current === "staging" ? "STAGING_KEY" : "DEFAULT_KEY", value: "v" }],
+          },
+        ],
       },
     }));
     mocked.SwitchEnvironment.mockImplementation(async (environment) => {

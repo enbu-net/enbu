@@ -37,7 +37,7 @@ func stanzas(t *testing.T, a *App) string {
 
 func mustRead(t *testing.T, a *App, key, want string) {
 	t.Helper()
-	got, err := a.ListSecrets(bg, "default")
+	got, err := a.ListVariables(bg, "default", "")
 	if err != nil || got[key] != want {
 		t.Fatalf("%s = %q, %v; want %q", key, got[key], err, want)
 	}
@@ -53,7 +53,7 @@ func TestWorkspaceIsPostQuantumEndToEnd(t *testing.T) {
 	if _, err := alice.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.AddSecret(bg, Env("default"), "KEY", "v1"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "KEY", "v1"); err != nil {
 		t.Fatal(err)
 	}
 	if h := stanzas(t, alice); strings.Count(h, "-> mlkem768x25519 ") != 1 {

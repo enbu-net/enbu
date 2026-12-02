@@ -71,6 +71,8 @@ func subcommands(version string, a *app.App, root *cobra.Command) []*cobra.Comma
 		newPushCommand(a),
 		newPullCommand(a),
 		newRmCommand(a),
+		newSetCommand(a),
+		newUnsetCommand(a),
 		newRunCommand(a),
 		newResolveCommand(a),
 		newHistoryCommand(a),

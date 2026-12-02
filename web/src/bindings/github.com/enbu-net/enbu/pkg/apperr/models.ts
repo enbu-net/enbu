@@ -45,9 +45,9 @@ export enum Code {
      * an environment was deleted but its stored revisions were not
      */
     CodePurgeIncomplete = "purge_incomplete",
-    CodeSecretMissing = "secret_not_found",
-    CodeSecretExists = "secret_already_exists",
-    CodeSecretNameInvalid = "secret_name_invalid",
+    CodeVariableMissing = "variable_not_found",
+    CodeVariableExists = "variable_already_exists",
+    CodeVariableNameInvalid = "variable_name_invalid",
     CodeImportConflict = "import_conflict",
     CodeArtifactNotFound = "artifact_not_found",
     CodeConflict = "conflict",

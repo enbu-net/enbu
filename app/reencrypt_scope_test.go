@@ -44,7 +44,7 @@ func TestReencryptionCoversEnvironmentsMissingFromConfig(t *testing.T) {
 	alice := newEmptyAlice(t)
 	bob := approved(t, alice)
 	qa := addEnvironmentOn(t, bob, "qa")
-	if err := bob.AddSecret(bg, Env("qa"), "K", "only in bob's enbu.toml"); err != nil {
+	if err := bob.AddVariable(bg, Env("qa"), "", "K", "only in bob's enbu.toml"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -232,7 +232,7 @@ func TestHistoryNeverShowsRevisionsFromNonMembers(t *testing.T) {
 			t.Parallel()
 
 			alice := newAlice(t)
-			if err := alice.EditSecret(bg, Env("default"), "KEY", "v2"); err != nil {
+			if err := alice.EditVariable(bg, Env("default"), "", "KEY", "v2"); err != nil {
 				t.Fatal(err)
 			}
 			forger := author(t, alice)

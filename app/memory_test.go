@@ -11,10 +11,10 @@ func TestReadsRememberTheKeysTheyUnwrapped(t *testing.T) {
 	ctx := context.Background()
 	alice := newAlice(t)
 	alice.Memory = NewMemory()
-	if err := alice.AddSecret(ctx, Env("default"), "FIRST", "one"); err != nil {
+	if err := alice.AddVariable(ctx, Env("default"), "", "FIRST", "one"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.ListSecrets(ctx, "default"); err != nil {
+	if _, err := alice.ListVariables(ctx, "default", ""); err != nil {
 		t.Fatal(err)
 	}
 	memory := alice.Memory.keyMemory()
@@ -30,7 +30,7 @@ func TestReadsRememberTheKeysTheyUnwrapped(t *testing.T) {
 			t.Fatal("the remembered key changed with its copy")
 		}
 	}
-	got, err := alice.ListSecrets(ctx, "default")
+	got, err := alice.ListVariables(ctx, "default", "")
 	if err != nil || got["FIRST"] != "one" {
 		t.Fatalf("read with remembered keys = %v, %v", got, err)
 	}

@@ -76,7 +76,7 @@ func (w *World) storageOf(i int) (string, error) {
 // followed yet and brings along what only its old storage holds.
 func (w *World) followAll(ctx context.Context) error {
 	for i, d := range w.Devices {
-		got, e := d.App.ListSecrets(ctx, "default")
+		got, e := d.App.ListVariables(ctx, "default", "")
 		if te := w.Tape.Observe("operation", []any{"settle", i}, []any{got, ErrorCode(e)}); te != nil {
 			return te
 		}
@@ -115,14 +115,14 @@ func (w *World) StorageMove(ctx context.Context, kind string) error {
 		if err := admin.ChangeStorage(ctx, next); err != nil {
 			return err
 		}
-		if err := w.Devices[1].App.AddSecret(ctx, app.Env("default"), "BETWEEN", "moves"); err != nil {
+		if err := w.Devices[1].App.AddVariable(ctx, app.Env("default"), "", "BETWEEN", "moves"); err != nil {
 			return err
 		}
 		w.Model["default"]["BETWEEN"] = "moves"
 		if err := admin.ChangeStorage(ctx, last); err != nil {
 			return err
 		}
-		if err := w.Devices[2].App.AddSecret(ctx, app.Env("default"), "WOKE", "late"); err != nil {
+		if err := w.Devices[2].App.AddVariable(ctx, app.Env("default"), "", "WOKE", "late"); err != nil {
 			return err
 		}
 		w.Model["default"]["WOKE"] = "late"
@@ -146,7 +146,7 @@ func (w *World) StorageMove(ctx context.Context, kind string) error {
 func (w *World) lateWriteMove(ctx context.Context, next string) error {
 	results, err := w.runDeviceBatch(ctx, "publish", []int{0, 2}, []func(int) error{
 		func(int) error { return w.Devices[0].App.ChangeStorage(ctx, next) },
-		func(int) error { return w.Devices[2].App.AddSecret(ctx, app.Env("default"), "LATE", "written") },
+		func(int) error { return w.Devices[2].App.AddVariable(ctx, app.Env("default"), "", "LATE", "written") },
 	})
 	if err != nil {
 		return err
@@ -200,7 +200,7 @@ func (w *World) twoAdminMoves(ctx context.Context, first, second string) error {
 	if err != nil {
 		return err
 	}
-	if err := w.Devices[2].App.AddSecret(ctx, app.Env("default"), "AFTER", "moves"); err != nil {
+	if err := w.Devices[2].App.AddVariable(ctx, app.Env("default"), "", "AFTER", "moves"); err != nil {
 		return err
 	}
 	w.Model["default"]["AFTER"] = "moves"
@@ -235,7 +235,7 @@ func (w *World) interruptedMove(ctx context.Context, kind, next string) error {
 	if e := w.Devices[0].App.ChangeStorage(ctx, next); e != nil {
 		return fmt.Errorf("retrying the migration: %w", e)
 	}
-	if e := w.Devices[1].App.AddSecret(ctx, app.Env("default"), "RESUMED", "yes"); e != nil {
+	if e := w.Devices[1].App.AddVariable(ctx, app.Env("default"), "", "RESUMED", "yes"); e != nil {
 		return e
 	}
 	w.Model["default"]["RESUMED"] = "yes"

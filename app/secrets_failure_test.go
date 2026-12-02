@@ -22,11 +22,11 @@ func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
 		name string
 		run  func(*App) error
 	}{
-		{"list", func(a *App) error { _, err := a.ListSecrets(ctx, "default"); return err }},
+		{"list", func(a *App) error { _, err := a.ListVariables(ctx, "default", ""); return err }},
 		{"pull", func(a *App) error { _, _, _, err := a.PullDotEnv(ctx, "default"); return err }},
-		{"add", func(a *App) error { return a.AddSecret(ctx, Env("default"), "NEW", "value") }},
-		{"edit", func(a *App) error { return a.EditSecret(ctx, Env("default"), "KEY", "value") }},
-		{"delete", func(a *App) error { return a.DeleteSecret(ctx, Env("default"), "KEY") }},
+		{"add", func(a *App) error { return a.AddVariable(ctx, Env("default"), "", "NEW", "value") }},
+		{"edit", func(a *App) error { return a.EditVariable(ctx, Env("default"), "", "KEY", "value") }},
+		{"delete", func(a *App) error { return a.DeleteVariable(ctx, Env("default"), "", "KEY") }},
 		{"sync", func(a *App) error { return a.SyncEnvironment(ctx, "default") }},
 		{"restore", func(a *App) error { return a.RestoreHistory(ctx, "default", 1) }},
 		{"diff", func(a *App) error { _, err := a.DiffHistory(ctx, "default", 1, 1); return err }},
@@ -112,9 +112,9 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 		name string
 		run  func(*App) error
 	}{
-		{"add", func(a *App) error { return a.AddSecret(context.Background(), Env("default"), "NEW", "value") }},
-		{"edit", func(a *App) error { return a.EditSecret(context.Background(), Env("default"), "KEY", "value") }},
-		{"delete", func(a *App) error { return a.DeleteSecret(context.Background(), Env("default"), "KEY") }},
+		{"add", func(a *App) error { return a.AddVariable(context.Background(), Env("default"), "", "NEW", "value") }},
+		{"edit", func(a *App) error { return a.EditVariable(context.Background(), Env("default"), "", "KEY", "value") }},
+		{"delete", func(a *App) error { return a.DeleteVariable(context.Background(), Env("default"), "", "KEY") }},
 		{"sync", func(a *App) error { return a.SyncEnvironment(context.Background(), "default") }},
 		{"restore", func(a *App) error { return a.RestoreHistory(context.Background(), "default", 1) }},
 	} {

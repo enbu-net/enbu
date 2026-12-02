@@ -62,10 +62,10 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("flood changed membership: %v", err)
 	}
-	if err := alice.AddSecret(bg, Env("default"), "DURING_FLOOD", "kept"); err != nil {
+	if err := alice.AddVariable(bg, Env("default"), "", "DURING_FLOOD", "kept"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
+	if _, err := bob.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("flood implicitly approved pending device: %v", err)
 	}
 	active = false
@@ -107,7 +107,7 @@ func TestApprovalChecksConflictsBeyondTheDisplayCap(t *testing.T) {
 	if err := alice.ApproveMember(bg, pending.DeviceID, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("approval picked one recipient because the other was not displayed: %v", err)
 	}
-	if _, err := bob.ListSecrets(bg, "default"); !apperr.Is(err, apperr.CodeNotMember) {
+	if _, err := bob.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeNotMember) {
 		t.Fatalf("ambiguous device became a member: %v", err)
 	}
 }

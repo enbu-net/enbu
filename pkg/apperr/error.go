@@ -26,9 +26,9 @@ const (
 	CodeEnvironmentMissing   Code = "environment_not_found"
 	CodeEnvironmentExists    Code = "environment_already_exists"
 	CodePurgeIncomplete      Code = "purge_incomplete" // an environment was deleted but its stored revisions were not
-	CodeSecretMissing        Code = "secret_not_found"
-	CodeSecretExists         Code = "secret_already_exists"
-	CodeSecretNameInvalid    Code = "secret_name_invalid"
+	CodeVariableMissing      Code = "variable_not_found"
+	CodeVariableExists       Code = "variable_already_exists"
+	CodeVariableNameInvalid  Code = "variable_name_invalid"
 	CodeImportConflict       Code = "import_conflict"
 	CodeArtifactNotFound     Code = "artifact_not_found"
 	CodeConflict             Code = "conflict"
@@ -211,7 +211,7 @@ func ExitCode(err error) int {
 		return exit.Code
 	}
 	switch CodeOf(err) {
-	case CodeInvalidArgument, CodeSecretNameInvalid, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid:
+	case CodeInvalidArgument, CodeVariableNameInvalid, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid:
 		return 2
 	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied:
 		return 3

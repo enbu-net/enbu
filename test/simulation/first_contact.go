@@ -221,11 +221,11 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	if err := victim.App.SetRole(ctx, adversary.ID, "admin", "", false); err != nil {
 		return fmt.Errorf("foreign-root admin fixture has no real authority: %w", err)
 	}
-	if err := victim.App.AddSecret(ctx, app.Env("default"), "POISON", "foreign-root-publication"); err != nil {
+	if err := victim.App.AddVariable(ctx, app.Env("default"), "", "POISON", "foreign-root-publication"); err != nil {
 		return err
 	}
 	bait["POISON"] = "foreign-root-publication"
-	got, err := victim.App.ListSecrets(ctx, "default")
+	got, err := victim.App.ListVariables(ctx, "default", "")
 	if err != nil || !reflect.DeepEqual(got, bait) {
 		return fmt.Errorf("TOFU did not expose the attacker-authorized snapshot: %v", err)
 	}
@@ -242,10 +242,10 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	if e := requireCode(err, apperr.CodeTrustRootChanged); e != nil || r != nil {
 		return fmt.Errorf("correcting an unverified invitation silently replaced its pin: %v", err)
 	}
-	if got, err := victim.App.ListSecrets(ctx, "default"); requireCode(err, apperr.CodeTrustRootChanged) != nil || got != nil {
+	if got, err := victim.App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeTrustRootChanged) != nil || got != nil {
 		return fmt.Errorf("unconfirmed root correction returned secrets: %v", err)
 	}
-	if err := requireCode(victim.App.AddSecret(ctx, app.Env("default"), "MUST_NOT_WRITE", "first-contact-canary"), apperr.CodeTrustRootChanged); err != nil {
+	if err := requireCode(victim.App.AddVariable(ctx, app.Env("default"), "", "MUST_NOT_WRITE", "first-contact-canary"), apperr.CodeTrustRootChanged); err != nil {
 		return err
 	}
 	// Pin rejects again later during acceptance. Requiring only its final
@@ -273,11 +273,11 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 	pending := func(index int) error {
 		d := w.Devices[index]
 		start := len(w.Tape.Recording.Entries)
-		got, err := d.App.ListSecrets(ctx, "default")
+		got, err := d.App.ListVariables(ctx, "default", "")
 		if requireCode(err, apperr.CodeNotMember) != nil || got != nil {
 			return fmt.Errorf("unapproved first-contact device read secrets: %v", err)
 		}
-		if err := requireCode(d.App.AddSecret(ctx, app.Env("default"), "MUST_NOT_WRITE", "unapproved-canary"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(d.App.AddVariable(ctx, app.Env("default"), "", "MUST_NOT_WRITE", "unapproved-canary"), apperr.CodeNotMember); err != nil {
 			return err
 		}
 		if err := requireCode(d.App.SyncEnvironment(ctx, "default"), apperr.CodeNotMember); err != nil {
@@ -327,7 +327,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 		return err
 	}
 	w.Model["default"]["BASE"], w.Model["default"]["PEER_ACK"] = "peer-during-onboarding", "retained"
-	if err := w.Devices[verified].App.AddSecret(ctx, app.Env("default"), "VERIFIED_JOINER", "acknowledged"); err != nil {
+	if err := w.Devices[verified].App.AddVariable(ctx, app.Env("default"), "", "VERIFIED_JOINER", "acknowledged"); err != nil {
 		return err
 	}
 	w.Model["default"]["VERIFIED_JOINER"] = "acknowledged"
@@ -374,12 +374,12 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 			return err
 		}
 		d := w.Devices[i]
-		got, err := d.App.ListSecrets(ctx, "default")
+		got, err := d.App.ListVariables(ctx, "default", "")
 		if err != nil || !maps.Equal(got, w.Model["default"]) {
 			return fmt.Errorf("foreign root replay changed or blocked reads: %v", err)
 		}
 		key := fmt.Sprintf("BESIDE_FOREIGN_BRANCH_%d", i)
-		if err := d.App.AddSecret(ctx, app.Env("default"), key, "acknowledged"); err != nil {
+		if err := d.App.AddVariable(ctx, app.Env("default"), "", key, "acknowledged"); err != nil {
 			return fmt.Errorf("foreign root replay blocked writes: %w", err)
 		}
 		w.Model["default"][key] = "acknowledged"
@@ -429,7 +429,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 			return err
 		}
 		key := fmt.Sprintf("AFTER_FIRST_CONTACT_%d", i)
-		if err := w.Devices[i].App.AddSecret(ctx, app.Env("default"), key, "acknowledged"); err != nil {
+		if err := w.Devices[i].App.AddVariable(ctx, app.Env("default"), "", key, "acknowledged"); err != nil {
 			return err
 		}
 		w.Model["default"][key] = "acknowledged"

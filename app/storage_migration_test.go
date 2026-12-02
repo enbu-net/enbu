@@ -29,10 +29,10 @@ func migrationApp(t *testing.T) *App {
 	if _, err := a.InitializeRepository(context.Background(), InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(context.Background(), Env("default"), "KEY", "first"); err != nil {
+	if err := a.AddVariable(context.Background(), Env("default"), "", "KEY", "first"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.EditSecret(context.Background(), Env("default"), "KEY", "second"); err != nil {
+	if err := a.EditVariable(context.Background(), Env("default"), "", "KEY", "second"); err != nil {
 		t.Fatal(err)
 	}
 	return a
@@ -60,7 +60,7 @@ func TestMigrateStoragePreservesHistoryAndOldStorage(t *testing.T) {
 	}
 	for _, store := range []storage.Store{old, target} {
 		a.Storage = store
-		secrets, err := a.ListSecrets(ctx, "default")
+		secrets, err := a.ListVariables(ctx, "default", "")
 		if err != nil || secrets["KEY"] != "second" {
 			t.Fatalf("secrets %v, %v", secrets, err)
 		}
@@ -118,7 +118,7 @@ func TestMigrateStorageRefusesSourceChanges(t *testing.T) {
 	target := storagetest.Wrap(newMemRegistry(), storagetest.Hooks{Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
 		if !changed {
 			changed = true
-			if err := a.EditSecret(ctx, Env("default"), "KEY", "third"); err != nil {
+			if err := a.EditVariable(ctx, Env("default"), "", "KEY", "third"); err != nil {
 				return err
 			}
 		}
@@ -139,7 +139,7 @@ func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 	if err := a.CreateEnvironment(bg, "staging"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(t.Context(), Env("staging"), "KEY", "copy"); err != nil {
+	if err := a.AddVariable(t.Context(), Env("staging"), "", "KEY", "copy"); err != nil {
 		t.Fatal(err)
 	}
 	fake := clockwork.NewFakeClock()
@@ -285,7 +285,7 @@ func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 	if err := a.CreateEnvironment(bg, "prod"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.AddSecret(ctx, Env("prod"), "KEY", "hidden"); err != nil {
+	if err := a.AddVariable(ctx, Env("prod"), "", "KEY", "hidden"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := a.loadProject()
@@ -345,7 +345,7 @@ func TestMigrateStorageCopiesBundlesTheListingMissed(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Storage = target
-	if secrets, err := a.ListSecrets(ctx, "default"); err != nil || secrets["KEY"] != "second" {
+	if secrets, err := a.ListVariables(ctx, "default", ""); err != nil || secrets["KEY"] != "second" {
 		t.Fatalf("secrets %v, %v", secrets, err)
 	}
 }
@@ -398,7 +398,7 @@ func TestMigrateStorageSkipsAnUnusableAncestorBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Storage = target
-	if secrets, err := a.ListSecrets(ctx, "default"); err != nil || secrets["KEY"] != "second" {
+	if secrets, err := a.ListVariables(ctx, "default", ""); err != nil || secrets["KEY"] != "second" {
 		t.Fatalf("secrets %v, %v", secrets, err)
 	}
 }
