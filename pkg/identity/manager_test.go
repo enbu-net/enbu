@@ -360,7 +360,7 @@ func TestHybridHardwareIdentityUsesBothKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(ct), "-> mlkem768p256tag ") {
+	if !strings.Contains(string(ct), "-> "+tagStanzaType+" ") {
 		t.Fatal("no tagged hybrid stanza")
 	}
 	for _, i := range []agecrypto.Identity{id, soft} {
@@ -381,8 +381,13 @@ func TestHybridHardwareIdentityUsesBothKeys(t *testing.T) {
 	if _, err := age.Decrypt(ct, sameDevice); err == nil {
 		t.Fatal("decrypted without the matching ML-KEM key")
 	}
-	if _, err := id.Unwrap([]*agecrypto.Stanza{{Type: "mlkem768p256tag"}}); err == nil || errors.Is(err, agecrypto.ErrIncorrectIdentity) {
+	if _, err := id.Unwrap([]*agecrypto.Stanza{{Type: tagStanzaType}}); err == nil || errors.Is(err, agecrypto.ErrIncorrectIdentity) {
 		t.Fatalf("malformed stanza: %v", err)
+	}
+	// The legacy stanza, whose tag hashes a truncated recipient, is not read.
+	legacy := legacyTagStanza(t, ct)
+	if _, err := id.Unwrap([]*agecrypto.Stanza{legacy}); !errors.Is(err, agecrypto.ErrIncorrectIdentity) {
+		t.Fatalf("legacy stanza: %v", err)
 	}
 	if err := id.Close(); err != nil || !h.closed {
 		t.Fatalf("close: %v", err)
@@ -424,4 +429,18 @@ func TestManagerRefusesIdentityFromOlderEnbu(t *testing.T) {
 	if after, _ := os.ReadFile(m.Path("o/r")); !bytes.Equal(after, legacy) {
 		t.Fatal("replaced the older identity metadata")
 	}
+}
+
+// legacyTagStanza returns the tagged stanza of ct renamed to the pre-v1.4.0
+// type, as an older age would have written it.
+func legacyTagStanza(t *testing.T, ct []byte) *agecrypto.Stanza {
+	t.Helper()
+	for line := range strings.SplitSeq(string(ct), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 4 && fields[0] == "->" && fields[1] == tagStanzaType {
+			return &agecrypto.Stanza{Type: "mlkem768p256tag", Args: fields[2:], Body: make([]byte, 32)}
+		}
+	}
+	t.Fatal("no tagged hybrid stanza")
+	return nil
 }

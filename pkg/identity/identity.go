@@ -81,7 +81,7 @@ type HardwareKey interface {
 	Close() error
 }
 
-// taggedIdentity unwraps age mlkem768p256tag stanzas with a hardware P-256
+// taggedIdentity unwraps age mlkem768p256tagv2 stanzas with a hardware P-256
 // key paired with a software ML-KEM-768 key. Only the P-256 half is
 // hardware-bound: TPMs and the Secure Enclave APIs enbu uses cannot run
 // ML-KEM yet.
@@ -94,8 +94,11 @@ type taggedIdentity struct {
 }
 
 const (
-	tagStanzaType  = "mlkem768p256tag"
-	tagStanzaLabel = "age-encryption.org/mlkem768p256tag"
+	// Only the v2 stanza (age v1.4.0+), whose tag hashes the whole recipient,
+	// is accepted: the legacy one let anyone holding a recipient brute-force
+	// which files were encrypted to it from a truncated hash.
+	tagStanzaType  = "mlkem768p256tagv2"
+	tagStanzaLabel = "age-encryption.org/mlkem768p256tagv2"
 	// The enc is the ML-KEM-768 ciphertext followed by the P-256 share.
 	tagEncSize = mlkem.CiphertextSize768 + 65
 )
@@ -157,7 +160,7 @@ func (i *taggedIdentity) Unwrap(stanzas []*age.Stanza) ([]byte, error) {
 		if err != nil || len(enc) != tagEncSize {
 			return nil, fmt.Errorf("malformed %s encapsulated key", tagStanzaType)
 		}
-		expected, err := i.recipient.Tag(enc)
+		expected, err := i.recipient.TagV2(enc)
 		if err != nil {
 			return nil, err
 		}

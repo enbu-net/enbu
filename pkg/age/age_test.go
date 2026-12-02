@@ -56,10 +56,11 @@ func TestEncryptEmptyPlaintext(t *testing.T) {
 
 func TestParseRecipientRefusesClassicalKeys(t *testing.T) {
 	t.Parallel()
-	x, _ := agecrypto.GenerateX25519Identity()
+	x, _ := agecrypto.GenerateX25519Identity() //nolint:staticcheck // the classical key is what this test refuses
 	k, _ := ecdh.P256().GenerateKey(rand.Reader)
 	p := k.PublicKey().Bytes()
-	classicTag, err := tag.NewClassicRecipient(append([]byte{2 | p[64]&1}, p[1:33]...))
+	classicTag, err := tag.NewClassicRecipient( //nolint:staticcheck // the classical key is what this test refuses
+		append([]byte{2 | p[64]&1}, p[1:33]...))
 	if err != nil {
 		t.Fatal(err)
 	}
