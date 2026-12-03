@@ -15,6 +15,12 @@ import {
 } from "../../test/dom";
 import { renderDashboard, snapshot } from "../../test/dashboard";
 
+/** The add button of the variable form, not the files panel's "Add file". */
+function addVariableButton() {
+  const form = labelledInput("Key")?.closest("form");
+  return form ? queryButton("Add", form) : null;
+}
+
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),
 }));
@@ -108,7 +114,7 @@ describe("Dashboard secrets and files", () => {
     expect(list?.textContent).toContain("PORT");
     expect(list?.textContent).not.toContain("KEY");
     typeInto(labelledInput("Key"), "HOST");
-    await act(async () => queryButton("Add")?.click());
+    await act(async () => addVariableButton()?.click());
     await settle();
     expect(mocked.AddVariable).toHaveBeenCalledWith(
       "/a",
@@ -131,7 +137,7 @@ describe("Dashboard secrets and files", () => {
     await renderDashboard();
 
     typeInto(labelledInput("Key"), " KEY ");
-    act(() => queryButton("Add")?.click());
+    act(() => addVariableButton()?.click());
 
     expect(mocked.AddVariable).not.toHaveBeenCalled();
     expect(container.textContent).toContain('Variable "KEY" already exists.');
@@ -247,7 +253,7 @@ describe("Dashboard secrets and files", () => {
     await renderDashboard();
     vi.useFakeTimers();
     await act(async () => {
-      queryButton("Pull")?.click();
+      queryButton("Receive")?.click();
       await vi.advanceTimersByTimeAsync(3000);
     });
     expect(mocked.PullFiles).toHaveBeenLastCalledWith("default", false, [], []);
@@ -274,7 +280,7 @@ describe("Dashboard secrets and files", () => {
     });
     await renderDashboard();
     expect(labelledInput("Key")).toBeNull();
-    expect(queryButton("Pull")).toHaveProperty("disabled", true);
+    expect(queryButton("Receive")).toHaveProperty("disabled", true);
 
     const selector = container.querySelector<HTMLButtonElement>(
       'button[aria-label^="Current environment"]',
@@ -288,7 +294,7 @@ describe("Dashboard secrets and files", () => {
 
     expect(mocked.SwitchEnvironment).toHaveBeenLastCalledWith("staging");
     expect(labelledInput("Key")).not.toBeNull();
-    expect(queryButton("Pull")).toHaveProperty("disabled", false);
+    expect(queryButton("Receive")).toHaveProperty("disabled", false);
   });
 
   it("keeps the secret rows mounted while a refresh runs", async () => {
@@ -303,7 +309,7 @@ describe("Dashboard secrets and files", () => {
     });
     mocked.GetWorkspace.mockClear();
     mocked.GetWorkspace.mockImplementationOnce(() => new Promise(() => {}));
-    await act(async () => queryButton("Pull")?.click());
+    await act(async () => queryButton("Receive")?.click());
     await settle();
     expect(mocked.GetWorkspace).toHaveBeenCalledTimes(1);
 
@@ -341,7 +347,7 @@ describe("Dashboard secrets and files", () => {
       };
     });
     await renderDashboard();
-    await act(async () => queryButton("Pull")?.click());
+    await act(async () => queryButton("Receive")?.click());
     await act(async () =>
       container
         .querySelector<HTMLButtonElement>('button[aria-label^="Current environment"]')

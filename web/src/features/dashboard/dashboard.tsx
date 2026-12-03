@@ -1,10 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { KeyRound, SlidersHorizontal, Users } from "lucide-react";
-import { SiGithub } from "@icons-pack/react-simple-icons";
-import { Box, Flex, styled } from "styled-system/jsx";
+import { Box, Flex } from "styled-system/jsx";
 import { Heading, Tabs } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { openURL } from "../../lib/platform";
 import { folderName } from "../../lib/paths";
 import type { RepoInfo } from "../../lib/types";
 import { EnvironmentsTab } from "../environments/environments-tab";
@@ -168,12 +166,8 @@ function DashboardTabs({
   );
 }
 
-/**
- * The repository's name; it opens the repository on GitHub when it has a
- * GitHub remote.
- */
+/** The folder's name: enbu works the same whether or not it is a Git repository. */
 function RepositoryTitle({ repo }: { repo: RepoInfo }) {
-  const name = repo.owner && repo.repo ? `${repo.owner}/${repo.repo}` : "";
   return (
     <Heading
       as="h1"
@@ -183,24 +177,7 @@ function RepositoryTitle({ repo }: { repo: RepoInfo }) {
       letterSpacing="tight"
       title={repo.path}
     >
-      {name ? (
-        <styled.button
-          type="button"
-          display="inline-flex"
-          alignItems="center"
-          gap="2.5"
-          cursor="pointer"
-          font="inherit"
-          color="inherit"
-          _hover={{ textDecoration: "underline" }}
-          onClick={() => openURL(`https://github.com/${name}`)}
-        >
-          <SiGithub size={24} aria-hidden="true" />
-          {name}
-        </styled.button>
-      ) : (
-        folderName(repo.path)
-      )}
+      {folderName(repo.path)}
     </Heading>
   );
 }

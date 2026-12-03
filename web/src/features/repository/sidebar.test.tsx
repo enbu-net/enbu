@@ -157,7 +157,7 @@ describe("RepositoryContextMenu", () => {
     });
     const menu = container.querySelector<HTMLElement>("[popover]");
     expect(menu?.dataset.popoverOpen).toBe("true");
-    expect(menu?.getAttribute("aria-label")).toBe("Repository options");
+    expect(menu?.getAttribute("aria-label")).toBe("Folder options");
     expect(menu?.style.left).toBe("20px");
     expect(menu?.style.top).toBe("30px");
     // Focus moves into the menu, so the keyboard can use it at once.
@@ -205,7 +205,7 @@ describe("RepositoryContextMenu", () => {
       await Promise.resolve();
     });
     expect(container.textContent).not.toContain("enbu-net/test");
-    expect(container.textContent).toContain("No repositories yet.");
+    expect(container.textContent).toContain("No folders yet.");
   });
 });
 
@@ -295,7 +295,7 @@ describe("Sidebar", () => {
     });
     await settle();
     await act(async () => {
-      queryButton("Add repository")?.click();
+      queryButton("Add folder")?.click();
     });
     await settle();
     expect(setRepo).toHaveBeenCalledWith(next);
@@ -312,7 +312,7 @@ describe("Sidebar", () => {
     const order = Array.from(nav?.querySelectorAll("button, [data-repository-path]") ?? []).map(
       (node) => node.getAttribute("data-repository-path") ?? node.textContent,
     );
-    expect(order).toEqual(["Add repository", "/a", "Settings"]);
+    expect(order).toEqual(["Add folder", "/a", "Settings"]);
     expect(nav?.querySelector("button svg")).toBeTruthy();
   });
 
