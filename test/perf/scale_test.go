@@ -100,9 +100,13 @@ func (w *world) measure(name string, op func() error) {
 	took := time.Since(start)
 	res := result{Name: name, Members: len(w.devices), Took: took, Usage: w.store.snapshot().since(before)}
 	w.report.add(res)
-	w.t.Logf("%-44s %4d members %10v %6d requests %9s up %9s down", name, res.Members, took.Round(time.Millisecond), res.Usage.Requests, human(res.Usage.Up), human(res.Usage.Down))
+	w.t.Logf("%-44s %4d members %10v %6d requests (~%v remote) %9s up %9s down", name, res.Members, took.Round(time.Millisecond), res.Usage.Requests,
+		time.Duration(res.Usage.Requests)*requestLatency, human(res.Usage.Up), human(res.Usage.Down))
 	if err != nil {
 		w.t.Fatalf("%s: %v", name, err)
+	}
+	if b, over := overBudget(res); over {
+		w.t.Errorf("%s made %d storage requests, more than its budget of %d (test/perf/budget.go)", name, res.Usage.Requests, b)
 	}
 	if took > w.budget {
 		w.t.Errorf("%s took %v, more than the %v budget", name, took.Round(time.Millisecond), w.budget)
@@ -178,7 +182,7 @@ func (w *world) mustRead(d *device, env string, want map[string]string) {
 // it goes and failing when any operation exceeds the budget or storage
 // objects outgrow their limits.
 func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the time of each operation
-	members := knob(t, "ENBU_PERF_MEMBERS", 6)
+	members := knob(t, "ENBU_PERF_MEMBERS", defaultMembers)
 	envs := knob(t, "ENBU_PERF_ENVS", 4)
 	budget := 2 * time.Minute
 	if v := os.Getenv("ENBU_PERF_BUDGET"); v != "" {
