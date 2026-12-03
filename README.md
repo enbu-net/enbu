@@ -177,6 +177,12 @@ When the command's output is not a terminal, as in CI or a log file, secret valu
 this off. Only the value as stored (and each line of a multi-line value) is matched;
 a value the command transforms, such as base64- or URL-encoded, is printed as is.
 
+Variables that change which program runs or what it loads first, such as `PATH`,
+`LD_PRELOAD`, `DYLD_*`, `NODE_OPTIONS`, `PYTHONPATH`, `BASH_ENV` or `GIT_SSH_COMMAND`,
+are not passed: anyone who may change the environment could otherwise run code on
+your computer through them. `enbu run` names the ones it left out; pass
+`--allow NAME` for each one you expect.
+
 ### 5. Add a team member
 
 Being able to write to storage does not make anyone a member. A new member runs `enbu init`
