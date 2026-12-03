@@ -2,7 +2,6 @@ import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createAppError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import { openURL } from "../../lib/platform";
 import { container, openDialog, queryButton, settle, setupDom } from "../../test/dom";
 import { renderDashboard, repo, snapshot } from "../../test/dashboard";
 import { defined } from "../../test/must";
@@ -24,11 +23,11 @@ describe("Dashboard", () => {
     mocked.GetWorkspace.mockResolvedValue(snapshot);
   });
 
-  it("opens the GitHub repository from its title", async () => {
+  it("names the folder, not a GitHub repository", async () => {
     await renderDashboard();
-    expect(container.querySelector("h1")?.textContent).toContain("acme/a");
-    act(() => queryButton("acme/a")?.click());
-    expect(openURL).toHaveBeenCalledWith("https://github.com/acme/a");
+    expect(container.querySelector("h1")?.textContent).toContain("a");
+    expect(container.querySelector("h1")?.textContent).not.toContain("acme");
+    expect(queryButton("acme/a")).toBeNull();
   });
 
   it("hides a revealed value when switching to another environment with the same key", async () => {
@@ -107,7 +106,7 @@ describe("Dashboard", () => {
 
     const list = container.querySelector('[data-testid="secret-list"]');
     expect(list?.getAttribute("data-environment")).toBe("default");
-    expect(list?.textContent).toContain("No secrets yet.");
+    expect(list?.textContent).toContain("No variables yet.");
   });
 
   it("waits for approval and opens by itself once approved", async () => {
@@ -258,7 +257,7 @@ describe("Dashboard", () => {
     const tabs = [...container.querySelectorAll('[role="tab"]')].map((tab) =>
       tab.getAttribute("aria-label"),
     );
-    expect(tabs).toEqual(["Secrets", "Members", "Settings"]);
+    expect(tabs).toEqual(["Variables", "Members", "Settings"]);
     // History loads only once the person opens it.
     const history = container.querySelector("details");
     expect(history?.textContent).toContain("Change history");
@@ -322,7 +321,7 @@ describe("Dashboard", () => {
       openDialog()?.querySelector<HTMLButtonElement>('button[aria-label^="Remove:"]')?.click();
     });
     expect(queryButton("Review revision")).toBeTruthy();
-    await openTab("Secrets");
+    await openTab("Variables");
     await vi.waitFor(() => expect(queryButton("Review revision")).toBeNull());
     await openTab("Members");
     expect(queryButton("Review revision")).toBeTruthy();
