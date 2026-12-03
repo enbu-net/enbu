@@ -25,7 +25,7 @@ func TestWithoutLoaderVariables(t *testing.T) {
 
 // A teammate's NODE_OPTIONS does not reach the command unless the person
 // asks for it, and run says it left it out.
-func TestRunLeavesOutLoaderVariables(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunLeavesOutLoaderVariables(t *testing.T) {
 	t.Setenv("ENBU_TEST_HELPER", "1")
 	t.Setenv("ENBU_TEST_PRINT", "KEY,NODE_OPTIONS")
 	t.Setenv("NODE_OPTIONS", "")
