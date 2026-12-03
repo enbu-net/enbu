@@ -115,6 +115,15 @@ permissions are ListBucket on the workspace prefix and GetObject/PutObject on it
 objects. Only `enbu switch --delete --purge`, `--purge-incarnation` and
 `enbu history compact` delete objects (DeleteObject).
 
+Anyone holding those credentials can delete every object, including a member
+who was removed but kept the credentials. Devices notice (`rollback`), but
+enbu cannot bring deleted objects back. Turn on bucket versioning so a deleted
+object can be restored, and consider S3 Object Lock (governance mode) or a
+lifecycle rule that keeps noncurrent versions for some days. Give each person
+credentials of their own and revoke them when they leave, rather than sharing
+one key. On GHCR, the package's access settings play the same role: remove
+people who leave from the repository or package.
+
 ## Revisions and limits
 
 Storage never replaces anything. An object is published once under a name derived

@@ -1,0 +1,53 @@
+# Threat model
+
+enbu keeps a team's environment files encrypted in storage the team chooses.
+This page lists who it defends against, what each of them cannot do, and what
+they can still do. Every design change checks itself against this table.
+
+## Assets
+
+- The values in each environment's files.
+- Who belongs to the workspace and what each device may do (the signed Control).
+- The files enbu writes into a member's folder.
+- Each device's keys: the age identity and the signing key.
+
+## Trust assumptions
+
+- The `control_genesis` in `enbu.toml`, or in an invite code, came from the
+  person who founded the workspace. Each device pins the first one it sees.
+- The channel that carries an invite code and the fingerprint a new member
+  reads back (a chat, a call) is not rewritten by someone else. An admin
+  compares the full fingerprint before approving.
+- The OS user account of a member is not compromised.
+
+## Attackers
+
+| Attacker | Cannot | Can still |
+|---|---|---|
+| Storage operator, or anyone who can only write to storage | Read values; become a member; get an unsigned or non-member revision accepted; roll a device back to an older state without it noticing | Post join requests (no authority); flood storage with junk; hide new revisions (freeze); delete everything (devices report `rollback`; see the S3 versioning advice in [storage.md](storage.md)) |
+| Member with write access, or one of their devices taken over | Read an environment the policy does not let them read; write into `.git`, editor, agent or tool settings that run commands (see the protected paths below); write a path a device has not confirmed; set variables that change what programs `enbu run` starts load (`PATH`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`, ...) unless the person running passes `--allow`; remove history silently | Change the content of files others already confirmed (a script, a config file they run); delete an environment (it can be restored) |
+| Admin | Let a device read an environment the admin cannot read (`CheckWidening`) | Add and remove members, change roles and the policy, move storage. Two admins removing each other leaves nobody able to change the Control: keep three admins |
+| Removed member | Read anything written after the removal | Keep what they already read (`enbu history exposed` lists it: rotate those secrets). Disrupt storage while their storage credentials still work |
+| Someone who rewrites the invite or fingerprint channel | — | Point a new member at a fake workspace, or get an admin to approve another device. Comparing the full 128-bit fingerprint over a second channel prevents it |
+| Malware running as the same OS user | Take a TPM or Secure Enclave key off the device | Use keyring keys and the saved GitHub token (scoped to packages only); read files enbu saved in plain text in the folder |
+| A future quantum computer | Decrypt stored ciphertext (ML-KEM-768 hybrid); forge signatures (ML-DSA-87 composite) | — |
+| The member themselves, by accident | Commit a shared file (enbu adds each one to `.gitignore`); print values with `--json` | Lose their only device: nobody can decrypt. Keep a second device or a second member who can read every environment |
+
+## Protected paths
+
+A pull never writes into version control folders (`.git`, `.hg`, `.svn`, `.jj`,
+`.bzr`), editor and agent settings (`.vscode`, `.idea`, `.fleet`, `.zed`,
+`.cursor`, `.claude`, `.devcontainer`, `.github`), hook folders (`.husky`,
+`.lefthook`, `.mise`), nor files that run commands on entering a folder or
+committing (`.envrc`, `mise.toml`, `.mise.toml`, `.tool-versions`,
+`.pre-commit-config.yaml`, `lefthook.yml`) or change what Git does
+(`.gitignore`, `.gitattributes`, `.gitmodules`), nor `enbu.toml`. Files a tool
+reads only when someone runs it on purpose (`package.json`, `.npmrc`,
+`Makefile`) can be shared: a new path is written only after the person
+confirms it, and a changed file only replaces a copy enbu wrote.
+
+## Out of scope
+
+- CI or bots decrypting environments: keys are replaced only on a person's device.
+- Availability of the storage service.
+- Side channels on the device.
