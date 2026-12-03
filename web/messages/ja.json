@@ -350,7 +350,7 @@
   "files_stateMissing": "手元で削除済み: Pull で戻せます",
   "files_stateUntracked": "enbu が保存したのではないファイルがあります",
   "files_stateRemoved": "環境から削除済み: Pull でこのパソコンのファイルも削除します",
-  "error_file_conflict": "{paths} は、手元と環境で enbu がまとめられない変更がされています。何も送っていません。自分の版を残すか、Pull の置き換えで環境の版を受け取ってください。",
+  "error_file_conflict": "{paths} は、手元と環境で enbu がまとめられない変更がされています。何も送っていません。それでも送ると、食い違う部分だけ自分の版を残します。環境の版を受け取るには Pull の置き換えを使ってください。",
   "error_unknown_command": "そのようなコマンドはありません。",
   "error_unknown_command_suggestion": "そのようなコマンドはありません。'{suggestion}' のことですか？",
   "error_usage_invalid": "このコマンドの引数が正しくありません。使い方: {usage}",

@@ -85,6 +85,9 @@ func TestAddStatusPushAndRm(t *testing.T) {
 	if out, _, _ := run(t, a, "", "status"); !strings.Contains(out, "changed here") {
 		t.Fatalf("status after a change = %q", out)
 	}
+	if out, _, err := run(t, a, "", "diff"); err != nil || !strings.Contains(out, "API_KEY  changed here") || strings.Contains(out, "two") {
+		t.Fatalf("diff = %q, %v", out, err)
+	}
 	// Without a terminal push asks for --yes; on one it lists and asks.
 	if _, _, err := run(t, a, "", "push"); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("push without a terminal = %v", err)

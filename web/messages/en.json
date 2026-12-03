@@ -350,7 +350,7 @@
   "files_stateMissing": "Deleted here: pull brings it back",
   "files_stateUntracked": "A file enbu did not save is here",
   "files_stateRemoved": "Removed from the environment: pull deletes the copy here",
-  "error_file_conflict": "{paths} changed here and in the environment in ways enbu cannot merge. Nothing was sent. Keep your version, or take the environment's with pull and replace.",
+  "error_file_conflict": "{paths} changed here and in the environment in ways enbu cannot merge. Nothing was sent. Sending anyway keeps your version only where the two disagree; or take the environment's with pull and replace.",
   "error_unknown_command": "There is no such command.",
   "error_unknown_command_suggestion": "There is no such command. Did you mean '{suggestion}'?",
   "error_usage_invalid": "The arguments do not fit this command. Usage: {usage}",

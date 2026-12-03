@@ -118,6 +118,7 @@ Every file works the same way.
 enbu add .env certs/server.pem   # start sharing these files
 # ...edit .env or the certificate as you normally would...
 enbu status                      # which files changed here or in the environment
+enbu diff                        # which variables changed on each side (no values)
 enbu push                        # send what you changed (shows the list first)
 enbu rm certs/server.pem         # stop sharing it; your copy stays
 ```
@@ -140,8 +141,10 @@ environment's own `.env` is `.env` for `default` and `.env.NAME` otherwise.
 
 When someone else changed the same file since your last pull, `push` merges the
 two: a file of `KEY=VALUE` lines merges by variable, whatever its name, and any
-other text file by line. A change that does not merge sends nothing and names the file; pull, or run `enbu push --force`
-to send your version anyway.
+other text file by line. A change that does not merge sends nothing and names the file.
+`enbu diff` shows which variables (or how many lines) each side changed, never values;
+`enbu push --force` keeps your version only where the two disagree and keeps every
+variable only the others changed, and `enbu pull --replace` takes theirs.
 
 ### 4. Pull
 

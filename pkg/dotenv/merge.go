@@ -15,6 +15,19 @@ import (
 // (comments, blank lines), or when any of the three is not a .env file: it
 // never picks one person's change over another's.
 func Merge(base, ours, theirs []byte) ([]byte, bool) {
+	return merge(base, ours, theirs, false)
+}
+
+// MergeKeepingOurs merges like Merge, but where both sides changed a
+// variable, or the text around the variables, differently it keeps ours, so
+// a forced push overrides only what the two sides disagree on and keeps the
+// variables someone else added or changed alone. It fails only when a side
+// is not a key-value file.
+func MergeKeepingOurs(base, ours, theirs []byte) ([]byte, bool) {
+	return merge(base, ours, theirs, true)
+}
+
+func merge(base, ours, theirs []byte, keepOurs bool) ([]byte, bool) {
 	b, errB := ParseDocument(base)
 	o, errO := ParseDocument(ours)
 	t, errT := ParseDocument(theirs)
@@ -22,11 +35,14 @@ func Merge(base, ours, theirs []byte) ([]byte, bool) {
 		return nil, false
 	}
 	layout, ok := mergeLayout(b, o, t)
+	if !ok && keepOurs {
+		layout, ok = o, true
+	}
 	if !ok {
 		return nil, false
 	}
 	m := documentMerge{ours: o, theirs: t, ov: o.Values(), tv: t.Values()}
-	if m.merged, ok = mergeValues(b.Values(), m.ov, m.tv); !ok {
+	if m.merged, ok = mergeValues(b.Values(), m.ov, m.tv, keepOurs); !ok {
 		return nil, false
 	}
 	data := m.render(layout).Bytes()
@@ -52,8 +68,9 @@ func mergeLayout(b, o, t *Document) (*Document, bool) {
 }
 
 // mergeValues merges the variables: a side that left one as the base had it
-// takes the other side's.
-func mergeValues(bv, ov, tv map[string]string) (map[string]string, bool) {
+// takes the other side's. A variable both changed differently fails the
+// merge, or takes ours with keepOurs.
+func mergeValues(bv, ov, tv map[string]string, keepOurs bool) (map[string]string, bool) {
 	keys := map[string]bool{}
 	for _, m := range []map[string]string{bv, ov, tv} {
 		for k := range m {
@@ -71,6 +88,10 @@ func mergeValues(bv, ov, tv map[string]string) (map[string]string, bool) {
 				merged[k] = tval
 			}
 		case inT == inB && tval == bval, inO == inT && oval == tval:
+			if inO {
+				merged[k] = oval
+			}
+		case keepOurs:
 			if inO {
 				merged[k] = oval
 			}
