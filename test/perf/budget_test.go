@@ -24,3 +24,18 @@ func TestOverBudgetOnlyAtTheDefaultSize(t *testing.T) {
 		t.Error("an operation without a budget is over it")
 	}
 }
+
+func TestUnmeasuredNamesEveryBudgetNoOperationReported(t *testing.T) {
+	t.Parallel()
+	var all []result
+	for name := range requestBudgets {
+		all = append(all, result{Name: name})
+	}
+	if got := unmeasured(all); len(got) != 0 {
+		t.Fatalf("every budget measured: unmeasured = %v", got)
+	}
+	missing := all[0].Name
+	if got := unmeasured(all[1:]); len(got) != 1 || got[0] != missing {
+		t.Fatalf("unmeasured = %v, want [%s]", got, missing)
+	}
+}

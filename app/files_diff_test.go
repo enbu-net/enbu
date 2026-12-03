@@ -3,6 +3,8 @@ package app
 import (
 	"slices"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
 // A forced push overrides only the variables both sides changed: a variable
@@ -73,5 +75,36 @@ func TestChangedLines(t *testing.T) {
 		if got := changedLines(tc.a, tc.b); got != tc.want {
 			t.Errorf("changedLines(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
 		}
+	}
+}
+
+// A file that is not key-value has no variables to keep apart: a forced push
+// of a conflicting line replaces the environment's file with the copy here.
+func TestForcedPushOfATextFileKeepsTheCopyHere(t *testing.T) {
+	t.Parallel()
+	alice, bob := pushPair(t)
+	writeHere(t, alice, "notes.txt", "one\ntwo\n")
+	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{Paths: []string{"notes.txt"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); err != nil {
+		t.Fatal(err)
+	}
+	writeHere(t, alice, "notes.txt", "one\nalice\n")
+	if _, err := alice.PushFiles(bg, Env("default"), PushOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	writeHere(t, bob, "notes.txt", "one\nbob\n")
+	if _, err := bob.PushFiles(bg, Env("default"), PushOptions{}); !apperr.Is(err, apperr.CodeFileConflict) {
+		t.Fatalf("conflicting push = %v", err)
+	}
+	if _, err := bob.PushFiles(bg, Env("default"), PushOptions{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true, Replace: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readHere(t, alice, "notes.txt"); got != "one\nbob\n" {
+		t.Fatalf("notes.txt after a forced push = %q", got)
 	}
 }

@@ -43,11 +43,14 @@ const desktopContentSecurityPolicy = {
   name: "enbu-desktop-csp",
   apply: (_config: unknown, env: { command: string; mode: string }) =>
     env.command === "build" && env.mode === "production",
-  transformIndexHtml: (html: string) =>
-    html.replace(
-      '<meta charset="UTF-8" />',
-      `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${desktopPolicy}" />`,
-    ),
+  // A tag, not a string replace, so reformatting index.html cannot drop it.
+  transformIndexHtml: () => [
+    {
+      tag: "meta",
+      attrs: { "http-equiv": "Content-Security-Policy", content: desktopPolicy },
+      injectTo: "head-prepend" as const,
+    },
+  ],
 };
 
 // Vite 0.2.9's recursive PluginOption type exceeds TypeScript's comparison depth.
