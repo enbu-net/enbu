@@ -8,6 +8,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// msgVersionNumber explains a version argument that is not a number.
+const msgVersionNumber = "a version is a number from 'enbu history list'"
+
 func newHistoryCommand(a *app.App) *cobra.Command {
 	var env string
 	listCmd := newHistoryListCommand(a, &env)
@@ -90,11 +93,11 @@ func newHistoryDiffCommand(a *app.App, env *string) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			from, err := strconv.Atoi(args[0])
 			if err != nil {
-				return invalidArgument("invalid version number "+args[0], err)
+				return invalidArgument(msgVersionNumber, err)
 			}
 			to, err := strconv.Atoi(args[1])
 			if err != nil {
-				return invalidArgument("invalid version number "+args[1], err)
+				return invalidArgument(msgVersionNumber, err)
 			}
 
 			diff, err := a.DiffHistory(cmd.Context(), *env, from, to)
@@ -141,7 +144,7 @@ func newHistoryRestoreCommand(a *app.App, env *string) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			idx, err := strconv.Atoi(args[0])
 			if err != nil {
-				return invalidArgument("invalid version number "+args[0], err)
+				return invalidArgument(msgVersionNumber, err)
 			}
 			if err := a.RestoreHistory(cmd.Context(), *env, idx); err != nil {
 				return err
@@ -152,6 +155,7 @@ func newHistoryRestoreCommand(a *app.App, env *string) *cobra.Command {
 					keyVersion:     idx,
 				})
 			}
+			cmd.Printf("✓ Restored revision %d of '%s' as its newest revision; everyone gets it on their next pull\n", idx, resolvedEnvironmentName(cmd, a, *env))
 			return nil
 		},
 	}

@@ -64,6 +64,10 @@ func TestAddFileAndPullItBack(t *testing.T) {
 	if err := a.AddFile(bg, Env(""), "certs/server.pem", cert); err != nil {
 		t.Fatal(err)
 	}
+	// Added files stay out of Git from the moment they are shared.
+	if ignore, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err != nil || !strings.Contains(string(ignore), "/certs/server.pem") {
+		t.Fatalf(".gitignore = %q, %v", ignore, err)
+	}
 	files, err := a.ListFiles(bg, "")
 	if err != nil || len(files) != 2 || files[0].Path != ".env" || files[1] != (EnvironmentFile{Path: "certs/server.pem", Size: len(cert)}) {
 		t.Fatalf("ListFiles = %v, %v", files, err)
@@ -437,5 +441,17 @@ func TestConcurrentEditsOfDifferentLinesMerge(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(alice.RepositoryDir, "app.conf"))
 	if err != nil || string(got) != "A=9\nB=2\nC=3\nD=4\n" {
 		t.Fatalf("merged file = %q, %v", got, err)
+	}
+}
+
+// A file enbu does not share leaves .gitignore as it was.
+func TestRefusedAddFileLeavesGitignoreAlone(t *testing.T) {
+	t.Parallel()
+	a := filesApp(t)
+	if err := a.AddFile(bg, Env("nonexistent"), "certs/server.pem", []byte("x")); err == nil {
+		t.Fatal("added a file to an environment that does not exist")
+	}
+	if ignore, err := os.ReadFile(filepath.Join(a.RepositoryDir, ".gitignore")); err == nil && strings.Contains(string(ignore), "server.pem") {
+		t.Fatalf(".gitignore = %q", ignore)
 	}
 }

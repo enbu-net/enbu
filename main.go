@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 
 	"github.com/enbu-net/enbu/app"
@@ -40,6 +41,12 @@ func execute() int {
 	}()
 
 	service := app.New(clock.New(), config.DataDir())
+	// Paths are relative to the folder holding enbu.toml, wherever below it
+	// the command runs, so a file shared from a subfolder lands at the same
+	// place on every device.
+	if path, err := config.ProjectConfigPathFrom(""); err == nil {
+		service.RepositoryDir = filepath.Dir(path)
+	}
 	command := enbucli.NewWithApp(getVersion(), service)
 	if err := executeCommand(ctx, command); err != nil {
 		return apperr.ExitCode(err)

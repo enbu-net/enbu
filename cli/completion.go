@@ -34,7 +34,7 @@ func newCompletionCommand(root *cobra.Command) *cobra.Command {
 					err = root.GenPowerShellCompletionWithDesc(&output)
 				}
 			default:
-				return invalidArgument("unsupported shell "+args[0], nil)
+				return invalidArgument("the shell must be bash, zsh, fish or powershell", nil)
 			}
 			if err != nil {
 				return err

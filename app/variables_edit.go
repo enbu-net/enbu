@@ -240,9 +240,11 @@ func (a *App) SetVariables(ctx context.Context, target EnvironmentTarget, path s
 		}
 	}
 	// OpAdd: an environment nobody wrote yet starts with this file.
-	return a.changeVariables(ctx, target, path, OpAdd, func(doc *dotenv.Document) error {
+	var missing []string
+	result, err = a.changeVariables(ctx, target, path, OpAdd, func(doc *dotenv.Document) error {
 		before := doc.Values()
 		changed := false
+		missing = missing[:0]
 		for _, key := range slices.Sorted(maps.Keys(set)) {
 			if old, ok := before[key]; ok && old == set[key] {
 				continue
@@ -253,16 +255,22 @@ func (a *App) SetVariables(ctx context.Context, target EnvironmentTarget, path s
 			changed = true
 		}
 		for _, key := range unset {
-			if _, ok := before[key]; ok {
-				doc.Unset(key)
-				changed = true
+			if _, ok := before[key]; !ok {
+				missing = append(missing, key)
+				continue
 			}
+			doc.Unset(key)
+			changed = true
 		}
 		if !changed {
 			return errNoChange
 		}
 		return nil
 	})
+	if result != nil {
+		result.Missing = append(result.Missing, missing...)
+	}
+	return result, err
 }
 
 func validateVariableName(key string) error {

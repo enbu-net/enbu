@@ -67,12 +67,12 @@ func choose(cmd *cobra.Command, device, title string, candidates []memberTarget,
 
 // confirmTarget shows what is about to happen. It is skipped by --yes and when
 // the device was named explicitly, since naming it is the decision.
-func confirmTarget(cmd *cobra.Command, explicit, yes bool, action string, t memberTarget) error {
+func confirmTarget(cmd *cobra.Command, explicit, yes bool, action, question string, t memberTarget) error {
 	if yes || explicit || !interactive(cmd) {
 		return nil
 	}
 	cmd.PrintErrf("%s\n  fingerprint: %s\n  %s\n", action, t.fingerprint, t.detail)
-	ok, err := confirm(cmd, "Does the fingerprint match what the person sees on their device?")
+	ok, err := confirm(cmd, question)
 	if err != nil {
 		return err
 	}

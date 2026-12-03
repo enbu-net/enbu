@@ -134,7 +134,7 @@ func parseChoices(conflicts []app.KeyConflict, values, picks, deletes []string) 
 	set := func(key string, choice app.ConflictChoice) error {
 		c, ok := byKey[key]
 		if !ok {
-			return apperr.New(apperr.CodeInvalidArgument, key+" has no conflict to resolve", apperr.Params{"key": key})
+			return apperr.New(apperr.CodeInvalidArgument, "this key has no conflict to resolve", apperr.Params{"key": key})
 		}
 		choice.Key = c.Key
 		choices = append(choices, choice)
@@ -143,10 +143,10 @@ func parseChoices(conflicts []app.KeyConflict, values, picks, deletes []string) 
 	for _, kv := range values {
 		key, value, ok := strings.Cut(kv, "=")
 		if !ok || key == "" {
-			return nil, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("expected KEY=VALUE, got %q", kv), nil)
+			return nil, apperr.New(apperr.CodeInvalidArgument, "give each decided value as KEY=VALUE", nil)
 		}
 		if c, ok := byKey[key]; ok && strings.HasPrefix(c.Key, app.FileKeyPrefix) {
-			return nil, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("choose a version of %s with --pick %s=N", key, key), nil)
+			return nil, apperr.New(apperr.CodeInvalidArgument, "choose a version of each conflicted key with --pick KEY=N", nil)
 		}
 		if err := set(key, app.ConflictChoice{Value: value}); err != nil {
 			return nil, err
@@ -157,7 +157,7 @@ func parseChoices(conflicts []app.KeyConflict, values, picks, deletes []string) 
 		idx, err := strconv.Atoi(n)
 		c, known := byKey[key]
 		if !ok || err != nil || !known || idx < 1 || idx > len(c.Candidates) {
-			return nil, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("--pick %q does not name a candidate of a conflicted key", kn), nil)
+			return nil, apperr.New(apperr.CodeInvalidArgument, "--pick takes KEY=N, where N is a candidate number from the listing of a conflicted key", nil)
 		}
 		cand := c.Candidates[idx-1]
 		if err := set(key, app.ConflictChoice{Value: cand.Value, Delete: cand.Deleted}); err != nil {

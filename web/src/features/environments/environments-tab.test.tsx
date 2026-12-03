@@ -118,7 +118,12 @@ describe("EnvironmentsTab", () => {
     mocked.PurgeIncarnation.mockRejectedValueOnce(createAppError("access_denied"));
     await renderAndSettle(<EnvironmentsTab workspace={testWorkspace(environments)} />);
 
-    typeInto(container.querySelector<HTMLInputElement>('input[aria-label="Incarnation"]'), "inc-2");
+    typeInto(
+      container.querySelector<HTMLInputElement>(
+        'input[aria-label="ID of the deleted environment"]',
+      ),
+      "inc-2",
+    );
     await act(async () => queryButton("Delete revisions")?.click());
     await settle();
 

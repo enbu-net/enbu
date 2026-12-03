@@ -51,3 +51,27 @@ func TestSetWithoutValueFails(t *testing.T) {
 		t.Fatalf("variables = %v", got)
 	}
 }
+
+// unset names the variables the file did not have instead of reporting them
+// removed, and set says when there is no copy here to update.
+func TestUnsetMissingAndSetWithoutCopy(t *testing.T) {
+	a, _ := newSeededApp(t, nil)
+	a.DataDir = t.TempDir()
+	t.Chdir(a.RepositoryDir)
+	out, _, err := run(t, a, "", "set", "app.env", "PORT=1")
+	if err != nil || !strings.Contains(out, "There is no copy here") {
+		t.Fatalf("set = %q, %v", out, err)
+	}
+	out, _, err = run(t, a, "", "unset", "app.env", "NOPE")
+	if err != nil || !strings.Contains(out, "NOPE is not in app.env") || strings.Contains(out, "Removed") {
+		t.Fatalf("unset of a missing variable = %q, %v", out, err)
+	}
+	out, _, err = run(t, a, "", "unset", "app.env", "PORT", "NOPE")
+	if err != nil || !strings.Contains(out, "NOPE is not in app.env") || !strings.Contains(out, "✓ Removed PORT from app.env") {
+		t.Fatalf("unset = %q, %v", out, err)
+	}
+	// PORT was the file's last variable: there is nothing left to pull.
+	if !strings.Contains(out, "no longer has this file") || strings.Contains(out, "enbu pull") {
+		t.Fatalf("unset of the last variable = %q", out)
+	}
+}

@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -190,7 +192,7 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 			t.Fatalf("init changed key: %+v", result)
 		}
 		h.setVariable("DATABASE_URL", "first")
-		assertSecret(t, h.run("pull"), "first")
+		assertSecret(t, h, "first")
 		h.setVariable("DATABASE_URL", "second")
 		// Add a real software member through the signed Control.
 		x, err := agecrypto.GenerateHybridIdentity()
@@ -207,10 +209,10 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 		if shown := h.run("identity", "show"); shown["recipient"] != recipient {
 			t.Fatal("recipient changed after restart")
 		}
-		assertSecret(t, h.run("pull"), "second")
+		assertSecret(t, h, "second")
 		h.run("history", "diff", "1", "2")
 		h.run("history", "restore", "1")
-		assertSecret(t, h.run("pull"), "first")
+		assertSecret(t, h, "first")
 		// Missing TPM and corrupt blobs must not replace a saved identity.
 		m := &identity.Manager{Dir: filepath.Join(h.env["XDG_DATA_HOME"], "enbu", "identities")}
 		path := m.Path(h.workspaceID)
@@ -266,7 +268,7 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 		t.Cleanup(func() { _ = keyring.Delete("enbu-identity-v1", md.Reference) })
 		h.run("init")
 		h.setVariable("DATABASE_URL", "first")
-		assertSecret(t, h.run("pull"), "first")
+		assertSecret(t, h, "first")
 		h.env["ENBU_IDENTITY_BACKEND"] = "hardware"
 		h.fails("identity", "show")
 		h.env["ENBU_IDENTITY_BACKEND"] = "keyring"
@@ -322,7 +324,7 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 		h.run("add", named)
 		// A subfolder finds the enbu.toml above it.
 		h.dir = filepath.Join(repo, "サブ フォルダ")
-		assertSecret(t, h.run("pull"), "postgres://ユーザー:パス@ホスト/データベース")
+		assertSecret(t, h, "postgres://ユーザー:パス@ホスト/データベース")
 		h.dir = repo
 		// Both files come back from the environment.
 		for _, p := range []string{filepath.Join(repo, output), named} {
@@ -415,10 +417,36 @@ func variablesIn(t *testing.T, plaintext []byte) map[string]string {
 	return vars
 }
 
-func assertSecret(t *testing.T, data map[string]any, want string) {
+// assertSecret pulls and checks DATABASE_URL in the .env pull saved at the
+// root of the folder (the one holding enbu.toml, at or above h.dir). pull
+// --json prints no values.
+func assertSecret(t *testing.T, h *cliHarness, want string) {
 	t.Helper()
-	secrets, ok := data["secrets"].(map[string]any)
-	if !ok || secrets["DATABASE_URL"] != want {
-		t.Fatalf("pull: %+v, want DATABASE_URL=%s", data, want)
+	root := h.dir
+	for {
+		if _, err := os.Stat(filepath.Join(root, "enbu.toml")); err == nil {
+			break
+		}
+		parent := filepath.Dir(root)
+		if parent == root {
+			t.Fatal("no enbu.toml at or above the folder")
+		}
+		root = parent
+	}
+	// Only a value the pull itself saved counts, not a copy left from before.
+	if err := os.Remove(filepath.Join(root, ".env")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	data := h.run("pull", "--yes")
+	if strings.Contains(fmt.Sprint(data), want) {
+		t.Fatalf("pull --json printed a value: %+v", data)
+	}
+	file, err := os.ReadFile(filepath.Join(root, ".env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars, err := dotenv.Parse(file)
+	if err != nil || vars["DATABASE_URL"] != want {
+		t.Fatalf("pull saved DATABASE_URL=%q (%v), want %s", vars["DATABASE_URL"], err, want)
 	}
 }

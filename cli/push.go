@@ -29,12 +29,12 @@ Without a terminal, pass --yes to send without asking.`,
 				return err
 			}
 			if !yes {
-				list, err := pushList(cmd, a, envName, paths)
+				list, shared, err := pushList(cmd, a, envName, paths)
 				if err != nil {
 					return err
 				}
 				if len(list) == 0 {
-					return pushNoFiles(cmd, a, envName)
+					return pushNoFiles(cmd, a, envName, shared)
 				}
 				if ok, err := confirmPush(cmd, list); err != nil || !ok {
 					return err
@@ -56,22 +56,25 @@ Without a terminal, pass --yes to send without asking.`,
 }
 
 // pushList is what a push of paths sends: the paths given, or the files
-// changed here.
-func pushList(cmd *cobra.Command, a *app.App, envName string, paths []string) ([]string, error) {
+// changed here. shared is the file a first `enbu add` would share when the
+// environment has no files yet, and "" once it has some.
+func pushList(cmd *cobra.Command, a *app.App, envName string, paths []string) (list []string, shared string, err error) {
 	if len(paths) > 0 {
-		return paths, nil
+		return paths, "", nil
 	}
 	status, err := a.FileStatus(cmd.Context(), envName)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	var out []string
+	if len(status.Files) == 0 {
+		shared = status.Output
+	}
 	for _, f := range status.Files {
 		if f.Pushable {
-			out = append(out, f.Path)
+			list = append(list, f.Path)
 		}
 	}
-	return out, nil
+	return list, shared, nil
 }
 
 func printPush(cmd *cobra.Command, a *app.App, envName string, result *app.PushResult) error {
@@ -111,10 +114,18 @@ func confirmPush(cmd *cobra.Command, list []string) (bool, error) {
 
 // pushNoFiles sends no file, but may still bring the environment up to date for
 // the current members.
-func pushNoFiles(cmd *cobra.Command, a *app.App, envName string) error {
+func pushNoFiles(cmd *cobra.Command, a *app.App, envName, output string) error {
 	result, err := a.PushFiles(cmd.Context(), app.Env(envName), app.PushOptions{})
 	if err != nil {
 		return err
+	}
+	if output != "" && !result.Updated && !jsonEnabled(cmd) {
+		hint := "enbu add " + output
+		if envName != "" {
+			hint += " --env " + envName
+		}
+		cmd.PrintErrf("Nothing to push: the environment shares no files yet. Share one with: %s\n", hint)
+		return nil
 	}
 	return printPush(cmd, a, envName, result)
 }

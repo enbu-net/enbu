@@ -150,20 +150,57 @@ func reportVariables(cmd *cobra.Command, a *app.App, envName, action string, res
 			keyFile:        result.Path,
 			keyKeys:        keys,
 			keyHere:        result.Local,
+			"missing":      result.Missing,
 		})
 	}
+	changed := keys
 	if action == actionUnset {
-		cmd.Printf("✓ Removed %s from %s\n", strings.Join(keys, ", "), result.Path)
+		changed = without(keys, result.Missing)
+		if len(result.Missing) > 0 {
+			cmd.Printf("%s %s not in %s\n", strings.Join(result.Missing, ", "), isOrAre(len(result.Missing)), result.Path)
+		}
+		if len(changed) == 0 {
+			printWarnings(cmd, result.Warnings)
+			return nil
+		}
+		cmd.Printf("✓ Removed %s from %s\n", strings.Join(changed, ", "), result.Path)
 	} else {
-		cmd.Printf("✓ Set %s in %s\n", strings.Join(keys, ", "), result.Path)
+		cmd.Printf("✓ Set %s in %s\n", strings.Join(changed, ", "), result.Path)
 	}
-	if result.Local {
+	switch {
+	case result.Dropped && result.Absent:
+		cmd.Printf("  That was its last variable, so the environment no longer has this file.\n")
+	case result.Local:
 		cmd.Printf("  The copy here was updated too.\n")
-	} else {
-		cmd.Printf("  The copy here was left as it is: run enbu pull to save the environment's version.\n")
+	case result.Absent:
+		cmd.Printf("  There is no copy here: run 'enbu pull' to save it.\n")
+	default:
+		cmd.Printf("  The copy here was changed here, so it was left as it is: send it with 'enbu push', or take the environment's with 'enbu pull --replace'.\n")
 	}
-	for _, w := range app.WarningMessages(result.Warnings) {
+	printWarnings(cmd, result.Warnings)
+	return nil
+}
+
+func printWarnings(cmd *cobra.Command, warnings []app.Warning) {
+	for _, w := range app.WarningMessages(warnings) {
 		cmd.Printf("  %s\n", w)
 	}
-	return nil
+}
+
+// without is keys less the ones in drop, in order.
+func without(keys, drop []string) []string {
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if !slices.Contains(drop, k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func isOrAre(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
 }

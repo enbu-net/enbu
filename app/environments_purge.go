@@ -94,7 +94,7 @@ func (a *App) PurgeIncarnation(ctx context.Context, incarnation string) (deleted
 func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) error {
 	for _, name := range cfg.EnvironmentNames() {
 		if name != except && cfg.Resource(name) == resource {
-			return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("environment %q still uses this storage resource", name), apperr.Params{paramName: name})
+			return apperr.New(apperr.CodeInvalidArgument, "an environment still uses this storage resource", apperr.Params{paramName: name})
 		}
 	}
 	return nil

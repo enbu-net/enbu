@@ -194,10 +194,11 @@ your computer through them. `enbu run` names the ones it left out; pass
 
 ### 5. Add a team member
 
-Being able to write to storage does not make anyone a member. A new member runs `enbu init`
-inside the repository (with the shared `enbu.toml`), which leaves a join request and prints the
-device fingerprint, for example `a1b2-c3d4-e5f6-0718-293a-4b5c-6d7e-8f90`. Send that fingerprint to an admin
-over another channel (chat, in person). The admin then picks the request from a list:
+Being able to write to storage does not make anyone a member. An admin runs `enbu member invite`
+and sends the code by chat. The new member runs `enbu join CODE` in any folder, which leaves a
+join request and prints the device fingerprint, for example `a1b2-c3d4-e5f6-0718-293a-4b5c-6d7e-8f90`. The
+member sends that fingerprint back over another channel (chat, in person), and the admin picks
+the request from a list:
 
 ```bash
 enbu member approve     # choose the request, compare the fingerprint, confirm
@@ -476,8 +477,9 @@ Successful commands exit with status 0.
 Errors are also written to stdout as JSON and exit with status 1.
 Errors enbu cannot classify show a generic message; set `ENBU_DEBUG=1` to print
 the underlying cause on stderr.
-`enbu pull --json` does not write an `.env` file; it returns the decrypted secrets in `data.secrets`.
-Do not log or persist this response.
+`enbu pull --json` saves files like `enbu pull` and reports which it wrote, left alone or
+still needs a confirmation (`--yes` agrees to new paths); it never prints values. Only
+`enbu pull --stdout` prints the decrypted `.env`.
 `enbu auth login --json` prints the Device Flow code on stderr; stdout holds only the JSON result.
 
 ## Test coverage

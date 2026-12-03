@@ -68,7 +68,7 @@ func parseStorageURL(raw string) (storageLocation, error) {
 	allowed := map[string][]string{"s3": {"region", "endpoint", "path_style"}, schemeOCI: {"plain_http"}}[u.Scheme]
 	for key, values := range query {
 		if !slices.Contains(allowed, key) {
-			return storageLocation{}, invalidStorage("storage URL has an option its backend does not know: " + key)
+			return storageLocation{}, invalidStorage("storage URL has an option its backend does not know")
 		}
 		if len(values) != 1 || values[0] == "" {
 			return storageLocation{}, invalidStorage("storage URL option needs exactly one value: " + key)

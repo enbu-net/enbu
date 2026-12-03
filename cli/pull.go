@@ -44,20 +44,24 @@ it.`,
 	return cmd
 }
 
+// json saves like save but never asks: new paths wait for --yes. It reports
+// paths only, never values, so a log of the response holds no secret.
 func (f *pullFlags) json(cmd *cobra.Command, a *app.App) error {
 	if f.toStdout {
 		return invalidArgument("--stdout cannot be used with --json", nil)
 	}
-	result, err := a.PullEnvironment(cmd.Context(), f.envName)
+	written, err := a.PullToFolder(cmd.Context(), f.envName, app.PullOptions{Replace: f.replace, ConfirmAll: f.yes})
 	if err != nil {
 		return err
 	}
 	return writeJSON(cmd, map[string]any{
-		keyEnvironment: result.Environment,
-		"count":        len(result.Variables),
-		"secrets":      result.Variables,
-		keyFiles:       result.Files,
-	})
+		keyEnvironment: resolvedEnvironmentName(cmd, a, f.envName),
+		"output":       written.Output,
+		"written":      nonNil(written.Files.Written),
+		"pending":      nonNil(written.Files.Pending),
+		"blocked":      nonNil(written.Files.Blocked),
+		"removed":      nonNil(written.Files.Removed),
+	}, app.WarningMessages(written.Files.Warnings)...)
 }
 
 // save writes the environment's files here, asking about new paths.

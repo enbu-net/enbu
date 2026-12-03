@@ -26,4 +26,3 @@ testing approach before it ships.
 - **Secret leak prevention**: stop `.env` files and hardcoded secrets from being
   committed.
 - **Tamper detection**: Sigstore-based signing and verification.
-- **Policy control**: per-environment access and roles decided by an OPA/Rego policy (in progress; `pkg/policy` is the evaluator).

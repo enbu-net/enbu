@@ -46,7 +46,7 @@ func newMemberRoleCommand(a *app.App) *cobra.Command {
 				return err
 			}
 			if !remove {
-				if err := confirmTarget(cmd, device != "", yes, "Giving "+role+" to this device.", target); err != nil {
+				if err := confirmTarget(cmd, device != "", yes, "Giving "+role+" to this device.", "Give it this role?", target); err != nil {
 					return err
 				}
 			}

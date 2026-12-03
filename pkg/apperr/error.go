@@ -95,15 +95,30 @@ type Error struct {
 	params Params
 }
 
+// New returns an error of code. For an error whose definition has a detailed
+// message (invalid_argument), message becomes its reason, which a person
+// reads: write it as a sentence about the mistake, and never put a value
+// someone typed in it, since a secret given in the wrong place would then
+// reach a terminal log.
 func New(code Code, message string, params Params) *Error {
-	return &Error{code: code, detail: ergo.New(message), params: cloneParams(params)}
+	return &Error{code: code, detail: ergo.New(message), params: withReason(code, message, params)}
 }
 
 func Wrap(code Code, message string, cause error, params Params) *Error {
 	if cause == nil {
 		return New(code, message, params)
 	}
-	return &Error{code: code, detail: ergo.Wrap(cause, message), params: cloneParams(params)}
+	return &Error{code: code, detail: ergo.Wrap(cause, message), params: withReason(code, message, params)}
+}
+
+// withReason copies params, adding message as the reason of an error whose
+// definition has a detailed message.
+func withReason(code Code, message string, params Params) Params {
+	out := cloneParams(params)
+	if definitions[code].detailed != "" && message != "" && out[paramReason] == "" {
+		out[paramReason] = message
+	}
+	return out
 }
 
 func (e *Error) Error() string {
@@ -186,12 +201,30 @@ func PayloadOf(err error) Payload {
 		}
 		params[name] = value
 	}
+	message := definition.message
+	if reason := appErr.params[paramReason]; definition.detailed != "" && reason != "" {
+		message = definition.detailed
+		reason = capitalize(reason)
+		if !strings.HasSuffix(reason, ".") {
+			reason += "."
+		}
+		params[paramReason] = reason
+	}
 	pairs := make([]string, 0, len(params)*2)
 	for key, value := range params {
 		// A list param reads as a comma-separated list in the message.
 		pairs = append(pairs, "{"+key+"}", strings.ReplaceAll(value, ListSeparator, ", "))
 	}
-	return Payload{Code: appErr.code, Message: strings.NewReplacer(pairs...).Replace(definition.message), Params: params}
+	return Payload{Code: appErr.code, Message: strings.NewReplacer(pairs...).Replace(message), Params: params}
+}
+
+// capitalize upper-cases the first letter of s, so a reason written as a
+// clause reads as a sentence.
+func capitalize(s string) string {
+	for i, r := range s {
+		return strings.ToUpper(string(r)) + s[i+len(string(r)):]
+	}
+	return s
 }
 
 func IsKnownCode(code Code) bool {

@@ -137,7 +137,7 @@ func runChild(cmd *cobra.Command, child *exec.Cmd) error {
 		return &apperr.ExitError{Code: code}
 	}
 	if err != nil {
-		return invalidArgument("running "+name, err)
+		return invalidArgument("the command could not be run", err)
 	}
 	return nil
 }

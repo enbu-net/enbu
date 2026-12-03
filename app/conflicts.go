@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -97,7 +96,7 @@ func (a *App) ResolveConflicts(ctx context.Context, env string, seen []string, c
 	picked := make(map[string]merge.Choice, len(choices))
 	for _, c := range choices {
 		if _, dup := picked[c.Key]; dup {
-			return apperr.New(apperr.CodeInvalidArgument, c.Key+" was decided twice", apperr.Params{paramKey: c.Key})
+			return apperr.New(apperr.CodeInvalidArgument, "a key was decided twice", apperr.Params{paramKey: c.Key})
 		}
 		if err := checkFileChoice(c); err != nil {
 			return err
@@ -122,7 +121,7 @@ func checkFileChoice(c ConflictChoice) error {
 	path := strings.TrimPrefix(c.Key, filePrefix)
 	data, err := base64.StdEncoding.DecodeString(c.Value)
 	if err != nil {
-		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("the value chosen for file %s is not a file's stored content", strconv.QuoteToASCII(path)), apperr.Params{paramKey: c.Key})
+		return apperr.New(apperr.CodeInvalidArgument, "the value chosen for a file is not a file's stored content", apperr.Params{paramKey: c.Key})
 	}
 	if len(data) > MaxFileBytes {
 		return fileTooLarge(path)
