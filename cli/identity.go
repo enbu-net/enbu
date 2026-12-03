@@ -130,7 +130,7 @@ func printBackends(cmd *cobra.Command, d *app.DoctorReport) {
 	}
 }
 
-// wordAvailable is a store that works, and a credential state saying so.
+// wordAvailable is a store that works.
 const wordAvailable = "available"
 
 // keyStorageText names where an identity's keys are kept.
@@ -169,7 +169,7 @@ func printCredentials(cmd *cobra.Command, d *app.DoctorReport) {
 		cmd.Println("GitHub sign-in: using GITHUB_TOKEN")
 	case auth.SignedIn:
 		cmd.Printf("GitHub sign-in: saved in %s\n", where)
-	case credentialStateText[auth.State] != "" && auth.State != wordAvailable:
+	case credentialStateText[auth.State] != "":
 		cmd.Printf("GitHub sign-in: %s, kept in %s\n", credentialStateText[auth.State], where)
 	default:
 		cmd.Printf("GitHub sign-in: not signed in, would be kept in %s\n", where)
