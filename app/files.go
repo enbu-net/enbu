@@ -210,11 +210,6 @@ func (a *App) AddFile(ctx context.Context, target EnvironmentTarget, path string
 	if len(data) > MaxFileBytes {
 		return fileTooLarge(path)
 	}
-	// The file is saved here on the next pull, if it is not here already:
-	// keep it out of Git before sharing it, so a failure here shares nothing.
-	if err := a.ensureGitignoreFiles([]string{path}); err != nil {
-		return err
-	}
 	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return err
@@ -226,7 +221,14 @@ func (a *App) AddFile(ctx context.Context, target EnvironmentTarget, path string
 			return errNoChange
 		}
 		content[fileKey(path)] = encoded
-		return content.checkFiles(path)
+		if err := content.checkFiles(path); err != nil {
+			return err
+		}
+		// The file is saved here on the next pull, if it is not here
+		// already: keep it out of Git before it is shared, and only once
+		// it can be, so a refused file leaves .gitignore alone and a
+		// .gitignore that cannot be written shares nothing.
+		return a.ensureGitignoreFiles([]string{path})
 	}})
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -139,6 +140,11 @@ grants contains {"device": d, "action": "member.approve", "target": {}} if {
 	}
 	if _, err := alice.CheckPolicy(bg, []byte("not rego")); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("a policy that does not compile: %v", err)
+	}
+	// A .env passed by mistake: the message names the line, never the value.
+	_, err = alice.CheckPolicy(bg, []byte("package enbu\nimport rego.v1\nTOKEN=ghp_s3cretvalue\n"))
+	if msg := apperr.PayloadOf(err).Message; !strings.Contains(msg, "line 3") || strings.Contains(msg, "s3cret") {
+		t.Fatalf("message = %q", msg)
 	}
 	if _, err := alice.SetPolicy(bg, open); err != nil {
 		t.Fatal(err)

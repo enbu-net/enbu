@@ -443,3 +443,15 @@ func TestConcurrentEditsOfDifferentLinesMerge(t *testing.T) {
 		t.Fatalf("merged file = %q, %v", got, err)
 	}
 }
+
+// A file enbu does not share leaves .gitignore as it was.
+func TestRefusedAddFileLeavesGitignoreAlone(t *testing.T) {
+	t.Parallel()
+	a := filesApp(t)
+	if err := a.AddFile(bg, Env("nonexistent"), "certs/server.pem", []byte("x")); err == nil {
+		t.Fatal("added a file to an environment that does not exist")
+	}
+	if ignore, err := os.ReadFile(filepath.Join(a.RepositoryDir, ".gitignore")); err == nil && strings.Contains(string(ignore), "server.pem") {
+		t.Fatalf(".gitignore = %q", ignore)
+	}
+}
