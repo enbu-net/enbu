@@ -10,7 +10,7 @@ import (
 func newInitCommand(a *app.App) *cobra.Command {
 	var acceptNewGenesis bool
 	var name, storage string
-	cmd := &cobra.Command{Use: "init", Short: "Start a workspace, or set this device up in the one enbu.toml names", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "init", Short: "Start a new workspace (to join one, use enbu join)", Args: appArgs(cobra.NoArgs), RunE: func(cmd *cobra.Command, _ []string) error {
 		opts := app.InitOptions{AcceptNewGenesis: acceptNewGenesis, Name: name}
 		if cmd.Flags().Changed(flagStorage) {
 			opts.Storage = &storage
@@ -22,7 +22,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 		if jsonEnabled(cmd) {
 			return writeJSON(cmd, result, app.WarningMessages(result.Warnings)...)
 		}
-		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Workspace: %s\nStorage: %s\nDevice: %s\nRecipient: %s\n", result.WorkspaceID, result.Storage, result.Name, result.PublicKey)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Workspace: %s\nStorage: %s\nDevice: %s\nFingerprint: %s\n", result.WorkspaceID, result.Storage, result.Name, result.Fingerprint)
 		if result.ReplacedGenesis != "" {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Trust root replaced:\n  was %s\n  now %s\n", result.ReplacedGenesis, result.ControlGenesis)
 		}
@@ -37,7 +37,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), secondDeviceHint)
 		}
 		if result.Pending {
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Waiting for approval. Send this fingerprint to the admin who invited you (by chat or in person); they approve once it matches:\n  %s\nRun 'enbu join' to wait until they do.\n", result.Fingerprint)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "This folder already had a workspace, so this device asked to join it. Send this fingerprint to the admin who invited you (by chat or in person); they approve once it matches:\n  %s\nRun 'enbu join' to wait until they do (next time, 'enbu join' does both).\n", result.Fingerprint)
 		} else if result.CanDecrypt != nil && !*result.CanDecrypt {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Ask an existing member to run 'enbu push', then run 'enbu pull'.")
 		}

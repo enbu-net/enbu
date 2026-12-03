@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/dotenv"
 )
 
 // pushApply writes the planned files of a push into the content of each
@@ -67,12 +68,24 @@ func (p *pushApply) change(content envContent) error {
 // when the two do not merge.
 func pushedValue(plan pushPlan, key, local, current string, has, force bool) (string, bool) {
 	switch {
-	case force, !has && (!plan.known || plan.named), plan.hasBase && current == plan.base:
-		// Forced, added (again, if someone removed it), or unchanged there
-		// since this device took it.
+	case !has && (!plan.known || plan.named), plan.hasBase && current == plan.base:
+		// Added (again, if someone removed it), or unchanged there since
+		// this device took it.
 		return local, true
 	case plan.hasBase && has:
-		return mergeFileContents(key, plan.base, local, current)
+		if merged, ok := mergeFileContents(key, plan.base, local, current); ok {
+			return merged, true
+		}
+		if force {
+			// Keep the other side's variables where only they changed
+			// them: forcing overrides only what the two disagree on.
+			if merged, ok := keepOursContents(plan.base, local, current); ok {
+				return merged, true
+			}
+		}
+		return local, force
+	case force:
+		return local, true
 	default:
 		// Removed from the environment, or changed there with no base to
 		// merge against.
@@ -127,4 +140,23 @@ func (s *session) pushNothing(ctx context.Context, read *resourceRead, resource 
 	}
 	rotated, err = s.ensureKeys(ctx, resource)
 	return rotated, true, err
+}
+
+// keepOursContents merges three versions of a key-value file (base64), taking
+// ours wherever both sides changed something differently; ok is false when a
+// version is not a key-value file.
+func keepOursContents(base, ours, theirs string) (string, bool) {
+	var parts [3][]byte
+	for i, v := range []string{base, ours, theirs} {
+		b, err := base64.StdEncoding.DecodeString(v)
+		if err != nil {
+			return "", false
+		}
+		parts[i] = b
+	}
+	merged, ok := dotenv.MergeKeepingOurs(parts[0], parts[1], parts[2])
+	if !ok || len(merged) > MaxFileBytes {
+		return "", false
+	}
+	return base64.StdEncoding.EncodeToString(merged), true
 }

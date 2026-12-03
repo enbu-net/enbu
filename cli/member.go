@@ -46,12 +46,12 @@ func newMemberListCommand(a *app.App) *cobra.Command {
 				return writeJSON(cmd, map[string]any{"members": members})
 			}
 			names := environmentNames(cmd, a)
+			width := 0
 			for _, m := range members {
-				you := ""
-				if m.Self {
-					you = "  (you)"
-				}
-				cmd.Printf("%s  %s  %s  %s%s\n", m.Fingerprint, rolesText(m.Roles, names), age.RecipientKind(m.Recipient), m.Name, you)
+				width = max(width, len(memberName(m)))
+			}
+			for _, m := range members {
+				cmd.Printf("%-*s  %s  %s\n", width, memberName(m), rolesText(m.Roles, names), m.Fingerprint)
 			}
 			return nil
 		}}
@@ -72,7 +72,7 @@ func newMemberRequestsCommand(a *app.App) *cobra.Command {
 				return nil
 			}
 			for _, r := range requests {
-				cmd.Printf("%s  %s  requested %s  %s\n", r.Fingerprint, age.RecipientKind(r.Recipient), r.RequestedAt.Local().Format(time.DateTime), r.Name)
+				cmd.Printf("%s  requested %s  %s\n", r.Name, r.RequestedAt.Local().Format(time.DateTime), r.Fingerprint)
 			}
 			return nil
 		}}
@@ -232,4 +232,12 @@ func joinDetail(parts ...string) string {
 		}
 	}
 	return strings.Join(kept, ", ")
+}
+
+// memberName is a member's name as a list shows it, marking this device.
+func memberName(m app.MemberInfo) string {
+	if m.Self {
+		return m.Name + " (you)"
+	}
+	return m.Name
 }

@@ -30,6 +30,11 @@ export function RevisionRow({
         <Text fontSize="sm" color="fg.muted">
           {formatTime(entry.timestamp)}
         </Text>
+        {entry.author !== "" && (
+          <Text fontSize="sm" color="fg.muted" truncate>
+            {m.history_by({ author: entry.author })}
+          </Text>
+        )}
         {latest && <Badge size="sm">{m.history_latest()}</Badge>}
       </HStack>
       {!latest && (

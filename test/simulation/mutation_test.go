@@ -151,7 +151,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"state-work-limit", "pkg/wsp/state.go", "if len(revs) > view.limits.revisions() {", "if len(revs) > view.limits.revisions() && false {", "TestScenarios/metadata-state-count"},
 	{"join-request-work-limit", "pkg/wsp/join.go", "if len(revs) > maxJoinRequestRefs {", "if len(revs) > maxJoinRequestRefs && false {", "TestScenarios/request-flood"},
 	{"request-conflict-display-cap", "app/join_requests.go", "out = append(out, p)", "out = append(out, p); if len(out) >= s.app.Limits.joinRequests() { break }", "TestScenarios/hidden-request-conflict"},
-	{"push-drops-others-change", "app/push_apply.go", "return mergeFileContents(key, plan.base, local, current)", "_, ok := mergeFileContents(key, plan.base, local, current); return local, ok", "TestFileSwarmMatrix"},
+	{"push-drops-others-change", "app/push_apply.go", "if merged, ok := mergeFileContents(key, plan.base, local, current); ok {", "if merged, ok := mergeFileContents(key, plan.base, local, current); ok { merged = local;", "TestFileSwarmMatrix"},
 	{"pull-replaces-change-here", "app/files_write.go", "if sum != prev && !replace {", "if sum != prev && !replace && false {", "TestFileSwarmMatrix"},
 	{"rm-keeps-written-record", "app/push.go", "\t\tdelete(record, p)", "\t\t_, _ = record, p", "TestFileSwarmMatrix"},
 	{"readers-ignore-policy", "app/access.go", "if d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "if true || d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "TestEnvAccessSmoke"},

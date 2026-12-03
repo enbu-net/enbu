@@ -80,6 +80,12 @@ signs out of one. The tokens live in the OS keyring; which account is in use bel
 enbu's data directory, so another `XDG_DATA_HOME` keeps its own choice. `GITHUB_TOKEN`,
 when set, is used instead of any account.
 
+Sign-in asks GitHub only for `write:packages` (pull and push on GHCR) and
+`delete:packages` (removing old revisions with `enbu history compact` and
+`--purge`): enbu never touches your repositories. A `GITHUB_TOKEN` needs the same
+scopes. An account signed in by an older enbu has broader scopes; sign in again
+with `enbu auth login` to replace its token.
+
 Anywhere else, name the storage with `--storage`. `ghcr.io` always uses enbu's GitHub
 login; any other OCI registry uses the Docker credential configuration:
 
@@ -118,6 +124,7 @@ Every file works the same way.
 enbu add .env certs/server.pem   # start sharing these files
 # ...edit .env or the certificate as you normally would...
 enbu status                      # which files changed here or in the environment
+enbu diff                        # which variables changed on each side (no values)
 enbu push                        # send what you changed (shows the list first)
 enbu rm certs/server.pem         # stop sharing it; your copy stays
 ```
@@ -140,8 +147,10 @@ environment's own `.env` is `.env` for `default` and `.env.NAME` otherwise.
 
 When someone else changed the same file since your last pull, `push` merges the
 two: a file of `KEY=VALUE` lines merges by variable, whatever its name, and any
-other text file by line. A change that does not merge sends nothing and names the file; pull, or run `enbu push --force`
-to send your version anyway.
+other text file by line. A change that does not merge sends nothing and names the file.
+`enbu diff` shows which variables (or how many lines) each side changed, never values;
+`enbu push --force` keeps your version only where the two disagree and keeps every
+variable only the others changed, and `enbu pull --replace` takes theirs.
 
 ### 4. Pull
 
@@ -347,7 +356,7 @@ There is no file-based fallback. `enbu doctor` reports which case applies.
 
 ```bash
 enbu doctor                  # No authentication or persistent key creation
-enbu identity show           # Backend, algorithm, recipient and device
+enbu identity show           # Device name, fingerprint and where its keys are kept (--json adds the recipient)
 export ENBU_IDENTITY_BACKEND=auto  # Default: hardware if available, otherwise keyring
 # Other choices: hardware (required), keyring (software key in the OS keyring)
 ```

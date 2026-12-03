@@ -22,6 +22,7 @@ const entries = [1, 2, 3].map((index) => ({
   index,
   timestamp: `2026-10-0${index}T00:00:00Z`,
   tag: `tag-${index}`,
+  author: "alice",
 }));
 
 describe("HistoryTab", () => {
