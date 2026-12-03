@@ -103,6 +103,7 @@ func TestTPMCredentialsLifecycleAndIntegrity(t *testing.T) { //nolint:parallelte
 		{"key blob", func(e *tokenEnvelope) { e.Metadata.Key.Private[len(e.Metadata.Key.Private)-1] ^= 1 }},
 		{"object name", func(e *tokenEnvelope) { e.Metadata.Key.Name[0] ^= 1 }},
 		{"version", func(e *tokenEnvelope) { e.Metadata.Version++ }},
+		{"version 1 (HKDF-SHA256)", func(e *tokenEnvelope) { e.Metadata.Version = 1 }},
 		{"purpose", func(e *tokenEnvelope) { e.Metadata.Purpose = "wrong" }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
