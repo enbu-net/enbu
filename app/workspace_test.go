@@ -216,7 +216,10 @@ func extraPrincipal(t *testing.T) wsp.Principal {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer := signing.NewEd25519Signer(key)
+	signer, err := signing.NewSoftwareSigner(key.Seed())
+	if err != nil {
+		t.Fatal(err)
+	}
 	id, err := agecrypto.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)

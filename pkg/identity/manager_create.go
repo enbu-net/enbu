@@ -2,7 +2,6 @@ package identity
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/mlkem"
 	"crypto/rand"
 	"encoding/hex"
@@ -116,7 +115,7 @@ func (m *Manager) createHardware() (*Device, *Metadata, error) {
 		_ = signer.Close()
 		return nil, nil, err
 	}
-	seed := make([]byte, mlkem.SeedSize)
+	seed := make([]byte, hardwareSeedSize)
 	defer clear(seed)
 	if _, err := rand.Read(seed); err != nil {
 		return fail(err)
@@ -124,12 +123,12 @@ func (m *Manager) createHardware() (*Device, *Metadata, error) {
 	if md.SealedSeed, err = sealToECDH(key.PublicKey(), seed); err != nil {
 		return fail(err)
 	}
-	id, err := NewHybridHardwareIdentity(key, seed)
+	d, err := hardwareDevice(key, signer, seed)
 	if err != nil {
-		return fail(err)
+		return nil, nil, err
 	}
-	md.Recipient, md.SigningKey = id.Recipient().String(), signer.Public()
-	return &Device{Identity: id, Signer: signer}, md, nil
+	md.Recipient, md.SigningKey = d.Identity.Recipient().String(), d.Signer.Public()
+	return d, md, nil
 }
 
 func (m *Manager) createSoftware(ctx context.Context) (*Device, *Metadata, error) {
@@ -141,7 +140,7 @@ func (m *Manager) createSoftware(ctx context.Context) (*Device, *Metadata, error
 	if err != nil {
 		return nil, nil, err
 	}
-	seed := make([]byte, ed25519.SeedSize)
+	seed := make([]byte, signing.SoftwareSeedSize)
 	defer clear(seed)
 	if _, err := rand.Read(seed); err != nil {
 		return nil, nil, err
@@ -150,7 +149,7 @@ func (m *Manager) createSoftware(ctx context.Context) (*Device, *Metadata, error
 	if _, err := rand.Read(ref); err != nil {
 		return nil, nil, err
 	}
-	secret, err := json.Marshal(softwareSecret{Age: key.String(), Ed25519: hex.EncodeToString(seed)})
+	secret, err := json.Marshal(softwareSecret{Age: key.String(), Signing: hex.EncodeToString(seed)})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -159,7 +158,39 @@ func (m *Manager) createSoftware(ctx context.Context) (*Device, *Metadata, error
 	if err := vault.Store(vaultService, md.Reference, secret); err != nil {
 		return nil, nil, keyringError("saving OS keyring identity", err)
 	}
-	signer := signing.NewEd25519Signer(ed25519.NewKeyFromSeed(seed))
+	signer, err := signing.NewSoftwareSigner(seed)
+	if err != nil {
+		return nil, nil, err
+	}
 	md.SigningKey = signer.Public()
 	return &Device{Identity: FromHybrid(key), Signer: signer}, md, nil
+}
+
+// hardwareSeedSize is the sealed seed of a hardware device: its ML-KEM-768
+// seed followed by the seed of its ML-DSA-87 signing half.
+const hardwareSeedSize = mlkem.SeedSize + signing.MLDSASeedSize
+
+// hardwareDevice pairs a hardware ECDH key and P-256 signer with the software
+// halves its sealed seed holds: ML-KEM-768 for the age identity and ML-DSA-87
+// for the composite signer. On failure it closes key and signer.
+func hardwareDevice(key HardwareKey, classical signing.Signer, seed []byte) (*Device, error) {
+	fail := func(err error) (*Device, error) {
+		_ = key.Close()
+		_ = classical.Close()
+		return nil, err
+	}
+	if len(seed) != hardwareSeedSize {
+		return fail(errors.New("sealed seed has the wrong size"))
+	}
+	id, err := NewHybridHardwareIdentity(key, seed[:mlkem.SeedSize])
+	if err != nil {
+		return fail(err)
+	}
+	signer, err := signing.NewCompositeSigner(seed[mlkem.SeedSize:], classical)
+	if err != nil {
+		_ = id.Close() // closes key
+		_ = classical.Close()
+		return nil, err
+	}
+	return &Device{Identity: id, Signer: signer}, nil
 }

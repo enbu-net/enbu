@@ -10,6 +10,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -21,6 +22,8 @@ import (
 
 type Algorithm string
 
+// The classical algorithms a composite key pairs with ML-DSA-87 (composite.go).
+// A device key is always composite; these name only its classical half.
 const (
 	P256    Algorithm = "p256"
 	Ed25519 Algorithm = "ed25519"
@@ -32,7 +35,7 @@ const (
 	DomainJoin    = "enbu.join-request.v1"
 	DomainKeys    = "enbu.environment-keys.v1"
 
-	deviceIDDomain = "enbu.device-id.v1\x00"
+	deviceIDDomain = "enbu.device-id.v2\x00"
 	p256SigSize    = 64
 )
 
@@ -42,8 +45,9 @@ var (
 	ErrInvalidDomain    = errors.New("invalid signing domain")
 )
 
-// PublicKey is canonical: P-256 uses the 33-byte SEC1 compressed point and
-// Ed25519 the 32-byte raw key.
+// PublicKey is canonical: a composite key is the ML-DSA-87 public key followed
+// by its classical half, where P-256 uses the 33-byte SEC1 compressed point
+// and Ed25519 the 32-byte raw key.
 type PublicKey struct {
 	Alg   Algorithm `cbor:"alg" json:"alg"`
 	Bytes []byte    `cbor:"key" json:"key"`
@@ -60,7 +64,13 @@ type Signer interface {
 	Close() error
 }
 
+// Validate accepts only the composite algorithms a device key may use.
 func (k PublicKey) Validate() error {
+	_, _, err := k.split()
+	return err
+}
+
+func (k PublicKey) validateComponent() error {
 	switch k.Alg {
 	case P256:
 		if _, err := parseP256(k.Bytes); err != nil {
@@ -109,8 +119,9 @@ func P256FromUncompressed(b []byte) (PublicKey, error) {
 // Equal reports whether k and o are the same key.
 func (k PublicKey) Equal(o PublicKey) bool { return k.Alg == o.Alg && bytes.Equal(k.Bytes, o.Bytes) }
 
+// DeviceID is the SHA-384 of the domain separator, algorithm and key.
 func (k PublicKey) DeviceID() DeviceID {
-	h := sha256.New()
+	h := sha512.New384()
 	h.Write([]byte(deviceIDDomain))
 	h.Write([]byte(k.Alg))
 	h.Write([]byte{0})
@@ -120,7 +131,7 @@ func (k PublicKey) DeviceID() DeviceID {
 
 func (id DeviceID) Validate() error {
 	b, err := hex.DecodeString(string(id))
-	if err != nil || len(b) != sha256.Size || string(id) != strings.ToLower(string(id)) {
+	if err != nil || len(b) != sha512.Size384 || string(id) != strings.ToLower(string(id)) {
 		return fmt.Errorf("invalid device id %q", string(id))
 	}
 	return nil
@@ -157,7 +168,8 @@ func Message(domain string, body []byte) []byte {
 	return append(m, body...)
 }
 
-// Verify checks sig over domain || 0x00 || body. P-256 signatures must be
+// Verify checks a composite signature of body under domain: both its
+// ML-DSA-87 half and its classical half must verify. P-256 halves must be
 // fixed-size r||s with low-S.
 func Verify(pk PublicKey, domain string, body, sig []byte) error {
 	if err := pk.Validate(); err != nil {
@@ -166,19 +178,19 @@ func Verify(pk PublicKey, domain string, body, sig []byte) error {
 	if err := ValidateDomain(domain); err != nil {
 		return err
 	}
-	msg := Message(domain, body)
-	key := verifiedKey(pk, msg, sig)
+	key := verifiedKey(pk, Message(domain, body), sig)
 	if verified.has(key) {
 		return nil
 	}
-	if err := verify(pk, msg, sig); err != nil {
+	if err := verifyComposite(pk, domain, body, sig); err != nil {
 		return err
 	}
 	verified.add(key)
 	return nil
 }
 
-func verify(pk PublicKey, msg, sig []byte) error {
+// verifyComponent checks a classical half over msg.
+func verifyComponent(pk PublicKey, msg, sig []byte) error {
 	switch pk.Alg {
 	case Ed25519:
 		if len(sig) != ed25519.SignatureSize || !ed25519.Verify(pk.Bytes, msg, sig) {
@@ -197,6 +209,8 @@ func verify(pk PublicKey, msg, sig []byte) error {
 		if !ecdsa.Verify(key, digest[:], r, s) {
 			return ErrInvalidSignature
 		}
+	default:
+		return ErrInvalidSignature
 	}
 	return nil
 }
@@ -206,24 +220,24 @@ func verify(pk PublicKey, msg, sig []byte) error {
 // alike, and a device that loads the same Controls and revisions again (the
 // desktop app, a test of many devices) need not repeat the curve arithmetic.
 // Failures are not remembered, so nothing about them is cached.
-var verified = verifiedSet{set: map[[32]byte]struct{}{}}
+var verified = verifiedSet{set: map[[48]byte]struct{}{}}
 
 // maxVerified bounds the remembered signatures; the set starts over when full.
 const maxVerified = 1 << 16
 
 type verifiedSet struct {
 	mu  sync.Mutex
-	set map[[32]byte]struct{}
+	set map[[48]byte]struct{}
 }
 
-func (v *verifiedSet) has(k [32]byte) bool {
+func (v *verifiedSet) has(k [48]byte) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	_, ok := v.set[k]
 	return ok
 }
 
-func (v *verifiedSet) add(k [32]byte) {
+func (v *verifiedSet) add(k [48]byte) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if len(v.set) >= maxVerified {
@@ -242,15 +256,15 @@ func ForgetVerified() {
 
 // verifiedKey is a digest of the algorithm, key, message and signature, each
 // length-prefixed so no two inputs share an encoding.
-func verifiedKey(pk PublicKey, msg, sig []byte) [32]byte {
-	h := sha256.New()
+func verifiedKey(pk PublicKey, msg, sig []byte) [48]byte {
+	h := sha512.New384()
 	for _, part := range [][]byte{[]byte(pk.Alg), pk.Bytes, msg, sig} {
 		var n [8]byte
 		binary.BigEndian.PutUint64(n[:], uint64(len(part)))
 		h.Write(n[:])
 		h.Write(part)
 	}
-	var k [32]byte
+	var k [48]byte
 	h.Sum(k[:0])
 	return k
 }

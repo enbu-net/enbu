@@ -147,7 +147,7 @@ func TestTPMSignaturesAreLowSAndStopAfterClose(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if new(big.Int).SetBytes(sig[32:]).Cmp(half) > 0 {
+		if new(big.Int).SetBytes(sig[len(sig)-32:]).Cmp(half) > 0 { // the s of the classical half
 			t.Fatalf("signature %d is not low-S", i)
 		}
 	}

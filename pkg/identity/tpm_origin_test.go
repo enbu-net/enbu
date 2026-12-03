@@ -176,7 +176,7 @@ func TestTPMKeysAreGeneratedAndUsedInTheTPM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := signing.Verify(s.Public(), signing.DomainState, []byte("state"), sig); err != nil {
+	if err := signing.VerifyComponent(s.Public(), signing.DomainState, []byte("state"), sig); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(rec.sent()[before:], tpm2.TPMCCSign) {

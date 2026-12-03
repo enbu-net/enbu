@@ -246,7 +246,11 @@ func TestManagerNeverReplacesSavedOrPartiallyCreatedKey(t *testing.T) {
 
 func mustSigner(t *testing.T) signing.Signer {
 	t.Helper()
-	s, err := newP256Signer()
+	c, err := newP256Signer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := signing.NewCompositeSigner(make([]byte, signing.MLDSASeedSize), c)
 	if err != nil {
 		t.Fatal(err)
 	}

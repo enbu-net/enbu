@@ -30,8 +30,9 @@ type Metadata struct {
 	SigningKey signing.PublicKey `json:"signing_key"`
 	// Reference names the vault entry of a software device.
 	Reference string `json:"reference,omitempty"`
-	// SealedSeed is the ML-KEM-768 seed of a hardware device, sealed to its
-	// P-256 ECDH key (see sealToECDH).
+	// SealedSeed is the ML-KEM-768 seed of a hardware device followed by the
+	// seed of its ML-DSA-87 signing half, sealed to its P-256 ECDH key (see
+	// sealToECDH).
 	SealedSeed []byte       `json:"sealed_seed,omitempty"`
 	TPM        *TPMKeys     `json:"tpm,omitempty"`
 	Enclave    *EnclaveKeys `json:"enclave,omitempty"`
@@ -67,7 +68,7 @@ func (md *Metadata) info() PublicInfo {
 // softwareSecret is what a software device keeps in its vault entry.
 type softwareSecret struct {
 	Age     string `json:"age"`
-	Ed25519 string `json:"ed25519"` // hex seed
+	Signing string `json:"signing"` // hex seed of signing.NewSoftwareSigner
 }
 
 type Diagnosis struct {

@@ -26,8 +26,14 @@ type Identities struct {
 }
 
 type keys struct {
-	age  *agecrypto.HybridIdentity
-	sign ed25519.PrivateKey
+	age    *agecrypto.HybridIdentity
+	signer signing.Signer
+}
+
+// softwareSigner is the composite signer of a software device whose seed is
+// the seed of sign.
+func softwareSigner(sign ed25519.PrivateKey) (signing.Signer, error) {
+	return signing.NewSoftwareSigner(sign.Seed())
 }
 
 func (s *Identities) get(workspaceID string, create bool) (*keys, bool, error) {
@@ -46,8 +52,11 @@ func (s *Identities) get(workspaceID string, create bool) (*keys, bool, error) {
 			return nil, false, err
 		}
 	}
-	var err error
-	if _, k.sign, err = ed25519.GenerateKey(rand.Reader); err != nil {
+	_, sign, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, false, err
+	}
+	if k.signer, err = softwareSigner(sign); err != nil {
 		return nil, false, err
 	}
 	if s.devices == nil {
@@ -58,11 +67,11 @@ func (s *Identities) get(workspaceID string, create bool) (*keys, bool, error) {
 }
 
 func (k *keys) device() *identity.Device {
-	return &identity.Device{Identity: identity.FromHybrid(k.age), Signer: signing.NewEd25519Signer(k.sign)}
+	return &identity.Device{Identity: identity.FromHybrid(k.age), Signer: k.signer}
 }
 
 func (k *keys) info(created bool) identity.PublicInfo {
-	id := signing.NewEd25519Signer(k.sign).Public().DeviceID()
+	id := k.signer.Public().DeviceID()
 	return identity.PublicInfo{Created: created, Backend: "keyring", Algorithm: "MLKEM768-X25519",
 		Recipient: k.age.Recipient().String(), DeviceID: string(id), Fingerprint: id.Fingerprint()}
 }
@@ -107,6 +116,8 @@ func (s *Identities) Use(workspaceID string, age *agecrypto.HybridIdentity, sign
 		k.age = age
 	}
 	if sign != nil {
-		k.sign = sign
+		if k.signer, err = softwareSigner(sign); err != nil {
+			panic(err)
+		}
 	}
 }

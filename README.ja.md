@@ -96,7 +96,7 @@ S3 互換サービスでは URL に `&endpoint=https://s3.example.com&path_style
 `init` は端末ごとに1度実行します。以下が行われます:
 
 - ハードウェアIdentityの作成・再利用（利用不可ならOS keyring）
-- 暗号化鍵とは別の署名鍵の作成（利用可能ならハードウェアP-256、なければOS keyringのEd25519）
+- 暗号化鍵とは別の署名鍵の作成（ML-DSA-87 と、利用可能ならハードウェアP-256、なければOS keyringのEd25519 の組み合わせ。両方の署名が通ったときだけ有効）
 - 最初の端末はWorkspace Controlを作成して管理者になり、信頼の起点となるdigestを `enbu.toml` の `control_genesis` に保存（genesisの公開後に止まったら、もう一度実行すると自分の署名鍵が署名したgenesisを見つけて続けます）
 - workspace UUID と storage の設定を `enbu.toml` に保存し、`.gitignore` を更新
 

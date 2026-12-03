@@ -58,7 +58,10 @@ func newActor(t *testing.T, admin bool) actor {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := signing.NewEd25519Signer(k)
+	s, err := signing.NewSoftwareSigner(k.Seed())
+	if err != nil {
+		t.Fatal(err)
+	}
 	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
