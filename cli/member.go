@@ -117,7 +117,7 @@ func (f *approveFlags) run(cmd *cobra.Command, a *app.App) error {
 	if err != nil {
 		return err
 	}
-	if err := confirmTarget(cmd, f.device != "", f.yes, "Approving lets this device read every environment the policy lets members read.", "Does the fingerprint match what the person sees on their device?", target); err != nil {
+	if err := confirmPasted(cmd, f.device != "", f.yes, "Approving lets this device read every environment the policy lets members read.", target); err != nil {
 		return err
 	}
 	if err := finishMemberChange(cmd, actionApprove, target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, f.name)); err != nil {
@@ -149,11 +149,14 @@ func (f *approveFlags) reapprove(cmd *cobra.Command, a *app.App) (bool, error) {
 		return true, err
 	}
 	current := memberCandidates(members, false)
-	i := slices.IndexFunc(current, func(c memberTarget) bool { return c.matches(f.device) })
-	if i < 0 {
+	if !slices.ContainsFunc(current, func(c memberTarget) bool { return c.matches(f.device) }) {
 		return false, nil
 	}
-	target := current[i]
+	// choose refuses a fingerprint two members share, as for requests.
+	target, err := choose(cmd, f.device, "", current)
+	if err != nil {
+		return true, err
+	}
 	if err := finishMemberChange(cmd, actionApprove, target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, "")); err != nil {
 		return true, err
 	}

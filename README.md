@@ -196,7 +196,7 @@ your computer through them. `enbu run` names the ones it left out; pass
 
 Being able to write to storage does not make anyone a member. An admin runs `enbu member invite`
 and sends the code by chat. The new member runs `enbu join CODE` in any folder, which leaves a
-join request and prints the device fingerprint, for example `a1b2-c3d4-e5f6-0718-293a`. The
+join request and prints the device fingerprint, for example `a1b2-c3d4-e5f6-0718-293a-4b5c-6d7e-8f90`. The
 member sends that fingerprint back over another channel (chat, in person), and the admin picks
 the request from a list:
 

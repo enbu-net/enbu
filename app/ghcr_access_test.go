@@ -90,3 +90,37 @@ func TestOnlyGHCRRefusalsNameThePackage(t *testing.T) {
 		}
 	}
 }
+
+func TestGHCRSettingsURL(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ owner, pkg, login, want string }{
+		{"Alice", "app-enbu", "alice", "https://github.com/users/Alice/packages/container/app-enbu/settings"},
+		{"acme", "app-enbu", "alice", "https://github.com/orgs/acme/packages/container/app-enbu/settings"},
+		{"acme", "team/app-enbu", "", "https://github.com/orgs/acme/packages/container/team%2Fapp-enbu/settings"},
+	} {
+		if got := ghcrSettingsURL(tc.owner, tc.pkg, tc.login); got != tc.want {
+			t.Errorf("ghcrSettingsURL(%q, %q, %q) = %q, want %q", tc.owner, tc.pkg, tc.login, got, tc.want)
+		}
+	}
+}
+
+func TestDescribeGHCRPackage(t *testing.T) {
+	t.Parallel()
+	const ref = "oci://ghcr.io/alice/app-enbu"
+	for _, tc := range []struct {
+		name     string
+		provider TokenProvider
+		want     string
+	}{
+		{"signed in", &staticTokenProvider{token: "tok", username: "alice"}, "https://github.com/users/alice/packages/container/app-enbu/settings"},
+		{"token without a login", &staticTokenProvider{token: "tok"}, ""},
+		{"no provider", nil, ""},
+	} {
+		a := &App{TokenProvider: tc.provider}
+		var result InitResult
+		a.describeGHCRPackage(&result, ref)
+		if result.GHCROwner != "alice" || result.GHCRPackage != "app-enbu" || result.GHCRSettingsURL != tc.want {
+			t.Errorf("%s: %+v, want settings URL %q", tc.name, result, tc.want)
+		}
+	}
+}

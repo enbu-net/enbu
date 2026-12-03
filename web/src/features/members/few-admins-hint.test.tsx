@@ -8,7 +8,7 @@ setupDom();
 function member(id: string, admin: boolean) {
   return {
     device_id: id.repeat(64),
-    fingerprint: "abcd-efgh-ijkl-mnop-qrst",
+    fingerprint: "abcd-ef01-2345-6789-abcd-ef01-2345-6789",
     name: "",
     recipient: "age1pq1test",
     algorithm: "p256",
@@ -28,6 +28,13 @@ describe("FewAdminsHint", () => {
       });
       expect(container.querySelector('[role="note"]')?.textContent).toContain("three admins");
     }
+  });
+
+  it("warns a lone device that losing it loses everything", () => {
+    act(() => {
+      root.render(<FewAdminsHint members={[member("a", true)]} />);
+    });
+    expect(container.querySelector('[role="note"]')?.textContent).toContain("nobody can");
   });
 
   it("stays quiet with three admins or none known", () => {

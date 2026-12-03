@@ -7,6 +7,7 @@ import { type DisplayError } from "../../lib/app-error";
 import type { InitResult } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { WarningList } from "../../components/warning-list";
+import { openURL } from "../../lib/platform";
 
 export function SetupScreen({
   title,
@@ -91,11 +92,24 @@ export function InitDone({
       {result.replaced_genesis && (
         <Text fontSize="sm">{m.init_replacedGenesis({ was: result.replaced_genesis })}</Text>
       )}
+      {result.founded && result.ghcr_package !== undefined && (
+        <VStack alignItems="start" gap="2">
+          <Text>{m.init_ghcrHint({ pkg: result.ghcr_package })}</Text>
+          {result.ghcr_settings_url !== undefined && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openURL(result.ghcr_settings_url ?? "")}
+            >
+              {m.init_ghcrOpenSettings()}
+            </Button>
+          )}
+        </VStack>
+      )}
+      {result.founded && <Text>{m.init_inviteNext()}</Text>}
       {result.founded && (
-        <Text>
-          {result.ghcr_owner !== undefined && result.ghcr_package !== undefined
-            ? m.init_ghcrHint({ owner: result.ghcr_owner, pkg: result.ghcr_package })
-            : m.init_inviteNext()}
+        <Text fontSize="sm" color="fg.muted">
+          {m.init_secondDevice()}
         </Text>
       )}
       <Button {...primaryButton} onClick={() => void onContinue()}>
