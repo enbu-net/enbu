@@ -124,6 +124,7 @@ Every file works the same way.
 enbu add .env certs/server.pem   # start sharing these files
 # ...edit .env or the certificate as you normally would...
 enbu status                      # which files changed here or in the environment
+enbu diff                        # which variables changed on each side (no values)
 enbu push                        # send what you changed (shows the list first)
 enbu rm certs/server.pem         # stop sharing it; your copy stays
 ```
@@ -146,8 +147,10 @@ environment's own `.env` is `.env` for `default` and `.env.NAME` otherwise.
 
 When someone else changed the same file since your last pull, `push` merges the
 two: a file of `KEY=VALUE` lines merges by variable, whatever its name, and any
-other text file by line. A change that does not merge sends nothing and names the file; pull, or run `enbu push --force`
-to send your version anyway.
+other text file by line. A change that does not merge sends nothing and names the file.
+`enbu diff` shows which variables (or how many lines) each side changed, never values;
+`enbu push --force` keeps your version only where the two disagree and keeps every
+variable only the others changed, and `enbu pull --replace` takes theirs.
 
 ### 4. Pull
 
@@ -182,6 +185,12 @@ When the command's output is not a terminal, as in CI or a log file, secret valu
 6 characters or more are replaced with `<concealed by enbu>`. `--no-masking` turns
 this off. Only the value as stored (and each line of a multi-line value) is matched;
 a value the command transforms, such as base64- or URL-encoded, is printed as is.
+
+Variables that change which program runs or what it loads first, such as `PATH`,
+`LD_PRELOAD`, `DYLD_*`, `NODE_OPTIONS`, `PYTHONPATH`, `BASH_ENV` or `GIT_SSH_COMMAND`,
+are not passed: anyone who may change the environment could otherwise run code on
+your computer through them. `enbu run` names the ones it left out; pass
+`--allow NAME` for each one you expect.
 
 ### 5. Add a team member
 
@@ -347,7 +356,7 @@ There is no file-based fallback. `enbu doctor` reports which case applies.
 
 ```bash
 enbu doctor                  # No authentication or persistent key creation
-enbu identity show           # Backend, algorithm, recipient and device
+enbu identity show           # Device name, fingerprint and where its keys are kept (--json adds the recipient)
 export ENBU_IDENTITY_BACKEND=auto  # Default: hardware if available, otherwise keyring
 # Other choices: hardware (required), keyring (software key in the OS keyring)
 ```

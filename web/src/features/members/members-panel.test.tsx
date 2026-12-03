@@ -384,9 +384,11 @@ describe("MembersPanel removal", () => {
         ?.click(),
     );
     const dialog = openDialog();
-    expect(dialog?.textContent).toContain("Rotate secrets it has already read.");
+    expect(dialog?.textContent).toContain("Change the values it has already read.");
     const describedBy = dialog?.getAttribute("aria-describedby");
-    expect(container.querySelector(`[id="${describedBy ?? ""}"]`)?.textContent).toContain("Rotate");
+    expect(container.querySelector(`[id="${describedBy ?? ""}"]`)?.textContent).toContain(
+      "Change the values",
+    );
   });
 });
 
@@ -426,7 +428,9 @@ describe("MembersPanel roles", () => {
     return label?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
   }
 
-  it("gives a workspace role only after the fingerprint is confirmed", async () => {
+  // The fingerprint was compared when the device was approved; a role change
+  // on an existing member does not ask again.
+  it("gives a workspace role without asking for the fingerprint again", async () => {
     mocked.ListRoles.mockResolvedValue(roles);
     const onRolesChanged = vi.fn(async () => {});
     renderPanel({ members: [self, { ...other, roles: [{ role: "member" }] }], onRolesChanged });
@@ -434,18 +438,9 @@ describe("MembersPanel roles", () => {
     await settle();
 
     const dialog = defined(openDialog());
-    expect(dialog.querySelector('[data-testid="roles-fingerprint"]')?.textContent).toBe(
-      other.fingerprint,
-    );
     // Environment roles are given on the environment, not here.
     expect(roleBox(dialog, "Viewer")).toBeNull();
     expect(roleBox(dialog, "Member")?.checked).toBe(true);
-    expect(roleBox(dialog, "Admin")?.disabled).toBe(true);
-
-    const confirm = Array.from(dialog.querySelectorAll("label"))
-      .find((l) => l.textContent.includes("fingerprint"))
-      ?.querySelector<HTMLInputElement>("input");
-    await act(async () => confirm?.click());
     expect(roleBox(dialog, "Admin")?.disabled).toBe(false);
     await act(async () => roleBox(dialog, "Admin")?.click());
     await settle();

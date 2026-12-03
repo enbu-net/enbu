@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from "react";
-import { FilePlus, Trash2, Upload } from "lucide-react";
+import { FileMinus, FilePlus, Upload } from "lucide-react";
 import { Box, Flex, HStack, styled } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
@@ -48,7 +48,7 @@ export function FilesPanel({
   const changed = changedFiles(files.status);
   const list = files.status?.files ?? [];
   return (
-    <Box mt="8" data-testid="file-list">
+    <Box mb="8" data-testid="file-list">
       <Flex justify="space-between" align="center" gap="3" mb="3" flexWrap="wrap">
         <Box>
           <Heading as="h3" size="md" fontWeight="bold">
@@ -223,7 +223,7 @@ function FileRow({ file, onRemove }: { file: FileState; onRemove: () => void }) 
           aria-label={m.files_removeLabel({ path: file.path })}
           onClick={onRemove}
         >
-          <Trash2 size={14} aria-hidden="true" />
+          <FileMinus size={14} aria-hidden="true" />
         </Button>
       )}
     </styled.li>
