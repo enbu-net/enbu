@@ -70,19 +70,19 @@ func withoutLoaderVariables(secrets map[string]string, allow []string) (map[stri
 }
 
 // maskable is what run conceals in output: the variables it passed, and each
-// one it left out that the command still has with the same value from the
-// shell, such as a proxy URL with a password. A value left out that the
+// one it left out whose value the command still has from the shell, under
+// any name, such as a proxy URL with a password in HTTP_PROXY. A value left out that the
 // command does not have, such as a teammate's HOME, is not concealed, so a
 // path that happens to match it reads as it is.
 func maskable(all, passed map[string]string, env []string) map[string]string {
 	out := maps.Clone(passed)
 	for _, kv := range env {
-		name, value, ok := cutEnv(kv)
-		if !ok {
+		_, value, ok := cutEnv(kv)
+		if !ok || value == "" {
 			continue
 		}
 		for key, v := range all {
-			if _, sent := passed[key]; !sent && v == value && strings.EqualFold(key, name) {
+			if _, sent := passed[key]; !sent && v == value {
 				out[key] = v
 			}
 		}

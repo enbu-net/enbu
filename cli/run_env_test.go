@@ -74,8 +74,9 @@ func TestIsLoaderVariable(t *testing.T) {
 func TestRunMasksLeftOutValues(t *testing.T) {
 	proxy := "http://user:hunter2@proxy.example:3128"
 	t.Setenv("ENBU_TEST_HELPER", "1")
-	t.Setenv("ENBU_TEST_PRINT", "HTTPS_PROXY")
+	t.Setenv("ENBU_TEST_PRINT", "HTTPS_PROXY,HTTP_PROXY")
 	t.Setenv("HTTPS_PROXY", proxy)
+	t.Setenv("HTTP_PROXY", proxy) // the same value under another name
 	a, _ := newSeededApp(t, map[string]string{"HTTPS_PROXY": proxy})
 	cmd := NewWithApp("test", a)
 	var out bytes.Buffer
