@@ -4,6 +4,7 @@ import { Box, HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Input, Text } from "../../components/ui";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
 import { m } from "../../paraglide/messages";
+import { initials } from "./initials";
 
 export type Device = { name: string; fingerprint: string };
 
@@ -132,19 +133,21 @@ function RowShell({ last, children }: { last: boolean; children: ReactNode }) {
   );
 }
 
-function FingerprintAvatar({ fingerprint }: { fingerprint: string }) {
+function DeviceAvatar({ device }: { device: Device }) {
   return (
     <Box
       w="38px"
       h="38px"
+      flexShrink="0"
       borderRadius="full"
       bg="bg.muted"
       display="grid"
       placeItems="center"
-      fontFamily="mono"
       fontSize="xs"
+      fontWeight="bold"
+      aria-hidden="true"
     >
-      {fingerprint.slice(0, 2).toUpperCase()}
+      {initials(device.name) || "?"}
     </Box>
   );
 }
@@ -162,7 +165,7 @@ export function PendingRow({
   const time = Number.isNaN(requested.getTime()) ? "" : requested.toLocaleString();
   return (
     <RowShell last={last}>
-      <FingerprintAvatar fingerprint={request.fingerprint} />
+      <DeviceAvatar device={request} />
       <DeviceText device={request} claimed detail={time ? m.members_requestedAt({ time }) : ""} />
       <Button size="sm" onClick={(event) => onApprove(event.currentTarget)}>
         {m.members_approve()}
@@ -185,7 +188,7 @@ export function MemberRow({
 }) {
   return (
     <RowShell last={last}>
-      <FingerprintAvatar fingerprint={member.fingerprint} />
+      <DeviceAvatar device={member} />
       <DeviceText device={member} detail={member.self ? m.members_you() : ""} />
       <HStack gap="2">
         <Box

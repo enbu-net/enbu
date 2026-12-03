@@ -19,6 +19,8 @@ func TestCleanFilePathRefusesWhatEscapesOrRunsCode(t *testing.T) {
 		"", "/etc/passwd", "../outside", "a/../../b", "./a", "a//b", "a/",
 		".git/hooks/pre-commit", ".GIT/config", "sub/.git/config", ".vscode/tasks.json",
 		".idea/workspace.xml", ".github/workflows/x.yml", ".husky/pre-commit",
+		".claude/settings.json", ".cursor/rules", ".zed/tasks.json", ".mise.toml", "sub/mise.toml",
+		".tool-versions", ".pre-commit-config.yaml", "lefthook.yml",
 		".envrc", "sub/.envrc", ".gitattributes", "sub/.gitmodules", ".gitignore",
 		"enbu.toml", "ENBU.TOML",
 		"C:/x", "a:b", `a\b`, "a*b", "a?b", "a|b", "a<b", `a"b`,

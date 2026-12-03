@@ -1,4 +1,4 @@
-import { useId, useState, type RefObject } from "react";
+import { useId, type RefObject } from "react";
 import { HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
@@ -32,7 +32,6 @@ export function RolesDialog({
   const titleId = useId();
   const descriptionId = useId();
   const { roles, busy, error, dismiss, toggle } = useWorkspaceRoles(member, onChanged);
-  const [confirmed, setConfirmed] = useState(false);
   const held = new Set(member.roles.filter((r) => !r.env).map((r) => r.role));
 
   const name = member.name || member.fingerprint;
@@ -50,19 +49,6 @@ export function RolesDialog({
       <Text id={descriptionId} fontSize="sm" color="fg.muted" mt="2">
         {m.roles_description()}
       </Text>
-      <Text fontSize="sm" mt="3" fontFamily="mono" data-testid="roles-fingerprint">
-        {member.fingerprint}
-      </Text>
-      {!member.self && (
-        <styled.label display="flex" alignItems="center" gap="2" mt="2">
-          <input
-            type="checkbox"
-            checked={confirmed}
-            onChange={(event) => setConfirmed(event.target.checked)}
-          />
-          <Text fontSize="sm">{m.members_fingerprintConfirmed()}</Text>
-        </styled.label>
-      )}
       {error && (
         <styled.div mt="3">
           <ErrorAlert error={error} onDismiss={dismiss} />
@@ -81,7 +67,6 @@ export function RolesDialog({
                 <input
                   type="checkbox"
                   checked={on}
-                  disabled={!on && !confirmed && !member.self}
                   onChange={(event) => void toggle(role.name, event.target.checked)}
                 />
                 <VStack alignItems="start" gap="0">

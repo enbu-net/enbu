@@ -66,17 +66,22 @@ func fileDigest(data []byte) string {
 }
 
 // protectedSegments are folders a pull never writes into, compared in lower
-// case: version control and editor or tool settings that run commands.
+// case: version control, and editor, agent or tool settings that run commands
+// when someone opens the folder, enters it or commits.
 var protectedSegments = map[string]bool{
 	".git": true, ".hg": true, ".svn": true, ".jj": true, ".bzr": true,
-	".vscode": true, ".idea": true, ".github": true, ".devcontainer": true,
-	".husky": true, ".enbu-lock": true,
+	".vscode": true, ".idea": true, ".fleet": true, ".zed": true, ".cursor": true,
+	".claude": true, ".github": true, ".devcontainer": true,
+	".husky": true, ".lefthook": true, ".mise": true, ".enbu-lock": true,
 }
 
 // protectedNames are file names a pull never writes, in any folder: files
-// that make a tool run commands or change what Git does.
+// that make a tool run commands when someone enters the folder or commits, or
+// change what Git does.
 var protectedNames = map[string]bool{
 	".envrc": true, ".gitignore": true, ".gitattributes": true, ".gitmodules": true,
+	"mise.toml": true, ".mise.toml": true, ".tool-versions": true,
+	".pre-commit-config.yaml": true, "lefthook.yml": true, ".lefthook.yml": true,
 }
 
 // windowsShortName matches an 8.3 short name such as GIT~1, which Windows may

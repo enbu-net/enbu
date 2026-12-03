@@ -25,6 +25,7 @@ import (
 type runFlags struct {
 	envName, file          string
 	preserveEnv, noMasking bool
+	allow                  []string
 }
 
 func newRunCommand(a *app.App) *cobra.Command {
@@ -40,7 +41,13 @@ name unless --preserve-env is given. The command's exit status is returned.
 When stdout or stderr is not a terminal, as in a CI job or a log, secret values
 of 6 characters or more that the command prints there are replaced with
 "<concealed by enbu>". A terminal is passed to the command as it is.
---no-masking turns this off.`,
+--no-masking turns this off.
+
+Variables that change which program runs or what it loads first (PATH,
+LD_PRELOAD, DYLD_*, NODE_OPTIONS, PYTHONPATH, BASH_ENV, GIT_SSH_COMMAND and
+the like) are left out, since anyone who may change the environment could
+use them to run code on your computer. Pass --allow NAME for each one you
+expect.`,
 		Args: appArgs(cobra.MinimumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if jsonEnabled(cmd) {
@@ -49,6 +56,10 @@ of 6 characters or more that the command prints there are replaced with
 			secrets, err := f.variables(cmd, a)
 			if err != nil {
 				return err
+			}
+			secrets, dropped := withoutLoaderVariables(secrets, f.allow)
+			if len(dropped) > 0 {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: not passed to the command, since they change what programs load: %s (pass --allow NAME for each one you expect)\n", strings.Join(dropped, ", "))
 			}
 			child := exec.Command(args[0], args[1:]...)
 			release := bindToEnbu(child)
@@ -65,6 +76,7 @@ of 6 characters or more that the command prints there are replaced with
 	cmd.Flags().StringVarP(&f.envName, flagEnv, "e", "", usageEnv)
 	cmd.Flags().BoolVar(&f.preserveEnv, "preserve-env", false, "Keep variables already set in the environment over secrets of the same name")
 	cmd.Flags().BoolVar(&f.noMasking, "no-masking", false, "Do not conceal secret values in output that is not a terminal")
+	cmd.Flags().StringArrayVar(&f.allow, "allow", nil, "Pass this variable although it changes what programs load, such as PATH or NODE_OPTIONS (repeatable)")
 	cmd.Flags().StringVar(&f.file, "file", "", "Take the variables from this .env file of the environment instead of its own .env")
 	return cmd
 }
