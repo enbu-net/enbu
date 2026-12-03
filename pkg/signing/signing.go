@@ -137,15 +137,21 @@ func (id DeviceID) Validate() error {
 	return nil
 }
 
-// Fingerprint is the short form people compare out of band: the first 20 hex
-// characters in groups of four.
+// FingerprintHexLength is how many hex characters of a device ID a
+// fingerprint shows: 128 bits, so finding a second key with the same
+// fingerprint costs about 2^128 tries, well beyond anyone, as the signature
+// it vouches for does. Approval rests on this match alone.
+const FingerprintHexLength = 32
+
+// Fingerprint is the short form people compare out of band: the first
+// FingerprintHexLength hex characters in groups of four.
 func (id DeviceID) Fingerprint() string {
 	s := string(id)
-	if len(s) < 20 {
+	if len(s) < FingerprintHexLength {
 		return s
 	}
-	var parts []string
-	for i := 0; i < 20; i += 4 {
+	parts := make([]string, 0, FingerprintHexLength/4)
+	for i := 0; i < FingerprintHexLength; i += 4 {
 		parts = append(parts, s[i:i+4])
 	}
 	return strings.Join(parts, "-")

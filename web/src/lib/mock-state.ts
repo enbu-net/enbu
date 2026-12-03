@@ -218,7 +218,7 @@ export const mock: MockState = {
   members: [
     {
       device_id: "aabbccdd".repeat(8),
-      fingerprint: "aabb-ccdd-aabb-ccdd-aabb",
+      fingerprint: "aabb-ccdd-aabb-ccdd-aabb-ccdd-aabb-ccdd",
       name: "you@laptop",
       recipient: "age1pq1demo-self",
       algorithm: "p256",
@@ -228,7 +228,7 @@ export const mock: MockState = {
     },
     {
       device_id: "11223344".repeat(8),
-      fingerprint: "1122-3344-1122-3344-1122",
+      fingerprint: "1122-3344-1122-3344-1122-3344-1122-3344",
       name: "sato@desktop",
       recipient: "age1pq1demo-peer",
       algorithm: "ed25519",
@@ -240,7 +240,7 @@ export const mock: MockState = {
   joinRequests: [
     {
       device_id: "55667788".repeat(8),
-      fingerprint: "5566-7788-5566-7788-5566",
+      fingerprint: "5566-7788-5566-7788-5566-7788-5566-7788",
       name: "suzuki@MacBook-Air",
       recipient: "age1pq1demo-request",
       algorithm: "p256",
