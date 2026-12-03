@@ -1,10 +1,16 @@
 package perf
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
-// defaultMembers is the workspace size the request budgets are set for:
-// ENBU_PERF_MEMBERS's default.
-const defaultMembers = 6
+// defaultMembers and defaultEnvs are the workspace the request budgets are
+// set for: ENBU_PERF_MEMBERS's and ENBU_PERF_ENVS's defaults.
+const (
+	defaultMembers = 6
+	defaultEnvs    = 4
+)
 
 // requestBudgets bound the storage requests of the everyday operations at
 // the default size, about a quarter above what they take now, so a change
@@ -24,6 +30,23 @@ var requestBudgets = map[string]int64{
 // requestLatency is a typical round trip to a remote registry such as GHCR,
 // to show what a request count costs a person waiting.
 const requestLatency = 200 * time.Millisecond
+
+// unmeasured lists the budgets no result names, sorted, so renaming an
+// operation cannot switch its budget off without a word.
+func unmeasured(results []result) []string {
+	seen := map[string]bool{}
+	for _, r := range results {
+		seen[r.Name] = true
+	}
+	var missing []string
+	for name := range requestBudgets {
+		if !seen[name] {
+			missing = append(missing, name)
+		}
+	}
+	slices.Sort(missing)
+	return missing
+}
 
 // overBudget reports the budget res exceeds, if any.
 func overBudget(res result) (int64, bool) {

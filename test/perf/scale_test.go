@@ -69,6 +69,9 @@ type world struct {
 	devices []*device
 	report  report
 	budget  time.Duration
+	// countRequests says the workspace has the shape the request budgets
+	// are set for.
+	countRequests bool
 	// footprint is what storage held at the end, for the report.
 	footprint map[storage.Kind]*sizes
 }
@@ -105,7 +108,7 @@ func (w *world) measure(name string, op func() error) {
 	if err != nil {
 		w.t.Fatalf("%s: %v", name, err)
 	}
-	if b, over := overBudget(res); over {
+	if b, over := overBudget(res); over && w.countRequests {
 		w.t.Errorf("%s made %d storage requests, more than its budget of %d (test/perf/budget.go)", name, res.Usage.Requests, b)
 	}
 	if took > w.budget {
@@ -183,7 +186,7 @@ func (w *world) mustRead(d *device, env string, want map[string]string) {
 // objects outgrow their limits.
 func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the time of each operation
 	members := knob(t, "ENBU_PERF_MEMBERS", defaultMembers)
-	envs := knob(t, "ENBU_PERF_ENVS", 4)
+	envs := knob(t, "ENBU_PERF_ENVS", defaultEnvs)
 	budget := 2 * time.Minute
 	if v := os.Getenv("ENBU_PERF_BUDGET"); v != "" {
 		var err error
@@ -197,7 +200,13 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 	if members > wsp.MaxPrincipals {
 		t.Fatalf("ENBU_PERF_MEMBERS=%d is more than a workspace may hold (%d)", members, wsp.MaxPrincipals)
 	}
-	w := &world{t: t, ctx: context.Background(), root: t.TempDir(), store: &meter{Store: storagetest.NewMemory()}, budget: budget}
+	w := &world{t: t, ctx: context.Background(), root: t.TempDir(), store: &meter{Store: storagetest.NewMemory()}, budget: budget,
+		countRequests: envs == defaultEnvs}
+	t.Cleanup(func() {
+		if missing := unmeasured(w.report.results); !t.Failed() && len(missing) > 0 {
+			t.Errorf("request budgets name operations this run did not measure: %q (test/perf/budget.go)", missing)
+		}
+	})
 	defer w.writeReport(members, envs)
 
 	// Founding, and the environments every member reads.
