@@ -28,7 +28,7 @@ Every finding starts with one of these labels:
   authorization bypass, or a race that silently overwrites another user's changes.
 - **[High]**: likely bug or clear violation of `AGENTS.md`. For example, incorrect
   state transitions, broken error handling that changes caller behavior, or
-  incompatible CLI, config, or storage changes without migration.
+  an incompatible CLI, config, or storage change the PR description does not call out.
 - **[Medium]**: edge-case bug, missing test, or maintainability risk.
 - **[Low]**: minor improvement.
 
@@ -133,8 +133,10 @@ Changes to the following are user-facing interfaces:
 - storage object names and layout (OCI tags and manifests, S3 keys)
 - desktop behavior
 
-For incompatible changes, verify that the PR either provides migration behavior
-or explicitly establishes that compatibility is not required.
+enbu is before 1.0: incompatible changes are welcome and need no migration or
+compatibility code. Verify that the PR description names each one, so the
+release notes can tell users what to do (re-join, re-found, update every
+device).
 
 Do not infer compatibility solely from Go API compatibility.
 

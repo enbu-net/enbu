@@ -51,7 +51,7 @@ describe("StorageSection", () => {
     await settle();
     expect(mocked.ChangeStorage).toHaveBeenCalledWith("s3://bucket/team?region=eu-west-1");
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(container.textContent).toContain("Share the updated enbu.toml");
+    expect(container.textContent).toContain("follows it on its next operation");
   });
   it("keeps the form and shows a localized failure when migration fails", async () => {
     const reload = await render();

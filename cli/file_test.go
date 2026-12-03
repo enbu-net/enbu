@@ -164,3 +164,14 @@ func TestPullAsksOnATerminalBeforeSavingNewFiles(t *testing.T) {
 		}
 	}
 }
+
+// A push in an environment that shares no file yet says how to start.
+func TestPushWithoutFilesPointsAtAdd(t *testing.T) {
+	a, _ := newSeededApp(t, nil)
+	a.DataDir = t.TempDir()
+	t.Chdir(a.RepositoryDir)
+	_, errOut, err := runAtTerminal(t, a, "", "push")
+	if err != nil || !strings.Contains(errOut, "Share one with: enbu add .env") {
+		t.Fatalf("push = %q, %v", errOut, err)
+	}
+}

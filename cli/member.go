@@ -117,7 +117,7 @@ func (f *approveFlags) run(cmd *cobra.Command, a *app.App) error {
 	if err != nil {
 		return err
 	}
-	if err := confirmTarget(cmd, f.device != "", f.yes, "Approving gives this device access to every secret.", target); err != nil {
+	if err := confirmTarget(cmd, f.device != "", f.yes, "Approving lets this device read every environment the policy lets members read.", "Does the fingerprint match what the person sees on their device?", target); err != nil {
 		return err
 	}
 	if err := finishMemberChange(cmd, actionApprove, target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, f.name)); err != nil {
@@ -195,7 +195,7 @@ func newMemberRemoveCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := confirmTarget(cmd, device != "", yes, "Removing replaces the key of each environment this device could read: now for those you read, and for the others when their readers next write. Secrets it already read cannot be revoked; rotate them.", target); err != nil {
+			if err := confirmTarget(cmd, device != "", yes, "Removing replaces the key of each environment this device could read: now for those you read, and for the others when their readers next write. Secrets it already read cannot be revoked; rotate them.", "Remove this device?", target); err != nil {
 				return err
 			}
 			if err := finishMemberChange(cmd, actionRemove, target.deviceID, a.RemoveMember(cmd.Context(), target.deviceID)); err != nil {

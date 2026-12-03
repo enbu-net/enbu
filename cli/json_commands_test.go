@@ -75,24 +75,33 @@ func TestJSONSecretCommands(t *testing.T) {
 	}
 }
 
-func TestJSONPullReturnsSecretsWithoutWritingFile(t *testing.T) {
+// pull --json saves the files like pull and reports their paths, never the
+// values, so the response can go to a log.
+func TestJSONPullSavesFilesAndPrintsNoValues(t *testing.T) {
 	t.Parallel()
-	dir := tempRepository(t)
 	a, _ := newSeededApp(t, map[string]string{
-		"API_KEY":   "secret",
+		"API_KEY":   "secret-value",
 		"MULTILINE": "first\nsecond",
 	})
 
 	envelope := executeJSON(t, NewWithApp("test", a), "pull", "--json")
-	data := objectField(t, envelope, "data")
-	secrets := objectField(t, data, "secrets")
-	if got := stringField(t, secrets, "MULTILINE"); got != "first\nsecond" {
-		t.Fatalf("multiline secret = %q", got)
+	if strings.Contains(fmt.Sprint(envelope), "secret-value") {
+		t.Fatalf("pull --json printed a value: %v", envelope)
 	}
-	for _, d := range []string{dir, a.RepositoryDir} {
-		if _, err := os.Stat(filepath.Join(d, ".env")); !os.IsNotExist(err) {
-			t.Fatalf("pull --json wrote .env in %s: %v", d, err)
-		}
+	data := objectField(t, envelope, "data")
+	if pending, _ := data["pending"].([]any); len(pending) != 1 || pending[0] != ".env" {
+		t.Fatalf("pending = %v, want the new path .env", data["pending"])
+	}
+	if _, err := os.Stat(filepath.Join(a.RepositoryDir, ".env")); !os.IsNotExist(err) {
+		t.Fatalf("pull --json saved a new path without --yes: %v", err)
+	}
+
+	envelope = executeJSON(t, NewWithApp("test", a), "pull", "--json", "--yes")
+	if written, _ := objectField(t, envelope, "data")["written"].([]any); len(written) != 1 {
+		t.Fatalf("written = %v", written)
+	}
+	if b, err := os.ReadFile(filepath.Join(a.RepositoryDir, ".env")); err != nil || !strings.Contains(string(b), "secret-value") {
+		t.Fatalf(".env = %q, %v", b, err)
 	}
 }
 

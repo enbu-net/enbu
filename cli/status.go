@@ -10,7 +10,7 @@ var fileStateText = map[app.FileCondition]string{
 	app.FileSynced:    "up to date",
 	app.FileChanged:   "changed here (push sends it)",
 	app.FileOutdated:  "changed by others (pull brings it)",
-	app.FileDiverged:  "changed here and by others (push merges them)",
+	app.FileDiverged:  "changed here and by others (push merges them where it can)",
 	app.FileNew:       "not here yet (pull saves it)",
 	app.FileMissing:   "deleted here (pull brings it back; rm removes it for everyone)",
 	app.FileUntracked: "a file enbu did not write is here (push sends it; pull --replace takes the environment's)",

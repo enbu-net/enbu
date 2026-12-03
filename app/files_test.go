@@ -62,6 +62,10 @@ func TestAddFileAndPullItBack(t *testing.T) {
 	if err := a.AddFile(bg, Env(""), "certs/server.pem", cert); err != nil {
 		t.Fatal(err)
 	}
+	// Added files stay out of Git from the moment they are shared.
+	if ignore, err := os.ReadFile(filepath.Join(dir, ".gitignore")); err != nil || !strings.Contains(string(ignore), "/certs/server.pem") {
+		t.Fatalf(".gitignore = %q, %v", ignore, err)
+	}
 	files, err := a.ListFiles(bg, "")
 	if err != nil || len(files) != 2 || files[0].Path != ".env" || files[1] != (EnvironmentFile{Path: "certs/server.pem", Size: len(cert)}) {
 		t.Fatalf("ListFiles = %v, %v", files, err)

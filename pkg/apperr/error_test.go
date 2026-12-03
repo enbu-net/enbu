@@ -237,3 +237,22 @@ func TestListParamReadsAsAList(t *testing.T) {
 		t.Fatalf("payload = %#v", p)
 	}
 }
+
+// An invalid argument says what was wrong in the words enbu wrote, as a
+// sentence, while one without a reason keeps the generic message.
+func TestInvalidArgumentCarriesItsReason(t *testing.T) {
+	t.Parallel()
+	p := PayloadOf(Wrap(CodeInvalidArgument, "no such device", errors.New("private cause"), nil))
+	if p.Message != "No such device." || p.Params["reason"] != "No such device." {
+		t.Fatalf("payload = %#v", p)
+	}
+	if p := PayloadOf(Normalize(fmt.Errorf("context: %w", New(CodeInvalidArgument, "keep at least one revision.", nil)))); p.Message != "Keep at least one revision." {
+		t.Fatalf("normalized payload = %#v", p)
+	}
+	if p := PayloadOf(New(CodeInvalidArgument, "", nil)); p.Message != "The input is invalid." || len(p.Params) != 0 {
+		t.Fatalf("payload without a reason = %#v", p)
+	}
+	if p := PayloadOf(New(CodeVariableMissing, "detail", Params{"key": "K"})); p.Params["reason"] != "" {
+		t.Fatalf("a code without a detailed message took a reason: %#v", p)
+	}
+}

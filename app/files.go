@@ -222,7 +222,9 @@ func (a *App) AddFile(ctx context.Context, target EnvironmentTarget, path string
 		return err
 	}
 	a.adoptLocalFile(ctx, workspace, resource, path, data, heads)
-	return nil
+	// The file is saved here on the next pull, if it is not here already:
+	// keep it out of Git from now, before someone commits the folder.
+	return a.ensureGitignoreFiles([]string{path})
 }
 
 // mergeFileContents merges a file two people changed differently, line by line

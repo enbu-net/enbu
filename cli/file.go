@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,7 +31,7 @@ func folderPaths(a *app.App, args []string) ([]string, error) {
 		abs = filepath.Join(fsutil.Canonical(filepath.Dir(abs)), filepath.Base(abs))
 		rel, err := filepath.Rel(root, abs)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-			return nil, invalidArgument(fmt.Sprintf("%s is outside the workspace folder %s", local, root), nil)
+			return nil, invalidArgument("a path is outside the workspace folder "+root+": give paths inside it", nil)
 		}
 		out = append(out, filepath.ToSlash(rel))
 	}

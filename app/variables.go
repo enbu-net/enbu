@@ -19,6 +19,12 @@ type VariablesResult struct {
 	// is updated only while it holds what enbu last wrote, so a change made
 	// here is never lost, and a path this device never saved is not created.
 	Local bool `json:"local"`
+	// Absent says there is no copy here at all: this device never saved the
+	// file, or it was deleted here.
+	Absent bool `json:"absent"`
+	// Missing are the variables asked to be removed that the file did not
+	// have.
+	Missing []string `json:"missing"`
 	// Warnings are what went wrong here without failing the change.
 	Warnings []Warning `json:"warnings"`
 }
@@ -45,10 +51,13 @@ func (a *App) changeVariables(ctx context.Context, target EnvironmentTarget, pat
 	if err != nil {
 		return nil, err
 	}
-	result := &VariablesResult{Path: path, Warnings: []Warning{}}
+	result := &VariablesResult{Path: path, Missing: []string{}, Warnings: []Warning{}}
 	err = a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
 		return a.withFolder(func(root *os.Root) error {
-			result.Local, result.Warnings = updateLocalCopy(root, localFiles(local, resource), path, final, heads)
+			record := localFiles(local, resource)
+			_, known := record[path]
+			result.Absent = !known || !regularFile(root, path)
+			result.Local, result.Warnings = updateLocalCopy(root, record, path, final, heads)
 			return nil
 		})
 	})
