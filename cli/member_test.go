@@ -199,7 +199,7 @@ func TestApproveAsksToPasteTheFingerprint(t *testing.T) {
 		"y is not enough":   {func(string) string { return "y\n" }, false},
 		"just enter":        {func(string) string { return "\n" }, false},
 		"end of input":      {func(string) string { return "" }, false},
-		"another device's":  {func(fp string) string { return "0000" + fp[4:] + "\n" }, false},
+		"another device's":  {func(fp string) string { return otherDigit(fp[:1]) + fp[1:] + "\n" }, false},
 		"only the first 20": {func(fp string) string { return fp[:24] + "\n" }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -423,4 +423,12 @@ func TestChooseRefusesAFingerprintTwoDevicesShare(t *testing.T) {
 	if got, err := choose(NewWithApp("test", newFounder(t)), "two", "", candidates); err != nil || got.deviceID != "two" {
 		t.Fatalf("by device ID = %v, %v", got, err)
 	}
+}
+
+// otherDigit is a hex digit other than d.
+func otherDigit(d string) string {
+	if d == "0" {
+		return "1"
+	}
+	return "0"
 }

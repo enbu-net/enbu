@@ -149,11 +149,14 @@ func (f *approveFlags) reapprove(cmd *cobra.Command, a *app.App) (bool, error) {
 		return true, err
 	}
 	current := memberCandidates(members, false)
-	i := slices.IndexFunc(current, func(c memberTarget) bool { return c.matches(f.device) })
-	if i < 0 {
+	if !slices.ContainsFunc(current, func(c memberTarget) bool { return c.matches(f.device) }) {
 		return false, nil
 	}
-	target := current[i]
+	// choose refuses a fingerprint two members share, as for requests.
+	target, err := choose(cmd, f.device, "", current)
+	if err != nil {
+		return true, err
+	}
 	if err := finishMemberChange(cmd, actionApprove, target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, "")); err != nil {
 		return true, err
 	}
