@@ -5,7 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"math/big"
@@ -13,7 +13,29 @@ import (
 	"testing"
 )
 
+// signers are composite signers over each classical algorithm.
 func signers(t *testing.T) map[string]Signer {
+	t.Helper()
+	out := map[string]Signer{}
+	for name, c := range classicalSigners(t) {
+		seed := make([]byte, MLDSASeedSize)
+		_, _ = rand.Read(seed)
+		s, err := NewCompositeSigner(seed, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[name] = s
+	}
+	return out
+}
+
+// verifyClassical checks a classical signature on its own, as a composite's
+// classical half is checked.
+func verifyClassical(pk PublicKey, domain string, body, sig []byte) error {
+	return VerifyComponent(pk, domain, body, sig)
+}
+
+func classicalSigners(t *testing.T) map[string]Signer {
 	t.Helper()
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -80,13 +102,13 @@ func TestVerifyRejectsWrongKey(t *testing.T) {
 
 func TestP256RejectsHighS(t *testing.T) {
 	t.Parallel()
-	s := signers(t)["p256"]
+	s := classicalSigners(t)["p256"]
 	sig, _ := s.Sign(DomainState, []byte("b"))
 	n := elliptic.P256().Params().N
 	high := new(big.Int).Sub(n, new(big.Int).SetBytes(sig[32:]))
 	malleated := append([]byte(nil), sig[:32]...)
 	malleated = append(malleated, high.FillBytes(make([]byte, 32))...)
-	err := Verify(s.Public(), DomainState, []byte("b"), malleated)
+	err := verifyClassical(s.Public(), DomainState, []byte("b"), malleated)
 	if err == nil || !strings.Contains(err.Error(), "high-S") {
 		t.Fatalf("high-S signature: %v", err)
 	}
@@ -107,18 +129,18 @@ func TestP256SignatureFoldsHighS(t *testing.T) {
 
 func TestP256RejectsBadLengthAndKeys(t *testing.T) {
 	t.Parallel()
-	s := signers(t)["p256"]
-	if Verify(s.Public(), DomainState, []byte("b"), make([]byte, 70)) == nil {
+	s := classicalSigners(t)["p256"]
+	if verifyClassical(s.Public(), DomainState, []byte("b"), make([]byte, 70)) == nil {
 		t.Fatal("DER-sized signature accepted")
 	}
 	bad := PublicKey{Alg: P256, Bytes: make([]byte, 33)}
-	if bad.Validate() == nil {
+	if bad.validateComponent() == nil {
 		t.Fatal("invalid point accepted")
 	}
-	if (PublicKey{Alg: "rsa", Bytes: []byte{1}}).Validate() == nil {
+	if (PublicKey{Alg: "rsa", Bytes: []byte{1}}).validateComponent() == nil {
 		t.Fatal("unknown algorithm accepted")
 	}
-	if (PublicKey{Alg: Ed25519, Bytes: []byte{1}}).Validate() == nil {
+	if (PublicKey{Alg: Ed25519, Bytes: []byte{1}}).validateComponent() == nil {
 		t.Fatal("short ed25519 key accepted")
 	}
 }
@@ -131,18 +153,18 @@ func TestDeviceIDIsDeterministicAndKeyBound(t *testing.T) {
 	if again.DeviceID() != a.DeviceID() || a.DeviceID() == b.DeviceID() {
 		t.Fatal("device id is not a function of the key")
 	}
-	// The id is the SHA-256 of the domain separator, algorithm and key.
-	want := sha256.New()
-	want.Write([]byte("enbu.device-id.v1\x00p256\x00"))
+	// The id is the SHA-384 of the domain separator, algorithm and key.
+	want := sha512.New384()
+	want.Write([]byte("enbu.device-id.v2\x00mldsa87-p256\x00"))
 	want.Write(a.Bytes)
 	if string(a.DeviceID()) != hex.EncodeToString(want.Sum(nil)) {
 		t.Fatal("device id does not follow the specified derivation")
 	}
-	if len(a.DeviceID()) != 64 || a.DeviceID().Validate() != nil {
+	if len(a.DeviceID()) != 96 || a.DeviceID().Validate() != nil {
 		t.Fatalf("unexpected device id %q", a.DeviceID())
 	}
 	// Same bytes under another algorithm label must not collide.
-	if (PublicKey{Alg: Ed25519, Bytes: a.Bytes}).DeviceID() == a.DeviceID() {
+	if (PublicKey{Alg: MLDSA87Ed25519, Bytes: a.Bytes}).DeviceID() == a.DeviceID() {
 		t.Fatal("algorithm is not part of the device id")
 	}
 }
@@ -166,7 +188,7 @@ func TestP256FromUncompressed(t *testing.T) {
 		t.Fatal(err)
 	}
 	pk, err := P256FromUncompressed(raw)
-	if err != nil || pk.Validate() != nil || len(pk.Bytes) != 33 {
+	if err != nil || pk.validateComponent() != nil || len(pk.Bytes) != 33 {
 		t.Fatalf("conversion failed: %v", err)
 	}
 	if _, err := P256FromUncompressed(make([]byte, 65)); err == nil {
@@ -221,12 +243,12 @@ func TestDomainWithTheSeparatorIsRejected(t *testing.T) {
 
 func TestEd25519RejectsBadSignatures(t *testing.T) {
 	t.Parallel()
-	s := signers(t)["ed25519"]
+	s := classicalSigners(t)["ed25519"]
 	sig, _ := s.Sign(DomainState, []byte("body"))
 	tampered := append([]byte(nil), sig...)
 	tampered[0] ^= 1
 	for name, bad := range map[string][]byte{"tampered": tampered, "short": sig[:63], "long": append(append([]byte(nil), sig...), 0), "empty": nil} {
-		if err := Verify(s.Public(), DomainState, []byte("body"), bad); !errors.Is(err, ErrInvalidSignature) {
+		if err := verifyClassical(s.Public(), DomainState, []byte("body"), bad); !errors.Is(err, ErrInvalidSignature) {
 			t.Fatalf("%s signature: %v", name, err)
 		}
 	}
@@ -234,10 +256,10 @@ func TestEd25519RejectsBadSignatures(t *testing.T) {
 
 func TestP256RejectsTamperedR(t *testing.T) {
 	t.Parallel()
-	s := signers(t)["p256"]
+	s := classicalSigners(t)["p256"]
 	sig, _ := s.Sign(DomainState, []byte("body"))
 	sig[0] ^= 1
-	if err := Verify(s.Public(), DomainState, []byte("body"), sig); !errors.Is(err, ErrInvalidSignature) {
+	if err := verifyClassical(s.Public(), DomainState, []byte("body"), sig); !errors.Is(err, ErrInvalidSignature) {
 		t.Fatalf("tampered r: %v", err)
 	}
 }
@@ -251,7 +273,7 @@ func TestVerifyWithAnInvalidKeyReportsTheKey(t *testing.T) {
 		"bad prefix":        {Alg: P256, Bytes: append([]byte{5}, make([]byte, 32)...)},
 		"short ed25519":     {Alg: Ed25519, Bytes: []byte{1}},
 	} {
-		if err := Verify(pk, DomainState, []byte("b"), sig); !errors.Is(err, ErrInvalidKey) {
+		if err := verifyClassical(pk, DomainState, []byte("b"), sig); !errors.Is(err, ErrInvalidKey) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -281,7 +303,7 @@ func TestSignerConstructorsRejectBadKeys(t *testing.T) {
 	if _, err := short.Sign(DomainState, []byte("b")); !errors.Is(err, ErrInvalidKey) {
 		t.Fatalf("short ed25519 key signed without error: %v", err)
 	}
-	if short.Public().Validate() == nil {
+	if short.Public().validateComponent() == nil {
 		t.Fatal("short ed25519 key produced a valid public key")
 	}
 }

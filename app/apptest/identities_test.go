@@ -51,7 +51,7 @@ func TestIdentitiesUseInstallsKnownKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Signer.Public().DeviceID() != signing.NewEd25519Signer(sign).Public().DeviceID() || d.Identity.Recipient().String() != age.Recipient().String() {
+	if d.Signer.Public().DeviceID() != mustSoftwareSigner(t, sign).Public().DeviceID() || d.Identity.Recipient().String() != age.Recipient().String() {
 		t.Fatal("Use did not install the given keys")
 	}
 	shared := Identities{Age: age}
@@ -59,4 +59,13 @@ func TestIdentitiesUseInstallsKnownKeys(t *testing.T) {
 	if d.Identity.Recipient().String() != age.Recipient().String() {
 		t.Fatal("Age is not used for new workspaces")
 	}
+}
+
+func mustSoftwareSigner(t *testing.T, sign ed25519.PrivateKey) signing.Signer {
+	t.Helper()
+	s, err := softwareSigner(sign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

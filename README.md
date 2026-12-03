@@ -516,8 +516,9 @@ Storage is untrusted. A name is only a locator; signatures are the authority:
   confirms out of band that they re-created the workspace, run `enbu init --accept-new-genesis`.
   A fresh clone in a new folder still trusts its first `enbu.toml`.
 - The recipient set is built only from the verified Control. The signing key is a separate keypair
-  from the encryption key (hardware P-256 when available, Ed25519 in the OS keyring otherwise) and
-  is never written to storage.
+  from the encryption key and is never written to storage. It is ML-DSA-87 paired with a classical
+  key (hardware P-256 when available, Ed25519 in the OS keyring otherwise), and a signature counts
+  only when both halves verify.
 
 Not covered: storage denying service, hiding the newest revision from a fresh device with no
 checkpoint, a malicious admin, and stolen admin keys. A removed member who can still write to

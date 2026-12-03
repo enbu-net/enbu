@@ -2,8 +2,6 @@ package identity
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/mlkem"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -188,12 +186,16 @@ func (m *Manager) loadSoftware(md *Metadata) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("saved keyring identity: %w", err)
 	}
-	seed, err := hex.DecodeString(secret.Ed25519)
-	if err != nil || len(seed) != ed25519.SeedSize {
+	seed, err := hex.DecodeString(secret.Signing)
+	if err != nil || len(seed) != signing.SoftwareSeedSize {
 		return nil, errors.New("saved keyring signing key is malformed")
 	}
 	defer clear(seed)
-	return &Device{Identity: FromHybrid(key), Signer: signing.NewEd25519Signer(ed25519.NewKeyFromSeed(seed))}, nil
+	signer, err := signing.NewSoftwareSigner(seed)
+	if err != nil {
+		return nil, fmt.Errorf("saved keyring signing key: %w", err)
+	}
+	return &Device{Identity: FromHybrid(key), Signer: signer}, nil
 }
 
 func (m *Manager) loadHardware(md *Metadata) (*Device, error) {
@@ -203,25 +205,26 @@ func (m *Manager) loadHardware(md *Metadata) (*Device, error) {
 	if md.Algorithm != algHardware {
 		return nil, errors.New("invalid hardware identity metadata")
 	}
-	key, signer, err := m.Hardware.Load(md)
+	d, err := m.openHardware(md)
 	if err != nil {
 		return nil, fmt.Errorf("loading saved hardware identity: %w", err)
 	}
+	return d, nil
+}
+
+func (m *Manager) openHardware(md *Metadata) (*Device, error) {
+	key, signer, err := m.Hardware.Load(md)
+	if err != nil {
+		return nil, err
+	}
 	seed, err := openFromECDH(key, md.SealedSeed)
-	if err == nil && len(seed) != mlkem.SeedSize {
-		err = errors.New("sealed ML-KEM seed has the wrong size")
-	}
-	var id Identity
-	if err == nil {
-		id, err = NewHybridHardwareIdentity(key, seed)
-	}
-	clear(seed)
 	if err != nil {
 		_ = key.Close()
 		_ = signer.Close()
-		return nil, fmt.Errorf("loading saved hardware identity: %w", err)
+		return nil, err
 	}
-	return &Device{Identity: id, Signer: signer}, nil
+	defer clear(seed)
+	return hardwareDevice(key, signer, seed)
 }
 
 // Info checks that the saved keys still open before reporting them.

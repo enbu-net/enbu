@@ -22,6 +22,8 @@ type Keys struct {
 type keyMaterial struct {
 	age     string
 	signing []byte
+	// signer is derived from signing once: an ML-DSA-87 key takes a while.
+	signer signing.Signer
 }
 
 func (k *Keys) state(ws string) *keyMaterial {
@@ -43,7 +45,12 @@ func (k *Keys) Load(_ context.Context, ws string) (*identity.Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &identity.Device{Identity: identity.FromHybrid(id), Signer: signing.NewEd25519Signer(ed25519.PrivateKey(m.signing))}, nil
+	if m.signer == nil {
+		if m.signer, err = signing.NewSoftwareSigner(ed25519.PrivateKey(m.signing).Seed()); err != nil {
+			return nil, err
+		}
+	}
+	return &identity.Device{Identity: identity.FromHybrid(id), Signer: m.signer}, nil
 }
 
 // Signer returns the signing key of ws, for drivers that sign on the device's behalf.

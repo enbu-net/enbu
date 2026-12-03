@@ -59,7 +59,7 @@ func (s *enclaveSigner) Sign(domain string, body []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Secure Enclave signature: %w", err)
 	}
-	if err := signing.Verify(s.pk, domain, body, out); err != nil {
+	if err := signing.VerifyComponent(s.pk, domain, body, out); err != nil {
 		return nil, fmt.Errorf("Secure Enclave produced an invalid signature: %w", err)
 	}
 	return out, nil

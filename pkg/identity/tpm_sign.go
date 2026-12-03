@@ -60,7 +60,7 @@ func (s *tpmSigner) Sign(domain string, body []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("TPM signature: %w", err)
 	}
-	if err := signing.Verify(s.pk, domain, body, out); err != nil {
+	if err := signing.VerifyComponent(s.pk, domain, body, out); err != nil {
 		return nil, fmt.Errorf("TPM produced an invalid signature: %w", err)
 	}
 	return out, nil
