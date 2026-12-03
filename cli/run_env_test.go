@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -65,5 +66,26 @@ func TestIsLoaderVariable(t *testing.T) {
 		if got := isLoaderVariable(name); got != want {
 			t.Errorf("isLoaderVariable(%q) = %v, want %v", name, got, want)
 		}
+	}
+}
+
+// A value run leaves out is still concealed: the command can hold the same
+// value from the shell, such as a proxy URL with a password.
+func TestRunMasksLeftOutValues(t *testing.T) {
+	proxy := "http://user:hunter2@proxy.example:3128"
+	t.Setenv("ENBU_TEST_HELPER", "1")
+	t.Setenv("ENBU_TEST_PRINT", "HTTPS_PROXY")
+	t.Setenv("HTTPS_PROXY", proxy)
+	a, _ := newSeededApp(t, map[string]string{"HTTPS_PROXY": proxy})
+	cmd := NewWithApp("test", a)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs(append([]string{"run", "--"}, helperCommand()...))
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "hunter2") {
+		t.Fatalf("output = %q", out.String())
 	}
 }

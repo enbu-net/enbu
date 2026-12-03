@@ -53,11 +53,11 @@ expect.`,
 			if jsonEnabled(cmd) {
 				return invalidArgument("--json cannot be used with run: the command owns stdout", nil)
 			}
-			secrets, err := f.variables(cmd, a)
+			all, err := f.variables(cmd, a)
 			if err != nil {
 				return err
 			}
-			secrets, dropped := withoutLoaderVariables(secrets, f.allow)
+			secrets, dropped := withoutLoaderVariables(all, f.allow)
 			if len(dropped) > 0 {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: not passed to the command, since they change what programs load: %s (pass --allow NAME for each one you expect)\n", strings.Join(dropped, ", "))
 			}
@@ -67,8 +67,10 @@ expect.`,
 			child.Env = mergedEnv(os.Environ(), secrets, f.preserveEnv)
 			child.Stdin = cmd.InOrStdin()
 			// Wait has copied all output once it returns; what a masker
-			// still holds is output that did not turn into a value.
-			defer f.connectOutput(cmd, child, secrets)()
+			// still holds is output that did not turn into a value. A value
+			// left out is masked too: the command may hold the same value
+			// from this shell, such as a proxy URL with a password.
+			defer f.connectOutput(cmd, child, all)()
 			return runChild(cmd, child)
 		},
 	}
