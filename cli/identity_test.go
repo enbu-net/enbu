@@ -65,8 +65,8 @@ func TestDoctorReportsDeniedHardwareAndLockedKeyring(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"Hardware access denied: true", "OS keyring locked: true", "Software fallback available: false",
-		"identity_backend: warn", "this user may not use it", "(identity_unavailable)",
+		"Hardware key: present, but this user may not use it", "OS keyring: locked",
+		"identity_backend: warn", "this user may not use it", "Something needs attention",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %q", want, out.String())
@@ -89,9 +89,8 @@ func TestDoctorReportsEachBackend(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"Hardware: tpm", "Available: false", "Reason: no TPM",
-		"OS keyring available: true", "Software fallback available: true",
-		"identity_backend: ok", "config: skip", "Healthy: true",
+		"Hardware key: none found (no TPM)", "OS keyring: available",
+		"GitHub sign-in: ", "identity_backend: ok", "config: skip", "✓ Everything works.",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %q", want, out.String())

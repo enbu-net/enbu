@@ -55,9 +55,12 @@ func TestDiffHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if entries[0].Author == "" {
+		t.Fatal("history does not name the author")
+	}
 	wantEntries := []HistoryEntry{
-		{Index: 1, Timestamp: time.Unix(1000, 0).UTC(), Tag: revs[0].Encoded()},
-		{Index: 2, Timestamp: time.Unix(2000, 0).UTC(), Tag: revs[1].Encoded()},
+		{Index: 1, Timestamp: time.Unix(1000, 0).UTC(), Tag: revs[0].Encoded(), Author: entries[0].Author},
+		{Index: 2, Timestamp: time.Unix(2000, 0).UTC(), Tag: revs[1].Encoded(), Author: entries[0].Author},
 	}
 	if !reflect.DeepEqual(entries, wantEntries) {
 		t.Fatalf("history = %#v, want %#v", entries, wantEntries)
@@ -189,5 +192,45 @@ func TestHistoryRejectsInvalidIndices(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// A revision names its author by the current name, and by the name the
+// Control it was written under gave once the author is removed.
+func TestHistoryAuthorNames(t *testing.T) {
+	t.Parallel()
+	alice := newAlice(t)
+	bob := newDevice(t, alice)
+	id := requestJoin(t, bob).DeviceID
+	if err := alice.ApproveMember(bg, id, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditVariable(bg, Env("default"), "", "KEY", "from bob"); err != nil {
+		t.Fatal(err)
+	}
+	authors := func() []string {
+		t.Helper()
+		entries, err := alice.ListHistory(bg, "default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := make([]string, len(entries))
+		for i, e := range entries {
+			names[i] = e.Author
+		}
+		return names
+	}
+	got := authors()
+	if len(got) != 2 || got[1] != "bob" {
+		t.Fatalf("authors = %q, want bob last", got)
+	}
+	if want := mustMember(t, alice, alice).Name; got[0] != want {
+		t.Fatalf("founder = %q, want %q", got[0], want)
+	}
+	if err := alice.RemoveMember(bg, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := authors(); got[len(got)-1] != "bob" {
+		t.Fatalf("removed author = %q, want the name it had", got)
 	}
 }
