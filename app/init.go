@@ -142,11 +142,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	result := &InitResult{PublicKey: publicKey, Environment: cfg.CurrentEnvironment(), WorkspaceID: cfg.WorkspaceID, Storage: cfg.Storage,
 		KeyCreated: info.Created, Mode: InitModeInitialize, Founded: s.founded, DeviceID: string(device), Fingerprint: device.Fingerprint(), Name: name,
 		ControlGenesis: cfg.ControlGenesis, ReplacedGenesis: string(s.replaced.Genesis)}
-	result.GHCROwner, result.GHCRPackage, _ = GHCRPackage(cfg.Storage)
-	if result.GHCRPackage != "" && a.TokenProvider != nil {
-		_, login, _ := a.TokenProvider.LoadToken()
-		result.GHCRSettingsURL = ghcrSettingsURL(result.GHCROwner, result.GHCRPackage, login)
-	}
+	a.describeGHCRPackage(result, cfg.Storage)
 	if warning != "" {
 		result.Warnings = append(result.Warnings, Warning{Code: WarningSoftwareIdentity, Message: warning})
 	}

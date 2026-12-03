@@ -41,3 +41,14 @@ func ghcrSettingsURL(owner, pkg, login string) string {
 	}
 	return "https://github.com/" + kind + "/" + url.PathEscape(owner) + "/packages/container/" + url.PathEscape(pkg) + "/settings"
 }
+
+// describeGHCRPackage names the package of storage on GHCR in result, with
+// its settings page.
+func (a *App) describeGHCRPackage(result *InitResult, storage string) {
+	result.GHCROwner, result.GHCRPackage, _ = GHCRPackage(storage)
+	if result.GHCRPackage == "" || a.TokenProvider == nil {
+		return
+	}
+	_, login, _ := a.TokenProvider.LoadToken()
+	result.GHCRSettingsURL = ghcrSettingsURL(result.GHCROwner, result.GHCRPackage, login)
+}
