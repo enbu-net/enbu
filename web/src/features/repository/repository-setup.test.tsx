@@ -60,6 +60,7 @@ describe("RepositorySetup", () => {
         storage: "oci://ghcr.io/octo/app-enbu",
         ghcr_owner: "octo",
         ghcr_package: "app-enbu",
+        ghcr_settings_url: "https://github.com/users/octo/packages/container/app-enbu/settings",
       }),
     );
     const reloadRepo = vi.fn(async () => {});
@@ -78,11 +79,32 @@ describe("RepositorySetup", () => {
     );
     expect(container.textContent).toContain("Inherit access from repository");
     expect(container.textContent).toContain("app-enbu");
+    expect(queryButton("Open the package settings on GitHub")).not.toBeNull();
+    // A founder is the only reader until another device joins.
+    expect(container.textContent).toContain("If you lose it, nobody can.");
     expect(reloadRepo).not.toHaveBeenCalled();
 
     await act(async () => queryButton("Continue")?.click());
     await settle();
     expect(reloadRepo).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks to share a GHCR package even when its settings page is unknown", async () => {
+    mocked.SuggestStorage.mockResolvedValueOnce("oci://ghcr.io/octo/app-enbu");
+    mocked.Initialize.mockResolvedValueOnce(
+      initResult({
+        founded: true,
+        storage: "oci://ghcr.io/octo/app-enbu",
+        ghcr_owner: "octo",
+        ghcr_package: "app-enbu",
+      }),
+    );
+    act(() => root.render(withSession(<RepositorySetup step="found" />)));
+    await settle();
+    await act(async () => queryButton("Found workspace")?.click());
+    await settle();
+    expect(container.textContent).toContain("Inherit access from repository");
+    expect(queryButton("Open the package settings on GitHub")).toBeNull();
   });
 
   it("allows custom storage when the GHCR suggestion is unavailable", async () => {

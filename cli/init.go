@@ -34,6 +34,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 		}
 		if result.Founded {
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "To add a teammate, send them the code from 'enbu member invite'.")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), secondDeviceHint)
 		}
 		if result.Pending {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "This folder already had a workspace, so this device asked to join it. Send this fingerprint to the admin who invited you (by chat or in person); they approve once it matches:\n  %s\nRun 'enbu join' to wait until they do (next time, 'enbu join' does both).\n", result.Fingerprint)
@@ -50,11 +51,18 @@ func newInitCommand(a *app.App) *cobra.Command {
 
 // ghcrAccessHint tells the founder of a GHCR workspace how to let teammates
 // in: GHCR creates the package private to its creator, so others cannot even
-// leave a join request until it inherits the repository's access.
+// leave a join request until they get access to it.
 func ghcrAccessHint(result *app.InitResult) string {
 	if !result.Founded || result.GHCRPackage == "" {
 		return ""
 	}
-	owner, pkg := result.GHCROwner, result.GHCRPackage
-	return fmt.Sprintf("GHCR created the package %s private to you. So that teammates can join, open it on GitHub (%s → Packages → %s → Package settings), grant teammates access. If the project is on GitHub, you can connect its repository and turn on 'Inherit access from repository'.", pkg, owner, pkg)
+	where := result.GHCRSettingsURL
+	if where == "" {
+		where = "GitHub → " + result.GHCROwner + " → Packages → " + result.GHCRPackage + " → Package settings"
+	}
+	return fmt.Sprintf("GHCR created the package %s private to you. So that teammates can join, give them access on GitHub (or, if the project is on GitHub, connect its repository and turn on 'Inherit access from repository'):\n  %s", result.GHCRPackage, where)
 }
+
+// secondDeviceHint is shown to a founder: only this device can read the
+// workspace, and losing it would lose every value.
+const secondDeviceHint = "Only this device can read the workspace now. If you lose it, nobody can. Join from a second device of yours, or invite a teammate, soon."
