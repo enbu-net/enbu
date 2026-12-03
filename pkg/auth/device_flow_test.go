@@ -237,6 +237,10 @@ func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
 		func(token *deviceTokenResponse) { token.AccessToken = "" },
 		func(token *deviceTokenResponse) { token.TokenType = "mac" },
 		func(token *deviceTokenResponse) { token.Scope = "repo read:packages" },
+		func(token *deviceTokenResponse) { token.Scope = "write:packages" },
+		func(token *deviceTokenResponse) { token.Scope = "delete:packages" },
+		// A token from before the scopes shrank lacks delete:packages.
+		func(token *deviceTokenResponse) { token.Scope = "repo read:org write:packages" },
 	} {
 		token := valid
 		mutate(&token)
