@@ -63,7 +63,7 @@ func TestDeviceLoginEndToEnd(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(deviceTokenResponse{
 					AccessToken: "github-token",
 					TokenType:   "bearer",
-					Scope:       "repo,read:org,write:packages",
+					Scope:       "write:packages,delete:packages",
 				})
 			}
 		default:
@@ -228,7 +228,7 @@ func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
 	valid := deviceTokenResponse{
 		AccessToken: "token",
 		TokenType:   "BEARER",
-		Scope:       "repo read:org write:packages",
+		Scope:       "write:packages delete:packages",
 	}
 	if err := validateToken(valid); err != nil {
 		t.Fatalf("valid token rejected: %v", err)
@@ -236,7 +236,7 @@ func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
 	for _, mutate := range []func(*deviceTokenResponse){
 		func(token *deviceTokenResponse) { token.AccessToken = "" },
 		func(token *deviceTokenResponse) { token.TokenType = "mac" },
-		func(token *deviceTokenResponse) { token.Scope = "repo read:org read:packages" },
+		func(token *deviceTokenResponse) { token.Scope = "repo read:packages" },
 	} {
 		token := valid
 		mutate(&token)

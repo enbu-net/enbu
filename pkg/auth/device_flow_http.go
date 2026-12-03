@@ -115,13 +115,16 @@ func validateToken(token deviceTokenResponse) error {
 	}) {
 		got[scope] = true
 	}
-	for _, required := range []string{"repo", "read:org", "write:packages"} {
+	for _, required := range requiredScopes {
 		if !got[required] {
 			return fmt.Errorf("missing required scope %q", required)
 		}
 	}
 	return nil
 }
+
+// requiredScopes must all be granted for a token to be used.
+var requiredScopes = []string{"write:packages", "delete:packages"}
 
 func decodeJSON(resp *http.Response, result any) error {
 	defer func() { _ = resp.Body.Close() }()

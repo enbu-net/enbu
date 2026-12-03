@@ -80,6 +80,12 @@ signs out of one. The tokens live in the OS keyring; which account is in use bel
 enbu's data directory, so another `XDG_DATA_HOME` keeps its own choice. `GITHUB_TOKEN`,
 when set, is used instead of any account.
 
+Sign-in asks GitHub only for `write:packages` (pull and push on GHCR) and
+`delete:packages` (removing old revisions with `enbu history compact` and
+`--purge`): enbu never touches your repositories. A `GITHUB_TOKEN` needs the same
+scopes. An account signed in by an older enbu has broader scopes; sign in again
+with `enbu auth login` to replace its token.
+
 Anywhere else, name the storage with `--storage`. `ghcr.io` always uses enbu's GitHub
 login; any other OCI registry uses the Docker credential configuration:
 
