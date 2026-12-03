@@ -16,8 +16,13 @@ import (
 )
 
 const (
-	deviceGrantType    = "urn:ietf:params:oauth:grant-type:device_code"
-	deviceScopes       = "repo read:org write:packages"
+	deviceGrantType = "urn:ietf:params:oauth:grant-type:device_code"
+	// deviceScopes are only what enbu uses: GHCR is a registry with granular
+	// permissions, so pulling and pushing need write:packages (which includes
+	// read:packages) and no repo scope, and deleting old revisions through the
+	// Packages API (history compact, purge) needs delete:packages. A leaked
+	// token then reaches packages, not the account's repositories.
+	deviceScopes       = "write:packages delete:packages"
 	maxDeviceValueSize = 2048
 	maxResponseBytes   = 4 * 1024
 	// defaultClientID is enbu's public GitHub OAuth app; ENBU_CLIENT_ID

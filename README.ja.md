@@ -74,6 +74,8 @@ GitHub でパッケージの設定を開き、リポジトリを接続して「I
 保存済みアカウントは OS ユーザーで共有し、どのアカウントを使うかは enbu のデータディレクトリごとに覚えるので、
 別の `XDG_DATA_HOME` では別のアカウントを選べます。`GITHUB_TOKEN` があればどのアカウントよりも優先します。
 
+サインインで GitHub に求める権限は `write:packages`（GHCR への取得と送信）と `delete:packages`（`enbu history compact` や `--purge` で古いリビジョンを消す）だけで、リポジトリには一切触れません。`GITHUB_TOKEN` にも同じスコープが必要です。古い enbu でサインインしたアカウントは広いスコープを持っているので、`enbu auth login` でサインインし直してトークンを置き換えてください。
+
 `enbu auth login` は GitHub Device Flow を使います。表示されたコードを github.com/login/device で入力するので、SSH 越しでも使えます。
 それ以外は `--storage` で指定します。`ghcr.io` は常に enbu の GitHub ログインを、
 その他の OCI レジストリは Docker の認証設定を使います:
