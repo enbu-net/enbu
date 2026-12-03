@@ -8,7 +8,7 @@ setupDom();
 function member(id: string, admin: boolean) {
   return {
     device_id: id.repeat(64),
-    fingerprint: "abcd-efgh-ijkl-mnop-qrst",
+    fingerprint: "abcd-ef01-2345-6789-abcd-ef01-2345-6789",
     name: "",
     recipient: "age1pq1test",
     algorithm: "p256",

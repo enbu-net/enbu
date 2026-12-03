@@ -211,7 +211,7 @@ falsifies `approval_authentic` and `secret`; a device that does not check the
 genesis against the digest falsifies `read_authentic`. Assumed: the invite
 reaches the device unaltered and the fingerprint reaches the admin unaltered
 (a wrong invite is a wrong repository), and hashes resist collisions (the
-fingerprint is the first 80 bits of the DeviceID; the model keeps it whole).
+fingerprint is the first 128 bits of the DeviceID; the model keeps it whole).
 
 ## Next
 

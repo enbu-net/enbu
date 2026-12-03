@@ -25,7 +25,7 @@ const mocked = vi.mocked(backend);
 
 const sampleMember = {
   device_id: "d".repeat(64),
-  fingerprint: "abcd-efgh-ijkl-mnop-qrst",
+  fingerprint: "abcd-ef01-2345-6789-abcd-ef01-2345-6789",
   name: "",
   recipient: "age1pq1test",
   algorithm: "p256",
@@ -54,7 +54,7 @@ describe("MemberRow", () => {
     act(() => {
       root.render(<MemberRow member={sampleMember} />);
     });
-    expect(container.textContent).toContain("abcd-efgh-ijkl-mnop-qrst");
+    expect(container.textContent).toContain("abcd-ef01-2345-6789-abcd-ef01-2345-6789");
     expect(container.textContent).toContain("Member");
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("button")).toBeNull();
@@ -138,7 +138,7 @@ describe("MembersPanel actions", () => {
 describe("MembersPanel approval", () => {
   const request = {
     device_id: "e".repeat(64),
-    fingerprint: "1111-2222-3333-4444-5555",
+    fingerprint: "1111-2222-3333-4444-5555-6666-7777-8888",
     name: "",
     recipient: "age1pq1test",
     algorithm: "ed25519",
@@ -194,11 +194,11 @@ describe("MembersPanel approval", () => {
 
     const paste = pasteInput(dialog);
     // Another device's fingerprint never enables approval.
-    await act(async () => typeInto(paste, "9999-2222-3333-4444-5555"));
+    await act(async () => typeInto(paste, "9999-2222-3333-4444-5555-6666-7777-8888"));
     expect(dialog?.textContent).toContain("Do not approve it.");
     expect(confirm?.hasAttribute("disabled")).toBe(true);
     // What a chat app made of the right one does.
-    await act(async () => typeInto(paste, " 1111 2222 3333 4444 5555\n".toUpperCase()));
+    await act(async () => typeInto(paste, " 1111 2222 3333 4444 5555 6666 7777 8888\n".toUpperCase()));
     expect(dialog?.textContent).toContain("The fingerprint matches.");
     expect(confirm?.hasAttribute("disabled")).toBe(false);
     await act(async () => {
@@ -394,7 +394,7 @@ describe("MembersPanel removal", () => {
 
 describe("MembersPanel roles", () => {
   const self = { ...sampleMember, device_id: "s".repeat(64), self: true, manages_members: true };
-  const other = { ...sampleMember, fingerprint: "9999-8888-7777-6666-5555" };
+  const other = { ...sampleMember, fingerprint: "9999-8888-7777-6666-5555-4444-3333-2222" };
 
   function renderPanel(props: Partial<Parameters<typeof MembersPanel>[0]> = {}) {
     act(() => {

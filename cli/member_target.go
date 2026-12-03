@@ -119,8 +119,14 @@ func plainFingerprint(s string) string {
 	return b.String()
 }
 
+// matches says whether device names c: its full device ID, or its
+// fingerprint written any way plainFingerprint accepts.
 func (c memberTarget) matches(device string) bool {
-	return c.deviceID == device || strings.EqualFold(c.fingerprint, device)
+	if c.deviceID == device {
+		return true
+	}
+	plain := plainFingerprint(device)
+	return plain != "" && plain == plainFingerprint(c.fingerprint)
 }
 
 // selfTarget is this device among members, so a command can say why it is
