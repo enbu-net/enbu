@@ -52,9 +52,12 @@ type InitResult struct {
 	ReplacedGenesis string `json:"replaced_genesis,omitempty"`
 	// GHCROwner and GHCRPackage name the package when the storage is on
 	// ghcr.io: GHCR creates it private to its founder, who lets teammates in.
-	GHCROwner   string    `json:"ghcr_owner,omitempty"`
-	GHCRPackage string    `json:"ghcr_package,omitempty"`
-	Warnings    []Warning `json:"warnings"`
+	GHCROwner   string `json:"ghcr_owner,omitempty"`
+	GHCRPackage string `json:"ghcr_package,omitempty"`
+	// GHCRSettingsURL is the package's access settings on GitHub, for the
+	// founder to let teammates in.
+	GHCRSettingsURL string    `json:"ghcr_settings_url,omitempty"`
+	Warnings        []Warning `json:"warnings"`
 }
 
 // InitOptions are what `enbu init` takes besides the repository.
@@ -140,6 +143,10 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		KeyCreated: info.Created, Mode: InitModeInitialize, Founded: s.founded, DeviceID: string(device), Fingerprint: device.Fingerprint(), Name: name,
 		ControlGenesis: cfg.ControlGenesis, ReplacedGenesis: string(s.replaced.Genesis)}
 	result.GHCROwner, result.GHCRPackage, _ = GHCRPackage(cfg.Storage)
+	if result.GHCRPackage != "" && a.TokenProvider != nil {
+		_, login, _ := a.TokenProvider.LoadToken()
+		result.GHCRSettingsURL = ghcrSettingsURL(result.GHCROwner, result.GHCRPackage, login)
+	}
 	if warning != "" {
 		result.Warnings = append(result.Warnings, Warning{Code: WarningSoftwareIdentity, Message: warning})
 	}

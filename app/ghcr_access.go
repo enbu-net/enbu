@@ -3,6 +3,8 @@ package app
 import (
 	"errors"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"oras.land/oras-go/v2/registry/remote/errcode"
 
@@ -27,4 +29,15 @@ func withGHCRAccess(store storage.Store, ref string) storage.Store {
 		}
 		return err
 	})
+}
+
+// ghcrSettingsURL is the GitHub page where the owner of a GHCR package gives
+// people access to it: under the signed-in account when it owns the package,
+// else under the organization that does.
+func ghcrSettingsURL(owner, pkg, login string) string {
+	kind := "orgs"
+	if strings.EqualFold(owner, login) {
+		kind = "users"
+	}
+	return "https://github.com/" + kind + "/" + url.PathEscape(owner) + "/packages/container/" + url.PathEscape(pkg) + "/settings"
 }

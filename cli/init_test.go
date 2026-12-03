@@ -16,8 +16,9 @@ import (
 
 func TestGHCRAccessHint(t *testing.T) {
 	t.Parallel()
-	founded := &app.InitResult{Storage: "oci://ghcr.io/enbu-net/app-enbu", GHCROwner: "enbu-net", GHCRPackage: "app-enbu", Founded: true}
-	if hint := ghcrAccessHint(founded); !strings.Contains(hint, "app-enbu") || !strings.Contains(hint, "Inherit access from repository") {
+	founded := &app.InitResult{Storage: "oci://ghcr.io/enbu-net/app-enbu", GHCROwner: "enbu-net", GHCRPackage: "app-enbu", Founded: true,
+		GHCRSettingsURL: "https://github.com/orgs/enbu-net/packages/container/app-enbu/settings"}
+	if hint := ghcrAccessHint(founded); !strings.Contains(hint, "app-enbu") || !strings.Contains(hint, "Inherit access from repository") || !strings.Contains(hint, founded.GHCRSettingsURL) {
 		t.Fatalf("hint for a new GHCR workspace: %q", hint)
 	}
 	for _, result := range []*app.InitResult{

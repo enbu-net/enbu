@@ -30,6 +30,13 @@ describe("FewAdminsHint", () => {
     }
   });
 
+  it("warns a lone device that losing it loses everything", () => {
+    act(() => {
+      root.render(<FewAdminsHint members={[member("a", true)]} />);
+    });
+    expect(container.querySelector('[role="note"]')?.textContent).toContain("nobody can");
+  });
+
   it("stays quiet with three admins or none known", () => {
     for (const members of [
       [member("a", true), member("b", true), member("c", true)],

@@ -590,6 +590,12 @@ export class InitResult {
      */
     "ghcr_owner"?: string;
     "ghcr_package"?: string;
+
+    /**
+     * GHCRSettingsURL is the package's access settings on GitHub, for the
+     * founder to let teammates in.
+     */
+    "ghcr_settings_url"?: string;
     "warnings": Warning[];
 
     /** Creates a new InitResult instance. */
@@ -647,10 +653,10 @@ export class InitResult {
      * Creates a new InitResult instance from a string or object.
      */
     static createFrom($$source: any = {}): InitResult {
-        const $$createField17_0 = $$createType8;
+        const $$createField18_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("warnings" in $$parsedSource) {
-            $$parsedSource["warnings"] = $$createField17_0($$parsedSource["warnings"]);
+            $$parsedSource["warnings"] = $$createField18_0($$parsedSource["warnings"]);
         }
         return new InitResult($$parsedSource as Partial<InitResult>);
     }

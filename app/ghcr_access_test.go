@@ -90,3 +90,16 @@ func TestOnlyGHCRRefusalsNameThePackage(t *testing.T) {
 		}
 	}
 }
+
+func TestGHCRSettingsURL(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ owner, pkg, login, want string }{
+		{"Alice", "app-enbu", "alice", "https://github.com/users/Alice/packages/container/app-enbu/settings"},
+		{"acme", "app-enbu", "alice", "https://github.com/orgs/acme/packages/container/app-enbu/settings"},
+		{"acme", "team/app-enbu", "", "https://github.com/orgs/acme/packages/container/team%2Fapp-enbu/settings"},
+	} {
+		if got := ghcrSettingsURL(tc.owner, tc.pkg, tc.login); got != tc.want {
+			t.Errorf("ghcrSettingsURL(%q, %q, %q) = %q, want %q", tc.owner, tc.pkg, tc.login, got, tc.want)
+		}
+	}
+}

@@ -13,10 +13,12 @@ export const RECOMMENDED_ADMINS = 3;
 export function FewAdminsHint({ members }: { members: MemberInfo[] }) {
   const admins = members.filter((member) => member.manages_members).length;
   if (admins === 0 || admins >= RECOMMENDED_ADMINS) return null;
+  // A lone device is the stronger warning: losing it loses every value.
+  const text = members.length === 1 ? m.init_secondDevice() : m.members_fewAdmins();
   return (
     <Alert.Root role="note" borderRadius="md" borderWidth="1px" py={3} px={4} mb="4">
       <Alert.Indicator aria-hidden="true" />
-      <Alert.Content fontSize="sm">{m.members_fewAdmins()}</Alert.Content>
+      <Alert.Content fontSize="sm">{text}</Alert.Content>
     </Alert.Root>
   );
 }

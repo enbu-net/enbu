@@ -60,6 +60,7 @@ describe("RepositorySetup", () => {
         storage: "oci://ghcr.io/octo/app-enbu",
         ghcr_owner: "octo",
         ghcr_package: "app-enbu",
+        ghcr_settings_url: "https://github.com/users/octo/packages/container/app-enbu/settings",
       }),
     );
     const reloadRepo = vi.fn(async () => {});
@@ -78,6 +79,9 @@ describe("RepositorySetup", () => {
     );
     expect(container.textContent).toContain("Inherit access from repository");
     expect(container.textContent).toContain("app-enbu");
+    expect(queryButton("Open the package settings on GitHub")).not.toBeNull();
+    // A founder is the only reader until another device joins.
+    expect(container.textContent).toContain("If you lose it, nobody can.");
     expect(reloadRepo).not.toHaveBeenCalled();
 
     await act(async () => queryButton("Continue")?.click());
