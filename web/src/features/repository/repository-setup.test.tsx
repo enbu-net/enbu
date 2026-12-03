@@ -89,6 +89,24 @@ describe("RepositorySetup", () => {
     expect(reloadRepo).toHaveBeenCalledTimes(1);
   });
 
+  it("asks to share a GHCR package even when its settings page is unknown", async () => {
+    mocked.SuggestStorage.mockResolvedValueOnce("oci://ghcr.io/octo/app-enbu");
+    mocked.Initialize.mockResolvedValueOnce(
+      initResult({
+        founded: true,
+        storage: "oci://ghcr.io/octo/app-enbu",
+        ghcr_owner: "octo",
+        ghcr_package: "app-enbu",
+      }),
+    );
+    act(() => root.render(withSession(<RepositorySetup step="found" />)));
+    await settle();
+    await act(async () => queryButton("Found workspace")?.click());
+    await settle();
+    expect(container.textContent).toContain("Inherit access from repository");
+    expect(queryButton("Open the package settings on GitHub")).toBeNull();
+  });
+
   it("allows custom storage when the GHCR suggestion is unavailable", async () => {
     mocked.Initialize.mockResolvedValueOnce(initResult());
     const reloadRepo = vi.fn(async () => {});

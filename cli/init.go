@@ -53,10 +53,14 @@ func newInitCommand(a *app.App) *cobra.Command {
 // in: GHCR creates the package private to its creator, so others cannot even
 // leave a join request until they get access to it.
 func ghcrAccessHint(result *app.InitResult) string {
-	if !result.Founded || result.GHCRSettingsURL == "" {
+	if !result.Founded || result.GHCRPackage == "" {
 		return ""
 	}
-	return fmt.Sprintf("GHCR created the package %s private to you. So that teammates can join, give them access on GitHub (or, if the project is on GitHub, connect its repository and turn on 'Inherit access from repository'):\n  %s", result.GHCRPackage, result.GHCRSettingsURL)
+	where := result.GHCRSettingsURL
+	if where == "" {
+		where = "GitHub → " + result.GHCROwner + " → Packages → " + result.GHCRPackage + " → Package settings"
+	}
+	return fmt.Sprintf("GHCR created the package %s private to you. So that teammates can join, give them access on GitHub (or, if the project is on GitHub, connect its repository and turn on 'Inherit access from repository'):\n  %s", result.GHCRPackage, where)
 }
 
 // secondDeviceHint is shown to a founder: only this device can read the

@@ -21,6 +21,11 @@ func TestGHCRAccessHint(t *testing.T) {
 	if hint := ghcrAccessHint(founded); !strings.Contains(hint, "app-enbu") || !strings.Contains(hint, "Inherit access from repository") || !strings.Contains(hint, founded.GHCRSettingsURL) {
 		t.Fatalf("hint for a new GHCR workspace: %q", hint)
 	}
+	// Without a saved login the page is not guessed: the hint names the way there.
+	unknown := &app.InitResult{Storage: founded.Storage, GHCROwner: "enbu-net", GHCRPackage: "app-enbu", Founded: true}
+	if hint := ghcrAccessHint(unknown); !strings.Contains(hint, "GitHub → enbu-net → Packages → app-enbu") {
+		t.Fatalf("hint without a settings page: %q", hint)
+	}
 	for _, result := range []*app.InitResult{
 		{Storage: "oci://ghcr.io/enbu-net/app-enbu", GHCROwner: "enbu-net", GHCRPackage: "app-enbu"}, // joined, not founded
 		{Storage: "oci://registry.example.com/team/app", Founded: true},                              // not GHCR
@@ -42,7 +47,8 @@ func TestInitWithoutGitDefaultsToSignedInGHCR(t *testing.T) {
 	a.RepoDetector = noGitRepo{}
 	a.Storage = storagetest.NewMemory()
 	cmd := NewWithApp("test", a)
-	cmd.SetOut(io.Discard)
+	var out strings.Builder
+	cmd.SetOut(&out)
 	cmd.SetArgs([]string{"init"})
 	if err := cmd.ExecuteContext(context.Background()); err != nil {
 		t.Fatal(err)
@@ -50,6 +56,12 @@ func TestInitWithoutGitDefaultsToSignedInGHCR(t *testing.T) {
 	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
 	if err != nil || cfg.Storage != "oci://ghcr.io/alice/project-enbu" {
 		t.Fatalf("config %+v %v", cfg, err)
+	}
+	// The founder is told where to share the package and to add a second device.
+	for _, want := range []string{"https://github.com/users/alice/packages/container/project-enbu/settings", secondDeviceHint} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("init output lacks %q:\n%s", want, out.String())
+		}
 	}
 }
 

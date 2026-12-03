@@ -43,12 +43,15 @@ func ghcrSettingsURL(owner, pkg, login string) string {
 }
 
 // describeGHCRPackage names the package of storage on GHCR in result, with
-// its settings page.
+// its settings page when the signed-in login tells a personal package from an
+// organization's. Without a saved login (GITHUB_TOKEN, or none) the page is
+// left out rather than guessed.
 func (a *App) describeGHCRPackage(result *InitResult, storage string) {
 	result.GHCROwner, result.GHCRPackage, _ = GHCRPackage(storage)
 	if result.GHCRPackage == "" || a.TokenProvider == nil {
 		return
 	}
-	_, login, _ := a.TokenProvider.LoadToken()
-	result.GHCRSettingsURL = ghcrSettingsURL(result.GHCROwner, result.GHCRPackage, login)
+	if _, login, err := a.TokenProvider.LoadToken(); err == nil && login != "" {
+		result.GHCRSettingsURL = ghcrSettingsURL(result.GHCROwner, result.GHCRPackage, login)
+	}
 }

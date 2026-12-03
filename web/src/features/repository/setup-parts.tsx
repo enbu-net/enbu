@@ -92,16 +92,18 @@ export function InitDone({
       {result.replaced_genesis && (
         <Text fontSize="sm">{m.init_replacedGenesis({ was: result.replaced_genesis })}</Text>
       )}
-      {result.founded && result.ghcr_settings_url !== undefined && (
+      {result.founded && result.ghcr_package !== undefined && (
         <VStack alignItems="start" gap="2">
-          <Text>{m.init_ghcrHint({ pkg: result.ghcr_package ?? "" })}</Text>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => openURL(result.ghcr_settings_url ?? "")}
-          >
-            {m.init_ghcrOpenSettings()}
-          </Button>
+          <Text>{m.init_ghcrHint({ pkg: result.ghcr_package })}</Text>
+          {result.ghcr_settings_url !== undefined && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => openURL(result.ghcr_settings_url ?? "")}
+            >
+              {m.init_ghcrOpenSettings()}
+            </Button>
+          )}
         </VStack>
       )}
       {result.founded && <Text>{m.init_inviteNext()}</Text>}
