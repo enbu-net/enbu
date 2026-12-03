@@ -19,7 +19,35 @@ const loadPlugins = async () => {
       strategy: ["localStorage", "preferredLanguage", "baseLocale"],
       emitTsDeclarations: true,
     }),
+    desktopContentSecurityPolicy,
   ];
+};
+
+// The desktop app's page may run only its own scripts and reach only its own
+// origin (the Wails bindings), so text a teammate wrote cannot load code even
+// if it ever reached the DOM unescaped. The VS Code extension sets its own
+// policy (vscode/src/webview.ts), and the dev server needs inline scripts.
+const desktopPolicy = [
+  "default-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+  "img-src 'self' data: https://avatars.githubusercontent.com",
+  "font-src 'self' data:",
+  // Panda and Ark UI set inline styles.
+  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self'",
+  "connect-src 'self'",
+].join("; ");
+
+const desktopContentSecurityPolicy = {
+  name: "enbu-desktop-csp",
+  apply: (_config: unknown, env: { command: string; mode: string }) =>
+    env.command === "build" && env.mode === "production",
+  transformIndexHtml: (html: string) =>
+    html.replace(
+      '<meta charset="UTF-8" />',
+      `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${desktopPolicy}" />`,
+    ),
 };
 
 // Vite 0.2.9's recursive PluginOption type exceeds TypeScript's comparison depth.
