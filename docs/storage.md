@@ -6,7 +6,7 @@ environment revisions, join requests and the signed member list through the same
 `pkg/storage.Store` interface: `Publish` a revision, `Discover` revisions, then
 `FetchHead` and `OpenPayload` to read them. `Scopes` lists scopes that hold state revisions or compaction records: environments are found that way, by the name each one keeps in its own encrypted data, and a change of access replaces the key of every one whose readers changed.
 
-Each revision is sealed (XChaCha20-Poly1305) with the key of one signed *key
+Each revision is sealed (AES-256-GCM under a key HKDF-SHA384 derives from the bundle key and a random nonce) with the key of one signed *key
 bundle* of its environment, which its state names. A bundle holds that key
 age-encrypted for the devices that read the environment, and the key of every
 bundle before it sealed with it, so a device given the newest key reads the

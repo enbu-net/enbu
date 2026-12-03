@@ -1,12 +1,14 @@
 package wsp
 
 import (
+	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/sha512"
 	"errors"
 	"fmt"
 
 	"github.com/opencontainers/go-digest"
-	"golang.org/x/crypto/chacha20poly1305"
 )
 
 // SealParent seals the key of parent with the key of its child bundle.
@@ -36,20 +38,28 @@ func StateAD(keys digest.Digest) []byte {
 }
 
 // NonceSize is the size of the random nonce Seal needs.
-const NonceSize = chacha20poly1305.NonceSizeX
+const NonceSize = 24
 
-// Seal encrypts plaintext with key (XChaCha20-Poly1305) under a random nonce
-// the caller supplies, and returns the nonce followed by the ciphertext.
+// gcmNonceSize is the size of the AES-GCM nonce each one-time key comes with.
+const gcmNonceSize = 12
+
+// sealInfo separates the per-nonce keys from every other use of a resource key.
+const sealInfo = "enbu.seal.v2"
+
+// Seal encrypts plaintext with key under a random nonce the caller supplies,
+// and returns the nonce followed by the ciphertext. HKDF-SHA384 of the key
+// salted with the nonce gives a one-time AES-256 key and GCM nonce, so a
+// random nonce is as safe as XChaCha20's and every primitive is in CNSA 2.0.
 func Seal(key, plaintext, ad, nonce []byte) ([]byte, error) {
 	if len(nonce) != NonceSize {
 		return nil, fmt.Errorf("nonce must be %d bytes", NonceSize)
 	}
-	aead, err := newAEAD(key)
+	aead, iv, err := newAEAD(key, nonce)
 	if err != nil {
 		return nil, err
 	}
 	out := append([]byte(nil), nonce...)
-	return aead.Seal(out, nonce, plaintext, ad), nil
+	return aead.Seal(out, iv, plaintext, ad), nil
 }
 
 // ErrSealed means a sealed value does not open with the key: it was sealed
@@ -58,23 +68,39 @@ var ErrSealed = errors.New("sealed value does not open with this key")
 
 // Open decrypts what Seal returned.
 func Open(key, sealed, ad []byte) ([]byte, error) {
-	aead, err := newAEAD(key)
+	if len(sealed) < NonceSize {
+		return nil, ErrSealed
+	}
+	aead, iv, err := newAEAD(key, sealed[:NonceSize])
 	if err != nil {
 		return nil, err
 	}
 	if len(sealed) < NonceSize+aead.Overhead() {
 		return nil, ErrSealed
 	}
-	out, err := aead.Open(nil, sealed[:NonceSize], sealed[NonceSize:], ad)
+	out, err := aead.Open(nil, iv, sealed[NonceSize:], ad)
 	if err != nil {
 		return nil, ErrSealed
 	}
 	return out, nil
 }
 
-func newAEAD(key []byte) (cipher.AEAD, error) {
+// newAEAD derives the one-time AES-256-GCM key and nonce of one sealed value.
+func newAEAD(key, nonce []byte) (cipher.AEAD, []byte, error) {
 	if len(key) != KeySize {
-		return nil, fmt.Errorf("key must be %d bytes", KeySize)
+		return nil, nil, fmt.Errorf("key must be %d bytes", KeySize)
 	}
-	return chacha20poly1305.NewX(key)
+	okm, err := hkdf.Key(sha512.New384, key, nonce, sealInfo, KeySize+gcmNonceSize)
+	if err != nil {
+		return nil, nil, err
+	}
+	block, err := aes.NewCipher(okm[:KeySize])
+	if err != nil {
+		return nil, nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, nil, err
+	}
+	return aead, okm[KeySize:], nil
 }
