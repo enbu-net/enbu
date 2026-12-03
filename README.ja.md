@@ -74,6 +74,8 @@ GitHub でパッケージの設定を開き、リポジトリを接続して「I
 保存済みアカウントは OS ユーザーで共有し、どのアカウントを使うかは enbu のデータディレクトリごとに覚えるので、
 別の `XDG_DATA_HOME` では別のアカウントを選べます。`GITHUB_TOKEN` があればどのアカウントよりも優先します。
 
+サインインで GitHub に求める権限は `write:packages`（GHCR への取得と送信）と `delete:packages`（`enbu history compact` や `--purge` で古いリビジョンを消す）だけで、リポジトリには一切触れません。`GITHUB_TOKEN` にも同じスコープが必要です。古い enbu でサインインしたアカウントは広いスコープを持っているので、`enbu auth login` でサインインし直してトークンを置き換えてください。
+
 `enbu auth login` は GitHub Device Flow を使います。表示されたコードを github.com/login/device で入力するので、SSH 越しでも使えます。
 それ以外は `--storage` で指定します。`ghcr.io` は常に enbu の GitHub ログインを、
 その他の OCI レジストリは Docker の認証設定を使います:
@@ -112,6 +114,7 @@ UUID がローカルの Identity と環境の切り替え状態をワークス�
 enbu add .env certs/server.pem   # これらのファイルの共有を始める
 # ...いつもどおり .env や証明書を編集...
 enbu status                      # 手元と環境で変わったファイルを表示
+enbu diff                        # それぞれが変えた変数を表示 (値は出さない)
 enbu push                        # 変えたファイルを送る（先に一覧を表示して確認）
 enbu rm certs/server.pem         # 共有をやめる。手元のファイルは残る
 ```
@@ -120,8 +123,9 @@ enbu rm certs/server.pem         # 共有をやめる。手元のファイルは
 `default` なら `.env`、ほかの環境なら `.env.NAME` です。
 
 前回の pull のあとで誰かが同じファイルを変えていたら、`push` は両方の変更をマージします。
-`.env` は変数ごと、ほかのテキストファイルは行ごとです。マージできない変更は何も送らずにファイル名を示します。
-pull し直すか、`enbu push --force` で自分の版を送ってください。
+`KEY=VALUE` 形式のファイルは名前に関係なく変数ごと、ほかのテキストファイルは行ごとです。マージできない変更は何も送らずにファイル名を示します。
+`enbu diff` でそれぞれが変えた変数 (または行数) を値を出さずに確認できます。
+`enbu push --force` は食い違う部分だけ自分の版にし、相手だけが変えた変数は残します。環境の版を取るなら `enbu pull --replace` です。
 
 ### 4. 取得する
 
@@ -250,7 +254,7 @@ TPMがないLinuxでは、ロックが解除されたSecret Serviceが必要で�
 
 ```bash
 enbu doctor                   # 認証不要・永続鍵を作らず検査
-enbu identity show            # backend、algorithm、recipient、deviceを表示
+enbu identity show            # 端末名、フィンガープリント、鍵の保管場所を表示 (recipient は --json)
 export ENBU_IDENTITY_BACKEND=auto  # 既定。hardware利用不可ならkeyring
 # hardware: ハードウェア必須 / keyring: OS keyringのソフトウェア鍵
 ```

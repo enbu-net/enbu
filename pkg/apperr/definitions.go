@@ -74,7 +74,7 @@ var definitions = map[Code]definition{
 	CodeFilePathInvalid:          {message: "enbu cannot keep a file at {path}. Use a relative path inside this folder with ordinary names, outside .git, editor settings and enbu's own files.", params: []string{paramPath}},
 	CodeFileTooLarge:             {message: "{path} is too large: an environment holds files of up to {limit} each, and {total} in all.", params: []string{paramPath, paramLimit, paramTotal}},
 	CodeFileMissing:              {message: "File \"{path}\" is not in this environment.", params: []string{paramPath}},
-	CodeFileConflict:             {message: "{paths} changed here and in the environment in ways enbu cannot merge. Nothing was sent. Keep your version with push --force, or take the environment's with pull --replace.", params: []string{paramPaths}},
+	CodeFileConflict:             {message: "{paths} changed here and in the environment in ways enbu cannot merge. Nothing was sent. See what each side changed with enbu diff, keep your version where they disagree with push --force, or take the environment's with pull --replace.", params: []string{paramPaths}},
 	CodeUnknownCommand:           {message: "There is no such command. Run '{command} --help' to see the commands.", params: []string{paramCommand}},
 	CodeUnknownCommandSuggestion: {message: "There is no such command. Did you mean '{suggestion}'?", params: []string{paramSuggestion}},
 	CodeUsageInvalid:             {message: "The arguments do not fit this command. Usage: {usage}", params: []string{paramUsage}},

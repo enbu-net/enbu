@@ -78,7 +78,7 @@ func printConflicts(cmd *cobra.Command, set *app.ConflictSet) error {
 		return writeJSON(cmd, map[string]any{keyEnvironment: set.Environment, "id": set.ID, "conflicts": conflicts})
 	}
 	if len(conflicts) == 0 {
-		cmd.Println("No conflicts")
+		cmd.Println("No conflicts between revisions. For a file push refused, see what each side changed with: enbu diff")
 		return nil
 	}
 	for _, c := range conflicts {

@@ -51,3 +51,12 @@ nightly run, and puts the table in the run summary.
   them as the environment `*`), and a change is judged by `allow_change`
   alone, so the first read of a device that joined takes about 1 s at 1000
   members instead of over a minute.
+
+## Request budgets
+
+At the default size (6 devices) the everyday operations have a ceiling of
+storage requests in `budget.go`, about a quarter above what they take, so a
+change that adds round trips fails the run instead of slowing every command
+down. Each line of the log also shows what the requests would cost at 200 ms
+each, a typical round trip to GHCR. Raise a budget only with a reason, and
+lower it when an operation gets cheaper.

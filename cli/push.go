@@ -16,11 +16,11 @@ func newPushCommand(a *app.App) *cobra.Command {
 		Short: "Send the files you changed here to the environment",
 		Long: `Sends the environment's files that you changed in this folder (or only the
 PATHs given) after showing the list and asking. Someone else's change to the
-same file since your last pull is merged with yours, by variable for a file of
-KEY=VALUE lines and line by line for any other text; the merged file is saved
-here too. A change that does not
-merge sends nothing: keep yours with --force, or take theirs with
-'enbu pull --replace'.
+same file since your last pull is merged with yours, line by line, and by
+variable for a key-value file; the merged file is saved here too. A change that
+does not merge sends nothing: 'enbu diff' shows what each side changed,
+--force keeps yours where the two disagree (and, in a key-value file, every
+variable only the others changed), and 'enbu pull --replace' takes theirs.
 
 Without a terminal, pass --yes to send without asking.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -50,7 +50,7 @@ Without a terminal, pass --yes to send without asking.`,
 	}
 
 	cmd.Flags().StringVarP(&envName, flagEnv, "e", "", usageEnv)
-	cmd.Flags().BoolVar(&force, "force", false, "Send your version even where someone else changed the file in a way that does not merge")
+	cmd.Flags().BoolVar(&force, "force", false, "Keep your version where you and someone else changed the same thing; other changes are kept")
 	cmd.Flags().BoolVarP(&yes, flagYes, "y", false, "Send without showing the list and asking")
 	return cmd
 }

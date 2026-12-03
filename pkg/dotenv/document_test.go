@@ -77,3 +77,22 @@ func TestMerge(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeKeepingOurs(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, base, ours, theirs, want string
+		ok                             bool
+	}{
+		{"same variable differently", "A=1\nB=1\n", "A=2\nB=1\n", "A=3\nB=1\nC=3\n", "A=2\nB=1\nC=3\n", true},
+		{"theirs alone changed one", "A=1\nB=1\n", "A=2\nB=1\n", "A=3\nB=9\n", "A=2\nB=9\n", true},
+		{"both changed comments", "# x\nA=1\n", "# y\nA=1\n", "# z\nA=1\nB=2\n", "# y\nA=1\nB=2\n", true},
+		{"ours removed what theirs changed", "A=1\nB=1\n", "B=1\n", "A=2\nB=1\n", "B=1\n", true},
+		{"not a key-value file", "A=1\n", "A=1\nnope\n", "A=2\n", "", false},
+	} {
+		got, ok := MergeKeepingOurs([]byte(tc.base), []byte(tc.ours), []byte(tc.theirs))
+		if ok != tc.ok || string(got) != tc.want {
+			t.Errorf("%s: MergeKeepingOurs = %q, %v; want %q, %v", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+}

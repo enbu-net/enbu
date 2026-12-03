@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -421,10 +422,6 @@ func variablesIn(t *testing.T, plaintext []byte) map[string]string {
 // --json prints no values.
 func assertSecret(t *testing.T, h *cliHarness, want string) {
 	t.Helper()
-	data := h.run("pull", "--yes")
-	if strings.Contains(fmt.Sprint(data), want) {
-		t.Fatalf("pull --json printed a value: %+v", data)
-	}
 	root := h.dir
 	for {
 		if _, err := os.Stat(filepath.Join(root, "enbu.toml")); err == nil {
@@ -435,6 +432,14 @@ func assertSecret(t *testing.T, h *cliHarness, want string) {
 			t.Fatal("no enbu.toml at or above the folder")
 		}
 		root = parent
+	}
+	// Only a value the pull itself saved counts, not a copy left from before.
+	if err := os.Remove(filepath.Join(root, ".env")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	data := h.run("pull", "--yes")
+	if strings.Contains(fmt.Sprint(data), want) {
+		t.Fatalf("pull --json printed a value: %+v", data)
 	}
 	file, err := os.ReadFile(filepath.Join(root, ".env"))
 	if err != nil {
