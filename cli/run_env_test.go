@@ -50,3 +50,20 @@ func TestRunLeavesOutLoaderVariables(t *testing.T) {
 		t.Fatalf("allowed: out = %q, stderr = %q", out, errOut)
 	}
 }
+
+// The prefixes and exact names catch their families and nothing that only
+// starts alike.
+func TestIsLoaderVariable(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]bool{
+		"LD_PRELOAD": true, "ld_library_path": true, "PIP_INDEX_URL": true, "PYTHONWARNINGS": true,
+		"CARGO_BUILD_RUSTC_WRAPPER": true, "BUNDLE_GEMFILE": true, "RUBYGEMS_HOST": true,
+		"SSH_ASKPASS": true, "GOFLAGS": true, "Https_Proxy": true, "NODE_EXTRA_CA_CERTS": true, "HOME": true,
+		"PIPELINE_ID": false, "LDAP_URL": false, "PATHS": false, "HOMEPAGE_URL": false, "CARGO": false,
+		"BUNDLER": false, "SHELLY": false, "API_KEY": false, "CCACHE": false,
+	} {
+		if got := isLoaderVariable(name); got != want {
+			t.Errorf("isLoaderVariable(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
