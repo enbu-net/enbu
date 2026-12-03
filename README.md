@@ -181,7 +181,7 @@ a value the command transforms, such as base64- or URL-encoded, is printed as is
 
 Being able to write to storage does not make anyone a member. A new member runs `enbu init`
 inside the repository (with the shared `enbu.toml`), which leaves a join request and prints the
-device fingerprint, for example `a1b2-c3d4-e5f6-0718-293a`. Send that fingerprint to an admin
+device fingerprint, for example `a1b2-c3d4-e5f6-0718-293a-4b5c-6d7e-8f90`. Send that fingerprint to an admin
 over another channel (chat, in person). The admin then picks the request from a list:
 
 ```bash

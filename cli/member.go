@@ -117,7 +117,7 @@ func (f *approveFlags) run(cmd *cobra.Command, a *app.App) error {
 	if err != nil {
 		return err
 	}
-	if err := confirmTarget(cmd, f.device != "", f.yes, "Approving gives this device access to every secret.", target); err != nil {
+	if err := confirmPasted(cmd, f.device != "", f.yes, "Approving lets this device read every environment the policy lets members read.", target); err != nil {
 		return err
 	}
 	if err := finishMemberChange(cmd, actionApprove, target.deviceID, a.ApproveMember(cmd.Context(), target.deviceID, f.name)); err != nil {

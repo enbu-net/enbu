@@ -185,24 +185,28 @@ type ttyWriter struct{ io.Writer }
 
 func (ttyWriter) IsTerminal() bool { return true }
 
-func TestApproveAsksToCompareTheFingerprint(t *testing.T) {
+// Approving at a terminal needs the fingerprint the person sent, pasted in
+// any case and with or without separators; anything else approves nothing.
+func TestApproveAsksToPasteTheFingerprint(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		answer   string
+		answer   func(fingerprint string) string
 		approved bool
 	}{
-		"yes":          {"y\n", true},
-		"full yes":     {"YES\n", true},
-		"no":           {"n\n", false},
-		"just enter":   {"\n", false},
-		"end of input": {"", false},
-		"anything":     {"sure\n", false},
+		"as shown":          {func(fp string) string { return fp + "\n" }, true},
+		"upper, no dashes":  {func(fp string) string { return strings.ToUpper(strings.ReplaceAll(fp, "-", "")) + "\n" }, true},
+		"with spaces":       {func(fp string) string { return "  " + strings.ReplaceAll(fp, "-", " ") + "\n" }, true},
+		"y is not enough":   {func(string) string { return "y\n" }, false},
+		"just enter":        {func(string) string { return "\n" }, false},
+		"end of input":      {func(string) string { return "" }, false},
+		"another device's":  {func(fp string) string { return "0000" + fp[4:] + "\n" }, false},
+		"only the first 20": {func(fp string) string { return fp[:24] + "\n" }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			alice := newFounder(t)
-			requestJoin(t, newJoiner(t, alice))
-			in := withTerminal(t, tc.answer)
+			_, fingerprint := requestJoin(t, newJoiner(t, alice))
+			in := withTerminal(t, tc.answer(fingerprint))
 			cmd := NewWithApp("test", alice)
 			in(cmd)
 			cmd.SetArgs([]string{"member", "approve"}) // a single candidate skips the list
@@ -212,7 +216,7 @@ func TestApproveAsksToCompareTheFingerprint(t *testing.T) {
 				t.Fatalf("approval refused: %v (%d members)", err, members)
 			}
 			if !tc.approved && (err == nil || members != 1) {
-				t.Fatalf("approved without confirmation: %v (%d members)", err, members)
+				t.Fatalf("approved without the fingerprint: %v (%d members)", err, members)
 			}
 		})
 	}
@@ -405,5 +409,18 @@ func TestHistoryExposedListsWhatARemovedDeviceRead(t *testing.T) {
 	data := objectField(t, executeJSON(t, NewWithApp("test", alice), "history", "exposed", "--json"), "data")
 	if exposed, _ := data["exposed"].([]any); len(exposed) != 1 {
 		t.Fatalf("exposed = %v", data["exposed"])
+	}
+}
+
+// Two requests that share a fingerprint are never approved by it.
+func TestChooseRefusesAFingerprintTwoDevicesShare(t *testing.T) {
+	t.Parallel()
+	fp := "aaaa-bbbb-cccc-dddd-eeee-ffff-0000-1111"
+	candidates := []memberTarget{{deviceID: "one", fingerprint: fp}, {deviceID: "two", fingerprint: fp}}
+	if _, err := choose(NewWithApp("test", newFounder(t)), fp, "", candidates); err == nil {
+		t.Fatal("chose one of two devices with the same fingerprint")
+	}
+	if got, err := choose(NewWithApp("test", newFounder(t)), "two", "", candidates); err != nil || got.deviceID != "two" {
+		t.Fatalf("by device ID = %v, %v", got, err)
 	}
 }

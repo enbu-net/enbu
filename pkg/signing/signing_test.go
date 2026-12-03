@@ -172,7 +172,7 @@ func TestDeviceIDIsDeterministicAndKeyBound(t *testing.T) {
 func TestFingerprintFormat(t *testing.T) {
 	t.Parallel()
 	id := DeviceID(strings.Repeat("ab", 32))
-	if got := id.Fingerprint(); got != "abab-abab-abab-abab-abab" {
+	if got := id.Fingerprint(); got != "abab-abab-abab-abab-abab-abab-abab-abab" {
 		t.Fatalf("fingerprint %q", got)
 	}
 	if DeviceID("zz").Validate() == nil || DeviceID(strings.Repeat("AB", 32)).Validate() == nil {
