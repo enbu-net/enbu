@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Cpu } from "lucide-react";
-import { Box, HStack, VStack } from "styled-system/jsx";
+import { Box, HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { useDeviceIdentity } from "./use-membership";
@@ -29,13 +29,22 @@ export function DevicePanel({ repoPath }: { repoPath: string }) {
           <Field label={m.device_fingerprint()} mono>
             {info.fingerprint}
           </Field>
-          <Field label={m.device_algorithm()}>{info.algorithm}</Field>
-          <Field label={m.device_backend()}>{info.backend}</Field>
-          {info.device && <Field label={m.device_hardware()}>{info.device}</Field>}
-          <Field label={m.device_recipient()} mono>
-            {info.recipient}
-          </Field>
         </List>
+      )}
+      {info && (
+        <styled.details mt="2" fontSize="sm">
+          <styled.summary cursor="pointer" color="fg.muted">
+            {m.device_details()}
+          </styled.summary>
+          <List>
+            <Field label={m.device_algorithm()}>{info.algorithm}</Field>
+            <Field label={m.device_backend()}>{info.backend}</Field>
+            {info.device && <Field label={m.device_hardware()}>{info.device}</Field>}
+            <Field label={m.device_recipient()} mono>
+              {info.recipient}
+            </Field>
+          </List>
+        </styled.details>
       )}
       {diagnosis && (
         <VStack role="status" alignItems="stretch" gap="1" mt="3" fontSize="sm">

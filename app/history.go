@@ -19,6 +19,9 @@ type HistoryEntry struct {
 	Index     int       `json:"index"`
 	Timestamp time.Time `json:"timestamp"`
 	Tag       string    `json:"tag"`
+	// Author is the name of the device that wrote the revision, as the
+	// Control it was written under named it, or its fingerprint.
+	Author string `json:"author"`
 }
 
 type Diff struct {
@@ -192,7 +195,7 @@ func (h *historyView) load(ctx context.Context, resource string) error {
 	for _, d := range chronological(h.states) {
 		if keep[d] {
 			st := h.states[d]
-			h.entries = append(h.entries, HistoryEntry{Index: len(h.entries) + 1, Timestamp: time.Unix(st.CreatedAt, 0).UTC(), Tag: d.Encoded()})
+			h.entries = append(h.entries, HistoryEntry{Index: len(h.entries) + 1, Timestamp: time.Unix(st.CreatedAt, 0).UTC(), Tag: d.Encoded(), Author: h.authorName(st)})
 		}
 	}
 	return nil
@@ -309,4 +312,16 @@ func chronological(revisions map[digest.Digest]*wsp.VerifiedState) []digest.Dige
 		}
 	}
 	return order
+}
+
+// authorName names who wrote st: the name the current Control gives the
+// device, else the one the Control it wrote under gave, else its fingerprint.
+func (h *historyView) authorName(st *wsp.VerifiedState) string {
+	if p, ok := h.s.head.Principal(st.Author); ok && p.Name != "" {
+		return p.Name
+	}
+	if name := h.nameUnder(st.Control, st.Author); name != "" {
+		return name
+	}
+	return st.Author.Fingerprint()
 }

@@ -102,10 +102,10 @@ describe("Welcome", () => {
     const chosen = repoInfo();
     mocked.SelectRepository.mockResolvedValueOnce(chosen);
     const setRepo = await renderWelcome();
-    expect(labelledInput("Repository folder")).toBeNull();
+    expect(labelledInput("Folder")).toBeNull();
 
     act(() => queryButton("Enter a path…")?.click());
-    const input = labelledInput("Repository folder");
+    const input = labelledInput("Folder");
     expect(document.activeElement).toBe(input);
     expect(input?.placeholder).toBe("C:\\Users\\you\\src\\your-repo");
     expect(queryButton("Continue")?.disabled).toBe(true);
@@ -121,7 +121,7 @@ describe("Welcome", () => {
     mocked.SelectRepository.mockRejectedValueOnce(new Error("EACCES /secret/path"));
     await renderWelcome();
     act(() => queryButton("Enter a path…")?.click());
-    typeInto(labelledInput("Repository folder"), "/x");
+    typeInto(labelledInput("Folder"), "/x");
     await act(async () => queryButton("Continue")?.click());
     await settle();
     expect(container.textContent).toContain("An unexpected error occurred");
@@ -143,7 +143,7 @@ describe("Welcome", () => {
 
   it("says where opened repositories appear when there are none", async () => {
     await renderWelcome();
-    expect(container.textContent).toContain("Repositories you open appear here.");
+    expect(container.textContent).toContain("Folders you open appear here.");
   });
 
   it("starts the walkthrough at sign-in and offers it", async () => {

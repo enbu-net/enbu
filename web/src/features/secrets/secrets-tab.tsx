@@ -84,6 +84,22 @@ export function SecretsTab({
           onDismiss={actions.dismissPull}
         />
       )}
+      {env && (
+        <FilesPanel
+          key={JSON.stringify([repoPath, target.workspace_id, env, incarnation])}
+          repoPath={repoPath}
+          target={target}
+          reloadKey={`${actions.pulls}\n${list.map((secret) => `${secret.key}=${secret.value}`).join("\n")}`}
+          transfer={transfer}
+          onChanged={refresh}
+          onError={setError}
+        />
+      )}
+      {env && (
+        <Text fontSize="sm" color="fg.muted" mb="2">
+          {m.dashboard_variablesSavedNote()}
+        </Text>
+      )}
       {/* Only the first load shows the spinner: a refresh keeps the rows, and
           with them the focused input, mounted. */}
       {env && fileChoices.length > 1 && (
@@ -142,17 +158,6 @@ export function SecretsTab({
           existingKeys={list.map((secret) => secret.key)}
           onDuplicate={(key) => setError(displayError("variable_already_exists", { key }))}
           onAdd={actions.add}
-        />
-      )}
-      {env && (
-        <FilesPanel
-          key={JSON.stringify([repoPath, target.workspace_id, env, incarnation])}
-          repoPath={repoPath}
-          target={target}
-          reloadKey={`${actions.pulls}\n${list.map((secret) => `${secret.key}=${secret.value}`).join("\n")}`}
-          transfer={transfer}
-          onChanged={refresh}
-          onError={setError}
         />
       )}
       <CreateEnvironmentModal
