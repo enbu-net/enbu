@@ -89,3 +89,24 @@ func TestRunMasksLeftOutValues(t *testing.T) {
 		t.Fatalf("output = %q", out.String())
 	}
 }
+
+// A value run leaves out that the command does not have reads as it is.
+func TestRunShowsLeftOutValuesTheCommandLacks(t *testing.T) {
+	proxy := "http://team-proxy.example:3128"
+	t.Setenv("ENBU_TEST_HELPER", "1")
+	t.Setenv("ENBU_TEST_PRINT", "SHOWN")
+	t.Setenv("HTTPS_PROXY", "http://other-proxy.example:8080")
+	t.Setenv("SHOWN", "via "+proxy)
+	a, _ := newSeededApp(t, map[string]string{"HTTPS_PROXY": proxy})
+	cmd := NewWithApp("test", a)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs(append([]string{"run", "--"}, helperCommand()...))
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "SHOWN=via "+proxy+"\n") {
+		t.Fatalf("output = %q", out.String())
+	}
+}

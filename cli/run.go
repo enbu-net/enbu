@@ -67,10 +67,8 @@ expect.`,
 			child.Env = mergedEnv(os.Environ(), secrets, f.preserveEnv)
 			child.Stdin = cmd.InOrStdin()
 			// Wait has copied all output once it returns; what a masker
-			// still holds is output that did not turn into a value. A value
-			// left out is masked too: the command may hold the same value
-			// from this shell, such as a proxy URL with a password.
-			defer f.connectOutput(cmd, child, all)()
+			// still holds is output that did not turn into a value.
+			defer f.connectOutput(cmd, child, maskable(all, secrets, child.Env))()
 			return runChild(cmd, child)
 		},
 	}
