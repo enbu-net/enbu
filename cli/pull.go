@@ -61,7 +61,7 @@ func (f *pullFlags) json(cmd *cobra.Command, a *app.App) error {
 		"pending":      nonNil(written.Files.Pending),
 		"blocked":      nonNil(written.Files.Blocked),
 		"removed":      nonNil(written.Files.Removed),
-	})
+	}, app.WarningMessages(written.Files.Warnings)...)
 }
 
 // save writes the environment's files here, asking about new paths.

@@ -70,4 +70,8 @@ func TestUnsetMissingAndSetWithoutCopy(t *testing.T) {
 	if err != nil || !strings.Contains(out, "NOPE is not in app.env") || !strings.Contains(out, "✓ Removed PORT from app.env") {
 		t.Fatalf("unset = %q, %v", out, err)
 	}
+	// PORT was the file's last variable: there is nothing left to pull.
+	if !strings.Contains(out, "no longer has this file") || strings.Contains(out, "enbu pull") {
+		t.Fatalf("unset of the last variable = %q", out)
+	}
 }

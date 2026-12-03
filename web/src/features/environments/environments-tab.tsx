@@ -40,7 +40,9 @@ export function EnvironmentsTab({ workspace }: { workspace: Workspace }) {
       )}
       {kept && (
         <Notice onDismiss={changes.dismissKept}>
-          <Text fontSize="sm">{m.environments_kept({ name: kept.name })}</Text>
+          <Text fontSize="sm">
+            {m.environments_kept({ name: kept.name, id: kept.incarnation })}
+          </Text>
           <Button
             size="sm"
             variant="outline"

@@ -22,6 +22,9 @@ type VariablesResult struct {
 	// Absent says there is no copy here at all: this device never saved the
 	// file, or it was deleted here.
 	Absent bool `json:"absent"`
+	// Dropped says the environment no longer has the file: its last
+	// variable was removed.
+	Dropped bool `json:"dropped"`
 	// Missing are the variables asked to be removed that the file did not
 	// have.
 	Missing []string `json:"missing"`
@@ -51,7 +54,7 @@ func (a *App) changeVariables(ctx context.Context, target EnvironmentTarget, pat
 	if err != nil {
 		return nil, err
 	}
-	result := &VariablesResult{Path: path, Missing: []string{}, Warnings: []Warning{}}
+	result := &VariablesResult{Path: path, Dropped: final == "", Missing: []string{}, Warnings: []Warning{}}
 	err = a.updateLocalState(ctx, workspace, func(local *config.LocalConfig) error {
 		return a.withFolder(func(root *os.Root) error {
 			record := localFiles(local, resource)

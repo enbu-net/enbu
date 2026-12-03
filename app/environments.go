@@ -96,7 +96,7 @@ func (a *App) CurrentEnvironment(ctx context.Context) (name string, err error) {
 func (a *App) SwitchEnvironment(ctx context.Context, name string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	if !config.ValidEnvironmentName(name) {
-		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf(msgInvalidEnvNameFmt, name), apperr.Params{paramName: name})
+		return apperr.New(apperr.CodeInvalidArgument, msgInvalidEnvName, apperr.Params{paramName: name})
 	}
 	s, err := a.openCatalog(ctx)
 	if err != nil {
@@ -139,7 +139,7 @@ func (a *App) SwitchPrevious(ctx context.Context) (name string, err error) {
 func (a *App) CreateEnvironment(ctx context.Context, name string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	if !config.ValidEnvironmentName(name) {
-		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf(msgInvalidEnvNameFmt, name), apperr.Params{paramName: name})
+		return apperr.New(apperr.CodeInvalidArgument, msgInvalidEnvName, apperr.Params{paramName: name})
 	}
 	s, err := a.openCatalog(ctx)
 	if err != nil {
@@ -236,7 +236,7 @@ func checkDeletable(cfg *config.ProjectConfig, name string) error {
 func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	if !config.ValidEnvironmentName(newName) {
-		return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf(msgInvalidEnvNameFmt, newName), apperr.Params{paramName: newName})
+		return apperr.New(apperr.CodeInvalidArgument, msgInvalidEnvName, apperr.Params{paramName: newName})
 	}
 	s, err := a.openCatalog(ctx)
 	if err != nil {
@@ -257,7 +257,7 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 		from, to := fileKey(config.DefaultOutput(oldName)), fileKey(config.DefaultOutput(newName))
 		if data, ok := content[from]; ok && from != to {
 			if _, taken := content[to]; taken {
-				return apperr.New(apperr.CodeInvalidArgument, "the environment already has a file "+config.DefaultOutput(newName), apperr.Params{paramName: newName})
+				return apperr.New(apperr.CodeInvalidArgument, "the environment already has a file with the name the new name gives its output", apperr.Params{paramName: newName})
 			}
 			content[to] = data
 			delete(content, from)

@@ -134,7 +134,7 @@ func parseChoices(conflicts []app.KeyConflict, values, picks, deletes []string) 
 	set := func(key string, choice app.ConflictChoice) error {
 		c, ok := byKey[key]
 		if !ok {
-			return apperr.New(apperr.CodeInvalidArgument, key+" has no conflict to resolve", apperr.Params{"key": key})
+			return apperr.New(apperr.CodeInvalidArgument, "this key has no conflict to resolve", apperr.Params{"key": key})
 		}
 		choice.Key = c.Key
 		choices = append(choices, choice)
@@ -146,7 +146,7 @@ func parseChoices(conflicts []app.KeyConflict, values, picks, deletes []string) 
 			return nil, apperr.New(apperr.CodeInvalidArgument, "give each decided value as KEY=VALUE", nil)
 		}
 		if c, ok := byKey[key]; ok && strings.HasPrefix(c.Key, app.FileKeyPrefix) {
-			return nil, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("choose a version of %s with --pick %s=N", key, key), nil)
+			return nil, apperr.New(apperr.CodeInvalidArgument, "choose a version of each conflicted key with --pick KEY=N", nil)
 		}
 		if err := set(key, app.ConflictChoice{Value: value}); err != nil {
 			return nil, err

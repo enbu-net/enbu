@@ -14,7 +14,7 @@ const (
 	msgCannotDelete           = "this storage cannot delete stored revisions"
 	msgChangedWhileCompacting = "the environment changed while compacting; run compaction again"
 	msgNotMember              = "device is not a member"
-	msgInvalidEnvNameFmt      = "invalid environment name %q"
+	msgInvalidEnvName         = "invalid environment name: use letters, digits, dots, dashes and underscores"
 )
 
 // schemeOCI is the storage URL scheme of an OCI registry.

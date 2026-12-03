@@ -120,7 +120,11 @@ func pushNoFiles(cmd *cobra.Command, a *app.App, envName, output string) error {
 		return err
 	}
 	if output != "" && !result.Updated && !jsonEnabled(cmd) {
-		cmd.PrintErrf("Nothing to push: the environment shares no files yet. Share one with: enbu add %s\n", output)
+		hint := "enbu add " + output
+		if envName != "" {
+			hint += " --env " + envName
+		}
+		cmd.PrintErrf("Nothing to push: the environment shares no files yet. Share one with: %s\n", hint)
 		return nil
 	}
 	return printPush(cmd, a, envName, result)

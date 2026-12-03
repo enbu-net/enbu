@@ -134,7 +134,7 @@
   "environments_deleteDescription": "次に画面を更新したときから、全員の一覧からなくなります。保存済みのリビジョンは、下で一緒に削除しない限りストレージに残ります。",
   "environments_currentCannotBeDeleted": "削除する前に別の環境へ切り替えてください。",
   "environments_purge": "保存済みのリビジョンも削除する（管理者のみ、元に戻せません）",
-  "environments_kept": "{name} を削除しました。保存済みのリビジョンはストレージに残っています。",
+  "environments_kept": "{name} を削除しました。保存済みのリビジョンは ID {id} でストレージに残っています。",
   "environments_purgeKept": "保存済みのリビジョンを削除",
   "environments_purged": "保存済みのリビジョンを {count} 件削除しました。",
   "environments_purgeEarlierTitle": "削除した環境のリビジョン",

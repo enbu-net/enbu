@@ -160,6 +160,7 @@ func reportVariables(cmd *cobra.Command, a *app.App, envName, action string, res
 			cmd.Printf("%s %s not in %s\n", strings.Join(result.Missing, ", "), isOrAre(len(result.Missing)), result.Path)
 		}
 		if len(changed) == 0 {
+			printWarnings(cmd, result.Warnings)
 			return nil
 		}
 		cmd.Printf("✓ Removed %s from %s\n", strings.Join(changed, ", "), result.Path)
@@ -167,6 +168,8 @@ func reportVariables(cmd *cobra.Command, a *app.App, envName, action string, res
 		cmd.Printf("✓ Set %s in %s\n", strings.Join(changed, ", "), result.Path)
 	}
 	switch {
+	case result.Dropped && result.Absent:
+		cmd.Printf("  That was its last variable, so the environment no longer has this file.\n")
 	case result.Local:
 		cmd.Printf("  The copy here was updated too.\n")
 	case result.Absent:
@@ -174,10 +177,14 @@ func reportVariables(cmd *cobra.Command, a *app.App, envName, action string, res
 	default:
 		cmd.Printf("  The copy here was changed here, so it was left as it is: send it with 'enbu push', or take the environment's with 'enbu pull --replace'.\n")
 	}
-	for _, w := range app.WarningMessages(result.Warnings) {
+	printWarnings(cmd, result.Warnings)
+	return nil
+}
+
+func printWarnings(cmd *cobra.Command, warnings []app.Warning) {
+	for _, w := range app.WarningMessages(warnings) {
 		cmd.Printf("  %s\n", w)
 	}
-	return nil
 }
 
 // without is keys less the ones in drop, in order.

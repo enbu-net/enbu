@@ -62,7 +62,7 @@ func (cfg *ProjectConfig) Environment(name string) (EnvironmentConfig, error) {
 		name = cfg.CurrentEnvironment()
 	}
 	if !ValidEnvironmentName(name) {
-		return EnvironmentConfig{}, apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("invalid environment %q", name), apperr.Params{"name": name})
+		return EnvironmentConfig{}, apperr.New(apperr.CodeInvalidArgument, "invalid environment name", apperr.Params{"name": name})
 	}
 	env, ok := cfg.Environments[name]
 	if !ok {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -88,7 +87,7 @@ func (s credentialStores) execute(operation string, request accountRequest) (acc
 	case opSwitch:
 		i := indexOf(stored.Accounts, request.Login)
 		if i < 0 {
-			return accountResult{}, notSignedInAs(request.Login)
+			return accountResult{}, notSignedInAs()
 		}
 		return accountResult{Token: &stored.Accounts[i]}, nil
 	case opList:
@@ -129,7 +128,7 @@ func forgetAccount(store credentialStore, stored storedAccounts, request account
 	i := currentIndex(accounts, request.Active)
 	if request.Login != "" {
 		if i = indexOf(accounts, request.Login); i < 0 {
-			return notSignedInAs(request.Login)
+			return notSignedInAs()
 		}
 	}
 	if i < 0 {
@@ -150,8 +149,8 @@ func accountList(accounts []StoredToken, current int) accountResult {
 	return result
 }
 
-func notSignedInAs(login string) error {
-	return apperr.New(apperr.CodeInvalidArgument, fmt.Sprintf("not signed in as %q: run 'enbu auth login' to add the account", login), nil)
+func notSignedInAs() error {
+	return apperr.New(apperr.CodeInvalidArgument, "not signed in as that account: run 'enbu auth login' to add it", nil)
 }
 
 func indexOf(accounts []StoredToken, login string) int {

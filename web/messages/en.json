@@ -134,7 +134,7 @@
   "environments_deleteDescription": "Everyone stops seeing it on their next refresh. Its stored revisions stay in storage unless you also delete them.",
   "environments_currentCannotBeDeleted": "Switch to another environment before deleting this one.",
   "environments_purge": "Also delete its stored revisions (admin only, cannot be undone)",
-  "environments_kept": "Deleted {name}. Its stored revisions remain in storage.",
+  "environments_kept": "Deleted {name}. Its stored revisions remain in storage under the ID {id}.",
   "environments_purgeKept": "Delete stored revisions",
   "environments_purged": "Deleted {count} stored revision(s).",
   "environments_purgeEarlierTitle": "Revisions of a deleted environment",

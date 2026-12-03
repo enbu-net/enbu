@@ -210,6 +210,11 @@ func (a *App) AddFile(ctx context.Context, target EnvironmentTarget, path string
 	if len(data) > MaxFileBytes {
 		return fileTooLarge(path)
 	}
+	// The file is saved here on the next pull, if it is not here already:
+	// keep it out of Git before sharing it, so a failure here shares nothing.
+	if err := a.ensureGitignoreFiles([]string{path}); err != nil {
+		return err
+	}
 	s, resolved, reopen, err := a.openTarget(ctx, target)
 	if err != nil {
 		return err
@@ -227,9 +232,7 @@ func (a *App) AddFile(ctx context.Context, target EnvironmentTarget, path string
 		return err
 	}
 	a.adoptLocalFile(ctx, workspace, resource, path, data, heads)
-	// The file is saved here on the next pull, if it is not here already:
-	// keep it out of Git from now, before someone commits the folder.
-	return a.ensureGitignoreFiles([]string{path})
+	return nil
 }
 
 // mergeFileContents merges a file two people changed differently, line by line

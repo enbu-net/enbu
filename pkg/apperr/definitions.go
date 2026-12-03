@@ -38,7 +38,7 @@ var definitions = map[Code]definition{
 	CodeAccessDenied:             {message: "Access was denied.", params: []string{}},
 	CodeGHCRAccessDenied:         {message: "GitHub did not let your account use {package}, where this workspace is stored. Ask an admin to add your GitHub account with write access (GitHub → {owner} → Packages → {package} → Package settings → Manage access), then run the command again. 'enbu auth status' shows which account enbu uses.", params: []string{paramOwner, paramPackage}},
 	CodeAuthExpired:              {message: "The authentication session expired. Try again.", params: []string{}},
-	CodeNotInitialized:           {message: "This device has not joined the workspace in this folder yet. Run 'enbu join' to ask an admin to let it in, or 'enbu init' in an empty folder to start a new workspace.", params: []string{}},
+	CodeNotInitialized:           {message: "This device has not joined the workspace in this folder yet. Run 'enbu join CODE' with the invite code an admin sent you, or 'enbu init' in an empty folder to start a new workspace.", params: []string{}},
 	CodeConfigNotFound:           {message: "No enbu.toml was found in this folder or the folders above it. Run 'enbu init' to start a workspace, or 'enbu join CODE' with the invite code an admin sent you.", params: []string{}},
 	CodeConfigProtected:          {message: "\"{key}\" in enbu.toml cannot be changed here: it decides which members the workspace trusts or where secrets are stored.", params: []string{paramKey}},
 	CodeInviteInvalid:            {message: "This is not an enbu invite code. Copy the whole code again from the admin's message.", params: []string{}},
