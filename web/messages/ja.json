@@ -143,6 +143,7 @@
   "history_title": "履歴",
   "history_environment": "環境",
   "history_empty": "この環境を変更したリビジョンはまだありません。",
+  "history_by": "{author} が変更",
   "history_latest": "最新",
   "history_restore": "復元",
   "history_restored": "リビジョン {index} の内容を新しいリビジョンとして復元しました。",

@@ -105,6 +105,7 @@ export const fileMethods = {
       index: i + 1,
       timestamp: entry.timestamp,
       tag: `mock-revision-${i + 1}`,
+      author: "alice@laptop",
     }));
   },
   async ExposedValues(_env: string): Promise<ExposedValue[]> {

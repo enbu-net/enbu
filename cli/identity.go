@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"slices"
+
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/spf13/cobra"
@@ -13,10 +15,11 @@ func printIdentity(cmd *cobra.Command, info identity.PublicInfo, warning string)
 		}
 		return writeJSON(cmd, info)
 	}
-	cmd.Printf("Backend: %s\nAlgorithm: %s\nRecipient: %s\n", info.Backend, info.Algorithm, info.Recipient)
+	// The recipient is long and nobody compares it by eye: --json has it.
 	if info.Device != "" {
 		cmd.Printf("Device: %s\n", info.Device)
 	}
+	cmd.Printf("Fingerprint: %s\nKeys kept in: %s (%s)\n", info.Fingerprint, keyStorageText(info.Backend), info.Algorithm)
 	if warning != "" {
 		cmd.PrintErrln(warning)
 	}
@@ -62,13 +65,14 @@ func newDoctorCommand(a *app.App) *cobra.Command {
 				if check.Environment != "" {
 					name += " [" + check.Environment + "]"
 				}
-				cmd.Printf("%s: %s — %s", name, check.Status, check.Message)
-				if check.Code != "" {
-					cmd.Printf(" (%s)", check.Code)
-				}
-				cmd.Println()
+				cmd.Printf("%s: %s — %s\n", name, check.Status, check.Message)
 			}
-			cmd.Printf("Healthy: %t\n", d.Healthy)
+			warned := slices.ContainsFunc(d.Checks, func(c app.DiagnosticCheck) bool { return c.Status == app.CheckWarn })
+			if d.Healthy && !warned {
+				cmd.Println("✓ Everything works.")
+			} else {
+				cmd.Println("Something needs attention: see above. 'enbu doctor --json' has the details for a bug report.")
+			}
 			return nil
 		}}
 }
@@ -93,36 +97,81 @@ func printWSL(cmd *cobra.Command, d *app.DoctorReport) {
 	}
 }
 
-// printBackends describes the hardware, the OS keyring and the fallback.
+// printBackends describes, in words, where keys can be kept on this device:
+// hardware, the OS keyring, and whether a new key falls back to the keyring.
 func printBackends(cmd *cobra.Command, d *app.DoctorReport) {
-	cmd.Printf("Hardware: %s\nDevice: %s\nAvailable: %t\n", d.Backend, d.Device, d.Available)
-	if d.Reason != "" {
-		cmd.Printf("Reason: %s\n", d.Reason)
+	hardware := "none found"
+	switch {
+	case d.Denied:
+		hardware = "present, but this user may not use it"
+	case d.Available:
+		hardware = wordAvailable
 	}
-	cmd.Printf("OS keyring available: %t\n", d.KeyringAvailable)
-	if d.KeyringReason != "" {
-		cmd.Printf("OS keyring reason: %s\n", d.KeyringReason)
+	if d.Device != "" {
+		hardware = d.Device + ": " + hardware
 	}
-	if d.KeyringLocked {
-		cmd.Printf("OS keyring locked: true\n")
+	if d.Reason != "" && !d.Available {
+		hardware += " (" + d.Reason + ")"
 	}
-	if d.Denied {
-		cmd.Printf("Hardware access denied: true\n")
+	cmd.Printf("Hardware key: %s\n", hardware)
+	keyring := wordAvailable
+	switch {
+	case d.KeyringLocked:
+		keyring = "locked: unlock it (log in to the desktop) and try again"
+	case !d.KeyringAvailable:
+		keyring = "not available"
+		if d.KeyringReason != "" {
+			keyring += " (" + d.KeyringReason + ")"
+		}
 	}
-	cmd.Printf("Software fallback available: %t\n", d.FallbackAvailable)
+	cmd.Printf("OS keyring: %s\n", keyring)
 	if d.FallbackReason != "" {
-		cmd.Printf("Fallback: %s\n", d.FallbackReason)
+		cmd.Printf("Note: %s\n", d.FallbackReason)
 	}
 }
 
-// printCredentials describes where the GitHub credentials are kept.
+// wordAvailable is a store that works, and a credential state saying so.
+const wordAvailable = "available"
+
+// keyStorageText names where an identity's keys are kept.
+func keyStorageText(backend string) string {
+	switch backend {
+	case "tpm":
+		return "TPM (hardware)"
+	case "secure-enclave":
+		return "Secure Enclave (hardware)"
+	case "keyring":
+		return "OS keyring (software)"
+	case "windows":
+		return "Windows, through enbu.exe"
+	}
+	return backend
+}
+
+// credentialStateText says what a credential store's state means.
+var credentialStateText = map[string]string{
+	"keyring_locked":         "the OS keyring is locked: unlock it and try again",
+	"keyring_missing":        "not signed in",
+	"tpm_absent":             "no TPM",
+	"tpm_unsupported":        "the TPM cannot keep it",
+	"bridge_unavailable":     "the Windows enbu.exe did not answer",
+	"configuration_conflict": "ENBU_AUTH_BACKEND conflicts with what is saved",
+	"invalid_configuration":  "ENBU_AUTH_BACKEND has an unknown value",
+	"unavailable":            "cannot be read: 'enbu auth reset --yes' starts over",
+}
+
+// printCredentials describes where the GitHub sign-in is kept.
 func printCredentials(cmd *cobra.Command, d *app.DoctorReport) {
 	auth := d.GitHubCredentials
-	cmd.Printf("GitHub credentials: %s (%s)\n", auth.Backend, auth.State)
-	if auth.TPM != "" {
-		cmd.Printf("GitHub credential TPM: %s\n", auth.TPM)
-	}
-	if auth.Environment {
-		cmd.Println("GitHub authentication: using GITHUB_TOKEN")
+	where := keyStorageText(auth.Backend)
+	switch {
+	case auth.Environment:
+		cmd.Println("GitHub sign-in: using GITHUB_TOKEN")
+	case auth.SignedIn:
+		cmd.Printf("GitHub sign-in: saved in %s\n", where)
+	case credentialStateText[auth.State] != "" && auth.State != wordAvailable:
+		cmd.Printf("GitHub sign-in: %s, kept in %s\n", credentialStateText[auth.State], where)
+	default:
+		cmd.Printf("GitHub sign-in: not signed in, would be kept in %s\n", where)
 	}
 }

@@ -55,9 +55,12 @@ func TestDiffHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if entries[0].Author == "" {
+		t.Fatal("history does not name the author")
+	}
 	wantEntries := []HistoryEntry{
-		{Index: 1, Timestamp: time.Unix(1000, 0).UTC(), Tag: revs[0].Encoded()},
-		{Index: 2, Timestamp: time.Unix(2000, 0).UTC(), Tag: revs[1].Encoded()},
+		{Index: 1, Timestamp: time.Unix(1000, 0).UTC(), Tag: revs[0].Encoded(), Author: entries[0].Author},
+		{Index: 2, Timestamp: time.Unix(2000, 0).UTC(), Tag: revs[1].Encoded(), Author: entries[0].Author},
 	}
 	if !reflect.DeepEqual(entries, wantEntries) {
 		t.Fatalf("history = %#v, want %#v", entries, wantEntries)

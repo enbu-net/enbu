@@ -281,9 +281,9 @@ func (deps authStatusDeps) identityKey(cmd *cobra.Command, a *app.App) any {
 	workspaceID, _ := a.WorkspaceID()
 	info, err := deps.identityStore.Info(cmd.Context(), workspaceID)
 	if err != nil {
-		humanPrintf(cmd, "Identity: not initialized (%v)\n", err)
+		humanPrintf(cmd, "Device keys: none yet for this workspace\n")
 		return nil
 	}
-	humanPrintf(cmd, "Identity: %s\nKey: %s\n", info.Backend, info.Recipient)
+	humanPrintf(cmd, "Device keys: kept in %s\nFingerprint: %s\n", keyStorageText(info.Backend), info.Fingerprint)
 	return info.Recipient
 }

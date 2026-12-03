@@ -143,6 +143,7 @@
   "history_title": "History",
   "history_environment": "Environment",
   "history_empty": "No revisions changed this environment yet.",
+  "history_by": "by {author}",
   "history_latest": "Latest",
   "history_restore": "Restore",
   "history_restored": "Restored revision {index} as a new revision.",

@@ -507,6 +507,12 @@ export class HistoryEntry {
     "timestamp": string;
     "tag": string;
 
+    /**
+     * Author is the name of the device that wrote the revision, as the
+     * Control it was written under named it, or its fingerprint.
+     */
+    "author": string;
+
     /** Creates a new HistoryEntry instance. */
     constructor($$source: Partial<HistoryEntry> = {}) {
         if (!("index" in $$source)) {
@@ -517,6 +523,9 @@ export class HistoryEntry {
         }
         if (!("tag" in $$source)) {
             this["tag"] = "";
+        }
+        if (!("author" in $$source)) {
+            this["author"] = "";
         }
 
         Object.assign(this, $$source);

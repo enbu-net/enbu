@@ -248,7 +248,7 @@ TPMがないLinuxでは、ロックが解除されたSecret Serviceが必要で�
 
 ```bash
 enbu doctor                   # 認証不要・永続鍵を作らず検査
-enbu identity show            # backend、algorithm、recipient、deviceを表示
+enbu identity show            # 端末名、フィンガープリント、鍵の保管場所を表示 (recipient は --json)
 export ENBU_IDENTITY_BACKEND=auto  # 既定。hardware利用不可ならkeyring
 # hardware: ハードウェア必須 / keyring: OS keyringのソフトウェア鍵
 ```
