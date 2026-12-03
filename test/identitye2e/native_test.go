@@ -49,7 +49,7 @@ func TestNativeTPMCLI(t *testing.T) { //nolint:paralleltest // uses the real key
 	t.Log("init: created and registered native TPM recipient")
 
 	h.setVariable("DATABASE_URL", "first")
-	assertSecret(t, h.run("pull"), "first")
+	assertSecret(t, h, "first")
 	t.Log("add/pull: native TPM decryption succeeded in a new CLI process")
 	h.setVariable("DATABASE_URL", "second")
 
@@ -60,7 +60,7 @@ func TestNativeTPMCLI(t *testing.T) { //nolint:paralleltest // uses the real key
 		t.Fatal(err)
 	}
 	approveSoftware(t, h, x)
-	assertSecret(t, h.run("pull"), "second")
+	assertSecret(t, h, "second")
 	if secrets := variablesIn(t, decryptCurrent(t, h, x)); secrets["DATABASE_URL"] != "second" {
 		t.Fatalf("software recipient recovered wrong bundle: %v", secrets)
 	}
@@ -72,7 +72,7 @@ func TestNativeTPMCLI(t *testing.T) { //nolint:paralleltest // uses the real key
 		t.Fatalf("history decryption did not recover the expected change: %+v", diff)
 	}
 	h.run("history", "restore", "1")
-	assertSecret(t, h.run("pull"), "first")
+	assertSecret(t, h, "first")
 	t.Log("history: decrypted previous snapshots and restored the original value")
 
 	// Each h.run starts and exits a separate production CLI process. Repeated

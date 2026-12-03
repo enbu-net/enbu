@@ -101,11 +101,11 @@ func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses 
 			alice.env["GITHUB_ACTOR"] = ""
 			alice.run("init")
 			alice.setVariable("DATABASE_URL", "first")
-			assertSecret(t, alice.run("pull"), "first")
+			assertSecret(t, alice, "first")
 			alice.setVariable("DATABASE_URL", "second")
 			alice.run("history", "diff", "1", "2")
 			alice.run("history", "restore", "1")
-			assertSecret(t, alice.run("pull"), "first")
+			assertSecret(t, alice, "first")
 			bob := newHarness(t, binary, "keyring")
 			bob.env["GITHUB_TOKEN"] = ""
 			bob.env["GITHUB_ACTOR"] = ""
@@ -124,11 +124,12 @@ func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses 
 			}
 			bob.fails("pull")
 			alice.run("member", "approve", "--device", joined["device_id"].(string))
-			assertSecret(t, bob.run("pull"), "first")
+			assertSecret(t, bob, "first")
 			bob.save()
 			bob.unsetVariable("DATABASE_URL")
-			if data := alice.run("pull"); len(data["secrets"].(map[string]any)) != 0 {
-				t.Fatalf("delete: %+v", data)
+			alice.run("pull", "--yes")
+			if file, err := os.ReadFile(filepath.Join(alice.dir, ".env")); err != nil || strings.Contains(string(file), "DATABASE_URL") {
+				t.Fatalf("delete: %q %v", file, err)
 			}
 			// Moving a workspace retains its device Identity because its UUID is stable.
 			before := alice.run("identity", "show")["recipient"]
