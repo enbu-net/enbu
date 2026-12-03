@@ -154,6 +154,9 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if e != nil || len(status.Files) != 3 || status.Files[2].Path != "conf/app.json" || status.Files[2].State != app.FileChanged {
 		return fmt.Errorf("status = %+v, %v", status, e)
 	}
+	if diffs, e := a.DiffFiles(ctx, "default", nil); e != nil || len(diffs) != 1 || diffs[0].Path != "conf/app.json" || diffs[0].HereLines == 0 || diffs[0].ThereLines != 0 {
+		return fmt.Errorf("diff = %+v, %v", diffs, e)
+	}
 	if _, e := a.PushFiles(ctx, stale, app.PushOptions{}); requireCode(e, apperr.CodeConflict) != nil {
 		return fmt.Errorf("stale push: %v", e)
 	}
