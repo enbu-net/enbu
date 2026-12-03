@@ -2,7 +2,7 @@ package wsp
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -11,7 +11,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
-	"golang.org/x/crypto/chacha20poly1305"
 )
 
 // Keys is a signed key bundle of one resource. Every revision of the resource
@@ -85,7 +84,7 @@ type VerifiedKeys struct {
 }
 
 // KeySize is the size of a resource key.
-const KeySize = chacha20poly1305.KeySize
+const KeySize = 32
 
 // Scope is the storage listing bucket of the bundle, the scope of its resource.
 func (k *Keys) Scope() string { return storage.StateScope(k.Workspace, k.Resource) }
@@ -93,7 +92,7 @@ func (k *Keys) Scope() string { return storage.StateScope(k.Workspace, k.Resourc
 // KeyCommitment is what a bundle signs about its key. The key is random and
 // 256 bits, so its hash reveals nothing about it.
 func KeyCommitment(key []byte) []byte {
-	sum := sha256.Sum256(append([]byte("enbu.key-commit.v1\x00"), key...))
+	sum := sha512.Sum384(append([]byte("enbu.key-commit.v2\x00"), key...))
 	return sum[:]
 }
 
@@ -131,7 +130,7 @@ func (k *Keys) validate() error {
 	if err := validDigest(k.Payload); err != nil {
 		return invalid("keys payload: %v", err)
 	}
-	if len(k.KeyCommit) != sha256.Size {
+	if len(k.KeyCommit) != sha512.Size384 {
 		return invalid("keys have no key commitment")
 	}
 	if err := k.Author.Validate(); err != nil {

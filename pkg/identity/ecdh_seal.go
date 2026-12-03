@@ -6,17 +6,17 @@ import (
 	"crypto/ecdh"
 	"crypto/hkdf"
 	"crypto/rand"
-	"crypto/sha256"
+	"crypto/sha512"
 	"errors"
 
 	hpkeecdh "filippo.io/hpke/crypto/ecdh"
 )
 
 // ecdhSealInfo separates the seal key from every other use of the device key.
-const ecdhSealInfo = "enbu identity ML-KEM seed seal v1"
+const ecdhSealInfo = "enbu identity ML-KEM seed seal v2"
 
 // sealToECDH encrypts secret to a P-256 public key, so that only the holder of
-// the private key can open it. It is ECIES: an ephemeral ECDH share, HKDF-SHA256
+// the private key can open it. It is ECIES: an ephemeral ECDH share, HKDF-SHA384
 // bound to both public keys, and AES-256-GCM. A backend whose hardware key can
 // only run ECDH (the Secure Enclave) uses it to keep the ML-KEM seed bound to
 // the device. The result is the ephemeral public key followed by the ciphertext.
@@ -74,7 +74,7 @@ func openFromECDH(k hpkeecdh.KeyExchanger, sealed []byte) ([]byte, error) {
 
 func sealAEAD(shared, share, recipient []byte) (cipher.AEAD, error) {
 	salt := append(append([]byte(nil), share...), recipient...)
-	key, err := hkdf.Key(sha256.New, shared, salt, ecdhSealInfo, 32)
+	key, err := hkdf.Key(sha512.New384, shared, salt, ecdhSealInfo, 32)
 	if err != nil {
 		return nil, err
 	}

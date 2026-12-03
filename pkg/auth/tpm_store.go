@@ -5,7 +5,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,9 +20,11 @@ import (
 )
 
 const (
-	tokenSealDomain = "enbu GitHub account seal v1" //nolint:gosec // a KDF domain label, not a credential.
+	tokenSealDomain = "enbu GitHub account seal v2" //nolint:gosec // a KDF domain label, not a credential.
 	storeFile       = "github-accounts.json"
-	maxStoreSize    = 16 << 20
+	// tokenStoreVersion 2 derives the AES key with HKDF-SHA384.
+	tokenStoreVersion = 2
+	maxStoreSize      = 16 << 20
 )
 
 var errCorruptStore = errors.New("GitHub TPM store is corrupt; run 'enbu auth reset --yes' and sign in again")
@@ -69,7 +71,7 @@ func (s tpmStore) readEnvelope() (tokenEnvelope, error) {
 		return envelope, err
 	}
 	if len(data) > maxStoreSize || decodeStrict(data, &envelope) != nil ||
-		envelope.Metadata.Version != 1 || envelope.Metadata.Purpose != tokenSealDomain ||
+		envelope.Metadata.Version != tokenStoreVersion || envelope.Metadata.Purpose != tokenSealDomain ||
 		len(envelope.Metadata.Parent) != 34 {
 		return tokenEnvelope{}, errCorruptStore
 	}
@@ -139,7 +141,7 @@ func (s tpmStore) write(stored storedAccounts, reset bool) error {
 		envelope, err = s.readEnvelope()
 	}
 	if reset || errors.Is(err, fs.ErrNotExist) {
-		envelope.Metadata = tokenKeyMetadata{Version: 1, Purpose: tokenSealDomain}
+		envelope.Metadata = tokenKeyMetadata{Version: tokenStoreVersion, Purpose: tokenSealDomain}
 		envelope.Metadata.Parent, envelope.Metadata.Key, key, err = s.keys.CreateECDH()
 		err = tpmAccessError(err)
 	} else if err == nil {
@@ -186,7 +188,7 @@ func tokenAEAD(key identity.HardwareKey) (cipher.AEAD, error) {
 		return nil, tpmAccessError(err)
 	}
 	defer clear(shared)
-	aesKey, err := hkdf.Key(sha256.New, shared, nil, tokenSealDomain, 32)
+	aesKey, err := hkdf.Key(sha512.New384, shared, nil, tokenSealDomain, 32)
 	if err != nil {
 		return nil, err
 	}
