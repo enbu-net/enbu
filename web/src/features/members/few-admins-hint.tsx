@@ -3,7 +3,7 @@ import type { MemberInfo } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 
 /** The fewest admins that keep a workspace repairable. */
-export const RECOMMENDED_ADMINS = 3;
+const RECOMMENDED_ADMINS = 3;
 
 /**
  * Recommends more admins while there are fewer than RECOMMENDED_ADMINS: when

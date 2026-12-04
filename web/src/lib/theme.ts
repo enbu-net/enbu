@@ -41,7 +41,7 @@ export function systemTheme(host: Host = currentHost): Theme {
 }
 
 /** Calls onChange when the host's theme may have changed; returns the unsubscribe function. */
-export function watchSystemTheme(onChange: () => void, host: Host = currentHost): () => void {
+function watchSystemTheme(onChange: () => void, host: Host = currentHost): () => void {
   const media = window.matchMedia(darkQuery);
   media.addEventListener("change", onChange);
   let observer: MutationObserver | undefined;

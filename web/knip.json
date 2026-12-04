@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["src/routes/**/*.tsx", "scripts/*.mjs", "bombadil/spec.ts"],
+  "project": ["src/**/*.{ts,tsx}", "scripts/**/*.mjs", "bombadil/**/*.ts"],
+  "ignoreUnresolved": ["./routeTree.gen"],
+  "ignoreDependencies": ["@inlang/plugin-message-format"],
+  "ignoreIssues": {
+    "src/bindings/**": ["files", "exports", "types"],
+    "src/components/ui/**": ["exports", "types"]
+  }
+}

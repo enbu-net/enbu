@@ -7,13 +7,11 @@ export type {
   OAuthStart,
   OAuthStatus,
   RepoInfo,
-  VariableFile,
   VariableItem,
   VariablesResponse,
   WorkspaceResponse,
 } from "../bindings/github.com/enbu-net/enbu/desktop/models";
 export type {
-  ConflictCandidate,
   ConflictSet,
   Diff,
   RemovalReview,
