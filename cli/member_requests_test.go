@@ -29,3 +29,11 @@ func TestMemberRejectAndDeleteOldRequests(t *testing.T) {
 		t.Fatalf("requests = %v", left)
 	}
 }
+
+func TestOneTargetPerDevice(t *testing.T) {
+	t.Parallel()
+	got := oneTargetPerDevice([]memberTarget{{deviceID: "b", detail: "new key"}, {deviceID: "a"}, {deviceID: "b", detail: "old key"}})
+	if len(got) != 2 || got[0].deviceID != "b" || got[0].detail != "new key" || got[1].deviceID != "a" {
+		t.Fatalf("targets = %+v", got)
+	}
+}

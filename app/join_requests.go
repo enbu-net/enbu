@@ -155,11 +155,13 @@ func (a *App) RejectJoinRequest(ctx context.Context, deviceID string) (deleted i
 	return deleteRequests(ctx, s.store, refs)
 }
 
-// DeleteOldJoinRequests deletes from storage the join requests filed more
-// than the given number of days ago, and those dated over an hour ahead, which no device
-// with a working clock files, along with whatever else storage keeps under
-// such names: anyone able to write to storage can file requests, and listing
-// reads only the newest. Returns how many it deleted.
+// DeleteOldJoinRequests deletes from storage the join requests, among the
+// newest storage lists, filed more than the given number of days ago or
+// dated over an hour ahead, which no device with a working clock files:
+// anyone able to write to storage can file requests, and listing reads only
+// the newest. It reads names only, so it deletes junk under a request name
+// too. A name that is no request name is never listed and stays. Returns how
+// many it deleted.
 func (a *App) DeleteOldJoinRequests(ctx context.Context, days int) (deleted int, err error) {
 	defer apperr.NormalizeInto(&err)
 	if days <= 0 {
