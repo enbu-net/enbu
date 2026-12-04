@@ -1,0 +1,124 @@
+//go:build fixture
+
+package app
+
+import (
+	"context"
+	"testing"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
+)
+
+// An admin the policy does not let read the implicit default, which has no
+// revision yet, founds the workspace again and keeps working there.
+func TestAnAdminWhoReadsNothingFoundsAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	url := localStorageURL(t)
+	alice := localDevice(t, nil)
+	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &url}); err != nil {
+		t.Fatal(err)
+	}
+	bob := localDevice(t, alice)
+	if _, err := bob.InitializeRepository(ctx, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := bob.WorkspaceID()
+	if err := alice.ApproveMember(ctx, string(bob.selfDevice(ctx, ws)), ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SetRole(ctx, string(alice.selfDevice(ctx, ws)), memberRole, "", false); err != nil {
+		t.Fatal(err)
+	}
+	result, err := alice.RefoundWorkspace(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if storageOf(t, alice) != result.Storage {
+		t.Fatal("alice did not move")
+	}
+	if _, err := alice.ListJoinRequests(ctx); err != nil {
+		t.Fatalf("alice after founding again: %v", err)
+	}
+}
+
+// A join request moves only with the device that signed it, so one an admin
+// rejected where the workspace now is does not come back from the old storage.
+func TestARejectedRequestStaysRejectedAfterFoundingAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, _, _ := refoundPair(t)
+	carol := localDevice(t, alice)
+	if _, err := carol.InitializeRepository(ctx, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if requests, err := alice.ListJoinRequests(ctx); err != nil || len(requests) != 0 {
+		t.Fatalf("requests before carol followed = %+v, %v", requests, err)
+	}
+	if _, err := carol.ListEnvironments(ctx); !apperr.Is(err, apperr.CodeNotMember) {
+		t.Fatalf("carol before approval: %v", err)
+	}
+	ws, _ := carol.WorkspaceID()
+	if n, err := alice.RejectJoinRequest(ctx, string(carol.selfDevice(ctx, ws))); err != nil || n != 1 {
+		t.Fatalf("rejected %d: %v", n, err)
+	}
+	if _, err := carol.ListEnvironments(ctx); !apperr.Is(err, apperr.CodeNotMember) {
+		t.Fatalf("carol after rejection: %v", err)
+	}
+	if requests, err := alice.ListJoinRequests(ctx); err != nil || len(requests) != 0 {
+		t.Fatalf("requests after rejection = %+v, %v", requests, err)
+	}
+}
+
+// A checkout left two foundings behind catches up through both, though this
+// device already trusts the last one.
+func TestACheckoutTwoFoundingsBehindCatchesUp(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, _ := refoundPair(t)
+	other := &App{RepositoryDir: t.TempDir(), Identities: bob.Identities, DataDir: bob.DataDir}
+	cfg, err := bob.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveProjectTo(other.RepositoryDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := bob.ListVariables(ctx, "ops", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := other.ListVariables(ctx, "ops", "")
+	if err != nil || got["OPS"] != "secret" {
+		t.Fatalf("the other checkout reads ops %v, %v", got, err)
+	}
+	if storageOf(t, other) != storageOf(t, bob) {
+		t.Fatal("the other checkout did not catch up")
+	}
+}
+
+// Listing conflicts follows a successor like any other operation when no
+// conflict stops the move.
+func TestListingConflictsFollowsAFounding(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, _ := refoundPair(t)
+	result, err := alice.RefoundWorkspace(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.ListConflicts(ctx, "ops"); err != nil {
+		t.Fatal(err)
+	}
+	if storageOf(t, bob) != result.Storage {
+		t.Fatal("listing conflicts did not follow")
+	}
+}

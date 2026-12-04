@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -27,14 +28,19 @@ func (a *App) followsSuccessor(s *session) bool {
 // may, trusts the new genesis instead of the old one, saves both to enbu.toml
 // and opens the workspace there.
 func (a *App) followSuccessor(ctx context.Context, s *session, hops int) (*session, error) {
-	if stayingToResolve(ctx) {
-		return s, nil
-	}
-	defer s.Close()
 	if hops >= maxStorageHops {
+		s.Close()
 		return nil, apperr.New(apperr.CodeStorageMoved, "the workspace's storage keeps moving", apperr.Params{paramStorage: s.head.Successor.Storage})
 	}
 	cfg, _, err := a.moveToSuccessor(ctx, s)
+	if err != nil && stayingToResolve(ctx) && apperr.Is(err, apperr.CodeEditConflict) {
+		// The conflict that stops the move is resolved here, where it is.
+		if e, ok := errors.AsType[*apperr.Error](err); ok {
+			s.stoppedBy = e.Params()[paramName]
+		}
+		return s, nil
+	}
+	s.Close()
 	if err != nil {
 		if apperr.Is(err, apperr.CodeGHCRAccessDenied) || apperr.Is(err, apperr.CodeEditConflict) {
 			return nil, err
@@ -73,13 +79,19 @@ func (a *App) moveToSuccessor(ctx context.Context, s *session) (*config.ProjectC
 	if err != nil {
 		return nil, carryCount{}, err
 	}
+	// A genesis this device already moved past (another checkout followed
+	// further) needs nothing carried into it: only enbu.toml catches up.
+	passed := staged.onlyToFollow
 	err = checkSuccessorGenesis(s, staged)
-	if err == nil {
+	if err == nil && !passed {
 		err = a.carryOwnRequests(ctx, s, staged.store)
 	}
 	staged.Close()
 	if err != nil {
 		return nil, carryCount{}, err
+	}
+	if passed {
+		carry = nil
 	}
 	count := carryCount{left: left}
 	for i := range carry {
@@ -200,6 +212,13 @@ func (a *App) readCarry(ctx context.Context, s *session) ([]carriedEnv, int, err
 	left := s.hiddenEnvironments
 	for _, name := range s.cfg.EnvironmentNames() {
 		resource := s.resource(name)
+		// One this device may not read (an implicit default it was never
+		// let read) moves with a member who may.
+		if ok, err := s.canRead(resource); err != nil {
+			return nil, 0, err
+		} else if !ok {
+			continue
+		}
 		r, err := s.readResource(ctx, resource, false)
 		switch {
 		case IsNotFoundError(err):
@@ -282,9 +301,9 @@ func (a *App) carryInto(ctx context.Context, cfg *config.ProjectConfig, env *car
 // workspace is, before it follows a successor.
 type stayKey struct{}
 
-// stayToResolve returns ctx for an operation that lists or resolves
-// conflicts: it works in the workspace enbu.toml names even when its Control
-// head names a successor, since an environment with conflicts cannot move.
+// stayToResolve returns ctx for an operation that reads or resolves
+// conflicts: it follows a successor as any other, unless an environment with
+// conflicts stops the move, and then works where that conflict is.
 func stayToResolve(ctx context.Context) context.Context {
 	return context.WithValue(ctx, stayKey{}, true)
 }

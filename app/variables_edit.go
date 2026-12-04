@@ -45,7 +45,9 @@ type WorkspaceSnapshot struct {
 
 func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, err error) {
 	defer apperr.NormalizeInto(&err)
-	s, err := a.openSession(ctx)
+	// The desktop resolves conflicts from this snapshot, a conflict that
+	// stops a follow included.
+	s, err := a.openSession(stayToResolve(ctx))
 	if err != nil {
 		return WorkspaceSnapshot{}, err
 	}
@@ -54,6 +56,10 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 		return WorkspaceSnapshot{}, err
 	}
 	env := s.cfg.CurrentEnvironment()
+	if s.stoppedBy != "" {
+		// Show the conflict that keeps this device from following first.
+		env = s.stoppedBy
+	}
 	snapshot = WorkspaceSnapshot{
 		WorkspaceID: s.workspace, Environments: environmentInfos(s.cfg, &s.head.Control, env), Environment: env,
 		HiddenEnvironments: s.hiddenEnvironments, Variables: []VariableFile{},

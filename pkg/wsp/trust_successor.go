@@ -45,9 +45,10 @@ func (f trustFile) succeeds(from, pinned digest.Digest) bool {
 
 // Succeed moves the pin of from's workspace, and of the enbu.toml at repo,
 // from from's genesis to the successor genesis to, and records the move, in
-// one write. It refuses unless the workspace still pins from or already pins
-// to, so a follow that went stale while another moved further never pins a
-// genesis behind the one enbu.toml names.
+// one write. A workspace this device already moved past to (another checkout
+// followed further) keeps its pin, and enbu.toml then follows on from to. It
+// refuses any other pin, so a follow that went stale never pins a genesis
+// behind the one this device trusts.
 func (t *Trust) Succeed(ctx context.Context, from Root, to digest.Digest, repo string) error {
 	if err := validDigest(to); err != nil {
 		return invalid(msgTrustedGenesis, err)
@@ -61,14 +62,18 @@ func (t *Trust) Succeed(ctx context.Context, from Root, to digest.Digest, repo s
 	if err != nil {
 		return err
 	}
-	if cur, ok := f.Workspaces[from.Workspace]; ok && cur != from.Genesis && cur != to {
+	cur, ok := f.Workspaces[from.Workspace]
+	passed := ok && cur != to && f.succeeds(to, cur)
+	if ok && cur != from.Genesis && cur != to && !passed {
 		return &TrustRootChangedError{Pinned: Root{Workspace: from.Workspace, Genesis: cur}, Configured: Root{Workspace: from.Workspace, Genesis: to}}
 	}
 	if f.Succeeded == nil {
 		f.Succeeded = map[digest.Digest]digest.Digest{}
 	}
 	f.Succeeded[from.Genesis] = to
-	f.Workspaces[from.Workspace] = to
+	if !passed {
+		f.Workspaces[from.Workspace] = to
+	}
 	if repo != "" {
 		f.Repositories[repo] = from.Workspace
 	}

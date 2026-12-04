@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -132,9 +131,6 @@ func (a *App) foundSuccessor(ctx context.Context, storageURL string) (*wsp.Succe
 	if err != nil {
 		return nil, err
 	}
-	if err := s.copyRequests(ctx, target); err != nil {
-		return nil, err
-	}
 	return &wsp.Successor{Genesis: genesis, Storage: storageURL}, nil
 }
 
@@ -196,30 +192,6 @@ func (s *session) publishSuccessorGenesis(ctx context.Context, target storage.St
 		return "", storageError(err)
 	}
 	return genesis, nil
-}
-
-// copyRequests copies the verified join requests of devices that are not
-// members yet, so an admin still finds them after the move. They carry no
-// authority.
-func (s *session) copyRequests(ctx context.Context, target storage.Store) error {
-	pending, err := s.pendingRequests(ctx)
-	if err != nil {
-		return err
-	}
-	for i := range pending {
-		r := &pending[i].RequestRef
-		head, err := s.store.FetchHead(ctx, storage.KindRequest, r.Scope, r.Rev)
-		if errors.Is(err, storage.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return storageError(err)
-		}
-		if err := target.Publish(ctx, storage.Object{Kind: storage.KindRequest, Scope: r.Scope, Rev: r.Rev, Head: head}); err != nil {
-			return storageError(err)
-		}
-	}
-	return nil
 }
 
 // successorControls and successorBytes are the room nameSuccessor keeps for

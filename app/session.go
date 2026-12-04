@@ -58,6 +58,9 @@ type openMode struct {
 	// (wsp.SucceededError): its head must name a successor, which the open
 	// then follows.
 	onlyToFollow bool
+	// stoppedBy names the environment whose conflicts kept this session,
+	// opened to resolve them, from following a successor.
+	stoppedBy string
 	// replaced is the root that acceptNewGenesis replaced, or a zero Root.
 	replaced wsp.Root
 }

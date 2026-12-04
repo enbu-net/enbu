@@ -307,6 +307,10 @@ func TestConflictsAreResolvedBeforeFollowing(t *testing.T) {
 	if _, err := bob.ListVariables(ctx, "ops", ""); !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("following with a conflict: %v", err)
 	}
+	snapshot, err := bob.ReadWorkspace(ctx)
+	if err != nil || snapshot.Environment != "ops" || snapshot.Conflicts == nil {
+		t.Fatalf("the desktop's snapshot while ops stops the follow = %+v, %v", snapshot, err)
+	}
 	set, err := bob.ListConflicts(ctx, "ops")
 	if err != nil {
 		t.Fatal(err)
