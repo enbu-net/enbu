@@ -88,7 +88,7 @@ func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 					var stdout, stderr bytes.Buffer
 					cmd.SetOut(&stdout)
 					cmd.SetErr(&stderr)
-					args := []string{"--env", "default"}
+					args := []string{"--env", "default", "--allow", "TEAM_A", "--allow", "TEAM_B"}
 					if unmasked {
 						args = append(args, "--no-masking")
 					}

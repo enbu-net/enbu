@@ -1,20 +1,21 @@
 package cli
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/enbu-net/enbu/app"
+	"github.com/spf13/cobra"
 )
 
 // loaderVariables change which program runs or what code a program loads
-// before its own: the dynamic linker, shells, language runtimes and Git. A
-// member who may write the environment could otherwise run code on every
-// teammate's computer that uses `enbu run`, so run leaves them out unless the
-// person names them with --allow. Names compare case-insensitively, as
-// Windows does. The list is a best effort, not a sandbox: a tool can read
-// settings from a variable nobody listed here, and the program run gets every
-// other variable as written. Only run what you would run with these values in
-// your own shell.
+// before its own: the dynamic linker, shells, language runtimes and Git.
+// Every name run passes is one the person let pass (passed), and these need
+// --allow each time besides, since letting the name pass once would let a
+// teammate change its value later. Names compare case-insensitively, as
+// Windows does.
 var loaderVariables = map[string]bool{
 	"PATH": true, "PATHEXT": true, "COMSPEC": true, "IFS": true,
 	"BASH_ENV": true, "ENV": true, "ZDOTDIR": true, "PROMPT_COMMAND": true, "SHELLOPTS": true, "BASHOPTS": true, "PS4": true,
@@ -49,23 +50,101 @@ func isLoaderVariable(name string) bool {
 	return false
 }
 
-// withoutLoaderVariables returns secrets less the loader variables not named
-// in allow, and the names it left out, sorted.
-func withoutLoaderVariables(secrets map[string]string, allow []string) (map[string]string, []string) {
+// passed are the variables run gives the command: the names this device let
+// pass for the environment (app.RunNames), and the ones --allow names. At a
+// terminal it asks about names it has not let pass yet; elsewhere it leaves
+// them out. A loader variable passes only when --allow names it, and is
+// never remembered.
+func (f *runFlags) passed(cmd *cobra.Command, a *app.App, pulled *app.PulledEnvironment, all map[string]string) (map[string]string, error) {
 	allowed := map[string]bool{}
-	for _, name := range allow {
+	for _, name := range f.allow {
 		allowed[strings.ToUpper(name)] = true
 	}
-	out := make(map[string]string, len(secrets))
-	var dropped []string
-	for _, name := range slices.Sorted(maps.Keys(secrets)) {
-		if isLoaderVariable(name) && !allowed[strings.ToUpper(name)] {
-			dropped = append(dropped, name)
-			continue
-		}
-		out[name] = secrets[name]
+	known, err := a.RunNames(cmd.Context(), pulled, nil)
+	if err != nil {
+		return nil, err
 	}
-	return out, dropped
+	var add, fresh, loaders []string
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		upper := strings.ToUpper(name)
+		switch {
+		case isLoaderVariable(name):
+			if !allowed[upper] {
+				loaders = append(loaders, name)
+			}
+		case known[upper]:
+		case allowed[upper]:
+			add = append(add, name)
+		default:
+			fresh = append(fresh, name)
+		}
+	}
+	ok, err := askToPass(cmd, fresh)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		add, fresh = append(add, fresh...), nil
+	}
+	if len(add) > 0 {
+		if known, err = a.RunNames(cmd.Context(), pulled, add); err != nil {
+			return nil, err
+		}
+	}
+	if len(fresh) > 0 {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: not passed to the command, since you have not let them pass on this computer: %s (run enbu run at a terminal, or pass --allow NAME)\n", strings.Join(fresh, ", "))
+	}
+	if len(loaders) > 0 {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: not passed to the command, since they change what programs load: %s (pass --allow NAME for each one you expect)\n", strings.Join(loaders, ", "))
+	}
+	return passedValues(all, allowed, known), nil
+}
+
+// askToPass asks at a terminal whether run may pass the names fresh, now and
+// from now on.
+func askToPass(cmd *cobra.Command, fresh []string) (bool, error) {
+	if len(fresh) == 0 || !interactive(cmd) {
+		return false, nil
+	}
+	cmd.PrintErrln("The environment has variables you have not passed to commands on this computer:")
+	for _, name := range fresh {
+		cmd.PrintErrf("  %s\n", name)
+	}
+	return confirmCancellable(cmd, "Pass them, now and from now on?")
+}
+
+// confirmCancellable is confirm that gives up when the command's context
+// ends, as Ctrl-C ends it, so the command it asked about never starts.
+func confirmCancellable(cmd *cobra.Command, question string) (bool, error) {
+	type answer struct {
+		ok  bool
+		err error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		ok, err := confirm(cmd, question)
+		answered <- answer{ok, err}
+	}()
+	select {
+	case a := <-answered:
+		return a.ok, a.err
+	case <-cmd.Context().Done():
+		cmd.PrintErrln()
+		return false, cancelled(cmd)
+	}
+}
+
+// passedValues are the variables of all that --allow names, or that this
+// device let pass and change nothing programs load.
+func passedValues(all map[string]string, allowed, known map[string]bool) map[string]string {
+	out := make(map[string]string, len(all))
+	for name, value := range all {
+		upper := strings.ToUpper(name)
+		if allowed[upper] || (known[upper] && !isLoaderVariable(name)) {
+			out[name] = value
+		}
+	}
+	return out
 }
 
 // maskable is what run conceals in output: the variables it passed, and each

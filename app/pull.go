@@ -16,6 +16,7 @@ type PulledEnvironment struct {
 	Files       []EnvironmentFile
 
 	workspace, resource string
+	genesis             string // the trust root the environment was read under
 	files               map[string][]byte
 	heads               []digest.Digest // the revisions that hold files
 	variablesErr        error           // why Secrets is empty: the .env is not one enbu can read
@@ -84,7 +85,7 @@ func (a *App) pullEnvironment(ctx context.Context, env string, emitDone bool) (*
 	}
 	return &PulledEnvironment{
 		Environment: resolved.Name, Output: resolved.Output, Variables: vars, Files: fileInfos(files),
-		workspace: s.workspace, resource: s.resource(resolved.Name), files: files, heads: read.parents(), variablesErr: varsErr,
+		workspace: s.workspace, genesis: s.cfg.ControlGenesis, resource: s.resource(resolved.Name), files: files, heads: read.parents(), variablesErr: varsErr,
 	}, nil
 }
 
