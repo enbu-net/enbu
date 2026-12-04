@@ -117,12 +117,12 @@ func chainTo(t *testing.T, a *App, workspace, resource string, control digest.Di
 		t.Fatal(err)
 	}
 	k := wsp.Keys{Workspace: workspace, Resource: resource, Parents: []digest.Digest{hidden.keys}, Control: control,
-		Readers: []signing.DeviceID{signer.Public().DeviceID()}, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+		Readers: []signing.DeviceID{signer.Public().DeviceID()}, Payload: digest.SHA384.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
+	if err := a.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.SHA384.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
 }

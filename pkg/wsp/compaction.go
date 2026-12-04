@@ -89,7 +89,7 @@ func EncodeCompaction(c Compaction) ([]byte, error) {
 // DecodeCompaction checks a stored record of workspace and resource that was
 // fetched as rev.
 func DecodeCompaction(workspace, resource string, rev digest.Digest, blob []byte) (*VerifiedCompaction, error) {
-	if digest.FromBytes(blob) != rev {
+	if digest.SHA384.FromBytes(blob) != rev {
 		return nil, invalid("compaction does not match its revision %s", rev)
 	}
 	var c Compaction

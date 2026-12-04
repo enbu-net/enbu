@@ -25,7 +25,7 @@ func TestSerialHeadReadsPreserveOrderAndMissingSemantics(t *testing.T) {
 		}
 		revs = append(revs, o.Rev)
 	}
-	revs = append(revs, digest.FromString("absent"))
+	revs = append(revs, digest.SHA384.FromString("absent"))
 	var observed []digest.Digest
 	store := storagetest.Wrap(memory, storagetest.Hooks{FetchHead: func(ctx context.Context, next storage.Store, k storage.Kind, s string, r digest.Digest) ([]byte, error) {
 		observed = append(observed, r)
@@ -43,7 +43,7 @@ func TestSerialHeadReadsPreserveOrderAndMissingSemantics(t *testing.T) {
 			if !errors.Is(result[rev].err, storage.ErrNotFound) {
 				t.Fatal("missing head not retained")
 			}
-		} else if result[rev].err != nil || digest.FromBytes(result[rev].head) != rev {
+		} else if result[rev].err != nil || digest.SHA384.FromBytes(result[rev].head) != rev {
 			t.Fatalf("bad head: %+v", result[rev])
 		}
 	}
@@ -70,7 +70,7 @@ func TestHeadReadTerminalFailureAbortsInBothModes(t *testing.T) {
 			if serial {
 				ctx = WithSerialHeadReads(ctx)
 			}
-			got, err := prefetchHeads(ctx, store, storage.StateScope("ws", "resource"), []digest.Digest{digest.FromString("a"), digest.FromString("b")})
+			got, err := prefetchHeads(ctx, store, storage.StateScope("ws", "resource"), []digest.Digest{digest.SHA384.FromString("a"), digest.SHA384.FromString("b")})
 			if got != nil || !errors.Is(err, sentinel) {
 				t.Fatalf("terminal failure was masked: %v %v", got, err)
 			}
@@ -90,7 +90,7 @@ func TestCorruptHeadIsRetainedInBothModes(t *testing.T) {
 		if serial {
 			ctx = WithSerialHeadReads(ctx)
 		}
-		rev := digest.FromString("corrupt")
+		rev := digest.SHA384.FromString("corrupt")
 		got, err := prefetchHeads(ctx, store, storage.StateScope("ws", "resource"), []digest.Digest{rev})
 		if err != nil || !errors.Is(got[rev].err, storage.ErrCorrupt) {
 			t.Fatalf("corruption became terminal: %v %v", got, err)

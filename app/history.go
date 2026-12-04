@@ -70,7 +70,7 @@ func (h *historyView) contentAt(ctx context.Context, idx int) (envContent, error
 	if idx < 1 || idx > len(h.entries) {
 		return nil, invalidHistoryIndexError(idx, len(h.entries))
 	}
-	d := digest.NewDigestFromEncoded(digest.SHA256, h.entries[idx-1].Tag)
+	d := digest.NewDigestFromEncoded(digest.SHA384, h.entries[idx-1].Tag)
 	return h.content(ctx, d)
 }
 

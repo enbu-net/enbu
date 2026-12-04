@@ -25,7 +25,7 @@ type RemovalReview struct {
 func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline string) (_ *RemovalReview, err error) {
 	defer apperr.NormalizeInto(&err)
 	d, err := digest.Parse(revision)
-	if err != nil || d.Algorithm() != digest.SHA256 {
+	if err != nil || d.Algorithm() != digest.SHA384 {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "a full SHA-256 revision digest is required", nil)
 	}
 	s, resource, err := a.openReviewResource(ctx, env)
@@ -49,7 +49,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 		wsp.AuthorIsCurrent(s.view, s.head, view.States[d]) == nil {
 		return nil, apperr.New(apperr.CodeConflict, "the revision is no longer awaiting review", nil)
 	}
-	version := digest.FromString(strings.Join(append([]string{s.head.Digest.String(), d.String()}, headNames((&resourceRead{heads: heads}).parents())...), "\n")).String()
+	version := digest.SHA384.FromString(strings.Join(append([]string{s.head.Digest.String(), d.String()}, headNames((&resourceRead{heads: heads}).parents())...), "\n")).String()
 	if baseline != "" && baseline != version {
 		return nil, apperr.New(apperr.CodeRecoveryPreviewChanged, "the revision's recovery preview is out of date", nil)
 	}

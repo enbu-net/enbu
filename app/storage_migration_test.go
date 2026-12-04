@@ -302,7 +302,7 @@ func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 		}
 		prefix := make([]digest.Digest, maxResourceProbes)
 		for i := range prefix {
-			prefix[i] = digest.FromString(fmt.Sprint("missing", i))
+			prefix[i] = digest.SHA384.FromString(fmt.Sprint("missing", i))
 		}
 		return append(prefix, revs...), nil
 	}})
@@ -364,7 +364,7 @@ func TestMigrateStorageSkipsAnUnusableAncestorBundle(t *testing.T) {
 	resource := s.resource("default")
 	scope := storage.StateScope(s.workspace, resource)
 	junk := []byte("not a key bundle")
-	junkRev := digest.FromBytes(junk)
+	junkRev := digest.SHA384.FromBytes(junk)
 	if err := a.Storage.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: scope, Rev: junkRev, Head: junk, Payload: []byte("x")}); err != nil {
 		t.Fatal(err)
 	}
@@ -383,12 +383,12 @@ func TestMigrateStorageSkipsAnUnusableAncestorBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := wsp.Keys{Workspace: s.workspace, Resource: resource, Parents: []digest.Digest{junkRev}, Control: s.head.Digest,
-		Readers: []signing.DeviceID{signer.Public().DeviceID()}, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+		Readers: []signing.DeviceID{signer.Public().DeviceID()}, Payload: digest.SHA384.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Storage.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: scope, Rev: digest.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
+	if err := a.Storage.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: scope, Rev: digest.SHA384.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
 	target := newMemRegistry()

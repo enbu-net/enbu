@@ -2,6 +2,7 @@ package wsp
 
 import (
 	"context"
+	"crypto/sha512"
 	"errors"
 	"fmt"
 	"slices"
@@ -48,7 +49,7 @@ type ControlView struct {
 	// memo, when LoadControlWith built the view, remembers the resource
 	// views LoadStates builds on it, under memoKey (see ControlMemo).
 	memo    *ControlMemo
-	memoKey [32]byte
+	memoKey [sha512.Size384]byte
 	partial bool // storage failed to produce a listed Control; not remembered
 	// objects are where verified Controls and key bundles are remembered.
 	objects *Verifieds

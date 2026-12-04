@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -77,7 +77,7 @@ func kindOfLetter(l byte, scope string) (Kind, bool) {
 type packHead struct {
 	total, count uint64
 	base         digest.Digest // empty for a pack that holds everything
-	payload      [sha256.Size]byte
+	payload      [sha512.Size384]byte
 }
 
 func (h packHead) encode() []byte {
@@ -100,7 +100,7 @@ func hexDigest(d digest.Digest) ([]byte, error) {
 		return nil, err
 	}
 	raw, err := hex.DecodeString(d.Encoded())
-	if err != nil || len(raw) != sha256.Size {
+	if err != nil || len(raw) != sha512.Size384 {
 		return nil, errBadPack
 	}
 	return raw, nil
@@ -128,15 +128,15 @@ func decodePackHead(b []byte) (packHead, error) {
 	case 0:
 		rest = rest[1:]
 	case 1:
-		if len(rest) < 1+sha256.Size {
+		if len(rest) < 1+sha512.Size384 {
 			return h, errBadPack
 		}
-		h.base = digest.NewDigestFromBytes(digest.SHA256, rest[1:1+sha256.Size])
-		rest = rest[1+sha256.Size:]
+		h.base = digest.NewDigestFromBytes(Algorithm, rest[1:1+sha512.Size384])
+		rest = rest[1+sha512.Size384:]
 	default:
 		return h, errBadPack
 	}
-	if len(rest) != sha256.Size || h.count == 0 || h.total < h.count || (h.base == "") != (h.total == h.count) {
+	if len(rest) != sha512.Size384 || h.count == 0 || h.total < h.count || (h.base == "") != (h.total == h.count) {
 		return h, errBadPack
 	}
 	copy(h.payload[:], rest)
@@ -178,7 +178,7 @@ func decodePackPayload(b []byte, scope string, count uint64) ([]packEntry, error
 			return nil, errBadPack
 		}
 		head := rest[:size]
-		out = append(out, packEntry{kind: kind, rev: digest.FromBytes(head), head: head})
+		out = append(out, packEntry{kind: kind, rev: Sum(head), head: head})
 		b = rest[size:]
 		if uint64(len(out)) > count {
 			return nil, errBadPack
@@ -290,7 +290,7 @@ func loadChain(ctx context.Context, s Store, scope string, top digest.Digest, he
 		if err != nil {
 			return nil, err
 		}
-		if sha256.Sum256(data) != h.payload {
+		if sha512.Sum384(data) != h.payload {
 			return nil, errBadPack
 		}
 		entries, err := decodePackPayload(data, scope, h.count)
@@ -324,7 +324,7 @@ func publishPack(ctx context.Context, s Store, scope string, base *loadedPack, e
 		return nil, errors.New("empty pack")
 	}
 	payload := encodePackPayload(entries)
-	h := packHead{count: uint64(len(entries)), payload: sha256.Sum256(payload)}
+	h := packHead{count: uint64(len(entries)), payload: sha512.Sum384(payload)}
 	p := &loadedPack{heads: map[digest.Digest]packEntry{}, depth: 1}
 	if base != nil {
 		h.base, h.total = base.rev, base.total+h.count
@@ -334,7 +334,7 @@ func publishPack(ctx context.Context, s Store, scope string, base *loadedPack, e
 		h.total = h.count
 	}
 	head := h.encode()
-	p.rev, p.total = digest.FromBytes(head), h.total
+	p.rev, p.total = Sum(head), h.total
 	for _, e := range entries {
 		p.heads[e.rev] = e
 	}

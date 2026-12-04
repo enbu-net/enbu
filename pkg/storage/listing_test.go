@@ -134,7 +134,7 @@ func TestOCIStopsAtTheRequestLimitFromAListingItHas(t *testing.T) {
 	ctx := context.Background()
 	r.mu.Lock()
 	for i := range storage.MaxRequestRefs + 1 {
-		r.manifests["r-"+digest.FromString(strconv.Itoa(i)).Encoded()] = []byte("{}")
+		r.manifests["r-"+digest.SHA384.FromString(strconv.Itoa(i)).Encoded()] = []byte("{}")
 	}
 	r.mu.Unlock()
 	if _, err := s.Scopes(ctx); err != nil {

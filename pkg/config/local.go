@@ -2,7 +2,7 @@ package config
 
 import (
 	"bytes"
-	"crypto/sha256"
+	"crypto/sha512"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,7 +68,7 @@ func SaveLocalStateTo(dir, workspaceID string, cfg *LocalConfig) error {
 	return nil
 }
 
-func uuidOrHash(id string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(id))) }
+func uuidOrHash(id string) string { return fmt.Sprintf("%x", sha512.Sum384([]byte(id))) }
 
 // stateDir holds the per-user local state of each workspace.
 const stateDir = "state"

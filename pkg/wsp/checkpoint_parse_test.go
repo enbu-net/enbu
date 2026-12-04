@@ -12,11 +12,11 @@ import (
 func TestCheckpointParsesFollowTheFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	genesis := digest.FromString("genesis")
+	genesis := digest.SHA384.FromString("genesis")
 	one := OpenCheckpoints(dir, testWorkspace, genesis, nil)
 	other := OpenCheckpoints(dir, testWorkspace, genesis, nil) // another process
 	ctx := context.Background()
-	a, b := digest.FromString("a"), digest.FromString("b")
+	a, b := digest.SHA384.FromString("a"), digest.SHA384.FromString("b")
 	if err := one.update(ctx, func(f *checkpointFile) (bool, error) {
 		f.Control = []digest.Digest{a}
 		return true, nil

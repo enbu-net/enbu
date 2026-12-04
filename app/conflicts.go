@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -66,7 +66,7 @@ func (r *resourceRead) conflictSet(env string) *ConflictSet {
 }
 
 func conflictID(heads []string) string {
-	sum := sha256.Sum256([]byte(strings.Join(heads, "\n")))
+	sum := sha512.Sum384([]byte(strings.Join(heads, "\n")))
 	return hex.EncodeToString(sum[:])[:12]
 }
 

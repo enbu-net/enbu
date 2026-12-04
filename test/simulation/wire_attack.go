@@ -236,7 +236,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 	}{
 		{storage.KindControl, control, signing.DomainControl, signer, func(b []byte) error { _, err := wsp.VerifyChild([]*wsp.Verified{head}, b, nil); return err }},
 		{storage.KindState, floor.Head, signing.DomainState, signer, func(b []byte) error {
-			_, err := wsp.VerifyRevision(view, cfg.WorkspaceID, cfg.Resource("default"), digest.FromBytes(b), b)
+			_, err := wsp.VerifyRevision(view, cfg.WorkspaceID, cfg.Resource("default"), digest.SHA384.FromBytes(b), b)
 			return err
 		}},
 		{storage.KindRequest, request, signing.DomainJoin, requestSigner, func(b []byte) error { _, err := wsp.VerifyJoinRequest(cfg.WorkspaceID, b); return err }},
@@ -256,7 +256,7 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 			if err := source.verify(bad); !errors.Is(err, wsp.ErrInvalid) {
 				return fmt.Errorf("%s/%s wire attack accepted: %v", source.kind, mode, err)
 			}
-			object := storage.Object{Kind: source.kind, Head: bad, Rev: digest.FromBytes(bad)}
+			object := storage.Object{Kind: source.kind, Head: bad, Rev: digest.SHA384.FromBytes(bad)}
 			rejected, badBlobs = object.Rev, 0
 			if source.kind == storage.KindState {
 				object.Scope, object.Payload = floor.Scope, floor.Payload

@@ -115,7 +115,7 @@ func TestSessionIgnoresRevisionsWithoutAuthority(t *testing.T) {
 
 	// Real ciphertext for the real recipients inside a "state" nobody signed.
 	garbage := []byte("not a signed state")
-	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: scope, Rev: digest.FromBytes(garbage), Head: garbage, Payload: raw.ciphertext}); err != nil {
+	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: scope, Rev: digest.SHA384.FromBytes(garbage), Head: garbage, Payload: raw.ciphertext}); err != nil {
 		t.Fatal(err)
 	}
 	// A valid signature by a device that is not a principal.
@@ -282,7 +282,7 @@ func TestOpenControlIgnoresForgedControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(forged), Head: forged}); err != nil {
+	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindControl, Rev: digest.SHA384.FromBytes(forged), Head: forged}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := alice.openControl(bg)
@@ -313,7 +313,7 @@ func TestOpenControlNeedsTrustedGenesis(t *testing.T) {
 	if _, err := alice.openControl(bg); !apperr.Is(err, apperr.CodeNotInitialized) {
 		t.Fatalf("opened without a genesis: %v", err)
 	}
-	cfg.ControlGenesis = "sha256:" + string(bytes.Repeat([]byte("0"), 64))
+	cfg.ControlGenesis = "sha384:" + string(bytes.Repeat([]byte("0"), 96))
 	if err := config.SaveProjectTo(alice.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}

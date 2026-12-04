@@ -2,7 +2,7 @@ package wsp
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -22,8 +22,8 @@ const (
 
 var (
 	cacheMu   sync.Mutex
-	compiled  = map[[32]byte]*policy.Policy{}
-	decisions = map[[32]byte]decisionResult{}
+	compiled  = map[[sha512.Size384]byte]*policy.Policy{}
+	decisions = map[[sha512.Size384]byte]decisionResult{}
 )
 
 // Verifieds are the Controls, key bundles and join requests verified, with
@@ -119,7 +119,7 @@ type decisionResult struct {
 }
 
 func compilePolicy(source []byte) (*policy.Policy, error) {
-	key := sha256.Sum256(source)
+	key := sha512.Sum384(source)
 	cacheMu.Lock()
 	p, ok := compiled[key]
 	cacheMu.Unlock()
@@ -144,11 +144,11 @@ func evaluate(p *policy.Policy, roster policy.Roster) (*policy.Decision, error) 
 	if err != nil {
 		return nil, err
 	}
-	h := sha256.New()
+	h := sha512.New384()
 	_, _ = p.WriteSource(h)
 	h.Write([]byte{0})
 	h.Write(raw)
-	var key [32]byte
+	var key [sha512.Size384]byte
 	h.Sum(key[:0])
 	cacheMu.Lock()
 	r, ok := decisions[key]

@@ -3,7 +3,7 @@ package storage
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"fmt"
 	"io"
 	"os"
@@ -60,7 +60,7 @@ func readAll(t *testing.T, s Store, dir string) *headCache {
 	}
 	for _, rev := range revs {
 		head, err := c.FetchHead(ctx, KindControl, "", rev)
-		if err != nil || digest.FromBytes(head) != rev {
+		if err != nil || digest.SHA384.FromBytes(head) != rev {
 			t.Fatalf("head of %s: %v", rev, err)
 		}
 	}
@@ -154,23 +154,23 @@ func TestPacksCarryNoAuthority(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	good := packEntry{kind: KindControl, head: []byte("control one")}
-	good.rev = digest.FromBytes(good.head)
+	good.rev = digest.SHA384.FromBytes(good.head)
 	payload := encodePackPayload([]packEntry{good})
 	for name, tc := range map[string]struct {
 		head    packHead
 		payload []byte
 	}{
-		"payload swapped": {packHead{total: 1, count: 1, payload: sha256.Sum256([]byte("other"))}, payload},
-		"count lies":      {packHead{total: 2, count: 2, payload: sha256.Sum256(payload)}, payload},
-		"missing base":    {packHead{total: 2, count: 1, base: digest.FromString("base"), payload: sha256.Sum256(payload)}, payload},
-		"kind of a scope": {packHead{total: 1, count: 1, payload: sha256.Sum256(append([]byte{'s'}, payload[1:]...))}, append([]byte{'s'}, payload[1:]...)},
+		"payload swapped": {packHead{total: 1, count: 1, payload: sha512.Sum384([]byte("other"))}, payload},
+		"count lies":      {packHead{total: 2, count: 2, payload: sha512.Sum384(payload)}, payload},
+		"missing base":    {packHead{total: 2, count: 1, base: digest.SHA384.FromString("base"), payload: sha512.Sum384(payload)}, payload},
+		"kind of a scope": {packHead{total: 1, count: 1, payload: sha512.Sum384(append([]byte{'s'}, payload[1:]...))}, append([]byte{'s'}, payload[1:]...)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newCountingLocal(t)
 			publishControls(t, s, 0, minPackHeads)
 			head := tc.head.encode()
-			if err := s.Publish(ctx, Object{Kind: KindPack, Rev: digest.FromBytes(head), Head: head, Payload: tc.payload}); err != nil {
+			if err := s.Publish(ctx, Object{Kind: KindPack, Rev: digest.SHA384.FromBytes(head), Head: head, Payload: tc.payload}); err != nil {
 				t.Fatal(err)
 			}
 			readAll(t, s, t.TempDir())
@@ -196,7 +196,7 @@ func TestPacksCarryNoAuthority(t *testing.T) {
 
 func TestPackEncodingIsStrict(t *testing.T) {
 	t.Parallel()
-	h := packHead{total: 3, count: 1, base: digest.FromString("base"), payload: sha256.Sum256([]byte("p"))}
+	h := packHead{total: 3, count: 1, base: digest.SHA384.FromString("base"), payload: sha512.Sum384([]byte("p"))}
 	got, err := decodePackHead(h.encode())
 	if err != nil || got != h {
 		t.Fatalf("round trip: %+v %v", got, err)
@@ -307,7 +307,7 @@ func TestPacksKeepOnlyListedHeads(t *testing.T) {
 		entries = append(entries, packEntry{kind: KindControl, rev: rev, head: head})
 	}
 	stray := []byte("control nobody listed")
-	entries = append(entries, packEntry{kind: KindControl, rev: digest.FromBytes(stray), head: stray})
+	entries = append(entries, packEntry{kind: KindControl, rev: digest.SHA384.FromBytes(stray), head: stray})
 	if _, err := publishPack(ctx, s.Store, "", nil, entries); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestPacksKeepOnlyListedHeads(t *testing.T) {
 	if s.heads[KindPack] != 1 {
 		t.Fatalf("pack not loaded: %v", s.heads)
 	}
-	if _, err := os.Stat(filepath.Join(dir, digest.FromBytes(stray).Encoded())); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, digest.SHA384.FromBytes(stray).Encoded())); !os.IsNotExist(err) {
 		t.Fatalf("unlisted head written: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, revs[len(revs)-1].Encoded())); err != nil {

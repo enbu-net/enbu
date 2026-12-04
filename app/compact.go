@@ -345,7 +345,7 @@ func (s *session) publishCompaction(ctx context.Context, resource string, floor 
 		if err != nil {
 			return nil, err
 		}
-		rev := digest.FromBytes(blob)
+		rev := digest.SHA384.FromBytes(blob)
 		obj := storage.Object{Kind: storage.KindCompaction, Scope: c.Scope(), Rev: rev, Head: blob}
 		if err := s.store.Publish(ctx, obj); err != nil {
 			return nil, fmt.Errorf("saving the compaction record: %w", storageError(err))

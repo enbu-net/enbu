@@ -57,12 +57,12 @@ func (s *session) publishState(ctx context.Context, resource string, content env
 		return nil, err
 	}
 	next := wsp.State{Workspace: s.workspace, Resource: resource, Parents: parents, Control: s.head.Digest,
-		Ciphertext: digest.FromBytes(ciphertext), Keys: keys.Digest, Author: s.self(), CreatedAt: s.app.now().Unix()}
+		Ciphertext: digest.SHA384.FromBytes(ciphertext), Keys: keys.Digest, Author: s.self(), CreatedAt: s.app.now().Unix()}
 	blob, err := wsp.SignState(next, s.signer)
 	if err != nil {
 		return nil, err
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	// Verify what we are about to publish before it becomes public.
 	st, err := wsp.VerifyRevision(s.view, s.workspace, resource, rev, blob)
 	if err != nil {

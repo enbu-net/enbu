@@ -12,7 +12,7 @@ import (
 	digest "github.com/opencontainers/go-digest"
 )
 
-func root(ws, g string) Root { return Root{Workspace: ws, Genesis: digest.FromString(g)} }
+func root(ws, g string) Root { return Root{Workspace: ws, Genesis: digest.SHA384.FromString(g)} }
 
 func TestTrustPinsTheFirstRoot(t *testing.T) {
 	t.Parallel()
@@ -191,7 +191,7 @@ func TestTrustRejectsAnInvalidRoot(t *testing.T) {
 	if _, err := tr.Pin(context.Background(), Root{Workspace: "ws", Genesis: "sha256:short"}, "", PinFirst); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("pinned an invalid digest: %v", err)
 	}
-	if _, err := tr.Pin(context.Background(), Root{Genesis: digest.FromString("g")}, "", PinFirst); !errors.Is(err, ErrInvalid) {
+	if _, err := tr.Pin(context.Background(), Root{Genesis: digest.SHA384.FromString("g")}, "", PinFirst); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("pinned a root without a workspace: %v", err)
 	}
 }

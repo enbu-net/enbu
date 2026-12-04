@@ -261,7 +261,7 @@ func TestLocalStatePath(t *testing.T) {
 func TestControlGenesisSurvivesSaveAndLoad(t *testing.T) {
 	t.Parallel()
 	cfg := NewProject()
-	cfg.ControlGenesis = "sha256:" + strings.Repeat("a", 64)
+	cfg.ControlGenesis = "sha384:" + strings.Repeat("a", 96)
 	dir := t.TempDir()
 	if err := SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)

@@ -90,7 +90,7 @@ func checkConcurrentRemovalWrite(t *testing.T, late bool) {
 				if err != nil {
 					return err
 				}
-				latest = digest.NewDigestFromEncoded(digest.SHA256, history[len(history)-1].Tag)
+				latest = digest.NewDigestFromEncoded(digest.SHA384, history[len(history)-1].Tag)
 			case storage.KindState:
 				statePublishes++
 			}

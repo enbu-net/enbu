@@ -2,7 +2,7 @@ package wsp
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"slices"
 	"sync"
 
@@ -95,7 +95,7 @@ func (m *ControlMemo) putRevision(st *VerifiedState, size int) {
 }
 
 type stateMemoEntry struct {
-	key  [32]byte
+	key  [sha512.Size384]byte
 	view StateView
 }
 
@@ -104,7 +104,7 @@ type stateMemoEntry struct {
 const stateMemoSize = 64
 
 type controlMemoEntry struct {
-	key  [32]byte
+	key  [sha512.Size384]byte
 	view *ControlView
 }
 
@@ -116,7 +116,7 @@ const msgTrustedGenesis = "trusted genesis digest: %v"
 // write adds one Control.
 const controlMemoSize = 8
 
-func (m *ControlMemo) get(key [32]byte) *ControlView {
+func (m *ControlMemo) get(key [sha512.Size384]byte) *ControlView {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, e := range m.entries {
@@ -127,7 +127,7 @@ func (m *ControlMemo) get(key [32]byte) *ControlView {
 	return nil
 }
 
-func (m *ControlMemo) put(key [32]byte, v *ControlView) {
+func (m *ControlMemo) put(key [sha512.Size384]byte, v *ControlView) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.entries) >= controlMemoSize {
@@ -137,8 +137,8 @@ func (m *ControlMemo) put(key [32]byte, v *ControlView) {
 }
 
 // controlKey names what a view is a function of.
-func controlKey(workspace string, genesis digest.Digest, revs, cp []digest.Digest) [32]byte {
-	h := sha256.New()
+func controlKey(workspace string, genesis digest.Digest, revs, cp []digest.Digest) [sha512.Size384]byte {
+	h := sha512.New384()
 	write := func(s string) {
 		h.Write([]byte(s))
 		h.Write([]byte{0})
@@ -156,7 +156,7 @@ func controlKey(workspace string, genesis digest.Digest, revs, cp []digest.Diges
 	for _, d := range slices.Compact(accepted) {
 		write(string(d))
 	}
-	var key [32]byte
+	var key [sha512.Size384]byte
 	h.Sum(key[:0])
 	return key
 }
@@ -194,8 +194,8 @@ func (l Limits) LoadControlWith(ctx context.Context, store storage.Store, memo *
 // resource, what storage lists of it and the revisions the caller added.
 // Revisions are named by the digest of their content, so the same names
 // verify into the same view.
-func stateKey(view [32]byte, workspace, resource string, revs, also []digest.Digest) [32]byte {
-	h := sha256.New()
+func stateKey(view [sha512.Size384]byte, workspace, resource string, revs, also []digest.Digest) [sha512.Size384]byte {
+	h := sha512.New384()
 	h.Write(view[:])
 	write := func(s string) {
 		h.Write([]byte(s))
@@ -211,7 +211,7 @@ func stateKey(view [32]byte, workspace, resource string, revs, also []digest.Dig
 		}
 		write("also")
 	}
-	var key [32]byte
+	var key [sha512.Size384]byte
 	h.Sum(key[:0])
 	return key
 }
@@ -219,7 +219,7 @@ func stateKey(view [32]byte, workspace, resource string, revs, also []digest.Dig
 // state is a copy of the resource view remembered under key, if any. The copy
 // shares the graph and the verified revisions, which nobody changes, and has
 // no compaction records, which the caller fills in.
-func (m *ControlMemo) state(key [32]byte) (*StateView, bool) {
+func (m *ControlMemo) state(key [sha512.Size384]byte) (*StateView, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.states {
@@ -231,7 +231,7 @@ func (m *ControlMemo) state(key [32]byte) (*StateView, bool) {
 	return nil, false
 }
 
-func (m *ControlMemo) putState(key [32]byte, sv *StateView) {
+func (m *ControlMemo) putState(key [sha512.Size384]byte, sv *StateView) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.states) >= stateMemoSize {

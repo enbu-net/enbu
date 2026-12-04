@@ -25,7 +25,7 @@ type sealed struct {
 
 // rawPayload is a payload that no key bundle sealed, such as junk or a replay.
 func rawPayload(ciphertext []byte) sealed {
-	return sealed{keys: digest.FromString("no such key bundle"), ciphertext: ciphertext}
+	return sealed{keys: digest.SHA384.FromString("no such key bundle"), ciphertext: ciphertext}
 }
 
 // sealFor publishes a key bundle of resource that author signs at control,
@@ -52,12 +52,12 @@ func sealFor(t *testing.T, store storage.Store, author *App, workspace, resource
 		t.Fatal(err)
 	}
 	k := wsp.Keys{Workspace: workspace, Resource: resource, Control: control, Readers: []signing.DeviceID{signer.Public().DeviceID()},
-		Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+		Payload: digest.SHA384.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := store.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,12 +90,12 @@ func publishRevisionAt(t *testing.T, store storage.Store, author *App, workspace
 	}
 	defer func() { _ = signer.Close() }()
 	st := wsp.State{Workspace: workspace, Resource: resource, Parents: parents, Control: control,
-		Ciphertext: digest.FromBytes(payload.ciphertext), Keys: payload.keys, Author: signer.Public().DeviceID(), CreatedAt: createdAt}
+		Ciphertext: digest.SHA384.FromBytes(payload.ciphertext), Keys: payload.keys, Author: signer.Public().DeviceID(), CreatedAt: createdAt}
 	blob, err := wsp.SignState(st, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := store.Publish(bg, storage.Object{Kind: storage.KindState, Scope: st.Scope(), Rev: rev, Head: blob, Payload: payload.ciphertext}); err != nil {
 		t.Fatal(err)
 	}

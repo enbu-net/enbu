@@ -132,7 +132,7 @@ func TestInviteWithAnotherTrustRootIsRefusedWhenPinned(t *testing.T) {
 	}
 	storeReal := *cfg
 	forgedCfg := *cfg
-	forgedCfg.ControlGenesis = "sha256:" + strings.Repeat("ab", 32)
+	forgedCfg.ControlGenesis = "sha384:" + strings.Repeat("ab", 48)
 	if err := alice.saveProject(&forgedCfg); err != nil {
 		t.Fatal(err)
 	}

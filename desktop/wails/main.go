@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -74,7 +74,7 @@ func singleInstanceID(dataDir, defaultDir string) string {
 	if dir == resolvedDir(defaultDir) {
 		return desktopID
 	}
-	sum := sha256.Sum256([]byte(dir))
+	sum := sha512.Sum384([]byte(dir))
 	return desktopID + ".d" + hex.EncodeToString(sum[:6])
 }
 

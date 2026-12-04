@@ -43,7 +43,7 @@ func TestMapErrorsRewordsEveryOperation(t *testing.T) {
 		}
 		return reworded
 	})
-	rev := digest.FromString("x")
+	rev := digest.SHA384.FromString("x")
 	for name, call := range map[string]func() error{
 		"Publish": func() error { return store.Publish(ctx, storage.Object{}) },
 		"FetchHead": func() error {
