@@ -236,7 +236,7 @@ func TestSyncEnvironmentCancellation(t *testing.T) {
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := a.SyncEnvironment(ctx, "default"); !errors.Is(err, context.Canceled) {
+	if err := SyncEnvironment(ctx, a, "default"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want cancellation", err)
 	}
 }

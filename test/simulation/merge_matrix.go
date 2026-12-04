@@ -318,7 +318,7 @@ func (w *World) MergeCase(ctx context.Context, c MergeCase) error {
 		if err := w.Check(ctx, "default"); err != nil {
 			return err
 		}
-		if err := a.SyncEnvironment(ctx, "default"); err != nil {
+		if err := app.SyncEnvironment(ctx, a, "default"); err != nil {
 			return err
 		}
 	}

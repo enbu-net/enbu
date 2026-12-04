@@ -157,7 +157,7 @@ func (w *World) Workload(ctx context.Context, actions []Action, checkEvery int) 
 			if e == nil {
 				// A clean merged read can still have sibling heads. Seal the
 				// group before later sequential operations such as compaction.
-				e = w.Devices[0].App.SyncEnvironment(ctx, "default")
+				e = app.SyncEnvironment(ctx, w.Devices[0].App, "default")
 			}
 		case "add":
 			e = a.AddVariable(ctx, app.Env(env), "", op.Key, op.Value)
@@ -188,7 +188,7 @@ func (w *World) Workload(ctx context.Context, actions []Action, checkEvery int) 
 		case "read":
 			out, e = a.ListVariables(ctx, env, "")
 		case "sync":
-			e = a.SyncEnvironment(ctx, env)
+			e = app.SyncEnvironment(ctx, a, env)
 		case "restart":
 			w.Restart(op.Device)
 		case "pull":

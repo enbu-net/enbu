@@ -27,7 +27,7 @@ func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
 		{"add", func(a *App) error { return a.AddVariable(ctx, Env("default"), "", "NEW", "value") }},
 		{"edit", func(a *App) error { return a.EditVariable(ctx, Env("default"), "", "KEY", "value") }},
 		{"delete", func(a *App) error { return a.DeleteVariable(ctx, Env("default"), "", "KEY") }},
-		{"sync", func(a *App) error { return a.SyncEnvironment(ctx, "default") }},
+		{"sync", func(a *App) error { return SyncEnvironment(ctx, a, "default") }},
 		{"restore", func(a *App) error { return a.RestoreHistory(ctx, "default", 1) }},
 		{"diff", func(a *App) error { _, err := a.DiffHistory(ctx, "default", 1, 1); return err }},
 	} {
@@ -115,7 +115,7 @@ func TestSecretWritesRejectUntrustedControl(t *testing.T) {
 		{"add", func(a *App) error { return a.AddVariable(context.Background(), Env("default"), "", "NEW", "value") }},
 		{"edit", func(a *App) error { return a.EditVariable(context.Background(), Env("default"), "", "KEY", "value") }},
 		{"delete", func(a *App) error { return a.DeleteVariable(context.Background(), Env("default"), "", "KEY") }},
-		{"sync", func(a *App) error { return a.SyncEnvironment(context.Background(), "default") }},
+		{"sync", func(a *App) error { return SyncEnvironment(context.Background(), a, "default") }},
 		{"restore", func(a *App) error { return a.RestoreHistory(context.Background(), "default", 1) }},
 	} {
 		t.Run(operation.name, func(t *testing.T) {

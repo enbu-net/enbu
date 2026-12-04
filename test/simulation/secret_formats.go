@@ -50,7 +50,7 @@ func (w *World) SecretFormats(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := w.Devices[1].App.SyncEnvironment(ctx, "default"); err != nil {
+	if err := app.SyncEnvironment(ctx, w.Devices[1].App, "default"); err != nil {
 		return err
 	}
 	if _, err := w.Devices[0].App.CompactHistory(ctx, "default", 1); err != nil {

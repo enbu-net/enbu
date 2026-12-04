@@ -243,7 +243,7 @@ func (w *World) scenarioConcurrentKeys(ctx context.Context, a, b *app.App) error
 	if e := w.Check(ctx, "default"); e != nil {
 		return e
 	}
-	if e := a.SyncEnvironment(ctx, "default"); e != nil {
+	if e := app.SyncEnvironment(ctx, a, "default"); e != nil {
 		return e
 	}
 	return w.Check(ctx, "default")

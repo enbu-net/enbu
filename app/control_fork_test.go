@@ -253,7 +253,7 @@ func TestResolvingAControlForkReportsIncompleteReencryption(t *testing.T) {
 	if cur.head == nil {
 		t.Fatal("the join was not published")
 	}
-	if err := alice.SyncEnvironment(bg, "default"); err != nil {
+	if err := SyncEnvironment(bg, alice, "default"); err != nil {
 		t.Fatal(err)
 	}
 	requireUnreadableBy(t, alice, dave)

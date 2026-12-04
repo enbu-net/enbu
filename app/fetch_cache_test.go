@@ -88,7 +88,7 @@ func TestHistoryDecryptsOnlyWhatIsNew(t *testing.T) {
 	if err := a.EditVariable(ctx, Env("default"), "", "A", "2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SyncEnvironment(ctx, "default"); err != nil { // repeats the content
+	if err := SyncEnvironment(ctx, a, "default"); err != nil { // repeats the content
 		t.Fatal(err)
 	}
 	calls := countCalls(a)
@@ -294,7 +294,7 @@ func TestHistoryIndexTrustsLocalDisplayFlags(t *testing.T) {
 func TestHistoryRepeatBecomesVisibleWhenParentDisappears(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
-	if err := a.SyncEnvironment(context.Background(), "default"); err != nil {
+	if err := SyncEnvironment(context.Background(), a, "default"); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := a.ListHistory(context.Background(), "default")

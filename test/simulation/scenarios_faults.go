@@ -207,7 +207,7 @@ func (w *World) scenarioPartitionRecovery(ctx context.Context, a, b *app.App) er
 	w.Model["default"]["ONLINE"] = "kept"
 	w.Devices[1].Store.Arm(Fault{})
 	w.Restart(1)
-	if e := w.Devices[1].App.SyncEnvironment(ctx, "default"); e != nil {
+	if e := app.SyncEnvironment(ctx, w.Devices[1].App, "default"); e != nil {
 		return e
 	}
 	return w.Check(ctx, "default")
@@ -227,7 +227,7 @@ func (w *World) scenarioStaleWriter(ctx context.Context, a, b *app.App) error {
 	}
 	w.Model["default"]["FROM_B"] = "kept"
 	w.Devices[1].Store.Arm(Fault{})
-	if e := a.SyncEnvironment(ctx, "default"); e != nil {
+	if e := app.SyncEnvironment(ctx, a, "default"); e != nil {
 		return e
 	}
 	return w.Check(ctx, "default")
@@ -303,7 +303,7 @@ func (w *World) scenarioConcurrentFaults(ctx context.Context, a, b *app.App) err
 			}
 			w.Model["default"][left] = "a"
 		}
-		if e := a.SyncEnvironment(ctx, "default"); e != nil {
+		if e := app.SyncEnvironment(ctx, a, "default"); e != nil {
 			return e
 		}
 		if e := w.Check(ctx, "default"); e != nil {

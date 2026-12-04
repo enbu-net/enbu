@@ -280,7 +280,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 		if err := requireCode(d.App.AddVariable(ctx, app.Env("default"), "", "MUST_NOT_WRITE", "unapproved-canary"), apperr.CodeNotMember); err != nil {
 			return err
 		}
-		if err := requireCode(d.App.SyncEnvironment(ctx, "default"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(app.SyncEnvironment(ctx, d.App, "default"), apperr.CodeNotMember); err != nil {
 			return err
 		}
 		return requireMetadataOnlyStorage(w.Tape.Recording.Entries[start:])
@@ -383,7 +383,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 			return fmt.Errorf("foreign root replay blocked writes: %w", err)
 		}
 		w.Model["default"][key] = "acknowledged"
-		if err := d.App.SyncEnvironment(ctx, "default"); err != nil {
+		if err := app.SyncEnvironment(ctx, d.App, "default"); err != nil {
 			return fmt.Errorf("foreign root replay blocked sync: %w", err)
 		}
 		if err := firstContactPins(d, cfg.WorkspaceID, goodRoot); err != nil {
