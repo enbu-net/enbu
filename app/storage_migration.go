@@ -327,6 +327,7 @@ func (a *App) ownRequests(ctx context.Context, s *session) (map[migrationRef]boo
 		self = s.self()
 	} else if d, err := loadDevice(ctx, a.Identities, s.workspace); err == nil {
 		self = d.Signer.Public().DeviceID()
+		_ = d.Close()
 	} else {
 		return map[migrationRef]bool{}, nil
 	}
