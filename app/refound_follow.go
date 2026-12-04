@@ -70,21 +70,24 @@ type carriedEnv struct {
 // genesis may let nobody read what the head does not let them read, so the
 // trust moves with no one to confirm it.
 func (a *App) moveToSuccessor(ctx context.Context, s *session) (*config.ProjectConfig, carryCount, error) {
-	carry, left, err := a.readCarry(ctx, s)
-	if err != nil {
-		return nil, carryCount{}, err
-	}
 	next := successorConfig(s.cfg, s.head.Successor)
+	// A genesis this device already moved past (another checkout followed
+	// further) needs nothing read or carried into it: only enbu.toml
+	// catches up.
+	passed, err := a.trust().Passed(wsp.Root{Workspace: next.WorkspaceID, Genesis: digest.Digest(next.ControlGenesis)})
+	if err != nil {
+		return nil, carryCount{}, wspError(err)
+	}
+	var carry []carriedEnv
+	var left int
+	if !passed {
+		if carry, left, err = a.readCarry(ctx, s); err != nil {
+			return nil, carryCount{}, err
+		}
+	}
 	staged, err := a.openSuccessorControl(ctx, next)
 	if err != nil {
 		return nil, carryCount{}, err
-	}
-	// A genesis this device already moved past (another checkout followed
-	// further) needs nothing carried into it: only enbu.toml catches up.
-	passed, err := a.trust().Passed(wsp.Root{Workspace: next.WorkspaceID, Genesis: digest.Digest(next.ControlGenesis)})
-	if err != nil {
-		staged.Close()
-		return nil, carryCount{}, wspError(err)
 	}
 	err = checkSuccessorGenesis(s, staged)
 	if err == nil && !passed {
@@ -93,9 +96,6 @@ func (a *App) moveToSuccessor(ctx context.Context, s *session) (*config.ProjectC
 	staged.Close()
 	if err != nil {
 		return nil, carryCount{}, err
-	}
-	if passed {
-		carry = nil
 	}
 	count := carryCount{left: left}
 	for i := range carry {

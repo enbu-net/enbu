@@ -155,3 +155,48 @@ func TestNamingASuccessorRefusesARemovedAdmin(t *testing.T) {
 		t.Fatalf("naming a genesis that lists a removed admin: %v", err)
 	}
 }
+
+// A checkout two foundings behind carries nothing into the workspace this
+// device already left: a request rejected there stays rejected.
+func TestACheckoutBehindDoesNotBringBackARejectedRequest(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, _, _ := refoundPair(t)
+	carol := localDevice(t, alice)
+	if _, err := carol.InitializeRepository(ctx, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	stale := &App{RepositoryDir: t.TempDir(), Identities: carol.Identities, DataDir: carol.DataDir}
+	cfg, err := carol.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveProjectTo(stale.RepositoryDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := carol.ListEnvironments(ctx); !apperr.Is(err, apperr.CodeNotMember) {
+		t.Fatalf("carol before approval: %v", err)
+	}
+	ws, _ := carol.WorkspaceID()
+	if n, err := alice.RejectJoinRequest(ctx, string(carol.selfDevice(ctx, ws))); err != nil || n != 1 {
+		t.Fatalf("rejected %d: %v", n, err)
+	}
+	if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := carol.ListEnvironments(ctx); !apperr.Is(err, apperr.CodeNotMember) {
+		t.Fatalf("carol after the second founding: %v", err)
+	}
+	if _, err := stale.ListEnvironments(ctx); !apperr.Is(err, apperr.CodeNotMember) {
+		t.Fatalf("the stale checkout: %v", err)
+	}
+	if storageOf(t, stale) != storageOf(t, alice) {
+		t.Fatal("the stale checkout did not catch up")
+	}
+	if requests, err := alice.ListJoinRequests(ctx); err != nil || len(requests) != 0 {
+		t.Fatalf("requests after the stale checkout caught up = %+v, %v", requests, err)
+	}
+}
