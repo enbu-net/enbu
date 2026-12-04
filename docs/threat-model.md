@@ -31,7 +31,7 @@ they can still do. Every design change checks itself against this table.
 | Someone who rewrites the invite or fingerprint channel | — | Point a new member at a fake workspace, or get an admin to approve another device. Comparing the full 128-bit fingerprint over a second channel prevents it |
 | Malware running as the same OS user | Take a TPM or Secure Enclave key off the device | Use keyring keys and the saved GitHub token (scoped to packages only); read files enbu saved in plain text in the folder |
 | A future quantum computer | Decrypt stored ciphertext (ML-KEM-768 hybrid); forge signatures (ML-DSA-87 composite) | — |
-| The member themselves, by accident | Commit a shared file (enbu adds each one to `.gitignore`); print values with `--json` | Lose their only device: nobody can decrypt. Keep a second device or a second member who can read every environment. enbu refuses a member or role change that would leave an environment nobody can read |
+| The member themselves, by accident | Commit a shared file (enbu adds each one to `.gitignore`); print values with `--json` | Lose their only device: nobody can decrypt. Keep a second device or a second member who can read every environment. enbu refuses a member or role change that would leave an environment nobody can read, unless it was purged (a device that cannot read it cannot tell, so it refuses); two admins changing at once can still each keep a reader and join into none |
 
 ## Protected paths
 

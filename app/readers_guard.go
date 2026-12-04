@@ -31,7 +31,7 @@ func (s *session) requireReaders(ctx context.Context, next *wsp.Control) error {
 		return err
 	}
 	for _, r := range resources {
-		if len(before.Readers(r)) != 0 && len(after.Readers(r)) == 0 {
+		if len(before.Readers(r)) != 0 && len(after.Readers(r)) == 0 && !s.holdsNothing(ctx, r) {
 			return apperr.New(apperr.CodeNoReaderLeft, "the change leaves an environment nobody can read", apperr.Params{
 				"name": s.environmentLabel(ctx, next, r),
 			})
@@ -86,4 +86,18 @@ func (s *session) environmentLabel(ctx context.Context, next *wsp.Control, resou
 		}
 	}
 	return resource
+}
+
+// holdsNothing reports whether resource has nothing left to lose: no
+// revision, or only the cleared tombstone a purge leaves. A device that cannot
+// tell (it may not read the environment, or reading fails) guards it.
+func (s *session) holdsNothing(ctx context.Context, resource string) bool {
+	if resource == policy.UnlistedEnv {
+		return false
+	}
+	r, err := s.readResource(ctx, resource, false)
+	if IsNotFoundError(err) {
+		return true
+	}
+	return err == nil && r.content.deleted() && len(r.content) == len(envContent{metaName: "", metaDeleted: ""})
 }
