@@ -14,6 +14,8 @@ import rego.v1
 
 roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description": {}}}
 
+allow_change := false
+
 `
 	for name, src := range map[string]string{
 		"grant not an object":  head + `grants contains "admin"`,
@@ -21,7 +23,7 @@ roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description
 		"unknown field":        head + `grants contains {"device": "admin", "action": "member.approve", "target": {}, "why": "x"}`,
 		"unknown target field": head + `grants contains {"device": "admin", "action": "member.approve", "target": {"team": "x"}}`,
 		"target not an object": head + `grants contains {"device": "admin", "action": "member.approve", "target": "x"}`,
-		"roles null":           "package enbu\n\nroles := null\n",
+		"roles null":           "package enbu\n\nallow_change := false\n\nroles := null\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

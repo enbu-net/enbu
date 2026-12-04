@@ -177,7 +177,7 @@ func (a *App) CheckPolicy(ctx context.Context, source []byte) (change *PolicyCha
 // current policy decides who may.
 func (a *App) SetPolicy(ctx context.Context, source []byte) (change *PolicyChange, err error) {
 	defer apperr.NormalizeInto(&err)
-	if _, err := policy.Compile(ctx, source); err != nil {
+	if _, err := policy.CompileProposed(ctx, source); err != nil {
 		return nil, policyInvalid(err)
 	}
 	s, err := a.openCatalog(ctx)
@@ -208,7 +208,7 @@ func (a *App) SetPolicy(ctx context.Context, source []byte) (change *PolicyChang
 }
 
 func (s *session) policyChange(source []byte) (*PolicyChange, error) {
-	if _, err := policy.Compile(context.Background(), source); err != nil {
+	if _, err := policy.CompileProposed(context.Background(), source); err != nil {
 		return nil, policyInvalid(err)
 	}
 	return policyChange(&s.head.Control, s.environmentNames(), source)
@@ -258,7 +258,7 @@ func policyChange(base *wsp.Control, names map[string]string, source []byte) (*P
 // It names lines and Rego error codes only: the source can be a file passed
 // by mistake, and the reason reaches terminals and logs.
 func policyInvalid(err error) error {
-	reason := "the policy is not a valid enbu policy: Rego v1 in package " + policy.Package + ", importing only rego.v1, at most 64 KiB"
+	reason := "the policy is not a valid enbu policy: Rego v1 in package " + policy.Package + ", importing only rego.v1, defining allow_change, at most 64 KiB"
 	if where := policy.Diagnostics(err); where != "" {
 		reason = "the policy is not valid Rego (" + where + ")"
 	}
