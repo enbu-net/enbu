@@ -193,6 +193,7 @@
   "common_loading": "Loading...",
   "common_error": "Error",
   "common_close": "Close",
+  "common_retry": "Try again",
   "sidebar_repositories": "Folders",
   "sidebar_addRepository": "Add folder",
   "sidebar_noRepositories": "No folders yet.",

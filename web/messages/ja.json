@@ -193,6 +193,7 @@
   "common_loading": "読み込み中...",
   "common_error": "エラー",
   "common_close": "閉じる",
+  "common_retry": "再試行",
   "sidebar_repositories": "フォルダ一覧",
   "sidebar_addRepository": "フォルダを追加",
   "sidebar_noRepositories": "登録されているフォルダはありません。",

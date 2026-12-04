@@ -1,3 +1,4 @@
+import { toDisplayError, type DisplayError } from "./app-error";
 import type { AuthStatus } from "./types";
 
 export type AuthRefreshOptions = {
@@ -12,7 +13,9 @@ export type AuthRefreshOptions = {
 
 type AuthRefresherOptions = {
   fetchStatus: () => Promise<AuthStatus>;
-  setStatus: (status: AuthStatus | null) => void;
+  setStatus: (status: AuthStatus) => void;
+  /** Why the last read failed, or null once one succeeds; the status stays as it was. */
+  setError: (error: DisplayError | null) => void;
   minIntervalMs?: number;
   now?: () => number;
 };
@@ -20,6 +23,7 @@ type AuthRefresherOptions = {
 export function createAuthRefresher({
   fetchStatus,
   setStatus,
+  setError,
   minIntervalMs = 5000,
   now = Date.now,
 }: AuthRefresherOptions) {
@@ -46,8 +50,9 @@ export function createAuthRefresher({
 
     lastStartedAt = current;
     const run = fetchStatus()
-      .then((status) => setStatus(status))
-      .catch(() => setStatus(null))
+      .then(setStatus)
+      .then(() => setError(null))
+      .catch((err: unknown) => setError(toDisplayError(err)))
       .finally(() => {
         if (inFlight === run) {
           inFlight = null;

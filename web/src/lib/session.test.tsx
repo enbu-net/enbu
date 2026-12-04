@@ -64,11 +64,11 @@ describe("SessionProvider", () => {
     expect(session().status?.workspace_configured).toBe(true);
   });
 
-  it("falls back to repository selection when the repository cannot load", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("reports why the repository could not load instead of offering to pick another", async () => {
     mocked.GetRepoStatus.mockRejectedValueOnce(new Error("config unreadable"));
     const session = await renderSession();
-    expect(session().repo).toEqual(noRepo);
-    log.mockRestore();
+    expect(session().repo).toBeNull();
+    expect(session().error?.code).toBe("internal");
+    expect(session().loading).toBe(false);
   });
 });

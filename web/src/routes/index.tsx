@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { VStack } from "styled-system/jsx";
-import { Spinner, Text } from "../components/ui";
+import { ErrorAlert } from "../components/error-alert";
+import { Button, Spinner, Text } from "../components/ui";
 import { PageCenter } from "../components/layout";
 import { SignIn } from "../features/auth/sign-in";
 import { Dashboard } from "../features/dashboard/dashboard";
@@ -20,8 +21,22 @@ export const Route = createFileRoute("/")({
  * it up, then work in the dashboard.
  */
 export function HomePage() {
-  const { status, loading, repo } = useSession();
+  const { status, loading, error, repo, reloadAll } = useSession();
 
+  // A failed read with an earlier answer to go on keeps that answer; the
+  // next refresh reads again.
+  if (error && (!repo || !status)) {
+    return (
+      <PageCenter>
+        <VStack gap={3} maxW="md">
+          <ErrorAlert error={error} />
+          <Button variant="outline" onClick={() => void reloadAll()}>
+            {m.common_retry()}
+          </Button>
+        </VStack>
+      </PageCenter>
+    );
+  }
   if (loading || !repo) {
     return (
       <PageCenter>

@@ -1,5 +1,6 @@
 import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { displayError } from "../lib/app-error";
 import { backend } from "../lib/backend";
 import type { Session } from "../lib/session";
 import { InitMode, noRepo, type RepoInfo } from "../lib/types";
@@ -48,6 +49,29 @@ describe("HomePage", () => {
   it("waits for the session before choosing a screen", async () => {
     await renderHome({ loading: true });
     expect(container.querySelector('[role="status"]')?.textContent).toContain("Loading");
+  });
+
+  it("shows why the sign-in could not be read instead of asking to sign in", async () => {
+    const reloadAll = vi.fn(async () => {});
+    await renderHome({
+      status: null,
+      error: displayError("keyring_locked"),
+      repo: repoInfo(),
+      reloadAll,
+    });
+    expect(container.textContent).toContain("The OS keyring is locked");
+    expect(container.querySelector("h1")?.textContent).not.toBe("Sign in to GitHub");
+    await act(async () => defined(queryButton("Try again")).click());
+    expect(reloadAll).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the screen it has when a later read fails", async () => {
+    await renderHome({
+      status: { authenticated: true, workspace_configured: true },
+      error: displayError("keyring_locked"),
+      repo: noRepo,
+    });
+    expect(container.textContent).toContain("Open folder…");
   });
 
   it("welcomes without asking to sign in first", async () => {

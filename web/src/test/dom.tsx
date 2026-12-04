@@ -66,6 +66,7 @@ export function testSession(overrides: Partial<Session> = {}): Session {
   const session: Session = {
     status: { authenticated: true, workspace_configured: false, username: "u" },
     loading: false,
+    error: null,
     repo: noRepo,
     refresh: async () => {},
     setRepo: () => {},
