@@ -58,7 +58,6 @@ func TestCrissCrossMergesChangesOfOneHeadCleanly(t *testing.T) {
 // which leaves no .env, while the other added one: as files that is a removal
 // against a change, a conflict, but variable by variable it merges. One head
 // then set K0 again while the other kept the merge, so K0 is set.
-// Found by TestLinearizableSessions/devices-2/seed-1000.
 func TestCrissCrossMergesBasesByVariable(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)

@@ -48,7 +48,6 @@ const (
 	OpSync    Operation = "sync"
 )
 
-// Step is one step of an operation.
 type Step string
 
 const (

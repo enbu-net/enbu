@@ -21,7 +21,6 @@ const (
 	prefixTagHybrid = "age1tagpq1"
 )
 
-// EncryptForPublicKeys encrypts plaintext for every recipient.
 func EncryptForPublicKeys(plaintext []byte, publicKeys []string) ([]byte, error) {
 	recipients := make([]age.Recipient, 0, len(publicKeys))
 	for _, pk := range publicKeys {

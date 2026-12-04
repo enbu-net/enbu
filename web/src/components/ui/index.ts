@@ -12,5 +12,4 @@ export * as Alert from './alert'
 export * as Popover from './popover'
 export * as Tabs from './tabs'
 
-// Heading exported directly (simple component)
 export { Heading } from './heading-simple'

@@ -8,7 +8,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// msgVersionNumber explains a version argument that is not a number.
 const msgVersionNumber = "a version is a number from 'enbu history list'"
 
 func newHistoryCommand(a *app.App) *cobra.Command {

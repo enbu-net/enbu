@@ -78,7 +78,6 @@ func newMemberRequestsCommand(a *app.App) *cobra.Command {
 		}}
 }
 
-// approveFlags are the options of one `enbu member approve`.
 type approveFlags struct {
 	device, name string
 	yes          bool
@@ -126,7 +125,6 @@ func (f *approveFlags) run(cmd *cobra.Command, a *app.App) error {
 	return reportApproved(cmd, target, "Approved %s and re-encrypted secrets for it\n")
 }
 
-// joinCandidates lists the devices that asked to join.
 func joinCandidates(cmd *cobra.Command, a *app.App) ([]memberTarget, error) {
 	requests, err := a.ListJoinRequests(cmd.Context())
 	if err != nil {

@@ -27,7 +27,6 @@ type ExposedValue struct {
 	Devices  []ExposedDevice `json:"devices"`
 }
 
-// ExposedDevice is a device that could read an exposed value.
 type ExposedDevice struct {
 	DeviceID    string `json:"device_id"`
 	Fingerprint string `json:"fingerprint"`

@@ -191,9 +191,9 @@ func TestHeadCachePassesOnWhetherItsStoreCanDelete(t *testing.T) {
 }
 
 // A cache directory's heads are mirrored in the HeadMemory its caches share,
-// only while the file is unchanged, and the
-// listing still decides whether a cache answers: a revision its latest
-// listing did not show is fetched from storage although memory holds it.
+// only while the file is unchanged, and the listing still decides whether a
+// cache answers: a revision its latest listing did not show is fetched from
+// storage although memory holds it.
 func TestHeadCacheMirrorsItsDirectoryInMemory(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

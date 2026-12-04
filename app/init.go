@@ -315,8 +315,6 @@ func identityError(err error) error {
 // write to storage can do the same.
 func (s *session) requestJoin(ctx context.Context, name string, result *InitResult) error {
 	device, publicKey := s.self(), s.id.Recipient().String()
-	// Not a member: leave a request an admin can pick from a list. It carries
-	// no authority, so anyone able to write to storage can do the same.
 	// A removed device may ask again with a new key. Remove its own
 	// obsolete signed requests first, otherwise approval sees two
 	// different recipients. Never choose a request by its untrusted

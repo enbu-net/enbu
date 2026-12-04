@@ -120,8 +120,9 @@ func (s credentialStores) reset() error {
 	})
 }
 
-// resetToKeyring is an explicit destructive recovery for a removed TPM. Clear
-// any legacy account before releasing the TPM binding so it cannot resurface.
+// resetToKeyring is an explicit destructive recovery for a removed TPM. The
+// keyring is cleared before the TPM binding is released, so an account kept
+// there cannot resurface.
 func (s credentialStores) resetToKeyring() error {
 	paths := []string{s.path, filepath.Join(filepath.Dir(s.path), tpmSelectionFile)}
 	for _, path := range paths {

@@ -33,7 +33,6 @@ const (
 	maxFileSegmentBytes = 255
 )
 
-// EnvironmentFile is one file an environment holds.
 type EnvironmentFile struct {
 	Path string `json:"path"` // slash-separated, relative to the workspace's folder
 	Size int    `json:"size"`
@@ -172,7 +171,6 @@ func fileTooLarge(path string) error {
 	})
 }
 
-// ListFiles returns the files env holds.
 func (a *App) ListFiles(ctx context.Context, env string) (files []EnvironmentFile, err error) {
 	defer apperr.NormalizeInto(&err)
 	s, resolved, err := a.openEnvironment(ctx, env)

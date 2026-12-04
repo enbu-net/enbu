@@ -22,8 +22,8 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// checkpointVersion is the on-disk format. Files of an older format held a
-// single digest per object and are not carried over: they start empty.
+// checkpointVersion is the on-disk format. A file of an older format is not
+// carried over: it starts empty.
 const checkpointVersion = 3
 
 type checkpointFile struct {

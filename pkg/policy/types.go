@@ -94,7 +94,6 @@ type Roster struct {
 	Envs     []Env     `json:"envs"`
 }
 
-// Device is a member device.
 type Device struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

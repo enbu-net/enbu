@@ -153,7 +153,6 @@ func withoutExec(entry string) string {
 	return strings.Join(kept, "\n")
 }
 
-// writeIfChanged writes data to path unless path already holds it.
 func writeIfChanged(path string, data []byte) error {
 	current, err := os.ReadFile(path)
 	if err == nil && bytes.Equal(current, data) {

@@ -14,7 +14,6 @@ import (
 
 const DefaultEnvironment = config.DefaultEnvironment
 
-// loadDevice loads this device's keys for workspaceID.
 func loadDevice(ctx context.Context, store IdentityStore, workspaceID string) (*identity.Device, error) {
 	if store == nil {
 		return nil, errors.New("identity store is not initialized")

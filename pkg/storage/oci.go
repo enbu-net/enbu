@@ -100,7 +100,6 @@ func (s ociStore) pushBlob(ctx context.Context, desc ocispec.Descriptor, data []
 // of blobs no manifest referenced yet).
 const publishAttempts = 3
 
-// errBlobGone is a blob missing from the registry after publishing.
 var errBlobGone = errors.New("blob is missing after publish")
 
 // blobUnknown reports a registry refusing a manifest because it lacks a blob

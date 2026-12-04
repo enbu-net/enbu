@@ -294,7 +294,6 @@ func (s *Store) Scopes(ctx context.Context) (out []string, err error) {
 	return out, err
 }
 
-// CanDelete reports what the wrapped store reports.
 func (s *Store) CanDelete() bool { return storage.CanDelete(s.Store) }
 
 func (s *Store) Delete(ctx context.Context, k storage.Kind, scope string, r digest.Digest) error {
@@ -320,7 +319,6 @@ type payloadResponse struct {
 	Short bool
 }
 
-// bytesDigest is the SHA-256 of b, in hex.
 func bytesDigest(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

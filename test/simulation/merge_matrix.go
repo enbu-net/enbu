@@ -401,7 +401,7 @@ func sealNode(ctx context.Context, d *Device, signer signing.Signer, control *ws
 	}
 	slices.Sort(readers)
 	// One wrap per reader in their order; a signer outside the Control gets
-	// none, as before.
+	// none.
 	var payloadWraps wsp.KeysPayload
 	for _, r := range readers {
 		var wrapped []byte

@@ -25,7 +25,6 @@ import (
 // different lines, or different variables, both keep their change. A change
 // that does not merge sends nothing until the person picks a side.
 
-// PushOptions choose what a push sends.
 type PushOptions struct {
 	// Paths are the files to push, relative to the workspace's folder. A path
 	// the environment does not hold yet is added. Empty pushes every file of
@@ -36,7 +35,6 @@ type PushOptions struct {
 	Force bool
 }
 
-// PushResult is what a push did.
 type PushResult struct {
 	Pushed []string `json:"pushed"` // files whose change went up
 	// Merged are pushed files that also took changes someone else made: the

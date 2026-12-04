@@ -283,7 +283,7 @@ func TestConcurrentRotationsAreJoinedByTheNext(t *testing.T) {
 }
 
 // A revision whose key no bundle this device can open leads to reads as
-// "not shared with this device", the same error decrypting for someone else gave.
+// "not shared with this device".
 func TestUnreachableKeyReadsAsNotForThisDevice(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)

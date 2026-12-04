@@ -21,7 +21,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// runFlags are the options of one `enbu run`.
 type runFlags struct {
 	envName, file          string
 	preserveEnv, noMasking bool
@@ -173,7 +172,6 @@ func flushMasked(writers ...io.Writer) {
 	}
 }
 
-// forwardedSignals are passed on to the command when enbu receives them.
 var forwardedSignals = []os.Signal{syscall.SIGTERM, syscall.SIGHUP}
 
 // exitCode is the status a shell would report for the command: its exit

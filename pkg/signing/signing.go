@@ -116,7 +116,6 @@ func P256FromUncompressed(b []byte) (PublicKey, error) {
 	return PublicKey{Alg: P256, Bytes: compressed}, nil
 }
 
-// Equal reports whether k and o are the same key.
 func (k PublicKey) Equal(o PublicKey) bool { return k.Alg == o.Alg && bytes.Equal(k.Bytes, o.Bytes) }
 
 // DeviceID is the SHA-384 of the domain separator, algorithm and key.

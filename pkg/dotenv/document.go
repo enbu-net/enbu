@@ -80,7 +80,6 @@ func assignmentLength(rest string) int {
 	return len(rest)
 }
 
-// Values returns the variables of d.
 func (d *Document) Values() map[string]string {
 	out := map[string]string{}
 	for _, e := range d.entries {
@@ -145,7 +144,6 @@ func (d *Document) Set(key, value string) error {
 	return nil
 }
 
-// Unset removes key from d.
 func (d *Document) Unset(key string) {
 	for i, e := range d.entries {
 		if e.Key == key {
@@ -155,7 +153,6 @@ func (d *Document) Unset(key string) {
 	}
 }
 
-// Bytes renders d.
 func (d *Document) Bytes() []byte {
 	var b strings.Builder
 	for _, e := range d.entries {

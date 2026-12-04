@@ -37,7 +37,7 @@ func TestCleanFilePathRefusesWhatEscapesOrRunsCode(t *testing.T) {
 			t.Errorf("cleanFilePath(%q) = %q, %v", path, got, err)
 		}
 	}
-	// macOS gives named names; the environment keeps one form.
+	// macOS gives decomposed names; the environment keeps one form.
 	if got, err := cleanFilePath("cafe\u0301.pem"); err != nil || got != "caf\u00e9.pem" {
 		t.Errorf("NFC: got %q, %v", got, err)
 	}

@@ -51,7 +51,6 @@ func otherFile(path string) kvFile {
 	return kvFile{path: path, layout: fileKey(layoutMark + path), prefix: varPrefix + path + ":"}
 }
 
-// varKey is the key of variable name of f while heads merge.
 func (f kvFile) varKey(name string) string { return f.prefix + name }
 
 // variable is the name of f's variable at key, if key is one.

@@ -88,7 +88,6 @@ func (a *App) pullEnvironment(ctx context.Context, env string, emitDone bool) (*
 	}, nil
 }
 
-// WrittenFile describes what a pull wrote.
 type WrittenFile struct {
 	Output string `json:"output"` // the environment's .env file
 	Count  int    `json:"count"`  // its variables

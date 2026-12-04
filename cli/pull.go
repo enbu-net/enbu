@@ -5,7 +5,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// pullFlags are the options of one `enbu pull`.
 type pullFlags struct {
 	toStdout, replace, yes bool
 	envName                string

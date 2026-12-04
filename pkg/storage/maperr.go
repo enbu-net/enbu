@@ -25,7 +25,6 @@ func (m errorMapper) wrap(err error) error {
 	return m.mapErr(err)
 }
 
-// CanDelete passes on whether the wrapped store can delete.
 func (m errorMapper) CanDelete() bool { return CanDelete(m.Store) }
 
 func (m errorMapper) Publish(ctx context.Context, o Object) error {

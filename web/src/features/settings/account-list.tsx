@@ -43,10 +43,7 @@ function Avatar({ login }: { login: string }) {
   );
 }
 
-/**
- * Which sign-in provider an account belongs to. Every account is a GitHub
- * account today; other OpenID Connect providers will add their own label.
- */
+/** Which sign-in provider an account belongs to: GitHub, for every account. */
 function ProviderLabel() {
   return (
     <styled.span display="inline-flex" alignItems="center" gap="1" data-provider="github">

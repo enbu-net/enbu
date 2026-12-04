@@ -151,7 +151,6 @@ func oneOf(s string, options ...string) bool {
 	return slices.Contains(options, s)
 }
 
-// lookupScenario finds the scenario a name stands for.
 func lookupScenario(name string) (scenario, error) {
 	for _, s := range scenarioTable() {
 		if s.name == name {

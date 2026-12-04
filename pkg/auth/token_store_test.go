@@ -362,8 +362,7 @@ func TestAccountsWithoutDataDirSelectNothing(t *testing.T) {
 	}
 }
 
-// A store written by a build that still migrated legacy keyring accounts
-// carries fields this build no longer knows; it reads as invalid, and the
+// A store with fields this build does not know reads as invalid, and the
 // person recovers with `enbu auth reset --yes`.
 func TestOlderStoreFieldsAreRejected(t *testing.T) {
 	t.Parallel()

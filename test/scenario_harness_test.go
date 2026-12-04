@@ -401,7 +401,6 @@ func pullExpectFailEnv(t *testing.T, ctx context.Context, user *testUser, env st
 	return executeCommandTo(ctx, user.svc, io.Discard, "pull", "--env", env, "--stdout")
 }
 
-// copyConfig puts from's enbu.toml into the folder to.
 func copyConfig(t *testing.T, from, to string) {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(from, "enbu.toml"))

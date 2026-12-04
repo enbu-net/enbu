@@ -212,8 +212,9 @@ func (r sessionRoute) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone.URL.Host = r.destination.Host
 	response, err := r.transport.RoundTrip(clone)
 	if response != nil {
+		// Resolve relative OCI locations against the logical origin.
 		response.Request = req
-	} // Resolve relative OCI locations against the logical origin.
+	}
 	return response, err
 }
 

@@ -44,7 +44,6 @@ func newAuthCommand(a *app.App) *cobra.Command {
 	return cmd
 }
 
-// accounts are the GitHub accounts as the App's data directory sees them.
 func accounts(a *app.App) auth.Accounts { return auth.Accounts{DataDir: a.DataDir} }
 
 func newAuthLoginCommand(a *app.App) *cobra.Command {

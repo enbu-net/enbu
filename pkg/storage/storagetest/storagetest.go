@@ -15,13 +15,11 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// Memory is an in-memory Store.
 type Memory struct {
 	mu   sync.RWMutex
 	objs map[string]storage.Object
 }
 
-// NewMemory returns an empty in-memory Store.
 func NewMemory() *Memory { return &Memory{objs: map[string]storage.Object{}} }
 
 func (m *Memory) Publish(ctx context.Context, o storage.Object) error {
@@ -153,7 +151,6 @@ type hooked struct {
 	h Hooks
 }
 
-// Wrap returns s with the hooks applied.
 func Wrap(s storage.Store, h Hooks) storage.Store { return hooked{s, h} }
 
 func (w hooked) Publish(ctx context.Context, o storage.Object) error {
@@ -184,7 +181,6 @@ func (w hooked) Discover(ctx context.Context, kind storage.Kind, scope string) (
 	return w.Store.Discover(ctx, kind, scope)
 }
 
-// CanDelete reports what the wrapped store reports.
 func (w hooked) CanDelete() bool { return storage.CanDelete(w.Store) }
 
 func (w hooked) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {

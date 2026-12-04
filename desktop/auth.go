@@ -45,7 +45,6 @@ const (
 	OAuthDenied  OAuthState = "denied"
 )
 
-// expiredLogin is the error of a sign-in that ran out of time.
 func expiredLogin() apperr.Payload {
 	return apperr.PayloadOf(apperr.New(apperr.CodeAuthExpired, "login session expired", nil))
 }
@@ -153,7 +152,6 @@ func (s *Service) runOAuthLogin(ctx context.Context, sessionID string, prompted 
 	return OAuthStatus{State: OAuthSuccess, Username: token.Username}
 }
 
-// oauthFailure is the status of a login that failed with err.
 func oauthFailure(err error) OAuthStatus {
 	switch {
 	case (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) && !apperr.Is(err, apperr.CodeIdentityUnavailable):

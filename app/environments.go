@@ -54,7 +54,6 @@ func (a *App) EnvironmentCatalog(ctx context.Context) (c EnvCatalog, err error) 
 	}, nil
 }
 
-// openCatalog opens a session and reads which environments storage holds.
 func (a *App) openCatalog(ctx context.Context) (*session, error) {
 	s, err := a.openSession(ctx)
 	if err != nil {

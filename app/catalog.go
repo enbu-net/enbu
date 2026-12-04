@@ -250,7 +250,7 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 	r, err := s.mergeResourceHeads(ctx, resource, sv, heads, nil)
 	if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok {
 		// Not re-encrypted for this device yet: it still exists, by its
-		// storage name until someone syncs it.
+		// storage name until a reader writes to it.
 		return e, true, nil
 	}
 	if err != nil {

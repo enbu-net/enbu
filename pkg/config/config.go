@@ -15,7 +15,6 @@ import (
 
 const currentVersion = "v1alpha3"
 
-// FileName is the name of the shared workspace file.
 const FileName = "enbu.toml"
 
 // ProjectLockDir is reserved for the checkout lock beside enbu.toml.

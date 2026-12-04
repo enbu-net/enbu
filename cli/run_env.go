@@ -36,7 +36,6 @@ var loaderVariables = map[string]bool{
 // loaderPrefixes start the names of whole families of such variables.
 var loaderPrefixes = []string{"LD_", "DYLD_", "GIT_CONFIG", "NPM_CONFIG_", "PIP_", "PYTHON", "CARGO_", "BUNDLE_", "RUBYGEMS_"}
 
-// isLoaderVariable reports whether name changes what programs load or run.
 func isLoaderVariable(name string) bool {
 	upper := strings.ToUpper(name)
 	if loaderVariables[upper] {

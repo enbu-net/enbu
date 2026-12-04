@@ -162,8 +162,9 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 			t.Fatalf("unsigned state changed the secrets: %v %v", got, err)
 		}
 	})
-	// Naming a Control the verified DAG does not hold used to be reported as a
-	// rollback before the signature was checked, blocking the environment.
+	// An unsigned State naming a Control the verified DAG does not hold is
+	// skipped like any unsigned State, not reported as a rollback that blocks
+	// the environment.
 	t.Run("unsigned state naming an unknown control", func(t *testing.T) {
 		st := wsp.State{Workspace: ws, Resource: resource, Parents: []digest.Digest{revisionsOf(t, alice, "default")[0]},
 			Control: digest.FromString("no such control"), Ciphertext: digest.FromBytes(forged), Keys: payload.keys, Author: s.self()}
@@ -506,8 +507,8 @@ func TestWriteRestartsWhenTheMembersChangeMidway(t *testing.T) {
 	}
 }
 
-// Members that keep changing exhaust the write's retries. That used to leave
-// as an unclassified internal error; it is a conflict the caller can retry.
+// Members that keep changing exhaust the write's retries, which ends in a
+// conflict the caller can retry, not an internal error.
 func TestWriteGivesUpWithAConflictWhenTheMembersKeepChanging(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)

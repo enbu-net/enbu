@@ -7,7 +7,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/clock"
 )
 
-// errNativeTimeout reports a framework call that did not return in time.
 var errNativeTimeout = errors.New("the call did not return in time")
 
 // callWithTimeout runs call, which returns an object reference and an error

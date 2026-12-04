@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// memberTarget is something a member command can act on.
 type memberTarget struct {
 	deviceID, fingerprint, detail string
 }
