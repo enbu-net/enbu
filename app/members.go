@@ -46,6 +46,10 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 		return nil, err
 	}
 	self := a.selfDevice(ctx, s.workspace)
+	d, err := s.decisionAt(s.head)
+	if err != nil {
+		return nil, err
+	}
 	for _, p := range s.head.Principals {
 		roles := []RoleBinding{}
 		for _, b := range s.head.Bindings {
@@ -54,14 +58,9 @@ func (a *App) ListMembers(ctx context.Context) (members []MemberInfo, err error)
 			}
 		}
 		members = append(members, MemberInfo{DeviceID: string(p.ID), Fingerprint: p.ID.Fingerprint(), Name: p.Name, Recipient: p.Recipient,
-			Algorithm: string(p.Signing.Alg), ManagesMembers: manages(&s.head.Control, p.ID), Roles: roles, Self: p.ID == self})
+			Algorithm: string(p.Signing.Alg), ManagesMembers: d.Allowed(string(p.ID), policy.MemberApprove, policy.Target{}), Roles: roles, Self: p.ID == self})
 	}
 	return members, nil
-}
-
-func manages(c *wsp.Control, device signing.DeviceID) bool {
-	ok, _ := c.Allows(device, policy.MemberApprove, policy.Target{})
-	return ok
 }
 
 // ApproveMember adds a pending device to the workspace Control as a member,
@@ -160,7 +159,11 @@ func (s *session) wasPrincipal(device signing.DeviceID) bool {
 // requireAdmin keeps the workspace manageable: a Control whose policy lets
 // nobody change it could never be changed again.
 func requireAdmin(c *wsp.Control) error {
-	if !c.Decides() {
+	ok, err := c.Decides()
+	if err != nil {
+		return wspError(err)
+	}
+	if !ok {
 		return apperr.New(apperr.CodeInvalidArgument, "the workspace needs at least one admin", nil)
 	}
 	return nil
@@ -203,9 +206,11 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 	// published on; the join may have taken that right away (another admin
 	// restricted the environment), but only whether the join kept the
 	// change is asked here.
-	if !kept && !s.allows(action, target) {
-		s.Close()
-		return apperr.New(apperr.CodeAccessDenied, "only a workspace admin can change members", nil)
+	if !kept {
+		if err := s.require(action, target, "only a workspace admin can change members"); err != nil {
+			s.Close()
+			return err
+		}
 	}
 	if err == nil && kept {
 		// A change that cannot be made on the joined head at all (the other

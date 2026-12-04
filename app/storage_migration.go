@@ -28,8 +28,8 @@ func (a *App) ChangeStorage(ctx context.Context, storageURL string) (err error) 
 		return err
 	}
 	defer s.Close()
-	if !s.allows(policy.StorageMigrate, policy.Target{}) {
-		return apperr.New(apperr.CodeAccessDenied, "only an admin can migrate storage", nil)
+	if err := s.require(policy.StorageMigrate, policy.Target{}, "only an admin can migrate storage"); err != nil {
+		return err
 	}
 	if storageURL == s.cfg.Storage {
 		return nil

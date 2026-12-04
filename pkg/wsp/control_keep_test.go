@@ -176,17 +176,17 @@ func TestKeepAcceptedKeepsOnlyTheBranchSeenFirst(t *testing.T) {
 func TestUnjoinable(t *testing.T) {
 	t.Parallel()
 	d, _, _, _, removal, forked := lateFork(t)
-	if viewOf(d, removal, forked).Unjoinable() {
+	if unjoinable, err := viewOf(d, removal, forked).Unjoinable(); err != nil || unjoinable {
 		t.Error("carol may join both heads")
 	}
-	if viewOf(d, removal).Unjoinable() {
+	if unjoinable, err := viewOf(d, removal).Unjoinable(); err != nil || unjoinable {
 		t.Error("a view with one head is unjoinable")
 	}
 	alice, bob := newActor(t, true), newActor(t, true)
 	d2, genesis := newDAG(t, alice)
 	base := d2.child(genesis, alice, alice.p, bob.p)
 	view := viewOf(d2, d2.child(base, alice, alice.p), d2.child(base, bob, bob.p))
-	if !view.Unjoinable() {
+	if unjoinable, err := view.Unjoinable(); err != nil || !unjoinable {
 		t.Error("two admins removing each other can be joined")
 	}
 	var fork *ForkError

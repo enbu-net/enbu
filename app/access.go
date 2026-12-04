@@ -81,7 +81,7 @@ func (s *session) requireWrite(resource string) error {
 // authorMayWrite reports whether st's author may write its resource under
 // both the Control st names and the current one: a revision is accepted only
 // from someone allowed to write when they wrote it and still allowed now.
-func (s *session) authorMayWrite(st *wsp.VerifiedState) bool {
+func (s *session) authorMayWrite(st *wsp.VerifiedState) (bool, error) {
 	// Every Control in force since the one it names must have let its
 	// author write, not only that one and the current one: a revision a
 	// revocation set aside, because no writer took it over, must not come
@@ -91,21 +91,25 @@ func (s *session) authorMayWrite(st *wsp.VerifiedState) bool {
 
 // mayWriteSince reports whether every Control from control to the current one
 // lets device write resource.
-func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, resource string) bool {
+func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, resource string) (bool, error) {
 	return s.mayWriteBetween(control, s.head.Digest, device, resource)
 }
 
 // mayWriteBetween reports whether every Control from control to head lets
 // device write resource.
-func (s *session) mayWriteBetween(control, head digest.Digest, device signing.DeviceID, resource string) bool {
+func (s *session) mayWriteBetween(control, head digest.Digest, device signing.DeviceID, resource string) (bool, error) {
 	key := writerKey{control, head, device, resource}
 	if may, ok := s.writers[key]; ok {
-		return may
+		return may, nil
 	}
 	controls := s.view.Since(control, head)
 	may := len(controls) > 0
 	for _, c := range controls {
-		if !s.mayWriteAt(c, device, resource) {
+		ok, err := s.mayWriteAt(c, device, resource)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
 			may = false
 			break
 		}
@@ -114,7 +118,7 @@ func (s *session) mayWriteBetween(control, head digest.Digest, device signing.De
 		s.writers = map[writerKey]bool{}
 	}
 	s.writers[key] = may
-	return may
+	return may, nil
 }
 
 // writerKey names an answer of mayWriteSince: it walks from control up to
@@ -147,20 +151,9 @@ func (s *session) listTakeovers(ctx context.Context, next *wsp.Control) error {
 		if err != nil {
 			return err
 		}
-		var d *policy.Decision
-		var heads []digest.Digest
-		for _, h := range s.trustedHeads(sv) {
-			if !s.headCurrent(h) {
-				continue
-			}
-			if d == nil {
-				if d, err = next.Decision(); err != nil {
-					return wspError(err)
-				}
-			}
-			if _, member := next.Principal(h.Author); !member || !d.Allowed(string(h.Author), policy.EnvWrite, policy.Target{Env: t.resource}) {
-				heads = append(heads, h.Digest)
-			}
+		heads, err := s.takeoverHeads(sv, next, t.resource)
+		if err != nil {
+			return err
 		}
 		if len(heads) > 0 {
 			slices.Sort(heads)
@@ -171,36 +164,74 @@ func (s *session) listTakeovers(ctx context.Context, next *wsp.Control) error {
 	return nil
 }
 
+// takeoverHeads are the heads of resource this device trusts whose author
+// next no longer lets write it.
+func (s *session) takeoverHeads(sv *wsp.StateView, next *wsp.Control, resource string) ([]digest.Digest, error) {
+	trusted, err := s.trustedHeads(sv)
+	if err != nil {
+		return nil, err
+	}
+	var d *policy.Decision
+	var heads []digest.Digest
+	for _, h := range trusted {
+		current, err := s.headCurrent(h)
+		if err != nil {
+			return nil, err
+		}
+		if !current {
+			continue
+		}
+		if d == nil {
+			if d, err = next.Decision(); err != nil {
+				return nil, wspError(err)
+			}
+		}
+		if _, member := next.Principal(h.Author); !member || !d.Allowed(string(h.Author), policy.EnvWrite, policy.Target{Env: resource}) {
+			heads = append(heads, h.Digest)
+		}
+	}
+	return heads, nil
+}
+
 // vouched reports whether a Control since the one h names vouches for h
 // (Control.Takeovers): h's author could write it then, and the Control that
 // took that right away listed h.
-func (s *session) vouched(h *wsp.VerifiedState) bool {
+func (s *session) vouched(h *wsp.VerifiedState) (bool, error) {
 	controls := s.view.Since(h.Control, s.head.Digest)
-	if len(controls) < 2 || !s.wroteWithRight(h, controls) {
-		return false
+	if len(controls) < 2 {
+		return false, nil
+	}
+	if ok, err := s.wroteWithRight(h, controls); !ok || err != nil {
+		return false, err
 	}
 	for _, c := range controls[1:] {
 		if _, ok := slices.BinarySearch(c.TakeoverHeads(h.Resource), h.Digest); ok {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // keptByCompaction reports whether h is the floor of a compaction record the
 // Control lists, written by someone allowed to write it then: the admin who
 // compacted kept h and removed what came before, so h stands for that
 // history whatever happened to its author's right since.
-func (s *session) keptByCompaction(sv *wsp.StateView, h *wsp.VerifiedState) bool {
-	return slices.Contains(sv.Compacted.Floors, h.Digest) && s.wroteWithRight(h, s.view.Since(h.Control, s.head.Digest))
+func (s *session) keptByCompaction(sv *wsp.StateView, h *wsp.VerifiedState) (bool, error) {
+	if !slices.Contains(sv.Compacted.Floors, h.Digest) {
+		return false, nil
+	}
+	return s.wroteWithRight(h, s.view.Since(h.Control, s.head.Digest))
 }
 
 // wroteWithRight reports whether the Control h names, the first of controls,
 // let h's author write it.
-func (s *session) wroteWithRight(h *wsp.VerifiedState, controls []*wsp.Verified) bool {
+func (s *session) wroteWithRight(h *wsp.VerifiedState, controls []*wsp.Verified) (bool, error) {
 	if len(controls) == 0 {
-		return false
+		return false, nil
 	}
 	d, err := s.decisionAt(controls[0])
-	return err == nil && d.Allowed(string(h.Author), policy.EnvWrite, policy.Target{Env: h.Resource})
+	if err != nil {
+		return false, err
+	}
+	return d.Allowed(string(h.Author), policy.EnvWrite, policy.Target{Env: h.Resource}), nil
 }

@@ -260,7 +260,10 @@ func TestRemovedAuthorsKeysAreNotCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := load(t, f.store, f.genesis)
-	head, _ = view.Head()
+	head, err := view.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if KeysAuthorIsCurrent(view, head, k) {
 		t.Fatal("a removed member's bundle is current")
 	}

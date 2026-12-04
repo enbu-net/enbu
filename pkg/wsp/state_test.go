@@ -90,9 +90,17 @@ func TestFakeSecretRejected(t *testing.T) {
 	}
 	// Mallory claims to be bob but signs with her own key.
 	forged := f.state(f.bob)
-	body, _ := encMode.Marshal(forged)
-	sig, _ := mallory.signer.Sign(signing.DomainState, body)
-	blob, _ = Signed{Body: body, Signature: sig}.Encode()
+	body, err := encMode.Marshal(forged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := mallory.signer.Sign(signing.DomainState, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blob, err = (Signed{Body: body, Signature: sig}).Encode(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := VerifyRevision(f.view, testWorkspace, testResource, digest.FromBytes(blob), blob); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("state with a foreign signature accepted: %v", err)
 	}
@@ -101,15 +109,24 @@ func TestFakeSecretRejected(t *testing.T) {
 func TestStateTamperingAndWrongRevision(t *testing.T) {
 	t.Parallel()
 	f := newStateFixture(t)
-	blob, rev := signedState(t, f.state(f.bob), f.bob)
-	signed, _ := DecodeSigned(blob)
+	blob, _ := signedState(t, f.state(f.bob), f.bob)
+	signed, err := DecodeSigned(blob)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var s State
 	if err := decodeCanonical(signed.Body, &s); err != nil {
 		t.Fatal(err)
 	}
 	s.Ciphertext = digest.FromString("swapped")
-	body, _ := encMode.Marshal(s)
-	tampered, _ := Signed{Body: body, Signature: signed.Signature}.Encode()
+	body, err := encMode.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered, err := Signed{Body: body, Signature: signed.Signature}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := VerifyRevision(f.view, testWorkspace, testResource, digest.FromBytes(tampered), tampered); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("tampered state accepted: %v", err)
 	}
@@ -117,7 +134,6 @@ func TestStateTamperingAndWrongRevision(t *testing.T) {
 	if _, err := VerifyRevision(f.view, testWorkspace, testResource, digest.FromString("other"), blob); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("revision mismatch accepted: %v", err)
 	}
-	_ = rev
 }
 
 func TestStateForOtherResourceOrWorkspaceRejected(t *testing.T) {

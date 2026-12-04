@@ -157,13 +157,11 @@ func evaluate(p *policy.Policy, roster policy.Roster) (*policy.Decision, error) 
 		return r.d, r.err
 	}
 	d, err := p.Evaluate(context.Background(), roster)
-	// A timeout says nothing about the Control; only a decision or a
-	// malformed one is remembered.
-	remember := err == nil || errors.Is(err, policy.ErrInvalidDecision)
 	if err != nil {
-		err = invalid("control policy: %v", err)
+		err = policyError("control policy", err)
 	}
-	if remember {
+	// A timeout says nothing about the Control, so it is not remembered.
+	if err == nil || errors.Is(err, ErrInvalid) {
 		cacheMu.Lock()
 		if len(decisions) >= maxDecisions {
 			clear(decisions)

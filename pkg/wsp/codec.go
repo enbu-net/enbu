@@ -7,6 +7,7 @@ package wsp
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 
@@ -52,6 +53,22 @@ func mustDecMode() cbor.DecMode {
 		panic(err) //nolint:forbidigo // fixed options; an error is a programming mistake caught by every test.
 	}
 	return m
+}
+
+// policyError is how a policy failure reads: invalid when the policy or its
+// decision is at fault, which every device finds alike, and an ordinary error
+// when the evaluation ran out of time, which says nothing about the Control.
+func policyError(what string, err error) error {
+	if timedOut(err) {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return fmt.Errorf("%w: %s: %w", ErrInvalid, what, err)
+}
+
+// timedOut reports whether err is an evaluation that ran out of time or was
+// cancelled, rather than a verdict on an object.
+func timedOut(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
 
 func invalid(format string, args ...any) error {

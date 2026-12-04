@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/merge"
-	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -206,7 +204,11 @@ func (s *session) readResourceWith(ctx context.Context, resource string, opts re
 		if err != nil {
 			return nil, err
 		}
-		r, err := s.mergeResourceHeads(ctx, resource, sv, s.trustedHeadsExcept(sv, opts.stranded), opts.choices)
+		heads, err := s.trustedHeadsExcept(sv, opts.stranded)
+		if err != nil {
+			return nil, err
+		}
+		r, err := s.mergeResourceHeads(ctx, resource, sv, heads, opts.choices)
 		if g := (ciphertextGoneError{}); errors.As(err, &g) && attempt < acceptedRetries {
 			// A compaction may have deleted a revision after the listing
 			// above showed it. Read again: its record then excuses
@@ -257,7 +259,11 @@ func (s *session) checkGone(ctx context.Context, resource string, sv *wsp.StateV
 }
 
 func (s *session) mergeResource(ctx context.Context, resource string, sv *wsp.StateView, choices map[string]merge.Choice) (*resourceRead, error) {
-	return s.mergeResourceHeads(ctx, resource, sv, s.trustedHeads(sv), choices)
+	heads, err := s.trustedHeads(sv)
+	if err != nil {
+		return nil, err
+	}
+	return s.mergeResourceHeads(ctx, resource, sv, heads, choices)
 }
 
 func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *wsp.StateView, heads []*wsp.VerifiedState, choices map[string]merge.Choice) (*resourceRead, error) {
@@ -311,78 +317,4 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 	r.content, r.conflicts = implode(merged, conflicts, plains)
 	settleMetaConflicts(r)
 	return r, nil
-}
-
-// trustedHeads picks the heads this device may read as current. A head must be
-// written by a current member, or be one this device accepted while its author
-// was a member (so an admin can take over what a since-removed member last
-// wrote). A head failing both is not an error, because anyone able to write to
-// storage can publish one; it is set aside and its parents stand in for it
-// (protocol.TrustedHeads), so it neither injects content nor blocks reading.
-func (s *session) trustedHeads(sv *wsp.StateView) []*wsp.VerifiedState {
-	return s.trustedHeadsExcept(sv, nil)
-}
-
-// trustedHeadsExcept is trustedHeads that also sets aside the revisions in
-// stranded: a write published them below a compaction floor and writes their
-// change again above it.
-func (s *session) trustedHeadsExcept(sv *wsp.StateView, stranded map[digest.Digest]bool) []*wsp.VerifiedState {
-	state := func(rev string) *wsp.VerifiedState {
-		if st, ok := sv.States[digest.Digest(rev)]; ok {
-			return st
-		}
-		i := slices.IndexFunc(sv.Heads, func(h *wsp.VerifiedState) bool { return string(h.Digest) == rev })
-		return sv.Heads[i]
-	}
-	trusted := func(rev string) bool {
-		h := state(rev)
-		// A stranded revision whose history is still there is merged as
-		// an ordinary head: every reader may already have seen it, so the
-		// write again must merge it too instead of overwriting what it
-		// conflicts with.
-		if stranded[h.Digest] && !parentsPresent(sv, h) {
-			return false
-		}
-		// A revision a compaction record removes is history, even while
-		// storage still shows it. A head below a floor that no record lists
-		// was published while a compaction ran, and is merged.
-		if !sv.Compacted.Mergeable(h.Digest) {
-			return false
-		}
-		// A revision counts only from someone the policy let write it, when
-		// they wrote it and ever since: a viewer's signature adds nothing.
-		// One whose author lost that right counts only when the Control
-		// that took it away vouched for it, so what a device had seen or
-		// accepted changes nothing. A compaction's floor stands for the
-		// history it removed.
-		return wsp.AuthorIsCurrent(s.view, s.head, h) == nil && s.authorMayWrite(h) || s.vouched(h) || s.keptByCompaction(sv, h)
-	}
-	picked := protocol.TrustedHeads(protocol.Revisions{
-		Heads: stateNames(sv.Heads),
-		Parents: func(rev string) []string {
-			var present []string
-			for _, p := range state(rev).Parents {
-				if _, ok := sv.States[p]; ok {
-					present = append(present, string(p))
-				}
-			}
-			return present
-		},
-		Covers: func(rev, ancestor string) bool {
-			return sv.Graph.Ancestors(digest.Digest(rev))[digest.Digest(ancestor)]
-		},
-	}, trusted)
-	out := make([]*wsp.VerifiedState, len(picked))
-	for i, rev := range picked {
-		out[i] = state(rev)
-	}
-	return out
-}
-
-func stateNames(states []*wsp.VerifiedState) []string {
-	out := make([]string, len(states))
-	for i, st := range states {
-		out[i] = string(st.Digest)
-	}
-	return out
 }

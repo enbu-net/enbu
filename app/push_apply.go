@@ -131,8 +131,11 @@ func (s *session) pushNothing(ctx context.Context, read *resourceRead, resource 
 	if read == nil {
 		return false, true, nil
 	}
-	if len(read.heads) != 1 || !s.headCurrent(read.heads[0]) {
+	if len(read.heads) != 1 {
 		return false, false, nil
+	}
+	if ok, err := s.headCurrent(read.heads[0]); !ok || err != nil {
+		return false, false, err
 	}
 	current, err := s.keysCurrent(ctx, resource)
 	if err != nil || current {

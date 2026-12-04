@@ -226,7 +226,10 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 	if err != nil {
 		return e, false, err
 	}
-	heads := s.trustedHeads(sv)
+	heads, err := s.trustedHeads(sv)
+	if err != nil {
+		return e, false, err
+	}
 	if len(heads) == 0 {
 		return e, false, nil
 	}

@@ -192,7 +192,11 @@ func (a *App) SetPolicy(ctx context.Context, source []byte) (change *PolicyChang
 			return err
 		}
 		c.Policy = bytes.Clone(source)
-		if !c.Decides() {
+		ok, err := c.Decides()
+		if err != nil {
+			return wspError(err)
+		}
+		if !ok {
 			return apperr.New(apperr.CodeInvalidArgument, "the new policy must let someone change it", nil)
 		}
 		return nil

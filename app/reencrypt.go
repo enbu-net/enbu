@@ -76,8 +76,11 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 
 // headCurrent reports whether h needs no taking over: its author is a current
 // member the policy lets write it, so every member keeps trusting it.
-func (s *session) headCurrent(h *wsp.VerifiedState) bool {
-	return wsp.AuthorIsCurrent(s.view, s.head, h) == nil && s.authorMayWrite(h)
+func (s *session) headCurrent(h *wsp.VerifiedState) (bool, error) {
+	if member := wsp.AuthorIsCurrent(s.view, s.head, h) == nil; !member {
+		return false, nil
+	}
+	return s.authorMayWrite(h)
 }
 
 // keysCurrent reports whether resource has a key wrapped for exactly the
@@ -139,9 +142,21 @@ func (s *session) checkRemovalRace(target environmentResource, view *wsp.StateVi
 	}
 	var races []error
 	for _, head := range view.Heads {
-		if head.Author == removal.device && !s.vouched(head) &&
-			s.mayWriteBetween(head.Control, removal.before, head.Author, head.Resource) &&
-			view.Compacted.AboveFloors(view.Graph, head.Digest) {
+		if head.Author != removal.device || !view.Compacted.AboveFloors(view.Graph, head.Digest) {
+			continue
+		}
+		vouched, err := s.vouched(head)
+		if err != nil {
+			return err
+		}
+		if vouched {
+			continue
+		}
+		mayWrite, err := s.mayWriteBetween(head.Control, removal.before, head.Author, head.Resource)
+		if err != nil {
+			return err
+		}
+		if mayWrite {
 			races = append(races, &removalWriteRaceError{resource: target.resource, revision: head.Digest})
 		}
 	}
@@ -267,5 +282,6 @@ func (s *session) hasTrustedHead(ctx context.Context, resource string) (bool, er
 	if err != nil {
 		return false, wspError(err)
 	}
-	return len(s.trustedHeads(sv)) > 0, nil
+	heads, err := s.trustedHeads(sv)
+	return len(heads) > 0, err
 }

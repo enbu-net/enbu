@@ -1,6 +1,7 @@
 package wsp
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/policy"
@@ -195,7 +196,11 @@ func authorizeChange(parents []*Verified, c *Control, get func(digest.Digest) (*
 		return nil
 	}
 	for _, p := range parents {
-		if !mayResolve(&p.Control, c.Author) {
+		ok, err := mayResolve(&p.Control, c.Author)
+		if err != nil {
+			return err
+		}
+		if !ok {
 			return invalid("control author %s may not join the fork at parent %s", c.Author, p.Digest)
 		}
 	}
@@ -209,9 +214,15 @@ func authorizeChange(parents []*Verified, c *Control, get func(digest.Digest) (*
 // change head's policy. The joined Control is computed, so its author decides
 // nothing; the rule only keeps devices without authority from writing
 // Controls.
-func mayResolve(head *Control, author signing.DeviceID) bool {
+func mayResolve(head *Control, author signing.DeviceID) (bool, error) {
 	d, err := head.Decision()
-	return err == nil && d.Allowed(string(author), policy.PolicyChange, policy.Target{})
+	if errors.Is(err, ErrInvalid) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return d.Allowed(string(author), policy.PolicyChange, policy.Target{}), nil
 }
 
 // checkResolution requires a resolution to list exactly the 3-way merge of its

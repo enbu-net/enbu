@@ -116,8 +116,5 @@ func (a *App) openPurgeSession(ctx context.Context) (*session, error) {
 // mayDelete fails unless the policy lets this device remove stored revisions
 // of resource.
 func (s *session) mayDelete(resource string) error {
-	if !s.allows(policy.HistoryCompact, policy.Target{Env: resource}) {
-		return apperr.New(apperr.CodeAccessDenied, "only a workspace admin can delete stored revisions", nil)
-	}
-	return nil
+	return s.require(policy.HistoryCompact, policy.Target{Env: resource}, "only a workspace admin can delete stored revisions")
 }
