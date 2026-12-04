@@ -53,6 +53,11 @@ func (s ociStore) Delete(ctx context.Context, kind Kind, scope string, rev diges
 	return nil
 }
 
+func (s ociStore) operation() Store {
+	s.listing = &Listing{}
+	return s
+}
+
 // CanDelete reports whether the registry has a provider delete API.
 func (s ociStore) CanDelete() bool { return s.packages != nil }
 

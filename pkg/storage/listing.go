@@ -10,12 +10,13 @@ import (
 // everything (an OCI registry lists all tags of the repository) would
 // otherwise page through all of it for each kind and scope it is asked about.
 //
-// A question asked a second time lists again: whoever asks twice is checking
-// for something new, as a write does just before it publishes. Every other
-// question is answered as of the newest listing, which is as stale as a
-// listing may be anyway, and names this store published or deleted since are
-// added and dropped, so a store always sees its own writes. The zero value is
-// ready to use; one Listing serves one operation.
+// A question asked a second time lists again, every time: whoever asks twice
+// is checking for something new, as a write does for the members just before
+// it publishes. Only the first time a question is asked may it be answered as
+// of the newest listing, which is as stale as a listing may be anyway, and
+// names this store published or deleted since are added and dropped, so a
+// store always sees its own writes. The zero value is ready to use; one
+// Listing serves one operation (Operation).
 type Listing struct {
 	mu    sync.Mutex
 	names []string
@@ -24,7 +25,7 @@ type Listing struct {
 }
 
 // Names returns every name in storage for question, calling list when there
-// is no listing yet or question was already answered from this one. The
+// is no listing yet or question was asked before. The
 // caller must not change the slice.
 func (l *Listing) Names(question string, list func() ([]string, error)) ([]string, error) {
 	l.mu.Lock()
@@ -34,14 +35,17 @@ func (l *Listing) Names(question string, list func() ([]string, error)) ([]strin
 		if err != nil {
 			return nil, err
 		}
-		l.names, l.have, l.asked = names, true, map[string]bool{}
+		l.names, l.have = names, true
+	}
+	if l.asked == nil {
+		l.asked = map[string]bool{}
 	}
 	l.asked[question] = true
 	return l.names, nil
 }
 
 // Known answers question from the listing there is, without listing: false
-// when there is none or it already answered question.
+// when there is none or question was asked before.
 func (l *Listing) Known(question string) ([]string, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -69,4 +73,14 @@ func (l *Listing) Deleted(name string) {
 	if i := slices.Index(l.names, name); i >= 0 {
 		l.names = slices.Delete(slices.Clone(l.names), i, i+1)
 	}
+}
+
+// Operation returns s for one operation: a store that answers listings from
+// one it keeps (Listing) starts a new one, so nothing an earlier operation
+// listed answers this one. Every other store is returned as it is.
+func Operation(s Store) Store {
+	if o, ok := s.(interface{ operation() Store }); ok {
+		return o.operation()
+	}
+	return s
 }

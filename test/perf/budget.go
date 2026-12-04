@@ -19,12 +19,12 @@ const (
 var requestBudgets = map[string]int64{
 	"read in a new process":                7,
 	"read after writes":                    14,
-	"write one value (up to date)":         15,
-	"write one value (idle since joining)": 64,
-	"first read by the newest device":      77,
-	"write joining the heads":              12,
-	"remove a member":                      62,
-	"give an environment role":             54,
+	"write one value (up to date)":         21,
+	"write one value (idle since joining)": 71,
+	"first read by the newest device":      84,
+	"write joining the heads":              14,
+	"remove a member":                      74,
+	"give an environment role":             66,
 }
 
 // requestLatency is a typical round trip to a remote registry such as GHCR,

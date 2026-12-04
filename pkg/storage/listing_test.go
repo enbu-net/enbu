@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -108,6 +109,45 @@ func TestOCISeesItsOwnPublishWithoutListing(t *testing.T) {
 	}
 }
 
+func TestOCIStartsANewListingForEachOperation(t *testing.T) {
+	t.Parallel()
+	r, s := newFakeRegistry(t)
+	ctx := context.Background()
+	if revs, err := s.Discover(ctx, storage.KindControl, ""); err != nil || len(revs) != 0 {
+		t.Fatalf("controls = %v %v", revs, err)
+	}
+	state := storagetest.Object(storage.KindState, listingScope, "state", "payload")
+	r.plant(t, state)
+	// The same operation may answer as of its listing; the next one may not.
+	if revs, err := s.Discover(ctx, storage.KindState, listingScope); err != nil || len(revs) != 0 {
+		t.Fatalf("states in the same operation = %v %v", revs, err)
+	}
+	next := storage.Operation(storage.MapErrors(s, func(err error) error { return err }))
+	if revs, err := next.Discover(ctx, storage.KindState, listingScope); err != nil || !slices.Equal(revs, []digest.Digest{state.Rev}) {
+		t.Fatalf("states in the next operation = %v %v", revs, err)
+	}
+}
+
+func TestOCIStopsAtTheRequestLimitFromAListingItHas(t *testing.T) {
+	t.Parallel()
+	r, s := newFakeRegistry(t)
+	ctx := context.Background()
+	r.mu.Lock()
+	for i := range storage.MaxRequestRefs + 1 {
+		r.manifests["r-"+digest.FromString(strconv.Itoa(i)).Encoded()] = []byte("{}")
+	}
+	r.mu.Unlock()
+	if _, err := s.Scopes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if revs, err := s.Discover(ctx, storage.KindRequest, ""); !errors.Is(err, storage.ErrDiscoveryLimit) || revs != nil {
+		t.Fatalf("requests = %d %v", len(revs), err)
+	}
+	if got := r.listings(); got != 1 {
+		t.Fatalf("listed the registry %d times, want once", got)
+	}
+}
+
 func TestListing(t *testing.T) {
 	t.Parallel()
 	var l storage.Listing
@@ -133,6 +173,9 @@ func TestListing(t *testing.T) {
 	l.Deleted("absent")
 	if !slices.Equal(first, []string{"a", "b"}) {
 		t.Fatalf("an answer already given changed: %v", first)
+	}
+	if _, ok := l.Known("q"); ok {
+		t.Fatal("a question asked before was answered without listing")
 	}
 	if got, ok := l.Known("other"); !ok || !slices.Equal(got, []string{"b", "c"}) {
 		t.Fatalf("known = %v %v", got, ok)
