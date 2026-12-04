@@ -86,3 +86,14 @@ func (t *Trust) Succeed(ctx context.Context, from Root, to digest.Digest, repo s
 	}
 	return writeFileAtomic(t.path, b)
 }
+
+// Passed reports whether this device already moved past root: it recorded
+// leaving root's genesis and pins a later successor of it.
+func (t *Trust) Passed(root Root) (bool, error) {
+	f, err := t.load()
+	if err != nil {
+		return false, err
+	}
+	pinned, ok := f.Workspaces[root.Workspace]
+	return ok && pinned != root.Genesis && f.succeeds(root.Genesis, pinned), nil
+}

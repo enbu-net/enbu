@@ -81,7 +81,11 @@ func (a *App) moveToSuccessor(ctx context.Context, s *session) (*config.ProjectC
 	}
 	// A genesis this device already moved past (another checkout followed
 	// further) needs nothing carried into it: only enbu.toml catches up.
-	passed := staged.onlyToFollow
+	passed, err := a.trust().Passed(wsp.Root{Workspace: next.WorkspaceID, Genesis: digest.Digest(next.ControlGenesis)})
+	if err != nil {
+		staged.Close()
+		return nil, carryCount{}, wspError(err)
+	}
 	err = checkSuccessorGenesis(s, staged)
 	if err == nil && !passed {
 		err = a.carryOwnRequests(ctx, s, staged.store)

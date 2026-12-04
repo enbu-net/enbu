@@ -29,6 +29,11 @@ func TestSucceedCatchesUpWithoutMovingThePinBack(t *testing.T) {
 	if err := tr.Check(a, "/two/enbu.toml", PinFirst); !errors.As(err, &left) || left.Pinned != c {
 		t.Fatalf("an enbu.toml naming A: %v", err)
 	}
+	for r, want := range map[Root]bool{a: true, b: true, c: false} {
+		if got, err := tr.Passed(r); err != nil || got != want {
+			t.Fatalf("Passed(%v) = %v, %v", r, got, err)
+		}
+	}
 	if err := tr.Succeed(ctx, a, b.Genesis, "/two/enbu.toml"); err != nil {
 		t.Fatalf("catching up from A to B: %v", err)
 	}
