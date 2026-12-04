@@ -18,6 +18,7 @@ module takeover_test {
     revs' = RIDS.mapBy(i => if (i < rs.length()) rs[i] else NO_REV),
     nRevs' = rs.length(),
     counted' = CIDS.mapBy(_j => Set()),
+    honest' = CIDS.mapBy(_j => true),
     setAside' = Set(),
     lastAction' = "setup",
     lastActor' = "",
@@ -47,6 +48,14 @@ module takeover_test {
   run noResurrectionTest =
     setup([ctl(ab, ab, Set()), ctl(ab, Set("a"), Set()), ctl(ab, ab, Set())], [rev("b", 0, Set(), Set(0), 2)])
       .expect(not(trusted(0, top)) and heads == Set())
+
+  // bob lost the right to write, writes naming the old Control, and lists
+  // the revision himself in a later change he may still make: that Control
+  // took nothing from him, so it vouches for nothing.
+  run forgedTakeoverIsIgnoredTest =
+    setup([ctl(ab, ab, Set()), ctl(ab, Set("a"), Set()), ctl(ab, Set("a"), Set(1))],
+          [rev("a", 0, Set(), Set(0), 1), rev("b", 0, Set(0), Set(0, 1), 2)])
+      .expect(heads == Set(0) and not(trusted(1, top)) and lateWriteSetAside)
 
   // A viewer's revision never counts.
   run viewerWriteNeverCountsTest =

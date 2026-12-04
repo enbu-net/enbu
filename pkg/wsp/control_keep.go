@@ -33,7 +33,7 @@ func mergeJoin(heads []*Verified, get func(digest.Digest) (*Verified, bool), kee
 	}
 	if slices.Contains(stands, true) {
 		merged := union(&base.Control, effective)
-		err := checkJoin(&base.Control, effective, &merged)
+		err := checkJoin(effective, &merged)
 		if err == nil {
 			return merged, joined{base: base.Digest, counts: stands}, nil
 		}
@@ -52,7 +52,7 @@ func mergeJoin(heads []*Verified, get func(digest.Digest) (*Verified, bool), kee
 		}
 	}
 	merged := intersection(&base.Control, counting)
-	if err := checkJoin(&base.Control, counting, &merged); err != nil {
+	if err := checkJoin(counting, &merged); err != nil {
 		return Control{}, joined{}, err
 	}
 	return merged, joined{base: base.Digest, counts: counts}, nil

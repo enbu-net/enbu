@@ -223,6 +223,38 @@ func TestNoPolicyLetsANonReaderGrantReading(t *testing.T) {
 	}
 }
 
+// Most environments are ones the Control does not list. An admin without the
+// member role reads none of them, and must not be able to change that alone:
+// not by taking the role, nor by listing an environment storage already
+// holds with a role for itself, nor by approving a device of its own.
+func TestANonReaderCannotOpenUnlistedEnvironments(t *testing.T) {
+	t.Parallel()
+	const existing = "secrets/default"
+	alice, bob, mallory := newActor(t, true), newActor(t, true), newActor(t, false)
+	d, genesis := newDAG(t, alice)
+	base := d.child(genesis, alice, alice.p, bob.p)
+	adminOnly := d.mustChange(base, alice, func(c *Control) { c.SetBinding(Binding{Device: bob.p.ID, Role: "member"}, false) })
+	if reads(t, adminOnly.Control, bob, existing) {
+		t.Fatal("an admin without the member role reads an unlisted environment")
+	}
+	for name, mutate := range map[string]func(*Control){
+		"taking the member role": func(c *Control) { c.SetBinding(Binding{Device: bob.p.ID, Role: "member"}, true) },
+		"listing the environment with a role for itself": func(c *Control) {
+			c.Envs = append(c.Envs, Env{Resource: existing, Labels: []string{"restricted"}})
+			c.SetBinding(Binding{Device: bob.p.ID, Role: "editor", Env: existing}, true)
+			c.SetBinding(Binding{Device: alice.p.ID, Role: "editor", Env: existing}, true)
+		},
+		"approving a device of its own": func(c *Control) { admit(c, mallory.p) },
+	} {
+		if _, err := d.change(adminOnly, bob, mutate); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := d.change(adminOnly, alice, mutate); err != nil {
+			t.Errorf("%s, by an admin who reads: %v", name, err)
+		}
+	}
+}
+
 func TestThePolicyDecidesWhoChangesIt(t *testing.T) {
 	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, true)

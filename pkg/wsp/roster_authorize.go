@@ -188,7 +188,7 @@ func authorizeChild(parent, child *Control) error {
 	if err != nil {
 		return err
 	}
-	if err := policy.CheckWidening(parent.Roster(), was, now, []string{string(child.Author)}); err != nil {
+	if err := policy.CheckWidening(was, now, []string{string(child.Author)}); err != nil {
 		return invalid("%v", err)
 	}
 	return nil

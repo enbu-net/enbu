@@ -194,22 +194,41 @@ func (s *session) takeoverHeads(sv *wsp.StateView, next *wsp.Control, resource s
 }
 
 // vouched reports whether a Control since the one h names vouches for h
-// (Control.Takeovers): h's author could write it then, and the Control that
-// took that right away listed h.
+// (Control.Takeovers) and is the one that took the right to write from h's
+// author. Any device that may change the Control at all can list any head,
+// so a listing counts only where it says what the history shows.
 func (s *session) vouched(h *wsp.VerifiedState) (bool, error) {
 	controls := s.view.Since(h.Control, s.head.Digest)
 	if len(controls) < 2 {
 		return false, nil
 	}
-	if ok, err := s.wroteWithRight(h, controls); !ok || err != nil {
-		return false, err
-	}
 	for _, c := range controls[1:] {
-		if _, ok := slices.BinarySearch(c.TakeoverHeads(h.Resource), h.Digest); ok {
-			return true, nil
+		if _, ok := slices.BinarySearch(c.TakeoverHeads(h.Resource), h.Digest); !ok {
+			continue
+		}
+		if ok, err := s.tookOver(c, h); ok || err != nil {
+			return ok, err
 		}
 	}
 	return false, nil
+}
+
+// tookOver reports whether c is the Control that took the right to write
+// from h's author: every Control from the one h names to c's parent let the
+// author write h's resource, and c does not. A revision set aside earlier,
+// or one whose author c leaves able to write, is not c's to vouch for: a
+// member who lost the right could otherwise list their own late revision in
+// any change the policy still lets them make.
+func (s *session) tookOver(c *wsp.Verified, h *wsp.VerifiedState) (bool, error) {
+	if len(c.Parents) != 1 {
+		return false, nil
+	}
+	before, err := s.mayWriteBetween(h.Control, c.Parents[0], h.Author, h.Resource)
+	if err != nil || !before {
+		return false, err
+	}
+	after, err := s.mayWriteAt(c, h.Author, h.Resource)
+	return !after, err
 }
 
 // keptByCompaction reports whether h is the floor of a compaction record the

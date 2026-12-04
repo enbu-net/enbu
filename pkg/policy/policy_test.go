@@ -291,39 +291,6 @@ grants contains {"device": b.device, "action": "env.read", "target": {"env": b.e
 }
 `
 
-func TestCheckWideningNeedsACurrentReader(t *testing.T) {
-	t.Parallel()
-	r := team()
-	strict := evaluate(t, compileDefault(t), r)
-	generous := evaluate(t, compile(t, generousPolicy), r)
-
-	err := CheckWidening(r, strict, generous, []string{"admin"})
-	var we *WideningError
-	if !errors.As(err, &we) || we.Env != "prod" || we.Device != "admin" {
-		t.Fatalf("admin widening prod alone: err = %v, want a WideningError for admin on prod", err)
-	}
-	if err := CheckWidening(r, strict, generous, []string{"admin", "ops"}); err != nil {
-		t.Errorf("signed by a prod reader too: %v", err)
-	}
-	narrowed := team()
-	narrowed.Bindings = slices.DeleteFunc(narrowed.Bindings, func(b Binding) bool { return b.Device == "guest" })
-	if err := CheckWidening(r, strict, evaluate(t, compileDefault(t), narrowed), []string{"dev"}); err != nil {
-		t.Errorf("narrowing needs no reader: %v", err)
-	}
-}
-
-func TestCheckWideningExemptsNewEnvironments(t *testing.T) {
-	t.Parallel()
-	before := team()
-	after := team()
-	after.Envs = append(after.Envs, Env{ID: "new", Labels: []string{"restricted"}})
-	after.Bindings = append(after.Bindings, Binding{Device: "dev", Role: "editor", Env: "new"})
-	p := compileDefault(t)
-	if err := CheckWidening(before, evaluate(t, p, before), evaluate(t, p, after), []string{"dev"}); err != nil {
-		t.Errorf("creating an environment: %v", err)
-	}
-}
-
 func TestCompileRejects(t *testing.T) {
 	t.Parallel()
 	head := "package enbu\n\nimport rego.v1\n\n"

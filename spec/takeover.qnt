@@ -11,14 +11,17 @@
 //     checks who may change them; here any principal makes any change.
 //   - A Control change lists the heads that count, in storage as it is then,
 //     whose author it makes a non-member or takes env.write from
-//     (listTakeovers loads the environment fresh).
+//     (listTakeovers loads the environment fresh), or, made by a device that
+//     does not follow the rules, any revisions at all: nothing refuses a
+//     Control for the takeovers it lists.
 //   - Revisions signed by any principal of any Control it names, with any
 //     parents in storage: an honest writer, a stale one, a viewer, or a
 //     device removed since. Storage takes whatever is signed.
 //   - trustedHeads: a revision counts when its author is still a member and
 //     could write under every Control since the one it names (AuthorIsCurrent,
-//     authorMayWrite), or when a Control since vouched for it (vouched); a
-//     head that does not count is set aside and its parents stand in for it.
+//     authorMayWrite), or when the Control that took its author's right away
+//     vouched for it (vouched, tookOver); a head that does not count is set
+//     aside and its parents stand in for it.
 //
 // Abstracted away: signatures and digests, forks of the Control DAG,
 // contents and keys (keys.qnt), compactions (keptByCompaction) and the
@@ -64,6 +67,8 @@ module takeover {
   var nRevs: int
   // Ghost: the heads that counted when each Control was made.
   var counted: int -> Set[int]
+  // Ghost: whether each Control lists the takeovers listTakeovers computes.
+  var honest: int -> bool
   // Ghost: the revisions that did not count after some step.
   var setAside: Set[int]
   // The last step, for counterexamples and ITF traces.
@@ -83,17 +88,26 @@ module takeover {
   // write under every Control from the one it names to t.
   def current(i: int, t: int): bool = {
     val r = revs.get(i)
-    span(r, t).forall(j => controls.get(j).members.contains(r.author) and controls.get(j).writers.contains(r.author))
+    span(r, t).forall(j => mayWrite(j, r.author))
   }
 
-  // vouched: its author could write under the Control it names, and a
-  // Control since listed it.
+  // Whether Control j lets d write: a principal with env.write.
+  def mayWrite(j: int, d: Dev): bool = controls.get(j).members.contains(d) and controls.get(j).writers.contains(d)
+
+  // vouched and tookOver: a Control since the one it names listed it, and is
+  // the one that took the right away: every Control from the one it names to
+  // the one before let its author write, and that Control does not. Any
+  // principal may list any revision in a change it is allowed to make, so a
+  // listing counts only where it says what the history shows.
   def vouched(i: int, t: int): bool = {
     val r = revs.get(i)
-    and {
-      controls.get(r.control).writers.contains(r.author),
-      span(r, t).exists(j => j > r.control and controls.get(j).takeovers.contains(i)),
-    }
+    CIDS.exists(j => and {
+      r.control < j,
+      j <= t,
+      controls.get(j).takeovers.contains(i),
+      CIDS.forall(k => (r.control <= k and k < j) implies mayWrite(k, r.author)),
+      not(mayWrite(j, r.author)),
+    })
   }
 
   def trusted(i: int, t: int): bool = current(i, t) or vouched(i, t)
@@ -132,19 +146,24 @@ module takeover {
       revs' = RIDS.mapBy(_i => NO_REV),
       nRevs' = 0,
       counted' = CIDS.mapBy(_j => Set()),
+      honest' = CIDS.mapBy(_j => true),
       setAside' = Set(),
       lastAction' = "init",
       lastActor' = "",
     }
   }
 
-  // A principal of the newest Control changes it, listing the heads whose
-  // author the change takes env.write from (listTakeovers).
+  // A principal of the newest Control changes it. An honest device lists the
+  // heads whose author the change takes env.write from (listTakeovers); any
+  // other lists whatever revisions it likes, since no Control change is
+  // refused for the takeovers it lists.
   action change(d: Dev): bool = {
     nondet m = DEVICES.powerset().oneOf()
     nondet w = DEVICES.powerset().oneOf()
+    nondet listed = live.powerset().oneOf()
+    nondet isHonest = Set(true, false).oneOf()
     val now = trustedHeads(live, top)
-    val taken = takeoversFor(m, w)
+    val taken = if (isHonest) takeoversFor(m, w) else listed
     all {
       nControls < MAX_CONTROLS,
       controls.get(top).members.contains(d),
@@ -153,9 +172,10 @@ module takeover {
       controls' = controls.set(nControls, { members: m, writers: w, takeovers: taken }),
       nControls' = nControls + 1,
       counted' = counted.set(nControls, now),
+      honest' = honest.set(nControls, isHonest),
       revs' = revs, nRevs' = nRevs,
       setAside' = setAside.union(nowSetAside),
-      lastAction' = "change",
+      lastAction' = if (isHonest) "change" else "change: forged takeovers",
       lastActor' = d,
     }
   }
@@ -174,7 +194,7 @@ module takeover {
         at: nControls,
       }),
       nRevs' = nRevs + 1,
-      controls' = controls, nControls' = nControls, counted' = counted,
+      controls' = controls, nControls' = nControls, counted' = counted, honest' = honest,
       setAside' = setAside.union(nowSetAside),
       lastAction' = "write",
       lastActor' = d,
@@ -206,10 +226,13 @@ module takeover {
   // never saw it.
   val noResurrection: bool = setAside.forall(i => not(trusted(i, top)))
 
-  // A Control change drops nothing that counted when it was made: every
-  // head that counted then is, or is below, a head that counts now.
-  val countedSurvives: bool = CIDS.forall(j => (1 <= j and j <= top) implies
-    counted.get(j).forall(r => heads.exists(h => revs.get(h).anc.contains(r))))
+  // A Control change drops nothing that counted when it was made, as long
+  // as it and every change since listed its takeovers honestly: every head
+  // that counted then is, or is below, a head that counts now. (A device
+  // allowed to take a right away may always leave the head out.)
+  val countedSurvives: bool = CIDS.forall(j =>
+    (1 <= j and j <= top and CIDS.forall(k => (j <= k and k <= top) implies honest.get(k))) implies
+      counted.get(j).forall(r => heads.exists(h => revs.get(h).anc.contains(r))))
 
   val takeoverSafety: bool = and { wroteWithRight, lateWriteSetAside, noResurrection, countedSurvives }
 }

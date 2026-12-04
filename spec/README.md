@@ -38,9 +38,9 @@ evaluator, pass `BACKEND=typescript` to `spec/simulate`. `spec/tamarin` needs
 CI (`.github/workflows/spec.yaml`) runs the examples and bounded checking on
 pull requests that change the models or the files below. The two Control
 checks run at once, each on its own Apalache server (`SERVER=`), beside the
-key check (about 1.5 minutes) followed by the takeover check (about half a
-minute), all in about 3 minutes. Tamarin proves `join.spthy` in about 10
-seconds, and every night adds the simulation. `spec/bmc` checks a copy of the
+key check (about 1.5 minutes) followed by the takeover check (about a minute
+and a half), all in about 3 minutes. Tamarin proves `join.spthy` in about half
+a minute, and every night adds the simulation. `spec/bmc` checks a copy of the
 Control model bounded at one Control per step, which halves the time without
 losing a history. Four steps of the Control model need more than the 16 GB of
 a runner.
@@ -49,10 +49,10 @@ a runner.
 
 | Model | Go |
 | --- | --- |
-| `Content` | `wsp.Control`: principals, bindings, one environment and its `restricted` label |
+| `Content` | `wsp.Control`: principals, bindings, and one environment: whether the Control lists it (`listed`, `Control.Envs`), its roles and its `restricted` label. An unlisted environment is answered as `policy.UnlistedEnv`: its members read and write it |
 | `reads`, `writes`, `isAdmin` | `pkg/policy/default.rego` |
 | `decides` | `Control.Validate`, `validateRoster`, `decideControl` |
-| `authorized` | `authorizeChild`: `requiredActions`, `allow_change`, `policy.CheckWidening` |
+| `authorized` | `authorizeChild`: `requiredActions`, `allow_change`, `authorizationRoster` (a change that lists the environment is judged with the roles it gives on it), `policy.CheckWidening` |
 | `change` | `UpdateControl`, and any Control a principal signs: `LoadControl` accepts a child of any verified Control, so a stale or removed device publishes the same way |
 | `resolve`, `mayResolve` | `ResolveFork`, `ControlView.CanResolve` |
 | `merge`, `mergeBase`, `branchStands`, `unionJoin`, `intersectJoin`, `joinOK` | `Merge`, `mergeBase`, `branchStands`, `union`, `intersection`, `checkJoin` |
@@ -60,9 +60,9 @@ a runner.
 
 Left out: signatures and digests (ids stand for digests; the merge base breaks
 height ties by the smaller id), recipients (no operation changes a principal's
-key), device names, policy changes, more than one environment, environment
-creation and purge, compactions, and SignedStates and key bundles, which
-`keys.qnt` and `takeover.qnt` model over a linear history of Controls.
+key), device names, policy changes, more than one environment, compactions,
+and SignedStates and key bundles, which `keys.qnt` and `takeover.qnt` model
+over a linear history of Controls.
 
 ## Properties
 
@@ -71,7 +71,12 @@ creation and purge, compactions, and SignedStates and key bundles, which
 - `governed`: every Control has an admin, so someone may change the policy.
 - `membersApproved`: every principal was approved by an admin on some path
   from genesis; a join brings nobody in.
-- `readersGranted`: every reader was let in by a device that already read.
+- `readersGranted`: every reader was let in by a device that already read,
+  whether the Control lists the environment or not. Checking `CheckWidening`
+  only for an environment both Controls list, as the Go code did, fails in
+  one step: an admin who is not a member gives itself the member role, or
+  lists the environment with a role for itself, and the next writer hands it
+  the key.
 - `joinNoWider`: a join gives nobody read access, admin or membership that no
   head gave them.
 - `removalWins`: a principal or admin a standing branch removed is not in the
@@ -162,9 +167,9 @@ head whose author is no longer current.
 | Model | Go |
 | --- | --- |
 | `current` | `AuthorIsCurrent` and `authorMayWrite` (`mayWriteSince`) |
-| `vouched` | `session.vouched` |
+| `vouched` | `session.vouched`, `tookOver`: a listing counts only from the Control that took the right away |
 | `trustedHeads` | `session.trustedHeads`: a head that does not count is set aside and its parents stand in for it |
-| `change` | a Control change with `listTakeovers`, over storage as it is when the change is made |
+| `change` | a Control change with `listTakeovers`, over storage as it is when the change is made, or one that lists any revisions at all: no Control is refused for its takeovers |
 | `write` | any revision a principal of any Control signs, with any parents: a viewer, a stale writer, a device removed since |
 
 `takeoverSafety` holds for every history of four steps with three devices,
@@ -177,11 +182,16 @@ at most three Controls and three revisions:
 - `noResurrection`: a revision that stopped counting never counts again,
   even when its author may write again.
 - `countedSurvives`: a Control change drops nothing that counted when it was
-  made: every such head is, or is below, a head that counts now.
+  made, as long as it and the changes since listed their takeovers honestly:
+  every such head is, or is below, a head that counts now.
 
 Checking only the Control a revision names and the current one breaks
 `lateWriteSetAside`, and so does vouching for every revision; a Control that
-lists no takeovers breaks `countedSurvives`. Left out: forks of the Control
+lists no takeovers breaks `countedSurvives`. Trusting a listing from any
+later Control, as the Go code did, breaks `lateWriteSetAside` and
+`noResurrection` in three steps: a member who lost the right to write lists
+its own late revision in another change it may still make
+(`forgedTakeoverIsIgnoredTest`). Left out: forks of the Control
 DAG, compactions (`keptByCompaction`) and the revisions a write across a
 compaction strands.
 
@@ -204,6 +214,10 @@ forges anything it can build, with any device's or admin's keys leaking:
   the admin's or that device's keys leak.
 - `read_authentic`: a device reads only what an admin of the workspace its
   invite named wrote for it, unless that workspace's admin keys leak.
+- `secret_after_removal`: what is written after a device's removal stays
+  secret even when every key of that device leaks. The new key is wrapped
+  for the remaining readers and its bundle carries the old key sealed with
+  the new one; sealing the new key with the old one instead falsifies it.
 
 Each check matters: approving without the fingerprint, or without the join
 request's signature (so the recipient is not bound to the signing key),
@@ -217,6 +231,6 @@ fingerprint is the first 128 bits of the DeviceID; the model keeps it whole).
 
 1. Replaying the traces of `takeover.qnt` against the Go code, as
    `keys.qnt`'s are, and compactions in the takeover model.
-2. Key rotation and removal in Tamarin, with the age wraps as KEMs.
+2. The age wraps as KEMs in Tamarin, and a reader added by an extension.
 3. Checking the histories of the deterministic simulation (`test/simulation`)
    against the model.
