@@ -1,20 +1,20 @@
 package cli
 
 import (
-	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
-// pickerItem is one choice. Detail is shown dimmed on the same line.
+// pickerItem is one choice. Detail is shown after it on the same line.
 type pickerItem struct {
 	Label  string
 	Detail string
@@ -46,77 +46,94 @@ func isTerminal(stream any) bool {
 	}
 }
 
-// pick shows items and returns the index of the chosen one. The menu is drawn
-// on stderr so stdout stays clean.
+// pick lists items numbered from 1 and reads the number of the chosen one. The
+// list is written to stderr so stdout stays clean; an empty answer cancels.
 func pick(cmd *cobra.Command, title string, items []pickerItem) (int, error) {
 	if len(items) == 0 {
 		return -1, errors.New("nothing to choose from")
 	}
-	m := &pickerModel{title: title, items: items, chosen: -1}
-	final, err := tea.NewProgram(m, tea.WithOutput(cmd.ErrOrStderr())).Run()
-	if err != nil {
-		return -1, err
-	}
-	if picked, ok := final.(*pickerModel); ok && picked.chosen >= 0 {
-		return picked.chosen, nil
-	}
-	return -1, errPickerCancelled
-}
-
-type pickerModel struct {
-	title  string
-	items  []pickerItem
-	cursor int
-	chosen int
-}
-
-func (m *pickerModel) Init() tea.Cmd { return nil }
-
-func (m *pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	key, ok := msg.(tea.KeyPressMsg)
-	if !ok {
-		return m, nil
-	}
-	switch key.String() {
-	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
-	case "down", "j":
-		if m.cursor < len(m.items)-1 {
-			m.cursor++
-		}
-	case "enter":
-		m.chosen = m.cursor
-		return m, tea.Quit
-	case "q", "esc", "ctrl+c":
-		return m, tea.Quit
-	}
-	return m, nil
-}
-
-func (m *pickerModel) View() tea.View {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n\n", m.title)
-	for i, item := range m.items {
-		cursor := "  "
-		if i == m.cursor {
-			cursor = "> "
-		}
-		fmt.Fprintf(&b, "%s%s", cursor, item.Label)
+	out := cmd.ErrOrStderr()
+	_, _ = fmt.Fprintf(out, "%s\n\n", title)
+	for i, item := range items {
+		_, _ = fmt.Fprintf(out, "  %d) %s", i+1, item.Label)
 		if item.Detail != "" {
-			fmt.Fprintf(&b, "  %s", item.Detail)
+			_, _ = fmt.Fprintf(out, "  %s", item.Detail)
 		}
-		b.WriteString("\n")
+		_, _ = fmt.Fprintln(out)
 	}
-	b.WriteString("\n↑/↓ select · enter confirm · q cancel\n")
-	return tea.NewView(b.String())
+	for {
+		_, _ = fmt.Fprintf(out, "\nNumber (1-%d, empty to cancel): ", len(items))
+		line, err := readLine(cmd.Context(), cmd.InOrStdin())
+		if errors.Is(err, context.Canceled) {
+			return -1, errPickerCancelled
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			return -1, err
+		}
+		answer := strings.TrimSpace(line)
+		if answer == "" {
+			return -1, errPickerCancelled
+		}
+		if n, convErr := strconv.Atoi(answer); convErr == nil && n >= 1 && n <= len(items) {
+			return n - 1, nil
+		}
+		if errors.Is(err, io.EOF) {
+			return -1, errPickerCancelled
+		}
+		_, _ = fmt.Fprintf(out, "Type a number from 1 to %d.", len(items))
+	}
+}
+
+// readLine reads up to and including the next newline, one byte at a time, so
+// it never takes input that a later prompt on the same stream should read. It
+// returns io.EOF with what it read when the stream ends first, and ctx's error
+// as soon as ctx ends (the first Ctrl+C): the read itself cannot be
+// interrupted, so it is left to the process, which is about to exit.
+func readLine(ctx context.Context, r io.Reader) (string, error) {
+	type result struct {
+		line string
+		err  error
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	done := make(chan result, 1)
+	go func() {
+		line, err := readLineFrom(r)
+		done <- result{line, err}
+	}()
+	select {
+	case got := <-done:
+		return got.line, got.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func readLineFrom(r io.Reader) (string, error) {
+	var line []byte
+	b := make([]byte, 1)
+	for {
+		n, err := r.Read(b)
+		if n == 1 {
+			line = append(line, b[0])
+			if b[0] == '\n' {
+				return string(line), nil
+			}
+		}
+		if err != nil {
+			return string(line), err
+		}
+	}
 }
 
 // confirm asks a yes/no question, defaulting to no.
 func confirm(cmd *cobra.Command, question string) (bool, error) {
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s [y/N] ", question)
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	line, err := readLine(cmd.Context(), cmd.InOrStdin())
+	if errors.Is(err, context.Canceled) {
+		return false, nil // an interrupt answers no
+	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, err
 	}

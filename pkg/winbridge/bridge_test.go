@@ -14,8 +14,8 @@ import (
 	"time"
 
 	enbuage "github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/identity"
-	"github.com/jonboulle/clockwork"
 )
 
 const serveEnv = "ENBU_WINBRIDGE_TEST_SERVE"
@@ -200,8 +200,8 @@ func TestStalledDoctorCanBeCancelledAndClosed(t *testing.T) {
 				_ = reqR.Close()
 				_ = respW.Close()
 			})
-			clock := clockwork.NewFakeClock()
-			c := &Client{Clock: clock, Dial: func(context.Context) (*Conn, error) {
+			fakeClock := clock.NewFake()
+			c := &Client{Clock: fakeClock, Dial: func(context.Context) (*Conn, error) {
 				return &Conn{R: respR, W: reqW}, nil
 			}}
 			requested := make(chan error, 1)
@@ -243,7 +243,7 @@ func TestStalledDoctorCanBeCancelledAndClosed(t *testing.T) {
 			} else {
 				if shutdown == "timeout" {
 					want = context.DeadlineExceeded
-					clock.Advance(rpcTimeout)
+					fakeClock.Advance(rpcTimeout)
 				} else {
 					cancel()
 				}
@@ -274,8 +274,8 @@ func TestCheckProtocolClassifiesHandshakeTimeout(t *testing.T) {
 		_ = reqR.Close()
 		_ = respW.Close()
 	})
-	clock := clockwork.NewFakeClock()
-	c := &Client{Clock: clock, Dial: func(context.Context) (*Conn, error) {
+	fakeClock := clock.NewFake()
+	c := &Client{Clock: fakeClock, Dial: func(context.Context) (*Conn, error) {
 		return &Conn{R: respR, W: reqW}, nil
 	}}
 	t.Cleanup(func() { _ = c.Close() })
@@ -296,7 +296,7 @@ func TestCheckProtocolClassifiesHandshakeTimeout(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("handshake did not send a request")
 	}
-	clock.Advance(rpcTimeout)
+	fakeClock.Advance(rpcTimeout)
 	select {
 	case err := <-done:
 		var unavailable *identity.UnavailableError
@@ -318,7 +318,7 @@ func TestBeginRejectsClosingBridge(t *testing.T) {
 
 func TestRequestDeadlineStartsAfterAcquiringStream(t *testing.T) {
 	t.Parallel()
-	fake := clockwork.NewFakeClock()
+	fake := clock.NewFake()
 	c := &Client{Clock: fake}
 	if err := c.mu.acquire(t.Context()); err != nil {
 		t.Fatal(err)

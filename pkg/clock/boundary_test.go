@@ -20,6 +20,9 @@ func TestProductionTimeUsesClock(t *testing.T) {
 			if err != nil {
 				return err
 			}
+			if entry.IsDir() && filepath.ToSlash(path) == "../../pkg/clock" {
+				return filepath.SkipDir // the boundary itself
+			}
 			if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 				return nil
 			}

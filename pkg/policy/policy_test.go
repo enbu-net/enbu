@@ -221,11 +221,44 @@ func TestCustomPolicyCanRequireTwoSigners(t *testing.T) {
 	}
 }
 
-func TestPolicyWithoutAllowChangeRefusesEveryChange(t *testing.T) {
+func TestCompileProposedRequiresAllowChange(t *testing.T) {
+	t.Parallel()
+	const head = "package enbu\n\nimport rego.v1\n\n" +
+		`roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description": {}}}` + "\n\n"
+	without := []byte(head + `grants contains {"device": "a", "action": "env.read", "env": "*"}` + "\n")
+	if _, err := CompileProposed(t.Context(), without); !errors.Is(err, ErrInvalidPolicy) {
+		t.Errorf("proposed without allow_change: err = %v, want ErrInvalidPolicy", err)
+	}
+	// A Control may already hold such a policy: it still compiles and its
+	// grants still answer, so the workspace stays readable.
+	stored, err := Compile(t.Context(), without)
+	if err != nil {
+		t.Fatalf("stored policy: %v", err)
+	}
+	if ok, err := stored.AllowChange(t.Context(), team(), Change{Required: []Request{{Action: MemberApprove}}, Signers: []string{"admin"}}); err != nil || ok {
+		t.Errorf("stored policy allowed=%v err=%v, want refused", ok, err)
+	}
+	for name, rule := range map[string]string{
+		"default": "default allow_change := false\n",
+		"if":      "allow_change if input.change.signers[_] == \"admin\"\n",
+		"body":    "allow_change if {\n\tsome s in input.change.signers\n\ts == \"admin\"\n}\n",
+	} {
+		if _, err := CompileProposed(t.Context(), []byte(head+rule)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A change allow_change does not answer for is refused.
+func TestUndefinedAllowChangeRefusesTheChange(t *testing.T) {
 	t.Parallel()
 	p := compile(t, `package enbu
 
+import rego.v1
+
 roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description": {}}}
+
+allow_change if input.change.signers[_] == "nobody"
 `)
 	ok, err := p.AllowChange(t.Context(), team(), Change{Required: []Request{{Action: MemberApprove}}, Signers: []string{"admin"}})
 	if err != nil || ok {
@@ -238,6 +271,8 @@ roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description
 const generousPolicy = `package enbu
 
 import rego.v1
+
+allow_change := false
 
 roles := {
 	"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description": {}},
@@ -329,20 +364,21 @@ import rego.v1
 roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description": {}}, "viewer": {"scope": "env", "title": {"en": "Viewer"}, "description": {}}}
 
 `
+	decisionHead := head + "allow_change := false\n\n"
 	tests := map[string]string{
-		"no roles":              "package enbu\n\nx := 1\n",
-		"role without title":    "package enbu\n\nroles := {\"admin\": {\"scope\": \"workspace\", \"title\": {}, \"description\": {}}}\n",
-		"role with bad scope":   "package enbu\n\nroles := {\"admin\": {\"scope\": \"team\", \"title\": {\"en\": \"A\"}, \"description\": {}}}\n",
-		"role with bad name":    "package enbu\n\nroles := {\"Admin!\": {\"scope\": \"workspace\", \"title\": {\"en\": \"A\"}, \"description\": {}}}\n",
-		"role with extra field": "package enbu\n\nroles := {\"admin\": {\"scope\": \"workspace\", \"title\": {\"en\": \"A\"}, \"description\": {}, \"secret\": true}}\n",
-		"unknown device":        head + `grants contains {"device": "mallory", "action": "env.read", "target": {"env": "prod"}}`,
-		"unknown action":        head + `grants contains {"device": "admin", "action": "env.steal", "target": {"env": "prod"}}`,
-		"unknown environment":   head + `grants contains {"device": "admin", "action": "env.read", "target": {"env": "nowhere"}}`,
-		"wrong target":          head + `grants contains {"device": "admin", "action": "env.read", "target": {"device": "dev"}}`,
-		"undeclared role":       head + `grants contains {"device": "admin", "action": "role.assign", "target": {"role": "owner"}}`,
-		"env role without env":  head + `grants contains {"device": "admin", "action": "role.assign", "target": {"role": "viewer"}}`,
-		"workspace role in env": head + `grants contains {"device": "admin", "action": "role.assign", "target": {"role": "admin", "env": "prod"}}`,
-		"grants not a set":      head + `grants := 1`,
+		"no roles":              "package enbu\n\nallow_change := false\n\nx := 1\n",
+		"role without title":    "package enbu\n\nallow_change := false\n\nroles := {\"admin\": {\"scope\": \"workspace\", \"title\": {}, \"description\": {}}}\n",
+		"role with bad scope":   "package enbu\n\nallow_change := false\n\nroles := {\"admin\": {\"scope\": \"team\", \"title\": {\"en\": \"A\"}, \"description\": {}}}\n",
+		"role with bad name":    "package enbu\n\nallow_change := false\n\nroles := {\"Admin!\": {\"scope\": \"workspace\", \"title\": {\"en\": \"A\"}, \"description\": {}}}\n",
+		"role with extra field": "package enbu\n\nallow_change := false\n\nroles := {\"admin\": {\"scope\": \"workspace\", \"title\": {\"en\": \"A\"}, \"description\": {}, \"secret\": true}}\n",
+		"unknown device":        decisionHead + `grants contains {"device": "mallory", "action": "env.read", "target": {"env": "prod"}}`,
+		"unknown action":        decisionHead + `grants contains {"device": "admin", "action": "env.steal", "target": {"env": "prod"}}`,
+		"unknown environment":   decisionHead + `grants contains {"device": "admin", "action": "env.read", "target": {"env": "nowhere"}}`,
+		"wrong target":          decisionHead + `grants contains {"device": "admin", "action": "env.read", "target": {"device": "dev"}}`,
+		"undeclared role":       decisionHead + `grants contains {"device": "admin", "action": "role.assign", "target": {"role": "owner"}}`,
+		"env role without env":  decisionHead + `grants contains {"device": "admin", "action": "role.assign", "target": {"role": "viewer"}}`,
+		"workspace role in env": decisionHead + `grants contains {"device": "admin", "action": "role.assign", "target": {"role": "admin", "env": "prod"}}`,
+		"grants not a set":      decisionHead + `grants := 1`,
 	}
 	for name, src := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -415,6 +451,8 @@ func TestEvaluateStopsAtItsTimeout(t *testing.T) {
 import rego.v1
 
 roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description": {}}}
+
+allow_change := false
 
 # Twenty-five million steps, and never true.
 slow if {

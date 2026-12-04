@@ -13,8 +13,8 @@ import (
 	"time"
 
 	enbuage "github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/identity"
-	"github.com/jonboulle/clockwork"
 )
 
 func TestTheProcessBridge(t *testing.T) {
@@ -109,7 +109,7 @@ func TestCloseKillsAStuckExe(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Skip("no sleep: ", err)
 	}
-	fake := clockwork.NewFakeClock()
+	fake := clock.NewFake()
 	done := make(chan error, 1)
 	go func() { done <- waitOrKill(cmd, fake, closeGrace) }()
 	if err := fake.BlockUntilContext(context.Background(), 1); err != nil {
@@ -289,7 +289,7 @@ func TestCanceledStartupDoesNotOverlapRetries(t *testing.T) {
 
 func TestOpenClassifiesStartupDeadline(t *testing.T) {
 	t.Parallel()
-	fake := clockwork.NewFakeClock()
+	fake := clock.NewFake()
 	started := make(chan struct{})
 	client := &Client{Clock: fake, Dial: func(ctx context.Context) (*Conn, error) {
 		close(started)

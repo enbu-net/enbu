@@ -58,11 +58,13 @@ func DefaultSource() []byte { return bytes.Clone(defaultSource) }
 
 // Policy is a compiled policy module.
 type Policy struct {
-	source  []byte
-	query   rego.PreparedEvalQuery // the whole document: grants and roles
-	change  rego.PreparedEvalQuery // allow_change alone
-	clock   clock.Clock
-	timeout time.Duration
+	source []byte
+	query  rego.PreparedEvalQuery // the whole document: grants and roles
+	change rego.PreparedEvalQuery // allow_change alone
+	// changeable is whether the module defines allow_change at all.
+	changeable bool
+	clock      clock.Clock
+	timeout    time.Duration
 }
 
 // Compile parses and prepares a policy module. The module must declare
@@ -100,11 +102,42 @@ func Compile(ctx context.Context, source []byte) (*Policy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
 	}
-	change, err := prepare("data." + Package + ".allow_change")
+	change, err := prepare("data." + Package + "." + changeRule)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
 	}
-	return &Policy{source: bytes.Clone(source), query: whole, change: change, clock: clock.New(), timeout: Timeout}, nil
+	return &Policy{
+		source: bytes.Clone(source), query: whole, change: change, changeable: definesRule(module, changeRule),
+		clock: clock.New(), timeout: Timeout,
+	}, nil
+}
+
+// CompileProposed compiles a policy someone proposes to put in force, which
+// must also define allow_change: without it no change could ever be made
+// again. Policies already in a Control go through Compile, so a workspace
+// that holds one stays readable.
+func CompileProposed(ctx context.Context, source []byte) (*Policy, error) {
+	p, err := Compile(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	if !p.changeable {
+		return nil, fmt.Errorf("%w: the policy defines no %s rule, so no change could ever be made", ErrInvalidPolicy, changeRule)
+	}
+	return p, nil
+}
+
+// changeRule is the rule AllowChange evaluates.
+const changeRule = "allow_change"
+
+// definesRule reports whether module has a rule named name.
+func definesRule(module *ast.Module, name string) bool {
+	for _, r := range module.Rules {
+		if r.Head.Name.String() == name || r.Head.Ref().String() == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Source returns the module p was compiled from.
@@ -140,7 +173,7 @@ func (p *Policy) AllowChange(ctx context.Context, roster Roster, change Change) 
 		return false, err
 	}
 	if len(rs) == 0 {
-		return false, nil // undefined: the policy allows no change
+		return false, nil // undefined for this change: the policy refuses it
 	}
 	if len(rs) != 1 || len(rs[0].Expressions) != 1 {
 		return false, fmt.Errorf("%w: allow_change is not a boolean", ErrInvalidDecision)

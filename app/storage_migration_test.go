@@ -13,12 +13,12 @@ import (
 
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/enbu-net/enbu/pkg/wsp"
-	"github.com/jonboulle/clockwork"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -142,7 +142,7 @@ func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 	if err := a.AddVariable(t.Context(), Env("staging"), "", "KEY", "copy"); err != nil {
 		t.Fatal(err)
 	}
-	fake := clockwork.NewFakeClock()
+	fake := clock.NewFake()
 	a.Runtime = &Runtime{Clock: fake}
 
 	s, err := a.openSession(t.Context())

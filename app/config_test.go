@@ -14,8 +14,8 @@ import (
 	"uuid"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/jonboulle/clockwork"
 )
 
 func TestCanceledEnvironmentDeleteKeepsConfig(t *testing.T) {
@@ -130,7 +130,7 @@ func TestProjectLockSurvivesGitCleanAndRetries(t *testing.T) {
 	if out, err := exec.CommandContext(t.Context(), git, "-C", dir, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %s: %v", out, err)
 	}
-	fake := clockwork.NewFakeClock()
+	fake := clock.NewFake()
 	a := &App{DataDir: t.TempDir(), RepositoryDir: dir, Runtime: &Runtime{Clock: fake}}
 	lock, err := a.lockProject(t.Context())
 	if err != nil {
@@ -199,7 +199,7 @@ func TestProjectLockDoesNotDependOnGitMetadata(t *testing.T) {
 func requireProjectLockBusy(t *testing.T, a *App) {
 	t.Helper()
 	clone := *a
-	fake := clockwork.NewFakeClock()
+	fake := clock.NewFake()
 	clone.Runtime = &Runtime{Clock: fake}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
