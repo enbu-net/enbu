@@ -43,3 +43,16 @@ func TestPickReadsANumber(t *testing.T) {
 		t.Fatal("picked from nothing")
 	}
 }
+
+func TestPickLeavesTheNextAnswerForTheNextPrompt(t *testing.T) {
+	t.Parallel()
+	cmd := &cobra.Command{}
+	cmd.SetIn(strings.NewReader("2\ny\n"))
+	cmd.SetErr(&bytes.Buffer{})
+	if got, err := pick(cmd, "Choose", []pickerItem{{Label: "a"}, {Label: "b"}}); got != 1 || err != nil {
+		t.Fatalf("pick = %d, %v", got, err)
+	}
+	if ok, err := confirm(cmd, "Sure?"); !ok || err != nil {
+		t.Fatalf("confirm lost its answer: %v, %v", ok, err)
+	}
+}

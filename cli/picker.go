@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -61,10 +60,9 @@ func pick(cmd *cobra.Command, title string, items []pickerItem) (int, error) {
 		}
 		_, _ = fmt.Fprintln(out)
 	}
-	in := bufio.NewReader(cmd.InOrStdin())
 	for {
 		_, _ = fmt.Fprintf(out, "\nNumber (1-%d, empty to cancel): ", len(items))
-		line, err := in.ReadString('\n')
+		line, err := readLine(cmd.InOrStdin())
 		if err != nil && !errors.Is(err, io.EOF) {
 			return -1, err
 		}
@@ -82,10 +80,30 @@ func pick(cmd *cobra.Command, title string, items []pickerItem) (int, error) {
 	}
 }
 
+// readLine reads up to and including the next newline, one byte at a time, so
+// it never takes input that a later prompt on the same stream should read. It
+// returns io.EOF with what it read when the stream ends first.
+func readLine(r io.Reader) (string, error) {
+	var line []byte
+	b := make([]byte, 1)
+	for {
+		n, err := r.Read(b)
+		if n == 1 {
+			line = append(line, b[0])
+			if b[0] == '\n' {
+				return string(line), nil
+			}
+		}
+		if err != nil {
+			return string(line), err
+		}
+	}
+}
+
 // confirm asks a yes/no question, defaulting to no.
 func confirm(cmd *cobra.Command, question string) (bool, error) {
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s [y/N] ", question)
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	line, err := readLine(cmd.InOrStdin())
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, err
 	}

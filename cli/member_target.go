@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"errors"
 	"io"
 	"strings"
@@ -92,7 +91,7 @@ func confirmPasted(cmd *cobra.Command, explicit, yes bool, action string, t memb
 	}
 	cmd.PrintErrf("%s\n  %s\n", action, t.detail)
 	cmd.PrintErr("Paste the fingerprint the person sent you (empty cancels): ")
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	line, err := readLine(cmd.InOrStdin())
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
