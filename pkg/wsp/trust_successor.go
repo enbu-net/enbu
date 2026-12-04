@@ -8,10 +8,6 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// maxSuccessions bounds how many recorded successions Check follows from a
-// genesis to the one pinned.
-const maxSuccessions = 16
-
 // SucceededError means enbu.toml names a genesis this device left for the
 // successor its Control head named, and pinned the successor (Succeed): an
 // enbu.toml another checkout of the workspace kept, or one this device could
@@ -27,10 +23,12 @@ func (e *SucceededError) Error() string {
 }
 
 // succeeds reports whether this device recorded moving from genesis, through
-// its successors, to pinned.
+// its successors, to pinned. It follows the whole recorded chain, however
+// long: a bound would let a genesis this device left look new again.
 func (f trustFile) succeeds(from, pinned digest.Digest) bool {
-	at := from
-	for range maxSuccessions {
+	seen := map[digest.Digest]bool{}
+	for at := from; !seen[at]; {
+		seen[at] = true
 		next, ok := f.Succeeded[at]
 		if !ok {
 			return false

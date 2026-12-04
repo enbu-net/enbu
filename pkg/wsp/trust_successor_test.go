@@ -3,6 +3,7 @@ package wsp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/clock"
@@ -71,5 +72,26 @@ func TestASuccessionDoesNotOverrideTheRepositoryPin(t *testing.T) {
 	}
 	if got, _ := tr.Repository("/y/enbu.toml"); got != y {
 		t.Fatalf("the repository pin is %v", got)
+	}
+}
+
+// A chain longer than any bound still counts every genesis this device left.
+func TestPassedFollowsTheWholeChain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	tr := OpenTrust(t.TempDir(), clock.New())
+	roots := []Root{root("ws", "g0")}
+	if _, err := tr.Pin(ctx, roots[0], "/one/enbu.toml", PinFirst); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 40; i++ {
+		next := root("ws", fmt.Sprintf("g%d", i))
+		if err := tr.Succeed(ctx, roots[i-1], next.Genesis, "/one/enbu.toml"); err != nil {
+			t.Fatal(err)
+		}
+		roots = append(roots, next)
+	}
+	if passed, err := tr.Passed(roots[0]); err != nil || !passed {
+		t.Fatalf("Passed(g0) after 40 successions = %v, %v", passed, err)
 	}
 }
