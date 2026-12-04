@@ -3,6 +3,7 @@ import { RefreshCw, UserPlus } from "lucide-react";
 import { Box, HStack } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
+import { Notice } from "../../components/notice";
 import { FingerprintConfirmDialog } from "../../components/fingerprint-confirm-dialog";
 import { SectionHeader } from "../../components/layout";
 import { type DisplayError } from "../../lib/app-error";
@@ -12,21 +13,36 @@ import { List } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { ApprovedNameField, MemberRow, nameTaken, PendingRow } from "./member-rows";
 
-/** The title of the member list, with inviting (for an admin) and refreshing. */
+/**
+ * The title of the member list, with inviting and deleting old join requests
+ * (for an admin) and refreshing.
+ */
 export function MembersHeader({
   canInvite,
   loading,
   onInvite,
   onRefresh,
+  onDeleteOldRequests,
 }: {
   canInvite: boolean;
   loading: boolean;
   onInvite: (trigger: HTMLElement) => void;
   onRefresh: () => void;
+  onDeleteOldRequests?: (() => void) | undefined;
 }) {
   return (
     <SectionHeader title={m.members_title()}>
       <HStack gap="2">
+        {onDeleteOldRequests && (
+          <Button
+            size="sm"
+            variant="outline"
+            title={m.members_deleteOldRequestsDescription()}
+            onClick={onDeleteOldRequests}
+          >
+            {m.members_deleteOldRequests()}
+          </Button>
+        )}
         {canInvite && (
           <Button size="sm" onClick={(event) => onInvite(event.currentTarget)}>
             <UserPlus size={14} aria-hidden="true" />
@@ -46,6 +62,18 @@ export function MembersHeader({
       </HStack>
     </SectionHeader>
   );
+}
+
+/** How many join requests the admin just deleted, until dismissed. */
+export function DeletedRequests({
+  count,
+  onDismiss,
+}: {
+  count: number | null;
+  onDismiss: () => void;
+}) {
+  if (count === null) return null;
+  return <Notice onDismiss={onDismiss}>{m.members_deletedRequests({ count })}</Notice>;
 }
 
 /** A failure of the panel, with a retry for a member change that stopped part way. */
@@ -72,13 +100,15 @@ export function MembersError({
   );
 }
 
-/** The devices that asked to join, each with the way to approve it. */
+/** The devices that asked to join, each with the way to approve it, or reject it for an admin. */
 export function PendingRequests({
   requests,
   onApprove,
+  onReject,
 }: {
   requests: JoinRequestInfo[];
   onApprove: (request: JoinRequestInfo, trigger: HTMLElement) => void;
+  onReject?: ((request: JoinRequestInfo) => void) | undefined;
 }) {
   if (requests.length === 0) return null;
   return (
@@ -96,6 +126,7 @@ export function PendingRequests({
             request={request}
             last={index === requests.length - 1}
             onApprove={(trigger) => onApprove(request, trigger)}
+            onReject={onReject && (() => onReject(request))}
           />
         ))}
       </List>

@@ -31,11 +31,11 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 	}
 	for _, request := range previous {
 		if string(request.DeviceID()) == w.Devices[attacker].ID {
-			replayedRequest, err = w.Devices[0].Store.FetchHead(ctx, storage.KindRequest, "", request.Rev)
+			replayedRequest, err = w.Devices[0].Store.FetchHead(ctx, storage.KindRequest, request.Scope, request.Rev)
 			if err != nil {
 				return err
 			}
-			if err := w.Devices[0].Store.Delete(ctx, storage.KindRequest, "", request.Rev); err != nil {
+			if err := w.Devices[0].Store.Delete(ctx, storage.KindRequest, request.Scope, request.Rev); err != nil {
 				return err
 			}
 		}

@@ -23,8 +23,8 @@ import (
 // pack someone damaged or made up is set aside and the heads are fetched one
 // by one as before.
 //
-// Packs of the workspace-wide objects (Controls and join requests) have no
-// scope, named p-<rev>; packs of one resource's objects (states, compaction
+// Packs of the Controls have no scope, named p-<rev> (join requests are read
+// one by one, newest first); packs of one resource's objects (states, compaction
 // records and key bundles) have its scope, named p-<scope>-<rev>.
 //
 // A pack either holds every head it was made from, or extends a base pack
@@ -60,7 +60,7 @@ const (
 // packKinds are the kinds a pack of the scope may hold, in a fixed order.
 func packKinds(scope string) []Kind {
 	if scope == "" {
-		return []Kind{KindControl, KindRequest}
+		return []Kind{KindControl}
 	}
 	return []Kind{KindState, KindCompaction, KindKeys}
 }

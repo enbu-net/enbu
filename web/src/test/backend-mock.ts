@@ -71,6 +71,8 @@ export function createBackendMock() {
     ListMembers: vi.fn(async () => []),
     ListJoinRequests: vi.fn(async () => []),
     ApproveMember: vi.fn(async () => {}),
+    RejectJoinRequest: vi.fn(async () => 1),
+    DeleteOldJoinRequests: vi.fn(async () => 0),
     RemoveMember: vi.fn(async () => {}),
     ListRoles: vi.fn(async () => []),
     SetRoles: vi.fn(async () => {}),

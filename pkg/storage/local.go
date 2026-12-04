@@ -210,6 +210,22 @@ func (s local) Discover(ctx context.Context, kind Kind, scope string) ([]digest.
 	if err != nil {
 		return nil, err
 	}
+	names, err := s.names(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var revs []digest.Digest
+	for _, name := range names {
+		if rev, ok := revFromName(prefix, name); ok {
+			revs = append(revs, rev)
+		}
+	}
+	sort.Slice(revs, func(i, j int) bool { return strings.Compare(string(revs[i]), string(revs[j])) < 0 })
+	return revs, ctx.Err()
+}
+
+// names lists the names of every revision stored here.
+func (s local) names(ctx context.Context) ([]string, error) {
 	root, err := s.openRoot()
 	if err != nil {
 		return nil, err
@@ -223,7 +239,7 @@ func (s local) Discover(ctx context.Context, kind Kind, scope string) ([]digest.
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	var revs []digest.Digest
+	var names []string
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -233,42 +249,33 @@ func (s local) Discover(ctx context.Context, kind Kind, scope string) ([]digest.
 			return nil, err
 		}
 		for _, entry := range entries {
-			if rev, ok := revFromName(prefix, entry.Name()); ok {
-				revs = append(revs, rev)
-				if kind == KindRequest && len(revs) > MaxRequestRefs {
-					return nil, ErrDiscoveryLimit
-				}
-			}
+			names = append(names, entry.Name())
 		}
 		if errors.Is(err, io.EOF) {
-			break
+			return names, nil
 		}
 	}
-	sort.Slice(revs, func(i, j int) bool { return strings.Compare(string(revs[i]), string(revs[j])) < 0 })
-	return revs, ctx.Err()
+}
+
+// DiscoverRequests lists the join requests newest first, up to MaxRequestRefs.
+func (s local) DiscoverRequests(ctx context.Context) ([]RequestRef, error) {
+	names, err := s.names(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var refs []RequestRef
+	for _, name := range names {
+		if ref, ok := requestFromName(name); ok {
+			refs = append(refs, ref)
+		}
+	}
+	return NewestRequests(refs), ctx.Err()
 }
 
 func (s local) Scopes(ctx context.Context) ([]string, error) {
-	root, err := s.openRoot()
+	names, err := s.names(ctx)
 	if err != nil {
 		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	f, err := root.Open(revisionDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, ctx.Err()
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	entries, err := f.ReadDir(-1)
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, len(entries))
-	for i, entry := range entries {
-		names[i] = entry.Name()
 	}
 	return sortedScopes(names), ctx.Err()
 }

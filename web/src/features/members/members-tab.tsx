@@ -44,6 +44,8 @@ export function MembersTab({
         hasRecoveryTargets={Boolean(recoveryTargets)}
         onRefresh={refresh}
         onApprove={actions.approve}
+        onReject={actions.reject}
+        onDeleteOldRequests={actions.deleteOldRequests}
         onRemove={actions.remove}
         onRolesChanged={refresh}
         onErrorDismiss={() => setError(null)}

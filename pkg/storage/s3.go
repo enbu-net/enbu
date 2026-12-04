@@ -197,13 +197,37 @@ func (s s3) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Dig
 		}
 		if rev, ok := revFromName(prefix, strings.TrimPrefix(entry.Key, base)); ok {
 			revs = append(revs, rev)
-			if kind == KindRequest && len(revs) > MaxRequestRefs {
-				return nil, ErrDiscoveryLimit
-			}
 		}
 	}
 	slices.Sort(revs)
 	return revs, ctx.Err()
+}
+
+// DiscoverRequests lists the join requests newest first: S3 lists keys in
+// lexical order, which for request names is newest first, so it stops at
+// MaxRequestRefs without listing the rest.
+func (s s3) DiscoverRequests(ctx context.Context) ([]RequestRef, error) {
+	base := s.key("")
+	var refs []RequestRef
+	listCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// Iterate synchronously so stopping at the budget cannot prefetch another
+	// page through the channel-based listing API.
+	for entry := range s.client.ListObjectsIter(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + requestsPrefix(), Recursive: true}) {
+		if entry.Err != nil {
+			return nil, s3Error(entry.Err)
+		}
+		name := strings.TrimPrefix(entry.Key, base)
+		if !strings.HasPrefix(name, requestsPrefix()) && name > requestsPrefix() {
+			break // past the request names
+		}
+		if ref, ok := requestFromName(name); ok {
+			if refs = append(refs, ref); len(refs) >= MaxRequestRefs {
+				break
+			}
+		}
+	}
+	return NewestRequests(refs), ctx.Err()
 }
 
 func (s s3) Scopes(ctx context.Context) ([]string, error) {

@@ -27,17 +27,21 @@ const (
 	// scopeHexLen keeps the longest name, s-<scope>-<rev>, within the 128
 	// characters an OCI tag may have: 2 + 28 + 1 + 96.
 	scopeHexLen = 28
-	// MaxRequestRefs bounds request discovery before all pages are accumulated.
-	// Duplicate refs consume the budget too: a hostile listing may repeat them.
+	// MaxRequestRefs bounds request discovery: it reads the newest join
+	// requests up to this many and leaves the rest unread. Duplicate refs
+	// consume the budget too: a hostile listing may repeat them.
 	MaxRequestRefs = 10000
+	// requestScopeLen is the width of a join request's order key.
+	requestScopeLen = 12
+	// maxRequestTime is the latest time an order key holds.
+	maxRequestTime = 1<<(4*requestScopeLen) - 1
 )
 
 var (
-	ErrNotFound       = errors.New("storage object not found")
-	ErrCorrupt        = errors.New("storage object does not match its name")
-	ErrTooLarge       = fmt.Errorf("payload exceeds %d bytes", MaxPayloadBytes)
-	ErrUnsupported    = errors.New("storage cannot delete objects")
-	ErrDiscoveryLimit = errors.New("request discovery exceeds the reference budget")
+	ErrNotFound    = errors.New("storage object not found")
+	ErrCorrupt     = errors.New("storage object does not match its name")
+	ErrTooLarge    = fmt.Errorf("payload exceeds %d bytes", MaxPayloadBytes)
+	ErrUnsupported = errors.New("storage cannot delete objects")
 )
 
 // Kind separates the object namespaces of one storage location.
@@ -55,7 +59,7 @@ const (
 	// scoped like the resource's states.
 	KindKeys Kind = "keys"
 	// KindPack holds copies of the heads of many objects of one scope, or of
-	// the Controls and join requests when it has none (pack.go). It carries no
+	// the Controls when it has none (pack.go). It carries no
 	// authority.
 	KindPack Kind = "pack"
 )
@@ -90,7 +94,7 @@ func (k Kind) letter() (string, bool) {
 // payload is fetched only for a revision whose content is actually needed.
 type Object struct {
 	Kind    Kind
-	Scope   string // StateScope for State and Compaction, empty otherwise
+	Scope   string // StateScope for State, Compaction and Keys, RequestScope for a join request, empty otherwise
 	Rev     digest.Digest
 	Head    []byte
 	Payload []byte // empty for none
@@ -110,9 +114,14 @@ type Store interface {
 	// names, because only the protocol on top knows it.
 	OpenPayload(ctx context.Context, kind Kind, scope string, rev digest.Digest) (io.ReadCloser, error)
 	// Discover lists the revisions it can currently see. The list may be stale
-	// but never names an object that does not exist. Request discovery stops at
-	// MaxRequestRefs and returns ErrDiscoveryLimit without a partial list.
+	// but never names an object that does not exist. Join requests are listed
+	// by DiscoverRequests instead.
 	Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error)
+	// DiscoverRequests lists the join requests newest first, by the order key
+	// in their names, and stops at MaxRequestRefs: anyone who can write to
+	// storage can file requests, so the oldest are left unread rather than
+	// failing. Like Discover it may be stale.
+	DiscoverRequests(ctx context.Context) ([]RequestRef, error)
 	// Scopes lists the state scopes that hold at least one revision it can
 	// currently see, sorted. Like Discover it may be stale.
 	Scopes(ctx context.Context) ([]string, error)
@@ -196,6 +205,12 @@ func StateScope(workspace, resource string) string {
 func validScope(kind Kind, scope string) error {
 	if kind == KindPack && scope == "" {
 		return nil // a pack of the workspace-wide objects
+	}
+	if kind == KindRequest {
+		if _, ok := requestTime(scope); !ok {
+			return fmt.Errorf("invalid join request order %q", scope)
+		}
+		return nil
 	}
 	if !kind.scoped() && kind != KindPack {
 		if scope != "" {

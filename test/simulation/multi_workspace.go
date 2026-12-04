@@ -73,19 +73,29 @@ func (w *World) MultipleWorkspaces(ctx context.Context, sharedStorage bool) erro
 		// Simulate a backend/attacker mixing independently founded locations.
 		// Bootstrap has no state blobs yet; copy both unscoped namespaces before
 		// all subsequent real operations share one object store.
-		for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest} {
-			revs, err := other.Devices[0].Store.Discover(ctx, kind, "")
+		var refs []storage.RequestRef
+		controls, err := other.Devices[0].Store.Discover(ctx, storage.KindControl, "")
+		if err != nil {
+			return err
+		}
+		for _, rev := range controls {
+			refs = append(refs, storage.RequestRef{Rev: rev})
+		}
+		requests, err := other.Devices[0].Store.DiscoverRequests(ctx)
+		if err != nil {
+			return err
+		}
+		for i, ref := range append(refs, requests...) {
+			kind := storage.KindControl
+			if i >= len(controls) {
+				kind = storage.KindRequest
+			}
+			head, err := other.Devices[0].Store.FetchHead(ctx, kind, ref.Scope, ref.Rev)
 			if err != nil {
 				return err
 			}
-			for _, rev := range revs {
-				head, err := other.Devices[0].Store.FetchHead(ctx, kind, "", rev)
-				if err != nil {
-					return err
-				}
-				if err := w.Devices[0].Store.Publish(ctx, storage.Object{Kind: kind, Rev: rev, Head: head}); err != nil {
-					return err
-				}
+			if err := w.Devices[0].Store.Publish(ctx, storage.Object{Kind: kind, Scope: ref.Scope, Rev: ref.Rev, Head: head}); err != nil {
+				return err
 			}
 		}
 		joinedStorage = true

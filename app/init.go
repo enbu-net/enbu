@@ -281,12 +281,16 @@ func (a *App) foundGenesis(ctx context.Context, s *session, founder wsp.Principa
 	if own != nil {
 		return own.Digest, nil
 	}
-	for _, k := range []storage.Kind{storage.KindControl, storage.KindRequest} {
-		if revs, err := s.store.Discover(ctx, k, ""); err != nil {
-			return "", storageError(err)
-		} else if len(revs) > 0 {
-			return "", apperr.New(apperr.CodeIncompatibleStorage, "storage already holds a workspace; use the enbu.toml an admin shared, or an empty location", nil)
-		}
+	controls, err := s.store.Discover(ctx, storage.KindControl, "")
+	if err != nil {
+		return "", storageError(err)
+	}
+	requests, err := s.store.DiscoverRequests(ctx)
+	if err != nil {
+		return "", storageError(err)
+	}
+	if len(controls) > 0 || len(requests) > 0 {
+		return "", apperr.New(apperr.CodeIncompatibleStorage, "storage already holds a workspace; use the enbu.toml an admin shared, or an empty location", nil)
 	}
 	blob, genesis, err := wsp.NewGenesis(s.workspace, founder, s.signer)
 	if err != nil {
@@ -326,9 +330,9 @@ func (s *session) requestJoin(ctx context.Context, name string, result *InitResu
 	if err != nil {
 		return apperr.WithStage("init.list_requests", wspError(err))
 	}
-	for _, request := range requests {
-		if request.DeviceID() == device && request.Recipient != publicKey {
-			if err := s.store.Delete(ctx, storage.KindRequest, "", request.Rev); err != nil && !errors.Is(err, storage.ErrUnsupported) && !errors.Is(err, storage.ErrNotFound) {
+	for i := range requests {
+		if request := &requests[i]; request.DeviceID() == device && request.Recipient != publicKey {
+			if err := s.store.Delete(ctx, storage.KindRequest, request.Scope, request.Rev); err != nil && !errors.Is(err, storage.ErrUnsupported) && !errors.Is(err, storage.ErrNotFound) {
 				return apperr.WithStage("init.delete_old_request", storageError(err))
 			}
 		}

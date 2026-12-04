@@ -15,7 +15,7 @@ import (
 func newMemberCommand(a *app.App) *cobra.Command {
 	cmd := &cobra.Command{Use: "member", Short: "Manage who is trusted in this workspace", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error { return renderHelp(cmd) }}
-	cmd.AddCommand(newMemberInviteCommand(a), newMemberListCommand(a), newMemberRequestsCommand(a), newMemberApproveCommand(a), newMemberRemoveCommand(a), newMemberRoleCommand(a), newMemberRolesCommand(a))
+	cmd.AddCommand(newMemberInviteCommand(a), newMemberListCommand(a), newMemberRequestsCommand(a), newMemberApproveCommand(a), newMemberRejectCommand(a), newMemberRemoveCommand(a), newMemberRoleCommand(a), newMemberRolesCommand(a))
 	return cmd
 }
 
@@ -57,27 +57,6 @@ func newMemberListCommand(a *app.App) *cobra.Command {
 		}}
 }
 
-func newMemberRequestsCommand(a *app.App) *cobra.Command {
-	return &cobra.Command{Use: "requests", Short: "List devices waiting for approval", Args: appArgs(cobra.NoArgs),
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			requests, err := a.ListJoinRequests(cmd.Context())
-			if err != nil {
-				return err
-			}
-			if jsonEnabled(cmd) {
-				return writeJSON(cmd, map[string]any{"requests": requests})
-			}
-			if len(requests) == 0 {
-				cmd.Println("No pending requests")
-				return nil
-			}
-			for _, r := range requests {
-				cmd.Printf("%s  requested %s  %s\n", r.Name, r.RequestedAt.Local().Format(time.DateTime), r.Fingerprint)
-			}
-			return nil
-		}}
-}
-
 type approveFlags struct {
 	device, name string
 	yes          bool
@@ -104,7 +83,7 @@ func (f *approveFlags) run(cmd *cobra.Command, a *app.App) error {
 		if jsonEnabled(cmd) {
 			return invalidArgument("no pending requests", nil)
 		}
-		cmd.Println("No pending requests")
+		cmd.Println(msgNoPendingRequests)
 		return nil
 	}
 	if f.device != "" && !slices.ContainsFunc(candidates, func(c memberTarget) bool { return c.matches(f.device) }) {

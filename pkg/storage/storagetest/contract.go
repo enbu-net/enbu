@@ -32,9 +32,10 @@ func Contract(t *testing.T, s storage.Store) {
 
 	state := Object(storage.KindState, scope, "head-state-1", "ciphertext-1")
 	control := Object(storage.KindControl, "", "head-control-1", "")
-	request := Object(storage.KindRequest, "", "head-request-1", "")
+	request := Object(storage.KindRequest, storage.RequestScope(1_700_000_000), "head-request-1", "")
+	newer := Object(storage.KindRequest, storage.RequestScope(1_800_000_000), "head-request-2", "")
 	large := Object(storage.KindState, scope, "head-large", strings.Repeat("x", 100000))
-	for _, o := range []storage.Object{state, control, request, large} {
+	for _, o := range []storage.Object{state, control, request, newer, large} {
 		if err := s.Publish(ctx, o); err != nil {
 			t.Fatalf("publish %s: %v", o.Kind, err)
 		}
@@ -79,6 +80,10 @@ func Contract(t *testing.T, s storage.Store) {
 	}
 	if revs, err := s.Discover(ctx, storage.KindControl, ""); err != nil || !equalRevs(revs, []digest.Digest{control.Rev}) {
 		t.Fatalf("discover control = %v %v", revs, err)
+	}
+	wantRequests := []storage.RequestRef{{Scope: newer.Scope, Rev: newer.Rev}, {Scope: request.Scope, Rev: request.Rev}}
+	if refs, err := s.DiscoverRequests(ctx); err != nil || !slices.Equal(refs, wantRequests) {
+		t.Fatalf("discover requests = %v %v, want newest first", refs, err)
 	}
 	if revs, err := s.Discover(ctx, storage.KindState, Scope("secrets/none")); err != nil || len(revs) != 0 {
 		t.Fatalf("discover empty scope = %v %v", revs, err)

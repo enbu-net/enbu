@@ -32,13 +32,13 @@ func TestNameAndPrefix(t *testing.T) {
 	if name, _ := Name(KindControl, "", rev); name != "c-"+rev.Encoded() {
 		t.Fatalf("control name = %q", name)
 	}
-	if name, _ := Name(KindRequest, "", rev); name != "r-"+rev.Encoded() {
+	if name, _ := Name(KindRequest, RequestScope(0), rev); name != "r-ffffffffffff-"+rev.Encoded() {
 		t.Fatalf("request name = %q", name)
 	}
 	for _, bad := range []struct {
 		kind  Kind
 		scope string
-	}{{KindState, ""}, {KindState, "UPPERCASE00000000000000000000000"}, {KindControl, scope}, {"other", ""}} {
+	}{{KindState, ""}, {KindState, "UPPERCASE00000000000000000000000"}, {KindControl, scope}, {KindRequest, ""}, {KindRequest, scope}, {"other", ""}} {
 		if _, err := Name(bad.kind, bad.scope, rev); err == nil {
 			t.Fatalf("accepted %v", bad)
 		}
@@ -203,18 +203,18 @@ func TestLocalDiscoverIgnoresForeignFiles(t *testing.T) {
 	dir := t.TempDir()
 	st := NewLocal(dir)
 	ctx := context.Background()
-	o := testObject(KindRequest, "", "head-request", "")
+	o := testObject(KindRequest, RequestScope(1), "head-request", "")
 	if err := st.Publish(ctx, o); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"README", "r-short", ".pending-x"} {
+	for _, name := range []string{"README", "r-short", "r-" + o.Rev.Encoded(), ".pending-x"} {
 		if err := os.WriteFile(filepath.Join(dir, revisionDir, name), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	revs, err := st.Discover(ctx, KindRequest, "")
-	if err != nil || len(revs) != 1 || revs[0] != o.Rev {
-		t.Fatalf("discover = %v %v", revs, err)
+	refs, err := st.DiscoverRequests(ctx)
+	if err != nil || len(refs) != 1 || refs[0] != (RequestRef{Scope: o.Scope, Rev: o.Rev}) {
+		t.Fatalf("discover = %v %v", refs, err)
 	}
 }
 

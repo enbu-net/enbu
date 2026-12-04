@@ -2,61 +2,52 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/storage"
-	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/enbu-net/enbu/pkg/wsp"
-	"github.com/opencontainers/go-digest"
 )
 
+// A flood of newer requests hides an older one instead of stopping every
+// operation; deleting old requests brings it back into the listing.
 func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
+	now := alice.now()
 	bob := newDevice(t, alice)
+	if bob.Runtime == nil {
+		bob.Runtime = &Runtime{}
+	}
+	bob.Runtime.Clock = clock.NewFakeAt(now.AddDate(0, 0, -10))
 	pending := requestJoin(t, bob)
 	before, err := alice.ListMembers(bg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	refs := make([]digest.Digest, 10001)
-	for i := range refs {
-		refs[i] = digest.SHA384.FromString(fmt.Sprintf("request-flood-%d", i))
-	}
-	active, reads := true, 0
-	backend := alice.Storage
-	attack := storagetest.Wrap(backend, storagetest.Hooks{
-		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
-			if active && kind == storage.KindRequest {
-				return refs, nil
-			}
-			return next.Discover(ctx, kind, scope)
-		},
-		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
-			if active && kind == storage.KindRequest {
-				reads++
-			}
-			return next.FetchHead(ctx, kind, scope, rev)
-		},
-	})
-	alice.Storage, bob.Storage = attack, attack
-	for _, run := range []func() error{
-		func() error { _, err := alice.ListJoinRequests(bg); return err },
-		func() error { return alice.ApproveMember(bg, pending.DeviceID, "") },
-		func() error { _, err := bob.InitializeRepository(bg, InitOptions{}); return err },
-	} {
-		err := run()
-		if !apperr.Is(err, apperr.CodeUntrusted) || !errors.Is(err, wsp.ErrInvalid) {
-			t.Fatalf("request flood lost verification classification/cause: %v", err)
+	publish := func(label string, at int64) {
+		junk := []byte(label)
+		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindRequest, Scope: storage.RequestScope(at), Rev: storage.Sum(junk), Head: junk}); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if reads != 0 {
-		t.Fatalf("request flood fetched %d objects", reads)
+	// A flood newer than bob's request fills the whole listing, and a few
+	// requests dated ahead of every clock come first.
+	for i := range storage.MaxRequestRefs {
+		publish(fmt.Sprintf("request-flood-%d", i), now.AddDate(0, 0, -5).Unix()+int64(i%7))
+	}
+	for i := range 3 {
+		publish(fmt.Sprintf("future-%d", i), now.Add(2*time.Hour).Unix())
+	}
+	if requests, err := alice.ListJoinRequests(bg); err != nil || len(requests) != 0 {
+		t.Fatalf("requests under a flood = %v, %v", requests, err)
+	}
+	if err := alice.ApproveMember(bg, pending.DeviceID, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("approving a request the flood hid: %v", err)
 	}
 	after, err := alice.ListMembers(bg)
 	if err != nil || !reflect.DeepEqual(before, after) {
@@ -65,14 +56,46 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 	if err := alice.AddVariable(bg, Env("default"), "", "DURING_FLOOD", "kept"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bob.ListVariables(bg, "default", ""); !apperr.Is(err, apperr.CodeNotMember) {
-		t.Fatalf("flood implicitly approved pending device: %v", err)
+	if _, err := bob.DeleteOldJoinRequests(bg, 1); err == nil {
+		t.Fatal("a pending device deleted requests")
 	}
-	active = false
+	if n, err := alice.DeleteOldJoinRequests(bg, 30); err != nil || n != 3 {
+		t.Fatalf("deleted %d requests dated ahead, %v", n, err)
+	}
+	if n, err := alice.DeleteOldJoinRequests(bg, 3); err != nil || n != storage.MaxRequestRefs {
+		t.Fatalf("deleted %d old requests, %v", n, err)
+	}
+	// Bob's request was beyond the listing, so it is still there.
+	if requests, err := alice.ListJoinRequests(bg); err != nil || len(requests) != 1 || requests[0].DeviceID != pending.DeviceID {
+		t.Fatalf("requests after deleting the flood = %v, %v", requests, err)
+	}
 	if err := alice.ApproveMember(bg, pending.DeviceID, ""); err != nil {
 		t.Fatal(err)
 	}
 	mustRead(t, bob, "DURING_FLOOD", "kept")
+}
+
+func TestRejectingAJoinRequestDeletesOnlyThatDevice(t *testing.T) {
+	t.Parallel()
+	alice := newAlice(t)
+	bob, carol := newDevice(t, alice), newDevice(t, alice)
+	bobRequest, carolRequest := requestJoin(t, bob), requestJoin(t, carol)
+	if _, err := bob.RejectJoinRequest(bg, carolRequest.DeviceID); !apperr.Is(err, apperr.CodeNotMember) && !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("a pending device rejected another: %v", err)
+	}
+	if n, err := alice.RejectJoinRequest(bg, carolRequest.DeviceID); err != nil || n != 1 {
+		t.Fatalf("rejected %d, %v", n, err)
+	}
+	requests, err := alice.ListJoinRequests(bg)
+	if err != nil || len(requests) != 1 || requests[0].DeviceID != bobRequest.DeviceID {
+		t.Fatalf("requests after rejecting carol = %v, %v", requests, err)
+	}
+	if _, err := alice.RejectJoinRequest(bg, carolRequest.DeviceID); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("rejecting again: %v", err)
+	}
+	if err := alice.ApproveMember(bg, carolRequest.DeviceID, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("approved a rejected request: %v", err)
+	}
 }
 
 func TestApprovalChecksConflictsBeyondTheDisplayCap(t *testing.T) {

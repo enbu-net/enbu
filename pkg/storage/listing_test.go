@@ -53,8 +53,8 @@ func TestOCIAnswersTheQuestionsOfAnOperationFromOneListing(t *testing.T) {
 	if revs, err := s.Discover(ctx, storage.KindKeys, listingScope); err != nil || len(revs) != 0 {
 		t.Fatalf("keys = %v %v", revs, err)
 	}
-	if revs, err := s.Discover(ctx, storage.KindRequest, ""); err != nil || len(revs) != 0 {
-		t.Fatalf("requests = %v %v", revs, err)
+	if refs, err := s.DiscoverRequests(ctx); err != nil || len(refs) != 0 {
+		t.Fatalf("requests = %v %v", refs, err)
 	}
 	if got := r.listings(); got != 1 {
 		t.Fatalf("five questions listed the registry %d times, want once", got)
@@ -128,20 +128,21 @@ func TestOCIStartsANewListingForEachOperation(t *testing.T) {
 	}
 }
 
-func TestOCIStopsAtTheRequestLimitFromAListingItHas(t *testing.T) {
+func TestOCIReadsTheNewestRequestsFromAListingItHas(t *testing.T) {
 	t.Parallel()
 	r, s := newFakeRegistry(t)
 	ctx := context.Background()
 	r.mu.Lock()
 	for i := range storage.MaxRequestRefs + 1 {
-		r.manifests["r-"+digest.SHA384.FromString(strconv.Itoa(i)).Encoded()] = []byte("{}")
+		r.manifests["r-"+storage.RequestScope(int64(i))+"-"+digest.SHA384.FromString(strconv.Itoa(i)).Encoded()] = []byte("{}")
 	}
 	r.mu.Unlock()
 	if _, err := s.Scopes(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if revs, err := s.Discover(ctx, storage.KindRequest, ""); !errors.Is(err, storage.ErrDiscoveryLimit) || revs != nil {
-		t.Fatalf("requests = %d %v", len(revs), err)
+	refs, err := s.DiscoverRequests(ctx)
+	if err != nil || len(refs) != storage.MaxRequestRefs || refs[0].Scope != storage.RequestScope(storage.MaxRequestRefs) {
+		t.Fatalf("requests = %d %v", len(refs), err)
 	}
 	if got := r.listings(); got != 1 {
 		t.Fatalf("listed the registry %d times, want once", got)

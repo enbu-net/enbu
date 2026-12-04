@@ -134,10 +134,10 @@ writer's update and no compare-and-swap is needed:
 |---|---|---|
 | Secret revision | `s-{scope}-{digest}` | `{prefix}/revisions/s-{scope}-{digest}` |
 | Control | `c-{digest}` | `{prefix}/revisions/c-{digest}` |
-| Join request | `r-{digest}` | `{prefix}/revisions/r-{digest}` |
+| Join request | `r-{order}-{digest}` | `{prefix}/revisions/r-{order}-{digest}` |
 | Compaction record | `k-{scope}-{digest}` | `{prefix}/revisions/k-{scope}-{digest}` |
 | Key bundle | `e-{scope}-{digest}` | `{prefix}/revisions/e-{scope}-{digest}` |
-| Pack of Controls and join requests | `p-{digest}` | `{prefix}/revisions/p-{digest}` |
+| Pack of Controls | `p-{digest}` | `{prefix}/revisions/p-{digest}` |
 | Pack of an environment's objects | `p-{scope}-{digest}` | `{prefix}/revisions/p-{scope}-{digest}` |
 
 `scope` is the first 112 bits (28 hex digits) of the SHA-384 of the workspace and
@@ -150,6 +150,16 @@ OCI registry keep SHA-256 descriptors, which registries require: they only locat
 the bytes, and the head is checked against its SHA-384 name once fetched. A tag on an
 OCI registry can be moved by anyone who can write, so this check, not the tag, is
 what is trusted.
+
+`order` is the unix time a join request was signed with, subtracted from the
+largest time 12 hex digits hold, so the lexical order of OCI tag lists and S3
+listings is newest first. Anyone who can write to storage can file requests, so
+a reader lists from the first request name and stops after
+`storage.MaxRequestRefs` (10000) of them, leaving the oldest unread rather than
+failing; it skips a request whose order key is not the time it was signed with.
+A flood of newer requests can still hide an older one: an admin rejects
+requests or deletes those older than some days and those dated ahead
+(`enbu member reject`, `enbu member requests --delete-older-than DAYS`).
 
 A revision is a *head* (the signed state, small, and the thing that names the
 revision) plus an optional *payload* it refers to (for a secret revision, the

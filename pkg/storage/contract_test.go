@@ -96,11 +96,11 @@ func TestS3DiscoverPaginates(t *testing.T) {
 	st := storage.NewS3(client, bucket, "ws")
 	const n = 1003
 	for i := range n {
-		if err := st.Publish(ctx, storagetest.Object(storage.KindRequest, "", fmt.Sprintf("request-%d", i), "")); err != nil {
+		if err := st.Publish(ctx, storagetest.Object(storage.KindState, storagetest.Scope("paged"), fmt.Sprintf("state-%d", i), "")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	revs, err := st.Discover(ctx, storage.KindRequest, "")
+	revs, err := st.Discover(ctx, storage.KindState, storagetest.Scope("paged"))
 	if err != nil || len(revs) != n {
 		t.Fatalf("discover = %d %v", len(revs), err)
 	}
@@ -470,10 +470,11 @@ func TestOCIDiscoverTreatsAnUnknownRepositoryAsEmpty(t *testing.T) {
 	r, s := newFakeRegistry(t)
 	r.unknownWhenEmpty = true
 	ctx := context.Background()
-	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest} {
-		if revs, err := s.Discover(ctx, kind, ""); err != nil || len(revs) != 0 {
-			t.Fatalf("%s before the first push: %v %v", kind, revs, err)
-		}
+	if revs, err := s.Discover(ctx, storage.KindControl, ""); err != nil || len(revs) != 0 {
+		t.Fatalf("controls before the first push: %v %v", revs, err)
+	}
+	if refs, err := s.DiscoverRequests(ctx); err != nil || len(refs) != 0 {
+		t.Fatalf("requests before the first push: %v %v", refs, err)
 	}
 	o := storagetest.Object(storage.KindControl, "", "head-control", "")
 	if err := s.Publish(ctx, o); err != nil {

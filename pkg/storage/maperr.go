@@ -50,6 +50,11 @@ func (m errorMapper) Discover(ctx context.Context, kind Kind, scope string) ([]d
 	return revs, m.wrap(err)
 }
 
+func (m errorMapper) DiscoverRequests(ctx context.Context) ([]RequestRef, error) {
+	refs, err := m.Store.DiscoverRequests(ctx)
+	return refs, m.wrap(err)
+}
+
 func (m errorMapper) Scopes(ctx context.Context) ([]string, error) {
 	scopes, err := m.Store.Scopes(ctx)
 	return scopes, m.wrap(err)

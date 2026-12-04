@@ -110,6 +110,14 @@ export function DeleteEnvironment(name: string, purge: boolean): $CancellablePro
     });
 }
 
+/**
+ * DeleteOldJoinRequests deletes the join requests filed more than the given
+ * number of days ago (0: the default age) and those dated ahead.
+ */
+export function DeleteOldJoinRequests(days: number): $CancellablePromise<number> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteOldJoinRequests", days);
+}
+
 export function DeleteVariable(repoPath: string, target: app$0.EnvironmentTarget, path: string, key: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteVariable", repoPath, target, path, key);
 }
@@ -325,6 +333,14 @@ export function PushFiles(repoPath: string, target: app$0.EnvironmentTarget, pat
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PushFiles", repoPath, target, paths, force).then(($result: any) => {
         return $$createType27($result);
     });
+}
+
+/**
+ * RejectJoinRequest deletes the join requests of a device that asked to join;
+ * it may ask again.
+ */
+export function RejectJoinRequest(deviceID: string): $CancellablePromise<number> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RejectJoinRequest", deviceID);
 }
 
 /**
