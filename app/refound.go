@@ -221,9 +221,10 @@ func (a *App) nameSuccessor(ctx context.Context, successor *wsp.Successor) error
 		return err
 	}
 	v, err := s.publishMemberChange(ctx, false, func(_ *session, c *wsp.Control) error {
-		// The genesis lists the members it was founded from; one removed
-		// since, by another admin, must not be named into the new workspace.
-		if wsp.CheckSuccessorGenesis(c, genesis) != nil {
+		// The genesis lists the members, roles and policy it was founded
+		// from; any change since, such as another admin removing someone,
+		// must not be undone by naming it.
+		if !wsp.FoundedFrom(genesis, c) {
 			return apperr.New(apperr.CodeConflict, "the members changed while founding the workspace again; retry in another empty location", nil)
 		}
 		c.Successor = successor

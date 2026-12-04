@@ -122,3 +122,36 @@ func TestListingConflictsFollowsAFounding(t *testing.T) {
 		t.Fatal("listing conflicts did not follow")
 	}
 }
+
+// An admin removed after the new genesis was written, though it reads
+// nothing, is not named into the new workspace.
+func TestNamingASuccessorRefusesARemovedAdmin(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, _, _ := refoundPair(t)
+	carol := localDevice(t, alice)
+	if _, err := carol.InitializeRepository(ctx, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := carol.WorkspaceID()
+	carolID := string(carol.selfDevice(ctx, ws))
+	if err := alice.ApproveMember(ctx, carolID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SetRole(ctx, carolID, "admin", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.SetRole(ctx, carolID, memberRole, "", false); err != nil {
+		t.Fatal(err)
+	}
+	successor, err := alice.foundSuccessor(ctx, localStorageURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.RemoveMember(ctx, carolID); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.nameSuccessor(ctx, successor); !apperr.Is(err, apperr.CodeConflict) {
+		t.Fatalf("naming a genesis that lists a removed admin: %v", err)
+	}
+}

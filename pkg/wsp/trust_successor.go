@@ -62,6 +62,9 @@ func (t *Trust) Succeed(ctx context.Context, from Root, to digest.Digest, repo s
 	if err != nil {
 		return err
 	}
+	if other := f.repoConflict(from, repo, PinFirst); other != (Root{}) {
+		return &TrustRootChangedError{Pinned: other, Configured: from}
+	}
 	cur, ok := f.Workspaces[from.Workspace]
 	passed := ok && cur != to && f.succeeds(to, cur)
 	if ok && cur != from.Genesis && cur != to && !passed {

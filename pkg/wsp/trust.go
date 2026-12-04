@@ -184,6 +184,12 @@ func (f trustFile) conflict(root Root, repo string, mode PinMode) Root {
 	if pinned := f.root(root.Workspace); pinned != (Root{}) && pinned != root {
 		return pinned
 	}
+	return f.repoConflict(root, repo, mode)
+}
+
+// repoConflict is the root of another workspace the enbu.toml at repo is
+// pinned to, or a zero Root.
+func (f trustFile) repoConflict(root Root, repo string, mode PinMode) Root {
 	if ws, ok := f.Repositories[repo]; ok && repo != "" && mode != PinFounded && ws != root.Workspace {
 		return Root{Workspace: ws, Genesis: f.Workspaces[ws]}
 	}
@@ -204,7 +210,12 @@ func (t *Trust) Check(root Root, repo string, mode PinMode) error {
 		return err
 	}
 	if pinned := f.conflict(root, repo, mode); pinned != (Root{}) {
+		// A recorded succession answers only for its own workspace: an
+		// enbu.toml pinned to another one still stops.
 		if pinned.Workspace == root.Workspace && f.succeeds(root.Genesis, pinned.Genesis) {
+			if other := f.repoConflict(root, repo, mode); other != (Root{}) {
+				return &TrustRootChangedError{Pinned: other, Configured: root}
+			}
 			return &SucceededError{Configured: root, Pinned: pinned}
 		}
 		return &TrustRootChangedError{Pinned: pinned, Configured: root}

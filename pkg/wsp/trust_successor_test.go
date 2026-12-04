@@ -1,0 +1,70 @@
+package wsp
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/enbu-net/enbu/pkg/clock"
+)
+
+// A device that moved A → B → C lets an enbu.toml still naming A catch up
+// hop by hop without moving the pin back, and refuses a genesis it never
+// recorded.
+func TestSucceedCatchesUpWithoutMovingThePinBack(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a, b, c := root("ws", "a"), root("ws", "b"), root("ws", "c")
+	tr := OpenTrust(t.TempDir(), clock.New())
+	if _, err := tr.Pin(ctx, a, "/one/enbu.toml", PinFirst); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Succeed(ctx, a, b.Genesis, "/one/enbu.toml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Succeed(ctx, b, c.Genesis, "/one/enbu.toml"); err != nil {
+		t.Fatal(err)
+	}
+	var left *SucceededError
+	if err := tr.Check(a, "/two/enbu.toml", PinFirst); !errors.As(err, &left) || left.Pinned != c {
+		t.Fatalf("an enbu.toml naming A: %v", err)
+	}
+	if err := tr.Succeed(ctx, a, b.Genesis, "/two/enbu.toml"); err != nil {
+		t.Fatalf("catching up from A to B: %v", err)
+	}
+	if got, _ := tr.Pinned("ws"); got != c {
+		t.Fatalf("the pin moved back to %v", got)
+	}
+	var changed *TrustRootChangedError
+	if err := tr.Succeed(ctx, a, root("ws", "x").Genesis, "/two/enbu.toml"); !errors.As(err, &changed) {
+		t.Fatalf("an unrecorded successor of A: %v", err)
+	}
+}
+
+// A recorded succession answers only for its own workspace: an enbu.toml
+// pinned to another workspace still stops.
+func TestASuccessionDoesNotOverrideTheRepositoryPin(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a, b, y := root("x", "a"), root("x", "b"), root("y", "y")
+	tr := OpenTrust(t.TempDir(), clock.New())
+	if _, err := tr.Pin(ctx, a, "/x/enbu.toml", PinFirst); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.Succeed(ctx, a, b.Genesis, "/x/enbu.toml"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.Pin(ctx, y, "/y/enbu.toml", PinFirst); err != nil {
+		t.Fatal(err)
+	}
+	var changed *TrustRootChangedError
+	if err := tr.Check(a, "/y/enbu.toml", PinFirst); !errors.As(err, &changed) || changed.Pinned != y {
+		t.Fatalf("enbu.toml pinned to y now naming x's old genesis: %v", err)
+	}
+	if err := tr.Succeed(ctx, a, b.Genesis, "/y/enbu.toml"); !errors.As(err, &changed) {
+		t.Fatalf("a succession moved y's enbu.toml to x: %v", err)
+	}
+	if got, _ := tr.Repository("/y/enbu.toml"); got != y {
+		t.Fatalf("the repository pin is %v", got)
+	}
+}
