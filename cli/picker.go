@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -62,7 +63,10 @@ func pick(cmd *cobra.Command, title string, items []pickerItem) (int, error) {
 	}
 	for {
 		_, _ = fmt.Fprintf(out, "\nNumber (1-%d, empty to cancel): ", len(items))
-		line, err := readLine(cmd.InOrStdin())
+		line, err := readLine(cmd.Context(), cmd.InOrStdin())
+		if errors.Is(err, context.Canceled) {
+			return -1, errPickerCancelled
+		}
 		if err != nil && !errors.Is(err, io.EOF) {
 			return -1, err
 		}
@@ -82,8 +86,31 @@ func pick(cmd *cobra.Command, title string, items []pickerItem) (int, error) {
 
 // readLine reads up to and including the next newline, one byte at a time, so
 // it never takes input that a later prompt on the same stream should read. It
-// returns io.EOF with what it read when the stream ends first.
-func readLine(r io.Reader) (string, error) {
+// returns io.EOF with what it read when the stream ends first, and ctx's error
+// as soon as ctx ends (the first Ctrl+C): the read itself cannot be
+// interrupted, so it is left to the process, which is about to exit.
+func readLine(ctx context.Context, r io.Reader) (string, error) {
+	type result struct {
+		line string
+		err  error
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	done := make(chan result, 1)
+	go func() {
+		line, err := readLineFrom(r)
+		done <- result{line, err}
+	}()
+	select {
+	case got := <-done:
+		return got.line, got.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func readLineFrom(r io.Reader) (string, error) {
 	var line []byte
 	b := make([]byte, 1)
 	for {
@@ -103,7 +130,10 @@ func readLine(r io.Reader) (string, error) {
 // confirm asks a yes/no question, defaulting to no.
 func confirm(cmd *cobra.Command, question string) (bool, error) {
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s [y/N] ", question)
-	line, err := readLine(cmd.InOrStdin())
+	line, err := readLine(cmd.Context(), cmd.InOrStdin())
+	if errors.Is(err, context.Canceled) {
+		return false, nil // an interrupt answers no
+	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, err
 	}

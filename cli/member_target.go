@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"io"
 	"strings"
@@ -91,7 +92,10 @@ func confirmPasted(cmd *cobra.Command, explicit, yes bool, action string, t memb
 	}
 	cmd.PrintErrf("%s\n  %s\n", action, t.detail)
 	cmd.PrintErr("Paste the fingerprint the person sent you (empty cancels): ")
-	line, err := readLine(cmd.InOrStdin())
+	line, err := readLine(cmd.Context(), cmd.InOrStdin())
+	if errors.Is(err, context.Canceled) {
+		return cancelled(cmd)
+	}
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}

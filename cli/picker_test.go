@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -54,5 +56,27 @@ func TestPickLeavesTheNextAnswerForTheNextPrompt(t *testing.T) {
 	}
 	if ok, err := confirm(cmd, "Sure?"); !ok || err != nil {
 		t.Fatalf("confirm lost its answer: %v, %v", ok, err)
+	}
+}
+
+func TestPickEndsOnInterrupt(t *testing.T) {
+	t.Parallel()
+	in, _ := io.Pipe() // a terminal with nobody typing
+	ctx, cancel := context.WithCancel(t.Context())
+	cmd := &cobra.Command{}
+	cmd.SetContext(ctx)
+	cmd.SetIn(in)
+	cmd.SetErr(&bytes.Buffer{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := pick(cmd, "Choose", []pickerItem{{Label: "a"}, {Label: "b"}})
+		done <- err
+	}()
+	cancel()
+	if err := <-done; !errors.Is(err, errPickerCancelled) {
+		t.Fatalf("pick after interrupt = %v", err)
+	}
+	if ok, err := confirm(cmd, "Sure?"); ok || err != nil {
+		t.Fatalf("confirm after interrupt = %v, %v", ok, err)
 	}
 }
