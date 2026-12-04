@@ -1,8 +1,6 @@
 package wsp
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 
 	"github.com/opencontainers/go-digest"
@@ -25,11 +23,11 @@ func (e *SucceededError) Error() string {
 // succeeds reports whether this device recorded moving from genesis, through
 // its successors, to pinned. It follows the whole recorded chain, however
 // long: a bound would let a genesis this device left look new again.
-func (f trustFile) succeeds(from, pinned digest.Digest) bool {
+func (p Pins) succeeds(from, pinned digest.Digest) bool {
 	seen := map[digest.Digest]bool{}
 	for at := from; !seen[at]; {
 		seen[at] = true
-		next, ok := f.Succeeded[at]
+		next, ok := p.Succeeded[at]
 		if !ok {
 			return false
 		}
@@ -43,55 +41,38 @@ func (f trustFile) succeeds(from, pinned digest.Digest) bool {
 
 // Succeed moves the pin of from's workspace, and of the enbu.toml at repo,
 // from from's genesis to the successor genesis to, and records the move, in
-// one write. A workspace this device already moved past to (another checkout
+// one change. A workspace this device already moved past to (another checkout
 // followed further) keeps its pin, and enbu.toml then follows on from to. It
 // refuses any other pin, so a follow that went stale never pins a genesis
 // behind the one this device trusts.
-func (t *Trust) Succeed(ctx context.Context, from Root, to digest.Digest, repo string) error {
+func (p *Pins) Succeed(from Root, to digest.Digest, repo string) error {
 	if err := validDigest(to); err != nil {
 		return invalid(msgTrustedGenesis, err)
 	}
-	release, err := lockFile(ctx, t.path, t.clock)
-	if err != nil {
-		return err
-	}
-	defer release()
-	f, err := t.load()
-	if err != nil {
-		return err
-	}
-	if other := f.repoConflict(from, repo, PinFirst); other != (Root{}) {
+	if other := p.repoConflict(from, repo, PinFirst); other != (Root{}) {
 		return &TrustRootChangedError{Pinned: other, Configured: from}
 	}
-	cur, ok := f.Workspaces[from.Workspace]
-	passed := ok && cur != to && f.succeeds(to, cur)
+	cur, ok := p.Workspaces[from.Workspace]
+	passed := ok && cur != to && p.succeeds(to, cur)
 	if ok && cur != from.Genesis && cur != to && !passed {
 		return &TrustRootChangedError{Pinned: Root{Workspace: from.Workspace, Genesis: cur}, Configured: Root{Workspace: from.Workspace, Genesis: to}}
 	}
-	if f.Succeeded == nil {
-		f.Succeeded = map[digest.Digest]digest.Digest{}
+	if p.Succeeded == nil {
+		p.Succeeded = map[digest.Digest]digest.Digest{}
 	}
-	f.Succeeded[from.Genesis] = to
+	p.Succeeded[from.Genesis] = to
 	if !passed {
-		f.Workspaces[from.Workspace] = to
+		p.Workspaces[from.Workspace] = to
 	}
 	if repo != "" {
-		f.Repositories[repo] = from.Workspace
+		p.Repositories[repo] = from.Workspace
 	}
-	b, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(t.path, b)
+	return nil
 }
 
 // Passed reports whether this device already moved past root: it recorded
 // leaving root's genesis and pins a later successor of it.
-func (t *Trust) Passed(root Root) (bool, error) {
-	f, err := t.load()
-	if err != nil {
-		return false, err
-	}
-	pinned, ok := f.Workspaces[root.Workspace]
-	return ok && pinned != root.Genesis && f.succeeds(root.Genesis, pinned), nil
+func (p Pins) Passed(root Root) bool {
+	pinned, ok := p.Workspaces[root.Workspace]
+	return ok && pinned != root.Genesis && p.succeeds(root.Genesis, pinned)
 }

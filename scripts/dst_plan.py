@@ -185,6 +185,9 @@ def select(paths: list[str], full: bool = False) -> dict:
                     domain = "trust"
                 else:
                     broad = True
+            elif parts[1] == "devicestate":
+                mutation = True
+                domain = "trust"
             elif parts[1] in {"clock", "merge", "identity"}:
                 domain = parts[1]
                 merge |= domain == "merge"
