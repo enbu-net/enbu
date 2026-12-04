@@ -52,7 +52,7 @@ func (a *App) RestoreHistory(ctx context.Context, env string, idx int) (err erro
 // RestoreHistoryRevision publishes exactly the retained revision shown by the GUI.
 func (a *App) RestoreHistoryRevision(ctx context.Context, target EnvironmentTarget, tag string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	d := digest.NewDigestFromEncoded(digest.SHA256, tag)
+	d := digest.NewDigestFromEncoded(digest.SHA384, tag)
 	if err := d.Validate(); err != nil || target.WorkspaceID == "" || target.Environment == "" {
 		return apperr.New(apperr.CodeInvalidArgument, "a history revision and its environment are required", nil)
 	}

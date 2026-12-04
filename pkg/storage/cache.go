@@ -225,7 +225,7 @@ func (c *headCache) readFile(rev digest.Digest) ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
-	if len(head) == 0 || len(head) > MaxHeadBytes || digest.FromBytes(head) != rev {
+	if len(head) == 0 || len(head) > MaxHeadBytes || Sum(head) != rev {
 		_ = os.Remove(c.path(rev))
 		return nil, false
 	}
@@ -236,7 +236,7 @@ func (c *headCache) readFile(rev digest.Digest) ([]byte, bool) {
 // means the next run fetches the head again. A file already there is left to
 // read, which checks it.
 func (c *headCache) write(rev digest.Digest, head []byte) {
-	if digest.FromBytes(head) != rev {
+	if Sum(head) != rev {
 		return
 	}
 	if _, err := os.Stat(c.path(rev)); err == nil {

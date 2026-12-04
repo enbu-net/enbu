@@ -534,8 +534,8 @@ func TestCompactionRefusesToLeaveTooManyRecords(t *testing.T) {
 	resource := s.resource("default")
 	var records []digest.Digest
 	for _, name := range []string{"a", "b"} {
-		gone := digest.FromString("floor-" + name)
-		published, err := s.publishCompaction(bg, resource, gone, []digest.Digest{digest.FromString("removed-" + name)})
+		gone := digest.SHA384.FromString("floor-" + name)
+		published, err := s.publishCompaction(bg, resource, gone, []digest.Digest{digest.SHA384.FromString("removed-" + name)})
 		if err != nil {
 			t.Fatal(err)
 		}

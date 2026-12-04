@@ -66,7 +66,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 	var refs []digest.Digest
 	if !duplicate {
 		for i := range count {
-			refs = append(refs, digest.FromString(fmt.Sprintf("%s-garbage-%d", mode, i)))
+			refs = append(refs, digest.SHA384.FromString(fmt.Sprintf("%s-garbage-%d", mode, i)))
 		}
 		slices.Sort(refs)
 	}

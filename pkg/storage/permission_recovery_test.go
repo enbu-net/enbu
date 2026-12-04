@@ -17,7 +17,6 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
-	"github.com/opencontainers/go-digest"
 	"oras.land/oras-go/v2/registry/remote/auth"
 )
 
@@ -34,7 +33,7 @@ func TestRemotePermissionLossDuringPagination(t *testing.T) {
 					ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 					defer cancel() // Deadlock guard only; HTTP pagination defines the order.
 					scope := StateScope("permission-workspace", "permission-resource")
-					rev := digest.FromString("signed fixture")
+					rev := SumString("signed fixture")
 					name, err := Name(KindState, scope, rev)
 					if err != nil {
 						t.Fatal(err)

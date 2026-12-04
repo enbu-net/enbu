@@ -100,12 +100,12 @@ func (w *World) plantAt(ctx context.Context, actor int, resource, name, value st
 		return "", err
 	}
 	defer func() { _ = signer.Close() }()
-	state := wsp.State{Workspace: cfg.WorkspaceID, Resource: resource, Control: control.Digest, Parents: parents, Author: signer.Public().DeviceID(), Ciphertext: digest.FromBytes(cipher), Keys: bundle, CreatedAt: d.App.Runtime.Clock.Now().Unix()}
+	state := wsp.State{Workspace: cfg.WorkspaceID, Resource: resource, Control: control.Digest, Parents: parents, Author: signer.Public().DeviceID(), Ciphertext: digest.SHA384.FromBytes(cipher), Keys: bundle, CreatedAt: d.App.Runtime.Clock.Now().Unix()}
 	signed, err := wsp.SignState(state, signer)
 	if err != nil {
 		return "", err
 	}
-	obj := storage.Object{Kind: storage.KindState, Scope: state.Scope(), Rev: digest.FromBytes(signed), Head: signed, Payload: cipher}
+	obj := storage.Object{Kind: storage.KindState, Scope: state.Scope(), Rev: digest.SHA384.FromBytes(signed), Head: signed, Payload: cipher}
 	if err := d.Store.Publish(ctx, obj); err != nil {
 		return "", err
 	}

@@ -12,7 +12,7 @@ import (
 	digest "github.com/opencontainers/go-digest"
 )
 
-func root(ws, g string) Root { return Root{Workspace: ws, Genesis: digest.FromString(g)} }
+func root(ws, g string) Root { return Root{Workspace: ws, Genesis: digest.SHA384.FromString(g)} }
 
 func TestTrustPinsTheFirstRoot(t *testing.T) {
 	t.Parallel()
@@ -191,7 +191,29 @@ func TestTrustRejectsAnInvalidRoot(t *testing.T) {
 	if _, err := tr.Pin(context.Background(), Root{Workspace: "ws", Genesis: "sha256:short"}, "", PinFirst); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("pinned an invalid digest: %v", err)
 	}
-	if _, err := tr.Pin(context.Background(), Root{Genesis: digest.FromString("g")}, "", PinFirst); !errors.Is(err, ErrInvalid) {
+	if _, err := tr.Pin(context.Background(), Root{Genesis: digest.SHA384.FromString("g")}, "", PinFirst); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("pinned a root without a workspace: %v", err)
+	}
+}
+
+// A pin an older version wrote with another digest algorithm is still a pin:
+// a new root reads as changed, which a person accepts, not as damage.
+func TestTrustAnOlderAlgorithmPinReadsAsChanged(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	old := Root{Workspace: "old", Genesis: digest.SHA256.FromString("g")}
+	file := `{"workspaces":{"old":"` + string(old.Genesis) + `"},"repositories":{"/repo/enbu.toml":"old"}}`
+	if err := os.WriteFile(filepath.Join(dir, "trust.json"), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := OpenTrust(dir, clock.New())
+	var changed *TrustRootChangedError
+	for _, next := range []Root{root("old", "g2"), root("new", "g2")} {
+		if err := tr.Check(next, "/repo/enbu.toml", PinFirst); !errors.As(err, &changed) || changed.Pinned != old {
+			t.Fatalf("checking %v against an older pin: %v", next, err)
+		}
+	}
+	if prev, err := tr.Pin(context.Background(), root("old", "g2"), "/repo/enbu.toml", PinReplace); err != nil || prev != old {
+		t.Fatalf("replacing an older pin: %v %v", prev, err)
 	}
 }

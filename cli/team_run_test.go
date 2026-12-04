@@ -3,7 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"fmt"
 	"io"
 	"os"
@@ -28,7 +28,7 @@ func TestTeamRunChild(t *testing.T) {
 		os.Exit(2)
 	}
 	a, b := os.Getenv("TEAM_A"), os.Getenv("TEAM_B")
-	fmt.Printf("SNAPSHOT=%x\nA=%s\n", sha256.Sum256([]byte(a+"\x00"+b)), a)
+	fmt.Printf("SNAPSHOT=%x\nA=%s\n", sha512.Sum384([]byte(a+"\x00"+b)), a)
 	_, _ = fmt.Fprintf(os.Stderr, "B=%s\n", b)
 	os.Exit(0)
 }
@@ -126,7 +126,7 @@ func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 					}
 					// Revocation cannot retract plaintext already obtained. Require
 					// the original complete snapshot, never mixed old/new values.
-					digestLine := fmt.Sprintf("SNAPSHOT=%x\n", sha256.Sum256([]byte(before["TEAM_A"]+"\x00"+before["TEAM_B"])))
+					digestLine := fmt.Sprintf("SNAPSHOT=%x\n", sha512.Sum384([]byte(before["TEAM_A"]+"\x00"+before["TEAM_B"])))
 					wantA, wantB := "<concealed by enbu>", "<concealed by enbu>"
 					if unmasked {
 						wantA, wantB = before["TEAM_A"], before["TEAM_B"]

@@ -3,7 +3,7 @@ package simulation
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -320,7 +320,7 @@ type payloadResponse struct {
 }
 
 func bytesDigest(b []byte) string {
-	sum := sha256.Sum256(b)
+	sum := sha512.Sum384(b)
 	return hex.EncodeToString(sum[:])
 }
 
@@ -338,7 +338,7 @@ func responseDigest(out any) (string, error) {
 	}
 	// Hashed as it is encoded, never held whole: json.Marshal of the same
 	// value with its trailing newline.
-	h := sha256.New()
+	h := sha512.New384()
 	if err := json.NewEncoder(h).Encode(out); err != nil {
 		return "", err
 	}

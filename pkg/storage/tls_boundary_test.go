@@ -94,7 +94,7 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 					active.Store(&valid)
 					var requests atomic.Int32
 					object := Object{Kind: KindState, Scope: StateScope("team", "default"), Head: []byte("signed-header-fixture"), Payload: []byte("encrypted-payload-fixture")}
-					object.Rev = digest.FromBytes(object.Head)
+					object.Rev = Sum(object.Head)
 					_, manifest, desc, err := manifestFor(object)
 					if err != nil {
 						t.Fatal(err)
@@ -126,8 +126,8 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 							return
 						case strings.Contains(r.URL.Path, "/manifests/"):
 							data, media, dgst = manifest, ocispec.MediaTypeImageManifest, desc.Digest.String()
-						case strings.HasSuffix(r.URL.Path, "/blobs/"+object.Rev.String()):
-							data, media, dgst = object.Head, "application/octet-stream", object.Rev.String()
+						case strings.HasSuffix(r.URL.Path, "/blobs/"+digest.FromBytes(object.Head).String()):
+							data, media, dgst = object.Head, "application/octet-stream", digest.FromBytes(object.Head).String()
 						case strings.HasSuffix(r.URL.Path, "/blobs/"+digest.FromBytes(object.Payload).String()):
 							data, media, dgst = object.Payload, "application/octet-stream", digest.FromBytes(object.Payload).String()
 						default:

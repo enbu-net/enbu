@@ -18,7 +18,7 @@ import (
 // Object builds a valid object whose revision is the digest of head, with the
 // given payload ("" for none).
 func Object(kind storage.Kind, scope string, head, payload string) storage.Object {
-	return storage.Object{Kind: kind, Scope: scope, Rev: digest.FromString(head), Head: []byte(head), Payload: []byte(payload)}
+	return storage.Object{Kind: kind, Scope: scope, Rev: digest.SHA384.FromString(head), Head: []byte(head), Payload: []byte(payload)}
 }
 
 // Scope returns a valid state scope derived from name.
@@ -94,10 +94,10 @@ func Contract(t *testing.T, s storage.Store) {
 	}
 
 	// Missing and invalid references.
-	if _, err := s.FetchHead(ctx, storage.KindState, scope, digest.FromString("missing")); !errors.Is(err, storage.ErrNotFound) {
+	if _, err := s.FetchHead(ctx, storage.KindState, scope, digest.SHA384.FromString("missing")); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
-	if _, err := s.OpenPayload(ctx, storage.KindState, scope, digest.FromString("missing")); !errors.Is(err, storage.ErrNotFound) {
+	if _, err := s.OpenPayload(ctx, storage.KindState, scope, digest.SHA384.FromString("missing")); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("missing payload: %v", err)
 	}
 	if _, err := s.FetchHead(ctx, storage.KindState, "../escape", state.Rev); err == nil {
@@ -107,7 +107,7 @@ func Contract(t *testing.T, s storage.Store) {
 		t.Fatal("invalid digest accepted")
 	}
 	bad := state
-	bad.Rev = digest.FromString("something else")
+	bad.Rev = digest.SHA384.FromString("something else")
 	if err := s.Publish(ctx, bad); err == nil {
 		t.Fatal("object whose revision is not the digest of its head was published")
 	}

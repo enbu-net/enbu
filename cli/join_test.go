@@ -137,7 +137,7 @@ func TestJoinSignsInForGHCR(t *testing.T) {
 	a := &app.App{Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), DataDir: t.TempDir()}
 	cfg := config.NewProject()
 	cfg.Storage = "oci://ghcr.io/team/app-enbu"
-	cfg.ControlGenesis = "sha256:" + strings.Repeat("0", 64)
+	cfg.ControlGenesis = "sha384:" + strings.Repeat("0", 96)
 	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestJoinDoesNotSignInAgain(t *testing.T) {
 	a := &app.App{Storage: alice.Storage, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), DataDir: t.TempDir()}
 	cfg := config.NewProject()
 	cfg.Storage = "oci://GHCR.io/team/app-enbu"
-	cfg.ControlGenesis = "sha256:" + strings.Repeat("0", 64)
+	cfg.ControlGenesis = "sha384:" + strings.Repeat("0", 96)
 	if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}

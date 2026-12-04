@@ -293,7 +293,7 @@ func (w *World) forgeControl(ctx context.Context, n int, step ByzantineStep, o *
 	if err != nil {
 		return w.Tape.Observe("forge", []any{n, step}, "not encodable")
 	}
-	rev := digest.FromBytes(signed)
+	rev := digest.SHA384.FromBytes(signed)
 	if err := d.Store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: rev, Head: signed}); err != nil {
 		return err
 	}
@@ -410,12 +410,12 @@ func (w *World) forgeBundle(ctx context.Context, n, device int, signer signing.S
 	if err != nil {
 		return err
 	}
-	k.Payload = digest.FromBytes(payload)
+	k.Payload = digest.SHA384.FromBytes(payload)
 	blob, err := wsp.SignKeys(k, signer)
 	if err != nil {
 		return err
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := d.Store.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: payload}); err != nil {
 		return err
 	}

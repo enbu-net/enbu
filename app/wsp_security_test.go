@@ -111,7 +111,7 @@ func TestRecipientInjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(forged), Head: forged}); err != nil {
+	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindControl, Rev: digest.SHA384.FromBytes(forged), Head: forged}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -155,7 +155,7 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 	forged := payload.ciphertext
 	t.Run("unsigned state", func(t *testing.T) {
 		junk := []byte("not a signed state")
-		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: storage.StateScope(ws, resource), Rev: digest.FromBytes(junk), Head: junk, Payload: forged}); err != nil {
+		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: storage.StateScope(ws, resource), Rev: digest.SHA384.FromBytes(junk), Head: junk, Payload: forged}); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
@@ -167,7 +167,7 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 	// the environment.
 	t.Run("unsigned state naming an unknown control", func(t *testing.T) {
 		st := wsp.State{Workspace: ws, Resource: resource, Parents: []digest.Digest{revisionsOf(t, alice, "default")[0]},
-			Control: digest.FromString("no such control"), Ciphertext: digest.FromBytes(forged), Keys: payload.keys, Author: s.self()}
+			Control: digest.SHA384.FromString("no such control"), Ciphertext: digest.SHA384.FromBytes(forged), Keys: payload.keys, Author: s.self()}
 		enc, err := cbor.CoreDetEncOptions().EncMode()
 		if err != nil {
 			t.Fatal(err)
@@ -180,7 +180,7 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: st.Scope(), Rev: digest.FromBytes(blob), Head: blob, Payload: forged}); err != nil {
+		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: st.Scope(), Rev: digest.SHA384.FromBytes(blob), Head: blob, Payload: forged}); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
@@ -373,7 +373,7 @@ func TestBootstrapRequiresTrustedGenesis(t *testing.T) {
 		t.Fatalf("joined without a genesis: %v", err)
 	}
 	// A genesis storage does not hold is not trusted.
-	cfg.ControlGenesis = "sha256:" + string(bytes.Repeat([]byte("0"), 64))
+	cfg.ControlGenesis = "sha384:" + string(bytes.Repeat([]byte("0"), 96))
 	if err := config.SaveProjectTo(bob.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}

@@ -19,7 +19,7 @@ func TestControlBudgetCountsMalformedAndMissingObjects(t *testing.T) {
 		t.Run(fmt.Sprintf("missing-%t", missing), func(t *testing.T) {
 			t.Parallel()
 			base, _, genesis := workspace(t)
-			refs := []digest.Digest{digest.FromString("bad-a"), digest.FromString("bad-b")}
+			refs := []digest.Digest{digest.SHA384.FromString("bad-a"), digest.SHA384.FromString("bad-b")}
 			reads := 0
 			store := storagetest.Wrap(base, storagetest.Hooks{
 				Discover: func(context.Context, storage.Store, storage.Kind, string) ([]digest.Digest, error) { return refs, nil },
@@ -47,7 +47,7 @@ func TestControlBudgetCountsMalformedAndMissingObjects(t *testing.T) {
 func TestControlReadsARejectedReferenceOnce(t *testing.T) {
 	t.Parallel()
 	base, _, genesis := workspace(t)
-	bad := digest.FromString("repeated invalid control")
+	bad := digest.SHA384.FromString("repeated invalid control")
 	reads := 0
 	store := storagetest.Wrap(base, storagetest.Hooks{
 		Discover: func(context.Context, storage.Store, storage.Kind, string) ([]digest.Digest, error) {
@@ -84,7 +84,7 @@ func TestControlChecksByteBudgetAfterTheLastHead(t *testing.T) {
 			if over {
 				limits.ControlBytes--
 			}
-			bad := digest.FromBytes(junk)
+			bad := digest.SHA384.FromBytes(junk)
 			store := storagetest.Wrap(base, storagetest.Hooks{
 				Discover: func(context.Context, storage.Store, storage.Kind, string) ([]digest.Digest, error) {
 					return []digest.Digest{bad}, nil
@@ -121,7 +121,7 @@ func TestStateLoadingBoundsAggregateInvalidHeadBytes(t *testing.T) {
 	f := newStateFixture(t)
 	refs := make([]digest.Digest, 40)
 	for i := range refs {
-		refs[i] = digest.FromString(fmt.Sprintf("oversized-state-%d", i))
+		refs[i] = digest.SHA384.FromString(fmt.Sprintf("oversized-state-%d", i))
 	}
 	blob := bytes.Repeat([]byte("!"), 1<<20)
 	reads := 0
@@ -156,13 +156,13 @@ func TestControlDiscoveryOrderDoesNotChangeAncestorReads(t *testing.T) {
 			t.Fatal(err)
 		}
 		publishRaw(t, base, parent)
-		childControl := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromBytes(parent)}, Height: 2, Author: alice.p.ID}, alice.p, bob.p)
+		childControl := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.SHA384.FromBytes(parent)}, Height: 2, Author: alice.p.ID}, alice.p, bob.p)
 		child, err := SignControl(&parentControl, childControl, alice.signer)
 		if err != nil {
 			t.Fatal(err)
 		}
 		publishRaw(t, base, child)
-		leaves = append(leaves, digest.FromBytes(child))
+		leaves = append(leaves, digest.SHA384.FromBytes(child))
 	}
 	var expected []digest.Digest
 	for _, reverse := range []bool{false, true} {

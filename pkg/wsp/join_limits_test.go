@@ -19,7 +19,7 @@ func TestJoinRequestFloodStopsBeforeFetching(t *testing.T) {
 	t.Parallel()
 	refs := make([]digest.Digest, 10001)
 	for i := range refs {
-		refs[i] = digest.FromString(fmt.Sprintf("junk-%d", i))
+		refs[i] = digest.SHA384.FromString(fmt.Sprintf("junk-%d", i))
 	}
 	reads := 0
 	store := storagetest.Wrap(storagetest.NewMemory(), storagetest.Hooks{
@@ -54,7 +54,7 @@ func TestInvalidRequestBytesStillConsumeTheReadBudget(t *testing.T) {
 	t.Parallel()
 	refs := make([]digest.Digest, 40)
 	for i := range refs {
-		refs[i] = digest.FromString(fmt.Sprintf("large-junk-%d", i))
+		refs[i] = digest.SHA384.FromString(fmt.Sprintf("large-junk-%d", i))
 	}
 	blob := bytes.Repeat([]byte("!"), 1<<20)
 	reads := 0
@@ -82,7 +82,7 @@ func TestJoinRequestBudgetsPermitTheirExactBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	validRev := digest.FromBytes(valid)
+	validRev := digest.SHA384.FromBytes(valid)
 	for _, tc := range []struct {
 		name        string
 		count, size int
@@ -92,7 +92,7 @@ func TestJoinRequestBudgetsPermitTheirExactBoundaries(t *testing.T) {
 
 			refs := make([]digest.Digest, tc.count)
 			for i := range refs {
-				refs[i] = digest.FromString(fmt.Sprintf("boundary-%d", i))
+				refs[i] = digest.SHA384.FromString(fmt.Sprintf("boundary-%d", i))
 			}
 			refs[len(refs)-1] = validRev
 			blob := bytes.Repeat([]byte("!"), tc.size)

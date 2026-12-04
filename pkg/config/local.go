@@ -2,7 +2,7 @@ package config
 
 import (
 	"bytes"
-	"crypto/sha256"
+	"crypto/sha512"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,7 +26,7 @@ type LocalConfig struct {
 
 // FileRecord is what enbu last wrote at a path, or took from it.
 type FileRecord struct {
-	// Digest is the SHA-256 (hex) of the content.
+	// Digest is the SHA-384 (hex) of the content.
 	Digest string `toml:"digest"`
 	// Base are the revisions (digests) that held that content then: what a
 	// push merges a change made here against.
@@ -68,7 +68,7 @@ func SaveLocalStateTo(dir, workspaceID string, cfg *LocalConfig) error {
 	return nil
 }
 
-func uuidOrHash(id string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(id))) }
+func uuidOrHash(id string) string { return fmt.Sprintf("%x", sha512.Sum384([]byte(id))) }
 
 // stateDir holds the per-user local state of each workspace.
 const stateDir = "state"

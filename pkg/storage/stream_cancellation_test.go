@@ -27,7 +27,7 @@ import (
 func TestOCIRejectsInvalidPayloadDigest(t *testing.T) {
 	t.Parallel()
 	head := []byte("head")
-	object := Object{Kind: KindState, Scope: StateScope("team", "default"), Rev: digest.FromBytes(head), Head: head, Payload: []byte("payload")}
+	object := Object{Kind: KindState, Scope: StateScope("team", "default"), Rev: Sum(head), Head: head, Payload: []byte("payload")}
 	_, raw, _, err := manifestFor(object)
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestRemoteInterruptedResponseBody(t *testing.T) {
 						defer stop()
 						head := bytes.Repeat([]byte("signed-header-fixture"), 32)
 						payload := bytes.Repeat([]byte("encrypted-payload-fixture"), 512)
-						object := Object{Kind: KindState, Scope: StateScope("team", "default"), Rev: digest.FromBytes(head), Head: head, Payload: payload}
+						object := Object{Kind: KindState, Scope: StateScope("team", "default"), Rev: Sum(head), Head: head, Payload: payload}
 						_, manifest, desc, err := manifestFor(object)
 						if err != nil {
 							t.Fatal(err)
@@ -106,8 +106,8 @@ func TestRemoteInterruptedResponseBody(t *testing.T) {
 								case strings.Contains(r.URL.Path, "/manifests/"):
 									data, media, dgst = manifest, ocispec.MediaTypeImageManifest, desc.Digest.String()
 									target = phase == "manifest"
-								case strings.HasSuffix(r.URL.Path, "/blobs/"+object.Rev.String()):
-									data, media, dgst = head, "application/octet-stream", object.Rev.String()
+								case strings.HasSuffix(r.URL.Path, "/blobs/"+digest.FromBytes(head).String()):
+									data, media, dgst = head, "application/octet-stream", digest.FromBytes(head).String()
 									target = phase == "head"
 								case strings.HasSuffix(r.URL.Path, "/blobs/"+digest.FromBytes(payload).String()):
 									data, media, dgst = payload, "application/octet-stream", digest.FromBytes(payload).String()

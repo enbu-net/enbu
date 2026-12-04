@@ -98,9 +98,11 @@ func (t *Trust) load() (trustFile, error) {
 	return f, nil
 }
 
-// checkWorkspace fails when the pin of workspace is present but invalid.
+// checkWorkspace fails when the pin of workspace is present but invalid. A
+// well-formed digest of another algorithm, pinned by an older version, is a
+// pin like any other: it never matches, so a new root reads as changed.
 func (t *Trust) checkWorkspace(f trustFile, workspace string) error {
-	if g, ok := f.Workspaces[workspace]; ok && (workspace == "" || validDigest(g) != nil) {
+	if g, ok := f.Workspaces[workspace]; ok && (workspace == "" || g.Validate() != nil) {
 		return fmt.Errorf("corrupt pin of workspace %q in trust file %s; remove that entry and run enbu init again", workspace, t.path)
 	}
 	return nil

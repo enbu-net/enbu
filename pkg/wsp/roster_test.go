@@ -67,7 +67,7 @@ func TestRequiredActions(t *testing.T) {
 	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, false), newActor(t, false)
 	base := withPeople(Control{Envs: []Env{{Resource: prod}}}, alice.p, bob.p)
-	base.SetCompactionRecords(prod, []digest.Digest{digest.FromString("r")})
+	base.SetCompactionRecords(prod, []digest.Digest{digest.SHA384.FromString("r")})
 	for name, tc := range map[string]struct {
 		mutate func(*Control)
 		want   []policy.Request
@@ -96,7 +96,7 @@ func TestRequiredActions(t *testing.T) {
 			{Action: policy.EnvConfigure, Target: policy.Target{Env: prod}}}},
 		"purge": {func(c *Control) { c.Envs, c.Compactions = nil, nil }, []policy.Request{
 			{Action: policy.EnvPurge, Target: policy.Target{Env: prod}}}},
-		"compact": {func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.FromString("s")}) }, []policy.Request{
+		"compact": {func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.SHA384.FromString("s")}) }, []policy.Request{
 			{Action: policy.HistoryCompact, Target: policy.Target{Env: prod}}}},
 		"policy":  {func(c *Control) { c.Policy = []byte("package enbu\n") }, []policy.Request{{Action: policy.PolicyChange}}},
 		"storage": {func(c *Control) { c.Storage = "s3://bucket/next" }, []policy.Request{{Action: policy.StorageMigrate}}},
@@ -142,7 +142,7 @@ func TestAMemberCreatesEnvironmentsButGivesNoRoles(t *testing.T) {
 		"move the storage":  func(c *Control) { c.Storage = "s3://attacker/bucket" },
 		"compact": func(c *Control) {
 			*c = c.WithEnv("secrets/dev")
-			c.SetCompactionRecords("secrets/dev", []digest.Digest{digest.FromString("r")})
+			c.SetCompactionRecords("secrets/dev", []digest.Digest{digest.SHA384.FromString("r")})
 		},
 	} {
 		if _, err := d.change(base, bob, mutate); !errors.Is(err, ErrInvalid) {
@@ -167,7 +167,7 @@ func TestAnAdminGivesOnlyRolesOnEnvironmentsItReads(t *testing.T) {
 			c.Envs[slices.IndexFunc(c.Envs, func(e Env) bool { return e.Resource == prod })].Labels = nil
 		},
 		"take alice's role":     func(c *Control) { c.SetBinding(Binding{Device: alice.p.ID, Role: "editor", Env: prod}, false) },
-		"compact what it reads": func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.FromString("r")}) },
+		"compact what it reads": func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.SHA384.FromString("r")}) },
 	} {
 		if _, err := d.change(withProd, bob, mutate); !errors.Is(err, ErrInvalid) {
 			t.Errorf("an admin who cannot read prod may %s: %v", name, err)
@@ -438,9 +438,11 @@ func TestValidateRoster(t *testing.T) {
 		"a role on an unknown env": func(c *Control) {
 			c.Bindings = append(c.Bindings, Binding{Device: alice.p.ID, Role: "viewer", Env: "secrets/dev"})
 		},
-		"an invalid label":          func(c *Control) { c.Envs[0].Labels = []string{"no spaces"} },
-		"an unnamed environment":    func(c *Control) { c.Envs = append(c.Envs, Env{}) },
-		"compactions of an unknown": func(c *Control) { c.SetCompactionRecords("secrets/dev", []digest.Digest{digest.FromString("r")}) },
+		"an invalid label":       func(c *Control) { c.Envs[0].Labels = []string{"no spaces"} },
+		"an unnamed environment": func(c *Control) { c.Envs = append(c.Envs, Env{}) },
+		"compactions of an unknown": func(c *Control) {
+			c.SetCompactionRecords("secrets/dev", []digest.Digest{digest.SHA384.FromString("r")})
+		},
 	} {
 		c := base
 		c.Bindings = slices.Clone(base.Bindings)

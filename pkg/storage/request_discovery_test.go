@@ -41,7 +41,7 @@ func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
 				var names []string
 				var want []digest.Digest
 				for i := range 10001 {
-					rev := digest.FromString(fmt.Sprintf("request-budget-%d", i))
+					rev := SumString(fmt.Sprintf("request-budget-%d", i))
 					name, err := Name(kind, scope, rev)
 					if err != nil {
 						t.Fatal(err)
@@ -117,7 +117,7 @@ func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
 				recovered.Store(true)
 				pages.Store(0)
 				refs, err = store.Discover(ctx, kind, scope)
-				if err != nil || len(refs) != 1 || refs[0] != digest.FromString("request-budget-0") || pages.Load() != 1 {
+				if err != nil || len(refs) != 1 || refs[0] != SumString("request-budget-0") || pages.Load() != 1 {
 					t.Fatalf("same client did not recover exact discovery: refs=%d pages=%d err=%v", len(refs), pages.Load(), err)
 				}
 			})
@@ -134,7 +134,7 @@ func TestLocalRequestDiscoveryBudget(t *testing.T) {
 	}
 	var want []digest.Digest
 	for i := range 10001 {
-		rev := digest.FromString(fmt.Sprintf("request-budget-%d", i))
+		rev := SumString(fmt.Sprintf("request-budget-%d", i))
 		name, err := Name(KindRequest, "", rev)
 		if err != nil {
 			t.Fatal(err)

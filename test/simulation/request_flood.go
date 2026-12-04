@@ -39,7 +39,7 @@ func (w *World) RequestFlood(ctx context.Context) error {
 	}
 	refs := make([]digest.Digest, 10001)
 	for i := range refs {
-		refs[i] = digest.FromString(fmt.Sprintf("attacker-request-%d", i))
+		refs[i] = digest.SHA384.FromString(fmt.Sprintf("attacker-request-%d", i))
 	}
 	slices.Sort(refs)
 	requestReads := 0

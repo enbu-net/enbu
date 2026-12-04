@@ -330,7 +330,7 @@ func TestOCIPublishesOneManifestWithTheHeadAndItsPayload(t *testing.T) {
 	if err := json.Unmarshal(r.manifests[name], &m); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Layers) != 2 || m.Layers[0].Digest != o.Rev || m.Layers[1].Digest != digest.FromBytes(o.Payload) {
+	if len(m.Layers) != 2 || m.Layers[0].Digest != digest.FromBytes(o.Head) || m.Layers[1].Digest != digest.FromBytes(o.Payload) {
 		t.Fatalf("layers are not the head followed by its payload: %+v", m.Layers)
 	}
 	if m.Subject != nil {

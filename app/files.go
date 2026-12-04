@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -60,7 +60,7 @@ func fileInfos(files map[string][]byte) []EnvironmentFile {
 }
 
 func fileDigest(data []byte) string {
-	sum := sha256.Sum256(data)
+	sum := sha512.Sum384(data)
 	return hex.EncodeToString(sum[:])
 }
 

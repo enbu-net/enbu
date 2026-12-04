@@ -77,7 +77,7 @@ func VerifyJoinRequest(workspace string, blob []byte) (*JoinRequest, error) {
 
 // PublishJoinRequest stores a request from NewJoinRequest and returns its revision.
 func PublishJoinRequest(ctx context.Context, store storage.Store, blob []byte) (digest.Digest, error) {
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	return rev, store.Publish(ctx, storage.Object{Kind: storage.KindRequest, Rev: rev, Head: blob})
 }
 
@@ -134,7 +134,7 @@ func ListJoinRequestsWith(ctx context.Context, store storage.Store, memo *Contro
 		// A request this device verified is not checked again; its name is
 		// the digest of the bytes just fetched.
 		r := objects.joinRequest(rev)
-		if r == nil || r.Workspace != workspace || digest.FromBytes(blob) != rev {
+		if r == nil || r.Workspace != workspace || digest.SHA384.FromBytes(blob) != rev {
 			if r, err = VerifyJoinRequest(workspace, blob); err != nil {
 				continue
 			}

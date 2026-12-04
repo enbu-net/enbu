@@ -3,7 +3,7 @@ package wsp
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -51,7 +51,7 @@ type Checkpoints struct {
 // history instead of being mistaken for a rollback. Both values are hashed so
 // they cannot escape dir.
 func OpenCheckpoints(dir, workspace string, genesis digest.Digest, c clock.Clock) *Checkpoints {
-	sum := sha256.Sum256([]byte(workspace + "\x00" + string(genesis)))
+	sum := sha512.Sum384([]byte(workspace + "\x00" + string(genesis)))
 	return &Checkpoints{clock: c, path: filepath.Join(dir, hex.EncodeToString(sum[:])+".json")}
 }
 

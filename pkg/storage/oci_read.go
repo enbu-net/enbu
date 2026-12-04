@@ -36,8 +36,9 @@ func fetchLimited(ctx context.Context, r *remote.Repository, d ocispec.Descripto
 	return b, nil
 }
 
-// manifest resolves the tag of an object and reads its manifest, checking that
-// the first layer is the head the revision names.
+// manifest resolves the tag of an object and reads its manifest. Its layers
+// are SHA-256 descriptors, as registries require, so the head the revision
+// names is checked once fetched (FetchHead).
 func (s ociStore) manifest(ctx context.Context, kind Kind, scope string, rev digest.Digest) (ocispec.Manifest, string, error) {
 	name, err := Name(kind, scope, rev)
 	if err != nil {
@@ -55,7 +56,7 @@ func (s ociStore) manifest(ctx context.Context, kind Kind, scope string, rev dig
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return ocispec.Manifest{}, "", fmt.Errorf("%w: manifest: %w", ErrCorrupt, err)
 	}
-	if len(m.Layers) == 0 || len(m.Layers) > maxOCILayers || m.Layers[0].MediaType != ociHeadMediaType || m.Layers[0].Digest != rev {
+	if len(m.Layers) == 0 || len(m.Layers) > maxOCILayers || m.Layers[0].MediaType != ociHeadMediaType {
 		return ocispec.Manifest{}, "", fmt.Errorf("%w: manifest of %s does not match its name", ErrCorrupt, name)
 	}
 	return m, name, nil
@@ -66,7 +67,14 @@ func (s ociStore) FetchHead(ctx context.Context, kind Kind, scope string, rev di
 	if err != nil {
 		return nil, err
 	}
-	return fetchLimited(ctx, s.repo, m.Layers[0], MaxHeadBytes)
+	head, err := fetchLimited(ctx, s.repo, m.Layers[0], MaxHeadBytes)
+	if err != nil {
+		return nil, err
+	}
+	if Sum(head) != rev {
+		return nil, fmt.Errorf("%w: head does not match its revision", ErrCorrupt)
+	}
+	return head, nil
 }
 
 func (s ociStore) OpenPayload(ctx context.Context, kind Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {

@@ -25,7 +25,7 @@ func (c *countingStore) FetchHead(ctx context.Context, kind storage.Kind, scope 
 
 func publishControl(t *testing.T, s storage.Store, head string) digest.Digest {
 	t.Helper()
-	o := storage.Object{Kind: storage.KindControl, Rev: digest.FromString(head), Head: []byte(head)}
+	o := storage.Object{Kind: storage.KindControl, Rev: digest.SHA384.FromString(head), Head: []byte(head)}
 	if err := s.Publish(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}

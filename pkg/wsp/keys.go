@@ -193,7 +193,7 @@ func SignKeys(k Keys, signer signing.Signer) ([]byte, error) { //nolint:gocritic
 // VerifyKeys checks one stored bundle of workspace and resource against the
 // Control it names, the way VerifyRevision checks a State.
 func VerifyKeys(view *ControlView, workspace, resource string, rev digest.Digest, blob []byte) (*VerifiedKeys, error) {
-	if digest.FromBytes(blob) != rev {
+	if digest.SHA384.FromBytes(blob) != rev {
 		return nil, invalid("keys do not match their revision %s", rev)
 	}
 	signed, err := DecodeSigned(blob)
@@ -343,7 +343,7 @@ func ReadKeysPayloadWith(ctx context.Context, store storage.Store, memo *Control
 	if err != nil {
 		return nil, err
 	}
-	if digest.FromBytes(data) != k.Payload {
+	if digest.SHA384.FromBytes(data) != k.Payload {
 		return nil, fmt.Errorf("%w: key payload does not match the signed bundle", storage.ErrCorrupt)
 	}
 	if p := memo.keysPayload(k.Digest); p != nil {

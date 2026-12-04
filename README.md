@@ -255,7 +255,7 @@ and any other environment to `.env.NAME`.
 ```toml
 version = "v1alpha3"
 workspace_id = "11111111-1111-4111-8111-111111111111"
-control_genesis = "sha256:…"   # written by the first init; never edit it
+control_genesis = "sha384:…"   # written by the first init; never edit it
 storage = "oci://ghcr.io/your-org/your-repo-enbu"
 ```
 

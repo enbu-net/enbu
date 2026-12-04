@@ -26,7 +26,7 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 	}
 	refs := make([]digest.Digest, 10001)
 	for i := range refs {
-		refs[i] = digest.FromString(fmt.Sprintf("request-flood-%d", i))
+		refs[i] = digest.SHA384.FromString(fmt.Sprintf("request-flood-%d", i))
 	}
 	active, reads := true, 0
 	backend := alice.Storage

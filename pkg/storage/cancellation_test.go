@@ -13,7 +13,6 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
-	"github.com/opencontainers/go-digest"
 	"oras.land/oras-go/v2/registry/remote/auth"
 )
 
@@ -76,7 +75,7 @@ func TestRemoteCancellationWhileWaiting(t *testing.T) {
 					store = NewS3(client, "team", "secrets")
 				}
 				head := []byte("fixture signed header")
-				object := Object{Kind: KindState, Scope: StateScope("fixture-workspace", "fixture-resource"), Rev: digest.FromBytes(head), Head: head}
+				object := Object{Kind: KindState, Scope: StateScope("fixture-workspace", "fixture-resource"), Rev: Sum(head), Head: head}
 				ctx, cancel := context.WithCancel(watchdog)
 				defer cancel()
 				result := make(chan error, 1)

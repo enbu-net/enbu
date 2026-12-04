@@ -15,13 +15,13 @@ import (
 )
 
 func testObject(kind Kind, scope, head, payload string) Object {
-	return Object{Kind: kind, Scope: scope, Rev: digest.FromString(head), Head: []byte(head), Payload: []byte(payload)}
+	return Object{Kind: kind, Scope: scope, Rev: digest.SHA384.FromString(head), Head: []byte(head), Payload: []byte(payload)}
 }
 
 func TestNameAndPrefix(t *testing.T) {
 	t.Parallel()
 	scope := StateScope("ws", "secrets/dev")
-	rev := digest.FromString("x")
+	rev := digest.SHA384.FromString("x")
 	name, err := Name(KindState, scope, rev)
 	if err != nil || name != "s-"+scope+"-"+rev.Encoded() {
 		t.Fatalf("state name = %q %v", name, err)
@@ -82,7 +82,7 @@ func TestValidateObject(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := map[string]func(*Object){
-		"wrong digest":      func(o *Object) { o.Rev = digest.FromString("other") },
+		"wrong digest":      func(o *Object) { o.Rev = digest.SHA384.FromString("other") },
 		"empty head":        func(o *Object) { o.Head = nil },
 		"oversized head":    func(o *Object) { o.Head = bytes.Repeat([]byte("x"), MaxHeadBytes+1) },
 		"oversized payload": func(o *Object) { o.Payload = bytes.Repeat([]byte("x"), MaxPayloadBytes+1) },
@@ -221,7 +221,7 @@ func TestLocalDiscoverIgnoresForeignFiles(t *testing.T) {
 func TestScopeFromName(t *testing.T) {
 	t.Parallel()
 	scope := StateScope("ws", "secrets/dev")
-	rev := digest.FromString("head")
+	rev := digest.SHA384.FromString("head")
 	name, err := Name(KindState, scope, rev)
 	if err != nil {
 		t.Fatal(err)

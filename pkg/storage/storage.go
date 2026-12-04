@@ -7,7 +7,7 @@ package storage
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -24,7 +24,9 @@ const (
 	MaxPayloadBytes = 10 * 1024 * 1024
 	// MaxHeadBytes bounds the head of an object, which is read for every revision.
 	MaxHeadBytes = 1024 * 1024
-	scopeHexLen  = 32
+	// scopeHexLen keeps the longest name, s-<scope>-<rev>, within the 128
+	// characters an OCI tag may have: 2 + 28 + 1 + 96.
+	scopeHexLen = 28
 	// MaxRequestRefs bounds request discovery before all pages are accumulated.
 	// Duplicate refs consume the budget too: a hostile listing may repeat them.
 	MaxRequestRefs = 10000
@@ -187,7 +189,7 @@ func (bytesPayload) Close() error { return nil }
 // scope from the signed workspace and resource.
 func StateScope(workspace, resource string) string {
 	// Length-prefixed fields keep (workspace, resource) pairs unambiguous.
-	sum := sha256.Sum256([]byte(fmt.Sprintf("enbu.state-scope.v1\x00%d:%s%d:%s", len(workspace), workspace, len(resource), resource)))
+	sum := sha512.Sum384([]byte(fmt.Sprintf("enbu.state-scope.v2\x00%d:%s%d:%s", len(workspace), workspace, len(resource), resource)))
 	return hex.EncodeToString(sum[:])[:scopeHexLen]
 }
 
@@ -231,7 +233,7 @@ func ValidateObject(o Object) error {
 	if len(o.Head) == 0 || len(o.Head) > MaxHeadBytes {
 		return fmt.Errorf("head must be 1..%d bytes", MaxHeadBytes)
 	}
-	if digest.FromBytes(o.Head) != o.Rev {
+	if Sum(o.Head) != o.Rev {
 		return fmt.Errorf("%w: revision is not the digest of the head", ErrCorrupt)
 	}
 	if len(o.Payload) > MaxPayloadBytes {
@@ -275,10 +277,10 @@ func revFromName(prefix, name string) (digest.Digest, bool) {
 		return "", false
 	}
 	h := strings.TrimPrefix(name, prefix)
-	if len(h) != 64 {
+	if len(h) != sha512.Size384*2 {
 		return "", false
 	}
-	d := digest.NewDigestFromEncoded(digest.SHA256, h)
+	d := digest.NewDigestFromEncoded(Algorithm, h)
 	if d.Validate() != nil {
 		return "", false
 	}
@@ -320,27 +322,38 @@ func sortedScopes(names []string) []string {
 	return out
 }
 
+// Algorithm is the digest every object name, signed link and checked
+// content uses: SHA-384, as CNSA 2.0 asks. OCI descriptors stay SHA-256,
+// which registries require; they only locate blobs this side checks again.
+const Algorithm = digest.SHA384
+
+// Sum is the digest of b that names an object or links to content.
+func Sum(b []byte) digest.Digest { return Algorithm.FromBytes(b) }
+
+// SumString is Sum of s.
+func SumString(s string) digest.Digest { return Algorithm.FromString(s) }
+
 func ValidateDigest(d digest.Digest) error {
-	if IsSHA256(d) {
+	if IsDigest(d) {
 		return nil
 	}
 	// Validate first: Algorithm panics on a digest without a separator.
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	if d.Algorithm() != digest.SHA256 {
+	if d.Algorithm() != Algorithm {
 		return fmt.Errorf("unsupported digest %q", d)
 	}
 	return nil
 }
 
-// IsSHA256 reports whether d is a well-formed SHA-256 digest: "sha256:" and 64
-// lowercase hex digits, exactly what digest.Validate accepts for it. Every
-// reference is checked on every read, and Validate runs a regexp.
-func IsSHA256(d digest.Digest) bool {
-	const prefix = "sha256:"
+// IsDigest reports whether d is a well-formed digest of Algorithm: "sha384:"
+// and 96 lowercase hex digits, exactly what digest.Validate accepts for it.
+// Every reference is checked on every read, and Validate runs a regexp.
+func IsDigest(d digest.Digest) bool {
+	const prefix = string(Algorithm) + ":"
 	s := string(d)
-	if len(s) != len(prefix)+64 || s[:len(prefix)] != prefix {
+	if len(s) != len(prefix)+sha512.Size384*2 || s[:len(prefix)] != prefix {
 		return false
 	}
 	for i := len(prefix); i < len(s); i++ {
@@ -384,7 +397,7 @@ func readHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, int64, erro
 	if _, err := r.ReadAt(head, int64(n)); err != nil && !errors.Is(err, io.EOF) {
 		return nil, 0, err
 	}
-	if digest.FromBytes(head) != rev {
+	if Sum(head) != rev {
 		return nil, 0, fmt.Errorf("%w: head does not match its revision", ErrCorrupt)
 	}
 	return head, int64(n) + int64(length), nil
