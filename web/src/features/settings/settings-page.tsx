@@ -13,9 +13,9 @@ import {
   fontSizeRange,
   getSettings,
   updateSettings,
-  useSettings,
   type Settings,
 } from "../../lib/settings";
+import { useSettings } from "../../lib/use-settings";
 import { m } from "../../paraglide/messages";
 import { getLocale, setLocale } from "../../paraglide/runtime";
 import { AccountList } from "./account-list";

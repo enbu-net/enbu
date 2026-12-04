@@ -1,8 +1,7 @@
-import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Box, HStack, VStack } from "styled-system/jsx";
 import { Button, Text } from "./ui";
-import { writeClipboard } from "../lib/platform";
+import { useCopy } from "./use-copy";
 import { m } from "../paraglide/messages";
 
 /**
@@ -10,8 +9,7 @@ import { m } from "../paraglide/messages";
  * fingerprint, with a button that copies it.
  */
 export function CopyField({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { copied, failed, copy } = useCopy(value);
   return (
     <VStack gap="1" alignItems="stretch">
       <HStack gap="2" alignItems="stretch">
@@ -32,17 +30,7 @@ export function CopyField({ value, label }: { value: string; label: string }) {
         variant="outline"
         h="auto"
         aria-label={copied ? m.common_copied() : `${m.common_copy()}: ${label}`}
-        onClick={async () => {
-          try {
-            await writeClipboard(value);
-            setCopied(true);
-            setFailed(false);
-          } catch {
-            // Say so, and leave the button ready for another try.
-            setCopied(false);
-            setFailed(true);
-          }
-        }}
+        onClick={() => void copy()}
       >
         {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
         <Text as="span" fontSize="sm">
