@@ -195,3 +195,25 @@ func TestTrustRejectsAnInvalidRoot(t *testing.T) {
 		t.Fatalf("pinned a root without a workspace: %v", err)
 	}
 }
+
+// A pin an older version wrote with another digest algorithm is still a pin:
+// a new root reads as changed, which a person accepts, not as damage.
+func TestTrustAnOlderAlgorithmPinReadsAsChanged(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	old := Root{Workspace: "old", Genesis: digest.SHA256.FromString("g")}
+	file := `{"workspaces":{"old":"` + string(old.Genesis) + `"},"repositories":{"/repo/enbu.toml":"old"}}`
+	if err := os.WriteFile(filepath.Join(dir, "trust.json"), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tr := OpenTrust(dir, clock.New())
+	var changed *TrustRootChangedError
+	for _, next := range []Root{root("old", "g2"), root("new", "g2")} {
+		if err := tr.Check(next, "/repo/enbu.toml", PinFirst); !errors.As(err, &changed) || changed.Pinned != old {
+			t.Fatalf("checking %v against an older pin: %v", next, err)
+		}
+	}
+	if prev, err := tr.Pin(context.Background(), root("old", "g2"), "/repo/enbu.toml", PinReplace); err != nil || prev != old {
+		t.Fatalf("replacing an older pin: %v %v", prev, err)
+	}
+}

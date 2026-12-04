@@ -26,7 +26,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 	defer apperr.NormalizeInto(&err)
 	d, err := digest.Parse(revision)
 	if err != nil || d.Algorithm() != digest.SHA384 {
-		return nil, apperr.New(apperr.CodeInvalidArgument, "a full SHA-256 revision digest is required", nil)
+		return nil, apperr.New(apperr.CodeInvalidArgument, "a full SHA-384 revision digest is required", nil)
 	}
 	s, resource, err := a.openReviewResource(ctx, env)
 	if err != nil {
