@@ -31,7 +31,7 @@ import (
 // with the heads its base lacks, so a writer adds a small pack for what is
 // new and a reader loads one chain. The head of a pack is small:
 //
-//	"EPK1" | uvarint(total) | uvarint(count) | base flag (0 or 1) [| base, 32 bytes] | sha256(payload), 32 bytes
+//	"EPK1" | uvarint(total) | uvarint(count) | base flag (0 or 1) [| base, 48 bytes] | sha384(payload), 48 bytes
 //
 // where total counts the heads of the whole chain and count those of this
 // pack, and the payload is count entries of
