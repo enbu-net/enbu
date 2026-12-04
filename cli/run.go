@@ -62,6 +62,9 @@ the like) pass only with --allow NAME, every time.`,
 			if err != nil {
 				return err
 			}
+			if cmd.Context().Err() != nil {
+				return cancelled(cmd)
+			}
 			child := exec.Command(args[0], args[1:]...)
 			release := bindToEnbu(child)
 			defer release()

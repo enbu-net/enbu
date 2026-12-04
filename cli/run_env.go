@@ -110,7 +110,28 @@ func askToPass(cmd *cobra.Command, fresh []string) (bool, error) {
 	for _, name := range fresh {
 		cmd.PrintErrf("  %s\n", name)
 	}
-	return confirm(cmd, "Pass them, now and from now on?")
+	return confirmCancellable(cmd, "Pass them, now and from now on?")
+}
+
+// confirmCancellable is confirm that gives up when the command's context
+// ends, as Ctrl-C ends it, so the command it asked about never starts.
+func confirmCancellable(cmd *cobra.Command, question string) (bool, error) {
+	type answer struct {
+		ok  bool
+		err error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		ok, err := confirm(cmd, question)
+		answered <- answer{ok, err}
+	}()
+	select {
+	case a := <-answered:
+		return a.ok, a.err
+	case <-cmd.Context().Done():
+		cmd.PrintErrln()
+		return false, cancelled(cmd)
+	}
 }
 
 // passedValues are the variables of all that --allow names, or that this

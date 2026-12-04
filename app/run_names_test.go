@@ -31,4 +31,10 @@ func TestRunNamesAccumulate(t *testing.T) {
 	if got := slices.Sorted(maps.Keys(names)); !slices.Equal(got, []string{"API_KEY", "DB_URL"}) {
 		t.Fatalf("names = %v", got)
 	}
+	// A workspace founded again under the same ID lets nothing yet.
+	refounded := *pulled
+	refounded.genesis = "sha256:another"
+	if names, err := alice.RunNames(bg, &refounded, nil); err != nil || len(names) != 0 {
+		t.Fatalf("after a new trust root: names = %v, %v", names, err)
+	}
 }

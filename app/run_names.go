@@ -12,11 +12,13 @@ import (
 // RunNames adds names to the variables this device lets `enbu run` pass from
 // p's environment, and returns every name it lets pass, upper-cased: names
 // compare case-insensitively, as Windows does. A name a teammate adds later
-// passes only once the person here lets it.
+// passes only once the person here lets it. The names belong to the trust
+// root too: a workspace founded again under the same ID starts with none.
 func (a *App) RunNames(ctx context.Context, p *PulledEnvironment, add []string) (names map[string]bool, err error) {
 	defer apperr.NormalizeInto(&err)
+	key := p.genesis + " " + p.resource
 	err = a.updateLocalState(ctx, p.workspace, func(local *config.LocalConfig) error {
-		known := local.RunNames[p.resource]
+		known := local.RunNames[key]
 		grown := slices.Clone(known)
 		for _, name := range add {
 			if upper := strings.ToUpper(name); !slices.Contains(grown, upper) {
@@ -34,7 +36,7 @@ func (a *App) RunNames(ctx context.Context, p *PulledEnvironment, add []string) 
 		if local.RunNames == nil {
 			local.RunNames = map[string][]string{}
 		}
-		local.RunNames[p.resource] = grown
+		local.RunNames[key] = grown
 		return nil
 	})
 	if err != nil {

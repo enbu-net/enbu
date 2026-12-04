@@ -2,11 +2,15 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
 // letRun lets run pass names from a's default environment, as a person who
@@ -153,4 +157,58 @@ func TestRunShowsLeftOutValuesTheCommandLacks(t *testing.T) {
 	if !strings.Contains(out.String(), "SHOWN=via "+proxy+"\n") {
 		t.Fatalf("output = %q", out.String())
 	}
+}
+
+// Ctrl-C at the question ends run: the command does not start, and nothing
+// is let pass.
+func TestRunCancelledAtTheQuestionStartsNothing(t *testing.T) {
+	t.Setenv("ENBU_TEST_HELPER", "1")
+	t.Setenv("ENBU_TEST_PRINT", "NEW")
+	a, _ := newSeededApp(t, map[string]string{"NEW": "n"})
+	ctx, cancel := context.WithCancel(t.Context())
+	cmd := NewWithApp("test", a)
+	var out bytes.Buffer
+	errOut := &lockedBuffer{}
+	cmd.SetOut(&out)
+	cmd.SetErr(ttyWriter{errOut})
+	stdin, _ := io.Pipe() // a person who never answers
+	cmd.SetIn(ttyReader{stdin})
+	cmd.SetArgs(append([]string{"run", "--no-masking", "--"}, helperCommand()...))
+	go func() {
+		for !strings.Contains(errOut.String(), "[y/N]") {
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+	}()
+	if err := cmd.ExecuteContext(ctx); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("err = %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("the command ran: %q", out.String())
+	}
+	pulled, err := a.PullEnvironment(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names, err := a.RunNames(t.Context(), pulled, nil); err != nil || len(names) != 0 {
+		t.Fatalf("names = %v, %v", names, err)
+	}
+}
+
+// lockedBuffer is a bytes.Buffer one goroutine writes while another reads.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
