@@ -199,9 +199,9 @@ func tidy(c *Control) Control {
 	return t
 }
 
-// checkJoin requires merged to decide and to let nobody read an environment
-// of the base that no head lets them read.
-func checkJoin(base *Control, heads []Control, merged *Control) error {
+// checkJoin requires merged to decide and to let nobody read an environment,
+// listed or not, that no head lets them read.
+func checkJoin(heads []Control, merged *Control) error {
 	if len(merged.Principals) == 0 {
 		return invalid("the merged control has no principal")
 	}
@@ -215,16 +215,8 @@ func checkJoin(base *Control, heads []Control, merged *Control) error {
 			return err
 		}
 	}
-	for _, g := range now.Grants {
-		if g.Action != policy.EnvRead {
-			continue
-		}
-		if _, ok := base.Env(g.Target.Env); !ok {
-			continue
-		}
-		if !slices.ContainsFunc(decisions, func(d *policy.Decision) bool { return d.Allowed(g.Device, policy.EnvRead, g.Target) }) {
-			return invalid("the merged control lets %s read %s, which no head allows", g.Device, g.Target.Env)
-		}
+	if device, env, ok := now.NewReader(decisions); ok {
+		return invalid("the merged control lets %s read %s, which no head allows", device, env)
 	}
 	return nil
 }

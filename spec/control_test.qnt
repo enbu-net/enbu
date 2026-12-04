@@ -8,7 +8,7 @@ module control_test {
   // Principals with the member role, some of them admins, as withPeople in
   // pkg/wsp/actor_test.go.
   pure def people(members: Set[str], admins: Set[str]): Content = {
-    members: members, admin: admins, member: members, viewer: Set(), editor: Set(), restricted: false,
+    members: members, admin: admins, member: members, viewer: Set(), editor: Set(), restricted: false, listed: false,
   }
 
   pure def genesisDag(c: Content, founder: str): int -> Node =
@@ -113,7 +113,7 @@ module control_test {
   // forks to remove bob. The join keeps what the standing heads and the base
   // keep, so bob stays (TestMergeFallbackIgnoresADiscardedBranch).
   run discardedBranchRemovesNobodyWhenTheUnionFailsTest = {
-    val g = { ...people(Set("alice", "bob", "carol"), Set("alice", "carol")), editor: Set("alice"), restricted: true }
+    val g = { ...people(Set("alice", "bob", "carol"), Set("alice", "carol")), editor: Set("alice"), restricted: true, listed: true }
     val d0 = genesisDag(g, "alice")
     val d1 = child(d0, 1, 0, "alice", { ...g, members: Set("alice", "bob"), admin: Set("alice"), member: Set("alice", "bob"), restricted: false })
     val d2 = child(d1, 2, 0, "alice", { ...g, members: Set("alice", "bob", "carol", "erin"), member: Set("alice", "bob", "carol", "erin") })

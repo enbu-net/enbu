@@ -10,6 +10,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
 )
 
 // raceOnControl runs other while the first Control publish of a is in
@@ -409,5 +410,58 @@ func TestARemovalVouchesForADeletionPastTheScanBudget(t *testing.T) {
 		if e.Name == "gone" {
 			t.Fatalf("the deleted environment came back: %+v", envs)
 		}
+	}
+}
+
+// A member who lost the right to write an environment may still change the
+// Control in other ways, and a Control lists whatever takeovers its author
+// likes. A revision of theirs that the revocation set aside must stay aside
+// when they list it themselves: only the Control that took the right away
+// vouches for a head.
+func TestAListedTakeoverCountsOnlyFromTheControlThatTookTheRight(t *testing.T) {
+	t.Parallel()
+	alice, bob, dev := restrictedDev(t)
+	bobID := mustMember(t, alice, bob).DeviceID
+	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditVariable(bg, Env("dev"), "", "K", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	raceOnControl(alice, func() {
+		if err := bob.EditVariable(bg, Env("dev"), "", "K", "raced the revocation"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := alice.SetRole(bg, bobID, "editor", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	s, err := bob.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sv, err := s.loadResource(bg, dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var late []digest.Digest
+	for _, h := range sv.Heads {
+		if string(h.Author) == bobID {
+			late = append(late, h.Digest)
+		}
+	}
+	if len(late) != 1 {
+		t.Fatalf("bob's raced revision is not a head: %d heads of his", len(late))
+	}
+	if _, err := wsp.UpdateControl(bg, s.store, s.view, s.signer, func(c *wsp.Control) error {
+		c.Envs = append(c.Envs, wsp.Env{Resource: config.ResourcePrefix + "another"})
+		c.Takeovers = []wsp.TakeoverSet{{Resource: dev, Heads: late}}
+		return nil
+	}); err != nil {
+		t.Fatalf("bob's Control change: %v", err)
+	}
+	if got, err := alice.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" {
+		t.Fatalf("after bob listed his own revision alice reads %v, %v", got, err)
 	}
 }

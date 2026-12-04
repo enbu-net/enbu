@@ -1,0 +1,89 @@
+package policy
+
+import (
+	"fmt"
+	"slices"
+)
+
+// CheckWidening enforces the rule no policy can lift: a change that lets a
+// device read an environment it could not read before must be signed by a
+// device that could already read it. Otherwise an admin who cannot read prod
+// could sign "I may read prod", and the next honest writer would hand over
+// the key. It holds for every environment, listed or not: an environment a
+// roster does not list is read by whoever reads UnlistedEnv, so a change
+// that lists one, stops listing one, or lets a device read the unlisted ones
+// is judged by who could read that environment before. Nobody can tell a new
+// environment from one storage already holds, so whoever creates one for a
+// device must already read the unlisted ones.
+func CheckWidening(was, now *Decision, signers []string) error {
+	var failed *WideningError
+	now.newReaders([]*Decision{was}, func(device, env string) bool {
+		readers := was.Readers(env)
+		if slices.ContainsFunc(signers, func(s string) bool { return slices.Contains(readers, s) }) {
+			return true
+		}
+		failed = &WideningError{Env: env, Device: device}
+		return false
+	})
+	if failed != nil {
+		return failed
+	}
+	return nil
+}
+
+// NewReader returns a device d lets read an environment that none of others
+// does, and that environment, over every environment any of them lists and
+// the unlisted ones; ok is false when there is none.
+func (d *Decision) NewReader(others []*Decision) (device, env string, ok bool) {
+	d.newReaders(others, func(dev, e string) bool {
+		device, env, ok = dev, e, true
+		return false
+	})
+	return device, env, ok
+}
+
+// newReaders calls yield, until it returns false, for each device and
+// environment d lets the device read while none of others does. The
+// environments are the ones d lists, UnlistedEnv, and the ones only others
+// list, which d answers as UnlistedEnv.
+func (d *Decision) newReaders(others []*Decision, yield func(device, env string) bool) {
+	isNew := func(device, env string) bool {
+		target := Target{Env: env}
+		return !slices.ContainsFunc(others, func(o *Decision) bool { return o.Allowed(device, EnvRead, target) })
+	}
+	for _, g := range d.Grants {
+		if g.Action == EnvRead && isNew(g.Device, g.Target.Env) && !yield(g.Device, g.Target.Env) {
+			return
+		}
+	}
+	envs := []string{UnlistedEnv}
+	for _, o := range others {
+		for env := range o.listed {
+			if !d.listed[env] && !slices.Contains(envs, env) {
+				envs = append(envs, env)
+			}
+		}
+	}
+	slices.Sort(envs)
+	for _, g := range d.unlisted {
+		if g.Action != EnvRead {
+			continue
+		}
+		for _, env := range envs {
+			if isNew(g.Device, env) && !yield(g.Device, env) {
+				return
+			}
+		}
+	}
+}
+
+// WideningError says that a change lets Device read Env without the
+// signature of anyone who could read Env before.
+type WideningError struct {
+	Env    string
+	Device string
+}
+
+func (e *WideningError) Error() string {
+	return fmt.Sprintf("the change lets %s read %s, but nobody who could read %s signed it", e.Device, e.Env, e.Env)
+}
