@@ -100,11 +100,27 @@ func Compile(ctx context.Context, source []byte) (*Policy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
 	}
-	change, err := prepare("data." + Package + ".allow_change")
+	change, err := prepare("data." + Package + "." + changeRule)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidPolicy, err)
 	}
+	if !definesRule(module, changeRule) {
+		return nil, fmt.Errorf("%w: the policy defines no %s rule, so no change could ever be made", ErrInvalidPolicy, changeRule)
+	}
 	return &Policy{source: bytes.Clone(source), query: whole, change: change, clock: clock.New(), timeout: Timeout}, nil
+}
+
+// changeRule is the rule AllowChange evaluates.
+const changeRule = "allow_change"
+
+// definesRule reports whether module has a rule named name.
+func definesRule(module *ast.Module, name string) bool {
+	for _, r := range module.Rules {
+		if r.Head.Name.String() == name || r.Head.Ref().String() == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Source returns the module p was compiled from.
@@ -140,7 +156,7 @@ func (p *Policy) AllowChange(ctx context.Context, roster Roster, change Change) 
 		return false, err
 	}
 	if len(rs) == 0 {
-		return false, nil // undefined: the policy allows no change
+		return false, nil // undefined for this change: the policy refuses it
 	}
 	if len(rs) != 1 || len(rs[0].Expressions) != 1 {
 		return false, fmt.Errorf("%w: allow_change is not a boolean", ErrInvalidDecision)

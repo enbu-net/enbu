@@ -258,7 +258,7 @@ func policyChange(base *wsp.Control, names map[string]string, source []byte) (*P
 // It names lines and Rego error codes only: the source can be a file passed
 // by mistake, and the reason reaches terminals and logs.
 func policyInvalid(err error) error {
-	reason := "the policy is not a valid enbu policy: Rego v1 in package " + policy.Package + ", importing only rego.v1, at most 64 KiB"
+	reason := "the policy is not a valid enbu policy: Rego v1 in package " + policy.Package + ", importing only rego.v1, defining allow_change, at most 64 KiB"
 	if where := policy.Diagnostics(err); where != "" {
 		reason = "the policy is not valid Rego (" + where + ")"
 	}
