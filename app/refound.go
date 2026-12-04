@@ -1,0 +1,272 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/policy"
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
+)
+
+// ControlUsage is how much of what one load may read the workspace's Control
+// history takes. Past either limit nobody can open the workspace, so from 80%
+// (NearLimit) an admin founds it again (RefoundWorkspace).
+type ControlUsage struct {
+	Controls    int  `json:"controls"`
+	MaxControls int  `json:"max_controls"`
+	Bytes       int  `json:"bytes"`
+	MaxBytes    int  `json:"max_bytes"`
+	NearLimit   bool `json:"near_limit"`
+}
+
+// ControlUsage reports how close the Control history is to its limits.
+func (a *App) ControlUsage(ctx context.Context) (usage *ControlUsage, err error) {
+	defer apperr.NormalizeInto(&err)
+	s, err := a.openControl(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	return controlUsageOf(s.view.Usage()), nil
+}
+
+func controlUsageOf(u wsp.Usage) *ControlUsage {
+	return &ControlUsage{Controls: u.Controls, MaxControls: u.MaxControls, Bytes: u.Bytes, MaxBytes: u.MaxBytes, NearLimit: u.NearLimit()}
+}
+
+// RefoundResult is where RefoundWorkspace founded the workspace again.
+type RefoundResult struct {
+	Storage        string `json:"storage"`
+	ControlGenesis string `json:"control_genesis"`
+	// Carried counts the environments this device copied there. Left counts
+	// those it may not read or write: each moves when a member who may write
+	// it next opens the workspace.
+	Carried int `json:"carried"`
+	Left    int `json:"left"`
+	// GHCROwner, GHCRPackage and GHCRSettingsURL name a new GHCR package,
+	// which GHCR creates private to the admin: teammates need access to it.
+	GHCROwner       string `json:"ghcr_owner,omitempty"`
+	GHCRPackage     string `json:"ghcr_package,omitempty"`
+	GHCRSettingsURL string `json:"ghcr_settings_url,omitempty"`
+}
+
+// RefoundWorkspace founds the workspace again in other storage, from its
+// verified Control head: the same members, roles, environments and policy
+// under a new genesis, with the current content of each environment and none
+// of the history. It then names that genesis as the Control's successor, so
+// every device follows by itself the next time it opens the workspace
+// (followSuccessor), with no new enbu.toml or invite code; this device
+// follows at once. Storage "" takes the current URL with a numbered suffix
+// (NextStorageURL). The old storage keeps the history until someone deletes it.
+func (a *App) RefoundWorkspace(ctx context.Context, storageURL string) (result *RefoundResult, err error) {
+	defer apperr.NormalizeInto(&err)
+	if a.storageOverride() != "" || a.Storage != nil {
+		return nil, apperr.New(apperr.CodeInvalidArgument, "founding the workspace again cannot use a storage override", nil)
+	}
+	successor, err := a.foundSuccessor(ctx, storageURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.nameSuccessor(ctx, successor); err != nil {
+		return nil, err
+	}
+	s, err := a.openControlView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	if s.head == nil || !sameSuccessorAs(s.head.Successor, successor) {
+		return nil, apperr.New(apperr.CodeConflict, "the members changed while founding the workspace again; retry", nil)
+	}
+	_, carry, err := a.moveToSuccessor(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	result = &RefoundResult{Storage: successor.Storage, ControlGenesis: string(successor.Genesis), Carried: carry.carried, Left: carry.left}
+	var init InitResult
+	a.describeGHCRPackage(&init, successor.Storage)
+	result.GHCROwner, result.GHCRPackage, result.GHCRSettingsURL = init.GHCROwner, init.GHCRPackage, init.GHCRSettingsURL
+	return result, nil
+}
+
+// foundSuccessor publishes, in the storage at storageURL, the genesis of the
+// workspace founded again from the Control head, and copies the pending join
+// requests there. Storage must be empty, or hold such a genesis this device
+// signed (a retry).
+func (a *App) foundSuccessor(ctx context.Context, storageURL string) (*wsp.Successor, error) {
+	s, err := a.openSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	if err := s.require(policy.PolicyChange, policy.Target{}, "only an admin can found the workspace again"); err != nil {
+		return nil, err
+	}
+	if storageURL == "" {
+		if storageURL, err = NextStorageURL(s.cfg.Storage); err != nil {
+			return nil, err
+		}
+	}
+	if storageURL == s.cfg.Storage {
+		return nil, apperr.New(apperr.CodeInvalidArgument, "found the workspace again in other storage", nil)
+	}
+	if err := s.checkCarriable(ctx); err != nil {
+		return nil, err
+	}
+	next := *s.cfg
+	next.Storage = storageURL
+	target, err := a.openStorage(&next)
+	if err != nil {
+		return nil, err
+	}
+	genesis, err := s.publishSuccessorGenesis(ctx, target, storageURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.copyRequests(ctx, target); err != nil {
+		return nil, err
+	}
+	return &wsp.Successor{Genesis: genesis, Storage: storageURL}, nil
+}
+
+// checkCarriable refuses to found the workspace again while an environment
+// this device would carry has conflicts: its current content is not decided.
+func (s *session) checkCarriable(ctx context.Context) error {
+	if err := s.loadEnvironments(ctx); err != nil {
+		return err
+	}
+	for _, name := range s.cfg.EnvironmentNames() {
+		resource := s.resource(name)
+		if ok, err := s.canRead(resource); err != nil || !ok {
+			continue
+		}
+		r, err := s.readResource(ctx, resource, false)
+		if IsNotFoundError(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if len(r.conflicts) > 0 {
+			return apperr.New(apperr.CodeEditConflict, fmt.Sprintf("environment %s has conflicts; run 'enbu resolve' first", strconv.Quote(name)), apperr.Params{paramName: name})
+		}
+	}
+	return nil
+}
+
+func (s *session) publishSuccessorGenesis(ctx context.Context, target storage.Store, storageURL string) (digest.Digest, error) {
+	own, err := s.app.Limits.Protocol.FindGenesis(ctx, target, s.workspace, s.self())
+	if err != nil {
+		return "", wspError(err)
+	}
+	if own != nil {
+		return own.Digest, nil
+	}
+	controls, err := target.Discover(ctx, storage.KindControl, "")
+	if err != nil {
+		return "", storageError(err)
+	}
+	requests, err := target.DiscoverRequests(ctx)
+	if err != nil {
+		return "", storageError(err)
+	}
+	if len(controls) > 0 || len(requests) > 0 {
+		return "", apperr.New(apperr.CodeIncompatibleStorage, "storage already holds a workspace; use an empty location", nil)
+	}
+	blob, genesis, err := wsp.NewGenesisFrom(&s.head.Control, storageURL, s.signer)
+	if err != nil {
+		return "", wspError(err)
+	}
+	if err := wsp.PublishGenesis(ctx, target, blob); err != nil {
+		return "", storageError(err)
+	}
+	return genesis, nil
+}
+
+// copyRequests copies the verified join requests of devices that are not
+// members yet, so an admin still finds them after the move. They carry no
+// authority.
+func (s *session) copyRequests(ctx context.Context, target storage.Store) error {
+	pending, err := s.pendingRequests(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range pending {
+		r := &pending[i].RequestRef
+		head, err := s.store.FetchHead(ctx, storage.KindRequest, r.Scope, r.Rev)
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return storageError(err)
+		}
+		if err := target.Publish(ctx, storage.Object{Kind: storage.KindRequest, Scope: r.Scope, Rev: r.Rev, Head: head}); err != nil {
+			return storageError(err)
+		}
+	}
+	return nil
+}
+
+// nameSuccessor publishes the Control that names successor.
+func (a *App) nameSuccessor(ctx context.Context, successor *wsp.Successor) error {
+	s, err := a.openSession(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if err := s.require(policy.PolicyChange, policy.Target{}, "only an admin can found the workspace again"); err != nil {
+		return err
+	}
+	v, err := s.publishMemberChange(ctx, false, func(_ *session, c *wsp.Control) error {
+		c.Successor = successor
+		return nil
+	})
+	if err != nil {
+		return wspError(err)
+	}
+	return a.acceptControlHead(ctx, v)
+}
+
+// numberedSuffix is the "-N" a storage name founded again ends with.
+var numberedSuffix = regexp.MustCompile(`-([0-9]+)$`)
+
+// NextStorageURL is where a workspace at storageURL is founded again by
+// default: its last path segment with the next number, "-2" first, keeping
+// the query.
+func NextStorageURL(storageURL string) (string, error) {
+	u, err := url.Parse(storageURL)
+	if err != nil {
+		return "", apperr.Wrap(apperr.CodeInvalidArgument, "invalid storage URL", err, nil)
+	}
+	path := strings.TrimSuffix(u.Path, "/")
+	if path == "" {
+		path = "/enbu"
+	}
+	if m := numberedSuffix.FindStringSubmatchIndex(path); m != nil {
+		n, err := strconv.Atoi(path[m[2]:m[3]])
+		if err == nil {
+			u.Path = path[:m[0]] + "-" + strconv.Itoa(n+1)
+			return u.String(), nil
+		}
+	}
+	u.Path = path + "-2"
+	return u.String(), nil
+}
+
+func sameSuccessorAs(a, b *wsp.Successor) bool { return a != nil && b != nil && *a == *b }
+
+// successorConfig is cfg moved to successor.
+func successorConfig(cfg *config.ProjectConfig, successor *wsp.Successor) *config.ProjectConfig {
+	next := *cfg
+	next.Storage, next.ControlGenesis = successor.Storage, string(successor.Genesis)
+	return &next
+}

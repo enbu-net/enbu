@@ -117,6 +117,48 @@ export class ConflictSet {
     }
 }
 
+/**
+ * ControlUsage is how much of what one load may read the workspace's Control
+ * history takes. Past either limit nobody can open the workspace, so from 80%
+ * (NearLimit) an admin founds it again (RefoundWorkspace).
+ */
+export class ControlUsage {
+    "controls": number;
+    "max_controls": number;
+    "bytes": number;
+    "max_bytes": number;
+    "near_limit": boolean;
+
+    /** Creates a new ControlUsage instance. */
+    constructor($$source: Partial<ControlUsage> = {}) {
+        if (!("controls" in $$source)) {
+            this["controls"] = 0;
+        }
+        if (!("max_controls" in $$source)) {
+            this["max_controls"] = 0;
+        }
+        if (!("bytes" in $$source)) {
+            this["bytes"] = 0;
+        }
+        if (!("max_bytes" in $$source)) {
+            this["max_bytes"] = 0;
+        }
+        if (!("near_limit" in $$source)) {
+            this["near_limit"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ControlUsage instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ControlUsage {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ControlUsage($$parsedSource as Partial<ControlUsage>);
+    }
+}
+
 export class Diff {
     "added": string[];
     "removed": string[];
@@ -952,6 +994,56 @@ export class PushResult {
             $$parsedSource["warnings"] = $$createField4_0($$parsedSource["warnings"]);
         }
         return new PushResult($$parsedSource as Partial<PushResult>);
+    }
+}
+
+/**
+ * RefoundResult is where RefoundWorkspace founded the workspace again.
+ */
+export class RefoundResult {
+    "storage": string;
+    "control_genesis": string;
+
+    /**
+     * Carried counts the environments this device copied there. Left counts
+     * those it may not read or write: each moves when a member who may write
+     * it next opens the workspace.
+     */
+    "carried": number;
+    "left": number;
+
+    /**
+     * GHCROwner, GHCRPackage and GHCRSettingsURL name a new GHCR package,
+     * which GHCR creates private to the admin: teammates need access to it.
+     */
+    "ghcr_owner"?: string;
+    "ghcr_package"?: string;
+    "ghcr_settings_url"?: string;
+
+    /** Creates a new RefoundResult instance. */
+    constructor($$source: Partial<RefoundResult> = {}) {
+        if (!("storage" in $$source)) {
+            this["storage"] = "";
+        }
+        if (!("control_genesis" in $$source)) {
+            this["control_genesis"] = "";
+        }
+        if (!("carried" in $$source)) {
+            this["carried"] = 0;
+        }
+        if (!("left" in $$source)) {
+            this["left"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RefoundResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RefoundResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RefoundResult($$parsedSource as Partial<RefoundResult>);
     }
 }
 

@@ -210,6 +210,9 @@ func checkCopied(ctx context.Context, target storage.Store, object storage.Objec
 // workspace there. A device whose storage is fixed (a storage override, or a
 // store handed in) stays where it is.
 func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session, error) {
+	if a.followsSuccessor(s) {
+		return a.followSuccessor(ctx, s, hops)
+	}
 	to := s.head.Storage
 	if to == "" || to == s.cfg.Storage || a.storageOverride() != "" || a.Storage != nil {
 		return s, nil

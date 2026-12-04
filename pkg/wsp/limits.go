@@ -29,3 +29,20 @@ func orDefault(n, def int) int {
 	}
 	return def
 }
+
+// Usage is how much of its limits a Control load read: the Controls storage
+// listed or the load fetched, whichever is more, and their bytes, against the
+// most a load may read. Past either limit the workspace cannot be opened, so
+// it is founded again first (Successor).
+type Usage struct {
+	Controls, MaxControls int
+	Bytes, MaxBytes       int
+}
+
+// NearLimit reports whether either count reached 80% of its limit.
+func (u Usage) NearLimit() bool {
+	return u.Controls*5 >= u.MaxControls*4 || u.Bytes*5 >= u.MaxBytes*4
+}
+
+// Usage is how much of the limits loading v read.
+func (v *ControlView) Usage() Usage { return v.usage }

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import type { DisplayError } from "../../lib/app-error";
 import { FewAdminsHint } from "./few-admins-hint";
+import { NearLimitHint } from "./near-limit-hint";
 import { InviteDialog } from "./invite-dialog";
 import { RolesDialog } from "./roles-dialog";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
@@ -105,6 +106,7 @@ export function MembersPanel({
             onReject={cleanup.reject}
           />
           {selfAdmin && <FewAdminsHint members={members} />}
+          {selfAdmin && <NearLimitHint />}
           <MemberList
             members={members}
             onRemove={(member, trigger) => {

@@ -62,6 +62,7 @@ func union(base *Control, heads []Control) Control {
 		// that admin.
 		Policy:      agreedChange(base, heads, policyOf, bytes.Equal),
 		Storage:     movedStorage(base, heads),
+		Successor:   namedSuccessor(base, heads),
 		Compactions: mergeCompactions(base, heads, true),
 	}
 	return tidy(&out)
@@ -174,6 +175,7 @@ func intersection(base *Control, heads []Control) Control {
 	}
 	out.Policy = commonValue(base, heads, policyOf, bytes.Equal)
 	out.Storage = commonValue(base, heads, storageOf, sameString)
+	out.Successor = commonValue(base, heads, successorOf, sameSuccessor)
 	out.Compactions = mergeCompactions(base, heads, false)
 	return tidy(&out)
 }
@@ -295,7 +297,7 @@ func sameContent(a, b *Control) bool {
 	return samePrincipals(ac.Principals, bc.Principals) &&
 		slices.Equal(ac.Bindings, bc.Bindings) &&
 		slices.EqualFunc(ac.Envs, bc.Envs, sameEnv) &&
-		bytes.Equal(ac.Policy, bc.Policy) && ac.Storage == bc.Storage &&
+		bytes.Equal(ac.Policy, bc.Policy) && ac.Storage == bc.Storage && sameSuccessor(ac.Successor, bc.Successor) &&
 		slices.EqualFunc(ac.Compactions, bc.Compactions, func(x, y CompactionSet) bool {
 			return x.Resource == y.Resource && slices.Equal(x.Records, y.Records)
 		})

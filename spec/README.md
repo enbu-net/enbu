@@ -60,7 +60,9 @@ a runner.
 
 Left out: signatures and digests (ids stand for digests; the merge base breaks
 height ties by the smaller id), recipients (no operation changes a principal's
-key), device names, policy changes, more than one environment, compactions,
+key), device names, policy changes, storage moves and successors (a new
+genesis the Control names: its author needs `policy.change`, as for a policy
+change, which is left out too), more than one environment, compactions,
 and SignedStates and key bundles, which `keys.qnt` and `takeover.qnt` model
 over a linear history of Controls.
 

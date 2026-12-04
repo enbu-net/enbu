@@ -5,12 +5,21 @@ import { ErrorAlert } from "../../components/error-alert";
 import { useSession } from "../../lib/session";
 import { m } from "../../paraglide/messages";
 import { Section } from "./section";
+import { useControlUsage } from "../../lib/use-control-usage";
+import { RefoundSection } from "./refound-section";
 import { useStorageMigration } from "./use-settings-backend";
 
 export function StorageSection() {
   const { repo } = useSession();
-  if (!repo?.initialized || !repo.storage) return null;
-  return <WorkspaceStorage key={repo.path} current={repo.storage} />;
+  const storage = repo?.initialized ? (repo.storage ?? "") : "";
+  const usage = useControlUsage(repo && storage ? `${repo.path}:${storage}` : null);
+  if (!repo || !storage) return null;
+  return (
+    <>
+      <WorkspaceStorage key={repo.path} current={storage} />
+      <RefoundSection key={`refound:${repo.path}`} usage={usage} />
+    </>
+  );
 }
 
 function WorkspaceStorage({ current }: { current: string }) {

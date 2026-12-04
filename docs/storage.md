@@ -77,6 +77,37 @@ Editing storage through
 the config editor is refused for an established workspace; use the migration
 operation.
 
+### Starting over
+
+Every member, role and policy change adds a Control, and every device reads
+all of them (Controls a device wrote or garbage anyone can write to storage
+included). Past 10000 Controls or 32 MiB nobody can open the workspace, at
+roughly 3400 approvals. From 80% the desktop app warns admins, and `enbu
+storage usage` says so:
+
+```bash
+enbu storage usage                        # Member history: 8123 of 10000 changes, 26.1 of 32 MiB
+enbu storage refound                      # Start over at the current URL with "-2" added
+enbu storage refound "s3://bucket/team-2?region=eu-west-1"
+```
+
+`refound` (Settings → Workspace storage → Start the workspace over) founds the
+workspace again in empty storage: a new genesis Control that lists the same
+members, roles, environments and policy, and the current content of every
+environment the admin may read and write, with none of the history. It then
+publishes, in the old storage, one more Control naming the new genesis and
+URL (`Control.Successor`, which needs `policy.change`). Every device finds it
+on its next operation, carries over each environment the new storage still
+lacks that it may write (one the admin could not read moves with the first
+member who can write it), replaces its trust in the old genesis with the new
+one, and saves both to `enbu.toml`: nobody needs a new `enbu.toml` or invite
+code, and pending join requests come along. The old storage keeps the history
+until an admin deletes it; keep it until every device ran enbu once. An
+`enbu.toml` that still names the old genesis afterwards stops with
+`trust_root_changed` on a device that moved. A write that lands in the old
+storage after the new one has its environment stays behind there, and so do
+deleted environments.
+
 ### OCI
 
 ```bash

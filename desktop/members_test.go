@@ -225,3 +225,19 @@ func TestMembersRejectAndDeleteOldRequests(t *testing.T) {
 		t.Fatalf("rejecting again: %v", err)
 	}
 }
+
+func TestControlUsageAndRefound(t *testing.T) {
+	t.Parallel()
+	f := newMembersFixture(t)
+	usage, err := f.alice.ControlUsage()
+	if err != nil || usage.Controls != 1 || usage.NearLimit {
+		t.Fatalf("usage = %+v, %v", usage, err)
+	}
+	result, err := f.alice.RefoundWorkspace("")
+	if err != nil || result.Carried != 0 || result.Storage == "" {
+		t.Fatalf("refound = %+v, %v", result, err)
+	}
+	if usage, err = f.alice.ControlUsage(); err != nil || usage.Controls != 1 {
+		t.Fatalf("usage after founding again = %+v, %v", usage, err)
+	}
+}
