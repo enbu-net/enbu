@@ -221,14 +221,31 @@ func TestCustomPolicyCanRequireTwoSigners(t *testing.T) {
 	}
 }
 
-func TestCompileRequiresAllowChange(t *testing.T) {
+func TestCompileProposedRequiresAllowChange(t *testing.T) {
 	t.Parallel()
-	_, err := Compile(t.Context(), []byte(`package enbu
-
-roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description": {}}}
-`))
-	if !errors.Is(err, ErrInvalidPolicy) {
-		t.Errorf("err = %v, want ErrInvalidPolicy", err)
+	const head = "package enbu\n\nimport rego.v1\n\n" +
+		`roles := {"admin": {"scope": "workspace", "title": {"en": "Admin"}, "description": {}}}` + "\n\n"
+	without := []byte(head + `grants contains {"device": "a", "action": "env.read", "env": "*"}` + "\n")
+	if _, err := CompileProposed(t.Context(), without); !errors.Is(err, ErrInvalidPolicy) {
+		t.Errorf("proposed without allow_change: err = %v, want ErrInvalidPolicy", err)
+	}
+	// A Control may already hold such a policy: it still compiles and its
+	// grants still answer, so the workspace stays readable.
+	stored, err := Compile(t.Context(), without)
+	if err != nil {
+		t.Fatalf("stored policy: %v", err)
+	}
+	if ok, err := stored.AllowChange(t.Context(), team(), Change{Required: []Request{{Action: MemberApprove}}, Signers: []string{"admin"}}); err != nil || ok {
+		t.Errorf("stored policy allowed=%v err=%v, want refused", ok, err)
+	}
+	for name, rule := range map[string]string{
+		"default": "default allow_change := false\n",
+		"if":      "allow_change if input.change.signers[_] == \"admin\"\n",
+		"body":    "allow_change if {\n\tsome s in input.change.signers\n\ts == \"admin\"\n}\n",
+	} {
+		if _, err := CompileProposed(t.Context(), []byte(head+rule)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

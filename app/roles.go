@@ -177,7 +177,7 @@ func (a *App) CheckPolicy(ctx context.Context, source []byte) (change *PolicyCha
 // current policy decides who may.
 func (a *App) SetPolicy(ctx context.Context, source []byte) (change *PolicyChange, err error) {
 	defer apperr.NormalizeInto(&err)
-	if _, err := policy.Compile(ctx, source); err != nil {
+	if _, err := policy.CompileProposed(ctx, source); err != nil {
 		return nil, policyInvalid(err)
 	}
 	s, err := a.openCatalog(ctx)
@@ -208,7 +208,7 @@ func (a *App) SetPolicy(ctx context.Context, source []byte) (change *PolicyChang
 }
 
 func (s *session) policyChange(source []byte) (*PolicyChange, error) {
-	if _, err := policy.Compile(context.Background(), source); err != nil {
+	if _, err := policy.CompileProposed(context.Background(), source); err != nil {
 		return nil, policyInvalid(err)
 	}
 	return policyChange(&s.head.Control, s.environmentNames(), source)
