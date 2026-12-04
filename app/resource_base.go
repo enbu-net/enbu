@@ -88,7 +88,6 @@ func nearerHeads(g *wsp.Graph, refs []digest.Digest) merge.Nearer {
 	}
 }
 
-// pick returns the elements of xs at indices.
 func pick[T any](xs []T, indices []int) []T {
 	out := make([]T, len(indices))
 	for i, j := range indices {

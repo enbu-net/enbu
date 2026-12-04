@@ -167,7 +167,6 @@ func TestMemberRoleAdminGivesAndTakes(t *testing.T) {
 }
 
 // withTerminal makes the prompts believe stdio is a terminal and answers them.
-// withTerminal makes a command read answer from a person at a terminal.
 func withTerminal(t *testing.T, answer string) func(*cobra.Command) {
 	t.Helper()
 	return func(c *cobra.Command) {

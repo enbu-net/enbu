@@ -178,7 +178,6 @@ func errRepositoryChanged() error {
 	return apperr.New(apperr.CodeConflict, "the selected repository changed; look at it again", nil)
 }
 
-// matchesSelectedRepository reports whether path is the selected repository.
 func (s *Service) matchesSelectedRepository(path string) bool {
 	return path != "" && s.selectedRepository() == path
 }
@@ -190,7 +189,6 @@ func (s *Service) context() context.Context {
 	return context.Background()
 }
 
-// logger is where the service logs: s.log, or the default logger.
 func (s *Service) logger() *slog.Logger {
 	if s.log != nil {
 		return s.log

@@ -43,7 +43,6 @@ type FilesStatus struct {
 	Files       []FileState `json:"files"`
 }
 
-// FileStatus compares the files here with env's.
 func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, err error) {
 	defer apperr.NormalizeInto(&err)
 	s, resolved, err := a.openEnvironment(ctx, env)

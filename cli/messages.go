@@ -7,7 +7,6 @@ import (
 	"github.com/enbu-net/enbu/app"
 )
 
-// pushMessages tells the user what the push did.
 func pushMessages(r *app.PushResult) []string {
 	if len(r.Pushed) == 0 {
 		if r.Updated {
@@ -25,7 +24,6 @@ func pushMessages(r *app.PushResult) []string {
 	return append(out, app.WarningMessages(r.Warnings)...)
 }
 
-// pullMessages tells the user what the pull did.
 func pullMessages(w *app.WrittenFile) []string {
 	var out []string
 	if len(w.Files.Written) > 0 {

@@ -36,7 +36,6 @@ func newTestApp(t *testing.T, owner, repo, env string, kp *age.KeyPair, secrets 
 	reg := newMemRegistry()
 	ks := &apptest.Identities{}
 
-	// store private key
 	ks.Use(testWorkspaceID, kp.Identity, nil)
 
 	a := &App{
@@ -59,7 +58,6 @@ func newTestApp(t *testing.T, owner, repo, env string, kp *age.KeyPair, secrets 
 		}
 	}
 
-	// pre-populate secrets if provided
 	for k, v := range secrets {
 		if err := a.AddVariable(context.Background(), Env(env), "", k, v); err != nil {
 			t.Fatalf("AddSecret %s: %v", k, err)
@@ -77,8 +75,6 @@ func mustKeyPair(t *testing.T) *age.KeyPair {
 	}
 	return kp
 }
-
-// --- tests ---
 
 func TestListSecrets_ReturnsStoredSecrets(t *testing.T) {
 	t.Parallel()

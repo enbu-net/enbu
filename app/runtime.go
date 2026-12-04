@@ -60,7 +60,6 @@ func (a *App) runtimeWith(change func(*Runtime)) *Runtime {
 	return &r
 }
 
-// storageOverride is Runtime.StorageURL, or "".
 func (a *App) storageOverride() string {
 	if a.Runtime == nil {
 		return ""

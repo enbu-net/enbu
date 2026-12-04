@@ -33,7 +33,7 @@ func listOK(t *testing.T, a *App) map[string]string {
 
 // raceOnPublish makes other write while the first State publish of a is in
 // flight: after a's last look at the storage, before its revision lands. This
-// is the window an update used to be lost in.
+// is the window where a lost update would happen.
 func raceOnPublish(a *App, other func()) {
 	done := false
 	a.Storage = storagetest.Wrap(a.Storage, storagetest.Hooks{

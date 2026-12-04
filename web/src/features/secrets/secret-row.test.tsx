@@ -245,7 +245,6 @@ describe("SecretRow", () => {
     renderSecretRow({ secretKey: "API_KEY", secretValue: "super-secret" });
     const valueInput = queryInput("super-secret");
     expect(valueInput).toBeTruthy();
-    // The input must not carry display:none — it was previously hidden on mobile
     expect(valueInput?.style.display).not.toBe("none");
   });
 

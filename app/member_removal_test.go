@@ -392,5 +392,3 @@ func TestRemoveMemberRechecksControlAfterAcceptingStates(t *testing.T) {
 	}
 	_ = mustMember(t, alice, bob)
 }
-
-// approved returns a device that asked to join and has been approved by alice.

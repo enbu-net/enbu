@@ -85,8 +85,7 @@ func TestLoadProjectConfig(t *testing.T) {
 }
 
 // enbu.toml says only where the workspace is. Environments live in storage,
-// so a file from before that lists them loads with none and writes back
-// without them.
+// so a file that lists them loads with none and writes back without them.
 func TestProjectFileHoldsNoEnvironments(t *testing.T) {
 	t.Parallel()
 	cfg, err := ParseProject(`version = "v1alpha3"

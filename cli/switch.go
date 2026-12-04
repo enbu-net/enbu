@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// switchFlags are the options of one `enbu switch`; at most one action.
+// switchFlags holds at most one action.
 type switchFlags struct {
 	create, remove, purge, list bool
 	purgeIncarnation, moveOld   string

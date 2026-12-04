@@ -31,7 +31,6 @@ func (l storageLocation) ref() string { return l.Host + l.Path }
 // isGHCR reports a location on ghcr.io, which enbu reaches with its GitHub login.
 func (l storageLocation) isGHCR() bool { return l.Scheme == schemeOCI && l.Host == storage.GHCRHost }
 
-// ghcrStorageURL is the storage URL of a GHCR package.
 func ghcrStorageURL(path string) string { return "oci://" + storage.GHCRHost + "/" + path }
 
 // GHCRPackage reports the owner and package of a storage URL on ghcr.io.

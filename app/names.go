@@ -17,8 +17,6 @@ const (
 	msgInvalidEnvName         = "invalid environment name: use letters, digits, dots, dashes and underscores"
 )
 
-// schemeOCI is the storage URL scheme of an OCI registry.
 const schemeOCI = "oci"
 
-// headCacheDir is the folder of the head cache in the cache directory.
 const headCacheDir = "heads"

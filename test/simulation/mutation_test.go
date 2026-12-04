@@ -181,7 +181,7 @@ func controlRun(t *testing.T, scenario, repo string, env []string) ([]byte, erro
 	r := v.(*controlResult)
 	r.once.Do(func() {
 		// Windows needs just over five minutes for the complete compaction
-		// control matrix (run 42365186731). Keep all control cases and leave
+		// control matrix. Keep all control cases and leave
 		// headroom; a timeout still cannot count as killing the mutant.
 		cmd := exec.Command("go", "test", "-json", "-p=1", "-count=1", "-timeout=10m", "-tags=fixture", "./test/simulation", "-run", "^"+scenario+"$")
 		cmd.Dir = repo

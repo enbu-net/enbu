@@ -36,9 +36,9 @@ func (s *session) ring() *keyRing {
 }
 
 // errNoKey says this device holds no key that opens a bundle: it is not a
-// reader of the bundle or of any bundle above it. It is the error decrypting
-// for someone else gave before resources had keys, so callers that treat an
-// unreadable revision as "not shared with this device yet" keep doing so.
+// reader of the bundle or of any bundle above it. It wraps
+// agecrypto.NoIdentityMatchError, so callers that treat an unreadable
+// revision as "not shared with this device yet" handle it alike.
 // An operation that needs the content fails with CodeKeyNotShared: the policy
 // may already let this device read, while no reader has wrapped the key for
 // it yet.

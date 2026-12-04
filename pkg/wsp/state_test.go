@@ -148,9 +148,9 @@ func TestStateForOtherResourceOrWorkspaceRejected(t *testing.T) {
 	}
 }
 
-// A State naming a Control the view does not hold cannot be verified. It used
-// to be reported as a rollback before its signature was checked, so one
-// unsigned object written by anyone with storage access blocked the resource.
+// A State naming a Control the view does not hold cannot be verified, and is
+// not a rollback either: anyone with storage access can write one, and it must
+// not block the resource.
 func TestStateNamingAnUnknownControlNeedsVerification(t *testing.T) {
 	t.Parallel()
 	f := newStateFixture(t)

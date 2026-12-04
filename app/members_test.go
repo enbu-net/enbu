@@ -16,6 +16,7 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
+// approved returns a device that asked to join and has been approved by alice.
 func approved(t *testing.T, alice *App) *App {
 	t.Helper()
 	bob := newDevice(t, alice)

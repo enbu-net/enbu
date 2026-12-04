@@ -215,7 +215,6 @@ func TestJSONInit(t *testing.T) {
 	if data["pending"] != false {
 		t.Fatalf("the founder must not be pending: %v", data["pending"])
 	}
-	// The workspace is rooted in a signed Control.
 	if controls, err := store.Discover(context.Background(), storage.KindControl, ""); err != nil || len(controls) != 1 {
 		t.Fatalf("controls: %v %v", controls, err)
 	}

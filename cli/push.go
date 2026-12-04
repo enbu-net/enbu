@@ -100,7 +100,6 @@ func nonNil(s []string) []string {
 	return slices.Clone(s)
 }
 
-// confirmPush shows the files a push will send and asks before sending them.
 func confirmPush(cmd *cobra.Command, list []string) (bool, error) {
 	if !interactive(cmd) {
 		return false, invalidArgument("push asks before sending files; pass --yes to send them without a terminal", nil)

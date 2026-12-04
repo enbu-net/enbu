@@ -118,8 +118,7 @@ func member(p person) person {
 	return p
 }
 
-// Two admins approving different devices at once keep both. The intersection
-// used to drop them both without telling anyone.
+// Two admins approving different devices at once keep both.
 func TestMergeKeepsConcurrentApprovals(t *testing.T) {
 	t.Parallel()
 	alice, bob, carol, dave := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false)
@@ -214,8 +213,8 @@ func TestMergeDiscardsTheBranchOfARemovedAdmin(t *testing.T) {
 
 // If the removed admin also removes the admin who removed it, the branches
 // discard each other and the merge keeps what both heads keep. Here that is
-// nobody, so the fork cannot be joined, as before; it does not bring the
-// removed admin back.
+// nobody, so the fork cannot be joined; it does not bring the removed admin
+// back.
 func TestMergeOfARemovedAdminRemovingItsRemover(t *testing.T) {
 	t.Parallel()
 	alice, bob, carol, mallory := newActor(t, true), newActor(t, true), newActor(t, false), newActor(t, false)

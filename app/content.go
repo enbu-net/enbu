@@ -31,8 +31,7 @@ type envContent map[string]string
 
 const (
 	metaPrefix = "enbu:"
-	// metaName is the environment's name.
-	metaName = metaPrefix + "name"
+	metaName   = metaPrefix + "name"
 	// metaDeleted marks an environment deleted without purging its revisions.
 	metaDeleted = metaPrefix + "deleted"
 	filePrefix  = metaPrefix + "file:"
@@ -79,13 +78,10 @@ func (c envContent) encode() []byte {
 // name is the environment's name, or "" when it names none.
 func (c envContent) name() string { return c[metaName] }
 
-// deleted reports whether the environment is deleted.
 func (c envContent) deleted() bool { return c[metaDeleted] != "" }
 
-// rename names the environment.
 func (c envContent) rename(name string) { c[metaName] = name }
 
-// markDeleted names the environment and marks it deleted.
 func (c envContent) markDeleted(name string) {
 	c[metaName] = name
 	c[metaDeleted] = "1"

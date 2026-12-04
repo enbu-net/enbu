@@ -264,7 +264,6 @@ func TestFoldConflictsWhenAnOrderHidesAChange(t *testing.T) {
 	}
 }
 
-// A choice settles a key that conflicts.
 func TestFoldTakesAChoice(t *testing.T) {
 	t.Parallel()
 	g := dag{

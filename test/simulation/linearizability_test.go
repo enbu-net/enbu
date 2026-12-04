@@ -136,15 +136,14 @@ func TestLinearModel(t *testing.T) { //nolint:tparallel // its worlds run one af
 // and every seed kills set-aside-escaped-write. No schedule has a stale
 // listing, so no write may escape the compaction: the conflicts an escaped
 // write leaves would hide the bugs these seeds found. A change to the
-// compactor's or the session's storage calls moves the schedules (seed 1013
-// had stopped stranding a write on main by e5fb8a0), so check that the
-// mutants these seeds kill still die. Since compactions delete what the one
+// compactor's or the session's storage calls moves the schedules, so check
+// that the mutants these seeds kill still die. Since compactions delete what the one
 // before them removed, seeds 1227 (accept-stranded-write) and 1663
 // (delete-under-late-write) are the ones that still strand a write.
 func TestLinearizableCompactionRace(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
 	t.Parallel()
 	// 1003 and 1013 catch a compaction that deletes under a late write
-	// (delete-under-late-write) now that key bundles change the schedules.
+	// (delete-under-late-write).
 	for _, seed := range []uint64{1003, 1009, 1013, 1158, 1196, 1227, 1663} {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			c := GenerateLinearizable(seed, 2, 4)

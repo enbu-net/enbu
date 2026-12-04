@@ -194,8 +194,6 @@ func TestConfiguredGenesisLookupFailureIsReturned(t *testing.T) {
 	}
 }
 
-// History written by a member who has since been removed is still history.
-
 func TestFoundingNewWorkspaceRetriesAfterVerificationDisconnect(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)

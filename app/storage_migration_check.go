@@ -44,11 +44,9 @@ func (a *App) checkDestination(ctx context.Context, target storage.Store, refs [
 }
 
 // recordMove records the move to storageURL in the Control, in the old storage
-// and the new.
+// and the new: a device still holding the old enbu.toml finds it there and
+// follows (followStorage) instead of writing where nobody reads any more.
 func recordMove(ctx context.Context, fresh *session, target storage.Store, storageURL string) error {
-	// Record the move in the Control, in the old storage and the new: a
-	// device still holding the old enbu.toml finds it there and follows
-	// (followStorage) instead of writing where nobody reads any more.
 	if fresh.head.Storage == storageURL {
 		return nil
 	}

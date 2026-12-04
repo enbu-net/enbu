@@ -133,7 +133,6 @@ func diffPaths(explicit map[string]bool, files map[string][]byte, record map[str
 	return slices.Sorted(maps.Keys(set))
 }
 
-// diffFile compares here and there, against base when hasBase.
 func diffFile(base []byte, hasBase bool, here, there []byte, inEnv bool) FileDiff {
 	hv, errH := dotenv.Parse(here)
 	tv, errT := dotenv.Parse(there)
@@ -180,7 +179,6 @@ func diffVariables(base map[string]string, hasBase bool, here, there map[string]
 	return out
 }
 
-// change is what side did to name since base.
 func change(base, side map[string]string, name string) Change {
 	bv, inB := base[name]
 	sv, inS := side[name]

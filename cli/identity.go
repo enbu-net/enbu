@@ -130,10 +130,8 @@ func printBackends(cmd *cobra.Command, d *app.DoctorReport) {
 	}
 }
 
-// wordAvailable is a store that works.
 const wordAvailable = "available"
 
-// keyStorageText names where an identity's keys are kept.
 func keyStorageText(backend string) string {
 	switch backend {
 	case "tpm":
@@ -148,7 +146,6 @@ func keyStorageText(backend string) string {
 	return backend
 }
 
-// credentialStateText says what a credential store's state means.
 var credentialStateText = map[string]string{
 	"keyring_locked":         "the OS keyring is locked: unlock it and try again",
 	"keyring_missing":        "not signed in",

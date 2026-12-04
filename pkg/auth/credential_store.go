@@ -101,7 +101,7 @@ func (s credentialStores) hasTPMStore() (bool, error) {
 		return false, err
 	}
 	// Even an invalid file occupies the backend slot. It must not cause a
-	// fallback to the old keyring.
+	// fallback to the keyring.
 	if _, err := os.Lstat(s.path); !errors.Is(err, fs.ErrNotExist) {
 		return err == nil, err
 	}

@@ -11,8 +11,7 @@ import (
 )
 
 // State binds one ciphertext to the device that published it. The resource
-// names what the ciphertext is (for example "secrets/prod"); it is a plain
-// string so authorization can later be decided per resource by policy.
+// names what the ciphertext is (for example "secrets/prod").
 //
 // States form a DAG: Parents are the revisions the author saw and merged. The
 // first revision of a resource has no parents.

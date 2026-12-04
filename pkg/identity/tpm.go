@@ -58,13 +58,10 @@ func SystemTPM() *TPMBackend {
 	return b
 }
 
-// ErrTPMUnsupported indicates that the TPM cannot provide the required ECDH.
 var ErrTPMUnsupported = errors.New("TPM does not support the required P-256 ECDH parameters")
 
-// ErrTPMParentChanged indicates that the current storage primary cannot open the saved keys.
 var ErrTPMParentChanged = errors.New("TPM storage primary does not match the one this key was created under")
 
-// ErrTPMObjectInvalid indicates malformed TPM object metadata.
 var ErrTPMObjectInvalid = errors.New("invalid TPM object metadata")
 
 func (b *TPMBackend) Probe() Diagnosis {

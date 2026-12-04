@@ -134,8 +134,8 @@ func Exec(path string) (*Conn, error) {
 }
 
 // closeGrace is how long enbu.exe gets to exit after its stdin closes. One
-// stuck on a hung TPM call is killed after it, so
-// the WSL command can always end.
+// stuck on a hung TPM call is killed after it, so the WSL command can always
+// end.
 var closeGrace = 5 * time.Second
 
 func waitOrKill(cmd *exec.Cmd, c clock.Clock, grace time.Duration) error {

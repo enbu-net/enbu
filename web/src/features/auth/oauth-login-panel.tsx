@@ -104,7 +104,6 @@ export function OAuthLoginPanel({
         <ErrorAlert error={status.error ?? displayError("internal")} />
       )}
 
-      {/* Actions */}
       <HStack justifyContent="center" flexWrap="wrap">
         {terminal ? (
           <Button

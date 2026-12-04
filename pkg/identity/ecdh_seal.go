@@ -38,7 +38,6 @@ func sealToECDH(pub *ecdh.PublicKey, secret []byte) ([]byte, error) {
 		return nil, err
 	}
 	share := eph.PublicKey().Bytes()
-	// The key is unique to this ephemeral share, so a zero nonce is safe.
 	return aead.Seal(share, make([]byte, aead.NonceSize()), secret, nil), nil //nolint:gosec // the key is unique to this ephemeral share.
 }
 

@@ -12,7 +12,6 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// CompactResult says what a compaction removed.
 type CompactResult struct {
 	Kept    int `json:"kept"`    // revisions kept: the latest ones and what they merged
 	Removed int `json:"removed"` // revisions this compaction took out of the history
@@ -27,8 +26,8 @@ type CompactResult struct {
 // first parent) becomes the floor: it and every revision descending from it
 // stay. Everything else is listed in a record, which a Control puts in force,
 // so other devices accept that those revisions are gone instead of reporting
-// a rollback; the next compaction deletes them (compactResource). The environment must have one head; concurrent heads
-// are merged with sync first.
+// a rollback; the next compaction deletes them (compactResource). The
+// environment must have one head; concurrent heads are merged by a write first.
 func (a *App) CompactHistory(ctx context.Context, env string, keep int) (result *CompactResult, err error) {
 	defer apperr.NormalizeInto(&err)
 	if keep < 1 {

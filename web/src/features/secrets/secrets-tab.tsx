@@ -100,8 +100,6 @@ export function SecretsTab({
           {m.dashboard_variablesSavedNote()}
         </Text>
       )}
-      {/* Only the first load shows the spinner: a refresh keeps the rows, and
-          with them the focused input, mounted. */}
       {env && fileChoices.length > 1 && (
         <Flex alignItems="center" gap="2" mb="2">
           <styled.label htmlFor="variable-file-select" fontSize="sm" color="fg.muted">
@@ -120,6 +118,8 @@ export function SecretsTab({
           </NativeSelect>
         </Flex>
       )}
+      {/* Only the first load shows the spinner: a refresh keeps the rows, and
+          with them the focused input, mounted. */}
       {workspace.loading && !variables ? (
         <LoadingStatus />
       ) : !env ? null : conflicts && conflicts.conflicts.length > 0 ? (

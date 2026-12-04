@@ -27,7 +27,6 @@ type DiagnosticCheck struct {
 	Code        apperr.Code `json:"code,omitempty"`
 }
 
-// CheckName names what a diagnostic check looks at.
 type CheckName string
 
 const (

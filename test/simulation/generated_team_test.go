@@ -34,8 +34,7 @@ func nightlyRegressions(t *testing.T) []nightlyRegression {
 	return cases
 }
 
-// These plans come from full run 42316127227, without recorded private keys or
-// old boundary outputs. Every run checks the model and creates a fresh strict
+// These plans carry no recorded private keys or old boundary outputs. Every run checks the model and creates a fresh strict
 // replay, so changing the implementation cannot turn old outputs into an oracle.
 func TestGeneratedTeamGroupNightlyRegressions(t *testing.T) {
 	t.Parallel()

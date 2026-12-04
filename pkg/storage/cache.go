@@ -19,9 +19,9 @@ import (
 // is the same object storage holds; the cache needs no trust and no expiry.
 //
 // It only answers for revisions that the latest listing of their scope showed.
-// What storage shows is still decided by storage: a revision that was deleted,
-// or never listed, is fetched from the backend like before, so a cache entry
-// never brings back a revision storage no longer has.
+// What storage shows is still decided by storage: a revision the latest
+// listing omitted, or never showed, is fetched from the backend. A revision
+// deleted after that listing is still answered until the next one omits it.
 type headCache struct {
 	Store
 	dir string
@@ -55,7 +55,6 @@ func WithHeadCache(s Store, dir string, mem *HeadMemory) Store {
 	return &headCache{Store: s, dir: dir, mem: mem, listed: map[listing]map[digest.Digest]bool{}, packs: map[string]*loadedPack{}, misses: map[string]int{}, skipped: map[string]int{}}
 }
 
-// CanDelete passes on whether the wrapped store can delete.
 func (c *headCache) CanDelete() bool { return CanDelete(c.Store) }
 
 func (c *headCache) path(rev digest.Digest) string {
@@ -128,7 +127,6 @@ type HeadMemory struct {
 	bytes int
 }
 
-// NewHeadMemory returns an empty HeadMemory.
 func NewHeadMemory() *HeadMemory {
 	return &HeadMemory{heads: map[memoryKey]memoryHead{}}
 }
