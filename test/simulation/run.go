@@ -18,6 +18,7 @@ type Plan struct {
 	AccessRace      string
 	KeyEpoch        string
 	EnvAccess       []EnvAccessStep
+	Byzantine       []ByzantineStep
 	Team            *TeamCase
 	Concurrent      *ConcurrentCase
 	Linearizable    *LinearizableCase
@@ -125,6 +126,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	}
 	if len(plan.EnvAccess) > 0 {
 		if err := w.EnvAccess(ctx, plan.EnvAccess); err != nil {
+			return err
+		}
+	}
+	if len(plan.Byzantine) > 0 {
+		if err := w.Byzantine(ctx, plan.Byzantine); err != nil {
 			return err
 		}
 	}

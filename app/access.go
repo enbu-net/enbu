@@ -193,24 +193,33 @@ func (s *session) takeoverHeads(sv *wsp.StateView, next *wsp.Control, resource s
 	return heads, nil
 }
 
-// vouched reports whether a Control since the one h names vouches for h
-// (Control.Takeovers) and is the one that took the right to write from h's
-// author. Any device that may change the Control at all can list any head,
-// so a listing counts only where it says what the history shows.
+// vouched reports whether the Control that took the right to write from h's
+// author, since the one h names, vouches for h (Control.Takeovers). Any device
+// that may change the Control at all can list any head, so a listing counts
+// only where it says what the history shows. When concurrent changes each
+// took the right away, every one of them must list h: one of them alone
+// would let an admin vouch, beside another admin's revocation, for a revision
+// written after it.
 func (s *session) vouched(h *wsp.VerifiedState) (bool, error) {
 	controls := s.view.Since(h.Control, s.head.Digest)
-	if len(controls) < 2 {
-		return false, nil
-	}
-	for _, c := range controls[1:] {
-		if _, ok := slices.BinarySearch(c.TakeoverHeads(h.Resource), h.Digest); !ok {
+	vouched := false
+	for i, c := range controls {
+		if i == 0 {
+			continue // the Control h names
+		}
+		took, err := s.tookOver(c, h)
+		if err != nil {
+			return false, err
+		}
+		if !took {
 			continue
 		}
-		if ok, err := s.tookOver(c, h); ok || err != nil {
-			return ok, err
+		if _, ok := slices.BinarySearch(c.TakeoverHeads(h.Resource), h.Digest); !ok {
+			return false, nil
 		}
+		vouched = true
 	}
-	return false, nil
+	return vouched, nil
 }
 
 // tookOver reports whether c is the Control that took the right to write
@@ -223,12 +232,12 @@ func (s *session) tookOver(c *wsp.Verified, h *wsp.VerifiedState) (bool, error) 
 	if len(c.Parents) != 1 {
 		return false, nil
 	}
-	before, err := s.mayWriteBetween(h.Control, c.Parents[0], h.Author, h.Resource)
-	if err != nil || !before {
+	// Most Controls leave the author's right as it was, which one lookup
+	// tells; the walk back to the Control h names is for the few that do not.
+	if after, err := s.mayWriteAt(c, h.Author, h.Resource); err != nil || after {
 		return false, err
 	}
-	after, err := s.mayWriteAt(c, h.Author, h.Resource)
-	return !after, err
+	return s.mayWriteBetween(h.Control, c.Parents[0], h.Author, h.Resource)
 }
 
 // keptByCompaction reports whether h is the floor of a compaction record the
