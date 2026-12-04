@@ -239,3 +239,57 @@ func TestACheckoutBehindDoesNotBringBackARejectedRequest(t *testing.T) {
 		t.Fatalf("requests in the workspace left behind = %v, %v", refs, err)
 	}
 }
+
+// A conflict written into the old workspace after this device moved on does
+// not keep a checkout two foundings behind from catching up: it carries
+// nothing into the workspace it already left.
+func TestALateConflictDoesNotStopACheckoutCatchingUp(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, _ := refoundPair(t)
+	cfg, err := bob.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkout := func(dataDir string) *App {
+		a := &App{RepositoryDir: t.TempDir(), Identities: bob.Identities, DataDir: dataDir}
+		if err := config.SaveProjectTo(a.RepositoryDir, cfg); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	stale := checkout(bob.DataDir)
+	for range 2 {
+		if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := bob.ListVariables(ctx, "ops", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Two writers still pointed at the old storage race on ops there.
+	one, two := checkout(t.TempDir()), checkout(t.TempDir())
+	for _, w := range []*App{one, two} {
+		if w.Storage, err = w.openStorage(cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raceOnPublish(one, func() {
+		if err := two.EditVariable(ctx, Env("ops"), "", "OPS", "two"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := one.EditVariable(ctx, Env("ops"), "", "OPS", "one"); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := two.ListConflicts(ctx, "ops"); err != nil || len(set.Conflicts) != 1 {
+		t.Fatalf("conflicts in the old ops = %+v, %v", set, err)
+	}
+	got, err := stale.ListVariables(ctx, "ops", "")
+	if err != nil || got["OPS"] != "secret" {
+		t.Fatalf("the stale checkout reads ops %v, %v", got, err)
+	}
+	if storageOf(t, stale) != storageOf(t, bob) {
+		t.Fatal("the stale checkout did not catch up")
+	}
+}
