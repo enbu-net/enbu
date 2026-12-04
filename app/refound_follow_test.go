@@ -307,6 +307,8 @@ func TestConflictsAreResolvedBeforeFollowing(t *testing.T) {
 	if _, err := bob.ListVariables(ctx, "ops", ""); !apperr.Is(err, apperr.CodeEditConflict) {
 		t.Fatalf("following with a conflict: %v", err)
 	}
+	keys := &countingKeys{IdentityStore: bob.Identities}
+	bob.Identities = keys
 	snapshot, err := bob.ReadWorkspace(ctx)
 	if err != nil || snapshot.Environment != "ops" || snapshot.Conflicts == nil {
 		t.Fatalf("the desktop's snapshot while ops stops the follow = %+v, %v", snapshot, err)
@@ -321,6 +323,9 @@ func TestConflictsAreResolvedBeforeFollowing(t *testing.T) {
 	got, err := bob.ListVariables(ctx, "ops", "")
 	if err != nil || got["OPS"] != "two" {
 		t.Fatalf("bob reads ops %v, %v after resolving", got, err)
+	}
+	if n := keys.open.Load(); n != 0 {
+		t.Fatalf("%d signing keys left open", n)
 	}
 }
 

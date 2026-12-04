@@ -355,11 +355,16 @@ func (a *App) openSessionWith(ctx context.Context, cfg *config.ProjectConfig) (*
 	if err != nil {
 		return nil, err
 	}
-	d, err := loadDevice(ctx, a.Identities, s.workspace)
-	if err != nil {
-		return nil, err
+	// A session that stayed where a conflict stopped a follow already holds
+	// this device's keys.
+	if s.signer == nil {
+		d, err := loadDevice(ctx, a.Identities, s.workspace)
+		if err != nil {
+			s.Close()
+			return nil, err
+		}
+		s.id, s.signer = d.Identity, d.Signer
 	}
-	s.id, s.signer = d.Identity, d.Signer
 	if _, ok := s.head.Principal(s.self()); !ok {
 		s.Close()
 		return nil, apperr.New(apperr.CodeNotMember, "this device is not approved for the workspace yet", apperr.Params{"fingerprint": s.self().Fingerprint()})

@@ -4,11 +4,40 @@ package app
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/identity"
+	"github.com/enbu-net/enbu/pkg/signing"
 )
+
+// countingKeys counts the signing keys it loaded and not yet closed.
+type countingKeys struct {
+	IdentityStore
+	open atomic.Int64
+}
+
+func (k *countingKeys) Load(ctx context.Context, workspaceID string) (*identity.Device, error) {
+	d, err := k.IdentityStore.Load(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	k.open.Add(1)
+	d.Signer = &countedSigner{Signer: d.Signer, open: &k.open}
+	return d, nil
+}
+
+type countedSigner struct {
+	signing.Signer
+	open *atomic.Int64
+}
+
+func (s *countedSigner) Close() error {
+	s.open.Add(-1)
+	return s.Signer.Close()
+}
 
 // An admin the policy does not let read the implicit default, which has no
 // revision yet, founds the workspace again and keeps working there.
