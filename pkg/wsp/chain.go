@@ -51,6 +51,7 @@ type ControlView struct {
 	memo    *ControlMemo
 	memoKey [sha512.Size384]byte
 	partial bool // storage failed to produce a listed Control; not remembered
+	usage   Usage
 	// objects are where verified Controls and key bundles are remembered.
 	objects *Verifieds
 }
@@ -142,6 +143,7 @@ func (l Limits) loadControl(ctx context.Context, store storage.Store, memo *Cont
 		return nil, err
 	}
 	view.partial = ld.missed
+	view.usage = Usage{Controls: max(len(revs), len(ld.tried)), MaxControls: l.controls(), Bytes: ld.total, MaxBytes: l.controlBytes()}
 	if err := view.accept(ld.pending, acceptedBefore(cp, ld.pending)); err != nil {
 		return nil, err
 	}

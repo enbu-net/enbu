@@ -38,3 +38,24 @@ func TestStorageMigrateCopiesAndPersistsDestination(t *testing.T) {
 		t.Fatalf("output %s", out.String())
 	}
 }
+
+func TestStorageUsageAndRefound(t *testing.T) {
+	t.Parallel()
+	a, _ := newSeededApp(t, map[string]string{"KEY": "secret"})
+	cmd := NewWithApp("test", a)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"storage", "usage", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"max_controls":10000`) || !strings.Contains(out.String(), `"near_limit":false`) {
+		t.Fatalf("output %s", out.String())
+	}
+	// A device whose storage is handed in cannot move.
+	cmd = NewWithApp("test", a)
+	cmd.SetArgs([]string{"storage", "refound"})
+	if err := cmd.Execute(); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("got %v", err)
+	}
+}

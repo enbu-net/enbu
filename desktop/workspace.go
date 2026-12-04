@@ -91,17 +91,6 @@ func (s *Service) RemoveMember(deviceID string) error {
 	return s.withRepo(func(a *app.App) error { return a.RemoveMember(s.context(), deviceID) })
 }
 
-// ChangeStorage migrates verified history before updating the shared configuration.
-func (s *Service) ChangeStorage(storageURL string) error {
-	return s.withRepo(func(a *app.App) error { return a.ChangeStorage(s.context(), storageURL) })
-}
-
-// SuggestStorage is the storage Initialize founds a workspace in when given
-// none: GHCR beside the GitHub origin, or under the signed-in account.
-func (s *Service) SuggestStorage() (string, error) {
-	return withRepoResult(s, func(a *app.App) (string, error) { return a.DefaultStorageURL(s.context()) })
-}
-
 // InviteCode is the line an admin sends a new member: the workspace's
 // enbu.toml, which they open with AcceptInvite.
 func (s *Service) InviteCode() (string, error) {

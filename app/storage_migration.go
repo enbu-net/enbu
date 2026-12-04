@@ -211,6 +211,9 @@ func checkCopied(ctx context.Context, target storage.Store, object storage.Objec
 // workspace there. A device whose storage is fixed (a storage override, or a
 // store handed in) stays where it is.
 func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session, error) {
+	if a.followsSuccessor(s) {
+		return a.followSuccessor(ctx, s, hops)
+	}
 	to := s.head.Storage
 	if to == "" || to == s.cfg.Storage || a.storageOverride() != "" || a.Storage != nil {
 		return s, nil
@@ -328,8 +331,10 @@ func (a *App) ownRequests(ctx context.Context, s *session) (map[migrationRef]boo
 	} else if d, err := loadDevice(ctx, a.Identities, s.workspace); err == nil {
 		self = d.Signer.Public().DeviceID()
 		_ = d.Close()
-	} else {
+	} else if apperr.Is(err, apperr.CodeNotInitialized) {
 		return map[migrationRef]bool{}, nil
+	} else {
+		return nil, err
 	}
 	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, a.Memory.controlMemo(), s.workspace)
 	if err != nil {

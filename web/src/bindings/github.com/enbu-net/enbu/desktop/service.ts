@@ -95,6 +95,15 @@ export function CheckForUpdate(): $CancellablePromise<$models.UpdateStatus> {
     });
 }
 
+/**
+ * ControlUsage reports how close the member history is to its limits.
+ */
+export function ControlUsage(): $CancellablePromise<app$0.ControlUsage> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ControlUsage").then(($result: any) => {
+        return $$createType2($result);
+    });
+}
+
 export function CreateEnvironment(name: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.CreateEnvironment", name);
 }
@@ -106,7 +115,7 @@ export function CreateEnvironment(name: string): $CancellablePromise<void> {
  */
 export function DeleteEnvironment(name: string, purge: boolean): $CancellablePromise<app$0.EnvironmentDeletion> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteEnvironment", name, purge).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -128,13 +137,13 @@ export function DeleteVariable(repoPath: string, target: app$0.EnvironmentTarget
  */
 export function DiagnoseIdentity(): $CancellablePromise<$models.IdentityDiagnosis> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DiagnoseIdentity").then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
 export function DiffHistory(env: string, $from: number, to: number): $CancellablePromise<app$0.Diff> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DiffHistory", env, $from, to).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -148,7 +157,7 @@ export function EditVariable(repoPath: string, target: app$0.EnvironmentTarget, 
  */
 export function ExposedValues(env: string): $CancellablePromise<app$0.ExposedValue[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ExposedValues", env).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType7($result);
     });
 }
 
@@ -157,7 +166,7 @@ export function ExposedValues(env: string): $CancellablePromise<app$0.ExposedVal
  */
 export function FileStatus(env: string): $CancellablePromise<app$0.FilesStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.FileStatus", env).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
     });
 }
 
@@ -172,7 +181,7 @@ export function GetAppVersion(): $CancellablePromise<string> {
  */
 export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAuthStatus").then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
@@ -182,13 +191,13 @@ export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
  */
 export function GetIdentity(): $CancellablePromise<identity$0.PublicInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetIdentity").then(($result: any) => {
-        return $$createType9($result);
+        return $$createType10($result);
     });
 }
 
 export function GetOAuthLoginStatus(sessionID: string): $CancellablePromise<$models.OAuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetOAuthLoginStatus", sessionID).then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
@@ -200,7 +209,7 @@ export function GetRepoStatus(): $CancellablePromise<$models.RepoInfo> {
 
 export function GetWorkspace(repoPath: string): $CancellablePromise<$models.WorkspaceResponse> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetWorkspace", repoPath).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
     });
 }
 
@@ -214,7 +223,7 @@ export function GetWorkspace(repoPath: string): $CancellablePromise<$models.Work
  */
 export function Initialize(storage: string, acceptNewGenesis: boolean, name: string): $CancellablePromise<app$0.InitResult> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.Initialize", storage, acceptNewGenesis, name).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType13($result);
     });
 }
 
@@ -239,37 +248,37 @@ export function InviteCode(): $CancellablePromise<string> {
 
 export function ListConflicts(env: string): $CancellablePromise<app$0.ConflictSet> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListConflicts", env).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType14($result);
     });
 }
 
 export function ListEnvironments(): $CancellablePromise<app$0.EnvInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListEnvironments").then(($result: any) => {
-        return $$createType15($result);
+        return $$createType16($result);
     });
 }
 
 export function ListHistory(env: string): $CancellablePromise<app$0.HistoryEntry[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListHistory", env).then(($result: any) => {
-        return $$createType17($result);
+        return $$createType18($result);
     });
 }
 
 export function ListJoinRequests(): $CancellablePromise<app$0.JoinRequestInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListJoinRequests").then(($result: any) => {
-        return $$createType19($result);
+        return $$createType20($result);
     });
 }
 
 export function ListMembers(): $CancellablePromise<app$0.MemberInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListMembers").then(($result: any) => {
-        return $$createType21($result);
+        return $$createType22($result);
     });
 }
 
 export function ListRepositories(): $CancellablePromise<$models.RepoInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRepositories").then(($result: any) => {
-        return $$createType22($result);
+        return $$createType23($result);
     });
 }
 
@@ -278,7 +287,7 @@ export function ListRepositories(): $CancellablePromise<$models.RepoInfo[]> {
  */
 export function ListRoles(): $CancellablePromise<app$0.RoleInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRoles").then(($result: any) => {
-        return $$createType24($result);
+        return $$createType25($result);
     });
 }
 
@@ -288,7 +297,7 @@ export function ListRoles(): $CancellablePromise<app$0.RoleInfo[]> {
  */
 export function ListVariables(env: string, path: string): $CancellablePromise<$models.VariablesResponse> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListVariables", env, path).then(($result: any) => {
-        return $$createType25($result);
+        return $$createType26($result);
     });
 }
 
@@ -312,7 +321,7 @@ export function Logout(login: string): $CancellablePromise<void> {
  */
 export function PullFiles(env: string, replace: boolean, confirm: string[], replaceFiles: string[]): $CancellablePromise<app$0.WrittenFile> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullFiles", env, replace, confirm, replaceFiles).then(($result: any) => {
-        return $$createType26($result);
+        return $$createType27($result);
     });
 }
 
@@ -331,7 +340,17 @@ export function PurgeIncarnation(incarnation: string): $CancellablePromise<numbe
  */
 export function PushFiles(repoPath: string, target: app$0.EnvironmentTarget, paths: string[], force: boolean): $CancellablePromise<app$0.PushResult> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PushFiles", repoPath, target, paths, force).then(($result: any) => {
-        return $$createType27($result);
+        return $$createType28($result);
+    });
+}
+
+/**
+ * RefoundWorkspace founds the workspace again in new storage, without its
+ * history; "" picks the storage. Every member follows by itself.
+ */
+export function RefoundWorkspace(storageURL: string): $CancellablePromise<app$0.RefoundResult> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RefoundWorkspace", storageURL).then(($result: any) => {
+        return $$createType29($result);
     });
 }
 
@@ -393,7 +412,7 @@ export function RestrictEnvironment(name: string, restricted: boolean): $Cancell
 
 export function ReviewRemovedRevision(resource: string, revision: string, baseline: string): $CancellablePromise<app$0.RemovalReview> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ReviewRemovedRevision", resource, revision, baseline).then(($result: any) => {
-        return $$createType28($result);
+        return $$createType30($result);
     });
 }
 
@@ -413,7 +432,7 @@ export function SetRoles(deviceID: string, env: string, changes: app$0.RoleChang
 
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
-        return $$createType29($result);
+        return $$createType31($result);
     });
 }
 
@@ -447,31 +466,33 @@ export function SwitchEnvironment(name: string): $CancellablePromise<void> {
 // Private type creation functions
 const $$createType0 = $models.RepoInfo.createFrom;
 const $$createType1 = selfupdate$0.Status.createFrom;
-const $$createType2 = app$0.EnvironmentDeletion.createFrom;
-const $$createType3 = $models.IdentityDiagnosis.createFrom;
-const $$createType4 = app$0.Diff.createFrom;
-const $$createType5 = app$0.ExposedValue.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = app$0.FilesStatus.createFrom;
-const $$createType8 = $models.AuthStatus.createFrom;
-const $$createType9 = identity$0.PublicInfo.createFrom;
-const $$createType10 = $models.OAuthStatus.createFrom;
-const $$createType11 = $models.WorkspaceResponse.createFrom;
-const $$createType12 = app$0.InitResult.createFrom;
-const $$createType13 = app$0.ConflictSet.createFrom;
-const $$createType14 = app$0.EnvInfo.createFrom;
-const $$createType15 = $Create.Array($$createType14);
-const $$createType16 = app$0.HistoryEntry.createFrom;
-const $$createType17 = $Create.Array($$createType16);
-const $$createType18 = app$0.JoinRequestInfo.createFrom;
-const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = app$0.MemberInfo.createFrom;
-const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = $Create.Array($$createType0);
-const $$createType23 = app$0.RoleInfo.createFrom;
-const $$createType24 = $Create.Array($$createType23);
-const $$createType25 = $models.VariablesResponse.createFrom;
-const $$createType26 = app$0.WrittenFile.createFrom;
-const $$createType27 = app$0.PushResult.createFrom;
-const $$createType28 = app$0.RemovalReview.createFrom;
-const $$createType29 = $models.OAuthStart.createFrom;
+const $$createType2 = app$0.ControlUsage.createFrom;
+const $$createType3 = app$0.EnvironmentDeletion.createFrom;
+const $$createType4 = $models.IdentityDiagnosis.createFrom;
+const $$createType5 = app$0.Diff.createFrom;
+const $$createType6 = app$0.ExposedValue.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = app$0.FilesStatus.createFrom;
+const $$createType9 = $models.AuthStatus.createFrom;
+const $$createType10 = identity$0.PublicInfo.createFrom;
+const $$createType11 = $models.OAuthStatus.createFrom;
+const $$createType12 = $models.WorkspaceResponse.createFrom;
+const $$createType13 = app$0.InitResult.createFrom;
+const $$createType14 = app$0.ConflictSet.createFrom;
+const $$createType15 = app$0.EnvInfo.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = app$0.HistoryEntry.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = app$0.JoinRequestInfo.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = app$0.MemberInfo.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = $Create.Array($$createType0);
+const $$createType24 = app$0.RoleInfo.createFrom;
+const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = $models.VariablesResponse.createFrom;
+const $$createType27 = app$0.WrittenFile.createFrom;
+const $$createType28 = app$0.PushResult.createFrom;
+const $$createType29 = app$0.RefoundResult.createFrom;
+const $$createType30 = app$0.RemovalReview.createFrom;
+const $$createType31 = $models.OAuthStart.createFrom;

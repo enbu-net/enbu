@@ -2,6 +2,8 @@ package fsutil
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"time"
 
@@ -32,12 +34,26 @@ func openLock(path string, flags int, wait bool) (*os.File, error) {
 	return f, nil
 }
 
+// createLock opens the lock file, creating it. macOS can fail an open that
+// creates a file another thread creates at the same moment with ENOENT, though
+// the folder exists, so it tries a few times.
+func createLock(root *os.Root, path string) (*os.File, error) {
+	var err error
+	for range 8 {
+		var f *os.File
+		if f, err = root.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600); !errors.Is(err, fs.ErrNotExist) {
+			return f, err
+		}
+	}
+	return nil, err
+}
+
 // LockFileContext waits for an exclusive lock without blocking cancellation.
 func LockFileContext(ctx context.Context, c clock.Clock, root *os.Root, path string) (*os.File, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f, err := root.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := createLock(root, path)
 	if err != nil {
 		return nil, err
 	}

@@ -41,7 +41,7 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 		publish(fmt.Sprintf("request-flood-%d", i), now.AddDate(0, 0, -5).Unix()+int64(i%7))
 	}
 	for i := range 3 {
-		publish(fmt.Sprintf("future-%d", i), now.Add(2*time.Hour).Unix())
+		publish(fmt.Sprintf("future-%d", i), now.AddDate(0, 0, 31).Unix())
 	}
 	if requests, err := alice.ListJoinRequests(bg); err != nil || len(requests) != 0 {
 		t.Fatalf("requests under a flood = %v, %v", requests, err)
@@ -64,6 +64,12 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 	}
 	if n, err := alice.DeleteOldJoinRequests(bg, 3); err != nil || n != storage.MaxRequestRefs {
 		t.Fatalf("deleted %d old requests, %v", n, err)
+	}
+	// A clock set to another time zone is hours off, so a request a day
+	// ahead is still one a device may have filed.
+	publish("tomorrow", now.AddDate(0, 0, 1).Unix())
+	if n, err := alice.DeleteOldJoinRequests(bg, 30); err != nil || n != 0 {
+		t.Fatalf("deleted %d requests a day ahead, %v", n, err)
 	}
 	// Bob's request was beyond the listing, so it is still there.
 	if requests, err := alice.ListJoinRequests(bg); err != nil || len(requests) != 1 || requests[0].DeviceID != pending.DeviceID {

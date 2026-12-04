@@ -391,5 +391,16 @@
   "warning_remove": "{path} is no longer in the environment, but enbu could not remove it here. The next pull tries again.",
   "warning_write_back": "The merged content of {path} could not be saved here. Receive to get it.",
   "warning_software_identity": "This device's keys were made in software because the hardware could not be used.",
-  "files_unmerged": "Changed here again during the send, so not updated: {paths}. Receive to get the merged content."
+  "files_unmerged": "Changed here again during the send, so not updated: {paths}. Receive to get the merged content.",
+  "storage_usage": "Member history: {percent}% of what enbu can read ({controls} changes).",
+  "storage_nearLimit": "Member, role and policy changes have nearly filled the history every device reads. Start the workspace over below before it fills up, or nobody can open it.",
+  "storage_refoundTitle": "Start the workspace over",
+  "storage_refoundDescription": "Creates the workspace again in new storage with the same members, roles and environments and the current files, but none of the history. Every member's enbu moves there by itself; nobody needs a new invite code. The old storage keeps the history.",
+  "storage_refoundStorage": "New storage (leave empty to add a number to the current one)",
+  "storage_refoundConfirm": "I understand the history stays only in the old storage.",
+  "storage_refound": "Start over",
+  "storage_refoundDone": "Started the workspace over at {storage} and moved {carried} environment(s).",
+  "storage_refoundLeft": "{left} environment(s) you may not read or write move when a member who may write them next opens enbu.",
+  "storage_refoundGhcr": "GitHub made the new package private to you. Let your teammates in from its package settings.",
+  "members_nearLimit": "The member history is nearly full. Start the workspace over in Settings → Workspace storage before it fills up."
 }

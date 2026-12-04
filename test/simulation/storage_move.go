@@ -23,6 +23,7 @@ var StorageMoves = []string{
 	"two-admins-swapped",
 	"crash-after-control",
 	"lost-control-reply",
+	"refound",
 }
 
 // RouteStorage lets every device open storage by URL, as a real device does,
@@ -133,6 +134,8 @@ func (w *World) StorageMove(ctx context.Context, kind string) error {
 		return w.twoAdminMoves(ctx, last, next)
 	case "crash-after-control", "lost-control-reply":
 		return w.interruptedMove(ctx, kind, next)
+	case "refound":
+		return w.refound(ctx, next)
 	default:
 		return fmt.Errorf("unknown storage move %q", kind)
 	}

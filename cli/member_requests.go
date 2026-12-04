@@ -36,7 +36,7 @@ func newMemberRequestsCommand(a *app.App) *cobra.Command {
 			}
 			return nil
 		}}
-	cmd.Flags().IntVar(&olderThan, flagDeleteOlderThan, 0, "Delete the requests filed more than this many days ago, and those dated ahead, instead of listing")
+	cmd.Flags().IntVar(&olderThan, flagDeleteOlderThan, 0, "Delete the requests dated more than this many days ago or ahead, instead of listing")
 	return cmd
 }
 

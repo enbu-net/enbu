@@ -50,6 +50,17 @@ type openMode struct {
 	founded bool
 	// diagnostic verifies the existing trust state without pinning or accepting it.
 	diagnostic bool
+	// deferPin verifies a root this device does not trust yet, and works in
+	// it, without pinning it: a device following a workspace founded again
+	// carries what it may there before it moves its trust.
+	deferPin bool
+	// onlyToFollow is set on a genesis this device left for its successor
+	// (wsp.SucceededError): its head must name a successor, which the open
+	// then follows.
+	onlyToFollow bool
+	// stoppedBy names the environment whose conflicts kept this session,
+	// opened to resolve them, from following a successor.
+	stoppedBy string
 	// replaced is the root that acceptNewGenesis replaced, or a zero Root.
 	replaced wsp.Root
 }
@@ -223,6 +234,20 @@ func (a *App) openControlViewWith(ctx context.Context, cfg *config.ProjectConfig
 	return s, nil
 }
 
+// checkTrust checks root against the pins. A genesis this device left for
+// its successor opens only to follow the successor again, never to work in.
+func (s *session) checkTrust(trust *wsp.Trust, root wsp.Root, repo string, mode wsp.PinMode) error {
+	err := trust.Check(root, repo, mode)
+	if _, left := errors.AsType[*wsp.SucceededError](err); left {
+		s.deferPin, s.onlyToFollow = true, true
+		return nil
+	}
+	if err != nil {
+		return wspError(err)
+	}
+	return nil
+}
+
 func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if s.cfg.ControlGenesis == "" {
 		return apperr.New(apperr.CodeNotInitialized, "enbu.toml has no control_genesis; use the enbu.toml shared by an admin and run enbu init", nil)
@@ -241,8 +266,8 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	case s.founded:
 		mode = wsp.PinFounded
 	}
-	if err := trust.Check(root, repo, mode); err != nil {
-		return wspError(err)
+	if err := s.checkTrust(trust, root, repo, mode); err != nil {
+		return err
 	}
 	// The checkpoint belongs to this trust root; the genesis may have just been created.
 	s.cps = a.checkpoints(s.workspace, s.cfg.ControlGenesis)
@@ -258,6 +283,10 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if err != nil {
 		return wspError(err)
 	}
+	if s.onlyToFollow && (view.Forked() || view.Heads[0].Successor == nil) {
+		pinned, _ := trust.Pinned(s.workspace)
+		return wspError(&wsp.TrustRootChangedError{Pinned: pinned, Configured: root})
+	}
 	if s.diagnostic {
 		s.view, s.head = view, nil
 		if !view.Forked() {
@@ -267,12 +296,14 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	}
 	// Pin only a genesis that verified, so a typo or an unreachable storage
 	// never becomes the trust root.
-	previous, err := trust.Pin(ctx, root, repo, mode)
-	if err != nil {
-		return wspError(err)
-	}
-	if mode == wsp.PinReplace {
-		s.replaced = previous
+	if !s.deferPin {
+		previous, err := trust.Pin(ctx, root, repo, mode)
+		if err != nil {
+			return wspError(err)
+		}
+		if mode == wsp.PinReplace {
+			s.replaced = previous
+		}
 	}
 	if err := s.cps.AcceptControl(ctx, view); err != nil {
 		return wspError(err)
@@ -324,11 +355,16 @@ func (a *App) openSessionWith(ctx context.Context, cfg *config.ProjectConfig) (*
 	if err != nil {
 		return nil, err
 	}
-	d, err := loadDevice(ctx, a.Identities, s.workspace)
-	if err != nil {
-		return nil, err
+	// A session that stayed where a conflict stopped a follow already holds
+	// this device's keys.
+	if s.signer == nil {
+		d, err := loadDevice(ctx, a.Identities, s.workspace)
+		if err != nil {
+			s.Close()
+			return nil, err
+		}
+		s.id, s.signer = d.Identity, d.Signer
 	}
-	s.id, s.signer = d.Identity, d.Signer
 	if _, ok := s.head.Principal(s.self()); !ok {
 		s.Close()
 		return nil, apperr.New(apperr.CodeNotMember, "this device is not approved for the workspace yet", apperr.Params{"fingerprint": s.self().Fingerprint()})

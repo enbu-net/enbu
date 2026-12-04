@@ -45,6 +45,7 @@ type ConflictSet struct {
 // ListConflicts returns the keys of env that are waiting for a decision.
 func (a *App) ListConflicts(ctx context.Context, env string) (set *ConflictSet, err error) {
 	defer apperr.NormalizeInto(&err)
+	ctx = stayToResolve(ctx)
 	s, resolved, err := a.openEnvironment(ctx, env)
 	if err != nil {
 		return nil, err
@@ -93,6 +94,7 @@ type ConflictChoice struct {
 // is published and the person looks again.
 func (a *App) ResolveConflicts(ctx context.Context, env string, seen []string, choices []ConflictChoice) (err error) {
 	defer apperr.NormalizeInto(&err)
+	ctx = stayToResolve(ctx)
 	picked := make(map[string]merge.Choice, len(choices))
 	for _, c := range choices {
 		if _, dup := picked[c.Key]; dup {

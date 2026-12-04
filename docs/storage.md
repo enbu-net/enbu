@@ -79,6 +79,50 @@ Editing storage through
 the config editor is refused for an established workspace; use the migration
 operation.
 
+### Starting over
+
+Every member, role and policy change adds a Control, and every device reads
+all of them (Controls a device wrote or garbage anyone can write to storage
+included). Past 10000 Controls or 32 MiB nobody can open the workspace, at
+roughly 3400 approvals. From 80% the desktop app warns admins, and `enbu
+storage usage` says so:
+
+```bash
+enbu storage usage                        # Member history: 8123 of 10000 changes, 26.1 of 32 MiB
+enbu storage refound                      # Start over at the current URL with "-2" added (then "-3", ...)
+enbu storage refound "s3://bucket/team-2?region=eu-west-1"
+```
+
+`refound` (Settings → Workspace storage → Start the workspace over) founds the
+workspace again in empty storage: a new genesis Control that lists the same
+members, roles, environments and policy, with none of the history. It then
+publishes, in the old storage, one more Control naming the new genesis and
+URL (`Control.Successor`, which needs `policy.change`), and the admin's device
+follows it at once like any other, carrying the current content of every
+environment it may read and write; if that carry stops, running `refound`
+again finishes it instead of founding another workspace. Every device finds
+the successor on its next operation, checks that the new genesis lets nobody read what the
+old Control head did not, carries over each environment the new storage still
+lacks that it may write (one the admin could not read moves with the first
+member who can write it) and its own join request, and only then replaces its
+trust in the old genesis with the new one and saves both to `enbu.toml`, so a
+carry that stops part way is finished by the next operation: nobody needs a
+new `enbu.toml` or invite code, and a pending join request comes along with
+the device waiting on it (only its own, so one an admin rejected stays
+rejected). The old storage keeps the history
+until an admin deletes it; keep it until every device ran enbu once and the
+members who may write each environment checked that they read it in the new
+storage, since an environment only they may write moves with them. An
+`enbu.toml` that still names the old genesis afterwards (another checkout)
+follows the moves this device recorded; any other old genesis stops with
+`trust_root_changed`. A write that lands in the old
+storage after the new one has its environment stays behind there, and so do
+deleted environments. A device that would carry an environment with
+conflicts stops with `edit_conflict` until someone resolves it there
+(`enbu resolve` still works in the old workspace). Two admins founding the
+workspace again at once both name a successor; the merge keeps one, and a device that already moved to the
+other stays there: run `refound` once, and from one device only.
+
 ### OCI
 
 ```bash
@@ -160,7 +204,8 @@ a reader lists from the first request name and stops after
 `storage.MaxRequestRefs` (10000) of them, leaving the oldest unread rather than
 failing; it skips a request whose order key is not the time it was signed with.
 A flood of newer requests can still hide an older one: an admin rejects
-requests or deletes those older than some days and those dated ahead
+requests or deletes those dated more than some days ago or ahead (a clock
+set to another time zone is hours off, so a request a few hours ahead stays)
 (`enbu member reject`, `enbu member requests --delete-older-than DAYS`).
 
 A revision is a *head* (the signed state, small, and the thing that names the
