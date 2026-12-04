@@ -89,8 +89,10 @@ func (s *session) environmentLabel(ctx context.Context, next *wsp.Control, resou
 }
 
 // holdsNothing reports whether resource has nothing left to lose: no
-// revision, or only the cleared tombstone a purge leaves. A device that cannot
-// tell (it may not read the environment, or reading fails) guards it.
+// revision, or only the cleared tombstone a purge leaves with nothing kept
+// below it. A tombstone over history (a plain delete) still guards it, since
+// the revisions under it stay readable. A device that cannot tell (it may not
+// read the environment, or reading fails) guards it.
 func (s *session) holdsNothing(ctx context.Context, resource string) bool {
 	if resource == policy.UnlistedEnv {
 		return false
@@ -99,5 +101,9 @@ func (s *session) holdsNothing(ctx context.Context, resource string) bool {
 	if IsNotFoundError(err) {
 		return true
 	}
-	return err == nil && r.content.deleted() && len(r.content) == len(envContent{metaName: "", metaDeleted: ""})
+	if err != nil || len(r.heads) != 1 || !r.content.deleted() || len(r.content) != len(envContent{metaName: "", metaDeleted: ""}) {
+		return false
+	}
+	head := r.heads[0]
+	return len(head.Parents) == 0 || slices.Contains(r.view.Compacted.Floors, head.Digest)
 }

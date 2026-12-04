@@ -78,6 +78,11 @@ func TestAPurgedEnvironmentNeedsNoReader(t *testing.T) {
 			return nil
 		})
 	}
+	// Its last file goes first, so the tombstone a plain delete leaves looks
+	// like a purge's; the history under it still holds the file.
+	if err := alice.RemoveFiles(bg, Env("dev"), []string{config.DefaultOutput("dev")}); err != nil {
+		t.Fatal(err)
+	}
 	if err := alice.SwitchEnvironment(bg, "default"); err != nil {
 		t.Fatal(err)
 	}
