@@ -49,9 +49,15 @@ func byzantineScript() []ByzantineStep {
 		// dev to every member: no head lets device 3 read dev, so neither
 		// does their join.
 		ByzantineStep{Op: "restrict", Device: 3},
+		// Device 4 writes under a role device 0 just gave it, while device
+		// 0's other session, still before that, changes something else.
+		ByzantineStep{Op: "grant-editor", Device: 4},
+		ByzantineStep{Op: byzantineWrite, Device: 4},
+		forge(0, "admin", 3, 2),
 		forge(0, "member", 3, 0),
 		forge(0, "unrestrict", 3, 1),
 		ByzantineStep{Op: byzantineWrite, Device: 3},
+		ByzantineStep{Op: "revoke-editor", Device: 4},
 		// Device 2 becomes an admin; device 1 loses the role, and what it
 		// then forks from before changes nothing, not even a name.
 		forge(1, "admin", 2, 0),

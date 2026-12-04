@@ -21,7 +21,9 @@ type byzantineOracle struct {
 	resource string
 	view     *wsp.ControlView
 	head     *wsp.Verified
-	checked  map[digest.Digest]bool
+	// heads are the Control heads after each step so far, oldest first.
+	heads   []*wsp.Verified
+	checked map[digest.Digest]bool
 	// forged are the key bundles devices 1 and 2 published, whose keys
 	// they know.
 	forged map[digest.Digest]bool
@@ -118,6 +120,7 @@ func (w *World) byzantineInvariants(ctx context.Context, n int, o *byzantineOrac
 		return &Violation{Kind: "byzantine/fork-left", Detail: fmt.Errorf("step %d: %d Control heads after device 0 went on", n, len(o.view.Heads))}
 	}
 	o.head = o.view.Heads[0]
+	o.heads = append(o.heads, o.head)
 	if err := o.judgeControls(); err != nil {
 		return fmt.Errorf("step %d: %w", n, err)
 	}

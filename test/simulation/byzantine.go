@@ -26,8 +26,9 @@ import (
 // revision, naming a Control that let them write after they lost that right.
 // With "keys" devices 1 and 2 publish a key bundle of dev for its readers and
 // themselves, holding a key they made. Device 0 forges too, about devices 3
-// and 4 and on an older Control only: its other session, changing access at
-// the same time, which is no attack but forks the Control all the same.
+// and 4, on the head it had Back steps ago: its other session, changing
+// access at the same time, which is no attack but forks the Control all the
+// same.
 type ByzantineStep struct {
 	Op     string
 	Device int // who writes, forges or plants, or whom device 0's change is about
@@ -259,8 +260,13 @@ func (w *World) forgeControl(ctx context.Context, n int, step ByzantineStep, o *
 		return err
 	}
 	base := o.head
+	if step.Device == 0 {
+		// Device 0's other session is behind, on a head device 0 had: it
+		// never builds on a branch it did not accept.
+		base = o.heads[max(0, len(o.heads)-1-step.Back)]
+	}
 	for range step.Back {
-		if len(base.Parents) == 0 {
+		if len(base.Parents) == 0 || step.Device == 0 {
 			break
 		}
 		base, _ = o.view.Get(base.Parents[0])

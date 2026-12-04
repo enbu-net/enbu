@@ -95,8 +95,9 @@ func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, 
 	return s.mayWriteBetween(control, s.head.Digest, device, resource)
 }
 
-// mayWriteBetween reports whether every Control from control to head lets
-// device write resource.
+// mayWriteBetween reports whether device could write resource from control to
+// head: both let it, and no Control in force between them took the right
+// away.
 func (s *session) mayWriteBetween(control, head digest.Digest, device signing.DeviceID, resource string) (bool, error) {
 	key := writerKey{control, head, device, resource}
 	if may, ok := s.writers[key]; ok {
@@ -104,12 +105,12 @@ func (s *session) mayWriteBetween(control, head digest.Digest, device signing.De
 	}
 	controls := s.view.Since(control, head)
 	may := len(controls) > 0
-	for _, c := range controls {
-		ok, err := s.mayWriteAt(c, device, resource)
+	for i, c := range controls {
+		lost, err := s.lostWrite(c, i == 0 || c.Digest == head, device, resource)
 		if err != nil {
 			return false, err
 		}
-		if !ok {
+		if lost {
 			may = false
 			break
 		}
@@ -119,6 +120,31 @@ func (s *session) mayWriteBetween(control, head digest.Digest, device signing.De
 	}
 	s.writers[key] = may
 	return may, nil
+}
+
+// lostWrite reports whether c ends device's right to write resource: c does
+// not let device write, and c is an end of the walk, which must both let it,
+// or a Control c follows did. A Control beside the one a revision names, on
+// a branch that never gave the device the right, takes nothing away: an admin
+// changing something else at the same time must not set aside what a writer
+// wrote under a role another branch gave it.
+func (s *session) lostWrite(c *wsp.Verified, end bool, device signing.DeviceID, resource string) (bool, error) {
+	if may, err := s.mayWriteAt(c, device, resource); err != nil || may {
+		return false, err
+	}
+	if end {
+		return true, nil
+	}
+	for _, p := range s.view.CountedParents(c) {
+		parent, ok := s.view.Get(p)
+		if !ok {
+			return true, nil
+		}
+		if may, err := s.mayWriteAt(parent, device, resource); err != nil || may {
+			return may, err
+		}
+	}
+	return false, nil
 }
 
 // writerKey names an answer of mayWriteSince: it walks from control up to
