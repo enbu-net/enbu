@@ -202,6 +202,16 @@ never changes, so the cache needs no trust or expiry, and every head is verified
 again on each read. It answers only for revisions the latest listing showed, so it
 never brings back a revision that storage deleted.
 
+An OCI registry can only list every tag of the repository, a page at a time (GHCR
+about 100 tags a page). The OCI store therefore lists once and answers what one
+operation asks about each kind and scope for the first time from the newest listing
+(`storage.Listing`). A question asked a second time lists again, every time, because
+whoever asks twice is checking for something new, as a write does for the members
+just before it publishes; what the store itself published or deleted since is added
+and dropped. Each operation starts a new listing (`storage.Operation`). Join requests, which anyone who can
+write to storage can flood, are listed on their own when nothing was listed yet, so
+that listing still stops at its limit.
+
 A device that has not seen many heads (a new device, or one idle while the team
 grew) would still fetch each of them, one request apiece (two on OCI). *Packs*
 copy many heads into one object, as git packs objects. A pack belongs to one

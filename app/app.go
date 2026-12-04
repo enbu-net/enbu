@@ -168,6 +168,9 @@ func (a *App) openStorage(cfg *config.ProjectConfig) (storage.Store, error) {
 			return nil, err
 		}
 	}
+	// What an earlier operation listed must not answer this one, also when
+	// a.Storage is one store for all of them.
+	store = storage.Operation(store)
 	if loc, err := parseStorageURL(storageURL); err == nil && loc.isGHCR() {
 		store = withGHCRAccess(store, loc.ref())
 	}

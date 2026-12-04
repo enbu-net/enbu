@@ -19,6 +19,8 @@ type ociStore struct {
 	// packages deletes revisions, which plain OCI cannot; nil for registries
 	// other than ghcr.io.
 	packages *GHCRPackages
+	// listing is the tags of the repository as this store last listed them.
+	listing *Listing
 }
 
 const (
@@ -44,7 +46,16 @@ func (s ociStore) Delete(ctx context.Context, kind Kind, scope string, rev diges
 	if err != nil {
 		return err
 	}
-	return s.packages.DeleteTag(ctx, name)
+	if err := s.packages.DeleteTag(ctx, name); err != nil {
+		return err
+	}
+	s.listing.Deleted(name)
+	return nil
+}
+
+func (s ociStore) operation() Store {
+	s.listing = &Listing{}
+	return s
 }
 
 // CanDelete reports whether the registry has a provider delete API.
@@ -127,6 +138,9 @@ func (s ociStore) Publish(ctx context.Context, o Object) error {
 	}
 	for attempt := 1; ; attempt++ {
 		err := s.publishOnce(ctx, name, o)
+		if err == nil {
+			s.listing.Published(name)
+		}
 		if !errors.Is(err, errBlobGone) || attempt == publishAttempts {
 			// Not ErrNotFound: the object was published, not looked up.
 			return err

@@ -202,6 +202,7 @@ type fakeRegistry struct {
 	blobs     map[string][]byte
 	manifests map[string][]byte // by tag and by digest
 	puts      int
+	lists     int // tags/list requests
 	blobPuts  int
 	// lose drops a blob when it is looked up after its upload, as a registry
 	// GC would, as many times as it says.
@@ -297,6 +298,7 @@ func (r *fakeRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"errors":[{"code":"NAME_UNKNOWN","message":"repository name not known to registry"}]}`))
 	case path == "tags/list":
+		r.lists++
 		var tags []string
 		for k := range r.manifests {
 			if !strings.HasPrefix(k, "sha256:") {

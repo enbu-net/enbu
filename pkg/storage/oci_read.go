@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -139,23 +138,73 @@ func repositoryUnknown(err error) bool {
 // tag after a "last" that is not itself a tag (distribution does).
 const tagListPageSize = 1000
 
+// scopesQuestion is the question Scopes asks the listing; no name prefix,
+// which every other question is, lacks a "-".
+const scopesQuestion = "scopes"
+
+// tags lists every tag of the repository, once for the questions of one
+// operation (Listing).
+func (s ociStore) tags(ctx context.Context, question string) ([]string, error) {
+	return s.listing.Names(question, func() ([]string, error) {
+		var names []string
+		err := s.repo.Tags(ctx, "", func(tags []string) error {
+			names = append(names, tags...)
+			return nil
+		})
+		if errors.Is(err, errdef.ErrNotFound) || repositoryUnknown(err) {
+			return nil, nil // nothing was ever published here
+		}
+		return names, remoteError(err)
+	})
+}
+
 func (s ociStore) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error) {
 	prefix, err := namePrefix(kind, scope)
 	if err != nil {
 		return nil, err
 	}
+	if kind == KindRequest {
+		return s.discoverRequests(ctx, prefix)
+	}
+	tags, err := s.tags(ctx, prefix)
+	if err != nil {
+		return nil, err
+	}
 	var revs []digest.Digest
-	err = s.repo.Tags(ctx, "", func(tags []string) error {
+	for _, tag := range tags {
+		if rev, ok := revFromName(prefix, tag); ok {
+			revs = append(revs, rev)
+		}
+	}
+	slices.Sort(revs)
+	return revs, nil
+}
+
+// discoverRequests lists the join requests, which anyone who can write to
+// storage can flood: a listing made for them stops at the page that passes
+// MaxRequestRefs instead of reading every tag, so it is not kept for other
+// questions.
+func (s ociStore) discoverRequests(ctx context.Context, prefix string) ([]digest.Digest, error) {
+	var revs []digest.Digest
+	collect := func(tags []string) error {
 		for _, tag := range tags {
-			if rev, ok := revFromName(prefix, tag); ok && !strings.ContainsAny(tag, "/") {
+			if rev, ok := revFromName(prefix, tag); ok {
 				revs = append(revs, rev)
-				if kind == KindRequest && len(revs) > MaxRequestRefs {
+				if len(revs) > MaxRequestRefs {
 					return ErrDiscoveryLimit
 				}
 			}
 		}
 		return nil
-	})
+	}
+	if tags, ok := s.listing.Known(prefix); ok {
+		if err := collect(tags); err != nil {
+			return nil, err
+		}
+		slices.Sort(revs)
+		return revs, nil
+	}
+	err := s.repo.Tags(ctx, "", collect)
 	if errors.Is(err, errdef.ErrNotFound) || repositoryUnknown(err) {
 		return nil, nil // nothing was ever published here
 	}
@@ -163,20 +212,13 @@ func (s ociStore) Discover(ctx context.Context, kind Kind, scope string) ([]dige
 		return nil, remoteError(err)
 	}
 	slices.Sort(revs)
-	return revs, remoteError(err)
+	return revs, nil
 }
 
 func (s ociStore) Scopes(ctx context.Context) ([]string, error) {
-	var names []string
-	err := s.repo.Tags(ctx, "", func(tags []string) error {
-		names = append(names, tags...)
-		return nil
-	})
-	if errors.Is(err, errdef.ErrNotFound) || repositoryUnknown(err) {
-		return nil, nil // nothing was ever published here
-	}
+	tags, err := s.tags(ctx, scopesQuestion)
 	if err != nil {
-		return nil, remoteError(err)
+		return nil, err
 	}
-	return sortedScopes(names), nil
+	return sortedScopes(tags), nil
 }
