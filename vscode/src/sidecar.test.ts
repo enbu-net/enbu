@@ -50,7 +50,7 @@ process.stderr.write("fake enbu started\\n");
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const msg = JSON.parse(line);
   const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\\n");
-  if (msg.method === "initialize") reply({ protocol_version: protocol ?? 3, app_version: "9.9.9", methods: ["GetAppVersion"], events: [] });
+  if (msg.method === "initialize") reply({ protocol_version: protocol ?? 4, app_version: "9.9.9", methods: ["GetAppVersion"], events: [] });
   if (msg.method === "GetAppVersion") reply("9.9.9");
   if (msg.method === "Exit") process.exit(3);
   if (msg.method === "Echo") reply(msg.params);

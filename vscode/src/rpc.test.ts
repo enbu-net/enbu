@@ -172,7 +172,7 @@ describe("initialize", () => {
     const result = initialize(client);
     expect(await next()).toMatchObject({ method: "initialize" });
     const info = {
-      protocol_version: 3,
+      protocol_version: 4,
       app_version: "1.0.0",
       methods: ["GetAppVersion"],
       events: [],
