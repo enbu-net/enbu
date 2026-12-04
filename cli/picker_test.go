@@ -1,0 +1,45 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+)
+
+func TestPickReadsANumber(t *testing.T) {
+	t.Parallel()
+	items := []pickerItem{{Label: "alpha", Detail: "first"}, {Label: "beta"}}
+	for name, tc := range map[string]struct {
+		answer string
+		want   int
+		err    error
+	}{
+		"first":          {answer: "1\n", want: 0},
+		"second":         {answer: " 2 \n", want: 1},
+		"retry":          {answer: "9\nx\n2\n", want: 1},
+		"empty cancels":  {answer: "\n", want: -1, err: errPickerCancelled},
+		"end of input":   {answer: "", want: -1, err: errPickerCancelled},
+		"no final break": {answer: "2", want: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var out bytes.Buffer
+			cmd := &cobra.Command{}
+			cmd.SetIn(strings.NewReader(tc.answer))
+			cmd.SetErr(&out)
+			got, err := pick(cmd, "Choose", items)
+			if got != tc.want || !errors.Is(err, tc.err) {
+				t.Fatalf("pick = %d, %v", got, err)
+			}
+			if !strings.Contains(out.String(), "  1) alpha  first\n  2) beta\n") {
+				t.Fatalf("list = %q", out.String())
+			}
+		})
+	}
+	if _, err := pick(&cobra.Command{}, "Choose", nil); err == nil {
+		t.Fatal("picked from nothing")
+	}
+}

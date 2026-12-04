@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"strings"
-
-	"github.com/newmo-oss/ergo"
 )
 
 type Code string
@@ -101,14 +99,14 @@ type Error struct {
 // someone typed in it, since a secret given in the wrong place would then
 // reach a terminal log.
 func New(code Code, message string, params Params) *Error {
-	return &Error{code: code, detail: ergo.New(message), params: withReason(code, message, params)}
+	return &Error{code: code, detail: newTraced(message, 1), params: withReason(code, message, params)}
 }
 
 func Wrap(code Code, message string, cause error, params Params) *Error {
 	if cause == nil {
 		return New(code, message, params)
 	}
-	return &Error{code: code, detail: ergo.Wrap(cause, message), params: withReason(code, message, params)}
+	return &Error{code: code, detail: wrapTraced(cause, message, 1), params: withReason(code, message, params)}
 }
 
 // withReason copies params, adding message as the reason of an error whose

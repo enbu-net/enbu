@@ -15,9 +15,9 @@ import (
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
-	"github.com/jonboulle/clockwork"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -42,7 +42,7 @@ func TestJoinWaitsForApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake := clockwork.NewFakeClock()
+	fake := clock.NewFake()
 	flaky := &flakyStore{Store: alice.Storage}
 	bob := &app.App{Storage: flaky, TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{},
 		Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Runtime: &app.Runtime{Clock: fake}}

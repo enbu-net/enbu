@@ -5,15 +5,15 @@ import (
 	"time"
 
 	"github.com/enbu-net/enbu/app/apptest"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/wsp"
-	"github.com/jonboulle/clockwork"
 )
 
 func TestJoinRequestHelperUsesInjectedClock(t *testing.T) {
 	t.Parallel()
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
-	c := clockwork.NewFakeClockAt(time.Unix(1234567890, 0))
+	c := clock.NewFakeAt(time.Unix(1234567890, 0))
 	if _, err := apptest.JoinRequest(bg, bob.Storage, mustWorkspace(t, bob), bob.Identities, c); err != nil {
 		t.Fatal(err)
 	}

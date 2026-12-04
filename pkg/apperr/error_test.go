@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/newmo-oss/ergo"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 )
 
@@ -159,7 +158,7 @@ func TestPublicPayloadDropsDetailsAndUndeclaredParams(t *testing.T) {
 	if p.Message != `Variable "NAME" does not exist.` || p.Params["key"] != "NAME" || len(p.Params) != 1 {
 		t.Fatalf("unsafe payload: %#v", p)
 	}
-	if ergo.StackTraceOf(err) == nil {
+	if StackTraceOf(err) == nil {
 		t.Fatal("missing stack")
 	}
 }

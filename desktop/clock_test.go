@@ -7,12 +7,12 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/auth"
-	"github.com/jonboulle/clockwork"
+	"github.com/enbu-net/enbu/pkg/clock"
 )
 
 func TestOAuthExpiryUsesAppClock(t *testing.T) {
 	t.Parallel()
-	c := clockwork.NewFakeClock()
+	c := clock.NewFake()
 	s := NewService(app.New(c, t.TempDir()))
 	s.ctx = t.Context()
 	s.openURL = func(string) error { return nil }

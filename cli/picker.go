@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
-// pickerItem is one choice. Detail is shown dimmed on the same line.
+// pickerItem is one choice. Detail is shown after it on the same line.
 type pickerItem struct {
 	Label  string
 	Detail string
@@ -46,71 +46,40 @@ func isTerminal(stream any) bool {
 	}
 }
 
-// pick shows items and returns the index of the chosen one. The menu is drawn
-// on stderr so stdout stays clean.
+// pick lists items numbered from 1 and reads the number of the chosen one. The
+// list is written to stderr so stdout stays clean; an empty answer cancels.
 func pick(cmd *cobra.Command, title string, items []pickerItem) (int, error) {
 	if len(items) == 0 {
 		return -1, errors.New("nothing to choose from")
 	}
-	m := &pickerModel{title: title, items: items, chosen: -1}
-	final, err := tea.NewProgram(m, tea.WithOutput(cmd.ErrOrStderr())).Run()
-	if err != nil {
-		return -1, err
-	}
-	if picked, ok := final.(*pickerModel); ok && picked.chosen >= 0 {
-		return picked.chosen, nil
-	}
-	return -1, errPickerCancelled
-}
-
-type pickerModel struct {
-	title  string
-	items  []pickerItem
-	cursor int
-	chosen int
-}
-
-func (m *pickerModel) Init() tea.Cmd { return nil }
-
-func (m *pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	key, ok := msg.(tea.KeyPressMsg)
-	if !ok {
-		return m, nil
-	}
-	switch key.String() {
-	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
-	case "down", "j":
-		if m.cursor < len(m.items)-1 {
-			m.cursor++
-		}
-	case "enter":
-		m.chosen = m.cursor
-		return m, tea.Quit
-	case "q", "esc", "ctrl+c":
-		return m, tea.Quit
-	}
-	return m, nil
-}
-
-func (m *pickerModel) View() tea.View {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n\n", m.title)
-	for i, item := range m.items {
-		cursor := "  "
-		if i == m.cursor {
-			cursor = "> "
-		}
-		fmt.Fprintf(&b, "%s%s", cursor, item.Label)
+	out := cmd.ErrOrStderr()
+	_, _ = fmt.Fprintf(out, "%s\n\n", title)
+	for i, item := range items {
+		_, _ = fmt.Fprintf(out, "  %d) %s", i+1, item.Label)
 		if item.Detail != "" {
-			fmt.Fprintf(&b, "  %s", item.Detail)
+			_, _ = fmt.Fprintf(out, "  %s", item.Detail)
 		}
-		b.WriteString("\n")
+		_, _ = fmt.Fprintln(out)
 	}
-	b.WriteString("\n↑/↓ select · enter confirm · q cancel\n")
-	return tea.NewView(b.String())
+	in := bufio.NewReader(cmd.InOrStdin())
+	for {
+		_, _ = fmt.Fprintf(out, "\nNumber (1-%d, empty to cancel): ", len(items))
+		line, err := in.ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return -1, err
+		}
+		answer := strings.TrimSpace(line)
+		if answer == "" {
+			return -1, errPickerCancelled
+		}
+		if n, convErr := strconv.Atoi(answer); convErr == nil && n >= 1 && n <= len(items) {
+			return n - 1, nil
+		}
+		if errors.Is(err, io.EOF) {
+			return -1, errPickerCancelled
+		}
+		_, _ = fmt.Fprintf(out, "Type a number from 1 to %d.", len(items))
+	}
 }
 
 // confirm asks a yes/no question, defaulting to no.

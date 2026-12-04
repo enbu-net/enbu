@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/newmo-oss/ergo"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 )
 
@@ -30,7 +29,7 @@ func ReportTo(ctx context.Context, logger *slog.Logger, operation string, err er
 	}
 	attrs := []slog.Attr{
 		slog.String("operation", operation), slog.String("code", string(payload.Code)),
-		slog.String("stack", fmt.Sprintf("%+v", ergo.StackTraceOf(normalized))),
+		slog.String("stack", fmt.Sprintf("%+v", StackTraceOf(normalized))),
 	}
 	if cause := errors.Unwrap(normalized); cause != nil {
 		for errors.Unwrap(cause) != nil {
