@@ -377,15 +377,15 @@ func TestConfiguredStorageCanBeSelectedWithoutGitOrGitHub(t *testing.T) {
 	if !info.StorageConfigured || info.HasRemote {
 		t.Fatalf("%+v", info)
 	}
-	if status := s.GetAuthStatus(); !status.WorkspaceConfigured {
-		t.Fatalf("%+v", status)
+	if status, err := s.GetAuthStatus(); err != nil || !status.WorkspaceConfigured {
+		t.Fatalf("%+v, %v", status, err)
 	}
 	cfg.Storage = "oci://ghcr.io/example/workspace"
 	if err := config.SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if status := s.GetAuthStatus(); status.WorkspaceConfigured {
-		t.Fatalf("GitHub auth mode bypassed login: %+v", status)
+	if status, err := s.GetAuthStatus(); err != nil || status.WorkspaceConfigured {
+		t.Fatalf("GitHub auth mode bypassed login: %+v, %v", status, err)
 	}
 }
 

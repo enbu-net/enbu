@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -52,7 +53,10 @@ func TestTheDesktopListsSwitchesAndSignsOutOfAccounts(t *testing.T) {
 	store := &memoryAccounts{logins: []string{"work", "home"}, current: "home"}
 	s.accounts = store
 
-	status := s.GetAuthStatus()
+	status, err := s.GetAuthStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(status.Accounts) != 2 || status.Accounts[0] != "work" || status.Accounts[1] != "home" {
 		t.Fatalf("GetAuthStatus = %+v", status)
 	}
@@ -74,7 +78,25 @@ func TestTheDesktopListsSwitchesAndSignsOutOfAccounts(t *testing.T) {
 func TestAuthStatusSignedOutListsNoAccounts(t *testing.T) {
 	t.Parallel()
 	s := newTestService(t)
-	if status := s.GetAuthStatus(); status.Authenticated || status.Username != "" || len(status.Accounts) != 0 {
-		t.Fatalf("status = %+v", status)
+	if status, err := s.GetAuthStatus(); err != nil || status.Authenticated || status.Username != "" || len(status.Accounts) != 0 {
+		t.Fatalf("status = %+v, %v", status, err)
+	}
+}
+
+type lockedKeyring struct{}
+
+func (lockedKeyring) LoadToken() (string, string, error) {
+	return "", "", apperr.New(apperr.CodeKeyringLocked, "keyring locked", nil)
+}
+
+// A credential store that cannot be read is an error the screen can explain,
+// not a user who has to sign in again.
+func TestAuthStatusReportsAnUnreadableCredentialStore(t *testing.T) {
+	t.Parallel()
+	a := newTestApp(t)
+	a.TokenProvider = lockedKeyring{}
+	_, err := NewService(a).GetAuthStatus()
+	if public, ok := errors.AsType[*Error](err); !ok || public.Payload().Code != apperr.CodeKeyringLocked {
+		t.Fatalf("GetAuthStatus error = %v, want keyring_locked", err)
 	}
 }
