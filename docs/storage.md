@@ -202,7 +202,8 @@ a reader lists from the first request name and stops after
 `storage.MaxRequestRefs` (10000) of them, leaving the oldest unread rather than
 failing; it skips a request whose order key is not the time it was signed with.
 A flood of newer requests can still hide an older one: an admin rejects
-requests or deletes those older than some days and those dated ahead
+requests or deletes those dated more than some days ago or ahead (a clock
+set to another time zone is hours off, so a request a few hours ahead stays)
 (`enbu member reject`, `enbu member requests --delete-older-than DAYS`).
 
 A revision is a *head* (the signed state, small, and the thing that names the

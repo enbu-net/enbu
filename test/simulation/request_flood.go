@@ -127,8 +127,14 @@ func (w *World) RequestFlood(ctx context.Context) error {
 	if err := w.Devices[0].Store.Publish(ctx, storage.Object{Kind: storage.KindRequest, Scope: storage.RequestScope(1 << 40), Rev: storage.Sum(junk), Head: junk}); err != nil {
 		return err
 	}
-	if n, err := w.Devices[0].App.DeleteOldJoinRequests(ctx, 30); err != nil || n != 1 {
+	// Skewed clocks put the target's own requests a year or more ahead of the
+	// admin's: they go too, and the target asks again.
+	n, err := w.Devices[0].App.DeleteOldJoinRequests(ctx, 30)
+	if err != nil || n != 1 && w.Clock != "skewed" || n < 2 && w.Clock == "skewed" {
 		return fmt.Errorf("deleting the request dated ahead removed %d: %v", n, err)
+	}
+	if _, err := w.Devices[target].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
+		return fmt.Errorf("asking again after deleting old requests: %v", err)
 	}
 	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[target].ID, ""); err != nil {
 		return err

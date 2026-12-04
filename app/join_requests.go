@@ -156,11 +156,11 @@ func (a *App) RejectJoinRequest(ctx context.Context, deviceID string) (deleted i
 }
 
 // DeleteOldJoinRequests deletes from storage the join requests, among the
-// newest storage lists, filed more than the given number of days ago or
-// dated over an hour ahead, which no device with a working clock files:
-// anyone able to write to storage can file requests, and listing reads only
-// the newest. It reads names only, so it deletes junk under a request name
-// too. A name that is no request name is never listed and stays. Returns how
+// newest storage lists, dated more than the given number of days away from
+// this device's clock either way: a clock set to another time zone is hours
+// off, and one far ahead keeps junk at the top of the listing. Anyone able
+// to write to storage can file requests, and listing reads only the newest.
+// It reads names only, so it deletes junk under a request name too. A name that is no request name is never listed and stays. Returns how
 // many it deleted.
 func (a *App) DeleteOldJoinRequests(ctx context.Context, days int) (deleted int, err error) {
 	defer apperr.NormalizeInto(&err)
@@ -177,7 +177,7 @@ func (a *App) DeleteOldJoinRequests(ctx context.Context, days int) (deleted int,
 		return 0, storageError(err)
 	}
 	now := a.now()
-	oldest, latest := now.AddDate(0, 0, -days).Unix(), now.Add(time.Hour).Unix()
+	oldest, latest := now.AddDate(0, 0, -days).Unix(), now.AddDate(0, 0, days).Unix()
 	var refs []storage.RequestRef
 	for _, r := range listed {
 		if at := storage.RequestTime(r.Scope); at < oldest || at > latest {
