@@ -82,6 +82,7 @@ pkg/age/                 → encrypt/decrypt with age (hybrid ML-KEM-768 recipie
 pkg/keystore/            → OS keyring access; on Linux each use first checks the Secret Service over D-Bus (a missing one gives `identity_unavailable`, a locked one `keyring_locked`) so go-keyring never waits on an unlock prompt
 pkg/winbridge/          → inside WSL, hands Identity and GitHub credential operations to the Windows enbu.exe (hidden `enbu identity bridge --stdio`, versioned JSON over stdio, no paths cross); WSL never uses the Linux keystore
 pkg/dotenv/              → .env parsing and rendering
+pkg/runenv/              → what `enbu run` hands a command (pure): which variables pass (loader variables only with --allow), how they merge into its environment, and the masker that conceals values in its output
 pkg/auth/                → GitHub Device Flow and OS-user credential store, TPM ECDH on Linux and Windows with keyring fallback, Keychain on macOS, Windows via winbridge on WSL
 pkg/provider/git/        → finds the repository root and origin remote from .git files (never runs git)
 pkg/provider/github/     → GitHub API client (the signed-in user)
