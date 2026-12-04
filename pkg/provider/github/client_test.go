@@ -50,3 +50,23 @@ func TestGetUserUnauthorized(t *testing.T) {
 		t.Fatal("expected error for unauthorized request")
 	}
 }
+
+func TestGetUserRefusesAnIncompleteUser(t *testing.T) {
+	t.Parallel()
+	client := newTestClient(t, "token", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"login": "testuser"})
+	})
+	if _, err := client.GetUser(context.Background()); err == nil {
+		t.Fatal("accepted a user without an id")
+	}
+}
+
+func TestNewClientDefaultsToGitHub(t *testing.T) {
+	t.Parallel()
+	if c := newClient("t", http.DefaultClient, ""); c.baseURL != defaultBaseURL {
+		t.Fatalf("base = %q", c.baseURL)
+	}
+	if c := newClient("t", http.DefaultClient, "http://127.0.0.1:1"); c.baseURL != "http://127.0.0.1:1/" {
+		t.Fatalf("base = %q", c.baseURL)
+	}
+}

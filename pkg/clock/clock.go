@@ -6,17 +6,36 @@ import (
 	"context"
 	"sync"
 	"time"
-
-	"github.com/jonboulle/clockwork"
 )
 
+// Clock reads the time and starts timers. New is the system clock; Fake is
+// the one tests move by hand.
 type Clock interface {
 	Now() time.Time
-	NewTimer(d time.Duration) clockwork.Timer
-	AfterFunc(d time.Duration, f func()) clockwork.Timer
+	NewTimer(d time.Duration) Timer
 }
 
-func New() Clock { return clockwork.NewRealClock() }
+// Timer delivers the time on Chan once its duration has passed, unless
+// stopped first. Stop reports whether it stopped a timer that had not fired.
+type Timer interface {
+	Chan() <-chan time.Time
+	Stop() bool
+}
+
+func New() Clock { return systemClock{} }
+
+type systemClock struct{}
+
+// The system clock is the one place that reads real time.
+func (systemClock) Now() time.Time { return time.Now() } //nolint:forbidigo // the boundary itself
+
+func (systemClock) NewTimer(d time.Duration) Timer {
+	return systemTimer{time.NewTimer(d)} //nolint:forbidigo // the boundary itself
+}
+
+type systemTimer struct{ *time.Timer }
+
+func (t systemTimer) Chan() <-chan time.Time { return t.C }
 
 // Wait waits for d on c or context cancellation. Cancellation takes precedence
 // if ctx is already done when the timer completion is observed, including when
@@ -55,9 +74,8 @@ func WithTimeout(parent context.Context, c Clock, d time.Duration) (context.Cont
 	return WithDeadline(parent, c, c.Now().Add(d))
 }
 
-// WithDeadline preserves both parent Err and Cause. Clockwork's fake-context
-// helper intentionally ignores parent deadline cancellation, which differs
-// from the application's production cancellation contract.
+// WithDeadline preserves both parent Err and Cause, and expires on c, so a
+// Fake clock decides when the deadline passes.
 func WithDeadline(parent context.Context, c Clock, deadline time.Time) (context.Context, context.CancelFunc) {
 	if earlier, ok := parent.Deadline(); ok && earlier.Before(deadline) {
 		deadline = earlier

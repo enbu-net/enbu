@@ -5,12 +5,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jonboulle/clockwork"
+	"github.com/enbu-net/enbu/pkg/clock"
 )
 
 func TestCallWithTimeoutReturnsResult(t *testing.T) {
 	t.Parallel()
-	c := clockwork.NewFakeClock()
+	c := clock.NewFake()
 	ref, nativeErr, err := callWithTimeout(c, time.Second, func() (uintptr, uintptr) { return 7, 9 }, func(uintptr, uintptr) { t.Error("abandoned a completed call") })
 	if err != nil || ref != 7 || nativeErr != 9 {
 		t.Fatalf("got %d %d %v", ref, nativeErr, err)
@@ -19,7 +19,7 @@ func TestCallWithTimeoutReturnsResult(t *testing.T) {
 
 func TestCallWithTimeoutAbandonsBlockedCall(t *testing.T) {
 	t.Parallel()
-	c := clockwork.NewFakeClock()
+	c := clock.NewFake()
 	release := make(chan struct{})
 	released := make(chan [2]uintptr, 1)
 	done := make(chan error, 1)
