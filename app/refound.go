@@ -195,13 +195,15 @@ func (s *session) publishSuccessorGenesis(ctx context.Context, target storage.St
 		if !wsp.FoundedFrom(&own.Control, &s.head.Control) {
 			return "", apperr.New(apperr.CodeIncompatibleStorage, "storage holds an earlier attempt from other members; use another empty location", nil)
 		}
-		// Storage this workspace already left holds a genesis this device
-		// signed too: naming it would send the successors round in a circle.
-		passed, err := s.app.trust().Passed(wsp.Root{Workspace: s.workspace, Genesis: own.Digest})
+		// Only the genesis: storage this workspace already left holds a
+		// genesis this device signed too, and at least the Control naming
+		// its successor, and naming it would send the successors round in a
+		// circle.
+		controls, err := target.Discover(ctx, storage.KindControl, "")
 		if err != nil {
-			return "", wspError(err)
+			return "", storageError(err)
 		}
-		if passed || string(own.Digest) == s.cfg.ControlGenesis {
+		if len(controls) != 1 || string(own.Digest) == s.cfg.ControlGenesis {
 			return "", apperr.New(apperr.CodeIncompatibleStorage, "storage holds an earlier founding of this workspace; use an empty location", nil)
 		}
 		return own.Digest, nil

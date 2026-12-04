@@ -374,4 +374,10 @@ func TestFoundingAgainRefusesStorageAlreadyLeft(t *testing.T) {
 	if _, err := alice.RefoundWorkspace(ctx, url); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
 		t.Fatalf("founding again where the workspace was: %v", err)
 	}
+	// Nor does it depend on this device remembering the moves (a fresh data
+	// directory, or a chain longer than the trust file follows).
+	fresh := &App{RepositoryDir: alice.RepositoryDir, Identities: alice.Identities, DataDir: t.TempDir()}
+	if _, err := fresh.RefoundWorkspace(ctx, url); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
+		t.Fatalf("founding again where the workspace was, remembering nothing: %v", err)
+	}
 }
