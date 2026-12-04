@@ -152,13 +152,16 @@ func (s *session) lostWrite(c *wsp.Verified, end bool, control digest.Digest, de
 // gave, a discarded branch's too: a join that drops the branch which gave
 // the right is where the right ends, and stays so when a later Control gives
 // it again. A Control beside control, such as another resolution of the same
-// fork, ends only what its counted history gave: the branch it discarded is
-// one the resolution control follows may have kept.
+// fork, ends only what the parents its history counts gave: the branch it
+// discarded is one the resolution control follows may have kept. The base a
+// resolution is compared with is no parent of it, and what was taken between
+// the base and a parent is that branch's to answer for.
 func (s *session) rightGivers(c *wsp.Verified, control digest.Digest) []digest.Digest {
 	if s.view.Since(control, c.Digest) != nil {
 		return c.Parents
 	}
-	return s.view.CountedParents(c)
+	counted := s.view.CountedParents(c)
+	return slices.DeleteFunc(slices.Clone(c.Parents), func(p digest.Digest) bool { return !slices.Contains(counted, p) })
 }
 
 // writerKey names an answer of mayWriteSince: it walks from control up to
