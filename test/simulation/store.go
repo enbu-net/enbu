@@ -55,6 +55,7 @@ type Store struct {
 	ordinal   int
 	faultHits int
 	listings  map[string][]digest.Digest
+	requests  []storage.RequestRef // the last request listing, for a stale one
 	cancel    context.CancelFunc
 	// Location names a storage other than the device's first one, and home
 	// is that first one, whose scheduling actor this view shares.
@@ -274,6 +275,22 @@ func (s *Store) Discover(ctx context.Context, k storage.Kind, scope string) (out
 			out = append([]digest.Digest(nil), s.listings[key]...)
 		} else {
 			s.listings[key] = append([]digest.Digest(nil), out...)
+		}
+		return out, e
+	})
+	return out, err
+}
+func (s *Store) DiscoverRequests(ctx context.Context) (out []storage.RequestRef, err error) {
+	err = s.effect("discover", []any{storage.KindRequest}, func(mode string) (any, error) {
+		if e := before(ctx, mode); e != nil {
+			return nil, e
+		}
+		var e error
+		out, e = s.Store.DiscoverRequests(ctx)
+		if mode == "stale" {
+			out = append([]storage.RequestRef(nil), s.requests...)
+		} else {
+			s.requests = append([]storage.RequestRef(nil), out...)
 		}
 		return out, e
 	})

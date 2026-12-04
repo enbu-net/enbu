@@ -17,11 +17,11 @@ import (
 // whether packs hold that kind at all.
 func packScope(kind Kind, scope string) (string, bool) {
 	switch kind {
-	case KindControl, KindRequest:
+	case KindControl:
 		return "", true
 	case KindState, KindCompaction, KindKeys:
 		return scope, true
-	case KindPack:
+	case KindPack, KindRequest:
 		return "", false
 	}
 	return "", false

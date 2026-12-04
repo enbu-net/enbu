@@ -115,9 +115,13 @@ func (w *World) scenarioAdversarialStorage(ctx context.Context, a, b *app.App) e
 	scope := storage.StateScope(c.WorkspaceID, c.Resource("default"))
 	// Digest-valid objects with invalid signatures or encoding carry no authority.
 	for _, kind := range []storage.Kind{storage.KindState, storage.KindControl, storage.KindRequest} {
-		sc := ""
-		if kind == storage.KindState {
+		var sc string
+		switch kind {
+		case storage.KindState:
 			sc = scope
+		case storage.KindRequest:
+			sc = storage.RequestScope(0)
+		default:
 		}
 		o := storagetest.Object(kind, sc, "forged signed object", "forged ciphertext")
 		if e := w.Devices[0].Store.Publish(ctx, o); e != nil {

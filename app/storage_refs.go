@@ -46,8 +46,8 @@ func collectRefs(ctx context.Context, s *session, strict bool) ([]migrationRef, 
 	if err != nil {
 		return nil, wspError(err)
 	}
-	for _, request := range requests {
-		refs = append(refs, migrationRef{storage.KindRequest, "", request.Rev})
+	for i := range requests {
+		refs = append(refs, migrationRef{storage.KindRequest, requests[i].Scope, requests[i].Rev})
 	}
 	sort.Slice(refs, func(i, j int) bool {
 		if refs[i].kind != refs[j].kind {

@@ -258,8 +258,12 @@ func (w *World) WireAttacks(ctx context.Context, cold bool) error {
 			}
 			object := storage.Object{Kind: source.kind, Head: bad, Rev: digest.SHA384.FromBytes(bad)}
 			rejected, badBlobs = object.Rev, 0
-			if source.kind == storage.KindState {
+			switch source.kind {
+			case storage.KindState:
 				object.Scope, object.Payload = floor.Scope, floor.Payload
+			case storage.KindRequest:
+				object.Scope = storage.RequestScope(0)
+			default:
 			}
 			if err := w.Devices[0].Store.Publish(ctx, object); err != nil {
 				return err

@@ -75,6 +75,18 @@ func (s *Service) ApproveMember(deviceID, name string) error {
 	return s.withRepo(func(a *app.App) error { return a.ApproveMember(s.context(), deviceID, name) })
 }
 
+// RejectJoinRequest deletes the join requests of a device that asked to join;
+// it may ask again.
+func (s *Service) RejectJoinRequest(deviceID string) (int, error) {
+	return withRepoResult(s, func(a *app.App) (int, error) { return a.RejectJoinRequest(s.context(), deviceID) })
+}
+
+// DeleteOldJoinRequests deletes the join requests filed more than the given
+// number of days ago (0: the default age) and those dated ahead.
+func (s *Service) DeleteOldJoinRequests(days int) (int, error) {
+	return withRepoResult(s, func(a *app.App) (int, error) { return a.DeleteOldJoinRequests(s.context(), days) })
+}
+
 func (s *Service) RemoveMember(deviceID string) error {
 	return s.withRepo(func(a *app.App) error { return a.RemoveMember(s.context(), deviceID) })
 }

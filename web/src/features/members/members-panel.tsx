@@ -10,12 +10,14 @@ import { m } from "../../paraglide/messages";
 import { deviceWithFingerprint } from "./member-rows";
 import {
   ApproveDialog,
+  DeletedRequests,
   MemberList,
   MembersError,
   MembersHeader,
   PendingRequests,
   useMemberAction,
 } from "./members-sections";
+import { useRequestCleanup } from "./use-membership";
 
 export function MembersPanel({
   members,
@@ -25,6 +27,8 @@ export function MembersPanel({
   hasRecoveryTargets = true,
   onRefresh,
   onApprove,
+  onReject,
+  onDeleteOldRequests,
   onRemove,
   onRolesChanged,
   onErrorDismiss,
@@ -38,6 +42,9 @@ export function MembersPanel({
   onRefresh: () => void | Promise<void>;
   /** name is what the admin calls the member. */
   onApprove: (deviceID: string, name: string) => Promise<void>;
+  onReject?: ((deviceID: string) => Promise<void>) | undefined;
+  /** Deletes old join requests; resolves to how many it deleted. */
+  onDeleteOldRequests?: (() => Promise<number>) | undefined;
   onRemove: (deviceID: string) => Promise<void>;
   /** Called after a member's roles changed, to reload the list. */
   onRolesChanged: () => Promise<void>;
@@ -58,6 +65,7 @@ export function MembersPanel({
   const selfAdmin = members.some((member) => member.self && member.manages_members);
   const rolesMember = members.find((member) => member.device_id === editingRoles) ?? null;
 
+  const cleanup = useRequestCleanup(selfAdmin, run, onReject, onDeleteOldRequests);
   const shownError = actionError ?? error;
   const recoveryComplete = shownError?.code === "removal_write_race" && !hasRecoveryTargets;
   return (
@@ -70,7 +78,9 @@ export function MembersPanel({
           setInviting(true);
         }}
         onRefresh={() => void onRefresh()}
+        onDeleteOldRequests={cleanup.deleteOld}
       />
+      <DeletedRequests count={cleanup.deleted} onDismiss={cleanup.dismiss} />
       {shownError && !recoveryComplete && (
         <MembersError
           error={shownError}
@@ -92,6 +102,7 @@ export function MembersPanel({
               setApprovedName(request.name);
               setApproving(request);
             }}
+            onReject={cleanup.reject}
           />
           {selfAdmin && <FewAdminsHint members={members} />}
           <MemberList

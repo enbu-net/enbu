@@ -23,7 +23,16 @@ func (a *App) checkDestination(ctx context.Context, target storage.Store, refs [
 	if len(scopes) > a.Limits.examinedScopes() {
 		return apperr.New(apperr.CodeInvalidArgument, "destination has too many scopes to inspect safely", nil)
 	}
-	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction, storage.KindKeys} {
+	requests, err := target.DiscoverRequests(ctx)
+	if err != nil {
+		return storageError(err)
+	}
+	for _, r := range requests {
+		if !allowed[migrationRef{storage.KindRequest, r.Scope, r.Rev}] {
+			return apperr.New(apperr.CodeInvalidArgument, "destination contains data outside this migration; choose an empty destination", nil)
+		}
+	}
+	for _, kind := range []storage.Kind{storage.KindControl, storage.KindState, storage.KindCompaction, storage.KindKeys} {
 		buckets := []string{""}
 		if kind == storage.KindState || kind == storage.KindCompaction || kind == storage.KindKeys {
 			buckets = scopes

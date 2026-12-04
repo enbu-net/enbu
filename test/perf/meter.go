@@ -84,6 +84,14 @@ func (m *meter) Discover(ctx context.Context, kind storage.Kind, scope string) (
 	return m.Store.Discover(ctx, kind, scope)
 }
 
+// DiscoverRequests counts the pages of request names it reads: the listing
+// starts at them.
+func (m *meter) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
+	refs, err := m.Store.DiscoverRequests(ctx)
+	m.requests.Add(int64(len(refs))/listPage + 1)
+	return refs, err
+}
+
 func (m *meter) Scopes(ctx context.Context) ([]string, error) {
 	m.listing()
 	return m.Store.Scopes(ctx)
@@ -107,14 +115,19 @@ func (s *session) list() ([]string, error) {
 
 func (s *session) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
 	question := string(kind) + "/" + scope
-	if _, known := s.asked.Known(question); kind == storage.KindRequest && !known {
-		s.listing()
-	} else if !known {
+	if _, known := s.asked.Known(question); !known {
 		if _, err := s.asked.Names(question, s.list); err != nil {
 			return nil, err
 		}
 	}
 	return s.Store.Discover(ctx, kind, scope)
+}
+
+func (s *session) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
+	if _, known := s.asked.Known("requests"); known {
+		return s.Store.DiscoverRequests(ctx)
+	}
+	return s.meter.DiscoverRequests(ctx)
 }
 
 func (s *session) Scopes(ctx context.Context) ([]string, error) {
@@ -145,11 +158,23 @@ type sizes struct {
 func footprint(ctx context.Context, s storage.Store) (map[storage.Kind]*sizes, error) {
 	out := map[storage.Kind]*sizes{}
 	add := func(kind storage.Kind, scope string) error {
-		revs, err := s.Discover(ctx, kind, scope)
-		if err != nil {
-			return err
+		var refs []storage.RequestRef
+		if kind == storage.KindRequest {
+			var err error
+			if refs, err = s.DiscoverRequests(ctx); err != nil {
+				return err
+			}
+		} else {
+			revs, err := s.Discover(ctx, kind, scope)
+			if err != nil {
+				return err
+			}
+			for _, rev := range revs {
+				refs = append(refs, storage.RequestRef{Scope: scope, Rev: rev})
+			}
 		}
-		for _, rev := range revs {
+		for _, ref := range refs {
+			scope, rev := ref.Scope, ref.Rev
 			head, err := s.FetchHead(ctx, kind, scope, rev)
 			if err != nil {
 				return err

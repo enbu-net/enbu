@@ -212,6 +212,8 @@ the request from a list:
 ```bash
 enbu member approve     # choose the request, compare the fingerprint, confirm
 enbu member requests    # list devices waiting for approval
+enbu member reject      # delete a device's request; it may ask again
+enbu member requests --delete-older-than 30   # delete stale requests
 enbu member list        # list members
 enbu member remove      # remove a member; the keys they could read are replaced (by you, or by the next reader to write)
 ```
@@ -503,7 +505,7 @@ for local commands and report usage.
 ```
 Storage (OCI registry / S3 prefix)
 ├── c-{digest}                          ← Signed member list (each one names its parent)
-├── r-{digest}                          ← A device asking to join (carries no authority)
+├── r-{order}-{digest}                  ← A device asking to join (carries no authority)
 ├── e-{scope}-{digest}                  ← A signed key bundle: an environment's key, wrapped for its readers
 └── s-{scope}-{digest}                  ← A revision of one environment: signed state + ciphertext
 ```
@@ -624,7 +626,7 @@ sequenceDiagram
 
     New->>CLI: enbu init (shared enbu.toml)
     CLI->>GHCR: Verify Control from the genesis digest
-    CLI->>GHCR: Publish a join request r-{digest} (no authority)
+    CLI->>GHCR: Publish a join request r-{order}-{digest} (no authority)
     CLI-->>New: Waiting for approval, fingerprint a1b2-c3d4-...
 
     New-->>Admin: Fingerprint, over another channel

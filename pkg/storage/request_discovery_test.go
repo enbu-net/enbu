@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,63 +22,76 @@ import (
 	"oras.land/oras-go/v2/registry/remote/auth"
 )
 
-// The limit must stop discovery itself, not only reject its complete result.
-// A third page is deliberately available after the first excess request ref.
-func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
+// requestNames are n request names, newest first, the first filed at now.
+func requestNames(t *testing.T, n int) ([]string, []RequestRef) {
+	t.Helper()
+	var names []string
+	var refs []RequestRef
+	for i := range n {
+		ref := RequestRef{Scope: RequestScope(int64(2_000_000_000 - i)), Rev: SumString(fmt.Sprintf("request-budget-%d", i))}
+		name, err := Name(KindRequest, ref.Scope, ref.Rev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names, refs = append(names, name), append(refs, ref)
+	}
+	return names, refs
+}
+
+// Request discovery reads the newest requests and stops at the budget, or
+// once the listing passes the request names, instead of failing or reading
+// every page.
+func TestRemoteRequestDiscoveryReadsTheNewest(t *testing.T) {
 	t.Parallel()
 	for _, backend := range []string{"oci", "s3"} {
-		for _, mode := range []string{"boundary", "overflow", "duplicate-overflow", "state-overflow"} {
+		for _, mode := range []string{"overflow", "past-requests", "state"} {
 			t.Run(backend+"/"+mode, func(t *testing.T) {
 				t.Parallel()
-
 				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 				defer cancel()
-				kind, scope := KindRequest, ""
-				if mode == "state-overflow" {
-					kind, scope = KindState, StateScope("budget-workspace", "resource")
-				}
-				var names []string
-				var want []digest.Digest
-				for i := range 10001 {
-					rev := SumString(fmt.Sprintf("request-budget-%d", i))
-					name, err := Name(kind, scope, rev)
-					if err != nil {
-						t.Fatal(err)
+				names, want := requestNames(t, MaxRequestRefs+1)
+				var states []digest.Digest
+				if mode == "state" {
+					names = nil
+					scope := StateScope("budget-workspace", "resource")
+					for i := range MaxRequestRefs + 1 {
+						rev := SumString(fmt.Sprintf("state-%d", i))
+						name, err := Name(KindState, scope, rev)
+						if err != nil {
+							t.Fatal(err)
+						}
+						names, states = append(names, name), append(states, rev)
 					}
-					want, names = append(want, rev), append(names, name)
 				}
-				var recovered atomic.Bool
 				var pages atomic.Int32
+				var firstLast atomic.Value
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					pages.Add(1)
+					if pages.Add(1) == 1 {
+						firstLast.Store(r.URL.Query().Get("last"))
+					}
 					page := r.URL.Query().Get("last") + r.URL.Query().Get("continuation-token")
 					if page == "unexpected" {
 						w.WriteHeader(http.StatusForbidden)
 						return
 					}
-					selected := names[:10000]
-					truncated := mode != "boundary"
-					next := "second"
-					if page == "second" {
-						selected, next = names[10000:], "unexpected"
-						truncated = mode != "state-overflow"
-						if mode == "duplicate-overflow" {
-							selected = names[:1]
-						}
+					selected, next := names[:MaxRequestRefs], "second"
+					if mode == "past-requests" {
+						selected = append(slices.Clone(names[:5]), "s-"+strings.Repeat("0", 28)+"-"+strings.Repeat("0", 96))
+						next = "unexpected"
 					}
-					if recovered.Load() {
-						selected, truncated = names[:1], false
+					if page == "second" {
+						selected, next = names[MaxRequestRefs:], ""
 					}
 					if backend == "oci" {
 						w.Header().Set("Content-Type", "application/json")
-						if truncated {
+						if next != "" {
 							w.Header().Set("Link", `</v2/team/secrets/tags/list?last=`+next+`>; rel="next"`)
 						}
 						_ = json.NewEncoder(w).Encode(map[string]any{"name": "team/secrets", "tags": selected})
 						return
 					}
 					w.Header().Set("Content-Type", "application/xml")
-					_, _ = fmt.Fprintf(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>team</Name><IsTruncated>%t</IsTruncated><NextContinuationToken>%s</NextContinuationToken>`, truncated, next)
+					_, _ = fmt.Fprintf(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>team</Name><IsTruncated>%t</IsTruncated><NextContinuationToken>%s</NextContinuationToken>`, next != "", next)
 					for _, name := range selected {
 						_, _ = fmt.Fprintf(w, `<Contents><Key>secrets/revisions/%s</Key><LastModified>2026-01-01T00:00:00Z</LastModified><ETag>"fixture"</ETag><Size>1</Size></Contents>`, name)
 					}
@@ -100,65 +112,65 @@ func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				refs, err := store.Discover(ctx, kind, scope)
-				if mode == "overflow" || mode == "duplicate-overflow" {
-					if !errors.Is(err, ErrDiscoveryLimit) || refs != nil || pages.Load() != 2 {
-						t.Fatalf("discovery did not stop at its request budget: refs=%d pages=%d err=%v", len(refs), pages.Load(), err)
+				if mode == "state" {
+					revs, err := store.Discover(ctx, KindState, StateScope("budget-workspace", "resource"))
+					slices.Sort(states)
+					if err != nil || !reflect.DeepEqual(revs, states) || pages.Load() != 2 {
+						t.Fatalf("state discovery is not budgeted like requests: revs=%d pages=%d err=%v", len(revs), pages.Load(), err)
 					}
-				} else {
-					if mode == "boundary" {
-						want = want[:10000]
-					}
-					slices.Sort(want)
-					if err != nil || !reflect.DeepEqual(refs, want) {
-						t.Fatalf("valid discovery boundary lost refs: got=%d want=%d err=%v", len(refs), len(want), err)
-					}
+					return
 				}
-				recovered.Store(true)
-				pages.Store(0)
-				refs, err = store.Discover(ctx, kind, scope)
-				if err != nil || len(refs) != 1 || refs[0] != SumString("request-budget-0") || pages.Load() != 1 {
-					t.Fatalf("same client did not recover exact discovery: refs=%d pages=%d err=%v", len(refs), pages.Load(), err)
+				refs, err := store.DiscoverRequests(ctx)
+				if mode == "past-requests" {
+					want = want[:5]
+				} else {
+					want = want[:MaxRequestRefs]
+				}
+				if err != nil || !reflect.DeepEqual(refs, want) || pages.Load() != 1 {
+					t.Fatalf("request discovery: refs=%d want=%d pages=%d err=%v", len(refs), len(want), pages.Load(), err)
+				}
+				if backend == "oci" && firstLast.Load() != "r-" {
+					t.Fatalf("the tag listing started at %q, not at the request names", firstLast.Load())
 				}
 			})
 		}
 	}
 }
 
-func TestLocalRequestDiscoveryBudget(t *testing.T) {
+func TestLocalRequestDiscoveryReadsTheNewest(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	revisions := filepath.Join(dir, revisionDir)
 	if err := os.MkdirAll(revisions, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	var want []digest.Digest
-	for i := range 10001 {
-		rev := SumString(fmt.Sprintf("request-budget-%d", i))
-		name, err := Name(KindRequest, "", rev)
-		if err != nil {
-			t.Fatal(err)
-		}
+	names, want := requestNames(t, MaxRequestRefs+1)
+	for _, name := range names {
 		if err := os.WriteFile(filepath.Join(revisions, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		want = append(want, rev)
 	}
-	store := NewLocal(dir)
-	if refs, err := store.Discover(t.Context(), KindRequest, ""); !errors.Is(err, ErrDiscoveryLimit) || refs != nil {
-		t.Fatalf("local discovery returned an over-budget listing: refs=%d err=%v", len(refs), err)
+	refs, err := NewLocal(dir).DiscoverRequests(t.Context())
+	if err != nil || !reflect.DeepEqual(refs, want[:MaxRequestRefs]) {
+		t.Fatalf("local discovery: refs=%d err=%v", len(refs), err)
 	}
-	name, err := Name(KindRequest, "", want[len(want)-1])
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestRequestScopeOrdersNewestFirst(t *testing.T) {
+	t.Parallel()
+	older, newer := RequestScope(1_700_000_000), RequestScope(1_800_000_000)
+	if newer >= older {
+		t.Fatalf("newer %s does not sort before older %s", newer, older)
 	}
-	if err := os.Remove(filepath.Join(revisions, name)); err != nil {
-		t.Fatal(err)
+	for _, at := range []int64{-5, 0, 1_700_000_000, maxRequestTime, maxRequestTime + 9} {
+		got, ok := requestTime(RequestScope(at))
+		if !ok || got != min(max(at, 0), maxRequestTime) {
+			t.Fatalf("time %d came back as %d, %v", at, got, ok)
+		}
 	}
-	want = want[:10000]
-	slices.Sort(want)
-	refs, err := store.Discover(t.Context(), KindRequest, "")
-	if err != nil || !reflect.DeepEqual(refs, want) {
-		t.Fatalf("local exact budget did not recover: refs=%d err=%v", len(refs), err)
+	for _, bad := range []string{"", "0000000000000", "00000000000g", "ABCDEF000000"} {
+		if validScope(KindRequest, bad) == nil {
+			t.Fatalf("order key %q accepted", bad)
+		}
 	}
 }

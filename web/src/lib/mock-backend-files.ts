@@ -159,6 +159,18 @@ export const fileMethods = {
       },
     ];
   },
+  async RejectJoinRequest(deviceID: string): Promise<number> {
+    const before = mock.joinRequests.length;
+    mock.joinRequests = mock.joinRequests.filter((r) => r.device_id !== deviceID);
+    if (mock.joinRequests.length === before) throw createAppError("invalid_argument");
+    return before - mock.joinRequests.length;
+  },
+  async DeleteOldJoinRequests(days: number): Promise<number> {
+    const oldest = Date.now() - (days > 0 ? days : 30) * 24 * 60 * 60 * 1000;
+    const before = mock.joinRequests.length;
+    mock.joinRequests = mock.joinRequests.filter((r) => Date.parse(r.requested_at) >= oldest);
+    return before - mock.joinRequests.length;
+  },
   async RemoveMember(deviceID: string): Promise<void> {
     if (!mock.members.some((m) => m.device_id === deviceID))
       throw createAppError("invalid_argument");

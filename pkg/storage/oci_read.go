@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -171,9 +172,6 @@ func (s ociStore) Discover(ctx context.Context, kind Kind, scope string) ([]dige
 	if err != nil {
 		return nil, err
 	}
-	if kind == KindRequest {
-		return s.discoverRequests(ctx, prefix)
-	}
 	tags, err := s.tags(ctx, prefix)
 	if err != nil {
 		return nil, err
@@ -188,40 +186,49 @@ func (s ociStore) Discover(ctx context.Context, kind Kind, scope string) ([]dige
 	return revs, nil
 }
 
-// discoverRequests lists the join requests, which anyone who can write to
-// storage can flood: a listing made for them stops at the page that passes
-// MaxRequestRefs instead of reading every tag, so it is not kept for other
-// questions.
-func (s ociStore) discoverRequests(ctx context.Context, prefix string) ([]digest.Digest, error) {
-	var revs []digest.Digest
+// DiscoverRequests lists the join requests, which anyone who can write to
+// storage can flood. Registries list tags in lexical order, which for request
+// names is newest first, so the listing starts at the first request name and
+// stops past the last one or at MaxRequestRefs instead of reading every tag;
+// it is not kept for other questions.
+func (s ociStore) DiscoverRequests(ctx context.Context) ([]RequestRef, error) {
+	prefix := requestsPrefix()
+	var refs []RequestRef
 	collect := func(tags []string) error {
 		for _, tag := range tags {
-			if rev, ok := revFromName(prefix, tag); ok {
-				revs = append(revs, rev)
-				if len(revs) > MaxRequestRefs {
-					return ErrDiscoveryLimit
+			if !strings.HasPrefix(tag, prefix) && tag > prefix {
+				return errListed
+			}
+			if ref, ok := requestFromName(tag); ok {
+				refs = append(refs, ref)
+				if len(refs) >= MaxRequestRefs {
+					return errListed
 				}
 			}
 		}
 		return nil
 	}
 	if tags, ok := s.listing.Known(prefix); ok {
-		if err := collect(tags); err != nil {
-			return nil, err
+		// A listing in hand may hold names this store added out of order.
+		for _, tag := range tags {
+			if ref, ok := requestFromName(tag); ok {
+				refs = append(refs, ref)
+			}
 		}
-		slices.Sort(revs)
-		return revs, nil
+		return NewestRequests(refs), nil
 	}
-	err := s.repo.Tags(ctx, "", collect)
+	err := s.repo.Tags(ctx, prefix, collect)
 	if errors.Is(err, errdef.ErrNotFound) || repositoryUnknown(err) {
 		return nil, nil // nothing was ever published here
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, errListed) {
 		return nil, remoteError(err)
 	}
-	slices.Sort(revs)
-	return revs, nil
+	return NewestRequests(refs), nil
 }
+
+// errListed stops a listing that has read all it needs.
+var errListed = errors.New("listed enough")
 
 func (s ociStore) Scopes(ctx context.Context) ([]string, error) {
 	tags, err := s.tags(ctx, scopesQuestion)
