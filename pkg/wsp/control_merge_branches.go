@@ -98,17 +98,24 @@ func mergePrincipal(id signing.DeviceID, base *Control, heads []Control) (Princi
 	}
 	out := listed[0]
 	out.Recipient = recipient
-	// No operation renames a principal, so branches agree on its name; should
-	// they not, every verifier still picks the same one.
-	for _, p := range listed[1:] {
-		if p.Name < out.Name {
-			out.Name = p.Name
+	out.Name = mergeName(b.Name, inBase, listed)
+	return out, true
+}
+
+// mergeName is the name the branches leave a principal: the smallest one a
+// branch gave it, so every verifier picks the same, or the base's while no
+// branch renamed it.
+func mergeName(base string, inBase bool, listed []Principal) string {
+	name, renamed := base, false
+	for _, p := range listed {
+		if inBase && p.Name == base {
+			continue
+		}
+		if !renamed || p.Name < name {
+			name, renamed = p.Name, true
 		}
 	}
-	if inBase {
-		out.Name = b.Name
-	}
-	return out, true
+	return name
 }
 
 // mergeBase is the highest common ancestor of every head, the smallest digest

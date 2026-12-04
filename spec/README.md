@@ -116,7 +116,9 @@ dropped. `choiceSafety` (`governed`, `membersApproved`, `readersGranted`,
 `revokedChangesNothing` is left out on purpose, since a kept branch's changes
 count. In the Go code a discarded branch also breaks nobody's membership or
 right to write (`countedParents`), so the remover's writes after the removal
-stay valid.
+stay valid, and so do the revisions members wrote on the discarded branch
+while it was the only head they knew (`MembershipUnbroken`): whoever can get a
+branch discarded would otherwise take back every write made on it.
 
 ## Keys (`keys.qnt`)
 
@@ -167,7 +169,7 @@ head whose author is no longer current.
 | Model | Go |
 | --- | --- |
 | `current` | `AuthorIsCurrent` and `authorMayWrite` (`mayWriteSince`) |
-| `vouched` | `session.vouched`, `tookOver`: a listing counts only from the Control that took the right away |
+| `vouched` | `session.vouched`, `tookOver`: a listing counts only from the Control that took the right away (in the Go code, where the Control forks, from every Control that took it on a branch that counts) |
 | `trustedHeads` | `session.trustedHeads`: a head that does not count is set aside and its parents stand in for it |
 | `change` | a Control change with `listTakeovers`, over storage as it is when the change is made, or one that lists any revisions at all: no Control is refused for its takeovers |
 | `write` | any revision a principal of any Control signs, with any parents: a viewer, a stale writer, a device removed since |

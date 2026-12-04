@@ -58,6 +58,10 @@ func mergeJoin(heads []*Verified, get func(digest.Digest) (*Verified, bool), kee
 	return merged, joined{base: base.Digest, counts: counts}, nil
 }
 
+// CountedParents returns the Controls through which the history of c counts
+// (countedParents).
+func (v *ControlView) CountedParents(c *Verified) []digest.Digest { return v.countedParents(c) }
+
 // countedParents returns the Controls through which the history of c counts:
 // its parent, or for a resolution the base and the heads whose branches
 // stand (every head when none does). A discarded branch changed nothing, so

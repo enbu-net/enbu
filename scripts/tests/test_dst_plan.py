@@ -284,6 +284,16 @@ def test_team_incident_workflow_is_selected(path):
 
 @pytest.mark.parametrize(
     "path",
+    ["app/members.go", "pkg/wsp/control.go", "test/simulation/byzantine.go"],
+)
+def test_byzantine_walks_are_selected(path):
+    plan = dst_plan.select([path])
+    assert selected(plan, "TestByzantineSmoke")
+    assert selected(plan, "TestByzantineWalks")
+
+
+@pytest.mark.parametrize(
+    "path",
     [
         "app/members.go",
         "pkg/wsp/control.go",

@@ -406,6 +406,34 @@ second environment, restart, legitimate subsequent writes, and compaction.
 mutations disable the corresponding protocol checks and must fail their specific
 behavioral assertions, rather than merely fail compilation.
 
+`TestByzantineWalks` leaves the fixed attacks behind: on five devices, a
+seeded walk mixes what the founder and two members do through the app with
+devices that follow no rule. An admin that reads nothing and a device without
+a role sign any Control they like (`ByzantineMutations`: roles for themselves
+or each other, listing or opening an environment, removing and readmitting
+devices, renaming, a policy that makes everyone a member) on the head or on
+an older Control, vouch for every revision as a takeover, and publish key
+bundles holding keys they made; a member that lost its right to write plants
+late revisions naming the Control that still let it; and the founder's other
+session changes access from an older Control at the same time. Nothing checks
+a forged object before it is published. After every step an oracle that
+shares no code with the verifier (the default policy written out again in Go)
+requires that the two devices read nothing and open no key a reader made, that
+no accepted Control gives a device an environment its author could not read
+and no join gives one no head gave, that a Control from a device that is no
+admin changes nothing, that no writer seals with a forged key, and that every
+device reads and writes exactly as the Control head says and reads only what
+a writer wrote. `TestByzantineSmoke` runs a script of every mutation and the
+attacks that need a history in ordinary CI, and six mutations that each
+disable one rule must fail it. The walk found that a join discarding a branch
+took back every write made on it and a renamed device its name, and that a
+Control on another branch, or one of two that took a writer's right at the
+same time, could vouch for a revision written after the right was gone.
+After every step device 0 signs dev again, so each write has a current
+writer's signature at once: an admin that removes a writer without vouching
+for its revisions sets them aside by design, which the walk therefore does not
+count as a forged value.
+
 `locked-device` models a temporarily unavailable key store: initialization,
 reading, editing, pulling, and synchronization must fail with the actionable
 identity error; the local dotenv file must remain byte-for-byte intact. Another

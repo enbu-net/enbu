@@ -95,8 +95,9 @@ func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, 
 	return s.mayWriteBetween(control, s.head.Digest, device, resource)
 }
 
-// mayWriteBetween reports whether every Control from control to head lets
-// device write resource.
+// mayWriteBetween reports whether device could write resource from control to
+// head: both let it, and no Control in force between them took the right
+// away.
 func (s *session) mayWriteBetween(control, head digest.Digest, device signing.DeviceID, resource string) (bool, error) {
 	key := writerKey{control, head, device, resource}
 	if may, ok := s.writers[key]; ok {
@@ -104,12 +105,12 @@ func (s *session) mayWriteBetween(control, head digest.Digest, device signing.De
 	}
 	controls := s.view.Since(control, head)
 	may := len(controls) > 0
-	for _, c := range controls {
-		ok, err := s.mayWriteAt(c, device, resource)
+	for i, c := range controls {
+		lost, err := s.lostWrite(c, i == 0 || c.Digest == head, device, resource)
 		if err != nil {
 			return false, err
 		}
-		if !ok {
+		if lost {
 			may = false
 			break
 		}
@@ -119,6 +120,31 @@ func (s *session) mayWriteBetween(control, head digest.Digest, device signing.De
 	}
 	s.writers[key] = may
 	return may, nil
+}
+
+// lostWrite reports whether c ends device's right to write resource: c does
+// not let device write, and c is an end of the walk, which must both let it,
+// or a Control c follows did. A Control beside the one a revision names, on
+// a branch that never gave the device the right, takes nothing away: an admin
+// changing something else at the same time must not set aside what a writer
+// wrote under a role another branch gave it.
+func (s *session) lostWrite(c *wsp.Verified, end bool, device signing.DeviceID, resource string) (bool, error) {
+	if may, err := s.mayWriteAt(c, device, resource); err != nil || may {
+		return false, err
+	}
+	if end {
+		return true, nil
+	}
+	for _, p := range s.view.CountedParents(c) {
+		parent, ok := s.view.Get(p)
+		if !ok {
+			return true, nil
+		}
+		if may, err := s.mayWriteAt(parent, device, resource); err != nil || may {
+			return may, err
+		}
+	}
+	return false, nil
 }
 
 // writerKey names an answer of mayWriteSince: it walks from control up to
@@ -193,24 +219,33 @@ func (s *session) takeoverHeads(sv *wsp.StateView, next *wsp.Control, resource s
 	return heads, nil
 }
 
-// vouched reports whether a Control since the one h names vouches for h
-// (Control.Takeovers) and is the one that took the right to write from h's
-// author. Any device that may change the Control at all can list any head,
-// so a listing counts only where it says what the history shows.
+// vouched reports whether the Control that took the right to write from h's
+// author, since the one h names, vouches for h (Control.Takeovers). Any device
+// that may change the Control at all can list any head, so a listing counts
+// only where it says what the history shows. When concurrent changes each
+// took the right away, every one of them must list h: one of them alone
+// would let an admin vouch, beside another admin's revocation, for a revision
+// written after it.
 func (s *session) vouched(h *wsp.VerifiedState) (bool, error) {
 	controls := s.view.Since(h.Control, s.head.Digest)
-	if len(controls) < 2 {
-		return false, nil
-	}
-	for _, c := range controls[1:] {
-		if _, ok := slices.BinarySearch(c.TakeoverHeads(h.Resource), h.Digest); !ok {
+	vouched := false
+	for i, c := range controls {
+		if i == 0 {
+			continue // the Control h names
+		}
+		took, err := s.tookOver(c, h)
+		if err != nil {
+			return false, err
+		}
+		if !took {
 			continue
 		}
-		if ok, err := s.tookOver(c, h); ok || err != nil {
-			return ok, err
+		if _, ok := slices.BinarySearch(c.TakeoverHeads(h.Resource), h.Digest); !ok {
+			return false, nil
 		}
+		vouched = true
 	}
-	return false, nil
+	return vouched, nil
 }
 
 // tookOver reports whether c is the Control that took the right to write
@@ -223,12 +258,12 @@ func (s *session) tookOver(c *wsp.Verified, h *wsp.VerifiedState) (bool, error) 
 	if len(c.Parents) != 1 {
 		return false, nil
 	}
-	before, err := s.mayWriteBetween(h.Control, c.Parents[0], h.Author, h.Resource)
-	if err != nil || !before {
+	// Most Controls leave the author's right as it was, which one lookup
+	// tells; the walk back to the Control h names is for the few that do not.
+	if after, err := s.mayWriteAt(c, h.Author, h.Resource); err != nil || after {
 		return false, err
 	}
-	after, err := s.mayWriteAt(c, h.Author, h.Resource)
-	return !after, err
+	return s.mayWriteBetween(h.Control, c.Parents[0], h.Author, h.Resource)
 }
 
 // keptByCompaction reports whether h is the floor of a compaction record the
