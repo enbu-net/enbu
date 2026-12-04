@@ -61,7 +61,8 @@ type RoleChange struct {
 
 // SetRole gives a member role, for the environment env when the policy scopes
 // the role to one, or with on false takes it away. The policy decides who may.
-func (a *App) SetRole(ctx context.Context, deviceID, role, env string, on bool) error {
+func (a *App) SetRole(ctx context.Context, deviceID, role, env string, on bool) (err error) {
+	defer apperr.NormalizeInto(&err)
 	return a.SetRoles(ctx, deviceID, env, []RoleChange{{Role: role, On: on}})
 }
 
