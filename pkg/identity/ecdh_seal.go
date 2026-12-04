@@ -10,6 +10,8 @@ import (
 	"errors"
 
 	hpkeecdh "filippo.io/hpke/crypto/ecdh"
+
+	"github.com/enbu-net/enbu/pkg/secretmem"
 )
 
 // ecdhSealInfo separates the seal key from every other use of the device key.
@@ -21,6 +23,10 @@ const ecdhSealInfo = "enbu identity ML-KEM seed seal v2"
 // only run ECDH (the Secure Enclave) uses it to keep the ML-KEM seed bound to
 // the device. The result is the ephemeral public key followed by the ciphertext.
 func sealToECDH(pub *ecdh.PublicKey, secret []byte) ([]byte, error) {
+	return secretmem.Run(func() ([]byte, error) { return sealECDH(pub, secret) })
+}
+
+func sealECDH(pub *ecdh.PublicKey, secret []byte) ([]byte, error) {
 	if pub == nil || pub.Curve() != ecdh.P256() {
 		return nil, errors.New("seal requires a P-256 public key")
 	}
@@ -59,16 +65,18 @@ func openFromECDH(k hpkeecdh.KeyExchanger, sealed []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	aead, err := sealAEAD(shared, eph.Bytes(), pub.Bytes())
-	clear(shared)
-	if err != nil {
-		return nil, err
-	}
-	out, err := aead.Open(nil, make([]byte, aead.NonceSize()), sealed[shareSize:], nil)
-	if err != nil {
-		return nil, errors.New("sealed data does not open with this device key")
-	}
-	return out, nil
+	return secretmem.Run(func() ([]byte, error) {
+		aead, err := sealAEAD(shared, eph.Bytes(), pub.Bytes())
+		clear(shared)
+		if err != nil {
+			return nil, err
+		}
+		out, err := aead.Open(nil, make([]byte, aead.NonceSize()), sealed[shareSize:], nil)
+		if err != nil {
+			return nil, errors.New("sealed data does not open with this device key")
+		}
+		return out, nil
+	})
 }
 
 func sealAEAD(shared, share, recipient []byte) (cipher.AEAD, error) {

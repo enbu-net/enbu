@@ -7,6 +7,8 @@ import (
 	"crypto/sha512"
 	"errors"
 	"fmt"
+
+	"github.com/enbu-net/enbu/pkg/secretmem"
 )
 
 // The two signing algorithms a device may hold. Each pairs ML-DSA-87 (FIPS
@@ -132,7 +134,7 @@ func NewCompositeSigner(seed []byte, classical Signer) (Signer, error) {
 	if err := c.validateComponent(); err != nil {
 		return nil, err
 	}
-	pq, err := mldsa.NewPrivateKey(mldsa.MLDSA87(), seed)
+	pq, err := secretmem.Run(func() (*mldsa.PrivateKey, error) { return mldsa.NewPrivateKey(mldsa.MLDSA87(), seed) })
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidKey, err)
 	}
@@ -152,7 +154,9 @@ func (s *compositeSigner) Sign(domain string, body []byte) ([]byte, error) {
 		return nil, err
 	}
 	inner := compositeMessage(s.public.Alg, domain, body)
-	pq, err := s.pq.SignDeterministic(Message(compositeDomain, inner), &mldsa.Options{Context: mldsaContext})
+	pq, err := secretmem.Run(func() ([]byte, error) {
+		return s.pq.SignDeterministic(Message(compositeDomain, inner), &mldsa.Options{Context: mldsaContext})
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -178,10 +182,12 @@ func NewSoftwareSigner(seed []byte) (Signer, error) {
 	if len(seed) != SoftwareSeedSize {
 		return nil, fmt.Errorf("%w: software signing seed must be %d bytes", ErrInvalidKey, SoftwareSeedSize)
 	}
-	okm, err := hkdf.Key(sha512.New384, seed, nil, softwareKeyInfo, ed25519.SeedSize+MLDSASeedSize)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(okm)
-	return NewCompositeSigner(okm[ed25519.SeedSize:], NewEd25519Signer(ed25519.NewKeyFromSeed(okm[:ed25519.SeedSize])))
+	return secretmem.Run(func() (Signer, error) {
+		okm, err := hkdf.Key(sha512.New384, seed, nil, softwareKeyInfo, ed25519.SeedSize+MLDSASeedSize)
+		if err != nil {
+			return nil, err
+		}
+		defer clear(okm)
+		return NewCompositeSigner(okm[ed25519.SeedSize:], NewEd25519Signer(ed25519.NewKeyFromSeed(okm[:ed25519.SeedSize])))
+	})
 }

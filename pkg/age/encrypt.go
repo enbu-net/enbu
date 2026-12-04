@@ -14,6 +14,7 @@ import (
 
 	"filippo.io/age"
 	"filippo.io/age/tag"
+	"github.com/enbu-net/enbu/pkg/secretmem"
 )
 
 const (
@@ -21,7 +22,13 @@ const (
 	prefixTagHybrid = "age1tagpq1"
 )
 
+// EncryptForPublicKeys encrypts plaintext for the recipients publicKeys name,
+// erasing the file key and its temporaries afterwards (secretmem).
 func EncryptForPublicKeys(plaintext []byte, publicKeys []string) ([]byte, error) {
+	return secretmem.Run(func() ([]byte, error) { return encryptForPublicKeys(plaintext, publicKeys) })
+}
+
+func encryptForPublicKeys(plaintext []byte, publicKeys []string) ([]byte, error) {
 	recipients := make([]age.Recipient, 0, len(publicKeys))
 	for _, pk := range publicKeys {
 		r, err := ParseRecipient(pk)
@@ -44,12 +51,16 @@ func EncryptForPublicKeys(plaintext []byte, publicKeys []string) ([]byte, error)
 	return buf.Bytes(), nil
 }
 
+// Decrypt opens ciphertext with the first of identities it was encrypted
+// for, erasing the file key and its temporaries afterwards (secretmem).
 func Decrypt(ciphertext []byte, identities ...age.Identity) ([]byte, error) {
-	r, err := age.Decrypt(bytes.NewReader(ciphertext), identities...)
-	if err != nil {
-		return nil, fmt.Errorf("decrypting: %w", err)
-	}
-	return io.ReadAll(r)
+	return secretmem.Run(func() ([]byte, error) {
+		r, err := age.Decrypt(bytes.NewReader(ciphertext), identities...)
+		if err != nil {
+			return nil, fmt.Errorf("decrypting: %w", err)
+		}
+		return io.ReadAll(r)
+	})
 }
 
 // DecryptAny decrypts the first of ciphertexts the identities open, skipping

@@ -22,6 +22,8 @@ permissions:
   packages: read
 
 env:
+  # The same Go experiments as Taskfile.yaml (pkg/secretmem).
+  GOEXPERIMENT: runtimesecret
   AQUA_GITHUB_TOKEN: ${{ github.token }}
   # go test caches a package's result when nothing it builds from or reads
   # changed, and the nightly run on main saves those results with the Go

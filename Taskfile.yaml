@@ -1,5 +1,12 @@
 version: '3'
 
+env:
+  # Builds and tests use runtime/secret (pkg/secretmem), which erases what
+  # code handling key material leaves behind. A release is reproducible only
+  # with the same experiments, so every build goes through here, and the
+  # Linux desktop build passes it into its container.
+  GOEXPERIMENT: runtimesecret
+
 tasks:
   default:
     desc: List all available tasks
@@ -540,6 +547,13 @@ tasks:
     requires:
       vars: [VERSION]
     cmds:
+      # A GOEXPERIMENT in the shell wins over the one above; release assets
+      # are built with exactly this one, or they would not match.
+      - |
+        if [ "$GOEXPERIMENT" != runtimesecret ]; then
+          echo "release/build needs GOEXPERIMENT=runtimesecret (the shell has '$GOEXPERIMENT')" >&2
+          exit 1
+        fi
       - task: release/cli
       - task: release/desktop/windows
         vars: { GOARCH: amd64 }
@@ -677,7 +691,7 @@ tasks:
       - >-
         docker run --rm --user "$(id -u):$(id -g)"
         --volume "$PWD:/src" --volume "{{.GOMODCACHE}}:/go-mod"
-        --env GOMODCACHE=/go-mod --env GOFLAGS=-mod=readonly
+        --env GOMODCACHE=/go-mod --env GOFLAGS=-mod=readonly --env GOEXPERIMENT=runtimesecret
         --workdir /src/desktop/wails {{.IMAGE}}
         go build -buildvcs=false -tags production -trimpath
         -ldflags "-s -w -X main.Version={{.VERSION}}"

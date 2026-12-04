@@ -31,6 +31,10 @@ concurrency:
   group: simulation-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # The same Go experiments as Taskfile.yaml (pkg/secretmem).
+  GOEXPERIMENT: runtimesecret
+
 jobs:
   plan:
     name: Select affected DST
