@@ -10,6 +10,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/protocol"
 )
 
@@ -59,7 +60,7 @@ func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, 
 		if err := conflictError(read.conflicts); err != nil {
 			return nil, err
 		}
-		if files, err = read.content.files(); err != nil {
+		if files, err = read.content.Files(); err != nil {
 			return nil, err
 		}
 	}
@@ -92,13 +93,13 @@ func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, 
 func fileState(root *os.Root, path string, files map[string][]byte, record map[string]config.FileRecord) protocol.FileState {
 	f := protocol.FileFacts{Recorded: record[path].Digest}
 	if there, ok := files[path]; ok {
-		f.There = fileDigest(there)
+		f.There = environment.FileDigest(there)
 	}
 	if _, err := root.Lstat(filepath.FromSlash(path)); !errors.Is(err, os.ErrNotExist) {
 		f.Local = protocol.LocalBlocked
 		if regularFile(root, path) {
 			if here, err := root.ReadFile(filepath.FromSlash(path)); err == nil {
-				f.Local, f.Here = protocol.LocalFile, fileDigest(here)
+				f.Local, f.Here = protocol.LocalFile, environment.FileDigest(here)
 			}
 		}
 	}

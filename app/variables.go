@@ -8,6 +8,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -46,9 +47,9 @@ func (a *App) changeVariables(ctx context.Context, target EnvironmentTarget, pat
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
 	var final string
-	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: op, change: func(content envContent) error {
-		err := content.editVariables(path, edit)
-		final = content[fileKey(path)]
+	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: op, change: func(content environment.Content) error {
+		err := content.EditVariables(path, edit)
+		final = content[environment.FileKey(path)]
 		return err
 	}})
 	if err != nil {
@@ -96,6 +97,6 @@ func updateLocalCopy(root *os.Root, record map[string]config.FileRecord, path, e
 		}
 		return false, []Warning{pathWarning(WarningWriteBack, "write", path, err)}
 	}
-	record[path] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(heads)}
+	record[path] = config.FileRecord{Digest: environment.FileDigest(data), Base: digestStrings(heads)}
 	return true, []Warning{}
 }

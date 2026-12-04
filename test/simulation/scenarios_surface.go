@@ -10,6 +10,7 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 )
 
 func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error {
@@ -89,7 +90,7 @@ func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error 
 	if _, e := a.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeVariableExists) != nil {
 		return fmt.Errorf("import conflict: %v", e)
 	}
-	target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: strings.TrimPrefix(defaultResource, config.ResourcePrefix)}
+	target := app.EnvironmentTarget{WorkspaceID: cfg.WorkspaceID, Environment: "default", Incarnation: strings.TrimPrefix(defaultResource, environment.ResourcePrefix)}
 	if _, e := a.ImportVariables(ctx, target, map[string]string{"BASE": "overwrite"}, false); requireCode(e, apperr.CodeVariableExists) != nil {
 		return fmt.Errorf("screen import conflict: %v", e)
 	}

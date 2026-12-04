@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -39,7 +39,7 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 // never replaces anything: a concurrent writer's revision stays beside this one
 // and the next reader merges them. The revision is returned once it is
 // published, even when the error says members changed meanwhile.
-func (s *session) writeState(ctx context.Context, resource string, content envContent, parents []digest.Digest) (*wsp.VerifiedState, error) {
+func (s *session) writeState(ctx context.Context, resource string, content environment.Content, parents []digest.Digest) (*wsp.VerifiedState, error) {
 	if err := s.requireWrite(resource); err != nil {
 		return nil, err
 	}
@@ -48,8 +48,8 @@ func (s *session) writeState(ctx context.Context, resource string, content envCo
 
 // publishState is writeState without the policy check, which readers repeat
 // on every revision they accept.
-func (s *session) publishState(ctx context.Context, resource string, content envContent, parents []digest.Digest) (*wsp.VerifiedState, error) {
-	keys, ciphertext, err := s.seal(ctx, resource, content.encode())
+func (s *session) publishState(ctx context.Context, resource string, content environment.Content, parents []digest.Digest) (*wsp.VerifiedState, error) {
+	keys, ciphertext, err := s.seal(ctx, resource, content.Encode())
 	if err != nil {
 		return nil, err
 	}
@@ -72,8 +72,8 @@ func (s *session) publishState(ctx context.Context, resource string, content env
 	if err := s.store.Publish(ctx, obj); err != nil {
 		return nil, fmt.Errorf("saving the encrypted revision: %w", storageError(err))
 	}
-	if strings.HasPrefix(resource, config.ResourcePrefix) {
-		s.rememberName(resource, []digest.Digest{rev}, content.name(), content.deleted())
+	if strings.HasPrefix(resource, environment.ResourcePrefix) {
+		s.rememberName(resource, []digest.Digest{rev}, content.Name(), content.Deleted())
 	}
 	// Members may have changed while we were publishing. The revision stays, and
 	// the caller publishes again for the new recipient set on top of it.

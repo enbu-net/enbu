@@ -8,6 +8,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -94,7 +95,7 @@ func (a *App) CurrentEnvironment(ctx context.Context) (name string, err error) {
 
 func (a *App) SwitchEnvironment(ctx context.Context, name string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	if !config.ValidEnvironmentName(name) {
+	if !environment.ValidName(name) {
 		return apperr.New(apperr.CodeInvalidArgument, msgInvalidEnvName, apperr.Params{paramName: name})
 	}
 	s, err := a.openCatalog(stayToResolve(ctx))
@@ -137,7 +138,7 @@ func (a *App) SwitchPrevious(ctx context.Context) (name string, err error) {
 // holds only its name, and switches to it. Any member can.
 func (a *App) CreateEnvironment(ctx context.Context, name string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	if !config.ValidEnvironmentName(name) {
+	if !environment.ValidName(name) {
 		return apperr.New(apperr.CodeInvalidArgument, msgInvalidEnvName, apperr.Params{paramName: name})
 	}
 	s, err := a.openCatalog(ctx)
@@ -149,9 +150,9 @@ func (a *App) CreateEnvironment(ctx context.Context, name string) (err error) {
 		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", name), apperr.Params{paramName: name})
 	}
 	workspace, previous := s.workspace, s.cfg.CurrentEnvironment()
-	resource := config.ResourcePrefix + a.newID()
-	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: "create", change: func(content envContent) error {
-		content.rename(name)
+	resource := environment.ResourcePrefix + a.newID()
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: "create", change: func(content environment.Content) error {
+		content.Rename(name)
 		return nil
 	}}); err != nil {
 		return err
@@ -207,8 +208,8 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 		return deletion, err
 	}
 	deletion.Incarnation = incarnation
-	_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(content envContent) error {
-		content.markDeleted(name)
+	_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(content environment.Content) error {
+		content.MarkDeleted(name)
 		return nil
 	}})
 	return deletion, err
@@ -234,7 +235,7 @@ func checkDeletable(cfg *config.ProjectConfig, name string) error {
 // stay where they are, so history is kept. Any member can.
 func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	if !config.ValidEnvironmentName(newName) {
+	if !environment.ValidName(newName) {
 		return apperr.New(apperr.CodeInvalidArgument, msgInvalidEnvName, apperr.Params{paramName: newName})
 	}
 	s, err := a.openCatalog(ctx)
@@ -250,10 +251,10 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 		return apperr.New(apperr.CodeEnvironmentExists, fmt.Sprintf("environment %q already exists", newName), apperr.Params{paramName: newName})
 	}
 	workspace := s.workspace
-	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: s.resource(oldName), op: "rename", change: func(content envContent) error {
-		content.rename(newName)
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: s.resource(oldName), op: "rename", change: func(content environment.Content) error {
+		content.Rename(newName)
 		// The environment's .env file is named after it, so it moves along.
-		from, to := fileKey(config.DefaultOutput(oldName)), fileKey(config.DefaultOutput(newName))
+		from, to := environment.FileKey(environment.OutputFile(oldName)), environment.FileKey(environment.OutputFile(newName))
 		if data, ok := content[from]; ok && from != to {
 			if _, taken := content[to]; taken {
 				return apperr.New(apperr.CodeInvalidArgument, "the environment already has a file with the name the new name gives its output", apperr.Params{paramName: newName})

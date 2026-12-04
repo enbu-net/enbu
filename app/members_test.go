@@ -10,6 +10,7 @@ import (
 
 	apptest "github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -367,7 +368,7 @@ func TestHistoricalStateOfARemovedAuthorStillVerifies(t *testing.T) {
 	}
 	defer as.Close()
 	read, err := as.readResource(bg, as.resource(bobsEnv), true)
-	if err != nil || explode(read.content)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Author != as.self() {
+	if err != nil || environment.Explode(read.content)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Author != as.self() {
 		t.Fatalf("the removal did not take over the environment: %+v %v", read, err)
 	}
 	sv, err := as.loadResource(bg, as.resource(bobsEnv))

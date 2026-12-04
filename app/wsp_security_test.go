@@ -11,6 +11,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	storagetest "github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -151,7 +152,7 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 	defer s.Close()
 	ws := mustWorkspace(t, alice)
 	resource := s.resource("default")
-	payload := sealFor(t, alice.Storage, attacker, ws, resource, s.head.Digest, envContent{"KEY": "evil"}.encode(), members[0].Recipient)
+	payload := sealFor(t, alice.Storage, attacker, ws, resource, s.head.Digest, environment.Content{"KEY": "evil"}.Encode(), members[0].Recipient)
 	forged := payload.ciphertext
 	t.Run("unsigned state", func(t *testing.T) {
 		junk := []byte("not a signed state")
@@ -226,7 +227,7 @@ func TestRemovedMemberCannotWrite(t *testing.T) {
 	// aside: it is not accepted as current and does not change what is read.
 	cur, _ := alice.openSession(bg)
 	defer cur.Close()
-	ciphertext := sealFor(t, alice.Storage, bob, cur.workspace, cur.resource("default"), bobsView.head.Digest, envContent{"KEY": "bob"}.encode(), mustRecipient(t, alice))
+	ciphertext := sealFor(t, alice.Storage, bob, cur.workspace, cur.resource("default"), bobsView.head.Digest, environment.Content{"KEY": "bob"}.Encode(), mustRecipient(t, alice))
 	sv, err := cur.loadResource(bg, cur.resource("default"))
 	if err != nil {
 		t.Fatal(err)

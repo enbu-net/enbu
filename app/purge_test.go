@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
@@ -123,7 +124,7 @@ func TestPurgeIncarnationReclaimsWhatAPlainDeleteLeft(t *testing.T) {
 	}
 	defer s.Close()
 	read, err := s.readResource(bg, "secrets/"+incarnation, false)
-	if err != nil || len(read.content.visible()) != 0 || read.content[metaDeleted] == "" {
+	if err != nil || len(read.content.Visible()) != 0 || read.content[environment.DeletedKey] == "" {
 		t.Fatalf("what a purge left = %v, %v", read, err)
 	}
 }

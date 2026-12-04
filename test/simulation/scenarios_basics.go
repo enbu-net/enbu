@@ -11,6 +11,7 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
@@ -60,7 +61,7 @@ func (w *World) scenarioEnvironments(ctx context.Context, a, b *app.App) error {
 	if e != nil {
 		return e
 	}
-	inc = strings.TrimPrefix(inc, config.ResourcePrefix)
+	inc = strings.TrimPrefix(inc, environment.ResourcePrefix)
 	if _, e := a.DeleteEnvironment(ctx, "renamed", false); e != nil {
 		return e
 	}
@@ -73,7 +74,7 @@ func (w *World) scenarioEnvironments(ctx context.Context, a, b *app.App) error {
 	if e != nil {
 		return e
 	}
-	if recreated == config.ResourcePrefix+inc {
+	if recreated == environment.ResourcePrefix+inc {
 		return fmt.Errorf("recreated environment reused incarnation")
 	}
 	if e := w.Share(0); e != nil {
