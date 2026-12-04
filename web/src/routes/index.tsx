@@ -21,22 +21,9 @@ export const Route = createFileRoute("/")({
  * it up, then work in the dashboard.
  */
 export function HomePage() {
-  const { status, loading, error, repo, reloadAll } = useSession();
+  const { status, loading, error, repo } = useSession();
 
-  // A failed read with an earlier answer to go on keeps that answer; the
-  // next refresh reads again. Choosing a repository needs no sign-in.
-  if (error && (!repo || (!status && repo.path))) {
-    return (
-      <PageCenter>
-        <VStack gap={3} maxW="md">
-          <ErrorAlert error={error} />
-          <Button variant="outline" onClick={() => void reloadAll()}>
-            {m.common_retry()}
-          </Button>
-        </VStack>
-      </PageCenter>
-    );
-  }
+  if (error && !repo) return <ReadFailed />;
   if (loading || !repo) {
     return (
       <PageCenter>
@@ -52,7 +39,8 @@ export function HomePage() {
   // An unconfigured workspace must choose storage before we know whether it
   // needs a GitHub account.
   if (step !== "found" && !status?.authenticated && !status?.workspace_configured) {
-    return <SignIn />;
+    // A sign-in that could not be read is not a missing one.
+    return error && !status ? <ReadFailed /> : <SignIn />;
   }
   if (step)
     return (
@@ -63,4 +51,19 @@ export function HomePage() {
       />
     );
   return <Dashboard key={repo.path} repo={repo} />;
+}
+
+/** Why the repository or the sign-in could not be read, with a retry. */
+function ReadFailed() {
+  const { error, reloadAll } = useSession();
+  return (
+    <PageCenter>
+      <VStack gap={3} maxW="md">
+        {error && <ErrorAlert error={error} />}
+        <Button variant="outline" onClick={() => void reloadAll()}>
+          {m.common_retry()}
+        </Button>
+      </VStack>
+    </PageCenter>
+  );
 }

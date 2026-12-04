@@ -65,6 +65,16 @@ describe("HomePage", () => {
     expect(reloadAll).toHaveBeenCalledOnce();
   });
 
+  it("lets a new folder choose storage when the sign-in cannot be read", async () => {
+    await renderHome({
+      status: null,
+      error: displayError("keyring_locked"),
+      repo: repoInfo({ initialized: false, storage_configured: false }),
+    });
+    expect(queryButton("Try again")).toBeNull();
+    expect(container.querySelector("h1")?.textContent).not.toBe("Sign in to GitHub");
+  });
+
   it("keeps the screen it has when a later read fails", async () => {
     await renderHome({
       status: { authenticated: true, workspace_configured: true },
