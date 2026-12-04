@@ -41,6 +41,9 @@ const desktopID = "net.enbu.desktop"
 // appName names the app window, its log and cache folders.
 const appName = "enbu"
 
+// logKeyError is the attribute that carries a failure in log records.
+const logKeyError = "error"
+
 func init() { //nolint:gochecknoinits // the binding generator reads typed event registrations from init.
 	application.RegisterEvent[app.ProgressStep](desktop.EventProgress)
 }
@@ -99,18 +102,18 @@ func setupLogger() *os.File {
 	// cache directory the app logs to stderr only.
 	dir, err := os.UserCacheDir()
 	if err != nil {
-		slog.Warn("no log file: the cache directory is unknown", "error", err)
+		slog.Warn("no log file: the cache directory is unknown", logKeyError, err)
 		return nil
 	}
 	dir = filepath.Join(dir, appName)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		slog.Warn("no log file: the log directory cannot be created", "error", err)
+		slog.Warn("no log file: the log directory cannot be created", logKeyError, err)
 		return nil
 	}
 	name := filepath.Join(dir, fmt.Sprintf("enbu-%s-%d.log", clock.New().Now().Format("20060102-150405"), os.Getpid()))
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		slog.Warn("no log file", "error", err)
+		slog.Warn("no log file", logKeyError, err)
 		return nil
 	}
 	h := slog.NewTextHandler(f, &slog.HandlerOptions{
@@ -183,7 +186,7 @@ func main() {
 func start(hardened error) int {
 	logFile := setupLogger()
 	if hardened != nil {
-		slog.Warn("other processes of this user may read the app's memory", "error", hardened)
+		slog.Warn("other processes of this user may read the app's memory", logKeyError, hardened)
 	}
 	if logFile != nil {
 		defer func() {
