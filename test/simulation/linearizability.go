@@ -223,7 +223,7 @@ func (w *World) linearCall(ctx context.Context, device int, op LinearOp) linearO
 	case "delete":
 		err = a.DeleteVariable(ctx, app.Env("default"), "", op.Key)
 	case "sync":
-		err = a.SyncEnvironment(ctx, "default")
+		err = app.SyncEnvironment(ctx, a, "default")
 	case "compact":
 		_, err = a.CompactHistory(ctx, "default", 1)
 	case "read":

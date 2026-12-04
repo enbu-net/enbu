@@ -314,7 +314,7 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 		w.mustRead(newcomer, "default", data["default"])
 		return nil
 	})
-	w.measure("write joining the heads", func() error { return newcomer.app.SyncEnvironment(w.ctx, "default") })
+	w.measure("write joining the heads", func() error { return app.SyncEnvironment(w.ctx, newcomer.app, "default") })
 
 	// Per-environment access: restrict one environment and give a few
 	// devices its editor role; each change re-keys it for its readers.

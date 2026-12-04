@@ -79,7 +79,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 			_, err := b.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "changed"}, true)
 			return err
 		case "sync":
-			return b.SyncEnvironment(ctx, "default")
+			return app.SyncEnvironment(ctx, b, "default")
 		case "restore":
 			return b.RestoreHistory(ctx, "default", 1)
 		default:
@@ -202,7 +202,7 @@ func (w *World) TeamCase(ctx context.Context, c TeamCase) error {
 				return fmt.Errorf("joiner conflict candidates got %v want %v", actualCandidates, expectedCandidates)
 			}
 		}
-		if err := a.SyncEnvironment(ctx, "default"); err != nil {
+		if err := app.SyncEnvironment(ctx, a, "default"); err != nil {
 			return err
 		}
 	}

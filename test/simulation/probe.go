@@ -83,7 +83,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 			_, e := a.ImportVariables(ctx, app.Env("default"), map[string]string{"NEXT": "new"}, true)
 			return e
 		case "sync":
-			return a.SyncEnvironment(ctx, "default")
+			return app.SyncEnvironment(ctx, a, "default")
 		case "pull":
 			_, e := a.PullEnvironment(ctx, "default")
 			return e
@@ -226,7 +226,7 @@ func (w *World) Probe(ctx context.Context, p Probe) (map[string]int, error) {
 			return nil, fmt.Errorf("recovery %+v: %w", p, e)
 		}
 	}
-	if e := a.SyncEnvironment(ctx, "default"); e != nil {
+	if e := app.SyncEnvironment(ctx, a, "default"); e != nil {
 		return nil, e
 	}
 	if p.Operation == "remove" {

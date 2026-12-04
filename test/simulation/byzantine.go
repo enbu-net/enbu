@@ -151,7 +151,7 @@ func (w *World) Byzantine(ctx context.Context, steps []ByzantineStep) error {
 		// Device 0 joins whatever fork a forged Control made and brings the
 		// key of dev up to date with whoever reads it now.
 		for range 4 {
-			if err = a.SyncEnvironment(ctx, byzantineEnv); !apperr.Is(err, apperr.CodeReencryptIncomplete) {
+			if err = app.SyncEnvironment(ctx, a, byzantineEnv); !apperr.Is(err, apperr.CodeReencryptIncomplete) {
 				break
 			}
 		}

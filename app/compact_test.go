@@ -289,7 +289,7 @@ func TestConcurrentHeadsMergeAfterCompaction(t *testing.T) {
 			t.Fatalf("%s reads %v", name, got)
 		}
 	}
-	if err := alice.SyncEnvironment(bg, "default"); err != nil {
+	if err := SyncEnvironment(bg, alice, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if got := listOK(t, bob); got["A"] != "1" || got["B"] != "2" {
@@ -427,7 +427,7 @@ func TestCompactionKeepsRevisionsUnderNewControl(t *testing.T) {
 func TestCompactionMakesCachedRepeatVisible(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)
-	if err := a.SyncEnvironment(bg, "default"); err != nil {
+	if err := SyncEnvironment(bg, a, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if entries, err := a.ListHistory(bg, "default"); err != nil || len(entries) != 1 {

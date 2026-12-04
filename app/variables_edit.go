@@ -280,11 +280,6 @@ func validateVariableName(key string) error {
 	return nil
 }
 
-func (a *App) SyncEnvironment(ctx context.Context, env string) (err error) {
-	defer apperr.NormalizeInto(&err)
-	return a.changeEnvironment(ctx, Env(env), writeRequest{op: OpSync, change: func(envContent) error { return nil }})
-}
-
 // FileVariables are the variables of the key-value file at path, or nil.
 func (s *WorkspaceSnapshot) FileVariables(path string) map[string]string {
 	for _, f := range s.Variables {
