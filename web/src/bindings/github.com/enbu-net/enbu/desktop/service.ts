@@ -157,6 +157,11 @@ export function GetAppVersion(): $CancellablePromise<string> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAppVersion");
 }
 
+/**
+ * GetAuthStatus reports who is signed in. A credential store that cannot be
+ * read (a locked keyring) is an error, not a signed-out user, unless the
+ * workspace needs no GitHub account.
+ */
 export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAuthStatus").then(($result: any) => {
         return $$createType8($result);

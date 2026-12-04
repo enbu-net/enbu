@@ -64,12 +64,13 @@ export class EnbuPanel {
         log: (text) => this.#output.append(text),
         onExit: (code) => this.#exited(code),
       });
-    } catch {
+    } catch (err: unknown) {
       // Closing the panel while enbu starts is not a failure to report.
       if (this.#disposed) return;
+      this.#output.appendLine(`Could not start enbu (${binary}): ${String(err)}`);
       this.#panel.dispose();
       void vscode.window.showErrorMessage(
-        `Could not start enbu (${binary}). Install enbu, or set enbu.path to the enbu binary.`,
+        `Could not start enbu (${binary}). Install enbu, or set enbu.path to the enbu binary. The enbu output channel says why.`,
       );
       return;
     }
@@ -81,9 +82,14 @@ export class EnbuPanel {
     this.#output.appendLine(`enbu ${sidecar.info.app_version} (${binary})`);
 
     // Open the workspace folder's repository, as choosing it in the desktop
-    // app would. A folder that is not a repository leaves the start screen.
+    // app would. When that fails the panel opens on the start screen, and the
+    // output channel says why.
     if (folder) {
-      await sidecar.client.request("SelectRepository", [folder.uri.fsPath]).catch(() => undefined);
+      await sidecar.client
+        .request("SelectRepository", [folder.uri.fsPath])
+        .catch((err: unknown) =>
+          this.#output.appendLine(`Could not open ${folder.uri.fsPath}: ${describeError(err)}`),
+        );
     }
 
     const methods = new Set(sidecar.info.methods);
@@ -150,4 +156,11 @@ export class EnbuPanel {
     this.#sidecar = undefined;
     if (EnbuPanel.#current === this) EnbuPanel.#current = undefined;
   }
+}
+
+function describeError(err: unknown): string {
+  if (err instanceof RpcError) {
+    return err.data?.code ?? err.message;
+  }
+  return String(err);
 }

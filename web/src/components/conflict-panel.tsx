@@ -55,8 +55,7 @@ export function ConflictPanel({
             </Box>
             <VStack alignItems="stretch" gap="1">
               {conflict.candidates.map((candidate, index) => (
-                // A conflict's candidates never change order, and a choice is its index.
-                // oxlint-disable-next-line react/no-array-index-key
+                // oxlint-disable-next-line react/no-array-index-key -- candidates never reorder, and a choice is its index
                 <HStack as="label" key={index} gap="2" cursor="pointer">
                   <input
                     type="radio"

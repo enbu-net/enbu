@@ -43,8 +43,10 @@ async function audit(page, where) {
   await page.evaluate(axeSource);
   const result = await page.evaluate(
     (runTags) =>
-      // eslint-disable-next-line no-undef
-      axe.run(document, { runOnly: { type: "tag", values: runTags }, resultTypes: ["violations"] }),
+      globalThis.axe.run(document, {
+        runOnly: { type: "tag", values: runTags },
+        resultTypes: ["violations"],
+      }),
     tags,
   );
   console.log(`${result.violations.length ? "FAIL" : "ok  "} ${where}`);

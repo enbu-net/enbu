@@ -98,7 +98,13 @@ func TestInitializeRejectsAGitHubNameGHCRCannotHold(t *testing.T) {
 type failingTokenProvider struct{}
 
 func (failingTokenProvider) LoadToken() (string, string, error) {
-	return "", "", errors.New("no token stored")
+	return "", "", apperr.New(apperr.CodeNotAuthenticated, "no token stored", nil)
+}
+
+type lockedTokenProvider struct{}
+
+func (lockedTokenProvider) LoadToken() (string, string, error) {
+	return "", "", apperr.New(apperr.CodeKeyringLocked, "keyring locked", nil)
 }
 
 // ghcr.io always uses enbu's GitHub login; other registries use the Docker
@@ -149,6 +155,16 @@ func TestDefaultStorageWithoutGitRequiresAccount(t *testing.T) {
 	a := newFreshApp(t, failingRepoDetector{})
 	a.TokenProvider = failingTokenProvider{}
 	if _, err := a.DefaultStorageURL(bg); !apperr.Is(err, apperr.CodeNotAuthenticated) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A store that cannot be read says so, instead of asking to sign in.
+func TestDefaultStorageReportsAnUnreadableAccountStore(t *testing.T) {
+	t.Parallel()
+	a := newFreshApp(t, failingRepoDetector{})
+	a.TokenProvider = lockedTokenProvider{}
+	if _, err := a.DefaultStorageURL(bg); !apperr.Is(err, apperr.CodeKeyringLocked) {
 		t.Fatalf("got %v", err)
 	}
 }

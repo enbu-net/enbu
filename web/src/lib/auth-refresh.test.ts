@@ -14,7 +14,12 @@ describe("createAuthRefresher", () => {
     const pending = deferred<{ authenticated: boolean; workspace_configured: boolean }>();
     const fetchStatus = vi.fn(() => pending.promise);
     const setStatus = vi.fn();
-    const refresher = createAuthRefresher({ fetchStatus, setStatus, now: () => 1000 });
+    const refresher = createAuthRefresher({
+      fetchStatus,
+      setStatus,
+      setError: vi.fn(),
+      now: () => 1000,
+    });
 
     const first = refresher.refresh({ force: true });
     const second = refresher.refresh({ force: true });
@@ -29,7 +34,12 @@ describe("createAuthRefresher", () => {
     let now = 1000;
     const fetchStatus = vi.fn(async () => ({ authenticated: true, workspace_configured: false }));
     const setStatus = vi.fn();
-    const refresher = createAuthRefresher({ fetchStatus, setStatus, now: () => now });
+    const refresher = createAuthRefresher({
+      fetchStatus,
+      setStatus,
+      setError: vi.fn(),
+      now: () => now,
+    });
 
     await refresher.refresh();
     now += 1000;
@@ -42,7 +52,12 @@ describe("createAuthRefresher", () => {
 
   it("lets forced refreshes bypass the throttle", async () => {
     const fetchStatus = vi.fn(async () => ({ authenticated: true, workspace_configured: false }));
-    const refresher = createAuthRefresher({ fetchStatus, setStatus: vi.fn(), now: () => 1000 });
+    const refresher = createAuthRefresher({
+      fetchStatus,
+      setStatus: vi.fn(),
+      setError: vi.fn(),
+      now: () => 1000,
+    });
 
     await refresher.refresh({ force: true });
     await refresher.refresh({ force: true });
@@ -57,7 +72,12 @@ describe("createAuthRefresher", () => {
       .mockImplementationOnce(() => stale.promise)
       .mockResolvedValueOnce({ authenticated: false, workspace_configured: true });
     const setStatus = vi.fn();
-    const refresher = createAuthRefresher({ fetchStatus, setStatus, now: () => 1000 });
+    const refresher = createAuthRefresher({
+      fetchStatus,
+      setStatus,
+      setError: vi.fn(),
+      now: () => 1000,
+    });
 
     const running = refresher.refresh({ force: true });
     const first = refresher.refresh({ force: true, invalidate: true });
@@ -72,5 +92,23 @@ describe("createAuthRefresher", () => {
       authenticated: false,
       workspace_configured: true,
     });
+  });
+
+  it("keeps the last status and reports why a read failed, until one succeeds", async () => {
+    const fetchStatus = vi
+      .fn()
+      .mockRejectedValueOnce({ code: "keyring_locked", message: "locked", params: {} })
+      .mockResolvedValueOnce({ authenticated: true, workspace_configured: true });
+    const setStatus = vi.fn();
+    const setError = vi.fn();
+    const refresher = createAuthRefresher({ fetchStatus, setStatus, setError, now: () => 1000 });
+
+    await refresher.refresh({ force: true });
+    expect(setStatus).not.toHaveBeenCalled();
+    expect(setError).toHaveBeenLastCalledWith(expect.objectContaining({ code: "keyring_locked" }));
+
+    await refresher.refresh({ force: true });
+    expect(setStatus).toHaveBeenLastCalledWith({ authenticated: true, workspace_configured: true });
+    expect(setError).toHaveBeenLastCalledWith(null);
   });
 });

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { VStack } from "styled-system/jsx";
-import { Spinner, Text } from "../components/ui";
+import { ErrorAlert } from "../components/error-alert";
+import { Button, Spinner, Text } from "../components/ui";
 import { PageCenter } from "../components/layout";
 import { SignIn } from "../features/auth/sign-in";
 import { Dashboard } from "../features/dashboard/dashboard";
@@ -20,8 +21,9 @@ export const Route = createFileRoute("/")({
  * it up, then work in the dashboard.
  */
 export function HomePage() {
-  const { status, loading, repo } = useSession();
+  const { status, loading, error, repo } = useSession();
 
+  if (error && !repo) return <ReadFailed />;
   if (loading || !repo) {
     return (
       <PageCenter>
@@ -37,7 +39,8 @@ export function HomePage() {
   // An unconfigured workspace must choose storage before we know whether it
   // needs a GitHub account.
   if (step !== "found" && !status?.authenticated && !status?.workspace_configured) {
-    return <SignIn />;
+    // A sign-in that could not be read is not a missing one.
+    return error && !status ? <ReadFailed /> : <SignIn />;
   }
   if (step)
     return (
@@ -48,4 +51,19 @@ export function HomePage() {
       />
     );
   return <Dashboard key={repo.path} repo={repo} />;
+}
+
+/** Why the repository or the sign-in could not be read, with a retry. */
+function ReadFailed() {
+  const { error, reloadAll } = useSession();
+  return (
+    <PageCenter>
+      <VStack gap={3} maxW="md">
+        {error && <ErrorAlert error={error} />}
+        <Button variant="outline" onClick={() => void reloadAll()}>
+          {m.common_retry()}
+        </Button>
+      </VStack>
+    </PageCenter>
+  );
 }

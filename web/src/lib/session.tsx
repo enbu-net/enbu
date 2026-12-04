@@ -8,9 +8,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { DisplayError } from "./app-error";
 import { backend } from "./backend";
 import { createAuthRefresher, type AuthRefreshOptions } from "./auth-refresh";
-import { noRepo, type AuthStatus, type RepoInfo } from "./types";
+import type { AuthStatus, RepoInfo } from "./types";
 import { useQuery } from "./use-query";
 
 /**
@@ -21,6 +22,12 @@ import { useQuery } from "./use-query";
 export type Session = {
   status: AuthStatus | null;
   loading: boolean;
+  /**
+   * Why the sign-in or the selected repository could not be read, such as a
+   * locked keyring. Screens show it instead of guessing "signed out" or "no
+   * repository".
+   */
+  error: DisplayError | null;
   /** The selected repository, without a path when none is; null until it has been loaded. */
   repo: RepoInfo | null;
   refresh: (options?: AuthRefreshOptions) => Promise<void> | undefined;
@@ -34,6 +41,7 @@ export type Session = {
 export const SessionContext = createContext<Session>({
   status: null,
   loading: true,
+  error: null,
   repo: null,
   refresh: async () => {},
   setRepo: () => {},
@@ -46,21 +54,19 @@ export function useSession() {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  // undefined until the first answer; null when it failed.
-  const [status, setStatus] = useState<AuthStatus | null | undefined>(undefined);
-  const repoQuery = useQuery("repo", () =>
-    backend.GetRepoStatus().catch((err: unknown) => {
-      console.error("loading the selected repository failed", err);
-      return noRepo;
-    }),
-  );
+  // undefined until the first answer.
+  const [status, setStatus] = useState<AuthStatus | undefined>(undefined);
+  const [statusError, setStatusError] = useState<DisplayError | null>(null);
+  const repoQuery = useQuery("repo", () => backend.GetRepoStatus());
   const repo = repoQuery.data ?? null;
+  const error = statusError ?? repoQuery.error;
   const { reload: reloadRepo, setData: setRepoState } = repoQuery;
 
   const refresher = useRef(
     createAuthRefresher({
       fetchStatus: () => backend.GetAuthStatus(),
       setStatus,
+      setError: setStatusError,
     }),
   );
   const refresh = useCallback(
@@ -72,6 +78,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const setRepo = useCallback(
     (next: RepoInfo) => {
       setRepoState(next);
+      // The answer for another repository does not decide this one's screen.
+      setStatus(undefined);
       void refresh({ force: true, invalidate: true });
     },
     [refresh, setRepoState],
@@ -91,14 +99,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const session = useMemo(
     () => ({
       status: status ?? null,
-      loading: status === undefined || repo === null,
+      loading: error === null && (status === undefined || repo === null),
+      error,
       repo,
       refresh,
       setRepo,
       reloadRepo,
       reloadAll,
     }),
-    [status, repo, refresh, setRepo, reloadRepo, reloadAll],
+    [status, error, repo, refresh, setRepo, reloadRepo, reloadAll],
   );
   return <SessionContext.Provider value={session}>{children}</SessionContext.Provider>;
 }

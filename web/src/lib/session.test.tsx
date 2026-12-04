@@ -64,11 +64,23 @@ describe("SessionProvider", () => {
     expect(session().status?.workspace_configured).toBe(true);
   });
 
-  it("falls back to repository selection when the repository cannot load", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("does not keep another repository's sign-in answer when the new one cannot be read", async () => {
+    mocked.GetAuthStatus.mockResolvedValue({ authenticated: false, workspace_configured: true });
+    const session = await renderSession();
+    mocked.GetAuthStatus.mockRejectedValue(new Error("keyring locked"));
+    const repo = { path: "/ghcr", initialized: true, has_remote: true, storage_configured: true };
+    await act(async () => session().setRepo(repo));
+    await settle();
+
+    expect(session().status).toBeNull();
+    expect(session().error).not.toBeNull();
+  });
+
+  it("reports why the repository could not load instead of offering to pick another", async () => {
     mocked.GetRepoStatus.mockRejectedValueOnce(new Error("config unreadable"));
     const session = await renderSession();
-    expect(session().repo).toEqual(noRepo);
-    log.mockRestore();
+    expect(session().repo).toBeNull();
+    expect(session().error?.code).toBe("internal");
+    expect(session().loading).toBe(false);
   });
 });

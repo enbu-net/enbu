@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
 import type { InitResult } from "../../lib/types";
@@ -12,12 +13,16 @@ const noStorage = "";
 
 /** The operations of `enbu init` in a selected folder: found, join with an invite, or join enbu.toml's. */
 export function useRepositorySetup(step: SetupStep) {
-  const { reloadAll, reloadRepo } = useSession();
+  const { reloadAll } = useSession();
   const action = useAction();
   const [done, setDone] = useState<InitResult | null>(null);
   const [name, setName] = useDeviceName();
   const suggestion = useQuery(step === "found" ? "storage-suggestion" : null, () =>
-    backend.SuggestStorage().catch(() => ""),
+    backend.SuggestStorage().catch((err: unknown) => {
+      // Signed out is no default; any other failure is shown.
+      if (toDisplayError(err).code === "not_authenticated") return "";
+      throw err;
+    }),
   );
 
   async function initialize(storage: string, acceptNewGenesis: boolean) {
@@ -36,6 +41,8 @@ export function useRepositorySetup(step: SetupStep) {
     continueAfterDone: reloadAll,
     /** null while asking, "" when no signed-in account can supply a default. */
     suggested: suggestion.data ?? null,
+    /** Why no default could be looked up, other than being signed out. */
+    suggestionError: suggestion.error,
     suggestAgain: suggestion.reload,
     found: (storage: string) => action.run(() => initialize(storage, false)),
     join: (code: string) =>
@@ -47,7 +54,7 @@ export function useRepositorySetup(step: SetupStep) {
       action.run(() => initialize(noStorage, acceptNewGenesis)),
     checkAgain: () =>
       action.run(async () => {
-        await reloadRepo();
+        await reloadAll();
         await suggestion.reload();
       }),
   };

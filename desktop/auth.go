@@ -55,7 +55,11 @@ type OAuthStatus struct {
 	Username string          `json:"username,omitempty"`
 }
 
-func (s *Service) GetAuthStatus() AuthStatus {
+// GetAuthStatus reports who is signed in. A credential store that cannot be
+// read (a locked keyring) is an error, not a signed-out user, unless the
+// workspace needs no GitHub account.
+func (s *Service) GetAuthStatus() (_ AuthStatus, err error) {
+	defer publicInto(&err)
 	var status AuthStatus
 	s.repoMu.Lock()
 	path := s.repoPath
@@ -69,12 +73,14 @@ func (s *Service) GetAuthStatus() AuthStatus {
 		status.Accounts = logins
 	}
 	if s.app.TokenProvider == nil {
-		return status
+		return status, nil
 	}
 	_, username, err := s.app.TokenProvider.LoadToken()
+	if apperr.Is(err, apperr.CodeNotAuthenticated) || (err != nil && status.WorkspaceConfigured) {
+		return status, nil
+	}
 	if err != nil {
-		s.logger().Debug("GetAuthStatus: not authenticated", "err", err)
-		return status
+		return AuthStatus{}, err
 	}
 	status.Authenticated = true
 	status.Username = username
@@ -82,7 +88,7 @@ func (s *Service) GetAuthStatus() AuthStatus {
 		status.Repo = &repo
 	}
 	s.logger().Debug("GetAuthStatus", "authenticated", status.Authenticated)
-	return status
+	return status, nil
 }
 
 func (s *Service) StartOAuthLogin() (_ OAuthStart, err error) {

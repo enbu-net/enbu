@@ -127,6 +127,18 @@ describe("RepositorySetup", () => {
     expect(reloadRepo).toHaveBeenCalledTimes(1);
   });
 
+  it("shows why no GHCR location could be suggested, and checks the sign-in again", async () => {
+    mocked.SuggestStorage.mockRejectedValueOnce(createAppError("keyring_locked"));
+    const reloadAll = vi.fn(async () => {});
+    act(() => root.render(withSession(<RepositorySetup step="found" />, { reloadAll })));
+    await settle();
+    expect(container.textContent).toContain("The OS keyring is locked");
+    expect(container.querySelector("#init-storage")).not.toBeNull();
+    await act(async () => queryButton("Check again")?.click());
+    await settle();
+    expect(reloadAll).toHaveBeenCalledOnce();
+  });
+
   it("explains that storage options go in the URL", async () => {
     act(() => root.render(withSession(<RepositorySetup step="found" />)));
     await settle();

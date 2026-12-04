@@ -139,6 +139,14 @@ function FoundWorkspace({
           {suggested}
         </Button>
       )}
+      {setup.suggestionError && !url && (
+        <VStack alignItems="stretch" gap="2">
+          <ErrorAlert error={setup.suggestionError} />
+          <Button variant="outline" loading={action.busy} onClick={() => void setup.checkAgain()}>
+            {m.init_checkAgain()}
+          </Button>
+        </VStack>
+      )}
       {suggested === "" && !url && (
         <VStack alignItems="stretch" gap="2">
           <Text fontSize="sm">{m.init_noSuggestion()}</Text>
