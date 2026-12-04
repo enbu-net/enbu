@@ -69,6 +69,7 @@ jobs:
           mkdir -p "$out"
           list() { dpkg-query -W -f '${Package}:${Architecture} ${Version}\n' | sort; }
           list > "$RUNNER_TEMP/before"
+          .github/actions/apt-packages/mirrors.sh
           sudo apt-get update -o Acquire::Retries=3
           # shellcheck disable=SC2086
           sudo apt-get install -y --no-install-recommends \
