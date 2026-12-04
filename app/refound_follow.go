@@ -2,13 +2,16 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"path/filepath"
+	"strconv"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
 )
 
 // followsSuccessor reports whether s's Control head names a successor this
@@ -24,13 +27,16 @@ func (a *App) followsSuccessor(s *session) bool {
 // may, trusts the new genesis instead of the old one, saves both to enbu.toml
 // and opens the workspace there.
 func (a *App) followSuccessor(ctx context.Context, s *session, hops int) (*session, error) {
+	if stayingToResolve(ctx) {
+		return s, nil
+	}
 	defer s.Close()
 	if hops >= maxStorageHops {
 		return nil, apperr.New(apperr.CodeStorageMoved, "the workspace's storage keeps moving", apperr.Params{paramStorage: s.head.Successor.Storage})
 	}
 	cfg, _, err := a.moveToSuccessor(ctx, s)
 	if err != nil {
-		if apperr.Is(err, apperr.CodeGHCRAccessDenied) {
+		if apperr.Is(err, apperr.CodeGHCRAccessDenied) || apperr.Is(err, apperr.CodeEditConflict) {
 			return nil, err
 		}
 		return nil, apperr.Wrap(apperr.CodeStorageMoved, "could not follow the workspace to where it was founded again", err, apperr.Params{paramStorage: s.head.Successor.Storage})
@@ -94,18 +100,14 @@ func (a *App) moveToSuccessor(ctx context.Context, s *session) (*config.ProjectC
 	return saved, count, nil
 }
 
-// trustSuccessor pins next's genesis in place of was's and saves next to
-// enbu.toml.
+// trustSuccessor pins next's genesis in place of was's, recording the move so
+// an enbu.toml still naming was (another checkout, or a save that failed)
+// follows again instead of stopping, and saves next to enbu.toml.
 func (a *App) trustSuccessor(ctx context.Context, was, next *config.ProjectConfig) (*config.ProjectConfig, error) {
-	store, err := a.workspaceStorage(next)
-	if err != nil {
-		return nil, err
+	from := wsp.Root{Workspace: was.WorkspaceID, Genesis: digest.Digest(was.ControlGenesis)}
+	if err := a.trust().Succeed(ctx, from, digest.Digest(next.ControlGenesis), a.repositoryKey()); err != nil {
+		return nil, wspError(err)
 	}
-	trusted := &session{app: a, ctx: ctx, store: store, cfg: next, workspace: next.WorkspaceID, acceptNewGenesis: true}
-	if err := a.verifyControl(ctx, trusted); err != nil {
-		return nil, err
-	}
-	trusted.Close()
 	return a.saveSuccessor(ctx, was, next)
 }
 
@@ -205,6 +207,15 @@ func (a *App) readCarry(ctx context.Context, s *session) ([]carriedEnv, int, err
 		case err != nil:
 			return nil, 0, err
 		case len(r.conflicts) > 0:
+			// Its content is not decided, so it cannot move yet, and once
+			// this device moved it could no longer resolve it here.
+			ok, err := s.mayWrite(resource)
+			if err != nil {
+				return nil, 0, err
+			}
+			if ok {
+				return nil, 0, apperr.New(apperr.CodeEditConflict, fmt.Sprintf("environment %s has conflicts; run 'enbu resolve' before it moves to where the workspace was founded again", strconv.Quote(name)), apperr.Params{paramName: name})
+			}
 			left++
 			continue
 		case r.content.deleted():
@@ -265,4 +276,20 @@ func (a *App) carryInto(ctx context.Context, cfg *config.ProjectConfig, env *car
 		return nil
 	}})
 	return err == nil, err
+}
+
+// stayKey marks a context whose operation resolves conflicts where the
+// workspace is, before it follows a successor.
+type stayKey struct{}
+
+// stayToResolve returns ctx for an operation that lists or resolves
+// conflicts: it works in the workspace enbu.toml names even when its Control
+// head names a successor, since an environment with conflicts cannot move.
+func stayToResolve(ctx context.Context) context.Context {
+	return context.WithValue(ctx, stayKey{}, true)
+}
+
+func stayingToResolve(ctx context.Context) bool {
+	stay, _ := ctx.Value(stayKey{}).(bool)
+	return stay
 }

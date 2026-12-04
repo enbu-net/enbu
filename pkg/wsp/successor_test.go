@@ -72,7 +72,7 @@ func TestASuccessorMerges(t *testing.T) {
 	a.Successor = &Successor{Genesis: digest.SHA384.FromString("a"), Storage: "s3://bucket/a"}
 	b.Successor = &Successor{Genesis: digest.SHA384.FromString("b"), Storage: "s3://bucket/b"}
 	smaller := a.Successor
-	if lessSuccessor(b.Successor, a.Successor) {
+	if b.Successor.Genesis < a.Successor.Genesis {
 		smaller = b.Successor
 	}
 	for name, tc := range map[string]struct {

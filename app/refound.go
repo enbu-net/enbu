@@ -244,7 +244,16 @@ func (a *App) nameSuccessor(ctx context.Context, successor *wsp.Successor) error
 	if !s.view.Usage().RoomFor(successorControls, successorBytes) {
 		return apperr.New(apperr.CodeIncompatibleStorage, "the member history is too full to name where the workspace was founded again", nil)
 	}
+	genesis, err := a.successorGenesis(ctx, s.cfg, successor)
+	if err != nil {
+		return err
+	}
 	v, err := s.publishMemberChange(ctx, false, func(_ *session, c *wsp.Control) error {
+		// The genesis lists the members it was founded from; one removed
+		// since, by another admin, must not be named into the new workspace.
+		if wsp.CheckSuccessorGenesis(c, genesis) != nil {
+			return apperr.New(apperr.CodeConflict, "the members changed while founding the workspace again; retry in another empty location", nil)
+		}
 		c.Successor = successor
 		return nil
 	})
@@ -252,6 +261,25 @@ func (a *App) nameSuccessor(ctx context.Context, successor *wsp.Successor) error
 		return wspError(err)
 	}
 	return a.acceptControlHead(ctx, v)
+}
+
+// successorGenesis reads and verifies the genesis successor names, in its
+// storage.
+func (a *App) successorGenesis(ctx context.Context, cfg *config.ProjectConfig, successor *wsp.Successor) (*wsp.Control, error) {
+	next := successorConfig(cfg, successor)
+	target, err := a.openStorage(next)
+	if err != nil {
+		return nil, err
+	}
+	blob, err := target.FetchHead(ctx, storage.KindControl, "", successor.Genesis)
+	if err != nil {
+		return nil, storageError(err)
+	}
+	g, err := wsp.VerifyGenesis(cfg.WorkspaceID, blob, successor.Genesis)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	return &g.Control, nil
 }
 
 // numberedSuffix is the "-N" a storage name founded again ends with.

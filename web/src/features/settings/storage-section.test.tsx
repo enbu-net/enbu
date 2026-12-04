@@ -18,7 +18,7 @@ vi.mock("../../lib/backend", async () => ({
 }));
 setupDom();
 const mocked = vi.mocked(backend);
-async function render() {
+async function render(storage = "oci://ghcr.io/octo/app-enbu") {
   const reloadRepo = vi.fn(async () => {});
   act(() =>
     root.render(
@@ -28,7 +28,7 @@ async function render() {
           initialized: true,
           has_remote: false,
           storage_configured: true,
-          storage: "oci://ghcr.io/octo/app-enbu",
+          storage,
         },
         reloadRepo,
       }),
@@ -85,6 +85,14 @@ describe("StorageSection", () => {
     expect(container.textContent).toContain(
       "Started the workspace over at oci://ghcr.io/o/r-enbu-2 and moved 1 environment(s).",
     );
+  });
+  it("shows the new storage once the workspace moved elsewhere", async () => {
+    await render();
+    await render("oci://ghcr.io/octo/app-enbu-2");
+    const input = defined(
+      container.querySelector<HTMLInputElement>('input:not([type="checkbox"])'),
+    );
+    expect(input.value).toBe("oci://ghcr.io/octo/app-enbu-2");
   });
   it("warns when the member history is nearly full", async () => {
     mocked.ControlUsage.mockResolvedValueOnce({

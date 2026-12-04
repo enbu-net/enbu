@@ -531,7 +531,8 @@ Storage is untrusted. A name is only a locator; signatures are the authority:
   Every device reads the whole Control history, so it is bounded (10000 changes or 32 MiB, about
   3400 approvals). From 80% the desktop app warns admins (`enbu storage usage`), and
   `enbu storage refound` starts the workspace over in new storage with the same members, roles,
-  environments and current files but no history; every device follows by itself.
+  environments and policy but no history; every device follows by itself and brings the current
+  files it may write, so an environment the admin cannot read moves with a member who can.
 - **Signed State** binds a ciphertext digest, its parent revisions and its key bundle to the
   device that wrote it. Readers verify the author and signature before decrypting, and set aside
   anything published by a non-member or by a device the policy does not let write the environment.

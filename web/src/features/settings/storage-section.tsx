@@ -26,6 +26,14 @@ function WorkspaceStorage({ current }: { current: string }) {
   const id = useId();
   const [storage, setStorage] = useState(current);
   const [original, setOriginal] = useState(current);
+  // The workspace can move from elsewhere (founded again, or followed on
+  // another screen): take its new storage, keeping a status already shown.
+  const [seen, setSeen] = useState(current);
+  if (seen !== current) {
+    setSeen(current);
+    setStorage(current);
+    setOriginal(current);
+  }
   const [paused, setPaused] = useState(false);
   const [done, setDone] = useState(false);
   const { busy: saving, error, setError, migrate: move } = useStorageMigration();

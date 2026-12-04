@@ -57,6 +57,9 @@ type trustFile struct {
 	// uses. Both fields live in enbu.toml, so the workspace pin alone would let
 	// a commit that changes the workspace ID as well start over with no pin.
 	Repositories map[string]string `json:"repositories"`
+	// Succeeded maps a genesis this device left, following the successor
+	// its Control head named, to the genesis it moved to (Succeed).
+	Succeeded map[digest.Digest]digest.Digest `json:"succeeded,omitempty"`
 }
 
 // Trust pins, locally, the trust roots a device first accepted (trust on first
@@ -201,6 +204,9 @@ func (t *Trust) Check(root Root, repo string, mode PinMode) error {
 		return err
 	}
 	if pinned := f.conflict(root, repo, mode); pinned != (Root{}) {
+		if pinned.Workspace == root.Workspace && f.succeeds(root.Genesis, pinned.Genesis) {
+			return &SucceededError{Configured: root, Pinned: pinned}
+		}
 		return &TrustRootChangedError{Pinned: pinned, Configured: root}
 	}
 	return nil

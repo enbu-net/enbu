@@ -101,7 +101,8 @@ func TestAWorkspaceFoundedAgainIsFollowed(t *testing.T) {
 		t.Fatalf("usage of the new workspace = %+v, %v", usage, err)
 	}
 
-	// An old enbu.toml, as Git might bring back, is refused now.
+	// An old enbu.toml, as Git might bring back, follows the successor
+	// again: this device recorded leaving that genesis for it.
 	cfg, err := alice.loadProject()
 	if err != nil {
 		t.Fatal(err)
@@ -110,8 +111,11 @@ func TestAWorkspaceFoundedAgainIsFollowed(t *testing.T) {
 	if err := config.SaveProjectTo(alice.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.ListMembers(ctx); !apperr.Is(err, apperr.CodeTrustRootChanged) {
+	if _, err := alice.ListMembers(ctx); err != nil {
 		t.Fatalf("the old trust root after following: %v", err)
+	}
+	if storageOf(t, alice) != newURL || genesisOf(t, alice) != result.ControlGenesis {
+		t.Fatal("an old enbu.toml was not moved again")
 	}
 }
 

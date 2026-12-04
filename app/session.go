@@ -54,6 +54,10 @@ type openMode struct {
 	// it, without pinning it: a device following a workspace founded again
 	// carries what it may there before it moves its trust.
 	deferPin bool
+	// onlyToFollow is set on a genesis this device left for its successor
+	// (wsp.SucceededError): its head must name a successor, which the open
+	// then follows.
+	onlyToFollow bool
 	// replaced is the root that acceptNewGenesis replaced, or a zero Root.
 	replaced wsp.Root
 }
@@ -227,6 +231,20 @@ func (a *App) openControlViewWith(ctx context.Context, cfg *config.ProjectConfig
 	return s, nil
 }
 
+// checkTrust checks root against the pins. A genesis this device left for
+// its successor opens only to follow the successor again, never to work in.
+func (s *session) checkTrust(trust *wsp.Trust, root wsp.Root, repo string, mode wsp.PinMode) error {
+	err := trust.Check(root, repo, mode)
+	if _, left := errors.AsType[*wsp.SucceededError](err); left {
+		s.deferPin, s.onlyToFollow = true, true
+		return nil
+	}
+	if err != nil {
+		return wspError(err)
+	}
+	return nil
+}
+
 func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if s.cfg.ControlGenesis == "" {
 		return apperr.New(apperr.CodeNotInitialized, "enbu.toml has no control_genesis; use the enbu.toml shared by an admin and run enbu init", nil)
@@ -245,8 +263,8 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	case s.founded:
 		mode = wsp.PinFounded
 	}
-	if err := trust.Check(root, repo, mode); err != nil {
-		return wspError(err)
+	if err := s.checkTrust(trust, root, repo, mode); err != nil {
+		return err
 	}
 	// The checkpoint belongs to this trust root; the genesis may have just been created.
 	s.cps = a.checkpoints(s.workspace, s.cfg.ControlGenesis)
@@ -261,6 +279,10 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	}
 	if err != nil {
 		return wspError(err)
+	}
+	if s.onlyToFollow && (view.Forked() || view.Heads[0].Successor == nil) {
+		pinned, _ := trust.Pinned(s.workspace)
+		return wspError(&wsp.TrustRootChangedError{Pinned: pinned, Configured: root})
 	}
 	if s.diagnostic {
 		s.view, s.head = view, nil

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -75,8 +76,17 @@ func foundForged(t *testing.T, alice *App, url string, change func(s *session, c
 	if err := wsp.PublishGenesis(ctx, target, blob); err != nil {
 		t.Fatal(err)
 	}
+	// Named as a rule-breaking admin would, without the checks
+	// nameSuccessor makes.
+	v, err := s.publishMemberChange(ctx, false, func(_ *session, c *wsp.Control) error {
+		c.Successor = &wsp.Successor{Genesis: genesis, Storage: url}
+		return nil
+	})
 	s.Close()
-	if err := alice.nameSuccessor(ctx, &wsp.Successor{Genesis: genesis, Storage: url}); err != nil {
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.acceptControlHead(ctx, v); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -227,5 +237,112 @@ func TestARefoundRetryRefusesAGenesisOfOtherMembers(t *testing.T) {
 	}
 	if _, err := alice.RefoundWorkspace(ctx, url); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
 		t.Fatalf("retrying over a genesis that still lists carol: %v", err)
+	}
+}
+
+// Another checkout of the workspace on the same device, whose enbu.toml still
+// names the old genesis after this device moved its trust, follows too
+// instead of stopping on a changed trust root.
+func TestAnotherCheckoutFollowsTheSameFounding(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, _ := refoundPair(t)
+	other := &App{RepositoryDir: t.TempDir(), Identities: bob.Identities, DataDir: bob.DataDir}
+	cfg, err := bob.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveProjectTo(other.RepositoryDir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	result, err := alice.RefoundWorkspace(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.ListVariables(ctx, "ops", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, err := other.ListVariables(ctx, "ops", "")
+	if err != nil || got["OPS"] != "secret" {
+		t.Fatalf("the other checkout reads ops %v, %v", got, err)
+	}
+	if storageOf(t, other) != result.Storage {
+		t.Fatal("the other checkout did not follow")
+	}
+}
+
+// An environment with conflicts cannot move: the device that would carry it
+// stops with the conflict, resolves it where the workspace is, and then
+// follows and carries the decided content.
+func TestConflictsAreResolvedBeforeFollowing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, _ := refoundPair(t)
+	other := localDevice(t, bob)
+	other.Identities = bob.Identities
+	// bob's write and another checkout's write of the same key race, which
+	// leaves ops, which only bob reads, with a conflict.
+	cfg, err := bob.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bob.Storage, err = bob.openStorage(cfg); err != nil {
+		t.Fatal(err)
+	}
+	raceOnPublish(bob, func() {
+		if err := other.EditVariable(ctx, Env("ops"), "", "OPS", "two"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := bob.EditVariable(ctx, Env("ops"), "", "OPS", "one"); err != nil {
+		t.Fatal(err)
+	}
+	bob.Storage = nil
+	if set, err := bob.ListConflicts(ctx, "ops"); err != nil || len(set.Conflicts) != 1 {
+		t.Fatalf("conflicts in ops = %+v, %v", set, err)
+	}
+	if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.ListVariables(ctx, "ops", ""); !apperr.Is(err, apperr.CodeEditConflict) {
+		t.Fatalf("following with a conflict: %v", err)
+	}
+	set, err := bob.ListConflicts(ctx, "ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.ResolveConflicts(ctx, "ops", set.Heads, []ConflictChoice{{Key: "OPS", Value: "two"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := bob.ListVariables(ctx, "ops", "")
+	if err != nil || got["OPS"] != "two" {
+		t.Fatalf("bob reads ops %v, %v after resolving", got, err)
+	}
+}
+
+// Naming a successor whose genesis lists a member removed since it was
+// founded is refused before anything names it.
+func TestNamingASuccessorChecksItsMembers(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, _, _ := refoundPair(t)
+	carol := localDevice(t, alice)
+	if _, err := carol.InitializeRepository(ctx, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := carol.WorkspaceID()
+	carolID := string(carol.selfDevice(ctx, ws))
+	if err := alice.ApproveMember(ctx, carolID, ""); err != nil {
+		t.Fatal(err)
+	}
+	successor, err := alice.foundSuccessor(ctx, localStorageURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.RemoveMember(ctx, carolID); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.nameSuccessor(ctx, successor); !apperr.Is(err, apperr.CodeConflict) {
+		t.Fatalf("naming a genesis that lists a removed member: %v", err)
 	}
 }

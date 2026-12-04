@@ -89,7 +89,7 @@ storage usage` says so:
 
 ```bash
 enbu storage usage                        # Member history: 8123 of 10000 changes, 26.1 of 32 MiB
-enbu storage refound                      # Start over at the current URL with "-2" added
+enbu storage refound                      # Start over at the current URL with "-2" added (then "-3", ...)
 enbu storage refound "s3://bucket/team-2?region=eu-west-1"
 ```
 
@@ -106,12 +106,16 @@ member who can write it) and its own join request, and only then replaces its
 trust in the old genesis with the new one and saves both to `enbu.toml`, so a
 carry that stops part way is finished by the next operation: nobody needs a
 new `enbu.toml` or invite code, and pending join requests come along. The old storage keeps the history
-until an admin deletes it; keep it until every device ran enbu once. An
+until an admin deletes it; keep it until every device ran enbu once and the
+members who may write each environment checked that they read it in the new
+storage, since an environment only they may write moves with them. An
 `enbu.toml` that still names the old genesis afterwards stops with
 `trust_root_changed` on a device that moved. A write that lands in the old
 storage after the new one has its environment stays behind there, and so do
-deleted environments. Two admins founding the workspace again at once both
-name a successor; the merge keeps one, and a device that already moved to the
+deleted environments. A device that would carry an environment with
+conflicts stops with `edit_conflict` until someone resolves it there
+(`enbu resolve` still works in the old workspace). Two admins founding the
+workspace again at once both name a successor; the merge keeps one, and a device that already moved to the
 other stays there: run `refound` once, and from one device only.
 
 ### OCI
