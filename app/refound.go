@@ -199,11 +199,16 @@ func (s *session) publishSuccessorGenesis(ctx context.Context, target storage.St
 		// genesis this device signed too, and at least the Control naming
 		// its successor, and naming it would send the successors round in a
 		// circle.
+		// The trust file answers too when storage hides that Control.
 		controls, err := target.Discover(ctx, storage.KindControl, "")
 		if err != nil {
 			return "", storageError(err)
 		}
-		if len(controls) != 1 || string(own.Digest) == s.cfg.ControlGenesis {
+		passed, err := s.app.trust().Passed(wsp.Root{Workspace: s.workspace, Genesis: own.Digest})
+		if err != nil {
+			return "", wspError(err)
+		}
+		if len(controls) != 1 || passed || string(own.Digest) == s.cfg.ControlGenesis {
 			return "", apperr.New(apperr.CodeIncompatibleStorage, "storage holds an earlier founding of this workspace; use an empty location", nil)
 		}
 		return own.Digest, nil

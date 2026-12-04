@@ -13,6 +13,8 @@ import (
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/signing"
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/opencontainers/go-digest"
 )
 
 // countingKeys counts the signing keys it loaded and not yet closed.
@@ -389,5 +391,51 @@ func TestFoundingAgainRefusesStorageAlreadyLeft(t *testing.T) {
 	fresh := &App{RepositoryDir: alice.RepositoryDir, Identities: alice.Identities, DataDir: t.TempDir()}
 	if _, err := fresh.RefoundWorkspace(ctx, url); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
 		t.Fatalf("founding again where the workspace was, remembering nothing: %v", err)
+	}
+}
+
+// genesisOnly lists only the genesis among the Controls, as a stale listing
+// may.
+type genesisOnly struct {
+	storage.Store
+	genesis digest.Digest
+}
+
+func (s genesisOnly) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
+	if kind == storage.KindControl {
+		return []digest.Digest{s.genesis}, nil
+	}
+	return s.Store.Discover(ctx, kind, scope)
+}
+
+// A listing that hides the Control naming the successor does not let the
+// storage the workspace left be named again: this device remembers leaving it.
+func TestAStaleListingDoesNotNameStorageAlreadyLeft(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	url := localStorageURL(t)
+	alice := localDevice(t, nil)
+	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &url}); err != nil {
+		t.Fatal(err)
+	}
+	was, err := alice.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	s, err := alice.openSession(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	old, err := alice.openStorage(was)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := genesisOnly{Store: old, genesis: digest.Digest(was.ControlGenesis)}
+	if _, err := s.publishSuccessorGenesis(ctx, stale, url); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
+		t.Fatalf("naming storage already left behind a stale listing: %v", err)
 	}
 }
