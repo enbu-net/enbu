@@ -259,9 +259,6 @@ export class EnvironmentTarget {
     }
 }
 
-/**
- * ExposedDevice is a device that could read an exposed value.
- */
 export class ExposedDevice {
     "device_id": string;
     "fingerprint": string;
@@ -883,9 +880,6 @@ export class ProgressStep {
     }
 }
 
-/**
- * PushResult is what a push did.
- */
 export class PushResult {
     /**
      * files whose change went up
@@ -1073,9 +1067,6 @@ export class RoleInfo {
     }
 }
 
-/**
- * Step is one step of an operation.
- */
 export enum Step {
     /**
      * The Go zero value for the underlying type of the enum.
@@ -1167,9 +1158,6 @@ export enum WarningCode {
     WarningSoftwareIdentity = "software_identity",
 };
 
-/**
- * WrittenFile describes what a pull wrote.
- */
 export class WrittenFile {
     /**
      * the environment's .env file
