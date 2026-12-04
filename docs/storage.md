@@ -95,11 +95,13 @@ enbu storage refound "s3://bucket/team-2?region=eu-west-1"
 
 `refound` (Settings → Workspace storage → Start the workspace over) founds the
 workspace again in empty storage: a new genesis Control that lists the same
-members, roles, environments and policy, and the current content of every
-environment the admin may read and write, with none of the history. It then
+members, roles, environments and policy, with none of the history. It then
 publishes, in the old storage, one more Control naming the new genesis and
-URL (`Control.Successor`, which needs `policy.change`). Every device finds it
-on its next operation, checks that the new genesis lets nobody read what the
+URL (`Control.Successor`, which needs `policy.change`), and the admin's device
+follows it at once like any other, carrying the current content of every
+environment it may read and write; if that carry stops, running `refound`
+again finishes it instead of founding another workspace. Every device finds
+the successor on its next operation, checks that the new genesis lets nobody read what the
 old Control head did not, carries over each environment the new storage still
 lacks that it may write (one the admin could not read moves with the first
 member who can write it) and its own join request, and only then replaces its

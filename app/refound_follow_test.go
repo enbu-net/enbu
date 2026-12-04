@@ -229,7 +229,7 @@ func TestARefoundRetryRefusesAGenesisOfOtherMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	url := localStorageURL(t)
-	if _, err := alice.foundSuccessor(ctx, url); err != nil {
+	if _, _, err := alice.foundSuccessor(ctx, url); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.RemoveMember(ctx, carolID); err != nil {
@@ -344,7 +344,7 @@ func TestNamingASuccessorChecksItsMembers(t *testing.T) {
 	if err := alice.ApproveMember(ctx, carolID, ""); err != nil {
 		t.Fatal(err)
 	}
-	successor, err := alice.foundSuccessor(ctx, localStorageURL(t))
+	successor, _, err := alice.foundSuccessor(ctx, localStorageURL(t))
 	if err != nil {
 		t.Fatal(err)
 	}

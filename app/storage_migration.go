@@ -331,8 +331,10 @@ func (a *App) ownRequests(ctx context.Context, s *session) (map[migrationRef]boo
 	} else if d, err := loadDevice(ctx, a.Identities, s.workspace); err == nil {
 		self = d.Signer.Public().DeviceID()
 		_ = d.Close()
-	} else {
+	} else if apperr.Is(err, apperr.CodeNotInitialized) {
 		return map[migrationRef]bool{}, nil
+	} else {
+		return nil, err
 	}
 	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, a.Memory.controlMemo(), s.workspace)
 	if err != nil {

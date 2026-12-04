@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 
@@ -173,7 +174,7 @@ func TestNamingASuccessorRefusesARemovedAdmin(t *testing.T) {
 	if err := alice.SetRole(ctx, carolID, memberRole, "", false); err != nil {
 		t.Fatal(err)
 	}
-	successor, err := alice.foundSuccessor(ctx, localStorageURL(t))
+	successor, _, err := alice.foundSuccessor(ctx, localStorageURL(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,5 +292,86 @@ func TestALateConflictDoesNotStopACheckoutCatchingUp(t *testing.T) {
 	}
 	if storageOf(t, stale) != storageOf(t, bob) {
 		t.Fatal("the stale checkout did not catch up")
+	}
+}
+
+// lockedKeys fails every load the way a locked keyring does, until unlocked.
+type lockedKeys struct {
+	IdentityStore
+	locked atomic.Bool
+}
+
+func (k *lockedKeys) Load(ctx context.Context, workspaceID string) (*identity.Device, error) {
+	if k.locked.Load() {
+		return nil, errors.New("keyring locked")
+	}
+	return k.IdentityStore.Load(ctx, workspaceID)
+}
+
+// A keyring locked for now does not move a device on without carrying what
+// it may carry: it follows once the keyring opens.
+func TestALockedKeyringDoesNotFollowWithoutCarrying(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, oldURL := refoundPair(t)
+	keys := &lockedKeys{IdentityStore: bob.Identities}
+	bob.Identities = keys
+	result, err := alice.RefoundWorkspace(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys.locked.Store(true)
+	if _, err := bob.ControlUsage(ctx); err == nil {
+		t.Fatal("followed with the keyring locked")
+	}
+	if storageOf(t, bob) != oldURL {
+		t.Fatal("bob moved without carrying")
+	}
+	keys.locked.Store(false)
+	if got, err := bob.ListVariables(ctx, "ops", ""); err != nil || got["OPS"] != "secret" {
+		t.Fatalf("bob after the keyring opened reads ops %v, %v", got, err)
+	}
+	if storageOf(t, bob) != result.Storage {
+		t.Fatal("bob did not follow")
+	}
+}
+
+// Founding again after a carry that stopped part way finishes that move
+// instead of founding a second workspace.
+func TestARetryFinishesTheFoundingThatStopped(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, _, _ := refoundPair(t)
+	successor, _, err := alice.foundSuccessor(ctx, localStorageURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.nameSuccessor(ctx, successor); err != nil {
+		t.Fatal(err)
+	}
+	result, err := alice.RefoundWorkspace(ctx, "")
+	if err != nil || result.Storage != successor.Storage || result.ControlGenesis != string(successor.Genesis) {
+		t.Fatalf("retry = %+v, %v", result, err)
+	}
+	if storageOf(t, alice) != successor.Storage {
+		t.Fatal("alice did not move")
+	}
+}
+
+// Founding again in storage the workspace already left would name a genesis
+// that names this one: the successors would go round in a circle.
+func TestFoundingAgainRefusesStorageAlreadyLeft(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	url := localStorageURL(t)
+	alice := localDevice(t, nil)
+	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &url}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.RefoundWorkspace(ctx, url); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
+		t.Fatalf("founding again where the workspace was: %v", err)
 	}
 }

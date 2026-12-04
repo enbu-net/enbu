@@ -71,9 +71,12 @@ func (a *App) RefoundWorkspace(ctx context.Context, storageURL string) (result *
 	if a.storageOverride() != "" || a.Storage != nil {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "founding the workspace again cannot use a storage override", nil)
 	}
-	successor, err := a.foundSuccessor(ctx, storageURL)
+	successor, moved, err := a.foundSuccessor(ctx, storageURL)
 	if err != nil {
 		return nil, err
+	}
+	if moved {
+		return a.refoundResult(successor, carryCount{}), nil
 	}
 	if err := a.nameSuccessor(ctx, successor); err != nil {
 		return nil, err
@@ -90,26 +93,47 @@ func (a *App) RefoundWorkspace(ctx context.Context, storageURL string) (result *
 	if err != nil {
 		return nil, err
 	}
-	result = &RefoundResult{Storage: successor.Storage, ControlGenesis: string(successor.Genesis), Carried: carry.carried, Left: carry.left}
+	return a.refoundResult(successor, carry), nil
+}
+
+func (a *App) refoundResult(successor *wsp.Successor, carry carryCount) *RefoundResult {
+	result := &RefoundResult{Storage: successor.Storage, ControlGenesis: string(successor.Genesis), Carried: carry.carried, Left: carry.left}
 	var init InitResult
 	a.describeGHCRPackage(&init, successor.Storage)
 	result.GHCROwner, result.GHCRPackage, result.GHCRSettingsURL = init.GHCROwner, init.GHCRPackage, init.GHCRSettingsURL
-	return result, nil
+	return result
 }
 
 // foundSuccessor publishes, in the storage at storageURL, the genesis of the
 // workspace founded again from the Control head, and copies the pending join
 // requests there. Storage must be empty, or hold such a genesis this device
-// signed (a retry).
-func (a *App) foundSuccessor(ctx context.Context, storageURL string) (*wsp.Successor, error) {
+// signed (a retry). When opening the workspace follows a successor already
+// named (a retry after a carry that stopped, or another admin's founding),
+// the workspace was just founded again: it returns that one and moved, and
+// founds nothing.
+func (a *App) foundSuccessor(ctx context.Context, storageURL string) (_ *wsp.Successor, moved bool, _ error) {
+	was, err := a.loadProject()
+	if err != nil {
+		return nil, false, err
+	}
 	s, err := a.openSession(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer s.Close()
+	if s.cfg.ControlGenesis != was.ControlGenesis {
+		return &wsp.Successor{Genesis: digest.Digest(s.cfg.ControlGenesis), Storage: s.cfg.Storage}, true, nil
+	}
+	successor, err := s.foundSuccessor(ctx, storageURL)
+	return successor, false, err
+}
+
+func (s *session) foundSuccessor(ctx context.Context, storageURL string) (*wsp.Successor, error) {
+	a := s.app
 	if err := s.require(policy.PolicyChange, policy.Target{}, "only an admin can found the workspace again"); err != nil {
 		return nil, err
 	}
+	var err error
 	if storageURL == "" {
 		if storageURL, err = NextStorageURL(s.cfg.Storage); err != nil {
 			return nil, err
@@ -170,6 +194,15 @@ func (s *session) publishSuccessorGenesis(ctx context.Context, target storage.St
 		// come back there.
 		if !wsp.FoundedFrom(&own.Control, &s.head.Control) {
 			return "", apperr.New(apperr.CodeIncompatibleStorage, "storage holds an earlier attempt from other members; use another empty location", nil)
+		}
+		// Storage this workspace already left holds a genesis this device
+		// signed too: naming it would send the successors round in a circle.
+		passed, err := s.app.trust().Passed(wsp.Root{Workspace: s.workspace, Genesis: own.Digest})
+		if err != nil {
+			return "", wspError(err)
+		}
+		if passed || string(own.Digest) == s.cfg.ControlGenesis {
+			return "", apperr.New(apperr.CodeIncompatibleStorage, "storage holds an earlier founding of this workspace; use an empty location", nil)
 		}
 		return own.Digest, nil
 	}

@@ -201,8 +201,13 @@ func (a *App) carryOwnRequests(ctx context.Context, s *session, target storage.S
 func (a *App) readCarry(ctx context.Context, s *session) ([]carriedEnv, int, error) {
 	if s.signer == nil {
 		d, err := loadDevice(ctx, a.Identities, s.workspace)
+		if apperr.Is(err, apperr.CodeNotInitialized) {
+			return nil, 0, nil // no identity here: nothing to carry
+		}
 		if err != nil {
-			return nil, 0, nil //nolint:nilerr // no identity here: nothing to carry
+			// A keyring locked for now must not move this device on without
+			// carrying what only it may carry.
+			return nil, 0, err
 		}
 		s.id, s.signer = d.Identity, d.Signer
 	}
