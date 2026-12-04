@@ -78,6 +78,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const setRepo = useCallback(
     (next: RepoInfo) => {
       setRepoState(next);
+      // The answer for another repository does not decide this one's screen.
+      setStatus(undefined);
       void refresh({ force: true, invalidate: true });
     },
     [refresh, setRepoState],

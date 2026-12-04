@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../../lib/backend";
 import type { Session } from "../../lib/session";
 import { noRepo, type RepoInfo } from "../../lib/types";
+import { displayError } from "../../lib/app-error";
 import {
   container,
   labelledInput,
@@ -68,6 +69,15 @@ describe("Welcome", () => {
     mocked.ListRepositories.mockResolvedValue([]);
     mocked.SelectRepository.mockReset();
     mocked.BrowseRepository.mockReset();
+  });
+
+  it("shows why the sign-in could not be read, with a retry, beside the folder actions", async () => {
+    const reloadAll = vi.fn(async () => {});
+    await renderWelcome({ status: null, error: displayError("keyring_locked"), reloadAll });
+    expect(container.textContent).toContain("The OS keyring is locked");
+    expect(container.textContent).toContain("Open folder…");
+    await act(async () => queryButton("Try again")?.click());
+    expect(reloadAll).toHaveBeenCalledOnce();
   });
 
   it("titles the screen with h1 and names each section with h2", async () => {

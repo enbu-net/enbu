@@ -17,7 +17,7 @@ import { WelcomeSection, Walkthrough } from "./walkthrough";
  * secrets, as VS Code's welcome page shows its start actions and walkthroughs.
  */
 export function Welcome() {
-  const { status, reloadAll } = useSession();
+  const { status, error: statusError, reloadAll } = useSession();
   const { busy: opening, error, setError, browse, select } = useOpenRepository();
   const login = useGitHubLogin(reloadAll);
   const shownError = error ?? login.error;
@@ -47,6 +47,14 @@ export function Welcome() {
           {m.welcome_tagline()}
         </Text>
       </Box>
+      {statusError && !status && (
+        <VStack mb="6" gap="3" alignItems="stretch">
+          <ErrorAlert error={statusError} />
+          <Button variant="outline" alignSelf="start" onClick={() => void reloadAll()}>
+            {m.common_retry()}
+          </Button>
+        </VStack>
+      )}
       {shownError && (
         <Box mb="6">
           <ErrorAlert
