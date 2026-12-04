@@ -242,8 +242,11 @@ func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 		return "", apperr.New(apperr.CodeInvalidArgument, "no GHCR account available; sign in or pass --storage", nil)
 	}
 	_, username, tokenErr := a.TokenProvider.LoadToken()
-	if tokenErr != nil {
+	if apperr.Is(tokenErr, apperr.CodeNotAuthenticated) {
 		return "", apperr.Wrap(apperr.CodeNotAuthenticated, "sign in to use GHCR or pass --storage", tokenErr, nil)
+	}
+	if tokenErr != nil {
+		return "", tokenErr
 	}
 	dir, err := filepath.Abs(a.RepositoryDir)
 	if err != nil {
