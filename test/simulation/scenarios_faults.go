@@ -90,12 +90,19 @@ func (w *World) scenarioLocalCorruption(ctx context.Context, a, b *app.App) erro
 		return e
 	}
 	// A corrupt optimization cache must be discarded and rebuilt.
-	_ = filepath.WalkDir(a.CacheDir(), func(path string, entry os.DirEntry, err error) error {
-		if err == nil && !entry.IsDir() {
-			return os.WriteFile(path, []byte("damaged"), 0600)
+	damaged := 0
+	if e := filepath.WalkDir(a.CacheDir(), func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
 		}
-		return err
-	})
+		damaged++
+		return os.WriteFile(path, []byte("damaged"), 0600)
+	}); e != nil {
+		return e
+	}
+	if damaged == 0 {
+		return fmt.Errorf("no cache file to damage in %s", a.CacheDir())
+	}
 	w.Restart(0)
 	return w.Check(ctx, "default")
 }

@@ -143,6 +143,7 @@ func TestDoctorIdentityBackendFollowsTheMode(t *testing.T) {
 		"hardware mode without hardware":                  {identity.Diagnosis{Mode: "hardware", FallbackAvailable: true}, "warn"},
 		"keyring mode with a denied TPM":                  {identity.Diagnosis{Mode: "keyring", Denied: true, FallbackAvailable: true}, "ok"},
 		"auto without hardware":                           {identity.Diagnosis{Mode: "auto", FallbackAvailable: true}, "ok"},
+		"a mode that is not one":                          {identity.Diagnosis{ModeError: "invalid ENBU_IDENTITY_BACKEND", Available: true, FallbackAvailable: true}, "fail"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -248,7 +248,11 @@ func (m *Manager) Doctor(ctx context.Context) Diagnosis {
 	if m.Hardware != nil {
 		d = m.Hardware.Probe()
 	}
-	d.Mode, _ = m.mode()
+	mode, err := m.mode()
+	d.Mode = mode
+	if err != nil {
+		d.ModeError = err.Error()
+	}
 	keyringErr := probeVault(ctx, m.Vault)
 	d.KeyringAvailable = keyringErr == nil
 	if keyringErr != nil {

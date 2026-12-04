@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"reflect"
 	"sync"
 
@@ -257,9 +258,10 @@ func readLine(r *bufio.Reader, maxMessageSize int) ([]byte, error) {
 func (s *Server) handle(msg message) {
 	// A panic in one method must not end the process and every other call with
 	// it. Its value and stack can hold arguments, which can be secret values,
-	// so neither is logged.
+	// so only the method's name is logged.
 	defer func() {
 		if recover() != nil {
+			slog.Error("rpc method panicked", "method", msg.Method)
 			s.reply(msg.ID, nil, applicationError(errors.New("method panicked")))
 		}
 	}()

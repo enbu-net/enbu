@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -37,7 +38,21 @@ type securityAPI struct {
 	keySupported   func(uintptr, int64, uintptr) bool
 	stringCreate   func(uintptr, string, uint32) uintptr
 	errorCode      func(uintptr) int64
-	constants      sync.Map
+	// constants are the values of frameworkConstants, and keyCallbacks and
+	// valueCallbacks the addresses CFDictionaryCreateMutable takes.
+	constants                    map[string]uintptr
+	keyCallbacks, valueCallbacks uintptr
+}
+
+// frameworkConstants are the framework constants enbu reads, all looked up
+// when the frameworks load, so a macOS without one has no Secure Enclave
+// backend instead of failing part way through an operation.
+var frameworkConstants = []string{
+	"kCFBooleanFalse",
+	"kSecAttrAccessControl", "kSecAttrAccessibleWhenUnlockedThisDeviceOnly", "kSecAttrIsPermanent",
+	"kSecAttrKeyClass", "kSecAttrKeyClassPrivate", "kSecAttrKeyClassPublic", "kSecAttrKeySizeInBits",
+	"kSecAttrKeyType", "kSecAttrKeyTypeECSECPrimeRandom", "kSecAttrTokenID", "kSecAttrTokenIDSecureEnclave",
+	"kSecKeyAlgorithmECDHKeyExchangeStandard", "kSecKeyAlgorithmECDSASignatureMessageX962SHA256", "kSecPrivateKeyAttrs",
 }
 
 var loadSecurity = sync.OnceValues(func() (*securityAPI, error) {
@@ -68,36 +83,45 @@ var loadSecurity = sync.OnceValues(func() (*securityAPI, error) {
 		}
 		purego.RegisterFunc(f.target, ptr)
 	}
+	if err := a.lookupConstants(); err != nil {
+		return nil, err
+	}
 	return a, nil
 })
 
-// constant returns a framework constant. The lookups are cached: every key
-// operation needs several of them.
-func (a *securityAPI) constant(name string) uintptr {
-	if v, ok := a.constants.Load(name); ok {
-		return v.(uintptr)
+func (a *securityAPI) lookupConstants() error {
+	a.constants = make(map[string]uintptr, len(frameworkConstants))
+	for _, name := range frameworkConstants {
+		lib := a.security
+		if strings.HasPrefix(name, "kCF") {
+			lib = a.core
+		}
+		p, err := purego.Dlsym(lib, name)
+		if err != nil {
+			return fmt.Errorf("framework constant %s: %w", name, err)
+		}
+		a.constants[name] = *(*uintptr)(unsafe.Pointer(p))
 	}
-	v := a.lookupConstant(name)
-	a.constants.Store(name, v)
+	var err error
+	if a.keyCallbacks, err = purego.Dlsym(a.core, "kCFTypeDictionaryKeyCallBacks"); err != nil {
+		return err
+	}
+	a.valueCallbacks, err = purego.Dlsym(a.core, "kCFTypeDictionaryValueCallBacks")
+	return err
+}
+
+// constant returns a framework constant, which must be one of
+// frameworkConstants.
+func (a *securityAPI) constant(name string) uintptr {
+	v, ok := a.constants[name]
+	if !ok {
+		panic("identity: " + name + " is not in frameworkConstants") //nolint:forbidigo // a programming mistake the Secure Enclave tests catch.
+	}
 	return v
 }
 
-func (a *securityAPI) lookupConstant(name string) uintptr {
-	lib := a.security
-	if name[0:3] == "kCF" {
-		lib = a.core
-	}
-	p, err := purego.Dlsym(lib, name)
-	if err != nil {
-		panic(err)
-	} // Framework ABI constants must exist on supported macOS.
-	return *(*uintptr)(unsafe.Pointer(p))
-}
-
 func (a *securityAPI) dictionary() uintptr {
-	k, _ := purego.Dlsym(a.core, "kCFTypeDictionaryKeyCallBacks")
-	v, _ := purego.Dlsym(a.core, "kCFTypeDictionaryValueCallBacks")
-	return a.dictCreate(0, 0, k, v)
+	return a.dictCreate(0, 0, a.keyCallbacks, a.valueCallbacks)
 }
 
 func (a *securityAPI) set(d uintptr, name string, value uintptr) {

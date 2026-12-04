@@ -95,15 +95,22 @@ func resolvedDir(dir string) string {
 }
 
 func setupLogger() *os.File {
+	// The log never goes to a shared temporary directory: without a private
+	// cache directory the app logs to stderr only.
 	dir, err := os.UserCacheDir()
 	if err != nil {
-		dir = os.TempDir()
+		slog.Warn("no log file: the cache directory is unknown", "error", err)
+		return nil
 	}
 	dir = filepath.Join(dir, appName)
-	_ = os.MkdirAll(dir, 0o700)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		slog.Warn("no log file: the log directory cannot be created", "error", err)
+		return nil
+	}
 	name := filepath.Join(dir, fmt.Sprintf("enbu-%s-%d.log", clock.New().Now().Format("20060102-150405"), os.Getpid()))
 	f, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
+		slog.Warn("no log file", "error", err)
 		return nil
 	}
 	h := slog.NewTextHandler(f, &slog.HandlerOptions{
@@ -167,14 +174,17 @@ func activate(w window) {
 
 func main() {
 	// Before anything decrypts: keeps same-user processes out of enbu's memory.
-	_ = process.Harden()
-	os.Exit(start())
+	hardened := process.Harden()
+	os.Exit(start(hardened))
 }
 
 // start runs the app with its log file open, closes the file, and returns the
-// exit code.
-func start() int {
+// exit code. hardened is what process.Harden returned.
+func start(hardened error) int {
 	logFile := setupLogger()
+	if hardened != nil {
+		slog.Warn("other processes of this user may read the app's memory", "error", hardened)
+	}
 	if logFile != nil {
 		defer func() {
 			_ = logFile.Close()

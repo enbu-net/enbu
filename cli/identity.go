@@ -170,7 +170,11 @@ func printCredentials(cmd *cobra.Command, d *app.DoctorReport) {
 	case auth.SignedIn:
 		cmd.Printf("GitHub sign-in: saved in %s\n", where)
 	case credentialStateText[auth.State] != "":
-		cmd.Printf("GitHub sign-in: %s, kept in %s\n", credentialStateText[auth.State], where)
+		state := credentialStateText[auth.State]
+		if auth.Reason != "" {
+			state += " (" + auth.Reason + ")"
+		}
+		cmd.Printf("GitHub sign-in: %s, kept in %s\n", state, where)
 	default:
 		cmd.Printf("GitHub sign-in: not signed in, would be kept in %s\n", where)
 	}

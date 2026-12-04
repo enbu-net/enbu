@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
@@ -410,12 +409,6 @@ func TestScenario_HistoryAddRestore(t *testing.T) {
 		Users("alice"),
 		Register("alice"),
 		Add("alice", "DB_HOST", "original-value"),
-		StepFunc("sleep 1s for distinct snapshot timestamp", func(t *testing.T, s *ScenarioState) {
-			// Snapshots are tagged with unix timestamp (1s resolution).
-			// Without this sleep, add and edit land on the same second
-			// and the second snapshot tag silently overwrites the first.
-			time.Sleep(1100 * time.Millisecond)
-		}),
 		Edit("alice", "DB_HOST", "updated-value"),
 		PullContains("alice", "updated-value"),
 		StepFunc("history has 2 entries", func(t *testing.T, s *ScenarioState) {

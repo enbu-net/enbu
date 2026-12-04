@@ -8,18 +8,19 @@ import (
 	"testing"
 )
 
-func TestSecureEnclaveConstantsAreCached(t *testing.T) {
+func TestSecureEnclaveConstantsLoadWithTheFrameworks(t *testing.T) {
 	t.Parallel()
 	a, err := loadSecurity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := a.constant("kSecAttrTokenIDSecureEnclave")
-	if first == 0 || a.constant("kSecAttrTokenIDSecureEnclave") != first {
-		t.Fatal("constant lookup is not stable")
+	for _, name := range frameworkConstants {
+		if a.constant(name) == 0 {
+			t.Errorf("%s is zero", name)
+		}
 	}
-	if _, ok := a.constants.Load("kSecAttrTokenIDSecureEnclave"); !ok {
-		t.Fatal("constant was not cached")
+	if a.keyCallbacks == 0 || a.valueCallbacks == 0 {
+		t.Error("dictionary callbacks are missing")
 	}
 }
 

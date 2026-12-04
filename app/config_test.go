@@ -125,10 +125,7 @@ func TestProjectLockUsesSameFileForSymlinkedCheckout(t *testing.T) {
 
 func TestProjectLockSurvivesGitCleanAndRetries(t *testing.T) {
 	t.Parallel()
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git is unavailable")
-	}
+	git := lookTool(t, "git")
 	dir := t.TempDir()
 	if out, err := exec.CommandContext(t.Context(), git, "-C", dir, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %s: %v", out, err)

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 
+	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -131,7 +132,10 @@ func (a *App) planPush(ctx context.Context, s *session, view *wsp.StateView, wor
 		}
 		for i := range plans {
 			if rec, known := record[plans[i].path]; known && view != nil {
-				plans[i].base, plans[i].hasBase = s.fileBase(ctx, view, resource, plans[i].path, rec)
+				var err error
+				if plans[i].base, plans[i].hasBase, err = s.fileBase(ctx, view, resource, plans[i].path, rec); err != nil {
+					return err
+				}
 			}
 		}
 		return errNoChange // only read
@@ -174,7 +178,10 @@ func readPlans(root *os.Root, record map[string]config.FileRecord, explicit map[
 // took, from the revisions rec names, while history still holds them. A pull
 // of several heads took their merge, which no one revision holds, so the
 // heads are merged again.
-func (s *session) fileBase(ctx context.Context, view *wsp.StateView, resource, path string, rec config.FileRecord) (string, bool) {
+//
+// A base this device cannot open (its key is not wrapped for it, or a
+// compaction removed the revision) is no base; any other failure is returned.
+func (s *session) fileBase(ctx context.Context, view *wsp.StateView, resource, path string, rec config.FileRecord) (string, bool, error) {
 	matches := func(m map[string]string) (string, bool) {
 		v, ok := m[fileKey(path)]
 		if !ok {
@@ -191,21 +198,36 @@ func (s *session) fileBase(ctx context.Context, view *wsp.StateView, resource, p
 		}
 		heads = append(heads, view.States[d])
 		m, err := s.decrypt(ctx, view.States[d])
-		if err != nil {
+		if unopenable(err) {
 			continue
 		}
+		if err != nil {
+			return "", false, err
+		}
 		if v, ok := matches(m); ok {
-			return v, true
+			return v, true, nil
 		}
 	}
 	if len(heads) < 2 || len(heads) != len(rec.Base) {
-		return "", false
+		return "", false, nil
 	}
 	merged, err := s.mergeResourceHeads(ctx, resource, view, heads, nil)
-	if err != nil {
-		return "", false
+	if unopenable(err) {
+		return "", false, nil
 	}
-	return matches(merged.content)
+	if err != nil {
+		return "", false, err
+	}
+	v, ok := matches(merged.content)
+	return v, ok, nil
+}
+
+// unopenable reports whether err says a revision cannot be opened here: no
+// key of this device opens it, or its ciphertext is gone.
+func unopenable(err error) bool {
+	_, gone := errors.AsType[ciphertextGoneError](err)
+	_, noKey := errors.AsType[*agecrypto.NoIdentityMatchError](err)
+	return gone || noKey
 }
 
 // recordPushed records what the environment now holds for the pushed files,

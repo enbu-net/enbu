@@ -125,10 +125,7 @@ func TestGitignoreLiteralMatchesOnlyThePath(t *testing.T) {
 			t.Errorf("gitignoreLiteral(%q) = %q, want %q", path, got, want)
 		}
 	}
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git is not installed")
-	}
+	git := lookTool(t, "git")
 	dir := t.TempDir()
 	if out, err := exec.Command(git, "-C", dir, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
@@ -146,10 +143,7 @@ func TestGitignoreLiteralMatchesOnlyThePath(t *testing.T) {
 
 func TestGitignoreMatchesNormalizedOutput(t *testing.T) {
 	t.Parallel()
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git is not installed")
-	}
+	git := lookTool(t, "git")
 	dir := t.TempDir()
 	if out, err := exec.Command(git, "-C", dir, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
@@ -165,7 +159,7 @@ func TestGitignoreMatchesNormalizedOutput(t *testing.T) {
 	if out, err := exec.Command(git, "-C", dir, "check-ignore", "--no-index", "secrets.env").CombinedOutput(); err != nil {
 		t.Fatalf("git check-ignore: %v %s", err, out)
 	}
-	err = exec.Command(git, "-C", dir, "check-ignore", "-q", "--no-index", "subdir/secrets.env").Run()
+	err := exec.Command(git, "-C", dir, "check-ignore", "-q", "--no-index", "subdir/secrets.env").Run()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		t.Fatalf("expected the nested file to be unignored, git returned %v", err)
@@ -174,10 +168,7 @@ func TestGitignoreMatchesNormalizedOutput(t *testing.T) {
 
 func TestGitignoreKeepsConfiguredExampleOutputSecret(t *testing.T) {
 	t.Parallel()
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git is not installed")
-	}
+	git := lookTool(t, "git")
 	dir := t.TempDir()
 	if out, err := exec.Command(git, "-C", dir, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
@@ -199,7 +190,7 @@ func TestGitignoreKeepsConfiguredExampleOutputSecret(t *testing.T) {
 			t.Fatalf("git check-ignore %s: %v %s", output, err, out)
 		}
 	}
-	err = exec.Command(git, "-C", dir, "check-ignore", "-q", "--no-index", "docs/.env.example").Run()
+	err := exec.Command(git, "-C", dir, "check-ignore", "-q", "--no-index", "docs/.env.example").Run()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		t.Fatalf("unrelated template should be unignored, git returned %v", err)
@@ -208,10 +199,7 @@ func TestGitignoreKeepsConfiguredExampleOutputSecret(t *testing.T) {
 
 func TestGitignorePreservesFirstRuleAndHistoricalExampleExclusion(t *testing.T) {
 	t.Parallel()
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git is not installed")
-	}
+	git := lookTool(t, "git")
 	dir := t.TempDir()
 	if out, err := exec.Command(git, "-C", dir, "init", "-q").CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)

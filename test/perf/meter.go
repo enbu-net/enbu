@@ -8,6 +8,7 @@ package perf
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -118,9 +119,19 @@ func footprint(ctx context.Context, s storage.Store) (map[storage.Kind]*sizes, e
 				return err
 			}
 			n := int64(len(head))
-			if r, err := s.OpenPayload(ctx, kind, scope, rev); err == nil {
-				payload, _ := io.ReadAll(r)
-				_ = r.Close()
+			r, err := s.OpenPayload(ctx, kind, scope, rev)
+			switch {
+			case errors.Is(err, storage.ErrNotFound): // an object without a payload
+			case err != nil:
+				return err
+			default:
+				payload, err := io.ReadAll(r)
+				if closeErr := r.Close(); err == nil {
+					err = closeErr
+				}
+				if err != nil {
+					return err
+				}
 				n += int64(len(payload))
 			}
 			z := out[kind]
