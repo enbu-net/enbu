@@ -44,5 +44,11 @@ func (u Usage) NearLimit() bool {
 	return u.Controls*5 >= u.MaxControls*4 || u.Bytes*5 >= u.MaxBytes*4
 }
 
+// RoomFor reports whether a load still reads the Controls it read plus
+// controls more Controls of bytes more bytes.
+func (u Usage) RoomFor(controls, bytes int) bool {
+	return u.Controls+controls <= u.MaxControls && u.Bytes+bytes <= u.MaxBytes
+}
+
 // Usage is how much of the limits loading v read.
 func (v *ControlView) Usage() Usage { return v.usage }

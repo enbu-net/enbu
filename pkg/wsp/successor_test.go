@@ -135,3 +135,75 @@ func TestUsageNearLimit(t *testing.T) {
 		}
 	}
 }
+
+// Every merge of the same heads names the same successor, in whatever order
+// the heads come, and only a successor some head named.
+func TestASuccessorMergeIgnoresHeadOrder(t *testing.T) {
+	t.Parallel()
+	alice := newActor(t, true)
+	base := canonicalOf(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p))
+	base.Successor = &Successor{Genesis: digest.SHA384.FromString("base"), Storage: "s3://bucket/base"}
+	var heads []Control
+	for _, name := range []string{"", "a", "b", "c"} {
+		h := base
+		if name != "" {
+			h.Successor = &Successor{Genesis: digest.SHA384.FromString(name), Storage: "s3://bucket/" + name}
+		}
+		heads = append(heads, h)
+	}
+	var want *Successor
+	permute(heads, func(order []Control) {
+		got := union(&base, order).Successor
+		if want == nil {
+			want = got
+		}
+		if !sameSuccessor(got, want) {
+			t.Fatalf("merging %d heads in another order named %+v, not %+v", len(order), got, want)
+		}
+	})
+	if sameSuccessor(want, base.Successor) || !slices.ContainsFunc(heads, func(h Control) bool { return sameSuccessor(h.Successor, want) }) {
+		t.Fatalf("the merge named %+v", want)
+	}
+}
+
+// permute calls f with every order of cs.
+func permute(cs []Control, f func([]Control)) {
+	var rec func(int)
+	rec = func(k int) {
+		if k == len(cs) {
+			f(slices.Clone(cs))
+			return
+		}
+		for i := k; i < len(cs); i++ {
+			cs[k], cs[i] = cs[i], cs[k]
+			rec(k + 1)
+			cs[k], cs[i] = cs[i], cs[k]
+		}
+	}
+	rec(0)
+}
+
+// A genesis founded again may let nobody read what the Control it was
+// founded from does not: neither a new reader of an environment nor a member
+// that Control no longer lists.
+func TestCheckSuccessorGenesisRefusesNewReaders(t *testing.T) {
+	t.Parallel()
+	alice, bob := newActor(t, true), newActor(t, false)
+	head := canonicalOf(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p))
+	if err := CheckSuccessorGenesis(&head, &head); err != nil {
+		t.Fatalf("the same roster: %v", err)
+	}
+	if !FoundedFrom(&head, &head) {
+		t.Fatal("a roster is not founded from itself")
+	}
+	revived := canonicalOf(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p))
+	if err := CheckSuccessorGenesis(&head, &revived); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a genesis listing a member the head does not: %v", err)
+	}
+	if FoundedFrom(&revived, &head) {
+		t.Fatal("a genesis with another member counts as founded from the head")
+	}
+	if err := CheckSuccessorGenesis(&revived, &head); err != nil {
+		t.Fatalf("a genesis listing fewer members: %v", err)
+	}
+}

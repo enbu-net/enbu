@@ -172,6 +172,26 @@ func readPlans(root *os.Root, record map[string]config.FileRecord, explicit map[
 	return plans, nil
 }
 
+// headHolding is the file a head of view holds when it is exactly what this
+// device last wrote or took (matches): history no longer holds the revisions
+// the record names, as after the workspace was founded again, but the same
+// bytes are as good a base.
+func (s *session) headHolding(ctx context.Context, view *wsp.StateView, matches func(map[string]string) (string, bool)) (string, bool, error) {
+	for _, h := range view.Heads {
+		m, err := s.decrypt(ctx, h)
+		if unopenable(err) {
+			continue
+		}
+		if err != nil {
+			return "", false, err
+		}
+		if v, ok := matches(m); ok {
+			return v, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 // fileBase is the content of path that rec says this device last wrote or
 // took, from the revisions rec names, while history still holds them. A pull
 // of several heads took their merge, which no one revision holds, so the
@@ -205,6 +225,9 @@ func (s *session) fileBase(ctx context.Context, view *wsp.StateView, resource, p
 		if v, ok := matches(m); ok {
 			return v, true, nil
 		}
+	}
+	if len(heads) == 0 {
+		return s.headHolding(ctx, view, matches)
 	}
 	if len(heads) < 2 || len(heads) != len(rec.Base) {
 		return "", false, nil

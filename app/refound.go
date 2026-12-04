@@ -169,6 +169,12 @@ func (s *session) publishSuccessorGenesis(ctx context.Context, target storage.St
 		return "", wspError(err)
 	}
 	if own != nil {
+		// A retry reuses the genesis it published, but only while the
+		// members it lists are still the head's: one removed since must not
+		// come back there.
+		if !wsp.FoundedFrom(&own.Control, &s.head.Control) {
+			return "", apperr.New(apperr.CodeIncompatibleStorage, "storage holds an earlier attempt from other members; use another empty location", nil)
+		}
 		return own.Digest, nil
 	}
 	controls, err := target.Discover(ctx, storage.KindControl, "")
@@ -216,6 +222,13 @@ func (s *session) copyRequests(ctx context.Context, target storage.Store) error 
 	return nil
 }
 
+// successorControls and successorBytes are the room nameSuccessor keeps for
+// the Control it publishes and a merge of it with a concurrent change.
+const (
+	successorControls = 2
+	successorBytes    = 256 << 10
+)
+
 // nameSuccessor publishes the Control that names successor.
 func (a *App) nameSuccessor(ctx context.Context, successor *wsp.Successor) error {
 	s, err := a.openSession(ctx)
@@ -225,6 +238,11 @@ func (a *App) nameSuccessor(ctx context.Context, successor *wsp.Successor) error
 	defer s.Close()
 	if err := s.require(policy.PolicyChange, policy.Target{}, "only an admin can found the workspace again"); err != nil {
 		return err
+	}
+	// The Control naming the successor must itself fit what every device
+	// may load, or nobody could open the old workspace to find it.
+	if !s.view.Usage().RoomFor(successorControls, successorBytes) {
+		return apperr.New(apperr.CodeIncompatibleStorage, "the member history is too full to name where the workspace was founded again", nil)
 	}
 	v, err := s.publishMemberChange(ctx, false, func(_ *session, c *wsp.Control) error {
 		c.Successor = successor

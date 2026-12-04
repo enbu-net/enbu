@@ -1,6 +1,10 @@
 package wsp
 
 import (
+	"bytes"
+	"slices"
+
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/opencontainers/go-digest"
 )
@@ -80,4 +84,34 @@ func NewGenesisFrom(c *Control, storageURL string, signer signing.Signer) ([]byt
 		return nil, "", err
 	}
 	return blob, d, nil
+}
+
+// CheckSuccessorGenesis refuses a successor genesis that lets a device read
+// an environment, listed or not, that head does not let it read. Only the
+// admin who founded it signed the genesis, and policy.CheckWidening, which
+// every Control change obeys, does not reach across to a new genesis: without
+// this, an admin who may not read an environment could found the workspace
+// again listing itself, or a member removed since, as a reader, and the next
+// writer would hand over the key.
+func CheckSuccessorGenesis(head, genesis *Control) error {
+	was, err := head.Decision()
+	if err != nil {
+		return err
+	}
+	now, err := genesis.Decision()
+	if err != nil {
+		return err
+	}
+	if device, env, ok := now.NewReader([]*policy.Decision{was}); ok {
+		return invalid("the workspace founded again lets %s read %s, which the Control it was founded from does not", device, env)
+	}
+	return nil
+}
+
+// FoundedFrom reports whether genesis lists what c lists, so a genesis left by
+// an earlier attempt to found the workspace again from c can be reused.
+func FoundedFrom(genesis, c *Control) bool {
+	g, h := genesis.canonical(), c.canonical()
+	return samePrincipals(g.Principals, h.Principals) && slices.Equal(g.Bindings, h.Bindings) &&
+		slices.EqualFunc(g.Envs, h.Envs, sameEnv) && bytes.Equal(g.Policy, h.Policy)
 }

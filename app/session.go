@@ -50,6 +50,10 @@ type openMode struct {
 	founded bool
 	// diagnostic verifies the existing trust state without pinning or accepting it.
 	diagnostic bool
+	// deferPin verifies a root this device does not trust yet, and works in
+	// it, without pinning it: a device following a workspace founded again
+	// carries what it may there before it moves its trust.
+	deferPin bool
 	// replaced is the root that acceptNewGenesis replaced, or a zero Root.
 	replaced wsp.Root
 }
@@ -267,12 +271,14 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	}
 	// Pin only a genesis that verified, so a typo or an unreachable storage
 	// never becomes the trust root.
-	previous, err := trust.Pin(ctx, root, repo, mode)
-	if err != nil {
-		return wspError(err)
-	}
-	if mode == wsp.PinReplace {
-		s.replaced = previous
+	if !s.deferPin {
+		previous, err := trust.Pin(ctx, root, repo, mode)
+		if err != nil {
+			return wspError(err)
+		}
+		if mode == wsp.PinReplace {
+			s.replaced = previous
+		}
 	}
 	if err := s.cps.AcceptControl(ctx, view); err != nil {
 		return wspError(err)

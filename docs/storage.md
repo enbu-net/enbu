@@ -99,16 +99,20 @@ members, roles, environments and policy, and the current content of every
 environment the admin may read and write, with none of the history. It then
 publishes, in the old storage, one more Control naming the new genesis and
 URL (`Control.Successor`, which needs `policy.change`). Every device finds it
-on its next operation, carries over each environment the new storage still
+on its next operation, checks that the new genesis lets nobody read what the
+old Control head did not, carries over each environment the new storage still
 lacks that it may write (one the admin could not read moves with the first
-member who can write it), replaces its trust in the old genesis with the new
-one, and saves both to `enbu.toml`: nobody needs a new `enbu.toml` or invite
-code, and pending join requests come along. The old storage keeps the history
+member who can write it) and its own join request, and only then replaces its
+trust in the old genesis with the new one and saves both to `enbu.toml`, so a
+carry that stops part way is finished by the next operation: nobody needs a
+new `enbu.toml` or invite code, and pending join requests come along. The old storage keeps the history
 until an admin deletes it; keep it until every device ran enbu once. An
 `enbu.toml` that still names the old genesis afterwards stops with
 `trust_root_changed` on a device that moved. A write that lands in the old
 storage after the new one has its environment stays behind there, and so do
-deleted environments.
+deleted environments. Two admins founding the workspace again at once both
+name a successor; the merge keeps one, and a device that already moved to the
+other stays there: run `refound` once, and from one device only.
 
 ### OCI
 
