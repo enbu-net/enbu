@@ -97,17 +97,9 @@ func (a *App) DiffFiles(ctx context.Context, env string, paths []string) (diffs 
 		if state == FileSynced && !explicit[p] {
 			continue
 		}
-		var here []byte
-		if regularFile(root, p) {
-			here, _ = root.ReadFile(filepath.FromSlash(p))
-		}
-		var base []byte
-		hasBase := false
-		if rec, known := record[p]; known && read != nil {
-			if b64, ok := s.fileBase(ctx, read.view, resource, p, rec); ok {
-				base, err = base64.StdEncoding.DecodeString(b64)
-				hasBase = err == nil
-			}
+		here, base, hasBase, err := s.diffSides(ctx, root, read, resource, p, record)
+		if err != nil {
+			return nil, err
 		}
 		there, inEnv := files[p]
 		d := diffFile(base, hasBase, here, there, inEnv)
@@ -115,6 +107,26 @@ func (a *App) DiffFiles(ctx context.Context, env string, paths []string) (diffs 
 		diffs = append(diffs, d)
 	}
 	return diffs, nil
+}
+
+// diffSides reads the copy of p here and the content this device last wrote
+// or sent there, when it has one.
+func (s *session) diffSides(ctx context.Context, root *os.Root, read *resourceRead, resource, p string, record map[string]config.FileRecord) (here, base []byte, hasBase bool, err error) {
+	if regularFile(root, p) {
+		if here, err = root.ReadFile(filepath.FromSlash(p)); err != nil {
+			return nil, nil, false, err
+		}
+	}
+	rec, known := record[p]
+	if !known || read == nil {
+		return here, nil, false, nil
+	}
+	b64, ok, err := s.fileBase(ctx, read.view, resource, p, rec)
+	if err != nil || !ok {
+		return here, nil, false, err
+	}
+	base, err = base64.StdEncoding.DecodeString(b64)
+	return here, base, err == nil, nil
 }
 
 // diffPaths are the paths named, or every path of the environment and of

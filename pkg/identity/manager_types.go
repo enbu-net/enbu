@@ -73,7 +73,10 @@ type softwareSecret struct {
 
 type Diagnosis struct {
 	// Mode is ENBU_IDENTITY_BACKEND: auto, hardware or keyring.
-	Mode             string `json:"mode,omitempty"`
+	Mode string `json:"mode,omitempty"`
+	// ModeError says why ENBU_IDENTITY_BACKEND names no mode; every identity
+	// operation fails until it is fixed.
+	ModeError        string `json:"mode_error,omitempty"`
 	KeyringAvailable bool   `json:"keyring_available"`
 	KeyringReason    string `json:"keyring_reason,omitempty"`
 	// KeyringLocked is set when the OS keyring exists but is locked: the

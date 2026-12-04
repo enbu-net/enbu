@@ -51,6 +51,11 @@ func TestDeniedHardwareDoesNotFallBack(t *testing.T) {
 		t.Fatalf("Doctor = %+v", d)
 	}
 
+	m.Mode = "tpm"
+	if d := m.Doctor(context.Background()); d.Mode != "" || d.ModeError == "" {
+		t.Fatalf("Doctor with an invalid mode = %+v, want why it is invalid", d)
+	}
+
 	m.Mode = "keyring"
 	if _, info, _, err := m.Create(context.Background(), "ws"); err != nil || info.Backend != backendKeyring {
 		t.Fatalf("Create with ENBU_IDENTITY_BACKEND=keyring = %+v, %v", info, err)

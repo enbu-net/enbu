@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -23,7 +24,9 @@ var (
 
 func main() {
 	// Before anything decrypts: keeps same-user processes out of enbu's memory.
-	_ = process.Harden()
+	if err := process.Harden(); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "Warning: other processes of this user may read enbu's memory: %v\n", err)
+	}
 	os.Exit(execute())
 }
 

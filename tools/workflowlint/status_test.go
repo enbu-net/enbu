@@ -48,10 +48,7 @@ func TestStatusJobsFailCancelledWorkflows(t *testing.T) {
 
 func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
 	t.Parallel()
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("the workflow shell is unavailable")
-	}
+	bash := lookTool(t, "bash")
 	job := statusJob(t, "simulation.yaml", "simulation-status")
 	script := field(field(job, "steps").Content[0], "run").Value
 	for _, tc := range []struct {
@@ -82,13 +79,8 @@ func TestSimulationStatusChecksSelectedAndSkippedPlatforms(t *testing.T) {
 
 func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 	t.Parallel()
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("the workflow shell is unavailable")
-	}
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("the workflow JSON tool is unavailable")
-	}
+	bash := lookTool(t, "bash")
+	lookTool(t, "jq")
 	job := statusJob(t, "ci.yaml", "status-check")
 	script := field(field(job, "steps").Content[0], "run").Value
 	for _, tc := range []struct {
@@ -124,13 +116,8 @@ func TestCIStatusRejectsEveryNonSuccessDependency(t *testing.T) {
 
 func TestCIStatusFailsStackedPullRequests(t *testing.T) {
 	t.Parallel()
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("the workflow shell is unavailable")
-	}
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("the workflow JSON tool is unavailable")
-	}
+	bash := lookTool(t, "bash")
+	lookTool(t, "jq")
 	job := statusJob(t, "ci.yaml", "status-check")
 	script := field(field(job, "steps").Content[0], "run").Value
 	results := `RESULTS={"changes":{"result":"skipped"},"other":{"result":"skipped"}}`

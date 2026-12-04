@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"strings"
 
 	"github.com/enbu-net/enbu/app"
@@ -9,6 +11,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/winbridge"
 	"github.com/spf13/cobra"
 )
@@ -19,9 +22,10 @@ type authLoginDeps struct {
 }
 
 type authStatusDeps struct {
-	loadToken     func() (*auth.StoredToken, error)
-	accounts      func() ([]string, string, error)
-	identityStore app.IdentityStore
+	loadToken func() (*auth.StoredToken, error)
+	accounts  func() ([]string, string, error)
+	// identityInfo is this device's identity in the workspace here.
+	identityInfo func(context.Context) (identity.PublicInfo, error)
 }
 
 func newAuthCommand(a *app.App) *cobra.Command {
@@ -183,9 +187,9 @@ func newAuthResetCommand() *cobra.Command {
 
 func newAuthStatusCommand(a *app.App) *cobra.Command {
 	return newAuthStatusCommandWithDeps(a, authStatusDeps{
-		loadToken:     accounts(a).Load,
-		accounts:      accounts(a).List,
-		identityStore: a.Identities,
+		loadToken:    accounts(a).Load,
+		accounts:     accounts(a).List,
+		identityInfo: identityInfo(a),
 	})
 }
 
@@ -230,7 +234,7 @@ func (deps authStatusDeps) run(cmd *cobra.Command, a *app.App) error {
 	}
 	humanPrintf(cmd, "Repo: %s/%s\n", owner, repo)
 	status["repository"] = map[string]string{"owner": owner, "name": repo}
-	status["public_key"] = deps.identityKey(cmd, a)
+	status["public_key"] = deps.identityKey(cmd)
 	_, err = config.LoadProject()
 	status["config_initialized"] = err == nil
 	if err == nil {
@@ -271,16 +275,31 @@ func (deps authStatusDeps) savedAccounts() []string {
 	return []string{}
 }
 
-// identityKey prints this device's identity and returns its recipient, or
-// nil without one.
-func (deps authStatusDeps) identityKey(cmd *cobra.Command, a *app.App) any {
-	if deps.identityStore == nil {
+// identityInfo reads this device's identity, or is nil without an identity
+// store.
+func identityInfo(a *app.App) func(context.Context) (identity.PublicInfo, error) {
+	if a.Identities == nil {
 		return nil
 	}
-	workspaceID, _ := a.WorkspaceID()
-	info, err := deps.identityStore.Info(cmd.Context(), workspaceID)
-	if err != nil {
+	return a.IdentityInfo
+}
+
+// identityKey prints this device's identity and returns its recipient, or
+// nil without one.
+func (deps authStatusDeps) identityKey(cmd *cobra.Command) any {
+	if deps.identityInfo == nil {
+		return nil
+	}
+	info, err := deps.identityInfo(cmd.Context())
+	switch {
+	case apperr.Is(err, apperr.CodeNotInitialized):
+		humanPrintf(cmd, "Device keys: no workspace in this folder\n")
+		return nil
+	case errors.Is(err, fs.ErrNotExist):
 		humanPrintf(cmd, "Device keys: none yet for this workspace\n")
+		return nil
+	case err != nil:
+		humanPrintf(cmd, "Device keys: cannot be read: %s\n", apperr.PayloadOf(err).Message)
 		return nil
 	}
 	humanPrintf(cmd, "Device keys: kept in %s\nFingerprint: %s\n", keyStorageText(info.Backend), info.Fingerprint)

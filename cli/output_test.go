@@ -14,6 +14,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
+	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/spf13/cobra"
 )
 
@@ -300,7 +301,9 @@ func TestJSONAuthStatus(t *testing.T) {
 		accounts: func() ([]string, string, error) {
 			return []string{"octo-work", "octo"}, "octo", nil
 		},
-		identityStore: &apptest.Identities{Age: keyPair.Identity},
+		identityInfo: func(ctx context.Context) (identity.PublicInfo, error) {
+			return (&apptest.Identities{Age: keyPair.Identity}).Info(ctx, "")
+		},
 	})
 	envelope := executeJSON(t, jsonTestRoot(status), "status", "--json")
 	data := objectField(t, envelope, "data")

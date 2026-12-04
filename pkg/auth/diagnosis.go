@@ -21,6 +21,9 @@ type CredentialDiagnosis struct {
 	TPM         string `json:"tpm,omitempty"`
 	Environment bool   `json:"environment_token"`
 	SignedIn    bool   `json:"saved_sign_in"`
+	// Reason says why the Windows enbu.exe did not answer: it is missing,
+	// interop is off, or its version does not match.
+	Reason string `json:"reason,omitempty"`
 }
 
 // DiagnoseCredentials checks this OS user's saved credentials without
@@ -32,7 +35,7 @@ func (c *CredentialStore) Diagnose() CredentialDiagnosis {
 	var d CredentialDiagnosis
 	if c.Bridge {
 		if err := winbridge.Shared().GitHubAuth(context.TODO(), "diagnose", struct{}{}, &d); err != nil {
-			d.State = "bridge_unavailable"
+			d = CredentialDiagnosis{State: "bridge_unavailable", Reason: err.Error()}
 		}
 	} else {
 		d = c.local().diagnose()

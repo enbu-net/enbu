@@ -318,10 +318,7 @@ func TestSharedFrontendPrecedesParallelReadersAndAllCIResultsAreRequired(t *test
 
 func TestPrebuiltFrontendRequiresBothFlagAndExpectedArtifacts(t *testing.T) {
 	t.Parallel()
-	task, err := exec.LookPath("task")
-	if err != nil {
-		t.Skip("task is not installed")
-	}
+	task := lookTool(t, "task")
 	// Resolve the actual binary before entering a fixture without aqua.yaml.
 	// CI puts aqua's context-dependent task shim on PATH.
 	if aqua, err := exec.LookPath("aqua"); err == nil {

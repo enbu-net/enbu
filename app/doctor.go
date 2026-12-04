@@ -80,6 +80,9 @@ func (r *DoctorReport) addIdentityBackend() {
 	hardware := r.Mode != identity.ModeKeyring && r.Available
 	keyring := r.Mode != identity.ModeHardware && (r.Mode == identity.ModeKeyring || !r.Denied) && r.FallbackAvailable
 	switch {
+	case r.ModeError != "":
+		r.add(CheckIdentityBackend, "", CheckFail, "ENBU_IDENTITY_BACKEND is not valid: "+r.ModeError+".",
+			apperr.New(apperr.CodeInvalidArgument, r.ModeError, nil))
 	case r.WSL != nil && r.WSL.Error != "":
 		r.add(CheckIdentityBackend, "", CheckWarn, "Inside WSL, enbu keeps its keys in Windows, and the Windows enbu.exe cannot be used: "+r.WSL.Error,
 			apperr.New(apperr.CodeIdentityUnavailable, r.WSL.Error, nil))
