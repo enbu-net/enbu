@@ -57,6 +57,7 @@ func deleteOldRequests(cmd *cobra.Command, a *app.App, days int) error {
 
 func newMemberRejectCommand(a *app.App) *cobra.Command {
 	var device string
+	var yes bool
 	cmd := &cobra.Command{Use: "reject", Short: "Delete the join requests of a device; it may ask again", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			candidates, err := joinCandidates(cmd, a)
@@ -75,6 +76,9 @@ func newMemberRejectCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := confirmTarget(cmd, device != "", yes, "Rejecting deletes every join request of this device. It may ask again.", "Reject this device?", target); err != nil {
+				return err
+			}
 			n, err := a.RejectJoinRequest(cmd.Context(), target.deviceID)
 			if err != nil {
 				return err
@@ -86,6 +90,7 @@ func newMemberRejectCommand(a *app.App) *cobra.Command {
 			return nil
 		}}
 	cmd.Flags().StringVar(&device, flagDevice, "", usageDevice)
+	cmd.Flags().BoolVarP(&yes, flagYes, "y", false, usageYes)
 	return cmd
 }
 

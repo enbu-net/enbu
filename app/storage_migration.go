@@ -11,6 +11,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/policy"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
@@ -283,10 +284,15 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 	if err != nil {
 		return nil, err
 	}
-	// The migration copied the join requests once. Copying them again here
-	// would bring back a request an admin rejected in the new storage since,
-	// and nothing tells one from a request filed in the old storage later.
-	refs = slices.DeleteFunc(refs, func(r migrationRef) bool { return r.kind == storage.KindRequest })
+	// The migration copied the join requests once. Copying others' again
+	// here would bring back a request an admin rejected in the new storage
+	// since, so a device carries only its own: one it filed in the old
+	// storage after the migration, from an enbu.toml that still named it.
+	own, err := a.ownRequests(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	refs = slices.DeleteFunc(refs, func(r migrationRef) bool { return r.kind == storage.KindRequest && !own[r] })
 	if err := copyRefs(ctx, s, target, refs, true); err != nil {
 		return nil, err
 	}
@@ -314,4 +320,28 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 		return nil, err
 	}
 	return current, nil
+}
+
+// ownRequests is the join requests in s's storage this device signed. A
+// device with no identity here has none.
+func (a *App) ownRequests(ctx context.Context, s *session) (map[migrationRef]bool, error) {
+	var self signing.DeviceID
+	if s.signer != nil {
+		self = s.self()
+	} else if d, err := loadDevice(ctx, a.Identities, s.workspace); err == nil {
+		self = d.Signer.Public().DeviceID()
+	} else {
+		return map[migrationRef]bool{}, nil
+	}
+	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, a.Memory.controlMemo(), s.workspace)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	own := map[migrationRef]bool{}
+	for i := range requests {
+		if requests[i].DeviceID() == self {
+			own[migrationRef{storage.KindRequest, requests[i].Scope, requests[i].Rev}] = true
+		}
+	}
+	return own, nil
 }

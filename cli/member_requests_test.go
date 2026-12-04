@@ -37,3 +37,28 @@ func TestOneTargetPerDevice(t *testing.T) {
 		t.Fatalf("targets = %+v", got)
 	}
 }
+
+// A single pending device is still shown, and kept, until the admin says yes.
+func TestRejectingTheOnlyRequestAsksFirst(t *testing.T) {
+	t.Parallel()
+	alice := newFounder(t)
+	requestJoin(t, newJoiner(t, alice))
+	cmd := NewWithApp("test", alice)
+	withTerminal(t, "n\n")(cmd)
+	cmd.SetArgs([]string{"member", "reject"})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("rejected without confirmation")
+	}
+	if left := list(t, alice, "member", "requests", "--json"); len(left) != 1 {
+		t.Fatalf("requests after cancelling = %v", left)
+	}
+	cmd = NewWithApp("test", alice)
+	withTerminal(t, "y\n")(cmd)
+	cmd.SetArgs([]string{"member", "reject"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if left := list(t, alice, "member", "requests", "--json"); len(left) != 0 {
+		t.Fatalf("requests after confirming = %v", left)
+	}
+}

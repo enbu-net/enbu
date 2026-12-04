@@ -75,7 +75,7 @@ func newMemberRoleCommand(a *app.App) *cobra.Command {
 	cmd.Flags().StringVar(&device, flagDevice, "", usageDevice)
 	cmd.Flags().StringVar(&env, flagEnv, "", "The environment, for a role given per environment")
 	cmd.Flags().BoolVar(&remove, flagRemove, false, "Take the role away instead of giving it")
-	cmd.Flags().BoolVarP(&yes, flagYes, "y", false, "Skip the confirmation")
+	cmd.Flags().BoolVarP(&yes, flagYes, "y", false, usageYes)
 	return cmd
 }
 
