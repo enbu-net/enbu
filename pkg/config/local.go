@@ -18,6 +18,9 @@ type LocalConfig struct {
 	// Files are the environment files enbu wrote or took from the
 	// workspace's folder, by environment resource and slash-separated path.
 	Files map[string]map[string]FileRecord `toml:"files,omitempty"`
+	// RunNames are the variable names, upper-cased, that the person let
+	// `enbu run` pass to commands, by environment resource.
+	RunNames map[string][]string `toml:"run_names,omitempty"`
 }
 
 // FileRecord is what enbu last wrote at a path, or took from it.

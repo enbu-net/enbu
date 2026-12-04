@@ -42,23 +42,25 @@ of 6 characters or more that the command prints there are replaced with
 "<concealed by enbu>". A terminal is passed to the command as it is.
 --no-masking turns this off.
 
+Only variables you let pass reach the command, since anyone who may change
+the environment could otherwise use one to run code on your computer. At a
+terminal, run lists the names you have not let pass on this computer yet and
+asks once; elsewhere it leaves them out until you do, or pass --allow NAME.
 Variables that change which program runs or what it loads first (PATH,
 LD_PRELOAD, DYLD_*, NODE_OPTIONS, PYTHONPATH, BASH_ENV, GIT_SSH_COMMAND and
-the like) are left out, since anyone who may change the environment could
-use them to run code on your computer. Pass --allow NAME for each one you
-expect.`,
+the like) pass only with --allow NAME, every time.`,
 		Args: appArgs(cobra.MinimumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if jsonEnabled(cmd) {
 				return invalidArgument("--json cannot be used with run: the command owns stdout", nil)
 			}
-			all, err := f.variables(cmd, a)
+			pulled, all, err := f.variables(cmd, a)
 			if err != nil {
 				return err
 			}
-			secrets, dropped := withoutLoaderVariables(all, f.allow)
-			if len(dropped) > 0 {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: not passed to the command, since they change what programs load: %s (pass --allow NAME for each one you expect)\n", strings.Join(dropped, ", "))
+			secrets, err := f.passed(cmd, a, pulled, all)
+			if err != nil {
+				return err
 			}
 			child := exec.Command(args[0], args[1:]...)
 			release := bindToEnbu(child)
@@ -75,25 +77,26 @@ expect.`,
 	cmd.Flags().StringVarP(&f.envName, flagEnv, "e", "", usageEnv)
 	cmd.Flags().BoolVar(&f.preserveEnv, "preserve-env", false, "Keep variables already set in the environment over secrets of the same name")
 	cmd.Flags().BoolVar(&f.noMasking, "no-masking", false, "Do not conceal secret values in output that is not a terminal")
-	cmd.Flags().StringArrayVar(&f.allow, "allow", nil, "Pass this variable although it changes what programs load, such as PATH or NODE_OPTIONS (repeatable)")
+	cmd.Flags().StringArrayVar(&f.allow, "allow", nil, "Pass this variable, and let it pass from now on unless it changes what programs load, such as PATH or NODE_OPTIONS (repeatable)")
 	cmd.Flags().StringVar(&f.file, "file", "", "Take the variables from this .env file of the environment instead of its own .env")
 	return cmd
 }
 
 // variables are the variables of the environment's .env, or of f.file.
-func (f *runFlags) variables(cmd *cobra.Command, a *app.App) (map[string]string, error) {
+func (f *runFlags) variables(cmd *cobra.Command, a *app.App) (*app.PulledEnvironment, map[string]string, error) {
 	result, err := a.PullEnvironment(cmd.Context(), f.envName)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if f.file == "" {
-		return result.Variables, nil
+		return result, result.Variables, nil
 	}
 	paths, err := folderPaths(a, []string{f.file})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return result.FileVariables(paths[0])
+	vars, err := result.FileVariables(paths[0])
+	return result, vars, err
 }
 
 // connectOutput gives child the command's output, masking secrets where it

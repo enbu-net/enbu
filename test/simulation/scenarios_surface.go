@@ -224,6 +224,9 @@ func (w *World) scenarioFileOutput(ctx context.Context, a, b *app.App) error {
 	if pe != nil || count != len(w.Model["default"]) || !strings.Contains(string(data), "BASE=") {
 		return fmt.Errorf("pull bytes: count %d error %v", count, pe)
 	}
+	if e := runNamesSurface(ctx, a, b); e != nil {
+		return e
+	}
 	return w.fileLifecycle(ctx)
 }
 
@@ -250,4 +253,28 @@ func setVariablesSurface(ctx context.Context, a *app.App, stale app.EnvironmentT
 	}
 	_, e = a.SetVariables(ctx, app.Env("default"), path, nil, []string{"PORT", "HOST"})
 	return e
+}
+
+// runNamesSurface lets run pass a name on one device: it stays let there,
+// whatever its case, and another device has let nothing.
+func runNamesSurface(ctx context.Context, a, b *app.App) error {
+	pulled, e := a.PullEnvironment(ctx, "default")
+	if e != nil {
+		return e
+	}
+	if _, e := a.RunNames(ctx, pulled, []string{"base"}); e != nil {
+		return e
+	}
+	names, e := a.RunNames(ctx, pulled, nil)
+	if e != nil || !names["BASE"] || len(names) != 1 {
+		return fmt.Errorf("run names = %v, %v", names, e)
+	}
+	other, e := b.PullEnvironment(ctx, "default")
+	if e != nil {
+		return e
+	}
+	if names, e := b.RunNames(ctx, other, nil); e != nil || len(names) != 0 {
+		return fmt.Errorf("another device's run names = %v, %v", names, e)
+	}
+	return nil
 }
