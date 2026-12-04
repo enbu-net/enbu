@@ -24,8 +24,8 @@ export function HomePage() {
   const { status, loading, error, repo, reloadAll } = useSession();
 
   // A failed read with an earlier answer to go on keeps that answer; the
-  // next refresh reads again.
-  if (error && (!repo || !status)) {
+  // next refresh reads again. Choosing a repository needs no sign-in.
+  if (error && (!repo || (!status && repo.path))) {
     return (
       <PageCenter>
         <VStack gap={3} maxW="md">

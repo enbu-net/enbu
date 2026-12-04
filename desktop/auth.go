@@ -57,7 +57,8 @@ type OAuthStatus struct {
 }
 
 // GetAuthStatus reports who is signed in. A credential store that cannot be
-// read (a locked keyring) is an error, not a signed-out user.
+// read (a locked keyring) is an error, not a signed-out user, unless the
+// workspace needs no GitHub account.
 func (s *Service) GetAuthStatus() (_ AuthStatus, err error) {
 	defer publicInto(&err)
 	var status AuthStatus
@@ -76,7 +77,7 @@ func (s *Service) GetAuthStatus() (_ AuthStatus, err error) {
 		return status, nil
 	}
 	_, username, err := s.app.TokenProvider.LoadToken()
-	if apperr.Is(err, apperr.CodeNotAuthenticated) {
+	if apperr.Is(err, apperr.CodeNotAuthenticated) || (err != nil && status.WorkspaceConfigured) {
 		return status, nil
 	}
 	if err != nil {

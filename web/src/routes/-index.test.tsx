@@ -74,6 +74,11 @@ describe("HomePage", () => {
     expect(container.textContent).toContain("Open folder…");
   });
 
+  it("still offers a folder when the sign-in cannot be read", async () => {
+    await renderHome({ status: null, error: displayError("keyring_locked"), repo: noRepo });
+    expect(container.textContent).toContain("Open folder…");
+  });
+
   it("welcomes without asking to sign in first", async () => {
     await renderHome({
       status: { authenticated: false, workspace_configured: false },
