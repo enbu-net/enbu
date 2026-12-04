@@ -3,7 +3,8 @@ version: '3'
 env:
   # Builds and tests use runtime/secret (pkg/secretmem), which erases what
   # code handling key material leaves behind. A release is reproducible only
-  # with the same experiments, so every build goes through here.
+  # with the same experiments, so every build goes through here, and the
+  # Linux desktop build passes it into its container.
   GOEXPERIMENT: runtimesecret
 
 tasks:
@@ -683,7 +684,7 @@ tasks:
       - >-
         docker run --rm --user "$(id -u):$(id -g)"
         --volume "$PWD:/src" --volume "{{.GOMODCACHE}}:/go-mod"
-        --env GOMODCACHE=/go-mod --env GOFLAGS=-mod=readonly
+        --env GOMODCACHE=/go-mod --env GOFLAGS=-mod=readonly --env GOEXPERIMENT
         --workdir /src/desktop/wails {{.IMAGE}}
         go build -buildvcs=false -tags production -trimpath
         -ldflags "-s -w -X main.Version={{.VERSION}}"

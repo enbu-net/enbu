@@ -85,7 +85,7 @@ pkg/dotenv/              → .env parsing and rendering
 pkg/auth/                → GitHub Device Flow and OS-user credential store, TPM ECDH on Linux and Windows with keyring fallback, Keychain on macOS, Windows via winbridge on WSL
 pkg/provider/git/        → finds the repository root and origin remote from .git files (never runs git)
 pkg/provider/github/     → GitHub API client (the signed-in user)
-pkg/secretmem/           → runs code that handles key material (age wrapping, sealing, signing) through runtime/secret, so its temporaries are erased; Taskfile.yaml and CI build with GOEXPERIMENT=runtimesecret, and other builds only call the code
+pkg/secretmem/           → runs code that handles key material (age wrapping, sealing, signing) through runtime/secret, so its temporaries are erased; Taskfile.yaml (its release container build included) and CI build with GOEXPERIMENT=runtimesecret, and other builds only call the code; Go erases only on linux/amd64 and linux/arm64, so macOS and Windows assets get no erasure
 pkg/process/             → hardens the process (no core dumps or ptrace on Linux)
 pkg/fsutil/              → atomic file replacement (WriteFileAtomic) and a rename that retries transient Windows failures
 pkg/clock/               → injectable clock for timeouts and timestamps
