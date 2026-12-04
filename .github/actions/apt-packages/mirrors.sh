@@ -11,10 +11,9 @@ list=/etc/apt/apt-mirrors.txt
 if [ ! -f "$list" ]; then
   exit 0 # not a GitHub runner image: leave its sources alone
 fi
-case "$(dpkg --print-architecture)" in
-  amd64 | i386) first="https://mirrors.edge.kernel.org/ubuntu/ http://archive.ubuntu.com/ubuntu/" ;;
-  *) first="https://mirrors.edge.kernel.org/ubuntu-ports/ http://ports.ubuntu.com/ubuntu-ports/" ;;
-esac
+# Since 26.04 the main archive carries arm64 too, so one list serves both
+# runner architectures (kernel.org has no ubuntu-ports for it).
+first="https://mirrors.edge.kernel.org/ubuntu/ https://archive.ubuntu.com/ubuntu/"
 {
   # shellcheck disable=SC2086
   printf '%s\n' $first
