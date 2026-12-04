@@ -1,4 +1,4 @@
-package storage
+package oci
 
 import (
 	"context"
@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/s3"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"oras.land/oras-go/v2/registry/remote/auth"
@@ -32,9 +34,9 @@ func TestRemotePermissionLossDuringPagination(t *testing.T) {
 
 					ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 					defer cancel() // Deadlock guard only; HTTP pagination defines the order.
-					scope := StateScope("permission-workspace", "permission-resource")
-					rev := SumString("signed fixture")
-					name, err := Name(KindState, scope, rev)
+					scope := storage.StateScope("permission-workspace", "permission-resource")
+					rev := storage.SumString("signed fixture")
+					name, err := storage.Name(storage.KindState, scope, rev)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -68,18 +70,18 @@ func TestRemotePermissionLossDuringPagination(t *testing.T) {
 							_ = json.NewEncoder(w).Encode(map[string]any{"name": "team/secrets", "tags": []string{name}})
 						} else {
 							w.Header().Set("Content-Type", "application/xml")
-							_, _ = fmt.Fprintf(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>team</Name><IsTruncated>%t</IsTruncated><NextContinuationToken>next-page</NextContinuationToken><Contents><Key>secrets/revisions/%s</Key><LastModified>2026-01-01T00:00:00Z</LastModified><ETag>"fixture"</ETag><Size>1</Size></Contents></ListBucketResult>`, truncated, name)
+							_, _ = fmt.Fprintf(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><storage.Name>team</storage.Name><IsTruncated>%t</IsTruncated><NextContinuationToken>next-page</NextContinuationToken><Contents><Key>secrets/revisions/%s</Key><LastModified>2026-01-01T00:00:00Z</LastModified><ETag>"fixture"</ETag><Size>1</Size></Contents></ListBucketResult>`, truncated, name)
 						}
 					}))
 					defer server.Close()
-					var store Store
+					var store storage.Store
 					if backend == "oci" {
-						store, err = NewOCI(strings.TrimPrefix(server.URL, "http://")+"/team/secrets", func(context.Context, string) (auth.Credential, error) { return auth.EmptyCredential, nil }, true)
+						store, err = New(strings.TrimPrefix(server.URL, "http://")+"/team/secrets", func(context.Context, string) (auth.Credential, error) { return auth.EmptyCredential, nil }, true)
 					} else {
 						var client *minio.Client
 						client, err = minio.New(strings.TrimPrefix(server.URL, "http://"), &minio.Options{Region: "us-east-1", BucketLookup: minio.BucketLookupPath, Creds: credentials.NewStaticV4("fixture-access", "fixture-secret", "")})
 						if err == nil {
-							store = NewS3(client, "team", "secrets")
+							store = s3.New(client, "team", "secrets")
 						}
 					}
 					if err != nil {
@@ -89,14 +91,14 @@ func TestRemotePermissionLossDuringPagination(t *testing.T) {
 						if operation == "scopes" {
 							return store.Scopes(ctx)
 						}
-						refs, err := store.Discover(ctx, KindState, scope)
+						refs, err := store.Discover(ctx, storage.KindState, scope)
 						var out []string
 						for _, ref := range refs {
 							out = append(out, ref.String())
 						}
 						return out, err
 					}
-					if _, err := list(); err == nil || errors.Is(err, ErrNotFound) {
+					if _, err := list(); err == nil || errors.Is(err, storage.ErrNotFound) {
 						t.Fatalf("later-page permission denial became successful or missing storage: %v", err)
 					}
 					if pages.Load() != 1 || denied.Load() == 0 {

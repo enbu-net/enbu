@@ -23,7 +23,7 @@ func FuzzDecodePackHead(f *testing.F) {
 }
 
 func FuzzDecodePackPayload(f *testing.F) {
-	f.Add(encodePackPayload([]packEntry{{kind: KindControl, head: []byte("x")}}), uint64(1))
+	f.Add(encodePackPayload([]PackEntry{{Kind: KindControl, Head: []byte("x")}}), uint64(1))
 	f.Add([]byte{}, uint64(0))
 	f.Fuzz(func(t *testing.T, b []byte, count uint64) {
 		entries, err := decodePackPayload(b, "", count)

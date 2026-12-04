@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/clock"
+	"github.com/enbu-net/enbu/pkg/storage/local"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/app/apptest"
@@ -44,7 +45,7 @@ func newMembersFixture(t *testing.T) *membersFixture {
 	ctx := context.Background()
 	aliceDir := t.TempDir()
 	alice, aliceApp := newService(aliceDir)
-	store := storage.NewLocal(storageDir)
+	store := local.New(storageDir)
 	if err := apptest.Control(ctx, store, aliceDir, aliceApp.Identities); err != nil {
 		t.Fatal(err)
 	}

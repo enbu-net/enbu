@@ -1,4 +1,4 @@
-package storage
+package s3
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/opencontainers/go-digest"
@@ -23,13 +24,13 @@ type s3 struct {
 }
 
 // NewS3 stores each revision as one object under prefix/revisions.
-func NewS3(client *minio.Client, bucket, prefix string) Store {
+func New(client *minio.Client, bucket, prefix string) storage.Store {
 	return s3{client, bucket, prefix}
 }
 
 // NewS3Client connects to an S3-compatible endpoint using environment, shared
 // AWS profile, or IAM credentials. An empty endpoint selects Amazon S3.
-func NewS3Client(endpoint, region string, pathStyle bool) (*minio.Client, error) {
+func NewClient(endpoint, region string, pathStyle bool) (*minio.Client, error) {
 	if endpoint == "" {
 		endpoint = "https://s3.amazonaws.com"
 	}
@@ -82,9 +83,9 @@ func (s s3) open(ctx context.Context, name string) (*minio.Object, int64, error)
 		_ = obj.Close()
 		return nil, 0, s3Error(err)
 	}
-	if info.Size > maxFrameBytes {
+	if info.Size > storage.MaxFrameBytes {
 		_ = obj.Close()
-		return nil, 0, ErrTooLarge
+		return nil, 0, storage.ErrTooLarge
 	}
 	return obj, info.Size, nil
 }
@@ -102,15 +103,15 @@ func (s s3) readAll(ctx context.Context, name string) ([]byte, error) {
 	return data, nil
 }
 
-func (s s3) Publish(ctx context.Context, o Object) error {
-	if err := ValidateObject(o); err != nil {
+func (s s3) Publish(ctx context.Context, o storage.Object) error {
+	if err := storage.ValidateObject(o); err != nil {
 		return err
 	}
-	name, err := Name(o.Kind, o.Scope, o.Rev)
+	name, err := storage.Name(o.Kind, o.Scope, o.Rev)
 	if err != nil {
 		return err
 	}
-	data := frame(o)
+	data := storage.Frame(o)
 	opts := minio.PutObjectOptions{ContentType: "application/octet-stream", DisableMultipart: true}
 	opts.SetMatchETagExcept("*")
 	_, err = s.client.PutObject(ctx, s.bucket, s.key(name), bytes.NewReader(data), int64(len(data)), opts)
@@ -124,7 +125,7 @@ func (s s3) Publish(ctx context.Context, o Object) error {
 			return err
 		}
 		if !bytes.Equal(got, data) {
-			return fmt.Errorf("%w: %s already holds different content", ErrCorrupt, name)
+			return fmt.Errorf("%w: %s already holds different content", storage.ErrCorrupt, name)
 		}
 		return nil
 	}
@@ -135,14 +136,14 @@ func (s s3) Publish(ctx context.Context, o Object) error {
 	}
 	defer func() { _ = obj.Close() }()
 	if size != int64(len(data)) {
-		return fmt.Errorf("%w: %s has the wrong size after publishing", ErrCorrupt, name)
+		return fmt.Errorf("%w: %s has the wrong size after publishing", storage.ErrCorrupt, name)
 	}
-	_, _, err = readHead(obj, size, o.Rev)
+	_, _, err = storage.ReadHead(obj, size, o.Rev)
 	return err
 }
 
-func (s s3) FetchHead(ctx context.Context, kind Kind, scope string, rev digest.Digest) ([]byte, error) {
-	name, err := Name(kind, scope, rev)
+func (s s3) FetchHead(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
+	name, err := storage.Name(kind, scope, rev)
 	if err != nil {
 		return nil, err
 	}
@@ -151,12 +152,12 @@ func (s s3) FetchHead(ctx context.Context, kind Kind, scope string, rev digest.D
 		return nil, err
 	}
 	defer func() { _ = obj.Close() }()
-	head, _, err := readHead(obj, size, rev)
+	head, _, err := storage.ReadHead(obj, size, rev)
 	return head, err
 }
 
-func (s s3) OpenPayload(ctx context.Context, kind Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
-	name, err := Name(kind, scope, rev)
+func (s s3) OpenPayload(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
+	name, err := storage.Name(kind, scope, rev)
 	if err != nil {
 		return nil, err
 	}
@@ -164,12 +165,12 @@ func (s s3) OpenPayload(ctx context.Context, kind Kind, scope string, rev digest
 	if err != nil {
 		return nil, err
 	}
-	_, offset, err := readHead(obj, size, rev)
+	_, offset, err := storage.ReadHead(obj, size, rev)
 	if err != nil {
 		_ = obj.Close()
 		return nil, err
 	}
-	section, err := payloadSection(obj, size, offset)
+	section, err := storage.PayloadSection(obj, size, offset)
 	if err != nil {
 		_ = obj.Close()
 		return nil, err
@@ -180,8 +181,8 @@ func (s s3) OpenPayload(ctx context.Context, kind Kind, scope string, rev digest
 	}{section, obj}, nil
 }
 
-func (s s3) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error) {
-	prefix, err := namePrefix(kind, scope)
+func (s s3) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
+	prefix, err := storage.NamePrefix(kind, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +196,7 @@ func (s s3) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Dig
 		if entry.Err != nil {
 			return nil, s3Error(entry.Err)
 		}
-		if rev, ok := revFromName(prefix, strings.TrimPrefix(entry.Key, base)); ok {
+		if rev, ok := storage.RevFromName(prefix, strings.TrimPrefix(entry.Key, base)); ok {
 			revs = append(revs, rev)
 		}
 	}
@@ -206,28 +207,28 @@ func (s s3) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Dig
 // DiscoverRequests lists the join requests newest first: S3 lists keys in
 // lexical order, which for request names is newest first, so it stops at
 // MaxRequestRefs without listing the rest.
-func (s s3) DiscoverRequests(ctx context.Context) ([]RequestRef, error) {
+func (s s3) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
 	base := s.key("")
-	var refs []RequestRef
+	var refs []storage.RequestRef
 	listCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// Iterate synchronously so stopping at the budget cannot prefetch another
 	// page through the channel-based listing API.
-	for entry := range s.client.ListObjectsIter(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + requestsPrefix(), Recursive: true}) {
+	for entry := range s.client.ListObjectsIter(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + storage.RequestsPrefix(), Recursive: true}) {
 		if entry.Err != nil {
 			return nil, s3Error(entry.Err)
 		}
 		name := strings.TrimPrefix(entry.Key, base)
-		if !strings.HasPrefix(name, requestsPrefix()) && name > requestsPrefix() {
+		if !strings.HasPrefix(name, storage.RequestsPrefix()) && name > storage.RequestsPrefix() {
 			break // past the request names
 		}
-		if ref, ok := requestFromName(name); ok {
-			if refs = append(refs, ref); len(refs) >= MaxRequestRefs {
+		if ref, ok := storage.RequestFromName(name); ok {
+			if refs = append(refs, ref); len(refs) >= storage.MaxRequestRefs {
 				break
 			}
 		}
 	}
-	return NewestRequests(refs), ctx.Err()
+	return storage.NewestRequests(refs), ctx.Err()
 }
 
 func (s s3) Scopes(ctx context.Context) ([]string, error) {
@@ -235,8 +236,8 @@ func (s s3) Scopes(ctx context.Context) ([]string, error) {
 	var names []string
 	listCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	for _, kind := range []Kind{KindState, KindCompaction} {
-		letter, _ := kind.letter()
+	for _, kind := range []storage.Kind{storage.KindState, storage.KindCompaction} {
+		letter, _ := kind.Letter()
 		for entry := range s.client.ListObjects(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + letter + "-", Recursive: true}) {
 			if entry.Err != nil {
 				return nil, s3Error(entry.Err)
@@ -244,11 +245,11 @@ func (s s3) Scopes(ctx context.Context) ([]string, error) {
 			names = append(names, strings.TrimPrefix(entry.Key, base))
 		}
 	}
-	return sortedScopes(names), ctx.Err()
+	return storage.SortedScopes(names), ctx.Err()
 }
 
-func (s s3) Delete(ctx context.Context, kind Kind, scope string, rev digest.Digest) error {
-	name, err := Name(kind, scope, rev)
+func (s s3) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
+	name, err := storage.Name(kind, scope, rev)
 	if err != nil {
 		return err
 	}
@@ -266,7 +267,7 @@ func s3Error(err error) error {
 	}
 	var api minio.ErrorResponse
 	if errors.As(err, &api) && (api.Code == "NoSuchKey" || api.Code == "NotFound") {
-		return fmt.Errorf("%w: %w", ErrNotFound, err)
+		return fmt.Errorf("%w: %w", storage.ErrNotFound, err)
 	}
 	return err
 }

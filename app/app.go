@@ -9,6 +9,9 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/storage/headcache"
+	"github.com/enbu-net/enbu/pkg/storage/oci"
+	"github.com/enbu-net/enbu/pkg/storage/s3"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/errcode"
@@ -185,23 +188,23 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 		if loc.Host == "" {
 			return nil, apperr.New(apperr.CodeInvalidArgument, "S3 storage requires a bucket", nil)
 		}
-		client, err := storage.NewS3Client(loc.Endpoint, loc.Region, loc.PathStyle)
+		client, err := s3.NewClient(loc.Endpoint, loc.Region, loc.PathStyle)
 		if err != nil {
 			return nil, apperr.Wrap(apperr.CodeInvalidArgument, "invalid S3 configuration", err, nil)
 		}
-		return storage.NewS3(client, loc.Host, strings.Trim(loc.Path, "/")), nil
+		return s3.New(client, loc.Host, strings.Trim(loc.Path, "/")), nil
 	case schemeOCI:
 		// ghcr.io uses enbu's GitHub login; any other registry uses the Docker
 		// credential configuration.
 		credential := a.ociCredential(loc.Host)
 		if loc.isGHCR() {
 			// Deleting needs the GitHub Packages API, which the same token can reach.
-			return storage.NewGHCR(loc.ref(), credential, func() (string, error) {
+			return oci.NewGHCR(loc.ref(), credential, func() (string, error) {
 				token, _, err := a.TokenProvider.LoadToken()
 				return token, err
 			}, a.httpTransport())
 		}
-		return storage.NewOCI(loc.ref(), credential, loc.PlainHTTP)
+		return oci.New(loc.ref(), credential, loc.PlainHTTP)
 	default:
 		return nil, apperr.New(apperr.CodeInvalidArgument, "storage must be specified with oci:// or s3://", nil)
 	}
@@ -211,11 +214,11 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 // login for ghcr.io, or nil, which makes the OCI store read the Docker
 // credential configuration.
 func (a *App) ociCredential(registry string) auth.CredentialFunc {
-	if registry != storage.GHCRHost {
+	if registry != oci.GHCRHost {
 		return nil
 	}
 	return func(_ context.Context, host string) (auth.Credential, error) {
-		if host != storage.GHCRHost {
+		if host != oci.GHCRHost {
 			return auth.EmptyCredential, nil
 		}
 		if a.TokenProvider == nil {
@@ -247,7 +250,7 @@ func (a *App) workspaceStorage(cfg *config.ProjectConfig) (storage.Store, error)
 // headCache caches store's heads in this device's cache directory, mirrored
 // in a.Memory.
 func (a *App) headCache(store storage.Store) storage.Store {
-	return storage.WithHeadCache(store, filepath.Join(a.CacheDir(), headCacheDir), a.Memory.headMemory())
+	return headcache.Wrap(store, filepath.Join(a.CacheDir(), headCacheDir), a.Memory.headMemory())
 }
 
 func storageError(err error) error {

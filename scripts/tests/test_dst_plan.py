@@ -18,7 +18,7 @@ def selected(plan, name):
         "app/app.go",
         "app/members.go",
         "pkg/auth/token.go",
-        "pkg/storage/oci.go",
+        "pkg/storage/oci/oci.go",
         "pkg/clock/clock.go",
         "test/simulation/session_http_test.go",
     ],

@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"github.com/enbu-net/enbu/pkg/signing"
-	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/headcache"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -33,7 +33,7 @@ import (
 // Compiled policies, their decisions and verified signatures, pure answers
 // alike for every device, stay in process-wide caches.
 type Memory struct {
-	heads    *storage.HeadMemory
+	heads    *headcache.Memory
 	writers  *writerMemory
 	controls *wsp.ControlMemo
 	keys     *keyMemory
@@ -76,7 +76,7 @@ func (m *keyMemory) put(bundle string, device signing.DeviceID, key []byte) {
 
 // NewMemory returns an empty Memory that keeps no unwrapped keys.
 func NewMemory() *Memory {
-	return &Memory{heads: storage.NewHeadMemory(), writers: newWriterMemory(), controls: &wsp.ControlMemo{}}
+	return &Memory{heads: headcache.NewMemory(), writers: newWriterMemory(), controls: &wsp.ControlMemo{}}
 }
 
 // KeepKeys makes m keep the resource keys its App unwraps, and returns m.
@@ -85,7 +85,7 @@ func (m *Memory) KeepKeys() *Memory {
 	return m
 }
 
-func (m *Memory) headMemory() *storage.HeadMemory {
+func (m *Memory) headMemory() *headcache.Memory {
 	if m == nil {
 		return nil
 	}

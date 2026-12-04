@@ -22,7 +22,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
-	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/oci"
 )
 
 type testUser struct {
@@ -339,7 +339,7 @@ func setupTestUser(t *testing.T, workDir, homes, owner, repo, username string) *
 	ks := &apptest.Identities{}
 	ks.Use(cfg.WorkspaceID, kp.Identity, nil)
 
-	st, err := storage.NewOCI("localhost:5000/"+owner+"/"+repo+"-enbu", nil, true)
+	st, err := oci.New("localhost:5000/"+owner+"/"+repo+"-enbu", nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
