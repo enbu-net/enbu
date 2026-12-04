@@ -78,6 +78,33 @@ func (c *headCache) Discover(ctx context.Context, kind Kind, scope string) ([]di
 	return revs, nil
 }
 
+// DiscoverRequests lists the newest join requests and remembers them, as
+// Discover remembers what it lists, so reading them again reads the cache.
+// Each scope a listing leaves out is forgotten: it was deleted, or fell out
+// of the newest.
+func (c *headCache) DiscoverRequests(ctx context.Context) ([]RequestRef, error) {
+	refs, err := c.Store.DiscoverRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	for l := range c.listed {
+		if l.kind == KindRequest {
+			delete(c.listed, l)
+		}
+	}
+	for _, r := range refs {
+		l := listing{KindRequest, r.Scope}
+		if c.listed[l] == nil {
+			c.listed[l] = map[digest.Digest]bool{}
+		}
+		c.listed[l][r.Rev] = true
+	}
+	c.gen++
+	c.mu.Unlock()
+	return refs, nil
+}
+
 func (c *headCache) wasListed(kind Kind, scope string, rev digest.Digest) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

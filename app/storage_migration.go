@@ -283,6 +283,10 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 	if err != nil {
 		return nil, err
 	}
+	// The migration copied the join requests once. Copying them again here
+	// would bring back a request an admin rejected in the new storage since,
+	// and nothing tells one from a request filed in the old storage later.
+	refs = slices.DeleteFunc(refs, func(r migrationRef) bool { return r.kind == storage.KindRequest })
 	if err := copyRefs(ctx, s, target, refs, true); err != nil {
 		return nil, err
 	}

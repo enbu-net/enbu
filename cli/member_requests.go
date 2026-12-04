@@ -63,6 +63,7 @@ func newMemberRejectCommand(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			candidates = oneTargetPerDevice(candidates)
 			if len(candidates) == 0 && device == "" {
 				if jsonEnabled(cmd) {
 					return invalidArgument("no pending requests", nil)
@@ -86,4 +87,19 @@ func newMemberRejectCommand(a *app.App) *cobra.Command {
 		}}
 	cmd.Flags().StringVar(&device, flagDevice, "", usageDevice)
 	return cmd
+}
+
+// oneTargetPerDevice keeps the first target of each device. A rejection takes
+// every request of a device, so a device that asked with two keys is one
+// choice.
+func oneTargetPerDevice(targets []memberTarget) []memberTarget {
+	seen := map[string]bool{}
+	var out []memberTarget
+	for _, t := range targets {
+		if !seen[t.deviceID] {
+			seen[t.deviceID] = true
+			out = append(out, t)
+		}
+	}
+	return out
 }

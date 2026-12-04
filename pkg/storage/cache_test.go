@@ -280,3 +280,36 @@ func TestHeadCacheForgetsARemovedDirectory(t *testing.T) {
 		t.Fatalf("a removed directory answered from memory: fetches = %d, %v", counting.fetches, err)
 	}
 }
+
+// Listed join requests read from the cache, and one a later listing leaves
+// out (deleted) is asked of storage again.
+func TestHeadCacheServesListedRequests(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	mem := storagetest.NewMemory()
+	o := storage.Object{Kind: storage.KindRequest, Scope: storage.RequestScope(1_700_000_000), Rev: digest.SHA384.FromString("request"), Head: []byte("request")}
+	if err := mem.Publish(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if _, err := storage.WithHeadCache(mem, dir, storage.NewHeadMemory()).FetchHead(ctx, o.Kind, o.Scope, o.Rev); err != nil {
+		t.Fatal(err)
+	}
+	counted := &countingStore{Store: mem}
+	cached := storage.WithHeadCache(counted, dir, storage.NewHeadMemory())
+	if refs, err := cached.DiscoverRequests(ctx); err != nil || len(refs) != 1 {
+		t.Fatalf("refs = %v, %v", refs, err)
+	}
+	if _, err := cached.FetchHead(ctx, o.Kind, o.Scope, o.Rev); err != nil || counted.fetches != 0 {
+		t.Fatalf("a listed request was fetched %d times: %v", counted.fetches, err)
+	}
+	if err := mem.Delete(ctx, o.Kind, o.Scope, o.Rev); err != nil {
+		t.Fatal(err)
+	}
+	if refs, err := cached.DiscoverRequests(ctx); err != nil || len(refs) != 0 {
+		t.Fatalf("refs after deleting = %v, %v", refs, err)
+	}
+	if _, err := cached.FetchHead(ctx, o.Kind, o.Scope, o.Rev); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("a deleted request: %v", err)
+	}
+}
