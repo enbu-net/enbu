@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 
@@ -340,21 +341,30 @@ func TestALockedKeyringDoesNotFollowWithoutCarrying(t *testing.T) {
 // instead of founding a second workspace.
 func TestARetryFinishesTheFoundingThatStopped(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	alice, _, _ := refoundPair(t)
-	successor, _, err := alice.foundSuccessor(ctx, localStorageURL(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := alice.nameSuccessor(ctx, successor); err != nil {
-		t.Fatal(err)
-	}
-	result, err := alice.RefoundWorkspace(ctx, "")
-	if err != nil || result.Storage != successor.Storage || result.ControlGenesis != string(successor.Genesis) {
-		t.Fatalf("retry = %+v, %v", result, err)
-	}
-	if storageOf(t, alice) != successor.Storage {
-		t.Fatal("alice did not move")
+	for _, explicit := range []bool{false, true} {
+		t.Run(fmt.Sprint("explicit=", explicit), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			alice, _, _ := refoundPair(t)
+			successor, _, err := alice.foundSuccessor(ctx, localStorageURL(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := alice.nameSuccessor(ctx, successor); err != nil {
+				t.Fatal(err)
+			}
+			url := ""
+			if explicit {
+				url = successor.Storage
+			}
+			result, err := alice.RefoundWorkspace(ctx, url)
+			if err != nil || result.Storage != successor.Storage || result.ControlGenesis != string(successor.Genesis) {
+				t.Fatalf("retry = %+v, %v", result, err)
+			}
+			if storageOf(t, alice) != successor.Storage {
+				t.Fatal("alice did not move")
+			}
+		})
 	}
 }
 
