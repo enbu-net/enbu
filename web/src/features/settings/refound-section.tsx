@@ -83,7 +83,7 @@ function RefoundDone({ result }: { result: RefoundResult }) {
 }
 
 /** Says the member history is nearly full. */
-export function NearLimitAlert({ text }: { text: string }) {
+function NearLimitAlert({ text }: { text: string }) {
   return (
     <Alert.Root role="note" borderRadius="md" borderWidth="1px" py={3} px={4} my="3">
       <Alert.Indicator aria-hidden="true" />
