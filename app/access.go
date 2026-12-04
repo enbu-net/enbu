@@ -106,7 +106,7 @@ func (s *session) mayWriteBetween(control, head digest.Digest, device signing.De
 	controls := s.view.Since(control, head)
 	may := len(controls) > 0
 	for i, c := range controls {
-		lost, err := s.lostWrite(c, i == 0 || c.Digest == head, device, resource)
+		lost, err := s.lostWrite(c, i == 0 || c.Digest == head, control, device, resource)
 		if err != nil {
 			return false, err
 		}
@@ -128,17 +128,14 @@ func (s *session) mayWriteBetween(control, head digest.Digest, device signing.De
 // a branch that never gave the device the right, takes nothing away: an admin
 // changing something else at the same time must not set aside what a writer
 // wrote under a role another branch gave it.
-func (s *session) lostWrite(c *wsp.Verified, end bool, device signing.DeviceID, resource string) (bool, error) {
+func (s *session) lostWrite(c *wsp.Verified, end bool, control digest.Digest, device signing.DeviceID, resource string) (bool, error) {
 	if may, err := s.mayWriteAt(c, device, resource); err != nil || may {
 		return false, err
 	}
 	if end {
 		return true, nil
 	}
-	// Every parent, a discarded branch's too: a join that drops the branch
-	// which gave the right is where the right ends, and stays so when a
-	// later Control gives it again.
-	for _, p := range c.Parents {
+	for _, p := range s.rightGivers(c, control) {
 		parent, ok := s.view.Get(p)
 		if !ok {
 			return true, nil
@@ -148,6 +145,23 @@ func (s *session) lostWrite(c *wsp.Verified, end bool, device signing.DeviceID, 
 		}
 	}
 	return false, nil
+}
+
+// rightGivers are the parents of c whose right to write c ends when it does
+// not give it itself. A Control that follows control ends what any parent
+// gave, a discarded branch's too: a join that drops the branch which gave
+// the right is where the right ends, and stays so when a later Control gives
+// it again. A Control beside control, such as another resolution of the same
+// fork, ends only what the parents its history counts gave: the branch it
+// discarded is one the resolution control follows may have kept. The base a
+// resolution is compared with is no parent of it, and what was taken between
+// the base and a parent is that branch's to answer for.
+func (s *session) rightGivers(c *wsp.Verified, control digest.Digest) []digest.Digest {
+	if s.view.Since(control, c.Digest) != nil {
+		return c.Parents
+	}
+	counted := s.view.CountedParents(c)
+	return slices.DeleteFunc(slices.Clone(c.Parents), func(p digest.Digest) bool { return !slices.Contains(counted, p) })
 }
 
 // writerKey names an answer of mayWriteSince: it walks from control up to
