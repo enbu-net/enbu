@@ -1,5 +1,11 @@
 version: '3'
 
+env:
+  # Builds and tests use runtime/secret (pkg/secretmem), which erases what
+  # code handling key material leaves behind. A release is reproducible only
+  # with the same experiments, so every build goes through here.
+  GOEXPERIMENT: runtimesecret
+
 tasks:
   default:
     desc: List all available tasks

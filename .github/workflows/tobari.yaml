@@ -18,6 +18,10 @@ concurrency:
   group: coverage-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # The same Go experiments as Taskfile.yaml (pkg/secretmem).
+  GOEXPERIMENT: runtimesecret
+
 jobs:
   unit:
     name: Go unit coverage

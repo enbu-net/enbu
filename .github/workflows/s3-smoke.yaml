@@ -18,6 +18,10 @@ permissions:
   packages: read
   id-token: write
 
+env:
+  # The same Go experiments as Taskfile.yaml (pkg/secretmem).
+  GOEXPERIMENT: runtimesecret
+
 jobs:
   s3:
     runs-on: ubuntu-26.04

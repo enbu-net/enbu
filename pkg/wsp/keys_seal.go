@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/enbu-net/enbu/pkg/secretmem"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -54,12 +55,14 @@ func Seal(key, plaintext, ad, nonce []byte) ([]byte, error) {
 	if len(nonce) != NonceSize {
 		return nil, fmt.Errorf("nonce must be %d bytes", NonceSize)
 	}
-	aead, iv, err := newAEAD(key, nonce)
-	if err != nil {
-		return nil, err
-	}
-	out := append([]byte(nil), nonce...)
-	return aead.Seal(out, iv, plaintext, ad), nil
+	return secretmem.Run(func() ([]byte, error) {
+		aead, iv, err := newAEAD(key, nonce)
+		if err != nil {
+			return nil, err
+		}
+		out := append([]byte(nil), nonce...)
+		return aead.Seal(out, iv, plaintext, ad), nil
+	})
 }
 
 // ErrSealed means a sealed value does not open with the key: it was sealed
@@ -71,18 +74,20 @@ func Open(key, sealed, ad []byte) ([]byte, error) {
 	if len(sealed) < NonceSize {
 		return nil, ErrSealed
 	}
-	aead, iv, err := newAEAD(key, sealed[:NonceSize])
-	if err != nil {
-		return nil, err
-	}
-	if len(sealed) < NonceSize+aead.Overhead() {
-		return nil, ErrSealed
-	}
-	out, err := aead.Open(nil, iv, sealed[NonceSize:], ad)
-	if err != nil {
-		return nil, ErrSealed
-	}
-	return out, nil
+	return secretmem.Run(func() ([]byte, error) {
+		aead, iv, err := newAEAD(key, sealed[:NonceSize])
+		if err != nil {
+			return nil, err
+		}
+		if len(sealed) < NonceSize+aead.Overhead() {
+			return nil, ErrSealed
+		}
+		out, err := aead.Open(nil, iv, sealed[NonceSize:], ad)
+		if err != nil {
+			return nil, ErrSealed
+		}
+		return out, nil
+	})
 }
 
 // newAEAD derives the one-time AES-256-GCM key and nonce of one sealed value.
