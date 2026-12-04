@@ -19,9 +19,9 @@ import (
 // is the same object storage holds; the cache needs no trust and no expiry.
 //
 // It only answers for revisions that the latest listing of their scope showed.
-// What storage shows is still decided by storage: a revision that was deleted,
-// or never listed, is fetched from the backend, so a cache entry never brings
-// back a revision storage no longer has.
+// What storage shows is still decided by storage: a revision the latest
+// listing omitted, or never showed, is fetched from the backend. A revision
+// deleted after that listing is still answered until the next one omits it.
 type headCache struct {
 	Store
 	dir string
