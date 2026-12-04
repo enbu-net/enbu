@@ -135,7 +135,10 @@ func (s *session) lostWrite(c *wsp.Verified, end bool, device signing.DeviceID, 
 	if end {
 		return true, nil
 	}
-	for _, p := range s.view.CountedParents(c) {
+	// Every parent, a discarded branch's too: a join that drops the branch
+	// which gave the right is where the right ends, and stays so when a
+	// later Control gives it again.
+	for _, p := range c.Parents {
 		parent, ok := s.view.Get(p)
 		if !ok {
 			return true, nil
