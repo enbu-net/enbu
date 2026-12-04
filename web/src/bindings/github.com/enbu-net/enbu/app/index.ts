@@ -25,6 +25,7 @@ export {
     PushResult,
     RemovalReview,
     RoleBinding,
+    RoleChange,
     RoleInfo,
     Step,
     StepStatus,

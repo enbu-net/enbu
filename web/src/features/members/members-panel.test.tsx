@@ -447,7 +447,9 @@ describe("MembersPanel roles", () => {
     await act(async () => roleBox(dialog, "Admin")?.click());
     await settle();
 
-    expect(mocked.SetRole).toHaveBeenCalledWith(other.device_id, "admin", "", true);
+    expect(mocked.SetRoles).toHaveBeenCalledWith(other.device_id, "", [
+      { role: "admin", on: true },
+    ]);
     expect(onRolesChanged).toHaveBeenCalled();
   });
 
@@ -461,7 +463,9 @@ describe("MembersPanel roles", () => {
     const dialog = defined(openDialog());
     await act(async () => roleBox(dialog, "Admin")?.click());
     await settle();
-    expect(mocked.SetRole).toHaveBeenCalledWith(other.device_id, "admin", "", false);
+    expect(mocked.SetRoles).toHaveBeenCalledWith(other.device_id, "", [
+      { role: "admin", on: false },
+    ]);
   });
 
   it("offers no role changes to a device that cannot manage members", () => {

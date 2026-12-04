@@ -61,7 +61,7 @@ export function useWorkspaceRoles(member: MemberInfo, onChanged: () => Promise<v
     ...firstError(action, query),
     toggle: (role: string, on: boolean) =>
       action.run(async () => {
-        await backend.SetRole(member.device_id, role, "", on);
+        await backend.SetRoles(member.device_id, "", [{ role, on }]);
         await onChanged();
       }),
   };

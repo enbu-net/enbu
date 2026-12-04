@@ -89,13 +89,16 @@ describe("AccessDialog", () => {
     expect(select("eve").value).toBe("none");
 
     await choose(select("bob"), "editor");
-    expect(mocked.SetRole).toHaveBeenNthCalledWith(1, "bob", "viewer", "staging", false);
-    expect(mocked.SetRole).toHaveBeenNthCalledWith(2, "bob", "editor", "staging", true);
+    expect(mocked.SetRoles).toHaveBeenCalledTimes(1);
+    expect(mocked.SetRoles).toHaveBeenCalledWith("bob", "staging", [
+      { role: "viewer", on: false },
+      { role: "editor", on: true },
+    ]);
 
-    mocked.SetRole.mockClear();
+    mocked.SetRoles.mockClear();
     await choose(select("eve"), "viewer");
-    expect(mocked.SetRole).toHaveBeenCalledTimes(1);
-    expect(mocked.SetRole).toHaveBeenCalledWith("eve", "viewer", "staging", true);
+    expect(mocked.SetRoles).toHaveBeenCalledTimes(1);
+    expect(mocked.SetRoles).toHaveBeenCalledWith("eve", "staging", [{ role: "viewer", on: true }]);
 
     await act(async () => queryButton("Done")?.click());
     expect(onClose).toHaveBeenCalled();

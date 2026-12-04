@@ -242,4 +242,4 @@ export async function initialize(client: RpcClient): Promise<InitializeResult> {
 }
 
 /** The protocol version of desktop/rpc this extension speaks. */
-export const protocolVersion = 3;
+export const protocolVersion = 4;

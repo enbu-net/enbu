@@ -121,7 +121,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"fail-committed-write", "pkg/protocol/write.go", "case in.Conflicted && in.Committed:", "case false && in.Conflicted && in.Committed:", "TestLinearizableManyDevices"},
 	{"unmerged-criss-cross-bases", "app/resource_base.go", "if len(refs) > 1 {", "if false && len(refs) > 1 {", "TestLinearizableCrissCross"},
 	{"missed-conflict", "app/conflicts.go", "func conflictError(cs []merge.Conflict) error {", "func conflictError(cs []merge.Conflict) error { return nil;", "TestScenarios/conflicting-edits"},
-	{"privilege-escalation", "app/members.go", "if err := s.require(action, target, \"only a workspace admin can change members\"); err != nil {", "if err := s.require(action, target, \"only a workspace admin can change members\"); err != nil && false {", "TestScenarios/membership"},
+	{"privilege-escalation", "app/members.go", "if err := s.require(r.Action, r.Target, \"only a workspace admin can change members\"); err != nil {", "if err := s.require(r.Action, r.Target, \"only a workspace admin can change members\"); err != nil && false {", "TestScenarios/membership"},
 	{"missed-rollback", "app/resource.go", "return nil, wspError(fmt.Errorf(\"%w: all previously accepted revisions are missing\", wsp.ErrRollback))", "return nil,storageError(storage.ErrNotFound)", "TestScenarios/adversarial-storage"},
 	{"restored-store-misses-witness", "pkg/wsp/checkpoint.go", "parsedCheckpoints.put(c.path, b, f)\n\treturn f, nil", "return checkpointFile{Version: checkpointVersion}, nil", "TestDisasterRecoverySmoke/witness"},
 	{"delete-late-valid-state", "app/compact.go", "return st, errors.Is(err, wsp.ErrInvalid), nil", "return st, true, nil", "TestCompactionLatePublicationAndCrashRecovery"},

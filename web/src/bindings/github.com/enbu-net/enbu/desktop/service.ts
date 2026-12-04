@@ -388,11 +388,11 @@ export function SelectRepository(path: string): $CancellablePromise<$models.Repo
 }
 
 /**
- * SetRole gives a member a role, for one environment when env names it, or
- * takes it away. The workspace policy decides who may.
+ * SetRoles changes a member's roles, for one environment when env names it,
+ * in one Control change. The workspace policy decides who may.
  */
-export function SetRole(deviceID: string, role: string, env: string, on: boolean): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SetRole", deviceID, role, env, on);
+export function SetRoles(deviceID: string, env: string, changes: app$0.RoleChange[]): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SetRoles", deviceID, env, changes);
 }
 
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {

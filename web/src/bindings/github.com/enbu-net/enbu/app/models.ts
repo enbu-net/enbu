@@ -1019,6 +1019,34 @@ export class RoleBinding {
 }
 
 /**
+ * RoleChange gives a role, or with On false takes it away.
+ */
+export class RoleChange {
+    "role": string;
+    "on": boolean;
+
+    /** Creates a new RoleChange instance. */
+    constructor($$source: Partial<RoleChange> = {}) {
+        if (!("role" in $$source)) {
+            this["role"] = "";
+        }
+        if (!("on" in $$source)) {
+            this["on"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RoleChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RoleChange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RoleChange($$parsedSource as Partial<RoleChange>);
+    }
+}
+
+/**
  * RoleInfo is a role the workspace policy declares.
  */
 export class RoleInfo {

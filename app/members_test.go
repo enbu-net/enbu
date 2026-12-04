@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -501,5 +502,41 @@ func TestRemovingAgainNeedsAnAdmin(t *testing.T) {
 	}
 	if err := bob.RemoveMember(bg, id); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a member finishing a removal: %v", err)
+	}
+}
+
+// Several role changes are one Control change, so they cannot fork the DAG
+// against each other.
+func TestSetRolesPublishesOneControl(t *testing.T) {
+	t.Parallel()
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	id := mustMember(t, alice, bob).DeviceID
+	base := alice.Storage
+	controls := 0
+	alice.Storage = storagetest.Wrap(base, storagetest.Hooks{
+		Publish: func(ctx context.Context, next storage.Store, o storage.Object) error {
+			if o.Kind == storage.KindControl {
+				controls++
+			}
+			return next.Publish(ctx, o)
+		},
+	})
+	changes := []RoleChange{{Role: "admin", On: true}, {Role: "member", On: false}}
+	if err := alice.SetRoles(bg, id, "", changes); err != nil {
+		t.Fatal(err)
+	}
+	if controls != 1 {
+		t.Fatalf("two role changes published %d Controls", controls)
+	}
+	var got []string
+	for _, r := range mustMember(t, alice, bob).Roles {
+		got = append(got, r.Role)
+	}
+	if !slices.Equal(got, []string{"admin"}) {
+		t.Fatalf("roles = %v", got)
+	}
+	if err := alice.SetRoles(bg, id, "", nil); apperr.CodeOf(err) != apperr.CodeInvalidArgument {
+		t.Fatalf("no change: %v", err)
 	}
 }
