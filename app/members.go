@@ -286,6 +286,9 @@ func (s *session) publishMemberChange(ctx context.Context, accept bool, mutate f
 		if err := mutate(s, c); err != nil {
 			return err
 		}
+		if err := s.requireReaders(ctx, c); err != nil {
+			return err
+		}
 		return s.listTakeovers(ctx, c)
 	})
 }
