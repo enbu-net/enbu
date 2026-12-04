@@ -1,12 +1,16 @@
 package app
 
 import (
+	"bytes"
+	"compress/flate"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/opencontainers/go-digest"
 )
 
 // A device that never saw the repository joins with nothing but an invite
@@ -172,5 +176,26 @@ func TestInviteIntoAnUnreadableConfigIsNotAnotherWorkspace(t *testing.T) {
 	}
 	if err := bob.AcceptInvite(bg, code); err == nil || apperr.Is(err, apperr.CodeInviteOtherWorkspace) {
 		t.Fatalf("unreadable enbu.toml: %v", err)
+	}
+}
+
+// An invite from before SHA-384 names a root that never verifies, so it is
+// refused before it replaces a working enbu.toml.
+func TestParseInviteCodeRefusesAnOlderRoot(t *testing.T) {
+	t.Parallel()
+	content := "version = 1\nworkspace_id = \"0b7c6e2a-8f43-4a7e-9a55-1c8f0e3d2b61\"\ncontrol_genesis = \"" + string(digest.SHA256.FromString("g")) + "\"\nstorage = \"oci://ghcr.io/owner/repo-enbu\"\n"
+	var buf bytes.Buffer
+	w, err := flate.NewWriter(&buf, flate.BestCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(content)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseInviteCode(invitePrefix + base64.RawURLEncoding.EncodeToString(buf.Bytes())); !apperr.Is(err, apperr.CodeInviteInvalid) {
+		t.Fatalf("an older root was accepted: %v", err)
 	}
 }
