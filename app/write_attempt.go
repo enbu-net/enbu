@@ -164,9 +164,11 @@ func (w *write) apply(cur *resourceRead, read protocol.ReadInput) (envContent, [
 		next.Changed = err == nil
 	}
 	if cur != nil && !next.Changed && !next.Committed {
-		next.HeadCurrent = w.s.headCurrent(cur.heads[0])
+		var err error
+		if next.HeadCurrent, err = w.s.headCurrent(cur.heads[0]); err != nil {
+			return nil, nil, 0, err
+		}
 		if next.Sync {
-			var err error
 			if next.MayWrite, err = w.s.mayWrite(w.req.resource); err != nil {
 				return nil, nil, 0, err
 			}
@@ -191,7 +193,11 @@ func (w *write) recheck(ctx context.Context, cur *resourceRead) (latest *wsp.Sta
 	if err != nil {
 		return nil, false, err
 	}
-	return latest, !sameHeads(w.s.trustedHeadsExcept(latest, w.stranded), cur.heads), nil
+	heads, err := w.s.trustedHeadsExcept(latest, w.stranded)
+	if err != nil {
+		return nil, false, err
+	}
+	return latest, !sameHeads(heads, cur.heads), nil
 }
 
 // publish writes content as a revision on parents and classifies the result.
@@ -238,7 +244,13 @@ func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bo
 		}
 		return nil, false, err
 	}
-	if st != nil && !s.headCurrent(st) {
+	current := true
+	if st != nil {
+		if current, err = s.headCurrent(st); err != nil {
+			return nil, false, err
+		}
+	}
+	if !current {
 		// The change took this device's right to write away. The revision
 		// took effect if readers keep it: the change vouched for it, or a
 		// writer built on it in time. Otherwise every reader sets it aside.

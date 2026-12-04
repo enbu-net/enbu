@@ -120,7 +120,10 @@ var errStranded = errors.New("the published revision was built on history a comp
 // acceptView makes the heads this device trusts in sv its checkpoint; stranded
 // are revisions a write set aside (trustedHeadsExcept).
 func (s *session) acceptView(ctx context.Context, resource string, sv *wsp.StateView, stranded map[digest.Digest]bool) error {
-	heads := s.trustedHeadsExcept(sv, stranded)
+	heads, err := s.trustedHeadsExcept(sv, stranded)
+	if err != nil {
+		return err
+	}
 	digests := make([]digest.Digest, len(heads))
 	for i, h := range heads {
 		digests[i] = h.Digest

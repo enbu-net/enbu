@@ -114,7 +114,7 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 	}
 	defer s.Close()
 	named := s.head.Digest
-	if !s.mayWriteSince(named, signing.DeviceID(bobID), config.ResourcePrefix+config.DefaultEnvironment) {
+	if may, err := s.mayWriteSince(named, signing.DeviceID(bobID), config.ResourcePrefix+config.DefaultEnvironment); err != nil || !may {
 		t.Fatal("bob may not write before the revocation")
 	}
 	if err := alice.SetRole(bg, bobID, memberRole, "", false); err != nil {
@@ -123,7 +123,7 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 	if err := alice.verifyControl(bg, s); err != nil {
 		t.Fatal(err)
 	}
-	if s.mayWriteSince(named, signing.DeviceID(bobID), config.ResourcePrefix+config.DefaultEnvironment) {
+	if may, err := s.mayWriteSince(named, signing.DeviceID(bobID), config.ResourcePrefix+config.DefaultEnvironment); err != nil || may {
 		t.Fatal("after the reload bob still may write since the Control before his revocation")
 	}
 }

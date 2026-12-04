@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	digest "github.com/opencontainers/go-digest"
@@ -73,7 +72,7 @@ func publishRaw(t *testing.T, store storage.Store, blob []byte) {
 func TestControlsWithoutAuthorityAreIgnored(t *testing.T) {
 	t.Parallel()
 	store, alice, genesis := workspace(t)
-	mallory, bob := newActor(t, true), newActor(t, false)
+	mallory := newActor(t, true)
 	g := load(t, store, genesis).Heads[0]
 
 	forged, err := SignControl(&g.Control, withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{g.Digest}, Height: 1, Author: mallory.p.ID}, alice.p, mallory.p), mallory.signer)
@@ -81,9 +80,10 @@ func TestControlsWithoutAuthorityAreIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	publishRaw(t, store, forged)
-	member, _ := SignControl(&g.Control, withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{g.Digest}, Height: 1, Author: alice.p.ID}, alice.p, bob.p), alice.signer)
-	_ = member
-	orphan, _ := SignControl(&g.Control, withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("nowhere")}, Height: 1, Author: alice.p.ID}, alice.p), alice.signer)
+	orphan, err := SignControl(&g.Control, withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("nowhere")}, Height: 1, Author: alice.p.ID}, alice.p), alice.signer)
+	if err != nil {
+		t.Fatal(err)
+	}
 	publishRaw(t, store, orphan)
 
 	view := load(t, store, genesis)
@@ -306,8 +306,6 @@ func TestGenesisCanBePreparedBeforeItIsPublished(t *testing.T) {
 		t.Fatalf("genesis does not load: %v", err)
 	}
 }
-
-var _ = signing.DeviceID("")
 
 func TestFindGenesisRecognisesOnlyTheAuthorsGenesis(t *testing.T) {
 	t.Parallel()

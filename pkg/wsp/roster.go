@@ -1,6 +1,7 @@
 package wsp
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -208,10 +209,14 @@ func (c *Control) SetBinding(b Binding, on bool) {
 }
 
 // Decides reports whether c's policy evaluates and lets someone change it. A
-// Control that does not could never be changed again.
-func (c *Control) Decides() bool {
+// Control that does not could never be changed again. An evaluation that ran
+// out of time is an error, not an answer.
+func (c *Control) Decides() (bool, error) {
 	_, err := decideControl(c)
-	return err == nil
+	if errors.Is(err, ErrInvalid) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // SetLabels makes labels the labels of resource, which c must list.

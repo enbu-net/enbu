@@ -154,9 +154,9 @@ func (v *ControlView) KeepAccepted(cp []digest.Digest) []digest.Digest {
 // Unjoinable reports whether the view forked and no principal of any head may
 // join every head, as when the only two admins removed each other: no device
 // can ever resolve it, so the workspace has to be founded again.
-func (v *ControlView) Unjoinable() bool {
+func (v *ControlView) Unjoinable() (bool, error) {
 	if !v.Forked() {
-		return false
+		return false, nil
 	}
 	seen := map[signing.DeviceID]bool{}
 	for _, h := range v.Heads {
@@ -165,12 +165,13 @@ func (v *ControlView) Unjoinable() bool {
 				continue
 			}
 			seen[p.ID] = true
-			if v.CanResolve(p.ID) {
-				return false
+			ok, err := v.CanResolve(p.ID)
+			if ok || err != nil {
+				return false, err
 			}
 		}
 	}
-	return true
+	return true, nil
 }
 
 // ResolveFork publishes the Control that joins every head of a forked view:
@@ -182,7 +183,11 @@ func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, si
 		return nil, errors.New("the workspace control is not forked")
 	}
 	author := signer.Public().DeviceID()
-	if !view.CanResolve(author) {
+	ok, err := view.CanResolve(author)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
 		return nil, ErrNotAllowed
 	}
 	next := Control{Workspace: view.Workspace, Author: author}

@@ -175,7 +175,7 @@ func authorizeChild(parent, child *Control) error {
 	}
 	ok, err := p.AllowChange(context.Background(), roster, policy.Change{Required: required, Signers: []string{string(child.Author)}})
 	if err != nil {
-		return invalid("parent policy: %v", err)
+		return policyError("parent policy", err)
 	}
 	if !ok {
 		return invalid("the policy does not let %s make this change", child.Author)

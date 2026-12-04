@@ -160,13 +160,14 @@ func updateControl(ctx context.Context, store storage.Store, view *ControlView, 
 }
 
 // CanResolve reports whether author may join the heads of a forked view.
-func (v *ControlView) CanResolve(author signing.DeviceID) bool {
+func (v *ControlView) CanResolve(author signing.DeviceID) (bool, error) {
 	for _, h := range v.Heads {
-		if !mayResolve(&h.Control, author) {
-			return false
+		ok, err := mayResolve(&h.Control, author)
+		if !ok || err != nil {
+			return false, err
 		}
 	}
-	return true
+	return true, nil
 }
 
 func cloneEnvs(envs []Env) []Env {

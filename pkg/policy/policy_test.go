@@ -403,8 +403,8 @@ func TestEvaluateStopsWithItsContext(t *testing.T) {
 	p := compileDefault(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := p.Evaluate(ctx, team()); err == nil {
-		t.Error("Evaluate returned a decision after its context ended")
+	if _, err := p.Evaluate(ctx, team()); !errors.Is(err, context.Canceled) {
+		t.Errorf("Evaluate after its context ended = %v, want context.Canceled", err)
 	}
 }
 
@@ -425,8 +425,12 @@ slow if {
 `)
 	p.timeout = 50 * time.Millisecond
 	start := time.Now()
-	if _, err := p.Evaluate(t.Context(), team()); err == nil {
-		t.Fatal("a slow policy returned a decision instead of running out of time")
+	_, err := p.Evaluate(t.Context(), team())
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a slow policy returned %v, want an error naming the deadline", err)
+	}
+	if errors.Is(err, ErrInvalidDecision) || errors.Is(err, ErrInvalidPolicy) {
+		t.Errorf("running out of time read as a verdict on the policy: %v", err)
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Errorf("Evaluate ran %v past a 50ms timeout", elapsed)

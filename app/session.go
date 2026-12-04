@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"strconv"
 	"time"
 
@@ -193,59 +192,13 @@ func (a *App) openControlHops(ctx context.Context, cfg *config.ProjectConfig, ho
 			}
 		}
 		if !resolved {
-			return nil, wspError(&wsp.ForkError{Heads: s.view.Heads, Unjoinable: s.view.Unjoinable()})
+			unjoinable, err := s.view.Unjoinable()
+			if err != nil {
+				return nil, wspError(err)
+			}
+			return nil, wspError(&wsp.ForkError{Heads: s.view.Heads, Unjoinable: unjoinable})
 		}
 	}
-}
-
-// forkRetries bounds how often openControl joins a fork again, which happens
-// when two admins join the same fork at once.
-const forkRetries = 3
-
-// resolveFork publishes the 3-way merge of the competing heads (see
-// wsp.Merge), keeping the branch this device accepted first. It reports false, publishing nothing, when this device
-// is not an admin of every head.
-func (a *App) resolveFork(ctx context.Context, s *session) (bool, error) {
-	if a.Identities == nil {
-		return false, nil
-	}
-	d, err := a.Identities.Load(ctx, s.workspace)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil // a device without keys cannot join the heads; it reports the fork
-	}
-	if err != nil {
-		return false, identityError(fmt.Errorf("loading identity: %w", err))
-	}
-	defer func() { _ = d.Close() }()
-	signer := d.Signer
-	author := signer.Public().DeviceID()
-	if !s.view.CanResolve(author) {
-		return false, nil
-	}
-	// Keep the branch this device accepted first, so a device that lost its
-	// role cannot void it by forking from an older Control (wsp.KeepAccepted).
-	v, err := wsp.ResolveFork(ctx, s.store, s.view, signer, s.view.KeepAccepted(s.accepted))
-	if _, ok := errors.AsType[*wsp.ForkError](err); ok {
-		return true, nil // another admin joined it at the same time; join again
-	}
-	if err != nil {
-		return false, wspError(err)
-	}
-	if err := a.acceptControlHead(ctx, v); err != nil {
-		return false, err
-	}
-	if err := a.carryResolution(ctx, s, v); err != nil {
-		return false, err
-	}
-	// The resolution may have dropped readers the current keys are still
-	// wrapped for, so it replaces them exactly as a removal does. A failure
-	// fails the operation that joined, even a read: the join is published and
-	// is not retried, so this is the only moment that tells the admin. The
-	// next push to an environment re-encrypts what is left of it.
-	if err := a.reencryptAll(ctx, nil); err != nil {
-		return false, apperr.Wrap(apperr.CodeReencryptIncomplete, "member changes were joined but re-encryption is incomplete; run 'enbu push' in each environment to finish", err, nil)
-	}
-	return true, nil
 }
 
 // openControlView verifies the Control DAG without loading any key and also
@@ -385,11 +338,17 @@ func (a *App) openSessionWith(ctx context.Context, cfg *config.ProjectConfig) (*
 
 func (s *session) self() signing.DeviceID { return s.signer.Public().DeviceID() }
 
-// allows reports whether the head's policy lets this device take action on
-// target. A policy that fails to decide allows nothing.
-func (s *session) allows(action policy.Action, target policy.Target) bool {
+// require fails with denied unless the head's policy lets this device take
+// action on target. A policy that fails to decide is an error, not a refusal.
+func (s *session) require(action policy.Action, target policy.Target, denied string) error {
 	ok, err := s.head.Allows(s.self(), action, target)
-	return err == nil && ok
+	if err != nil {
+		return wspError(err)
+	}
+	if !ok {
+		return apperr.New(apperr.CodeAccessDenied, denied, nil)
+	}
+	return nil
 }
 
 func (s *session) resource(env string) string { return s.cfg.Resource(env) }

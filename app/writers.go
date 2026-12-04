@@ -59,7 +59,7 @@ const maxWriterAnswers = 1 << 20
 // mayWriteAt reports whether Control c lets device write resource. Every
 // environment c does not list is answered alike, as policy.UnlistedEnv, so
 // the answer is kept under that name.
-func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource string) bool {
+func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource string) (bool, error) {
 	dir := filepath.Join(s.app.CheckpointDir(), writersDir)
 	if _, listed := c.Env(resource); !listed {
 		resource = policy.UnlistedEnv
@@ -67,17 +67,17 @@ func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource 
 	key := writerAnswer{device, resource}
 	memory := s.app.Memory.writerMemory()
 	if may, ok := memory.lookup(dir, c.Digest, key); ok {
-		return may
+		return may, nil
 	}
 	// Evaluated here and not kept: a device that has not seen the history
 	// walks every Control, and a decision is as large as the team.
 	d, err := c.Decision()
 	if err != nil {
-		return false // not cached: an error is not a decision
+		return false, wspError(err)
 	}
 	may := d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource})
 	if s.diagnostic {
-		return may // a diagnosis writes nothing
+		return may, nil // a diagnosis writes nothing
 	}
 	// The same decision answers for every environment, which the walks of
 	// the other environments ask next.
@@ -86,7 +86,7 @@ func (s *session) mayWriteAt(c *wsp.Verified, device signing.DeviceID, resource 
 		answers[writerAnswer{device, e.Resource}] = d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: e.Resource})
 	}
 	memory.store(dir, c.Digest, answers)
-	return may
+	return may, nil
 }
 
 func (m *writerMemory) lookup(dir string, control digest.Digest, key writerAnswer) (bool, bool) {

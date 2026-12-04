@@ -252,7 +252,10 @@ func (s *session) revisionsKept(ctx context.Context, resource string, revs []dig
 		return nil, err
 	}
 	var kept []digest.Digest
-	heads := s.trustedHeads(sv)
+	heads, err := s.trustedHeads(sv)
+	if err != nil {
+		return nil, err
+	}
 	for _, rev := range revs {
 		if slices.ContainsFunc(heads, func(h *wsp.VerifiedState) bool { return h.Digest == rev || sv.Graph.Ancestors(h.Digest)[rev] }) {
 			kept = append(kept, rev)

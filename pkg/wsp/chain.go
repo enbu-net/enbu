@@ -76,7 +76,11 @@ func (v *ControlView) Forked() bool { return len(v.Heads) > 1 }
 // Head returns the single head, or a *ForkError when the DAG forked.
 func (v *ControlView) Head() (*Verified, error) {
 	if v.Forked() {
-		return nil, &ForkError{Heads: v.Heads, Unjoinable: v.Unjoinable()}
+		unjoinable, err := v.Unjoinable()
+		if err != nil {
+			return nil, err
+		}
+		return nil, &ForkError{Heads: v.Heads, Unjoinable: unjoinable}
 	}
 	return v.Heads[0], nil
 }
@@ -137,7 +141,9 @@ func (l Limits) loadControl(ctx context.Context, store storage.Store, memo *Cont
 		return nil, err
 	}
 	view.partial = ld.missed
-	view.accept(ld.pending, acceptedBefore(cp, ld.pending))
+	if err := view.accept(ld.pending, acceptedBefore(cp, ld.pending)); err != nil {
+		return nil, err
+	}
 	view.findHeads()
 	for _, d := range cp {
 		if _, ok := view.verified[d]; !ok {
@@ -236,7 +242,7 @@ func acceptedBefore(cp []digest.Digest, pending map[digest.Digest]*pendingContro
 
 // accept verifies the Controls of pending whose parents are all verified,
 // until nothing changes.
-func (v *ControlView) accept(pending map[digest.Digest]*pendingControl, accepted map[digest.Digest]bool) {
+func (v *ControlView) accept(pending map[digest.Digest]*pendingControl, accepted map[digest.Digest]bool) error {
 	for progress := true; progress; {
 		progress = false
 		for rev, p := range pending {
@@ -246,11 +252,17 @@ func (v *ControlView) accept(pending map[digest.Digest]*pendingControl, accepted
 			}
 			delete(pending, rev)
 			progress = true
-			if verified := v.verifyPending(rev, p, parents, accepted[rev]); verified != nil {
-				v.verified[rev] = verified
+			verified, err := v.verifyPending(rev, p, parents, accepted[rev])
+			if errors.Is(err, errUnverified) {
+				continue
 			}
+			if err != nil {
+				return err
+			}
+			v.verified[rev] = verified
 		}
 	}
+	return nil
 }
 
 // parentsOf are the verified Controls of digests, or false when one is not
@@ -267,24 +279,36 @@ func (v *ControlView) parentsOf(digests []digest.Digest) ([]*Verified, bool) {
 	return parents, true
 }
 
-// verifyPending is the Control rev, whose parents are verified, or nil when it
-// does not verify. One this device accepted before is only rebuilt.
-func (v *ControlView) verifyPending(rev digest.Digest, p *pendingControl, parents []*Verified, accepted bool) *Verified {
+// errUnverified is a Control that does not verify: it carries no authority.
+var errUnverified = errors.New("control does not verify")
+
+// verifyPending is the Control rev, whose parents are verified, or
+// errUnverified. An evaluation that ran out
+// of time decides nothing, so it fails the load instead of dropping rev.
+// One this device accepted before is only rebuilt.
+func (v *ControlView) verifyPending(rev digest.Digest, p *pendingControl, parents []*Verified, accepted bool) (*Verified, error) {
 	if p.cached != nil {
-		return p.cached
+		return p.cached, nil
 	}
 	if accepted {
 		if c, err := applyControl(&parents[0].Control, &p.body); err == nil {
 			out := &Verified{Control: c, Digest: rev}
 			v.objectsOrProcess().rememberControl(out)
-			return out
+			return out, nil
 		}
 	}
-	if out, err := VerifyChild(parents, p.blob, v.Get); err == nil && out.Digest == rev {
-		v.objectsOrProcess().rememberControl(out)
-		return out
+	out, err := VerifyChild(parents, p.blob, v.Get)
+	if err != nil {
+		if timedOut(err) {
+			return nil, err
+		}
+		return nil, errUnverified
 	}
-	return nil
+	if out.Digest != rev {
+		return nil, errUnverified
+	}
+	v.objectsOrProcess().rememberControl(out)
+	return out, nil
 }
 
 // findHeads sets Heads: the verified Controls no verified Control names as a

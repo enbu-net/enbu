@@ -33,14 +33,17 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 		return nil, err
 	}
 	defer s.Close()
-	if !s.allows(policy.HistoryCompact, policy.Target{Env: resource}) {
-		return nil, apperr.New(apperr.CodeAccessDenied, "only a workspace admin can review set-aside revisions", nil)
+	if err := s.require(policy.HistoryCompact, policy.Target{Env: resource}, "only a workspace admin can review set-aside revisions"); err != nil {
+		return nil, err
 	}
 	view, err := s.loadResource(ctx, resource)
 	if err != nil {
 		return nil, err
 	}
-	heads := s.trustedHeads(view)
+	heads, err := s.trustedHeads(view)
+	if err != nil {
+		return nil, err
+	}
 	if !slices.ContainsFunc(view.Heads, func(head *wsp.VerifiedState) bool { return head.Digest == d }) ||
 		historyStates(view, heads)[d] != nil || !view.Compacted.AboveFloors(view.Graph, d) ||
 		wsp.AuthorIsCurrent(s.view, s.head, view.States[d]) == nil {
@@ -90,7 +93,11 @@ func (s *session) applyReview(ctx context.Context, resource string, d digest.Dig
 	if err != nil {
 		return err
 	}
-	if !sameHeads(heads, s.trustedHeads(latest)) ||
+	trusted, err := s.trustedHeads(latest)
+	if err != nil {
+		return err
+	}
+	if !sameHeads(heads, trusted) ||
 		!slices.ContainsFunc(latest.Heads, func(head *wsp.VerifiedState) bool { return head.Digest == d }) {
 		return apperr.New(apperr.CodeRecoveryPreviewChanged, "the revision's recovery preview is out of date", nil)
 	}

@@ -187,12 +187,13 @@ func (p *Policy) run(ctx context.Context, query rego.PreparedEvalQuery, in input
 	ctx, cancel := clock.WithTimeout(ctx, p.clock, p.timeout)
 	defer cancel()
 	rs, err := query.Eval(ctx, append(opts, rego.EvalInput(doc))...)
-	if err != nil {
-		return nil, fmt.Errorf("evaluate policy: %w", err)
+	// OPA reports a cancellation as its own error, and checks for one only now
+	// and then, so a quick evaluation can finish after its context ended.
+	// Either way the cause is the context, never the policy.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, fmt.Errorf("evaluate policy: %w", ctxErr)
 	}
-	// OPA checks for cancellation only now and then, so a quick evaluation
-	// can finish after its context ended. Such a result is never a decision.
-	if err := ctx.Err(); err != nil {
+	if err != nil {
 		return nil, fmt.Errorf("evaluate policy: %w", err)
 	}
 	return rs, nil
