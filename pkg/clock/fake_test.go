@@ -2,6 +2,7 @@ package clock
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -63,7 +64,7 @@ func TestFakeBlockUntilContext(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := c.BlockUntilContext(ctx, 3); err != context.Canceled {
+	if err := c.BlockUntilContext(ctx, 3); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled wait: %v", err)
 	}
 }

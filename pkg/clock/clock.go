@@ -26,8 +26,12 @@ func New() Clock { return systemClock{} }
 
 type systemClock struct{}
 
-func (systemClock) Now() time.Time                 { return time.Now() }
-func (systemClock) NewTimer(d time.Duration) Timer { return systemTimer{time.NewTimer(d)} }
+// The system clock is the one place that reads real time.
+func (systemClock) Now() time.Time { return time.Now() } //nolint:forbidigo // the boundary itself
+
+func (systemClock) NewTimer(d time.Duration) Timer {
+	return systemTimer{time.NewTimer(d)} //nolint:forbidigo // the boundary itself
+}
 
 type systemTimer struct{ *time.Timer }
 
