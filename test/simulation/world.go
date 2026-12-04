@@ -18,11 +18,11 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/enbu-net/enbu/pkg/wsp"
-	"github.com/jonboulle/clockwork"
 )
 
 type Device struct {
@@ -38,7 +38,7 @@ type World struct {
 	Root      string
 	Model     map[string]map[string]string
 	Clock     string
-	timeline  *clockwork.FakeClock
+	timeline  *clock.Fake
 	tick, id  uint64
 	// locations holds each storage URL's objects; routes, once storage moves
 	// are enabled (RouteStorage), each device's view of a URL other than
@@ -92,7 +92,7 @@ func (w *World) advance(method string) {
 }
 
 func NewWorld(root string, tape *Tape, n int) (*World, error) {
-	w := &World{timeline: clockwork.NewFakeClockAt(time.Unix(1700000000, 0)), Tape: tape, Scheduler: NewScheduler(tape), headOrder: &seededOrder{rng: mathrand.New(mathrand.NewPCG(tape.Recording.Seed, 0x48454144))}, Root: root, Model: map[string]map[string]string{"default": {}}}
+	w := &World{timeline: clock.NewFakeAt(time.Unix(1700000000, 0)), Tape: tape, Scheduler: NewScheduler(tape), headOrder: &seededOrder{rng: mathrand.New(mathrand.NewPCG(tape.Recording.Seed, 0x48454144))}, Root: root, Model: map[string]map[string]string{"default": {}}}
 	memory := storagetest.NewMemory()
 	w.locations = map[string]storage.Store{simulationStorage: memory}
 	for i := range n {
@@ -365,7 +365,7 @@ func (w *World) Restart(i int) {
 func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 	dir := filepath.Join(w.Root, fmt.Sprintf("device-%d", i))
 	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}, Memory: app.NewMemory().KeepKeys()}
-	a.Runtime = &app.Runtime{StorageURL: simulationStorage, Clock: deviceClock{FakeClock: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
+	a.Runtime = &app.Runtime{StorageURL: simulationStorage, Clock: deviceClock{Fake: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
 		w.id++
 		return fmt.Sprintf("%08x-0000-4000-8000-%012x", uint32(w.Tape.Recording.Seed), w.id)
 	}, Encrypt: func(p []byte, r []string) ([]byte, error) {

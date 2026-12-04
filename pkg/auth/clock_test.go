@@ -7,13 +7,12 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/clock"
-	"github.com/jonboulle/clockwork"
 )
 
 func TestDeviceDeadlineUsesClock(t *testing.T) {
 	t.Parallel()
 	serverURL, transport := newDeviceFlowServer(t, deviceTokenResponse{Error: "authorization_pending"})
-	c := clockwork.NewFakeClock()
+	c := clock.NewFake()
 	client := &deviceFlowClient{
 		clock: c, deviceCodeURL: serverURL + "/device/code", tokenURL: serverURL + "/access_token", http: transport,
 		wait: func(ctx context.Context, d time.Duration) error { return clock.Wait(ctx, c, d) },

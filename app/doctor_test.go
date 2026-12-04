@@ -15,7 +15,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
-	"github.com/jonboulle/clockwork"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -330,7 +329,7 @@ func TestDoctorUsesCallerBudgetAndReportsHistoryDeadline(t *testing.T) {
 			t.Parallel()
 
 			a := newAlice(t)
-			fake := clockwork.NewFakeClock()
+			fake := clock.NewFake()
 			ctx := bg
 			var cancel context.CancelFunc
 			if limited {

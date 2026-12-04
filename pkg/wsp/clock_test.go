@@ -9,7 +9,6 @@ import (
 	"errors"
 
 	"github.com/enbu-net/enbu/pkg/clock"
-	"github.com/jonboulle/clockwork"
 )
 
 func TestLockTimeoutUsesInjectedClock(t *testing.T) {
@@ -20,7 +19,7 @@ func TestLockTimeoutUsesInjectedClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	c := clockwork.NewFakeClock()
+	c := clock.NewFake()
 	done := make(chan error, 1)
 	go func() {
 		unlock, err := lockFile(t.Context(), path, c)
@@ -57,7 +56,7 @@ func TestLockWaitStopsWhenCancelled(t *testing.T) {
 	defer release()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := lockFile(ctx, path, clockwork.NewFakeClock()); !errors.Is(err, context.Canceled) {
+	if _, err := lockFile(ctx, path, clock.NewFake()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("lockFile after cancel = %v, want context.Canceled", err)
 	}
 }
