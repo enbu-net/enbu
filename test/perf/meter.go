@@ -71,10 +71,11 @@ func (m *meter) OpenPayload(ctx context.Context, kind storage.Kind, scope string
 	return io.NopCloser(bytes.NewReader(payload)), nil
 }
 
-// listPage is how many tags one listing request returns, as the OCI store
-// asks for. An OCI listing pages through every tag of the repository, so it
-// costs a request for each page of everything in storage.
-const listPage = 1000
+// listPage is how many tags one listing request returns. The OCI store asks
+// for 1000, and GHCR, the default storage, answers with about 100. An OCI
+// listing pages through every tag of the repository, so it costs a request
+// for each page of everything in storage.
+const listPage = 100
 
 func (m *meter) listing() { m.requests.Add(m.objects.Load()/listPage + 1) }
 
@@ -86,6 +87,41 @@ func (m *meter) Discover(ctx context.Context, kind storage.Kind, scope string) (
 func (m *meter) Scopes(ctx context.Context) ([]string, error) {
 	m.listing()
 	return m.Store.Scopes(ctx)
+}
+
+// session is the storage one operation opens. It counts listings as the OCI
+// store makes them: once for the questions of an operation, again for a
+// question asked twice, and on their own for join requests when nothing was
+// listed yet (storage.Listing).
+type session struct {
+	*meter
+	asked storage.Listing
+}
+
+func (m *meter) session() storage.Store { return &session{meter: m} }
+
+func (s *session) list() ([]string, error) {
+	s.listing()
+	return nil, nil
+}
+
+func (s *session) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
+	question := string(kind) + "/" + scope
+	if _, known := s.asked.Known(question); kind == storage.KindRequest && !known {
+		s.listing()
+	} else if !known {
+		if _, err := s.asked.Names(question, s.list); err != nil {
+			return nil, err
+		}
+	}
+	return s.Store.Discover(ctx, kind, scope)
+}
+
+func (s *session) Scopes(ctx context.Context) ([]string, error) {
+	if _, err := s.asked.Names("scopes", s.list); err != nil {
+		return nil, err
+	}
+	return s.Store.Scopes(ctx)
 }
 
 func (m *meter) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
