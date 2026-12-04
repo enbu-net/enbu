@@ -203,7 +203,8 @@ func TestACheckoutBehindDoesNotBringBackARejectedRequest(t *testing.T) {
 	if err := config.SaveProjectTo(stale.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+	first, err := alice.RefoundWorkspace(ctx, "")
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := carol.ListEnvironments(ctx); !apperr.Is(err, apperr.CodeNotMember) {
@@ -227,5 +228,14 @@ func TestACheckoutBehindDoesNotBringBackARejectedRequest(t *testing.T) {
 	}
 	if requests, err := alice.ListJoinRequests(ctx); err != nil || len(requests) != 0 {
 		t.Fatalf("requests after the stale checkout caught up = %+v, %v", requests, err)
+	}
+	b := *cfg
+	b.Storage = first.Storage
+	left, err := alice.openStorage(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refs, err := left.DiscoverRequests(ctx); err != nil || len(refs) != 0 {
+		t.Fatalf("requests in the workspace left behind = %v, %v", refs, err)
 	}
 }
