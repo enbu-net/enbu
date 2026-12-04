@@ -316,10 +316,10 @@ func (s *Service) ListRoles() ([]app.RoleInfo, error) {
 	return withRepoResult(s, func(a *app.App) ([]app.RoleInfo, error) { return a.ListRoles(s.context()) })
 }
 
-// SetRole gives a member a role, for one environment when env names it, or
-// takes it away. The workspace policy decides who may.
-func (s *Service) SetRole(deviceID, role, env string, on bool) error {
-	return s.withRepo(func(a *app.App) error { return a.SetRole(s.context(), deviceID, role, env, on) })
+// SetRoles changes a member's roles, for one environment when env names it,
+// in one Control change. The workspace policy decides who may.
+func (s *Service) SetRoles(deviceID, env string, changes []app.RoleChange) error {
+	return s.withRepo(func(a *app.App) error { return a.SetRoles(s.context(), deviceID, env, changes) })
 }
 
 // RestrictEnvironment lets only an environment's viewers and editors read

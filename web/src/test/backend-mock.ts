@@ -73,7 +73,7 @@ export function createBackendMock() {
     ApproveMember: vi.fn(async () => {}),
     RemoveMember: vi.fn(async () => {}),
     ListRoles: vi.fn(async () => []),
-    SetRole: vi.fn(async () => {}),
+    SetRoles: vi.fn(async () => {}),
     RestrictEnvironment: vi.fn(async () => {}),
     GetIdentity: vi.fn(async () => ({
       backend: "keyring",

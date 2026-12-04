@@ -122,19 +122,19 @@ func TestSetRoleGrantsAndRevokesAdmin(t *testing.T) {
 	if err := f.alice.ApproveMember(f.bobDevice, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.alice.SetRole(f.bobDevice, "admin", "", true); err != nil {
+	if err := f.alice.SetRoles(f.bobDevice, "", []app.RoleChange{{Role: "admin", On: true}}); err != nil {
 		t.Fatal(err)
 	}
 	if !isAdmin(t, f.alice, f.bobDevice) {
 		t.Fatal("bob is not an admin after the grant")
 	}
-	if err := f.bob.SetRole(f.bobDevice, "admin", "", false); err != nil {
+	if err := f.bob.SetRoles(f.bobDevice, "", []app.RoleChange{{Role: "admin"}}); err != nil {
 		t.Fatal(err)
 	}
 	if isAdmin(t, f.alice, f.bobDevice) {
 		t.Fatal("bob is still an admin after the revoke")
 	}
-	if err := f.bob.SetRole(f.bobDevice, "admin", "", true); !apperr.Is(err, apperr.CodeAccessDenied) {
+	if err := f.bob.SetRoles(f.bobDevice, "", []app.RoleChange{{Role: "admin", On: true}}); !apperr.Is(err, apperr.CodeAccessDenied) {
 		t.Fatalf("a member made itself an admin: %v", err)
 	}
 }

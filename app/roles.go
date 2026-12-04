@@ -53,12 +53,30 @@ func (a *App) ListRoles(ctx context.Context) (roles []RoleInfo, err error) {
 	return roles, nil
 }
 
+// RoleChange gives a role, or with On false takes it away.
+type RoleChange struct {
+	Role string `json:"role"`
+	On   bool   `json:"on"`
+}
+
 // SetRole gives a member role, for the environment env when the policy scopes
 // the role to one, or with on false takes it away. The policy decides who may.
-func (a *App) SetRole(ctx context.Context, deviceID, role, env string, on bool) (err error) {
+func (a *App) SetRole(ctx context.Context, deviceID, role, env string, on bool) error {
+	return a.SetRoles(ctx, deviceID, env, []RoleChange{{Role: role, On: on}})
+}
+
+// SetRoles makes changes to a member's roles, for the environment env when
+// it names one, in one Control change: changes sent one after another would
+// each re-encrypt, and changes sent at once would fork the Control.
+func (a *App) SetRoles(ctx context.Context, deviceID, env string, changes []RoleChange) (err error) {
 	defer apperr.NormalizeInto(&err)
-	if !policy.ValidRoleName(role) {
-		return apperr.New(apperr.CodeInvalidArgument, "invalid role name", nil)
+	if len(changes) == 0 {
+		return apperr.New(apperr.CodeInvalidArgument, "no role change", nil)
+	}
+	for _, ch := range changes {
+		if !policy.ValidRoleName(ch.Role) {
+			return apperr.New(apperr.CodeInvalidArgument, "invalid role name", nil)
+		}
 	}
 	resource := ""
 	if env != "" {
@@ -66,19 +84,25 @@ func (a *App) SetRole(ctx context.Context, deviceID, role, env string, on bool) 
 			return err
 		}
 	}
-	action := policy.RoleUnassign
-	if on {
-		action = policy.RoleAssign
+	need := make([]policy.Request, 0, len(changes))
+	for _, ch := range changes {
+		action := policy.RoleUnassign
+		if ch.On {
+			action = policy.RoleAssign
+		}
+		need = append(need, policy.Request{Action: action, Target: policy.Target{Role: ch.Role, Env: resource}})
 	}
 	device := signing.DeviceID(deviceID)
-	return a.changeMembers(ctx, false, nil, action, policy.Target{Role: role, Env: resource}, func(s *session, c *wsp.Control) error {
+	return a.changeMembers(ctx, false, nil, need, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); !member {
 			return apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
 		}
 		if resource != "" {
 			*c = c.WithEnv(resource)
 		}
-		c.SetBinding(wsp.Binding{Device: device, Role: role, Env: resource}, on)
+		for _, ch := range changes {
+			c.SetBinding(wsp.Binding{Device: device, Role: ch.Role, Env: resource}, ch.On)
+		}
 		return requireAdmin(c)
 	})
 }
@@ -92,7 +116,7 @@ func (a *App) RestrictEnvironment(ctx context.Context, env string, restricted bo
 	if err != nil {
 		return err
 	}
-	return a.changeMembers(ctx, false, nil, policy.EnvConfigure, policy.Target{Env: resource}, func(s *session, c *wsp.Control) error {
+	return a.changeMembers(ctx, false, nil, []policy.Request{{Action: policy.EnvConfigure, Target: policy.Target{Env: resource}}}, func(s *session, c *wsp.Control) error {
 		*c = c.WithEnv(resource)
 		e, _ := c.Env(resource)
 		labels := slices.DeleteFunc(slices.Clone(e.Labels), func(l string) bool { return l == restrictedLabel })
@@ -186,7 +210,7 @@ func (a *App) SetPolicy(ctx context.Context, source []byte) (change *PolicyChang
 	}
 	names := s.environmentNames()
 	s.Close()
-	err = a.changeMembers(ctx, false, nil, policy.PolicyChange, policy.Target{}, func(_ *session, c *wsp.Control) error {
+	err = a.changeMembers(ctx, false, nil, []policy.Request{{Action: policy.PolicyChange}}, func(_ *session, c *wsp.Control) error {
 		var err error
 		if change, err = policyChange(c, names, source); err != nil {
 			return err

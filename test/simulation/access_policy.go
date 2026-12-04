@@ -55,10 +55,18 @@ func (w *World) AccessPolicy(ctx context.Context) error {
 	if err := requireCode(a.SetRole(ctx, bob, "nobody", "", true), apperr.CodeAccessDenied); err != nil {
 		return fmt.Errorf("an undeclared role was given: %w", err)
 	}
-	if err := a.SetRole(ctx, bob, "viewer", "default", false); err != nil {
+	// Several role changes are one Control change.
+	swap := []app.RoleChange{{Role: "viewer", On: false}, {Role: "editor", On: true}}
+	if err := a.SetRoles(ctx, bob, "default", swap); err != nil {
 		return err
 	}
 	if err := w.requireRole(ctx, a, bob, "viewer", resource, false); err != nil {
+		return err
+	}
+	if err := w.requireRole(ctx, b, bob, "editor", resource, true); err != nil {
+		return err
+	}
+	if err := a.SetRole(ctx, bob, "editor", "default", false); err != nil {
 		return err
 	}
 	if err := a.RestrictEnvironment(ctx, "default", false); err != nil {

@@ -9,6 +9,7 @@ import type {
   EnvironmentTarget,
   JoinRequestInfo,
   MemberInfo,
+  RoleChange,
   RoleInfo,
   ConflictChoice,
 } from "./types";
@@ -181,14 +182,17 @@ export const fileMethods = {
       { name: "viewer", scope: "env", title: { en: "Viewer" }, description: {} },
     ];
   },
-  async SetRole(deviceID: string, role: string, env: string, on: boolean): Promise<void> {
-    if (!mock.members.some((m) => m.device_id === deviceID))
+  async SetRoles(deviceID: string, env: string, changes: RoleChange[]): Promise<void> {
+    if (!mock.members.some((m) => m.device_id === deviceID) || changes.length === 0)
       throw createAppError("invalid_argument");
     const resource = env ? `secrets/${env}` : "";
     mock.members = mock.members.map((m) => {
       if (m.device_id !== deviceID) return m;
-      const roles = m.roles.filter((r) => !(r.role === role && (r.env ?? "") === resource));
-      if (on) roles.push(resource ? { role, env: resource } : { role });
+      let roles = m.roles;
+      for (const { role, on } of changes) {
+        roles = roles.filter((r) => !(r.role === role && (r.env ?? "") === resource));
+        if (on) roles.push(resource ? { role, env: resource } : { role });
+      }
       return Object.assign({}, m, {
         roles,
         manages_members: roles.some((r) => r.role === "admin" && !r.env),
@@ -199,6 +203,7 @@ export const fileMethods = {
     if (!mock.envs.some((e) => e.name === name))
       throw createAppError("environment_not_found", { name });
     mock.envs = mock.envs.map((e) => (e.name === name ? Object.assign({}, e, { restricted }) : e));
-    if (restricted) await fileMethods.SetRole(selfMember().device_id, "editor", name, true);
+    if (restricted)
+      await fileMethods.SetRoles(selfMember().device_id, name, [{ role: "editor", on: true }]);
   },
 } satisfies Partial<Backend>;

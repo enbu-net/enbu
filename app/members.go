@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -78,7 +79,7 @@ func (a *App) ApproveMember(ctx context.Context, deviceID, name string) (err err
 	if err := wsp.ValidateDeviceName(name); err != nil {
 		return apperr.New(apperr.CodeInvalidArgument, err.Error(), nil)
 	}
-	return a.changeMembers(ctx, true, nil, policy.MemberApprove, policy.Target{}, func(s *session, c *wsp.Control) error {
+	return a.changeMembers(ctx, true, nil, []policy.Request{{Action: policy.MemberApprove}}, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); member {
 			// The id is derived from the device's signing key, so this is
 			// the same device, approved before: finish re-encrypting.
@@ -103,7 +104,7 @@ func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 	defer apperr.NormalizeInto(&err)
 	device := signing.DeviceID(deviceID)
 	removal := &memberRemoval{device: device}
-	return a.changeMembers(ctx, true, removal, policy.MemberRemove, policy.Target{Device: deviceID}, func(s *session, c *wsp.Control) error {
+	return a.changeMembers(ctx, true, removal, []policy.Request{{Action: policy.MemberRemove, Target: policy.Target{Device: deviceID}}}, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); !member {
 			return apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
 		}
@@ -169,13 +170,13 @@ func requireAdmin(c *wsp.Control) error {
 	return nil
 }
 
-// changeMembers appends a Control that mutate makes, which needs action on
-// target, then brings the key of every environment this device reads up to
+// changeMembers appends a Control that mutate makes, which needs each of
+// need, then brings the key of every environment this device reads up to
 // date with the new readers. When finishable is set, a target device that is
 // no longer a member means a removal that stopped part way, and running it
 // again only finishes the re-encryption.
-func (a *App) changeMembers(ctx context.Context, finishable bool, removal *memberRemoval, action policy.Action, target policy.Target, mutate func(*session, *wsp.Control) error) error {
-	err := a.changeMembersOnce(ctx, finishable, false, removal, action, target, mutate)
+func (a *App) changeMembers(ctx context.Context, finishable bool, removal *memberRemoval, need []policy.Request, mutate func(*session, *wsp.Control) error) error {
+	err := a.changeMembersOnce(ctx, finishable, false, removal, need, mutate)
 	if apperr.Is(err, apperr.CodeControlForked) {
 		// The change may be published beside another admin's, which forked
 		// the Control after it was checked. An admin of both heads joins
@@ -185,20 +186,21 @@ func (a *App) changeMembers(ctx context.Context, finishable bool, removal *membe
 		// left out (two different policies) is not made again over the
 		// other admin's: the fork stays the answer. Anyone who is not an
 		// admin of both heads still sees the fork.
-		if again := a.changeMembersOnce(ctx, finishable, true, removal, action, target, mutate); !errors.Is(again, wsp.ErrNotKept) {
+		if again := a.changeMembersOnce(ctx, finishable, true, removal, need, mutate); !errors.Is(again, wsp.ErrNotKept) {
 			err = again
 		}
 	}
 	return err
 }
 
-func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, removal *memberRemoval, action policy.Action, target policy.Target, mutate func(*session, *wsp.Control) error) error {
+func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, removal *memberRemoval, need []policy.Request, mutate func(*session, *wsp.Control) error) error {
 	s, err := a.openSession(ctx)
 	if err != nil {
 		return err
 	}
 	var v *wsp.Verified
-	if action, target, err = s.changeTarget(finishable, kept, action, target); err != nil && !errors.Is(err, errAlreadyChanged) {
+	need = slices.Clone(need)
+	if need[0], err = s.changeTarget(finishable, kept, need[0]); err != nil && !errors.Is(err, errAlreadyChanged) {
 		s.Close()
 		return err
 	}
@@ -207,9 +209,11 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 	// restricted the environment), but only whether the join kept the
 	// change is asked here.
 	if !kept {
-		if err := s.require(action, target, "only a workspace admin can change members"); err != nil {
-			s.Close()
-			return err
+		for _, r := range need {
+			if err := s.require(r.Action, r.Target, "only a workspace admin can change members"); err != nil {
+				s.Close()
+				return err
+			}
 		}
 	}
 	if err == nil && kept {
@@ -246,24 +250,6 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		}
 	}
 	return a.reencryptAfterChange(ctx, removal)
-}
-
-// changeTarget is what a member change must be allowed to do. A change about
-// a device that is no longer a member returns errAlreadyChanged when it may
-// finish a removal that was published but not fully re-encrypted: the policy
-// decides only about current devices, so an admin who may approve devices may
-// finish it.
-func (s *session) changeTarget(finishable, kept bool, action policy.Action, target policy.Target) (policy.Action, policy.Target, error) {
-	if _, member := s.head.Principal(signing.DeviceID(target.Device)); target.Device == "" || member {
-		return action, target, nil
-	}
-	if !finishable || !s.wasPrincipal(signing.DeviceID(target.Device)) {
-		if kept {
-			return action, target, wsp.ErrNotKept // the join removed the device
-		}
-		return action, target, apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
-	}
-	return policy.MemberApprove, policy.Target{}, errAlreadyChanged
 }
 
 // reencryptAfterChange brings the keys up to date after a Control change.

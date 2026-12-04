@@ -283,7 +283,7 @@ func TestAPromotionRacingARemovalReportsTheFork(t *testing.T) {
 	eve := approved(t, alice)
 	eveID := signing.DeviceID(mustMember(t, alice, eve).DeviceID)
 	removed := false
-	err := bob.changeMembers(bg, false, nil, policy.RoleAssign, policy.Target{Role: "admin"}, func(s *session, c *wsp.Control) error {
+	err := bob.changeMembers(bg, false, nil, []policy.Request{{Action: policy.RoleAssign, Target: policy.Target{Role: "admin"}}}, func(s *session, c *wsp.Control) error {
 		if !removed {
 			removed = true
 			// alice removes eve after bob read the Control, before he publishes.
