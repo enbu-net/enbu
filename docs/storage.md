@@ -63,8 +63,9 @@ The URL takes the same query options as `enbu init --storage`.
 The migration records the new URL in the signed Control, in the old storage and
 the new. Every other device finds it on its next operation and follows: it
 copies to the new storage whatever it can verify there that is missing (a write
-that landed in the old storage after the copy included; join requests only the
-migration copies, so a request rejected in the new storage stays rejected), saves the new URL to
+that landed in the old storage after the copy included; of the join requests, each
+device carries only its own, filed from an `enbu.toml` that still named the old
+storage, so a request rejected in the new storage stays rejected), saves the new URL to
 its `enbu.toml`, and works there from then on. Nobody has to share the updated
 `enbu.toml`, and a device that joined with an invite code moves too. Keep the old
 storage readable until every device has run enbu once since the migration.

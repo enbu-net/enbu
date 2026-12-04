@@ -189,7 +189,7 @@ func newMemberRemoveCommand(a *app.App) *cobra.Command {
 			return nil
 		}}
 	cmd.Flags().StringVar(&device, flagDevice, "", usageDevice)
-	cmd.Flags().BoolVarP(&yes, flagYes, "y", false, "Skip the confirmation")
+	cmd.Flags().BoolVarP(&yes, flagYes, "y", false, usageYes)
 	return cmd
 }
 

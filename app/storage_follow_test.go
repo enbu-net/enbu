@@ -218,3 +218,31 @@ func TestFollowingAMigrationDoesNotBringBackARejectedRequest(t *testing.T) {
 		t.Fatalf("requests after bob followed = %+v, %v", requests, err)
 	}
 }
+
+func TestARequestFiledInTheOldStorageReachesTheNewOne(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	oldURL, newURL := localStorageURL(t), localStorageURL(t)
+	alice := localDevice(t, nil)
+	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &oldURL}); err != nil {
+		t.Fatal(err)
+	}
+	carol := localDevice(t, alice) // keeps the enbu.toml naming the old storage
+	if err := alice.ChangeStorage(ctx, newURL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := carol.InitializeRepository(ctx, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := carol.ListEnvironments(ctx); !apperr.Is(err, apperr.CodeNotMember) {
+		t.Fatalf("carol before approval: %v", err)
+	}
+	if storageOf(t, carol) != newURL {
+		t.Fatal("carol did not follow")
+	}
+	ws, _ := carol.WorkspaceID()
+	requests, err := alice.ListJoinRequests(ctx)
+	if err != nil || len(requests) != 1 || requests[0].DeviceID != string(carol.selfDevice(ctx, ws)) {
+		t.Fatalf("requests in the new storage = %+v, %v", requests, err)
+	}
+}
