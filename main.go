@@ -43,14 +43,8 @@ func execute() int {
 	}()
 
 	service := app.New(clock.New(), config.DataDir(), os.Getenv)
-	// Paths are relative to the folder holding enbu.toml, wherever below it
-	// the command runs, so a file shared from a subfolder lands at the same
-	// place on every device.
 	if wd, err := os.Getwd(); err == nil {
-		service.RepositoryDir = wd
-		if dir, err := config.FindProject(wd); err == nil {
-			service.RepositoryDir = dir
-		}
+		service.RepositoryDir = repositoryDir(wd)
 	}
 	command := enbucli.New(getVersion(), service, os.Environ())
 	if err := executeCommand(ctx, command); err != nil {
@@ -109,4 +103,15 @@ func getVCSBuildVersion(info *debug.BuildInfo) (string, bool) {
 	}
 
 	return revision + dirty, true
+}
+
+// repositoryDir is the folder holding enbu.toml at or above wd, or wd when
+// there is none. Paths are relative to it, wherever below it the command
+// runs, so a file shared from a subfolder lands at the same place on every
+// device.
+func repositoryDir(wd string) string {
+	if dir, err := config.FindProject(wd); err == nil {
+		return dir
+	}
+	return wd
 }
