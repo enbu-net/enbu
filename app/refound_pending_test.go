@@ -4,11 +4,16 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
 )
 
 // stopAfterNaming founds the workspace again from alice up to naming the
@@ -136,5 +141,109 @@ func TestADeviceRemovedAfterFoundingAgainAsksAgain(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// A write under way when the founding was named pending lands after the
+// founder carried, and the founding stops there. Resuming it carries that
+// write too: what the successor holds is what the founder carried before.
+func TestAResumedFoundingCarriesWhatLandedSinceItStopped(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), finishingKey{}, true)
+	alice, bob, _ := refoundPair(t)
+	if err := alice.AddVariable(ctx, Env("default"), "", "EARLY", "yes"); err != nil {
+		t.Fatal(err)
+	}
+	pending := stopAfterNaming(t, alice)
+	if _, err := alice.carryWhileFounding(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	// bob's write checked before the naming and publishes only now.
+	s, err := bob.openSession(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := s.resource("default")
+	r, err := s.readResource(ctx, resource, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := maps.Clone(r.content)
+	content[environment.FileKey(".env")] = base64.StdEncoding.EncodeToString([]byte("EARLY=yes\nLATE=yes\n"))
+	if _, err := s.writeState(ctx, resource, content, r.parents()); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := alice.ListEnvironments(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if storageOf(t, alice) != pending.Storage {
+		t.Fatal("the founder's next operation did not finish the founding")
+	}
+	if got := listOK(t, alice); got["LATE"] != "yes" {
+		t.Fatalf("alice reads %v where the workspace now is", got)
+	}
+}
+
+// While the Control is forked, a session stays where it is: a write there
+// is refused while any head names a successor, which its founder may
+// already have carried to, pending or not.
+func TestAForkNamingASuccessorRefusesWrites(t *testing.T) {
+	t.Parallel()
+	g := digest.SHA384.FromString("next")
+	named := &wsp.Verified{Successor: &wsp.Successor{Genesis: g, Storage: "s3://bucket/next"}}
+	other := &wsp.Verified{}
+	s := &session{cfg: &config.ProjectConfig{ControlGenesis: string(digest.SHA384.FromString("old"))}, view: &wsp.ControlView{Heads: []*wsp.Verified{other, named}}}
+	if err := s.refuseWhileFounding(); !apperr.Is(err, apperr.CodeStorageMoved) {
+		t.Fatalf("writing on a fork naming a successor: %v", err)
+	}
+	s.view.Heads = []*wsp.Verified{other, other}
+	if err := s.refuseWhileFounding(); err != nil {
+		t.Fatalf("writing on a fork naming none: %v", err)
+	}
+}
+
+// Resuming a founding whose successor already holds an environment's
+// conflicts keeps them: the base is what the conflicted heads settle to,
+// and the conflict moves on to be resolved there.
+func TestAResumedFoundingKeepsCarriedConflicts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, _ := refoundPair(t)
+	cfg, err := alice.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alice.Storage, err = alice.openStorage(cfg); err != nil {
+		t.Fatal(err)
+	}
+	raceOnPublish(alice, func() {
+		if err := bob.AddVariable(ctx, Env("default"), "", "KEY", "bob"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := alice.AddVariable(ctx, Env("default"), "", "KEY", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	alice.Storage = nil
+	pending := stopAfterNaming(t, alice)
+	if _, err := alice.carryWhileFounding(context.WithValue(ctx, finishingKey{}, true), pending); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.ListEnvironments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if storageOf(t, alice) != pending.Storage {
+		t.Fatal("the founder's next operation did not finish the founding")
+	}
+	set, err := alice.ListConflicts(ctx, "default")
+	if err != nil || len(set.Conflicts) != 1 {
+		t.Fatalf("conflicts where the workspace now is = %+v, %v", set, err)
+	}
+	if err := alice.ResolveConflicts(ctx, "default", set.Heads, []ConflictChoice{{Key: "KEY", Value: "bob"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := listOK(t, alice); got["KEY"] != "bob" {
+		t.Fatalf("alice reads %v", got)
 	}
 }

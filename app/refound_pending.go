@@ -25,13 +25,32 @@ func errFounding(successor *wsp.Successor) error {
 }
 
 // refuseWhileFounding refuses a write while s's head names a successor
-// still pending (errFounding).
+// still pending (errFounding), or, while the Control is forked, any head
+// names a successor this session did not follow: the founder may have
+// carried already, and a fork leaves the session where it is.
 func (s *session) refuseWhileFounding() error {
-	if s.head == nil {
+	if s.head != nil {
+		if p := pendingSuccessor(s.head.Successor); p != nil {
+			return errFounding(p)
+		}
 		return nil
 	}
-	if p := pendingSuccessor(s.head.Successor); p != nil {
-		return errFounding(p)
+	if s.view == nil {
+		return nil
+	}
+	if named := unfollowedSuccessor(s.view.Heads, s.cfg.ControlGenesis); named != nil {
+		return errFounding(named)
+	}
+	return nil
+}
+
+// unfollowedSuccessor is a successor one of heads names other than the
+// workspace genesis is, or nil.
+func unfollowedSuccessor(heads []*wsp.Verified, genesis string) *wsp.Successor {
+	for _, h := range heads {
+		if h.Successor != nil && string(h.Successor.Genesis) != genesis {
+			return h.Successor
+		}
 	}
 	return nil
 }
@@ -79,6 +98,12 @@ func (a *App) finishOwnFounding(ctx context.Context, pending *wsp.Successor) *co
 	if !founder {
 		return nil
 	}
+	// Another operation of this process finishing it already carries.
+	release, ok := a.Memory.foundingLock(false)
+	if !ok {
+		return nil
+	}
+	defer release()
 	cfg, _, err := a.completeFounding(ctx, pending)
 	if err != nil {
 		return nil

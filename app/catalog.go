@@ -49,6 +49,7 @@ func settleMetaConflicts(r *resourceRead) {
 // catalogEntry is one environment resource storage holds.
 type catalogEntry struct {
 	name     string // what commands call it; unique in any letter case
+	own      string // the name its content gives, as read
 	resource string
 	deleted  bool
 	hidden   bool // the policy does not let this device read it, so its name stays unknown
@@ -262,7 +263,7 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 		refs[i] = h.Digest
 	}
 	if cached, ok := s.cachedName(resource, refs); ok {
-		e.name, e.deleted = cached.Name, cached.Deleted
+		e.name, e.own, e.deleted = cached.Name, cached.Name, cached.Deleted
 		return e, true, nil
 	}
 	r, err := s.mergeResourceHeads(ctx, resource, sv, heads, nil)
@@ -277,6 +278,7 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 		return e, false, trustedUnreadableError{err}
 	}
 	e.name = r.content[environment.NameKey]
+	e.own = e.name
 	e.deleted = r.content[environment.DeletedKey] != ""
 	s.rememberName(resource, refs, e.name, e.deleted)
 	return e, true, nil

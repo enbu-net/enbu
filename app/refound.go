@@ -85,6 +85,8 @@ func (a *App) RefoundWorkspace(ctx context.Context, storageURL string) (result *
 			return nil, err
 		}
 	}
+	release, _ := a.Memory.foundingLock(true)
+	defer release()
 	_, carry, err := a.completeFounding(ctx, &pending)
 	if err != nil {
 		return nil, err
