@@ -84,7 +84,11 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 		}
 		return defaultEnv
 	}
-	removed := map[int]bool{}
+	// removed is the round each removed device was removed in: an admin
+	// approves it again only in a later round.
+	// removed and asked hold the round a device was removed in and the
+	// round it asked to join again in.
+	removed, asked := map[int]int{}, map[int]int{}
 	for round := range rounds {
 		sessions := make([][]ProtocolOp, devices)
 		for d := range sessions {
@@ -104,13 +108,17 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 						if d < c.Admins && target < c.Admins {
 							op.Target = c.Admins + r.IntN(devices-c.Admins)
 						}
-						if d < c.Admins && (removed[op.Target] || op.Target == d) {
+						if _, gone := removed[op.Target]; d < c.Admins && (gone || op.Target == d) {
 							op = ProtocolOp{Kind: "read", Env: env()}
 						}
 					}
 					op = withFault(r, op)
 				case x == 14 && d < c.Admins:
 					op = ProtocolOp{Kind: "compact", Env: env()}
+				case x < 7 && i == 0 && removedBefore(removed, d, round) && asked[d] <= removed[d]:
+					// A removed device asks to join again.
+					op = ProtocolOp{Kind: "request"}
+					asked[d] = round
 				case x == 0:
 					op = ProtocolOp{Kind: "restart"}
 				case x == 1:
@@ -120,10 +128,23 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 					// remove or demote each other, which would discard the
 					// branch of a concurrent change of the demoted one.
 					target := c.Admins + r.IntN(devices-c.Admins)
+					for t := c.Admins; t < devices; t++ {
+						if removedBefore(removed, t, round) && asked[t] > removed[t] && asked[t] < round {
+							// Admins look at the join requests first.
+							target = t
+						}
+					}
+					at, gone := removed[target]
 					switch y := r.IntN(10); {
-					case y == 0 && !removed[target] && len(removed) < devices-c.Admins-1:
+					case y < 4 && gone && at < round && asked[target] > at && asked[target] < round:
+						// A removed device asked to join again: approving
+						// its new request readmits it.
+						op = ProtocolOp{Kind: "approve", Target: target}
+						delete(removed, target)
+						delete(asked, target)
+					case y == 0 && !gone && len(removed) < devices-c.Admins-1:
 						op = ProtocolOp{Kind: "remove", Target: target}
-						removed[target] = true
+						removed[target] = round
 					case y < 5:
 						op = ProtocolOp{Kind: []string{"grant", "revoke"}[r.IntN(2)], Target: target, Role: "member"}
 					default:
@@ -313,7 +334,8 @@ func markProtocol(history []porcupine.Operation) {
 				cin.Kind == "revoke" && (cin.Role == "member" && in.Env == defaultEnv || cin.Role == "editor" && in.Env == vaultEnv)) {
 				in.Revoked = true
 			}
-			if cin.Target == op.ClientId && cin.Kind == "grant" && changedAccess(c.Output.(linearOutput).Code) && grantedEnv(cin.Role) == in.Env {
+			if cin.Target == op.ClientId && changedAccess(c.Output.(linearOutput).Code) &&
+				(cin.Kind == "grant" && grantedEnv(cin.Role) == in.Env || cin.Kind == "approve" && in.Env == defaultEnv) {
 				in.Granted = true
 			}
 		}
@@ -329,4 +351,10 @@ func changedAccess(code string) bool {
 		return true
 	}
 	return false
+}
+
+// removedBefore reports whether device was removed in a round before round.
+func removedBefore(removed map[int]int, device, round int) bool {
+	at, gone := removed[device]
+	return gone && at < round
 }

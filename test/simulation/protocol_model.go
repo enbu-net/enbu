@@ -38,6 +38,8 @@ type protocolState struct {
 	// of the vault. Admins are fixed (protocolModel's admins).
 	Roles   map[int][]string
 	Removed []int
+	// Requested are the removed devices that asked to join again.
+	Requested []int
 	// Forked is set while two admins' Control changes may still be heads:
 	// every device but an admin then fails with control_forked.
 	Forked bool
@@ -113,6 +115,7 @@ func (s protocolState) clone() protocolState {
 		out.Roles[d] = slices.Clone(r)
 	}
 	out.Removed = slices.Clone(s.Removed)
+	out.Requested = slices.Clone(s.Requested)
 	out.Shadows = slices.Clone(s.Shadows)
 	out.Unshared = make(map[int][]string, len(s.Unshared))
 	for d, envs := range s.Unshared {
@@ -135,7 +138,7 @@ func (s protocolState) String() string {
 		b.WriteString(strings.Join(s.Roles[d], ","))
 		b.WriteByte(' ')
 	}
-	fmt.Fprintf(&b, "removed%v forked=%v@%d", s.Removed, s.Forked, s.ControlUntil)
+	fmt.Fprintf(&b, "removed%v requested%v forked=%v@%d", s.Removed, s.Requested, s.Forked, s.ControlUntil)
 	for _, d := range slices.Sorted(maps.Keys(s.Unshared)) {
 		fmt.Fprintf(&b, " unshared(%d %s)", d, strings.Join(s.Unshared[d], ","))
 	}
@@ -207,9 +210,9 @@ func protocolModel(admins int, init protocolState) porcupine.Model {
 			switch in.Kind {
 			case "grant", "revoke":
 				text += fmt.Sprintf(" %s to %d", in.Role, in.Target)
-			case "remove":
+			case "remove", "approve":
 				text += fmt.Sprintf(" %d", in.Target)
-			case "restart":
+			case "restart", "request":
 			default:
 				text += " " + in.Env
 				if in.Key != "" && in.Kind != "read" && in.Kind != "compact" {
@@ -262,6 +265,19 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		}
 		return nil
 	}
+	if in.Kind == "request" {
+		// A removed device asks to join again; any other device's request
+		// changes nothing it is asked about.
+		if out.Code != "" {
+			return nil
+		}
+		next := s.clone()
+		if s.removed(actor) && !slices.Contains(s.Requested, actor) {
+			next.Requested = append(next.Requested, actor)
+			slices.Sort(next.Requested)
+		}
+		return []protocolState{next}
+	}
 	if s.removed(actor) {
 		// A removed device that finds the Control forked cannot tell
 		// whether the branch that removed it stands.
@@ -277,7 +293,7 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		}
 		return nil
 	}
-	control := in.Kind == "grant" || in.Kind == "revoke" || in.Kind == "remove"
+	control := in.Kind == "grant" || in.Kind == "revoke" || in.Kind == "remove" || in.Kind == "approve"
 	if out.Code == string(apperr.CodeControlForked) && (!control || !admin(actor)) {
 		// A Control change that forked the Control joins it again before
 		// it returns; until then, a device that is not an admin finds the
@@ -319,7 +335,7 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		return all
 	}
 	switch in.Kind {
-	case "grant", "revoke", "remove":
+	case "grant", "revoke", "remove", "approve":
 		return merged(controlStep(s, in, out, admin))
 	}
 	env := in.Env
@@ -446,8 +462,23 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		}
 		return states
 	}
+	if in.Kind == "approve" {
+		return approveStep(s, in, out, actor)
+	}
 	if s.removed(in.Target) {
-		if out.Code == string(apperr.CodeInvalidArgument) || out.Code == "crash" {
+		// Removing a removed device again only finishes its
+		// re-encryption (wasPrincipal); a role change is refused.
+		// It also drops the join request the device sent since.
+		again := in.Kind == "remove" && (out.Code == "" || out.Code == string(apperr.CodeReencryptIncomplete) || out.Code == "crash")
+		if again && slices.Contains(s.Requested, in.Target) {
+			next := s.clone()
+			next.Requested = slices.DeleteFunc(next.Requested, func(d int) bool { return d == in.Target })
+			if out.Code == "crash" {
+				return []protocolState{s, next}
+			}
+			return []protocolState{next}
+		}
+		if out.Code == string(apperr.CodeInvalidArgument) || out.Code == "crash" || again {
 			return []protocolState{s}
 		}
 		return nil
@@ -477,6 +508,7 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		delete(next.Roles, in.Target)
 		next.Removed = append(next.Removed, in.Target)
 		slices.Sort(next.Removed)
+		next.Requested = slices.DeleteFunc(next.Requested, func(d int) bool { return d == in.Target })
 	}
 	if out.Code == "" {
 		// A completed change wraps the key of every environment its author
@@ -549,4 +581,44 @@ func controlChanged(s protocolState, in protocolInput) []protocolState {
 	f := s.clone()
 	f.Forked = true
 	return []protocolState{s, f}
+}
+
+// approveStep is an admin approving in.Target again: a removed device that
+// asked to join again is readmitted as a member, one that did not is refused
+// (its removal deleted the request it was approved with), and approving a
+// member changes nothing.
+func approveStep(s protocolState, in protocolInput, out linearOutput, actor int) []protocolState {
+	next := s.clone()
+	if s.removed(in.Target) && !slices.Contains(s.Requested, in.Target) {
+		// Its old request went with the removal.
+		if out.Code == string(apperr.CodeInvalidArgument) || out.Code == "crash" {
+			return []protocolState{s}
+		}
+		return nil
+	}
+	switch apperr.Code(out.Code) {
+	case "", apperr.CodeReencryptIncomplete, "crash":
+	default:
+		return nil
+	}
+	if s.removed(in.Target) {
+		next.Requested = slices.DeleteFunc(next.Requested, func(d int) bool { return d == in.Target })
+		next.Removed = slices.DeleteFunc(slices.Clone(next.Removed), func(d int) bool { return d == in.Target })
+		next.Roles[in.Target] = []string{"member"}
+		if out.Code != "" {
+			next.Unshared[in.Target] = append(next.Unshared[in.Target], defaultEnv)
+		}
+	}
+	if out.Code == "" {
+		for _, env := range []string{defaultEnv, vaultEnv} {
+			if next.reads(actor, env) {
+				next.share(env)
+			}
+		}
+	}
+	states := controlChanged(next, in)
+	if out.Code == "crash" {
+		states = append(states, s)
+	}
+	return states
 }

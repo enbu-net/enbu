@@ -212,6 +212,10 @@ func (s *session) checkReadable(ctx context.Context, result *InitResult) error {
 		result.Mode, result.HasContent = InitModeJoin, true
 		result.CanDecrypt = new(true)
 	case IsNotFoundError(err):
+	case apperr.Is(err, apperr.CodeAccessDenied):
+		// A member whose roles do not read this environment has joined all
+		// the same.
+		result.Mode, result.CanDecrypt = InitModeJoin, new(false)
 	default:
 		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
 			return apperr.WithStage("init.read_environment", err)

@@ -393,3 +393,49 @@ func TestRemoveMemberRechecksControlAfterAcceptingStates(t *testing.T) {
 	}
 	_ = mustMember(t, alice, bob)
 }
+
+// A removed device, which may be lost or stolen, is not listed as asking to
+// join again: the request it was approved with goes with it. Asking again
+// lists it, and an admin may approve it.
+func TestARemovedDeviceIsNotListedAsPending(t *testing.T) {
+	t.Parallel()
+	alice, bob := sharedWorkspace(t)
+	id := mustMember(t, alice, bob).DeviceID
+	if err := alice.RemoveMember(bg, id); err != nil {
+		t.Fatal(err)
+	}
+	if reqs, err := alice.ListJoinRequests(bg); err != nil || len(reqs) != 0 {
+		t.Fatalf("pending after the removal: %v, %v", reqs, err)
+	}
+	if err := alice.ApproveMember(bg, id, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("approving a removed device that did not ask again: %v", err)
+	}
+	if _, err := bob.InitializeRepository(bg, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if reqs, err := alice.ListJoinRequests(bg); err != nil || len(reqs) != 1 {
+		t.Fatalf("pending after asking again: %v, %v", reqs, err)
+	}
+	if err := alice.ApproveMember(bg, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := listOK(t, bob); got["KEY"] == "" {
+		t.Fatalf("bob reads %v after rejoining", got)
+	}
+}
+
+func TestInitOfAMemberWhoCannotReadJoins(t *testing.T) {
+	t.Parallel()
+	alice, bob := sharedWorkspace(t)
+	id := mustMember(t, alice, bob).DeviceID
+	if err := alice.SetRole(bg, id, memberRole, "", false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := bob.InitializeRepository(bg, InitOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Pending || got.Mode != InitModeJoin || got.CanDecrypt == nil || *got.CanDecrypt {
+		t.Fatalf("init of a member without a role: %+v", got)
+	}
+}
