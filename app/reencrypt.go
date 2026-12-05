@@ -64,7 +64,7 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 			// only what is left.
 			_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: t.resource, op: OpSync, check: check, change: func(environment.Content) error { return errNoChange }})
 			if apperr.Is(err, apperr.CodeEditConflict) {
-				err = a.rekeyConflicted(ctx, t.resource)
+				err = a.rekeyConflicted(ctx, t.resource, check)
 			}
 		}
 		if err != nil {
@@ -82,12 +82,23 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 // then sealed with a key no removed reader holds. A conflict must not stop
 // the access change, nor the operation that joined a fork, which the admin
 // may be running to resolve that very conflict.
-func (a *App) rekeyConflicted(ctx context.Context, resource string) error {
+func (a *App) rekeyConflicted(ctx context.Context, resource string, check func(*session, *wsp.StateView) error) error {
 	s, err := a.openSession(ctx)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
+	if check != nil {
+		// A removal still reports a write the removed device raced in,
+		// conflicting or not.
+		view, err := s.loadResource(ctx, resource)
+		if err != nil {
+			return err
+		}
+		if err := check(s, view); err != nil {
+			return err
+		}
+	}
 	_, err = s.ensureKeys(ctx, resource)
 	return err
 }

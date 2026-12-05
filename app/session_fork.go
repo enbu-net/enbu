@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
+	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -46,14 +48,13 @@ func (a *App) yieldsJoin(ctx context.Context, s *session) bool {
 		return false
 	}
 	defer func() { _ = d.Close() }()
-	self := d.Signer.Public().DeviceID()
-	heads := s.view.Heads // sorted by digest
-	for _, h := range heads[:len(heads)-1] {
-		if h.Author == self {
-			return true
-		}
+	heads := s.view.Heads
+	if len(heads) < 2 {
+		return false
 	}
-	return false
+	largest := slices.MaxFunc(heads, func(x, y *wsp.Verified) int { return strings.Compare(string(x.Digest), string(y.Digest)) })
+	self := d.Signer.Public().DeviceID()
+	return largest.Author != self && slices.ContainsFunc(heads, func(h *wsp.Verified) bool { return h.Author == self })
 }
 
 // resolveFork publishes the 3-way merge of the competing heads (see

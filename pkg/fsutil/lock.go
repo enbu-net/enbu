@@ -13,9 +13,11 @@ import (
 // Lock is an exclusive process lock on a file, held until Close.
 type Lock struct{ f *os.File }
 
-// Close releases the lock, then closes the file. It releases the lock first:
-// a process another goroutine forks at that moment shares the open file until
-// it execs, and would otherwise hold the lock that long.
+// Close releases the lock, then closes the file. On Unix it releases the lock
+// first: a process another goroutine forks at that moment shares the open
+// file until it execs, and would otherwise hold the lock that long. Windows
+// hands a child no handle it did not mark inheritable, so closing is enough
+// there. Like closing a file, closing a lock twice fails the second time.
 func (l *Lock) Close() error {
 	return errors.Join(unlockFile(l.f), l.f.Close())
 }

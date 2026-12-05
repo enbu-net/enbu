@@ -10,48 +10,60 @@ import (
 )
 
 // takeoverHeads are the revisions of resource this device trusts whose author
-// next no longer lets write it: for each such author, its newest revisions in
-// the history of the trusted heads. A head stands for its history only while
-// it is trusted itself; when a concurrent Control change takes the right from
-// the head's author too, readers set the head aside and its parents stand in
-// for it, so the revision of this author's beneath it must be vouched for as
-// well, or what it wrote would be lost although every device had read it.
+// next no longer lets write it: on each path down from a trusted head, the
+// first revision whose author loses the right. A head stands for its history
+// only while it is trusted itself; when a concurrent Control change takes the
+// right from the head's author too, readers set the head aside and its
+// parents stand in for it, so the revision beneath it whose author this
+// change takes the right from must be vouched for as well, or what it wrote
+// would be lost although every device had read it. The walk stops at each
+// revision it lists, so the listing stays about as wide as the heads, however
+// long the history and however many writers lose the right.
 func (s *session) takeoverHeads(sv *wsp.StateView, next *wsp.Control, resource string) ([]digest.Digest, error) {
 	trusted, err := s.trustedHeads(sv)
 	if err != nil {
 		return nil, err
 	}
 	losing := losingWriters(next, resource)
-	covered := map[signing.DeviceID]map[digest.Digest]bool{}
+	seen := map[digest.Digest]bool{}
+	stack := make([]digest.Digest, 0, len(trusted))
+	for _, h := range trusted {
+		stack = append(stack, h.Digest)
+	}
 	var heads []digest.Digest
-	for _, rev := range descendantsFirst(sv, trusted) {
+	for len(stack) > 0 {
+		rev := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
 		h := viewState(sv, rev)
-		if h == nil || covered[h.Author][rev] || !sv.Compacted.Mergeable(rev) {
+		if seen[rev] || h == nil || !sv.Compacted.Mergeable(rev) {
 			continue
 		}
-		lost, err := losing(h.Author)
-		if err != nil || !lost {
-			if err != nil {
-				return nil, err
-			}
-			continue
-		}
-		current, err := s.headCurrent(h)
+		seen[rev] = true
+		listed, err := s.takenOver(h, losing)
 		if err != nil {
 			return nil, err
 		}
-		if !current {
+		if listed {
+			heads = append(heads, rev)
 			continue
 		}
-		heads = append(heads, rev)
-		if covered[h.Author] == nil {
-			covered[h.Author] = map[digest.Digest]bool{}
-		}
-		for a := range sv.Graph.Ancestors(rev) {
-			covered[h.Author][a] = true
-		}
+		stack = append(stack, h.Parents...)
 	}
+	slices.Sort(heads)
 	return heads, nil
+}
+
+// takenOver reports whether h is a revision its author wrote with the right
+// to, which losing says the new Control takes away.
+func (s *session) takenOver(h *wsp.VerifiedState, losing func(signing.DeviceID) (bool, error)) (bool, error) {
+	lost, err := losing(h.Author)
+	if err != nil {
+		return false, err
+	}
+	if !lost {
+		return false, nil
+	}
+	return s.headCurrent(h)
 }
 
 // losingWriters reports, per author, whether next leaves them unable to
@@ -74,41 +86,6 @@ func losingWriters(next *wsp.Control, resource string) func(signing.DeviceID) (b
 		memo[author] = lost
 		return lost, nil
 	}
-}
-
-// descendantsFirst lists the trusted heads and every revision of their
-// history the view holds, each before its parents.
-func descendantsFirst(sv *wsp.StateView, heads []*wsp.VerifiedState) []digest.Digest {
-	var post []digest.Digest
-	done := map[digest.Digest]bool{}
-	type frame struct {
-		rev  digest.Digest
-		next int
-	}
-	for _, h := range heads {
-		if done[h.Digest] {
-			continue
-		}
-		done[h.Digest] = true
-		stack := []frame{{rev: h.Digest}}
-		for len(stack) > 0 {
-			top := &stack[len(stack)-1]
-			parents := sv.Graph.Parents(top.rev)
-			if top.next < len(parents) {
-				p := parents[top.next]
-				top.next++
-				if !done[p] && viewState(sv, p) != nil {
-					done[p] = true
-					stack = append(stack, frame{rev: p})
-				}
-				continue
-			}
-			post = append(post, top.rev)
-			stack = stack[:len(stack)-1]
-		}
-	}
-	slices.Reverse(post)
-	return post
 }
 
 // viewState is the verified revision rev of sv, or nil when sv does not hold it.
