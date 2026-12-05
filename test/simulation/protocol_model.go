@@ -62,6 +62,8 @@ type shadow struct {
 	Env    string
 	Pre    linearState
 	Post   string
+	// Key and Value are what the write set (deleted for a deletion).
+	Key, Value string
 }
 
 // share records that every reader of env holds its key.
@@ -220,6 +222,9 @@ func protocolModel(admins int, init protocolState) porcupine.Model {
 			if in.Revoked {
 				text += " (revoked)"
 			}
+			if in.Method != "" {
+				text += fmt.Sprintf(" [%s %s #%d]", in.Method, in.Fault, in.At)
+			}
 			switch {
 			case out.Code != "":
 				text += " -> " + out.Code
@@ -258,19 +263,39 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		return nil
 	}
 	if s.removed(actor) {
-		if denied(out.Code) || in.Kind == "crash" && out.Code == "crash" {
+		// A removed device that finds the Control forked cannot tell
+		// whether the branch that removed it stands.
+		forked := (s.Forked || in.Call < s.ControlUntil) && out.Code == string(apperr.CodeControlForked)
+		if denied(out.Code) || forked || out.Code == "crash" {
 			return []protocolState{s}
 		}
 		return nil
 	}
 	if s.Forked && !admin(actor) {
-		if out.Code == string(apperr.CodeControlForked) || in.Kind == "crash" && out.Code == "crash" {
+		if out.Code == string(apperr.CodeControlForked) || out.Code == "crash" {
 			return []protocolState{s}
 		}
 		return nil
 	}
-	if out.Code == string(apperr.CodeControlForked) {
-		return nil
+	control := in.Kind == "grant" || in.Kind == "revoke" || in.Kind == "remove"
+	if out.Code == string(apperr.CodeControlForked) && (!control || !admin(actor)) {
+		// A Control change that forked the Control joins it again before
+		// it returns; until then, a device that is not an admin finds the
+		// fork. The model forks only from the change's linearization point
+		// on, so an operation overlapping such a change may see it. An
+		// admin joins the fork itself, but while another admin's change is
+		// still joining it too, the two joins may fork again each time it
+		// looks: it gives up (having joined or not) and the next operation
+		// joins.
+		if in.Call >= s.ControlUntil {
+			return nil
+		}
+		if !admin(actor) {
+			return []protocolState{s}
+		}
+		joined := s.clone()
+		joined.Forked = false
+		return []protocolState{s, joined}
 	}
 	// Every operation of an admin merges a forked Control first, unless it
 	// started before the change that forked it returned and so may not have
@@ -284,7 +309,7 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 			// It decides by the fork it found: whether it could have
 			// missed the change that forked it, or died before its join
 			// was stored.
-			if in.Call < s.ControlUntil || in.Kind == "crash" && out.Code == "crash" {
+			if in.Call < s.ControlUntil || out.Code == "crash" {
 				all = append(all, st)
 			}
 			st = st.clone()
@@ -319,30 +344,35 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		}
 		return nil
 	}
-	if in.Revoked && write && out.Code == string(apperr.CodeAccessDenied) {
+	if in.Revoked && write && (out.Code == string(apperr.CodeAccessDenied) || out.Code == string(apperr.CodeNotMember)) {
 		// The write may have landed beside the change that took its right
 		// away, which did not vouch for it: readers may see it until the
 		// change, which then sets it aside. Model it as a revoked write
 		// that may not have taken effect.
 		out = linearOutput{}
 	}
-	if denied(out.Code) {
-		return nil
-	}
-	if out.Code == string(apperr.CodeKeyNotShared) {
+	unshared := in.Granted || slices.Contains(s.Unshared[actor], env)
+	if out.Code == string(apperr.CodeKeyNotShared) || unshared && out.Code == string(apperr.CodeEnvironmentMissing) {
 		// Nothing was read or published. Only a device whose key a grant
-		// may not have wrapped yet sees this.
-		if in.Granted || slices.Contains(s.Unshared[actor], env) {
+		// may not have wrapped yet sees this; until it can open the
+		// environment, it may not know its name either.
+		if unshared {
 			return merged([]protocolState{s})
 		}
+		return nil
+	}
+	if denied(out.Code) {
 		return nil
 	}
 	lin := linearOf(in)
 	es := s.Envs[env]
 	var envStates []any
 	switch {
+	case out.Code == "crash" && lin.Kind == "read":
+		envStates = []any{es}
 	case out.Code == "crash":
-		// The device died somewhere in the write: it published or not.
+		// The device died, or storage failed, somewhere in the write: it
+		// published or not.
 		envStates = append([]any{es}, linearStep(es, lin, linearOutput{})...)
 	case out.Code == string(apperr.CodeFileMissing) && in.Kind == "unfile":
 		if es.missed(lin) && !es.present(lin.Key) {
@@ -358,8 +388,9 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 	for _, e := range envStates {
 		st := s.clone()
 		st.Envs[env] = e.(linearState)
-		if write && in.Kind != "compact" && out.Code == "" {
-			// A write wraps its key for every current reader.
+		if write && in.Kind != "compact" && out.Code == "" && (in.Kind != "resolve" || len(out.Conflicts) > 0) {
+			// A write wraps its key for every current reader; a resolve
+			// that found no conflict only read.
 			st.share(env)
 		}
 		if in.Kind == "compact" {
@@ -371,7 +402,11 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		}
 		if in.Revoked && write {
 			if post := e.(linearState).String(); post != es.String() {
-				st.Shadows = append(st.Shadows, shadow{Device: actor, Env: env, Pre: es, Post: post})
+				value := lin.Value
+				if lin.Kind == "delete" {
+					value = deleted
+				}
+				st.Shadows = append(st.Shadows, shadow{Device: actor, Env: env, Pre: es, Post: post, Key: lin.Key, Value: value})
 			}
 		}
 		states = append(states, st)
@@ -385,13 +420,34 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 	actor := in.Client
 	scoped := in.Role == "viewer" || in.Role == "editor"
 	if !admin(actor) || scoped && !s.reads(actor, vaultEnv) {
-		if denied(out.Code) {
+		if denied(out.Code) || out.Code == "crash" {
 			return []protocolState{s}
 		}
 		return nil
 	}
+	// A change published beside another that the join keeps over it (the
+	// removal of its target, a later change of the same role) is left out
+	// of the join, which the admin made: it hears of the fork. So does one
+	// that published while the other admin's change was still joining, and
+	// found the fork still there when it asked whether the join kept it:
+	// that join may keep it or not.
+	if out.Code == string(apperr.CodeControlForked) {
+		if in.Call >= s.ControlUntil {
+			return nil
+		}
+		// The fork may also still be there for the next admin to join.
+		var states []protocolState
+		for _, st := range controlStep(s, in, linearOutput{Code: "crash"}, admin) {
+			st = st.clone()
+			st.ControlUntil = max(s.ControlUntil, in.Return)
+			joined := st.clone()
+			joined.Forked = false
+			states = append(states, st, joined)
+		}
+		return states
+	}
 	if s.removed(in.Target) {
-		if out.Code == string(apperr.CodeInvalidArgument) {
+		if out.Code == string(apperr.CodeInvalidArgument) || out.Code == "crash" {
 			return []protocolState{s}
 		}
 		return nil
@@ -401,7 +457,7 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		return []protocolState{s}
 	}
 	switch apperr.Code(out.Code) {
-	case "", apperr.CodeReencryptIncomplete, apperr.CodeRemovalWriteRace:
+	case "", apperr.CodeReencryptIncomplete, apperr.CodeRemovalWriteRace, "crash":
 	default:
 		return nil
 	}
@@ -444,8 +500,39 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 				alt := st.clone()
 				alt.Envs[sh.Env] = sh.Pre
 				states = append(states, alt)
+				continue
+			}
+			k := st.Envs[sh.Env][sh.Key]
+			if len(k.Candidates) == 1 && k.Candidates[0] == sh.Value {
+				// Writes beside it, of other keys, stay: only its key
+				// goes back.
+				alt := st.clone()
+				env := maps.Clone(alt.Envs[sh.Env])
+				if pre, ok := sh.Pre[sh.Key]; ok {
+					env[sh.Key] = pre
+				} else {
+					delete(env, sh.Key)
+				}
+				alt.Envs[sh.Env] = env
+				states = append(states, alt)
+				continue
+			}
+			// A write that forked beside the set-aside one leaves a
+			// conflict that loses the set-aside value.
+			if len(k.Candidates) > 1 && slices.Contains(k.Candidates, sh.Value) {
+				n := k
+				n.Candidates = slices.DeleteFunc(slices.Clone(k.Candidates), func(v string) bool { return v == sh.Value })
+				alt := st.clone()
+				alt.Envs[sh.Env] = alt.Envs[sh.Env].with(sh.Key, n)
+				states = append(states, alt)
 			}
 		}
+	}
+	if out.Code == "crash" {
+		// Storage failed somewhere in the change: it published its Control
+		// (and may have wrapped no key for a new reader) or not. Unpublished,
+		// it set nothing aside.
+		states = append(states, s)
 	}
 	return states
 }

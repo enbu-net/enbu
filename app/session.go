@@ -199,11 +199,9 @@ func (a *App) openControlHops(ctx context.Context, cfg *config.ProjectConfig, ho
 		if s.head != nil {
 			return a.followStorage(ctx, s, hops)
 		}
-		resolved := false
-		if attempt < forkRetries {
-			if resolved, err = a.resolveFork(ctx, s); err != nil {
-				return nil, err
-			}
+		resolved, err := a.joinFork(ctx, s, attempt)
+		if err != nil {
+			return nil, err
 		}
 		if !resolved {
 			unjoinable, err := s.view.Unjoinable()

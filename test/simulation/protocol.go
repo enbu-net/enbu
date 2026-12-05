@@ -28,11 +28,35 @@ type ProtocolCase struct {
 
 // ProtocolOp is one call in a session. Target is the device a role change or
 // removal is about, Role "member" (the workspace), "viewer" or "editor" (of
-// the vault). Fault is the storage fault a crash arms for its write.
+// the vault). Fault is the storage fault a crash arms for its write; on any
+// other operation, it is the mode of a transient fault armed at the At-th
+// call of Method while the operation runs.
 type ProtocolOp struct {
 	Kind, Env, Key, Value string
 	Target                int
 	Role, Fault           string
+	Method                string `json:",omitempty"`
+	At                    int    `json:",omitempty"`
+}
+
+// protocolFaults are the transient faults an operation may meet, by storage
+// method: the network failing before a call or losing its reply, an object
+// missing or damaged for one fetch, a payload cut short. Each leaves storage
+// as it was, or as the call left it, for the next call.
+var protocolFaults = []Fault{
+	{Method: "publish", Mode: "before"}, {Method: "publish", Mode: "after"},
+	{Method: "publish-keys", Mode: "before"}, {Method: "publish-keys", Mode: "after"},
+	{Method: "head", Mode: "before"}, {Method: "head", Mode: "missing"}, {Method: "head", Mode: "corrupt"},
+	{Method: "blob", Mode: "before"}, {Method: "blob", Mode: "missing"}, {Method: "blob", Mode: "corrupt"}, {Method: "blob", Mode: "short"},
+	{Method: "discover", Mode: "before"}, {Method: "scopes", Mode: "before"},
+	{Method: "delete", Mode: "before"}, {Method: "delete", Mode: "after"},
+}
+
+// withFault is op meeting a transient fault drawn from r.
+func withFault(r *rand.Rand, op ProtocolOp) ProtocolOp {
+	f := protocolFaults[r.IntN(len(protocolFaults))]
+	op.Method, op.Fault, op.At = f.Method, f.Mode, 1+r.IntN(4)
+	return op
 }
 
 // The protocol environments: everyone may use the default one; the vault is
@@ -70,7 +94,23 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 				if op.Kind == "file" || op.Kind == "unfile" {
 					op.Key = fmt.Sprintf("f%d", r.IntN(2))
 				}
-				switch x := r.IntN(12); {
+				switch x := r.IntN(15); {
+				case x >= 12 && x <= 13:
+					// Anyone may meet a fault; an admin also in a role
+					// change, the others in one they may not make.
+					if x == 13 && devices > 1 {
+						target := r.IntN(devices)
+						op = ProtocolOp{Kind: []string{"grant", "revoke"}[r.IntN(2)], Target: target, Role: []string{"member", "viewer", "editor"}[r.IntN(3)]}
+						if d < c.Admins && target < c.Admins {
+							op.Target = c.Admins + r.IntN(devices-c.Admins)
+						}
+						if d < c.Admins && (removed[op.Target] || op.Target == d) {
+							op = ProtocolOp{Kind: "read", Env: env()}
+						}
+					}
+					op = withFault(r, op)
+				case x == 14 && d < c.Admins:
+					op = ProtocolOp{Kind: "compact", Env: env()}
 				case x == 0:
 					op = ProtocolOp{Kind: "restart"}
 				case x == 1:
@@ -237,7 +277,11 @@ func (w *World) ProtocolSessions(ctx context.Context, c ProtocolCase) error {
 		}
 		return &Violation{Kind: "linearizability/protocol", Detail: detail}
 	default:
-		return fmt.Errorf("protocol linearizability check of %d operations did not finish", len(history))
+		err := fmt.Errorf("protocol linearizability check of %d operations did not finish", len(history))
+		if path, e := saveHistory(model, history, w.Tape.Recording.Seed); e == nil {
+			err = fmt.Errorf("%w; history: %s", err, path)
+		}
+		return err
 	}
 	if err := w.checkSealed(ctx); err != nil {
 		if violation, ok := errors.AsType[*Violation](err); ok {
@@ -281,7 +325,7 @@ func markProtocol(history []porcupine.Operation) {
 // may have published its Control.
 func changedAccess(code string) bool {
 	switch apperr.Code(code) {
-	case "", apperr.CodeReencryptIncomplete, apperr.CodeRemovalWriteRace:
+	case "", apperr.CodeReencryptIncomplete, apperr.CodeRemovalWriteRace, apperr.CodeControlForked, "crash":
 		return true
 	}
 	return false

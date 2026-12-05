@@ -275,7 +275,11 @@ func (w *World) checkLinearizable(history []porcupine.Operation) error {
 		}
 		return &Violation{Kind: "linearizability/default", Detail: detail}
 	default:
-		return fmt.Errorf("linearizability check of %d operations did not finish", len(history))
+		err := fmt.Errorf("linearizability check of %d operations did not finish", len(history))
+		if path, e := saveHistory(model, history, w.Tape.Recording.Seed); e == nil {
+			err = fmt.Errorf("%w; history: %s", err, path)
+		}
+		return err
 	}
 }
 

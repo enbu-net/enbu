@@ -100,6 +100,13 @@ model lets a set-aside write come back only while its author's right is
 current. After the last round
 each environment is resolved and sealed, and a confidentiality oracle checks
 that no device outside the readers of `vault` can decrypt its heads.
+Some operations run under a transient storage fault on one of their first
+four calls to a method (`protocolFaults`): a publish that fails before or after
+it lands, a head or payload fetch that fails, finds nothing, reads a corrupt
+or a cut payload, a failed listing, and a delete that fails before or after it
+lands. Such an operation may succeed or end in an error the model accepts as
+an interruption (`crash`: its writes may or may not count), but must never
+show a rollback, lose an acknowledged write or leave a device stuck.
 `TestProtocolSessionsSmoke` runs in ordinary tests; `TestProtocolSessions`
 explores `ENBU_SIM_PROTOCOL_SEEDS` (48 by default) seeds on two to five
 devices under `ENBU_SIM_EXPLORE=1`.
@@ -426,7 +433,8 @@ no accepted Control gives a device an environment its author could not read
 and no join gives one no head gave, that a Control from a device that is no
 admin changes nothing, that no writer seals with a forged key, and that every
 device reads and writes exactly as the Control head says and reads only what
-a writer wrote. `TestByzantineSmoke` runs a script of every mutation and the
+a writer wrote; it explores `ENBU_SIM_BYZANTINE_SEEDS` (32 by default)
+seeds under `ENBU_SIM_EXPLORE=1`. `TestByzantineSmoke` runs a script of every mutation and the
 attacks that need a history in ordinary CI, and six mutations that each
 disable one rule must fail it. The walk found that a join discarding a branch
 took back every write made on it and a renamed device its name, and that a

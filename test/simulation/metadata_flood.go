@@ -132,7 +132,13 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 		if err != nil || !reflect.DeepEqual(got, w.Model["default"]) {
 			return fmt.Errorf("duplicate invalid refs changed accepted data: %v", err)
 		}
-		if badReads != 1 || badBlobs != 0 {
+		// A corrupt answer is asked for once more, since storage may
+		// have answered mid-write; never once per duplicate ref.
+		want := 1
+		if kind == storage.KindControl {
+			want = 2
+		}
+		if badReads != want || badBlobs != 0 {
 			return fmt.Errorf("duplicate metadata reads=%d, ciphertext opens=%d", badReads, badBlobs)
 		}
 	} else if mode == "compaction-count" {

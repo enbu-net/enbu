@@ -11,6 +11,7 @@ import (
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -19,9 +20,8 @@ import (
 
 // protocolCall runs op on device and reduces the result to what the model
 // checks.
-func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) linearOutput {
+func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) (out linearOutput) {
 	d := w.Devices[device]
-	var out linearOutput
 	var err error
 	target := func() string { return w.Devices[op.Target].ID }
 	scope := func() string {
@@ -30,6 +30,21 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 		}
 		return vaultEnv
 	}
+	faulted := op.Fault != "" && op.Kind != "crash"
+	if faulted {
+		d.Store.Arm(Fault{Method: op.Method, At: op.At, Mode: op.Fault})
+	}
+	defer func() {
+		if !faulted {
+			return
+		}
+		// A fault that met the call leaves its outcome open, unless the
+		// app answered with a decision of its own.
+		if d.Store.faultHits > 0 && interrupted(out.Code) {
+			out = linearOutput{Code: "crash"}
+		}
+		d.Store.Arm(Fault{})
+	}()
 	switch op.Kind {
 	case "restart":
 		w.Restart(device)
@@ -61,8 +76,8 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 	case "read":
 		out.Values, err = w.protocolRead(ctx, device, op.Env)
 	case "resolve":
-		lin := w.linearResolve(ctx, device, op.Env, op.Value)
-		return lin
+		out = w.linearResolve(ctx, device, op.Env, op.Value)
+		return out
 	default:
 		err = fmt.Errorf("unknown protocol operation %q", op.Kind)
 	}
@@ -215,4 +230,16 @@ func (w *World) checkSealed(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// interrupted reports whether code is how an operation fails when storage
+// fails under it, rather than a decision the model checks. A Control change,
+// or the join of a fork an admin's operation makes first, may publish and
+// then fail re-encrypting.
+func interrupted(code string) bool {
+	switch apperr.Code(code) {
+	case apperr.CodeInternal, apperr.CodeArtifactNotFound, apperr.CodeUntrusted, apperr.CodeReencryptIncomplete:
+		return true
+	}
+	return code == "canceled"
 }

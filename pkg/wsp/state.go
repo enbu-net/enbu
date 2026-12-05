@@ -3,7 +3,9 @@ package wsp
 import (
 	"context"
 	"crypto/sha512"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -270,12 +272,34 @@ const MaxCiphertextBytes = storage.MaxPayloadBytes
 // the one the signed State names. It is attached to the revision as its only
 // blob; anything else storage holds there is refused.
 func ReadCiphertext(ctx context.Context, store storage.Store, st *VerifiedState) ([]byte, error) {
-	data, err := storage.ReadPayload(ctx, store, storage.KindState, st.Scope(), st.Digest, MaxCiphertextBytes)
+	data, err := readPayload(ctx, store, storage.KindState, st.Scope(), st.Digest, MaxCiphertextBytes, st.Ciphertext)
+	if errors.Is(err, errPayloadMismatch) {
+		return nil, fmt.Errorf("%w: ciphertext does not match the signed state", storage.ErrCorrupt)
+	}
+	return data, err
+}
+
+// errPayloadMismatch is a payload that is not the one its signed head names.
+var errPayloadMismatch = errors.New("payload does not match its head")
+
+// readPayload reads the payload of a verified object whose head names its
+// digest want. Like fetchHead, it asks once more when storage answers that the
+// payload is missing, damaged or cut short: one failed answer would otherwise
+// read as lost data, a rollback.
+func readPayload(ctx context.Context, store storage.Store, kind storage.Kind, scope string, rev digest.Digest, limit int64, want digest.Digest) ([]byte, error) {
+	read := func() ([]byte, error) {
+		data, err := storage.ReadPayload(ctx, store, kind, scope, rev, limit)
+		if err == nil && digest.SHA384.FromBytes(data) != want {
+			err = errPayloadMismatch
+		}
+		return data, err
+	}
+	data, err := read()
+	if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) || errors.Is(err, errPayloadMismatch) || errors.Is(err, io.ErrUnexpectedEOF) {
+		data, err = read()
+	}
 	if err != nil {
 		return nil, err
-	}
-	if digest.SHA384.FromBytes(data) != st.Ciphertext {
-		return nil, fmt.Errorf("%w: ciphertext does not match the signed state", storage.ErrCorrupt)
 	}
 	return data, nil
 }

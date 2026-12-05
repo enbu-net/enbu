@@ -8,7 +8,8 @@ import (
 func TestByzantineWalks(t *testing.T) {
 	t.Parallel()
 	exploration(t)
-	for seed := range uint64(32) {
+	seeds := integer(t, "ENBU_SIM_BYZANTINE_SEEDS", 32)
+	for seed := range uint64(seeds) {
 		if !ownsIndex(t, int(seed)) {
 			continue
 		}
