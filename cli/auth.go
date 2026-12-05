@@ -224,7 +224,7 @@ func (deps authStatusDeps) run(cmd *cobra.Command, a *app.App) error {
 		"public_key":         nil,
 		"config_initialized": nil,
 	}
-	owner, repo, err := a.RepoDetector.LoadRepo(cmd.Context(), a.RepositoryDir)
+	owner, repo, err := a.RepoDetector(cmd.Context(), a.RepositoryDir)
 	if err != nil {
 		if jsonEnabled(cmd) {
 			return writeJSON(cmd, status)

@@ -228,7 +228,7 @@ func (s *session) checkReadable(ctx context.Context, result *InitResult) error {
 // It is used once, when init writes enbu.toml, and never derived again.
 func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 	defer apperr.NormalizeInto(&err)
-	owner, repo, repoErr := a.RepoDetector.LoadRepo(ctx, a.RepositoryDir)
+	owner, repo, repoErr := a.loadRepo(ctx)
 	if repoErr != nil && ctx.Err() != nil {
 		// Without this, a cancelled look at the remote would found the
 		// workspace under the account instead.
@@ -238,10 +238,7 @@ func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 	if repoErr == nil && ociRepositoryName.MatchString(path) {
 		return ghcrStorageURL(path), nil
 	}
-	if a.TokenProvider == nil {
-		return "", apperr.New(apperr.CodeInvalidArgument, "no GHCR account available; sign in or pass --storage", nil)
-	}
-	_, username, tokenErr := a.TokenProvider.LoadToken()
+	_, username, tokenErr := a.loadToken()
 	if apperr.Is(tokenErr, apperr.CodeNotAuthenticated) {
 		return "", apperr.Wrap(apperr.CodeNotAuthenticated, "sign in to use GHCR or pass --storage", tokenErr, nil)
 	}

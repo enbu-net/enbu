@@ -346,32 +346,14 @@ func setupTestUser(t *testing.T, workDir, homes, owner, repo, username string) *
 	}
 	svc := &enbuapp.App{
 		Storage:       st,
-		TokenProvider: &mockTokenProvider{accessToken: "", username: username},
+		TokenProvider: apptest.Token("", username),
 		Identities:    ks,
-		RepoDetector:  &mockRepoDetector{owner: owner, repo: repo},
+		RepoDetector:  apptest.Repo(owner, repo),
 		RepositoryDir: folder,
 		DataDir:       state,
 	}
 
 	return &testUser{svc: svc, keyPair: kp, name: username}
-}
-
-type mockTokenProvider struct {
-	accessToken string
-	username    string
-}
-
-func (m *mockTokenProvider) LoadToken() (string, string, error) {
-	return m.accessToken, m.username, nil
-}
-
-type mockRepoDetector struct {
-	owner string
-	repo  string
-}
-
-func (m *mockRepoDetector) LoadRepo(context.Context, string) (string, string, error) {
-	return m.owner, m.repo, nil
 }
 
 func pullStdout(t *testing.T, ctx context.Context, user *testUser) string {

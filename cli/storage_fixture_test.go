@@ -125,8 +125,8 @@ func bootstrapCLIApp(t *testing.T, a *app.App, store storage.Store) *stateRecord
 func newSeededApp(t *testing.T, secrets map[string]string) (*app.App, *stateRecorder) {
 	t.Helper()
 	a := &app.App{DataDir: t.TempDir(),
-		TokenProvider: &deleteTestTokenProvider{},
-		RepoDetector:  &deleteTestRepoDetector{},
+		TokenProvider: apptest.Token("token", "alice"),
+		RepoDetector:  apptest.Repo("owner", "repo"),
 		Identities:    &apptest.Identities{},
 	}
 	rec := bootstrapCLIApp(t, a, storagetest.NewMemory())

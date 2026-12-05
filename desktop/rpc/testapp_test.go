@@ -15,6 +15,6 @@ func newTestApp(t *testing.T) *app.App {
 	t.Helper()
 	a := app.New(clock.New(), t.TempDir())
 	a.Identities = &apptest.Identities{}
-	a.TokenProvider = apptest.SignedOut{}
+	a.TokenProvider = nil // signed out, whatever GITHUB_TOKEN or the keyring hold
 	return a
 }

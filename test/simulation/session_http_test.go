@@ -291,7 +291,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 		world.Devices[i].App.Storage = nil
 		world.Devices[i].App.Runtime.StorageURL = "oci://ghcr.io/team/secrets"
 		world.Devices[i].App.Runtime.HTTPTransport = route
-		world.Devices[i].App.TokenProvider = sessions[i]
+		world.Devices[i].App.TokenProvider = sessions[i].LoadToken
 	}
 	for i := range devices {
 		token, user := fmt.Sprintf("fixture-token-%d", i), fmt.Sprintf("member-%d", i)

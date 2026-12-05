@@ -20,9 +20,6 @@ func TestRequestFloodPreservesMembershipAndAllowsRecovery(t *testing.T) {
 	alice := newAlice(t)
 	now := alice.now()
 	bob := newDevice(t, alice)
-	if bob.Runtime == nil {
-		bob.Runtime = &Runtime{}
-	}
 	bob.Runtime.Clock = clock.NewFakeAt(now.AddDate(0, 0, -10))
 	pending := requestJoin(t, bob)
 	before, err := alice.ListMembers(bg)

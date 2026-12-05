@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	enbuauth "github.com/enbu-net/enbu/pkg/auth"
+
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -293,7 +295,7 @@ func TestDoctorReportsEnvironmentAuthenticationSeparatelyFromCredentialStorage(t
 	t.Setenv("ENBU_AUTH_BACKEND", "invalid")
 	a := newAlice(t)
 	setStorageURL(a, "oci://ghcr.io/owner/repo")
-	a.TokenProvider = &defaultTokenProvider{}
+	a.TokenProvider = accountToken(enbuauth.Accounts{})
 	r := a.diagnose(bg, func(_ context.Context, token string) error {
 		if token != "test-environment-credential" {
 			t.Fatal("doctor did not use the environment token")

@@ -293,7 +293,7 @@ func TestJSONAuthStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &app.App{DataDir: t.TempDir(), RepoDetector: &deleteTestRepoDetector{}, RepositoryDir: dir}
+	a := &app.App{DataDir: t.TempDir(), RepoDetector: apptest.Repo("owner", "repo"), RepositoryDir: dir}
 	status := newAuthStatusCommandWithDeps(a, authStatusDeps{
 		loadToken: func() (*auth.StoredToken, error) {
 			return &auth.StoredToken{Username: "octo"}, nil

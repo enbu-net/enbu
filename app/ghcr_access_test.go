@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/enbu-net/enbu/app/apptest"
+
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -112,8 +114,8 @@ func TestDescribeGHCRPackage(t *testing.T) {
 		provider TokenProvider
 		want     string
 	}{
-		{"signed in", &staticTokenProvider{token: "tok", username: "alice"}, "https://github.com/users/alice/packages/container/app-enbu/settings"},
-		{"token without a login", &staticTokenProvider{token: "tok"}, ""},
+		{"signed in", apptest.Token("tok", "alice"), "https://github.com/users/alice/packages/container/app-enbu/settings"},
+		{"token without a login", apptest.Token("tok", ""), ""},
 		{"no provider", nil, ""},
 	} {
 		a := &App{TokenProvider: tc.provider}
