@@ -282,11 +282,20 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		// A Control change that forked the Control joins it again before
 		// it returns; until then, a device that is not an admin finds the
 		// fork. The model forks only from the change's linearization point
-		// on, so an operation overlapping such a change may see it.
-		if !admin(actor) && in.Call < s.ControlUntil {
+		// on, so an operation overlapping such a change may see it. An
+		// admin joins the fork itself, but while another admin's change is
+		// still joining it too, the two joins may fork again each time it
+		// looks: it gives up (having joined or not) and the next operation
+		// joins.
+		if in.Call >= s.ControlUntil {
+			return nil
+		}
+		if !admin(actor) {
 			return []protocolState{s}
 		}
-		return nil
+		joined := s.clone()
+		joined.Forked = false
+		return []protocolState{s, joined}
 	}
 	// Every operation of an admin merges a forked Control first, unless it
 	// started before the change that forked it returned and so may not have
