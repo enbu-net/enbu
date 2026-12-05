@@ -332,5 +332,21 @@ func (s *session) readNamed(ctx context.Context, name string) (*resourceRead, er
 	if err == nil && read.content.Deleted() && !slices.ContainsFunc(read.conflicts, func(c merge.Conflict) bool { return c.Key == environment.DeletedKey }) {
 		return nil, environmentMissing(name)
 	}
+	if err == nil && s.renamedSince(name, read.content.Name()) {
+		// A rename landed after the catalog found the environment by
+		// name: the name stands for nothing now.
+		return nil, environmentMissing(name)
+	}
 	return read, err
+}
+
+// renamedSince reports whether the environment the catalog listed as name
+// is now called now, another name than its content gave then.
+func (s *session) renamedSince(name, now string) bool {
+	for _, e := range s.catalog {
+		if e.name == name {
+			return e.own != "" && now != "" && now != e.own
+		}
+	}
+	return false
 }

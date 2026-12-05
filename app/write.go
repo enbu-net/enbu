@@ -199,7 +199,7 @@ func strandedHeads(sv *wsp.StateView, stranded map[digest.Digest]bool) []digest.
 // without taking anything from it: it keeps the content of the other heads.
 // It returns the revisions it replaced.
 func (s *session) withdrawStranded(ctx context.Context, resource string, stranded map[digest.Digest]bool) map[digest.Digest]bool {
-	cur, err := s.readResourceWith(ctx, resource, readOptions{also: slices.Collect(maps.Keys(stranded)), stranded: stranded})
+	cur, err := s.readResourceWith(ctx, resource, readOptions{also: slices.Sorted(maps.Keys(stranded)), stranded: stranded})
 	if err != nil {
 		return nil
 	}

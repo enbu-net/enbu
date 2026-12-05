@@ -190,3 +190,35 @@ func TestAPurgeSettlesConflicts(t *testing.T) {
 		t.Fatalf("reading the purged environment: %v", err)
 	}
 }
+
+// A read that found an environment by its name before a rename landed
+// answers as if it came after it: it never shows what was written under the
+// new name as the old one's content.
+func TestAReadRacingARenameFindsNoEnvironment(t *testing.T) {
+	t.Parallel()
+	for at := int32(2); at <= 4; at++ {
+		t.Run(fmt.Sprintf("listing-%d", at), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			alice, carol, scope := raceSetup(t)
+			calls := hookListing(t, carol, scope, at, func() {
+				if err := alice.RenameEnvironment(ctx, "a", "b"); err != nil {
+					t.Error(err)
+				}
+				if err := alice.AddVariable(ctx, Env("b"), "", "MORE", "v2"); err != nil {
+					t.Error(err)
+				}
+			})
+			got, err := carol.ListVariables(ctx, "a", "")
+			if calls.Load() < at {
+				return
+			}
+			if err == nil && got["MORE"] != "" {
+				t.Fatalf("reading a after it was renamed: %v", got)
+			}
+			if err != nil && !apperr.Is(err, apperr.CodeEnvironmentMissing) {
+				t.Fatal(err)
+			}
+		})
+	}
+}

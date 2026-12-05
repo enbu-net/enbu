@@ -49,19 +49,56 @@ func (a *App) carryWhileFounding(ctx context.Context, successor *wsp.Successor) 
 		if round > 0 && sameCarry(carry, last) {
 			return bases, nil
 		}
-		for i := range carry {
-			ok, err := a.carryInto(ctx, next, &carry[i], bases[carry[i].resource])
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				bases[carry[i].resource] = carry[i].content
-			}
+		if err := a.carryRound(ctx, next, carry, bases); err != nil {
+			return nil, err
 		}
 		last = carry
 	}
 	// Left pending, writes stay refused, so the next try ends.
 	return nil, apperr.New(apperr.CodeConflict, "changes kept landing while founding the workspace again; run it again", nil)
+}
+
+// carryRound carries each of carry into the workspace cfg names, on top of
+// what it carried there before (bases), and records what it carried.
+func (a *App) carryRound(ctx context.Context, cfg *config.ProjectConfig, carry []carriedEnv, bases map[string]environment.Content) error {
+	for i := range carry {
+		base, ok := bases[carry[i].resource]
+		if !ok {
+			// A founding resumed after it stopped carried already: nobody
+			// but its founder writes there while it is pending, so what
+			// is there is what it carried.
+			var err error
+			if base, err = a.carriedThere(ctx, cfg, carry[i].resource); err != nil {
+				return err
+			}
+		}
+		ok, err := a.carryInto(ctx, cfg, &carry[i], base)
+		if err != nil {
+			return err
+		}
+		if ok {
+			bases[carry[i].resource] = carry[i].content
+		}
+	}
+	return nil
+}
+
+// carriedThere is the content of resource in the workspace cfg names: empty
+// when it has none yet, which carryInto then carries whole.
+func (a *App) carriedThere(ctx context.Context, cfg *config.ProjectConfig, resource string) (environment.Content, error) {
+	s, err := a.openSuccessorSession(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	r, err := s.readResource(ctx, resource, false)
+	if IsNotFoundError(err) || apperr.Is(err, apperr.CodeAccessDenied) {
+		return environment.Content{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r.content, nil
 }
 
 // sameCarry reports whether a and b read the same content.

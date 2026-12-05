@@ -4,10 +4,13 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
+	"maps"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -136,5 +139,46 @@ func TestADeviceRemovedAfterFoundingAgainAsksAgain(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// A write under way when the founding was named pending lands after the
+// founder carried, and the founding stops there. Resuming it carries that
+// write too: what the successor holds is what the founder carried before.
+func TestAResumedFoundingCarriesWhatLandedSinceItStopped(t *testing.T) {
+	t.Parallel()
+	ctx := context.WithValue(context.Background(), finishingKey{}, true)
+	alice, bob, _ := refoundPair(t)
+	if err := alice.AddVariable(ctx, Env("default"), "", "EARLY", "yes"); err != nil {
+		t.Fatal(err)
+	}
+	pending := stopAfterNaming(t, alice)
+	if _, err := alice.carryWhileFounding(ctx, pending); err != nil {
+		t.Fatal(err)
+	}
+	// bob's write checked before the naming and publishes only now.
+	s, err := bob.openSession(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := s.resource("default")
+	r, err := s.readResource(ctx, resource, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := maps.Clone(r.content)
+	content[environment.FileKey(".env")] = base64.StdEncoding.EncodeToString([]byte("EARLY=yes\nLATE=yes\n"))
+	if _, err := s.writeState(ctx, resource, content, r.parents()); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := alice.ListEnvironments(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if storageOf(t, alice) != pending.Storage {
+		t.Fatal("the founder's next operation did not finish the founding")
+	}
+	if got := listOK(t, alice); got["LATE"] != "yes" {
+		t.Fatalf("alice reads %v where the workspace now is", got)
 	}
 }

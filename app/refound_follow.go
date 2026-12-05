@@ -3,9 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"maps"
 	"path/filepath"
-	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -208,7 +206,7 @@ func (a *App) carryOwnRequests(ctx context.Context, s *session, target storage.S
 	if err != nil {
 		return err
 	}
-	return copyRefs(ctx, s, target, slices.Collect(maps.Keys(own)), true)
+	return copyRefs(ctx, s, target, sortedRefs(own), true)
 }
 
 // carryPendingRequests copies, as the admin founds the workspace again, the
@@ -227,7 +225,7 @@ func (a *App) carryPendingRequests(ctx context.Context, s *session) error {
 	if err != nil {
 		return err
 	}
-	return copyRefs(ctx, s, target, slices.Collect(maps.Keys(pending)), true)
+	return copyRefs(ctx, s, target, sortedRefs(pending), true)
 }
 
 // readCarry reads the current content of every environment s's device reads
