@@ -14,7 +14,7 @@ import (
 )
 
 // errControlMoved means the member list changed after the session verified it,
-// or the Control moved the workspace (Storage, Successor). Controls that
+// or the Control moved the workspace to other storage. Controls that
 // change only the compactions do not move it; a removal undone by a later
 // approval does. The caller reopens the session, which follows a move and so
 // carries along what this one published, and tries again.
@@ -29,19 +29,19 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 	if err != nil {
 		return wspError(err)
 	}
-	if !view.SameMembersSince(s.head.Digest) || slices.ContainsFunc(view.Heads, s.movesWorkspace) {
+	if !view.SameMembersSince(s.head.Digest) || slices.ContainsFunc(view.Heads, s.movesStorage) {
 		return errControlMoved
 	}
 	return nil
 }
 
-// movesWorkspace reports whether head names other storage or another
-// successor than the session's head: a revision published here after an
-// admin moved the workspace would stay behind in the old storage, where
-// devices that followed the move no longer look.
-func (s *session) movesWorkspace(head *wsp.Verified) bool {
-	a, b := head.Successor, s.head.Successor
-	return head.Storage != s.head.Storage || (a == nil) != (b == nil) || a != nil && *a != *b
+// movesStorage reports whether head moved the workspace to storage other
+// than the session's head names: a revision published here after the move
+// would stay behind in the old storage, where devices that followed it no
+// longer look. A successor (RefoundWorkspace) is another workspace, whose
+// follow carries content rather than revisions, so it is not one.
+func (s *session) movesStorage(head *wsp.Verified) bool {
+	return head.Storage != s.head.Storage
 }
 
 // writeState encrypts content with the resource key of the verified readers

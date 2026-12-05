@@ -27,7 +27,7 @@ func (h hookStore) Publish(ctx context.Context, o storage.Object) error {
 	return h.Store.Publish(ctx, o)
 }
 
-// hookOld has a opens oldURL through a hookStore.
+// hookOld makes a open oldURL through a hookStore and every other URL as usual.
 func hookOld(a *App, oldURL string, kind storage.Kind, before func()) {
 	var once sync.Once
 	a.Runtime.OpenStorage = func(raw string) (storage.Store, error) {
