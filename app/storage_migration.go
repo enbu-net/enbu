@@ -54,7 +54,9 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if err := a.checkDestination(ctx, target, refs); err != nil {
 		return err
 	}
-	if err := copyRefs(ctx, s, target, refs, false); err != nil {
+	if err := copyRefs(ctx, s, target, refs, false); errors.Is(err, storage.ErrNotFound) {
+		return errSourceChanged // a compaction deleted what it was copying
+	} else if err != nil {
 		return err
 	}
 	lock, err := a.lockProject(ctx)
@@ -79,7 +81,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 		return err
 	}
 	if !slices.Equal(refs, after) {
-		return apperr.New(apperr.CodeInvalidArgument, "source changed during migration; pause team writes and retry", nil)
+		return errSourceChanged
 	}
 	current, err := a.loadProject()
 	if err != nil {
@@ -88,7 +90,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if current.Storage != s.cfg.Storage || current.ControlGenesis != next.ControlGenesis || current.WorkspaceID != next.WorkspaceID {
 		return apperr.New(apperr.CodeInvalidArgument, "workspace configuration changed during migration; retry", nil)
 	}
-	if err := recordMove(ctx, fresh, target, next.Storage); err != nil {
+	if err := recordMove(ctx, fresh, target, next.Storage, after); err != nil {
 		return err
 	}
 	// Keep edits made to output names or environments while copying.

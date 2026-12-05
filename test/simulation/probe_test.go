@@ -42,7 +42,9 @@ func TestOperationFaultMatrix(t *testing.T) {
 				}
 				for _, at := range occurrences {
 					for _, mode := range modes {
-						t.Run(fmt.Sprintf("%s-%d-%s", method, at, mode), func(t *testing.T) { exercise(t, 999, Plan{Devices: 3, Probe: &Probe{op, Fault{method, at, mode}}}) })
+						t.Run(fmt.Sprintf("%s-%d-%s", method, at, mode), func(t *testing.T) {
+							exercise(t, 999, Plan{Devices: 3, Probe: &Probe{op, Fault{Method: method, At: at, Mode: mode}}})
+						})
 					}
 				}
 			}
@@ -77,7 +79,7 @@ func countsBetween(t *testing.T, tape *Tape, start, end string) map[string]int {
 }
 func TestWildcardFaultProbeIsReachable(t *testing.T) {
 	t.Parallel()
-	exercise(t, 999, Plan{Devices: 3, Probe: &Probe{Operation: "add", Fault: Fault{"*", 1, "before"}}})
+	exercise(t, 999, Plan{Devices: 3, Probe: &Probe{Operation: "add", Fault: Fault{Method: "*", At: 1, Mode: "before"}}})
 }
 
 func TestActualContextCancellationRecovery(t *testing.T) {
@@ -102,7 +104,7 @@ func TestActualContextCancellationRecovery(t *testing.T) {
 					t.Run(method+"-"+mode, func(t *testing.T) {
 						t.Parallel()
 						shardCase(t)
-						exercise(t, 79, Plan{Devices: 3, Probe: &Probe{op, Fault{method, counts[method], mode}}})
+						exercise(t, 79, Plan{Devices: 3, Probe: &Probe{op, Fault{Method: method, At: counts[method], Mode: mode}}})
 					})
 				}
 			}

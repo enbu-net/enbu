@@ -39,7 +39,7 @@ func (w *World) TeamMigration(ctx context.Context) error {
 		return err
 	}
 	// The offline laptop misses the shared configuration change entirely.
-	w.Devices[1].Store.Arm(Fault{"*", 0, "partition"})
+	w.Devices[1].Store.Arm(Fault{Method: "*", At: 0, Mode: "partition"})
 	if err := a.RenameEnvironment(ctx, "staging", "production"); err != nil {
 		return err
 	}

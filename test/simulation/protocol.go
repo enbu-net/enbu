@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -151,6 +152,9 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 					}
 				case x == 5 && d == 0:
 					op = ProtocolOp{Kind: "compact", Env: env()}
+				case x == 6 && d == 0:
+					// The founder moves the workspace while the team works.
+					op = ProtocolOp{Kind: "migrate", Value: fmt.Sprintf("oci://simulation.invalid/moved-%d-%d", round, i)}
 				}
 				sessions[d] = append(sessions[d], op)
 			}
@@ -175,6 +179,9 @@ func (w *World) ProtocolSessions(ctx context.Context, c ProtocolCase) error {
 	}
 	if c.Admins < 1 || c.Admins > 2 || c.Admins >= len(w.Devices) {
 		return fmt.Errorf("protocol case has %d admins for %d devices", c.Admins, len(w.Devices))
+	}
+	if c.moves() {
+		w.RouteStorage()
 	}
 	founder := w.Devices[0].App
 	if err := founder.CreateEnvironment(ctx, vaultEnv); err != nil {
@@ -348,6 +355,18 @@ func changedAccess(code string) bool {
 	switch apperr.Code(code) {
 	case "", apperr.CodeReencryptIncomplete, apperr.CodeRemovalWriteRace, apperr.CodeControlForked, "crash":
 		return true
+	}
+	return false
+}
+
+// moves reports whether c moves the workspace to other storage.
+func (c ProtocolCase) moves() bool {
+	for _, sessions := range c.Rounds {
+		for _, session := range sessions {
+			if slices.ContainsFunc(session, func(op ProtocolOp) bool { return op.Kind == "migrate" }) {
+				return true
+			}
+		}
 	}
 	return false
 }

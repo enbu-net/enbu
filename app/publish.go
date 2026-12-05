@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/environment"
@@ -12,10 +13,11 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// errControlMoved means the member list changed after the session verified it.
-// Controls that change only the compactions do not move it; a removal undone
-// by a later approval does.
-// Nothing has been published; the caller reopens the session and tries again.
+// errControlMoved means the member list changed after the session verified it,
+// or the Control moved the workspace (Storage, Successor). Controls that
+// change only the compactions do not move it; a removal undone by a later
+// approval does. The caller reopens the session, which follows a move and so
+// carries along what this one published, and tries again.
 var errControlMoved = errors.New("workspace members changed while writing")
 
 // controlUnchanged loads the Control DAG again just before and after
@@ -27,10 +29,19 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 	if err != nil {
 		return wspError(err)
 	}
-	if !view.SameMembersSince(s.head.Digest) {
+	if !view.SameMembersSince(s.head.Digest) || slices.ContainsFunc(view.Heads, s.movesWorkspace) {
 		return errControlMoved
 	}
 	return nil
+}
+
+// movesWorkspace reports whether head names other storage or another
+// successor than the session's head: a revision published here after an
+// admin moved the workspace would stay behind in the old storage, where
+// devices that followed the move no longer look.
+func (s *session) movesWorkspace(head *wsp.Verified) bool {
+	a, b := head.Successor, s.head.Successor
+	return head.Storage != s.head.Storage || (a == nil) != (b == nil) || a != nil && *a != *b
 }
 
 // writeState encrypts content with the resource key of the verified readers
