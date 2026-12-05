@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -53,7 +53,7 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 	if baseline != "" && baseline != version {
 		return nil, apperr.New(apperr.CodeRecoveryPreviewChanged, "the revision's recovery preview is out of date", nil)
 	}
-	var current envContent
+	var current environment.Content
 	if len(heads) != 0 {
 		read, err := s.mergeResourceHeads(ctx, resource, view, heads, nil)
 		if err != nil {
@@ -75,13 +75,13 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 		return nil, err
 	}
 	kept := keepCurrent(merged, current)
-	output := merged.content.output()
+	output := merged.content.Output()
 	if baseline != "" {
 		if err := s.applyReview(ctx, resource, d, heads, merged); err != nil {
 			return nil, err
 		}
 	}
-	return &RemovalReview{Diff: *diffContent((current.body()).display(output), (merged.content.body()).display(output)), Baseline: version, Kept: kept}, nil
+	return &RemovalReview{Diff: *diffContent((current.Body()).Display(output), (merged.content.Body()).Display(output)), Baseline: version, Kept: kept}, nil
 }
 
 // applyReview writes merged, the reviewed revision merged into the heads the
@@ -120,26 +120,26 @@ func (s *session) applyReview(ctx context.Context, resource string, d digest.Dig
 // keepCurrent gives every key the merge left in conflict its current value, and
 // returns the keys as a person reads them. Variables are lines of their
 // key-value files, so this works on them laid out as keys.
-func keepCurrent(merged *resourceRead, current envContent) []string {
-	exploded, explodedCurrent := explode(merged.content), explode(current)
+func keepCurrent(merged *resourceRead, current environment.Content) []string {
+	exploded, explodedCurrent := environment.Explode(merged.content), environment.Explode(current)
 	kept := make([]string, 0, len(merged.conflicts))
 	for _, conflict := range merged.conflicts {
 		key := conflict.Key
-		if layout := layoutFor(key, []map[string]string{exploded, explodedCurrent}); layout != "" {
+		if layout := environment.LayoutFor(key, []map[string]string{exploded, explodedCurrent}); layout != "" {
 			key = layout
 		}
-		kept = append(kept, displayKey(conflict.Key))
+		kept = append(kept, environment.DisplayKey(conflict.Key))
 		if value, present := explodedCurrent[key]; present {
 			exploded[key] = value
 		}
 	}
-	merged.content, _ = implode(exploded, nil, nil)
+	merged.content, _ = environment.Implode(exploded, nil, nil)
 	return kept
 }
 
 func (a *App) openReviewResource(ctx context.Context, env string) (*session, string, error) {
 	if id, raw := strings.CutPrefix(env, "secrets/"); raw {
-		if !config.ValidEnvironmentName(id) {
+		if !environment.ValidName(id) {
 			return nil, "", apperr.New(apperr.CodeInvalidArgument, "invalid environment resource", nil)
 		}
 		s, err := a.openSession(ctx)

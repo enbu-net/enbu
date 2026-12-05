@@ -22,6 +22,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage/oci"
 )
 
@@ -443,7 +444,7 @@ func changeVariables(ctx context.Context, u *testUser, env string, edit func(*do
 		}
 		name = current
 	}
-	path := filepath.Join(u.svc.RepositoryDir, config.DefaultOutput(name))
+	path := filepath.Join(u.svc.RepositoryDir, environment.OutputFile(name))
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

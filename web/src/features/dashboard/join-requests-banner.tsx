@@ -7,7 +7,7 @@ import { loadMembership } from "../members/use-membership";
 import { m } from "../../paraglide/messages";
 
 /** How often an admin's dashboard looks for new join requests, in milliseconds. */
-export const joinRequestPollInterval = 30000;
+const joinRequestPollInterval = 30000;
 
 /**
  * The number of devices asking to join, when this device is an admin who can

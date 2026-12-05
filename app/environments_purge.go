@@ -7,6 +7,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
@@ -29,9 +30,9 @@ func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation
 		s.Close()
 		return 0, apperr.New(apperr.CodeInvalidArgument, msgCannotDelete, nil)
 	}
-	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(content envContent) error {
+	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(content environment.Content) error {
 		clear(content)
-		content.markDeleted(name)
+		content.MarkDeleted(name)
 		return nil
 	}}); err != nil {
 		return 0, err
@@ -69,7 +70,7 @@ func (a *App) PurgeIncarnation(ctx context.Context, incarnation string) (deleted
 		s.Close()
 		return 0, err
 	}
-	resource := config.ResourcePrefix + incarnation
+	resource := environment.ResourcePrefix + incarnation
 	if err := s.mayDelete(resource); err != nil {
 		s.Close()
 		return 0, err

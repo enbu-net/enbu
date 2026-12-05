@@ -8,11 +8,12 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
-const DefaultEnvironment = config.DefaultEnvironment
+const DefaultEnvironment = environment.DefaultName
 
 func loadDevice(ctx context.Context, store IdentityStore, workspaceID string) (*identity.Device, error) {
 	if store == nil {

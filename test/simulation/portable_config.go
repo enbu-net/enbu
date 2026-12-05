@@ -9,6 +9,7 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 )
 
 func (w *World) PortableConfig(ctx context.Context) error {
@@ -105,7 +106,7 @@ func environmentResource(ctx context.Context, a *app.App, env string) (string, e
 	}
 	for _, e := range envs {
 		if e.Name == env {
-			return config.ResourcePrefix + e.Incarnation, nil
+			return environment.ResourcePrefix + e.Incarnation, nil
 		}
 	}
 	return "", fmt.Errorf("environment %q is not listed", env)
@@ -120,7 +121,7 @@ func withEnvironments(ctx context.Context, a *app.App, cfg *config.ProjectConfig
 	}
 	cfg.Environments = map[string]config.EnvironmentConfig{}
 	for _, e := range envs {
-		cfg.Environments[e.Name] = config.EnvironmentConfig{Output: config.DefaultOutput(e.Name), Incarnation: e.Incarnation}
+		cfg.Environments[e.Name] = config.EnvironmentConfig{Output: environment.OutputFile(e.Name), Incarnation: e.Incarnation}
 	}
 	return nil
 }

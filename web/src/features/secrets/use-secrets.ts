@@ -11,7 +11,7 @@ import { useAction } from "../../lib/use-action";
 import type { RunTransfer } from "../dashboard/use-transfer";
 
 /** Whether a pull did something the person should see: wrote, held back or removed a file. */
-export function notablePull(result: WrittenFile): boolean {
+function notablePull(result: WrittenFile): boolean {
   const { written, pending, blocked, removed } = result.files;
   return written.length + pending.length + blocked.length + removed.length > 0;
 }

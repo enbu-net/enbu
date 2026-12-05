@@ -11,6 +11,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 )
 
 var errNoChange = errors.New("nothing changed")
@@ -84,20 +85,20 @@ func (a *App) ReadWorkspace(ctx context.Context) (snapshot WorkspaceSnapshot, er
 	if len(read.conflicts) != 0 {
 		snapshot.Conflicts = read.conflictSet(env)
 	} else {
-		snapshot.Variables = read.content.variableFiles()
+		snapshot.Variables = variableFiles(read.content)
 	}
 	return snapshot, nil
 }
 
 // variableFiles are c's key-value files, sorted by path.
-func (c envContent) variableFiles() []VariableFile {
+func variableFiles(c environment.Content) []VariableFile {
 	out := []VariableFile{}
 	for _, k := range slices.Sorted(maps.Keys(c)) {
-		path, ok := strings.CutPrefix(k, filePrefix)
+		path, ok := strings.CutPrefix(k, environment.FilePrefix)
 		if !ok || path == "" {
 			continue
 		}
-		if doc, err := c.document(path); err == nil {
+		if doc, err := c.Document(path); err == nil {
 			out = append(out, VariableFile{Path: path, Variables: doc.Values()})
 		}
 	}
@@ -164,7 +165,7 @@ func (s *session) listVariables(ctx context.Context, resolved *ResolvedEnvironme
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	return read.content.variables(path)
+	return read.content.Variables(path)
 }
 
 // variablePath is path cleaned, or the environment's .env file when empty.
@@ -172,7 +173,7 @@ func variablePath(path string, resolved *ResolvedEnvironment) (string, error) {
 	if path == "" {
 		return resolved.Output, nil
 	}
-	return cleanFilePath(path)
+	return environment.CleanPath(path)
 }
 
 // AddVariable adds the variable key to the key-value file at path in target,

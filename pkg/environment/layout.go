@@ -1,4 +1,4 @@
-package app
+package environment
 
 import (
 	"encoding/base64"
@@ -23,7 +23,7 @@ import (
 // file under a name no file can have, so a rename (which moves the file to
 // the new name's path) merges with an edit of the file like any other change.
 // Its variables are plain keys.
-var layoutKey = fileKey("")
+var layoutKey = FileKey("")
 
 // varPrefix starts the key of a variable of a key-value file other than the
 // environment's own .env while heads merge: varPrefix + path + ":" + name. A
@@ -48,7 +48,7 @@ func outputFile(output string) kvFile {
 }
 
 func otherFile(path string) kvFile {
-	return kvFile{path: path, layout: fileKey(layoutMark + path), prefix: varPrefix + path + ":"}
+	return kvFile{path: path, layout: FileKey(layoutMark + path), prefix: varPrefix + path + ":"}
 }
 
 func (f kvFile) varKey(name string) string { return f.prefix + name }
@@ -56,7 +56,7 @@ func (f kvFile) varKey(name string) string { return f.prefix + name }
 // variable is the name of f's variable at key, if key is one.
 func (f kvFile) variable(key string) (string, bool) {
 	if f.prefix == "" {
-		return key, !isMetaKey(key)
+		return key, !IsMetaKey(key)
 	}
 	name, ok := strings.CutPrefix(key, f.prefix)
 	return name, ok && name != "" && !strings.Contains(name, ":")
@@ -82,14 +82,14 @@ func parseLayout(encoded string) (*dotenv.Document, error) {
 	return dotenv.ParseDocument(data)
 }
 
-// explode lays the variables of every key-value file of m out as keys, and
+// Explode lays the variables of every key-value file of m out as keys, and
 // moves each such file to its layout key. A file that does not parse stays a
 // file.
-func explode(m map[string]string) map[string]string {
-	output := envContent(m).output()
+func Explode(m map[string]string) map[string]string {
+	output := Content(m).Output()
 	out := maps.Clone(m)
 	for _, key := range slices.Sorted(maps.Keys(m)) {
-		path, ok := strings.CutPrefix(key, filePrefix)
+		path, ok := strings.CutPrefix(key, FilePrefix)
 		if !ok || key == layoutKey || strings.HasPrefix(path, layoutMark) {
 			continue
 		}
@@ -110,15 +110,15 @@ func explode(m map[string]string) map[string]string {
 	return out
 }
 
-// layoutFor is the layout key a choice on the file key fileKey(path) applies
+// LayoutFor is the layout key a choice on the file key FileKey(path) applies
 // to in heads, or "" when no head laid that file out.
-func layoutFor(key string, heads []map[string]string) string {
-	path, ok := strings.CutPrefix(key, filePrefix)
+func LayoutFor(key string, heads []map[string]string) string {
+	path, ok := strings.CutPrefix(key, FilePrefix)
 	if !ok {
 		return ""
 	}
 	for _, h := range heads {
-		if path == envContent(h).output() {
+		if path == Content(h).Output() {
 			if _, ok := h[layoutKey]; ok {
 				return layoutKey
 			}
@@ -135,26 +135,26 @@ func hasKey(m map[string]string, key string) bool {
 	return ok
 }
 
-// explodeChoices is choices with a choice made on a key-value file also made
+// ExplodeChoices is choices with a choice made on a key-value file also made
 // on its layout key, where its heads merge it.
-func explodeChoices(choices map[string]merge.Choice, heads []map[string]string) map[string]merge.Choice {
+func ExplodeChoices(choices map[string]merge.Choice, heads []map[string]string) map[string]merge.Choice {
 	out := maps.Clone(choices)
 	for key, c := range choices {
-		if layout := layoutFor(key, heads); layout != "" {
+		if layout := LayoutFor(key, heads); layout != "" {
 			out[layout] = c
 		}
 	}
 	return out
 }
 
-// implode writes the merged variables of every key-value file back into it.
+// Implode writes the merged variables of every key-value file back into it.
 // heads are the exploded contents that were merged. A conflict on a file
 // itself is dropped when the heads' files differ only in their variables,
 // which the variable conflicts (or merged values) settle; when they also
 // differ in comments or blank lines, a person decides on the file, which the
 // conflict names by its path.
-func implode(merged map[string]string, conflicts []merge.Conflict, heads []map[string]string) (map[string]string, []merge.Conflict) {
-	files := []kvFile{outputFile(envContent(merged).output())}
+func Implode(merged map[string]string, conflicts []merge.Conflict, heads []map[string]string) (map[string]string, []merge.Conflict) {
+	files := []kvFile{outputFile(Content(merged).Output())}
 	seen := map[string]bool{}
 	note := func(path string) {
 		if !seen[path] {
@@ -165,12 +165,12 @@ func implode(merged map[string]string, conflicts []merge.Conflict, heads []map[s
 	for key := range merged {
 		if path, _, ok := splitVarKey(key); ok {
 			note(path)
-		} else if path, ok := strings.CutPrefix(key, filePrefix+layoutMark); ok {
+		} else if path, ok := strings.CutPrefix(key, FilePrefix+layoutMark); ok {
 			note(path)
 		}
 	}
 	for _, c := range conflicts {
-		if path, ok := strings.CutPrefix(c.Key, filePrefix+layoutMark); ok {
+		if path, ok := strings.CutPrefix(c.Key, FilePrefix+layoutMark); ok {
 			note(path)
 		}
 	}
@@ -183,7 +183,7 @@ func implode(merged map[string]string, conflicts []merge.Conflict, heads []map[s
 
 // implodeFile writes f's merged variables back into f.
 func implodeFile(merged map[string]string, conflicts []merge.Conflict, heads []map[string]string, f kvFile) []merge.Conflict {
-	key := fileKey(f.path)
+	key := FileKey(f.path)
 	vars := map[string]string{}
 	for k, v := range merged {
 		if name, ok := f.variable(k); ok {
