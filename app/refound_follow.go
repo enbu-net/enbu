@@ -3,10 +3,9 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"path/filepath"
-	"strconv"
+	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -33,14 +32,7 @@ func (a *App) followSuccessor(ctx context.Context, s *session, hops int) (*sessi
 		s.Close()
 		return nil, apperr.New(apperr.CodeStorageMoved, "the workspace's storage keeps moving", apperr.Params{paramStorage: s.head.Successor.Storage})
 	}
-	cfg, _, err := a.moveToSuccessor(ctx, s)
-	if err != nil && stayingToResolve(ctx) && apperr.Is(err, apperr.CodeEditConflict) {
-		// The conflict that stops the move is resolved here, where it is.
-		if e, ok := errors.AsType[*apperr.Error](err); ok {
-			s.stoppedBy = e.Params()[paramName]
-		}
-		return s, nil
-	}
+	cfg, _, err := a.moveToSuccessor(ctx, s, nil)
 	s.Close()
 	if err != nil {
 		if apperr.Is(err, apperr.CodeGHCRAccessDenied) || apperr.Is(err, apperr.CodeEditConflict) {
@@ -59,6 +51,10 @@ type carryCount struct{ carried, left int }
 type carriedEnv struct {
 	resource string
 	content  environment.Content
+	// variants, for an environment with conflicts, are its content under
+	// each candidate of every conflict; content then holds the conflicted
+	// keys at none of them.
+	variants []environment.Content
 }
 
 // moveToSuccessor reads what this device may carry from s, verifies the
@@ -70,7 +66,7 @@ type carriedEnv struct {
 // the successor was signed by a device allowed to change the policy, and the
 // genesis may let nobody read what the head does not let them read, so the
 // trust moves with no one to confirm it.
-func (a *App) moveToSuccessor(ctx context.Context, s *session) (*config.ProjectConfig, carryCount, error) {
+func (a *App) moveToSuccessor(ctx context.Context, s *session, bases map[string]environment.Content) (*config.ProjectConfig, carryCount, error) {
 	next := successorConfig(s.cfg, s.head.Successor)
 	// A genesis this device already moved past (another checkout followed
 	// further) needs nothing read or carried into it: only enbu.toml
@@ -79,10 +75,8 @@ func (a *App) moveToSuccessor(ctx context.Context, s *session) (*config.ProjectC
 	if err != nil {
 		return nil, carryCount{}, wspError(err)
 	}
-	var carry []carriedEnv
-	var left int
 	if !passed {
-		if carry, left, err = a.readCarry(ctx, s); err != nil {
+		if err := a.carryControl(ctx, s, next); err != nil {
 			return nil, carryCount{}, err
 		}
 	}
@@ -90,9 +84,15 @@ func (a *App) moveToSuccessor(ctx context.Context, s *session) (*config.ProjectC
 	if err != nil {
 		return nil, carryCount{}, err
 	}
-	err = checkSuccessorGenesis(s, staged)
+	var carry []carriedEnv
+	var left int
+	if err = staged.view.CheckSuccessor(s.view, &s.head.Control); err != nil {
+		err = wspError(err)
+	}
 	if err == nil && !passed {
-		err = a.carryOwnRequests(ctx, s, staged.store)
+		if carry, left, err = a.readCarry(ctx, s); err == nil {
+			err = a.carryOwnRequests(ctx, s, staged.store)
+		}
 	}
 	staged.Close()
 	if err != nil {
@@ -100,7 +100,7 @@ func (a *App) moveToSuccessor(ctx context.Context, s *session) (*config.ProjectC
 	}
 	count := carryCount{left: left}
 	for i := range carry {
-		ok, err := a.carryInto(ctx, next, &carry[i])
+		ok, err := a.carryInto(ctx, next, &carry[i], bases[carry[i].resource])
 		if err != nil {
 			return nil, carryCount{}, err
 		}
@@ -135,15 +135,48 @@ func (a *App) openSuccessorControl(ctx context.Context, cfg *config.ProjectConfi
 	if err != nil {
 		return nil, err
 	}
-	s := &session{app: a, ctx: ctx, store: store, cfg: cfg, workspace: cfg.WorkspaceID, acceptNewGenesis: true, deferPin: true}
-	if err := a.verifyControl(ctx, s); err != nil {
-		return nil, err
-	}
-	if s.head == nil {
+	for attempt := 0; ; attempt++ {
+		s := &session{app: a, ctx: ctx, store: store, cfg: cfg, workspace: cfg.WorkspaceID, acceptNewGenesis: true, deferPin: true}
+		if err := a.verifyControl(ctx, s); err != nil {
+			return nil, err
+		}
+		if s.head != nil {
+			return s, nil
+		}
+		// Changes carried there at once fork it like any other: an admin
+		// of every head joins them as it follows, or nobody could follow.
+		joined, err := a.joinSuccessorFork(ctx, s, attempt)
 		s.Close()
-		return nil, wspError(&wsp.ForkError{Heads: s.view.Heads})
+		if err != nil {
+			return nil, err
+		}
+		if !joined {
+			return nil, wspError(&wsp.ForkError{Heads: s.view.Heads})
+		}
 	}
-	return s, nil
+}
+
+// joinSuccessorFork publishes, in the workspace founded again that s
+// verifies without trusting it yet, the merge of its competing heads when
+// this device may join them. It reports whether looking again may find them
+// joined. Whoever follows next brings the keys up to date as it writes.
+func (a *App) joinSuccessorFork(ctx context.Context, s *session, attempt int) (bool, error) {
+	if attempt >= forkRetries || a.Identities == nil {
+		return false, nil
+	}
+	d, err := a.Identities.Load(ctx, s.workspace)
+	if err != nil {
+		return false, nil
+	}
+	defer func() { _ = d.Close() }()
+	if ok, err := s.view.CanResolve(d.Signer.Public().DeviceID()); !ok || err != nil {
+		return false, wspError(err)
+	}
+	_, err = wsp.ResolveFork(ctx, s.store, s.view, d.Signer, s.view.KeepAccepted(s.accepted))
+	if _, ok := errors.AsType[*wsp.ForkError](err); ok || err == nil {
+		return true, nil
+	}
+	return false, wspError(err)
 }
 
 // openSuccessorSession is openSuccessorControl with this device's keys, for a
@@ -166,19 +199,6 @@ func (a *App) openSuccessorSession(ctx context.Context, cfg *config.ProjectConfi
 	return s, nil
 }
 
-// checkSuccessorGenesis refuses a successor whose genesis lets a device read
-// what s's Control head does not let it read.
-func checkSuccessorGenesis(s, successor *session) error {
-	genesis, ok := successor.view.Get(successor.view.Genesis)
-	if !ok {
-		return apperr.New(apperr.CodeIncompatibleStorage, "storage has no genesis for the workspace founded again", nil)
-	}
-	if err := wsp.CheckSuccessorGenesis(&s.head.Control, &genesis.Control); err != nil {
-		return wspError(err)
-	}
-	return nil
-}
-
 // carryOwnRequests copies the join requests this device filed in s's storage
 // to target, so a device that asked to join from an old enbu.toml or invite
 // code reaches the admins where they now are. Others' requests stay behind:
@@ -188,16 +208,31 @@ func (a *App) carryOwnRequests(ctx context.Context, s *session, target storage.S
 	if err != nil {
 		return err
 	}
-	refs := make([]migrationRef, 0, len(own))
-	for r := range own {
-		refs = append(refs, r)
+	return copyRefs(ctx, s, target, slices.Collect(maps.Keys(own)), true)
+}
+
+// carryPendingRequests copies, as the admin founds the workspace again, the
+// join requests of devices that are no members yet to the successor s's head
+// names, so a request filed before the move still reaches the admins. Those
+// filed later follow by their own device (requestFollowsSuccessor).
+func (a *App) carryPendingRequests(ctx context.Context, s *session) error {
+	target, err := a.openStorage(successorConfig(s.cfg, s.head.Successor))
+	if err != nil {
+		return err
 	}
-	return copyRefs(ctx, s, target, refs, true)
+	pending, err := a.requestRefs(ctx, s, func(r *wsp.PendingRequest) bool {
+		_, member := s.head.Principal(r.DeviceID())
+		return !member
+	})
+	if err != nil {
+		return err
+	}
+	return copyRefs(ctx, s, target, slices.Collect(maps.Keys(pending)), true)
 }
 
 // readCarry reads the current content of every environment s's device reads
-// that is not deleted, and counts those it cannot read or that have
-// conflicts. A device with no identity here, or that is no member, carries
+// that is not deleted (each variant of one with conflicts), and counts those
+// it cannot read. A device with no identity here, or that is no member, carries
 // nothing.
 func (a *App) readCarry(ctx context.Context, s *session) ([]carriedEnv, int, error) {
 	if s.signer == nil {
@@ -236,16 +271,13 @@ func (a *App) readCarry(ctx context.Context, s *session) ([]carriedEnv, int, err
 		case err != nil:
 			return nil, 0, err
 		case len(r.conflicts) > 0:
-			// Its content is not decided, so it cannot move yet, and once
-			// this device moved it could no longer resolve it here.
-			ok, err := s.mayWrite(resource)
+			// Its content is not decided: each way of settling it moves,
+			// so the conflict shows there as it does here.
+			below, variants, err := s.conflictVariants(ctx, resource, r.conflicts)
 			if err != nil {
 				return nil, 0, err
 			}
-			if ok {
-				return nil, 0, apperr.New(apperr.CodeEditConflict, fmt.Sprintf("environment %s has conflicts; run 'enbu resolve' before it moves to where the workspace was founded again", strconv.Quote(name)), apperr.Params{paramName: name})
-			}
-			left++
+			out = append(out, carriedEnv{resource: resource, content: below, variants: variants})
 			continue
 		case r.content.Deleted():
 			continue
@@ -284,41 +316,57 @@ func (a *App) saveSuccessor(ctx context.Context, was, next *config.ProjectConfig
 	return current, nil
 }
 
-// carryInto publishes env's content in the workspace cfg names, as the
-// first revision of its resource, unless someone carried it already. It
-// reports false when this device may not write it there.
-func (a *App) carryInto(ctx context.Context, cfg *config.ProjectConfig, env *carriedEnv) (bool, error) {
-	reopen := func(ctx context.Context) (*session, error) { return a.openSuccessorSession(ctx, cfg) }
-	s, err := reopen(ctx)
-	if err != nil {
-		return false, err
-	}
-	if ok, err := s.mayWrite(env.resource); err != nil || !ok {
-		s.Close()
-		return false, err
-	}
-	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: env.resource, op: OpImport, change: func(content environment.Content) error {
-		if len(content) > 0 {
-			return errNoChange
-		}
-		maps.Copy(content, env.content)
+// carryControl publishes, in the workspace founded again from s's head,
+// what that head changed since the genesis was founded from it and no
+// Control there reflects yet (wsp.CarryChanges): a role or removal that
+// raced the founding. A device the new head does not let make the change
+// leaves it to one that may.
+func (a *App) carryControl(ctx context.Context, s *session, next *config.ProjectConfig) error {
+	t, err := a.openSuccessorSession(ctx, next)
+	if apperr.Is(err, apperr.CodeNotMember) || apperr.Is(err, apperr.CodeNotInitialized) {
 		return nil
-	}})
-	return err == nil, err
+	}
+	if err != nil {
+		return err
+	}
+	defer t.Close()
+	g, ok := t.view.Get(t.view.Genesis)
+	if !ok || wsp.FoundedFrom(&g.Control, &s.head.Control) {
+		return nil
+	}
+	_, err = t.publishMemberChange(ctx, false, func(t *session, c *wsp.Control) error {
+		t.view.CarryChanges(&g.Control, &s.head.Control, c)
+		return nil
+	})
+	// Only a change this device may not make there is left to one that
+	// may; any other failure stops the follow, which the next operation
+	// tries again.
+	if errors.Is(err, wsp.ErrNotAllowed) || errors.Is(err, wsp.ErrInvalid) || errors.Is(err, wsp.ErrControlFork) ||
+		apperr.Is(err, apperr.CodeAccessDenied) || apperr.Is(err, apperr.CodeNoReaderLeft) {
+		return nil
+	}
+	return err
 }
 
-// stayKey marks a context whose operation resolves conflicts where the
-// workspace is, before it follows a successor.
-type stayKey struct{}
-
-// stayToResolve returns ctx for an operation that reads or resolves
-// conflicts: it follows a successor as any other, unless an environment with
-// conflicts stops the move, and then works where that conflict is.
-func stayToResolve(ctx context.Context) context.Context {
-	return context.WithValue(ctx, stayKey{}, true)
-}
-
-func stayingToResolve(ctx context.Context) bool {
-	stay, _ := ctx.Value(stayKey{}).(bool)
-	return stay
+// requestFollowsSuccessor copies the join request this device just filed to
+// the workspace founded again, when an admin named one meanwhile: the
+// admins left, and a follower carries only its own requests.
+func (s *session) requestFollowsSuccessor(ctx context.Context) error {
+	view, err := s.app.Limits.Protocol.LoadControlWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
+	if err != nil {
+		return wspError(err)
+	}
+	for _, head := range view.Heads {
+		if !s.namesSuccessor(head) {
+			continue
+		}
+		target, err := s.app.openStorage(successorConfig(s.cfg, head.Successor))
+		if err != nil {
+			return err
+		}
+		if err := s.app.carryOwnRequests(ctx, s, target); err != nil {
+			return err
+		}
+	}
+	return nil
 }

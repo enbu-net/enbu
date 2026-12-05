@@ -304,7 +304,7 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		}
 		return nil
 	}
-	control := in.Kind == "grant" || in.Kind == "revoke" || in.Kind == "remove" || in.Kind == "approve" || in.Kind == "migrate"
+	control := in.Kind == "grant" || in.Kind == "revoke" || in.Kind == "remove" || in.Kind == "approve" || in.Kind == "migrate" || in.Kind == "refound"
 	if out.Code == string(apperr.CodeControlForked) && (!control || !admin(actor)) {
 		// A Control change that forked the Control joins it again before
 		// it returns; until then, a device that is not an admin finds the
@@ -348,6 +348,8 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 	switch in.Kind {
 	case "grant", "revoke", "remove", "approve":
 		return merged(controlStep(s, in, out, admin))
+	case "refound":
+		return merged(refoundStep(s, in, out, admin))
 	case "migrate":
 		return merged(migrateStep(s, in, out, admin))
 	}

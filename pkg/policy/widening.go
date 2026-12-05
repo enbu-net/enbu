@@ -17,7 +17,7 @@ import (
 // device must already read the unlisted ones.
 func CheckWidening(was, now *Decision, signers []string) error {
 	var failed *WideningError
-	now.newReaders([]*Decision{was}, func(device, env string) bool {
+	now.EachNewReader([]*Decision{was}, func(device, env string) bool {
 		readers := was.Readers(env)
 		if slices.ContainsFunc(signers, func(s string) bool { return slices.Contains(readers, s) }) {
 			return true
@@ -35,18 +35,18 @@ func CheckWidening(was, now *Decision, signers []string) error {
 // does, and that environment, over every environment any of them lists and
 // the unlisted ones; ok is false when there is none.
 func (d *Decision) NewReader(others []*Decision) (device, env string, ok bool) {
-	d.newReaders(others, func(dev, e string) bool {
+	d.EachNewReader(others, func(dev, e string) bool {
 		device, env, ok = dev, e, true
 		return false
 	})
 	return device, env, ok
 }
 
-// newReaders calls yield, until it returns false, for each device and
+// EachNewReader calls yield, until it returns false, for each device and
 // environment d lets the device read while none of others does. The
 // environments are the ones d lists, UnlistedEnv, and the ones only others
 // list, which d answers as UnlistedEnv.
-func (d *Decision) newReaders(others []*Decision, yield func(device, env string) bool) {
+func (d *Decision) EachNewReader(others []*Decision, yield func(device, env string) bool) {
 	isNew := func(device, env string) bool {
 		target := Target{Env: env}
 		return !slices.ContainsFunc(others, func(o *Decision) bool { return o.Allowed(device, EnvRead, target) })

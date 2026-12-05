@@ -27,6 +27,11 @@ type write struct {
 	// stranded are those a compaction may have cut off from their history;
 	// the call writes their change again (withdrawStranded).
 	stranded map[digest.Digest]bool
+	// carried is a change this call published in the workspace an admin
+	// then founded again, which it writes again there (moveWrite).
+	carried *carriedChange
+	// base and content are what the latest attempt read and published.
+	base, content environment.Content
 }
 
 func (w *write) close(ctx context.Context) {
@@ -90,6 +95,10 @@ func (w *write) attempt(ctx context.Context, last bool) (heads []digest.Digest, 
 		// merges the stranded one without its merge base.
 		parents = append(parents, strandedHeads(latest, w.stranded)...)
 	}
+	w.base, w.content = environment.Content{}, content
+	if cur != nil {
+		w.base = cur.content
+	}
 	return w.publish(ctx, content, parents, last)
 }
 
@@ -124,7 +133,7 @@ func (w *write) read(ctx context.Context) (writeRead, error) {
 	r.cur, r.input.Found = cur, true
 	r.input.Stale = w.req.seen != nil && !slices.Equal(headNames(cur.parents()), w.req.seen)
 	r.input.Conflicted = len(cur.conflicts) > 0
-	r.input.Committed = publishedInRead(cur, w.published)
+	r.input.Committed = publishedInRead(cur, w.published) || w.carriedIn(ctx, cur)
 	return r, nil
 }
 
@@ -145,6 +154,10 @@ func (w *write) decideRead(ctx context.Context, r writeRead) (done bool, heads [
 		// the key must still be the current readers'.
 		if _, err := w.s.ensureKeys(ctx, w.req.resource); err != nil {
 			return true, nil, err
+		}
+		if len(w.published) == 0 {
+			// Carried here by whoever followed first (moveWrite).
+			return true, r.cur.parents(), nil
 		}
 		return true, w.published, nil
 	case protocol.ReadChange:
@@ -240,9 +253,13 @@ func (w *write) publish(ctx context.Context, content environment.Content, parent
 // revision st already published stays and is merged by the next read, so a
 // last attempt that gives up reports it when readers keep it.
 func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bool) ([]digest.Digest, bool, error) {
+	genesis := w.s.cfg.ControlGenesis
 	w.s.Close()
 	s, err := w.reopen(ctx)
 	w.s = s
+	if err == nil && s.cfg.ControlGenesis != genesis {
+		return w.moveWrite(st, last)
+	}
 	if err != nil {
 		// The revision is stored under the Control it was written for, and
 		// readers merge it. A fork of the new Control, which only an admin

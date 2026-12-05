@@ -160,7 +160,9 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 					op = ProtocolOp{Kind: "compact", Env: env()}
 				case x == 6 && d == 0 && moves < maxProtocolMoves:
 					// The founder moves the workspace while the team works.
-					op = ProtocolOp{Kind: "migrate", Value: fmt.Sprintf("oci://simulation.invalid/moved-%d-%d", round, i)}
+					// Or founds it again there (RefoundWorkspace), carrying
+					// the current content of every environment.
+					op = ProtocolOp{Kind: []string{"migrate", "refound"}[r.IntN(2)], Value: fmt.Sprintf("oci://simulation.invalid/moved-%d-%d", round, i)}
 					moves++
 				}
 				sessions[d] = append(sessions[d], op)
@@ -370,7 +372,7 @@ func changedAccess(code string) bool {
 func (c ProtocolCase) moves() bool {
 	for _, sessions := range c.Rounds {
 		for _, session := range sessions {
-			if slices.ContainsFunc(session, func(op ProtocolOp) bool { return op.Kind == "migrate" }) {
+			if slices.ContainsFunc(session, func(op ProtocolOp) bool { return op.Kind == "migrate" || op.Kind == "refound" }) {
 				return true
 			}
 		}

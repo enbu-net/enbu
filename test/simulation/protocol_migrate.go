@@ -40,3 +40,17 @@ func migrateStep(s protocolState, in protocolInput, out linearOutput, admin func
 	}
 	return nil
 }
+
+// refoundStep is an admin founding the workspace again in other storage
+// (RefoundWorkspace): like a move, every acknowledged write must still be
+// read there. It may stop with conflict after naming the new workspace, when
+// the members changed meanwhile: the old workspace then names it or not.
+func refoundStep(s protocolState, in protocolInput, out linearOutput, admin func(int) bool) []protocolState {
+	if out.Code == string(apperr.CodeConflict) {
+		if !admin(in.Client) {
+			return nil
+		}
+		return append(controlChanged(s.clone(), in), s)
+	}
+	return migrateStep(s, in, out, admin)
+}
