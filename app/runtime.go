@@ -96,7 +96,7 @@ func (a *App) newProject() *config.ProjectConfig {
 // lockLocalState serializes the read, change and write of the per-user local
 // state, so two enbu processes (a pull in the terminal and the desktop app)
 // do not lose each other's change. Close the returned file to unlock.
-func (a *App) lockLocalState(ctx context.Context) (*os.File, error) {
+func (a *App) lockLocalState(ctx context.Context) (*fsutil.Lock, error) {
 	dir := filepath.Join(a.LocalStateDir(), "state")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("creating state directory: %w", err)

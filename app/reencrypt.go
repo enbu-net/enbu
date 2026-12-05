@@ -63,6 +63,9 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 			// so running this again (a retried approve or remove) finishes
 			// only what is left.
 			_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: t.resource, op: OpSync, check: check, change: func(environment.Content) error { return errNoChange }})
+			if apperr.Is(err, apperr.CodeEditConflict) {
+				err = a.rekeyConflicted(ctx, t.resource)
+			}
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("re-encrypting %s: %w", t.name, err))
@@ -72,6 +75,21 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 		return errors.Join(errs...)
 	}
 	return nil
+}
+
+// rekeyConflicted replaces only the key of resource, whose heads conflict, so
+// nothing can be written to it until someone resolves them: the resolution is
+// then sealed with a key no removed reader holds. A conflict must not stop
+// the access change, nor the operation that joined a fork, which the admin
+// may be running to resolve that very conflict.
+func (a *App) rekeyConflicted(ctx context.Context, resource string) error {
+	s, err := a.openSession(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	_, err = s.ensureKeys(ctx, resource)
+	return err
 }
 
 // headCurrent reports whether h needs no taking over: its author is a current

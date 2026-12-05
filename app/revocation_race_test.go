@@ -465,3 +465,44 @@ func TestAListedTakeoverCountsOnlyFromTheControlThatTookTheRight(t *testing.T) {
 		t.Fatalf("after bob listed his own revision alice reads %v, %v", got, err)
 	}
 }
+
+// Two concurrent Control changes each take the right to write from the author
+// of one revision: an admin who sees dave's head over bob's removes bob while
+// another, who saw only bob's, revokes dave. Dave's head is set aside, since
+// the revocation did not vouch for it, and bob's revision beneath it stands
+// in: the removal must have vouched for it too, or what bob wrote, which
+// every device had read, would be lost.
+func TestARemovalVouchesForTheRevisionBeneathAHeadAnotherChangeSetsAside(t *testing.T) {
+	t.Parallel()
+	alice := newAlice(t)
+	carol := approved(t, alice)
+	bob := approved(t, alice)
+	dave := approved(t, alice)
+	if err := alice.SetRole(bg, mustMember(t, alice, carol).DeviceID, adminRole, "", true); err != nil {
+		t.Fatal(err)
+	}
+	bobID := mustMember(t, alice, bob).DeviceID
+	daveID := mustMember(t, alice, dave).DeviceID
+	if err := bob.EditVariable(bg, Env("default"), "", "KEY", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if got := listOK(t, carol); got["KEY"] != "bob" {
+		t.Fatalf("carol reads %v", got)
+	}
+	raceOnControl(carol, func() {
+		if err := dave.AddVariable(bg, Env("default"), "", "OTHER", "dave"); err != nil {
+			t.Error(err)
+		}
+		if err := alice.RemoveMember(bg, bobID); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := carol.SetRole(bg, daveID, memberRole, "", false); err != nil {
+		t.Fatal(err)
+	}
+	for name, who := range map[string]*App{"alice": alice, "carol": carol} {
+		if got := listOK(t, who); got["KEY"] != "bob" || got["OTHER"] != "" {
+			t.Fatalf("after both changes %s reads %v", name, got)
+		}
+	}
+}

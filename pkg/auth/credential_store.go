@@ -143,7 +143,7 @@ func insecurePermissions(fi os.FileInfo) bool {
 	return runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0
 }
 
-func (s credentialStores) lock() (*os.File, error) {
+func (s credentialStores) lock() (*fsutil.Lock, error) {
 	dir := filepath.Dir(s.path)
 	if err := fsutil.MkdirAll(dir, 0o700); err != nil {
 		return nil, err

@@ -64,7 +64,7 @@ func (l Limits) FindGenesis(ctx context.Context, store storage.Store, workspace 
 	revs = append([]digest.Digest(nil), revs...)
 	sortDigests(revs)
 	for _, rev := range revs {
-		blob, err := store.FetchHead(ctx, storage.KindControl, "", rev)
+		blob, err := fetchHead(ctx, store, storage.KindControl, "", rev)
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
 			continue

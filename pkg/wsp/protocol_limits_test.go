@@ -20,11 +20,12 @@ func TestControlBudgetCountsMalformedAndMissingObjects(t *testing.T) {
 			t.Parallel()
 			base, _, genesis := workspace(t)
 			refs := []digest.Digest{digest.SHA384.FromString("bad-a"), digest.SHA384.FromString("bad-b")}
-			reads := 0
+			// Objects, not requests: a missing one is asked for twice.
+			read := map[digest.Digest]bool{}
 			store := storagetest.Wrap(base, storagetest.Hooks{
 				Discover: func(context.Context, storage.Store, storage.Kind, string) ([]digest.Digest, error) { return refs, nil },
 				FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
-					reads++
+					read[rev] = true
 					if rev == genesis {
 						return next.FetchHead(ctx, kind, scope, rev)
 					}
@@ -37,8 +38,8 @@ func TestControlBudgetCountsMalformedAndMissingObjects(t *testing.T) {
 			if _, err := (Limits{Controls: 2}).LoadControl(context.Background(), store, testWorkspace, genesis, nil); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("untrusted controls bypassed count budget: %v", err)
 			}
-			if reads > 2 {
-				t.Fatalf("fetched %d heads beyond budget 2", reads)
+			if len(read) > 2 {
+				t.Fatalf("fetched %d heads beyond budget 2", len(read))
 			}
 		})
 	}

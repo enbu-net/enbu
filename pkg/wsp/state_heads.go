@@ -54,6 +54,19 @@ func terminalHeadError(err error) bool {
 	return err != nil && !errors.Is(err, storage.ErrNotFound) && !errors.Is(err, storage.ErrCorrupt)
 }
 
+// fetchHead fetches a listed head, asking once more when storage answers that
+// it is missing or damaged: a listed object carries no authority while it
+// cannot be read, so one failed answer would otherwise decide what this
+// operation trusts (an earlier Control, an older revision) or report a
+// rollback. An object that stays unreadable is skipped as before.
+func fetchHead(ctx context.Context, store storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
+	head, err := store.FetchHead(ctx, kind, scope, rev)
+	if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) {
+		head, err = store.FetchHead(ctx, kind, scope, rev)
+	}
+	return head, err
+}
+
 // prefetchHeads fetches one bounded batch. Terminal failures cancel the other
 // requests; the caller verifies and releases this batch before fetching more.
 func prefetchHeads(ctx context.Context, store storage.Store, scope string, revs []digest.Digest) (map[digest.Digest]fetchedHead, error) {
@@ -68,7 +81,7 @@ func prefetchKindHeads(ctx context.Context, store storage.Store, kind storage.Ki
 	if order, _ := ctx.Value(serialHeadReadsKey{}).(HeadOrder); order != nil {
 		for _, i := range order(len(revs)) {
 			rev := revs[i]
-			head, err := store.FetchHead(ctx, kind, scope, rev)
+			head, err := fetchHead(ctx, store, kind, scope, rev)
 			out[rev] = fetchedHead{head, err}
 			if terminalHeadError(err) {
 				return nil, err
@@ -85,7 +98,7 @@ func prefetchKindHeads(ctx context.Context, store storage.Store, kind storage.Ki
 			break
 		}
 		wg.Go(func() {
-			head, err := store.FetchHead(ctx, kind, scope, rev)
+			head, err := fetchHead(ctx, store, kind, scope, rev)
 			mu.Lock()
 			defer mu.Unlock()
 			out[rev] = fetchedHead{head, err}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -35,7 +36,8 @@ func TestSerialHeadReadsPreserveOrderAndMissingSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(observed, revs) {
+	// The missing head is asked for once more.
+	if want := append(slices.Clone(revs), revs[3]); !reflect.DeepEqual(observed, want) {
 		t.Fatalf("external read order changed: %v", observed)
 	}
 	for i, rev := range revs {

@@ -112,7 +112,7 @@ func LoadCompactions(ctx context.Context, store storage.Store, head *Verified, w
 	scope := storage.StateScope(workspace, resource)
 	var out []*VerifiedCompaction
 	for _, rev := range head.CompactionRecords(resource) {
-		blob, err := store.FetchHead(ctx, storage.KindCompaction, scope, rev)
+		blob, err := fetchHead(ctx, store, storage.KindCompaction, scope, rev)
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
 			continue

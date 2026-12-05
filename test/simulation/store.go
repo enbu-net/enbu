@@ -1,7 +1,6 @@
 package simulation
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
@@ -210,9 +209,11 @@ func (s *Store) FetchHead(ctx context.Context, k storage.Kind, scope string, r d
 			out = nil
 			e = storage.ErrNotFound
 		}
-		if mode == "corrupt" && len(out) > 0 {
-			out = bytes.Clone(out)
-			out[0] ^= 1
+		// A backend checks a head against its name (storage.Store), so
+		// damage in transit reads as a corrupt object, not as other bytes.
+		if mode == "corrupt" && e == nil {
+			out = nil
+			e = storage.ErrCorrupt
 		}
 		return out, e
 	})

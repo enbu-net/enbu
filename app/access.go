@@ -207,35 +207,6 @@ func (s *session) listTakeovers(ctx context.Context, next *wsp.Control) error {
 	return nil
 }
 
-// takeoverHeads are the heads of resource this device trusts whose author
-// next no longer lets write it.
-func (s *session) takeoverHeads(sv *wsp.StateView, next *wsp.Control, resource string) ([]digest.Digest, error) {
-	trusted, err := s.trustedHeads(sv)
-	if err != nil {
-		return nil, err
-	}
-	var d *policy.Decision
-	var heads []digest.Digest
-	for _, h := range trusted {
-		current, err := s.headCurrent(h)
-		if err != nil {
-			return nil, err
-		}
-		if !current {
-			continue
-		}
-		if d == nil {
-			if d, err = next.Decision(); err != nil {
-				return nil, wspError(err)
-			}
-		}
-		if _, member := next.Principal(h.Author); !member || !d.Allowed(string(h.Author), policy.EnvWrite, policy.Target{Env: resource}) {
-			heads = append(heads, h.Digest)
-		}
-	}
-	return heads, nil
-}
-
 // vouched reports whether the Control that took the right to write from h's
 // author, since the one h names, vouches for h (Control.Takeovers). Any device
 // that may change the Control at all can list any head, so a listing counts
