@@ -60,8 +60,9 @@ func TestWritesWaitForAFoundingToFinish(t *testing.T) {
 	}
 }
 
-// Only the founder finishes: another admin's operation leaves the founding
-// as it is rather than carry beside it.
+// Only the founder finishes on its own: another admin's operation leaves the
+// founding as it is rather than carry beside it, until that admin founds
+// again, which finishes it.
 func TestOnlyTheFounderFinishesAFounding(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -70,7 +71,7 @@ func TestOnlyTheFounderFinishesAFounding(t *testing.T) {
 	if err := alice.SetRole(ctx, string(bob.selfDevice(ctx, ws)), "admin", "", true); err != nil {
 		t.Fatal(err)
 	}
-	stopAfterNaming(t, alice)
+	pending := stopAfterNaming(t, alice)
 	if _, err := bob.ListEnvironments(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +85,11 @@ func TestOnlyTheFounderFinishesAFounding(t *testing.T) {
 	defer s.Close()
 	if pendingSuccessor(s.head.Successor) == nil {
 		t.Fatal("bob finished alice's founding")
+	}
+	// alice lost her device: bob finishes it by founding again.
+	result, err := bob.RefoundWorkspace(ctx, "")
+	if err != nil || result.Storage != pending.Storage || storageOf(t, bob) != pending.Storage {
+		t.Fatalf("finishing alice's founding: %+v, %v", result, err)
 	}
 }
 

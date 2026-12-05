@@ -17,9 +17,10 @@ func pendingSuccessor(successor *wsp.Successor) *wsp.Successor {
 
 // errFounding refuses a change while an admin carries the workspace to the
 // successor still pending: it would stay behind. The founding ends shortly,
-// and the same change then goes there.
+// and the same change then goes there; when its admin cannot finish it,
+// another admin does by founding again.
 func errFounding(successor *wsp.Successor) error {
-	return apperr.New(apperr.CodeStorageMoved, "the workspace is being founded again; try again in a moment", apperr.Params{paramStorage: successor.Storage})
+	return apperr.New(apperr.CodeStorageMoved, "the workspace is being founded again; try again in a moment, or, if the admin who started it cannot finish it, ask another admin to run 'enbu storage refound'", apperr.Params{paramStorage: successor.Storage})
 }
 
 // refuseWhileFounding refuses a write while s's head names a successor
