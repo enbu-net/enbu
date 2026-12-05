@@ -147,8 +147,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		result.Warnings = append(result.Warnings, Warning{Code: WarningSoftwareIdentity, Message: warning})
 	}
 	if s.head == nil {
-		// The Control forked: nobody can tell yet whether this device is in.
-		return nil, nil, apperr.WithStage("init.load_control", apperr.New(apperr.CodeControlForked, msgControlForked, nil))
+		return nil, nil, apperr.WithStage("init.load_control", s.forkError())
 	}
 	if _, ok := s.head.Principal(device); !ok {
 		if err := s.requestJoin(ctx, name, result); err != nil {
@@ -164,6 +163,13 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		return nil, nil, err
 	}
 	return result, cfg, nil
+}
+
+// forkError is why a session whose Control forked stops: nobody can tell yet
+// whether this device is in, and Head says whether anyone may join the fork.
+func (s *session) forkError() error {
+	_, err := s.view.Head()
+	return wspError(err)
 }
 
 // initDeviceName is the name admins see for this device: name, or the default.
