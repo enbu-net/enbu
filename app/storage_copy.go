@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
+
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -53,5 +55,23 @@ func checkCopied(ctx context.Context, target storage.Store, object storage.Objec
 	if !bytes.Equal(got, object.Payload) {
 		return storageError(storage.ErrCorrupt)
 	}
+	return nil
+}
+
+// holdDevice gives s this device's keys when it holds none yet, as a session
+// following a move does before it opens fully: listing what to copy asks the
+// policy about this device. A device with no identity here keeps none.
+func (a *App) holdDevice(ctx context.Context, s *session) error {
+	if s.signer != nil {
+		return nil
+	}
+	d, err := loadDevice(ctx, a.Identities, s.workspace)
+	if apperr.Is(err, apperr.CodeNotInitialized) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.id, s.signer = d.Identity, d.Signer
 	return nil
 }

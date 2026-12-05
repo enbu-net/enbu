@@ -10,7 +10,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/policy"
-	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
@@ -259,6 +258,9 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 	if err != nil {
 		return nil, err
 	}
+	if err := a.holdDevice(ctx, s); err != nil {
+		return nil, err
+	}
 	refs, err := collectRefs(ctx, s, false)
 	if err != nil {
 		return nil, err
@@ -308,17 +310,13 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 // ownRequests is the join requests in s's storage this device signed. A
 // device with no identity here has none.
 func (a *App) ownRequests(ctx context.Context, s *session) (map[migrationRef]bool, error) {
-	var self signing.DeviceID
-	if s.signer != nil {
-		self = s.self()
-	} else if d, err := loadDevice(ctx, a.Identities, s.workspace); err == nil {
-		self = d.Signer.Public().DeviceID()
-		_ = d.Close()
-	} else if apperr.Is(err, apperr.CodeNotInitialized) {
-		return map[migrationRef]bool{}, nil
-	} else {
+	if err := a.holdDevice(ctx, s); err != nil {
 		return nil, err
 	}
+	if s.signer == nil {
+		return map[migrationRef]bool{}, nil
+	}
+	self := s.self()
 	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, a.Memory.controlMemo(), s.workspace)
 	if err != nil {
 		return nil, wspError(err)

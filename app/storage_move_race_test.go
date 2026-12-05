@@ -4,11 +4,13 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"sync"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/opencontainers/go-digest"
 )
 
 // hookStore runs before once, just before the first object of kind it
@@ -164,5 +166,54 @@ func TestFollowingLateLeavesCompactedHistoryOut(t *testing.T) {
 	}
 	if got := count(); got != compacted {
 		t.Fatalf("following brought back compacted history: %d revisions, %d after the compaction", got, compacted)
+	}
+}
+
+// offlineStates fails every revision head as an unreachable network would.
+type offlineStates struct{ storage.Store }
+
+var errOffline = errors.New("network unreachable")
+
+func (c offlineStates) FetchHead(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
+	if kind == storage.KindState {
+		return nil, errOffline
+	}
+	return c.Store.FetchHead(ctx, kind, scope, rev)
+}
+
+func (c offlineStates) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
+	if kind == storage.KindState {
+		return nil, errOffline
+	}
+	return c.Store.Discover(ctx, kind, scope)
+}
+
+// A device whose follow cannot reach an environment it accepted reports the
+// failure and stays: listing what to copy asks the policy about this device
+// before the session holds its keys.
+func TestAFollowThatCannotReadAnEnvironmentFails(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	oldURL, newURL := localStorageURL(t), localStorageURL(t)
+	alice, carol := movingTeam(t, oldURL)
+	if err := alice.ChangeStorage(ctx, newURL); err != nil {
+		t.Fatal(err)
+	}
+	carol.Runtime.OpenStorage = func(raw string) (storage.Store, error) {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return nil, err
+		}
+		s, err := openLocalStorage(u)
+		if err != nil || raw != oldURL {
+			return s, err
+		}
+		return offlineStates{s}, nil
+	}
+	if _, err := carol.ListMembers(ctx); !errors.Is(err, errOffline) {
+		t.Fatalf("a follow that could not reach an environment: %v", err)
+	}
+	if got := storageOf(t, carol); got != oldURL {
+		t.Fatalf("carol moved to %s without what she accepted", got)
 	}
 }
