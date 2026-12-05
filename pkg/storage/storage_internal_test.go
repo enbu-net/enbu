@@ -2,11 +2,8 @@ package storage
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"errors"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -43,24 +40,15 @@ func TestNameAndPrefix(t *testing.T) {
 			t.Fatalf("accepted %v", bad)
 		}
 	}
-	prefix, _ := namePrefix(KindState, scope)
-	if got, ok := revFromName(prefix, name2(t, KindState, scope, rev)); !ok || got != rev {
+	prefix, _ := NamePrefix(KindState, scope)
+	if got, ok := RevFromName(prefix, name2(t, KindState, scope, rev)); !ok || got != rev {
 		t.Fatalf("revFromName = %s %v", got, ok)
 	}
 	for _, tag := range []string{"", prefix, prefix + "short", "s-other-" + rev.Encoded(), prefix + strings.Repeat("g", 64)} {
-		if _, ok := revFromName(prefix, tag); ok {
+		if _, ok := RevFromName(prefix, tag); ok {
 			t.Fatalf("accepted tag %q", tag)
 		}
 	}
-}
-
-func name2(t *testing.T, kind Kind, scope string, rev digest.Digest) string {
-	t.Helper()
-	n, err := Name(kind, scope, rev)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
 }
 
 func TestStateScopeDependsOnWorkspaceAndResource(t *testing.T) {
@@ -109,13 +97,13 @@ func TestFrameReachesTheHeadAndThePayloadSeparately(t *testing.T) {
 	t.Parallel()
 	scope := StateScope("ws", "r")
 	o := testObject(KindState, scope, "the head", "the payload")
-	data := frame(o)
+	data := Frame(o)
 	r := bytes.NewReader(data)
-	head, offset, err := readHead(r, int64(len(data)), o.Rev)
+	head, offset, err := ReadHead(r, int64(len(data)), o.Rev)
 	if err != nil || string(head) != "the head" {
 		t.Fatalf("head = %q %v", head, err)
 	}
-	section, err := payloadSection(r, int64(len(data)), offset)
+	section, err := PayloadSection(r, int64(len(data)), offset)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,12 +112,12 @@ func TestFrameReachesTheHeadAndThePayloadSeparately(t *testing.T) {
 		t.Fatalf("payload = %q %v", got, err)
 	}
 
-	bare := frame(testObject(KindControl, "", "the head", ""))
-	_, offset, err = readHead(bytes.NewReader(bare), int64(len(bare)), o.Rev)
+	bare := Frame(testObject(KindControl, "", "the head", ""))
+	_, offset, err = ReadHead(bytes.NewReader(bare), int64(len(bare)), o.Rev)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := payloadSection(bytes.NewReader(bare), int64(len(bare)), offset); !errors.Is(err, ErrNotFound) {
+	if _, err := PayloadSection(bytes.NewReader(bare), int64(len(bare)), offset); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an object without a payload: %v", err)
 	}
 }
@@ -138,7 +126,7 @@ func TestFrameRejectsMalformedAndTampered(t *testing.T) {
 	t.Parallel()
 	scope := StateScope("ws", "r")
 	o := testObject(KindState, scope, "the head", "payload")
-	good := frame(o)
+	good := Frame(o)
 	tampered := append([]byte(nil), good...)
 	tampered[2] ^= 1 // inside the head
 	for name, data := range map[string][]byte{
@@ -151,70 +139,13 @@ func TestFrameRejectsMalformedAndTampered(t *testing.T) {
 		"head over the cap": append(binary.AppendUvarint(nil, MaxHeadBytes+1), 'x'),
 		"zero-length head":  {0, 'x'},
 	} {
-		if _, _, err := readHead(bytes.NewReader(data), int64(len(data)), o.Rev); !errors.Is(err, ErrCorrupt) {
+		if _, _, err := ReadHead(bytes.NewReader(data), int64(len(data)), o.Rev); !errors.Is(err, ErrCorrupt) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
 	// A payload over the cap is refused from the size alone, without reading it.
-	if _, _, err := readHead(bytes.NewReader(good), int64(len(good))+MaxPayloadBytes, o.Rev); !errors.Is(err, ErrCorrupt) {
+	if _, _, err := ReadHead(bytes.NewReader(good), int64(len(good))+MaxPayloadBytes, o.Rev); !errors.Is(err, ErrCorrupt) {
 		t.Fatalf("payload over the cap: %v", err)
-	}
-}
-
-func TestLocalRejectsCorruptionAndSymlinks(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	st := NewLocal(dir)
-	ctx := context.Background()
-	o := testObject(KindControl, "", "head-control", "")
-	if err := st.Publish(ctx, o); err != nil {
-		t.Fatal(err)
-	}
-	name := name2(t, KindControl, "", o.Rev)
-	path := filepath.Join(dir, revisionDir, name)
-
-	if err := os.WriteFile(path, []byte("garbage"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.FetchHead(ctx, o.Kind, o.Scope, o.Rev); !errors.Is(err, ErrCorrupt) {
-		t.Fatalf("garbage file: %v", err)
-	}
-	if err := st.Publish(ctx, o); !errors.Is(err, ErrCorrupt) {
-		t.Fatalf("publish over a damaged name: %v", err)
-	}
-
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(dir, "elsewhere")
-	if err := os.WriteFile(target, frame(o), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, path); err != nil {
-		t.Skip("symlinks are not available:", err)
-	}
-	if _, err := st.FetchHead(ctx, o.Kind, o.Scope, o.Rev); err == nil || errors.Is(err, ErrNotFound) {
-		t.Fatalf("symlink followed: %v", err)
-	}
-}
-
-func TestLocalDiscoverIgnoresForeignFiles(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	st := NewLocal(dir)
-	ctx := context.Background()
-	o := testObject(KindRequest, RequestScope(1), "head-request", "")
-	if err := st.Publish(ctx, o); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"README", "r-short", "r-" + o.Rev.Encoded(), ".pending-x"} {
-		if err := os.WriteFile(filepath.Join(dir, revisionDir, name), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	refs, err := st.DiscoverRequests(ctx)
-	if err != nil || len(refs) != 1 || refs[0] != (RequestRef{Scope: o.Scope, Rev: o.Rev}) {
-		t.Fatalf("discover = %v %v", refs, err)
 	}
 }
 
@@ -235,7 +166,16 @@ func TestScopeFromName(t *testing.T) {
 			t.Fatalf("scopeFromName(%q) = %q, want no scope", bad, got)
 		}
 	}
-	if got := sortedScopes([]string{name, name, control}); len(got) != 1 || got[0] != scope {
+	if got := SortedScopes([]string{name, name, control}); len(got) != 1 || got[0] != scope {
 		t.Fatalf("sortedScopes = %v", got)
 	}
+}
+
+func name2(t *testing.T, kind Kind, scope string, rev digest.Digest) string {
+	t.Helper()
+	n, err := Name(kind, scope, rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

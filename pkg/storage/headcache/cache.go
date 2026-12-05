@@ -1,4 +1,4 @@
-package storage
+package headcache
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/enbu-net/enbu/pkg/fsutil"
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -23,15 +24,15 @@ import (
 // listing omitted, or never showed, is fetched from the backend. A revision
 // deleted after that listing is still answered until the next one omits it.
 type headCache struct {
-	Store
+	storage.Store
 	dir string
-	mem *HeadMemory
+	mem *Memory
 
 	mu     sync.Mutex
 	listed map[listing]map[digest.Digest]bool
 	// packs holds, per pack scope, the pack chain this cache loaded, or nil
 	// once it looked and found none that loads.
-	packs map[string]*loadedPack
+	packs map[string]*storage.Packs
 	// skipped holds, per pack scope, the listing generation at which its
 	// listings lacked too few heads to load packs for; a new listing counts
 	// again.
@@ -44,25 +45,25 @@ type headCache struct {
 }
 
 type listing struct {
-	kind  Kind
+	kind  storage.Kind
 	scope string
 }
 
 // WithHeadCache returns s with its heads cached under dir, and mirrored in
 // mem when it is not nil. Payloads are not cached: they are read only for the
 // few revisions whose content is used.
-func WithHeadCache(s Store, dir string, mem *HeadMemory) Store {
-	return &headCache{Store: s, dir: dir, mem: mem, listed: map[listing]map[digest.Digest]bool{}, packs: map[string]*loadedPack{}, misses: map[string]int{}, skipped: map[string]int{}}
+func Wrap(s storage.Store, dir string, mem *Memory) storage.Store {
+	return &headCache{Store: s, dir: dir, mem: mem, listed: map[listing]map[digest.Digest]bool{}, packs: map[string]*storage.Packs{}, misses: map[string]int{}, skipped: map[string]int{}}
 }
 
-func (c *headCache) CanDelete() bool { return CanDelete(c.Store) }
+func (c *headCache) CanDelete() bool { return storage.CanDelete(c.Store) }
 
 func (c *headCache) path(rev digest.Digest) string {
 	// The digest was validated, so its hex form is a safe file name.
 	return filepath.Join(c.dir, rev.Encoded())
 }
 
-func (c *headCache) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error) {
+func (c *headCache) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
 	revs, err := c.Store.Discover(ctx, kind, scope)
 	if err != nil {
 		return nil, err
@@ -82,19 +83,19 @@ func (c *headCache) Discover(ctx context.Context, kind Kind, scope string) ([]di
 // Discover remembers what it lists, so reading them again reads the cache.
 // Each scope a listing leaves out is forgotten: it was deleted, or fell out
 // of the newest.
-func (c *headCache) DiscoverRequests(ctx context.Context) ([]RequestRef, error) {
+func (c *headCache) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
 	refs, err := c.Store.DiscoverRequests(ctx)
 	if err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
 	for l := range c.listed {
-		if l.kind == KindRequest {
+		if l.kind == storage.KindRequest {
 			delete(c.listed, l)
 		}
 	}
 	for _, r := range refs {
-		l := listing{KindRequest, r.Scope}
+		l := listing{storage.KindRequest, r.Scope}
 		if c.listed[l] == nil {
 			c.listed[l] = map[digest.Digest]bool{}
 		}
@@ -105,14 +106,14 @@ func (c *headCache) DiscoverRequests(ctx context.Context) ([]RequestRef, error) 
 	return refs, nil
 }
 
-func (c *headCache) wasListed(kind Kind, scope string, rev digest.Digest) bool {
+func (c *headCache) wasListed(kind storage.Kind, scope string, rev digest.Digest) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.listed[listing{kind, scope}][rev]
 }
 
-func (c *headCache) FetchHead(ctx context.Context, kind Kind, scope string, rev digest.Digest) ([]byte, error) {
-	if err := validateRef(kind, scope, rev); err != nil {
+func (c *headCache) FetchHead(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
+	if err := storage.ValidateRef(kind, scope, rev); err != nil {
 		return nil, err
 	}
 	if c.wasListed(kind, scope, rev) {
@@ -120,9 +121,9 @@ func (c *headCache) FetchHead(ctx context.Context, kind Kind, scope string, rev 
 			return head, nil
 		}
 		if p := c.packFor(ctx, kind, scope); p != nil {
-			if e, ok := p.heads[rev]; ok {
-				c.write(rev, e.head)
-				return slices.Clone(e.head), nil
+			if e, ok := p.Entry(rev); ok {
+				c.write(rev, e.Head)
+				return slices.Clone(e.Head), nil
 			}
 		}
 	}
@@ -139,23 +140,23 @@ func (c *headCache) FetchHead(ctx context.Context, kind Kind, scope string, rev 
 	return head, nil
 }
 
-// HeadMemory mirrors in memory the heads read from or written to cache
+// Memory mirrors in memory the heads read from or written to cache
 // directories, so an operation that walks every Control and key bundle does
 // not read a file for each one again. Whoever owns it (the App) shares it
 // between the caches it opens. It is keyed by directory and answers only
 // while the file it mirrors is still there unchanged (same size and
 // modification time), so it answers exactly what that directory would: a
 // removed or damaged file is never answered from memory, and whether an entry
-// was evicted never changes what a read returns or fetches. A nil HeadMemory
+// was evicted never changes what a read returns or fetches. A nil Memory
 // remembers nothing.
-type HeadMemory struct {
+type Memory struct {
 	mu    sync.Mutex
 	heads map[memoryKey]memoryHead
 	bytes int
 }
 
-func NewHeadMemory() *HeadMemory {
-	return &HeadMemory{heads: map[memoryKey]memoryHead{}}
+func NewMemory() *Memory {
+	return &Memory{heads: map[memoryKey]memoryHead{}}
 }
 
 type memoryKey struct {
@@ -169,7 +170,7 @@ type memoryHead struct {
 	mod  time.Time
 }
 
-// maxMemoryHeadBytes bounds a HeadMemory; when full it starts over, for every
+// maxMemoryHeadBytes bounds a Memory; when full it starts over, for every
 // directory at once.
 const maxMemoryHeadBytes = 64 << 20
 
@@ -247,12 +248,12 @@ func (c *headCache) readFile(rev digest.Digest) ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
-	head, err := io.ReadAll(io.LimitReader(file, MaxHeadBytes+1))
+	head, err := io.ReadAll(io.LimitReader(file, storage.MaxHeadBytes+1))
 	_ = file.Close()
 	if err != nil {
 		return nil, false
 	}
-	if len(head) == 0 || len(head) > MaxHeadBytes || Sum(head) != rev {
+	if len(head) == 0 || len(head) > storage.MaxHeadBytes || storage.Sum(head) != rev {
 		_ = os.Remove(c.path(rev))
 		return nil, false
 	}
@@ -263,7 +264,7 @@ func (c *headCache) readFile(rev digest.Digest) ([]byte, bool) {
 // means the next run fetches the head again. A file already there is left to
 // read, which checks it.
 func (c *headCache) write(rev digest.Digest, head []byte) {
-	if Sum(head) != rev {
+	if storage.Sum(head) != rev {
 		return
 	}
 	if _, err := os.Stat(c.path(rev)); err == nil {
@@ -279,7 +280,7 @@ func (c *headCache) write(rev digest.Digest, head []byte) {
 }
 
 // Publish keeps the head of what this device published, which it reads next.
-func (c *headCache) Publish(ctx context.Context, o Object) error {
+func (c *headCache) Publish(ctx context.Context, o storage.Object) error {
 	if err := c.Store.Publish(ctx, o); err != nil {
 		return err
 	}
@@ -287,9 +288,9 @@ func (c *headCache) Publish(ctx context.Context, o Object) error {
 	return nil
 }
 
-func (c *headCache) Delete(ctx context.Context, kind Kind, scope string, rev digest.Digest) error {
+func (c *headCache) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
 	err := c.Store.Delete(ctx, kind, scope, rev)
-	if err == nil || errors.Is(err, ErrNotFound) {
+	if err == nil || errors.Is(err, storage.ErrNotFound) {
 		_ = os.Remove(c.path(rev))
 		c.forget(rev)
 		c.mu.Lock()

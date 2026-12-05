@@ -1,4 +1,4 @@
-package storage
+package oci
 
 import (
 	"context"
@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/s3"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"oras.land/oras-go/v2/registry/remote/auth"
@@ -50,15 +52,15 @@ func TestRemoteCancellationWhileWaiting(t *testing.T) {
 						_, _ = io.WriteString(w, `{"name":"team/secrets","tags":[]}`)
 					} else {
 						w.Header().Set("Content-Type", "application/xml")
-						_, _ = io.WriteString(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>team</Name><IsTruncated>false</IsTruncated></ListBucketResult>`)
+						_, _ = io.WriteString(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><storage.Name>team</storage.Name><IsTruncated>false</IsTruncated></ListBucketResult>`)
 					}
 				}))
 				defer server.Close()
 				defer close(release)
-				var store Store
+				var store storage.Store
 				if backend == "oci" {
 					var err error
-					store, err = NewOCI(strings.TrimPrefix(server.URL, "http://")+"/team/secrets", func(context.Context, string) (auth.Credential, error) {
+					store, err = New(strings.TrimPrefix(server.URL, "http://")+"/team/secrets", func(context.Context, string) (auth.Credential, error) {
 						return auth.EmptyCredential, nil
 					}, true)
 					if err != nil {
@@ -72,10 +74,10 @@ func TestRemoteCancellationWhileWaiting(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					store = NewS3(client, "team", "secrets")
+					store = s3.New(client, "team", "secrets")
 				}
 				head := []byte("fixture signed header")
-				object := Object{Kind: KindState, Scope: StateScope("fixture-workspace", "fixture-resource"), Rev: Sum(head), Head: head}
+				object := storage.Object{Kind: storage.KindState, Scope: storage.StateScope("fixture-workspace", "fixture-resource"), Rev: storage.Sum(head), Head: head}
 				ctx, cancel := context.WithCancel(watchdog)
 				defer cancel()
 				result := make(chan error, 1)

@@ -191,3 +191,19 @@ func equalRevs(a, b []digest.Digest) bool {
 	}
 	return true
 }
+
+// RequestNames are n request names, newest first, the first filed at now.
+func RequestNames(tb testing.TB, n int) ([]string, []storage.RequestRef) {
+	tb.Helper()
+	var names []string
+	var refs []storage.RequestRef
+	for i := range n {
+		ref := storage.RequestRef{Scope: storage.RequestScope(int64(2_000_000_000 - i)), Rev: storage.SumString(fmt.Sprintf("request-budget-%d", i))}
+		name, err := storage.Name(storage.KindRequest, ref.Scope, ref.Rev)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		names, refs = append(names, name), append(refs, ref)
+	}
+	return names, refs
+}

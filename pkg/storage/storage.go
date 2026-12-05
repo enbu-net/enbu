@@ -67,7 +67,7 @@ const (
 // scoped reports whether objects of the kind belong to a state scope.
 func (k Kind) scoped() bool { return k == KindState || k == KindCompaction || k == KindKeys }
 
-func (k Kind) letter() (string, bool) {
+func (k Kind) Letter() (string, bool) {
 	switch k {
 	case KindState:
 		return "s", true
@@ -230,8 +230,8 @@ func validScope(kind Kind, scope string) error {
 	return nil
 }
 
-func validateRef(kind Kind, scope string, rev digest.Digest) error {
-	if _, ok := kind.letter(); !ok {
+func ValidateRef(kind Kind, scope string, rev digest.Digest) error {
+	if _, ok := kind.Letter(); !ok {
 		return fmt.Errorf("unknown storage kind %q", kind)
 	}
 	if err := validScope(kind, scope); err != nil {
@@ -242,7 +242,7 @@ func validateRef(kind Kind, scope string, rev digest.Digest) error {
 
 // ValidateObject checks everything about an object that does not need the backend.
 func ValidateObject(o Object) error {
-	if err := validateRef(o.Kind, o.Scope, o.Rev); err != nil {
+	if err := ValidateRef(o.Kind, o.Scope, o.Rev); err != nil {
 		return err
 	}
 	if len(o.Head) == 0 || len(o.Head) > MaxHeadBytes {
@@ -260,34 +260,34 @@ func ValidateObject(o Object) error {
 // Name is the flat tag or file name of a revision: s-<scope>-<rev>,
 // k-<scope>-<rev>, e-<scope>-<rev>, p-<scope>-<rev>, c-<rev>, r-<rev>, p-<rev>.
 func Name(kind Kind, scope string, rev digest.Digest) (string, error) {
-	if err := validateRef(kind, scope, rev); err != nil {
+	if err := ValidateRef(kind, scope, rev); err != nil {
 		return "", err
 	}
-	l, _ := kind.letter()
+	l, _ := kind.Letter()
 	if scope != "" {
 		return l + "-" + scope + "-" + rev.Encoded(), nil
 	}
 	return l + "-" + rev.Encoded(), nil
 }
 
-// namePrefix is the part of a name shared by every revision of a scope.
-func namePrefix(kind Kind, scope string) (string, error) {
-	if _, ok := kind.letter(); !ok {
+// NamePrefix is the part of a name shared by every revision of a scope.
+func NamePrefix(kind Kind, scope string) (string, error) {
+	if _, ok := kind.Letter(); !ok {
 		return "", fmt.Errorf("unknown storage kind %q", kind)
 	}
 	if err := validScope(kind, scope); err != nil {
 		return "", err
 	}
-	l, _ := kind.letter()
+	l, _ := kind.Letter()
 	if scope != "" {
 		return l + "-" + scope + "-", nil
 	}
 	return l + "-", nil
 }
 
-// revFromName extracts the revision from a listed name, or reports that the
+// RevFromName extracts the revision from a listed name, or reports that the
 // name does not belong to the scope or is malformed.
-func revFromName(prefix, name string) (digest.Digest, bool) {
+func RevFromName(prefix, name string) (digest.Digest, bool) {
 	if !strings.HasPrefix(name, prefix) {
 		return "", false
 	}
@@ -305,9 +305,9 @@ func revFromName(prefix, name string) (digest.Digest, bool) {
 // scopeFromName extracts the state scope from a listed name, or reports that
 // the name is not a well-formed state revision.
 func scopeFromName(name string) (string, bool) {
-	l, _ := KindState.letter()
+	l, _ := KindState.Letter()
 	if strings.HasPrefix(name, "k-") {
-		l, _ = KindCompaction.letter()
+		l, _ = KindCompaction.Letter()
 	}
 	rest, ok := strings.CutPrefix(name, l+"-")
 	if !ok || len(rest) <= scopeHexLen || rest[scopeHexLen] != '-' {
@@ -317,14 +317,14 @@ func scopeFromName(name string) (string, bool) {
 	if validScope(KindState, scope) != nil {
 		return "", false
 	}
-	if _, ok := revFromName(l+"-"+scope+"-", name); !ok {
+	if _, ok := RevFromName(l+"-"+scope+"-", name); !ok {
 		return "", false
 	}
 	return scope, true
 }
 
-// sortedScopes returns the distinct state or compaction scopes among names, sorted.
-func sortedScopes(names []string) []string {
+// SortedScopes returns the distinct state or compaction scopes among names, sorted.
+func SortedScopes(names []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, n := range names {
@@ -385,19 +385,19 @@ func IsDigest(d digest.Digest) bool {
 //
 // so a reader reaches the head, or the payload after it, with a ranged read.
 
-// maxFrameBytes bounds a stored object so a hostile backend cannot exhaust memory.
-const maxFrameBytes = binary.MaxVarintLen64 + MaxHeadBytes + MaxPayloadBytes
+// MaxFrameBytes bounds a stored object so a hostile backend cannot exhaust memory.
+const MaxFrameBytes = binary.MaxVarintLen64 + MaxHeadBytes + MaxPayloadBytes
 
-func frame(o Object) []byte {
+func Frame(o Object) []byte {
 	var n [binary.MaxVarintLen64]byte
 	out := append([]byte(nil), n[:binary.PutUvarint(n[:], uint64(len(o.Head)))]...)
 	out = append(out, o.Head...)
 	return append(out, o.Payload...)
 }
 
-// readHead reads and verifies the head of a stored object of the given size,
+// ReadHead reads and verifies the head of a stored object of the given size,
 // and returns where the payload starts.
-func readHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, int64, error) {
+func ReadHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, int64, error) {
 	buf := make([]byte, min(size, binary.MaxVarintLen64))
 	if _, err := r.ReadAt(buf, 0); err != nil && !errors.Is(err, io.EOF) {
 		return nil, 0, err
@@ -418,8 +418,8 @@ func readHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, int64, erro
 	return head, int64(n) + int64(length), nil
 }
 
-// payloadSection is a reader over the payload of a stored object.
-func payloadSection(r io.ReaderAt, size, offset int64) (*io.SectionReader, error) {
+// PayloadSection is a reader over the payload of a stored object.
+func PayloadSection(r io.ReaderAt, size, offset int64) (*io.SectionReader, error) {
 	if offset == size {
 		return nil, fmt.Errorf("%w: the object has no payload", ErrNotFound)
 	}

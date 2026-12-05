@@ -44,9 +44,9 @@ func requestTime(scope string) (int64, bool) {
 	return maxRequestTime - v, true
 }
 
-// requestFromName parses a listed name r-<order>-<rev>.
-func requestFromName(name string) (RequestRef, bool) {
-	l, _ := KindRequest.letter()
+// RequestFromName parses a listed name r-<order>-<rev>.
+func RequestFromName(name string) (RequestRef, bool) {
+	l, _ := KindRequest.Letter()
 	rest, ok := strings.CutPrefix(name, l+"-")
 	if !ok || len(rest) <= requestScopeLen || rest[requestScopeLen] != '-' {
 		return RequestRef{}, false
@@ -55,16 +55,16 @@ func requestFromName(name string) (RequestRef, bool) {
 	if _, ok := requestTime(scope); !ok {
 		return RequestRef{}, false
 	}
-	rev, ok := revFromName(l+"-"+scope+"-", name)
+	rev, ok := RevFromName(l+"-"+scope+"-", name)
 	if !ok {
 		return RequestRef{}, false
 	}
 	return RequestRef{Scope: scope, Rev: rev}, true
 }
 
-// requestsPrefix is the part of a name every join request shares.
-func requestsPrefix() string {
-	l, _ := KindRequest.letter()
+// RequestsPrefix is the part of a name every join request shares.
+func RequestsPrefix() string {
+	l, _ := KindRequest.Letter()
 	return l + "-"
 }
 

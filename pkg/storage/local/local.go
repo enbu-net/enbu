@@ -1,4 +1,4 @@
-package storage
+package local
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -20,7 +21,7 @@ type local struct{ dir string }
 const revisionDir = "revisions"
 
 // NewLocal stores each revision as one file under dir/revisions.
-func NewLocal(dir string) Store { return local{dir} }
+func New(dir string) storage.Store { return local{dir} }
 
 func (s local) openRoot() (*os.Root, error) {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
@@ -59,18 +60,18 @@ func readLocal(r *os.Root, path string) ([]byte, error) {
 	}
 	f, err := r.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, ErrNotFound
+		return nil, storage.ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, maxFrameBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, storage.MaxFrameBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxFrameBytes {
-		return nil, ErrTooLarge
+	if len(data) > storage.MaxFrameBytes {
+		return nil, storage.ErrTooLarge
 	}
 	return data, nil
 }
@@ -82,7 +83,7 @@ func openLocal(r *os.Root, path string) (*os.File, int64, error) {
 	}
 	f, err := r.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, 0, ErrNotFound
+		return nil, 0, storage.ErrNotFound
 	}
 	if err != nil {
 		return nil, 0, err
@@ -92,22 +93,22 @@ func openLocal(r *os.Root, path string) (*os.File, int64, error) {
 		_ = f.Close()
 		return nil, 0, err
 	}
-	if info.Size() > maxFrameBytes {
+	if info.Size() > storage.MaxFrameBytes {
 		_ = f.Close()
-		return nil, 0, ErrTooLarge
+		return nil, 0, storage.ErrTooLarge
 	}
 	return f, info.Size(), nil
 }
 
-func (s local) Publish(ctx context.Context, o Object) error {
-	if err := ValidateObject(o); err != nil {
+func (s local) Publish(ctx context.Context, o storage.Object) error {
+	if err := storage.ValidateObject(o); err != nil {
 		return err
 	}
-	name, err := Name(o.Kind, o.Scope, o.Rev)
+	name, err := storage.Name(o.Kind, o.Scope, o.Rev)
 	if err != nil {
 		return err
 	}
-	data := frame(o)
+	data := storage.Frame(o)
 	root, err := s.openRoot()
 	if err != nil {
 		return err
@@ -121,8 +122,8 @@ func (s local) Publish(ctx context.Context, o Object) error {
 		if bytes.Equal(existing, data) {
 			return nil
 		}
-		return fmt.Errorf("%w: %s already holds different content", ErrCorrupt, name)
-	} else if !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("%w: %s already holds different content", storage.ErrCorrupt, name)
+	} else if !errors.Is(err, storage.ErrNotFound) {
 		return err
 	}
 	pending := ".pending-" + uuid.NewV4().String()
@@ -142,17 +143,17 @@ func (s local) Publish(ctx context.Context, o Object) error {
 	}
 	defer func() { _ = f.Close() }()
 	if size != int64(len(data)) {
-		return fmt.Errorf("%w: %s has the wrong size after publishing", ErrCorrupt, name)
+		return fmt.Errorf("%w: %s has the wrong size after publishing", storage.ErrCorrupt, name)
 	}
-	_, _, err = readHead(f, size, o.Rev)
+	_, _, err = storage.ReadHead(f, size, o.Rev)
 	return err
 }
 
-func (s local) FetchHead(ctx context.Context, kind Kind, scope string, rev digest.Digest) ([]byte, error) {
+func (s local) FetchHead(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	name, err := Name(kind, scope, rev)
+	name, err := storage.Name(kind, scope, rev)
 	if err != nil {
 		return nil, err
 	}
@@ -166,17 +167,17 @@ func (s local) FetchHead(ctx context.Context, kind Kind, scope string, rev diges
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	head, _, err := readHead(f, size, rev)
+	head, _, err := storage.ReadHead(f, size, rev)
 	return head, err
 }
 
 // OpenPayload streams the payload. The file stays open until the reader is
 // closed, and reads only the payload's range.
-func (s local) OpenPayload(ctx context.Context, kind Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
+func (s local) OpenPayload(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	name, err := Name(kind, scope, rev)
+	name, err := storage.Name(kind, scope, rev)
 	if err != nil {
 		return nil, err
 	}
@@ -189,12 +190,12 @@ func (s local) OpenPayload(ctx context.Context, kind Kind, scope string, rev dig
 	if err != nil {
 		return nil, err
 	}
-	_, offset, err := readHead(f, size, rev)
+	_, offset, err := storage.ReadHead(f, size, rev)
 	if err != nil {
 		_ = f.Close()
 		return nil, err
 	}
-	section, err := payloadSection(f, size, offset)
+	section, err := storage.PayloadSection(f, size, offset)
 	if err != nil {
 		_ = f.Close()
 		return nil, err
@@ -205,8 +206,8 @@ func (s local) OpenPayload(ctx context.Context, kind Kind, scope string, rev dig
 	}{section, f}, nil
 }
 
-func (s local) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error) {
-	prefix, err := namePrefix(kind, scope)
+func (s local) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
+	prefix, err := storage.NamePrefix(kind, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +217,7 @@ func (s local) Discover(ctx context.Context, kind Kind, scope string) ([]digest.
 	}
 	var revs []digest.Digest
 	for _, name := range names {
-		if rev, ok := revFromName(prefix, name); ok {
+		if rev, ok := storage.RevFromName(prefix, name); ok {
 			revs = append(revs, rev)
 		}
 	}
@@ -258,18 +259,18 @@ func (s local) names(ctx context.Context) ([]string, error) {
 }
 
 // DiscoverRequests lists the join requests newest first, up to MaxRequestRefs.
-func (s local) DiscoverRequests(ctx context.Context) ([]RequestRef, error) {
+func (s local) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
 	names, err := s.names(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var refs []RequestRef
+	var refs []storage.RequestRef
 	for _, name := range names {
-		if ref, ok := requestFromName(name); ok {
+		if ref, ok := storage.RequestFromName(name); ok {
 			refs = append(refs, ref)
 		}
 	}
-	return NewestRequests(refs), ctx.Err()
+	return storage.NewestRequests(refs), ctx.Err()
 }
 
 func (s local) Scopes(ctx context.Context) ([]string, error) {
@@ -277,11 +278,11 @@ func (s local) Scopes(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sortedScopes(names), ctx.Err()
+	return storage.SortedScopes(names), ctx.Err()
 }
 
-func (s local) Delete(ctx context.Context, kind Kind, scope string, rev digest.Digest) error {
-	name, err := Name(kind, scope, rev)
+func (s local) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
+	name, err := storage.Name(kind, scope, rev)
 	if err != nil {
 		return err
 	}
@@ -295,7 +296,7 @@ func (s local) Delete(ctx context.Context, kind Kind, scope string, rev digest.D
 	defer func() { _ = root.Close() }()
 	if err := root.Remove(revisionDir + "/" + name); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return ErrNotFound
+			return storage.ErrNotFound
 		}
 		return err
 	}

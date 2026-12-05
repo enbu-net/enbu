@@ -1,4 +1,4 @@
-package storage
+package oci
 
 import (
 	"errors"
@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 func TestGHCRDeletionAuthenticationChangesAfterListing(t *testing.T) {
@@ -97,7 +99,7 @@ func TestGHCRDeletionAuthenticationChangesAfterListing(t *testing.T) {
 						t.Fatalf("fresh token did not complete exact deletion: %v", err)
 					}
 				} else {
-					if err == nil || errors.Is(err, ErrNotFound) || deleted.Load() {
+					if err == nil || errors.Is(err, storage.ErrNotFound) || deleted.Load() {
 						t.Fatalf("authentication failure was acknowledged or deleted a version: %v", err)
 					}
 					if change == "logout" {
@@ -114,7 +116,7 @@ func TestGHCRDeletionAuthenticationChangesAfterListing(t *testing.T) {
 				}
 				phase.Store(2)
 				// A repeat must report absence and never delete the neighboring version.
-				if err := g.DeleteTag(t.Context(), "target-tag"); !errors.Is(err, ErrNotFound) {
+				if err := g.DeleteTag(t.Context(), "target-tag"); !errors.Is(err, storage.ErrNotFound) {
 					t.Fatalf("repeat deletion was not absent: %v", err)
 				}
 			})

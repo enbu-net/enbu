@@ -1,4 +1,4 @@
-package storage
+package oci
 
 import (
 	"context"
@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 // GHCRHost is GitHub's container registry, which enbu reaches with the
@@ -150,7 +152,7 @@ func (g *GHCRPackages) DeleteTag(ctx context.Context, tag string) error {
 			return err
 		}
 		if len(versions) < 100 {
-			return fmt.Errorf("%w: no package version carries %s", ErrNotFound, tag)
+			return fmt.Errorf("%w: no package version carries %s", storage.ErrNotFound, tag)
 		}
 	}
 }
