@@ -37,6 +37,10 @@ func (a Accounts) store() *CredentialStore {
 	return a.Store
 }
 
+// Bridged reports whether the accounts live in Windows, handed over to
+// enbu.exe from inside WSL.
+func (a Accounts) Bridged() bool { return a.store().Bridge }
+
 // activePath is where this data directory records the account in use.
 func (a Accounts) activePath() string { return filepath.Join(a.DataDir, "github-account.json") }
 

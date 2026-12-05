@@ -12,7 +12,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/identity"
-	"github.com/enbu-net/enbu/pkg/winbridge"
 	"github.com/spf13/cobra"
 )
 
@@ -110,7 +109,7 @@ func signInWithDeviceFlow(cmd *cobra.Command, deps authLoginDeps) (*auth.StoredT
 
 func newAuthLogoutCommand(a *app.App) *cobra.Command {
 	cmd := newAuthLogoutCommandWithDelete(a.Accounts.Delete)
-	if winbridge.InWSL() {
+	if a.Accounts.Bridged() {
 		cmd.Short = "Sign out of the GitHub account named by --user"
 		cmd.Flags().Lookup("user").Usage = "GitHub login to sign out of (required on WSL)"
 	}

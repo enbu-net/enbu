@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newDiffCommand(a *app.App) *cobra.Command {
+func newDiffCommand(a *app.App, dir string) *cobra.Command {
 	var envName string
 
 	cmd := &cobra.Command{
@@ -22,7 +22,7 @@ A variable marked "both" was changed on both sides differently: push stops
 on it, and 'enbu push --force' keeps yours for those variables only, keeping
 everything else the others changed.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := folderPaths(a, args)
+			paths, err := folderPaths(a, dir, args)
 			if err != nil {
 				return err
 			}

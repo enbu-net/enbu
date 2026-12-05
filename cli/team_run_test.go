@@ -83,7 +83,7 @@ func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 					gate := &teamRunGate{entered: make(chan struct{}), release: make(chan struct{})}
 					var release sync.Once
 					defer release.Do(func() { close(gate.release) })
-					cmd := newRunCommand(world.Devices[1].App, testEnv("ENBU_TEAM_RUN_CHILD=1"))
+					cmd := newRunCommand(world.Devices[1].App, Process{Environ: testEnv("ENBU_TEAM_RUN_CHILD=1")})
 					cmd.SetContext(ctx)
 					cmd.SetIn(gate)
 					var stdout, stderr bytes.Buffer
@@ -136,7 +136,7 @@ func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 						t.Fatal("child snapshot or stdout/stderr masking differed from the expected state")
 					}
 					if change == "remove" {
-						denied := newRunCommand(world.Devices[1].App, testEnv("ENBU_TEAM_RUN_CHILD=1"))
+						denied := newRunCommand(world.Devices[1].App, Process{Environ: testEnv("ENBU_TEAM_RUN_CHILD=1")})
 						denied.SetContext(ctx)
 						var output bytes.Buffer
 						denied.SetOut(&output)

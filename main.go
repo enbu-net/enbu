@@ -43,10 +43,11 @@ func execute() int {
 	}()
 
 	service := app.New(clock.New(), config.DataDir(), os.Getenv)
-	if wd, err := os.Getwd(); err == nil {
+	wd, err := os.Getwd()
+	if err == nil {
 		service.RepositoryDir = repositoryDir(wd)
 	}
-	command := enbucli.New(getVersion(), service, os.Environ())
+	command := enbucli.New(getVersion(), service, enbucli.Process{Environ: os.Environ(), Dir: wd})
 	if err := executeCommand(ctx, command); err != nil {
 		return apperr.ExitCode(err)
 	}

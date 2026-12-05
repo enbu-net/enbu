@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newPushCommand(a *app.App) *cobra.Command {
+func newPushCommand(a *app.App, dir string) *cobra.Command {
 	var envName string
 	var force, yes bool
 
@@ -24,7 +24,7 @@ variable only the others changed), and 'enbu pull --replace' takes theirs.
 
 Without a terminal, pass --yes to send without asking.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := folderPaths(a, args)
+			paths, err := folderPaths(a, dir, args)
 			if err != nil {
 				return err
 			}

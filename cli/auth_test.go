@@ -10,7 +10,6 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
-	"github.com/enbu-net/enbu/pkg/winbridge"
 )
 
 func deviceLogin(t *testing.T) func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
@@ -90,11 +89,10 @@ func TestAuthSwitchUsesTheNamedAccount(t *testing.T) {
 	}
 }
 
-func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) { //nolint:paralleltest // replaces winbridge.InWSL
-	original := winbridge.InWSL
-	t.Cleanup(func() { winbridge.InWSL = original })
-	winbridge.InWSL = func() bool { return true }
-	cmd := newAuthLogoutCommand(&app.App{DataDir: t.TempDir()})
+func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) {
+	t.Parallel()
+	accounts := auth.Accounts{DataDir: t.TempDir(), Store: &auth.CredentialStore{Bridge: true}}
+	cmd := newAuthLogoutCommand(&app.App{DataDir: accounts.DataDir, Accounts: accounts})
 	cmd.SetArgs([]string{})
 	if err := cmd.Execute(); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("logout without --user: %v", err)

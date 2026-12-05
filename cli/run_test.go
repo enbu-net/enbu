@@ -50,7 +50,7 @@ func runWith(t *testing.T, env []string, args ...string) (string, error) {
 	t.Helper()
 	a, _ := newSeededApp(t, map[string]string{"KEY": "from-enbu", "OTHER": "o"})
 	letRun(t, a, "KEY", "OTHER")
-	cmd := New("test", a, testEnv(env...))
+	cmd := New("test", a, Process{Environ: testEnv(env...)})
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
