@@ -62,6 +62,9 @@ type writeRequest struct {
 	seen     []string
 	check    func(*session, *wsp.StateView) error
 	change   func(environment.Content) error
+	// overwrite says change replaces everything it is given, so conflicts
+	// do not stop it (protocol.ReadInput.Overwrites).
+	overwrite bool
 }
 
 // changeEnvironment runs req on target's environment, whose resource it fills in.
@@ -139,11 +142,12 @@ func (op Operation) onMissing() protocol.OnMissing {
 	switch op {
 	case OpSync, OpDelete:
 		return protocol.MissingSkip
-	case OpEdit, OpResolve:
+	case OpResolve:
 		return protocol.MissingFail
 	default:
-		// add, remove, import, push and pull, and the environment's own
-		// create, rename and restore, write a first revision.
+		// add, edit (which finds no variable to change), remove, import,
+		// push and pull, and the environment's own create, rename and
+		// restore, write a first revision.
 		return protocol.MissingCreate
 	}
 }

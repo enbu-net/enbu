@@ -185,7 +185,7 @@ func TestNamingASuccessorRefusesARemovedAdmin(t *testing.T) {
 	if err := alice.RemoveMember(ctx, carolID); err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.nameSuccessor(ctx, successor); !apperr.Is(err, apperr.CodeConflict) {
+	if err := alice.nameSuccessor(ctx, successor, true); !apperr.Is(err, apperr.CodeConflict) {
 		t.Fatalf("naming a genesis that lists a removed admin: %v", err)
 	}
 }
@@ -353,7 +353,7 @@ func TestARetryFinishesTheFoundingThatStopped(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := alice.nameSuccessor(ctx, successor); err != nil {
+			if err := alice.nameSuccessor(ctx, successor, true); err != nil {
 				t.Fatal(err)
 			}
 			url := ""

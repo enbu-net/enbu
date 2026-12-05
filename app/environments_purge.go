@@ -40,7 +40,7 @@ func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation
 			clear(content)
 			content.MarkDeleted(name)
 			return nil
-		}}); err != nil {
+		}, overwrite: true}); err != nil {
 			if attempt > 0 {
 				return 0, incomplete(err)
 			}

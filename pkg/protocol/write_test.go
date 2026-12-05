@@ -13,6 +13,7 @@ func readInput(t *rapid.T) ReadInput {
 		Stale:      rapid.Bool().Draw(t, "stale"),
 		Conflicted: rapid.Bool().Draw(t, "conflicted"),
 		Committed:  rapid.Bool().Draw(t, "committed"),
+		Overwrites: rapid.Bool().Draw(t, "overwrites"),
 	}
 }
 
@@ -45,12 +46,13 @@ func TestDecideReadProperties(t *testing.T) {
 			if got != want {
 				t.Fatalf("missing resource: %v, want %v", got, want)
 			}
-		case got == ReadChange && (in.Stale || in.Conflicted):
-			// Never write over conflicts, or heads the person did not see.
+		case got == ReadChange && (in.Stale || in.Conflicted && !in.Overwrites):
+			// Never write over conflicts, unless the change replaces
+			// everything, or heads the person did not see.
 			t.Fatalf("changed a stale or conflicted read")
 		case got == ReadCommitted && !in.Committed:
 			t.Fatalf("reported a write nobody published as done")
-		case got == ReadConflict && (!in.Conflicted || in.Committed):
+		case got == ReadConflict && (!in.Conflicted || in.Committed || in.Overwrites):
 			t.Fatalf("reported a conflict for %+v", in)
 		}
 	})

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/environment"
@@ -326,7 +327,9 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 // of a tombstone, which a purge clears, is no answer for the name.
 func (s *session) readNamed(ctx context.Context, name string) (*resourceRead, error) {
 	read, err := s.readResource(ctx, s.resource(name), true)
-	if err == nil && len(read.conflicts) == 0 && read.content.Deleted() {
+	// A deletion every head agrees on wins over conflicts in what it
+	// deleted, such as a write that raced a purge.
+	if err == nil && read.content.Deleted() && !slices.ContainsFunc(read.conflicts, func(c merge.Conflict) bool { return c.Key == environment.DeletedKey }) {
 		return nil, environmentMissing(name)
 	}
 	return read, err

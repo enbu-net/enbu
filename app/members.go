@@ -244,6 +244,7 @@ func (a *App) reencryptAfterChange(ctx context.Context, removal *memberRemoval) 
 // authorizes is accepted first, so the head is taken over instead.
 func (s *session) publishMemberChange(ctx context.Context, accept bool, mutate func(*session, *wsp.Control) error) (*wsp.Verified, error) {
 	return wsp.UpdateControl(ctx, s.store, s.view, s.signer, func(c *wsp.Control) error {
+		founding := pendingSuccessor(c.Successor)
 		if accept {
 			if err := s.acceptReadable(ctx); err != nil {
 				return err
@@ -251,6 +252,10 @@ func (s *session) publishMemberChange(ctx context.Context, accept bool, mutate f
 		}
 		if err := mutate(s, c); err != nil {
 			return err
+		}
+		if founding != nil && sameSuccessorAs(c.Successor, founding) {
+			// Only the founding itself goes on while it carries.
+			return errFounding(founding)
 		}
 		if err := s.requireReaders(ctx, c); err != nil {
 			return err

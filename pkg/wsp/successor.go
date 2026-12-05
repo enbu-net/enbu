@@ -15,9 +15,15 @@ import (
 // The Control that names it is signed by a device its parent lets change the
 // policy, which could already hand the workspace to anyone, so a device that
 // finds it moves its trust to the new genesis without asking anyone.
+//
+// Naming takes two Controls: first Pending, while the admin carries the
+// content there and every device keeps working where it is but writes
+// nothing, then without it, which every device follows. So nobody works
+// there before everything written here arrived.
 type Successor struct {
 	Genesis digest.Digest `cbor:"genesis"`
 	Storage string        `cbor:"storage"`
+	Pending bool          `cbor:"pending,omitempty"`
 }
 
 func (s *Successor) validate() error {
@@ -42,12 +48,16 @@ func sameSuccessor(a, b *Successor) bool {
 
 func successorOf(c *Control) *Successor { return c.Successor }
 
-// lessSuccessor orders successors by genesis, then storage.
+// lessSuccessor orders successors by genesis, then storage, a carried one
+// before the same still pending.
 func lessSuccessor(a, b *Successor) bool {
 	if a.Genesis != b.Genesis {
 		return a.Genesis < b.Genesis
 	}
-	return a.Storage < b.Storage
+	if a.Storage != b.Storage {
+		return a.Storage < b.Storage
+	}
+	return !a.Pending && b.Pending
 }
 
 // namedSuccessor is the successor the heads named: base's when none named

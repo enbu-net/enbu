@@ -20,7 +20,7 @@ import (
 // override, or a store handed in) stays where it is.
 func (a *App) followsSuccessor(s *session) bool {
 	succ := s.head.Successor
-	return succ != nil && string(succ.Genesis) != s.cfg.ControlGenesis && a.storageOverride() == "" && a.Storage == nil
+	return succ != nil && !succ.Pending && string(succ.Genesis) != s.cfg.ControlGenesis && a.storageOverride() == "" && a.Storage == nil
 }
 
 // followSuccessor moves this device to the workspace an admin founded again
@@ -346,27 +346,4 @@ func (a *App) carryControl(ctx context.Context, s *session, next *config.Project
 		return nil
 	}
 	return err
-}
-
-// requestFollowsSuccessor copies the join request this device just filed to
-// the workspace founded again, when an admin named one meanwhile: the
-// admins left, and a follower carries only its own requests.
-func (s *session) requestFollowsSuccessor(ctx context.Context) error {
-	view, err := s.app.Limits.Protocol.LoadControlWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
-	if err != nil {
-		return wspError(err)
-	}
-	for _, head := range view.Heads {
-		if !s.namesSuccessor(head) {
-			continue
-		}
-		target, err := s.app.openStorage(successorConfig(s.cfg, head.Successor))
-		if err != nil {
-			return err
-		}
-		if err := s.app.carryOwnRequests(ctx, s, target); err != nil {
-			return err
-		}
-	}
-	return nil
 }

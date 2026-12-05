@@ -207,3 +207,22 @@ func TestCheckSuccessorGenesisRefusesNewReaders(t *testing.T) {
 		t.Fatalf("a genesis listing fewer members: %v", err)
 	}
 }
+
+// A fork of a founding still carrying and the same founding carried merges to
+// the carried one, whichever head comes first: the pending one would stop
+// every write again.
+func TestACarriedSuccessorWinsOverItsPendingNaming(t *testing.T) {
+	t.Parallel()
+	g := digest.SHA384.FromString("g")
+	pending := &Successor{Genesis: g, Storage: "s3://bucket/next", Pending: true}
+	carried := &Successor{Genesis: g, Storage: "s3://bucket/next"}
+	base := &Control{Successor: pending}
+	for _, heads := range [][]Control{{{Successor: pending}, {Successor: carried}}, {{Successor: carried}, {Successor: pending}}} {
+		if got := namedSuccessor(base, heads); got == nil || got.Pending {
+			t.Fatalf("merge names %+v", got)
+		}
+	}
+	if !lessSuccessor(carried, pending) || lessSuccessor(pending, carried) {
+		t.Fatal("a carried successor does not sort before its pending naming")
+	}
+}

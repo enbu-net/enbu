@@ -70,6 +70,7 @@ func (a *App) RefoundWorkspace(ctx context.Context, storageURL string) (result *
 	if a.storageOverride() != "" || a.Storage != nil {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "founding the workspace again cannot use a storage override", nil)
 	}
+	ctx = context.WithValue(ctx, finishingKey{}, true)
 	successor, moved, err := a.foundSuccessor(ctx, storageURL)
 	if err != nil {
 		return nil, err
@@ -77,25 +78,14 @@ func (a *App) RefoundWorkspace(ctx context.Context, storageURL string) (result *
 	if moved {
 		return a.refoundResult(successor, carryCount{}), nil
 	}
-	bases, err := a.preCarry(ctx, successor)
-	if err != nil {
-		return nil, err
+	pending := *successor
+	pending.Pending = true
+	if !successor.Pending {
+		if err := a.nameSuccessor(ctx, &pending, true); err != nil {
+			return nil, err
+		}
 	}
-	if err := a.nameSuccessor(ctx, successor); err != nil {
-		return nil, err
-	}
-	s, err := a.openControlView(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer s.Close()
-	if s.head == nil || !sameSuccessorAs(s.head.Successor, successor) {
-		return nil, apperr.New(apperr.CodeConflict, "the members changed while founding the workspace again; retry", nil)
-	}
-	if err := a.carryPendingRequests(ctx, s); err != nil {
-		return nil, err
-	}
-	_, carry, err := a.moveToSuccessor(ctx, s, bases)
+	_, carry, err := a.completeFounding(ctx, &pending)
 	if err != nil {
 		return nil, err
 	}
@@ -130,13 +120,20 @@ func (a *App) foundSuccessor(ctx context.Context, storageURL string) (_ *wsp.Suc
 	if s.cfg.ControlGenesis != was.ControlGenesis {
 		return &wsp.Successor{Genesis: digest.Digest(s.cfg.ControlGenesis), Storage: s.cfg.Storage}, true, nil
 	}
+	if p := pendingSuccessor(s.head.Successor); p != nil {
+		// A founding that stopped while it carried: finish that one.
+		if err := s.require(policy.PolicyChange, policy.Target{}, errOnlyAdminFounds); err != nil {
+			return nil, false, err
+		}
+		return p, false, nil
+	}
 	successor, err := s.foundSuccessor(ctx, storageURL)
 	return successor, false, err
 }
 
 func (s *session) foundSuccessor(ctx context.Context, storageURL string) (*wsp.Successor, error) {
 	a := s.app
-	if err := s.require(policy.PolicyChange, policy.Target{}, "only an admin can found the workspace again"); err != nil {
+	if err := s.require(policy.PolicyChange, policy.Target{}, errOnlyAdminFounds); err != nil {
 		return nil, err
 	}
 	var err error
@@ -219,19 +216,24 @@ const (
 	successorBytes    = 256 << 10
 )
 
-// nameSuccessor publishes the Control that names successor.
-func (a *App) nameSuccessor(ctx context.Context, successor *wsp.Successor) error {
+// nameSuccessor publishes the Control that names successor. The first
+// naming (first) checks that the members are still those the genesis was
+// founded from; changes made since it was named pending are carried there
+// by whoever follows (carryControl).
+func (a *App) nameSuccessor(ctx context.Context, successor *wsp.Successor, first bool) error {
 	s, err := a.openSession(ctx)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	if err := s.require(policy.PolicyChange, policy.Target{}, "only an admin can found the workspace again"); err != nil {
+	if err := s.require(policy.PolicyChange, policy.Target{}, errOnlyAdminFounds); err != nil {
 		return err
 	}
 	// The Control naming the successor must itself fit what every device
 	// may load, or nobody could open the old workspace to find it.
-	if !s.view.Usage().RoomFor(successorControls, successorBytes) {
+	// The first naming keeps room for the second too, so a founding named
+	// pending can always finish.
+	if first && !s.view.Usage().RoomFor(2*successorControls, 2*successorBytes) {
 		return apperr.New(apperr.CodeIncompatibleStorage, "the member history is too full to name where the workspace was founded again", nil)
 	}
 	genesis, err := a.successorGenesis(ctx, s.cfg, successor)
@@ -242,7 +244,7 @@ func (a *App) nameSuccessor(ctx context.Context, successor *wsp.Successor) error
 		// The genesis lists the members, roles and policy it was founded
 		// from; any change since, such as another admin removing someone,
 		// must not be undone by naming it.
-		if !wsp.FoundedFrom(genesis, c) {
+		if first && !wsp.FoundedFrom(genesis, c) {
 			return apperr.New(apperr.CodeConflict, "the members changed while founding the workspace again; retry in another empty location", nil)
 		}
 		c.Successor = successor

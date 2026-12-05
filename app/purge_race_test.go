@@ -156,3 +156,37 @@ func TestAPurgeRacingAWriteCompletes(t *testing.T) {
 		t.Fatalf("after the purge carol reads %v", err)
 	}
 }
+
+// A purge lays its cleared tombstone over conflicts, which it settles by
+// deleting everything, instead of asking a person to resolve values about to
+// be deleted.
+func TestAPurgeSettlesConflicts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, carol, _ := raceSetup(t)
+	cfg, err := alice.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alice.Storage, err = alice.openStorage(cfg); err != nil {
+		t.Fatal(err)
+	}
+	raceOnPublish(alice, func() {
+		if err := carol.EditVariable(ctx, Env("a"), "", "KEY", "carol"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := alice.EditVariable(ctx, Env("a"), "", "KEY", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	alice.Storage = nil
+	if set, err := alice.ListConflicts(ctx, "a"); err != nil || len(set.Conflicts) != 1 {
+		t.Fatalf("conflicts = %+v, %v", set, err)
+	}
+	if _, err := alice.DeleteEnvironment(ctx, "a", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := carol.ListVariables(ctx, "a", ""); !apperr.Is(err, apperr.CodeEnvironmentMissing) {
+		t.Fatalf("reading the purged environment: %v", err)
+	}
+}

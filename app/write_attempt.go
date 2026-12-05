@@ -60,6 +60,13 @@ func (w *write) checkView() func(*wsp.StateView) error {
 // protocol.DecideChange decide what it does; again asks for another attempt.
 func (w *write) attempt(ctx context.Context, last bool) (heads []digest.Digest, again bool, err error) {
 	w.progress(StepFetch, StepStart)
+	if w.req.op != OpSync {
+		// A sync changes no content, only the keys, so it does not stay
+		// behind.
+		if err := w.s.refuseWhileFounding(); err != nil {
+			return nil, false, err
+		}
+	}
 	r, err := w.read(ctx)
 	if err != nil {
 		return nil, false, err
@@ -133,6 +140,7 @@ func (w *write) read(ctx context.Context) (writeRead, error) {
 	r.cur, r.input.Found = cur, true
 	r.input.Stale = w.req.seen != nil && !slices.Equal(headNames(cur.parents()), w.req.seen)
 	r.input.Conflicted = len(cur.conflicts) > 0
+	r.input.Overwrites = w.req.overwrite
 	r.input.Committed = publishedInRead(cur, w.published) || w.carriedIn(ctx, cur)
 	return r, nil
 }

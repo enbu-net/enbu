@@ -1,0 +1,140 @@
+//go:build fixture
+
+package app
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/wsp"
+)
+
+// stopAfterNaming founds the workspace again from alice up to naming the
+// successor as pending, as an admin whose connection drops before it carried
+// anything.
+func stopAfterNaming(t *testing.T, alice *App) *wsp.Successor {
+	t.Helper()
+	ctx := context.WithValue(context.Background(), finishingKey{}, true)
+	successor, moved, err := alice.foundSuccessor(ctx, "")
+	if err != nil || moved {
+		t.Fatalf("founding: moved %v, %v", moved, err)
+	}
+	pending := *successor
+	pending.Pending = true
+	if err := alice.nameSuccessor(ctx, &pending, true); err != nil {
+		t.Fatal(err)
+	}
+	return &pending
+}
+
+// While the founder carries, a write would land where nobody carries it
+// from: every device refuses writes until the founding is named carried,
+// and the founder's next operation finishes it.
+func TestWritesWaitForAFoundingToFinish(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, oldURL := refoundPair(t)
+	pending := stopAfterNaming(t, alice)
+	err := bob.AddVariable(ctx, Env("default"), "", "LATE", "yes")
+	if !apperr.Is(err, apperr.CodeStorageMoved) {
+		t.Fatalf("writing while founding: %v", err)
+	}
+	if storageOf(t, bob) != oldURL {
+		t.Fatal("bob followed a founding still carrying")
+	}
+	if _, err := alice.ListEnvironments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if storageOf(t, alice) != pending.Storage {
+		t.Fatal("the founder's next operation did not finish the founding")
+	}
+	if err := bob.AddVariable(ctx, Env("default"), "", "LATE", "yes"); err != nil {
+		t.Fatal(err)
+	}
+	if storageOf(t, bob) != pending.Storage {
+		t.Fatal("bob did not follow the finished founding")
+	}
+	if got := listOK(t, alice); got["LATE"] != "yes" {
+		t.Fatalf("alice reads %v", got)
+	}
+}
+
+// Only the founder finishes on its own: another admin's operation leaves the
+// founding as it is rather than carry beside it, until that admin founds
+// again, which finishes it.
+func TestOnlyTheFounderFinishesAFounding(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, oldURL := refoundPair(t)
+	ws, _ := bob.WorkspaceID()
+	if err := alice.SetRole(ctx, string(bob.selfDevice(ctx, ws)), "admin", "", true); err != nil {
+		t.Fatal(err)
+	}
+	pending := stopAfterNaming(t, alice)
+	if _, err := bob.ListEnvironments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if storageOf(t, bob) != oldURL {
+		t.Fatal("bob moved while the founder had not finished")
+	}
+	s, err := bob.openControlView(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if pendingSuccessor(s.head.Successor) == nil {
+		t.Fatal("bob finished alice's founding")
+	}
+	// alice lost her device: bob finishes it by founding again.
+	result, err := bob.RefoundWorkspace(ctx, "")
+	if err != nil || result.Storage != pending.Storage || storageOf(t, bob) != pending.Storage {
+		t.Fatalf("finishing alice's founding: %+v, %v", result, err)
+	}
+}
+
+// A device that is a member where its enbu.toml points, but was removed
+// where the workspace was founded again, once or twice since, can only ask
+// to join again: its request reaches the admins where the chain ends.
+func TestADeviceRemovedAfterFoundingAgainAsksAgain(t *testing.T) {
+	t.Parallel()
+	for foundings := 1; foundings <= 2; foundings++ {
+		t.Run(fmt.Sprintf("founded-%d", foundings), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			alice, _, _ := refoundPair(t)
+			carol := localDevice(t, alice)
+			if _, err := carol.InitializeRepository(ctx, InitOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			ws, _ := carol.WorkspaceID()
+			carolID := string(carol.selfDevice(ctx, ws))
+			if err := alice.ApproveMember(ctx, carolID, ""); err != nil {
+				t.Fatal(err)
+			}
+			for range foundings {
+				if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := alice.RemoveMember(ctx, carolID); err != nil {
+				t.Fatal(err)
+			}
+			result, err := carol.InitializeRepository(ctx, InitOptions{})
+			if err != nil || !result.Pending {
+				t.Fatalf("asking again: %+v, %v", result, err)
+			}
+			requests, err := alice.ListJoinRequests(ctx)
+			if err != nil || len(requests) != 1 || requests[0].DeviceID != carolID {
+				t.Fatalf("requests where the workspace now is = %+v, %v", requests, err)
+			}
+			if err := alice.ApproveMember(ctx, carolID, ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := carol.ListEnvironments(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
