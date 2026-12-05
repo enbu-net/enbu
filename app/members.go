@@ -85,14 +85,14 @@ func (a *App) ApproveMember(ctx context.Context, deviceID, name string) (err err
 			// the same device, approved before: finish re-encrypting.
 			return errAlreadyChanged
 		}
-		req, err := s.requestFor(ctx, device)
+		req, listed, err := s.requestFor(ctx, device)
 		if err != nil {
 			return err
 		}
 		if name == "" {
 			name = req.Name
 		}
-		c.Principals = append(c.Principals, wsp.Principal{ID: device, Signing: req.Signing, Recipient: req.Recipient, Name: name})
+		c.Principals = append(c.Principals, wsp.Principal{ID: device, Signing: req.Signing, Recipient: req.Recipient, Name: name, Requests: listed})
 		c.SetBinding(wsp.Binding{Device: device, Role: memberRole}, true)
 		return nil
 	})

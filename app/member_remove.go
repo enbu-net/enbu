@@ -16,18 +16,14 @@ func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 	device := signing.DeviceID(deviceID)
 	removal := &memberRemoval{device: device}
 	defer func() {
+		// Also when this only finished a removal published before.
 		if err == nil || apperr.Is(err, apperr.CodeReencryptIncomplete) || apperr.Is(err, apperr.CodeRemovalWriteRace) {
-			a.dropJoinRequests(ctx, removal.requests)
+			a.dropJoinRequests(ctx, device)
 		}
 	}()
 	return a.changeMembers(ctx, true, removal, []policy.Request{{Action: policy.MemberRemove, Target: policy.Target{Device: deviceID}}}, func(s *session, c *wsp.Control) error {
 		if _, member := c.Principal(device); !member {
 			return apperr.New(apperr.CodeInvalidArgument, msgNotMember, nil)
-		}
-		if !removal.listed {
-			// Only the requests sent before the removal: one the device
-			// sends once removed asks to join again.
-			removal.listed, removal.requests = true, s.requestsOf(ctx, device)
 		}
 		c.RemovePrincipal(device)
 		if err := requireAdmin(c); err != nil {

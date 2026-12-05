@@ -99,12 +99,12 @@ func TestForgedJoinRequestsAreIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = id.Close() }()
-	other, err := wsp.NewJoinRequest("0192f3a0-7c1e-7a55-9d3c-000000000000", "", id.Identity.Recipient().String(), time.Now(), vs)
+	other, err := wsp.NewJoinRequest("0192f3a0-7c1e-7a55-9d3c-000000000000", "", id.Identity.Recipient().String(), "", time.Now(), vs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	plant(other)
-	good, err := wsp.NewJoinRequest(ws, "", id.Identity.Recipient().String(), time.Now(), vs)
+	good, err := wsp.NewJoinRequest(ws, "", id.Identity.Recipient().String(), "", time.Now(), vs)
 	if err != nil {
 		t.Fatal(err)
 	}

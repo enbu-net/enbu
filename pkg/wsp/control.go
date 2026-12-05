@@ -23,6 +23,10 @@ type Principal struct {
 	// admin who approved it saw. It only helps people tell devices apart:
 	// the fingerprint, not the name, identifies a device.
 	Name string `cbor:"name,omitempty"`
+	// Requests are the join requests of this device listed when it was
+	// approved. They were answered: once the device is removed, only a
+	// request it files again asks to join.
+	Requests []digest.Digest `cbor:"requests,omitempty"`
 }
 
 // Control lists the principals trusted by a workspace, the roles given to

@@ -401,28 +401,42 @@ func TestARemovedDeviceIsNotListedAsPending(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	id := mustMember(t, alice, bob).DeviceID
+	// The first removal cannot delete, as when its reply was lost before
+	// it got that far.
+	base := alice.Storage
+	alice.Storage = storagetest.Wrap(base, storagetest.Hooks{
+		Delete: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) error {
+			return errors.New("delete lost")
+		},
+	})
+	if err := alice.RemoveMember(bg, id); err != nil {
+		t.Fatal(err)
+	}
+	if reqs, err := alice.ListJoinRequests(bg); err != nil || len(reqs) != 0 {
+		t.Fatalf("the request it was approved with is pending again: %v, %v", reqs, err)
+	}
+	if err := alice.ApproveMember(bg, id, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("approving the request a removed device was approved with: %v", err)
+	}
+	alice.Storage = base
+	// Running the removal again finishes it and deletes the old request.
 	if err := alice.RemoveMember(bg, id); err != nil {
 		t.Fatal(err)
 	}
 	if reqs, err := alice.ListJoinRequests(bg); err != nil || len(reqs) != 0 {
 		t.Fatalf("pending after the removal: %v, %v", reqs, err)
 	}
-	if err := alice.ApproveMember(bg, id, ""); !apperr.Is(err, apperr.CodeInvalidArgument) {
-		t.Fatalf("approving a removed device that did not ask again: %v", err)
-	}
+	// Its new request may be signed in the same second as the one it was
+	// approved with.
 	if _, err := bob.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if reqs, err := alice.ListJoinRequests(bg); err != nil || len(reqs) != 1 {
-		t.Fatalf("pending after asking again: %v, %v", reqs, err)
-	}
-	// Running the removal again, as after reencrypt_incomplete, only
-	// finishes it: the new request stays.
+	// Running it again once the device asked again keeps the new request.
 	if err := alice.RemoveMember(bg, id); err != nil {
 		t.Fatal(err)
 	}
 	if reqs, err := alice.ListJoinRequests(bg); err != nil || len(reqs) != 1 {
-		t.Fatalf("pending after finishing the removal again: %v, %v", reqs, err)
+		t.Fatalf("pending after asking again: %v, %v", reqs, err)
 	}
 	if err := alice.ApproveMember(bg, id, ""); err != nil {
 		t.Fatal(err)

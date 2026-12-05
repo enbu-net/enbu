@@ -171,7 +171,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	firstBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", current.Recipient, w.Devices[target].App.Runtime.Clock.Now(), signer)
+	firstBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", current.Recipient, "", w.Devices[target].App.Runtime.Clock.Now(), signer)
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 			return err
 		}
 		_ = id.Close()
-		blob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", info.Recipient, w.Devices[target].App.Runtime.Clock.Now(), spamSigner)
+		blob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", info.Recipient, "", w.Devices[target].App.Runtime.Clock.Now(), spamSigner)
 		if err != nil {
 			return err
 		}
@@ -212,7 +212,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 		return err
 	}
 	_ = alternate.Close()
-	secondBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", info.Recipient, w.Devices[target].App.Runtime.Clock.Now(), signer)
+	secondBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", info.Recipient, "", w.Devices[target].App.Runtime.Clock.Now(), signer)
 	if err != nil {
 		return err
 	}

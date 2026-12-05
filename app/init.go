@@ -343,7 +343,7 @@ func (s *session) requestJoin(ctx context.Context, name string, result *InitResu
 			}
 		}
 	}
-	blob, err := wsp.NewJoinRequest(s.workspace, name, publicKey, s.app.now(), s.signer)
+	blob, err := wsp.NewJoinRequest(s.workspace, name, publicKey, s.app.newID(), s.app.now(), s.signer)
 	if err != nil {
 		return apperr.WithStage("init.create_request", err)
 	}
