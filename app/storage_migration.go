@@ -65,7 +65,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	// Look again at the source itself: following a move another admin made
 	// meanwhile would take this lock a second time and never return.
 	pinned := *a
-	pinned.Runtime = a.runtimeWith(func(r *Runtime) { r.StorageURL = s.cfg.Storage })
+	pinned.Runtime.StorageURL = s.cfg.Storage
 	fresh, err := pinned.openSession(ctx)
 	if err != nil {
 		return err

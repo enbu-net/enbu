@@ -40,7 +40,7 @@ func newJoiner(t *testing.T, founder *app.App) *app.App {
 	if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), shared, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return &app.App{Storage: founder.Storage, TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{},
+	return &app.App{Storage: founder.Storage, TokenProvider: apptest.Token("token", "alice"), RepoDetector: apptest.Repo("owner", "repo"),
 		Identities: &apptest.Identities{}, RepositoryDir: dir, DataDir: t.TempDir()}
 }
 

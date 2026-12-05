@@ -48,12 +48,13 @@ func TestInitializeFoundsAndJoinsWorkspace(t *testing.T) {
 	}
 }
 
-// Without a GitHub origin or login there is no storage to suggest.
+// Without a GitHub origin or login there is no storage to suggest: the
+// person signs in or names one.
 func TestSuggestStorageNeedsGitHubOriginOrLogin(t *testing.T) {
 	t.Parallel()
 	s := newInitService(t, t.TempDir())
 	s.app.TokenProvider = nil
-	if _, err := s.SuggestStorage(); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	if _, err := s.SuggestStorage(); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("suggest: %v", err)
 	}
 }

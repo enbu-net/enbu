@@ -15,9 +15,7 @@ import (
 
 func (w *World) scenarioPublicSurface(ctx context.Context, a, b *app.App) error {
 	migrationApp := *a
-	migrationRuntime := *a.Runtime
-	migrationRuntime.StorageURL = ""
-	migrationApp.Runtime = &migrationRuntime
+	migrationApp.Runtime.StorageURL = ""
 	migrationCfg, e := config.LoadProjectFrom(a.RepositoryDir)
 	if e != nil {
 		return e

@@ -24,12 +24,6 @@ func TestStorageErrorClassifiesRegistryForbidden(t *testing.T) {
 	}
 }
 
-type failingRepoDetector struct{}
-
-func (failingRepoDetector) LoadRepo(context.Context, string) (string, string, error) {
-	return "", "", errors.New("git remote not found")
-}
-
 func newFreshApp(t *testing.T, detector RepoDetector) *App {
 	t.Helper()
 	return &App{Storage: newMemRegistry(), Identities: &apptest.Identities{}, RepoDetector: detector,
@@ -40,7 +34,7 @@ func newFreshApp(t *testing.T, detector RepoDetector) *App {
 // on GHCR beside the repository, and enbu.toml keeps that choice.
 func TestInitializeDefaultsToGHCRBesideTheGitHubRepository(t *testing.T) {
 	t.Parallel()
-	a := newFreshApp(t, &staticRepoDetector{owner: "Enbu-Net", repo: "My.App"})
+	a := newFreshApp(t, apptest.Repo("Enbu-Net", "My.App"))
 	result, err := a.InitializeRepository(context.Background(), InitOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -55,17 +49,18 @@ func TestInitializeDefaultsToGHCRBesideTheGitHubRepository(t *testing.T) {
 	}
 
 	// Once written, the storage is never derived again: another remote does not move it.
-	a.RepoDetector = &staticRepoDetector{owner: "fork", repo: "app"}
+	a.RepoDetector = apptest.Repo("fork", "app")
 	again, err := a.InitializeRepository(context.Background(), InitOptions{})
 	if err != nil || again.Storage != want || again.Founded {
 		t.Fatalf("second init: storage %q founded %v %v", again.Storage, again.Founded, err)
 	}
 }
 
+// Outside GitHub and signed out, init asks to sign in or name storage.
 func TestInitializeWithoutStorageOutsideGitHubFails(t *testing.T) {
 	t.Parallel()
-	a := newFreshApp(t, failingRepoDetector{})
-	if _, err := a.InitializeRepository(context.Background(), InitOptions{}); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	a := newFreshApp(t, apptest.NoRepo)
+	if _, err := a.InitializeRepository(context.Background(), InitOptions{}); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("init without storage or GitHub remote: %v", err)
 	}
 	if _, err := config.LoadProjectFrom(a.RepositoryDir); !apperr.Is(err, apperr.CodeConfigNotFound) {
@@ -75,7 +70,7 @@ func TestInitializeWithoutStorageOutsideGitHubFails(t *testing.T) {
 
 func TestInitializeExplicitStorageSkipsTheDefault(t *testing.T) {
 	t.Parallel()
-	a := newFreshApp(t, failingRepoDetector{})
+	a := newFreshApp(t, apptest.NoRepo)
 	want := "oci://registry.example.com/team/secrets"
 	result, err := a.InitializeRepository(context.Background(), InitOptions{Storage: &want})
 	if err != nil || result.Storage != want {
@@ -86,8 +81,8 @@ func TestInitializeExplicitStorageSkipsTheDefault(t *testing.T) {
 // GitHub allows repository names that OCI does not; those need --storage.
 func TestInitializeRejectsAGitHubNameGHCRCannotHold(t *testing.T) {
 	t.Parallel()
-	a := newFreshApp(t, &staticRepoDetector{owner: "enbu-net", repo: ".github"})
-	if _, err := a.InitializeRepository(context.Background(), InitOptions{}); !apperr.Is(err, apperr.CodeInvalidArgument) {
+	a := newFreshApp(t, apptest.Repo("enbu-net", ".github"))
+	if _, err := a.InitializeRepository(context.Background(), InitOptions{}); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("init with an OCI-invalid repository name: %v", err)
 	}
 	if _, err := config.LoadProjectFrom(a.RepositoryDir); !apperr.Is(err, apperr.CodeConfigNotFound) {
@@ -95,24 +90,12 @@ func TestInitializeRejectsAGitHubNameGHCRCannotHold(t *testing.T) {
 	}
 }
 
-type failingTokenProvider struct{}
-
-func (failingTokenProvider) LoadToken() (string, string, error) {
-	return "", "", apperr.New(apperr.CodeNotAuthenticated, "no token stored", nil)
-}
-
-type lockedTokenProvider struct{}
-
-func (lockedTokenProvider) LoadToken() (string, string, error) {
-	return "", "", apperr.New(apperr.CodeKeyringLocked, "keyring locked", nil)
-}
-
 // ghcr.io always uses enbu's GitHub login; other registries use the Docker
 // credential configuration (a nil credential).
 func TestOCICredentialFollowsTheHost(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	a := &App{DataDir: t.TempDir(), TokenProvider: &staticTokenProvider{token: "tok", username: "alice"}}
+	a := &App{DataDir: t.TempDir(), TokenProvider: apptest.Token("tok", "alice")}
 	if cred := a.ociCredential("registry.example.com"); cred != nil {
 		t.Fatal("a non-GHCR registry got enbu's GitHub login")
 	}
@@ -125,7 +108,7 @@ func TestOCICredentialFollowsTheHost(t *testing.T) {
 		t.Fatalf("the GitHub token was offered to another host: %+v %v", got, err)
 	}
 
-	a.TokenProvider = failingTokenProvider{}
+	a.TokenProvider = apptest.TokenErr(apperr.New(apperr.CodeNotAuthenticated, "no token stored", nil))
 	if _, err := a.ociCredential("ghcr.io")(ctx, "ghcr.io"); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("ghcr.io without a login: %v", err)
 	}
@@ -139,9 +122,9 @@ func TestDefaultStorageUsesSignedInAccountWithoutGit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			a := newFreshApp(t, failingRepoDetector{})
+			a := newFreshApp(t, apptest.NoRepo)
 			a.RepositoryDir = filepath.Join(t.TempDir(), tc.name)
-			a.TokenProvider = &staticTokenProvider{token: "tok", username: "Octo"}
+			a.TokenProvider = apptest.Token("tok", "Octo")
 			got, err := a.DefaultStorageURL(bg)
 			if want := "oci://ghcr.io/octo/" + tc.want + "-enbu"; err != nil || got != want {
 				t.Fatalf("got %q, %v; want %q", got, err, want)
@@ -152,8 +135,8 @@ func TestDefaultStorageUsesSignedInAccountWithoutGit(t *testing.T) {
 
 func TestDefaultStorageWithoutGitRequiresAccount(t *testing.T) {
 	t.Parallel()
-	a := newFreshApp(t, failingRepoDetector{})
-	a.TokenProvider = failingTokenProvider{}
+	a := newFreshApp(t, apptest.NoRepo)
+	a.TokenProvider = apptest.TokenErr(apperr.New(apperr.CodeNotAuthenticated, "no token stored", nil))
 	if _, err := a.DefaultStorageURL(bg); !apperr.Is(err, apperr.CodeNotAuthenticated) {
 		t.Fatalf("got %v", err)
 	}
@@ -162,8 +145,8 @@ func TestDefaultStorageWithoutGitRequiresAccount(t *testing.T) {
 // A store that cannot be read says so, instead of asking to sign in.
 func TestDefaultStorageReportsAnUnreadableAccountStore(t *testing.T) {
 	t.Parallel()
-	a := newFreshApp(t, failingRepoDetector{})
-	a.TokenProvider = lockedTokenProvider{}
+	a := newFreshApp(t, apptest.NoRepo)
+	a.TokenProvider = apptest.TokenErr(apperr.New(apperr.CodeKeyringLocked, "keyring locked", nil))
 	if _, err := a.DefaultStorageURL(bg); !apperr.Is(err, apperr.CodeKeyringLocked) {
 		t.Fatalf("got %v", err)
 	}
@@ -171,8 +154,8 @@ func TestDefaultStorageReportsAnUnreadableAccountStore(t *testing.T) {
 
 func TestInitializeWithoutGitDefaultsToAccountGHCR(t *testing.T) {
 	t.Parallel()
-	a := newFreshApp(t, failingRepoDetector{})
-	a.TokenProvider = &staticTokenProvider{token: "tok", username: "octo"}
+	a := newFreshApp(t, apptest.NoRepo)
+	a.TokenProvider = apptest.Token("tok", "octo")
 	want, err := a.DefaultStorageURL(bg)
 	if err != nil {
 		t.Fatal(err)
@@ -190,9 +173,9 @@ func TestDefaultStorageUsesWorkingDirectoryWhenRepositoryDirIsEmpty(t *testing.T
 	}
 	t.Chdir(dir)
 	for _, path := range []string{"", ".", filepath.Join("..", "My Project")} {
-		a := newFreshApp(t, failingRepoDetector{})
+		a := newFreshApp(t, apptest.NoRepo)
 		a.RepositoryDir = path
-		a.TokenProvider = &staticTokenProvider{token: "tok", username: "octo"}
+		a.TokenProvider = apptest.Token("tok", "octo")
 		got, err := a.DefaultStorageURL(bg)
 		if err != nil || got != "oci://ghcr.io/octo/my-project-enbu" {
 			t.Fatalf("path %q: %q %v", path, got, err)
@@ -204,8 +187,8 @@ func TestDefaultStorageUsesWorkingDirectoryWhenRepositoryDirIsEmpty(t *testing.T
 // the account, which a founding would then write into enbu.toml.
 func TestDefaultStorageStopsWhenCancelled(t *testing.T) {
 	t.Parallel()
-	a := newFreshApp(t, failingRepoDetector{})
-	a.TokenProvider = &staticTokenProvider{token: "tok", username: "octo"}
+	a := newFreshApp(t, apptest.NoRepo)
+	a.TokenProvider = apptest.Token("tok", "octo")
 	ctx, cancel := context.WithCancel(bg)
 	cancel()
 	if got, err := a.DefaultStorageURL(ctx); !errors.Is(err, context.Canceled) {

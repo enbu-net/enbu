@@ -19,8 +19,8 @@ func TestWorkspaceInNonASCIIPaths(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "日本語 フォルダ (テスト)")
 	a := &App{
 		Storage:       newMemRegistry(),
-		TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
-		RepoDetector:  &staticRepoDetector{owner: "owner", repo: "repo"},
+		TokenProvider: apptest.Token("tok", "alice"),
+		RepoDetector:  apptest.Repo("owner", "repo"),
 		Identities:    &apptest.Identities{},
 		RepositoryDir: filepath.Join(base, "マイ リポジトリ"),
 		DataDir:       filepath.Join(base, "チェックポイント"),
