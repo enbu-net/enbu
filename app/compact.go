@@ -74,7 +74,7 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 		return nil, err
 	}
 	if len(read.heads) != 1 {
-		return nil, apperr.New(apperr.CodeConflict, "the environment has concurrent changes; run 'enbu sync' to merge them, then compact", nil)
+		return nil, apperr.New(apperr.CodeConflict, "the environment has concurrent changes; run 'enbu push' to merge them, then compact", nil)
 	}
 	sv := read.view
 	head := read.heads[0].Digest

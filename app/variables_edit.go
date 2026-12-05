@@ -155,7 +155,7 @@ func (s *session) listVariables(ctx context.Context, resolved *ResolvedEnvironme
 	if err != nil {
 		return nil, err
 	}
-	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
+	read, err := s.readNamed(ctx, resolved.Name)
 	if IsNotFoundError(err) {
 		return map[string]string{}, nil
 	}

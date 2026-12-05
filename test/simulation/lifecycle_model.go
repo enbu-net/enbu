@@ -148,7 +148,7 @@ func lifecycleStep(s lifecycleState, in lifecycleInput, out linearOutput) []life
 			return []lifecycleState{s}
 		}
 		return nil
-	case "drop", "rename":
+	case "drop", "rename", "purge":
 		if missing {
 			if named {
 				return nil
@@ -196,7 +196,9 @@ func lifecycleWrite(s lifecycleState, in lifecycleInput, out linearOutput, at in
 // gives up when heads keep changing.
 func lifecycleChange(s lifecycleState, in lifecycleInput, out linearOutput, at int) []lifecycleState {
 	switch out.Code {
-	case "":
+	case "", string(apperr.CodePurgeIncomplete):
+		// A purge that could not delete everything still published its
+		// tombstone.
 	case string(apperr.CodeEditConflict):
 		if s.Envs[at].conflicted() {
 			return []lifecycleState{s}

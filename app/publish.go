@@ -35,6 +35,17 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 	return nil
 }
 
+// controlAdvanced reports whether the Control head is no longer the one the
+// session opened on, for any change: a compaction record listed by a newer
+// Control may excuse what looked like a rollback in this session.
+func (s *session) controlAdvanced(ctx context.Context) bool {
+	view, err := s.app.Limits.Protocol.LoadControlWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
+	if err != nil {
+		return false
+	}
+	return len(view.Heads) != 1 || view.Heads[0].Digest != s.head.Digest
+}
+
 // movesStorage reports whether head moved the workspace to storage other
 // than the session's head names: a revision published here after the move
 // would stay behind in the old storage, where devices that followed it no

@@ -114,6 +114,13 @@ func (w *write) read(ctx context.Context) (writeRead, error) {
 	if err != nil {
 		return writeRead{}, fmt.Errorf("reading the environment: %w", err)
 	}
+	if cur.content.Deleted() && w.req.op != OpRemove && w.req.op != OpSync && !publishedInRead(cur, w.published) {
+		// A deletion landed after the caller found the environment by its
+		// name: the name stands for nothing now, so nothing is written into
+		// the tombstone (which a purge cleared).
+		name := cur.content.Name()
+		return writeRead{}, environmentMissing(name)
+	}
 	r.cur, r.input.Found = cur, true
 	r.input.Stale = w.req.seen != nil && !slices.Equal(headNames(cur.parents()), w.req.seen)
 	r.input.Conflicted = len(cur.conflicts) > 0
@@ -269,4 +276,23 @@ func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bo
 		return heads, false, err
 	}
 	return nil, true, nil
+}
+
+// compactedMeanwhile reports whether err is a rollback that a Control
+// published since the session opened may excuse, such as a purge deleting
+// the revisions this write had just read, and if so reopens the session on
+// that Control for the next attempt. A rollback no Control explains stays
+// one: the next attempt finds it again.
+func (w *write) compactedMeanwhile(ctx context.Context, err error) bool {
+	if !apperr.Is(err, apperr.CodeRollback) || w.s == nil || !w.s.controlAdvanced(ctx) {
+		return false
+	}
+	w.s.Close()
+	s, rerr := w.reopen(ctx)
+	if rerr != nil {
+		w.s = nil
+		return false
+	}
+	w.s = s
+	return true
 }

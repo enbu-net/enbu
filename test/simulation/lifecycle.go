@@ -25,7 +25,7 @@ type LifecycleCase struct {
 }
 
 // LifecycleOp is one call. Kind is "set", "delete" or "read" for variables,
-// or "create", "drop" or "rename" (to To) for the environment Env.
+// or "create", "drop", "purge" or "rename" (to To) for the environment Env.
 type LifecycleOp struct {
 	Kind, Env, Key, Value string
 	To                    string `json:",omitempty"`
@@ -53,7 +53,7 @@ func GenerateLifecycle(seed uint64, devices, rounds int) LifecycleCase {
 			for i, n := 0, 1+r.IntN(3); i < n; i++ {
 				op := LifecycleOp{Kind: lifecycleKinds[r.IntN(len(lifecycleKinds))], Env: name(), Key: fmt.Sprintf("K%d", r.IntN(2)), Value: fmt.Sprintf("r%d-d%d-%d", round, d, i)}
 				if d == 0 && r.IntN(2) == 0 {
-					op = LifecycleOp{Kind: []string{"create", "drop", "rename"}[r.IntN(3)], Env: name()}
+					op = LifecycleOp{Kind: []string{"create", "drop", "rename", "purge"}[r.IntN(4)], Env: name()}
 					if op.Kind == "rename" {
 						op.To = lifecycleNames[0]
 						if op.Env == op.To {
@@ -163,7 +163,7 @@ func (w *World) lifecycleCall(ctx context.Context, device int, op LifecycleOp) (
 			// A fault that met the call leaves its outcome open, unless
 			// the app answered with a decision of its own.
 			if d.Store.faultHits > 0 && interrupted(out.Code) {
-				out = linearOutput{Code: "crash"}
+				out = linearOutput{Code: "crash", Conflicts: out.Conflicts}
 			}
 			d.Store.Arm(Fault{})
 		}()
@@ -193,6 +193,8 @@ func (w *World) lifecycleCall(ctx context.Context, device int, op LifecycleOp) (
 		}
 	case "drop":
 		_, err = a.DeleteEnvironment(ctx, op.Env, false)
+	case "purge":
+		_, err = a.DeleteEnvironment(ctx, op.Env, true)
 	case "rename":
 		err = a.RenameEnvironment(ctx, op.Env, op.To)
 	case "resolve":
