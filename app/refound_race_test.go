@@ -4,9 +4,13 @@ package app
 
 import (
 	"context"
+	"net/url"
+	"slices"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
 // A write that lands in the old workspace just after an admin named its
@@ -105,5 +109,62 @@ func TestFoundingAgainCarriesTheAdminsConflicts(t *testing.T) {
 	}
 	if got, err := bob.ListVariables(ctx, "default", ""); err != nil || got["KEY"] != "bob" {
 		t.Fatalf("bob reads %v, %v", got, err)
+	}
+}
+
+// failControls fails every Control publish.
+type failControls struct{ storage.Store }
+
+func (f failControls) Publish(ctx context.Context, o storage.Object) error {
+	if o.Kind == storage.KindControl {
+		return apperr.New(apperr.CodeUnavailable, "storage unavailable", nil)
+	}
+	return f.Store.Publish(ctx, o)
+}
+
+// A Control change that raced the founding is carried as the admin follows.
+// When storage fails that publish, the admin stays where it was, and the next
+// operation carries it.
+func TestAFailedControlCarryIsRetried(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, oldURL := refoundPair(t)
+	ws, _ := bob.WorkspaceID()
+	admin := wsp.Binding{Device: bob.selfDevice(ctx, ws), Role: "admin"}
+	next := localStorageURL(t)
+	// The genesis still makes bob an admin, as one founded just before
+	// another admin took that role away.
+	foundForged(t, alice, next, func(_ *session, c *wsp.Control) { c.SetBinding(admin, true) })
+	alice.Runtime.OpenStorage = func(raw string) (storage.Store, error) {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return nil, err
+		}
+		s, err := openLocalStorage(u)
+		if err != nil || raw != next {
+			return s, err
+		}
+		return failControls{s}, nil
+	}
+	if _, err := alice.ListEnvironments(ctx); !apperr.Is(err, apperr.CodeStorageMoved) {
+		t.Fatalf("following while the carry fails: %v", err)
+	}
+	if storageOf(t, alice) != oldURL {
+		t.Fatal("alice moved without carrying bob's role")
+	}
+	alice.Runtime.OpenStorage = nil
+	if _, err := alice.ListEnvironments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if storageOf(t, alice) != next {
+		t.Fatal("alice did not follow")
+	}
+	s, err := alice.openSession(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if slices.Contains(s.head.Bindings, admin) {
+		t.Fatal("bob is still an admin where the workspace now is")
 	}
 }

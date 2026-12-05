@@ -338,10 +338,11 @@ func (a *App) carryControl(ctx context.Context, s *session, next *config.Project
 		t.view.CarryChanges(&g.Control, &s.head.Control, c)
 		return nil
 	})
-	if errors.Is(err, wsp.ErrNotAllowed) || errors.Is(err, wsp.ErrInvalid) || errors.Is(err, wsp.ErrControlFork) {
-		return nil
-	}
-	if _, ok := errors.AsType[*apperr.Error](err); ok {
+	// Only a change this device may not make there is left to one that
+	// may; any other failure stops the follow, which the next operation
+	// tries again.
+	if errors.Is(err, wsp.ErrNotAllowed) || errors.Is(err, wsp.ErrInvalid) || errors.Is(err, wsp.ErrControlFork) ||
+		apperr.Is(err, apperr.CodeAccessDenied) || apperr.Is(err, apperr.CodeNoReaderLeft) {
 		return nil
 	}
 	return err
