@@ -115,6 +115,19 @@ show a rollback, lose an acknowledged write or leave a device stuck.
 explores `ENBU_SIM_PROTOCOL_SEEDS` (48 by default) seeds on two to five
 devices under `ENBU_SIM_EXPLORE=1`.
 
+The lifecycle walk (`LifecycleSessions`, `lifecycle_model.go`) checks names
+against concurrent writers: every device sets, deletes and reads variables of
+the environments named `a` and `b` while device 0 creates, deletes and renames
+them. A name finds the environment that carries it at the operation's
+linearization point, except that a write which found an environment by a name
+it has since lost may still land in it (`formerName`), as a write keeps the
+environment it opened. `TestLifecycleSessionsSmoke` runs in ordinary tests;
+`TestLifecycleSessions` explores `ENBU_SIM_LIFECYCLE_SEEDS` (32 by default)
+seeds on two to four devices under `ENBU_SIM_EXPLORE=1`. Only one device
+changes names: two devices creating one name, or renaming one environment at
+once, each succeed and the merge decides (the names are suffixed, or the name
+is a conflict), which no single order explains.
+
 ## Operation coverage
 
 | Application operations | Scenarios, rejection, concurrency, faults and recovery |

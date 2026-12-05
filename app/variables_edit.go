@@ -165,7 +165,7 @@ func (s *session) listVariables(ctx context.Context, resolved *ResolvedEnvironme
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	return read.content.Variables(path)
+	return read.content.Variables(fileIn(read.content, path, resolved.Output))
 }
 
 // variablePath is path cleaned, or the environment's .env file when empty.
