@@ -25,7 +25,7 @@ func TestFoundingRetriesExactControlAfterLostReply(t *testing.T) {
 				t.Fatal(e)
 			}
 			d := w.Devices[0]
-			d.Store.Arm(Fault{"publish", 1, mode})
+			d.Store.Arm(Fault{Method: "publish", At: 1, Mode: mode})
 			if e := catchCrash(func() error { _, err := d.App.InitializeRepository(ctx, app.InitOptions{}); return err }); e == nil {
 				t.Fatal("fault not returned")
 			}
@@ -84,7 +84,7 @@ func TestFoundingEveryStorageBoundaryRecovers(t *testing.T) {
 				t.Run(fmt.Sprintf("%s-%d-%s", method, at, mode), func(t *testing.T) {
 					t.Parallel()
 					shardCase(t)
-					exercise(t, 456, Plan{Devices: 2, FoundingFault: &Fault{method, at, mode}})
+					exercise(t, 456, Plan{Devices: 2, FoundingFault: &Fault{Method: method, At: at, Mode: mode}})
 				})
 			}
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -69,6 +70,11 @@ const (
 	fileModelPrefix = "file:"
 )
 
+// maxProtocolMoves keeps the moves of a case under the follows one operation
+// makes (the app's maxStorageHops), so a device that slept through every
+// move still catches up in one.
+const maxProtocolMoves = 3
+
 var protocolKinds = []string{"set", "set", "delete", "file", "file", "unfile", "read", "read"}
 
 // GenerateProtocol draws a case of `rounds` rounds for `devices` devices.
@@ -88,6 +94,7 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 	// round it asked to join again in: an admin approves it only in a later
 	// round.
 	removed, asked := map[int]int{}, map[int]int{}
+	moves := 0
 	for round := range rounds {
 		sessions := make([][]ProtocolOp, devices)
 		for d := range sessions {
@@ -151,6 +158,10 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 					}
 				case x == 5 && d == 0:
 					op = ProtocolOp{Kind: "compact", Env: env()}
+				case x == 6 && d == 0 && moves < maxProtocolMoves:
+					// The founder moves the workspace while the team works.
+					op = ProtocolOp{Kind: "migrate", Value: fmt.Sprintf("oci://simulation.invalid/moved-%d-%d", round, i)}
+					moves++
 				}
 				sessions[d] = append(sessions[d], op)
 			}
@@ -175,6 +186,9 @@ func (w *World) ProtocolSessions(ctx context.Context, c ProtocolCase) error {
 	}
 	if c.Admins < 1 || c.Admins > 2 || c.Admins >= len(w.Devices) {
 		return fmt.Errorf("protocol case has %d admins for %d devices", c.Admins, len(w.Devices))
+	}
+	if c.moves() {
+		w.RouteStorage()
 	}
 	founder := w.Devices[0].App
 	if err := founder.CreateEnvironment(ctx, vaultEnv); err != nil {
@@ -348,6 +362,18 @@ func changedAccess(code string) bool {
 	switch apperr.Code(code) {
 	case "", apperr.CodeReencryptIncomplete, apperr.CodeRemovalWriteRace, apperr.CodeControlForked, "crash":
 		return true
+	}
+	return false
+}
+
+// moves reports whether c moves the workspace to other storage.
+func (c ProtocolCase) moves() bool {
+	for _, sessions := range c.Rounds {
+		for _, session := range sessions {
+			if slices.ContainsFunc(session, func(op ProtocolOp) bool { return op.Kind == "migrate" }) {
+				return true
+			}
+		}
 	}
 	return false
 }

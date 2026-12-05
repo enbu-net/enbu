@@ -36,10 +36,14 @@ func catchCrash(run func() error) (err error) {
 
 // Fault targets an exact occurrence at an external boundary, rather than a
 // wall-clock duration. After is meaningful for writes: durable effect, lost reply.
+// A fault armed on a device's first store meets its calls to any storage
+// the workspace moved to as well, counted together, unless Home keeps it to
+// the first store.
 type Fault struct {
 	Method string
 	At     int
 	Mode   string
+	Home   bool `json:",omitempty"`
 }
 type Store struct {
 	mu sync.Mutex
@@ -63,25 +67,29 @@ type Store struct {
 }
 
 func (s *Store) effect(method string, input any, f func(string) (any, error)) error {
+	f0 := s
+	if s.home != nil && !s.home.Fault.Home {
+		f0 = s.home
+	}
 	run := func() error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
+		f0.mu.Lock()
+		defer f0.mu.Unlock()
 		if s.advance != nil {
 			s.advance(method)
 		}
-		if s.calls == nil {
-			s.calls = map[string]int{}
+		if f0.calls == nil {
+			f0.calls = map[string]int{}
 		}
-		s.calls[method]++
-		s.ordinal++
-		occurrence := s.calls[method]
-		if s.Fault.Method == "*" {
-			occurrence = s.ordinal
+		f0.calls[method]++
+		f0.ordinal++
+		occurrence := f0.calls[method]
+		if f0.Fault.Method == "*" {
+			occurrence = f0.ordinal
 		}
 		mode := ""
-		if (s.Fault.Method == method || s.Fault.Method == "*") && (s.Fault.At == 0 || s.Fault.At == occurrence) {
-			mode = s.Fault.Mode
-			s.faultHits++
+		if (f0.Fault.Method == method || f0.Fault.Method == "*") && (f0.Fault.At == 0 || f0.Fault.At == occurrence) {
+			mode = f0.Fault.Mode
+			f0.faultHits++
 		}
 		in := struct {
 			Device   int
@@ -94,16 +102,16 @@ func (s *Store) effect(method string, input any, f func(string) (any, error)) er
 			return e
 		}
 		if mode == "context-before" || mode == "context-after" {
-			if s.cancel == nil {
+			if f0.cancel == nil {
 				return fmt.Errorf("context cancellation fault has no operation cancel function")
 			}
 			if mode == "context-before" {
-				s.cancel()
+				f0.cancel()
 			}
 		}
 		out, e := f(mode)
 		if mode == "context-after" {
-			s.cancel()
+			f0.cancel()
 			if e == nil {
 				e = context.Canceled
 			}

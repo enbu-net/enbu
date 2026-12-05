@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/policy"
-	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
@@ -54,7 +52,9 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if err := a.checkDestination(ctx, target, refs); err != nil {
 		return err
 	}
-	if err := copyRefs(ctx, s, target, refs, false); err != nil {
+	if err := copyRefs(ctx, s, target, refs, false); errors.Is(err, storage.ErrNotFound) {
+		return errSourceChanged // a compaction deleted what it was copying
+	} else if err != nil {
 		return err
 	}
 	lock, err := a.lockProject(ctx)
@@ -79,7 +79,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 		return err
 	}
 	if !slices.Equal(refs, after) {
-		return apperr.New(apperr.CodeInvalidArgument, "source changed during migration; pause team writes and retry", nil)
+		return errSourceChanged
 	}
 	current, err := a.loadProject()
 	if err != nil {
@@ -88,7 +88,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if current.Storage != s.cfg.Storage || current.ControlGenesis != next.ControlGenesis || current.WorkspaceID != next.WorkspaceID {
 		return apperr.New(apperr.CodeInvalidArgument, "workspace configuration changed during migration; retry", nil)
 	}
-	if err := recordMove(ctx, fresh, target, next.Storage); err != nil {
+	if err := recordMove(ctx, fresh, target, next.Storage, after); err != nil {
 		return err
 	}
 	// Keep edits made to output names or environments while copying.
@@ -181,28 +181,6 @@ func migratedObject(ctx context.Context, s *session, ref migrationRef) (storage.
 	return object, nil
 }
 
-// checkCopied reads object back from target and checks its head and payload.
-func checkCopied(ctx context.Context, target storage.Store, object storage.Object) error {
-	got, err := target.FetchHead(ctx, object.Kind, object.Scope, object.Rev)
-	if err != nil {
-		return storageError(err)
-	}
-	if !bytes.Equal(got, object.Head) {
-		return storageError(storage.ErrCorrupt)
-	}
-	if object.Kind != storage.KindState && object.Kind != storage.KindKeys {
-		return nil
-	}
-	got, err = storage.ReadPayload(ctx, target, object.Kind, object.Scope, object.Rev, storage.MaxPayloadBytes)
-	if err != nil {
-		return storageError(err)
-	}
-	if !bytes.Equal(got, object.Payload) {
-		return storageError(storage.ErrCorrupt)
-	}
-	return nil
-}
-
 // followStorage moves this device to the storage the Control head names, when
 // enbu.toml still names another: an admin migrated the workspace
 // (ChangeStorage). It first copies there whatever this device can verify and
@@ -280,6 +258,9 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 	if err != nil {
 		return nil, err
 	}
+	if err := a.holdDevice(ctx, s); err != nil {
+		return nil, err
+	}
 	refs, err := collectRefs(ctx, s, false)
 	if err != nil {
 		return nil, err
@@ -292,7 +273,11 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 	if err != nil {
 		return nil, err
 	}
-	refs = slices.DeleteFunc(refs, func(r migrationRef) bool { return r.kind == storage.KindRequest && !own[r] })
+	compacted, err := a.compactedIn(ctx, s, target)
+	if err != nil {
+		return nil, err
+	}
+	refs = slices.DeleteFunc(refs, func(r migrationRef) bool { return r.kind == storage.KindRequest && !own[r] || compacted[r] })
 	if err := copyRefs(ctx, s, target, refs, true); err != nil {
 		return nil, err
 	}
@@ -325,17 +310,13 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 // ownRequests is the join requests in s's storage this device signed. A
 // device with no identity here has none.
 func (a *App) ownRequests(ctx context.Context, s *session) (map[migrationRef]bool, error) {
-	var self signing.DeviceID
-	if s.signer != nil {
-		self = s.self()
-	} else if d, err := loadDevice(ctx, a.Identities, s.workspace); err == nil {
-		self = d.Signer.Public().DeviceID()
-		_ = d.Close()
-	} else if apperr.Is(err, apperr.CodeNotInitialized) {
-		return map[migrationRef]bool{}, nil
-	} else {
+	if err := a.holdDevice(ctx, s); err != nil {
 		return nil, err
 	}
+	if s.signer == nil {
+		return map[migrationRef]bool{}, nil
+	}
+	self := s.self()
 	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, a.Memory.controlMemo(), s.workspace)
 	if err != nil {
 		return nil, wspError(err)

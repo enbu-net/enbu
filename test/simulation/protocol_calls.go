@@ -69,6 +69,8 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) (ou
 		err = d.App.RemoveFiles(ctx, app.Env(op.Env), []string{op.Key + ".txt"})
 	case "compact":
 		_, err = d.App.CompactHistory(ctx, op.Env, 1)
+	case "migrate":
+		err = d.App.ChangeStorage(ctx, op.Value)
 	case "grant", "revoke":
 		err = d.App.SetRole(ctx, target(), op.Role, scope(), op.Kind == "grant")
 	case "remove":
@@ -183,7 +185,9 @@ func (w *World) checkSealed(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	view, err := wsp.LoadControl(ctx, founder.Store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
+	// The founder's last write is where its enbu.toml says the workspace is.
+	store := w.storeIn(0, cfg.Storage)
+	view, err := wsp.LoadControl(ctx, store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
 	if err != nil {
 		return err
 	}
@@ -192,7 +196,7 @@ func (w *World) checkSealed(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		states, err := wsp.LoadStates(ctx, founder.Store, view, cfg.WorkspaceID, resource)
+		states, err := wsp.LoadStates(ctx, store, view, cfg.WorkspaceID, resource)
 		if err != nil {
 			return err
 		}
@@ -217,7 +221,7 @@ func (w *World) checkSealed(ctx context.Context) error {
 					continue
 				}
 				checked++
-				_, err := decryptWith(ctx, founder.Store, view, head, id.Identity)
+				_, err := decryptWith(ctx, store, view, head, id.Identity)
 				if err == nil {
 					_ = id.Close()
 					return &Violation{Kind: "confidentiality/" + env, Detail: fmt.Errorf("device %d, which may not read %s, decrypted its head %s", i, env, head.Digest)}

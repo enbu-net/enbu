@@ -63,6 +63,15 @@ func (w *World) route(i int, a *app.App) {
 	}
 }
 
+// storeIn is device i's view of storage, the one it first used unless it
+// followed the workspace to url.
+func (w *World) storeIn(i int, url string) storage.Store {
+	if moved := w.routes[i][url]; moved != nil {
+		return moved
+	}
+	return w.Devices[i].Store
+}
+
 // storageOf is the storage device i's enbu.toml names.
 func (w *World) storageOf(i int) (string, error) {
 	cfg, err := config.LoadProjectFrom(w.Devices[i].App.RepositoryDir)
@@ -221,7 +230,7 @@ func (w *World) interruptedMove(ctx context.Context, kind, next string) error {
 	}
 	// The only publish in the old storage during a migration is its Control;
 	// every copy goes to the new one.
-	d.Store.Arm(Fault{Method: "publish", At: 1, Mode: mode})
+	d.Store.Arm(Fault{Method: "publish", At: 1, Mode: mode, Home: true})
 	err := catchCrash(func() error { return d.App.ChangeStorage(ctx, next) })
 	hits := d.Store.faultHits
 	d.Store.Arm(Fault{})

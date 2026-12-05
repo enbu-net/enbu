@@ -91,7 +91,7 @@ func TestSchedulerReplaysExactInterleaving(t *testing.T) {
 func TestAmbiguousPublishIsDurable(t *testing.T) {
 	t.Parallel()
 	s := &Store{Store: storagetest.NewMemory(), Tape: NewTape(0, "")}
-	s.Arm(Fault{"publish", 1, "after"})
+	s.Arm(Fault{Method: "publish", At: 1, Mode: "after"})
 	o := storagetest.Object(storage.KindControl, "", "control", "")
 	if e := s.Publish(context.Background(), o); !errors.Is(e, ErrOffline) {
 		t.Fatal(e)
@@ -110,7 +110,7 @@ func TestActualCancellationStopsLaterEffects(t *testing.T) {
 			defer cancel()
 			base := storagetest.NewMemory()
 			s := &Store{Store: base, Tape: NewTape(0, ""), cancel: cancel}
-			s.Arm(Fault{"publish", 1, mode})
+			s.Arm(Fault{Method: "publish", At: 1, Mode: mode})
 			first := storagetest.Object(storage.KindControl, "", "first", "")
 			if err := s.Publish(ctx, first); !errors.Is(err, context.Canceled) || !errors.Is(ctx.Err(), context.Canceled) {
 				t.Fatalf("operation context was not canceled: result=%v context=%v", err, ctx.Err())
