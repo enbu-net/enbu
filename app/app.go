@@ -30,7 +30,9 @@ type App struct {
 	// the production ones.
 	Runtime Runtime
 
-	Storage       storage.Store
+	Storage storage.Store
+	// Accounts are the GitHub accounts this user signed in with.
+	Accounts      enbuauth.Accounts
 	TokenProvider TokenProvider
 	Identities    IdentityStore
 	RepoDetector  RepoDetector
@@ -279,13 +281,20 @@ func (a *App) emitStepProgress(op Operation, step Step, status StepStatus) {
 	}
 }
 
-// New wires the production dependencies around dataDir (DataDir).
-func New(c clock.Clock, dataDir string) *App {
+// New wires the production dependencies around dataDir (DataDir). getenv
+// reads the process environment (os.Getenv); nil sets nothing, so a test
+// sees none of the variables of the process running it.
+func New(c clock.Clock, dataDir string, getenv func(string) string) *App {
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
 	gitClient := gitprovider.NewClient()
+	accounts := enbuauth.Accounts{DataDir: dataDir, Store: enbuauth.SystemCredentials(getenv)}
 	return &App{
-		TokenProvider: accountToken(enbuauth.Accounts{DataDir: dataDir}),
+		Accounts:      accounts,
+		TokenProvider: accountToken(accounts),
 		Runtime:       Runtime{Clock: c},
-		Identities:    identityStore(c, dataDir),
+		Identities:    identityStore(c, dataDir, getenv("ENBU_IDENTITY_BACKEND")),
 		RepoDetector:  gitHubRepo(gitClient),
 		Git:           gitClient,
 		DataDir:       dataDir,
@@ -295,11 +304,11 @@ func New(c clock.Clock, dataDir string) *App {
 
 // identityStore keeps keys in this OS, or inside WSL in Windows: WSL never
 // uses the Linux keystore, so its keys get the Windows TPM and Hello.
-func identityStore(c clock.Clock, dataDir string) IdentityStore {
+func identityStore(c clock.Clock, dataDir, mode string) IdentityStore {
 	if winbridge.InWSL() {
 		return winbridge.Shared()
 	}
-	return identity.New(c, dataDir)
+	return identity.New(c, dataDir, mode)
 }
 
 // errSignedOut is what loadToken returns without a TokenProvider.

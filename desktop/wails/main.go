@@ -210,7 +210,7 @@ func run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	core := desktop.NewService(app.New(clock.New(), config.DataDir()))
+	core := desktop.NewService(app.New(clock.New(), config.DataDir(), os.Getenv))
 	core.AppVersion = Version
 
 	var mainWindow *application.WebviewWindow

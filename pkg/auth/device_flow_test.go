@@ -267,12 +267,12 @@ func TestDecodeJSONRejectsOversizeAndUnknownFields(t *testing.T) {
 }
 
 func TestClientIDDefaultsToEnbuAndHonorsOverride(t *testing.T) {
-	t.Setenv("ENBU_CLIENT_ID", "")
-	if got := clientID(); got != defaultClientID {
+	t.Parallel()
+	if got := clientID(func(string) string { return "" }); got != defaultClientID {
 		t.Fatalf("default client ID = %q", got)
 	}
-	t.Setenv("ENBU_CLIENT_ID", "custom-client-id")
-	if got := clientID(); got != "custom-client-id" {
+	env := map[string]string{"ENBU_CLIENT_ID": "custom-client-id"}
+	if got := clientID(func(k string) string { return env[k] }); got != "custom-client-id" {
 		t.Fatalf("overridden client ID = %q", got)
 	}
 }

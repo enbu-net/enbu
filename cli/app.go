@@ -10,7 +10,13 @@ import (
 	"github.com/spf13/pflag"
 )
 
-func NewWithApp(version string, a *app.App) *cobra.Command {
+// NewWithApp is New with an empty process environment.
+func NewWithApp(version string, a *app.App) *cobra.Command { return New(version, a, nil) }
+
+// New is the enbu command. environ is the process environment (os.Environ
+// in main): what `enbu run` hands its command. Nothing else in the CLI reads
+// the environment, so tests pass one of their own and run in parallel.
+func New(version string, a *app.App, environ []string) *cobra.Command {
 	var (
 		jsonOutput  bool
 		showVersion bool
@@ -45,7 +51,7 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 		defaultHelp(cmd, nil)
 	})
 
-	rootCmd.AddCommand(subcommands(version, a, rootCmd)...)
+	rootCmd.AddCommand(subcommands(version, a, rootCmd, environ)...)
 	rejectUnknownSubcommands(rootCmd)
 	// pflag spells every boolean flag "--name[=true|false]"; the flags are
 	// switches, so help shows them as such.
@@ -55,7 +61,7 @@ func NewWithApp(version string, a *app.App) *cobra.Command {
 }
 
 // subcommands are the commands of enbu, in the order help lists them.
-func subcommands(version string, a *app.App, root *cobra.Command) []*cobra.Command {
+func subcommands(version string, a *app.App, root *cobra.Command, environ []string) []*cobra.Command {
 	return []*cobra.Command{
 		newAuthCommand(a),
 		newInitCommand(a),
@@ -74,7 +80,7 @@ func subcommands(version string, a *app.App, root *cobra.Command) []*cobra.Comma
 		newRmCommand(a),
 		newSetCommand(a),
 		newUnsetCommand(a),
-		newRunCommand(a),
+		newRunCommand(a, environ),
 		newResolveCommand(a),
 		newHistoryCommand(a),
 		newRPCCommand(version, a),
