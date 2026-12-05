@@ -28,7 +28,7 @@ runs:
           "$GITHUB_ACTION_PATH/install.sh" "$dir"
         fi
         {
-          echo "$dir/quint/bin"
+          echo "$dir/quint/node_modules/.bin"
           echo "$dir/apalache/bin"
           echo "$dir/tamarin"
           echo "$dir/maude"

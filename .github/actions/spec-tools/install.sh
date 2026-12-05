@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # install.sh DIR: installs the tools of tools.env into DIR, checking each
 # download against its pinned SHA-256:
-#   DIR/quint       Quint (npm), the model checker front end
+#   DIR/quint       Quint (npm ci of package-lock.json), the model checker front end
 #   DIR/home        its QUINT_HOME: the Rust evaluator, and the Apalache
 #                   distribution quint compile starts when no server runs
 #   DIR/apalache    Apalache
@@ -23,7 +23,9 @@ fetch() { # URL SHA256 FILE
   echo "$2  $3" | sha256sum -c -
 }
 
-npm install -g --prefix "$dir/quint" "@informalsystems/quint@${QUINT_VERSION}"
+mkdir -p "$dir/quint"
+cp "$here/package.json" "$here/package-lock.json" "$dir/quint/"
+npm ci --prefix "$dir/quint" --ignore-scripts --no-audit --no-fund
 
 fetch "https://github.com/apalache-mc/apalache/releases/download/v${APALACHE_VERSION}/apalache.tgz" \
   "$APALACHE_SHA256" "$tmp/apalache.tgz"
@@ -31,16 +33,18 @@ tar -xzf "$tmp/apalache.tgz" -C "$dir"
 
 # quint downloads its Rust evaluator and, for quint compile without a running
 # server, an Apalache distribution into QUINT_HOME, both from GitHub without a
-# checksum. The evaluator comes here by the digest GitHub lists for it, and
-# quint's Apalache is the pinned one above.
-quint_lib="$dir/quint/lib/node_modules/@informalsystems/quint/dist/src"
+# checksum. The evaluator comes here by its pinned hash, and quint's Apalache
+# is the pinned one above.
+quint_lib="$dir/quint/node_modules/@informalsystems/quint/dist/src"
 evaluator=$(node -p "require('$quint_lib/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")
 quint_apalache=$(node -p "require('$quint_lib/apalache.js').DEFAULT_APALACHE_VERSION_TAG")
+if [ "$evaluator" != "$QUINT_EVALUATOR_VERSION" ]; then
+  echo "Quint wants evaluator $evaluator; pin it in tools.env" >&2
+  exit 1
+fi
 asset=quint_evaluator-x86_64-unknown-linux-gnu.tar.gz
-gh release download "evaluator/$evaluator" --repo quint-co/quint --pattern "$asset" --dir "$tmp"
-digest=$(gh api "repos/quint-co/quint/releases/tags/evaluator/$evaluator" \
-  --jq ".assets[] | select(.name == \"$asset\") | .digest")
-echo "${digest#sha256:}  $tmp/$asset" | sha256sum -c -
+fetch "https://github.com/quint-co/quint/releases/download/evaluator/$evaluator/$asset" \
+  "$QUINT_EVALUATOR_SHA256" "$tmp/$asset"
 mkdir -p "$dir/home/rust-evaluator-$evaluator" "$dir/home/apalache-dist-$quint_apalache"
 tar -xzf "$tmp/$asset" -C "$dir/home/rust-evaluator-$evaluator"
 chmod +x "$dir/home/rust-evaluator-$evaluator/quint_evaluator"
