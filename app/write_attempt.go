@@ -273,6 +273,14 @@ func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bo
 		// readers merge it. A fork of the new Control, which only an admin
 		// joins, does not undo it.
 		if apperr.Is(err, apperr.CodeControlForked) && st != nil {
+			// Unless a head names a successor: the founder may have
+			// carried before the revision landed, and nobody reads here
+			// once the fork is joined (refuseWhileFounding).
+			if f, ok := errors.AsType[*wsp.ForkError](err); ok {
+				if named := unfollowedSuccessor(f.Heads, genesis); named != nil {
+					return nil, false, errFounding(named)
+				}
+			}
 			return w.published, false, nil
 		}
 		return nil, false, err

@@ -38,9 +38,18 @@ func (s *session) refuseWhileFounding() error {
 	if s.view == nil {
 		return nil
 	}
-	for _, h := range s.view.Heads {
-		if h.Successor != nil && string(h.Successor.Genesis) != s.cfg.ControlGenesis {
-			return errFounding(h.Successor)
+	if named := unfollowedSuccessor(s.view.Heads, s.cfg.ControlGenesis); named != nil {
+		return errFounding(named)
+	}
+	return nil
+}
+
+// unfollowedSuccessor is a successor one of heads names other than the
+// workspace genesis is, or nil.
+func unfollowedSuccessor(heads []*wsp.Verified, genesis string) *wsp.Successor {
+	for _, h := range heads {
+		if h.Successor != nil && string(h.Successor.Genesis) != genesis {
+			return h.Successor
 		}
 	}
 	return nil
