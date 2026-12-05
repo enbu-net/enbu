@@ -13,9 +13,6 @@ import (
 // timeout, which hangs forever without a desktop session (SSH, containers).
 const checkBeforeUse = true
 
-// probeKeyring checks the OS keyring; KeyringBackend.probe stands in for it in tests.
-var probeKeyring = probeSecretService
-
 const (
 	secretService      = "org.freedesktop.secrets"
 	secretServicePath  = dbus.ObjectPath("/org/freedesktop/secrets")
@@ -27,10 +24,10 @@ const (
 	propertiesGet   = "org.freedesktop.DBus.Properties.Get"
 )
 
-// probeSecretService checks, with D-Bus calls bounded by ctx, the three
+// probeKeyring checks, with D-Bus calls bounded by ctx, the three
 // things go-keyring needs: a Secret Service on the session bus, the
 // collection it stores into, and that collection being unlocked.
-func probeSecretService(ctx context.Context) error {
+func probeKeyring(ctx context.Context) error {
 	conn, err := dbus.ConnectSessionBus(dbus.WithContext(ctx))
 	if err != nil {
 		return fmt.Errorf("%w: no D-Bus session bus: %w", ErrNoKeyring, err)

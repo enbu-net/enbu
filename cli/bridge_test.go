@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -17,8 +18,8 @@ import (
 
 // The hidden bridge command answers the WSL side on stdout and nothing else:
 // any other output would break the stream.
-func TestIdentityBridgeServesOnStdio(t *testing.T) { //nolint:paralleltest // replaces inWSL
-	notInWSL(t)
+func TestIdentityBridgeServesOnStdio(t *testing.T) {
+	t.Parallel()
 	a := &app.App{DataDir: t.TempDir(), Identities: &identity.Manager{Dir: t.TempDir(), Mode: "keyring", Vault: identityMemVault{}}}
 	cmd := NewWithApp("v9.9.9", a)
 	var out, errOut bytes.Buffer
@@ -50,6 +51,18 @@ func TestIdentityBridgeServesOnStdio(t *testing.T) { //nolint:paralleltest // re
 	}
 	if dec.More() {
 		t.Fatal("the bridge wrote more than its responses")
+	}
+}
+
+// Inside WSL the keys live in Windows: the bridge there would serve itself.
+func TestIdentityBridgeRefusesInsideWSL(t *testing.T) {
+	t.Parallel()
+	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir(), Identities: &winbridge.Client{}})
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"identity", "bridge", "--stdio"})
+	if err := cmd.Execute(); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("bridge inside WSL: %v", err)
 	}
 }
 
@@ -110,14 +123,6 @@ func TestDoctorShowsTheWindowsEnbuInsideWSL(t *testing.T) {
 			}
 		}
 	}
-}
-
-// notInWSL makes the test behave the same on a WSL host.
-func notInWSL(t *testing.T) {
-	t.Helper()
-	prev := inWSL
-	inWSL = func() bool { return false }
-	t.Cleanup(func() { inWSL = prev })
 }
 
 type identityMemVault map[string][]byte
