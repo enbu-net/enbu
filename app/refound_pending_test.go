@@ -202,3 +202,48 @@ func TestAForkNamingASuccessorRefusesWrites(t *testing.T) {
 		t.Fatalf("writing on a fork naming none: %v", err)
 	}
 }
+
+// Resuming a founding whose successor already holds an environment's
+// conflicts keeps them: the base is what the conflicted heads settle to,
+// and the conflict moves on to be resolved there.
+func TestAResumedFoundingKeepsCarriedConflicts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	alice, bob, _ := refoundPair(t)
+	cfg, err := alice.loadProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alice.Storage, err = alice.openStorage(cfg); err != nil {
+		t.Fatal(err)
+	}
+	raceOnPublish(alice, func() {
+		if err := bob.AddVariable(ctx, Env("default"), "", "KEY", "bob"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := alice.AddVariable(ctx, Env("default"), "", "KEY", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	alice.Storage = nil
+	pending := stopAfterNaming(t, alice)
+	if _, err := alice.carryWhileFounding(context.WithValue(ctx, finishingKey{}, true), pending); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.ListEnvironments(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if storageOf(t, alice) != pending.Storage {
+		t.Fatal("the founder's next operation did not finish the founding")
+	}
+	set, err := alice.ListConflicts(ctx, "default")
+	if err != nil || len(set.Conflicts) != 1 {
+		t.Fatalf("conflicts where the workspace now is = %+v, %v", set, err)
+	}
+	if err := alice.ResolveConflicts(ctx, "default", set.Heads, []ConflictChoice{{Key: "KEY", Value: "bob"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := listOK(t, alice); got["KEY"] != "bob" {
+		t.Fatalf("alice reads %v", got)
+	}
+}

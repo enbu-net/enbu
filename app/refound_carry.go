@@ -61,6 +61,12 @@ func (a *App) carryWhileFounding(ctx context.Context, successor *wsp.Successor) 
 // carryRound carries each of carry into the workspace cfg names, on top of
 // what it carried there before (bases), and records what it carried.
 func (a *App) carryRound(ctx context.Context, cfg *config.ProjectConfig, carry []carriedEnv, bases map[string]environment.Content) error {
+	var there *session
+	defer func() {
+		if there != nil {
+			there.Close()
+		}
+	}()
 	for i := range carry {
 		base, ok := bases[carry[i].resource]
 		if !ok {
@@ -68,7 +74,12 @@ func (a *App) carryRound(ctx context.Context, cfg *config.ProjectConfig, carry [
 			// but its founder writes there while it is pending, so what
 			// is there is what it carried.
 			var err error
-			if base, err = a.carriedThere(ctx, cfg, carry[i].resource); err != nil {
+			if there == nil {
+				if there, err = a.openSuccessorSession(ctx, cfg); err != nil {
+					return err
+				}
+			}
+			if base, err = there.carriedThere(ctx, carry[i].resource); err != nil {
 				return err
 			}
 		}
@@ -83,14 +94,9 @@ func (a *App) carryRound(ctx context.Context, cfg *config.ProjectConfig, carry [
 	return nil
 }
 
-// carriedThere is the content of resource in the workspace cfg names: empty
-// when it has none yet, which carryInto then carries whole.
-func (a *App) carriedThere(ctx context.Context, cfg *config.ProjectConfig, resource string) (environment.Content, error) {
-	s, err := a.openSuccessorSession(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	defer s.Close()
+// carriedThere is the content of resource where s is: empty when it has
+// none yet, which carryInto then carries whole.
+func (s *session) carriedThere(ctx context.Context, resource string) (environment.Content, error) {
 	r, err := s.readResource(ctx, resource, false)
 	if IsNotFoundError(err) || apperr.Is(err, apperr.CodeAccessDenied) {
 		return environment.Content{}, nil
