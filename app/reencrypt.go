@@ -286,6 +286,11 @@ func (s *session) scopeResource(ctx context.Context, scope string) (string, erro
 		}
 		head, err := s.store.FetchHead(ctx, storage.KindState, scope, rev)
 		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) {
+			// A read racing the write, or a damaged reply, looks the
+			// same as junk once; ask again before passing it by.
+			head, err = s.store.FetchHead(ctx, storage.KindState, scope, rev)
+		}
+		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) {
 			continue
 		}
 		if err != nil {

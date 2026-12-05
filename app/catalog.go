@@ -12,6 +12,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -178,6 +179,10 @@ func (s *session) unreadableEntry(resource string, accepted bool, err error) (ca
 	case s.diagnostic:
 		// A diagnosis reports what is wrong with each environment.
 		return catalogEntry{resource: resource}, true, nil
+	case !junk(unwrapTrusted(err)):
+		// Storage failed to answer: the environment may well be there,
+		// under a name this device has not seen yet.
+		return catalogEntry{}, false, unwrapTrusted(err)
 	case accepted:
 		// One this device may no longer read stays hidden, whatever
 		// storage does to it.
@@ -200,6 +205,15 @@ func (s *session) unreadableEntry(resource string, accepted bool, err error) (ca
 		return catalogEntry{}, false, unwrapTrusted(err)
 	}
 	return catalogEntry{}, false, nil // anyone able to write to storage can leave junk there
+}
+
+// junk reports whether err is about what storage holds (missing, damaged,
+// unverifiable or older than this device accepted), rather than storage
+// failing to answer.
+func junk(err error) bool {
+	return apperr.Is(err, apperr.CodeUntrusted) || apperr.Is(err, apperr.CodeArtifactNotFound) || apperr.Is(err, apperr.CodeRollback) ||
+		errors.Is(err, wsp.ErrInvalid) || errors.Is(err, wsp.ErrUnknownStateControl) ||
+		errors.Is(err, storage.ErrCorrupt) || errors.Is(err, storage.ErrNotFound)
 }
 
 // trustedUnreadableError marks a resource a current member wrote that could not be

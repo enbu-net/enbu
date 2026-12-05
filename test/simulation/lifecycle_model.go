@@ -106,6 +106,9 @@ func lifecycleModel() porcupine.Model {
 			case "delete":
 				text += " " + in.Key
 			}
+			if in.Method != "" {
+				text += fmt.Sprintf(" [%s %s #%d]", in.Method, in.Fault, in.At)
+			}
 			switch {
 			case out.Code != "":
 				text += " -> " + out.Code
@@ -122,6 +125,13 @@ func lifecycleModel() porcupine.Model {
 }
 
 func lifecycleStep(s lifecycleState, in lifecycleInput, out linearOutput) []lifecycleState {
+	if out.Code == "crash" {
+		// Storage failed under the call: what it wrote counts or not.
+		if in.Kind == "read" {
+			return []lifecycleState{s}
+		}
+		return append([]lifecycleState{s}, lifecycleStep(s, in, linearOutput{})...)
+	}
 	at, named := s.Names[in.Env]
 	missing := out.Code == string(apperr.CodeEnvironmentMissing)
 	switch in.Kind {
