@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -9,6 +8,8 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/apperr"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/app/apptest"
