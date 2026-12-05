@@ -188,10 +188,15 @@ jobs:
 
       - parallel:
           - name: Identity and storage E2E with unlocked Linux keyring
+            # Each suite unlocks the keyring again: once the daemon started
+            # here was gone by the time the storage suite ran, and D-Bus
+            # activated a new, locked one for it (keyring_locked). A daemon
+            # still running only takes the unlock; a missing one starts.
             run: |
               dbus-run-session -- sh -eu -c '
                 printf "\n" | gnome-keyring-daemon --unlock --components=secrets
                 task identity/test/e2e
+                printf "\n" | gnome-keyring-daemon --unlock --components=secrets
                 task storage/test/e2e
               '
           - name: Scenario tests
