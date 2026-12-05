@@ -206,16 +206,21 @@ func (a *App) initProject(ctx context.Context, opts InitOptions) (*config.Projec
 // checkReadable tells a member whether the current environment has content
 // and whether this device can read it yet.
 func (s *session) checkReadable(ctx context.Context, result *InitResult) error {
-	_, err := s.readResource(ctx, s.resource(result.Environment), true)
+	resource := s.resource(result.Environment)
+	if ok, err := s.canRead(resource); err != nil {
+		return apperr.WithStage("init.read_environment", err)
+	} else if !ok {
+		// A member whose roles do not read this environment has joined all
+		// the same.
+		result.Mode, result.CanDecrypt = InitModeJoin, new(false)
+		return nil
+	}
+	_, err := s.readResource(ctx, resource, true)
 	switch {
 	case err == nil:
 		result.Mode, result.HasContent = InitModeJoin, true
 		result.CanDecrypt = new(true)
 	case IsNotFoundError(err):
-	case apperr.Is(err, apperr.CodeAccessDenied):
-		// A member whose roles do not read this environment has joined all
-		// the same.
-		result.Mode, result.CanDecrypt = InitModeJoin, new(false)
 	default:
 		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); !ok {
 			return apperr.WithStage("init.read_environment", err)

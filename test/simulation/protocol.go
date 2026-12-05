@@ -84,10 +84,9 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 		}
 		return defaultEnv
 	}
-	// removed is the round each removed device was removed in: an admin
-	// approves it again only in a later round.
-	// removed and asked hold the round a device was removed in and the
-	// round it asked to join again in.
+	// removed is the round each removed device was removed in, asked the
+	// round it asked to join again in: an admin approves it only in a later
+	// round.
 	removed, asked := map[int]int{}, map[int]int{}
 	for round := range rounds {
 		sessions := make([][]ProtocolOp, devices)

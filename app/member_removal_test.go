@@ -416,6 +416,14 @@ func TestARemovedDeviceIsNotListedAsPending(t *testing.T) {
 	if reqs, err := alice.ListJoinRequests(bg); err != nil || len(reqs) != 1 {
 		t.Fatalf("pending after asking again: %v, %v", reqs, err)
 	}
+	// Running the removal again, as after reencrypt_incomplete, only
+	// finishes it: the new request stays.
+	if err := alice.RemoveMember(bg, id); err != nil {
+		t.Fatal(err)
+	}
+	if reqs, err := alice.ListJoinRequests(bg); err != nil || len(reqs) != 1 {
+		t.Fatalf("pending after finishing the removal again: %v, %v", reqs, err)
+	}
 	if err := alice.ApproveMember(bg, id, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -437,5 +445,20 @@ func TestInitOfAMemberWhoCannotReadJoins(t *testing.T) {
 	}
 	if got.Pending || got.Mode != InitModeJoin || got.CanDecrypt == nil || *got.CanDecrypt {
 		t.Fatalf("init of a member without a role: %+v", got)
+	}
+}
+
+func TestInitReportsStorageRefusingAReader(t *testing.T) {
+	t.Parallel()
+	_, bob := sharedWorkspace(t)
+	listOK(t, bob)
+	base := bob.Storage
+	bob.Storage = storagetest.Wrap(base, storagetest.Hooks{
+		OpenPayload: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) (io.ReadCloser, error) {
+			return nil, apperr.New(apperr.CodeAccessDenied, "registry refused", nil)
+		},
+	})
+	if got, err := bob.InitializeRepository(bg, InitOptions{}); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("init with storage refusing the ciphertext: %+v, %v", got, err)
 	}
 }

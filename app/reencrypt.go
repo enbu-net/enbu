@@ -150,6 +150,10 @@ type memberRemoval struct {
 	// that Control still trusted can have raced the removal: one an earlier
 	// change already set aside stays set aside without review.
 	before digest.Digest
+	// requests are the device's join requests listed before the removal
+	// was published, deleted once it is; listed says they were looked up.
+	requests []storage.RequestRef
+	listed   bool
 }
 
 type removalWriteRaceError struct {

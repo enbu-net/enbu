@@ -155,21 +155,12 @@ func (a *App) RejectJoinRequest(ctx context.Context, deviceID string) (deleted i
 	return deleteRequests(ctx, s.store, refs)
 }
 
-// dropJoinRequests deletes the join requests of device, once it is removed:
-// the request it was approved with would otherwise be listed as pending
-// again, as if the removed device, which may be lost or stolen, had just
-// asked to join. It is best effort: storage that cannot delete, or a policy
-// that does not let this device delete requests, leaves them, and an admin
-// can still reject them.
-func (a *App) dropJoinRequests(ctx context.Context, device signing.DeviceID) {
-	s, err := a.openRequestCleanup(ctx)
-	if err != nil {
-		return
-	}
-	defer s.Close()
+// requestsOf lists the join requests of device, best effort: none when
+// storage cannot list them.
+func (s *session) requestsOf(ctx context.Context, device signing.DeviceID) []storage.RequestRef {
 	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace)
 	if err != nil {
-		return
+		return nil
 	}
 	var refs []storage.RequestRef
 	for i := range requests {
@@ -177,6 +168,24 @@ func (a *App) dropJoinRequests(ctx context.Context, device signing.DeviceID) {
 			refs = append(refs, requests[i].RequestRef)
 		}
 	}
+	return refs
+}
+
+// dropJoinRequests deletes the join requests a removed device sent before
+// its removal: the request it was approved with would otherwise be listed as
+// pending again, as if the removed device, which may be lost or stolen, had
+// just asked to join. It is best effort: storage that cannot delete, or a
+// policy that does not let this device delete requests, leaves them, and an
+// admin can still reject them.
+func (a *App) dropJoinRequests(ctx context.Context, refs []storage.RequestRef) {
+	if len(refs) == 0 {
+		return
+	}
+	s, err := a.openRequestCleanup(ctx)
+	if err != nil {
+		return
+	}
+	defer s.Close()
 	_, _ = deleteRequests(ctx, s.store, refs)
 }
 

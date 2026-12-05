@@ -468,16 +468,8 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 	if s.removed(in.Target) {
 		// Removing a removed device again only finishes its
 		// re-encryption (wasPrincipal); a role change is refused.
-		// It also drops the join request the device sent since.
-		again := in.Kind == "remove" && (out.Code == "" || out.Code == string(apperr.CodeReencryptIncomplete) || out.Code == "crash")
-		if again && slices.Contains(s.Requested, in.Target) {
-			next := s.clone()
-			next.Requested = slices.DeleteFunc(next.Requested, func(d int) bool { return d == in.Target })
-			if out.Code == "crash" {
-				return []protocolState{s, next}
-			}
-			return []protocolState{next}
-		}
+		// The join request the device sent since stays.
+		again := in.Kind == "remove" && (out.Code == "" || out.Code == string(apperr.CodeReencryptIncomplete))
 		if out.Code == string(apperr.CodeInvalidArgument) || out.Code == "crash" || again {
 			return []protocolState{s}
 		}
