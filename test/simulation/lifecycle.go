@@ -29,6 +29,11 @@ type LifecycleCase struct {
 type LifecycleOp struct {
 	Kind, Env, Key, Value string
 	To                    string `json:",omitempty"`
+	// Method, Fault and At are a transient storage fault armed while the
+	// operation runs, as in ProtocolOp.
+	Method string `json:",omitempty"`
+	Fault  string `json:",omitempty"`
+	At     int    `json:",omitempty"`
 }
 
 // The names lifecycle cases use. Device 0 works in "default", which it
@@ -55,6 +60,10 @@ func GenerateLifecycle(seed uint64, devices, rounds int) LifecycleCase {
 							op.To = lifecycleNames[1]
 						}
 					}
+				}
+				if r.IntN(5) == 0 {
+					f := protocolFaults[r.IntN(len(protocolFaults))]
+					op.Method, op.Fault, op.At = f.Method, f.Mode, 1+r.IntN(4)
 				}
 				sessions[d] = append(sessions[d], op)
 			}
@@ -144,10 +153,21 @@ func (w *World) LifecycleSessions(ctx context.Context, c LifecycleCase) error {
 
 // lifecycleCall runs op on device and reduces the result to what the model
 // checks.
-func (w *World) lifecycleCall(ctx context.Context, device int, op LifecycleOp) linearOutput {
-	a := w.Devices[device].App
-	var out linearOutput
+func (w *World) lifecycleCall(ctx context.Context, device int, op LifecycleOp) (out linearOutput) {
+	d := w.Devices[device]
+	a := d.App
 	var err error
+	if op.Fault != "" {
+		d.Store.Arm(Fault{Method: op.Method, At: op.At, Mode: op.Fault})
+		defer func() {
+			// A fault that met the call leaves its outcome open, unless
+			// the app answered with a decision of its own.
+			if d.Store.faultHits > 0 && interrupted(out.Code) {
+				out = linearOutput{Code: "crash"}
+			}
+			d.Store.Arm(Fault{})
+		}()
+	}
 	switch op.Kind {
 	case "set":
 		_, err = a.ImportVariables(ctx, app.Env(op.Env), map[string]string{op.Key: op.Value}, true)
@@ -159,10 +179,17 @@ func (w *World) lifecycleCall(ctx context.Context, device int, op LifecycleOp) l
 			out.Values = map[string]string{}
 		}
 	case "create":
-		// Creating switches to the new environment; device 0 stays in
-		// "default" so it may delete this one later.
-		if err = a.CreateEnvironment(ctx, op.Env); err == nil {
-			err = a.SwitchEnvironment(ctx, "default")
+		// Creating switches to the new environment, also when it fails
+		// after publishing; device 0 stays in "default" so it may delete
+		// this one later.
+		err = a.CreateEnvironment(ctx, op.Env)
+		hit := d.Store.faultHits > 0
+		d.Store.Arm(Fault{})
+		if e := a.SwitchEnvironment(ctx, "default"); e != nil {
+			return linearOutput{Code: "switching back: " + ErrorCode(e)}
+		}
+		if hit {
+			d.Store.faultHits = 1
 		}
 	case "drop":
 		_, err = a.DeleteEnvironment(ctx, op.Env, false)

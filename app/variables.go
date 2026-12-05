@@ -47,6 +47,9 @@ func (a *App) changeVariables(ctx context.Context, target EnvironmentTarget, pat
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
 	var final string
+	// A rename that lands during the write moves the file; the copy here
+	// keeps its old name, so it is not updated until the next pull saves the
+	// file under the new one, as for any rename.
 	asked := path
 	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: op, change: func(content environment.Content) error {
 		path = fileIn(content, asked, resolved.Output)
