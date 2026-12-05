@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,15 +33,24 @@ func helperCommand() []string {
 	return []string{os.Args[0], "-test.run=^TestRunHelperProcess$"}
 }
 
+// testEnv is this process's environment with vars ("NAME=value") set, for
+// the command `enbu run` starts.
+func testEnv(vars ...string) []string {
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.ContainsFunc(vars, func(v string) bool {
+			set, _, _ := strings.Cut(v, "=")
+			return strings.EqualFold(set, name)
+		})
+	})
+	return append(env, vars...)
+}
+
 func runWith(t *testing.T, env []string, args ...string) (string, error) {
 	t.Helper()
-	for _, kv := range env {
-		k, v, _ := strings.Cut(kv, "=")
-		t.Setenv(k, v)
-	}
 	a, _ := newSeededApp(t, map[string]string{"KEY": "from-enbu", "OTHER": "o"})
 	letRun(t, a, "KEY", "OTHER")
-	cmd := NewWithApp("test", a)
+	cmd := New("test", a, testEnv(env...))
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
@@ -49,7 +59,8 @@ func runWith(t *testing.T, env []string, args ...string) (string, error) {
 	return out.String(), err
 }
 
-func TestRunInjectsSecretsIntoTheCommand(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunInjectsSecretsIntoTheCommand(t *testing.T) {
+	t.Parallel()
 	out, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,OTHER", "KEY=from-shell"},
 		append([]string{"run", "--no-masking", "--"}, helperCommand()...)...)
 	if err != nil {
@@ -62,7 +73,8 @@ func TestRunInjectsSecretsIntoTheCommand(t *testing.T) { //nolint:paralleltest /
 
 // Output that is not a terminal has the secret values concealed; values too
 // short to mask, and values that came from the shell, pass through.
-func TestRunMasksSecretsInOutput(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunMasksSecretsInOutput(t *testing.T) {
+	t.Parallel()
 	out, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,OTHER"},
 		append([]string{"run", "--"}, helperCommand()...)...)
 	if err != nil {
@@ -73,7 +85,8 @@ func TestRunMasksSecretsInOutput(t *testing.T) { //nolint:paralleltest // sets e
 	}
 }
 
-func TestRunPreserveEnvKeepsShellValues(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunPreserveEnvKeepsShellValues(t *testing.T) {
+	t.Parallel()
 	out, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,OTHER", "KEY=from-shell"},
 		append([]string{"run", "--preserve-env", "--"}, helperCommand()...)...)
 	if err != nil {
@@ -84,7 +97,8 @@ func TestRunPreserveEnvKeepsShellValues(t *testing.T) { //nolint:paralleltest //
 	}
 }
 
-func TestRunPropagatesTheExitCode(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunPropagatesTheExitCode(t *testing.T) {
+	t.Parallel()
 	_, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY", "ENBU_TEST_EXIT=7"},
 		append([]string{"run", "--"}, helperCommand()...)...)
 	var exit *apperr.ExitError

@@ -50,7 +50,7 @@ func execute() int {
 	if path, err := config.ProjectConfigPathFrom(""); err == nil {
 		service.RepositoryDir = filepath.Dir(path)
 	}
-	command := enbucli.NewWithApp(getVersion(), service)
+	command := enbucli.New(getVersion(), service, os.Environ())
 	if err := executeCommand(ctx, command); err != nil {
 		return apperr.ExitCode(err)
 	}
@@ -61,7 +61,7 @@ func runCommand(ctx context.Context, command *cobra.Command) error {
 	if err := command.ExecuteContext(ctx); err != nil {
 		err = apperr.Normalize(err)
 		log.SetFlags(0)
-		enbucli.RenderExecutionError(command, err, os.Args[1:])
+		enbucli.RenderExecutionError(command, err, os.Args[1:], os.Getenv("ENBU_DEBUG") != "")
 		return err
 	}
 	return nil

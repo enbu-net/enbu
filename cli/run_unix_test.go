@@ -48,14 +48,15 @@ func requireExit(t *testing.T, err error, code int) {
 
 // The command starts with the default SIGINT action, so Ctrl-C stops it,
 // and a command ended by a signal reports 128 plus the signal as a shell does.
-func TestRunLeavesSIGINTToTheCommand(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunLeavesSIGINTToTheCommand(t *testing.T) {
+	t.Parallel()
 	_, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_SIGINT_SELF=1"},
 		append([]string{"run", "--"}, signalHelper()...)...)
 	requireExit(t, err, 128+int(syscall.SIGINT))
 }
 
 // SIGTERM sent to enbu alone reaches the command instead of orphaning it.
-func TestRunForwardsSIGTERMToTheCommand(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunForwardsSIGTERMToTheCommand(t *testing.T) { //nolint:paralleltest // sends SIGTERM to this process, which every running `enbu run` would forward
 	ready := filepath.Join(t.TempDir(), "ready")
 	go func() {
 		for range 200 {

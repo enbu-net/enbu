@@ -24,7 +24,7 @@ type runFlags struct {
 	allow                  []string
 }
 
-func newRunCommand(a *app.App) *cobra.Command {
+func newRunCommand(a *app.App, environ []string) *cobra.Command {
 	var f runFlags
 	cmd := &cobra.Command{
 		Use:   "run [flags] -- COMMAND [ARGS...]",
@@ -65,7 +65,7 @@ the like) pass only with --allow NAME, every time.`,
 			child := exec.Command(args[0], args[1:]...)
 			release := bindToEnbu(child)
 			defer release()
-			child.Env = mergedEnv(os.Environ(), secrets, f.preserveEnv)
+			child.Env = mergedEnv(environ, secrets, f.preserveEnv)
 			child.Stdin = cmd.InOrStdin()
 			// Wait has copied all output once it returns; what a masker
 			// still holds is output that did not turn into a value.
