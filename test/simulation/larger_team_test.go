@@ -12,10 +12,11 @@ func TestLargerTeamSmoke(t *testing.T) {
 	exercise(t, 269, Plan{Devices: 9, Clock: "frozen", Swarm: "disjoint-mixed"})
 }
 
-func TestLargerTeamRejectsInvalidCountsBeforeBootstrap(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestLargerTeamRejectsInvalidCountsBeforeBootstrap(t *testing.T) {
 	t.Parallel()
 	for _, count := range []int{-1, 0, 1, 33, 4096} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			t.Parallel()
 			tape, err := Prepare(269, "invalid-team-size", Plan{Devices: count})
 			if err != nil {
 				t.Fatal(err)
@@ -30,7 +31,7 @@ func TestLargerTeamRejectsInvalidCountsBeforeBootstrap(t *testing.T) { //nolint:
 	}
 }
 
-func TestLargerTeamClocks(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestLargerTeamClocks(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	scenes := []string{"swarm-disjoint-add", "swarm-disjoint-mixed", "swarm-identical-edit", "swarm-identical-delete", "swarm-distinct-edit", "swarm-edit-delete", "swarm-conflicting-import", "swarm-offline-observer", "team-incident"}
@@ -47,8 +48,11 @@ func TestLargerTeamClocks(t *testing.T) { //nolint:tparallel // its worlds run o
 				name = "forward"
 			}
 			for _, scene := range scenes {
+				i := index
+				index++
 				t.Run(fmt.Sprintf("devices-%d/%s/%s", devices, name, scene), func(t *testing.T) {
-					indexedCase(t, index)
+					t.Parallel()
+					indexedCase(t, i)
 					plan := Plan{Devices: devices, Clock: profile, Scenario: scene}
 					if strings.HasPrefix(scene, "swarm-") {
 						plan.Scenario = ""
@@ -56,7 +60,6 @@ func TestLargerTeamClocks(t *testing.T) { //nolint:tparallel // its worlds run o
 					}
 					exercise(t, 269, plan)
 				})
-				index++
 			}
 		}
 	}

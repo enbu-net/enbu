@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestOperationFaultMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestOperationFaultMatrix(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	for index, op := range ProbeOperations {
@@ -17,6 +17,7 @@ func TestOperationFaultMatrix(t *testing.T) { //nolint:tparallel // its worlds r
 			continue
 		}
 		t.Run(op, func(t *testing.T) {
+			t.Parallel()
 			measured := baseline(t, 999, Plan{Devices: 3, Probe: &Probe{Operation: op}})
 			counts := countsBetween(t, measured, "probe-start", "probe-result")
 			methods := make([]string, 0, len(counts))

@@ -9,7 +9,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/clock"
 )
 
-func TestMultiUserClockProfiles(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestMultiUserClockProfiles(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -21,6 +21,7 @@ func TestMultiUserClockProfiles(t *testing.T) { //nolint:tparallel // its worlds
 			}
 			for seed := range uint64(4) {
 				t.Run(fmt.Sprintf("%s/%s/seed-%d", clock, scenario, seed), func(t *testing.T) {
+					t.Parallel()
 					exercise(t, seed, Plan{Devices: 3, Clock: clock, Scenario: scenario})
 				})
 			}
@@ -28,10 +29,11 @@ func TestMultiUserClockProfiles(t *testing.T) { //nolint:tparallel // its worlds
 	}
 }
 
-func TestClockReadsDoNotAdvanceTimers(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestClockReadsDoNotAdvanceTimers(t *testing.T) {
 	t.Parallel()
 	for _, profile := range []string{"", "frozen", "backward", "skewed"} {
 		t.Run(profile, func(t *testing.T) {
+			t.Parallel()
 			tape := NewTape(0, "clock-contract")
 			w, err := NewWorld(t.TempDir(), tape, 3)
 			if err != nil {
@@ -62,7 +64,7 @@ func TestClockReadsDoNotAdvanceTimers(t *testing.T) { //nolint:tparallel // its 
 	}
 }
 
-func TestClockProfilesWithCompoundRaces(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestClockProfilesWithCompoundRaces(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -76,6 +78,7 @@ func TestClockProfilesWithCompoundRaces(t *testing.T) { //nolint:tparallel // it
 					}
 					for seed := range uint64(4) {
 						t.Run(fmt.Sprintf("%s/%s/%s/%s/seed-%d", profile, control, fault, resolution, seed), func(t *testing.T) {
+							t.Parallel()
 							exercise(t, seed, Plan{Devices: 4, Clock: profile, Compound: &CompoundCase{Control: control, Fault: fault, Resolution: resolution}})
 						})
 					}

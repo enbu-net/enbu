@@ -68,7 +68,7 @@ func TestGeneratedTeamGroupNightlyRegressionSmoke(t *testing.T) {
 	}
 }
 
-func TestGeneratedTeamGroupsPreservePriorWork(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestGeneratedTeamGroupsPreservePriorWork(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -79,6 +79,7 @@ func TestGeneratedTeamGroupsPreservePriorWork(t *testing.T) { //nolint:tparallel
 				continue
 			}
 			t.Run(fmt.Sprintf("devices-%d/seed-%d", devices, seed), func(t *testing.T) {
+				t.Parallel()
 				actions := Generate(seed, 32, devices)
 				groups := 0
 				for _, action := range actions {

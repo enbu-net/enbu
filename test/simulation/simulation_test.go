@@ -181,7 +181,7 @@ func replaySampled(t *testing.T) bool {
 	_, _ = h.Write([]byte(t.Name()))
 	return h.Sum64()%uint64(every) == 0
 }
-func TestSimulation(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestSimulation(t *testing.T) {
 	t.Parallel()
 	seeds := integer(t, "ENBU_SIM_SEEDS", 2)
 	steps := integer(t, "ENBU_SIM_STEPS", 16)
@@ -189,8 +189,7 @@ func TestSimulation(t *testing.T) { //nolint:tparallel // its worlds run one aft
 	for i := range seeds {
 		seed := simulationSeed(i, shards, shard, knobsOf(t).sha)
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
-			// CI lanes own parallelism. Keeping seeds serial also lets -failfast
-			// stop before another expensive run and minimization is started.
+			t.Parallel()
 			n := 2 + int(seed%7)
 			scenario := Scenarios[int(seed%uint64(len(Scenarios)))]
 			if (scenario == "control-fork" || scenario == "team-incident") && n < 3 {
@@ -328,13 +327,13 @@ func exploration(t *testing.T) {
 		t.Skip("set ENBU_SIM_EXPLORE=1 for complete simulation matrices")
 	}
 }
-func TestSimulationSmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestSimulationSmoke(t *testing.T) {
 	t.Parallel()
 	for i, plan := range []Plan{
 		{Devices: 3, Concurrent: &ConcurrentCase{Left: "edit", Right: "delete", SameKey: true}},
 		{Devices: 3, CompactionRace: &CompactionRaceCase{Publication: "valid", Fault: "crash-after"}},
 		{Devices: 4, Clock: "backward", Compound: &CompoundCase{Control: "remove-writer", Fault: "crash-after", Resolution: "different"}},
 	} {
-		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) { exercise(t, uint64(200+i), plan) })
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) { t.Parallel(); exercise(t, uint64(200+i), plan) })
 	}
 }

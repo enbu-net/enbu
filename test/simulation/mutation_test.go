@@ -73,10 +73,11 @@ func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
 	}
 }
 
-func TestMutationTargetsMatchLFAndCRLF(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 	t.Parallel()
 	for _, tc := range mutationCases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			raw, err := os.ReadFile(filepath.Join("../..", tc.file))
 			if err != nil {
 				t.Fatal(err)
