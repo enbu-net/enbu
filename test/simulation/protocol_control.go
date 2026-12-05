@@ -82,10 +82,18 @@ func revive(states []protocolState, s protocolState, in protocolInput) []protoco
 			if slices.Contains(k.Candidates, sh.Value) {
 				continue
 			}
-			fork := !slices.Equal(k.Candidates, sh.Pre[sh.Key].Candidates)
-			alt := st.clone()
-			alt.Envs[sh.Env] = alt.Envs[sh.Env].with(sh.Key, k.next(sh.Value, fork, in.Return))
-			states = append(states, alt)
+			// Its value conflicts with whatever was written since, unless
+			// nothing was: a write that brought the key back to its old
+			// value may or may not have been seen by the admin.
+			forks := []bool{!slices.Equal(k.Candidates, sh.Pre[sh.Key].Candidates)}
+			if !forks[0] && k.Until > sh.Aside {
+				forks = append(forks, true)
+			}
+			for _, fork := range forks {
+				alt := st.clone()
+				alt.Envs[sh.Env] = alt.Envs[sh.Env].with(sh.Key, k.next(sh.Value, fork, in.Return))
+				states = append(states, alt)
+			}
 		}
 	}
 	return states
