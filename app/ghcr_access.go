@@ -49,10 +49,10 @@ func ghcrSettingsURL(owner, pkg, login string) string {
 // left out rather than guessed.
 func (a *App) describeGHCRPackage(result *InitResult, storage string) {
 	result.GHCROwner, result.GHCRPackage, _ = GHCRPackage(storage)
-	if result.GHCRPackage == "" || a.TokenProvider == nil {
+	if result.GHCRPackage == "" {
 		return
 	}
-	if _, login, err := a.TokenProvider.LoadToken(); err == nil && login != "" {
+	if _, login, err := a.loadToken(); err == nil && login != "" {
 		result.GHCRSettingsURL = ghcrSettingsURL(result.GHCROwner, result.GHCRPackage, login)
 	}
 }

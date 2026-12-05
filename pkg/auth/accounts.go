@@ -199,7 +199,7 @@ func (a Accounts) setActive(userID int64) error {
 
 // storeDeviceToken saves the account a Device Flow sign-in authorized.
 func (c *deviceFlowClient) storeDeviceToken(ctx context.Context, accessToken string) (*StoredToken, error) {
-	login, userID, err := getGitHubUser(ctx, accessToken)
+	login, userID, err := c.user(ctx, accessToken)
 	if err != nil {
 		return nil, fmt.Errorf("getting GitHub user: %w", err)
 	}

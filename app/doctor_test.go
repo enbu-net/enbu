@@ -296,7 +296,7 @@ func TestDoctorReportsEnvironmentAuthenticationSeparatelyFromCredentialStorage(t
 	a := newAlice(t)
 	setStorageURL(a, "oci://ghcr.io/owner/repo")
 	a.Accounts = enbuauth.Accounts{DataDir: a.DataDir, Store: enbuauth.SystemCredentials(func(k string) string { return env[k] })}
-	a.TokenProvider = &defaultTokenProvider{accounts: a.Accounts}
+	a.TokenProvider = accountToken(a.Accounts)
 	r := a.diagnose(bg, func(_ context.Context, token string) error {
 		if token != "test-environment-credential" {
 			t.Fatal("doctor did not use the environment token")

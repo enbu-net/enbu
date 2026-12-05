@@ -75,7 +75,7 @@ func (s *Service) GetAuthStatus() (_ AuthStatus, err error) {
 	if s.app.TokenProvider == nil {
 		return status, nil
 	}
-	_, username, err := s.app.TokenProvider.LoadToken()
+	_, username, err := s.app.TokenProvider()
 	if apperr.Is(err, apperr.CodeNotAuthenticated) || (err != nil && status.WorkspaceConfigured) {
 		return status, nil
 	}

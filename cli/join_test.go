@@ -44,8 +44,8 @@ func TestJoinWaitsForApproval(t *testing.T) {
 	}
 	fake := clock.NewFake()
 	flaky := &flakyStore{Store: alice.Storage}
-	bob := &app.App{Storage: flaky, TokenProvider: &deleteTestTokenProvider{}, RepoDetector: &deleteTestRepoDetector{},
-		Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Runtime: &app.Runtime{Clock: fake}}
+	bob := &app.App{Storage: flaky, TokenProvider: apptest.Token("token", "alice"), RepoDetector: apptest.Repo("owner", "repo"),
+		Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Runtime: app.Runtime{Clock: fake}}
 
 	cmd := newJoinCommandWithDeps(bob, noLogin(t))
 	var stdout, stderr bytes.Buffer

@@ -20,14 +20,12 @@ import (
 func TestDeviceLoginEndToEnd(t *testing.T) {
 	t.Parallel()
 	f := stubBackend(t)
-	originalUser := getGitHubUser
-	getGitHubUser = func(_ context.Context, token string) (string, int64, error) {
+	user := func(_ context.Context, token string) (string, int64, error) {
 		if token != "github-token" {
-			t.Fatalf("GitHub token = %q", token)
+			t.Errorf("GitHub token = %q", token)
 		}
 		return "octo", 123, nil
 	}
-	t.Cleanup(func() { getGitHubUser = originalUser })
 
 	var tokenRequests int
 	server, httpClient := newHTTPTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -78,6 +76,7 @@ func TestDeviceLoginEndToEnd(t *testing.T) {
 		tokenURL:      server.URL + "/access_token",
 		http:          httpClient,
 		accounts:      f.accounts,
+		user:          user,
 		wait: func(_ context.Context, duration time.Duration) error {
 			waits = append(waits, duration)
 			return nil

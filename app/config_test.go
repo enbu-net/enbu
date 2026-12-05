@@ -42,7 +42,6 @@ func TestConcurrentEnvironmentCreationPreservesBothChanges(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)
 	b := *a
-	a.Runtime = &Runtime{}
 	started, resume := make(chan struct{}), make(chan struct{})
 	var pause sync.Once
 	a.Runtime.NewID = func() string {
@@ -131,7 +130,7 @@ func TestProjectLockSurvivesGitCleanAndRetries(t *testing.T) {
 		t.Fatalf("git init: %s: %v", out, err)
 	}
 	fake := clock.NewFake()
-	a := &App{DataDir: t.TempDir(), RepositoryDir: dir, Runtime: &Runtime{Clock: fake}}
+	a := &App{DataDir: t.TempDir(), RepositoryDir: dir, Runtime: Runtime{Clock: fake}}
 	lock, err := a.lockProject(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +199,7 @@ func requireProjectLockBusy(t *testing.T, a *App) {
 	t.Helper()
 	clone := *a
 	fake := clock.NewFake()
-	clone.Runtime = &Runtime{Clock: fake}
+	clone.Runtime = Runtime{Clock: fake}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	result := make(chan error, 1)

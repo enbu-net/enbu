@@ -143,7 +143,7 @@ func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := clock.NewFake()
-	a.Runtime = &Runtime{Clock: fake}
+	a.Runtime = Runtime{Clock: fake}
 
 	s, err := a.openSession(t.Context())
 	if err != nil {

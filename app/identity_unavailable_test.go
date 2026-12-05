@@ -29,8 +29,8 @@ func TestInitReportsAnUnusableIdentityBackend(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			a := &App{Storage: newMemRegistry(), TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
-				RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: store, DataDir: t.TempDir()}
+			a := &App{Storage: newMemRegistry(), TokenProvider: apptest.Token("tok", "alice"),
+				RepoDetector: apptest.Repo("o", "r"), Identities: store, DataDir: t.TempDir()}
 			prepareApp(t, a, "default")
 			_, err := a.InitializeRepository(bg, InitOptions{})
 			if !apperr.Is(err, apperr.CodeIdentityUnavailable) {
@@ -104,8 +104,8 @@ func (lostBackend) Info(context.Context, string) (identity.PublicInfo, error) {
 func TestLoadingAnUnreachableIdentityReportsWhy(t *testing.T) {
 	t.Parallel()
 	keys := &apptest.Identities{}
-	a := &App{Storage: newMemRegistry(), TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
-		RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, Identities: keys, DataDir: t.TempDir()}
+	a := &App{Storage: newMemRegistry(), TokenProvider: apptest.Token("tok", "alice"),
+		RepoDetector: apptest.Repo("o", "r"), Identities: keys, DataDir: t.TempDir()}
 	prepareApp(t, a, "default")
 	if _, err := a.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)

@@ -132,7 +132,7 @@ var bg = context.Background()
 func newDevice(t *testing.T, alice *App) *App {
 	t.Helper()
 	b := &App{DataDir: t.TempDir(), Storage: alice.Storage, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(),
-		TokenProvider: &staticTokenProvider{token: "tok", username: "bob"}, RepoDetector: &staticRepoDetector{owner: "owner", repo: "repo"}}
+		TokenProvider: apptest.Token("tok", "bob"), RepoDetector: apptest.Repo("owner", "repo")}
 	cfg, err := alice.loadProject()
 	if err != nil {
 		t.Fatal(err)
@@ -219,5 +219,5 @@ func targetOf(t *testing.T, a *App, env string) EnvironmentTarget {
 // setStorageURL points a at the storage url names, in place of enbu.toml's
 // (Runtime.StorageURL); "" lets it read enbu.toml again.
 func setStorageURL(a *App, url string) {
-	a.Runtime = a.runtimeWith(func(r *Runtime) { r.StorageURL = url })
+	a.Runtime.StorageURL = url
 }
