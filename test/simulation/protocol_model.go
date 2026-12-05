@@ -265,6 +265,12 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		}
 		return nil
 	}
+	if out.Code == string(apperr.CodeStorageMoved) {
+		// Following a move runs as the workspace opens, before the
+		// operation: one that failed, such as a copy that met a compaction
+		// deleting its source, leaves the operation undone.
+		return []protocolState{s}
+	}
 	if in.Kind == "request" {
 		// A removed device asks to join again; any other device's request
 		// changes nothing it is asked about. init loads the Control before

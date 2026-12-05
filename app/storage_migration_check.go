@@ -79,7 +79,12 @@ func recordMove(ctx context.Context, fresh *session, target storage.Store, stora
 	if err != nil {
 		return err
 	}
-	seen := make(map[migrationRef]bool, len(copied))
+	// Another device may already have followed, copied a late revision and
+	// compacted it away there.
+	seen, err := fresh.app.compactedIn(ctx, fresh, target)
+	if err != nil {
+		return err
+	}
 	for _, r := range copied {
 		seen[r] = true
 	}

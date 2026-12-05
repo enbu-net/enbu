@@ -3,9 +3,9 @@ package app
 import (
 	"bytes"
 	"context"
+	"maps"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -14,22 +14,42 @@ import (
 // compactedIn returns the revisions the Control in target lists as removed
 // by a compaction there. A device that follows a move late copies what the
 // new storage lacks, and must not bring those back: that would undo a purge.
+// While the Control there is forked, only what every head removes counts: a
+// branch the join discards takes its records along.
 func (a *App) compactedIn(ctx context.Context, s *session, target storage.Store) (map[migrationRef]bool, error) {
 	view, err := a.Limits.Protocol.LoadControlWith(ctx, target, a.Memory.controlMemo(), s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
 	if err != nil {
 		return nil, wspError(err)
 	}
-	out := map[migrationRef]bool{}
+	var out map[migrationRef]bool
 	for _, head := range view.Heads {
-		for _, set := range head.Compactions {
-			records, err := wsp.LoadCompactions(ctx, target, head, s.workspace, set.Resource)
-			if err != nil {
-				return nil, storageError(err)
-			}
-			for _, r := range records {
-				for _, rev := range r.Removed {
-					out[migrationRef{storage.KindState, r.Scope(), rev}] = true
-				}
+		removed, err := removedBy(ctx, target, head, s.workspace)
+		if err != nil {
+			return nil, err
+		}
+		if out == nil {
+			out = removed
+			continue
+		}
+		maps.DeleteFunc(out, func(r migrationRef, _ bool) bool { return !removed[r] })
+	}
+	if out == nil {
+		out = map[migrationRef]bool{}
+	}
+	return out, nil
+}
+
+// removedBy returns the revisions the compaction records head lists remove.
+func removedBy(ctx context.Context, target storage.Store, head *wsp.Verified, workspace string) (map[migrationRef]bool, error) {
+	out := map[migrationRef]bool{}
+	for _, set := range head.Compactions {
+		records, err := wsp.LoadCompactions(ctx, target, head, workspace, set.Resource)
+		if err != nil {
+			return nil, storageError(err)
+		}
+		for _, r := range records {
+			for _, rev := range r.Removed {
+				out[migrationRef{storage.KindState, r.Scope(), rev}] = true
 			}
 		}
 	}
