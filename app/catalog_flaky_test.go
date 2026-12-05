@@ -5,10 +5,13 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
@@ -112,5 +115,25 @@ func TestAStorageFailureDoesNotListARenamedEnvironmentUnderItsOldName(t *testing
 	}
 	if names, err = listNames(t, bob); err != nil || !slices.Contains(names, "prod") {
 		t.Fatalf("environments: %v %v", names, err)
+	}
+}
+
+// What anyone able to write to storage leaves there, undecodable or
+// oversized, is passed over: it never stops the listing.
+func TestJunkInStorageDoesNotStopTheListing(t *testing.T) {
+	t.Parallel()
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	ws := mustWorkspace(t, alice)
+	for i, head := range []string{"junk", strings.Repeat("x", 1<<20), "{\"workspace\":\"" + ws + "\"}"} {
+		scope := storage.StateScope(ws, environment.ResourcePrefix+"junk"+strconv.Itoa(i))
+		if err := alice.Storage.Publish(bg, storagetest.Object(storage.KindState, scope, head, "cipher")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, a := range []*App{alice, bob} {
+		if names, err := listNames(t, a); err != nil || !slices.Equal(names, []string{"default"}) {
+			t.Fatalf("environments: %v %v", names, err)
+		}
 	}
 }
