@@ -81,6 +81,7 @@ var pure = []string{
 	"pkg/secretmem",
 	"pkg/signing",
 	"pkg/storage",
+	"pkg/wsp",
 }
 
 // sideEffectImports are the standard and x/ packages a pure package may not
