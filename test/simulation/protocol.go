@@ -325,7 +325,7 @@ func markProtocol(history []porcupine.Operation) {
 // may have published its Control.
 func changedAccess(code string) bool {
 	switch apperr.Code(code) {
-	case "", apperr.CodeReencryptIncomplete, apperr.CodeRemovalWriteRace, "crash":
+	case "", apperr.CodeReencryptIncomplete, apperr.CodeRemovalWriteRace, apperr.CodeControlForked, "crash":
 		return true
 	}
 	return false

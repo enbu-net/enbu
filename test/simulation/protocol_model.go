@@ -277,7 +277,8 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		}
 		return nil
 	}
-	if out.Code == string(apperr.CodeControlForked) && in.Kind != "grant" && in.Kind != "revoke" {
+	control := in.Kind == "grant" || in.Kind == "revoke" || in.Kind == "remove"
+	if out.Code == string(apperr.CodeControlForked) && (!control || !admin(actor)) {
 		// A Control change that forked the Control joins it again before
 		// it returns; until then, a device that is not an admin finds the
 		// fork. The model forks only from the change's linearization point
@@ -425,12 +426,14 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		if in.Call >= s.ControlUntil {
 			return nil
 		}
+		// The fork may also still be there for the next admin to join.
 		var states []protocolState
 		for _, st := range controlStep(s, in, linearOutput{Code: "crash"}, admin) {
 			st = st.clone()
-			st.Forked = false
 			st.ControlUntil = max(s.ControlUntil, in.Return)
-			states = append(states, st)
+			joined := st.clone()
+			joined.Forked = false
+			states = append(states, st, joined)
 		}
 		return states
 	}
@@ -476,11 +479,6 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		}
 	}
 	states := controlChanged(next, in)
-	if out.Code == "crash" {
-		// Storage failed somewhere in the change: it published its Control
-		// (and may have wrapped no key for a new reader) or not.
-		states = append(states, s)
-	}
 	// The change may set aside a write of the device it is about that
 	// raced it, if nothing was written on top of that write since.
 	for _, sh := range s.Shadows {
@@ -520,6 +518,12 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 				states = append(states, alt)
 			}
 		}
+	}
+	if out.Code == "crash" {
+		// Storage failed somewhere in the change: it published its Control
+		// (and may have wrapped no key for a new reader) or not. Unpublished,
+		// it set nothing aside.
+		states = append(states, s)
 	}
 	return states
 }

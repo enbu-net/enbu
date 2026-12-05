@@ -174,7 +174,7 @@ func (s *session) checkRemovalRace(target environmentResource, view *wsp.StateVi
 		if head.Author != removal.device || !view.Compacted.AboveFloors(view.Graph, head.Digest) {
 			continue
 		}
-		vouched, err := s.vouched(head)
+		vouched, err := s.vouched(view, head)
 		if err != nil {
 			return err
 		}

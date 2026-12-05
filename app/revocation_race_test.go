@@ -1,11 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/environment"
+	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -503,6 +505,60 @@ func TestARemovalVouchesForTheRevisionBeneathAHeadAnotherChangeSetsAside(t *test
 	for name, who := range map[string]*App{"alice": alice, "carol": carol} {
 		if got := listOK(t, who); got["KEY"] != "bob" || got["OTHER"] != "" {
 			t.Fatalf("after both changes %s reads %v", name, got)
+		}
+	}
+}
+
+// One change takes the right to write from two writers whose revisions sit
+// one on the other, while another admin, who saw only the lower one, takes
+// it from the upper writer alone. The upper revision is set aside, as the
+// second change did not vouch for it; the lower one stands in, vouched for by
+// the first change through the revision it listed above it. The first admin
+// cannot read the environment, so no rewrite of its own takes the revisions
+// over.
+func TestATakeoverVouchesForTheHistoryBeneathTheRevisionItLists(t *testing.T) {
+	t.Parallel()
+	alice, bob, _ := restrictedDev(t)
+	carol := approved(t, alice)
+	dave := approved(t, alice)
+	erin := approved(t, alice)
+	bobID := mustMember(t, alice, bob).DeviceID
+	carolID := mustMember(t, alice, carol).DeviceID
+	daveID := mustMember(t, alice, dave).DeviceID
+	erinID := mustMember(t, alice, erin).DeviceID
+	for _, r := range []struct{ id, role, env string }{
+		{bobID, "editor", "dev"}, {daveID, "editor", "dev"}, {carolID, adminRole, ""}, {carolID, "viewer", "dev"}, {erinID, adminRole, ""},
+	} {
+		if err := alice.SetRole(bg, r.id, r.role, r.env, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := bob.EditVariable(bg, Env("dev"), "", "K", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := carol.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" {
+		t.Fatalf("carol reads %v, %v", got, err)
+	}
+	adminEditors := bytes.Replace(policy.DefaultSource(),
+		[]byte(`writers(env) := env_role("editor", env.id) if restricted(env)`),
+		[]byte(`writers(env) := env_role("editor", env.id) & admins if restricted(env)`), 1)
+	if bytes.Equal(adminEditors, policy.DefaultSource()) {
+		t.Fatal("the default policy changed; update the test")
+	}
+	raceOnControl(carol, func() {
+		if err := dave.AddVariable(bg, Env("dev"), "", "OTHER", "dave"); err != nil {
+			t.Error(err)
+		}
+		if _, err := erin.SetPolicy(bg, adminEditors); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := carol.SetRole(bg, daveID, "editor", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	for name, who := range map[string]*App{"alice": alice, "carol": carol} {
+		if got, err := who.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" || got["OTHER"] != "" {
+			t.Fatalf("after both changes %s reads %v, %v", name, got, err)
 		}
 	}
 }

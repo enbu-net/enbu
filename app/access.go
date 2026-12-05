@@ -208,13 +208,14 @@ func (s *session) listTakeovers(ctx context.Context, next *wsp.Control) error {
 }
 
 // vouched reports whether the Control that took the right to write from h's
-// author, since the one h names, vouches for h (Control.Takeovers). Any device
-// that may change the Control at all can list any head, so a listing counts
-// only where it says what the history shows. When concurrent changes each
-// took the right away, every one of them must list h: one of them alone
-// would let an admin vouch, beside another admin's revocation, for a revision
-// written after it.
-func (s *session) vouched(h *wsp.VerifiedState) (bool, error) {
+// author, since the one h names, vouches for h (Control.Takeovers): it lists
+// h, or a revision of sv built on h, whose history its author saw and kept
+// too. Any device that may change the Control at all can list any head, so a
+// listing counts only where it says what the history shows. When concurrent
+// changes each took the right away, every one of them must vouch for h: one
+// of them alone would let an admin vouch, beside another admin's revocation,
+// for a revision written after it.
+func (s *session) vouched(sv *wsp.StateView, h *wsp.VerifiedState) (bool, error) {
 	controls := s.view.Since(h.Control, s.head.Digest)
 	vouched := false
 	for i, c := range controls {
@@ -228,7 +229,9 @@ func (s *session) vouched(h *wsp.VerifiedState) (bool, error) {
 		if !took {
 			continue
 		}
-		if _, ok := slices.BinarySearch(c.TakeoverHeads(h.Resource), h.Digest); !ok {
+		if !slices.ContainsFunc(c.TakeoverHeads(h.Resource), func(listed digest.Digest) bool {
+			return listed == h.Digest || sv.Graph.Ancestors(listed)[h.Digest]
+		}) {
 			return false, nil
 		}
 		vouched = true
