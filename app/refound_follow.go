@@ -20,7 +20,7 @@ import (
 // override, or a store handed in) stays where it is.
 func (a *App) followsSuccessor(s *session) bool {
 	succ := s.head.Successor
-	return succ != nil && string(succ.Genesis) != s.cfg.ControlGenesis && a.storageOverride() == "" && a.Storage == nil
+	return succ != nil && !succ.Pending && string(succ.Genesis) != s.cfg.ControlGenesis && a.storageOverride() == "" && a.Storage == nil
 }
 
 // followSuccessor moves this device to the workspace an admin founded again
@@ -177,6 +177,21 @@ func (a *App) joinSuccessorFork(ctx context.Context, s *session, attempt int) (b
 		return true, nil
 	}
 	return false, wspError(err)
+}
+
+// leftBehind reports whether this device, a member where s is, is no member
+// of the workspace founded again that s's head names: removed there, it can
+// only ask again, and its request follows the admins (requestFollowsSuccessor).
+func (a *App) leftBehind(ctx context.Context, s *session) bool {
+	if !a.followsSuccessor(s) {
+		return false
+	}
+	next, err := a.openSuccessorSession(ctx, successorConfig(s.cfg, s.head.Successor))
+	if err != nil {
+		return apperr.Is(err, apperr.CodeNotMember)
+	}
+	next.Close()
+	return false
 }
 
 // openSuccessorSession is openSuccessorControl with this device's keys, for a
@@ -357,7 +372,9 @@ func (s *session) requestFollowsSuccessor(ctx context.Context) error {
 		return wspError(err)
 	}
 	for _, head := range view.Heads {
-		if !s.namesSuccessor(head) {
+		// Pending or not: a request filed while the founding carries may
+		// come after it copied the requests.
+		if head.Successor == nil {
 			continue
 		}
 		target, err := s.app.openStorage(successorConfig(s.cfg, head.Successor))

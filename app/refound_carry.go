@@ -14,35 +14,56 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// preCarry carries, before the old workspace names its successor, the
-// current content of every environment this device may carry there, and
-// returns it by resource. Nobody follows yet, so no follower carries an
-// environment at the same time; moveToSuccessor then carries only what
-// changed here since (carryInto's base), so a write that landed meanwhile
-// moves too. A write that lands after the successor is named writes itself
-// again there (moveWrite).
-func (a *App) preCarry(ctx context.Context, successor *wsp.Successor) (map[string]environment.Content, error) {
-	s, err := a.openSession(ctx)
-	if err != nil {
-		return nil, err
-	}
-	next := successorConfig(s.cfg, successor)
-	carry, _, err := a.readCarry(ctx, s)
-	s.Close()
-	if err != nil {
-		return nil, err
-	}
-	bases := make(map[string]environment.Content, len(carry))
-	for i := range carry {
-		ok, err := a.carryInto(ctx, next, &carry[i], nil)
+// maxCarryRounds bounds how often a founding reads the workspace again for
+// what landed while it carried.
+const maxCarryRounds = 5
+
+// carryWhileFounding carries, while successor is named pending, the current
+// content of every environment this device may carry there, then reads
+// again and carries what changed since (carryInto's base) until nothing
+// did: writes are refused while the founding is pending, so only those
+// already under way land. It also copies the join requests of devices that
+// are no members yet. It returns what it carried last by resource.
+func (a *App) carryWhileFounding(ctx context.Context, successor *wsp.Successor) (map[string]environment.Content, error) {
+	bases := map[string]environment.Content{}
+	var last []carriedEnv
+	for range maxCarryRounds {
+		s, err := a.openSession(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			bases[carry[i].resource] = carry[i].content
+		next := successorConfig(s.cfg, successor)
+		carry, _, err := a.readCarry(ctx, s)
+		if err == nil {
+			err = a.carryPendingRequests(ctx, s)
 		}
+		s.Close()
+		if err != nil {
+			return nil, err
+		}
+		if last != nil && sameCarry(carry, last) {
+			break
+		}
+		for i := range carry {
+			ok, err := a.carryInto(ctx, next, &carry[i], bases[carry[i].resource])
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				bases[carry[i].resource] = carry[i].content
+			}
+		}
+		last = carry
 	}
 	return bases, nil
+}
+
+// sameCarry reports whether a and b read the same content.
+func sameCarry(a, b []carriedEnv) bool {
+	return slices.EqualFunc(a, b, func(x, y carriedEnv) bool {
+		return x.resource == y.resource && maps.Equal(x.content, y.content) &&
+			slices.EqualFunc(x.variants, y.variants, maps.Equal)
+	})
 }
 
 // carryInto publishes env's content in the workspace cfg names, as the first
@@ -100,6 +121,19 @@ func (a *App) carryOnce(ctx context.Context, cfg *config.ProjectConfig, env *car
 	var below environment.Content
 	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: env.resource, op: OpImport, change: func(content environment.Content) error {
 		err := carryDelta(content, base, env.settled(base))
+		if len(env.variants) > 0 {
+			// The variants go on a revision where what the conflict
+			// leaves open is at none of its candidates, as here, so each
+			// candidate shows there.
+			for k := range env.open() {
+				if v, ok := env.content[k]; ok {
+					content[k] = v
+				} else {
+					delete(content, k)
+				}
+			}
+			err = nil
+		}
 		below = maps.Clone(content)
 		return err
 	}})

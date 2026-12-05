@@ -192,6 +192,9 @@ func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session
 	if a.followsSuccessor(s) {
 		return a.followSuccessor(ctx, s, hops)
 	}
+	if pendingSuccessor(s.head.Successor) != nil && !finishing(ctx) {
+		return a.finishFounding(ctx, s, hops)
+	}
 	to := s.head.Storage
 	if to == "" || to == s.cfg.Storage || a.storageOverride() != "" || a.Storage != nil {
 		return s, nil

@@ -269,7 +269,9 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		// Following a move runs as the workspace opens: one that failed
 		// there, such as a copy that met a compaction deleting its source,
 		// leaves the operation undone. A write that found the move after
-		// publishing follows too, and its revision may already count.
+		// publishing follows too, and its revision may already count, as
+		// does one that found a founding still carrying (which the founder
+		// carries); one refused before it published changed nothing.
 		return append([]protocolState{s}, protocolStep(s, in, linearOutput{Code: "crash"}, admin)...)
 	}
 	if in.Kind == "request" {

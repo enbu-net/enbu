@@ -149,7 +149,7 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	if s.head == nil {
 		return nil, nil, apperr.WithStage("init.load_control", s.forkError())
 	}
-	if _, ok := s.head.Principal(device); !ok {
+	if _, ok := s.head.Principal(device); !ok || a.leftBehind(ctx, s) {
 		if err := s.requestJoin(ctx, name, result); err != nil {
 			return nil, nil, err
 		}
