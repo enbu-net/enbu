@@ -105,10 +105,12 @@ func (s *session) pendingRequests(ctx context.Context) ([]wsp.PendingRequest, er
 	return out, nil
 }
 
-// answeredRequests are those of requests that a verified Control lists as
-// listed when it approved their device (Principal.Requests): the request a
-// removed device was approved with, or one it filed before, does not ask to
-// join again, whichever time it was signed at.
+// answeredRequests are those of requests that a Control in the counted
+// history of the heads lists as listed when it approved their device
+// (Principal.Requests): the request a removed device was approved with, or
+// one it filed before, does not ask to join again, whichever time it was
+// signed at. An approval on a discarded branch changed nothing
+// (CountedParents), so it answers nothing either.
 func (s *session) answeredRequests(requests []wsp.PendingRequest) map[digest.Digest]bool {
 	answered := map[digest.Digest]bool{}
 	if len(requests) == 0 {
@@ -118,23 +120,40 @@ func (s *session) answeredRequests(requests []wsp.PendingRequest) map[digest.Dig
 	for i := range requests {
 		devices[requests[i].DeviceID()] = true
 	}
-	for _, d := range s.view.Digests() {
-		c, ok := s.view.Get(d)
-		if !ok {
-			continue
-		}
+	seen := map[digest.Digest]bool{}
+	var queue []*wsp.Verified
+	for _, h := range s.view.Heads {
+		seen[h.Digest] = true
+		queue = append(queue, h)
+	}
+	for len(queue) > 0 {
+		c := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
 		for device := range devices {
-			// A verified Control lists its principals sorted by id.
-			if i, found := slices.BinarySearchFunc(c.Principals, device, func(p wsp.Principal, id signing.DeviceID) int {
-				return strings.Compare(string(p.ID), string(id))
-			}); found {
-				for _, r := range c.Principals[i].Requests {
-					answered[r] = true
-				}
+			for _, r := range approvedWith(c, device) {
+				answered[r] = true
+			}
+		}
+		for _, d := range s.view.CountedParents(c) {
+			if p, ok := s.view.Get(d); ok && !seen[d] {
+				seen[d] = true
+				queue = append(queue, p)
 			}
 		}
 	}
 	return answered
+}
+
+// approvedWith returns the requests c lists for device as a principal.
+func approvedWith(c *wsp.Verified, device signing.DeviceID) []digest.Digest {
+	// A verified Control lists its principals sorted by id.
+	i, found := slices.BinarySearchFunc(c.Principals, device, func(p wsp.Principal, id signing.DeviceID) int {
+		return strings.Compare(string(p.ID), string(id))
+	})
+	if !found {
+		return nil
+	}
+	return c.Principals[i].Requests
 }
 
 var errNoRequest = apperr.New(apperr.CodeInvalidArgument, "no join request from that device", nil)
