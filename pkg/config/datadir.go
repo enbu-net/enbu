@@ -10,9 +10,11 @@ import (
 // DataDir is enbu's per-user data directory. It is always absolute: a relative
 // path would put identities and checkpoints under the working directory, which
 // is usually a Git repository. XDG_DATA_HOME is used only when absolute, as the
-// XDG Base Directory specification requires.
-func DataDir() string {
-	return dataDir(runtime.GOOS, os.Getenv, func() string { return homeDir(runtime.GOOS, os.Getenv) })
+// XDG Base Directory specification requires. getenv reads the process
+// environment (os.Getenv in main); nil reads nothing.
+func DataDir(getenv func(string) string) string {
+	getenv = orEmpty(getenv)
+	return dataDir(runtime.GOOS, getenv, func() string { return homeDir(runtime.GOOS, getenv) })
 }
 
 func dataDir(goos string, getenv func(string) string, home func() string) string {
@@ -58,7 +60,16 @@ func homeDir(goos string, getenv func(string) string) string {
 
 // DefaultDataDir is the data directory DataDir names when XDG_DATA_HOME is
 // not set.
-func DefaultDataDir() string { return defaultDataDir(runtime.GOOS, os.Getenv) }
+func DefaultDataDir(getenv func(string) string) string {
+	return defaultDataDir(runtime.GOOS, orEmpty(getenv))
+}
+
+func orEmpty(getenv func(string) string) func(string) string {
+	if getenv == nil {
+		return func(string) string { return "" }
+	}
+	return getenv
+}
 
 func defaultDataDir(goos string, getenv func(string) string) string {
 	return dataDir(goos, func(name string) string {

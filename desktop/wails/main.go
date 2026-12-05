@@ -210,7 +210,7 @@ func run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	core := desktop.NewService(app.New(clock.New(), config.DataDir(), os.Getenv))
+	core := desktop.NewService(app.New(clock.New(), config.DataDir(os.Getenv), os.Getenv))
 	core.AppVersion = Version
 
 	var mainWindow *application.WebviewWindow
@@ -259,7 +259,7 @@ func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **a
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(web.FrontendFS()),
 		},
-		SingleInstance: singleInstance(runtime.GOOS, os.Getenv, config.DataDir(), config.DefaultDataDir(), func(data application.SecondInstanceData) {
+		SingleInstance: singleInstance(runtime.GOOS, os.Getenv, config.DataDir(os.Getenv), config.DefaultDataDir(os.Getenv), func(data application.SecondInstanceData) {
 			slog.Info("second instance launch", "args", data.Args, "cwd", data.WorkingDir)
 			if *mainWindow != nil {
 				activate(*mainWindow)

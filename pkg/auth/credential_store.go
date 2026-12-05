@@ -45,7 +45,7 @@ type CredentialStore struct {
 // process environment getenv reads (os.Getenv; nil sets nothing).
 func SystemCredentials(getenv func(string) string) *CredentialStore {
 	c := &CredentialStore{
-		Dir:     filepath.Join(config.DefaultDataDir(), "github-auth"),
+		Dir:     filepath.Join(config.DefaultDataDir(getenv), "github-auth"),
 		Getenv:  getenv,
 		Keyring: keystore.New(),
 		Bridge:  winbridge.InWSL(),

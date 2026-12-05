@@ -42,7 +42,7 @@ func execute() int {
 		stop()
 	}()
 
-	service := app.New(clock.New(), config.DataDir(), os.Getenv)
+	service := app.New(clock.New(), config.DataDir(os.Getenv), os.Getenv)
 	wd, err := os.Getwd()
 	if err == nil {
 		service.RepositoryDir = repositoryDir(wd)

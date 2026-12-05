@@ -123,7 +123,6 @@ var envFiles = map[string]string{
 	"main.go":                               "hands the environment to the App and the CLI (`enbu run`, ENBU_DEBUG)",
 	"desktop/wails/protocol_linux.go":       "XDG directories and AppImage path for the enbu:// handler",
 	"main_coverage.go":                      "where coverage builds write their profile",
-	"pkg/config/datadir.go":                 "XDG and ENBU data directory",
 	"pkg/identity/hardware_identitytest.go": "the TPM simulator of identity tests",
 	"pkg/selfupdate/process.go":             "the relaunched app keeps the environment",
 	"pkg/storage/s3/s3.go":                  "the AWS region variables",
