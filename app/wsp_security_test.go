@@ -137,8 +137,6 @@ func TestRecipientInjection(t *testing.T) {
 	}
 }
 
-// A fake secret is a state somebody else made up. Without a member's signature
-// it is skipped, and it does not stop the real secrets from being read or written.
 // fakeSecret is a workspace and a revision sealed by a device that only
 // asked to join, for TestFakeSecretRejected.
 type fakeSecret struct {
@@ -165,6 +163,8 @@ func newFakeSecret(t *testing.T) fakeSecret {
 	return fakeSecret{alice: alice, attacker: attacker, s: s, ws: ws, resource: resource, payload: payload}
 }
 
+// A fake secret is a state somebody else made up. Without a member's signature
+// it is skipped, and it does not stop the real secrets from being read or written.
 func TestFakeSecretRejected(t *testing.T) {
 	t.Parallel()
 	t.Run("unsigned state", func(t *testing.T) {
