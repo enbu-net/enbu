@@ -269,14 +269,17 @@ func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bo
 		return w.moveWrite(st, last)
 	}
 	if err != nil {
-		// The revision is stored under the Control it was written for, and
-		// readers merge it. A fork of the new Control, which only an admin
-		// joins, does not undo it.
-		if apperr.Is(err, apperr.CodeControlForked) && st != nil {
+		// What this write published, on this attempt or an earlier one, is
+		// stored under the Control it was written for, and readers merge
+		// it. A fork of the new Control, which only an admin joins, does
+		// not undo it.
+		// A revision set aside as stranded counts for nothing.
+		kept := slices.DeleteFunc(slices.Clone(w.published), func(d digest.Digest) bool { return w.stranded[d] })
+		if apperr.Is(err, apperr.CodeControlForked) && len(kept) > 0 {
 			if err := foundingInFork(err, genesis); err != nil {
 				return nil, false, err
 			}
-			return w.published, false, nil
+			return kept, false, nil
 		}
 		return nil, false, err
 	}
