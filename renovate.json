@@ -33,22 +33,13 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "tobari CLI pinned for tobari-action; it must match the go module version",
-      "managerFilePatterns": [
-        "/^\\.github/actions/setup-coverage/action\\.yaml$/"
-      ],
-      "matchStrings": [
-        "version:\\s*(?<currentValue>v?\\d+\\.\\d+\\.\\d+)\\s*#\\s*renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)"
-      ]
-    },
-    {
-      "customType": "regex",
-      "description": "Pinned CI validators",
+      "description": "Pinned CI tools: images by digest, Go tools by version",
       "managerFilePatterns": [
         "/^\\.github/workflows/.*\\.yaml$/"
       ],
       "matchStrings": [
-        "RENOVATE_VERSION: (?<currentValue>[^\\s]+) # renovate: datasource=(?<datasource>npm) depName=(?<depName>renovate)"
+        "_IMAGE: (?<depName>[^:\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+) # renovate: datasource=(?<datasource>docker)",
+        "\\S+@(?<currentValue>v\\d+\\.\\d+\\.\\d+) # renovate: datasource=(?<datasource>go) depName=(?<depName>\\S+)"
       ]
     }
   ],
@@ -100,13 +91,6 @@
       "schedule": [
         "* 4-6 * * 1"
       ]
-    },
-    {
-      "description": "Update the tobari module and the tobari CLI in one PR so their versions never diverge",
-      "matchPackageNames": [
-        "github.com/goccy/tobari"
-      ],
-      "groupName": "tobari"
     },
     {
       "description": "Update Wails, the wails3 CLI and the JS runtime together; run task gui/bindings and commit web/src/bindings",
