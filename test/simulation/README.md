@@ -84,8 +84,8 @@ its own.
 workspace. Up to five devices, with one or two admins, run rounds of
 concurrent operations on two environments, `default` and a restricted
 `vault`: set, delete, add and remove a file, read, compact, give and take
-`member`, `viewer` and `editor` (on `vault`), remove a member, restart and
-crash. `protocolModel` keeps one `linearModel` state per environment plus the
+`member`, `viewer` and `editor` (on `vault`), remove a member, a removed
+device asking to join again and an admin approving it, restart and crash. `protocolModel` keeps one `linearModel` state per environment plus the
 roles of every device: a device the roles keep from reading an environment
 must get `environment_not_found`, a reader that may not write `access_denied`
 (or the environment missing), a removed device a denial, and a non-admin
