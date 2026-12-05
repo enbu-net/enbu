@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/policy"
+	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 // Two concurrent Control changes each take the right to write from the author
@@ -57,7 +58,7 @@ func TestARemovalVouchesForTheRevisionBeneathAHeadAnotherChangeSetsAside(t *test
 // over.
 func TestATakeoverVouchesForTheHistoryBeneathTheRevisionItLists(t *testing.T) {
 	t.Parallel()
-	alice, bob, _ := restrictedDev(t)
+	alice, bob, dev := restrictedDev(t)
 	carol := approved(t, alice)
 	dave := approved(t, alice)
 	erin := approved(t, alice)
@@ -111,5 +112,27 @@ func TestATakeoverVouchesForTheHistoryBeneathTheRevisionItLists(t *testing.T) {
 		if got, err := who.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" || got["OTHER"] != "" {
 			t.Fatalf("after compacting %s reads %v, %v", name, got, err)
 		}
+	}
+	// Keeping only the head, the record stands for it: the revision that
+	// vouched for it goes.
+	for range 2 {
+		if _, err := alice.CompactHistory(bg, "dev", 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := alice.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" || got["OTHER"] != "" {
+		t.Fatalf("after keeping only the head alice reads %v, %v", got, err)
+	}
+	s, err := alice.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	left, err := alice.Storage.Discover(bg, storage.KindState, storage.StateScope(s.workspace, dev))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 {
+		t.Fatalf("storage still holds %d revisions", len(left))
 	}
 }
