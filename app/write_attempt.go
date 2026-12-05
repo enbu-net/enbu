@@ -269,10 +269,11 @@ func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bo
 		return w.moveWrite(st, last)
 	}
 	if err != nil {
-		// The revision is stored under the Control it was written for, and
-		// readers merge it. A fork of the new Control, which only an admin
-		// joins, does not undo it.
-		if apperr.Is(err, apperr.CodeControlForked) && st != nil {
+		// What this write published, on this attempt or an earlier one, is
+		// stored under the Control it was written for, and readers merge
+		// it. A fork of the new Control, which only an admin joins, does
+		// not undo it.
+		if apperr.Is(err, apperr.CodeControlForked) && len(w.published) > 0 {
 			if err := foundingInFork(err, genesis); err != nil {
 				return nil, false, err
 			}

@@ -46,6 +46,10 @@ type protocolState struct {
 	// ControlUntil is the latest return of a Control change: a later one
 	// that started before it may have forked from it.
 	ControlUntil int64
+	// Took holds, by "device/role", the return of the latest revoke of
+	// that role: a grant of it that started before then may have found
+	// the role still held and changed nothing.
+	Took map[string]int64
 	// Shadows are writes that raced a change taking their author's right
 	// to write away. Until that change, readers may see such a write; the
 	// change may then set it aside, unless a writer built on it since.
@@ -66,6 +70,11 @@ type shadow struct {
 	Post   string
 	// Key and Value are what the write set (deleted for a deletion).
 	Key, Value string
+	// Aside is the return of the change that set the write aside, 0 while
+	// none did. A Control change that started before it, by an admin who
+	// may have merged the write and published on top of it, brings it
+	// back beside whatever was written since.
+	Aside int64
 }
 
 // share records that every reader of env holds its key.
@@ -117,6 +126,7 @@ func (s protocolState) clone() protocolState {
 	out.Removed = slices.Clone(s.Removed)
 	out.Requested = slices.Clone(s.Requested)
 	out.Shadows = slices.Clone(s.Shadows)
+	out.Took = maps.Clone(s.Took)
 	out.Unshared = make(map[int][]string, len(s.Unshared))
 	for d, envs := range s.Unshared {
 		out.Unshared[d] = slices.Clone(envs)
@@ -139,11 +149,14 @@ func (s protocolState) String() string {
 		b.WriteByte(' ')
 	}
 	fmt.Fprintf(&b, "removed%v requested%v forked=%v@%d", s.Removed, s.Requested, s.Forked, s.ControlUntil)
+	for _, k := range slices.Sorted(maps.Keys(s.Took)) {
+		fmt.Fprintf(&b, " took(%s@%d)", k, s.Took[k])
+	}
 	for _, d := range slices.Sorted(maps.Keys(s.Unshared)) {
 		fmt.Fprintf(&b, " unshared(%d %s)", d, strings.Join(s.Unshared[d], ","))
 	}
 	for _, sh := range s.Shadows {
-		fmt.Fprintf(&b, " shadow(%d %s %s -> %s)", sh.Device, sh.Env, sh.Pre.String(), sh.Post)
+		fmt.Fprintf(&b, " shadow(%d %s %s -> %s aside@%d)", sh.Device, sh.Env, sh.Pre.String(), sh.Post, sh.Aside)
 	}
 	return b.String()
 }
@@ -187,6 +200,7 @@ func protocolModel(admins int, init protocolState) porcupine.Model {
 					if s.ControlUntil <= in.Return {
 						s.ControlUntil = 0
 					}
+					maps.DeleteFunc(s.Took, func(_ string, until int64) bool { return until <= in.Return })
 					// Every change a write raced has returned by now.
 					s.Shadows = nil
 				}
@@ -524,6 +538,10 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		}
 	case "revoke":
 		next.Roles[in.Target] = roles
+		if next.Took == nil {
+			next.Took = map[string]int64{}
+		}
+		next.Took[took(in)] = max(next.Took[took(in)], in.Return)
 	case "remove":
 		delete(next.Roles, in.Target)
 		next.Removed = append(next.Removed, in.Target)
@@ -540,46 +558,20 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		}
 	}
 	states := controlChanged(next, in)
-	// The change may set aside a write of the device it is about that
-	// raced it, if nothing was written on top of that write since.
-	for _, sh := range s.Shadows {
-		if sh.Device != in.Target || in.Kind == "grant" ||
-			in.Kind == "revoke" && (in.Role == "viewer" || in.Role == "member" && sh.Env != defaultEnv || in.Role == "editor" && sh.Env != vaultEnv) {
-			continue
-		}
-		for _, st := range slices.Clone(states) {
-			if st.Envs[sh.Env].String() == sh.Post {
-				alt := st.clone()
-				alt.Envs[sh.Env] = sh.Pre
-				states = append(states, alt)
-				continue
-			}
-			k := st.Envs[sh.Env][sh.Key]
-			if len(k.Candidates) == 1 && k.Candidates[0] == sh.Value {
-				// Writes beside it, of other keys, stay: only its key
-				// goes back.
-				alt := st.clone()
-				env := maps.Clone(alt.Envs[sh.Env])
-				if pre, ok := sh.Pre[sh.Key]; ok {
-					env[sh.Key] = pre
-				} else {
-					delete(env, sh.Key)
+	if in.Kind == "grant" && in.Call < s.Took[took(in)] {
+		// It may have found the role still held: it published no Control
+		// but still brought every environment its author reads up to date.
+		unchanged := s.clone()
+		if out.Code == "" {
+			for _, env := range []string{defaultEnv, vaultEnv} {
+				if unchanged.reads(actor, env) {
+					unchanged.share(env)
 				}
-				alt.Envs[sh.Env] = env
-				states = append(states, alt)
-				continue
-			}
-			// A write that forked beside the set-aside one leaves a
-			// conflict that loses the set-aside value.
-			if len(k.Candidates) > 1 && slices.Contains(k.Candidates, sh.Value) {
-				n := k
-				n.Candidates = slices.DeleteFunc(slices.Clone(k.Candidates), func(v string) bool { return v == sh.Value })
-				alt := st.clone()
-				alt.Envs[sh.Env] = alt.Envs[sh.Env].with(sh.Key, n)
-				states = append(states, alt)
 			}
 		}
+		states = append(states, unchanged)
 	}
+	states = setAside(revive(states, s, in), s.Shadows, in)
 	if out.Code == "crash" {
 		// Storage failed somewhere in the change: it published its Control
 		// (and may have wrapped no key for a new reader) or not. Unpublished,
@@ -587,18 +579,4 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		states = append(states, s)
 	}
 	return states
-}
-
-// controlChanged is s after a Control change made by in: a change that
-// started before the latest one returned may have published beside it, so
-// the Control forked, or the later one saw the earlier.
-func controlChanged(s protocolState, in protocolInput) []protocolState {
-	forked := in.Call < s.ControlUntil
-	s.ControlUntil = max(s.ControlUntil, in.Return)
-	if !forked || s.Forked {
-		return []protocolState{s}
-	}
-	f := s.clone()
-	f.Forked = true
-	return []protocolState{s, f}
 }
