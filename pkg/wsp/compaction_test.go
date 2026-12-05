@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/storage"
 	digest "github.com/opencontainers/go-digest"
 )
@@ -299,9 +298,9 @@ func TestAboveFloors(t *testing.T) {
 
 func TestCheckpointExcusesCompactedHeads(t *testing.T) {
 	t.Parallel()
-	cps := OpenCheckpoints(t.TempDir(), testWorkspace, digest.SHA384.FromString("genesis"), clock.New())
+	cps := &Checkpoint{}
 	g, ids := graphOf(map[string][]string{"old": nil})
-	if err := cps.AcceptStates(context.Background(), testResource, g, nil, []digest.Digest{ids["old"]}, d("control")); err != nil {
+	if _, err := cps.AcceptStates(testResource, g, nil, []digest.Digest{ids["old"]}, d("control")); err != nil {
 		t.Fatal(err)
 	}
 	later, lids := graphOf(map[string][]string{"head": {"old"}})
@@ -312,10 +311,10 @@ func TestCheckpointExcusesCompactedHeads(t *testing.T) {
 	if err := cps.CheckStates(testResource, later, excused); err != nil {
 		t.Fatal(err)
 	}
-	if err := cps.AcceptStates(context.Background(), testResource, later, excused, []digest.Digest{lids["head"]}, d("control")); err != nil {
+	if _, err := cps.AcceptStates(testResource, later, excused, []digest.Digest{lids["head"]}, d("control")); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := cps.State(testResource); len(got) != 1 || got[0] != lids["head"] {
+	if got := cps.States[testResource].Heads; len(got) != 1 || got[0] != lids["head"] {
 		t.Fatalf("accepted = %v", got)
 	}
 }

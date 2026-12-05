@@ -72,7 +72,8 @@ web/                     → React frontend of the desktop app (and the browser 
 app/                     → application layer (use-cases)
 pkg/config/              → enbu.toml (shared), per-user local state, XDG data dir
 pkg/storage/             → untrusted Storage, pure: the Store interface, object names and framing, join request refs and the pack format; its backends are adapters beside it: oci/ (oras-go, GHCR), s3/, local/ (test fixture) and headcache/ (the head cache and pack maintenance)
-pkg/wsp/                 → workspace security protocol: signed Control DAG, SignedState DAG, join requests, local checkpoints
+pkg/wsp/                 → workspace security protocol, pure: signed Control DAG, SignedState DAG, join requests, and what a device accepted and pinned as values (Checkpoint, Pins)
+pkg/devicestate/         → keeps wsp.Checkpoint and wsp.Pins in files on this device (checkpoints, trust.json), under OS file locks
 pkg/merge/               → 3-way merge of concurrent revisions, conflicts
 pkg/protocol/            → protocol decisions as pure functions of plain data (opaque string IDs, sorted outputs, no I/O): which key a write seals with (PlanKeys, EffectiveReaders), what each attempt of a write does (DecideRead, DecideChange), and how a file here compares with the environment (ClassifyFile); the app gathers inputs and carries out the answer; property-based tests with rapid
 pkg/policy/              → Rego access policy (OPA): fixed actions, roles declared by the policy, deterministic evaluation, the embedded default policy (default.rego)

@@ -1,9 +1,10 @@
-package wsp
+package devicestate
 
 import (
 	"context"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/wsp"
 	digest "github.com/opencontainers/go-digest"
 )
 
@@ -13,11 +14,11 @@ func TestCheckpointParsesFollowTheFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	genesis := digest.SHA384.FromString("genesis")
-	one := OpenCheckpoints(dir, testWorkspace, genesis, nil)
-	other := OpenCheckpoints(dir, testWorkspace, genesis, nil) // another process
+	one := OpenCheckpoints(dir, "workspace", genesis, nil)
+	other := OpenCheckpoints(dir, "workspace", genesis, nil) // another process
 	ctx := context.Background()
 	a, b := digest.SHA384.FromString("a"), digest.SHA384.FromString("b")
-	if err := one.update(ctx, func(f *checkpointFile) (bool, error) {
+	if err := one.update(ctx, func(f *wsp.Checkpoint) (bool, error) {
 		f.Control = []digest.Digest{a}
 		return true, nil
 	}); err != nil {
@@ -31,7 +32,7 @@ func TestCheckpointParsesFollowTheFile(t *testing.T) {
 	if again, _ := one.Control(); again[0] != a {
 		t.Fatal("changing a read changed the kept parse")
 	}
-	if err := other.update(ctx, func(f *checkpointFile) (bool, error) {
+	if err := other.update(ctx, func(f *wsp.Checkpoint) (bool, error) {
 		f.Control = []digest.Digest{b}
 		return true, nil
 	}); err != nil {

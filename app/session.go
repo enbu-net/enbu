@@ -10,6 +10,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/devicestate"
 	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/identity"
@@ -33,7 +34,7 @@ type session struct {
 	workspace string
 	view      *wsp.ControlView
 	head      *wsp.Verified // the only head; nil while the Control is forked
-	cps       *wsp.Checkpoints
+	cps       *devicestate.Checkpoints
 	// accepted are the Control heads this device accepted before this
 	// session, which a fork resolution keeps (wsp.KeepAccepted).
 	accepted []digest.Digest
@@ -111,14 +112,14 @@ func (a *App) maintainPacks(ctx context.Context, store storage.Store) {
 	_ = headcache.MaintainPacks(ctx, store)
 }
 
-func (a *App) checkpoints(workspace, genesis string) *wsp.Checkpoints {
-	return wsp.OpenCheckpoints(a.CheckpointDir(), workspace, digest.Digest(genesis), a.clock())
+func (a *App) checkpoints(workspace, genesis string) *devicestate.Checkpoints {
+	return devicestate.OpenCheckpoints(a.CheckpointDir(), workspace, digest.Digest(genesis), a.clock())
 }
 
 // trust holds the roots this device pinned on first use, per workspace and
 // per repository.
-func (a *App) trust() *wsp.Trust {
-	return wsp.OpenTrust(a.CheckpointDir(), a.clock())
+func (a *App) trust() *devicestate.Trust {
+	return devicestate.OpenTrust(a.CheckpointDir(), a.clock())
 }
 
 // repositoryKey is the canonical path of the repository's enbu.toml, which
@@ -238,7 +239,7 @@ func (a *App) openControlViewWith(ctx context.Context, cfg *config.ProjectConfig
 
 // checkTrust checks root against the pins. A genesis this device left for
 // its successor opens only to follow the successor again, never to work in.
-func (s *session) checkTrust(trust *wsp.Trust, root wsp.Root, repo string, mode wsp.PinMode) error {
+func (s *session) checkTrust(trust *devicestate.Trust, root wsp.Root, repo string, mode wsp.PinMode) error {
 	err := trust.Check(root, repo, mode)
 	if _, left := errors.AsType[*wsp.SucceededError](err); left {
 		s.deferPin, s.onlyToFollow = true, true

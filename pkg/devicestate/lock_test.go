@@ -1,4 +1,4 @@
-package wsp
+package devicestate
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 func TestLockTimeoutUsesInjectedClock(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "checkpoint")
-	release, err := lockFile(t.Context(), path, clock.New())
+	release, err := lock(t.Context(), path, clock.New())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestLockTimeoutUsesInjectedClock(t *testing.T) {
 	c := clock.NewFake()
 	done := make(chan error, 1)
 	go func() {
-		unlock, err := lockFile(t.Context(), path, c)
+		unlock, err := lock(t.Context(), path, c)
 		if err == nil {
 			unlock()
 		}
@@ -39,7 +39,7 @@ func TestLockTimeoutUsesInjectedClock(t *testing.T) {
 
 func TestLockWithNilClock(t *testing.T) {
 	t.Parallel()
-	release, err := lockFile(t.Context(), filepath.Join(t.TempDir(), "checkpoint"), nil)
+	release, err := lock(t.Context(), filepath.Join(t.TempDir(), "checkpoint"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,14 +49,14 @@ func TestLockWithNilClock(t *testing.T) {
 func TestLockWaitStopsWhenCancelled(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "checkpoint")
-	release, err := lockFile(t.Context(), path, clock.New())
+	release, err := lock(t.Context(), path, clock.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := lockFile(ctx, path, clock.NewFake()); !errors.Is(err, context.Canceled) {
-		t.Fatalf("lockFile after cancel = %v, want context.Canceled", err)
+	if _, err := lock(ctx, path, clock.NewFake()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("lock after cancel = %v, want context.Canceled", err)
 	}
 }

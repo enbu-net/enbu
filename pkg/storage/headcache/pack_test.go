@@ -142,14 +142,20 @@ func TestPacksCarryNoAuthority(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := newCountingLocal(t)
-	revs := publishControls(t, s, 0, minPackHeads+1)
+	// Enough heads that the second read still misses packAfterMisses of
+	// them after the deletion, so it loads the pack.
+	revs := publishControls(t, s, 0, minPackHeads+packAfterMisses+1)
 	if err := MaintainPacks(ctx, readAll(t, s, t.TempDir())); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Delete(ctx, storage.KindControl, "", revs[0]); err != nil {
 		t.Fatal(err)
 	}
+	packs := s.heads[storage.KindPack]
 	c := readAll(t, s, t.TempDir())
+	if s.heads[storage.KindPack] == packs {
+		t.Fatal("the read loaded no pack, so it tested nothing")
+	}
 	if _, err := c.FetchHead(ctx, storage.KindControl, "", revs[0]); err == nil {
 		t.Fatal("a pack brought back a deleted head")
 	}
