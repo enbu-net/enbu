@@ -174,7 +174,7 @@ tasks:
     deps:
       - gui/build/frontend
     cmds:
-      - uv run --project scripts python scripts/tobari.py unit
+      - python3 scripts/tobari.py unit
 
   cli/test/coverage/scenario:
     desc: Collect Go scenario coverage with tobari
@@ -184,17 +184,17 @@ tasks:
       - docker compose up -d --wait
       - defer: docker compose down
       - curl --fail --silent --show-error --retry-all-errors --retry 50 --retry-delay 0 --retry-connrefused --retry-max-time 30 http://localhost:5000/v2/
-      - uv run --project scripts python scripts/tobari.py scenario
+      - python3 scripts/tobari.py scenario
 
   identity/test/coverage:
     desc: Collect Identity E2E and child CLI coverage with tobari
     cmds:
-      - uv run --project scripts python scripts/tobari.py identity
+      - python3 scripts/tobari.py identity
 
   coverage/report:
     desc: Merge all Go coverage suites and generate interactive HTML
     cmds:
-      - uv run --project scripts python scripts/tobari.py report
+      - python3 scripts/tobari.py report
 
   all/coverage:
     desc: Collect Go unit, scenario, Identity, and React coverage

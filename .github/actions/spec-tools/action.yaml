@@ -1,0 +1,36 @@
+name: Install the protocol model tools
+description: Unpack Quint, Apalache, Tamarin and Maude from a verified GHCR bundle, or download them when there is none
+
+# Quint came from npm with unpinned dependencies and fetched its evaluator and
+# an Apalache through the GitHub API, which shared runner addresses run out
+# of; Apalache, Tamarin and Maude came from GitHub Releases. The toolchain
+# workflow installs them once per pin (install.sh) and publishes the result
+# on GHCR, attested; this unpacks it. Without a bundle (a pull request that
+# changes a pin), install.sh downloads them as the toolchain workflow does.
+runs:
+  using: composite
+  steps:
+    - name: Install the protocol model tools
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ACTOR: ${{ github.actor }}
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/spec-tools"
+        image=$("$GITHUB_ACTION_PATH/image.sh")
+        rm -rf "$dir" && mkdir -p "$dir"
+        if "$GITHUB_ACTION_PATH/../ghcr-bundle/pull.sh" "$image" "$RUNNER_TEMP/spec-tools.tar.zst"; then
+          zstd -dc "$RUNNER_TEMP/spec-tools.tar.zst" | tar -C "$dir" -x
+          echo "Installed the protocol model tools from $image"
+        else
+          echo "::notice::No verified bundle of the protocol model tools; downloading them"
+          "$GITHUB_ACTION_PATH/install.sh" "$dir"
+        fi
+        {
+          echo "$dir/quint/bin"
+          echo "$dir/apalache/bin"
+          echo "$dir/tamarin"
+          echo "$dir/maude"
+        } >> "$GITHUB_PATH"
+        echo "QUINT_HOME=$dir/home" >> "$GITHUB_ENV"

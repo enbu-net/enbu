@@ -34,6 +34,8 @@ A violation leaves the trace in `.tmp/spec/INVARIANT/_apalache-out/`, as TLA+
 and as ITF JSON. Without network access to GitHub, where Quint fetches its Rust
 evaluator, pass `BACKEND=typescript` to `spec/simulate`. `spec/tamarin` needs
 `tamarin-prover` (1.10) and `maude` (3.5) on `PATH`.
+`.github/actions/spec-tools/install.sh DIR` installs the versions CI pins
+(`tools.env`) into DIR, checked by hash; CI unpacks the same files from GHCR.
 
 CI (`.github/workflows/spec.yaml`) runs the examples and bounded checking on
 pull requests that change the models or the files below. The two Control

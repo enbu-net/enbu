@@ -21,6 +21,7 @@ on:
       - app/resource.go
       - pkg/policy/default.rego
       - .github/workflows/spec.yaml
+      - .github/actions/spec-tools/**
       - Taskfile.yaml
   schedule:
     # After the nightly CI (23:07) and before the simulation (00:07 JST).
@@ -29,19 +30,12 @@ on:
 
 permissions:
   contents: read
+  # The protocol model tools bundle on GHCR (.github/actions/spec-tools).
+  packages: read
 
 concurrency:
   group: spec-${{ github.event_name }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
-env:
-  QUINT_VERSION: 0.35.0
-  APALACHE_VERSION: 0.63.0
-  APALACHE_SHA256: 0d135c7a5756a0bb47174a6767ca05dbebbc6ad3e2254f0f19fa574ea86d4da8
-  TAMARIN_VERSION: 1.10.0
-  TAMARIN_SHA256: 538fe055b65f419aac4710015948f0e6a2253d2f61958c136e2d2bd67981028c
-  MAUDE_VERSION: '3.5'
-  MAUDE_SHA256: e74cb8cf91b2d8b45440b54ef037180b581279358facf49f656e5b126eb7d1d3
 
 jobs:
   model:
@@ -57,48 +51,7 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup-tools
       - uses: $/.github/actions/setup-go
-      - name: Install Quint and Apalache
-        run: |
-          # The runner's global npm prefix is not on the PATH Task sees.
-          npm install -g --prefix "$RUNNER_TEMP/quint" "@informalsystems/quint@${QUINT_VERSION}"
-          echo "$RUNNER_TEMP/quint/bin" >> "$GITHUB_PATH"
-          curl -fsSL -o /tmp/apalache.tgz "https://github.com/apalache-mc/apalache/releases/download/v${APALACHE_VERSION}/apalache.tgz"
-          echo "${APALACHE_SHA256}  /tmp/apalache.tgz" | sha256sum -c -
-          tar -xzf /tmp/apalache.tgz -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/apalache/bin" >> "$GITHUB_PATH"
-          java -version
-      # quint downloads its Rust evaluator through the GitHub API without a
-      # token, which shared runner addresses run out of; fetch it with one,
-      # where quint looks first, and check it against the digest GitHub lists
-      # (quint itself checks nothing).
-      - name: Install the Quint evaluator
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(node -p "require('$RUNNER_TEMP/quint/lib/node_modules/@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")
-          asset=quint_evaluator-x86_64-unknown-linux-gnu.tar.gz
-          dir="$HOME/.quint/rust-evaluator-$version"
-          gh release download "evaluator/$version" --repo quint-co/quint --pattern "$asset" --dir "$RUNNER_TEMP"
-          digest=$(gh api "repos/quint-co/quint/releases/tags/evaluator/$version" --jq ".assets[] | select(.name == \"$asset\") | .digest // empty")
-          if [ -n "$digest" ]; then
-            echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum -c -
-          fi
-          mkdir -p "$dir"
-          tar -xzf "$RUNNER_TEMP/$asset" -C "$dir"
-          chmod +x "$dir/quint_evaluator"
-          "$dir/quint_evaluator" --version || true
-      - name: Install Tamarin and Maude
-        run: |
-          curl -fsSL -o /tmp/tamarin.tgz "https://github.com/tamarin-prover/tamarin-prover/releases/download/${TAMARIN_VERSION}/tamarin-prover-${TAMARIN_VERSION}-linux64-ubuntu.tar.gz"
-          echo "${TAMARIN_SHA256}  /tmp/tamarin.tgz" | sha256sum -c -
-          curl -fsSL -o /tmp/maude.zip "https://github.com/maude-lang/Maude/releases/download/Maude${MAUDE_VERSION}/Maude-${MAUDE_VERSION}-linux-x86_64.zip"
-          echo "${MAUDE_SHA256}  /tmp/maude.zip" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/tamarin"
-          tar -xzf /tmp/tamarin.tgz -C "$RUNNER_TEMP/tamarin"
-          unzip -q /tmp/maude.zip -d "$RUNNER_TEMP/maude"
-          chmod +x "$RUNNER_TEMP/maude/maude"
-          echo "$RUNNER_TEMP/tamarin" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/maude" >> "$GITHUB_PATH"
+      - uses: $/.github/actions/spec-tools
       # Joining, approval and key wrapping against storage as the attacker,
       # for unbounded sessions; about 10 seconds.
       - name: Prove the join protocol
