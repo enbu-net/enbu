@@ -46,16 +46,45 @@ runs:
         } >> "$GITHUB_ENV"
 
     # The same for Windows: its temporary files go to an NTFS RAM disk made
-    # with ImDisk (pinned), since Windows has none of its own. The nightly
-    # simulation took three to five times as long on Windows as on Linux, on
-    # the D drive. Best effort: without the driver they stay on D.
+    # with ImDisk, since Windows has none of its own. The nightly simulation
+    # took three to five times as long on Windows as on Linux, on the D drive.
+    # The installer comes from GHCR (enbu-imdisk, which the toolchain workflow
+    # copies from the Chocolatey package once), not from Chocolatey, whose
+    # outages failed jobs; it runs only when its SHA-256 is the one imdisk.env
+    # pins, so whatever GHCR serves can install nothing else. Best effort:
+    # without it the files stay on D.
     - name: Keep temporary files in memory on Windows
       if: runner.os == 'Windows'
       shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ACTOR: ${{ github.actor }}
       run: |
         try {
-          choco install imdisk --version 2.1.2 --no-progress -y | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "choco install imdisk failed: $LASTEXITCODE" }
+          $pin = @{}
+          Get-Content "$env:GITHUB_ACTION_PATH/imdisk.env" | Where-Object { $_ -match '^(\w+)=(.+)$' } |
+            ForEach-Object { $pin[$Matches[1]] = $Matches[2] }
+          $repo = 'enbu-net/enbu-imdisk'
+          $tag = "$($pin.IMDISK_VERSION)-$($pin.IMDISK_SHA256.Substring(0, 12))"
+          $basic = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${env:ACTOR}:${env:GH_TOKEN}"))
+          $token = (Invoke-RestMethod -Headers @{ Authorization = "Basic $basic" } `
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo}:pull").token
+          $auth = @{ Authorization = "Bearer $token" }
+          $response = Invoke-WebRequest "https://ghcr.io/v2/$repo/manifests/$tag" -Headers ($auth + @{
+            Accept = 'application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
+          })
+          $manifest = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) | ConvertFrom-Json
+          $dir = Join-Path $env:RUNNER_TEMP 'imdisk'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest "https://ghcr.io/v2/$repo/blobs/$($manifest.layers[0].digest)" -Headers $auth `
+            -OutFile "$dir/layer.tar.gz"
+          tar -xzf "$dir/layer.tar.gz" -C $dir imdiskinst.exe
+          if ($LASTEXITCODE -ne 0) { throw "unpacking the installer failed: $LASTEXITCODE" }
+          $hash = (Get-FileHash -Algorithm SHA256 "$dir/imdiskinst.exe").Hash.ToLowerInvariant()
+          if ($hash -ne $pin.IMDISK_SHA256) { throw "the installer from GHCR is $hash, not the pinned one" }
+          $env:IMDISK_SILENT_SETUP = '1'
+          $setup = Start-Process "$dir/imdiskinst.exe" -ArgumentList '-y' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "installing ImDisk failed: $($setup.ExitCode)" }
           imdisk -a -s 8G -m R: -p "/fs:ntfs /q /y" | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "imdisk failed: $LASTEXITCODE" }
           New-Item -ItemType Directory -Force R:\tmp | Out-Null
@@ -65,7 +94,7 @@ runs:
           Write-Output "::warning::Temporary files stay on the D drive: $_"
         }
         # pwsh ends a step with the last native exit code, which a failed
-        # choco or imdisk left behind; best effort means the step passes.
+        # command left behind; best effort means the step passes.
         exit 0
 
     # The tests write and fsync many small files in temporary directories,
