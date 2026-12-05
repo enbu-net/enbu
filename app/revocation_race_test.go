@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -115,7 +115,7 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 	}
 	defer s.Close()
 	named := s.head.Digest
-	if may, err := s.mayWriteSince(named, signing.DeviceID(bobID), config.ResourcePrefix+config.DefaultEnvironment); err != nil || !may {
+	if may, err := s.mayWriteSince(named, signing.DeviceID(bobID), environment.ResourcePrefix+environment.DefaultName); err != nil || !may {
 		t.Fatal("bob may not write before the revocation")
 	}
 	if err := alice.SetRole(bg, bobID, memberRole, "", false); err != nil {
@@ -124,7 +124,7 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 	if err := alice.verifyControl(bg, s); err != nil {
 		t.Fatal(err)
 	}
-	if may, err := s.mayWriteSince(named, signing.DeviceID(bobID), config.ResourcePrefix+config.DefaultEnvironment); err != nil || may {
+	if may, err := s.mayWriteSince(named, signing.DeviceID(bobID), environment.ResourcePrefix+environment.DefaultName); err != nil || may {
 		t.Fatal("after the reload bob still may write since the Control before his revocation")
 	}
 }
@@ -455,7 +455,7 @@ func TestAListedTakeoverCountsOnlyFromTheControlThatTookTheRight(t *testing.T) {
 		t.Fatalf("bob's raced revision is not a head: %d heads of his", len(late))
 	}
 	if _, err := wsp.UpdateControl(bg, s.store, s.view, s.signer, func(c *wsp.Control) error {
-		c.Envs = append(c.Envs, wsp.Env{Resource: config.ResourcePrefix + "another"})
+		c.Envs = append(c.Envs, wsp.Env{Resource: environment.ResourcePrefix + "another"})
 		c.Takeovers = []wsp.TakeoverSet{{Resource: dev, Heads: late}}
 		return nil
 	}); err != nil {

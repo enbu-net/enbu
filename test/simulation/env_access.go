@@ -11,6 +11,7 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -242,7 +243,7 @@ func (w *World) checkExposed(ctx context.Context, n int, m *envAccessModel) erro
 	}
 	var got []string
 	for _, v := range values {
-		if v.File != config.DefaultOutput("dev") || v.Variable != "K" {
+		if v.File != environment.OutputFile("dev") || v.Variable != "K" {
 			return &Violation{Kind: "env-access/exposed-other", Detail: fmt.Errorf("step %d: %s %s is exposed, dev holds only K", n, v.File, v.Variable)}
 		}
 		for _, d := range v.Devices {
@@ -322,7 +323,7 @@ func (w *World) envAccessInvariants(ctx context.Context, n int, m *envAccessMode
 				if te := w.Tape.Observe("operation", []any{"env-access-list", []any{n, i}}, e.Name); te != nil {
 					return te
 				}
-				if e.Name == "dev" || e.Incarnation == strings.TrimPrefix(resource, config.ResourcePrefix) {
+				if e.Name == "dev" || e.Incarnation == strings.TrimPrefix(resource, environment.ResourcePrefix) {
 					return &Violation{Kind: "env-access/name-shown", Detail: fmt.Errorf("step %d: device %d lists dev, which it may not read", n, i)}
 				}
 			}

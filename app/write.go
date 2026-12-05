@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/merge"
 	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -60,7 +61,7 @@ type writeRequest struct {
 	choices  map[string]merge.Choice
 	seen     []string
 	check    func(*session, *wsp.StateView) error
-	change   func(envContent) error
+	change   func(environment.Content) error
 }
 
 // changeEnvironment runs req on target's environment, whose resource it fills in.
@@ -219,7 +220,7 @@ func (s *session) withdrawStranded(ctx context.Context, resource string, strande
 // which leaves them conflicting exactly as before. That head's history must be
 // there: one cut off from it may be another writer's stranded revision, which
 // that writer withdraws only while it is still a head.
-func (s *session) withdrawalBase(ctx context.Context, cur *resourceRead) (envContent, []digest.Digest, bool) {
+func (s *session) withdrawalBase(ctx context.Context, cur *resourceRead) (environment.Content, []digest.Digest, bool) {
 	if len(cur.conflicts) == 0 {
 		return cur.content, cur.parents(), true
 	}

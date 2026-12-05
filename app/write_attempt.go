@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -146,8 +147,8 @@ func (w *write) decideRead(ctx context.Context, r writeRead) (done bool, heads [
 
 // apply applies the change to a copy of the merged content and decides with
 // protocol.DecideChange what to publish.
-func (w *write) apply(cur *resourceRead, read protocol.ReadInput) (envContent, []digest.Digest, protocol.ChangeStep, error) {
-	content, parents := envContent{}, []digest.Digest(nil)
+func (w *write) apply(cur *resourceRead, read protocol.ReadInput) (environment.Content, []digest.Digest, protocol.ChangeStep, error) {
+	content, parents := environment.Content{}, []digest.Digest(nil)
 	if cur != nil {
 		content, parents = maps.Clone(cur.content), cur.parents()
 	}
@@ -201,7 +202,7 @@ func (w *write) recheck(ctx context.Context, cur *resourceRead) (latest *wsp.Sta
 }
 
 // publish writes content as a revision on parents and classifies the result.
-func (w *write) publish(ctx context.Context, content envContent, parents []digest.Digest, last bool) ([]digest.Digest, bool, error) {
+func (w *write) publish(ctx context.Context, content environment.Content, parents []digest.Digest, last bool) ([]digest.Digest, bool, error) {
 	w.progress(StepEncrypt, StepStart)
 	w.progress(StepPush, StepStart)
 	st, err := w.s.writeState(ctx, w.req.resource, content, parents)

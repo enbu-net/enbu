@@ -40,10 +40,6 @@ export function setupDom() {
   });
 }
 
-export function render(ui: ReactNode) {
-  act(() => root.render(ui));
-}
-
 /** Renders and lets the effects' first backend calls settle. */
 export async function renderAndSettle(ui: ReactNode) {
   await act(async () => root.render(ui));
@@ -62,7 +58,7 @@ export async function settle(rounds = 6) {
   });
 }
 
-export function testSession(overrides: Partial<Session> = {}): Session {
+function testSession(overrides: Partial<Session> = {}): Session {
   const session: Session = {
     status: { authenticated: true, workspace_configured: false, username: "u" },
     loading: false,

@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -62,7 +62,7 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 			// errNoChange publishes only a new key when the readers changed,
 			// so running this again (a retried approve or remove) finishes
 			// only what is left.
-			_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: t.resource, op: OpSync, check: check, change: func(envContent) error { return errNoChange }})
+			_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: t.resource, op: OpSync, check: check, change: func(environment.Content) error { return errNoChange }})
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("re-encrypting %s: %w", t.name, err))
@@ -205,7 +205,7 @@ func (s *session) environmentResources(ctx context.Context) (out []environmentRe
 		return nil, 0, err
 	}
 	for _, r := range accepted {
-		if scope := storage.StateScope(s.workspace, r); strings.HasPrefix(r, config.ResourcePrefix) && !known[scope] {
+		if scope := storage.StateScope(s.workspace, r); strings.HasPrefix(r, environment.ResourcePrefix) && !known[scope] {
 			out = append(out, environmentResource{name: r, resource: r})
 			known[scope] = true
 		}

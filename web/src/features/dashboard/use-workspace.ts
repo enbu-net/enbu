@@ -37,7 +37,7 @@ export type Workspace = WorkspaceData & {
   refresh: () => Promise<void>;
 };
 
-export const emptyWorkspace: WorkspaceData = {
+const emptyWorkspace: WorkspaceData = {
   workspaceID: "",
   environments: [],
   hiddenEnvironments: 0,

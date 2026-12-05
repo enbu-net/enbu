@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import { RefreshCw, UserPlus } from "lucide-react";
 import { Box, HStack } from "styled-system/jsx";
 import { Button, Heading, Text } from "../../components/ui";
@@ -8,7 +8,6 @@ import { FingerprintConfirmDialog } from "../../components/fingerprint-confirm-d
 import { SectionHeader } from "../../components/layout";
 import { type DisplayError } from "../../lib/app-error";
 import type { JoinRequestInfo, MemberInfo } from "../../lib/types";
-import { useAction } from "../../lib/use-action";
 import { List } from "../../components/list";
 import { m } from "../../paraglide/messages";
 import { ApprovedNameField, MemberRow, nameTaken, PendingRow } from "./member-rows";
@@ -210,28 +209,4 @@ export function ApproveDialog({
       />
     </FingerprintConfirmDialog>
   );
-}
-
-/**
- * Runs a member change from a dialog. The dialog closes whether or not the
- * change worked; a failure is shown in the panel, so the admin starts again
- * from a fresh list instead of retrying on a stale dialog. A change whose
- * re-encryption stopped part way is finished by running it again, which
- * re-encrypts only what is left.
- */
-export function useMemberAction(onErrorDismiss: () => void) {
-  const { busy, error: actionError, setError, run: act } = useAction();
-  const [retry, setRetry] = useState<(() => Promise<void>) | null>(null);
-  async function run(action: () => Promise<void>, close: () => void) {
-    setRetry(null);
-    const failed = await act(action);
-    if (failed?.code === "reencrypt_incomplete") setRetry(() => action);
-    close();
-  }
-  function dismiss() {
-    setError(null);
-    setRetry(null);
-    onErrorDismiss();
-  }
-  return { busy, actionError, retry, run, dismiss };
 }

@@ -5,7 +5,9 @@ import { Button, Text } from "./ui";
 import { ModalDialog } from "./modal-dialog";
 import { formatDisplayError, type DisplayError } from "../lib/app-error";
 import { m } from "../paraglide/messages";
-import { isLocalStep, stepLabel, TransferNode, TransferPacket, TransferResult, transferDirection, transferKeyframes, transferTitle, useTransferProgress, type TransferOperation } from "./transfer-parts";
+import { TransferNode, TransferPacket, TransferResult, transferKeyframes } from "./transfer-parts";
+import { isLocalStep, stepLabel, transferDirection, transferTitle, type TransferOperation } from "./transfer-progress";
+import { useTransferProgress } from "./use-transfer-progress";
 
 interface TransferModalProps {
   open: boolean;

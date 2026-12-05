@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -28,7 +29,7 @@ func (p *PulledEnvironment) FileVariables(path string) (map[string]string, error
 	if !ok {
 		return nil, apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", path), apperr.Params{paramPath: path})
 	}
-	return envContent{fileKey(path): base64.StdEncoding.EncodeToString(data)}.variables(path)
+	return environment.Content{environment.FileKey(path): base64.StdEncoding.EncodeToString(data)}.Variables(path)
 }
 
 func (a *App) PullEnvironment(ctx context.Context, env string) (result *PulledEnvironment, err error) {
@@ -73,13 +74,13 @@ func (a *App) pullEnvironment(ctx context.Context, env string, emitDone bool) (*
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	files, err := read.content.files()
+	files, err := read.content.Files()
 	if err != nil {
 		return nil, err
 	}
 	// A .env that is not one enbu can read has no variables, and a pull
 	// still saves it as the file it is.
-	vars, varsErr := read.content.variables(resolved.Output)
+	vars, varsErr := read.content.Variables(resolved.Output)
 	if emitDone {
 		a.emitStepProgress(OpPull, StepDecrypt, StepDone)
 	}

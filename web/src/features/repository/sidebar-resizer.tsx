@@ -1,32 +1,8 @@
-import { useEffect, useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import { styled } from "styled-system/jsx";
-import {
-  defaultSettings,
-  sidebarWidthRange,
-  updateSettings,
-  useSettings,
-} from "../../lib/settings";
+import { defaultSettings, sidebarWidthRange } from "../../lib/settings";
 import { m } from "../../paraglide/messages";
-
-/** The sidebar's width: the setting, kept narrow enough to leave the page room. */
-export function useSidebarWidth() {
-  const { sidebarWidth } = useSettings();
-  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-  const maxVisibleWidth = Math.min(
-    sidebarWidthRange.max,
-    Math.max(sidebarWidthRange.min, viewportWidth - 520),
-  );
-  const resize = (width: number) =>
-    updateSettings({
-      sidebarWidth: Math.min(maxVisibleWidth, Math.max(sidebarWidthRange.min, Math.round(width))),
-    });
-  return { visibleWidth: Math.min(sidebarWidth, maxVisibleWidth), maxVisibleWidth, resize };
-}
+import type { useSidebarWidth } from "./use-sidebar-width";
 
 /** The edge that resizes the sidebar by pointer or by the arrow, Home and End keys. */
 export function SidebarResizer({

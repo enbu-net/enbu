@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from "react";
 import { isOneOf, isRecord } from "./guards";
 
 /**
@@ -152,10 +151,6 @@ export function updateSettings(change: Partial<Settings>) {
 export function subscribeSettings(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
-}
-
-export function useSettings(): Settings {
-  return useSyncExternalStore(subscribeSettings, getSettings);
 }
 
 const textScaleVariable = "--enbu-text-scale";

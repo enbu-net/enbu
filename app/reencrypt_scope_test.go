@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -34,7 +35,7 @@ func readAs(t *testing.T, d *App, resource string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return explode(read.content), nil
+	return environment.Explode(read.content), nil
 }
 
 // An environment another member created, whose enbu.toml the admin has not
@@ -75,7 +76,7 @@ func TestReencryptionSkipsScopesWithoutATrustedRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ciphertext := rawPayload(envContent{"X": "junk"}.encode())
+	ciphertext := rawPayload(environment.Content{"X": "junk"}.Encode())
 	junk := "secrets/junk"
 	publishRevision(t, alice.Storage, outsider, s.workspace, junk, s.head.Digest, ciphertext)
 	s.Close()
@@ -116,7 +117,7 @@ func TestHistoryOmitsRevisionsSetAsideAsHeads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ciphertext := sealFor(t, alice.Storage, bob, s.workspace, s.resource("default"), oldControl, envContent{"KEY": "planted"}.encode(), s.head.Recipients()...)
+	ciphertext := sealFor(t, alice.Storage, bob, s.workspace, s.resource("default"), oldControl, environment.Content{"KEY": "planted"}.Encode(), s.head.Recipients()...)
 	sv, err := s.loadResource(bg, s.resource("default"))
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +154,7 @@ func TestScopeDiscoveryIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ciphertext := rawPayload(envContent{"X": "junk"}.encode())
+	ciphertext := rawPayload(environment.Content{"X": "junk"}.Encode())
 	for i := range 5 {
 		publishRevision(t, alice.Storage, outsider, s.workspace, fmt.Sprintf("secrets/junk-%d", i), s.head.Digest, ciphertext)
 	}
@@ -245,7 +246,7 @@ func TestHistoryNeverShowsRevisionsFromNonMembers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ciphertext := sealFor(t, alice.Storage, forger, s.workspace, s.resource("default"), s.head.Digest, envContent{"KEY": "v2", "PLANTED": "x"}.encode(), s.head.Recipients()...)
+			ciphertext := sealFor(t, alice.Storage, forger, s.workspace, s.resource("default"), s.head.Digest, environment.Content{"KEY": "v2", "PLANTED": "x"}.Encode(), s.head.Recipients()...)
 			sv, err := s.loadResource(bg, s.resource("default"))
 			if err != nil {
 				t.Fatal(err)

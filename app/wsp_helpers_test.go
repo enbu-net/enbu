@@ -9,6 +9,7 @@ import (
 	apptest "github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -212,7 +213,7 @@ func resourceOf(t *testing.T, a *App, env string) string {
 // targetOf is the EnvironmentTarget a frontend shows for env.
 func targetOf(t *testing.T, a *App, env string) EnvironmentTarget {
 	t.Helper()
-	return EnvironmentTarget{WorkspaceID: mustWorkspace(t, a), Environment: env, Incarnation: strings.TrimPrefix(resourceOf(t, a, env), config.ResourcePrefix)}
+	return EnvironmentTarget{WorkspaceID: mustWorkspace(t, a), Environment: env, Incarnation: strings.TrimPrefix(resourceOf(t, a, env), environment.ResourcePrefix)}
 }
 
 // setStorageURL points a at the storage url names, in place of enbu.toml's

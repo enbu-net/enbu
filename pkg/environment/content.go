@@ -1,4 +1,4 @@
-package app
+package environment
 
 import (
 	"encoding/base64"
@@ -10,11 +10,10 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
 )
 
-// envContent is what one revision of an environment holds, the plaintext of
+// Content is what one revision of an environment holds, the plaintext of
 // every revision: its files, each under the reserved key enbu:file:PATH with
 // the file's bytes in standard base64, and the environment's own name and
 // deletion under keys of their own. No dotenv variable can have such a key (a
@@ -26,37 +25,33 @@ import (
 //
 // While heads merge, the variables of the environment's .env file are laid
 // out beside it as keys of their own (explode, implode), so a merge works on
-// plain string maps; envContent is the form a revision is stored and read in.
-type envContent map[string]string
+// plain string maps; Content is the form a revision is stored and read in.
+type Content map[string]string
 
 const (
 	metaPrefix = "enbu:"
-	metaName   = metaPrefix + "name"
-	// metaDeleted marks an environment deleted without purging its revisions.
-	metaDeleted = metaPrefix + "deleted"
-	filePrefix  = metaPrefix + "file:"
+	NameKey    = metaPrefix + "name"
+	// DeletedKey marks an environment deleted without purging its revisions.
+	DeletedKey = metaPrefix + "deleted"
+	FilePrefix = metaPrefix + "file:"
 )
 
-// FileKeyPrefix starts the key of a file in an environment's content, as a
-// conflict names it.
-const FileKeyPrefix = filePrefix
+func IsMetaKey(key string) bool { return strings.HasPrefix(key, metaPrefix) }
 
-func isMetaKey(key string) bool { return strings.HasPrefix(key, metaPrefix) }
+func IsFileKey(key string) bool { return strings.HasPrefix(key, FilePrefix) }
 
-func isFileKey(key string) bool { return strings.HasPrefix(key, filePrefix) }
+func FileKey(path string) string { return FilePrefix + path }
 
-func fileKey(path string) string { return filePrefix + path }
-
-// isEnvMetaKey reports whether key describes the environment itself (its
+// IsEnvironmentKey reports whether key describes the environment itself (its
 // name, its deletion) rather than its content: its files, and their
 // variables while heads merge.
-func isEnvMetaKey(key string) bool {
-	return isMetaKey(key) && !isFileKey(key) && !strings.HasPrefix(key, varPrefix)
+func IsEnvironmentKey(key string) bool {
+	return IsMetaKey(key) && !IsFileKey(key) && !strings.HasPrefix(key, varPrefix)
 }
 
-// decodeContent reads the plaintext of a revision: a JSON object of strings.
-func decodeContent(data []byte) (envContent, error) {
-	var c envContent
+// Decode reads the plaintext of a revision: a JSON object of strings.
+func Decode(data []byte) (Content, error) {
+	var c Content
 	if err := json.Unmarshal(data, &c); err != nil {
 		return nil, fmt.Errorf("parsing environment content: %w", err)
 	}
@@ -66,52 +61,52 @@ func decodeContent(data []byte) (envContent, error) {
 	return c, nil
 }
 
-// encode is the plaintext of a revision holding c.
-func (c envContent) encode() []byte {
+// Encode is the plaintext of a revision holding c.
+func (c Content) Encode() []byte {
 	if c == nil {
-		c = envContent{}
+		c = Content{}
 	}
 	data, _ := json.Marshal(c) //nolint:errchkjson // a map of strings always encodes
 	return data
 }
 
-// name is the environment's name, or "" when it names none.
-func (c envContent) name() string { return c[metaName] }
+// Name is the environment's name, or "" when it names none.
+func (c Content) Name() string { return c[NameKey] }
 
-func (c envContent) deleted() bool { return c[metaDeleted] != "" }
+func (c Content) Deleted() bool { return c[DeletedKey] != "" }
 
-func (c envContent) rename(name string) { c[metaName] = name }
+func (c Content) Rename(name string) { c[NameKey] = name }
 
-func (c envContent) markDeleted(name string) {
-	c[metaName] = name
-	c[metaDeleted] = "1"
+func (c Content) MarkDeleted(name string) {
+	c[NameKey] = name
+	c[DeletedKey] = "1"
 }
 
-// output is the environment's .env file.
-func (c envContent) output() string {
-	name := c.name()
+// Output is the environment's .env file.
+func (c Content) Output() string {
+	name := c.Name()
 	if name == "" {
-		name = config.DefaultEnvironment
+		name = DefaultName
 	}
-	return config.DefaultOutput(name)
+	return OutputFile(name)
 }
 
-// visible is what a person sees of plain keys: no reserved key at all.
-func (c envContent) visible() envContent {
-	return c.without(isMetaKey)
+// Visible is what a person sees of plain keys: no reserved key at all.
+func (c Content) Visible() Content {
+	return c.without(IsMetaKey)
 }
 
-// body is the environment's content without its name and deletion: its
+// Body is the environment's content without its name and deletion: its
 // files.
-func (c envContent) body() envContent {
-	return c.without(isEnvMetaKey)
+func (c Content) Body() Content {
+	return c.without(IsEnvironmentKey)
 }
 
-func (c envContent) without(drop func(string) bool) envContent {
+func (c Content) without(drop func(string) bool) Content {
 	if c == nil {
 		return nil
 	}
-	out := make(envContent, len(c))
+	out := make(Content, len(c))
 	for k, v := range c {
 		if !drop(k) {
 			out[k] = v
@@ -120,20 +115,20 @@ func (c envContent) without(drop func(string) bool) envContent {
 	return out
 }
 
-// files decodes the environment's files, by path, refusing any a member
+// Files decodes the environment's files, by path, refusing any a member
 // wrote that enbu would not add.
-func (c envContent) files() (map[string][]byte, error) {
+func (c Content) Files() (map[string][]byte, error) {
 	out := map[string][]byte{}
 	var total int
 	for k, v := range c {
-		path, ok := strings.CutPrefix(k, filePrefix)
+		path, ok := strings.CutPrefix(k, FilePrefix)
 		if !ok {
 			continue
 		}
 		// A member may write anything: a path enbu would refuse to add is
 		// refused here too, before anything is written, and so is one that
 		// is not in the form enbu stores (two keys for one file).
-		clean, err := cleanFilePath(path)
+		clean, err := CleanPath(path)
 		if err != nil {
 			return nil, err
 		}
@@ -141,53 +136,53 @@ func (c envContent) files() (map[string][]byte, error) {
 			return nil, apperr.New(apperr.CodeFilePathInvalid, fmt.Sprintf("file path %s: not in NFC", strconv.QuoteToASCII(path)), apperr.Params{paramPath: clean})
 		}
 		if base64.StdEncoding.DecodedLen(len(v)) > MaxFileBytes+3 {
-			return nil, fileTooLarge(path)
+			return nil, FileTooLarge(path)
 		}
 		data, err := base64.StdEncoding.DecodeString(v)
 		if err != nil {
 			return nil, fmt.Errorf("decoding file %q: %w", path, err)
 		}
 		if len(data) > MaxFileBytes {
-			return nil, fileTooLarge(path)
+			return nil, FileTooLarge(path)
 		}
 		total += len(data)
 		if len(out) >= MaxFiles || total > MaxFilesBytes {
-			return nil, fileTooLarge(path)
+			return nil, FileTooLarge(path)
 		}
 		out[path] = data
 	}
 	return out, nil
 }
 
-// checkFiles refuses content whose files exceed what an environment holds.
-func (c envContent) checkFiles(changed string) error {
+// CheckFiles refuses content whose files exceed what an environment holds.
+func (c Content) CheckFiles(changed string) error {
 	var count, total int
 	for k, v := range c {
-		if !isFileKey(k) {
+		if !IsFileKey(k) {
 			continue
 		}
 		count++
 		total += base64.StdEncoding.DecodedLen(len(v)) - strings.Count(v[max(len(v)-2, 0):], "=")
 	}
 	if count > MaxFiles || total > MaxFilesBytes {
-		return fileTooLarge(changed)
+		return FileTooLarge(changed)
 	}
 	return nil
 }
 
-// variables reads the variables of the .env file at path: none when the
+// Variables reads the variables of the .env file at path: none when the
 // environment has no such file.
-func (c envContent) variables(path string) (map[string]string, error) {
-	doc, err := c.document(path)
+func (c Content) Variables(path string) (map[string]string, error) {
+	doc, err := c.Document(path)
 	if err != nil {
 		return nil, err
 	}
 	return doc.Values(), nil
 }
 
-// document parses the .env file at path, or is empty without one.
-func (c envContent) document(path string) (*dotenv.Document, error) {
-	encoded, ok := c[fileKey(path)]
+// Document parses the .env file at path, or is empty without one.
+func (c Content) Document(path string) (*dotenv.Document, error) {
+	encoded, ok := c[FileKey(path)]
 	if !ok {
 		return &dotenv.Document{}, nil
 	}
@@ -203,10 +198,10 @@ func (c envContent) document(path string) (*dotenv.Document, error) {
 	return doc, nil
 }
 
-// editVariables changes the .env file at path with edit. A file left with
+// EditVariables changes the .env file at path with edit. A file left with
 // nothing in it leaves the environment.
-func (c envContent) editVariables(path string, edit func(*dotenv.Document) error) error {
-	doc, err := c.document(path)
+func (c Content) EditVariables(path string, edit func(*dotenv.Document) error) error {
+	doc, err := c.Document(path)
 	if err != nil {
 		return err
 	}
@@ -215,30 +210,30 @@ func (c envContent) editVariables(path string, edit func(*dotenv.Document) error
 	}
 	data := doc.Bytes()
 	if len(data) == 0 {
-		delete(c, fileKey(path))
+		delete(c, FileKey(path))
 		return nil
 	}
 	if len(data) > MaxFileBytes {
-		return fileTooLarge(path)
+		return FileTooLarge(path)
 	}
-	c[fileKey(path)] = base64.StdEncoding.EncodeToString(data)
-	return c.checkFiles(path)
+	c[FileKey(path)] = base64.StdEncoding.EncodeToString(data)
+	return c.CheckFiles(path)
 }
 
-// display is content as a history diff shows it: the variables of the
+// Display is content as a history diff shows it: the variables of the
 // environment's .env file (output) by name, and its other files as
 // "file:PATH" (no variable name has a ':'). The .env file itself shows
 // through its variables, unless it is not a .env enbu can read.
-func (c envContent) display(output string) map[string]string {
+func (c Content) Display(output string) map[string]string {
 	out := map[string]string{}
 	rest := c
-	if doc, err := c.document(output); err == nil {
+	if doc, err := c.Document(output); err == nil {
 		maps.Copy(out, doc.Values())
 		rest = maps.Clone(c)
-		delete(rest, fileKey(output))
+		delete(rest, FileKey(output))
 	}
 	for k, v := range rest {
-		out[displayKey(k)] = v
+		out[DisplayKey(k)] = v
 	}
 	return out
 }
