@@ -176,7 +176,7 @@ func pulledFiles(t *testing.T, a *App) map[string][]byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := read.content.files()
+	files, err := read.content.Files()
 	if err != nil {
 		t.Fatal(err)
 	}

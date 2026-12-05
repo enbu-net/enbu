@@ -189,27 +189,6 @@ func TestSaveProject(t *testing.T) {
 	}
 }
 
-func TestValidEnvironmentName(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		want bool
-	}{
-		{"default", true},
-		{"dev", true},
-		{"stage-1", true},
-		{"prod.us", true},
-		{"", false},
-		{"prod/us", false},
-		{"prod us", false},
-	}
-	for _, tt := range tests {
-		if got := ValidEnvironmentName(tt.name); got != tt.want {
-			t.Errorf("ValidEnvironmentName(%q) = %v, want %v", tt.name, got, tt.want)
-		}
-	}
-}
-
 func TestLocalState_RoundTrip(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -37,7 +37,7 @@ func TestAChangeLeavingNoReaderIsRefused(t *testing.T) {
 	if err := alice.SetRole(bg, self, "member", "", false); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := readAs(t, bob, config.ResourcePrefix+config.DefaultEnvironment); err != nil || got["K"] != "v1" {
+	if got, err := readAs(t, bob, environment.ResourcePrefix+environment.DefaultName); err != nil || got["K"] != "v1" {
 		t.Fatalf("bob reads %v, %v", got, err)
 	}
 }
@@ -80,7 +80,7 @@ func TestAPurgedEnvironmentNeedsNoReader(t *testing.T) {
 	}
 	// Its last file goes first, so the tombstone a plain delete leaves looks
 	// like a purge's; the history under it still holds the file.
-	if err := alice.RemoveFiles(bg, Env("dev"), []string{config.DefaultOutput("dev")}); err != nil {
+	if err := alice.RemoveFiles(bg, Env("dev"), []string{environment.OutputFile("dev")}); err != nil {
 		t.Fatal(err)
 	}
 	if err := alice.SwitchEnvironment(bg, "default"); err != nil {
@@ -92,7 +92,7 @@ func TestAPurgedEnvironmentNeedsNoReader(t *testing.T) {
 	if err := dropEditor(); !apperr.Is(err, apperr.CodeNoReaderLeft) {
 		t.Fatalf("dropping the reader of a deleted environment: %v, want no_reader_left", err)
 	}
-	if _, err := alice.PurgeIncarnation(bg, strings.TrimPrefix(dev, config.ResourcePrefix)); err != nil {
+	if _, err := alice.PurgeIncarnation(bg, strings.TrimPrefix(dev, environment.ResourcePrefix)); err != nil {
 		t.Fatal(err)
 	}
 	if err := dropEditor(); err != nil {
@@ -116,14 +116,14 @@ func TestReaderGuardCoversUnlistedEnvironmentsAndUnknownNames(t *testing.T) {
 	if !slices.Contains(resources, policy.UnlistedEnv) {
 		t.Fatalf("storage holds an unlisted environment, guarded = %v", resources)
 	}
-	listed := next.WithEnv(config.ResourcePrefix + config.DefaultEnvironment)
+	listed := next.WithEnv(environment.ResourcePrefix + environment.DefaultName)
 	if resources, err = s.guardedResources(bg, &listed); err != nil || slices.Contains(resources, policy.UnlistedEnv) {
 		t.Fatalf("every environment is listed, guarded = %v, %v", resources, err)
 	}
-	if got := s.environmentLabel(bg, &next, config.ResourcePrefix+"unknown"); got != config.ResourcePrefix+"unknown" {
+	if got := s.environmentLabel(bg, &next, environment.ResourcePrefix+"unknown"); got != environment.ResourcePrefix+"unknown" {
 		t.Fatalf("an unknown environment is labeled %q", got)
 	}
-	if got := s.environmentLabel(bg, &next, policy.UnlistedEnv); got != config.DefaultEnvironment {
+	if got := s.environmentLabel(bg, &next, policy.UnlistedEnv); got != environment.DefaultName {
 		t.Fatalf("the unlisted environments are labeled %q", got)
 	}
 }

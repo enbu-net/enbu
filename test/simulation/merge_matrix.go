@@ -14,6 +14,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -94,7 +95,7 @@ func envContent(values map[string]string) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		out[app.FileKeyPrefix+".env"] = base64.StdEncoding.EncodeToString(data)
+		out[environment.FilePrefix+".env"] = base64.StdEncoding.EncodeToString(data)
 	}
 	return out, nil
 }

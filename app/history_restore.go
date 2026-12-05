@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -31,7 +32,7 @@ func (a *App) DiffHistory(ctx context.Context, env string, fromIdx, toIdx int) (
 	if err != nil {
 		return nil, err
 	}
-	return diffContent(from.display(h.output), to.display(h.output)), nil
+	return diffContent(from.Display(h.output), to.Display(h.output)), nil
 }
 
 // RestoreHistory publishes the content of a retained revision as a new revision.
@@ -86,10 +87,10 @@ func (a *App) restoreHistory(ctx context.Context, h *historyView, snapshot map[s
 	h.s = nil // changeResource closes the session when it finishes.
 	cfg := s.cfg
 	reopen := func(ctx context.Context) (*session, error) { return a.openSessionWith(ctx, cfg) }
-	_, err := a.changeResource(ctx, s, reopen, writeRequest{resource: h.resource, op: "restore", change: func(current envContent) error {
+	_, err := a.changeResource(ctx, s, reopen, writeRequest{resource: h.resource, op: "restore", change: func(current environment.Content) error {
 		// The environment keeps its current name: restoring a revision from
 		// before a rename must not undo the rename.
-		maps.DeleteFunc(current, func(k, _ string) bool { return !isEnvMetaKey(k) })
+		maps.DeleteFunc(current, func(k, _ string) bool { return !environment.IsEnvironmentKey(k) })
 		maps.Copy(current, snapshot)
 		return nil
 	}})

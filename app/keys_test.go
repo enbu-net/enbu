@@ -11,6 +11,7 @@ import (
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -140,7 +141,7 @@ func TestApprovalChainsTheHistoryForTheNewMember(t *testing.T) {
 	}
 	defer s.Close()
 	got, err := s.decrypt(bg, old)
-	if err != nil || explode(got)["KEY"] != "v1" {
+	if err != nil || environment.Explode(got)["KEY"] != "v1" {
 		t.Fatalf("the new member reads the old revision: %v %v", got, err)
 	}
 }
@@ -402,7 +403,7 @@ func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
 	// With every route, the history reads.
 	s.keys = nil
 	got, err := s.decrypt(bg, old)
-	if err != nil || explode(got)["KEY"] != "v1" {
+	if err != nil || environment.Explode(got)["KEY"] != "v1" {
 		t.Fatalf("history after a forged chain entry: %v %v", got, err)
 	}
 }
