@@ -119,9 +119,10 @@ func TestAuthLogoutUserSignsOutOfThatAccount(t *testing.T) {
 }
 
 func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) {
-	t.Setenv("GITHUB_TOKEN", "ephemeral-test-token")
-	t.Setenv("GITHUB_ACTOR", "ci-test-user")
-	cmd := newAuthLoginCommandWithDeps(authLoginDeps{})
+	t.Parallel()
+	env := map[string]string{"GITHUB_TOKEN": "ephemeral-test-token", "GITHUB_ACTOR": "ci-test-user"}
+	accounts := auth.Accounts{DataDir: t.TempDir(), Store: &auth.CredentialStore{Getenv: func(k string) string { return env[k] }}}
+	cmd := newAuthLoginCommandWithDeps(authLoginDeps{envToken: accounts.EnvToken})
 	var output bytes.Buffer
 	cmd.SetOut(&output)
 	if err := cmd.Execute(); err != nil {
@@ -134,7 +135,7 @@ func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) {
 
 func TestAuthResetRequiresConfirmation(t *testing.T) {
 	t.Parallel()
-	cmd := newAuthResetCommand()
+	cmd := newAuthResetCommand(func() error { return nil })
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--yes") {

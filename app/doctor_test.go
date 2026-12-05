@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	enbuauth "github.com/enbu-net/enbu/pkg/auth"
+
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -289,11 +291,12 @@ func TestDoctorGHCRWithoutTokenProviderDoesNotPanic(t *testing.T) {
 }
 
 func TestDoctorReportsEnvironmentAuthenticationSeparatelyFromCredentialStorage(t *testing.T) {
-	t.Setenv("GITHUB_TOKEN", "test-environment-credential")
-	t.Setenv("ENBU_AUTH_BACKEND", "invalid")
+	t.Parallel()
+	env := map[string]string{"GITHUB_TOKEN": "test-environment-credential", "ENBU_AUTH_BACKEND": "invalid"}
 	a := newAlice(t)
 	setStorageURL(a, "oci://ghcr.io/owner/repo")
-	a.TokenProvider = &defaultTokenProvider{}
+	a.Accounts = enbuauth.Accounts{DataDir: a.DataDir, Store: enbuauth.SystemCredentials(func(k string) string { return env[k] })}
+	a.TokenProvider = &defaultTokenProvider{accounts: a.Accounts}
 	r := a.diagnose(bg, func(_ context.Context, token string) error {
 		if token != "test-environment-credential" {
 			t.Fatal("doctor did not use the environment token")

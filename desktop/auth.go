@@ -237,11 +237,11 @@ type accountStore interface {
 // of the App's data directory, read on every call.
 type savedAccounts struct{ app *app.App }
 
-func (a savedAccounts) store() auth.Accounts { return auth.Accounts{DataDir: a.app.DataDir} }
+func (a savedAccounts) store() auth.Accounts { return a.app.Accounts }
 
 // Accounts lists none while GITHUB_TOKEN stands in for every saved account.
 func (a savedAccounts) Accounts() ([]string, string, error) {
-	if auth.TokenFromEnvironment() != nil {
+	if a.store().EnvToken() != nil {
 		return nil, "", nil
 	}
 	return a.store().List()

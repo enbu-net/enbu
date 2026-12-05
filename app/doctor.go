@@ -128,7 +128,7 @@ func (a *App) Diagnose(ctx context.Context) DoctorReport {
 }
 
 func (a *App) diagnose(ctx context.Context, validateToken func(context.Context, string) error) DoctorReport {
-	r := DoctorReport{Healthy: true, Checks: []DiagnosticCheck{}, GitHubCredentials: enbuauth.DiagnoseCredentials()}
+	r := DoctorReport{Healthy: true, Checks: []DiagnosticCheck{}, GitHubCredentials: a.Accounts.Diagnose()}
 	if a.Identities != nil {
 		r.Diagnosis = a.DiagnoseIdentity(ctx)
 		r.addIdentityBackend()

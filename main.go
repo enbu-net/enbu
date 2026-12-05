@@ -43,7 +43,7 @@ func execute() int {
 		stop()
 	}()
 
-	service := app.New(clock.New(), config.DataDir())
+	service := app.New(clock.New(), config.DataDir(), os.Getenv)
 	// Paths are relative to the folder holding enbu.toml, wherever below it
 	// the command runs, so a file shared from a subfolder lands at the same
 	// place on every device.
