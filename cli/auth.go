@@ -19,11 +19,15 @@ import (
 type authLoginDeps struct {
 	login       func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error)
 	openBrowser func(string) error
+	// envToken is GITHUB_TOKEN, which stands in for a sign-in; nil is none.
+	envToken func() *auth.StoredToken
 }
 
 type authStatusDeps struct {
 	loadToken func() (*auth.StoredToken, error)
 	accounts  func() ([]string, string, error)
+	// envToken is GITHUB_TOKEN, which hides the saved accounts; nil is none.
+	envToken func() *auth.StoredToken
 	// identityInfo is this device's identity in the workspace here.
 	identityInfo func(context.Context) (identity.PublicInfo, error)
 }
@@ -42,18 +46,17 @@ func newAuthCommand(a *app.App) *cobra.Command {
 		newAuthLogoutCommand(a),
 		newAuthSwitchCommand(a),
 		newAuthStatusCommand(a),
-		newAuthResetCommand(),
+		newAuthResetCommand(a.Accounts.Reset),
 	)
 
 	return cmd
 }
 
-func accounts(a *app.App) auth.Accounts { return auth.Accounts{DataDir: a.DataDir} }
-
 func newAuthLoginCommand(a *app.App) *cobra.Command {
 	return newAuthLoginCommandWithDeps(authLoginDeps{
-		login:       auth.Client{Clock: clock.New(), Accounts: accounts(a)}.Login,
+		login:       auth.Client{Clock: clock.New(), Accounts: a.Accounts}.Login,
 		openBrowser: auth.OpenBrowser,
+		envToken:    a.Accounts.EnvToken,
 	})
 }
 
@@ -68,7 +71,10 @@ adds it beside the accounts already signed in and makes it the one in use;
 switch back with 'enbu auth switch'.`,
 		Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			token := auth.TokenFromEnvironment()
+			var token *auth.StoredToken
+			if deps.envToken != nil {
+				token = deps.envToken()
+			}
 			var err error
 			if token == nil {
 				token, err = signInWithDeviceFlow(cmd, deps)
@@ -103,7 +109,7 @@ func signInWithDeviceFlow(cmd *cobra.Command, deps authLoginDeps) (*auth.StoredT
 }
 
 func newAuthLogoutCommand(a *app.App) *cobra.Command {
-	cmd := newAuthLogoutCommandWithDelete(accounts(a).Delete)
+	cmd := newAuthLogoutCommandWithDelete(a.Accounts.Delete)
 	if winbridge.InWSL() {
 		cmd.Short = "Sign out of the GitHub account named by --user"
 		cmd.Flags().Lookup("user").Usage = "GitHub login to sign out of (required on WSL)"
@@ -138,7 +144,7 @@ func newAuthLogoutCommandWithDelete(deleteAccount func(login string) error) *cob
 }
 
 func newAuthSwitchCommand(a *app.App) *cobra.Command {
-	return newAuthSwitchCommandWithDeps(accounts(a).Switch)
+	return newAuthSwitchCommandWithDeps(a.Accounts.Switch)
 }
 
 func newAuthSwitchCommandWithDeps(switchAccount func(login string) (*auth.StoredToken, error)) *cobra.Command {
@@ -163,7 +169,7 @@ GITHUB_TOKEN, when set, is used instead of any account.`,
 	}
 }
 
-func newAuthResetCommand() *cobra.Command {
+func newAuthResetCommand(reset func() error) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use: "reset", Short: "Reset GitHub accounts in the selected credential store", Args: appArgs(cobra.NoArgs),
@@ -171,7 +177,7 @@ func newAuthResetCommand() *cobra.Command {
 			if !yes {
 				return invalidArgument("reset removes all saved GitHub accounts from the selected store; pass --yes to confirm", nil)
 			}
-			if err := auth.ResetCredentials(); err != nil {
+			if err := reset(); err != nil {
 				return err
 			}
 			if jsonEnabled(cmd) {
@@ -187,8 +193,9 @@ func newAuthResetCommand() *cobra.Command {
 
 func newAuthStatusCommand(a *app.App) *cobra.Command {
 	return newAuthStatusCommandWithDeps(a, authStatusDeps{
-		loadToken:    accounts(a).Load,
-		accounts:     accounts(a).List,
+		loadToken:    a.Accounts.Load,
+		accounts:     a.Accounts.List,
+		envToken:     a.Accounts.EnvToken,
 		identityInfo: identityInfo(a),
 	})
 }
@@ -266,7 +273,7 @@ func notLoggedIn(cmd *cobra.Command) error {
 // savedAccounts lists the signed-in accounts, none while GITHUB_TOKEN
 // overrides them.
 func (deps authStatusDeps) savedAccounts() []string {
-	if deps.accounts == nil || auth.TokenFromEnvironment() != nil {
+	if deps.accounts == nil || (deps.envToken != nil && deps.envToken() != nil) {
 		return []string{}
 	}
 	if logins, _, err := deps.accounts(); err == nil && logins != nil {
