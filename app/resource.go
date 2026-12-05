@@ -319,3 +319,15 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 	settleMetaConflicts(r)
 	return r, nil
 }
+
+// readNamed is readResource of the environment name, found by that name
+// before the read. A deletion published in between leaves the name to no
+// environment, so the read answers as if it had come after it: the content
+// of a tombstone, which a purge clears, is no answer for the name.
+func (s *session) readNamed(ctx context.Context, name string) (*resourceRead, error) {
+	read, err := s.readResource(ctx, s.resource(name), true)
+	if err == nil && len(read.conflicts) == 0 && read.content.Deleted() {
+		return nil, environmentMissing(name)
+	}
+	return read, err
+}

@@ -219,7 +219,7 @@ func (a *App) DeleteEnvironment(ctx context.Context, name string, purge bool) (d
 // a caller can find out before it does anything it cannot take back.
 func checkDeletable(cfg *config.ProjectConfig, name string) error {
 	if !cfg.HasEnvironment(name) {
-		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist", name), apperr.Params{paramName: name})
+		return environmentMissing(name)
 	}
 	if cfg.CurrentEnvironment() == name {
 		return apperr.New(
@@ -244,7 +244,7 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 	}
 	if !s.cfg.HasEnvironment(oldName) {
 		s.Close()
-		return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist", oldName), apperr.Params{paramName: oldName})
+		return environmentMissing(oldName)
 	}
 	if oldName == newName || s.cfg.HasEnvironmentFold(newName, oldName) {
 		s.Close()
@@ -279,4 +279,9 @@ func (a *App) RenameEnvironment(ctx context.Context, oldName, newName string) (e
 		}
 		return nil
 	})
+}
+
+// environmentMissing is the error for a name that stands for no environment.
+func environmentMissing(name string) error {
+	return apperr.New(apperr.CodeEnvironmentMissing, fmt.Sprintf("environment %q does not exist", name), apperr.Params{paramName: name})
 }

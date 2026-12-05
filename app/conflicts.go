@@ -52,7 +52,7 @@ func (a *App) ListConflicts(ctx context.Context, env string) (set *ConflictSet, 
 		return nil, err
 	}
 	defer s.Close()
-	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
+	read, err := s.readNamed(ctx, resolved.Name)
 	if IsNotFoundError(err) {
 		return &ConflictSet{Environment: resolved.Name, Heads: []string{}, Conflicts: []KeyConflict{}}, nil
 	}

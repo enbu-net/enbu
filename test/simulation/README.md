@@ -117,11 +117,15 @@ devices under `ENBU_SIM_EXPLORE=1`.
 
 The lifecycle walk (`LifecycleSessions`, `lifecycle_model.go`) checks names
 against concurrent writers: every device sets, deletes and reads variables of
-the environments named `a` and `b` while device 0 creates, deletes and renames
-them. A name finds the environment that carries it at the operation's
+the environments named `a` and `b` while device 0 creates, deletes, purges and
+renames them. A name finds the environment that carries it at the operation's
 linearization point, except that a write which found an environment by a name
-it has since lost may still land in it (`formerName`), as a write keeps the
-environment it opened. One operation in five runs under a transient storage
+it has since lost to a rename may still land in it (`formerName`), as a write
+keeps the environment it opened. A call that finds a deletion's tombstone
+answers `environment_not_found`: it never reads the tombstone a purge cleared
+as an empty environment, and never writes into it. A purge that a write raced
+lays its tombstone over both heads and compacts again (`purge_incomplete`
+still counts as a deletion). One operation in five runs under a transient storage
 fault drawn from `protocolFaults`, after which its writes may or may not
 count, but no environment may look missing. `TestLifecycleSessionsSmoke` runs in ordinary tests;
 `TestLifecycleSessions` explores `ENBU_SIM_LIFECYCLE_SEEDS` (32 by default)

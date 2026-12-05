@@ -67,7 +67,7 @@ func (a *App) pullEnvironment(ctx context.Context, env string, emitDone bool) (*
 	defer s.Close()
 	a.emitStepProgress(OpPull, StepFetch, StepStart)
 	a.emitStepProgress(OpPull, StepDecrypt, StepStart)
-	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
+	read, err := s.readNamed(ctx, resolved.Name)
 	if err != nil {
 		return nil, fmt.Errorf("reading the environment: %w", err)
 	}

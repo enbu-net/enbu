@@ -96,6 +96,9 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 	}
 	for attempt := range attempts {
 		heads, again, err := w.attempt(ctx, attempt == attempts-1)
+		if err != nil && attempt < attempts-1 && w.compactedMeanwhile(ctx, err) {
+			continue
+		}
 		if err != nil || !again {
 			return heads, err
 		}

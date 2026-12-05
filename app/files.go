@@ -30,7 +30,7 @@ func (a *App) ListFiles(ctx context.Context, env string) (files []EnvironmentFil
 		return nil, err
 	}
 	defer s.Close()
-	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
+	read, err := s.readNamed(ctx, resolved.Name)
 	if IsNotFoundError(err) {
 		return []EnvironmentFile{}, nil
 	}
