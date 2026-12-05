@@ -43,13 +43,25 @@ func LocalStatePath(dir, workspaceID string) string {
 func LoadLocalStateFrom(dir, workspaceID string) (*LocalConfig, error) {
 	path := LocalStatePath(dir, workspaceID)
 	var cfg LocalConfig
-	if _, err := toml.DecodeFile(path, &cfg); err != nil {
+	if err := decodeFile(path, &cfg); err != nil {
 		if os.IsNotExist(err) {
 			return &LocalConfig{}, nil
 		}
 		return nil, fmt.Errorf("reading local state: %w", err)
 	}
 	return &cfg, nil
+}
+
+// decodeFile decodes the TOML file at path into v. It reads through
+// fsutil.ReadFile, so a read racing another device's atomic replacement on
+// Windows waits for it instead of failing with a sharing violation.
+func decodeFile(path string, v any) error {
+	data, err := fsutil.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	_, err = toml.Decode(string(data), v)
+	return err
 }
 
 // SaveLocalStateTo persists local state for one explicitly selected device.
