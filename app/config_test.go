@@ -155,9 +155,24 @@ func TestProjectLockSurvivesGitCleanAndRetries(t *testing.T) {
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)
 	}
-	fake.Advance(time.Second)
-	if err := <-result; err != nil {
-		t.Fatalf("second lock did not retry successfully: %v", err)
+	// A process another test forks at this moment holds the lock's file until
+	// it execs, so one retry may still find it busy: keep advancing while the
+	// second lock waits again.
+	for {
+		fake.Advance(time.Second)
+		waiting := make(chan error, 1)
+		go func() { waiting <- fake.BlockUntilContext(ctx, 1) }()
+		select {
+		case err := <-result:
+			if err != nil {
+				t.Fatalf("second lock did not retry successfully: %v", err)
+			}
+			return
+		case err := <-waiting:
+			if err != nil {
+				t.Fatalf("second lock did not retry successfully: %v", err)
+			}
+		}
 	}
 }
 
