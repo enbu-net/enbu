@@ -13,7 +13,7 @@ import (
 // runs beside the others.
 func newTestApp(t *testing.T) *app.App {
 	t.Helper()
-	a := app.New(clock.New(), t.TempDir())
+	a := app.New(clock.New(), t.TempDir(), nil)
 	a.Identities = &apptest.Identities{}
 	a.TokenProvider = nil // signed out, whatever GITHUB_TOKEN or the keyring hold
 	return a

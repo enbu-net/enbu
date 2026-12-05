@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"time"
 
 	gh "github.com/enbu-net/enbu/pkg/provider/github"
@@ -112,7 +111,7 @@ func (c Client) Login(ctx context.Context, prompt DevicePrompter) (*StoredToken,
 		user:          gitHubUser,
 		accounts:      c.Accounts,
 	}
-	return client.login(ctx, clientID(), prompt)
+	return client.login(ctx, clientID(c.Accounts.store().getenv), prompt)
 }
 
 func (c *deviceFlowClient) login(
@@ -207,8 +206,8 @@ func nextPoll(response *deviceTokenResponse, interval time.Duration) (time.Durat
 }
 
 // clientID is the GitHub OAuth app to sign in with: ENBU_CLIENT_ID, or enbu's.
-func clientID() string {
-	if id := os.Getenv("ENBU_CLIENT_ID"); id != "" {
+func clientID(getenv func(string) string) string {
+	if id := getenv("ENBU_CLIENT_ID"); id != "" {
 		return id
 	}
 	return defaultClientID

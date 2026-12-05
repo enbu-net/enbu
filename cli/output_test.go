@@ -108,7 +108,7 @@ func TestRenderExecutionErrorHonorsOptionTerminator(t *testing.T) {
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
 
-	RenderExecutionError(cmd, errors.New("failed"), []string{"add", "KEY", "--", "--json"})
+	RenderExecutionError(cmd, errors.New("failed"), []string{"add", "KEY", "--", "--json"}, false)
 
 	if stdout.Len() != 0 {
 		t.Fatalf("stdout = %q, want empty", stdout.String())
@@ -126,7 +126,7 @@ func TestRenderExecutionErrorSkipsOptionValues(t *testing.T) {
 	cmd.SetErr(&stderr)
 
 	// --env consumes the next argument as its value; --json is that value, not a flag
-	RenderExecutionError(cmd, errors.New("failed"), []string{"add", "KEY", "VALUE", "--env", "--json"})
+	RenderExecutionError(cmd, errors.New("failed"), []string{"add", "KEY", "VALUE", "--env", "--json"}, false)
 
 	if stdout.Len() != 0 {
 		t.Fatalf("stdout = %q, want empty (--json was a value for --env, not a flag)", stdout.String())
@@ -209,7 +209,7 @@ func TestCommandLineMistakes(t *testing.T) {
 			if got := apperr.ExitCode(err); got != 2 {
 				t.Fatalf("exit code = %d, want 2", got)
 			}
-			RenderExecutionError(cmd, err, tt.args)
+			RenderExecutionError(cmd, err, tt.args, false)
 			if got := stderr.String(); got != tt.want {
 				t.Fatalf("stderr = %q, want %q", got, tt.want)
 			}
@@ -358,7 +358,7 @@ func executeJSONResult(t *testing.T, cmd *cobra.Command, args ...string) (map[st
 	cmd.SetArgs(args)
 	err := cmd.Execute()
 	if err != nil {
-		RenderExecutionError(cmd, err, args)
+		RenderExecutionError(cmd, err, args, false)
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("unexpected stderr: %q", stderr.String())
@@ -406,12 +406,12 @@ func stringField(t *testing.T, object map[string]any, key string) string {
 }
 
 func TestOrdinaryJSONErrorDoesNotLog(t *testing.T) {
-	t.Setenv("ENBU_DEBUG", "")
+	t.Parallel()
 	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 	var out, stderr bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&stderr)
-	RenderExecutionError(cmd, invalidArgument("bad input", nil), []string{"--json"})
+	RenderExecutionError(cmd, invalidArgument("bad input", nil), []string{"--json"}, false)
 	if stderr.Len() != 0 {
 		t.Fatal(stderr.String())
 	}

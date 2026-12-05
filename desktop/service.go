@@ -71,7 +71,7 @@ func NewService(a *app.App) *Service {
 		s.clock = a.Runtime.Clock
 	}
 	s.authLogin = func(ctx context.Context, prompt auth.DevicePrompter) (*auth.StoredToken, error) {
-		return (auth.Client{Clock: s.clock, Accounts: auth.Accounts{DataDir: s.app.DataDir}}).Login(ctx, prompt)
+		return (auth.Client{Clock: s.clock, Accounts: s.app.Accounts}).Login(ctx, prompt)
 	}
 	if s.git == nil {
 		s.git = gitprovider.NewClient()

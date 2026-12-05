@@ -25,13 +25,14 @@ type activeAccount struct {
 // accounts is in use.
 type Accounts struct {
 	DataDir string
-	// Store is the OS user's credential store; nil is SystemCredentials.
+	// Store is the OS user's credential store; nil is SystemCredentials
+	// with no environment.
 	Store *CredentialStore
 }
 
 func (a Accounts) store() *CredentialStore {
 	if a.Store == nil {
-		return SystemCredentials()
+		return SystemCredentials(nil)
 	}
 	return a.Store
 }
@@ -75,8 +76,9 @@ func (a Accounts) saveWithSelection(userID int64, save func() error) error {
 	return nil
 }
 
-// TokenFromEnvironment returns the ephemeral GitHub credential, if supplied.
-func TokenFromEnvironment() *StoredToken { return (&CredentialStore{}).envToken() }
+// EnvToken returns the GitHub credential of the environment (GITHUB_TOKEN),
+// or nil.
+func (a Accounts) EnvToken() *StoredToken { return a.store().envToken() }
 
 // envToken is GITHUB_TOKEN as c's environment sets it, or nil.
 func (c *CredentialStore) envToken() *StoredToken {
