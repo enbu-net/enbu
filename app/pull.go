@@ -80,12 +80,13 @@ func (a *App) pullEnvironment(ctx context.Context, env string, emitDone bool) (*
 	}
 	// A .env that is not one enbu can read has no variables, and a pull
 	// still saves it as the file it is.
-	vars, varsErr := read.content.Variables(resolved.Output)
+	output := fileIn(read.content, resolved.Output, resolved.Output)
+	vars, varsErr := read.content.Variables(output)
 	if emitDone {
 		a.emitStepProgress(OpPull, StepDecrypt, StepDone)
 	}
 	return &PulledEnvironment{
-		Environment: resolved.Name, Output: resolved.Output, Variables: vars, Files: fileInfos(files),
+		Environment: resolved.Name, Output: output, Variables: vars, Files: fileInfos(files),
 		workspace: s.workspace, genesis: s.cfg.ControlGenesis, resource: s.resource(resolved.Name), files: files, heads: read.parents(), variablesErr: varsErr,
 	}, nil
 }

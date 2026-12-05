@@ -23,6 +23,7 @@ type Plan struct {
 	Concurrent      *ConcurrentCase
 	Linearizable    *LinearizableCase
 	Protocol        *ProtocolCase
+	Lifecycle       *LifecycleCase
 	StateCase       *StateCase
 	FoundingFault   *Fault
 	Probe           *Probe
@@ -156,6 +157,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	}
 	if plan.Protocol != nil {
 		if err := w.ProtocolSessions(ctx, *plan.Protocol); err != nil {
+			return err
+		}
+	}
+	if plan.Lifecycle != nil {
+		if err := w.LifecycleSessions(ctx, *plan.Lifecycle); err != nil {
 			return err
 		}
 	}
