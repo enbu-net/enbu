@@ -417,15 +417,22 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 	}
 	// A change published beside another that the join keeps over it (the
 	// removal of its target, a later change of the same role) is left out
-	// of the join, which the admin made: it hears of the fork.
+	// of the join, which the admin made: it hears of the fork. So does one
+	// that published while the other admin's change was still joining, and
+	// found the fork still there when it asked whether the join kept it:
+	// that join may keep it or not.
 	if out.Code == string(apperr.CodeControlForked) {
 		if in.Call >= s.ControlUntil {
 			return nil
 		}
-		next := s.clone()
-		next.Forked = false
-		next.ControlUntil = max(s.ControlUntil, in.Return)
-		return []protocolState{next}
+		var states []protocolState
+		for _, st := range controlStep(s, in, linearOutput{Code: "crash"}, admin) {
+			st = st.clone()
+			st.Forked = false
+			st.ControlUntil = max(s.ControlUntil, in.Return)
+			states = append(states, st)
+		}
+		return states
 	}
 	if s.removed(in.Target) {
 		if out.Code == string(apperr.CodeInvalidArgument) || out.Code == "crash" {
