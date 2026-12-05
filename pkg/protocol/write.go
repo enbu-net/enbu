@@ -8,7 +8,7 @@ const (
 	MissingCreate OnMissing = iota
 	// MissingSkip has nothing to do (a sync, a delete).
 	MissingSkip
-	// MissingFail needs content to change (an edit, a resolution).
+	// MissingFail needs content to change (a resolution).
 	MissingFail
 )
 

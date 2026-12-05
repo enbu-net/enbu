@@ -171,9 +171,6 @@ func (w *World) Workload(ctx context.Context, actions []Action, checkEvery int) 
 			e = a.EditVariable(ctx, app.Env(env), "", op.Key, op.Value)
 			if !exists {
 				expected = string(apperr.CodeVariableMissing)
-				if !hasRevision {
-					expected = string(apperr.CodeArtifactNotFound)
-				}
 			} else {
 				m[op.Key] = op.Value
 				written[env] = written[env] || e == nil
