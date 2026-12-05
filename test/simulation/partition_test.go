@@ -152,7 +152,7 @@ func TestLaneConfigurationIsNeverSilentlyShared(t *testing.T) {
 
 // A parent's measurement run must not be sampled: its children are, and
 // sampling both would keep a child only when both names share a sample.
-func TestBaselineIsNotSampledTwice(t *testing.T) { //nolint:tparallel // checks after each subtest that it ran
+func TestBaselineIsNotSampledTwice(t *testing.T) {
 	const revision = "nested-sample"
 	t.Parallel()
 	setKnobs(t, func(k *knobs) { k.sha, k.stride = revision, "8" })
@@ -168,14 +168,18 @@ func TestBaselineIsNotSampledTwice(t *testing.T) { //nolint:tparallel // checks 
 		if selected {
 			continue
 		}
+		// A parent's cleanup runs after its parallel subtests end.
 		measured := false
+		t.Cleanup(func() {
+			if !measured {
+				t.Error("a parent outside the sample skipped its measurement run")
+			}
+		})
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			baseline(t, 1, Plan{Devices: 2, Scenario: "concurrent-keys"})
 			measured = true
 		})
-		if !measured {
-			t.Fatal("a parent outside the sample skipped its measurement run")
-		}
 		return
 	}
 	t.Fatal("could not find a case outside the sample")
@@ -276,7 +280,7 @@ func TestLargeTeamPartitionsAreCompleteAndBalanced(t *testing.T) {
 	}
 }
 
-func TestIndexedCaseDoesNotResampleByName(t *testing.T) { //nolint:tparallel // checks after each subtest that it ran
+func TestIndexedCaseDoesNotResampleByName(t *testing.T) {
 	const revision = "indexed-partition"
 	t.Parallel()
 	setKnobs(t, func(k *knobs) { k.sha, k.shards, k.shard, k.stride = revision, "4", "0", "8" })
@@ -293,14 +297,17 @@ func TestIndexedCaseDoesNotResampleByName(t *testing.T) { //nolint:tparallel // 
 			continue
 		}
 		executed := false
+		t.Cleanup(func() {
+			if !executed {
+				t.Error("index-selected case was omitted by name sampling")
+			}
+		})
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			indexedCase(t, phase*4)
 			sampleCase(t)
 			executed = true
 		})
-		if !executed {
-			t.Fatal("index-selected case was omitted by name sampling")
-		}
 		return
 	}
 	t.Fatal("could not find a case outside the name sample")
