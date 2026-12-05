@@ -80,6 +80,7 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 	head := read.heads[0].Digest
 	floor := compactionFloor(sv, head, keep)
 	kept := keptRevisions(sv.Graph, head, floor)
+	s.keepVouchers(sv, resource, head, kept)
 	removed := removedRevisions(sv, kept)
 	scope := storage.StateScope(s.workspace, resource)
 	result = &CompactResult{Kept: len(kept)}
