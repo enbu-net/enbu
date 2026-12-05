@@ -78,7 +78,7 @@ runs:
           New-Item -ItemType Directory -Force $dir | Out-Null
           Invoke-WebRequest "https://ghcr.io/v2/$repo/blobs/$($manifest.layers[0].digest)" -Headers $auth `
             -OutFile "$dir/layer.tar.gz"
-          tar -xzf "$dir/layer.tar.gz" -C $dir imdiskinst.exe
+          tar -xf "$dir/layer.tar.gz" -C $dir imdiskinst.exe
           if ($LASTEXITCODE -ne 0) { throw "unpacking the installer failed: $LASTEXITCODE" }
           $hash = (Get-FileHash -Algorithm SHA256 "$dir/imdiskinst.exe").Hash.ToLowerInvariant()
           if ($hash -ne $pin.IMDISK_SHA256) { throw "the installer from GHCR is $hash, not the pinned one" }
