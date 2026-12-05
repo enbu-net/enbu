@@ -114,3 +114,55 @@ func TestAWriteBeforeTheMoveIsRecordedReachesTheNewStorage(t *testing.T) {
 		t.Fatalf("alice, in the new storage, reads %v", got)
 	}
 }
+
+// A device that follows a move late copies what the new storage lacks, but
+// never the history a compaction there removed: that would undo a purge.
+func TestFollowingLateLeavesCompactedHistoryOut(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	oldURL, newURL := localStorageURL(t), localStorageURL(t)
+	alice, carol := movingTeam(t, oldURL)
+	if err := alice.AddVariable(ctx, Env("default"), "", "MORE", "v2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.ChangeStorage(ctx, newURL); err != nil {
+		t.Fatal(err)
+	}
+	// A compaction deletes what the one before it listed.
+	for range 2 {
+		if _, err := alice.CompactHistory(ctx, "default", 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u, err := url.Parse(newURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := openLocalStorage(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		scopes, err := target.Scopes(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, scope := range scopes {
+			revs, err := target.Discover(ctx, storage.KindState, scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n += len(revs)
+		}
+		return n
+	}
+	compacted := count()
+	t.Logf("%d revisions after compacting", compacted)
+	if got := listOK(t, carol); got["MORE"] != "v2" {
+		t.Fatalf("carol reads %v", got)
+	}
+	if got := count(); got != compacted {
+		t.Fatalf("following brought back compacted history: %d revisions, %d after the compaction", got, compacted)
+	}
+}

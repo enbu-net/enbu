@@ -246,7 +246,10 @@ func (w *World) checkSealed(ctx context.Context) error {
 // then fail re-encrypting.
 func interrupted(code string) bool {
 	switch apperr.Code(code) {
-	case apperr.CodeInternal, apperr.CodeArtifactNotFound, apperr.CodeUntrusted, apperr.CodeReencryptIncomplete:
+	case apperr.CodeInternal, apperr.CodeArtifactNotFound, apperr.CodeUntrusted, apperr.CodeReencryptIncomplete,
+		// Following a move wraps whatever stopped it: the device stays where
+		// it was and follows on its next operation.
+		apperr.CodeStorageMoved:
 		return true
 	}
 	return code == "canceled"

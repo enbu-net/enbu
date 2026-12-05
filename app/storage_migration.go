@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -183,28 +182,6 @@ func migratedObject(ctx context.Context, s *session, ref migrationRef) (storage.
 	return object, nil
 }
 
-// checkCopied reads object back from target and checks its head and payload.
-func checkCopied(ctx context.Context, target storage.Store, object storage.Object) error {
-	got, err := target.FetchHead(ctx, object.Kind, object.Scope, object.Rev)
-	if err != nil {
-		return storageError(err)
-	}
-	if !bytes.Equal(got, object.Head) {
-		return storageError(storage.ErrCorrupt)
-	}
-	if object.Kind != storage.KindState && object.Kind != storage.KindKeys {
-		return nil
-	}
-	got, err = storage.ReadPayload(ctx, target, object.Kind, object.Scope, object.Rev, storage.MaxPayloadBytes)
-	if err != nil {
-		return storageError(err)
-	}
-	if !bytes.Equal(got, object.Payload) {
-		return storageError(storage.ErrCorrupt)
-	}
-	return nil
-}
-
 // followStorage moves this device to the storage the Control head names, when
 // enbu.toml still names another: an admin migrated the workspace
 // (ChangeStorage). It first copies there whatever this device can verify and
@@ -294,7 +271,11 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 	if err != nil {
 		return nil, err
 	}
-	refs = slices.DeleteFunc(refs, func(r migrationRef) bool { return r.kind == storage.KindRequest && !own[r] })
+	compacted, err := a.compactedIn(ctx, s, target)
+	if err != nil {
+		return nil, err
+	}
+	refs = slices.DeleteFunc(refs, func(r migrationRef) bool { return r.kind == storage.KindRequest && !own[r] || compacted[r] })
 	if err := copyRefs(ctx, s, target, refs, true); err != nil {
 		return nil, err
 	}
