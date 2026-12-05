@@ -309,26 +309,27 @@ func TestRemovalReadFailureReportsIncompleteReEncryption(t *testing.T) {
 	}
 }
 
-func TestRemoveMemberRejectsUnavailableRevisionMetadata(t *testing.T) { //nolint:tparallel // its subtests share one fixture
+func TestRemoveMemberRejectsUnavailableRevisionMetadata(t *testing.T) {
 	t.Parallel()
-	alice := newAlice(t)
-	bob := approved(t, alice)
-	target := mustMember(t, alice, bob).DeviceID
-	if err := bob.AddVariable(bg, Env("default"), "", "LATEST", "bob"); err != nil {
-		t.Fatal(err)
-	}
-	s, err := bob.openSession(bg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	view, err := s.loadResource(bg, s.resource("default"))
-	s.Close()
-	if err != nil || len(view.Heads) != 1 {
-		t.Fatalf("read Bob's head: %v", err)
-	}
-	base := alice.Storage
 	for _, failure := range []error{storage.ErrNotFound, storage.ErrCorrupt} {
 		t.Run(failure.Error(), func(t *testing.T) {
+			t.Parallel()
+			alice := newAlice(t)
+			bob := approved(t, alice)
+			target := mustMember(t, alice, bob).DeviceID
+			if err := bob.AddVariable(bg, Env("default"), "", "LATEST", "bob"); err != nil {
+				t.Fatal(err)
+			}
+			s, err := bob.openSession(bg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			view, err := s.loadResource(bg, s.resource("default"))
+			s.Close()
+			if err != nil || len(view.Heads) != 1 {
+				t.Fatalf("read Bob's head: %v", err)
+			}
+			base := alice.Storage
 			latest := view.Heads[0].Digest
 			alice.Storage = storagetest.Wrap(base, storagetest.Hooks{
 				FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {

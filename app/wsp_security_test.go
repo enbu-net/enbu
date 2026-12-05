@@ -139,8 +139,17 @@ func TestRecipientInjection(t *testing.T) {
 
 // A fake secret is a state somebody else made up. Without a member's signature
 // it is skipped, and it does not stop the real secrets from being read or written.
-func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests share one fixture
-	t.Parallel()
+// fakeSecret is a workspace and a revision sealed by a device that only
+// asked to join, for TestFakeSecretRejected.
+type fakeSecret struct {
+	alice, attacker *App
+	s               *session
+	ws, resource    string
+	payload         sealed
+}
+
+func newFakeSecret(t *testing.T) fakeSecret {
+	t.Helper()
 	alice := newAlice(t)
 	attacker := newDevice(t, alice)
 	requestJoin(t, attacker)
@@ -149,17 +158,23 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	t.Cleanup(s.Close)
 	ws := mustWorkspace(t, alice)
 	resource := s.resource("default")
 	payload := sealFor(t, alice.Storage, attacker, ws, resource, s.head.Digest, environment.Content{"KEY": "evil"}.Encode(), members[0].Recipient)
-	forged := payload.ciphertext
+	return fakeSecret{alice: alice, attacker: attacker, s: s, ws: ws, resource: resource, payload: payload}
+}
+
+func TestFakeSecretRejected(t *testing.T) {
+	t.Parallel()
 	t.Run("unsigned state", func(t *testing.T) {
+		t.Parallel()
+		f := newFakeSecret(t)
 		junk := []byte("not a signed state")
-		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: storage.StateScope(ws, resource), Rev: digest.SHA384.FromBytes(junk), Head: junk, Payload: forged}); err != nil {
+		if err := f.alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: storage.StateScope(f.ws, f.resource), Rev: digest.SHA384.FromBytes(junk), Head: junk, Payload: f.payload.ciphertext}); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
+		if got, err := f.alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
 			t.Fatalf("unsigned state changed the secrets: %v %v", got, err)
 		}
 	})
@@ -167,8 +182,10 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 	// skipped like any unsigned State, not reported as a rollback that blocks
 	// the environment.
 	t.Run("unsigned state naming an unknown control", func(t *testing.T) {
-		st := wsp.State{Workspace: ws, Resource: resource, Parents: []digest.Digest{revisionsOf(t, alice, "default")[0]},
-			Control: digest.SHA384.FromString("no such control"), Ciphertext: digest.SHA384.FromBytes(forged), Keys: payload.keys, Author: s.self()}
+		t.Parallel()
+		f := newFakeSecret(t)
+		st := wsp.State{Workspace: f.ws, Resource: f.resource, Parents: []digest.Digest{revisionsOf(t, f.alice, "default")[0]},
+			Control: digest.SHA384.FromString("no such control"), Ciphertext: digest.SHA384.FromBytes(f.payload.ciphertext), Keys: f.payload.keys, Author: f.s.self()}
 		enc, err := cbor.CoreDetEncOptions().EncMode()
 		if err != nil {
 			t.Fatal(err)
@@ -181,25 +198,27 @@ func TestFakeSecretRejected(t *testing.T) { //nolint:tparallel // its subtests s
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: st.Scope(), Rev: digest.SHA384.FromBytes(blob), Head: blob, Payload: forged}); err != nil {
+		if err := f.alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: st.Scope(), Rev: digest.SHA384.FromBytes(blob), Head: blob, Payload: f.payload.ciphertext}); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
+		if got, err := f.alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
 			t.Fatalf("state naming an unknown control blocked reads: %v %v", got, err)
 		}
-		if err := alice.AddVariable(bg, Env("default"), "", "BESIDE_UNKNOWN_CONTROL", "ok"); err != nil {
+		if err := f.alice.AddVariable(bg, Env("default"), "", "BESIDE_UNKNOWN_CONTROL", "ok"); err != nil {
 			t.Fatalf("state naming an unknown control blocked writes: %v", err)
 		}
 	})
 	t.Run("state signed by a non-principal", func(t *testing.T) {
-		publishRevision(t, alice.Storage, attacker, ws, resource, s.head.Digest, payload, revisionsOf(t, alice, "default")[0])
-		if got, err := alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
+		t.Parallel()
+		f := newFakeSecret(t)
+		publishRevision(t, f.alice.Storage, f.attacker, f.ws, f.resource, f.s.head.Digest, f.payload, revisionsOf(t, f.alice, "default")[0])
+		if got, err := f.alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" {
 			t.Fatalf("outsider-signed state changed the secrets: %v %v", got, err)
 		}
-		if err := alice.AddVariable(bg, Env("default"), "", "X", "y"); err != nil {
+		if err := f.alice.AddVariable(bg, Env("default"), "", "X", "y"); err != nil {
 			t.Fatalf("write beside a forged state: %v", err)
 		}
-		if got, err := alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" || got["X"] != "y" {
+		if got, err := f.alice.ListVariables(bg, "default", ""); err != nil || got["KEY"] != "v1" || got["X"] != "y" {
 			t.Fatalf("secrets: %v %v", got, err)
 		}
 	})

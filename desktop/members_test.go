@@ -114,9 +114,15 @@ func TestMembersApprovalFlow(t *testing.T) {
 	}
 }
 
-func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) { //nolint:tparallel // its subtests share one fixture
+func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) {
 	t.Parallel()
 	f := newMembersFixture(t)
+	// A parent's cleanup runs after its parallel subtests end.
+	t.Cleanup(func() {
+		if members, err := f.alice.ListMembers(); len(members) != 1 {
+			t.Errorf("membership changed: %+v %v", members, err)
+		}
+	})
 	for name, id := range map[string]string{
 		"never asked": strings.Repeat("a", 64),
 		"empty":       "",
@@ -125,13 +131,11 @@ func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) { //nolint:tpara
 		"upper case":  strings.Repeat("A", 64),
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if err := f.alice.ApproveMember(id, ""); err == nil {
 				t.Fatalf("approved %q", id)
 			}
 		})
-	}
-	if members, _ := f.alice.ListMembers(); len(members) != 1 {
-		t.Fatalf("membership changed: %+v", members)
 	}
 }
 
