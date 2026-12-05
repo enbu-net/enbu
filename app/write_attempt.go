@@ -287,12 +287,12 @@ func (w *write) compactedMeanwhile(ctx context.Context, err error) bool {
 	if !apperr.Is(err, apperr.CodeRollback) || w.s == nil || !w.s.controlAdvanced(ctx) {
 		return false
 	}
-	w.s.Close()
 	s, rerr := w.reopen(ctx)
 	if rerr != nil {
-		w.s = nil
+		// Keep the session: close still withdraws what this call stranded.
 		return false
 	}
+	w.s.Close()
 	w.s = s
 	return true
 }
