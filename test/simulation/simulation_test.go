@@ -19,7 +19,13 @@ import (
 
 func integer(t *testing.T, name string, def int) int {
 	t.Helper()
-	s := os.Getenv(name)
+	return positive(t, name, os.Getenv(name), def)
+}
+
+// positive is s, the value of the setting name, as a positive number; def
+// when s is empty.
+func positive(t *testing.T, name, s string, def int) int {
+	t.Helper()
 	if s == "" {
 		return def
 	}
@@ -44,7 +50,8 @@ func baseline(t *testing.T, seed uint64, plan Plan) *Tape {
 	if e != nil {
 		t.Fatal(e)
 	}
-	dir := os.Getenv("ENBU_SIM_ARTIFACTS")
+	k := knobsOf(t)
+	dir := k.artifacts
 	if dir != "" {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
@@ -60,14 +67,14 @@ func baseline(t *testing.T, seed uint64, plan Plan) *Tape {
 		tape.Journal = file
 		defer func() {
 			_ = file.Close()
-			if !t.Failed() && os.Getenv("ENBU_SIM_SAVE_ALL") != "1" {
+			if !t.Failed() && !k.saveAll {
 				_ = os.Remove(path)
 			}
 		}()
 	}
 	defer func() {
 		if t.Failed() {
-			dir := os.Getenv("ENBU_SIM_ARTIFACTS")
+			dir := k.artifacts
 			if dir == "" {
 				dir = filepath.Join(os.TempDir(), "enbu-simulation-failures")
 			}
@@ -82,8 +89,8 @@ func baseline(t *testing.T, seed uint64, plan Plan) *Tape {
 		}
 	}()
 	e = Execute(context.Background(), tape, t.TempDir())
-	if e != nil || os.Getenv("ENBU_SIM_SAVE_ALL") == "1" {
-		dir := os.Getenv("ENBU_SIM_ARTIFACTS")
+	if e != nil || k.saveAll {
+		dir := k.artifacts
 		if dir == "" {
 			dir = filepath.Join(os.TempDir(), "enbu-simulation-failures")
 		}
@@ -134,7 +141,7 @@ func baseline(t *testing.T, seed uint64, plan Plan) *Tape {
 				return true
 			})
 			if minimized != nil {
-				dir := os.Getenv("ENBU_SIM_ARTIFACTS")
+				dir := k.artifacts
 				if dir == "" {
 					dir = filepath.Join(os.TempDir(), "enbu-simulation-failures")
 				}
@@ -180,7 +187,7 @@ func TestSimulation(t *testing.T) { //nolint:tparallel // its worlds run one aft
 	steps := integer(t, "ENBU_SIM_STEPS", 16)
 	shard, shards := simulationLane(t)
 	for i := range seeds {
-		seed := simulationSeed(i, shards, shard, os.Getenv("GITHUB_SHA"))
+		seed := simulationSeed(i, shards, shard, knobsOf(t).sha)
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			// CI lanes own parallelism. Keeping seeds serial also lets -failfast
 			// stop before another expensive run and minimization is started.
@@ -253,32 +260,29 @@ func TestReplayAcrossProcesses(t *testing.T) {
 	}
 }
 
-var revisions sync.Map // PATH -> git revision, so cases do not spawn git each time
+// gitRevision is HEAD as git names it, looked up once.
+var gitRevision = sync.OnceValues(func() (string, error) {
+	out, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	return strings.TrimSpace(string(out)), err
+})
 
 func revision(t *testing.T) string {
 	t.Helper()
-	if sha := os.Getenv("GITHUB_SHA"); sha != "" {
-		return sha
+	k := knobsOf(t)
+	if k.sha != "" {
+		return k.sha
 	}
-	// Keyed by PATH: a test that hides git must still see "unknown".
-	path := os.Getenv("PATH")
-	if rev, ok := revisions.Load(path); ok {
-		return rev.(string)
-	}
-	cmd := exec.Command("git", "rev-parse", "HEAD")
-	out, err := cmd.Output()
-	if err != nil {
+	rev, err := gitRevision()
+	if k.withoutGit || err != nil {
 		t.Logf("revision unavailable: %v", err)
 		return "unknown"
 	}
-	rev := strings.TrimSpace(string(out))
-	revisions.Store(path, rev)
 	return rev
 }
 
 func TestSimulationSmokeWithoutGitMetadata(t *testing.T) {
-	t.Setenv("GITHUB_SHA", "")
-	t.Setenv("PATH", t.TempDir())
+	t.Parallel()
+	setKnobs(t, func(k *knobs) { k.sha, k.withoutGit = "", true })
 	tape := exercise(t, 107, Plan{Devices: 2, Scenario: "concurrent-keys"})
 	if tape.Recording.Revision != "unknown" {
 		t.Fatal("source-only execution did not retain placeholder revision metadata")
@@ -286,9 +290,9 @@ func TestSimulationSmokeWithoutGitMetadata(t *testing.T) {
 }
 
 func TestSimulationSmokeJournalPreservesEveryRecordedEntry(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Setenv("ENBU_SIM_ARTIFACTS", dir)
-	t.Setenv("ENBU_SIM_SAVE_ALL", "1")
+	setKnobs(t, func(k *knobs) { k.artifacts, k.saveAll = dir, true })
 	tape := exercise(t, 109, Plan{Devices: 2, Scenario: "file-output"})
 	paths, err := filepath.Glob(filepath.Join(dir, "*.journal"))
 	if err != nil || len(paths) != 1 {

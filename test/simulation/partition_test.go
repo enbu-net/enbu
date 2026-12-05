@@ -3,7 +3,6 @@ package simulation
 import (
 	"fmt"
 	"hash/fnv"
-	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -27,7 +26,7 @@ func caseInSample(name string, stride, phase int) (bool, error) {
 
 func sampleCase(t *testing.T) {
 	t.Helper()
-	stride := integer(t, "ENBU_SIM_CASE_STRIDE", 1)
+	stride := positive(t, "ENBU_SIM_CASE_STRIDE", knobsOf(t).stride, 1)
 	if stride == 1 {
 		return
 	}
@@ -108,7 +107,8 @@ func caseOnLane(name string, lanes, lane int) (bool, error) {
 // running another lane's cases (or every lane running lane 0's).
 func simulationLane(t *testing.T) (lane, lanes int) {
 	t.Helper()
-	lane, lanes, err := parseLane(os.Getenv("ENBU_SIM_SHARDS"), os.Getenv("ENBU_SIM_SHARD"))
+	k := knobsOf(t)
+	lane, lanes, err := parseLane(k.shards, k.shard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,10 +152,10 @@ func TestLaneConfigurationIsNeverSilentlyShared(t *testing.T) {
 
 // A parent's measurement run must not be sampled: its children are, and
 // sampling both would keep a child only when both names share a sample.
-func TestBaselineIsNotSampledTwice(t *testing.T) {
+func TestBaselineIsNotSampledTwice(t *testing.T) { //nolint:tparallel // checks after each subtest that it ran
 	const revision = "nested-sample"
-	t.Setenv("GITHUB_SHA", revision)
-	t.Setenv("ENBU_SIM_CASE_STRIDE", "8")
+	t.Parallel()
+	setKnobs(t, func(k *knobs) { k.sha, k.stride = revision, "8" })
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(revision))
 	phase := int(h.Sum64() % 8)
@@ -214,7 +214,7 @@ func indexedCaseOwner(index, lanes, stride int) (lane, phase int, err error) {
 func indexedCase(t *testing.T, index int) {
 	t.Helper()
 	lane, lanes := simulationLane(t)
-	stride := integer(t, "ENBU_SIM_CASE_STRIDE", 1)
+	stride := positive(t, "ENBU_SIM_CASE_STRIDE", knobsOf(t).stride, 1)
 	owner, phase, err := indexedCaseOwner(index, lanes, stride)
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +226,7 @@ func indexedCase(t *testing.T, index int) {
 	}
 	// The index has selected the sample already; exercise must not re-sample
 	// the same world using its name and accidentally omit it from every phase.
-	t.Setenv("ENBU_SIM_CASE_STRIDE", "1")
+	setKnobs(t, func(k *knobs) { k.stride = "1" })
 }
 
 func TestLargeTeamPartitionsAreCompleteAndBalanced(t *testing.T) {
@@ -276,12 +276,10 @@ func TestLargeTeamPartitionsAreCompleteAndBalanced(t *testing.T) {
 	}
 }
 
-func TestIndexedCaseDoesNotResampleByName(t *testing.T) {
+func TestIndexedCaseDoesNotResampleByName(t *testing.T) { //nolint:tparallel // checks after each subtest that it ran
 	const revision = "indexed-partition"
-	t.Setenv("GITHUB_SHA", revision)
-	t.Setenv("ENBU_SIM_SHARDS", "4")
-	t.Setenv("ENBU_SIM_SHARD", "0")
-	t.Setenv("ENBU_SIM_CASE_STRIDE", "8")
+	t.Parallel()
+	setKnobs(t, func(k *knobs) { k.sha, k.shards, k.shard, k.stride = revision, "4", "0", "8" })
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(revision))
 	phase := int(h.Sum64() % 8)

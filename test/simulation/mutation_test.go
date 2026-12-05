@@ -24,8 +24,7 @@ func mutationSource(data []byte, old, replacement string) ([]byte, error) {
 
 // Keep recordings outside the disposable source tree, including when a child
 // fails before the experiment can score its behavioral assertion.
-func mutationArtifacts(name, phase string) (string, error) {
-	root := os.Getenv("ENBU_SIM_ARTIFACTS")
+func mutationArtifacts(root, name, phase string) (string, error) {
 	if root == "" {
 		root = filepath.Join(os.TempDir(), "enbu-simulation-failures")
 	}
@@ -33,6 +32,7 @@ func mutationArtifacts(name, phase string) (string, error) {
 }
 
 func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_SIM_ARTIFACT_CHILD") == "1" {
 		dir := os.Getenv("ENBU_SIM_ARTIFACTS")
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -45,9 +45,9 @@ func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
 	}
 	for _, phase := range []string{"control", "mutant"} {
 		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
 			artifacts := t.TempDir()
-			t.Setenv("ENBU_SIM_ARTIFACTS", artifacts)
-			dir, err := mutationArtifacts("example", phase)
+			dir, err := mutationArtifacts(artifacts, "example", phase)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -213,11 +213,11 @@ func TestOracleMutationExperiments(t *testing.T) {
 			// Partition experiments, but run each experiment's complete control
 			// and mutant scenario without inherited exploration partitions.
 			shardCase(t)
-			controlArtifacts, err := mutationArtifacts(tc.name, "control")
+			controlArtifacts, err := mutationArtifacts(knobsOf(t).artifacts, tc.name, "control")
 			if err != nil {
 				t.Fatal(err)
 			}
-			mutantArtifacts, err := mutationArtifacts(tc.name, "mutant")
+			mutantArtifacts, err := mutationArtifacts(knobsOf(t).artifacts, tc.name, "mutant")
 			if err != nil {
 				t.Fatal(err)
 			}
