@@ -64,6 +64,9 @@ runs:
         } catch {
           Write-Output "::warning::Temporary files stay on the D drive: $_"
         }
+        # pwsh ends a step with the last native exit code, which a failed
+        # choco or imdisk left behind; best effort means the step passes.
+        exit 0
 
     # The tests write and fsync many small files in temporary directories,
     # which took most of their time on disk (F_FULLFSYNC on macOS above all).
