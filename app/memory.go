@@ -37,6 +37,9 @@ type Memory struct {
 	writers  *writerMemory
 	controls *wsp.ControlMemo
 	keys     *keyMemory
+	// founding serializes completing a founding in this process: two
+	// carries at once could lay an older read over a newer one.
+	founding sync.Mutex
 }
 
 // keyMemory holds unwrapped resource keys by bundle and device.
@@ -83,6 +86,22 @@ func NewMemory() *Memory {
 func (m *Memory) KeepKeys() *Memory {
 	m.keys = &keyMemory{}
 	return m
+}
+
+// foundingLock takes m's founding lock, or no lock without m, and returns
+// its release; with wait false it reports false when the lock is taken.
+func (m *Memory) foundingLock(wait bool) (func(), bool) {
+	if m == nil {
+		return func() {}, true
+	}
+	if !wait {
+		if !m.founding.TryLock() {
+			return nil, false
+		}
+		return m.founding.Unlock, true
+	}
+	m.founding.Lock()
+	return m.founding.Unlock, true
 }
 
 func (m *Memory) headMemory() *headcache.Memory {

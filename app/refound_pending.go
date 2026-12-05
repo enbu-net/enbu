@@ -89,6 +89,12 @@ func (a *App) finishOwnFounding(ctx context.Context, pending *wsp.Successor) *co
 	if !founder {
 		return nil
 	}
+	// Another operation of this process finishing it already carries.
+	release, ok := a.Memory.foundingLock(false)
+	if !ok {
+		return nil
+	}
+	defer release()
 	cfg, _, err := a.completeFounding(ctx, pending)
 	if err != nil {
 		return nil
