@@ -156,7 +156,7 @@ jobs:
           # Core runs pkg/storage without cgo, so the race detector covers it here.
           - name: Storage race tests
             if: env.IDENTITY == 'true'
-            run: go test -v -race ./pkg/storage
+            run: go test -v -race ./pkg/storage/...
           - name: Build desktop app
             if: env.DESKTOP == 'true'
             shell: bash

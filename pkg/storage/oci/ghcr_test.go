@@ -1,4 +1,4 @@
-package storage
+package oci
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 type fakeAPI struct {
@@ -106,7 +108,7 @@ func TestGHCRPackagesRefusesAVersionWithAnotherTag(t *testing.T) {
 func TestGHCRPackagesReportsAMissingTag(t *testing.T) {
 	t.Parallel()
 	f := &fakeAPI{owner: "acme", ownerTyp: "User", versions: []fakeVersion{{1, []string{"s-a"}}}}
-	if err := newGHCR(t, f).DeleteTag(context.Background(), "s-x"); !errors.Is(err, ErrNotFound) {
+	if err := newGHCR(t, f).DeleteTag(context.Background(), "s-x"); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("error = %v", err)
 	}
 }

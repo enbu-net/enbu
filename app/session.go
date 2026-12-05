@@ -16,6 +16,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/headcache"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
@@ -107,7 +108,7 @@ const packTimeout = 10 * time.Second
 func (a *App) maintainPacks(ctx context.Context, store storage.Store) {
 	ctx, cancel := clock.WithTimeout(ctx, a.clock(), packTimeout)
 	defer cancel()
-	_ = storage.MaintainPacks(ctx, store)
+	_ = headcache.MaintainPacks(ctx, store)
 }
 
 func (a *App) checkpoints(workspace, genesis string) *wsp.Checkpoints {

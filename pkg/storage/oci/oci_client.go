@@ -1,9 +1,10 @@
-package storage
+package oci
 
 import (
 	"errors"
 	"net/http"
 
+	"github.com/enbu-net/enbu/pkg/storage"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/credentials"
@@ -13,14 +14,14 @@ import (
 // NewOCI publishes each revision as one OCI manifest under a unique tag. No
 // Referrers `subject` is set: GHCR has no native Referrers support and the
 // specification would then require updating a racy fallback index.
-func NewOCI(ref string, credential auth.CredentialFunc, plainHTTP bool) (Store, error) {
+func New(ref string, credential auth.CredentialFunc, plainHTTP bool) (storage.Store, error) {
 	return newOCI(ref, credential, plainHTTP, nil)
 }
 
 // NewGHCR is NewOCI for ghcr.io, which also deletes revisions through the
 // GitHub Packages API with token. Registry requests go through transport, or
 // http.DefaultTransport when it is nil.
-func NewGHCR(ref string, credential auth.CredentialFunc, token func() (string, error), transport http.RoundTripper) (Store, error) {
+func NewGHCR(ref string, credential auth.CredentialFunc, token func() (string, error), transport http.RoundTripper) (storage.Store, error) {
 	s, err := newOCI(ref, credential, false, transport)
 	if err != nil {
 		return nil, err
@@ -57,5 +58,5 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool, transpor
 	r.Client = &auth.Client{Client: &http.Client{Transport: retry.NewTransport(transport)}, Credential: credential, Cache: auth.NewCache()}
 	r.PlainHTTP = plainHTTP
 	r.TagListPageSize = tagListPageSize
-	return ociStore{repo: r, listing: &Listing{}}, nil
+	return ociStore{repo: r, listing: &storage.Listing{}}, nil
 }

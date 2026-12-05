@@ -79,8 +79,8 @@ func (l *Listing) Deleted(name string) {
 // one it keeps (Listing) starts a new one, so nothing an earlier operation
 // listed answers this one. Every other store is returned as it is.
 func Operation(s Store) Store {
-	if o, ok := s.(interface{ operation() Store }); ok {
-		return o.operation()
+	if o, ok := s.(interface{ ForOperation() Store }); ok {
+		return o.ForOperation()
 	}
 	return s
 }

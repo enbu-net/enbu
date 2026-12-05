@@ -27,7 +27,7 @@ func (m errorMapper) wrap(err error) error {
 
 func (m errorMapper) CanDelete() bool { return CanDelete(m.Store) }
 
-func (m errorMapper) operation() Store {
+func (m errorMapper) ForOperation() Store {
 	return errorMapper{Store: Operation(m.Store), mapErr: m.mapErr}
 }
 

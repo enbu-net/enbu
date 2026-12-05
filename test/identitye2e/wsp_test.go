@@ -15,13 +15,14 @@ import (
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/oci"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
 
 func openOCIStore(t *testing.T, h *cliHarness) storage.Store {
 	t.Helper()
-	store, err := storage.NewOCI(strings.TrimSuffix(strings.TrimPrefix(h.storageURL, "oci://"), "?plain_http=true"), nil, true)
+	store, err := oci.New(strings.TrimSuffix(strings.TrimPrefix(h.storageURL, "oci://"), "?plain_http=true"), nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

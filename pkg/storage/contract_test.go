@@ -19,6 +19,9 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/local"
+	"github.com/enbu-net/enbu/pkg/storage/oci"
+	"github.com/enbu-net/enbu/pkg/storage/s3"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -35,7 +38,7 @@ func TestMemoryContract(t *testing.T) {
 
 func TestLocalContract(t *testing.T) {
 	t.Parallel()
-	st := storage.NewLocal(filepath.Join(t.TempDir(), "store"))
+	st := local.New(filepath.Join(t.TempDir(), "store"))
 	storagetest.Contract(t, st)
 }
 
@@ -66,20 +69,20 @@ func minis3Client(t *testing.T) (*minio.Client, string) {
 func TestS3Contract(t *testing.T) {
 	t.Parallel()
 	client, bucket := minis3Client(t)
-	storagetest.Contract(t, storage.NewS3(client, bucket, "workspace"))
+	storagetest.Contract(t, s3.New(client, bucket, "workspace"))
 }
 
 func TestS3BucketRootContract(t *testing.T) {
 	t.Parallel()
 	client, bucket := minis3Client(t)
-	storagetest.Contract(t, storage.NewS3(client, bucket, ""))
+	storagetest.Contract(t, s3.New(client, bucket, ""))
 }
 
 func TestS3PrefixesAreIsolated(t *testing.T) {
 	t.Parallel()
 	client, bucket := minis3Client(t)
 	ctx := context.Background()
-	a, b := storage.NewS3(client, bucket, "a"), storage.NewS3(client, bucket, "b")
+	a, b := s3.New(client, bucket, "a"), s3.New(client, bucket, "b")
 	o := storagetest.Object(storage.KindControl, "", "head", "")
 	if err := a.Publish(ctx, o); err != nil {
 		t.Fatal(err)
@@ -93,7 +96,7 @@ func TestS3DiscoverPaginates(t *testing.T) {
 	t.Parallel()
 	client, bucket := minis3Client(t)
 	ctx := context.Background()
-	st := storage.NewS3(client, bucket, "ws")
+	st := s3.New(client, bucket, "ws")
 	const n = 1003
 	for i := range n {
 		if err := st.Publish(ctx, storagetest.Object(storage.KindState, storagetest.Scope("paged"), fmt.Sprintf("state-%d", i), "")); err != nil {
@@ -110,7 +113,7 @@ func TestS3FetchRejectsTamperedAndMalformedObjects(t *testing.T) {
 	t.Parallel()
 	client, bucket := minis3Client(t)
 	ctx := context.Background()
-	st := storage.NewS3(client, bucket, "ws")
+	st := s3.New(client, bucket, "ws")
 	o := storagetest.Object(storage.KindControl, "", "head-control", "")
 	if err := st.Publish(ctx, o); err != nil {
 		t.Fatal(err)
@@ -168,11 +171,11 @@ func TestNewS3ClientCredentials(t *testing.T) {
 				_, _ = w.Write([]byte(`<Error><Code>NoSuchKey</Code></Error>`))
 			}))
 			t.Cleanup(server.Close)
-			client, err := storage.NewS3Client(server.URL, "", true)
+			client, err := s3.NewClient(server.URL, "", true)
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = storage.NewS3(client, "enbu-test", "workspace").FetchHead(context.Background(), o.Kind, o.Scope, o.Rev)
+			_, err = s3.New(client, "enbu-test", "workspace").FetchHead(context.Background(), o.Kind, o.Scope, o.Rev)
 			if !errors.Is(err, storage.ErrNotFound) {
 				t.Fatalf("authenticated read: %v", err)
 			}
@@ -183,11 +186,11 @@ func TestNewS3ClientCredentials(t *testing.T) {
 func TestNewS3ClientEndpointValidation(t *testing.T) {
 	t.Parallel()
 	for _, endpoint := range []string{"relative", "ftp://example.com", "https://user:password@example.com", "https://example.com/path", "https://example.com?query=1", "https://example.com#fragment"} {
-		if _, err := storage.NewS3Client(endpoint, "us-east-1", false); err == nil {
+		if _, err := s3.NewClient(endpoint, "us-east-1", false); err == nil {
 			t.Fatalf("accepted endpoint %q", endpoint)
 		}
 	}
-	client, err := storage.NewS3Client("", "us-east-1", false)
+	client, err := s3.NewClient("", "us-east-1", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +223,7 @@ func newFakeRegistry(t *testing.T) (*fakeRegistry, storage.Store) {
 	r := &fakeRegistry{blobs: map[string][]byte{}, manifests: map[string][]byte{}}
 	server := httptest.NewServer(r)
 	t.Cleanup(server.Close)
-	s, err := storage.NewOCI(strings.TrimPrefix(server.URL, "http://")+"/enbu", func(context.Context, string) (auth.Credential, error) {
+	s, err := oci.New(strings.TrimPrefix(server.URL, "http://")+"/enbu", func(context.Context, string) (auth.Credential, error) {
 		return auth.EmptyCredential, nil
 	}, true)
 	if err != nil {

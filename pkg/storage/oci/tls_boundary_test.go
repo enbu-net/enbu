@@ -1,4 +1,4 @@
-package storage
+package oci
 
 import (
 	"bytes"
@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/s3"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/opencontainers/go-digest"
@@ -93,13 +95,13 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 					var active atomic.Pointer[tls.Certificate]
 					active.Store(&valid)
 					var requests atomic.Int32
-					object := Object{Kind: KindState, Scope: StateScope("team", "default"), Head: []byte("signed-header-fixture"), Payload: []byte("encrypted-payload-fixture")}
-					object.Rev = Sum(object.Head)
+					object := storage.Object{Kind: storage.KindState, Scope: storage.StateScope("team", "default"), Head: []byte("signed-header-fixture"), Payload: []byte("encrypted-payload-fixture")}
+					object.Rev = storage.Sum(object.Head)
 					_, manifest, desc, err := manifestFor(object)
 					if err != nil {
 						t.Fatal(err)
 					}
-					name, err := Name(object.Kind, object.Scope, object.Rev)
+					name, err := storage.Name(object.Kind, object.Scope, object.Rev)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -108,13 +110,13 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 						if backend == "s3" {
 							if r.URL.Query().Get("list-type") != "" {
 								w.Header().Set("Content-Type", "application/xml")
-								_, _ = fmt.Fprintf(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>team</Name><IsTruncated>false</IsTruncated><Contents><Key>secrets/revisions/%s</Key></Contents></ListBucketResult>`, name)
+								_, _ = fmt.Fprintf(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><storage.Name>team</storage.Name><IsTruncated>false</IsTruncated><Contents><Key>secrets/revisions/%s</Key></Contents></ListBucketResult>`, name)
 								return
 							}
 							w.Header().Set("Content-Type", "application/octet-stream")
 							w.Header().Set("ETag", `"fixture-etag"`)
 							w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
-							http.ServeContent(w, r, "fixture", time.Time{}, bytes.NewReader(frame(object)))
+							http.ServeContent(w, r, "fixture", time.Time{}, bytes.NewReader(storage.Frame(object)))
 							return
 						}
 						var data []byte
@@ -151,9 +153,9 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 					transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, Time: func() time.Time { return time.Unix(1767225600, 0) }}
 					defer transport.CloseIdleConnections()
 					endpoint := strings.TrimPrefix(server.URL, "https://")
-					var store Store
+					var store storage.Store
 					if backend == "oci" {
-						store, err = NewOCI(endpoint+"/team/secrets", func(context.Context, string) (auth.Credential, error) { return auth.EmptyCredential, nil }, false)
+						store, err = New(endpoint+"/team/secrets", func(context.Context, string) (auth.Credential, error) { return auth.EmptyCredential, nil }, false)
 						if err == nil {
 							withHTTPClient(store, &http.Client{Transport: transport})
 						}
@@ -163,7 +165,7 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 						// jitter/backoff. Recovery is an explicit later request.
 						client, err = minio.New(endpoint, &minio.Options{Region: "us-east-1", Secure: true, MaxRetries: 1, BucketLookup: minio.BucketLookupPath, Transport: transport, Creds: credentials.NewStaticV4("fixture-access", "fixture-secret", "")})
 						if err == nil {
-							store = NewS3(client, "team", "secrets")
+							store = s3.New(client, "team", "secrets")
 						}
 					}
 					if err != nil {

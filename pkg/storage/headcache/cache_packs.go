@@ -1,13 +1,22 @@
-package storage
+package headcache
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"os"
 	"slices"
 
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
+)
+
+const (
+	// minPackHeads is how many listed heads a pack chain must lack before a
+	// writer adds a pack, and how many a reader must lack before it loads one.
+	minPackHeads = 64
+	// packAfterMisses is how many heads of a scope a reader fetches one by
+	// one before it looks for a pack.
+	packAfterMisses = 8
 )
 
 // The head cache's use of packs: loading a chain when many heads are missing,
@@ -15,13 +24,13 @@ import (
 
 // packScope is the scope of the packs that hold objects of kind in scope, and
 // whether packs hold that kind at all.
-func packScope(kind Kind, scope string) (string, bool) {
+func packScope(kind storage.Kind, scope string) (string, bool) {
 	switch kind {
-	case KindControl:
+	case storage.KindControl:
 		return "", true
-	case KindState, KindCompaction, KindKeys:
+	case storage.KindState, storage.KindCompaction, storage.KindKeys:
 		return scope, true
-	case KindPack, KindRequest:
+	case storage.KindPack, storage.KindRequest:
 		return "", false
 	}
 	return "", false
@@ -29,11 +38,11 @@ func packScope(kind Kind, scope string) (string, bool) {
 
 // listedIn returns the revisions the latest listings of the pack scope's
 // kinds showed, by kind, sorted.
-func (c *headCache) listedIn(packScope string) map[Kind][]digest.Digest {
+func (c *headCache) listedIn(packScope string) map[storage.Kind][]digest.Digest {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := map[Kind][]digest.Digest{}
-	for _, kind := range packKinds(packScope) {
+	out := map[storage.Kind][]digest.Digest{}
+	for _, kind := range storage.PackKinds(packScope) {
 		for rev := range c.listed[listing{kind, packScope}] {
 			out[kind] = append(out[kind], rev)
 		}
@@ -54,7 +63,7 @@ func (c *headCache) cached(rev digest.Digest) bool {
 // packFor returns the pack chain of the scope that holds kind, or nil. It
 // loads it once, after this cache fetched packAfterMisses heads of the scope
 // one by one, when the listings it saw still lack at least minPackHeads.
-func (c *headCache) packFor(ctx context.Context, kind Kind, scope string) *loadedPack {
+func (c *headCache) packFor(ctx context.Context, kind storage.Kind, scope string) *storage.Packs {
 	ps, ok := packScope(kind, scope)
 	if !ok {
 		return nil
@@ -108,16 +117,16 @@ func (c *headCache) packFor(ctx context.Context, kind Kind, scope string) *loade
 // and so does the next process) reads them there instead of loading the chain
 // again. A pack carries no authority: the heads are named by their digest,
 // and the cache still answers only for listed ones.
-func (c *headCache) loadPacks(ctx context.Context, ps string) (*loadedPack, error) {
-	p, err := loadPacks(ctx, c, ps)
+func (c *headCache) loadPacks(ctx context.Context, ps string) (*storage.Packs, error) {
+	p, err := storage.LoadPacks(ctx, c, ps)
 	if err != nil {
 		return nil, err
 	}
 	// Only heads a listing showed: a pack that names unlisted ones would
 	// otherwise make the cache write a file for each.
-	for rev, e := range p.heads {
-		if c.wasListed(e.kind, ps, rev) {
-			c.write(rev, e.head)
+	for rev, e := range p.All() {
+		if c.wasListed(e.Kind, ps, rev) {
+			c.write(rev, e.Head)
 		}
 	}
 	return p, nil
@@ -125,7 +134,7 @@ func (c *headCache) loadPacks(ctx context.Context, ps string) (*loadedPack, erro
 
 // lookedFor returns the pack chain of the pack scope and true once this cache
 // loaded it or found none, or decided its listings lack too few heads.
-func (c *headCache) lookedFor(ps string) (*loadedPack, bool) {
+func (c *headCache) lookedFor(ps string) (*storage.Packs, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if p, ok := c.packs[ps]; ok {
@@ -141,7 +150,7 @@ func (c *headCache) lookedFor(ps string) (*loadedPack, bool) {
 // few requests. Only a store that caches heads packs; any other does nothing.
 // It is best effort: a store that may not publish, or a pack that fails,
 // changes nothing but the number of requests later reads take.
-func MaintainPacks(ctx context.Context, s Store) error {
+func MaintainPacks(ctx context.Context, s storage.Store) error {
 	c, ok := s.(*headCache)
 	if !ok {
 		return nil
@@ -187,14 +196,14 @@ func (c *headCache) maintainPack(ctx context.Context, ps string) error {
 	// Extend the newest chain, not one this process loaded earlier, or
 	// start one.
 	p, err := c.loadPacks(ctx, ps)
-	if err != nil && !errors.Is(err, errNoPack) {
+	if err != nil && !errors.Is(err, storage.ErrNoPack) {
 		return err
 	}
-	var missing []packEntry
-	var all []packEntry
-	for _, kind := range packKinds(ps) {
+	var missing []storage.PackEntry
+	var all []storage.PackEntry
+	for _, kind := range storage.PackKinds(ps) {
 		for _, rev := range listed[kind] {
-			if e, ok := p.entry(rev); ok {
+			if e, ok := p.Entry(rev); ok {
 				all = append(all, e)
 				continue
 			}
@@ -202,19 +211,15 @@ func (c *headCache) maintainPack(ctx context.Context, ps string) error {
 			if !ok {
 				continue // packed by a device that holds it
 			}
-			e := packEntry{kind: kind, rev: rev, head: head}
+			e := storage.PackEntry{Kind: kind, Rev: rev, Head: head}
 			all, missing = append(all, e), append(missing, e)
 		}
 	}
 	if len(missing) < minPackHeads {
 		return nil
 	}
-	base, entries := p, missing
-	if p == nil || p.depth >= maxPackDepth {
-		base, entries = nil, all
-	}
-	entries = withinPayload(entries)
-	next, err := publishPack(ctx, c.Store, ps, base, entries)
+	base, entries := storage.PlanPack(p, missing, all)
+	next, err := storage.PublishPack(ctx, c.Store, ps, base, entries)
 	if err != nil {
 		return err
 	}
@@ -222,16 +227,4 @@ func (c *headCache) maintainPack(ctx context.Context, ps string) error {
 	c.packs[ps] = next
 	c.mu.Unlock()
 	return nil
-}
-
-// withinPayload keeps the entries that fit in one pack, in order.
-func withinPayload(entries []packEntry) []packEntry {
-	size := 0
-	for i, e := range entries {
-		size += 1 + binary.MaxVarintLen64 + len(e.head)
-		if size > maxPackPayload {
-			return entries[:i]
-		}
-	}
-	return entries
 }

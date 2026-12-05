@@ -1,4 +1,4 @@
-package storage
+package oci
 
 import (
 	"bytes"
@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/s3"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/opencontainers/go-digest"
@@ -27,7 +29,7 @@ import (
 func TestOCIRejectsInvalidPayloadDigest(t *testing.T) {
 	t.Parallel()
 	head := []byte("head")
-	object := Object{Kind: KindState, Scope: StateScope("team", "default"), Rev: Sum(head), Head: head, Payload: []byte("payload")}
+	object := storage.Object{Kind: storage.KindState, Scope: storage.StateScope("team", "default"), Rev: storage.Sum(head), Head: head, Payload: []byte("payload")}
 	_, raw, _, err := manifestFor(object)
 	if err != nil {
 		t.Fatal(err)
@@ -55,13 +57,13 @@ func TestOCIRejectsInvalidPayloadDigest(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	store, err := NewOCI(strings.TrimPrefix(server.URL, "http://")+"/team/secrets", func(context.Context, string) (auth.Credential, error) {
+	store, err := New(strings.TrimPrefix(server.URL, "http://")+"/team/secrets", func(context.Context, string) (auth.Credential, error) {
 		return auth.EmptyCredential, nil
 	}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.OpenPayload(t.Context(), object.Kind, object.Scope, object.Rev); !errors.Is(err, ErrCorrupt) || !errors.Is(err, digest.ErrDigestInvalidFormat) {
+	if _, err := store.OpenPayload(t.Context(), object.Kind, object.Scope, object.Rev); !errors.Is(err, storage.ErrCorrupt) || !errors.Is(err, digest.ErrDigestInvalidFormat) {
 		t.Fatalf("opening payload: %v", err)
 	}
 }
@@ -82,13 +84,13 @@ func TestRemoteInterruptedResponseBody(t *testing.T) {
 						defer stop()
 						head := bytes.Repeat([]byte("signed-header-fixture"), 32)
 						payload := bytes.Repeat([]byte("encrypted-payload-fixture"), 512)
-						object := Object{Kind: KindState, Scope: StateScope("team", "default"), Rev: Sum(head), Head: head, Payload: payload}
+						object := storage.Object{Kind: storage.KindState, Scope: storage.StateScope("team", "default"), Rev: storage.Sum(head), Head: head, Payload: payload}
 						_, manifest, desc, err := manifestFor(object)
 						if err != nil {
 							t.Fatal(err)
 						}
-						framed := frame(object)
-						_, payloadAt, err := readHead(bytes.NewReader(framed), int64(len(framed)), object.Rev)
+						framed := storage.Frame(object)
+						_, payloadAt, err := storage.ReadHead(bytes.NewReader(framed), int64(len(framed)), object.Rev)
 						headAt := int64(len(binary.AppendUvarint(nil, uint64(len(head)))))
 						if err != nil {
 							t.Fatal(err)
@@ -167,10 +169,10 @@ func TestRemoteInterruptedResponseBody(t *testing.T) {
 						}
 						defer server.Close()
 						defer close(release)
-						var store Store
+						var store storage.Store
 						endpoint := strings.TrimPrefix(strings.TrimPrefix(server.URL, "http://"), "https://")
 						if backend == "oci" {
-							store, err = NewOCI(endpoint+"/team/secrets", func(context.Context, string) (auth.Credential, error) {
+							store, err = New(endpoint+"/team/secrets", func(context.Context, string) (auth.Credential, error) {
 								return auth.EmptyCredential, nil
 							}, transport == "http")
 							if err == nil {
@@ -185,7 +187,7 @@ func TestRemoteInterruptedResponseBody(t *testing.T) {
 								Secure: transport == "https", Transport: server.Client().Transport,
 							})
 							if err == nil {
-								store = NewS3(client, "team", "secrets")
+								store = s3.New(client, "team", "secrets")
 							}
 						}
 						if err != nil {
@@ -273,6 +275,6 @@ func TestRemoteInterruptedResponseBody(t *testing.T) {
 }
 
 // withHTTPClient makes an OCI store send its requests through client.
-func withHTTPClient(s Store, client *http.Client) {
+func withHTTPClient(s storage.Store, client *http.Client) {
 	s.(ociStore).repo.Client.(*auth.Client).Client = client
 }
