@@ -238,8 +238,18 @@ jobs:
               echo "$mirror exists"
               continue
             fi
-            digest=${mirror##*@}
-            "$crane" copy "$ref" "${mirror%@*}:${digest/:/-}"
+            digest=${mirror##*@} repo=${mirror%@*}
+            # GHCR lets this workflow's token create a package only when the
+            # package names this repository as its source, which the copied
+            # image's own labels do not: a small labelled image tagged
+            # "source" creates the package first.
+            if ! "$crane" manifest "$repo:source" >/dev/null 2>&1; then
+              printf 'FROM scratch\nCOPY images.sh /\n' |
+                docker buildx build --file - --provenance=false --sbom=false --push \
+                  --label org.opencontainers.image.source=https://github.com/enbu-net/enbu \
+                  --tag "$repo:source" .github/actions/images
+            fi
+            "$crane" copy "$ref" "$repo:${digest/:/-}"
             test "$("$crane" digest "$mirror")" = "$digest"
           done
 
