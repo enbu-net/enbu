@@ -30,7 +30,7 @@ func letRun(t *testing.T, a *app.App, names ...string) {
 // in as the terminal's input when it is not nil.
 func runHelper(t *testing.T, a *app.App, env []string, in *string, extra ...string) (string, string) {
 	t.Helper()
-	cmd := New("test", a, env)
+	cmd := New("test", a, Process{Environ: env})
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
@@ -103,7 +103,7 @@ func TestRunMasksLeftOutValues(t *testing.T) {
 	proxy := "http://user:hunter2@proxy.example:3128"
 	env := testEnv("ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=HTTPS_PROXY,HTTP_PROXY", "HTTPS_PROXY="+proxy, "HTTP_PROXY="+proxy)
 	a, _ := newSeededApp(t, map[string]string{"HTTPS_PROXY": proxy})
-	cmd := New("test", a, env)
+	cmd := New("test", a, Process{Environ: env})
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(io.Discard)
@@ -122,7 +122,7 @@ func TestRunShowsLeftOutValuesTheCommandLacks(t *testing.T) {
 	proxy := "http://team-proxy.example:3128"
 	env := testEnv("ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=SHOWN", "HTTPS_PROXY=http://other-proxy.example:8080", "SHOWN=via "+proxy)
 	a, _ := newSeededApp(t, map[string]string{"HTTPS_PROXY": proxy})
-	cmd := New("test", a, env)
+	cmd := New("test", a, Process{Environ: env})
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(io.Discard)
@@ -142,7 +142,7 @@ func TestRunCancelledAtTheQuestionStartsNothing(t *testing.T) {
 	env := testEnv("ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=NEW")
 	a, _ := newSeededApp(t, map[string]string{"NEW": "n"})
 	ctx, cancel := context.WithCancel(t.Context())
-	cmd := New("test", a, env)
+	cmd := New("test", a, Process{Environ: env})
 	var out bytes.Buffer
 	errOut := &lockedBuffer{}
 	cmd.SetOut(&out)

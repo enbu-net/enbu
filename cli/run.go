@@ -24,7 +24,7 @@ type runFlags struct {
 	allow                  []string
 }
 
-func newRunCommand(a *app.App, environ []string) *cobra.Command {
+func newRunCommand(a *app.App, p Process) *cobra.Command {
 	var f runFlags
 	cmd := &cobra.Command{
 		Use:   "run [flags] -- COMMAND [ARGS...]",
@@ -51,7 +51,7 @@ the like) pass only with --allow NAME, every time.`,
 			if jsonEnabled(cmd) {
 				return invalidArgument("--json cannot be used with run: the command owns stdout", nil)
 			}
-			pulled, all, err := f.variables(cmd, a)
+			pulled, all, err := f.variables(cmd, a, p.Dir)
 			if err != nil {
 				return err
 			}
@@ -65,7 +65,7 @@ the like) pass only with --allow NAME, every time.`,
 			child := exec.Command(args[0], args[1:]...)
 			release := bindToEnbu(child)
 			defer release()
-			child.Env = mergedEnv(environ, secrets, f.preserveEnv)
+			child.Env = mergedEnv(p.Environ, secrets, f.preserveEnv)
 			child.Stdin = cmd.InOrStdin()
 			// Wait has copied all output once it returns; what a masker
 			// still holds is output that did not turn into a value.
@@ -83,7 +83,7 @@ the like) pass only with --allow NAME, every time.`,
 }
 
 // variables are the variables of the environment's .env, or of f.file.
-func (f *runFlags) variables(cmd *cobra.Command, a *app.App) (*app.PulledEnvironment, map[string]string, error) {
+func (f *runFlags) variables(cmd *cobra.Command, a *app.App, dir string) (*app.PulledEnvironment, map[string]string, error) {
 	result, err := a.PullEnvironment(cmd.Context(), f.envName)
 	if err != nil {
 		return nil, nil, err
@@ -91,7 +91,7 @@ func (f *runFlags) variables(cmd *cobra.Command, a *app.App) (*app.PulledEnviron
 	if f.file == "" {
 		return result, result.Variables, nil
 	}
-	paths, err := folderPaths(a, []string{f.file})
+	paths, err := folderPaths(a, dir, []string{f.file})
 	if err != nil {
 		return nil, nil, err
 	}

@@ -10,13 +10,23 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// NewWithApp is New with an empty process environment.
-func NewWithApp(version string, a *app.App) *cobra.Command { return New(version, a, nil) }
+// Process is what the CLI takes from the process that runs it, so that
+// nothing in the CLI reads the environment or the working folder itself and
+// tests pass their own and run in parallel.
+type Process struct {
+	// Environ is the process environment (os.Environ in main): what
+	// `enbu run` hands its command.
+	Environ []string
+	// Dir is the working folder, which paths on the command line are
+	// relative to. Empty means the process's own.
+	Dir string
+}
 
-// New is the enbu command. environ is the process environment (os.Environ
-// in main): what `enbu run` hands its command. Nothing else in the CLI reads
-// the environment, so tests pass one of their own and run in parallel.
-func New(version string, a *app.App, environ []string) *cobra.Command {
+// NewWithApp is New with an empty process environment.
+func NewWithApp(version string, a *app.App) *cobra.Command { return New(version, a, Process{}) }
+
+// New is the enbu command.
+func New(version string, a *app.App, p Process) *cobra.Command {
 	var (
 		jsonOutput  bool
 		showVersion bool
@@ -51,7 +61,7 @@ func New(version string, a *app.App, environ []string) *cobra.Command {
 		defaultHelp(cmd, nil)
 	})
 
-	rootCmd.AddCommand(subcommands(version, a, rootCmd, environ)...)
+	rootCmd.AddCommand(subcommands(version, a, rootCmd, p)...)
 	rejectUnknownSubcommands(rootCmd)
 	// pflag spells every boolean flag "--name[=true|false]"; the flags are
 	// switches, so help shows them as such.
@@ -61,7 +71,7 @@ func New(version string, a *app.App, environ []string) *cobra.Command {
 }
 
 // subcommands are the commands of enbu, in the order help lists them.
-func subcommands(version string, a *app.App, root *cobra.Command, environ []string) []*cobra.Command {
+func subcommands(version string, a *app.App, root *cobra.Command, p Process) []*cobra.Command {
 	return []*cobra.Command{
 		newAuthCommand(a),
 		newInitCommand(a),
@@ -73,14 +83,14 @@ func subcommands(version string, a *app.App, root *cobra.Command, environ []stri
 		newDoctorCommand(a),
 		newSwitchCommand(a),
 		newStatusCommand(a),
-		newDiffCommand(a),
-		newAddCommand(a),
-		newPushCommand(a),
+		newDiffCommand(a, p.Dir),
+		newAddCommand(a, p.Dir),
+		newPushCommand(a, p.Dir),
 		newPullCommand(a),
-		newRmCommand(a),
-		newSetCommand(a),
-		newUnsetCommand(a),
-		newRunCommand(a, environ),
+		newRmCommand(a, p.Dir),
+		newSetCommand(a, p.Dir),
+		newUnsetCommand(a, p.Dir),
+		newRunCommand(a, p),
 		newResolveCommand(a),
 		newHistoryCommand(a),
 		newRPCCommand(version, a),
