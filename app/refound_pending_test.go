@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
 )
 
 // stopAfterNaming founds the workspace again from alice up to naming the
@@ -180,5 +182,23 @@ func TestAResumedFoundingCarriesWhatLandedSinceItStopped(t *testing.T) {
 	}
 	if got := listOK(t, alice); got["LATE"] != "yes" {
 		t.Fatalf("alice reads %v where the workspace now is", got)
+	}
+}
+
+// While the Control is forked, a session stays where it is: a write there
+// is refused while any head names a successor, which its founder may
+// already have carried to, pending or not.
+func TestAForkNamingASuccessorRefusesWrites(t *testing.T) {
+	t.Parallel()
+	g := digest.SHA384.FromString("next")
+	named := &wsp.Verified{Successor: &wsp.Successor{Genesis: g, Storage: "s3://bucket/next"}}
+	other := &wsp.Verified{}
+	s := &session{cfg: &config.ProjectConfig{ControlGenesis: string(digest.SHA384.FromString("old"))}, view: &wsp.ControlView{Heads: []*wsp.Verified{other, named}}}
+	if err := s.refuseWhileFounding(); !apperr.Is(err, apperr.CodeStorageMoved) {
+		t.Fatalf("writing on a fork naming a successor: %v", err)
+	}
+	s.view.Heads = []*wsp.Verified{other, other}
+	if err := s.refuseWhileFounding(); err != nil {
+		t.Fatalf("writing on a fork naming none: %v", err)
 	}
 }

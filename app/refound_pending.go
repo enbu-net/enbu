@@ -25,13 +25,23 @@ func errFounding(successor *wsp.Successor) error {
 }
 
 // refuseWhileFounding refuses a write while s's head names a successor
-// still pending (errFounding).
+// still pending (errFounding), or, while the Control is forked, any head
+// names a successor this session did not follow: the founder may have
+// carried already, and a fork leaves the session where it is.
 func (s *session) refuseWhileFounding() error {
-	if s.head == nil {
+	if s.head != nil {
+		if p := pendingSuccessor(s.head.Successor); p != nil {
+			return errFounding(p)
+		}
 		return nil
 	}
-	if p := pendingSuccessor(s.head.Successor); p != nil {
-		return errFounding(p)
+	if s.view == nil {
+		return nil
+	}
+	for _, h := range s.view.Heads {
+		if h.Successor != nil && string(h.Successor.Genesis) != s.cfg.ControlGenesis {
+			return errFounding(h.Successor)
+		}
 	}
 	return nil
 }
