@@ -261,7 +261,7 @@ func (w *write) publish(ctx context.Context, content environment.Content, parent
 // revision st already published stays and is merged by the next read, so a
 // last attempt that gives up reports it when readers keep it.
 func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bool) ([]digest.Digest, bool, error) {
-	genesis := w.s.cfg.ControlGenesis
+	genesis, from := w.s.cfg.ControlGenesis, w.s.cfg.Storage
 	w.s.Close()
 	s, err := w.reopen(ctx)
 	w.s = s
@@ -276,7 +276,7 @@ func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bo
 		// A revision set aside as stranded counts for nothing.
 		kept := slices.DeleteFunc(slices.Clone(w.published), func(d digest.Digest) bool { return w.stranded[d] })
 		if apperr.Is(err, apperr.CodeControlForked) && len(kept) > 0 {
-			if err := foundingInFork(err, genesis); err != nil {
+			if err := movedInFork(err, genesis, from); err != nil {
 				return nil, false, err
 			}
 			return kept, false, nil
@@ -328,14 +328,25 @@ func (w *write) compactedMeanwhile(ctx context.Context, err error) bool {
 	return true
 }
 
-// foundingInFork is errFounding when a head of the fork err reports names a
-// successor: the founder may have carried before a revision landed, and
-// nobody reads the old workspace once the fork is joined
-// (refuseWhileFounding).
-func foundingInFork(err error, genesis string) error {
-	if f, ok := errors.AsType[*wsp.ForkError](err); ok {
-		if named := unfollowedSuccessor(f.Heads, genesis); named != nil {
-			return errFounding(named)
+// movedInFork is storage_moved when a head of the fork err reports moves the
+// workspace on: names a successor (errFounding: the founder may have carried
+// before the revision landed, and nobody reads the old workspace once the
+// fork is joined, refuseWhileFounding), or other storage than the write
+// published to (the migration may have copied before the revision landed,
+// and devices already there do not see it until an admin joins the fork and
+// follows). The revision stays where it is, so the write may still take
+// effect.
+func movedInFork(err error, genesis, storageURL string) error {
+	f, ok := errors.AsType[*wsp.ForkError](err)
+	if !ok {
+		return nil
+	}
+	if named := unfollowedSuccessor(f.Heads, genesis); named != nil {
+		return errFounding(named)
+	}
+	for _, h := range f.Heads {
+		if h.Storage != "" && h.Storage != storageURL {
+			return apperr.New(apperr.CodeStorageMoved, "the workspace moved to other storage while saving; an admin must resolve the fork it raced", apperr.Params{paramStorage: h.Storage})
 		}
 	}
 	return nil
