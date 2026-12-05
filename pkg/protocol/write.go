@@ -21,6 +21,9 @@ type ReadInput struct {
 	Stale bool
 	// Conflicted says the heads merge with conflicts a person must settle.
 	Conflicted bool
+	// Overwrites says the change replaces everything it read (a purge's
+	// cleared tombstone), so it settles any conflict by itself.
+	Overwrites bool
 	// Committed says a revision this write already published is among the
 	// heads read: an earlier attempt took effect.
 	Committed bool
@@ -60,7 +63,7 @@ func DecideRead(in ReadInput) ReadStep {
 		return ReadStale
 	case in.Conflicted && in.Committed:
 		return ReadCommitted
-	case in.Conflicted:
+	case in.Conflicted && !in.Overwrites:
 		return ReadConflict
 	}
 	return ReadChange

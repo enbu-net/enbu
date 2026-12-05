@@ -179,21 +179,6 @@ func (a *App) joinSuccessorFork(ctx context.Context, s *session, attempt int) (b
 	return false, wspError(err)
 }
 
-// leftBehind reports whether this device, a member where s is, is no member
-// of the workspace founded again that s's head names: removed there, it can
-// only ask again, and its request follows the admins (requestFollowsSuccessor).
-func (a *App) leftBehind(ctx context.Context, s *session) bool {
-	if !a.followsSuccessor(s) {
-		return false
-	}
-	next, err := a.openSuccessorSession(ctx, successorConfig(s.cfg, s.head.Successor))
-	if err != nil {
-		return apperr.Is(err, apperr.CodeNotMember)
-	}
-	next.Close()
-	return false
-}
-
 // openSuccessorSession is openSuccessorControl with this device's keys, for a
 // member of the workspace founded again.
 func (a *App) openSuccessorSession(ctx context.Context, cfg *config.ProjectConfig) (*session, error) {
@@ -361,29 +346,4 @@ func (a *App) carryControl(ctx context.Context, s *session, next *config.Project
 		return nil
 	}
 	return err
-}
-
-// requestFollowsSuccessor copies the join request this device just filed to
-// the workspace founded again, when an admin named one meanwhile: the
-// admins left, and a follower carries only its own requests.
-func (s *session) requestFollowsSuccessor(ctx context.Context) error {
-	view, err := s.app.Limits.Protocol.LoadControlWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
-	if err != nil {
-		return wspError(err)
-	}
-	for _, head := range view.Heads {
-		// Pending or not: a request filed while the founding carries may
-		// come after it copied the requests.
-		if head.Successor == nil {
-			continue
-		}
-		target, err := s.app.openStorage(successorConfig(s.cfg, head.Successor))
-		if err != nil {
-			return err
-		}
-		if err := s.app.carryOwnRequests(ctx, s, target); err != nil {
-			return err
-		}
-	}
-	return nil
 }

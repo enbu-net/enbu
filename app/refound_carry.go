@@ -27,10 +27,15 @@ const maxCarryRounds = 5
 func (a *App) carryWhileFounding(ctx context.Context, successor *wsp.Successor) (map[string]environment.Content, error) {
 	bases := map[string]environment.Content{}
 	var last []carriedEnv
-	for range maxCarryRounds {
+	for round := range maxCarryRounds {
 		s, err := a.openSession(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if s.head == nil || !sameSuccessorAs(s.head.Successor, successor) {
+			// Another admin finished or replaced it meanwhile.
+			s.Close()
+			return nil, apperr.New(apperr.CodeConflict, "the workspace was founded again meanwhile; retry", nil)
 		}
 		next := successorConfig(s.cfg, successor)
 		carry, _, err := a.readCarry(ctx, s)
@@ -41,8 +46,8 @@ func (a *App) carryWhileFounding(ctx context.Context, successor *wsp.Successor) 
 		if err != nil {
 			return nil, err
 		}
-		if last != nil && sameCarry(carry, last) {
-			break
+		if round > 0 && sameCarry(carry, last) {
+			return bases, nil
 		}
 		for i := range carry {
 			ok, err := a.carryInto(ctx, next, &carry[i], bases[carry[i].resource])
@@ -55,7 +60,8 @@ func (a *App) carryWhileFounding(ctx context.Context, successor *wsp.Successor) 
 		}
 		last = carry
 	}
-	return bases, nil
+	// Left pending, writes stay refused, so the next try ends.
+	return nil, apperr.New(apperr.CodeConflict, "changes kept landing while founding the workspace again; run it again", nil)
 }
 
 // sameCarry reports whether a and b read the same content.

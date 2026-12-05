@@ -89,7 +89,8 @@ device asking to join again and an admin approving it, the founder moving
 the workspace to other storage (`migrate`) or founding it again there
 (`refound`, a new genesis every device follows; a write acknowledged in the
 old storage must still be read in the new one, conflicts included; while
-the founder carries, a write fails with `storage_moved` and changes nothing), restart
+the founder carries, a write refused before it publishes fails with
+`storage_moved` and changes nothing), restart
 and crash.
 `protocolModel` keeps one `linearModel` state per environment plus the
 roles of every device: a device the roles keep from reading an environment

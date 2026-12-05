@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -94,39 +95,46 @@ func TestOnlyTheFounderFinishesAFounding(t *testing.T) {
 }
 
 // A device that is a member where its enbu.toml points, but was removed
-// where the workspace was founded again, can only ask to join again: its
-// request reaches the admins there.
+// where the workspace was founded again, once or twice since, can only ask
+// to join again: its request reaches the admins where the chain ends.
 func TestADeviceRemovedAfterFoundingAgainAsksAgain(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	alice, _, _ := refoundPair(t)
-	carol := localDevice(t, alice)
-	if _, err := carol.InitializeRepository(ctx, InitOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	ws, _ := carol.WorkspaceID()
-	carolID := string(carol.selfDevice(ctx, ws))
-	if err := alice.ApproveMember(ctx, carolID, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := alice.RemoveMember(ctx, carolID); err != nil {
-		t.Fatal(err)
-	}
-	result, err := carol.InitializeRepository(ctx, InitOptions{})
-	if err != nil || !result.Pending {
-		t.Fatalf("asking again: %+v, %v", result, err)
-	}
-	requests, err := alice.ListJoinRequests(ctx)
-	if err != nil || len(requests) != 1 || requests[0].DeviceID != carolID {
-		t.Fatalf("requests where the workspace now is = %+v, %v", requests, err)
-	}
-	if err := alice.ApproveMember(ctx, carolID, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := carol.ListEnvironments(ctx); err != nil {
-		t.Fatal(err)
+	for foundings := 1; foundings <= 2; foundings++ {
+		t.Run(fmt.Sprintf("founded-%d", foundings), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			alice, _, _ := refoundPair(t)
+			carol := localDevice(t, alice)
+			if _, err := carol.InitializeRepository(ctx, InitOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			ws, _ := carol.WorkspaceID()
+			carolID := string(carol.selfDevice(ctx, ws))
+			if err := alice.ApproveMember(ctx, carolID, ""); err != nil {
+				t.Fatal(err)
+			}
+			for range foundings {
+				if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := alice.RemoveMember(ctx, carolID); err != nil {
+				t.Fatal(err)
+			}
+			result, err := carol.InitializeRepository(ctx, InitOptions{})
+			if err != nil || !result.Pending {
+				t.Fatalf("asking again: %+v, %v", result, err)
+			}
+			requests, err := alice.ListJoinRequests(ctx)
+			if err != nil || len(requests) != 1 || requests[0].DeviceID != carolID {
+				t.Fatalf("requests where the workspace now is = %+v, %v", requests, err)
+			}
+			if err := alice.ApproveMember(ctx, carolID, ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := carol.ListEnvironments(ctx); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

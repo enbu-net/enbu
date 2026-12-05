@@ -140,6 +140,7 @@ func (w *write) read(ctx context.Context) (writeRead, error) {
 	r.cur, r.input.Found = cur, true
 	r.input.Stale = w.req.seen != nil && !slices.Equal(headNames(cur.parents()), w.req.seen)
 	r.input.Conflicted = len(cur.conflicts) > 0
+	r.input.Overwrites = w.req.overwrite
 	r.input.Committed = publishedInRead(cur, w.published) || w.carriedIn(ctx, cur)
 	return r, nil
 }

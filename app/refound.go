@@ -85,28 +85,11 @@ func (a *App) RefoundWorkspace(ctx context.Context, storageURL string) (result *
 			return nil, err
 		}
 	}
-	bases, err := a.carryWhileFounding(ctx, &pending)
+	_, carry, err := a.completeFounding(ctx, &pending)
 	if err != nil {
 		return nil, err
 	}
-	final := pending
-	final.Pending = false
-	if err := a.nameSuccessor(ctx, &final, false); err != nil {
-		return nil, err
-	}
-	s, err := a.openControlView(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer s.Close()
-	if s.head == nil || !sameSuccessorAs(s.head.Successor, &final) {
-		return nil, apperr.New(apperr.CodeConflict, "the members changed while founding the workspace again; retry", nil)
-	}
-	_, carry, err := a.moveToSuccessor(ctx, s, bases)
-	if err != nil {
-		return nil, err
-	}
-	return a.refoundResult(&final, carry), nil
+	return a.refoundResult(successor, carry), nil
 }
 
 func (a *App) refoundResult(successor *wsp.Successor, carry carryCount) *RefoundResult {
@@ -248,7 +231,9 @@ func (a *App) nameSuccessor(ctx context.Context, successor *wsp.Successor, first
 	}
 	// The Control naming the successor must itself fit what every device
 	// may load, or nobody could open the old workspace to find it.
-	if !s.view.Usage().RoomFor(successorControls, successorBytes) {
+	// The first naming keeps room for the second too, so a founding named
+	// pending can always finish.
+	if first && !s.view.Usage().RoomFor(2*successorControls, 2*successorBytes) {
 		return apperr.New(apperr.CodeIncompatibleStorage, "the member history is too full to name where the workspace was founded again", nil)
 	}
 	genesis, err := a.successorGenesis(ctx, s.cfg, successor)

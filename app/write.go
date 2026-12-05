@@ -62,6 +62,9 @@ type writeRequest struct {
 	seen     []string
 	check    func(*session, *wsp.StateView) error
 	change   func(environment.Content) error
+	// overwrite says change replaces everything it is given, so conflicts
+	// do not stop it (protocol.ReadInput.Overwrites).
+	overwrite bool
 }
 
 // changeEnvironment runs req on target's environment, whose resource it fills in.

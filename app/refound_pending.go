@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -55,31 +56,57 @@ func finishing(ctx context.Context) bool {
 // works, so it leaves s as it is, as does a failure.
 func (a *App) finishFounding(ctx context.Context, s *session, hops int) (*session, error) {
 	ctx = context.WithValue(ctx, finishingKey{}, true)
-	if !a.finishOwnFounding(ctx, *s.head.Successor) {
+	pending := *s.head.Successor
+	cfg := a.finishOwnFounding(ctx, &pending)
+	if cfg == nil {
 		return s, nil
 	}
-	cfg := s.cfg
 	s.Close()
 	return a.openControlHops(ctx, cfg, hops+1)
 }
 
-// finishOwnFounding carries and names pending carried when this device
-// founded it, and reports whether it did.
-func (a *App) finishOwnFounding(ctx context.Context, pending wsp.Successor) bool {
+// finishOwnFounding completes pending when this device founded it, and
+// returns where it moved to; nil leaves writes refused until the founder's
+// next operation tries again.
+func (a *App) finishOwnFounding(ctx context.Context, pending *wsp.Successor) *config.ProjectConfig {
 	t, err := a.openSession(ctx)
 	if err != nil {
-		return false
+		return nil
 	}
-	genesis, err := a.successorGenesis(ctx, t.cfg, &pending)
+	genesis, err := a.successorGenesis(ctx, t.cfg, pending)
 	founder := err == nil && genesis.Author == t.self()
 	t.Close()
 	if !founder {
-		return false
+		return nil
 	}
-	if _, err := a.carryWhileFounding(ctx, &pending); err != nil {
-		return false
+	cfg, _, err := a.completeFounding(ctx, pending)
+	if err != nil {
+		return nil
 	}
-	final := pending
+	return cfg
+}
+
+// completeFounding carries into pending while it is named pending, names it
+// carried, and moves this device there, carrying what changed since its
+// last carry (moveToSuccessor's bases), so a write that landed after the
+// last carry read is not left behind.
+func (a *App) completeFounding(ctx context.Context, pending *wsp.Successor) (*config.ProjectConfig, carryCount, error) {
+	bases, err := a.carryWhileFounding(ctx, pending)
+	if err != nil {
+		return nil, carryCount{}, err
+	}
+	final := *pending
 	final.Pending = false
-	return a.nameSuccessor(ctx, &final, false) == nil
+	if err := a.nameSuccessor(ctx, &final, false); err != nil {
+		return nil, carryCount{}, err
+	}
+	s, err := a.openControlView(ctx)
+	if err != nil {
+		return nil, carryCount{}, err
+	}
+	defer s.Close()
+	if s.head == nil || !sameSuccessorAs(s.head.Successor, &final) {
+		return nil, carryCount{}, apperr.New(apperr.CodeConflict, "the members changed while founding the workspace again; retry", nil)
+	}
+	return a.moveToSuccessor(ctx, s, bases)
 }
