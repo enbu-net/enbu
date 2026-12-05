@@ -130,7 +130,9 @@ func lifecycleStep(s lifecycleState, in lifecycleInput, out linearOutput) []life
 		if in.Kind == "read" {
 			return []lifecycleState{s}
 		}
-		return append([]lifecycleState{s}, lifecycleStep(s, in, linearOutput{})...)
+		committed := out
+		committed.Code = ""
+		return append([]lifecycleState{s}, lifecycleStep(s, in, committed)...)
 	}
 	at, named := s.Names[in.Env]
 	missing := out.Code == string(apperr.CodeEnvironmentMissing)

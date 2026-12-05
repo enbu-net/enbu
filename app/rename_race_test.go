@@ -13,16 +13,18 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// listingHook runs before just before the at-th listing of revisions.
+// listingHook runs before just before the at-th listing of the revisions in
+// scope.
 type listingHook struct {
 	storage.Store
+	scope  string
 	calls  *atomic.Int32
 	at     int32
 	before func()
 }
 
 func (h listingHook) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
-	if kind == storage.KindState && h.calls.Add(1) == h.at {
+	if kind == storage.KindState && scope == h.scope && h.calls.Add(1) == h.at {
 		h.before()
 	}
 	return h.Store.Discover(ctx, kind, scope)
@@ -61,13 +63,14 @@ func renameDuringWrite(t *testing.T, at int32) {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
+	scope := storage.StateScope(mustWorkspace(t, alice), resourceOf(t, alice, "a"))
 	carol.Runtime.OpenStorage = func(s string) (storage.Store, error) {
 		u, err := url.Parse(s)
 		if err != nil {
 			return nil, err
 		}
 		store, err := openLocalStorage(u)
-		return listingHook{Store: store, calls: &calls, at: at, before: func() {
+		return listingHook{Store: store, scope: scope, calls: &calls, at: at, before: func() {
 			if err := alice.RenameEnvironment(ctx, "a", "b"); err != nil {
 				t.Error(err)
 			}

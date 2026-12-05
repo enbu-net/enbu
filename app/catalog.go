@@ -208,12 +208,12 @@ func (s *session) unreadableEntry(resource string, accepted bool, err error) (ca
 }
 
 // junk reports whether err is about what storage holds (missing, damaged,
-// unverifiable or older than this device accepted), rather than storage
+// oversized, unverifiable or older than this device accepted), rather than storage
 // failing to answer.
 func junk(err error) bool {
 	return apperr.Is(err, apperr.CodeUntrusted) || apperr.Is(err, apperr.CodeArtifactNotFound) || apperr.Is(err, apperr.CodeRollback) ||
 		errors.Is(err, wsp.ErrInvalid) || errors.Is(err, wsp.ErrUnknownStateControl) ||
-		errors.Is(err, storage.ErrCorrupt) || errors.Is(err, storage.ErrNotFound)
+		errors.Is(err, storage.ErrCorrupt) || errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrTooLarge)
 }
 
 // trustedUnreadableError marks a resource a current member wrote that could not be
