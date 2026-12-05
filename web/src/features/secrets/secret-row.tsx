@@ -5,7 +5,8 @@ import { Button, Input, Textarea } from "../../components/ui";
 import { ConfirmDeleteDialog } from "../../components/confirm-delete-dialog";
 import { copySecret } from "../../lib/clipboard";
 import { m } from "../../paraglide/messages";
-import { CopyStatus, useCopied } from "./copy-status";
+import { CopyStatus } from "./copy-status";
+import { useCopied } from "./use-copied";
 import { textareaValue } from "./secret-draft";
 import { useSecretDraft } from "./use-secret-draft";
 

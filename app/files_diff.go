@@ -77,7 +77,7 @@ func (a *App) DiffFiles(ctx context.Context, env string, paths []string) (diffs 
 		if err := conflictError(read.conflicts); err != nil {
 			return nil, err
 		}
-		if files, err = read.content.files(); err != nil {
+		if files, err = read.content.Files(); err != nil {
 			return nil, err
 		}
 	}

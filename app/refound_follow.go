@@ -10,6 +10,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -57,7 +58,7 @@ type carryCount struct{ carried, left int }
 // carriedEnv is an environment's current content, read where it was.
 type carriedEnv struct {
 	resource string
-	content  envContent
+	content  environment.Content
 }
 
 // moveToSuccessor reads what this device may carry from s, verifies the
@@ -246,7 +247,7 @@ func (a *App) readCarry(ctx context.Context, s *session) ([]carriedEnv, int, err
 			}
 			left++
 			continue
-		case r.content.deleted():
+		case r.content.Deleted():
 			continue
 		}
 		out = append(out, carriedEnv{resource: resource, content: r.content})
@@ -296,7 +297,7 @@ func (a *App) carryInto(ctx context.Context, cfg *config.ProjectConfig, env *car
 		s.Close()
 		return false, err
 	}
-	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: env.resource, op: OpImport, change: func(content envContent) error {
+	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: env.resource, op: OpImport, change: func(content environment.Content) error {
 		if len(content) > 0 {
 			return errNoChange
 		}

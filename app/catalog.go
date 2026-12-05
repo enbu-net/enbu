@@ -10,6 +10,7 @@ import (
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 )
@@ -22,7 +23,7 @@ import (
 func settleMetaConflicts(r *resourceRead) {
 	kept := r.conflicts[:0]
 	for _, c := range r.conflicts {
-		if !isEnvMetaKey(c.Key) {
+		if !environment.IsEnvironmentKey(c.Key) {
 			kept = append(kept, c)
 			continue
 		}
@@ -68,7 +69,7 @@ func (s *session) loadEnvironments(ctx context.Context) error {
 	implicit := true
 	s.hiddenEnvironments = 0
 	for _, e := range entries {
-		if e.resource == config.ResourcePrefix+config.DefaultEnvironment {
+		if e.resource == environment.ResourcePrefix+environment.DefaultName {
 			implicit = false
 		}
 		if e.hidden {
@@ -77,14 +78,14 @@ func (s *session) loadEnvironments(ctx context.Context) error {
 			continue
 		}
 		if !e.deleted {
-			envs[e.name] = config.EnvironmentConfig{Output: config.DefaultOutput(e.name), Incarnation: strings.TrimPrefix(e.resource, config.ResourcePrefix)}
+			envs[e.name] = config.EnvironmentConfig{Output: environment.OutputFile(e.name), Incarnation: strings.TrimPrefix(e.resource, environment.ResourcePrefix)}
 		}
 	}
 	// A workspace starts with "default", stored in secrets/default without a
 	// revision until someone writes to it, so creating another environment
 	// does not make it vanish.
-	if _, taken := envs[config.DefaultEnvironment]; implicit && !taken {
-		envs[config.DefaultEnvironment] = config.EnvironmentConfig{Output: config.DefaultOutput(config.DefaultEnvironment), Incarnation: config.DefaultEnvironment}
+	if _, taken := envs[environment.DefaultName]; implicit && !taken {
+		envs[environment.DefaultName] = config.EnvironmentConfig{Output: environment.OutputFile(environment.DefaultName), Incarnation: environment.DefaultName}
 	}
 	// Another session may share the config this one was opened with.
 	cfg := *s.cfg
@@ -135,7 +136,7 @@ func (s *session) catalogResources(ctx context.Context, accepted []string) ([]st
 	known := map[string]bool{}
 	resources := []string{}
 	for _, r := range accepted {
-		if strings.HasPrefix(r, config.ResourcePrefix) {
+		if strings.HasPrefix(r, environment.ResourcePrefix) {
 			known[storage.StateScope(s.workspace, r)] = true
 			resources = append(resources, r)
 		}
@@ -261,8 +262,8 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 		// loses part of it is hiding an environment.
 		return e, false, trustedUnreadableError{err}
 	}
-	e.name = r.content[metaName]
-	e.deleted = r.content[metaDeleted] != ""
+	e.name = r.content[environment.NameKey]
+	e.deleted = r.content[environment.DeletedKey] != ""
 	s.rememberName(resource, refs, e.name, e.deleted)
 	return e, true, nil
 }
@@ -280,10 +281,10 @@ func nameEntries(entries []catalogEntry) {
 		if e.hidden {
 			continue
 		}
-		if !config.ValidEnvironmentName(e.name) {
-			e.name = "env-" + shortID(strings.TrimPrefix(e.resource, config.ResourcePrefix))
-			if e.resource == config.ResourcePrefix+config.DefaultEnvironment {
-				e.name = config.DefaultEnvironment
+		if !environment.ValidName(e.name) {
+			e.name = "env-" + shortID(strings.TrimPrefix(e.resource, environment.ResourcePrefix))
+			if e.resource == environment.ResourcePrefix+environment.DefaultName {
+				e.name = environment.DefaultName
 			}
 		}
 		if !e.deleted {
@@ -297,7 +298,7 @@ func nameEntries(entries []catalogEntry) {
 			continue
 		}
 		if count[strings.ToLower(e.name)] > 1 {
-			e.name += "-" + shortID(strings.TrimPrefix(e.resource, config.ResourcePrefix))
+			e.name += "-" + shortID(strings.TrimPrefix(e.resource, environment.ResourcePrefix))
 		}
 		// Resources differ, so a longer ID part soon tells them apart.
 		base, n := e.name, 2

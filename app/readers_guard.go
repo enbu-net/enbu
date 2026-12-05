@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -58,7 +58,7 @@ func (s *session) guardedResources(ctx context.Context, next *wsp.Control) ([]st
 		return nil, err
 	}
 	for _, r := range accepted {
-		if strings.HasPrefix(r, config.ResourcePrefix) {
+		if strings.HasPrefix(r, environment.ResourcePrefix) {
 			out = append(out, r)
 		}
 	}
@@ -101,7 +101,7 @@ func (s *session) holdsNothing(ctx context.Context, resource string) bool {
 	if IsNotFoundError(err) {
 		return true
 	}
-	if err != nil || len(r.heads) != 1 || !r.content.deleted() || len(r.content) != len(envContent{metaName: "", metaDeleted: ""}) {
+	if err != nil || len(r.heads) != 1 || !r.content.Deleted() || len(r.content) != len(environment.Content{environment.NameKey: "", environment.DeletedKey: ""}) {
 		return false
 	}
 	head := r.heads[0]

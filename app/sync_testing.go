@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 )
 
 // SyncEnvironment writes env with nothing changed, which always publishes a
@@ -14,5 +15,5 @@ import (
 // because the coverage run drops tagged files of the packages a test imports.
 func SyncEnvironment(ctx context.Context, a *App, env string) (err error) {
 	defer apperr.NormalizeInto(&err)
-	return a.changeEnvironment(ctx, Env(env), writeRequest{op: OpSync, change: func(envContent) error { return nil }})
+	return a.changeEnvironment(ctx, Env(env), writeRequest{op: OpSync, change: func(environment.Content) error { return nil }})
 }

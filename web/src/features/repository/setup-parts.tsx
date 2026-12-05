@@ -7,7 +7,7 @@ import { type DisplayError } from "../../lib/app-error";
 import type { InitResult } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { WarningList } from "../../components/warning-list";
-import { openURL } from "../../lib/platform";
+import { useOpenURL } from "../../lib/use-host";
 
 export function SetupScreen({
   title,
@@ -82,6 +82,7 @@ export function InitDone({
   result: InitResult;
   onContinue: () => Promise<void>;
 }) {
+  const openURL = useOpenURL();
   return (
     <SetupScreen
       title={result.founded ? m.init_foundedTitle() : m.init_title()}

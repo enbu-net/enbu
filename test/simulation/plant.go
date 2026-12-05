@@ -8,9 +8,9 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -82,7 +82,7 @@ func (w *World) plantAt(ctx context.Context, actor int, resource, name, value st
 	if err != nil {
 		return "", err
 	}
-	content := map[string]string{"enbu:name": name, app.FileKeyPrefix + config.DefaultOutput(name): base64.StdEncoding.EncodeToString(data)}
+	content := map[string]string{"enbu:name": name, environment.FilePrefix + environment.OutputFile(name): base64.StdEncoding.EncodeToString(data)}
 	plaintext, err := json.Marshal(content)
 	if err != nil {
 		return "", err

@@ -138,4 +138,20 @@ describe("enbu Oxlint rules", () => {
 
     expect(report).toHaveBeenCalledTimes(2);
   });
+
+  it("rejects hooks declared outside use-* files", () => {
+    const { report, visitors } = visitorsFor("hook-in-hook-file");
+    visitors.FunctionDeclaration({ id: { type: "Identifier", name: "useCopy" } });
+    visitors.FunctionDeclaration({ id: { type: "Identifier", name: "user" } });
+    visitors.VariableDeclarator({
+      id: { type: "Identifier", name: "useWidth" },
+      init: { type: "ArrowFunctionExpression" },
+    });
+    visitors.VariableDeclarator({
+      id: { type: "Identifier", name: "useWidth" },
+      init: { type: "CallExpression" },
+    });
+
+    expect(report).toHaveBeenCalledTimes(2);
+  });
 });

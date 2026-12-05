@@ -9,7 +9,7 @@ import { initials } from "./initials";
 export type Device = { name: string; fingerprint: string };
 
 /** What people call a device: its own name, or its fingerprint when it has none. */
-export function deviceLabel(device: Device | null): string {
+function deviceLabel(device: Device | null): string {
   return device ? device.name || device.fingerprint : "";
 }
 

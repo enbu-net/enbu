@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -29,7 +29,7 @@ func TestAWriteSurvivesAConcurrentChangeElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := wsp.UpdateControl(bg, behind.store, behind.view, behind.signer, func(c *wsp.Control) error {
-		c.Envs = append(c.Envs, wsp.Env{Resource: config.ResourcePrefix + "another"})
+		c.Envs = append(c.Envs, wsp.Env{Resource: environment.ResourcePrefix + "another"})
 		return nil
 	}); err != nil && !errors.Is(err, wsp.ErrControlFork) {
 		t.Fatalf("the other session's change: %v", err)

@@ -16,8 +16,8 @@ import {
   MembersError,
   MembersHeader,
   PendingRequests,
-  useMemberAction,
 } from "./members-sections";
+import { useMemberAction } from "./use-member-action";
 import { useRequestCleanup } from "./use-membership";
 
 export function MembersPanel({
