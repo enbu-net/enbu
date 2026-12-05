@@ -146,6 +146,10 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	if warning != "" {
 		result.Warnings = append(result.Warnings, Warning{Code: WarningSoftwareIdentity, Message: warning})
 	}
+	if s.head == nil {
+		// The Control forked: nobody can tell yet whether this device is in.
+		return nil, nil, apperr.WithStage("init.load_control", apperr.New(apperr.CodeControlForked, msgControlForked, nil))
+	}
 	if _, ok := s.head.Principal(device); !ok {
 		if err := s.requestJoin(ctx, name, result); err != nil {
 			return nil, nil, err

@@ -267,7 +267,11 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 	}
 	if in.Kind == "request" {
 		// A removed device asks to join again; any other device's request
-		// changes nothing it is asked about.
+		// changes nothing it is asked about. init loads the Control before
+		// it files a request, so a fork it finds leaves none.
+		if out.Code == string(apperr.CodeControlForked) && (s.Forked || in.Call < s.ControlUntil) {
+			return []protocolState{s}
+		}
 		if out.Code != "" {
 			return nil
 		}
@@ -470,6 +474,17 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		// re-encryption (wasPrincipal); a role change is refused.
 		// The join request the device sent since stays.
 		again := in.Kind == "remove" && (out.Code == "" || out.Code == string(apperr.CodeReencryptIncomplete))
+		if again && out.Code == "" {
+			// A completed rerun wraps every key its author reads for every
+			// reader.
+			next := s.clone()
+			for _, env := range []string{defaultEnv, vaultEnv} {
+				if next.reads(actor, env) {
+					next.share(env)
+				}
+			}
+			return []protocolState{next}
+		}
 		if out.Code == string(apperr.CodeInvalidArgument) || out.Code == "crash" || again {
 			return []protocolState{s}
 		}
@@ -573,44 +588,4 @@ func controlChanged(s protocolState, in protocolInput) []protocolState {
 	f := s.clone()
 	f.Forked = true
 	return []protocolState{s, f}
-}
-
-// approveStep is an admin approving in.Target again: a removed device that
-// asked to join again is readmitted as a member, one that did not is refused
-// (its removal deleted the request it was approved with), and approving a
-// member changes nothing.
-func approveStep(s protocolState, in protocolInput, out linearOutput, actor int) []protocolState {
-	next := s.clone()
-	if s.removed(in.Target) && !slices.Contains(s.Requested, in.Target) {
-		// Its old request went with the removal.
-		if out.Code == string(apperr.CodeInvalidArgument) || out.Code == "crash" {
-			return []protocolState{s}
-		}
-		return nil
-	}
-	switch apperr.Code(out.Code) {
-	case "", apperr.CodeReencryptIncomplete, "crash":
-	default:
-		return nil
-	}
-	if s.removed(in.Target) {
-		next.Requested = slices.DeleteFunc(next.Requested, func(d int) bool { return d == in.Target })
-		next.Removed = slices.DeleteFunc(slices.Clone(next.Removed), func(d int) bool { return d == in.Target })
-		next.Roles[in.Target] = []string{"member"}
-		if out.Code != "" {
-			next.Unshared[in.Target] = append(next.Unshared[in.Target], defaultEnv)
-		}
-	}
-	if out.Code == "" {
-		for _, env := range []string{defaultEnv, vaultEnv} {
-			if next.reads(actor, env) {
-				next.share(env)
-			}
-		}
-	}
-	states := controlChanged(next, in)
-	if out.Code == "crash" {
-		states = append(states, s)
-	}
-	return states
 }

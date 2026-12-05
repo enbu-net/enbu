@@ -58,6 +58,7 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 		"list":    func() error { _, err := eve.ListVariables(bg, "default", ""); return err },
 		"write":   func() error { return eve.AddVariable(bg, Env("default"), "", "X", "y") },
 		"carol":   func() error { _, err := carol.ListMembers(bg); return err },
+		"init":    func() error { _, err := eve.InitializeRepository(bg, InitOptions{}); return err },
 	} {
 		if err := run(); !apperr.Is(err, apperr.CodeControlForked) {
 			t.Fatalf("%s during a fork: %v", name, err)

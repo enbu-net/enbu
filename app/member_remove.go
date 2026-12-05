@@ -19,6 +19,11 @@ func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 		// Also when this only finished a removal published before.
 		if err == nil || apperr.Is(err, apperr.CodeReencryptIncomplete) || apperr.Is(err, apperr.CodeRemovalWriteRace) {
 			a.dropJoinRequests(ctx, device)
+			if err == nil {
+				// A cancelled cleanup is a cancelled removal: running it
+				// again finishes it.
+				err = ctx.Err()
+			}
 		}
 	}()
 	return a.changeMembers(ctx, true, removal, []policy.Request{{Action: policy.MemberRemove, Target: policy.Target{Device: deviceID}}}, func(s *session, c *wsp.Control) error {

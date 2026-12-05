@@ -159,7 +159,7 @@ func wspError(err error) error {
 			"an admin creates the workspace again (delete enbu.toml, run 'enbu init --storage NEW_LOCATION'), "+
 			"and every other device joins it after running 'enbu init --accept-new-genesis' with the new enbu.toml", err, apperr.Params{paramHeads: strconv.Itoa(len(fork.Heads))})
 	case errors.As(err, &fork):
-		return apperr.Wrap(apperr.CodeControlForked, "two admins changed the members at the same time; it is resolved when an admin of both changes opens enbu", err, apperr.Params{paramHeads: strconv.Itoa(len(fork.Heads))})
+		return apperr.Wrap(apperr.CodeControlForked, msgControlForked, err, apperr.Params{paramHeads: strconv.Itoa(len(fork.Heads))})
 	case errors.Is(err, wsp.ErrNotAllowed):
 		return apperr.Wrap(apperr.CodeAccessDenied, "the workspace policy does not allow this change", err, nil)
 	case errors.Is(err, wsp.ErrRollback):
@@ -248,6 +248,9 @@ func (s *session) checkTrust(trust *devicestate.Trust, root wsp.Root, repo strin
 	}
 	return nil
 }
+
+// msgControlForked is what a device that cannot join a forked Control is told.
+const msgControlForked = "two admins changed the members at the same time; it is resolved when an admin of both changes opens enbu"
 
 func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if s.cfg.ControlGenesis == "" {

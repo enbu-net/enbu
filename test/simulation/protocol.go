@@ -224,7 +224,7 @@ func (w *World) ProtocolSessions(ctx context.Context, c ProtocolCase) error {
 	for round, sessions := range c.Rounds {
 		for _, session := range sessions {
 			for _, op := range session {
-				if (op.Kind == "grant" || op.Kind == "revoke" || op.Kind == "remove") && (op.Target < 0 || op.Target >= len(w.Devices)) {
+				if (op.Kind == "grant" || op.Kind == "revoke" || op.Kind == "remove" || op.Kind == "approve") && (op.Target < 0 || op.Target >= len(w.Devices)) {
 					return fmt.Errorf("round %d: %s targets device %d of %d", round, op.Kind, op.Target, len(w.Devices))
 				}
 			}
