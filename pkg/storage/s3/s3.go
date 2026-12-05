@@ -2,6 +2,7 @@ package s3
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,9 +29,15 @@ func New(client *minio.Client, bucket, prefix string) storage.Store {
 	return s3{client, bucket, prefix}
 }
 
-// NewS3Client connects to an S3-compatible endpoint using environment, shared
+// NewClient connects to an S3-compatible endpoint using environment, shared
 // AWS profile, or IAM credentials. An empty endpoint selects Amazon S3.
 func NewClient(endpoint, region string, pathStyle bool) (*minio.Client, error) {
+	return newClient(endpoint, region, pathStyle, os.Getenv, &credentials.FileAWSCredentials{})
+}
+
+// newClient is NewClient with the environment getenv reads and the shared
+// AWS files file reads.
+func newClient(endpoint, region string, pathStyle bool, getenv func(string) string, file *credentials.FileAWSCredentials) (*minio.Client, error) {
 	if endpoint == "" {
 		endpoint = "https://s3.amazonaws.com"
 	}
@@ -42,12 +49,7 @@ func NewClient(endpoint, region string, pathStyle bool) (*minio.Client, error) {
 		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
 		return nil, fmt.Errorf("invalid S3 endpoint %q", endpoint)
 	}
-	if region == "" {
-		region = os.Getenv("AWS_REGION")
-	}
-	if region == "" {
-		region = os.Getenv("AWS_DEFAULT_REGION")
-	}
+	region = cmp.Or(region, getenv("AWS_REGION"), getenv("AWS_DEFAULT_REGION"))
 	lookup := minio.BucketLookupAuto
 	if pathStyle {
 		lookup = minio.BucketLookupPath
@@ -56,10 +58,21 @@ func NewClient(endpoint, region string, pathStyle bool) (*minio.Client, error) {
 		Secure:       u.Scheme == "https",
 		Region:       region,
 		BucketLookup: lookup,
-		Creds: credentials.NewChainCredentials([]credentials.Provider{
-			&credentials.EnvAWS{}, &credentials.FileAWSCredentials{}, &credentials.IAM{},
-		}),
+		Creds:        credentials.NewChainCredentials([]credentials.Provider{envCredentials(getenv), file, &credentials.IAM{}}),
 	})
+}
+
+// envCredentials are the AWS keys the environment names, as
+// credentials.EnvAWS reads them; without both keys they are anonymous, and
+// the chain asks the next provider.
+func envCredentials(getenv func(string) string) *credentials.Static {
+	id := cmp.Or(getenv("AWS_ACCESS_KEY_ID"), getenv("AWS_ACCESS_KEY"))
+	secret := cmp.Or(getenv("AWS_SECRET_ACCESS_KEY"), getenv("AWS_SECRET_KEY"))
+	signer := credentials.SignatureV4
+	if id == "" || secret == "" {
+		signer = credentials.SignatureAnonymous
+	}
+	return &credentials.Static{AccessKeyID: id, SecretAccessKey: secret, SessionToken: getenv("AWS_SESSION_TOKEN"), SignerType: signer}
 }
 
 func (s s3) base() string {

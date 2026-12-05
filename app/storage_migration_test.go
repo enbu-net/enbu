@@ -6,15 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/clock"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -225,35 +222,6 @@ func TestMigrateStorageRefusesAnotherWorkspace(t *testing.T) {
 	next.Storage = "s3://new-bucket/team"
 	if err := a.migrateStorage(ctx, s, other.Storage, &next); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("got %v", err)
-	}
-}
-
-func TestMigrateStorageUpdatesAncestorConfig(t *testing.T) {
-	a := migrationApp(t)
-	ctx := context.Background()
-	parent := a.RepositoryDir
-	child := filepath.Join(parent, "nested")
-	if err := os.Mkdir(child, 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(child)
-	a.RepositoryDir = ""
-	s, err := a.openSession(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	next := *s.cfg
-	next.Storage = "s3://new-bucket/team"
-	if err := a.migrateStorage(ctx, s, newMemRegistry(), &next); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := config.LoadProjectFrom(parent)
-	if err != nil || cfg.Storage != next.Storage {
-		t.Fatalf("parent config %+v %v", cfg, err)
-	}
-	if _, err := os.Stat(filepath.Join(child, "enbu.toml")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("created child config: %v", err)
 	}
 }
 

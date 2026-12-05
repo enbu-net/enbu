@@ -78,6 +78,12 @@ func WaitForPrevious(c clock.Clock, timeout time.Duration) {
 		return
 	}
 	_ = os.Unsetenv(waitPIDEnv)
+	waitForPID(c, value, timeout)
+}
+
+// waitForPID waits, for at most timeout, until the process value names has
+// exited.
+func waitForPID(c clock.Clock, value string, timeout time.Duration) {
 	pid, err := strconv.Atoi(value)
 	if err != nil || pid <= 0 {
 		return

@@ -166,13 +166,15 @@ func TestInitializeWithoutGitDefaultsToAccountGHCR(t *testing.T) {
 	}
 }
 
-func TestDefaultStorageUsesWorkingDirectoryWhenRepositoryDirIsEmpty(t *testing.T) {
+// Without a GitHub origin the package is named after the workspace folder,
+// however its path is spelled.
+func TestDefaultStorageUsesTheFolderName(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "My Project")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir(dir)
-	for _, path := range []string{"", ".", filepath.Join("..", "My Project")} {
+	for _, path := range []string{dir, dir + string(filepath.Separator), filepath.Join(dir, "sub", "..")} {
 		a := newFreshApp(t, apptest.NoRepo)
 		a.RepositoryDir = path
 		a.TokenProvider = apptest.Token("tok", "octo")

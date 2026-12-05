@@ -54,14 +54,15 @@ func inspect(t *testing.T, path string) Repository {
 	return repo
 }
 
-// A repository git init just made has no commit and no remote, and the app
-// may not find the git command the person ran it with (GitHub Desktop brings
-// its own); it is a repository all the same.
+// A repository git init just made has no commit and no remote; it is a
+// repository all the same. Inspect never needs the git command (GitHub
+// Desktop brings its own): archlint lets no file of this package start a
+// process.
 func TestInspectFreshRepositoryWithoutGitCommand(t *testing.T) {
+	t.Parallel()
 	requireGit(t)
 	dir := t.TempDir()
 	runGit(t, dir, "init")
-	t.Setenv("PATH", "")
 
 	repo := inspect(t, dir)
 	if repo.Root != fsutil.Canonical(dir) || !repo.HasGit || repo.HasRemote || repo.OriginURL != "" {
