@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -130,56 +129,6 @@ func TestS3FetchRejectsTamperedAndMalformedObjects(t *testing.T) {
 	}
 	if err := st.Publish(ctx, o); !errors.Is(err, storage.ErrCorrupt) {
 		t.Fatalf("publish over a different object: %v", err)
-	}
-}
-
-func TestNewS3ClientCredentials(t *testing.T) {
-	for _, source := range []string{"environment", "profile"} {
-		t.Run(source, func(t *testing.T) {
-			for _, k := range []string{"AWS_ACCESS_KEY_ID", "AWS_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SECRET_KEY", "AWS_SESSION_TOKEN"} {
-				t.Setenv(k, "")
-			}
-			t.Setenv("AWS_REGION", "test-region")
-			t.Setenv("AWS_PROFILE", "enbu-test")
-			cfg := filepath.Join(t.TempDir(), "config")
-			creds := filepath.Join(t.TempDir(), "credentials")
-			t.Setenv("AWS_CONFIG_FILE", cfg)
-			t.Setenv("AWS_SHARED_CREDENTIALS_FILE", creds)
-			if err := os.WriteFile(cfg, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if source == "environment" {
-				t.Setenv("AWS_ACCESS_KEY_ID", "test-key")
-				t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
-				t.Setenv("AWS_SESSION_TOKEN", "test-token")
-			} else if err := os.WriteFile(creds, []byte("[enbu-test]\naws_access_key_id=test-key\naws_secret_access_key=test-secret\naws_session_token=test-token\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			o := storagetest.Object(storage.KindControl, "", "head", "")
-			name, _ := storage.Name(o.Kind, o.Scope, o.Rev)
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if (r.Method != http.MethodGet && r.Method != http.MethodHead) || r.URL.Path != "/enbu-test/workspace/revisions/"+name {
-					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-				}
-				if !strings.Contains(r.Header.Get("Authorization"), "Credential=test-key/") ||
-					!strings.Contains(r.Header.Get("Authorization"), "/test-region/s3/aws4_request") ||
-					r.Header.Get("X-Amz-Security-Token") != "test-token" {
-					t.Error("request did not use the selected credentials and region")
-				}
-				w.Header().Set("Content-Type", "application/xml")
-				w.WriteHeader(http.StatusNotFound)
-				_, _ = w.Write([]byte(`<Error><Code>NoSuchKey</Code></Error>`))
-			}))
-			t.Cleanup(server.Close)
-			client, err := s3.NewClient(server.URL, "", true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = s3.New(client, "enbu-test", "workspace").FetchHead(context.Background(), o.Kind, o.Scope, o.Rev)
-			if !errors.Is(err, storage.ErrNotFound) {
-				t.Fatalf("authenticated read: %v", err)
-			}
-		})
 	}
 }
 

@@ -69,11 +69,13 @@ func detect(getenv func(string) string, versionFile string, markers []string) bo
 // Locate finds the Windows enbu.exe: ENBU_WINDOWS_EXE, else enbu.exe on PATH
 // (WSL appends the Windows PATH by default, so winget and scoop installs are
 // found). It says what to fix when enbu.exe is missing.
-func Locate() (string, error) {
-	if p := os.Getenv(ExeEnv); p != "" {
+func Locate() (string, error) { return locate(os.Getenv, exec.LookPath) }
+
+func locate(getenv func(string) string, lookPath func(string) (string, error)) (string, error) {
+	if p := getenv(ExeEnv); p != "" {
 		return p, nil
 	}
-	p, err := exec.LookPath(exe)
+	p, err := lookPath(exe)
 	if err != nil {
 		return "", errors.New("the Windows enbu.exe was not found on PATH: install enbu on Windows too (the same version as in WSL), or set " + ExeEnv + " to its path; inside WSL, enbu keeps its keys in Windows")
 	}

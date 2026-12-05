@@ -242,7 +242,7 @@ func (deps authStatusDeps) run(cmd *cobra.Command, a *app.App) error {
 	humanPrintf(cmd, "Repo: %s/%s\n", owner, repo)
 	status["repository"] = map[string]string{"owner": owner, "name": repo}
 	status["public_key"] = deps.identityKey(cmd)
-	_, err = config.LoadProject()
+	_, err = config.LoadProjectFrom(a.RepositoryDir)
 	status["config_initialized"] = err == nil
 	if err == nil {
 		humanPrintf(cmd, "Config: enbu.toml found\n")
