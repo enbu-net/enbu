@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -11,6 +13,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
 )
 
 type JoinRequestInfo struct {
@@ -59,15 +62,21 @@ func (a *App) ListJoinRequests(ctx context.Context) (requests []JoinRequestInfo,
 	return requests, nil
 }
 
-// pendingRequests lists the verified requests of devices that are not members,
-// with the requests of one device for one key merged into the newest. The protocol loader
-// bounds work. Keep the complete verified set here: approval must detect a
-// conflicting recipient even when that request lies beyond the UI display cap.
+// pendingRequests lists the verified requests of devices that are not members
+// and were not answered (answeredRequests), with the requests of one device
+// for one key merged into the newest. The protocol loader bounds work. Keep
+// the complete verified set here: approval must detect a conflicting
+// recipient even when that request lies beyond the UI display cap.
 func (s *session) pendingRequests(ctx context.Context) ([]wsp.PendingRequest, error) {
 	all, err := wsp.ListJoinRequestsWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace)
 	if err != nil {
 		return nil, wspError(err)
 	}
+	all = slices.DeleteFunc(all, func(p wsp.PendingRequest) bool {
+		_, member := s.head.Principal(p.DeviceID())
+		return member
+	})
+	answered := s.answeredRequests(all)
 	type key struct {
 		device    signing.DeviceID
 		recipient string
@@ -79,7 +88,7 @@ func (s *session) pendingRequests(ctx context.Context) ([]wsp.PendingRequest, er
 	var out []wsp.PendingRequest
 	for i := range all {
 		p := &all[i]
-		if _, member := s.head.Principal(p.DeviceID()); member {
+		if answered[p.Rev] {
 			continue
 		}
 		k := key{p.DeviceID(), p.Recipient}
@@ -96,14 +105,66 @@ func (s *session) pendingRequests(ctx context.Context) ([]wsp.PendingRequest, er
 	return out, nil
 }
 
+// answeredRequests are those of requests that a Control in the counted
+// history of the heads lists as listed when it approved their device
+// (Principal.Requests): the request a removed device was approved with, or
+// one it filed before, does not ask to join again, whichever time it was
+// signed at. An approval on a discarded branch changed nothing
+// (CountedParents), so it answers nothing either.
+func (s *session) answeredRequests(requests []wsp.PendingRequest) map[digest.Digest]bool {
+	answered := map[digest.Digest]bool{}
+	if len(requests) == 0 {
+		return answered
+	}
+	devices := map[signing.DeviceID]bool{}
+	for i := range requests {
+		devices[requests[i].DeviceID()] = true
+	}
+	seen := map[digest.Digest]bool{}
+	var queue []*wsp.Verified
+	for _, h := range s.view.Heads {
+		seen[h.Digest] = true
+		queue = append(queue, h)
+	}
+	for len(queue) > 0 {
+		c := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		for device := range devices {
+			for _, r := range approvedWith(c, device) {
+				answered[r] = true
+			}
+		}
+		for _, d := range s.view.CountedParents(c) {
+			if p, ok := s.view.Get(d); ok && !seen[d] {
+				seen[d] = true
+				queue = append(queue, p)
+			}
+		}
+	}
+	return answered
+}
+
+// approvedWith returns the requests c lists for device as a principal.
+func approvedWith(c *wsp.Verified, device signing.DeviceID) []digest.Digest {
+	// A verified Control lists its principals sorted by id.
+	i, found := slices.BinarySearchFunc(c.Principals, device, func(p wsp.Principal, id signing.DeviceID) int {
+		return strings.Compare(string(p.ID), string(id))
+	})
+	if !found {
+		return nil
+	}
+	return c.Principals[i].Requests
+}
+
 var errNoRequest = apperr.New(apperr.CodeInvalidArgument, "no join request from that device", nil)
 
-// requestFor returns the one pending request of device, or an error when the
-// device filed requests with different recipients and a person has to look.
-func (s *session) requestFor(ctx context.Context, device signing.DeviceID) (*wsp.PendingRequest, error) {
+// requestFor returns the one pending request of device, and every request of
+// it that is pending, or an error when the device filed requests with
+// different recipients and a person has to look.
+func (s *session) requestFor(ctx context.Context, device signing.DeviceID) (*wsp.PendingRequest, []digest.Digest, error) {
 	pending, err := s.pendingRequests(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var found []wsp.PendingRequest
 	for i := range pending {
@@ -113,12 +174,29 @@ func (s *session) requestFor(ctx context.Context, device signing.DeviceID) (*wsp
 	}
 	switch len(found) {
 	case 0:
-		return nil, errNoRequest
+		return nil, nil, errNoRequest
 	case 1:
-		return &found[0], nil
+		listed, err := s.listedRequests(ctx, device)
+		return &found[0], listed, err
 	default:
-		return nil, apperr.New(apperr.CodeInvalidArgument, "that device filed requests with different recipients; ask it to run 'enbu init' again after removing the stale ones", nil)
+		return nil, nil, apperr.New(apperr.CodeInvalidArgument, "that device filed requests with different recipients; ask it to run 'enbu init' again after removing the stale ones", nil)
 	}
+}
+
+// listedRequests are the digests of every listed request of device, sorted.
+func (s *session) listedRequests(ctx context.Context, device signing.DeviceID) ([]digest.Digest, error) {
+	all, err := wsp.ListJoinRequestsWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	var out []digest.Digest
+	for i := range all {
+		if all[i].DeviceID() == device {
+			out = append(out, all[i].Rev)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
 }
 
 // staleRequestDays is how old a join request is when the GUI offers to delete
@@ -153,6 +231,33 @@ func (a *App) RejectJoinRequest(ctx context.Context, deviceID string) (deleted i
 		return 0, errNoRequest
 	}
 	return deleteRequests(ctx, s.store, refs)
+}
+
+// dropJoinRequests deletes the join requests of a removed device that were
+// answered (answeredRequests): they would otherwise wait in storage, as if
+// the device, which may be lost or stolen, had just asked to join. A request
+// it files once removed stays. It is best effort: storage that cannot delete,
+// or a policy that does not let this device delete requests, leaves them,
+// and they are neither listed nor approved.
+func (a *App) dropJoinRequests(ctx context.Context, device signing.DeviceID) {
+	s, err := a.openRequestCleanup(ctx)
+	if err != nil {
+		return
+	}
+	defer s.Close()
+	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace)
+	if err != nil {
+		return
+	}
+	requests = slices.DeleteFunc(requests, func(r wsp.PendingRequest) bool { return r.DeviceID() != device })
+	answered := s.answeredRequests(requests)
+	var refs []storage.RequestRef
+	for i := range requests {
+		if answered[requests[i].Rev] {
+			refs = append(refs, requests[i].RequestRef)
+		}
+	}
+	_, _ = deleteRequests(ctx, s.store, refs)
 }
 
 // DeleteOldJoinRequests deletes from storage the join requests, among the

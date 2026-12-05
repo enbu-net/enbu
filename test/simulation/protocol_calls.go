@@ -73,6 +73,10 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) (ou
 		err = d.App.SetRole(ctx, target(), op.Role, scope(), op.Kind == "grant")
 	case "remove":
 		err = d.App.RemoveMember(ctx, target())
+	case "approve":
+		err = d.App.ApproveMember(ctx, target(), "")
+	case "request":
+		_, err = d.App.InitializeRepository(ctx, app.InitOptions{})
 	case "read":
 		out.Values, err = w.protocolRead(ctx, device, op.Env)
 	case "resolve":

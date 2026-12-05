@@ -20,17 +20,22 @@ type JoinRequest struct {
 	CreatedAt int64             `cbor:"created_at"` // unix seconds, display only
 	// Name is the device's own label, display only; see Principal.Name.
 	Name string `cbor:"name,omitempty"`
+	// Nonce makes each request a device files its own object, so one it
+	// files again is never taken for the one it was approved with
+	// (Principal.Request), even within the same second.
+	Nonce string `cbor:"nonce,omitempty"`
 }
 
 func (r JoinRequest) DeviceID() signing.DeviceID { return r.Signing.DeviceID() }
 
 // NewJoinRequest returns the stored bytes of a request signed by signer. name
-// is the device's label, which ValidateDeviceName must accept.
-func NewJoinRequest(workspace, name, recipient string, now time.Time, signer signing.Signer) ([]byte, error) {
+// is the device's label, which ValidateDeviceName must accept; nonce should
+// differ for every request.
+func NewJoinRequest(workspace, name, recipient, nonce string, now time.Time, signer signing.Signer) ([]byte, error) {
 	if err := ValidateDeviceName(name); err != nil {
 		return nil, invalid("join request: %v", err)
 	}
-	return newRequest(JoinRequest{Workspace: workspace, Signing: signer.Public(), Recipient: recipient, CreatedAt: now.Unix(), Name: name}, signer)
+	return newRequest(JoinRequest{Workspace: workspace, Signing: signer.Public(), Recipient: recipient, CreatedAt: now.Unix(), Name: name, Nonce: nonce}, signer)
 }
 
 func newRequest(r JoinRequest, signer signing.Signer) ([]byte, error) {

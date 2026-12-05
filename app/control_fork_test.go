@@ -46,6 +46,11 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// bob still works from the head before alice's change.
+	listed, err := bs.listedRequests(bg, daveEntry.ID)
+	if err != nil || len(listed) == 0 {
+		t.Fatalf("dave's requests = %v, %v", listed, err)
+	}
+	daveEntry.Requests = listed
 	if _, err := wsp.UpdateControl(bg, bs.store, bs.view, bs.signer, func(c *wsp.Control) error {
 		admitEntry(c, daveEntry)
 		return nil
@@ -58,6 +63,7 @@ func TestControlForkIsJoinedByAnAdminsNextOperation(t *testing.T) {
 		"list":    func() error { _, err := eve.ListVariables(bg, "default", ""); return err },
 		"write":   func() error { return eve.AddVariable(bg, Env("default"), "", "X", "y") },
 		"carol":   func() error { _, err := carol.ListMembers(bg); return err },
+		"init":    func() error { _, err := eve.InitializeRepository(bg, InitOptions{}); return err },
 	} {
 		if err := run(); !apperr.Is(err, apperr.CodeControlForked) {
 			t.Fatalf("%s during a fork: %v", name, err)
@@ -134,6 +140,11 @@ func TestControlForkStopsAnAdminDemotedOnOneSide(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	listed, err := bs.listedRequests(bg, daveEntry.ID)
+	if err != nil || len(listed) == 0 {
+		t.Fatalf("dave's requests = %v, %v", listed, err)
+	}
+	daveEntry.Requests = listed
 	if _, err := wsp.UpdateControl(bg, bs.store, bs.view, bs.signer, func(c *wsp.Control) error {
 		admitEntry(c, daveEntry)
 		return nil
@@ -158,6 +169,17 @@ func TestControlForkStopsAnAdminDemotedOnOneSide(t *testing.T) {
 		if m.DeviceID == bobID && m.ManagesMembers {
 			t.Fatal("the join kept an admin right one side revoked")
 		}
+	}
+	// The discarded approval answered nothing: dave still asks to join.
+	requests, err := alice.ListJoinRequests(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(requests) != 1 || requests[0].DeviceID != string(daveEntry.ID) {
+		t.Fatalf("requests after the join = %+v", requests)
+	}
+	if err := alice.ApproveMember(bg, string(daveEntry.ID), "dave"); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -70,7 +70,7 @@ func TestJoinRequestBudgetsPermitTheirExactBoundaries(t *testing.T) {
 	t.Parallel()
 	actor := newActor(t, false)
 	at := time.Unix(1700000000, 0)
-	valid, err := NewJoinRequest(testWorkspace, "", actor.p.Recipient, at, actor.signer)
+	valid, err := NewJoinRequest(testWorkspace, "", actor.p.Recipient, "", at, actor.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestJoinRequestUnderAnotherTimeIsSkipped(t *testing.T) {
 	t.Parallel()
 	actor := newActor(t, false)
 	at := time.Unix(1700000000, 0)
-	blob, err := NewJoinRequest(testWorkspace, "", actor.p.Recipient, at, actor.signer)
+	blob, err := NewJoinRequest(testWorkspace, "", actor.p.Recipient, "", at, actor.signer)
 	if err != nil {
 		t.Fatal(err)
 	}

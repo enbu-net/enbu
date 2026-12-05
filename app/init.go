@@ -146,6 +146,9 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	if warning != "" {
 		result.Warnings = append(result.Warnings, Warning{Code: WarningSoftwareIdentity, Message: warning})
 	}
+	if s.head == nil {
+		return nil, nil, apperr.WithStage("init.load_control", s.forkError())
+	}
 	if _, ok := s.head.Principal(device); !ok {
 		if err := s.requestJoin(ctx, name, result); err != nil {
 			return nil, nil, err
@@ -160,6 +163,13 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		return nil, nil, err
 	}
 	return result, cfg, nil
+}
+
+// forkError is why a session whose Control forked stops: nobody can tell yet
+// whether this device is in, and Head says whether anyone may join the fork.
+func (s *session) forkError() error {
+	_, err := s.view.Head()
+	return wspError(err)
 }
 
 // initDeviceName is the name admins see for this device: name, or the default.
@@ -206,7 +216,16 @@ func (a *App) initProject(ctx context.Context, opts InitOptions) (*config.Projec
 // checkReadable tells a member whether the current environment has content
 // and whether this device can read it yet.
 func (s *session) checkReadable(ctx context.Context, result *InitResult) error {
-	_, err := s.readResource(ctx, s.resource(result.Environment), true)
+	resource := s.resource(result.Environment)
+	if ok, err := s.canRead(resource); err != nil {
+		return apperr.WithStage("init.read_environment", err)
+	} else if !ok {
+		// A member whose roles do not read this environment has joined all
+		// the same.
+		result.Mode, result.CanDecrypt = InitModeJoin, new(false)
+		return nil
+	}
+	_, err := s.readResource(ctx, resource, true)
 	switch {
 	case err == nil:
 		result.Mode, result.HasContent = InitModeJoin, true
@@ -334,7 +353,7 @@ func (s *session) requestJoin(ctx context.Context, name string, result *InitResu
 			}
 		}
 	}
-	blob, err := wsp.NewJoinRequest(s.workspace, name, publicKey, s.app.now(), s.signer)
+	blob, err := wsp.NewJoinRequest(s.workspace, name, publicKey, s.app.newID(), s.app.now(), s.signer)
 	if err != nil {
 		return apperr.WithStage("init.create_request", err)
 	}
