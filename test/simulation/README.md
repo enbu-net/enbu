@@ -86,8 +86,9 @@ concurrent operations on two environments, `default` and a restricted
 `vault`: set, delete, add and remove a file, read, compact, give and take
 `member`, `viewer` and `editor` (on `vault`), remove a member, a removed
 device asking to join again and an admin approving it, the founder moving
-the workspace to other storage (`migrate`, every device following it; a write
-acknowledged in the old storage must still be read in the new one), restart
+the workspace to other storage (`migrate`) or founding it again there
+(`refound`, a new genesis every device follows; a write acknowledged in the
+old storage must still be read in the new one, conflicts included), restart
 and crash.
 `protocolModel` keeps one `linearModel` state per environment plus the
 roles of every device: a device the roles keep from reading an environment

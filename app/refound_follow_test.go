@@ -271,10 +271,10 @@ func TestAnotherCheckoutFollowsTheSameFounding(t *testing.T) {
 	}
 }
 
-// An environment with conflicts cannot move: the device that would carry it
-// stops with the conflict, resolves it where the workspace is, and then
-// follows and carries the decided content.
-func TestConflictsAreResolvedBeforeFollowing(t *testing.T) {
+// An environment with conflicts moves with them: the device that carries it
+// follows, and finds the same conflict to resolve in the workspace founded
+// again.
+func TestConflictsMoveWithTheWorkspace(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	alice, bob, _ := refoundPair(t)
@@ -301,21 +301,21 @@ func TestConflictsAreResolvedBeforeFollowing(t *testing.T) {
 	if set, err := bob.ListConflicts(ctx, "ops"); err != nil || len(set.Conflicts) != 1 {
 		t.Fatalf("conflicts in ops = %+v, %v", set, err)
 	}
-	if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
+	result, err := alice.RefoundWorkspace(ctx, "")
+	if err != nil {
 		t.Fatal(err)
-	}
-	if _, err := bob.ListVariables(ctx, "ops", ""); !apperr.Is(err, apperr.CodeEditConflict) {
-		t.Fatalf("following with a conflict: %v", err)
 	}
 	keys := &countingKeys{IdentityStore: bob.Identities}
 	bob.Identities = keys
-	snapshot, err := bob.ReadWorkspace(ctx)
-	if err != nil || snapshot.Environment != "ops" || snapshot.Conflicts == nil {
-		t.Fatalf("the desktop's snapshot while ops stops the follow = %+v, %v", snapshot, err)
+	if _, err := bob.ListVariables(ctx, "ops", ""); !apperr.Is(err, apperr.CodeEditConflict) {
+		t.Fatalf("reading ops after following: %v", err)
+	}
+	if storageOf(t, bob) != result.Storage {
+		t.Fatal("bob did not follow")
 	}
 	set, err := bob.ListConflicts(ctx, "ops")
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(set.Conflicts) != 1 || len(set.Conflicts[0].Candidates) != 2 {
+		t.Fatalf("conflicts in ops after following = %+v, %v", set, err)
 	}
 	if err := bob.ResolveConflicts(ctx, "ops", set.Heads, []ConflictChoice{{Key: "OPS", Value: "two"}}); err != nil {
 		t.Fatal(err)

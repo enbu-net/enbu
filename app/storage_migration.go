@@ -317,15 +317,20 @@ func (a *App) ownRequests(ctx context.Context, s *session) (map[migrationRef]boo
 		return map[migrationRef]bool{}, nil
 	}
 	self := s.self()
+	return a.requestRefs(ctx, s, func(r *wsp.PendingRequest) bool { return r.DeviceID() == self })
+}
+
+// requestRefs are the join requests in s's storage that keep takes.
+func (a *App) requestRefs(ctx context.Context, s *session, keep func(*wsp.PendingRequest) bool) (map[migrationRef]bool, error) {
 	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, a.Memory.controlMemo(), s.workspace)
 	if err != nil {
 		return nil, wspError(err)
 	}
-	own := map[migrationRef]bool{}
+	out := map[migrationRef]bool{}
 	for i := range requests {
-		if requests[i].DeviceID() == self {
-			own[migrationRef{storage.KindRequest, requests[i].Scope, requests[i].Rev}] = true
+		if keep(&requests[i]) {
+			out[migrationRef{storage.KindRequest, requests[i].Scope, requests[i].Rev}] = true
 		}
 	}
-	return own, nil
+	return out, nil
 }

@@ -71,6 +71,8 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) (ou
 		_, err = d.App.CompactHistory(ctx, op.Env, 1)
 	case "migrate":
 		err = d.App.ChangeStorage(ctx, op.Value)
+	case "refound":
+		_, err = d.App.RefoundWorkspace(ctx, op.Value)
 	case "grant", "revoke":
 		err = d.App.SetRole(ctx, target(), op.Role, scope(), op.Kind == "grant")
 	case "remove":

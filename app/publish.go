@@ -29,7 +29,7 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 	if err != nil {
 		return wspError(err)
 	}
-	if !view.SameMembersSince(s.head.Digest) || slices.ContainsFunc(view.Heads, s.movesStorage) {
+	if !view.SameMembersSince(s.head.Digest) || slices.ContainsFunc(view.Heads, s.movesStorage) || slices.ContainsFunc(view.Heads, s.namesSuccessor) {
 		return errControlMoved
 	}
 	return nil
@@ -44,6 +44,17 @@ func (s *session) controlAdvanced(ctx context.Context) bool {
 		return false
 	}
 	return len(view.Heads) != 1 || view.Heads[0].Digest != s.head.Digest
+}
+
+// namesSuccessor reports whether head names a workspace founded again that
+// the session's head did not: a revision published here after the admin
+// carried the content there would stay behind (moveWrite).
+func (s *session) namesSuccessor(head *wsp.Verified) bool {
+	var was *wsp.Successor
+	if s.head != nil {
+		was = s.head.Successor
+	}
+	return head.Successor != nil && !sameSuccessorAs(head.Successor, was)
 }
 
 // movesStorage reports whether head moved the workspace to storage other

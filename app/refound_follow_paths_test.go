@@ -76,8 +76,9 @@ func TestAnAdminWhoReadsNothingFoundsAgain(t *testing.T) {
 	}
 }
 
-// A join request moves only with the device that signed it, so one an admin
-// rejected where the workspace now is does not come back from the old storage.
+// A join request moves with the founding and with the device that signed
+// it, but one an admin rejected where the workspace now is does not come back
+// from the old storage.
 func TestARejectedRequestStaysRejectedAfterFoundingAgain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -89,7 +90,7 @@ func TestARejectedRequestStaysRejectedAfterFoundingAgain(t *testing.T) {
 	if _, err := alice.RefoundWorkspace(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
-	if requests, err := alice.ListJoinRequests(ctx); err != nil || len(requests) != 0 {
+	if requests, err := alice.ListJoinRequests(ctx); err != nil || len(requests) != 1 {
 		t.Fatalf("requests before carol followed = %+v, %v", requests, err)
 	}
 	if _, err := carol.ListEnvironments(ctx); !apperr.Is(err, apperr.CodeNotMember) {

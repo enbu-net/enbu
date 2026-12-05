@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -78,6 +77,10 @@ func (a *App) RefoundWorkspace(ctx context.Context, storageURL string) (result *
 	if moved {
 		return a.refoundResult(successor, carryCount{}), nil
 	}
+	bases, err := a.preCarry(ctx, successor)
+	if err != nil {
+		return nil, err
+	}
 	if err := a.nameSuccessor(ctx, successor); err != nil {
 		return nil, err
 	}
@@ -89,7 +92,10 @@ func (a *App) RefoundWorkspace(ctx context.Context, storageURL string) (result *
 	if s.head == nil || !sameSuccessorAs(s.head.Successor, successor) {
 		return nil, apperr.New(apperr.CodeConflict, "the members changed while founding the workspace again; retry", nil)
 	}
-	_, carry, err := a.moveToSuccessor(ctx, s)
+	if err := a.carryPendingRequests(ctx, s); err != nil {
+		return nil, err
+	}
+	_, carry, err := a.moveToSuccessor(ctx, s, bases)
 	if err != nil {
 		return nil, err
 	}
@@ -142,9 +148,6 @@ func (s *session) foundSuccessor(ctx context.Context, storageURL string) (*wsp.S
 	if storageURL == s.cfg.Storage {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "found the workspace again in other storage", nil)
 	}
-	if err := s.checkCarriable(ctx); err != nil {
-		return nil, err
-	}
 	next := *s.cfg
 	next.Storage = storageURL
 	target, err := a.openStorage(&next)
@@ -156,31 +159,6 @@ func (s *session) foundSuccessor(ctx context.Context, storageURL string) (*wsp.S
 		return nil, err
 	}
 	return &wsp.Successor{Genesis: genesis, Storage: storageURL}, nil
-}
-
-// checkCarriable refuses to found the workspace again while an environment
-// this device would carry has conflicts: its current content is not decided.
-func (s *session) checkCarriable(ctx context.Context) error {
-	if err := s.loadEnvironments(ctx); err != nil {
-		return err
-	}
-	for _, name := range s.cfg.EnvironmentNames() {
-		resource := s.resource(name)
-		if ok, err := s.canRead(resource); err != nil || !ok {
-			continue
-		}
-		r, err := s.readResource(ctx, resource, false)
-		if IsNotFoundError(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if len(r.conflicts) > 0 {
-			return apperr.New(apperr.CodeEditConflict, fmt.Sprintf("environment %s has conflicts; run 'enbu resolve' first", strconv.Quote(name)), apperr.Params{paramName: name})
-		}
-	}
-	return nil
 }
 
 func (s *session) publishSuccessorGenesis(ctx context.Context, target storage.Store, storageURL string) (digest.Digest, error) {

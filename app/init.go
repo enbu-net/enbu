@@ -360,6 +360,9 @@ func (s *session) requestJoin(ctx context.Context, name string, result *InitResu
 	if _, err := wsp.PublishJoinRequest(ctx, s.store, blob); err != nil {
 		return apperr.WithStage("init.publish_request", storageError(err))
 	}
+	if err := s.requestFollowsSuccessor(ctx); err != nil {
+		return apperr.WithStage("init.carry_request", err)
+	}
 	result.Mode, result.Pending = InitModeJoin, true
 	// Which environments there are is encrypted, so it only tells
 	// whether storage holds any.

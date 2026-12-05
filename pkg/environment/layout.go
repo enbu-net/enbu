@@ -293,3 +293,10 @@ func commonLayout(heads []map[string]string, layoutKey string) (*dotenv.Document
 	}
 	return first, first != nil
 }
+
+// IsLayout reports whether key holds the layout of a key-value file in an
+// exploded content (its comments, order and quoting), not a value.
+func IsLayout(key string) bool {
+	path, ok := strings.CutPrefix(key, FilePrefix)
+	return ok && (key == layoutKey || strings.HasPrefix(path, layoutMark))
+}

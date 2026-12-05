@@ -98,7 +98,7 @@ func (a *App) SwitchEnvironment(ctx context.Context, name string) (err error) {
 	if !environment.ValidName(name) {
 		return apperr.New(apperr.CodeInvalidArgument, msgInvalidEnvName, apperr.Params{paramName: name})
 	}
-	s, err := a.openCatalog(stayToResolve(ctx))
+	s, err := a.openCatalog(ctx)
 	if err != nil {
 		return err
 	}
