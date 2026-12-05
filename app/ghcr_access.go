@@ -10,6 +10,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/oci"
 )
 
 // withGHCRAccess turns GHCR's refusal into a message that says whom to ask.
@@ -18,7 +19,7 @@ import (
 // access. It only rewords the refusal: storage access never grants
 // membership. Other references keep their store unchanged.
 func withGHCRAccess(store storage.Store, ref string) storage.Store {
-	owner, pkg, ok := storage.GHCRPackage(ref)
+	owner, pkg, ok := oci.GHCRPackage(ref)
 	if !ok {
 		return store
 	}

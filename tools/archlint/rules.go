@@ -7,7 +7,7 @@ package main
 // (rank).
 var graph = map[string][]string{
 	".":                       {"app", "cli", "pkg/apperr", "pkg/clock", "pkg/config", "pkg/process"},
-	"app":                     {"pkg/age", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/devicestate", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/merge", "pkg/policy", "pkg/protocol", "pkg/provider/git", "pkg/provider/github", "pkg/signing", "pkg/storage", "pkg/winbridge", "pkg/wsp"},
+	"app":                     {"pkg/age", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/devicestate", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/merge", "pkg/policy", "pkg/protocol", "pkg/provider/git", "pkg/provider/github", "pkg/signing", "pkg/storage", "pkg/storage/headcache", "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge", "pkg/wsp"},
 	"app/apptest":             {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/signing", "pkg/storage", "pkg/wsp"},
 	"assets":                  {},
 	"cli":                     {"app", "desktop", "desktop/rpc", "pkg/age", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/signing", "pkg/winbridge"},
@@ -35,7 +35,11 @@ var graph = map[string][]string{
 	"pkg/secretmem":           {},
 	"pkg/selfupdate":          {"pkg/clock", "pkg/fsutil"},
 	"pkg/signing":             {"pkg/secretmem"},
-	"pkg/storage":             {"pkg/fsutil"},
+	"pkg/storage":             {},
+	"pkg/storage/headcache":   {"pkg/fsutil", "pkg/storage"},
+	"pkg/storage/local":       {"pkg/fsutil", "pkg/storage"},
+	"pkg/storage/oci":         {"pkg/storage"},
+	"pkg/storage/s3":          {"pkg/storage"},
 	"pkg/storage/storagetest": {"pkg/storage"},
 	"pkg/winbridge":           {"pkg/age", "pkg/apperr", "pkg/clock", "pkg/identity", "pkg/keystore", "pkg/signing"},
 	"pkg/wsp":                 {"pkg/age", "pkg/policy", "pkg/secretmem", "pkg/signing", "pkg/storage"},
@@ -76,6 +80,7 @@ var pure = []string{
 	"pkg/protocol",
 	"pkg/secretmem",
 	"pkg/signing",
+	"pkg/storage",
 }
 
 // sideEffectImports are the standard and x/ packages a pure package may not
@@ -122,7 +127,7 @@ var envFiles = map[string]string{ //nolint:gosec // file paths and reasons, not 
 	"pkg/identity/hardware_identitytest.go": "the TPM simulator of identity tests",
 	"pkg/identity/manager.go":               "ENBU_IDENTITY_BACKEND",
 	"pkg/selfupdate/process.go":             "the relaunched app keeps the environment",
-	"pkg/storage/s3.go":                     "the AWS region variables",
+	"pkg/storage/s3/s3.go":                  "the AWS region variables",
 	"pkg/winbridge/wsl.go":                  "WSL's own variables tell that enbu runs inside WSL",
 }
 
