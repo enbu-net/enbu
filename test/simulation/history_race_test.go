@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestConcurrentHistoryRestore(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestConcurrentHistoryRestore(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -25,6 +25,7 @@ func TestConcurrentHistoryRestore(t *testing.T) { //nolint:tparallel // its worl
 			}
 			for seed := range uint64(4) {
 				t.Run(fmt.Sprintf("restore/%s/same-%t/seed-%d", right, same, seed), func(t *testing.T) {
+					t.Parallel()
 					exercise(t, seed, Plan{Devices: 3, Concurrent: &ConcurrentCase{Left: "restore", Right: right, SameKey: same}})
 				})
 			}

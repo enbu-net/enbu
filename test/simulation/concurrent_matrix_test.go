@@ -53,7 +53,7 @@ func TestConcurrentCompactionSmoke(t *testing.T) {
 	run(&Tape{Recording: tape.Recording, Replay: true})
 }
 
-func TestConcurrentOperationMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestConcurrentOperationMatrix(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -66,6 +66,7 @@ func TestConcurrentOperationMatrix(t *testing.T) { //nolint:tparallel // its wor
 				}
 				for seed := range uint64(4) {
 					t.Run(fmt.Sprintf("%s/%s/same-%t/seed-%d", left, right, same, seed), func(t *testing.T) {
+						t.Parallel()
 						exercise(t, seed, Plan{Devices: 3, Concurrent: &ConcurrentCase{Left: left, Right: right, SameKey: same}})
 					})
 				}

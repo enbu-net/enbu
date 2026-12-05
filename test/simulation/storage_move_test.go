@@ -15,7 +15,7 @@ func TestStorageMoveSmoke(t *testing.T) {
 	}
 }
 
-func TestStorageMoveMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestStorageMoveMatrix(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	for index, kind := range StorageMoves {
@@ -24,6 +24,7 @@ func TestStorageMoveMatrix(t *testing.T) { //nolint:tparallel // its worlds run 
 		}
 		for seed := range uint64(8) {
 			t.Run(fmt.Sprintf("%s/seed-%d", kind, seed), func(t *testing.T) {
+				t.Parallel()
 				exercise(t, seed, Plan{Devices: 3, Scenario: "storage-move-" + kind})
 			})
 		}

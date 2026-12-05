@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestByzantineWalks(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestByzantineWalks(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	for seed := range uint64(32) {
@@ -13,6 +13,7 @@ func TestByzantineWalks(t *testing.T) { //nolint:tparallel // its worlds run one
 			continue
 		}
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
+			t.Parallel()
 			exercise(t, seed, Plan{Devices: 5, Byzantine: GenerateByzantine(seed, 24)})
 		})
 	}

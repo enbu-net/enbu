@@ -15,7 +15,7 @@ func TestStoreContract(t *testing.T) {
 	t.Parallel()
 	storagetest.Contract(t, &Store{Store: storagetest.NewMemory(), Tape: NewTape(0, "")})
 }
-func TestTapeStrictness(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestTapeStrictness(t *testing.T) {
 	t.Parallel()
 	source := NewTape(1, "")
 	var out string
@@ -24,23 +24,25 @@ func TestTapeStrictness(t *testing.T) { //nolint:tparallel // its worlds run one
 	}
 	for _, tc := range []string{"input", "kind", "output", "missing", "extra"} {
 		t.Run(tc, func(t *testing.T) {
+			t.Parallel()
 			b, _ := json.Marshal(source.Recording)
 			var r Recording
 			_ = json.Unmarshal(b, &r)
 			tape := &Tape{Recording: r, Replay: true}
 			var e error
+			var got string
 			switch tc {
 			case "input":
-				e = tape.Value("crypto", nil, nil, &out)
+				e = tape.Value("crypto", nil, nil, &got)
 			case "kind":
-				e = tape.Value("wrong", []string{"input"}, nil, &out)
+				e = tape.Value("wrong", []string{"input"}, nil, &got)
 			case "output":
 				e = tape.Observe("crypto", []string{"input"}, "changed")
 			case "missing":
 				e = tape.Finish()
 			case "extra":
-				_ = tape.Value("crypto", []string{"input"}, nil, &out)
-				e = tape.Value("crypto", []string{"input"}, nil, &out)
+				_ = tape.Value("crypto", []string{"input"}, nil, &got)
+				e = tape.Value("crypto", []string{"input"}, nil, &got)
 			}
 			if e == nil {
 				t.Fatal("invalid replay accepted")
@@ -99,10 +101,11 @@ func TestAmbiguousPublishIsDurable(t *testing.T) {
 	}
 }
 
-func TestActualCancellationStopsLaterEffects(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestActualCancellationStopsLaterEffects(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"context-before", "context-after"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			base := storagetest.NewMemory()
