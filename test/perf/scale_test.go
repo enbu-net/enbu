@@ -21,7 +21,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
-func TestMain(m *testing.M) { os.Exit(apptest.IsolateDataDir(m)) }
+func TestMain(m *testing.M) { os.Exit(apptest.RunInMemory(m.Run)) }
 
 // Knobs, from the environment so CI picks the size without code changes.
 //
