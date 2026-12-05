@@ -266,10 +266,11 @@ func protocolStep(s protocolState, in protocolInput, out linearOutput, admin fun
 		return nil
 	}
 	if out.Code == string(apperr.CodeStorageMoved) {
-		// Following a move runs as the workspace opens, before the
-		// operation: one that failed, such as a copy that met a compaction
-		// deleting its source, leaves the operation undone.
-		return []protocolState{s}
+		// Following a move runs as the workspace opens: one that failed
+		// there, such as a copy that met a compaction deleting its source,
+		// leaves the operation undone. A write that found the move after
+		// publishing follows too, and its revision may already count.
+		return append([]protocolState{s}, protocolStep(s, in, linearOutput{Code: "crash"}, admin)...)
 	}
 	if in.Kind == "request" {
 		// A removed device asks to join again; any other device's request

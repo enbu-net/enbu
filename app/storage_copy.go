@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"maps"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -14,43 +13,35 @@ import (
 // compactedIn returns the revisions the Control in target lists as removed
 // by a compaction there. A device that follows a move late copies what the
 // new storage lacks, and must not bring those back: that would undo a purge.
-// While the Control there is forked, only what every head removes counts: a
-// branch the join discards takes its records along.
+// While the Control there is forked, only records every head lists count: a
+// join that discards a branch keeps only those (wsp.mergeCompactions).
 func (a *App) compactedIn(ctx context.Context, s *session, target storage.Store) (map[migrationRef]bool, error) {
 	view, err := a.Limits.Protocol.LoadControlWith(ctx, target, a.Memory.controlMemo(), s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
 	if err != nil {
 		return nil, wspError(err)
 	}
-	var out map[migrationRef]bool
+	listed := map[digest.Digest]int{}
+	records := map[digest.Digest]*wsp.VerifiedCompaction{}
 	for _, head := range view.Heads {
-		removed, err := removedBy(ctx, target, head, s.workspace)
-		if err != nil {
-			return nil, err
+		for _, set := range head.Compactions {
+			loaded, err := wsp.LoadCompactions(ctx, target, head, s.workspace, set.Resource)
+			if err != nil {
+				return nil, storageError(err)
+			}
+			for _, r := range loaded {
+				listed[r.Digest]++
+				records[r.Digest] = r
+			}
 		}
-		if out == nil {
-			out = removed
+	}
+	out := map[migrationRef]bool{}
+	for d, n := range listed {
+		if n < len(view.Heads) {
 			continue
 		}
-		maps.DeleteFunc(out, func(r migrationRef, _ bool) bool { return !removed[r] })
-	}
-	if out == nil {
-		out = map[migrationRef]bool{}
-	}
-	return out, nil
-}
-
-// removedBy returns the revisions the compaction records head lists remove.
-func removedBy(ctx context.Context, target storage.Store, head *wsp.Verified, workspace string) (map[migrationRef]bool, error) {
-	out := map[migrationRef]bool{}
-	for _, set := range head.Compactions {
-		records, err := wsp.LoadCompactions(ctx, target, head, workspace, set.Resource)
-		if err != nil {
-			return nil, storageError(err)
-		}
-		for _, r := range records {
-			for _, rev := range r.Removed {
-				out[migrationRef{storage.KindState, r.Scope(), rev}] = true
-			}
+		r := records[d]
+		for _, rev := range r.Removed {
+			out[migrationRef{storage.KindState, r.Scope(), rev}] = true
 		}
 	}
 	return out, nil
