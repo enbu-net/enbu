@@ -80,8 +80,20 @@ var protocolKinds = []string{"set", "set", "delete", "file", "file", "unfile", "
 // GenerateProtocol draws a case of `rounds` rounds for `devices` devices.
 func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 	r := rand.New(rand.NewPCG(seed, 0x50524f54))
+	twoAdmins := devices >= 3 && r.IntN(2) == 0
+	return generateProtocol(r, devices, rounds, twoAdmins, func() int { return r.IntN(protocolDraws) })
+}
+
+// protocolDraws is how many ways an operation of a session can go: see the
+// cases of generateProtocol.
+const protocolDraws = 15
+
+// generateProtocol draws a case from r, with two admins when twoAdmins
+// (only with three devices or more), and each operation going the way draw
+// picks (0 to protocolDraws-1).
+func generateProtocol(r *rand.Rand, devices, rounds int, twoAdmins bool, draw func() int) ProtocolCase {
 	c := ProtocolCase{Admins: 1}
-	if devices >= 3 && r.IntN(2) == 0 {
+	if twoAdmins {
 		c.Admins = 2
 	}
 	env := func() string {
@@ -104,7 +116,7 @@ func GenerateProtocol(seed uint64, devices, rounds int) ProtocolCase {
 				if op.Kind == "file" || op.Kind == "unfile" {
 					op.Key = fmt.Sprintf("f%d", r.IntN(2))
 				}
-				switch x := r.IntN(15); {
+				switch x := draw(); {
 				case x >= 12 && x <= 13:
 					// Anyone may meet a fault; an admin also in a role
 					// change, the others in one they may not make.

@@ -487,6 +487,9 @@ func controlStep(s protocolState, in protocolInput, out linearOutput, admin func
 		for _, st := range controlStep(s, in, linearOutput{Code: "crash"}, admin) {
 			st = st.clone()
 			st.ControlUntil = max(s.ControlUntil, in.Return)
+			// Until an admin's next operation joins it, every other device
+			// finds the fork, also after this change returned (seed 9188).
+			st.Forked = true
 			joined := st.clone()
 			joined.Forked = false
 			states = append(states, st, joined)

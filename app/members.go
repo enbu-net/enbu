@@ -142,8 +142,8 @@ func requireAdmin(c *wsp.Control) error {
 // no longer a member means a removal that stopped part way, and running it
 // again only finishes the re-encryption.
 func (a *App) changeMembers(ctx context.Context, finishable bool, removal *memberRemoval, need []policy.Request, mutate func(*session, *wsp.Control) error) error {
-	err := a.changeMembersOnce(ctx, finishable, false, removal, need, mutate)
-	if apperr.Is(err, apperr.CodeControlForked) {
+	published, err := a.changeMembersOnce(ctx, finishable, false, removal, need, mutate)
+	if published && apperr.Is(err, apperr.CodeControlForked) {
 		// The change may be published beside another admin's, which forked
 		// the Control after it was checked. An admin of both heads joins
 		// them when it opens the workspace again. If the join kept the
@@ -152,23 +152,28 @@ func (a *App) changeMembers(ctx context.Context, finishable bool, removal *membe
 		// left out (two different policies) is not made again over the
 		// other admin's: the fork stays the answer. Anyone who is not an
 		// admin of both heads still sees the fork.
-		if again := a.changeMembersOnce(ctx, finishable, true, removal, need, mutate); !errors.Is(again, wsp.ErrNotKept) {
+		// A fork met before publishing (this device may not join it)
+		// published nothing, so nothing of the change can have been kept.
+		if _, again := a.changeMembersOnce(ctx, finishable, true, removal, need, mutate); !errors.Is(again, wsp.ErrNotKept) {
 			err = again
 		}
 	}
 	return err
 }
 
-func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, removal *memberRemoval, need []policy.Request, mutate func(*session, *wsp.Control) error) error {
+// changeMembersOnce makes the change once, and reports whether it published
+// a Control, which a fork found afterwards may or may not keep.
+func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, removal *memberRemoval, need []policy.Request, mutate func(*session, *wsp.Control) error) (bool, error) {
 	s, err := a.openSession(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var v *wsp.Verified
+	var published bool
 	need = slices.Clone(need)
 	if need[0], err = s.changeTarget(finishable, kept, need[0]); err != nil && !errors.Is(err, errAlreadyChanged) {
 		s.Close()
-		return err
+		return false, err
 	}
 	// A change found again after a fork was allowed by the head it was
 	// published on; the join may have taken that right away (another admin
@@ -178,7 +183,7 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		for _, r := range need {
 			if err := s.require(r.Action, r.Target, "only a workspace admin can change members"); err != nil {
 				s.Close()
-				return err
+				return false, err
 			}
 		}
 	}
@@ -187,13 +192,10 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		// admin removed the device it promotes) was not kept either.
 		if _, err = wsp.CheckControlKept(ctx, s.view, s.signer, func(c *wsp.Control) error { return mutate(s, c) }); err != nil {
 			s.Close()
-			return wsp.ErrNotKept
+			return false, wsp.ErrNotKept
 		}
 	} else if err == nil {
-		v, err = s.publishMemberChange(ctx, removal == nil, mutate)
-		if removal != nil {
-			removal.before = s.head.Digest
-		}
+		v, published, err = s.publishChange(ctx, removal, mutate)
 	}
 	s.Close()
 	if errors.Is(err, errAlreadyChanged) && !kept {
@@ -205,17 +207,17 @@ func (a *App) changeMembersOnce(ctx context.Context, finishable, kept bool, remo
 		removal = nil
 	} else if err != nil && !errors.Is(err, errAlreadyChanged) {
 		if _, ok := errors.AsType[*apperr.Error](err); ok {
-			return err // validation from mutate keeps its own code
+			return published, err // validation from mutate keeps its own code
 		}
-		return wspError(err)
+		return published, wspError(err)
 	}
 	// The new Control is published. Record it so storage cannot later hide it.
 	if v != nil {
 		if err := a.acceptControlHead(ctx, v); err != nil {
-			return err
+			return true, err
 		}
 	}
-	return a.reencryptAfterChange(ctx, removal)
+	return v != nil, a.reencryptAfterChange(ctx, removal)
 }
 
 // reencryptAfterChange brings the keys up to date after a Control change.
@@ -234,6 +236,18 @@ func (a *App) reencryptAfterChange(ctx context.Context, removal *memberRemoval) 
 		return apperr.Wrap(apperr.CodeReencryptIncomplete, "access changed but re-encryption is incomplete; run the same command again to finish", err, nil)
 	}
 	return nil
+}
+
+// publishChange publishes the change, and reports whether a Control was
+// published when the change ends in a fork: a fork the session met before
+// publishing published nothing.
+func (s *session) publishChange(ctx context.Context, removal *memberRemoval, mutate func(*session, *wsp.Control) error) (*wsp.Verified, bool, error) {
+	forked := s.view.Forked()
+	v, err := s.publishMemberChange(ctx, removal == nil, mutate)
+	if removal != nil {
+		removal.before = s.head.Digest
+	}
+	return v, !forked && errors.Is(err, wsp.ErrControlFork), err
 }
 
 // publishMemberChange publishes mutate's change to the Control head with the
