@@ -138,6 +138,10 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"control-parent-admin-check", "pkg/wsp/control_verify.go", "if err := authorizeChild(&parents[0].Control, c); err != nil {", "if err := authorizeChild(&parents[0].Control, c); err != nil && false {", "TestAuthorityAttackSmoke/member-promotes-self"},
 	{"compaction-listed-only", "pkg/wsp/compaction.go", "for _, rev := range head.CompactionRecords(resource) {", "revs, _ := store.Discover(ctx, storage.KindCompaction, scope); for _, rev := range revs {", "TestAuthorityAttackSmoke/member-excuses-rollback"},
 	{"compaction-merge-authority", "pkg/wsp/control_merge_branches.go", "stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)", "stands[i] = true || branchStands(i, heads, ancestors[i], baseAncestors, base)", "TestAuthorityAttackSmoke/removed-admin-excuses-rollback"},
+	// Only the end-of-run check of spec/control.qnt's properties catches this
+	// one: a join counts the branch of a removed admin, which made someone an
+	// admin through it (spec/revoked-changes-nothing).
+	{"join-counts-discarded-branch", "pkg/wsp/control_merge_branches.go", "stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)", "stands[i] = true || branchStands(i, heads, ancestors[i], baseAncestors, base)", "TestByzantineWalks/seed-21"},
 	{"fork-resolution-authority", "pkg/wsp/control_verify.go", "if err := checkResolution(parents, c, get); err != nil {", "if err := checkResolution(parents, c, get); err != nil && false {", "TestAuthorityAttackSmoke/fork-promotes-member"},
 	{"control-work-limit", "pkg/wsp/chain.go", "if len(revs) > l.controls() {", "if len(revs) > l.controls() && false {", "TestScenarios/metadata-control-count"},
 	{"skip-head-recheck", "app/write_attempt.go", "return latest, !sameHeads(heads, cur.heads), nil", "return latest, false && !sameHeads(heads, cur.heads), nil", "TestScenarios/contention-edit-exhausted"},

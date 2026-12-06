@@ -188,6 +188,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	if e := w.Workload(ctx, plan.Actions, plan.CheckEvery); e != nil {
 		return e
 	}
+	// Every Control DAG the run left must have the properties of
+	// spec/control.qnt.
+	if e := w.checkSpec(ctx); e != nil {
+		return e
+	}
 	if e := tape.Observe("final-model", nil, w.Model); e != nil {
 		return e
 	}

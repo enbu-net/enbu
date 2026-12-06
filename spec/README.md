@@ -438,11 +438,23 @@ lists the head's members), and the halves of composite keys (`join.spthy`).
 Which genesis an admin writes under or founds again from is left to storage,
 a superset of what an admin does.
 
+## Checked against the simulation
+
+Every world of the deterministic simulation (`test/simulation`) ends by
+checking each Control DAG it left in storage against `safety` of
+`control.qnt`, written again in Go from the model
+(`test/simulation/spec_conformance.go`): `governed`, `membersApproved`,
+`readersGranted`, `joinNoWider`, and for a join that keeps no discarded
+branch `removalWins` and `revokedChangesNothing` (`control_choice.qnt` leaves
+those out once a resolver keeps one). The simulation reaches histories far
+longer than the bounded checks, with storage faults, storage moves, foundings
+again and Byzantine devices, on more devices and environments. A join that
+counts a removed admin's branch (`join-counts-discarded-branch` in
+`mutation_test.go`) is caught only there.
+
 ## Next
 
 1. Replaying the traces of `takeover.qnt` against the Go code, as
    `keys.qnt`'s are, and compactions in the takeover model.
 2. A reader added by an extension in Tamarin (`keys.qnt` checks which key
    a write reuses; Tamarin would add the attacker's own extensions).
-3. Checking the histories of the deterministic simulation (`test/simulation`)
-   against the model.

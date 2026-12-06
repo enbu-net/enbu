@@ -418,7 +418,20 @@ checkpoints and fresh writes survive without reusing them;
 separate process replay proves recording independence. Native race tests and E2E
 remain required. No claim of enumerating the entire state space is made.
 
-Thirty-seven isolated mutation experiments check that the oracles detect lost updates,
+Every world ends by checking each Control DAG it left in storage, in every
+storage location and from every genesis there, against the safety properties
+of `spec/control.qnt` (`spec_conformance.go`): someone may change the policy
+(`governed`), every principal was approved by an admin and every reader let in
+by a reader on some path from the genesis (`members-approved`,
+`readers-granted`), a join widens nothing (`join-no-wider`), and a join that
+keeps no discarded branch lets a removal on a standing branch win and changes
+nothing through a branch that does not stand (`removal-wins`,
+`revoked-changes-nothing`). The checks are written again from the model under
+the default policy, not from `pkg/wsp`, so the long, faulted histories of the
+simulation check what the model checker reaches only for a few Controls.
+Controls under another policy are left out.
+
+Sixty-one isolated mutation experiments check that the oracles detect lost updates,
 missed conflicts, unauthorized membership changes, missed rollback, deletion of
 a valid late publication, deletion of a temporarily unreachable publication, a wrong observer acceptance
 epoch, revival of a revoked author, omitted signature verification, unchecked parent-admin authority, unauthorized compaction records, and unsafe fork resolution.
