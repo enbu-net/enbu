@@ -51,9 +51,9 @@ jobs:
     name: Protocol model (Quint, Apalache, Tamarin)
     if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
-    # Bounded checking takes about 4 minutes; the nightly simulations add up
-    # to an hour and a half.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
+    # Bounded checking takes about 4 minutes; the nightly simulations and the
+    # check across a fork add up to under two hours.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 150 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -119,6 +119,12 @@ jobs:
       - name: Random simulation
         if: github.event_name != 'pull_request'
         run: task spec/simulate STEPS=12 SAMPLES=20000
+      # Takeovers over a forked Control DAG: every history of two steps
+      # from any fork of the genesis (a revision before it, writes on
+      # either branch, the join), about 12 minutes.
+      - name: Bounded model checking of takeovers across a fork
+        if: github.event_name != 'pull_request'
+        run: task spec/bmc MODULE=takeover_fork INIT=initFork LENGTH=2 INVARIANT=takeoverSafety SERVER=localhost:8828
       - name: Random simulation of founding again and storage moves
         if: github.event_name != 'pull_request'
         run: task spec/simulate/moves STEPS=30 SAMPLES=200000

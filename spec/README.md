@@ -30,6 +30,7 @@ task spec/bmc INVARIANT=forkResolvable
 task spec/bmc MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety
 task spec/bmc MODULE=keys INVARIANT=keySafety
 task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety
+task spec/bmc MODULE=takeover_fork INIT=initFork LENGTH=2 INVARIANT=takeoverSafety
 task spec/bmc MODULE=refound LENGTH=8
 task spec/bmc MODULE=migrate LENGTH=8
 task spec/simulate STEPS=12 SAMPLES=20000   # deeper histories, sampled
@@ -223,9 +224,45 @@ lists no takeovers breaks `countedSurvives`. Trusting a listing from any
 later Control, as the Go code did, breaks `lateWriteSetAside` and
 `noResurrection` in three steps: a member who lost the right to write lists
 its own late revision in another change it may still make
-(`forgedTakeoverIsIgnoredTest`). Left out: forks of the Control
-DAG, compactions (`keptByCompaction`) and the revisions a write across a
-compaction strands.
+(`forgedTakeoverIsIgnoredTest`). Left out here: forks of the Control
+DAG (`takeover_fork.qnt` below), compactions (`keptByCompaction`) and the
+revisions a write across a compaction strands.
+
+### Across a fork (`takeover_fork.qnt`)
+
+The same decisions over a Control DAG that forks: a change makes a child of
+any Control (a device that has not seen the newer ones forks late), two
+changes of one Control fork it, and a join keeps additions from both
+branches and lets a removal win (`wsp.Merge` with every branch standing;
+discarded branches are `control.qnt`'s). What counts is decided as the Go
+code does it, at the head a device reads from:
+
+| Model | Go |
+| --- | --- |
+| `since` | `ControlView.Since`: the Control a revision names and every Control of the head's history it does not precede, a branch beside it that the head joined included |
+| `lost`, `mayWriteBetween` | `lostWrite`, `mayWriteBetween`: a Control ends the right only when it does not give it and it is an end of the walk or a parent of it gave it, so a branch that never gave the right takes nothing |
+| `tookOver` | `tookOver`: a single-parent Control that does not give the right while every Control before it on the walk did |
+| `vouched` | `session.vouched`: every Control that took the right lists the revision or one built on it, and at least one did |
+| `takeoversFor` | `takeoverHeads`: on each path down from a trusted head, the first revision whose author the change takes the right from |
+
+The properties are `takeover.qnt`'s, checked whenever the DAG has one head
+(a device reads nothing while it is forked), except that `countedSurvives`
+also asks the changes beside a Control to list their takeovers honestly (a
+concurrent change that takes the same right and leaves the head out drops
+it, as any change that may take a right may), and leaves out a late
+revision: one admin's change counts it, but it landed after the other
+branch took its author's right, so `lateWriteSetAside` drops it.
+
+`task spec/bmc MODULE=takeover_fork INIT=initFork LENGTH=2
+INVARIANT=takeoverSafety` checks every history of two steps from any fork of
+the genesis (`initFork`: any members and writers, a revision before the fork
+or none, two changes each listing honestly or not), so writes on either
+branch, the join and writes after it, in about 12 minutes; CI runs it every
+night. A deeper or larger check does not fit in a runner's memory, so
+`initFork` also lets the revision land between the two changes: after one
+admin looked and before the other did. Letting one taker vouch where two
+branches took the right then breaks `lateWriteSetAside` in one step, the
+join (`lateWriteListedByOneTakerTest`).
 
 ## Founding again (`refound.qnt`) and storage moves (`migrate.qnt`)
 
