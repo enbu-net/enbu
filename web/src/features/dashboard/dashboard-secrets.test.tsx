@@ -194,6 +194,7 @@ describe("Dashboard secrets and files", () => {
     mocked.FileStatus.mockResolvedValue({
       environment: "default",
       output: ".env",
+      set_aside: [],
       files: [
         { path: ".env", state: FileCondition.FileSynced, pushable: false },
         { path: "certs/server.pem", state: FileCondition.FileChanged, pushable: true },

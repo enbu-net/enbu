@@ -60,21 +60,38 @@ func lessSuccessor(a, b *Successor) bool {
 	return !a.Pending && b.Pending
 }
 
-// namedSuccessor is the successor the heads named: base's when none named
-// another, else the smallest any head named, so every merge of the same
-// heads names the same one. It merges standing branches only: a device that
-// followed one already left, so their merge keeps it. When every branch is
-// discarded, only a successor every head names is kept, so a removed admin
-// cannot hand the workspace on.
-func namedSuccessor(base *Control, heads []Control) *Successor {
-	out := base.Successor
+// namedSuccessor is the successor the heads named, the same whatever their
+// order: first one no standing branch passed over already (superseded), since
+// a join there chose against it and every later join must agree; then a
+// carried one before any pending, since a device may have followed it; then
+// the least (lessSuccessor). It does not compare with the merge base: a
+// resolution published late leaves heads with more than one, and a naming
+// equal to the wrong one would lose. A successor is never named away, so
+// the heads hold every naming the base did. It merges standing branches
+// only: a device that followed one already left, so their merge keeps it.
+// When every branch is discarded, only a successor every head names is kept
+// (intersection), so a removed admin cannot hand the workspace on.
+// spec/founders.qnt checks that no device that followed a successor is left
+// where the Control no longer names.
+func namedSuccessor(heads []Control, superseded map[digest.Digest]bool) *Successor {
+	var out *Successor
 	for i := range heads {
-		h := heads[i].Successor
-		if h != nil && !sameSuccessor(h, base.Successor) && (sameSuccessor(out, base.Successor) || lessSuccessor(h, out)) {
+		if h := heads[i].Successor; h != nil && (out == nil || beforeSuccessor(h, out, superseded)) {
 			out = h
 		}
 	}
 	return out
+}
+
+// beforeSuccessor orders the successors of a merge (namedSuccessor).
+func beforeSuccessor(a, b *Successor, superseded map[digest.Digest]bool) bool {
+	if superseded[a.Genesis] != superseded[b.Genesis] {
+		return !superseded[a.Genesis]
+	}
+	if a.Pending != b.Pending {
+		return !a.Pending
+	}
+	return lessSuccessor(a, b)
 }
 
 // NewGenesisFrom signs, as the genesis of a workspace founded again in the

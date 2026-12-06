@@ -42,6 +42,7 @@ describe("files panel", () => {
       changedFiles({
         environment: "default",
         output: ".env",
+        set_aside: [],
         files: [
           { path: "a", state: FileCondition.FileChanged, pushable: true },
           { path: "b", state: FileCondition.FileOutdated, pushable: false },
@@ -80,6 +81,7 @@ describe("files panel", () => {
     mocked.FileStatus.mockResolvedValue({
       environment: "default",
       output: ".env",
+      set_aside: [],
       files: [{ path: ".env", state: FileCondition.FileSynced, pushable: false }],
     });
     await renderPanel();
@@ -90,5 +92,28 @@ describe("files panel", () => {
       if (dialog) queryButton("Stop sharing", dialog)?.click();
     });
     expect(mocked.RemoveFiles).toHaveBeenCalledWith("/repo", target, [".env"]);
+  });
+});
+
+describe("set-aside changes", () => {
+  it("says whose change was set aside and by whom, until dismissed", async () => {
+    mocked.FileStatus.mockResolvedValue({
+      environment: "default",
+      output: ".env",
+      files: [],
+      set_aside: [
+        {
+          revision: "sha384:abc",
+          timestamp: "2026-12-01T10:00:00Z",
+          author: "bob-laptop",
+          by: "alice-desktop",
+        },
+      ],
+    });
+    await renderPanel();
+    expect(container.textContent).toContain("A change bob-laptop wrote on");
+    expect(container.textContent).toContain("set aside when alice-desktop took away");
+    await act(async () => queryButton("Close")?.click());
+    expect(container.textContent).not.toContain("bob-laptop");
   });
 });

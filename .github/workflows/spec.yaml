@@ -10,6 +10,8 @@ on:
       - pkg/wsp/control.go
       - pkg/wsp/control_merge.go
       - pkg/wsp/control_keep.go
+      - pkg/wsp/control_merge_branches.go
+      - pkg/wsp/successor.go
       - pkg/wsp/roster.go
       - pkg/wsp/chain.go
       - pkg/wsp/join.go
@@ -103,6 +105,12 @@ jobs:
           SEED: ${{ github.event_name == 'pull_request' && '7' || github.run_id }}
           TRACES: ${{ github.event_name == 'pull_request' && '2000' || '20000' }}
         run: task spec/traces SEED="$SEED" TRACES="$TRACES"
+      # Two admins founding again at once: too slow for Apalache, so sampled
+      # on every pull request (about 30 seconds); the nightly run samples
+      # more with the moves below.
+      - name: Random simulation of two founders
+        if: github.event_name == 'pull_request'
+        run: task spec/simulate/founders
       # Deeper histories, sampled rather than exhaustive.
       - name: Random simulation
         if: github.event_name != 'pull_request'

@@ -29,6 +29,7 @@ export {
     RoleBinding,
     RoleChange,
     RoleInfo,
+    SetAsideRevision,
     Step,
     StepStatus,
     Warning,

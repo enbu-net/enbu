@@ -220,7 +220,7 @@ func TestStorageIsInheritedAndMerged(t *testing.T) {
 		"branches disagree":    {[]Control{next, other}, next.Storage}, // the smaller URL
 		"neither branch moves": {[]Control{base, base}, ""},
 	} {
-		if got := union(&base, tc.heads).Storage; got != tc.want {
+		if got := union(&base, tc.heads, nil).Storage; got != tc.want {
 			t.Errorf("%s: union storage %q, want %q", name, got, tc.want)
 		}
 	}
