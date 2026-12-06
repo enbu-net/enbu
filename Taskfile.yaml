@@ -57,6 +57,8 @@ tasks:
       - quint typecheck takeover.qnt
       - quint typecheck keys_test.qnt
       - quint typecheck takeover_test.qnt
+      - quint typecheck takeover_fork.qnt
+      - quint typecheck takeover_fork_test.qnt
       - quint typecheck refound.qnt
       - quint typecheck refound_test.qnt
       - quint typecheck migrate.qnt
@@ -66,6 +68,7 @@ tasks:
       - quint test --backend typescript control_choice.qnt
       - quint test --backend typescript keys_test.qnt
       - quint test --backend typescript takeover_test.qnt
+      - quint test --backend typescript takeover_fork_test.qnt
       - quint test --backend typescript refound_test.qnt
       - quint test --backend typescript migrate_test.qnt
 
