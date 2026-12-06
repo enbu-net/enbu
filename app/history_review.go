@@ -13,6 +13,12 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
+// errNotAwaitingReview refuses a review of a revision every device reads,
+// or one gone.
+func errNotAwaitingReview() error {
+	return apperr.New(apperr.CodeConflict, "the revision is no longer awaiting review", nil)
+}
+
 type RemovalReview struct {
 	Diff     Diff     `json:"diff"`
 	Baseline string   `json:"baseline"`
@@ -44,10 +50,8 @@ func (a *App) ReviewRemovedRevision(ctx context.Context, env, revision, baseline
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(view.Heads, func(head *wsp.VerifiedState) bool { return head.Digest == d }) ||
-		historyStates(view, heads)[d] != nil || !view.Compacted.AboveFloors(view.Graph, d) ||
-		wsp.AuthorIsCurrent(s.view, s.head, view.States[d]) == nil {
-		return nil, apperr.New(apperr.CodeConflict, "the revision is no longer awaiting review", nil)
+	if err := s.awaitingReview(view, heads, d); err != nil {
+		return nil, err
 	}
 	version := digest.SHA384.FromString(strings.Join(append([]string{s.head.Digest.String(), d.String()}, headNames((&resourceRead{heads: heads}).parents())...), "\n")).String()
 	if baseline != "" && baseline != version {
@@ -151,4 +155,21 @@ func (a *App) openReviewResource(ctx context.Context, env string) (*session, str
 	}
 	resource := s.resource(resolved.Name)
 	return s, resource, nil
+}
+
+// awaitingReview refuses d unless it is a head of view every device sets
+// aside because its author was removed or lost the right to write it since.
+func (s *session) awaitingReview(view *wsp.StateView, heads []*wsp.VerifiedState, d digest.Digest) error {
+	if !slices.ContainsFunc(view.Heads, func(head *wsp.VerifiedState) bool { return head.Digest == d }) ||
+		historyStates(view, heads)[d] != nil || !view.Compacted.AboveFloors(view.Graph, d) {
+		return errNotAwaitingReview()
+	}
+	current, err := s.headCurrent(view.States[d])
+	if err != nil {
+		return err
+	}
+	if current {
+		return errNotAwaitingReview()
+	}
+	return nil
 }

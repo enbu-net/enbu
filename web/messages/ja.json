@@ -349,6 +349,8 @@
   "files_merged": "ほかの人の変更とまとめました: {paths}。フォルダのファイルも更新しました。",
   "files_conflict": "{paths} は、手元とほかの人が同じ場所を変えています。何も送っていません。自分の版を残すか、置き換えて相手の版を受け取ってください。",
   "files_keepMine": "自分の版で上書き",
+  "files_setAside": "{author} が {date} に書いた変更は、{by} が書き込みの権限を外したときに無効になりました。いまは全員が、この変更を含まない内容を読んでいます。",
+  "files_setAsideHint": "残すべき変更なら、ワークスペースの管理者に確認を頼んでください。",
   "files_remove": "共有をやめる",
   "files_removeLabel": "{path} の共有をやめる",
   "files_removeTitle": "{path} の共有をやめますか？",

@@ -55,6 +55,7 @@ export function createBackendMock() {
       environment: env,
       output: ".env",
       files: [],
+      set_aside: [],
     })),
     AddFile: vi.fn(async () => {}),
     PushFiles: vi.fn(async () => ({ pushed: [], merged: [], unmerged: [] })),
