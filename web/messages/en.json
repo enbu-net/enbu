@@ -349,6 +349,8 @@
   "files_merged": "Merged others' changes into: {paths}. The files in the folder were updated.",
   "files_conflict": "{paths} changed here and by someone else in the same place. Nothing was sent. Keep your version, or pull with replace to take theirs.",
   "files_keepMine": "Keep my version",
+  "files_setAside": "A change {author} wrote on {date} was set aside when {by} took away their right to write. Everyone now reads this environment without it.",
+  "files_setAsideHint": "If it should stay, ask a workspace admin to review it.",
   "files_remove": "Stop sharing",
   "files_removeLabel": "Stop sharing {path}",
   "files_removeTitle": "Stop sharing {path}?",

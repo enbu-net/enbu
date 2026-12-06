@@ -42,6 +42,9 @@ type FilesStatus struct {
 	Environment string      `json:"environment"`
 	Output      string      `json:"output"` // the environment's .env file
 	Files       []FileState `json:"files"`
+	// SetAside lists revisions a Control change set aside without vouching
+	// for them, oldest first (SetAsideRevision).
+	SetAside []SetAsideRevision `json:"set_aside"`
 }
 
 func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, err error) {
@@ -56,7 +59,13 @@ func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, 
 	if err != nil && !IsNotFoundError(err) {
 		return nil, err
 	}
+	setAside := []SetAsideRevision{}
 	if read != nil {
+		if found, err := s.setAside(read.view, read.heads); err != nil {
+			return nil, err
+		} else if found != nil {
+			setAside = found
+		}
 		if err := conflictError(read.conflicts); err != nil {
 			return nil, err
 		}
@@ -74,7 +83,7 @@ func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, 
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	out := &FilesStatus{Environment: resolved.Name, Output: resolved.Output, Files: []FileState{}}
+	out := &FilesStatus{Environment: resolved.Name, Output: resolved.Output, Files: []FileState{}, SetAside: setAside}
 	paths := slices.Sorted(maps.Keys(files))
 	for p := range record {
 		if _, ok := files[p]; !ok {

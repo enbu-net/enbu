@@ -17,6 +17,7 @@ export type {
   RemovalReview,
   RoleChange,
   RoleInfo,
+  SetAsideRevision,
   EnvInfo,
   EnvironmentDeletion,
   ExposedDevice,
