@@ -35,3 +35,44 @@ func TestTookRightFailsClosedOnAnUnknownParent(t *testing.T) {
 		t.Fatalf("MayWriteBetween = %v, %v; want false", may, err)
 	}
 }
+
+// Carol compacts to bob's revision while Alice takes bob's right on another
+// branch; the join inherits Carol's record. The record was added by Carol's
+// Control, under which bob's revision counted, so the floor stays, however
+// Since orders the Controls.
+func TestKeptByCompactionJudgesWhereTheRecordWasAdded(t *testing.T) {
+	t.Parallel()
+	parents := map[string][]string{"carol": {"c0"}, "alice": {"c0"}, "join": {"carol", "alice"}}
+	descends := func(c, from string) bool {
+		if c == from {
+			return true
+		}
+		return slices.ContainsFunc(parents[c], func(p string) bool { return p == from || slices.Contains(parents[p], from) })
+	}
+	order := []string{"c0", "join", "carol", "alice"} // the join before the branches
+	writes := map[string]bool{"c0": true, "carol": true}
+	records := map[string][]string{"carol": {"rec"}, "join": {"rec"}}
+	a := &Authority{
+		Since: func(from, head string) []string {
+			var out []string
+			for _, c := range order {
+				if descends(c, from) && descends(head, c) {
+					out = append(out, c)
+				}
+			}
+			return out
+		},
+		Parents:        func(c string) []string { return parents[c] },
+		CountedParents: func(c string) []string { return parents[c] },
+		Known:          func(string) bool { return true },
+		MayWrite:       func(c, _ string) (bool, error) { return writes[c], nil },
+		TakeoverHeads:  func(string) []string { return nil },
+		Records:        func(c string) []string { return records[c] },
+	}
+	r := Authored{Rev: "bob-rev", Author: "bob", Control: "c0"}
+	floorOf := func(record string) (string, bool) { return "bob-rev", record == "rec" }
+	kept, err := a.KeptByCompaction(r, "join", []string{"bob-rev"}, floorOf, func(string) bool { return false })
+	if err != nil || !kept {
+		t.Fatalf("KeptByCompaction = %v, %v; want true", kept, err)
+	}
+}
