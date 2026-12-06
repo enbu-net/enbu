@@ -63,6 +63,7 @@ tasks:
       - quint typecheck refound_test.qnt
       - quint typecheck migrate.qnt
       - quint typecheck migrate_test.qnt
+      - quint typecheck keys_inductive.qnt
       - quint typecheck founders.qnt
       - quint test --backend typescript control_test.qnt
       - quint test --backend typescript control_choice.qnt
@@ -94,6 +95,21 @@ tasks:
         grep -q 'MAX_CONTROLS: int = {{add .LENGTH 1}}$' '{{.OUT}}/control.qnt'
       - quint compile --target tlaplus --server-endpoint {{.SERVER}} --main {{.MODULE}} '{{.OUT}}/{{.MODULE}}.qnt' > '{{.OUT}}/{{.MODULE}}.tla'
       - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
+
+  spec/inductive:
+    desc: One check of the inductive invariant of spec/keys.qnt (keys_inductive.qnt) with Apalache, from INIT (anyKeyState) by NEXT (inductiveWrite) for INVARIANT (keptConfidential) to LENGTH (1); INIT=init NEXT=step INVARIANT=keyInductive LENGTH=0 is the base case; CI runs every pair; SERVER (localhost:8822) is the Apalache server Quint compiles with
+    vars:
+      INIT: '{{.INIT | default "anyKeyState"}}'
+      NEXT: '{{.NEXT | default "inductiveWrite"}}'
+      INVARIANT: '{{.INVARIANT | default "keptConfidential"}}'
+      LENGTH: '{{.LENGTH | default "1"}}'
+      SERVER: '{{.SERVER | default "localhost:8822"}}'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec/inductive-{{.NEXT}}-{{.INVARIANT}}'
+    cmds:
+      - mkdir -p '{{.OUT}}'
+      - cp spec/*.qnt '{{.OUT}}/'
+      - quint compile --target tlaplus --server-endpoint {{.SERVER}} --main keys_inductive '{{.OUT}}/keys_inductive.qnt' > '{{.OUT}}/keys_inductive.tla'
+      - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} keys_inductive.tla
 
   spec/tamarin:
     desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping, composite signatures and hybrid wraps) and spec/succession.spthy (founding again) with Tamarin for unbounded sessions; needs tamarin-prover and maude
