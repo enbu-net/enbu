@@ -51,9 +51,12 @@ evaluator, pass `BACKEND=typescript` to `spec/simulate`. `spec/tamarin` needs
 CI (`.github/workflows/spec.yaml`) runs the examples and bounded checking on
 pull requests that change the models or the files below. The two Control
 checks run at once, each on its own Apalache server (`SERVER=`), beside the
-key check (about 1.5 minutes) followed by the takeover check (about a minute
-and a half), and the founding check (about 2.5 minutes) followed by the
-storage move check (under 2 minutes), all in about 4 minutes. Tamarin proves `join.spthy` and
+key check (about 1.5 minutes) and the founding check (about 2.5 minutes)
+followed by the storage move check (under 2 minutes), all in about 4 minutes.
+Every history of four steps of the takeover model takes over half an hour
+since it models compactions, so pull requests sample it at random
+(`task spec/simulate/takeover`, 20000 histories of 8 steps in about 20
+seconds) and the nightly `takeover` job checks it exhaustively. Tamarin proves `join.spthy` and
 `succession.spthy` in about a minute, and every night adds the simulation. `spec/bmc` checks a copy of the
 Control model bounded at one Control per step, which halves the time without
 losing a history. Four steps of the Control model need more than the 16 GB of

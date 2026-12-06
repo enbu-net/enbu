@@ -100,13 +100,14 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
-      # Every history of four steps of write authority, takeovers and
-      # compactions: alone, since it needs more than the 4 GB heap a check
-      # gets when four share the runner.
-      - name: Bounded model checking of takeovers
+      # Write authority, takeovers and compactions at random: about 20
+      # seconds on a pull request, ten times as many every night. Every
+      # history of four steps takes over half an hour, so the
+      # `takeover` job below checks it every night.
+      - name: Random simulation of takeovers
         env:
-          JVM_ARGS: -Xmx12g
-        run: task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety SERVER=localhost:8826
+          SAMPLES: ${{ github.event_name == 'pull_request' && '20000' || '200000' }}
+        run: task spec/simulate/takeover SAMPLES="$SAMPLES"
       # The key decisions the model makes, replayed against the Go code:
       # fixed traces on pull requests, new ones every night.
       - name: Replay model traces against the Go code
@@ -138,5 +139,31 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: spec-counterexample
+          path: .tmp/spec/**/violation*
+          if-no-files-found: ignore
+
+  # Every history of four steps of write authority, takeovers and
+  # compactions (takeover.qnt), on a runner of its own every night: more
+  # than half an hour and most of the runner's memory.
+  takeover:
+    name: Bounded model checking of takeovers
+    if: github.event_name != 'pull_request' && !inputs.inductive-only
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-tools
+      - uses: $/.github/actions/spec-tools
+      - name: Check
+        env:
+          JVM_ARGS: -Xmx12g
+        run: task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety
+      - name: Upload the counterexample
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: takeover-counterexample
           path: .tmp/spec/**/violation*
           if-no-files-found: ignore

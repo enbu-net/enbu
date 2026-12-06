@@ -149,6 +149,15 @@ tasks:
     cmds:
       - quint run spec/founders.qnt --main founders --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
+  spec/simulate/takeover:
+    desc: Random simulation of spec/takeover.qnt (write authority, takeovers and compactions), SAMPLES histories (20000) of up to STEPS steps (8) with the Quint BACKEND (rust)
+    vars:
+      STEPS: '{{.STEPS | default "8"}}'
+      SAMPLES: '{{.SAMPLES | default "20000"}}'
+      BACKEND: '{{.BACKEND | default "rust"}}'
+    cmds:
+      - quint run spec/takeover.qnt --main takeover --backend={{.BACKEND}} --invariant=takeoverSafety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+
   spec/traces:
     desc: Replay TRACES random traces (2000) of spec/keys.qnt and spec/takeover.qnt, from SEED (7), against protocol.PlanKeys and protocol.Authority (pkg/protocol/*_itf_test.go) with the Quint BACKEND (rust)
     vars:
