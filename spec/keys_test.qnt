@@ -72,15 +72,15 @@ module keys_test {
   // nobody to whom the key counts for, so it is wrapped for exactly a, the
   // reader, by a current member: a's write would reuse it and c would read
   // what a wrote after c lost access (found while proving keySafety
-  // inductive: six steps, past the bounded check). The
-  // author of an extension counts among the readers of its key, so no head
-  // is current and a rotates.
+  // inductive: six steps, past the bounded check). The author of an
+  // extension counts among the devices that may hold its key (KeyHolders),
+  // and a head is current only when they all read, so a rotates.
   run removedReaderExtensionIsNotReusedTest =
     setup(
       [ctl(Set("a", "c"), Set("a")), ctl(Set("a", "c"), Set("a", "c")), ctl(Set("a", "c"), Set("a"))],
       [own(Set("a"), "a", 0, 0), ext(0, Set("c"), "a", 1, 0), ext(0, Set(), "c", 2, 0)],
     )
-      .expect(and { keyHeads == Set(1, 2), effective.get(2) == Set("a", "c"), not(current(1)), not(current(2)) })
+      .expect(and { keyHeads == Set(1, 2), effective.get(2) == Set("a"), mayHold.get(2) == Set("a", "c"), not(current(1)), not(current(2)) })
 
   // Nothing changed: the key is reused.
   run sameReadersReuseTest =

@@ -107,24 +107,39 @@ module keys {
     CIDS.forall(j => (b.control <= j and j <= top) implies controls.get(j).members.contains(b.author))
   }
 
-  // EffectiveReaders for every bundle: for a key of its own its readers, for
-  // an extension those of its base and, when its author reads the base key,
-  // its own readers; otherwise its author alone, who may hold the key some
-  // other way (a reader added by a later extension of the same base, since
-  // removed). An extension names an earlier bundle, so MAX_BUNDLES rounds
-  // reach every chain.
+  // EffectiveReaders for every bundle: its own readers and, for an extension
+  // whose author reads the base key, those of the base. An extension names
+  // an earlier bundle, so MAX_BUNDLES rounds reach every chain.
   def effOf(eff: int -> Set[Dev], i: int): Set[Dev] = {
     val b = bundles.get(i)
     if (b.base == NONE) b.readers
     else if (eff.get(b.base).contains(b.author)) eff.get(b.base).union(b.readers)
-    else eff.get(b.base).union(Set(b.author))
+    else eff.get(b.base)
   }
 
   val effective: int -> Set[Dev] =
     BIDS.fold(BIDS.mapBy(_i => Set()), (eff, _round) => BIDS.mapBy(i => if (i < nBundles) effOf(eff, i) else Set()))
 
-  // KeyInput.current: wrapped for exactly the readers by a current member.
-  def current(i: int): bool = authorCurrent(i) and effective.get(i) == now.readers
+  // KeyHolders: the effective readers and the author of every extension
+  // along the chain, who may hold the key some other way even when it does
+  // not read the base key.
+  def holdersOf(hs: int -> Set[Dev], i: int): Set[Dev] = {
+    val b = bundles.get(i)
+    if (b.base == NONE) b.readers
+    else if (effective.get(b.base).contains(b.author)) hs.get(b.base).union(b.readers)
+    else hs.get(b.base).union(Set(b.author))
+  }
+
+  val mayHold: int -> Set[Dev] =
+    BIDS.fold(BIDS.mapBy(_i => Set()), (hs, _round) => BIDS.mapBy(i => if (i < nBundles) holdersOf(hs, i) else Set()))
+
+  // KeyInput.current: wrapped for exactly the readers by a current member,
+  // and nobody else may hold the key.
+  def current(i: int): bool = and {
+    authorCurrent(i),
+    effective.get(i) == now.readers,
+    mayHold.get(i).subseteq(now.readers),
+  }
 
   // ---------------------------------------------------------- who holds what
 
@@ -195,7 +210,7 @@ module keys {
       single,
       authorCurrent(h1),
       opens(d, h1),
-      effective.get(h1).subseteq(now.readers),
+      mayHold.get(h1).subseteq(now.readers),
       now.readers.exclude(effective.get(h1)) != Set(),
     }
     all {

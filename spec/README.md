@@ -173,10 +173,12 @@ member, still holds the key. It extends the bundle beneath the one that added
 it, of whose key it is not counted a reader, for nobody. That extension was
 wrapped for exactly the readers by a current member, so the next write reused
 it and the device read what was written after it lost access. The author of
-an extension now counts among `EffectiveReaders` even when it does not read
-the base key (it may hold it some other way), so such a head is never
-current and the writer rotates (`removedReaderExtensionIsNotReusedTest`,
-`TestPlanKeys`).
+every extension now counts among the devices that may hold the key
+(`KeyHolders`, `mayHold`) even when it does not read the base key, and a head
+is reused or extended only when all of them read; its wraps still count only
+from a reader (`EffectiveReaders`), so a device that listed itself before it
+could read is extended for, not taken as served
+(`removedReaderExtensionIsNotReusedTest`, `TestPlanKeys`).
 
 The model and the Go code are also compared step by step: `task spec/traces`
 runs the model at random (2000 traces on pull requests from a fixed seed,
