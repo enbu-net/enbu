@@ -227,7 +227,8 @@ step keeps it. `keyInductive` is `keySafety` with these facts added:
 
 Each conjunct is checked on its own for each kind of step (`change`, `write`,
 `plant`), plus the base case: 22 checks (`task spec/inductive`), each on its
-own runner every night, since one needs up to about 10 GB and 20 minutes.
+own runner every night: most take 2 to 35 minutes on a runner, and a write
+keeping confidentiality more than an hour.
 `task spec/test` typechecks the module, and `quint run --invariant
 keyInductive` samples reachable states to catch a conjunct that does not hold
 at all.
