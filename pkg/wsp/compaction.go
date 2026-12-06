@@ -213,9 +213,13 @@ func countedRecords(records []*VerifiedCompaction, g *Graph) []bool {
 // does not keep. Its records then excuse all the records it replaces did, for
 // a device offline across any number of compactions. replaced are the records
 // its Control drops, deleted once that Control is published: every counted
-// record that lists nothing it keeps. A record that does not count, or one that lists a revision
-// this compaction keeps (written by a concurrent compaction with a higher
-// floor, whose deletions may still be running), stays.
+// record that lists nothing it keeps and whose floor it does not keep. A
+// record that does not count, one that lists a revision this compaction
+// keeps (written by a concurrent compaction with a higher floor, whose
+// deletions may still be running), or one whose floor it keeps stays: a
+// floor may count only through the record that was added while it counted
+// (protocol.Authority.KeptByCompaction), and a new record added now need
+// not show that.
 func Consolidate(records []*VerifiedCompaction, g *Graph, kept map[digest.Digest]bool, removed []digest.Digest) (list, replaced []digest.Digest) {
 	listed := map[digest.Digest]bool{}
 	for _, d := range removed {
@@ -234,7 +238,7 @@ func Consolidate(records []*VerifiedCompaction, g *Graph, kept map[digest.Digest
 				listed[d] = true
 			}
 		}
-		if !keepsOne {
+		if !keepsOne && !kept[r.Floor] {
 			replaced = append(replaced, r.Digest)
 		}
 	}

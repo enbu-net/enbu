@@ -76,3 +76,32 @@ func TestKeptByCompactionJudgesWhereTheRecordWasAdded(t *testing.T) {
 		t.Fatalf("KeptByCompaction = %v, %v; want true", kept, err)
 	}
 }
+
+func TestKeptByCompactionJudgesEachRecordApart(t *testing.T) {
+	t.Parallel()
+	// "early" is added in the Control the floor names, where nothing shows
+	// it counted; "late", with the same floor, is added in a child under
+	// which it did.
+	parents := map[string][]string{"c1": {"c0"}}
+	records := map[string][]string{"c0": {"early"}, "c1": {"early", "late"}}
+	a := &Authority{
+		Since: func(from, head string) []string {
+			if from == head {
+				return []string{head}
+			}
+			return []string{from, head}
+		},
+		Parents:        func(c string) []string { return parents[c] },
+		CountedParents: func(c string) []string { return parents[c] },
+		Known:          func(string) bool { return true },
+		MayWrite:       func(string, string) (bool, error) { return true, nil },
+		TakeoverHeads:  func(string) []string { return nil },
+		Records:        func(c string) []string { return records[c] },
+	}
+	r := Authored{Rev: "bob-rev", Author: "bob", Control: "c0"}
+	floorOf := func(string) (string, bool) { return "bob-rev", true }
+	kept, err := a.KeptByCompaction(r, "c1", []string{"bob-rev"}, floorOf, func(string) bool { return false })
+	if err != nil || !kept {
+		t.Fatalf("KeptByCompaction = %v, %v; want true", kept, err)
+	}
+}

@@ -232,9 +232,13 @@ the floor was, as the Go code did, breaks both as well: a device allowed to
 compact floors a late revision of a writer who lost the right and brings it
 back. A floor now counts only when it counted under the parent of the first
 Control that listed its record (`compactionFloorCountsTest`,
-`forgedFloorIsIgnoredTest`), and a compaction keeps the revisions a takeover
-lists above its floor even when the floor is the head, since they are what
-made the floor count. Vouching follows parents through the revisions storage
+`forgedFloorIsIgnoredTest`); the model names a record by its floor, and the
+Go code judges each record where it was added, so a second record for the
+same floor counts on its own. A compaction keeps the revisions a takeover
+lists above its floor, beside the head too and even when the floor is the
+head, since they are what made the floor count, and keeps every record whose
+floor it keeps, since a floor may count only through the record added while
+it counted. Vouching follows parents through the revisions storage
 still holds, as `Graph.Ancestors` does. Left out here: forks of the Control DAG
 (`takeover_fork.qnt` below) and the revisions a write across a compaction
 strands.

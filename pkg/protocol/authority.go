@@ -170,31 +170,31 @@ func (a *Authority) Vouched(r Authored, head string, covers func(listed string) 
 // KeptByCompaction reports whether r is one of the floors of the compaction
 // records head lists and counted (Current or Vouched) under every parent of
 // a Control, from the one r names to head, that added a record with r as its
-// floor (floorOf names a record's floor): one listing it while none of its
-// parents does, so a join that only inherits the record is not where it was
-// added. The admin who compacted kept r and removed what came before, so r
-// stands for that history and, like a revision the admin writes, counts
-// whatever happened to its author since; but a record is believed only for
-// a revision that counted when it was added, so no record brings back a
-// revision that did not, whoever computed it and whatever the policy lets
-// them compact. A record added off the history from r's Control to head
-// keeps nothing.
+// floor (floorOf names a record's floor): one listing that record while none
+// of its parents does, so a join that only inherits it is not where it was
+// added, and each record is judged where it was added, apart from any other
+// with the same floor. The admin who compacted kept r and removed what came
+// before, so r stands for that history and, like a revision the admin
+// writes, counts whatever happened to its author since; but a record is
+// believed only for a revision that counted when it was added, so no record
+// brings back a revision that did not, whoever computed it and whatever the
+// policy lets them compact. A record added off the history from r's Control
+// to head keeps nothing.
 func (a *Authority) KeptByCompaction(r Authored, head string, floors []string, floorOf func(record string) (string, bool), covers func(listed string) bool) (bool, error) {
 	if !slices.Contains(floors, r.Rev) {
 		return false, nil
 	}
-	listsFloor := func(c string) bool {
-		return slices.ContainsFunc(a.Records(c), func(record string) bool {
-			floor, ok := floorOf(record)
-			return ok && floor == r.Rev
-		})
-	}
 	for _, c := range a.Since(r.Control, head) {
-		if !listsFloor(c) || slices.ContainsFunc(a.Parents(c), listsFloor) {
-			continue
-		}
-		if ok, err := a.countedUnder(r, c, covers); err != nil || ok {
-			return ok, err
+		for _, record := range a.Records(c) {
+			if floor, ok := floorOf(record); !ok || floor != r.Rev {
+				continue
+			}
+			if slices.ContainsFunc(a.Parents(c), func(p string) bool { return slices.Contains(a.Records(p), record) }) {
+				continue
+			}
+			if ok, err := a.countedUnder(r, c, covers); err != nil || ok {
+				return ok, err
+			}
 		}
 	}
 	return false, nil
