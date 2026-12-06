@@ -29,6 +29,7 @@ task spec/bmc                        # every history of 3 steps, safety
 task spec/bmc INVARIANT=forkResolvable
 task spec/bmc MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety
 task spec/bmc MODULE=keys INVARIANT=keySafety
+task spec/inductive NEXT=inductiveWrite INVARIANT=keptConfidential  # one check of keySafety at every depth
 task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety
 task spec/bmc MODULE=takeover_fork INIT=initFork LENGTH=2 INVARIANT=takeoverSafety
 task spec/bmc MODULE=refound LENGTH=8
@@ -194,6 +195,42 @@ whom each key reaches on its own, so this checks `EffectiveReaders` too. A
 few traces stay in `pkg/protocol/testdata/keys-traces.json`, so `go test`
 replays them without Quint; they include traces that catch PlanKeys reusing a
 head whose author is no longer current.
+
+### At every depth (`keys_inductive.qnt`)
+
+A bounded check covers every history up to its length, and the key model's
+longest history (two Control changes, three bundles, two revisions) is seven
+steps, past what the solver checks in reasonable time. `keys_inductive.qnt`
+proves `keySafety` for all of them: `keyInductive` holds after `init`, and
+from any state where it holds (`anyKeyState`: every Control, bundle and
+revision within the bounds, constrained by nothing but `keyInductive`) every
+step keeps it. `keyInductive` is `keySafety` with these facts added:
+
+- `wellFormed`: a history the actions could have built. Readers are
+  principals, a bundle names only earlier bundles and existing Controls, a
+  key of its own is the bundle's id and lists its author among its readers
+  (`Keys.validate`), an extension carries its base's key, the author of a
+  bundle held every key it chains or extends when it signed it, and a
+  revision names a bundle and a Control that exist.
+- `signersRead`: whoever signed a bundle could read at the Control it names
+  and wrapped it only for readers there, or is counted among the devices that
+  signed one while locked out (`corrupt`).
+- `honestInOrder`: honest bundles name Controls in the order they were
+  signed, and a revision names a Control no older than an honest bundle it is
+  sealed with.
+- `honestShapes`: an honest extension extends the one head for readers it
+  adds, and an honest key of its own chains exactly the newest bundles its
+  author opened then (`openableHeads`).
+- `effectiveHold`: every device a bundle counts as a reader
+  (`EffectiveReaders`) holds its key, which a write that reuses or extends a
+  head relies on.
+
+Each conjunct is checked on its own for each kind of step (`change`, `write`,
+`plant`), plus the base case: 22 checks (`task spec/inductive`), each on its
+own runner every night, since one needs up to about 10 GB and 20 minutes.
+`task spec/test` typechecks the module, and `quint run --invariant
+keyInductive` samples reachable states to catch a conjunct that does not hold
+at all.
 
 ## Takeovers (`takeover.qnt`)
 

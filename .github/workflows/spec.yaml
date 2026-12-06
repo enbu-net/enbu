@@ -36,6 +36,11 @@ on:
     # After the nightly CI (23:07) and before the simulation (00:07 JST).
     - cron: '37 14 * * *' # 23:37 Asia/Tokyo
   workflow_dispatch:
+    inputs:
+      inductive-only:
+        description: Run only the inductive invariant checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,7 +54,7 @@ concurrency:
 jobs:
   model:
     name: Protocol model (Quint, Apalache, Tamarin)
-    if: github.event.action != 'closed'
+    if: github.event.action != 'closed' && !inputs.inductive-only
     runs-on: ubuntu-26.04
     # Bounded checking takes about 4 minutes; the nightly simulations and the
     # check across a fork add up to under two hours.
@@ -133,5 +138,39 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: spec-counterexample
+          path: .tmp/spec/**/violation*
+          if-no-files-found: ignore
+
+  # keySafety at every depth: keys_inductive.qnt's keyInductive holds after
+  # init, and each kind of step keeps each of its conjuncts from any state
+  # where it holds. One runner per check (up to about 20 minutes and 10 GB
+  # each), every night and on demand.
+  inductive:
+    name: Inductive invariant of key bundles (${{ matrix.next }}, ${{ matrix.invariant }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        next: [inductiveChange, inductiveWrite, inductivePlant]
+        invariant: [keptWellFormed, keptSignersRead, keptHonestInOrder, keptHonestShapes, keptEffectiveHold, keptConfidential, keptReadable]
+        include:
+          - { init: init, next: step, invariant: keyInductive, length: 0 }
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-tools
+      - uses: $/.github/actions/spec-tools
+      - name: Check
+        env:
+          JVM_ARGS: -Xmx12g
+        run: task spec/inductive INIT=${{ matrix.init || 'anyKeyState' }} NEXT=${{ matrix.next }} INVARIANT=${{ matrix.invariant }} LENGTH=${{ matrix.length || '1' }}
+      - name: Upload the counterexample
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: inductive-${{ matrix.next }}-${{ matrix.invariant }}
           path: .tmp/spec/**/violation*
           if-no-files-found: ignore
