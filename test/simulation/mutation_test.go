@@ -103,7 +103,7 @@ func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 }
 
 var mutationCases = []struct{ name, file, old, new, scenario string }{
-	{"reuse-key-after-removal", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers)", "return complete && in.Bundles[head].AuthorCurrent && len(ids) > 0", "TestKeyEpochSmoke/crash-after-rotation"},
+	{"reuse-key-after-removal", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers) && in.onlyReaders(head)", "return complete && in.Bundles[head].AuthorCurrent && len(ids) > 0", "TestKeyEpochSmoke/crash-after-rotation"},
 	{"wrap-for-another-reader", "app/keys_write.go", "return strings.Compare(string(a.ID), string(b.ID))", "return strings.Compare(string(b.ID), string(a.ID))", "TestKeyEpochSmoke/remove-two"},
 	{"rotation-drops-history", "app/keys_write.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
 	{"discard-vouched-head", "app/trusted_heads.go", "func() (bool, error) { return s.vouched(sv, h) },", "func() (bool, error) { return false, nil },", "TestEnvAccessSmoke"},
@@ -138,6 +138,10 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"control-parent-admin-check", "pkg/wsp/control_verify.go", "if err := authorizeChild(&parents[0].Control, c); err != nil {", "if err := authorizeChild(&parents[0].Control, c); err != nil && false {", "TestAuthorityAttackSmoke/member-promotes-self"},
 	{"compaction-listed-only", "pkg/wsp/compaction.go", "for _, rev := range head.CompactionRecords(resource) {", "revs, _ := store.Discover(ctx, storage.KindCompaction, scope); for _, rev := range revs {", "TestAuthorityAttackSmoke/member-excuses-rollback"},
 	{"compaction-merge-authority", "pkg/wsp/control_merge_branches.go", "stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)", "stands[i] = true || branchStands(i, heads, ancestors[i], baseAncestors, base)", "TestAuthorityAttackSmoke/removed-admin-excuses-rollback"},
+	// Only the end-of-run check of spec/control.qnt's properties catches this
+	// one: a join counts the branch of a removed admin, which made someone an
+	// admin through it (spec/revoked-changes-nothing).
+	{"join-counts-discarded-branch", "pkg/wsp/control_merge_branches.go", "stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)", "stands[i] = true || branchStands(i, heads, ancestors[i], baseAncestors, base)", "TestByzantineSpecWalk"},
 	{"fork-resolution-authority", "pkg/wsp/control_verify.go", "if err := checkResolution(parents, c, get); err != nil {", "if err := checkResolution(parents, c, get); err != nil && false {", "TestAuthorityAttackSmoke/fork-promotes-member"},
 	{"control-work-limit", "pkg/wsp/chain.go", "if len(revs) > l.controls() {", "if len(revs) > l.controls() && false {", "TestScenarios/metadata-control-count"},
 	{"skip-head-recheck", "app/write_attempt.go", "return latest, !sameHeads(heads, cur.heads), nil", "return latest, false && !sameHeads(heads, cur.heads), nil", "TestScenarios/contention-edit-exhausted"},
@@ -160,7 +164,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"one-taker-vouches", "app/access.go", "return listed == h.Digest || sv.Graph.Ancestors(listed)[h.Digest]\n\t\t}) {\n\t\t\treturn false, nil", "return listed == h.Digest || sv.Graph.Ancestors(listed)[h.Digest]\n\t\t}) {\n\t\t\tcontinue", "TestByzantineSmoke"},
 	{"discarded-branch-voids-writes", "pkg/wsp/chain_membership.go", "return ok && all[from]", "return ok && all[from] && false", "TestByzantineSmoke"},
 	{"merge-forgets-rename", "pkg/wsp/control_merge_branches.go", "if inBase && p.Name == base {", "if inBase {", "TestByzantineSmoke"},
-	{"reuse-key-with-extra-reader", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers)", "return complete && in.Bundles[head].AuthorCurrent && len(Missing(in.Readers, ids)) == 0", "TestByzantineSmoke"},
+	{"reuse-key-with-extra-reader", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers) && in.onlyReaders(head)", "return complete && in.Bundles[head].AuthorCurrent && len(Missing(in.Readers, ids)) == 0", "TestByzantineSmoke"},
 	{"readers-ignore-policy", "app/access.go", "if d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "if true || d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "TestEnvAccessSmoke"},
 	{"accept-revision-from-viewer", "app/writers.go", "may := d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource})", "may := d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource}) || true", "TestEnvAccessSmoke"},
 	{"write-without-env-write", "app/access.go", "return d.Allowed(string(s.self()), policy.EnvWrite, policy.Target{Env: resource}), nil", "return d.Allowed(string(s.self()), policy.EnvWrite, policy.Target{Env: resource}) || true, nil", "TestEnvAccessSmoke"},

@@ -72,6 +72,9 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 		if _, err := w.FoundingProbe(ctx, *plan.FoundingFault); err != nil {
 			return err
 		}
+		if err := w.checkSpec(ctx); err != nil {
+			return err
+		}
 		return tape.Finish()
 	}
 	if plan.Scenario == "first-contact-cold" || plan.Scenario == "first-contact-warm" {
@@ -186,6 +189,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 		}
 	}
 	if e := w.Workload(ctx, plan.Actions, plan.CheckEvery); e != nil {
+		return e
+	}
+	// Every Control DAG the run left must have the properties of
+	// spec/control.qnt.
+	if e := w.checkSpec(ctx); e != nil {
 		return e
 	}
 	if e := tape.Observe("final-model", nil, w.Model); e != nil {
