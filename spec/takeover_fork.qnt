@@ -55,9 +55,11 @@ module takeover_fork {
   pure val DEVICES: Set[Dev] = Set("a", "b", "c")
   pure val NONE: int = -1
 
-  // The bound, genesis included: Controls and revisions.
+  // The bound, genesis included: Controls (a fork and its join) and
+  // revisions (one before the fork and one after; a third costs the solver
+  // more memory than a runner has).
   pure val MAX_CONTROLS: int = 4
-  pure val MAX_REVS: int = 3
+  pure val MAX_REVS: int = 2
 
   pure val CIDS: Set[int] = 0.to(MAX_CONTROLS - 1)
   pure val RIDS: Set[int] = 0.to(MAX_REVS - 1)
@@ -179,12 +181,15 @@ module takeover_fork {
 
   // A fork from the start, for bounded checks to reach joins in few steps:
   // the genesis, optionally a revision naming it, and two changes of the
-  // genesis made at once, each listing its takeovers honestly or not.
+  // genesis, each listing its takeovers honestly or not. The revision comes
+  // before both changes, or after the first and before the second (a write
+  // that landed after one admin looked, which the other admin then lists).
   action initFork = {
     nondet gm = DEVICES.powerset().oneOf()
     nondet gw = DEVICES.powerset().oneOf()
     nondet ra = DEVICES.oneOf()
     nondet wrote = Set(true, false).oneOf()
+    nondet late = Set(true, false).oneOf()
     nondet m1 = DEVICES.powerset().oneOf()
     nondet w1 = DEVICES.powerset().oneOf()
     nondet m2 = DEVICES.powerset().oneOf()
@@ -197,7 +202,7 @@ module takeover_fork {
     val counts = wrote and gm.contains(ra) and gw.contains(ra)
     pure def honestly(m: Set[Dev], w: Set[Dev], c: bool, a: Dev): Set[int] =
       if (c and not(m.contains(a) and w.contains(a))) Set(0) else Set()
-    val t1 = if (h1) honestly(m1, w1, counts, ra) else if (wrote) l1 else Set()
+    val t1 = if (late) Set() else if (h1) honestly(m1, w1, counts, ra) else if (wrote) l1 else Set()
     val t2 = if (h2) honestly(m2, w2, counts, ra) else if (wrote) l2 else Set()
     val g = { parents: Set(), anc: Set(0), members: gm, writers: gw, takeovers: Set() }
     all {
@@ -211,9 +216,12 @@ module takeover_fork {
         else if (j == 2) { parents: Set(0), anc: Set(0, 2), members: m2, writers: w2, takeovers: t2 }
         else NO_CONTROL),
       nControls' = 3,
-      revs' = RIDS.mapBy(i => if (i == 0 and wrote) { author: ra, control: 0, parents: Set(), anc: Set(0), seen: Set(0) } else NO_REV),
+      late implies wrote,
+      revs' = RIDS.mapBy(i =>
+        if (i == 0 and wrote) { author: ra, control: 0, parents: Set(), anc: Set(0), seen: if (late) Set(0, 1) else Set(0) }
+        else NO_REV),
       nRevs' = if (wrote) 1 else 0,
-      counted' = CIDS.mapBy(j => if ((j == 1 or j == 2) and counts) Set(0) else Set()),
+      counted' = CIDS.mapBy(j => if (((j == 1 and not(late)) or j == 2) and counts) Set(0) else Set()),
       honest' = CIDS.mapBy(j => if (j == 1) h1 else if (j == 2) h2 else true),
       setAside' = if (wrote and not(counts)) Set(0) else Set(),
       lastAction' = "initFork",
@@ -316,18 +324,21 @@ module takeover_fork {
   // under the Control it names.
   val wroteWithRight: bool = heads.forall(h => mayWrite(revs.get(h).control, revs.get(h).author))
 
-  // A revision published after a Control descending from the one it names
-  // took its author's right away (it existed then) never counts, whichever
-  // branch that Control was on.
-  val lateWriteSetAside: bool = single implies live.forall(i => {
+  // Revision i was published after a Control in the history of the head,
+  // descending from the one i names, took its author's right away.
+  def late(i: int): bool = {
     val r = revs.get(i)
     r.seen.exists(j => and {
       j != r.control,
       controls.get(j).anc.contains(r.control),
       controls.get(top).anc.contains(j),
       not(mayWrite(j, r.author)),
-    }) implies not(trusted(i, top))
-  })
+    })
+  }
+
+  // A late revision never counts, whichever branch the Control that took
+  // the right was on.
+  val lateWriteSetAside: bool = single implies live.forall(i => late(i) implies not(trusted(i, top)))
 
   // A revision that stopped counting never counts again.
   val noResurrection: bool = single implies setAside.forall(i => not(trusted(i, top)))
@@ -335,10 +346,12 @@ module takeover_fork {
   // A change drops nothing that counted at the head it was made on, as long
   // as it and every change since or beside it listed its takeovers honestly:
   // a concurrent change that takes the same right and leaves the head out
-  // drops it, as any change allowed to take a right may.
+  // drops it, as any change allowed to take a right may. A revision that
+  // landed after a change on the other branch took the right is late, and
+  // lateWriteSetAside drops it whatever this branch saw.
   val countedSurvives: bool = single implies liveControls.forall(j =>
     (j >= 1 and liveControls.forall(k => (k == j or not(controls.get(j).anc.contains(k))) implies honest.get(k))) implies
-      counted.get(j).forall(r => heads.exists(h => revs.get(h).anc.contains(r))))
+      counted.get(j).forall(r => late(r) or heads.exists(h => revs.get(h).anc.contains(r))))
 
   val takeoverSafety: bool = and { wroteWithRight, lateWriteSetAside, noResurrection, countedSurvives }
 }

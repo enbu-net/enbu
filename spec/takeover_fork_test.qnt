@@ -43,6 +43,22 @@ module takeover_fork_test {
     )
       .expect(and { single, top == 3, not(vouched(0, 3)), heads == Set(), takeoverSafety })
 
+  // The first admin takes b's right; b then writes naming the genesis; the
+  // second admin, working from the genesis, takes the right too and lists
+  // b's new revision, which counts there. One taker vouching would let it
+  // count after the join, though it landed after the first admin looked.
+  run lateWriteListedByOneTakerTest =
+    setup(
+      [
+        ctl(Set(), Set(0), abc, ab, Set()),
+        ctl(Set(0), Set(0, 1), abc, Set("a"), Set()),
+        ctl(Set(0), Set(0, 2), abc, Set("a"), Set(0)),
+        ctl(Set(1, 2), Set(0, 1, 2, 3), abc, Set("a"), Set()),
+      ],
+      [rev("b", 0, Set(), Set(0), Set(0, 1))],
+    )
+      .expect(and { not(vouched(0, 3)), heads == Set(), lateWriteSetAside })
+
   // Both list it: it counts.
   run concurrentTakersBothVouchTest =
     setup(

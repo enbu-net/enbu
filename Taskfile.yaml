@@ -73,9 +73,10 @@ tasks:
       - quint test --backend typescript migrate_test.qnt
 
   spec/bmc:
-    desc: Bounded model checking of spec/MODULE.qnt (control; keys, takeover, refound, migrate) with Apalache, NEXT (step) to LENGTH steps (3), for INVARIANT (safety); SERVER (localhost:8822) is the Apalache server Quint compiles with
+    desc: Bounded model checking of spec/MODULE.qnt (control; keys, takeover, takeover_fork, refound, migrate) with Apalache, from INIT (init) by NEXT (step) to LENGTH steps (3), for INVARIANT (safety); SERVER (localhost:8822) is the Apalache server Quint compiles with
     vars:
       MODULE: '{{.MODULE | default "control"}}'
+      INIT: '{{.INIT | default "init"}}'
       NEXT: '{{.NEXT | default "step"}}'
       LENGTH: '{{.LENGTH | default "3"}}'
       INVARIANT: '{{.INVARIANT | default "safety"}}'
@@ -92,7 +93,7 @@ tasks:
         sed -i 's/pure val MAX_CONTROLS: int = [0-9]*/pure val MAX_CONTROLS: int = {{add .LENGTH 1}}/' '{{.OUT}}/control.qnt'
         grep -q 'MAX_CONTROLS: int = {{add .LENGTH 1}}$' '{{.OUT}}/control.qnt'
       - quint compile --target tlaplus --server-endpoint {{.SERVER}} --main {{.MODULE}} '{{.OUT}}/{{.MODULE}}.qnt' > '{{.OUT}}/{{.MODULE}}.tla'
-      - cd '{{.OUT}}' && apalache-mc check --init=init --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
+      - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
 
   spec/tamarin:
     desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping) with Tamarin for unbounded sessions; needs tamarin-prover and maude
