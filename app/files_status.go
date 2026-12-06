@@ -61,13 +61,14 @@ func (a *App) FileStatus(ctx context.Context, env string) (status *FilesStatus, 
 	}
 	setAside := []SetAsideRevision{}
 	if read != nil {
-		if found, err := s.setAside(read.view, read.heads); err != nil {
-			return nil, err
-		} else if found != nil {
-			setAside = found
-		}
 		if err := conflictError(read.conflicts); err != nil {
 			return nil, err
+		}
+		// The list only informs: a failure to work it out (a Control whose
+		// policy no longer evaluates) leaves it empty rather than failing
+		// the status.
+		if found, err := s.setAside(read.view, read.heads); err == nil && found != nil {
+			setAside = found
 		}
 		if files, err = read.content.Files(); err != nil {
 			return nil, err
