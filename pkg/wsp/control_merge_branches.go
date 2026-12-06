@@ -7,36 +7,68 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// mergeBranches finds the base of heads and what each branch counts as: its
-// head, or the base when the branch is discarded. The branches of keep count
-// although they would be discarded; keep naming any other head is an error,
-// so one merge has one encoding. stands tells which branches count.
-func mergeBranches(heads []*Verified, get func(digest.Digest) (*Verified, bool), keep []digest.Digest) (*Verified, []Control, []bool, error) {
+// merging is what mergeBranches finds: the base, what each branch counts as
+// (its head, or the base when the branch is discarded), which branches count
+// (stands), and the successors a standing branch already passed over
+// (supersededSuccessors).
+type merging struct {
+	base       *Verified
+	effective  []Control
+	stands     []bool
+	superseded map[digest.Digest]bool
+}
+
+// mergeBranches finds the base of heads and what each branch counts as. The
+// branches of keep count although they would be discarded; keep naming any
+// other head is an error, so one merge has one encoding.
+func mergeBranches(heads []*Verified, get func(digest.Digest) (*Verified, bool), keep []digest.Digest) (merging, error) {
 	ancestors, base, baseAncestors, err := branches(heads, get)
 	if err != nil {
-		return nil, nil, nil, err
+		return merging{}, err
 	}
-	effective := make([]Control, len(heads))
-	stands := make([]bool, len(heads))
+	m := merging{base: base, effective: make([]Control, len(heads)), stands: make([]bool, len(heads))}
 	kept := 0
 	for i, h := range heads {
-		effective[i] = h.Control
-		stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)
+		m.effective[i] = h.Control
+		m.stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)
 		if slices.Contains(keep, h.Digest) {
-			if stands[i] {
-				return nil, nil, nil, invalid("kept head %s is not discarded", h.Digest)
+			if m.stands[i] {
+				return merging{}, invalid("kept head %s is not discarded", h.Digest)
 			}
-			stands[i] = true
+			m.stands[i] = true
 			kept++
 		}
-		if !stands[i] {
-			effective[i] = base.Control
+		if !m.stands[i] {
+			m.effective[i] = base.Control
 		}
 	}
 	if kept != len(keep) {
-		return nil, nil, nil, invalid("a kept head is not one of the joined heads")
+		return merging{}, invalid("a kept head is not one of the joined heads")
 	}
-	return base, effective, stands, nil
+	m.superseded = supersededSuccessors(heads, ancestors, m.stands)
+	return m, nil
+}
+
+// supersededSuccessors returns the successor geneses some standing head's
+// history named and that head names no more: a join on that branch already
+// chose another, so every later join does too (namedSuccessor).
+func supersededSuccessors(heads []*Verified, ancestors []map[digest.Digest]*Verified, stands []bool) map[digest.Digest]bool {
+	out := map[digest.Digest]bool{}
+	for i, h := range heads {
+		if !stands[i] {
+			continue
+		}
+		var own digest.Digest
+		if h.Successor != nil {
+			own = h.Successor.Genesis
+		}
+		for _, a := range ancestors[i] {
+			if a.Successor != nil && a.Successor.Genesis != own {
+				out[a.Successor.Genesis] = true
+			}
+		}
+	}
+	return out
 }
 
 // branchStands reports whether the branch of head i counts. A Control on it

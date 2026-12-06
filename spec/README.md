@@ -16,7 +16,7 @@ write seals with), `takeover.qnt` which revisions count (write authority and
 workspace moving while writes race it: `refound.qnt` founding it again
 (`Control.Successor`) and `migrate.qnt` moving it to other storage
 (`Control.Storage`), with examples in `refound_test.qnt` and
-`migrate_test.qnt`. `join.spthy` is a [Tamarin](https://tamarin-prover.com)
+`migrate_test.qnt`, and `founders.qnt` two admins founding it again at once. `join.spthy` is a [Tamarin](https://tamarin-prover.com)
 model of joining: the trust root, join requests, approval by fingerprint and
 key wrapping, proved for any number of sessions against storage as the
 attacker.
@@ -31,7 +31,8 @@ task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety
 task spec/bmc MODULE=refound LENGTH=8
 task spec/bmc MODULE=migrate LENGTH=8
 task spec/simulate STEPS=12 SAMPLES=20000   # deeper histories, sampled
-task spec/simulate/moves                    # refound and migrate, sampled
+task spec/simulate/moves                    # refound, migrate and founders, sampled
+task spec/simulate/founders                 # founders only, as pull requests run it
 task spec/tamarin                    # prove the lemmas of join.spthy
 ```
 
@@ -265,9 +266,42 @@ into a successor that holds no revision of it yet (`followSuccessor`; the
 model copies only into an empty successor), so a late revision of an
 environment the founder carried stays behind (`refusedWriteStaysBehindTest`). Limit: a read whose session opened
 before the founding may have seen such a late revision, which then
-disappears. Left out: two moves or foundings at once (merged to the
-smallest URL or genesis), compactions, Control changes carried over
+disappears. Left out: two moves at once (merged to the smallest URL),
+two foundings at once (`founders.qnt` below), compactions, Control changes carried over
 (`wsp.CarryChanges`), join requests, signatures, keys and access.
+
+### Two admins founding again at once (`founders.qnt`)
+
+Only the namings of the old Control DAG: founders `x` and `y` each name
+their genesis pending, then carried on their own pending Control; any admin
+may publish an unrelated change; an admin joins heads it loaded; and a
+device follows when the only head names a carried successor. Every publish
+may build on a Control that has had children since it was loaded, as a
+slow or stopped device would, joins included. `noneLeftBehind` asks that
+the merge of the heads names, carried, every successor a device followed.
+
+It found two ways a device was left behind, both with the merge that took
+the base's naming unless a head named another, and then the smallest
+genesis:
+
+- `y` names its genesis pending and carried, and devices follow; `x`, which
+  loaded the Control before, names a smaller genesis pending there. The
+  join named `x`'s, which nobody carried. A carried naming now comes before
+  a pending one.
+- A join chose `x`'s pending naming over `y`'s; `y`, still holding its own
+  pending Control, names it carried there, and a late join of an older set
+  of heads leaves two bases, so a naming equal to one of them counted as
+  unchanged. The merge no longer compares with the base: a successor some
+  head's own history named and that head names no more lost a join already
+  and loses again (`supersededSuccessors`).
+
+300,000 sampled histories of up to ten Controls hold; pull requests sample
+20,000 and the nightly run 200,000. Apalache gets through only four steps in
+ten minutes (the invariant ranges over every Control's ancestors), so this
+model is sampled, not checked exhaustively. The Go tests replay both
+counterexamples (`TestACarriedSuccessorBeatsALatePendingOne`,
+`TestASuccessorAJoinPassedOverStaysPassedOver`). Left out: content and
+writes (`refound.qnt`), discarded branches and access.
 
 ## Joining (`join.spthy`)
 

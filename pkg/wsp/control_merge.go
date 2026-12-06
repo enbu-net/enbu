@@ -49,7 +49,8 @@ func Merge(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (Contro
 }
 
 // union merges the standing branches: removals win, additions count.
-func union(base *Control, heads []Control) Control {
+// superseded lists the successors a standing branch passed over.
+func union(base *Control, heads []Control, superseded map[digest.Digest]bool) Control {
 	all := append([]Control{*base}, heads...)
 	out := Control{
 		Principals: unionPrincipals(all, base, heads),
@@ -62,7 +63,7 @@ func union(base *Control, heads []Control) Control {
 		// that admin.
 		Policy:      agreedChange(base, heads, policyOf, bytes.Equal),
 		Storage:     movedStorage(base, heads),
-		Successor:   namedSuccessor(base, heads),
+		Successor:   namedSuccessor(heads, superseded),
 		Compactions: mergeCompactions(base, heads, true),
 	}
 	return tidy(&out)

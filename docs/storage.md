@@ -120,8 +120,11 @@ storage after the new one has its environment stays behind there, and so do
 deleted environments. A device that would carry an environment with
 conflicts stops with `edit_conflict` until someone resolves it there
 (`enbu resolve` still works in the old workspace). Two admins founding the
-workspace again at once both name a successor; the merge keeps one, and a device that already moved to the
-other stays there: run `refound` once, and from one device only.
+workspace again at once both name a successor, and the merge keeps one: one
+a join already chose over the other, else one already carried (a device may
+have followed it), else the smallest genesis. A device that followed one is
+never left behind, however late the other admin's naming arrives
+(`spec/founders.qnt`); the other admin's new storage is simply not used.
 
 ### OCI
 
