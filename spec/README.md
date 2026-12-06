@@ -229,17 +229,19 @@ revisions a write across a compaction strands.
 ### Across a fork (`takeover_fork.qnt`)
 
 The same decisions over a Control DAG that forks: a change makes a child of
-a head, two changes of one head fork it, and a join keeps additions from both
+any Control (a device that has not seen the newer ones forks late), two
+changes of one Control fork it, and a join keeps additions from both
 branches and lets a removal win (`wsp.Merge` with every branch standing;
 discarded branches are `control.qnt`'s). What counts is decided as the Go
 code does it, at the head a device reads from:
 
 | Model | Go |
 | --- | --- |
-| `since` | `ControlView.Since`: every Control on a path from the one a revision names to the head |
+| `since` | `ControlView.Since`: the Control a revision names and every Control of the head's history it does not precede, a branch beside it that the head joined included |
 | `lost`, `mayWriteBetween` | `lostWrite`, `mayWriteBetween`: a Control ends the right only when it does not give it and it is an end of the walk or a parent of it gave it, so a branch that never gave the right takes nothing |
 | `tookOver` | `tookOver`: a single-parent Control that does not give the right while every Control before it on the walk did |
 | `vouched` | `session.vouched`: every Control that took the right lists the revision or one built on it, and at least one did |
+| `takeoversFor` | `takeoverHeads`: on each path down from a trusted head, the first revision whose author the change takes the right from |
 
 The properties are `takeover.qnt`'s, checked whenever the DAG has one head
 (a device reads nothing while it is forked), except that `countedSurvives`

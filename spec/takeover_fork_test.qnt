@@ -124,4 +124,29 @@ module takeover_fork_test {
       [rev("b", 0, Set(), Set(0), Set(0))],
     )
       .expect(and { not(single), heads == Set(), takeoverSafety })
+
+  // b writes, then a writes on top: a change that takes only b's right lists
+  // b's revision beneath a's head, which still counts (takeoverHeads walks
+  // down from each trusted head to the first revision it must list).
+  run walkBelowATrustedHeadTest =
+    setup(
+      [ctl(Set(), Set(0), abc, ab, Set())],
+      [rev("b", 0, Set(), Set(0), Set(0)), rev("a", 0, Set(0), Set(0, 1), Set(0))],
+    )
+      .expect(and { trustedHeads(0) == Set(1), takeoversFor(0, abc, Set("a")) == Set(0) })
+
+  // c writes under Control 1; Control 2, beside it, takes c's right; the
+  // join keeps the removal. Since(1, 3) holds Control 2, which ends c's
+  // right, so c's revision no longer counts at the join.
+  run besideTakesTheRightTest =
+    setup(
+      [
+        ctl(Set(), Set(0), abc, ac, Set()),
+        ctl(Set(0), Set(0, 1), abc, ac, Set()),
+        ctl(Set(0), Set(0, 2), abc, Set("a"), Set()),
+        ctl(Set(1, 2), Set(0, 1, 2, 3), abc, Set("a"), Set()),
+      ],
+      [rev("c", 1, Set(), Set(0), Set(0, 1))],
+    )
+      .expect(and { since(1, 3) == Set(1, 2, 3), not(current(0, 3)), heads == Set() })
 }

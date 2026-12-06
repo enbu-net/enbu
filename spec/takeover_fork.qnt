@@ -96,10 +96,13 @@ module takeover_fork {
   // Whether Control j lets d write: a principal with env.write.
   def mayWrite(j: int, d: Dev): bool = controls.get(j).members.contains(d) and controls.get(j).writers.contains(d)
 
-  // ControlView.Since: the Controls from `from` to t, both included, on any
-  // path between them; empty when t does not descend from from.
+  // ControlView.Since: from and every Control of t's history that from does
+  // not precede, so a Control on a branch beside from that t joined counts
+  // too; empty when t does not descend from from.
   def since(from: int, t: int): Set[int] =
-    liveControls.filter(x => controls.get(x).anc.contains(from) and controls.get(t).anc.contains(x))
+    if (controls.get(t).anc.contains(from))
+      controls.get(t).anc.filter(x => x == from or not(controls.get(from).anc.contains(x)))
+    else Set()
 
   // lostWrite: c does not let d write, and c is an end of the walk or a
   // parent of c did.
@@ -154,10 +157,15 @@ module takeover_fork {
   val heads: Set[int] = if (single) trustedHeads(top) else Set()
   val nowSetAside: Set[int] = if (single) live.filter(i => not(trusted(i, top))) else Set()
 
-  // listTakeovers at head p: the heads that count there whose author a
-  // Control with principals m and writers w takes the right from.
-  def takeoversFor(p: int, m: Set[Dev], w: Set[Dev]): Set[int] =
-    trustedHeads(p).filter(h => current(h, p) and not(m.contains(revs.get(h).author) and w.contains(revs.get(h).author)))
+  // takeoverHeads at head p: on each path down from a head that counts
+  // there, the first revision whose author a Control with principals m and
+  // writers w takes the right from, while that author still may write.
+  def takeoversFor(p: int, m: Set[Dev], w: Set[Dev]): Set[int] = {
+    def listed(x: int): bool = current(x, p) and not(m.contains(revs.get(x).author) and w.contains(revs.get(x).author))
+    val reached = RIDS.fold(trustedHeads(p), (acc, _round) =>
+      acc.union(acc.filter(x => not(listed(x))).fold(Set(), (ps, x) => ps.union(revs.get(x).parents.intersect(live)))))
+    reached.filter(listed)
+  }
 
   // ------------------------------------------------------------- actions
 
@@ -229,7 +237,9 @@ module takeover_fork {
     }
   }
 
-  // A principal of head p changes it. Two changes of one head fork the DAG.
+  // A principal of Control p changes it: p is the head the device last
+  // accepted, which need not be a head any more (a late fork). Two changes
+  // of one Control fork the DAG.
   action change(d: Dev, p: int): bool = {
     nondet m = DEVICES.powerset().oneOf()
     nondet w = DEVICES.powerset().oneOf()
@@ -237,7 +247,7 @@ module takeover_fork {
     nondet isHonest = Set(true, false).oneOf()
     all {
       nControls < MAX_CONTROLS,
-      controlHeads.contains(p),
+      liveControls.contains(p),
       controls.get(p).members.contains(d),
       m != Set(),
       w.subseteq(m),
