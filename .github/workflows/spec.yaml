@@ -16,6 +16,9 @@ on:
       - pkg/wsp/chain.go
       - pkg/wsp/join.go
       - pkg/wsp/keys.go
+      - pkg/signing/composite.go
+      - pkg/signing/signing.go
+      - pkg/age/encrypt.go
       - pkg/protocol/keys.go
       - pkg/protocol/keys_itf_test.go
       - pkg/protocol/testdata/keys-traces.json
@@ -58,9 +61,10 @@ jobs:
       - uses: $/.github/actions/setup-tools
       - uses: $/.github/actions/setup-go
       - uses: $/.github/actions/spec-tools
-      # Joining, approval and key wrapping against storage as the attacker,
-      # for unbounded sessions; about 10 seconds.
-      - name: Prove the join protocol
+      # Joining, approval and key wrapping with composite signatures and
+      # hybrid wraps, and founding again, against storage as the attacker,
+      # for unbounded sessions; about a minute.
+      - name: Prove the join and succession protocols
         run: task spec/tamarin
       - name: Typecheck and run the examples
         run: task spec/test

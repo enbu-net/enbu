@@ -18,7 +18,9 @@ workspace moving while writes race it: `refound.qnt` founding it again
 (`Control.Storage`), with examples in `refound_test.qnt` and
 `migrate_test.qnt`, and `founders.qnt` two admins founding it again at once. `join.spthy` is a [Tamarin](https://tamarin-prover.com)
 model of joining: the trust root, join requests, approval by fingerprint and
-key wrapping, proved for any number of sessions against storage as the
+key wrapping, with composite signatures and hybrid wraps, and
+`succession.spthy` one of devices moving their trust to a workspace founded
+again, both proved for any number of sessions against storage as the
 attacker.
 
 ```bash
@@ -33,7 +35,7 @@ task spec/bmc MODULE=migrate LENGTH=8
 task spec/simulate STEPS=12 SAMPLES=20000   # deeper histories, sampled
 task spec/simulate/moves                    # refound, migrate and founders, sampled
 task spec/simulate/founders                 # founders only, as pull requests run it
-task spec/tamarin                    # prove the lemmas of join.spthy
+task spec/tamarin                    # prove the lemmas of join.spthy and succession.spthy
 ```
 
 Both need `quint` (`npm install -g @informalsystems/quint`) and
@@ -50,8 +52,8 @@ pull requests that change the models or the files below. The two Control
 checks run at once, each on its own Apalache server (`SERVER=`), beside the
 key check (about 1.5 minutes) followed by the takeover check (about a minute
 and a half), and the founding check (about 2.5 minutes) followed by the
-storage move check (under 2 minutes), all in about 4 minutes. Tamarin proves `join.spthy` in about half
-a minute, and every night adds the simulation. `spec/bmc` checks a copy of the
+storage move check (under 2 minutes), all in about 4 minutes. Tamarin proves `join.spthy` and
+`succession.spthy` in about a minute, and every night adds the simulation. `spec/bmc` checks a copy of the
 Control model bounded at one Control per step, which halves the time without
 losing a history. Four steps of the Control model need more than the 16 GB of
 a runner.
@@ -326,33 +328,84 @@ writes (`refound.qnt`), discarded branches and access.
 | `Approve` | `enbu member approve`: `VerifyJoinRequest`, the fingerprint the person read out, and the Control that adds the device |
 | `Write` | a key bundle wrapping a fresh key for the device's recipient, and a signed revision sealed with it |
 | `Read` | the device checks the genesis against the digest, the signatures of the Control, the bundle and the revision, and opens its wrap |
+| `csign`, `half` | `signing.Verify` of a composite key: an ML-DSA-87 half and a classical half (Ed25519 or P-256) over the message tagged with the composite domain, both of which must verify |
+| `wrap` | age's hybrid recipient (`pkg/age`): ML-KEM-768 next to X25519 or P-256, the wrap key derived from both shared secrets |
+| `RevealAdminPQ`, `RevealDevicePQ` / `…Classical` | one half of every key of that admin or device leaking: a break of ML-DSA and ML-KEM, or a quantum computer breaking the classical half |
 
 Proved for any number of sessions, against storage that drops, replays and
-forges anything it can build, with any device's or admin's keys leaking:
+forges anything it can build, with any device's or admin's keys leaking,
+each half on its own:
 
 - `approval_authentic`: an admin approves only the signing key and recipient
-  a device asked for, unless that device's signing key leaked.
+  a device asked for, unless both halves of that device's signing key
+  leaked.
 - `secret`: what an admin writes for an approved device stays secret, unless
-  the admin's or that device's keys leak.
+  both halves of the admin's or of that device's keys leak.
 - `read_authentic`: a device reads only what an admin of the workspace its
-  invite named wrote for it, unless that workspace's admin keys leak.
+  invite named wrote for it, unless both halves of that workspace's admin
+  keys leak.
+- `classical_broken_executable`: with every classical half out, a device
+  still reads what was written for it.
 - `secret_after_removal`: what is written after a device's removal stays
-  secret even when every key of that device leaks. The new key is wrapped
-  for the remaining readers and its bundle carries the old key sealed with
-  the new one; sealing the new key with the old one instead falsifies it.
+  secret even when every key of that device leaks, unless both halves of
+  the admin's keys leak. The new key is wrapped for the remaining readers and
+  its bundle carries the old key sealed with the new one; sealing the new key
+  with the old one instead falsifies it.
 
 Each check matters: approving without the fingerprint, or without the join
 request's signature (so the recipient is not bound to the signing key),
 falsifies `approval_authentic` and `secret`; a device that does not check the
-genesis against the digest falsifies `read_authentic`. Assumed: the invite
+genesis against the digest falsifies `read_authentic`; a device that checks
+only the classical half of each signature falsifies `read_authentic` once
+classical keys leak, and a wrap key derived from the X25519 secret alone
+falsifies `secret`. Assumed: the invite
 reaches the device unaltered and the fingerprint reaches the admin unaltered
 (a wrong invite is a wrong repository), and hashes resist collisions (the
 fingerprint is the first 128 bits of the DeviceID; the model keeps it whole).
+
+## Founding again (`succession.spthy`)
+
+| Model | Go |
+| --- | --- |
+| `Found`, `NewAdmin`, `AddAdmin` | the genesis, and admins a signed Control adds; a genesis founded again lists the head's admins, so an admin is one in every genesis of the workspace |
+| `Join` | a device approved where its invite points (`join.spthy`), trusting the founder of the genesis it checked against the digest |
+| `VouchAdmin` | the device learning an admin from a Control signed by an admin it trusts |
+| `Refound` | `wsp.NewGenesisFrom` (a genesis signed by its founder, listing the members) and the Control that names it (`Control.Successor`), signed by an admin of the old DAG |
+| `Succeed` | `followSuccessor` and `Trust.Succeed`: the naming carries the signature of an admin the device trusts there, the genesis has the named digest, the same workspace (`VerifyGenesis`) and lists the device; the device then trusts its founder |
+| `Write`, `Read` | a key bundle and a revision signed by an admin, read under a genesis the device trusts |
+
+Proved for any number of foundings and admins, against storage that drops,
+replays and forges anything it can build, with any device's or admin's keys
+leaking (lemmas in about 10 seconds):
+
+- `trusted_admin`: every key a device trusts as an admin of any genesis,
+  however many foundings it followed, is an admin's, unless an admin's key
+  leaked (by induction over the chain).
+- `follow_authentic`: a device moves its trust only to a genesis that an
+  admin of the one it trusted named, unless an admin's key leaked (whoever
+  holds one may name any genesis, as an admin may); otherwise storage cannot
+  hand the workspace to a genesis of its own.
+- `read_authentic` and `secret`: what a device reads under any genesis an
+  admin wrote for it there, and it stays secret unless an admin's or that
+  device's keys leak.
+- `executable`, `chain_executable`: a device follows a founding and reads
+  there, and follows two foundings in a row.
+
+Following a naming without its signature falsifies `follow_authentic` and
+`trusted_admin`; trusting the founder of a genesis that does not have the
+named digest, or learning an admin from an unsigned Control, falsifies
+`trusted_admin`. Left out: the two steps of naming and the carrying of
+content (`refound.qnt`, `founders.qnt`), removals and forks (`control.qnt`),
+the policy check of the new genesis (`CheckSuccessorGenesis`; the founder
+lists the head's members), and the halves of composite keys (`join.spthy`).
+Which genesis an admin writes under or founds again from is left to storage,
+a superset of what an admin does.
 
 ## Next
 
 1. Replaying the traces of `takeover.qnt` against the Go code, as
    `keys.qnt`'s are, and compactions in the takeover model.
-2. The age wraps as KEMs in Tamarin, and a reader added by an extension.
+2. A reader added by an extension in Tamarin (`keys.qnt` checks which key
+   a write reuses; Tamarin would add the attacker's own extensions).
 3. Checking the histories of the deterministic simulation (`test/simulation`)
    against the model.
