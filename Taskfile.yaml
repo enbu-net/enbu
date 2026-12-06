@@ -167,16 +167,21 @@ tasks:
       OUT: '{{.ROOT_DIR}}/.tmp/spec'
     cmds:
       - rm -rf '{{.OUT}}/keys-traces' '{{.OUT}}/takeover-traces' && mkdir -p '{{.OUT}}/keys-traces' '{{.OUT}}/takeover-traces'
-      # In batches of 2000 traces, each from its own seed: Quint holds every
-      # trace of a run in memory before writing it, and 20000 takeover
-      # traces outgrow Node's heap.
+      # In batches of 2000 traces: Quint holds every trace of a run in memory
+      # before writing it, and 20000 takeover traces outgrow Node's heap.
+      # The first batch takes SEED as given (Quint prints seeds as unsigned
+      # 64-bit hex, past shell arithmetic); each later one a checksum of SEED
+      # and its number, since Quint's generator counts up from its seed and
+      # SEED + 1 would replay most of the batch before it.
       - for: [keys 10, takeover 8]
         cmd: |
           set -- {{.ITEM}}
           left={{.TRACES}} batch=0
           while [ "$left" -gt 0 ]; do
             n=$(( left < 2000 ? left : 2000 ))
-            quint run "spec/$1.qnt" --main "$1" --backend={{.BACKEND}} --max-steps="$2" --max-samples="$n" --n-traces="$n" --seed=$(( {{.SEED}} + batch )) --out-itf "{{.OUT}}/$1-traces/trace_${batch}_{seq}.itf.json"
+            seed='{{.SEED}}'
+            if [ "$batch" -gt 0 ]; then seed=$(printf '%s-%s' "$seed" "$batch" | cksum | cut -d ' ' -f 1); fi
+            quint run "spec/$1.qnt" --main "$1" --backend={{.BACKEND}} --max-steps="$2" --max-samples="$n" --n-traces="$n" --seed="$seed" --out-itf "{{.OUT}}/$1-traces/trace_${batch}_{seq}.itf.json"
             left=$(( left - n )) batch=$(( batch + 1 ))
           done
       - ENBU_KEYS_TRACES='{{.OUT}}/keys-traces' ENBU_TAKEOVER_TRACES='{{.OUT}}/takeover-traces' go test -count=1 -run '^(TestPlanKeysFollowsTheModelTraces|TestAuthorityFollowsTheTakeoverTraces)$' ./pkg/protocol
