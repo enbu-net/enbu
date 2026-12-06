@@ -14,13 +14,18 @@
 //     works in: the old one.
 //   - The mover: copies the old content (copyRefs), looks again and gives up
 //     when the source changed meanwhile (errSourceChanged), records the move
-//     and copies whatever landed since (recordMove).
+//     on the head it looked at, and copies whatever landed since
+//     (recordMove).
 //   - Writes, in the steps app/write.go takes: open a session (a device whose
 //     head names the move follows first), check the Control just before
 //     publishing (controlUnchanged), publish, check again after publishing; a
-//     move found then makes the write reopen, which follows (movesStorage),
-//     and a fork found then, which only an admin joins, returns what the
-//     write published (controlMoved: CodeControlForked with a kept revision).
+//     move found then makes the write reopen, which follows (movesStorage).
+//     A fork found then, which only an admin joins, returns what the write
+//     published (controlMoved: CodeControlForked with a kept revision),
+//     unless a head of the fork records the move: then the write fails with
+//     storage_moved (movedInFork), although its revision stays in the old
+//     storage and a later copy may carry it, so the failure does not mean
+//     it had no effect.
 //   - Following (moveTo): a device copies whatever the new storage lacks.
 //
 // Content is the set of writes it holds, as in refound.qnt. Left out: two
@@ -45,7 +50,7 @@ module migrate {
   var content: int -> Set[int]
   // The storage each device's enbu.toml names.
   var home: Dev -> int
-  // The mover: "idle", "copied", "recorded", "done", "gave up".
+  // The mover: "idle", "copied", "checked", "recorded", "done", "gave up".
   var mphase: str
   var copied: Set[int]
   var wphase: Dev -> str
@@ -80,9 +85,12 @@ module migrate {
     wphase' = wphase, wid' = wid, ws' = ws, nextWrite' = nextWrite, acked' = acked,
   }
 
-  // Another admin's change on the genesis, before it saw the move.
+  // Another admin's change on the genesis, before it saw the move: an admin
+  // that still works in the old storage, which joins the fork when it
+  // follows.
   action fork = all {
     forks < MAX_FORKS,
+    ADMINS.exists(a => home.get(a) == PREV and a != "f"),
     heads' = heads.append(false),
     forks' = forks + 1,
     content' = content, home' = home, moverUnchanged, writesUnchanged,
@@ -110,13 +118,28 @@ module migrate {
   }
 
   // The fresh look: the source unchanged, then the move is recorded.
-  action record = all {
+  // The fresh look (migrateStorage reopens the source; as an admin the
+  // mover joins a fork): the source unchanged since the copy, or the mover
+  // gives up (errSourceChanged).
+  action recheck = all {
     mphase == "copied",
-    if (content.get(PREV) == copied and not(moved) and not(forked))
-      all { heads' = [true], mphase' = "recorded" }
+    if (forked) join else controlUnchanged,
+    if (content.get(PREV) == copied and not(moved))
+      mphase' = "checked"
     else
-      all { heads' = heads, mphase' = "gave up" },
-    forks' = forks, copied' = copied, content' = content, home' = home, writesUnchanged,
+      mphase' = "gave up",
+    copied' = copied, content' = content, home' = home, writesUnchanged,
+    lastAction' = "recheck",
+  }
+
+  // recordMove publishes the move on the head the fresh look joined; a
+  // change another admin published since stays beside it, a fork. A write
+  // may land between the fresh look and the record: copyLate carries it.
+  action record = all {
+    mphase == "checked",
+    heads' = heads.replaceAt(0, true),
+    forks' = forks,
+    mphase' = "recorded", copied' = copied, content' = content, home' = home, writesUnchanged,
     lastAction' = "record",
   }
 
@@ -226,6 +249,7 @@ module migrate {
   action step = any {
     fork,
     copyAll,
+    recheck,
     record,
     copyLate,
     nondet d = DEVICES.oneOf()
@@ -246,7 +270,11 @@ module migrate {
   val nothingLeft: bool =
     DEVICES.forall(d => home.get(d) == SUCC) implies content.get(PREV).subseteq(content.get(SUCC))
 
-  val safety: bool = nothingEarly and followersSeeAcked and nothingLeft
+  // Once the mover is done, every write that returned is in the new
+  // storage.
+  val noLostWrite: bool = mphase == "done" implies acked.subseteq(content.get(SUCC))
+
+  val safety: bool = nothingEarly and followersSeeAcked and noLostWrite and nothingLeft
 
   // Witnesses that the bounded runs reach the interesting states.
   val wDone: bool = mphase != "done"

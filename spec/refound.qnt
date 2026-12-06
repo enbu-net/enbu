@@ -357,25 +357,38 @@ module refound {
     if (wphase.get(d) == "move")
       all {
         content' = content.set(SUCC, content.get(SUCC).union(Set(wid.get(d)))),
+        home' = home,
         wset(d, "idle", 0, SUCC),
         acked' = acked.union(Set(wid.get(d))), refused' = refused, late' = late,
         heads' = heads, history' = history, forks' = forks,
       }
-    else if (home.get(d) == PREV and named != NONE)
+    else if (home.get(d) == PREV and named == CARRIED and (not(forked) or ADMINS.contains(d)))
+      // The reopen follows the carried naming (followSuccessor) and the
+      // write starts over in the successor.
       all {
-        content' = content,
+        content' = followed(content),
+        home' = home.set(d, SUCC),
+        wset(d, "open", wid.get(d), SUCC),
+        acked' = acked, refused' = refused, late' = late,
+        if (forked) join else all { heads' = heads, history' = history, forks' = forks },
+      }
+    else if (home.get(d) == PREV and named != NONE)
+      // A pending naming refuses it (refuseWhileFounding), and so does a
+      // fork a member cannot join.
+      all {
+        content' = content, home' = home,
         wset(d, "idle", 0, home.get(d)),
         acked' = acked, refused' = refused, late' = late,
         heads' = heads, history' = history, forks' = forks,
       }
     else
       all {
-        content' = content,
+        content' = content, home' = home,
         wset(d, "open", wid.get(d), home.get(d)),
         acked' = acked, refused' = refused, late' = late,
         heads' = heads, history' = history, forks' = forks,
       },
-    nextWrite' = nextWrite, home' = home, founderUnchanged,
+    nextWrite' = nextWrite, founderUnchanged,
     lastAction' = "writeAgain",
   }
 

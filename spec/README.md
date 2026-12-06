@@ -222,7 +222,7 @@ forks the DAG.
 | --- | --- |
 | `namePending`, `carryRead`, `carryWrite`, `nameCarried` | `RefoundWorkspace`: `Successor.Pending`, `carryWhileFounding` until a round reads what the last one read (`sameCarry`) |
 | `finalRead`, `finalWrite`, `founderStops` | `completeFounding` and `moveToSuccessor`'s bases; `finishFounding` |
-| `copyAll`, `record`, `copyLate` | `migrateStorage`: `copyRefs`, `errSourceChanged`, `recordMove` |
+| `copyAll`, `recheck`, `record`, `copyLate` | `migrateStorage`: `copyRefs`, the fresh look and `errSourceChanged`, `recordMove` |
 | `follow`, `followed` | `followSuccessor` (copies into a successor that holds none of the content yet), `followStorage` and `moveTo` (copy what the new storage lacks) |
 | `writeOpen` | opening a session: `refuseWhileFounding`, following first, a member stops on a fork |
 | `writeCheck`, `writePublish`, `writeConfirm`, `writeAgain` | `controlUnchanged` before and after publishing, `controlMoved` (reopen, `moveWrite`, `movedInFork`) |
@@ -231,12 +231,13 @@ Every history of eight steps holds. A founding with a write racing it takes
 about thirteen, which the examples pin and the nightly run samples (histories
 of up to 30 steps):
 
-- `nothingEarly`: nothing is in the new place before the move is named
-  there (carried, or recorded).
+- `nothingEarly`: until the move is named (carried, or recorded), the new
+  place holds only what the old one holds: the move may copy early, but
+  nothing is written only there.
 - `followersSeeAcked`: a device that works in the new place finds every
   write that returned.
-- `noLostWrite` (`refound`): once the founder is done, every write that
-  returned is in the successor.
+- `noLostWrite`: once the founder or the mover is done, every write that
+  returned is in the new place.
 - `nothingLeft`: once the founder is done and no write is under way
   (`refound`), or once every device has followed (`migrate`), nothing
   written in the old place stayed behind, except, when founding again, a
@@ -257,9 +258,12 @@ write now fails with `storage_moved` (`movedInFork`), as one racing a
 founding already did (`staleForkRefusesTest`; the Go test is
 `TestAWriteRacingAMoveAndAStaleForkIsNotAcknowledged`). The revision stays
 in the old storage, so the write may still take effect once an admin
-follows; when founding again it does only if it landed before the
-founder's last read, as the successor takes old content only from the
-founder (`refusedWriteStaysBehindTest`). Limit: a read whose session opened
+follows. When founding again, it does if it landed before the founder's
+last read, which carries it (`refusedWhilePendingIsCarriedTest`); after that
+read only a follower can carry it, and a follower copies an environment only
+into a successor that holds no revision of it yet (`followSuccessor`; the
+model copies only into an empty successor), so a late revision of an
+environment the founder carried stays behind (`refusedWriteStaysBehindTest`). Limit: a read whose session opened
 before the founding may have seen such a late revision, which then
 disappears. Left out: two moves or foundings at once (merged to the
 smallest URL or genesis), compactions, Control changes carried over

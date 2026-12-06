@@ -45,6 +45,27 @@ module refound_test {
       .then(nameCarried).then(finalRead).then(finalWrite)
       .expect(all { content.get(SUCC) == Set(1), safety })
 
+  // A write whose check before publishing finds the carried naming follows
+  // it and starts over in the successor.
+  run retryFollowsCarriedTest =
+    init
+      .then(writeOpen("m"))
+      .then(found)
+      .then(writeCheck("m"))
+      .expect(wphase.get("m") == "retry")
+      .then(writeAgain("m"))
+      .expect(all { home.get("m") == SUCC, ws.get("m") == SUCC, wphase.get("m") == "open" })
+      .then(writeCheck("m")).then(writePublish("m")).then(writeConfirm("m"))
+      .expect(all { acked == Set(1), content.get(SUCC) == Set(1), safety })
+
+  // The same check under a pending naming refuses the write.
+  run retryRefusedWhilePendingTest =
+    init
+      .then(writeOpen("m"))
+      .then(namePending)
+      .then(writeCheck("m")).then(writeAgain("m"))
+      .expect(all { wphase.get("m") == "idle", acked == Set(), home.get("m") == PREV })
+
   // A write that passed its check before the pending naming and published
   // after the carried one moves to the successor and is written again
   // there (controlMoved, moveWrite).
