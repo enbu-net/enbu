@@ -107,7 +107,7 @@ jobs:
           exit "$status"
       # Write authority, takeovers and compactions at random: about 20
       # seconds on a pull request, ten times as many every night. Every
-      # history of four steps takes over half an hour, so the
+      # history of three steps takes over ten minutes, so the
       # `takeover` job below checks it every night.
       - name: Random simulation of takeovers
         env:
@@ -154,9 +154,10 @@ jobs:
           path: .tmp/spec/**/violation*
           if-no-files-found: ignore
 
-  # Every history of four steps of write authority, takeovers and
-  # compactions (takeover.qnt), on a runner of its own every night: more
-  # than half an hour and most of the runner's memory.
+  # Every history of three steps of write authority, takeovers and
+  # compactions (takeover.qnt), on a runner of its own every night. Four
+  # steps need more memory than a runner has (the solver ran it out at the
+  # fourth state with a 12 GB heap).
   takeover:
     name: Bounded model checking of takeovers
     if: github.event_name != 'pull_request' && !inputs.inductive-only
@@ -170,8 +171,8 @@ jobs:
       - uses: $/.github/actions/spec-tools
       - name: Check
         env:
-          JVM_ARGS: -Xmx12g
-        run: task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety
+          JVM_ARGS: -Xmx10g
+        run: task spec/bmc MODULE=takeover LENGTH=3 INVARIANT=takeoverSafety
       - name: Upload the counterexample
         if: failure()
         uses: actions/upload-artifact@v7.0.2
