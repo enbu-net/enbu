@@ -61,6 +61,7 @@ DOMAINS = {
         "workload",
         "linearizability",
         "protocol",
+        "protocol_focus",
     },
     "history": {
         "history_race",
@@ -69,6 +70,7 @@ DOMAINS = {
         "state_matrix",
         "linearizability",
         "protocol",
+        "protocol_focus",
     },
     "members": {
         "team_matrix",
@@ -78,6 +80,7 @@ DOMAINS = {
         "state_matrix",
         "acceptance_matrix",
         "protocol",
+        "protocol_focus",
     },
     "trust": {
         "bootstrap",
@@ -94,6 +97,7 @@ DOMAINS = {
         "generated_groups",
         "linearizability",
         "protocol",
+        "protocol_focus",
     },
     "clock": {"clock", "compound", "compaction_race", "history_race"},
     "files": {"workload", "state_matrix", "output_boundary", "file_swarm", "protocol"},

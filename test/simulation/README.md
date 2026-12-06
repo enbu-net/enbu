@@ -137,6 +137,22 @@ changes names: two devices creating one name, or renaming one environment at
 once, each succeed and the merge decides (the names are suffixed, or the name
 is a conflict), which no single order explains.
 
+Most bugs these walks found sit in four areas, so `protocol_focus.go` draws
+cases weighted towards each (`GenerateProtocolFocus`, `focusWeights`): `fork`
+(both admins change roles and remove devices at once while those devices
+write), `move` (the founder migrates or founds the workspace again while the
+other admin changes the Control and everyone writes), `compact` (compactions
+racing writes, with failing deletes and fetches) and `fault` (transient
+storage faults on most operations, role changes among them). Every case of
+three devices or more has two admins. `TestProtocolHotspots` explores
+`ENBU_SIM_HOTSPOT_SEEDS` (48 by default) seeds from 9000, seed S taking the
+focus `(S-9000)%4` on `2+((S-9000)/4)%4` devices, and `TestLifecyclePurges`
+explores `ENBU_SIM_PURGE_SEEDS` (32) lifecycle seeds from 12000 where device 0
+changes an environment in three operations of four, purging in half of them,
+and one operation in three meets a fault (`GenerateLifecyclePurge`).
+`TestProtocolHotspotRegressions` replays the seeds they found bugs with in
+ordinary tests.
+
 ## Operation coverage
 
 | Application operations | Scenarios, rejection, concurrency, faults and recovery |

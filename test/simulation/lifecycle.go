@@ -45,6 +45,23 @@ var lifecycleKinds = []string{"set", "set", "delete", "read", "read"}
 // GenerateLifecycle draws a case of `rounds` rounds for `devices` devices.
 func GenerateLifecycle(seed uint64, devices, rounds int) LifecycleCase {
 	r := rand.New(rand.NewPCG(seed, 0x4c494645))
+	return generateLifecycle(r, devices, rounds, lifecycleOdds{
+		admin: func() bool { return r.IntN(2) == 0 },
+		kind:  func() string { return []string{"create", "drop", "rename", "purge"}[r.IntN(4)] },
+		fault: func() bool { return r.IntN(5) == 0 },
+	})
+}
+
+// lifecycleOdds decides, for each operation of a case, whether device 0
+// changes an environment instead of using one, which change, and whether
+// the operation meets a transient storage fault.
+type lifecycleOdds struct {
+	admin func() bool
+	kind  func() string
+	fault func() bool
+}
+
+func generateLifecycle(r *rand.Rand, devices, rounds int, odds lifecycleOdds) LifecycleCase {
 	name := func() string { return lifecycleNames[r.IntN(len(lifecycleNames))] }
 	var c LifecycleCase
 	for round := range rounds {
@@ -52,8 +69,8 @@ func GenerateLifecycle(seed uint64, devices, rounds int) LifecycleCase {
 		for d := range sessions {
 			for i, n := 0, 1+r.IntN(3); i < n; i++ {
 				op := LifecycleOp{Kind: lifecycleKinds[r.IntN(len(lifecycleKinds))], Env: name(), Key: fmt.Sprintf("K%d", r.IntN(2)), Value: fmt.Sprintf("r%d-d%d-%d", round, d, i)}
-				if d == 0 && r.IntN(2) == 0 {
-					op = LifecycleOp{Kind: []string{"create", "drop", "rename", "purge"}[r.IntN(4)], Env: name()}
+				if d == 0 && odds.admin() {
+					op = LifecycleOp{Kind: odds.kind(), Env: name()}
 					if op.Kind == "rename" {
 						op.To = lifecycleNames[0]
 						if op.Env == op.To {
@@ -61,7 +78,7 @@ func GenerateLifecycle(seed uint64, devices, rounds int) LifecycleCase {
 						}
 					}
 				}
-				if r.IntN(5) == 0 {
+				if odds.fault() {
 					f := protocolFaults[r.IntN(len(protocolFaults))]
 					op.Method, op.Fault, op.At = f.Method, f.Mode, 1+r.IntN(4)
 				}
