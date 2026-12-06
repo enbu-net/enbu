@@ -150,16 +150,17 @@ tasks:
       - quint run spec/founders.qnt --main founders --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
   spec/traces:
-    desc: Replay TRACES random traces (2000) of spec/keys.qnt, from SEED (7), against protocol.PlanKeys (pkg/protocol/keys_itf_test.go) with the Quint BACKEND (rust)
+    desc: Replay TRACES random traces (2000) of spec/keys.qnt and spec/takeover.qnt, from SEED (7), against protocol.PlanKeys and protocol.Authority (pkg/protocol/*_itf_test.go) with the Quint BACKEND (rust)
     vars:
       TRACES: '{{.TRACES | default "2000"}}'
       SEED: '{{.SEED | default "7"}}'
       BACKEND: '{{.BACKEND | default "rust"}}'
-      OUT: '{{.ROOT_DIR}}/.tmp/spec/keys-traces'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec'
     cmds:
-      - rm -rf '{{.OUT}}' && mkdir -p '{{.OUT}}'
-      - quint run spec/keys.qnt --main keys --backend={{.BACKEND}} --max-steps=10 --max-samples={{.TRACES}} --n-traces={{.TRACES}} --seed={{.SEED}} --out-itf '{{.OUT}}/trace_{seq}.itf.json'
-      - ENBU_KEYS_TRACES='{{.OUT}}' go test -count=1 -run '^TestPlanKeysFollowsTheModelTraces$' ./pkg/protocol
+      - rm -rf '{{.OUT}}/keys-traces' '{{.OUT}}/takeover-traces' && mkdir -p '{{.OUT}}/keys-traces' '{{.OUT}}/takeover-traces'
+      - quint run spec/keys.qnt --main keys --backend={{.BACKEND}} --max-steps=10 --max-samples={{.TRACES}} --n-traces={{.TRACES}} --seed={{.SEED}} --out-itf '{{.OUT}}/keys-traces/trace_{seq}.itf.json'
+      - quint run spec/takeover.qnt --main takeover --backend={{.BACKEND}} --max-steps=8 --max-samples={{.TRACES}} --n-traces={{.TRACES}} --seed={{.SEED}} --out-itf '{{.OUT}}/takeover-traces/trace_{seq}.itf.json'
+      - ENBU_KEYS_TRACES='{{.OUT}}/keys-traces' ENBU_TAKEOVER_TRACES='{{.OUT}}/takeover-traces' go test -count=1 -run '^(TestPlanKeysFollowsTheModelTraces|TestAuthorityFollowsTheTakeoverTraces)$' ./pkg/protocol
 
   cli/test:
     desc: Run all CLI tests

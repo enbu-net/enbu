@@ -20,9 +20,11 @@ on:
       - pkg/signing/signing.go
       - pkg/age/encrypt.go
       - pkg/protocol/keys.go
-      - pkg/protocol/keys_itf_test.go
-      - pkg/protocol/testdata/keys-traces.json
+      - pkg/protocol/authority.go
+      - pkg/protocol/*_itf_test.go
+      - pkg/protocol/testdata/*-traces.json
       - app/access.go
+      - app/authority.go
       - app/resource.go
       - app/refound*.go
       - app/storage_migration*.go

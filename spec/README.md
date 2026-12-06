@@ -199,14 +199,16 @@ head whose author is no longer current.
 
 | Model | Go |
 | --- | --- |
-| `current` | `AuthorIsCurrent` and `authorMayWrite` (`mayWriteSince`) |
-| `vouched` | `session.vouched`, `tookOver`: a listing counts only from the Control that took the right away (in the Go code, where the Control forks, from every Control that took it on a branch that counts) |
+| `current` | `AuthorIsCurrent` and `protocol.Authority.Current` (`MayWriteBetween`) |
+| `vouched` | `protocol.Authority.Vouched`, `TookOver`: a listing of the revision or of one built on it counts only from the Control that took the right away (in the Go code, where the Control forks, from every Control that took it on a branch that counts) |
+| `kept` | `protocol.Authority.KeptByCompaction`: a floor of a record the Control lists, whose author could write under the Control it names |
 | `trustedHeads` | `session.trustedHeads`: a head that does not count is set aside and its parents stand in for it |
 | `change` | a Control change with `listTakeovers`, over storage as it is when the change is made, or one that lists any revisions at all: no Control is refused for its takeovers |
 | `write` | any revision a principal of any Control signs, with any parents: a viewer, a stale writer, a device removed since |
+| `compact` | `CompactHistory`: a device that may write publishes a Control listing a record (a floor and the revisions it removes) and storage deletes them; honestly, the floor counts and the record removes what lies beneath it, otherwise any floor and any removed revisions (`forgedFloors`) |
 
 `takeoverSafety` holds for every history of four steps with three devices,
-at most three Controls and three revisions:
+at most three Controls and three revisions, compactions included:
 
 - `wroteWithRight`: every head that counts was written by a device the
   policy let write it under the Control it names.
@@ -214,6 +216,8 @@ at most three Controls and three revisions:
   author's right to write never counts, whatever Control it names.
 - `noResurrection`: a revision that stopped counting never counts again,
   even when its author may write again.
+- `floorByWriter`: a revision that counts only as a floor was floored by
+  a Control whose author could write the environment then.
 - `countedSurvives`: a Control change drops nothing that counted when it was
   made, as long as it and the changes since listed their takeovers honestly:
   every such head is, or is below, a head that counts now.
@@ -224,9 +228,24 @@ lists no takeovers breaks `countedSurvives`. Trusting a listing from any
 later Control, as the Go code did, breaks `lateWriteSetAside` and
 `noResurrection` in three steps: a member who lost the right to write lists
 its own late revision in another change it may still make
-(`forgedTakeoverIsIgnoredTest`). Left out here: forks of the Control
-DAG (`takeover_fork.qnt` below), compactions (`keptByCompaction`) and the
-revisions a write across a compaction strands.
+(`forgedTakeoverIsIgnoredTest`). A record is believed for its floor whoever computed it, so a device that
+may write (and compact) can floor any revision it likes, a late revision of
+a writer who lost the right included, and bring it back: `lateWriteSetAside`
+and `noResurrection` hold for every revision but such floors, and
+`floorByWriter` says they are that writer's own power, no more than writing
+the same content again (`compactionFloorCountsTest`,
+`floorByNonWriterIsCaughtTest`). Left out here: forks of the Control DAG
+(`takeover_fork.qnt` below) and the revisions a write across a compaction
+strands.
+
+The model and the Go code are compared step by step as for `keys.qnt`:
+`task spec/traces` also runs `takeover.qnt` at random and
+`pkg/protocol/takeover_itf_test.go` replays every Control change and
+compaction against `protocol.Authority`, the decisions of `app/access.go`
+taken out as pure functions (`MayWriteBetween`, `TookRight`, `Current`,
+`Vouched`, `KeptByCompaction`): the heads it trusts must be the heads the
+model counts. A few traces stay in
+`pkg/protocol/testdata/takeover-traces.json`.
 
 ### Across a fork (`takeover_fork.qnt`)
 
@@ -454,7 +473,5 @@ counts a removed admin's branch (`join-counts-discarded-branch` in
 
 ## Next
 
-1. Replaying the traces of `takeover.qnt` against the Go code, as
-   `keys.qnt`'s are, and compactions in the takeover model.
-2. A reader added by an extension in Tamarin (`keys.qnt` checks which key
+1. A reader added by an extension in Tamarin (`keys.qnt` checks which key
    a write reuses; Tamarin would add the attacker's own extensions).

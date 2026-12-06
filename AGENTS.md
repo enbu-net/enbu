@@ -38,7 +38,7 @@ task spec/bmc           # Bounded model checking of spec/control.qnt with Apalac
 task spec/simulate      # Random simulation of spec/control.qnt (STEPS=10, SAMPLES=1000; CI nightly: 12 steps, 20000 samples)
 task spec/simulate/moves  # Random simulation of spec/refound.qnt, spec/migrate.qnt and spec/founders.qnt (STEPS=30, SAMPLES=20000; CI nightly: 200000 samples)
 task spec/simulate/founders  # Random simulation of spec/founders.qnt, two admins founding again at once (STEPS=20, SAMPLES=20000; CI: per PR)
-task spec/traces        # Replay random traces of spec/keys.qnt (TRACES=2000 from SEED=7; CI nightly: 20000 new ones) against protocol.PlanKeys (pkg/protocol/keys_itf_test.go); needs quint
+task spec/traces        # Replay random traces of spec/keys.qnt and spec/takeover.qnt (TRACES=2000 each from SEED=7; CI nightly: 20000 new ones) against protocol.PlanKeys and protocol.Authority (pkg/protocol/*_itf_test.go); needs quint
 task spec/tamarin       # Prove spec/join.spthy (trust root, join request, approval by fingerprint, key wrapping, each surviving one half of every composite key leaking) and spec/succession.spthy (devices moving their trust to a workspace founded again) with Tamarin for unbounded sessions; needs tamarin-prover and maude
 task gui/build          # Build GUI desktop app (desktop/wails/build/bin)
 task gui/run            # Run the desktop app against the Vite dev server
@@ -77,7 +77,7 @@ pkg/storage/             → untrusted Storage, pure: the Store interface, objec
 pkg/wsp/                 → workspace security protocol, pure: signed Control DAG, SignedState DAG, join requests, and what a device accepted and pinned as values (Checkpoint, Pins)
 pkg/devicestate/         → keeps wsp.Checkpoint and wsp.Pins in files on this device (checkpoints, trust.json), under OS file locks
 pkg/merge/               → 3-way merge of concurrent revisions, conflicts
-pkg/protocol/            → protocol decisions as pure functions of plain data (opaque string IDs, sorted outputs, no I/O): which key a write seals with (PlanKeys, EffectiveReaders), what each attempt of a write does (DecideRead, DecideChange), and how a file here compares with the environment (ClassifyFile); the app gathers inputs and carries out the answer; property-based tests with rapid
+pkg/protocol/            → protocol decisions as pure functions of plain data (opaque string IDs, sorted outputs, no I/O): which key a write seals with (PlanKeys, EffectiveReaders), what each attempt of a write does (DecideRead, DecideChange), which revisions count (Authority: write rights between Controls, takeovers, compaction floors), and how a file here compares with the environment (ClassifyFile); the app gathers inputs and carries out the answer; property-based tests with rapid
 pkg/policy/              → Rego access policy (OPA): fixed actions, roles declared by the policy, deterministic evaluation, the embedded default policy (default.rego)
 pkg/identity/            → device Identity: hardware P-256 (TPM / Secure Enclave) or a software key in the OS keyring, plus the signing key
 pkg/signing/             → composite signing keys (ML-DSA-87 + P-256 / Ed25519, both halves must verify), canonical signatures, DeviceID derivation (SHA-384)
@@ -96,7 +96,7 @@ pkg/fsutil/              → atomic file replacement (WriteFileAtomic) and a ren
 pkg/clock/               → injectable clock for timeouts and timestamps
 pkg/apperr/              → application error type, codes, and normalization helpers
 pkg/selfupdate/          → desktop app updates: who updates an installation (Detect), the newest GitHub release, Sigstore verification of checksums.txt, replacing the binary or .app, relaunch
-spec/                    → Quint model of the Control DAG (control.qnt), resolutions keeping discarded branches (control_choice.qnt), its examples (control_test.qnt), key bundles (keys.qnt), write authority and takeovers (takeover.qnt, and across a fork takeover_fork.qnt), founding again (refound.qnt) and storage moves (migrate.qnt) racing writes, two admins founding again at once (founders.qnt), with their examples (keys_test.qnt, takeover_test.qnt, takeover_fork_test.qnt, refound_test.qnt, migrate_test.qnt), the Tamarin models of joining (join.spthy) and of founding again (succession.spthy) and what they cover and found (README.md)
+spec/                    → Quint model of the Control DAG (control.qnt), resolutions keeping discarded branches (control_choice.qnt), its examples (control_test.qnt), key bundles (keys.qnt), write authority, takeovers and compactions (takeover.qnt, and across a fork takeover_fork.qnt), founding again (refound.qnt) and storage moves (migrate.qnt) racing writes, two admins founding again at once (founders.qnt), with their examples (keys_test.qnt, takeover_test.qnt, takeover_fork_test.qnt, refound_test.qnt, migrate_test.qnt), the Tamarin models of joining (join.spthy) and of founding again (succession.spthy) and what they cover and found (README.md)
 test/                    → scenario tests (build tag: scenario); test/simulation the deterministic simulation; test/perf performance at scale
 ```
 

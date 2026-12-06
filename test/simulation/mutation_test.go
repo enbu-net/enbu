@@ -161,7 +161,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"rm-keeps-written-record", "app/push.go", "\t\tdelete(record, p)", "\t\t_, _ = record, p", "TestFileSwarmMatrix"},
 	{"widening-skips-unlisted", "pkg/policy/widening.go", "\tfor _, g := range d.unlisted {\n\t\tif g.Action != EnvRead {", "\tfor _, g := range d.unlisted {\n\t\tif true || g.Action != EnvRead {", "TestByzantineSmoke"},
 	{"join-widens", "pkg/wsp/control_merge.go", "if device, env, ok := now.NewReader(decisions); ok {", "if device, env, ok := now.NewReader(decisions); ok && false {", "TestByzantineSmoke"},
-	{"one-taker-vouches", "app/access.go", "return listed == h.Digest || sv.Graph.Ancestors(listed)[h.Digest]\n\t\t}) {\n\t\t\treturn false, nil", "return listed == h.Digest || sv.Graph.Ancestors(listed)[h.Digest]\n\t\t}) {\n\t\t\tcontinue", "TestByzantineSmoke"},
+	{"one-taker-vouches", "pkg/protocol/authority.go", "return listed == r.Rev || covers(listed) }) {\n\t\t\treturn false, nil", "return listed == r.Rev || covers(listed) }) {\n\t\t\tcontinue", "TestByzantineSmoke"},
 	{"discarded-branch-voids-writes", "pkg/wsp/chain_membership.go", "return ok && all[from]", "return ok && all[from] && false", "TestByzantineSmoke"},
 	{"merge-forgets-rename", "pkg/wsp/control_merge_branches.go", "if inBase && p.Name == base {", "if inBase {", "TestByzantineSmoke"},
 	{"reuse-key-with-extra-reader", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers) && in.onlyReaders(head)", "return complete && in.Bundles[head].AuthorCurrent && len(Missing(in.Readers, ids)) == 0", "TestByzantineSmoke"},
