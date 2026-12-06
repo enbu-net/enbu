@@ -128,8 +128,12 @@ func branches(heads []*Verified, get func(digest.Digest) (*Verified, bool)) ([]m
 // what a resolution by this device keeps (MergeKeeping). A device that took a
 // branch first keeps it, so a device that lost its role cannot void that
 // branch by forking from an older Control. It returns nil when there is
-// nothing to keep, or when cp touches every discarded branch: a device that
-// saw them all at once keeps none, like the plain merge.
+// nothing to keep, or when cp touches every discarded branch. Keeping only
+// matters when two or more branches are discarded, as when two admins removed
+// each other: a device that saw them all at once keeps none, like the plain
+// merge. With one discarded branch the standing ones already decide, and its
+// author was removed or lost a base role on them, so the removal wins
+// whatever this device saw first.
 func (v *ControlView) KeepAccepted(cp []digest.Digest) []digest.Digest {
 	if !v.Forked() || len(cp) == 0 {
 		return nil
