@@ -11,7 +11,7 @@
 //     may publish a change on any earlier Control, which forks the DAG
 //     (LoadControl accepts a child of any Control); an admin's next
 //     operation joins the heads, keeping the furthest naming
-//     (namedSuccessor: a carried naming sorts before the same one pending).
+//     (namedSuccessor: a carried naming sorts before a pending one).
 //   - The founder: names the successor pending, carries the old content in
 //     rounds until a round reads what the one before it read
 //     (carryWhileFounding, sameCarry), names it carried, and carries once
@@ -33,7 +33,7 @@
 // the model asks only whether a write arrives, not which value wins (the
 // simulation, test/simulation, checks that).
 //
-// Left out: two admins founding at once (a documented limit), signatures,
+// Left out: two admins founding at once (founders.qnt), signatures,
 // keys and access (control.qnt, keys.qnt, takeover.qnt), Control changes
 // carried over (wsp.CarryChanges) and join requests.
 module refound {

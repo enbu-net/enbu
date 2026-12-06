@@ -27,12 +27,13 @@ type joined struct {
 }
 
 func mergeJoin(heads []*Verified, get func(digest.Digest) (*Verified, bool), keep []digest.Digest) (Control, joined, error) {
-	base, effective, stands, err := mergeBranches(heads, get, keep)
+	m, err := mergeBranches(heads, get, keep)
 	if err != nil {
 		return Control{}, joined{}, err
 	}
+	base, effective, stands := m.base, m.effective, m.stands
 	if slices.Contains(stands, true) {
-		merged := union(&base.Control, effective)
+		merged := union(&base.Control, effective, m.superseded)
 		err := checkJoin(effective, &merged)
 		if err == nil {
 			return merged, joined{base: base.Digest, counts: stands}, nil

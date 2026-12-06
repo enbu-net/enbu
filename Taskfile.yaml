@@ -61,6 +61,7 @@ tasks:
       - quint typecheck refound_test.qnt
       - quint typecheck migrate.qnt
       - quint typecheck migrate_test.qnt
+      - quint typecheck founders.qnt
       - quint test --backend typescript control_test.qnt
       - quint test --backend typescript control_choice.qnt
       - quint test --backend typescript keys_test.qnt
@@ -119,7 +120,7 @@ tasks:
       - quint run '{{.OUT}}/control.qnt' --backend={{.BACKEND}} --invariant={{.INVARIANT}} --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
   spec/simulate/moves:
-    desc: Random simulation of spec/refound.qnt and spec/migrate.qnt, SAMPLES histories (20000) each of up to STEPS steps (30), checking safety with the Quint BACKEND (rust)
+    desc: Random simulation of spec/refound.qnt, spec/migrate.qnt and spec/founders.qnt, SAMPLES histories (20000) each of up to STEPS steps (30), checking safety with the Quint BACKEND (rust)
     vars:
       STEPS: '{{.STEPS | default "30"}}'
       SAMPLES: '{{.SAMPLES | default "20000"}}'
@@ -127,6 +128,16 @@ tasks:
     cmds:
       - quint run spec/refound.qnt --main refound --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
       - quint run spec/migrate.qnt --main migrate --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+      - quint run spec/founders.qnt --main founders --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+
+  spec/simulate/founders:
+    desc: Random simulation of spec/founders.qnt (two admins founding again at once), SAMPLES histories (20000) of up to STEPS steps (20) with the Quint BACKEND (typescript)
+    vars:
+      STEPS: '{{.STEPS | default "20"}}'
+      SAMPLES: '{{.SAMPLES | default "20000"}}'
+      BACKEND: '{{.BACKEND | default "typescript"}}'
+    cmds:
+      - quint run spec/founders.qnt --main founders --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
   spec/traces:
     desc: Replay TRACES random traces (2000) of spec/keys.qnt, from SEED (7), against protocol.PlanKeys (pkg/protocol/keys_itf_test.go) with the Quint BACKEND (rust)

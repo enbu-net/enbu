@@ -84,7 +84,7 @@ func TestASuccessorMerges(t *testing.T) {
 		"branches disagree":    {[]Control{a, b}, smaller},
 		"neither names one":    {[]Control{base, base}, nil},
 	} {
-		if got := union(&base, tc.heads).Successor; !sameSuccessor(got, tc.want) {
+		if got := union(&base, tc.heads, nil).Successor; !sameSuccessor(got, tc.want) {
 			t.Errorf("%s: union successor %+v, want %+v", name, got, tc.want)
 		}
 	}
@@ -153,7 +153,7 @@ func TestASuccessorMergeIgnoresHeadOrder(t *testing.T) {
 	}
 	var want *Successor
 	permute(heads, func(order []Control) {
-		got := union(&base, order).Successor
+		got := union(&base, order, map[digest.Digest]bool{base.Successor.Genesis: true}).Successor
 		if want == nil {
 			want = got
 		}
@@ -216,9 +216,8 @@ func TestACarriedSuccessorWinsOverItsPendingNaming(t *testing.T) {
 	g := digest.SHA384.FromString("g")
 	pending := &Successor{Genesis: g, Storage: "s3://bucket/next", Pending: true}
 	carried := &Successor{Genesis: g, Storage: "s3://bucket/next"}
-	base := &Control{Successor: pending}
 	for _, heads := range [][]Control{{{Successor: pending}, {Successor: carried}}, {{Successor: carried}, {Successor: pending}}} {
-		if got := namedSuccessor(base, heads); got == nil || got.Pending {
+		if got := namedSuccessor(heads, nil); got == nil || got.Pending {
 			t.Fatalf("merge names %+v", got)
 		}
 	}
