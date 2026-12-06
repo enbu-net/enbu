@@ -166,6 +166,20 @@ the model brings the counterexample back in two steps; so does extending a
 key after a reader was removed, or rotating to anything but the current
 readers.
 
+A second counterexample was in the Go code too, six steps deep, past the
+bounded check; it showed up while proving `keySafety` inductive. A device
+added as a reader by an extension, later stripped of `env.read` but kept as a
+member, still holds the key. It extends the bundle beneath the one that added
+it, of whose key it is not counted a reader, for nobody. That extension was
+wrapped for exactly the readers by a current member, so the next write reused
+it and the device read what was written after it lost access. The author of
+every extension now counts among the devices that may hold the key
+(`KeyHolders`, `mayHold`) even when it does not read the base key, and a head
+is reused or extended only when all of them read; its wraps still count only
+from a reader (`EffectiveReaders`), so a device that listed itself before it
+could read is extended for, not taken as served
+(`removedReaderExtensionIsNotReusedTest`, `TestPlanKeys`).
+
 The model and the Go code are also compared step by step: `task spec/traces`
 runs the model at random (2000 traces on pull requests from a fixed seed,
 20000 new ones every night) and `pkg/protocol/keys_itf_test.go` replays each

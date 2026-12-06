@@ -11,7 +11,8 @@ import (
 // An extension adds its readers to the key only when a device that reads the
 // key signed it: any member can sign one, and an extension from a device that
 // does not know the key wraps nothing usable, so writers must not count its
-// readers as served.
+// readers as served. Its author may still hold the key some other way, so it
+// counts among the key's holders, though not its readers.
 func TestExtensionFromANonReaderAddsNobody(t *testing.T) {
 	t.Parallel()
 	bundles := map[string]Bundle{
@@ -23,16 +24,20 @@ func TestExtensionFromANonReaderAddsNobody(t *testing.T) {
 	for _, tc := range []struct {
 		id       string
 		want     []string
+		holders  []string
 		complete bool
 	}{
-		{"base", []string{"alice"}, true},
-		{"by-reader", []string{"alice", "bob"}, true},
-		{"by-stranger", []string{"alice", "bob"}, true},
-		{"orphan", nil, false},
+		{"base", []string{"alice"}, []string{"alice"}, true},
+		{"by-reader", []string{"alice", "bob"}, []string{"alice", "bob"}, true},
+		{"by-stranger", []string{"alice", "bob"}, []string{"alice", "bob", "carol"}, true},
+		{"orphan", nil, nil, false},
 	} {
 		got, complete := EffectiveReaders(bundles, tc.id)
 		if !slices.Equal(got, tc.want) || complete != tc.complete {
 			t.Errorf("%s: readers %v (complete %v), want %v (%v)", tc.id, got, complete, tc.want, tc.complete)
+		}
+		if holders, _ := KeyHolders(bundles, tc.id); !slices.Equal(holders, tc.holders) {
+			t.Errorf("%s: holders %v, want %v", tc.id, holders, tc.holders)
 		}
 	}
 }
@@ -60,6 +65,26 @@ func TestPlanKeys(t *testing.T) {
 			KeyPlan{Choice: KeyRotate}},
 		{"head this device cannot open", KeyInput{Readers: []string{"alice", "bob"}, Heads: []string{"h"}, Bundles: head("alice", "bob"), Opens: map[string]bool{}},
 			KeyPlan{Choice: KeyRotate}},
+		// carol was added by an extension, lost env.read but stayed a member,
+		// and extended the base she is not counted a reader of for nobody
+		// (spec/keys_test.qnt removedReaderExtensionIsNotReusedTest). Reusing
+		// that head would let her read what alice writes now.
+		{"extension by a reader removed since", KeyInput{Readers: []string{"alice"}, Heads: []string{"carols", "h"},
+			Bundles: map[string]Bundle{
+				"base":   {ID: "base", Readers: []string{"alice"}, Author: "alice", AuthorCurrent: true},
+				"h":      {ID: "h", Extends: "base", Readers: []string{"carol"}, Author: "alice", AuthorCurrent: true},
+				"carols": {ID: "carols", Extends: "base", Author: "carol", AuthorCurrent: true},
+			}, Opens: map[string]bool{"carols": true, "h": true}},
+			KeyPlan{Choice: KeyRotate}},
+		// carol signed an extension listing herself before she could read,
+		// with no usable wrap. Now that she reads, she holds no key: the head
+		// is extended for her rather than reused.
+		{"extension by a reader added since", KeyInput{Readers: []string{"alice", "carol"}, Heads: []string{"carols"},
+			Bundles: map[string]Bundle{
+				"base":   {ID: "base", Readers: []string{"alice"}, Author: "alice", AuthorCurrent: true},
+				"carols": {ID: "carols", Extends: "base", Readers: []string{"carol"}, Author: "carol", AuthorCurrent: true},
+			}, Opens: map[string]bool{"carols": true}},
+			KeyPlan{Choice: KeyExtend, Base: "carols", Added: []string{"carol"}}},
 		{"author no longer a member", KeyInput{Readers: []string{"alice"}, Heads: []string{"h"},
 			Bundles: map[string]Bundle{"h": {ID: "h", Readers: []string{"alice"}, Author: "mallory"}}, Opens: opens},
 			KeyPlan{Choice: KeyRotate}},
@@ -121,6 +146,20 @@ func wrappedFor(bundles map[string]Bundle, id string, depth int) ([]string, bool
 	return base, true
 }
 
+// mayHold adds, the slow way, the author of every extension along the chain.
+func mayHold(bundles map[string]Bundle, id string) []string {
+	readers, _ := wrappedFor(bundles, id, 0)
+	for depth := 0; depth <= len(bundles); depth++ {
+		b, ok := bundles[id]
+		if !ok || b.Extends == "" {
+			break
+		}
+		readers = union(readers, []string{b.Author})
+		id = b.Extends
+	}
+	return readers
+}
+
 func TestEffectiveReadersProperties(t *testing.T) {
 	t.Parallel()
 	rapid.Check(t, func(t *rapid.T) {
@@ -130,6 +169,11 @@ func TestEffectiveReadersProperties(t *testing.T) {
 			want, ok := wrappedFor(in.Bundles, id, 0)
 			if complete != ok || complete && !slices.Equal(got, want) {
 				t.Fatalf("%s: %v (%v), want %v (%v)", id, got, complete, want, ok)
+			}
+			// Every author along the chain may hold the key; an author who
+			// reads the base key is a reader already.
+			if holders, _ := KeyHolders(in.Bundles, id); complete && !slices.Equal(holders, mayHold(in.Bundles, id)) {
+				t.Fatalf("%s: holders %v, want %v", id, holders, mayHold(in.Bundles, id))
 			}
 			if !slices.IsSorted(got) || len(slices.Compact(slices.Clone(got))) != len(got) {
 				t.Fatalf("%s: readers %v are not sorted and distinct", id, got)
