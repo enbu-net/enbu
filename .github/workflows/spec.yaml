@@ -147,7 +147,7 @@ jobs:
   # than half an hour and most of the runner's memory.
   takeover:
     name: Bounded model checking of takeovers
-    if: github.event_name != 'pull_request' && !inputs.inductive-only
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 300
     steps:
