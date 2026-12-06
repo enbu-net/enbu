@@ -113,8 +113,8 @@ func TestATakeoverVouchesForTheHistoryBeneathTheRevisionItLists(t *testing.T) {
 			t.Fatalf("after compacting %s reads %v, %v", name, got, err)
 		}
 	}
-	// Keeping only the head, the record stands for it: the revision that
-	// vouched for it goes.
+	// Keeping only the head, the revision that vouched for it stays: the
+	// record stands for the head only because it counted when listed.
 	for range 2 {
 		if _, err := alice.CompactHistory(bg, "dev", 1); err != nil {
 			t.Fatal(err)
@@ -132,7 +132,7 @@ func TestATakeoverVouchesForTheHistoryBeneathTheRevisionItLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(left) != 1 {
-		t.Fatalf("storage still holds %d revisions", len(left))
+	if len(left) != 2 {
+		t.Fatalf("storage holds %d revisions, want the head and the revision that vouched for it", len(left))
 	}
 }

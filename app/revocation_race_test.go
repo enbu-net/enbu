@@ -103,7 +103,7 @@ func TestConcurrentRoleChangesOfTwoAdminsBothSucceed(t *testing.T) {
 	}
 }
 
-// A session that reloads the Control answers mayWriteSince against the new
+// A session that reloads the Control answers mayWriteBetween up to the new
 // head, not from what it found under the old one.
 func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 	t.Parallel()
@@ -115,7 +115,7 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 	}
 	defer s.Close()
 	named := s.head.Digest
-	if may, err := s.mayWriteSince(named, signing.DeviceID(bobID), environment.ResourcePrefix+environment.DefaultName); err != nil || !may {
+	if may, err := s.mayWriteBetween(named, s.head.Digest, signing.DeviceID(bobID), environment.ResourcePrefix+environment.DefaultName); err != nil || !may {
 		t.Fatal("bob may not write before the revocation")
 	}
 	if err := alice.SetRole(bg, bobID, memberRole, "", false); err != nil {
@@ -124,7 +124,7 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 	if err := alice.verifyControl(bg, s); err != nil {
 		t.Fatal(err)
 	}
-	if may, err := s.mayWriteSince(named, signing.DeviceID(bobID), environment.ResourcePrefix+environment.DefaultName); err != nil || may {
+	if may, err := s.mayWriteBetween(named, s.head.Digest, signing.DeviceID(bobID), environment.ResourcePrefix+environment.DefaultName); err != nil || may {
 		t.Fatal("after the reload bob still may write since the Control before his revocation")
 	}
 }

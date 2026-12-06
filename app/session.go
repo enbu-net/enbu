@@ -15,6 +15,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/policy"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/headcache"
@@ -73,7 +74,7 @@ type sessionCache struct {
 	keys *keyRing
 	// decisions caches what each Control's policy decided.
 	decisions map[digest.Digest]*policy.Decision
-	writers   map[writerKey]bool // mayWriteSince, by writerKey
+	writers   map[string]map[protocol.Between]bool // protocol.Authority answers, by resource
 	// catalog is every environment resource storage holds, once
 	// loadEnvironments has read them into cfg.Environments.
 	catalog []catalogEntry
@@ -289,7 +290,7 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 		return wspError(&wsp.TrustRootChangedError{Pinned: pinned, Configured: root})
 	}
 	if s.diagnostic {
-		s.view, s.head = view, nil
+		s.view, s.head, s.writers = view, nil, nil
 		if !view.Forked() {
 			s.head = view.Heads[0]
 		}
@@ -309,7 +310,7 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if err := s.cps.AcceptControl(ctx, view); err != nil {
 		return wspError(err)
 	}
-	s.view, s.head = view, nil
+	s.view, s.head, s.writers = view, nil, nil
 	if !view.Forked() {
 		s.head = view.Heads[0]
 	}
