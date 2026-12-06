@@ -11,8 +11,10 @@ import (
 // An extension adds its readers to the key only when a device that reads the
 // key signed it: any member can sign one, and an extension from a device that
 // does not know the key wraps nothing usable, so writers must not count its
-// readers as served.
-func TestExtensionFromANonReaderAddsNobody(t *testing.T) {
+// readers as served. Its author still counts: it may hold the key some other
+// way, and a head that leaves it out could look wrapped for exactly the
+// readers.
+func TestExtensionFromANonReaderAddsOnlyItsAuthor(t *testing.T) {
 	t.Parallel()
 	bundles := map[string]Bundle{
 		"base":        {ID: "base", Readers: []string{"alice"}, Author: "alice"},
@@ -27,7 +29,7 @@ func TestExtensionFromANonReaderAddsNobody(t *testing.T) {
 	}{
 		{"base", []string{"alice"}, true},
 		{"by-reader", []string{"alice", "bob"}, true},
-		{"by-stranger", []string{"alice", "bob"}, true},
+		{"by-stranger", []string{"alice", "bob", "carol"}, true},
 		{"orphan", nil, false},
 	} {
 		got, complete := EffectiveReaders(bundles, tc.id)
@@ -59,6 +61,17 @@ func TestPlanKeys(t *testing.T) {
 		{"no key yet", KeyInput{Readers: []string{"alice"}, Bundles: map[string]Bundle{}},
 			KeyPlan{Choice: KeyRotate}},
 		{"head this device cannot open", KeyInput{Readers: []string{"alice", "bob"}, Heads: []string{"h"}, Bundles: head("alice", "bob"), Opens: map[string]bool{}},
+			KeyPlan{Choice: KeyRotate}},
+		// carol was added by an extension, lost env.read but stayed a member,
+		// and extended the base she is not counted a reader of for nobody
+		// (spec/keys_test.qnt removedReaderExtensionIsNotReusedTest). Reusing
+		// that head would let her read what alice writes now.
+		{"extension by a reader removed since", KeyInput{Readers: []string{"alice"}, Heads: []string{"carols", "h"},
+			Bundles: map[string]Bundle{
+				"base":   {ID: "base", Readers: []string{"alice"}, Author: "alice", AuthorCurrent: true},
+				"h":      {ID: "h", Extends: "base", Readers: []string{"carol"}, Author: "alice", AuthorCurrent: true},
+				"carols": {ID: "carols", Extends: "base", Author: "carol", AuthorCurrent: true},
+			}, Opens: map[string]bool{"carols": true, "h": true}},
 			KeyPlan{Choice: KeyRotate}},
 		{"author no longer a member", KeyInput{Readers: []string{"alice"}, Heads: []string{"h"},
 			Bundles: map[string]Bundle{"h": {ID: "h", Readers: []string{"alice"}, Author: "mallory"}}, Opens: opens},
@@ -102,7 +115,8 @@ func keyInput(t *rapid.T) KeyInput {
 }
 
 // wrappedFor follows the extension chain the slow way: the readers a device
-// that holds every key would find wrapped.
+// that holds every key would find wrapped, and the author of every extension,
+// who may hold the key.
 func wrappedFor(bundles map[string]Bundle, id string, depth int) ([]string, bool) {
 	b, ok := bundles[id]
 	if !ok || depth > len(bundles) {
@@ -118,7 +132,7 @@ func wrappedFor(bundles map[string]Bundle, id string, depth int) ([]string, bool
 	if slices.Contains(base, b.Author) {
 		return union(base, b.Readers), true
 	}
-	return base, true
+	return union(base, []string{b.Author}), true
 }
 
 func TestEffectiveReadersProperties(t *testing.T) {

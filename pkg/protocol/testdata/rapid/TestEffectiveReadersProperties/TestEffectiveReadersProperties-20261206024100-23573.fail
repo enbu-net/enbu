@@ -1,0 +1,44 @@
+# 2026/12/06 02:41:00.901047 [TestEffectiveReadersProperties] [rapid] draw readers: []string{}
+# 2026/12/06 02:41:00.901094 [TestEffectiveReadersProperties] [rapid] draw bundles: 3
+# 2026/12/06 02:41:00.901096 [TestEffectiveReadersProperties] [rapid] draw bundle readers: []string{}
+# 2026/12/06 02:41:00.901102 [TestEffectiveReadersProperties] [rapid] draw author: "d0"
+# 2026/12/06 02:41:00.901103 [TestEffectiveReadersProperties] [rapid] draw current: false
+# 2026/12/06 02:41:00.901145 [TestEffectiveReadersProperties] [rapid] draw head: false
+# 2026/12/06 02:41:00.901152 [TestEffectiveReadersProperties] [rapid] draw bundle readers: []string{}
+# 2026/12/06 02:41:00.901153 [TestEffectiveReadersProperties] [rapid] draw author: "d0"
+# 2026/12/06 02:41:00.901154 [TestEffectiveReadersProperties] [rapid] draw current: false
+# 2026/12/06 02:41:00.901163 [TestEffectiveReadersProperties] [rapid] draw extension: false
+# 2026/12/06 02:41:00.901164 [TestEffectiveReadersProperties] [rapid] draw head: false
+# 2026/12/06 02:41:00.901170 [TestEffectiveReadersProperties] [rapid] draw bundle readers: []string{}
+# 2026/12/06 02:41:00.901170 [TestEffectiveReadersProperties] [rapid] draw author: "d0"
+# 2026/12/06 02:41:00.901171 [TestEffectiveReadersProperties] [rapid] draw current: false
+# 2026/12/06 02:41:00.901171 [TestEffectiveReadersProperties] [rapid] draw extension: true
+# 2026/12/06 02:41:00.901173 [TestEffectiveReadersProperties] [rapid] draw base: 0
+# 2026/12/06 02:41:00.901173 [TestEffectiveReadersProperties] [rapid] draw head: false
+# 2026/12/06 02:41:00.901176 [TestEffectiveReadersProperties] b2: [d0] (true), want [] (true)
+# 
+v0.4.8#8585817432370482507
+0x0
+0x0
+0x38e38e38e38e4
+0x3
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x0
+0x1
+0x0
+0x0
+0x0
+0x0

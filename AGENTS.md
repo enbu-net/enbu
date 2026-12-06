@@ -38,6 +38,7 @@ task spec/bmc           # Bounded model checking of spec/control.qnt with Apalac
 task spec/simulate      # Random simulation of spec/control.qnt (STEPS=10, SAMPLES=1000; CI nightly: 12 steps, 20000 samples)
 task spec/simulate/moves  # Random simulation of spec/refound.qnt and spec/migrate.qnt (STEPS=30, SAMPLES=20000; CI nightly: 200000 samples)
 task spec/traces        # Replay random traces of spec/keys.qnt (TRACES=2000 from SEED=7; CI nightly: 20000 new ones) against protocol.PlanKeys (pkg/protocol/keys_itf_test.go); needs quint
+task spec/inductive     # Prove keySafety of spec/keys.qnt at every depth within its bounds: spec/keys_inductive.qnt's keyInductive holds initially and is kept by every step from any state it allows (16 Apalache checks, JOBS=2 at once; CI: nightly); needs quint and apalache-mc
 task spec/tamarin       # Prove spec/join.spthy (trust root, join request, approval by fingerprint, key wrapping) with Tamarin for unbounded sessions; needs tamarin-prover and maude
 task gui/build          # Build GUI desktop app (desktop/wails/build/bin)
 task gui/run            # Run the desktop app against the Vite dev server
@@ -95,7 +96,7 @@ pkg/fsutil/              → atomic file replacement (WriteFileAtomic) and a ren
 pkg/clock/               → injectable clock for timeouts and timestamps
 pkg/apperr/              → application error type, codes, and normalization helpers
 pkg/selfupdate/          → desktop app updates: who updates an installation (Detect), the newest GitHub release, Sigstore verification of checksums.txt, replacing the binary or .app, relaunch
-spec/                    → Quint model of the Control DAG (control.qnt), resolutions keeping discarded branches (control_choice.qnt), its examples (control_test.qnt), key bundles (keys.qnt), write authority and takeovers (takeover.qnt), founding again (refound.qnt) and storage moves (migrate.qnt) racing writes, with their examples (keys_test.qnt, takeover_test.qnt, refound_test.qnt, migrate_test.qnt), the Tamarin model of joining (join.spthy) and what they cover and found (README.md)
+spec/                    → Quint model of the Control DAG (control.qnt), resolutions keeping discarded branches (control_choice.qnt), its examples (control_test.qnt), key bundles (keys.qnt) with an inductive invariant (keys_inductive.qnt), write authority and takeovers (takeover.qnt), founding again (refound.qnt) and storage moves (migrate.qnt) racing writes, with their examples (keys_test.qnt, takeover_test.qnt, refound_test.qnt, migrate_test.qnt), the Tamarin model of joining (join.spthy) and what they cover and found (README.md)
 test/                    → scenario tests (build tag: scenario); test/simulation the deterministic simulation; test/perf performance at scale
 ```
 

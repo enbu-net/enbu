@@ -46,9 +46,9 @@ jobs:
     name: Protocol model (Quint, Apalache, Tamarin)
     if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
-    # Bounded checking takes about 4 minutes; the nightly simulations add up
-    # to an hour and a half.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
+    # Bounded checking takes about 4 minutes; the nightly simulations and the
+    # inductive invariant add up to about two hours.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 180 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -107,6 +107,12 @@ jobs:
       - name: Random simulation
         if: github.event_name != 'pull_request'
         run: task spec/simulate STEPS=12 SAMPLES=20000
+      # keySafety at every depth within the key model's bounds: the base
+      # case and each step from any state the inductive invariant allows,
+      # two at a time, about 25 minutes.
+      - name: Inductive invariant of the key bundles
+        if: github.event_name != 'pull_request'
+        run: task spec/inductive JOBS=2 SERVER=localhost:8826
       - name: Random simulation of founding again and storage moves
         if: github.event_name != 'pull_request'
         run: task spec/simulate/moves STEPS=30 SAMPLES=200000

@@ -63,6 +63,24 @@ module keys_test {
       .then(write("a"))
       .expect(and { lastAction == "write: extend", holders(0) == Set("a", "b"), keySafety })
 
+  pure def ext(base: int, readers: Set[str], author: str, control: int, key: int): Bundle =
+    { base: base, parents: Set(base), readers: readers, author: author, control: control, key: key }
+
+  // c was added by an extension and later lost env.read but stayed a
+  // member. It still holds the key, and extends the bundle before its own
+  // (which it is not counted a reader of) for nobody. Its extension adds
+  // nobody to whom the key counts for, so it is wrapped for exactly a, the
+  // reader, by a current member: a's write would reuse it and c would read
+  // what a wrote after c lost access (found by keys_inductive.qnt). The
+  // author of an extension counts among the readers of its key, so no head
+  // is current and a rotates.
+  run removedReaderExtensionIsNotReusedTest =
+    setup(
+      [ctl(Set("a", "c"), Set("a")), ctl(Set("a", "c"), Set("a", "c")), ctl(Set("a", "c"), Set("a"))],
+      [own(Set("a"), "a", 0, 0), ext(0, Set("c"), "a", 1, 0), ext(0, Set(), "c", 2, 0)],
+    )
+      .expect(and { keyHeads == Set(1, 2), effective.get(2) == Set("a", "c"), not(current(1)), not(current(2)) })
+
   // Nothing changed: the key is reused.
   run sameReadersReuseTest =
     setup([ctl(Set("a", "b"), Set("a", "b"))], [own(Set("a", "b"), "a", 0, 0)])

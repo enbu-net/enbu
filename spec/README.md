@@ -27,6 +27,7 @@ task spec/bmc                        # every history of 3 steps, safety
 task spec/bmc INVARIANT=forkResolvable
 task spec/bmc MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety
 task spec/bmc MODULE=keys INVARIANT=keySafety
+task spec/inductive                  # keySafety at every depth (keys_inductive.qnt)
 task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety
 task spec/bmc MODULE=refound LENGTH=8
 task spec/bmc MODULE=migrate LENGTH=8
@@ -176,6 +177,41 @@ whom each key reaches on its own, so this checks `EffectiveReaders` too. A
 few traces stay in `pkg/protocol/testdata/keys-traces.json`, so `go test`
 replays them without Quint; they include traces that catch PlanKeys reusing a
 head whose author is no longer current.
+
+### At every depth (`keys_inductive.qnt`)
+
+A bounded check covers every history up to its length, and the key model's
+longest history (two Controls, three bundles, two revisions) is eight steps,
+past what the solver checks in reasonable time. `keys_inductive.qnt` proves
+`keySafety` for all of them: `keyInductive` holds after `init`, and from any
+state where it holds (`anyKeyState`: every Control, bundle and revision
+within the bounds, constrained by nothing but `keyInductive`) every step
+keeps it. `keyInductive` is `keySafety` with two facts added:
+
+- `wellFormed`: a history the actions could have built. Readers are
+  principals, a bundle names only earlier bundles and existing Controls, a
+  key of its own is the bundle's id and lists its author among its readers
+  (`Keys.validate`), an extension carries its base's key, the author of a
+  bundle held every key it chains or extends when it signed it,
+  a revision names a bundle and a Control that exist.
+- `effectiveHold`: every device a bundle counts as a reader
+  (`EffectiveReaders`) holds its key, which a write that reuses or extends a
+  head relies on.
+
+- `signersRead`: whoever signed a bundle could read at the Control it
+  names and wrapped it only for readers there, or is counted among the devices that signed one while locked out
+  (`corrupt`). Without it the check finds a state no history reaches: a
+  device that never read signs a key for exactly the readers, a reader's
+  write reuses it, and its author opens the revision.
+
+`confidential` needs nothing more, since a bundle hands a key on only when its
+author holds it: a planter that holds a revision's key without being let read
+it would already break `confidential`.
+
+`task spec/inductive` runs the base case and each kind of step (`change`,
+`write`, `plant`) for each conjunct as its own check, 16 in all, two at a
+time (about 4 GB each; all at once takes the solver over half an hour). The
+checks take 2 to 7 minutes each and run every night.
 
 ## Takeovers (`takeover.qnt`)
 
