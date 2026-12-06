@@ -97,3 +97,13 @@ func TestByzantineSmoke(t *testing.T) {
 	exercise(t, 61, Plan{Devices: 5, Byzantine: byzantineScript()})
 	exercise(t, 62, Plan{Devices: 5, Byzantine: GenerateByzantine(62, 24)})
 }
+
+// TestByzantineSpecWalk is a walk in which a join would count the branch of
+// a removed admin and make another device an admin through it, were every
+// branch to stand: the Byzantine oracle misses that, and only the check
+// against spec/control.qnt that ends every world catches it
+// (spec/revoked-changes-nothing; mutation join-counts-discarded-branch).
+func TestByzantineSpecWalk(t *testing.T) {
+	t.Parallel()
+	exercise(t, 43, Plan{Devices: 5, Byzantine: GenerateByzantine(43, 24)})
+}

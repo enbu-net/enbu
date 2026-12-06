@@ -450,7 +450,7 @@ those out once a resolver keeps one). The simulation reaches histories far
 longer than the bounded checks, with storage faults, storage moves, foundings
 again and Byzantine devices, on more devices and environments. A join that
 counts a removed admin's branch (`join-counts-discarded-branch` in
-`mutation_test.go`) is caught only there.
+`mutation_test.go`, `TestByzantineSpecWalk`) is caught only there.
 
 ## Next
 
