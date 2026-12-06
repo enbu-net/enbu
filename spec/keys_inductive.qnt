@@ -4,15 +4,18 @@
 // state within the model's bounds, at any depth, not only to the depth a
 // bounded check reaches.
 //
-// Apalache checks two things (task spec/inductive MODULE=keys_inductive):
-//   - init establishes keyInductive (init, invariant keyInductive, length 0), and
-//   - from ANY state where keyInductive holds, one step keeps it
-//     (init anyKeyState, next inductiveStep, invariant keptInductive,
-//     length 1).
+// Apalache checks two things (task spec/inductive; CI job `inductive`):
+//   - init establishes keyInductive (INIT=init NEXT=step
+//     INVARIANT=keyInductive LENGTH=0), and
+//   - from ANY state where keyInductive holds, one step keeps each of its
+//     conjuncts (INIT=anyKeyState, NEXT one of inductiveChange,
+//     inductiveWrite, inductivePlant, INVARIANT one of the kept* values,
+//     LENGTH=1), one check per action and conjunct so each fits in memory.
 // keyInductive implies keySafety, so keySafety holds wherever keyInductive
 // does. Every step adds a Control, a bundle or a revision, so the bounds
 // (MAX_CONTROLS, MAX_BUNDLES, MAX_DATA) end every history, yet the longest
-// one (8 steps) is past what bounded checks reach in reasonable time.
+// one (seven steps: two Control changes, three bundles, two revisions) is
+// past what bounded checks reach in reasonable time.
 module keys_inductive {
   import keys.* from "./keys"
 
