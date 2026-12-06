@@ -30,7 +30,7 @@ task spec/bmc INVARIANT=forkResolvable
 task spec/bmc MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety
 task spec/bmc MODULE=keys INVARIANT=keySafety
 task spec/inductive NEXT=inductiveWrite INVARIANT=keptConfidential  # one check of keySafety at every depth
-task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety
+task spec/bmc MODULE=takeover LENGTH=3 INVARIANT=takeoverSafety
 task spec/bmc MODULE=takeover_fork INIT=initFork LENGTH=2 INVARIANT=takeoverSafety
 task spec/bmc MODULE=refound LENGTH=8
 task spec/bmc MODULE=migrate LENGTH=8
@@ -54,7 +54,7 @@ pull requests that change the models or the files below. The two Control
 checks run at once, each on its own Apalache server (`SERVER=`), beside the
 key check (about 1.5 minutes) and the founding check (about 2.5 minutes)
 followed by the storage move check (under 2 minutes), all in about 4 minutes.
-Every history of four steps of the takeover model takes over half an hour
+Every history of three steps of the takeover model takes over ten minutes
 since it models compactions, so pull requests sample it at random
 (`task spec/simulate/takeover`, 20000 histories of 8 steps in about 20
 seconds) and the nightly `takeover` job checks it exhaustively. Tamarin proves `join.spthy` and
@@ -250,7 +250,8 @@ at all.
 | `compact` | `CompactHistory`: any principal (a policy may give `history.compact` to anyone) publishes a Control listing a record (a floor and the revisions it removes); honestly, the floor counts and the record removes what lies beneath it, otherwise any floor and any removed revisions |
 | `drop` | storage deleting a revision a record removes, at any later step: until then readers still see it, and it counts for nothing (`Compacted.Mergeable`) |
 
-`takeoverSafety` holds for every history of four steps with three devices,
+`takeoverSafety` holds for every history of three steps (four before
+compactions were modelled; four now run a runner out of memory) with three devices,
 at most three Controls and three revisions, compactions included:
 
 - `wroteWithRight`: every head that counts was written by a device the
