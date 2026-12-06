@@ -107,6 +107,13 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      # The base case of the inductive invariant of key bundles (init
+      # establishes keyInductive), so a change to keys.qnt that breaks it
+      # shows on its pull request; the inductive steps run in the
+      # `inductive` job below.
+      - name: Base case of the inductive invariant
+        if: github.event_name == 'pull_request'
+        run: task spec/inductive INIT=init NEXT=step INVARIANT=keyInductive LENGTH=0 SERVER=localhost:8829
       # The key decisions the model makes, replayed against the Go code:
       # fixed traces on pull requests, new ones every night.
       - name: Replay model traces against the Go code
@@ -156,7 +163,7 @@ jobs:
         next: [inductiveChange, inductiveWrite, inductivePlant]
         invariant: [keptWellFormed, keptSignersRead, keptHonestInOrder, keptHonestShapes, keptEffectiveHold, keptConfidential, keptReadable]
         include:
-          - { init: init, next: step, invariant: keyInductive, length: 0 }
+          - { init: init, next: step, invariant: keyInductive, length: '0' }
     steps:
       - uses: actions/checkout@v7.0.1
         with:
