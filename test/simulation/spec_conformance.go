@@ -6,10 +6,11 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/fxamacker/cbor/v2"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -56,24 +57,47 @@ func specReaders(c *wsp.Control, resource string) []signing.DeviceID {
 	return out
 }
 
-// checkSpec checks every Control DAG in every storage location the world
-// used, from every genesis there of a workspace a device names.
+// checkSpec checks every Control DAG in every store the world used: each
+// storage location, and the store each device uses now (a scenario that
+// founds the workspace again in a new store swaps it in), from every genesis
+// there, whichever workspace it founds.
 func (w *World) checkSpec(ctx context.Context) error {
-	workspaces := map[string]bool{}
+	var stores []storage.Store
+	for _, url := range slices.Sorted(maps.Keys(w.locations)) {
+		stores = append(stores, w.locations[url])
+	}
+	// Only plain memory stores: a wrapped one may inject faults or hooks of
+	// the scenario, and its objects live in a store listed already.
 	for _, d := range w.Devices {
-		if cfg, err := config.LoadProjectFrom(d.App.RepositoryDir); err == nil {
-			workspaces[cfg.WorkspaceID] = true
+		if m, ok := d.Store.Store.(*storagetest.Memory); ok && !slices.Contains(stores, storage.Store(m)) {
+			stores = append(stores, m)
 		}
 	}
-	for _, url := range slices.Sorted(maps.Keys(w.locations)) {
-		if err := checkSpecIn(ctx, w.locations[url], slices.Sorted(maps.Keys(workspaces))); err != nil {
-			return fmt.Errorf("storage %s: %w", url, err)
+	for i, store := range stores {
+		if err := checkSpecIn(ctx, store); err != nil {
+			return fmt.Errorf("store %d: %w", i, err)
 		}
 	}
 	return nil
 }
 
-func checkSpecIn(ctx context.Context, store storage.Store, workspaces []string) error {
+// genesisOf returns the workspace blob founds when it is a genesis Control.
+func genesisOf(blob []byte, rev digest.Digest) (string, bool) {
+	s, err := wsp.DecodeSigned(blob)
+	if err != nil {
+		return "", false
+	}
+	var body struct {
+		Workspace string `cbor:"workspace"`
+	}
+	if cbor.Unmarshal(s.Body, &body) != nil {
+		return "", false
+	}
+	_, err = wsp.VerifyGenesis(body.Workspace, blob, rev)
+	return body.Workspace, err == nil
+}
+
+func checkSpecIn(ctx context.Context, store storage.Store) error {
 	revs, err := store.Discover(ctx, storage.KindControl, "")
 	if err != nil {
 		return err
@@ -83,17 +107,16 @@ func checkSpecIn(ctx context.Context, store storage.Store, workspaces []string) 
 		if err != nil {
 			return err
 		}
-		for _, ws := range workspaces {
-			if _, err := wsp.VerifyGenesis(ws, blob, rev); err != nil {
-				continue
-			}
-			view, err := wsp.LoadControl(ctx, store, ws, rev, nil)
-			if err != nil {
-				return fmt.Errorf("genesis %s: %w", rev, err)
-			}
-			if err := newSpecDAG(view).check(); err != nil {
-				return fmt.Errorf("genesis %s: %w", rev, err)
-			}
+		ws, ok := genesisOf(blob, rev)
+		if !ok {
+			continue
+		}
+		view, err := wsp.LoadControl(ctx, store, ws, rev, nil)
+		if err != nil {
+			return fmt.Errorf("genesis %s: %w", rev, err)
+		}
+		if err := newSpecDAG(view).check(); err != nil {
+			return fmt.Errorf("genesis %s: %w", rev, err)
 		}
 	}
 	return nil

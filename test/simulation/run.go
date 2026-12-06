@@ -72,6 +72,9 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 		if _, err := w.FoundingProbe(ctx, *plan.FoundingFault); err != nil {
 			return err
 		}
+		if err := w.checkSpec(ctx); err != nil {
+			return err
+		}
 		return tape.Finish()
 	}
 	if plan.Scenario == "first-contact-cold" || plan.Scenario == "first-contact-warm" {
