@@ -183,8 +183,8 @@ jobs:
   # keySafety at every depth: keys_inductive.qnt's keyInductive holds after
   # init, and each kind of step keeps each of its conjuncts from any state
   # where it holds. One runner per check, every night and on demand: most
-  # take 2 to 35 minutes, and a write keeping confidentiality more than an
-  # hour, with a 12 GB heap.
+  # take 2 to 35 minutes, a write keeping confidentiality 45 minutes to over
+  # an hour, with a 12 GB heap.
   inductive:
     name: Inductive invariant of key bundles (${{ matrix.next }}, ${{ matrix.invariant }})
     if: github.event_name != 'pull_request'
