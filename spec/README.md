@@ -382,8 +382,9 @@ leaking (lemmas in about 10 seconds):
   however many foundings it followed, is an admin's, unless an admin's key
   leaked (by induction over the chain).
 - `follow_authentic`: a device moves its trust only to a genesis that an
-  admin of the one it trusted named; storage cannot hand the workspace to a
-  genesis of its own.
+  admin of the one it trusted named, unless an admin's key leaked (whoever
+  holds one may name any genesis, as an admin may); otherwise storage cannot
+  hand the workspace to a genesis of its own.
 - `read_authentic` and `secret`: what a device reads under any genesis an
   admin wrote for it there, and it stays secret unless an admin's or that
   device's keys leak.
