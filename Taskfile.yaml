@@ -57,13 +57,19 @@ tasks:
       - quint typecheck takeover.qnt
       - quint typecheck keys_test.qnt
       - quint typecheck takeover_test.qnt
+      - quint typecheck refound.qnt
+      - quint typecheck refound_test.qnt
+      - quint typecheck migrate.qnt
+      - quint typecheck migrate_test.qnt
       - quint test --backend typescript control_test.qnt
       - quint test --backend typescript control_choice.qnt
       - quint test --backend typescript keys_test.qnt
       - quint test --backend typescript takeover_test.qnt
+      - quint test --backend typescript refound_test.qnt
+      - quint test --backend typescript migrate_test.qnt
 
   spec/bmc:
-    desc: Bounded model checking of spec/MODULE.qnt (control; keys, takeover) with Apalache, NEXT (step) to LENGTH steps (3), for INVARIANT (safety); SERVER (localhost:8822) is the Apalache server Quint compiles with
+    desc: Bounded model checking of spec/MODULE.qnt (control; keys, takeover, refound, migrate) with Apalache, NEXT (step) to LENGTH steps (3), for INVARIANT (safety); SERVER (localhost:8822) is the Apalache server Quint compiles with
     vars:
       MODULE: '{{.MODULE | default "control"}}'
       NEXT: '{{.NEXT | default "step"}}'
@@ -71,7 +77,7 @@ tasks:
       INVARIANT: '{{.INVARIANT | default "safety"}}'
       # The Apalache server Quint compiles with; checks run at once need one each.
       SERVER: '{{.SERVER | default "localhost:8822"}}'
-      OUT: '{{.ROOT_DIR}}/.tmp/spec/{{.INVARIANT}}'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec/{{.MODULE}}-{{.INVARIANT}}'
     cmds:
       # Every step publishes at most one Control, so a copy of the model
       # bounded at genesis plus LENGTH loses no history and gives the solver
@@ -111,6 +117,16 @@ tasks:
         sed 's/pure val MAX_CONTROLS: int = [0-9]*/pure val MAX_CONTROLS: int = {{add .STEPS 1}}/' spec/control.qnt > '{{.OUT}}/control.qnt'
         grep -q 'MAX_CONTROLS: int = {{add .STEPS 1}}$' '{{.OUT}}/control.qnt'
       - quint run '{{.OUT}}/control.qnt' --backend={{.BACKEND}} --invariant={{.INVARIANT}} --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+
+  spec/simulate/moves:
+    desc: Random simulation of spec/refound.qnt and spec/migrate.qnt, SAMPLES histories (20000) each of up to STEPS steps (30), checking safety with the Quint BACKEND (rust)
+    vars:
+      STEPS: '{{.STEPS | default "30"}}'
+      SAMPLES: '{{.SAMPLES | default "20000"}}'
+      BACKEND: '{{.BACKEND | default "rust"}}'
+    cmds:
+      - quint run spec/refound.qnt --main refound --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+      - quint run spec/migrate.qnt --main migrate --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
   spec/traces:
     desc: Replay TRACES random traces (2000) of spec/keys.qnt, from SEED (7), against protocol.PlanKeys (pkg/protocol/keys_itf_test.go) with the Quint BACKEND (rust)

@@ -19,6 +19,10 @@ on:
       - pkg/protocol/testdata/keys-traces.json
       - app/access.go
       - app/resource.go
+      - app/refound*.go
+      - app/storage_migration*.go
+      - app/write_attempt.go
+      - app/write_successor.go
       - pkg/policy/default.rego
       - .github/workflows/spec.yaml
       - .github/actions/spec-tools/**
@@ -42,8 +46,8 @@ jobs:
     name: Protocol model (Quint, Apalache, Tamarin)
     if: github.event.action != 'closed'
     runs-on: ubuntu-26.04
-    # Bounded checking takes about 3 minutes; the nightly simulation adds up
-    # to an hour.
+    # Bounded checking takes about 4 minutes; the nightly simulations add up
+    # to an hour and a half.
     timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -60,9 +64,11 @@ jobs:
         run: task spec/test
       # Every history of three steps (four do not fit in a runner's memory),
       # the same with resolutions that keep discarded branches
-      # (Control.Kept), and the key bundles and takeovers of one environment
-      # one after the other. Each check is one solver thread, so the three
-      # run at once on the runner's cores; their logs follow in turn.
+      # (Control.Kept), the key bundles and takeovers of one environment one
+      # after the other, and every history of eight steps of founding again
+      # and of a storage move, one after the other. Each check is one solver
+      # thread, so the four run at once on the runner's cores; their logs
+      # follow in turn.
       - name: Bounded model checking
         run: |
           log="$RUNNER_TEMP/bmc"
@@ -76,8 +82,13 @@ jobs:
               task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety SERVER=localhost:8824
           } > "$log/state.log" 2>&1 &
           state=$!
+          {
+            task spec/bmc MODULE=refound LENGTH=8 INVARIANT=safety SERVER=localhost:8825 &&
+              task spec/bmc MODULE=migrate LENGTH=8 INVARIANT=safety SERVER=localhost:8825
+          } > "$log/moves.log" 2>&1 &
+          moves=$!
           status=0
-          for check in safety:$safety choice:$choice state:$state; do
+          for check in safety:$safety choice:$choice state:$state moves:$moves; do
             name=${check%%:*}
             wait "${check#*:}" || { status=1; echo "::error::bounded model checking of $name failed"; }
             echo "::group::$name"
@@ -96,6 +107,9 @@ jobs:
       - name: Random simulation
         if: github.event_name != 'pull_request'
         run: task spec/simulate STEPS=12 SAMPLES=20000
+      - name: Random simulation of founding again and storage moves
+        if: github.event_name != 'pull_request'
+        run: task spec/simulate/moves STEPS=30 SAMPLES=200000
       - name: Upload the counterexample
         if: failure()
         uses: actions/upload-artifact@v7.0.2

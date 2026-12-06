@@ -12,7 +12,11 @@ Two more Quint models cover one environment over a linear history of
 Controls: `keys.qnt` the key bundles (who holds which key, and which key a
 write seals with), `takeover.qnt` which revisions count (write authority and
 `Control.Takeovers`), each with concrete examples (`keys_test.qnt`,
-`takeover_test.qnt`) that pin the counterexamples below. `join.spthy` is a [Tamarin](https://tamarin-prover.com)
+`takeover_test.qnt`) that pin the counterexamples below. Two more cover the
+workspace moving while writes race it: `refound.qnt` founding it again
+(`Control.Successor`) and `migrate.qnt` moving it to other storage
+(`Control.Storage`), with examples in `refound_test.qnt` and
+`migrate_test.qnt`. `join.spthy` is a [Tamarin](https://tamarin-prover.com)
 model of joining: the trust root, join requests, approval by fingerprint and
 key wrapping, proved for any number of sessions against storage as the
 attacker.
@@ -24,13 +28,16 @@ task spec/bmc INVARIANT=forkResolvable
 task spec/bmc MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety
 task spec/bmc MODULE=keys INVARIANT=keySafety
 task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety
+task spec/bmc MODULE=refound LENGTH=8
+task spec/bmc MODULE=migrate LENGTH=8
 task spec/simulate STEPS=12 SAMPLES=20000   # deeper histories, sampled
+task spec/simulate/moves                    # refound and migrate, sampled
 task spec/tamarin                    # prove the lemmas of join.spthy
 ```
 
 Both need `quint` (`npm install -g @informalsystems/quint`) and
 `apalache-mc` (a release of apalache-mc/apalache, Java 17 or later) on `PATH`.
-A violation leaves the trace in `.tmp/spec/INVARIANT/_apalache-out/`, as TLA+
+A violation leaves the trace in `.tmp/spec/MODULE-INVARIANT/_apalache-out/`, as TLA+
 and as ITF JSON. Without network access to GitHub, where Quint fetches its Rust
 evaluator, pass `BACKEND=typescript` to `spec/simulate`. `spec/tamarin` needs
 `tamarin-prover` (1.10) and `maude` (3.5) on `PATH`.
@@ -41,7 +48,8 @@ CI (`.github/workflows/spec.yaml`) runs the examples and bounded checking on
 pull requests that change the models or the files below. The two Control
 checks run at once, each on its own Apalache server (`SERVER=`), beside the
 key check (about 1.5 minutes) followed by the takeover check (about a minute
-and a half), all in about 3 minutes. Tamarin proves `join.spthy` in about half
+and a half), and the founding check (about 2.5 minutes) followed by the
+storage move check (under 2 minutes), all in about 4 minutes. Tamarin proves `join.spthy` in about half
 a minute, and every night adds the simulation. `spec/bmc` checks a copy of the
 Control model bounded at one Control per step, which halves the time without
 losing a history. Four steps of the Control model need more than the 16 GB of
@@ -64,7 +72,8 @@ Left out: signatures and digests (ids stand for digests; the merge base breaks
 height ties by the smaller id), recipients (no operation changes a principal's
 key), device names, policy changes, storage moves and successors (a new
 genesis the Control names: its author needs `policy.change`, as for a policy
-change, which is left out too), more than one environment, compactions,
+change, which is left out too; `migrate.qnt` and `refound.qnt` model how
+content follows them), more than one environment, compactions,
 and SignedStates and key bundles, which `keys.qnt` and `takeover.qnt` model
 over a linear history of Controls.
 
@@ -200,6 +209,65 @@ its own late revision in another change it may still make
 (`forgedTakeoverIsIgnoredTest`). Left out: forks of the Control
 DAG, compactions (`keptByCompaction`) and the revisions a write across a
 compaction strands.
+
+## Founding again (`refound.qnt`) and storage moves (`migrate.qnt`)
+
+Content is the set of writes a storage holds, so the models ask whether a
+write arrives, not which value wins (the deterministic simulation checks
+that). Three devices: the admin who moves the workspace, another admin and a
+member, two writes, and another admin's change on an earlier Control, which
+forks the DAG.
+
+| Model | Go |
+| --- | --- |
+| `namePending`, `carryRead`, `carryWrite`, `nameCarried` | `RefoundWorkspace`: `Successor.Pending`, `carryWhileFounding` until a round reads what the last one read (`sameCarry`) |
+| `finalRead`, `finalWrite`, `founderStops` | `completeFounding` and `moveToSuccessor`'s bases; `finishFounding` |
+| `copyAll`, `recheck`, `record`, `copyLate` | `migrateStorage`: `copyRefs`, the fresh look and `errSourceChanged`, `recordMove` |
+| `follow`, `followed` | `followSuccessor` (copies into a successor that holds none of the content yet), `followStorage` and `moveTo` (copy what the new storage lacks) |
+| `writeOpen` | opening a session: `refuseWhileFounding`, following first, a member stops on a fork |
+| `writeCheck`, `writePublish`, `writeConfirm`, `writeAgain` | `controlUnchanged` before and after publishing, `controlMoved` (reopen, `moveWrite`, `movedInFork`) |
+
+Every history of eight steps holds. A founding with a write racing it takes
+about thirteen, which the examples pin and the nightly run samples (histories
+of up to 30 steps):
+
+- `nothingEarly`: until the move is named (carried, or recorded), the new
+  place holds only what the old one holds: the move may copy early, but
+  nothing is written only there.
+- `followersSeeAcked`: a device that works in the new place finds every
+  write that returned.
+- `noLostWrite`: once the founder or the mover is done, every write that
+  returned is in the new place.
+- `nothingLeft`: once the founder is done and no write is under way
+  (`refound`), or once every device has followed (`migrate`), nothing
+  written in the old place stayed behind, except, when founding again, a
+  write that landed after the founder's last read: it fails with
+  `storage_moved`, or writes again in the successor before it returns.
+
+Each rule matters: a write that does not check the Control after publishing
+breaks `noLostWrite`, and a founder that skips the final carry breaks
+`nothingLeft` (`refusedWhilePendingIsCarriedTest`). The carry rounds before
+the carried naming serve progress, not safety: with the final carry, naming
+the successor carried after any round keeps every property. The
+storage move model found a write lost to readers: a member's write that
+published just after a move, when another admin's stale change forked the
+old Control, returned success (`controlMoved` keeps a published revision
+across a fork), yet the member cannot join the fork and follow, so devices
+in the new storage did not see it until an admin joined the fork. Such a
+write now fails with `storage_moved` (`movedInFork`), as one racing a
+founding already did (`staleForkRefusesTest`; the Go test is
+`TestAWriteRacingAMoveAndAStaleForkIsNotAcknowledged`). The revision stays
+in the old storage, so the write may still take effect once an admin
+follows. When founding again, it does if it landed before the founder's
+last read, which carries it (`refusedWhilePendingIsCarriedTest`); after that
+read only a follower can carry it, and a follower copies an environment only
+into a successor that holds no revision of it yet (`followSuccessor`; the
+model copies only into an empty successor), so a late revision of an
+environment the founder carried stays behind (`refusedWriteStaysBehindTest`). Limit: a read whose session opened
+before the founding may have seen such a late revision, which then
+disappears. Left out: two moves or foundings at once (merged to the
+smallest URL or genesis), compactions, Control changes carried over
+(`wsp.CarryChanges`), join requests, signatures, keys and access.
 
 ## Joining (`join.spthy`)
 
