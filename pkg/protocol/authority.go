@@ -17,11 +17,16 @@ type Authority struct {
 	// history counts (a resolution leaves out the branches it discards).
 	Parents        func(c string) []string
 	CountedParents func(c string) []string
+	// Known reports whether the DAG holds Control c. A parent it lacks is
+	// taken to have given the right, so the right ends (fail closed).
+	Known func(c string) bool
 	// MayWrite reports whether Control c lets device write the resource.
 	MayWrite func(c, device string) (bool, error)
 	// TakeoverHeads lists the revisions Control c vouches for in the
 	// resource (Control.Takeovers).
 	TakeoverHeads func(c string) []string
+	// Records lists the compaction records Control c lists for the resource.
+	Records func(c string) []string
 	// Memo, when set, keeps the answers of MayWriteBetween.
 	Memo map[Between]bool
 }
@@ -87,6 +92,9 @@ func (a *Authority) lostWrite(c string, end bool, control, device string) (bool,
 		return true, nil
 	}
 	for _, p := range a.rightGivers(c, control) {
+		if !a.Known(p) {
+			return true, nil
+		}
 		if may, err := a.MayWrite(p, device); err != nil || may {
 			return may, err
 		}
@@ -160,13 +168,50 @@ func (a *Authority) Vouched(r Authored, head string, covers func(listed string) 
 }
 
 // KeptByCompaction reports whether r is one of the floors of the compaction
-// records head lists, written by someone allowed to write it then: the admin
-// who compacted kept r and removed what came before, so r stands for that
-// history. Like a revision the admin writes, it counts whatever happened to
-// its author since.
-func (a *Authority) KeptByCompaction(r Authored, head string, floors []string) (bool, error) {
-	if !slices.Contains(floors, r.Rev) || len(a.Since(r.Control, head)) == 0 {
+// records head lists and counted (Current or Vouched) under every parent of
+// the first Control from the one r names to head that listed a record with
+// r as its floor (floorOf names a record's floor). The admin who compacted
+// kept r and removed what came before, so r stands for that history and,
+// like a revision the admin writes, counts whatever happened to its author
+// since; but a record is believed only for a revision that counted when it
+// was listed, so no record brings back a revision that did not, whoever
+// computed it and whatever the policy lets them compact. A record first
+// listed off the history from r's Control to head keeps nothing.
+func (a *Authority) KeptByCompaction(r Authored, head string, floors []string, floorOf func(record string) (string, bool), covers func(listed string) bool) (bool, error) {
+	if !slices.Contains(floors, r.Rev) {
 		return false, nil
 	}
-	return a.MayWrite(r.Control, r.Author)
+	lister, ok := a.firstLister(r, head, floorOf)
+	if !ok {
+		return false, nil
+	}
+	counted := false
+	for _, p := range a.Parents(lister) {
+		if len(a.Since(r.Control, p)) == 0 {
+			continue
+		}
+		ok, err := a.Current(r, p)
+		if err == nil && !ok {
+			ok, err = a.Vouched(r, p, covers)
+		}
+		if err != nil || !ok {
+			return false, err
+		}
+		counted = true
+	}
+	return counted, nil
+}
+
+// firstLister is the first Control from the one r names to head that lists
+// a record with r as its floor.
+func (a *Authority) firstLister(r Authored, head string, floorOf func(record string) (string, bool)) (string, bool) {
+	for _, c := range a.Since(r.Control, head) {
+		if slices.ContainsFunc(a.Records(c), func(record string) bool {
+			floor, ok := floorOf(record)
+			return ok && floor == r.Rev
+		}) {
+			return c, true
+		}
+	}
+	return "", false
 }

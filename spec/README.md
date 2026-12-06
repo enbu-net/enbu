@@ -201,11 +201,12 @@ head whose author is no longer current.
 | --- | --- |
 | `current` | `AuthorIsCurrent` and `protocol.Authority.Current` (`MayWriteBetween`) |
 | `vouched` | `protocol.Authority.Vouched`, `TookOver`: a listing of the revision or of one built on it counts only from the Control that took the right away (in the Go code, where the Control forks, from every Control that took it on a branch that counts) |
-| `kept` | `protocol.Authority.KeptByCompaction`: a floor of a record the Control lists, whose author could write under the Control it names |
+| `kept` | `protocol.Authority.KeptByCompaction`: a floor of a record the Control lists that counted (`current` or `vouched`) under the parent of the first Control that listed it |
 | `trustedHeads` | `session.trustedHeads`: a head that does not count is set aside and its parents stand in for it |
 | `change` | a Control change with `listTakeovers`, over storage as it is when the change is made, or one that lists any revisions at all: no Control is refused for its takeovers |
 | `write` | any revision a principal of any Control signs, with any parents: a viewer, a stale writer, a device removed since |
-| `compact` | `CompactHistory`: a device that may write publishes a Control listing a record (a floor and the revisions it removes) and storage deletes them; honestly, the floor counts and the record removes what lies beneath it, otherwise any floor and any removed revisions (`forgedFloors`) |
+| `compact` | `CompactHistory`: any principal (a policy may give `history.compact` to anyone) publishes a Control listing a record (a floor and the revisions it removes); honestly, the floor counts and the record removes what lies beneath it, otherwise any floor and any removed revisions |
+| `drop` | storage deleting a revision a record removes, at any later step: until then readers still see it, and it counts for nothing (`Compacted.Mergeable`) |
 
 `takeoverSafety` holds for every history of four steps with three devices,
 at most three Controls and three revisions, compactions included:
@@ -216,8 +217,6 @@ at most three Controls and three revisions, compactions included:
   author's right to write never counts, whatever Control it names.
 - `noResurrection`: a revision that stopped counting never counts again,
   even when its author may write again.
-- `floorByWriter`: a revision that counts only as a floor was floored by
-  a Control whose author could write the environment then.
 - `countedSurvives`: a Control change drops nothing that counted when it was
   made, as long as it and the changes since listed their takeovers honestly:
   every such head is, or is below, a head that counts now.
@@ -228,23 +227,26 @@ lists no takeovers breaks `countedSurvives`. Trusting a listing from any
 later Control, as the Go code did, breaks `lateWriteSetAside` and
 `noResurrection` in three steps: a member who lost the right to write lists
 its own late revision in another change it may still make
-(`forgedTakeoverIsIgnoredTest`). A record is believed for its floor whoever computed it, so a device that
-may write (and compact) can floor any revision it likes, a late revision of
-a writer who lost the right included, and bring it back: `lateWriteSetAside`
-and `noResurrection` hold for every revision but such floors, and
-`floorByWriter` says they are that writer's own power, no more than writing
-the same content again (`compactionFloorCountsTest`,
-`floorByNonWriterIsCaughtTest`). Left out here: forks of the Control DAG
+(`forgedTakeoverIsIgnoredTest`). Believing a record for its floor whatever
+the floor was, as the Go code did, breaks both as well: a device allowed to
+compact floors a late revision of a writer who lost the right and brings it
+back. A floor now counts only when it counted under the parent of the first
+Control that listed its record (`compactionFloorCountsTest`,
+`forgedFloorIsIgnoredTest`), and a compaction keeps the revisions a takeover
+lists above its floor even when the floor is the head, since they are what
+made the floor count. Vouching follows parents through the revisions storage
+still holds, as `Graph.Ancestors` does. Left out here: forks of the Control DAG
 (`takeover_fork.qnt` below) and the revisions a write across a compaction
 strands.
 
 The model and the Go code are compared step by step as for `keys.qnt`:
 `task spec/traces` also runs `takeover.qnt` at random and
-`pkg/protocol/takeover_itf_test.go` replays every Control change and
-compaction against `protocol.Authority`, the decisions of `app/access.go`
-taken out as pure functions (`MayWriteBetween`, `TookRight`, `Current`,
-`Vouched`, `KeptByCompaction`): the heads it trusts must be the heads the
-model counts. A few traces stay in
+`pkg/protocol/takeover_itf_test.go` replays every step against
+`protocol.Authority`, the decisions of `app/access.go` taken out as pure
+functions (`MayWriteBetween`, `TookRight`, `Current`, `Vouched`,
+`KeptByCompaction`): the heads it trusts before each step must be the heads
+the model counted (`prevHeads`), and some must count only as a compaction
+floor. A few traces stay in
 `pkg/protocol/testdata/takeover-traces.json`.
 
 ### Across a fork (`takeover_fork.qnt`)

@@ -131,14 +131,21 @@ func (s *session) listTakeovers(ctx context.Context, next *wsp.Control) error {
 // author vouches for h, or for a revision of sv built on h
 // (protocol.Authority.Vouched).
 func (s *session) vouched(sv *wsp.StateView, h *wsp.VerifiedState) (bool, error) {
-	return s.authority(h.Resource).Vouched(authored(h), string(s.head.Digest), func(listed string) bool {
-		return sv.Graph.Ancestors(digest.Digest(listed))[h.Digest]
-	})
+	return s.authority(h.Resource).Vouched(authored(h), string(s.head.Digest), coversIn(sv, h))
 }
 
 // keptByCompaction reports whether h is a floor of a compaction record the
-// Control lists, written by someone allowed to write it then
+// Control lists that counted when a Control first listed it
 // (protocol.Authority.KeptByCompaction).
 func (s *session) keptByCompaction(sv *wsp.StateView, h *wsp.VerifiedState) (bool, error) {
-	return s.authority(h.Resource).KeptByCompaction(authored(h), string(s.head.Digest), digestStrings(sv.Compacted.Floors))
+	floorOf := func(record string) (string, bool) {
+		floor, ok := sv.Compacted.FloorOf[digest.Digest(record)]
+		return string(floor), ok
+	}
+	return s.authority(h.Resource).KeptByCompaction(authored(h), string(s.head.Digest), digestStrings(sv.Compacted.Floors), floorOf, coversIn(sv, h))
+}
+
+// coversIn reports whether a listed revision of sv is h or built on it.
+func coversIn(sv *wsp.StateView, h *wsp.VerifiedState) func(listed string) bool {
+	return func(listed string) bool { return sv.Graph.Ancestors(digest.Digest(listed))[h.Digest] }
 }

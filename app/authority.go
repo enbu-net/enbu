@@ -8,7 +8,7 @@ import (
 )
 
 // authority is protocol.Authority over this session's Control DAG for
-// resource, keeping its answers for the session's life.
+// resource, keeping its answers until the session loads the DAG again.
 func (s *session) authority(resource string) *protocol.Authority {
 	if s.writers == nil {
 		s.writers = map[string]map[protocol.Between]bool{}
@@ -40,6 +40,10 @@ func (s *session) authority(resource string) *protocol.Authority {
 			}
 			return nil
 		},
+		Known: func(c string) bool {
+			_, ok := get(c)
+			return ok
+		},
 		MayWrite: func(c, device string) (bool, error) {
 			v, ok := get(c)
 			if !ok {
@@ -50,6 +54,12 @@ func (s *session) authority(resource string) *protocol.Authority {
 		TakeoverHeads: func(c string) []string {
 			if v, ok := get(c); ok {
 				return digestStrings(v.TakeoverHeads(resource))
+			}
+			return nil
+		},
+		Records: func(c string) []string {
+			if v, ok := get(c); ok {
+				return digestStrings(v.CompactionRecords(resource))
 			}
 			return nil
 		},

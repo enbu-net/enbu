@@ -29,7 +29,7 @@ module takeover_test {
     counted' = CIDS.mapBy(_j => Set()),
     honest' = CIDS.mapBy(_j => true),
     setAside' = Set(),
-    forgedFloors' = Set(),
+    prevHeads' = Set(),
     lastAction' = "setup",
     lastActor' = "",
   }
@@ -96,11 +96,11 @@ module takeover_test {
       .expect(heads == Set() and not(kept(0, top)))
 
   // bob lost the right to write, writes naming the old Control and floors
-  // that late revision in a record he lists himself: the floor counts, but
-  // floorByWriter fails, which is why compact needs a writer (history.compact
-  // in the default policy).
-  run floorByNonWriterIsCaughtTest =
+  // that late revision in a record he lists himself (a policy may let him
+  // compact): it did not count before the record was listed, so the record
+  // keeps nothing.
+  run forgedFloorIsIgnoredTest =
     setup([ctl(ab, ab, Set()), ctl(ab, Set("a"), Set()), compacted(ctl(ab, Set("a"), Set()), "b", Set(0), Set())],
           [rev("b", 0, Set(), Set(0), 2)])
-      .expect(heads == Set(0) and not(earned(0, top)) and not(floorByWriter))
+      .expect(heads == Set() and not(kept(0, top)) and lateWriteSetAside)
 }

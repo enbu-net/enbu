@@ -290,7 +290,7 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 		return wspError(&wsp.TrustRootChangedError{Pinned: pinned, Configured: root})
 	}
 	if s.diagnostic {
-		s.view, s.head = view, nil
+		s.view, s.head, s.writers = view, nil, nil
 		if !view.Forked() {
 			s.head = view.Heads[0]
 		}
@@ -310,7 +310,7 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if err := s.cps.AcceptControl(ctx, view); err != nil {
 		return wspError(err)
 	}
-	s.view, s.head = view, nil
+	s.view, s.head, s.writers = view, nil, nil
 	if !view.Forked() {
 		s.head = view.Heads[0]
 	}

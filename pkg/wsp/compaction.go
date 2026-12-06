@@ -136,15 +136,18 @@ type Compacted struct {
 	// Floors are the floors the view holds. A head that does not descend from
 	// every one of them was built on removed history.
 	Floors []digest.Digest
+	// FloorOf names the floor of each record, by the record's digest.
+	FloorOf map[digest.Digest]digest.Digest
 	// listed are the revisions the counted records remove, deleted or not.
 	listed map[digest.Digest]bool
 }
 
 // Compute applies records to graph g.
 func Compute(records []*VerifiedCompaction, g *Graph) Compacted {
-	out := Compacted{Removed: map[digest.Digest]bool{}}
+	out := Compacted{Removed: map[digest.Digest]bool{}, FloorOf: map[digest.Digest]digest.Digest{}}
 	floorShown := map[digest.Digest]bool{}
 	for _, r := range records {
+		out.FloorOf[r.Digest] = r.Floor
 		if g.Has(r.Floor) && !floorShown[r.Floor] {
 			floorShown[r.Floor] = true
 			out.Floors = append(out.Floors, r.Floor)
