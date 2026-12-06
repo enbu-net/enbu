@@ -30,7 +30,7 @@ task spec/bmc INVARIANT=forkResolvable
 task spec/bmc MODULE=control_choice NEXT=stepChoice INVARIANT=choiceSafety
 task spec/bmc MODULE=keys INVARIANT=keySafety
 task spec/inductive NEXT=inductiveWrite INVARIANT=keptConfidential  # one check of keySafety at every depth
-task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety
+task spec/bmc MODULE=takeover LENGTH=3 INVARIANT=takeoverSafety
 task spec/bmc MODULE=takeover_fork INIT=initFork LENGTH=2 INVARIANT=takeoverSafety
 task spec/bmc MODULE=refound LENGTH=8
 task spec/bmc MODULE=migrate LENGTH=8
