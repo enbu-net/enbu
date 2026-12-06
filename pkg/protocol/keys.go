@@ -16,11 +16,14 @@ type Bundle struct {
 	AuthorCurrent bool
 }
 
-// EffectiveReaders lists, sorted, the devices the key of bundle id is wrapped
-// for: its own readers and, for an extension, those of the bundles it
+// EffectiveReaders lists, sorted, the devices that may hold the key of bundle
+// id: its own readers and, for an extension, those of the bundles it
 // extends. Only a device that reads the key can hand it on: any member can
 // sign an extension, so one whose author does not read the base key adds
-// nobody. complete is false when the chain reaches a bundle not in bundles
+// nobody but its author, who may hold the key some other way (a reader added
+// by another extension of the same base and removed since) and would
+// otherwise make a head look wrapped for exactly the readers. complete is
+// false when the chain reaches a bundle not in bundles
 // (or loops); the readers found so far are then only a lower bound.
 func EffectiveReaders(bundles map[string]Bundle, id string) (readers []string, complete bool) {
 	seen := map[string]bool{}
@@ -43,6 +46,8 @@ func EffectiveReaders(bundles map[string]Bundle, id string) (readers []string, c
 		ext := chain[i]
 		if _, reads := slices.BinarySearch(readers, ext.Author); reads {
 			readers = union(readers, ext.Readers)
+		} else {
+			readers = union(readers, []string{ext.Author})
 		}
 	}
 	return readers, true

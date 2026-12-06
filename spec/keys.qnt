@@ -107,14 +107,17 @@ module keys {
     CIDS.forall(j => (b.control <= j and j <= top) implies controls.get(j).members.contains(b.author))
   }
 
-  // EffectiveReaders for every bundle: its own readers and, for an extension
-  // whose author reads the base key, those of the base. An extension names
-  // an earlier bundle, so MAX_BUNDLES rounds reach every chain.
+  // EffectiveReaders for every bundle: for a key of its own its readers, for
+  // an extension those of its base and, when its author reads the base key,
+  // its own readers; otherwise its author alone, who may hold the key some
+  // other way (a reader added by a later extension of the same base, since
+  // removed). An extension names an earlier bundle, so MAX_BUNDLES rounds
+  // reach every chain.
   def effOf(eff: int -> Set[Dev], i: int): Set[Dev] = {
     val b = bundles.get(i)
     if (b.base == NONE) b.readers
     else if (eff.get(b.base).contains(b.author)) eff.get(b.base).union(b.readers)
-    else eff.get(b.base)
+    else eff.get(b.base).union(Set(b.author))
   }
 
   val effective: int -> Set[Dev] =
