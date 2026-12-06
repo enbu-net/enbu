@@ -96,15 +96,21 @@ tasks:
       - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
 
   spec/tamarin:
-    desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping) with Tamarin for unbounded sessions; needs tamarin-prover and maude
+    desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping, composite signatures and hybrid wraps) and spec/succession.spthy (founding again) with Tamarin for unbounded sessions; needs tamarin-prover and maude
     env:
       # Tamarin prints the lemmas with Unicode symbols.
       LC_ALL: C.UTF-8
     cmds:
+      # SEQDFS finds the traces of the exists-trace lemmas, which the default
+      # search does not; a wellformedness warning (such as a variable a rule
+      # matches without deriving it) fails the run, so derivation checks get
+      # the time they need.
       - |
-        out=$(tamarin-prover --prove spec/join.spthy 2>&1) || { echo "$out"; exit 1; }
-        echo "$out" | sed -n '/summary of summaries/,$p'
-        if echo "$out" | grep -qE 'falsified|analysis incomplete'; then exit 1; fi
+        for theory in spec/join.spthy spec/succession.spthy; do
+          out=$(tamarin-prover --prove --stop-on-trace=SEQDFS --derivcheck-timeout=120 "$theory" 2>&1) || { echo "$out"; exit 1; }
+          echo "$out" | sed -n '/summary of summaries/,$p'
+          if echo "$out" | grep -qE 'falsified|analysis incomplete|wellformedness check failed'; then exit 1; fi
+        done
 
   spec/simulate:
     desc: Random simulation of spec/control.qnt, SAMPLES histories (1000) of up to STEPS steps (10), checking INVARIANT (safety) with the Quint BACKEND (rust)

@@ -24,6 +24,14 @@ begin
  * sealed with the new one (rotateKeys), so the removed device, whose keys may
  * leak, reads nothing written since.
  *
+ * Every key is a pair, as in pkg/signing and pkg/age: a signature is an
+ * ML-DSA-87 half and a classical half over the same tagged message, and
+ * counts only when both verify (signing.Verify); a wrap is the hybrid KEM of
+ * age, ML-KEM-768 next to X25519 (or P-256 in hardware), whose key derives
+ * from both shared secrets. Each half leaks on its own (a quantum computer
+ * breaks every classical half, a flaw in ML-KEM or ML-DSA every other), so
+ * every lemma survives one half of each key leaking.
+ *
  * Abstracted away: digests of signed bytes (a term stands for its digest),
  * Control histories (control.qnt), several environments, extensions of keys
  * and who rotates when (keys.qnt), and the policy: the founder is the only
@@ -32,97 +40,125 @@ begin
 
 builtins: hashing, asymmetric-encryption, signing, symmetric-encryption
 
+/*
+ * Composite signatures (pkg/signing/composite.go): both halves sign the
+ * message tagged with the composite domain, so neither half verifies as a
+ * signature of anything else. A device's key is the pair of its halves'
+ * public keys. A wrap seals the key with
+ * one symmetric key derived from both KEM secrets (age's hybrid recipient).
+ */
+macros:
+  pub(pq, cl) = <pk(pq), pk(cl)>,
+  csign(m, pq, cl) = <sign(<'composite', m>, pq), sign(<'composite', m>, cl)>,
+  half(sig, m, pk) = verify(sig, <'composite', m>, pk),
+  wrap(k, s1, s2, mk, xk) = <aenc(s1, mk), aenc(s2, xk), senc(k, h(<s1, s2>))>
+
 restriction Equal:
   "All x y #i. Eq(x, y) @ #i ==> x = y"
 
 // The founder creates the workspace: its genesis names the founder's signing
 // key and recipient, and enbu.toml names the genesis by its digest.
 rule Found:
-  let genesis = <'genesis', ~ws, pk(~skA), pk(~akA)>
+  let genesis = <'genesis', ~ws, pub(~sqA, ~scA), <pk(~mkA), pk(~xkA)>>
   in
-  [ Fr(~ws), Fr(~skA), Fr(~akA) ]
-  --[ Founded(~ws, pk(~skA)) ]->
-  [ !Admin(~ws, ~skA, ~akA, h(genesis))
+  [ Fr(~ws), Fr(~sqA), Fr(~scA), Fr(~mkA), Fr(~xkA) ]
+  --[ Founded(~ws, pub(~sqA, ~scA)) ]->
+  [ !Admin(~ws, ~sqA, ~scA, ~mkA, ~xkA, h(genesis))
   , !Invite(~ws, h(genesis))
   , Out(genesis)
   ]
 
-rule RevealAdmin:
-  [ !Admin(ws, skA, akA, gd) ] --[ RevealAdmin(ws) ]-> [ Out(skA), Out(akA) ]
+// A key's post-quantum halves (ML-DSA-87, ML-KEM-768) and its classical
+// halves leak apart.
+rule RevealAdminPQ:
+  [ !Admin(ws, sq, sc, mk, xk, gd) ] --[ RevealAdminPQ(ws) ]-> [ Out(sq), Out(mk) ]
+
+rule RevealAdminClassical:
+  [ !Admin(ws, sq, sc, mk, xk, gd) ] --[ RevealAdminClassical(ws) ]-> [ Out(sc), Out(xk) ]
 
 // A device opens the invite, makes its keys and publishes a self-signed join
-// request r-{digest}; its person reads its fingerprint out to an admin.
+// request r-{order}-{digest}; its person reads its fingerprint out to an
+// admin.
 rule Request:
-  let req = <'join', ws, pk(~skD), pk(~akD)>
+  let pkD = pub(~sqD, ~scD)
+      rD = <pk(~mkD), pk(~xkD)>
+      req = <'join', ws, pkD, rD>
   in
-  [ !Invite(ws, gd), Fr(~skD), Fr(~akD) ]
-  --[ Requested(ws, pk(~skD), pk(~akD)) ]->
-  [ !Device(ws, gd, ~skD, ~akD)
-  , !Fingerprint(ws, h(pk(~skD)))
-  , Out(<req, sign(req, ~skD)>)
+  [ !Invite(ws, gd), Fr(~sqD), Fr(~scD), Fr(~mkD), Fr(~xkD) ]
+  --[ Requested(ws, pkD, rD) ]->
+  [ !Device(ws, gd, ~sqD, ~scD, ~mkD, ~xkD)
+  , !Fingerprint(ws, h(pkD))
+  , Out(<req, csign(req, ~sqD, ~scD)>)
   ]
 
-rule RevealDevice:
-  [ !Device(ws, gd, skD, akD) ] --[ RevealDevice(pk(skD)) ]-> [ Out(skD), Out(akD) ]
+rule RevealDevicePQ:
+  [ !Device(ws, gd, sq, sc, mk, xk) ] --[ RevealDevicePQ(pub(sq, sc)) ]-> [ Out(sq), Out(mk) ]
+
+rule RevealDeviceClassical:
+  [ !Device(ws, gd, sq, sc, mk, xk) ] --[ RevealDeviceClassical(pub(sq, sc)) ]-> [ Out(sc), Out(xk) ]
 
 // The admin approves a request from the list after its fingerprint matched
 // what the person read out: VerifyJoinRequest, then a Control child, signed
 // by the admin, that adds the device's signing key and recipient.
 rule Approve:
-  let req = <'join', ws, pkD, rD>
+  let pkD = <pq, pc>
+      req = <'join', ws, pkD, rD>
       control = <'control', gd, pkD, rD>
   in
-  [ !Admin(ws, skA, akA, gd), In(<req, sig>), !Fingerprint(ws, h(pkD)) ]
-  --[ Eq(verify(sig, req, pkD), true), Approved(ws, pkD, rD) ]->
+  [ !Admin(ws, sq, sc, mk, xk, gd), In(<req, <gq, gc>>), !Fingerprint(ws, h(pkD)) ]
+  --[ Eq(half(gq, req, pq), true), Eq(half(gc, req, pc), true), Approved(ws, pkD, rD) ]->
   [ !Member(ws, gd, pkD, rD)
-  , Out(<control, sign(control, skA)>)
+  , Out(<control, csign(control, sq, sc)>)
   ]
 
 // The admin writes a secret: a key bundle with a fresh key wrapped for the
 // new member's recipient, and a signed revision sealed with that key.
 rule Write:
-  let bundle = <'keys', gd, pkD, aenc(~k, rD)>
+  let bundle = <'keys', gd, pkD, wrap(~k, ~s1, ~s2, mkp, xkp)>
       state = <'state', gd, senc(~s, ~k)>
   in
-  [ !Admin(ws, skA, akA, gd), !Member(ws, gd, pkD, rD), Fr(~k), Fr(~s) ]
+  [ !Admin(ws, sq, sc, mk, xk, gd), !Member(ws, gd, pkD, <mkp, xkp>), Fr(~k), Fr(~s1), Fr(~s2), Fr(~s) ]
   --[ Wrote(ws, pkD, ~s) ]->
   [ !Key(ws, pkD, ~k)
-  , Out(<bundle, sign(bundle, skA)>)
-  , Out(<state, sign(state, skA)>)
+  , Out(<bundle, csign(bundle, sq, sc)>)
+  , Out(<state, csign(state, sq, sc)>)
   ]
 
 // The admin removes the member and writes again: a new key wrapped for the
 // admin's own recipient, in a bundle that chains the key the member held by
 // sealing it with the new one, and a revision sealed with the new key.
 rule WriteAfterRemoval:
-  let bundle = <'keys', gd, pk(skA), aenc(~k2, pk(akA)), senc(k, ~k2)>
+  let bundle = <'keys', gd, pub(sq, sc), wrap(~k2, ~s1, ~s2, pk(mk), pk(xk)), senc(k, ~k2)>
       state = <'state', gd, senc(~s, ~k2)>
   in
-  [ !Admin(ws, skA, akA, gd), !Key(ws, pkD, k), Fr(~k2), Fr(~s) ]
+  [ !Admin(ws, sq, sc, mk, xk, gd), !Key(ws, pkD, k), Fr(~k2), Fr(~s1), Fr(~s2), Fr(~s) ]
   --[ WroteAfterRemoval(ws, pkD, ~s) ]->
-  [ Out(<bundle, sign(bundle, skA)>)
-  , Out(<state, sign(state, skA)>)
+  [ Out(<bundle, csign(bundle, sq, sc)>)
+  , Out(<state, csign(state, sq, sc)>)
   ]
 
 // The device reads: the genesis must match the digest the invite named, the
 // Control that adds it, the key bundle and the revision must carry the
-// signature of the genesis key, and it opens its own wrap.
+// genesis key's composite signature, and it opens its own wrap with both
+// halves of its recipient.
 rule Read:
-  let genesis = <'genesis', ws, pkA, rA>
-      control = <'control', h(genesis), pk(skD), pk(akD)>
-      bundle = <'keys', h(genesis), pk(skD), aenc(k, pk(akD))>
+  let pkD = pub(sqD, scD)
+      rD = <pk(mkD), pk(xkD)>
+      genesis = <'genesis', ws, <aq, ac>, rA>
+      control = <'control', h(genesis), pkD, rD>
+      bundle = <'keys', h(genesis), pkD, <aenc(s1, pk(mkD)), aenc(s2, pk(xkD)), senc(k, h(<s1, s2>))>>
       state = <'state', h(genesis), senc(s, k)>
   in
-  [ !Device(ws, h(genesis), skD, akD)
+  [ !Device(ws, h(genesis), sqD, scD, mkD, xkD)
   , In(genesis)
-  , In(<control, csig>)
-  , In(<bundle, ksig>)
-  , In(<state, ssig>)
+  , In(<control, <cq, cc>>)
+  , In(<bundle, <kq, kc>>)
+  , In(<state, <tq, tc>>)
   ]
-  --[ Eq(verify(csig, control, pkA), true)
-    , Eq(verify(ksig, bundle, pkA), true)
-    , Eq(verify(ssig, state, pkA), true)
-    , Read(ws, pk(skD), s)
+  --[ Eq(half(cq, control, aq), true), Eq(half(cc, control, ac), true)
+    , Eq(half(kq, bundle, aq), true), Eq(half(kc, bundle, ac), true)
+    , Eq(half(tq, state, aq), true), Eq(half(tc, state, ac), true)
+    , Read(ws, pkD, s)
     ]->
   [ ]
 
@@ -130,32 +166,42 @@ rule Read:
 lemma executable:
   exists-trace
   "Ex ws pkD s #i #j. Wrote(ws, pkD, s) @ #i & Read(ws, pkD, s) @ #j
-     & not (Ex #r. RevealAdmin(ws) @ #r)
-     & not (Ex #r. RevealDevice(pkD) @ #r)"
+     & not (Ex #r. RevealAdminPQ(ws) @ #r)
+     & not (Ex #r. RevealAdminClassical(ws) @ #r)
+     & not (Ex #r. RevealDevicePQ(pkD) @ #r)
+     & not (Ex #r. RevealDeviceClassical(pkD) @ #r)"
 
 // The keys of a removed device can leak and what it read with them, while
 // something is written after its removal.
 lemma removal_executable:
   exists-trace
-  "Ex ws pkD s t #i #j #k #l. Wrote(ws, pkD, s) @ #i & WroteAfterRemoval(ws, pkD, t) @ #j
-     & RevealDevice(pkD) @ #k & K(s) @ #l
-     & not (Ex #r. RevealAdmin(ws) @ #r)"
+  "Ex ws pkD s t #i #j #k #k2 #l. Wrote(ws, pkD, s) @ #i & WroteAfterRemoval(ws, pkD, t) @ #j
+     & RevealDevicePQ(pkD) @ #k & RevealDeviceClassical(pkD) @ #k2 & K(s) @ #l
+     & not (Ex #r. RevealAdminPQ(ws) @ #r)
+     & not (Ex #r. RevealAdminClassical(ws) @ #r)"
+
+// One half leaking is not enough: with every classical half out, a device
+// still reads what was written for it, and nobody else does.
+lemma classical_broken_executable:
+  exists-trace
+  "Ex ws pkD s #i #j #a #d. Wrote(ws, pkD, s) @ #i & Read(ws, pkD, s) @ #j
+     & RevealAdminClassical(ws) @ #a & RevealDeviceClassical(pkD) @ #d"
 
 // An admin approves only the signing key and recipient a device asked for:
-// storage cannot slip its own key or recipient in, unless it holds the
-// device's signing key.
+// storage cannot slip its own key or recipient in, unless it holds both
+// halves of the device's signing key.
 lemma approval_authentic:
   "All ws pkD rD #i. Approved(ws, pkD, rD) @ #i ==>
      (Ex #j. Requested(ws, pkD, rD) @ #j & #j < #i)
-     | (Ex #r. RevealDevice(pkD) @ #r)"
+     | ((Ex #r. RevealDevicePQ(pkD) @ #r) & (Ex #r. RevealDeviceClassical(pkD) @ #r))"
 
-// What an admin writes for an approved device stays secret, unless the
-// admin's or that device's keys leak.
+// What an admin writes for an approved device stays secret, unless both
+// halves of the admin's or that device's keys leak.
 lemma secret:
   "All ws pkD s #i. Wrote(ws, pkD, s) @ #i ==>
      not (Ex #j. K(s) @ #j)
-     | (Ex #r. RevealAdmin(ws) @ #r)
-     | (Ex #r. RevealDevice(pkD) @ #r)"
+     | ((Ex #r. RevealAdminPQ(ws) @ #r) & (Ex #r. RevealAdminClassical(ws) @ #r))
+     | ((Ex #r. RevealDevicePQ(pkD) @ #r) & (Ex #r. RevealDeviceClassical(pkD) @ #r))"
 
 // What is written after a device's removal stays secret even when every key
 // of that device leaks: the new key is not wrapped for it, and the chain
@@ -163,13 +209,14 @@ lemma secret:
 lemma secret_after_removal:
   "All ws pkD s #i. WroteAfterRemoval(ws, pkD, s) @ #i ==>
      not (Ex #j. K(s) @ #j)
-     | (Ex #r. RevealAdmin(ws) @ #r)"
+     | ((Ex #r. RevealAdminPQ(ws) @ #r) & (Ex #r. RevealAdminClassical(ws) @ #r))"
 
 // A device reads only what an admin of the workspace its invite named wrote
-// for it: storage cannot found a look-alike workspace or forge a key bundle.
+// for it: storage cannot found a look-alike workspace or forge a key bundle
+// unless it holds both halves of the admin's signing key.
 lemma read_authentic:
   "All ws pkD s #i. Read(ws, pkD, s) @ #i ==>
      (Ex #j. Wrote(ws, pkD, s) @ #j & #j < #i)
-     | (Ex #r. RevealAdmin(ws) @ #r)"
+     | ((Ex #r. RevealAdminPQ(ws) @ #r) & (Ex #r. RevealAdminClassical(ws) @ #r))"
 
 end
