@@ -79,98 +79,18 @@ func (s *session) requireWrite(resource string) error {
 }
 
 // authorMayWrite reports whether st's author may write its resource under
-// both the Control st names and the current one: a revision is accepted only
-// from someone allowed to write when they wrote it and still allowed now.
+// every Control from the one st names to the current one: a revision is
+// accepted only from someone allowed to write when they wrote it and ever
+// since, so a revision a revocation set aside, because no writer took it
+// over, does not come back when its author may write again.
 func (s *session) authorMayWrite(st *wsp.VerifiedState) (bool, error) {
-	// Every Control in force since the one it names must have let its
-	// author write, not only that one and the current one: a revision a
-	// revocation set aside, because no writer took it over, must not come
-	// back when its author may write again, long after readers dropped it.
-	return s.mayWriteSince(st.Control, st.Author, st.Resource)
-}
-
-// mayWriteSince reports whether every Control from control to the current one
-// lets device write resource.
-func (s *session) mayWriteSince(control digest.Digest, device signing.DeviceID, resource string) (bool, error) {
-	return s.mayWriteBetween(control, s.head.Digest, device, resource)
+	return s.authority(st.Resource).Current(authored(st), string(s.head.Digest))
 }
 
 // mayWriteBetween reports whether device could write resource from control to
-// head: both let it, and no Control in force between them took the right
-// away.
+// head (protocol.Authority.MayWriteBetween).
 func (s *session) mayWriteBetween(control, head digest.Digest, device signing.DeviceID, resource string) (bool, error) {
-	key := writerKey{control, head, device, resource}
-	if may, ok := s.writers[key]; ok {
-		return may, nil
-	}
-	controls := s.view.Since(control, head)
-	may := len(controls) > 0
-	for i, c := range controls {
-		lost, err := s.lostWrite(c, i == 0 || c.Digest == head, control, device, resource)
-		if err != nil {
-			return false, err
-		}
-		if lost {
-			may = false
-			break
-		}
-	}
-	if s.writers == nil {
-		s.writers = map[writerKey]bool{}
-	}
-	s.writers[key] = may
-	return may, nil
-}
-
-// lostWrite reports whether c ends device's right to write resource: c does
-// not let device write, and c is an end of the walk, which must both let it,
-// or a Control c follows did. A Control beside the one a revision names, on
-// a branch that never gave the device the right, takes nothing away: an admin
-// changing something else at the same time must not set aside what a writer
-// wrote under a role another branch gave it.
-func (s *session) lostWrite(c *wsp.Verified, end bool, control digest.Digest, device signing.DeviceID, resource string) (bool, error) {
-	if may, err := s.mayWriteAt(c, device, resource); err != nil || may {
-		return false, err
-	}
-	if end {
-		return true, nil
-	}
-	for _, p := range s.rightGivers(c, control) {
-		parent, ok := s.view.Get(p)
-		if !ok {
-			return true, nil
-		}
-		if may, err := s.mayWriteAt(parent, device, resource); err != nil || may {
-			return may, err
-		}
-	}
-	return false, nil
-}
-
-// rightGivers are the parents of c whose right to write c ends when it does
-// not give it itself. A Control that follows control ends what any parent
-// gave, a discarded branch's too: a join that drops the branch which gave
-// the right is where the right ends, and stays so when a later Control gives
-// it again. A Control beside control, such as another resolution of the same
-// fork, ends only what the parents its history counts gave: the branch it
-// discarded is one the resolution control follows may have kept. The base a
-// resolution is compared with is no parent of it, and what was taken between
-// the base and a parent is that branch's to answer for.
-func (s *session) rightGivers(c *wsp.Verified, control digest.Digest) []digest.Digest {
-	if s.view.Since(control, c.Digest) != nil {
-		return c.Parents
-	}
-	counted := s.view.CountedParents(c)
-	return slices.DeleteFunc(slices.Clone(c.Parents), func(p digest.Digest) bool { return !slices.Contains(counted, p) })
-}
-
-// writerKey names an answer of mayWriteSince: it walks from control up to
-// head, which a session that reloads the Control moves.
-type writerKey struct {
-	control  digest.Digest
-	head     digest.Digest
-	author   signing.DeviceID
-	resource string
+	return s.authority(resource).MayWriteBetween(string(control), string(head), string(device))
 }
 
 // listTakeovers makes next vouch for every head this device trusts whose
@@ -208,75 +128,24 @@ func (s *session) listTakeovers(ctx context.Context, next *wsp.Control) error {
 }
 
 // vouched reports whether the Control that took the right to write from h's
-// author, since the one h names, vouches for h (Control.Takeovers): it lists
-// h, or a revision of sv built on h, whose history its author saw and kept
-// too. Any device that may change the Control at all can list any head, so a
-// listing counts only where it says what the history shows. When concurrent
-// changes each took the right away, every one of them must vouch for h: one
-// of them alone would let an admin vouch, beside another admin's revocation,
-// for a revision written after it.
+// author vouches for h, or for a revision of sv built on h
+// (protocol.Authority.Vouched).
 func (s *session) vouched(sv *wsp.StateView, h *wsp.VerifiedState) (bool, error) {
-	controls := s.view.Since(h.Control, s.head.Digest)
-	vouched := false
-	for i, c := range controls {
-		if i == 0 {
-			continue // the Control h names
-		}
-		took, err := s.tookOver(c, h)
-		if err != nil {
-			return false, err
-		}
-		if !took {
-			continue
-		}
-		if !slices.ContainsFunc(c.TakeoverHeads(h.Resource), func(listed digest.Digest) bool {
-			return listed == h.Digest || sv.Graph.Ancestors(listed)[h.Digest]
-		}) {
-			return false, nil
-		}
-		vouched = true
-	}
-	return vouched, nil
+	return s.authority(h.Resource).Vouched(authored(h), string(s.head.Digest), coversIn(sv, h))
 }
 
-// tookOver reports whether c is the Control that took the right to write
-// from h's author: every Control from the one h names to c's parent let the
-// author write h's resource, and c does not. A revision set aside earlier,
-// or one whose author c leaves able to write, is not c's to vouch for: a
-// member who lost the right could otherwise list their own late revision in
-// any change the policy still lets them make.
-func (s *session) tookOver(c *wsp.Verified, h *wsp.VerifiedState) (bool, error) {
-	if len(c.Parents) != 1 {
-		return false, nil
-	}
-	// Most Controls leave the author's right as it was, which one lookup
-	// tells; the walk back to the Control h names is for the few that do not.
-	if after, err := s.mayWriteAt(c, h.Author, h.Resource); err != nil || after {
-		return false, err
-	}
-	return s.mayWriteBetween(h.Control, c.Parents[0], h.Author, h.Resource)
-}
-
-// keptByCompaction reports whether h is the floor of a compaction record the
-// Control lists, written by someone allowed to write it then: the admin who
-// compacted kept h and removed what came before, so h stands for that
-// history whatever happened to its author's right since.
+// keptByCompaction reports whether h is a floor of a compaction record the
+// Control lists that counted when a Control first listed it
+// (protocol.Authority.KeptByCompaction).
 func (s *session) keptByCompaction(sv *wsp.StateView, h *wsp.VerifiedState) (bool, error) {
-	if !slices.Contains(sv.Compacted.Floors, h.Digest) {
-		return false, nil
+	floorOf := func(record string) (string, bool) {
+		floor, ok := sv.Compacted.FloorOf[digest.Digest(record)]
+		return string(floor), ok
 	}
-	return s.wroteWithRight(h, s.view.Since(h.Control, s.head.Digest))
+	return s.authority(h.Resource).KeptByCompaction(authored(h), string(s.head.Digest), digestStrings(sv.Compacted.Floors), floorOf, coversIn(sv, h))
 }
 
-// wroteWithRight reports whether the Control h names, the first of controls,
-// let h's author write it.
-func (s *session) wroteWithRight(h *wsp.VerifiedState, controls []*wsp.Verified) (bool, error) {
-	if len(controls) == 0 {
-		return false, nil
-	}
-	d, err := s.decisionAt(controls[0])
-	if err != nil {
-		return false, err
-	}
-	return d.Allowed(string(h.Author), policy.EnvWrite, policy.Target{Env: h.Resource}), nil
+// coversIn reports whether a listed revision of sv is h or built on it.
+func coversIn(sv *wsp.StateView, h *wsp.VerifiedState) func(listed string) bool {
+	return func(listed string) bool { return sv.Graph.Ancestors(digest.Digest(listed))[h.Digest] }
 }

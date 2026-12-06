@@ -272,6 +272,24 @@ func TestConsolidateKeepsARecordListingAKeptRevision(t *testing.T) {
 	}
 }
 
+// A floor kept again may count only through the record added while it
+// counted: that record stays beside the new one.
+func TestConsolidateKeepsARecordWhoseFloorItKeeps(t *testing.T) {
+	t.Parallel()
+	g, ids := graphOf(map[string][]string{"floor": {"old"}, "aside": {"floor"}})
+	first := &VerifiedCompaction{Floor: ids["floor"], Removed: []digest.Digest{ids["old"]}, Digest: digest.SHA384.FromString("r-first")}
+	kept := map[digest.Digest]bool{ids["floor"]: true}
+	list, replaced := Consolidate([]*VerifiedCompaction{first}, g, kept, []digest.Digest{ids["aside"]})
+	if len(replaced) != 0 {
+		t.Fatalf("replaced %v", replaced)
+	}
+	want := []digest.Digest{ids["old"], ids["aside"]}
+	sortDigests(want)
+	if !slices.Equal(list, want) {
+		t.Fatalf("list = %v, want %v", list, want)
+	}
+}
+
 func TestRecordsFor(t *testing.T) {
 	t.Parallel()
 	for n, want := range map[int]int{0: 0, 1: 1, MaxCompactionRemoved: 1, MaxCompactionRemoved + 1: 2} {

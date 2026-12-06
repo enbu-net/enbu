@@ -71,17 +71,12 @@ func (s *session) tookWriteFrom(h *wsp.VerifiedState) (*wsp.Verified, bool, erro
 	if err != nil || !may {
 		return nil, false, err
 	}
-	controls := s.view.Since(h.Control, s.head.Digest)
-	for i, c := range controls {
-		lost, err := s.lostWrite(c, i == 0 || c.Digest == s.head.Digest, h.Control, h.Author, h.Resource)
-		if err != nil {
-			return nil, false, err
-		}
-		if lost {
-			return c, true, nil
-		}
+	took, ok, err := s.authority(h.Resource).TookRight(string(h.Control), string(s.head.Digest), string(h.Author))
+	if err != nil || !ok {
+		return nil, false, err
 	}
-	return nil, false, nil
+	c, _ := s.view.Get(digest.Digest(took))
+	return c, true, nil
 }
 
 // deviceName names id: as the current Control does, else as the Control

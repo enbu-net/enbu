@@ -51,9 +51,12 @@ evaluator, pass `BACKEND=typescript` to `spec/simulate`. `spec/tamarin` needs
 CI (`.github/workflows/spec.yaml`) runs the examples and bounded checking on
 pull requests that change the models or the files below. The two Control
 checks run at once, each on its own Apalache server (`SERVER=`), beside the
-key check (about 1.5 minutes) followed by the takeover check (about a minute
-and a half), and the founding check (about 2.5 minutes) followed by the
-storage move check (under 2 minutes), all in about 4 minutes. Tamarin proves `join.spthy` and
+key check (about 1.5 minutes) and the founding check (about 2.5 minutes)
+followed by the storage move check (under 2 minutes), all in about 4 minutes.
+Every history of four steps of the takeover model takes over half an hour
+since it models compactions, so pull requests sample it at random
+(`task spec/simulate/takeover`, 20000 histories of 8 steps in about 20
+seconds) and the nightly `takeover` job checks it exhaustively. Tamarin proves `join.spthy` and
 `succession.spthy` in about a minute, and every night adds the simulation. `spec/bmc` checks a copy of the
 Control model bounded at one Control per step, which halves the time without
 losing a history. Four steps of the Control model need more than the 16 GB of
@@ -199,14 +202,17 @@ head whose author is no longer current.
 
 | Model | Go |
 | --- | --- |
-| `current` | `AuthorIsCurrent` and `authorMayWrite` (`mayWriteSince`) |
-| `vouched` | `session.vouched`, `tookOver`: a listing counts only from the Control that took the right away (in the Go code, where the Control forks, from every Control that took it on a branch that counts) |
+| `current` | `AuthorIsCurrent` and `protocol.Authority.Current` (`MayWriteBetween`) |
+| `vouched` | `protocol.Authority.Vouched`, `TookOver`: a listing of the revision or of one built on it counts only from the Control that took the right away (in the Go code, where the Control forks, from every Control that took it on a branch that counts) |
+| `kept` | `protocol.Authority.KeptByCompaction`: a floor of a record the Control lists that counted (`current` or `vouched`) under the parent of the first Control that listed it |
 | `trustedHeads` | `session.trustedHeads`: a head that does not count is set aside and its parents stand in for it |
 | `change` | a Control change with `listTakeovers`, over storage as it is when the change is made, or one that lists any revisions at all: no Control is refused for its takeovers |
 | `write` | any revision a principal of any Control signs, with any parents: a viewer, a stale writer, a device removed since |
+| `compact` | `CompactHistory`: any principal (a policy may give `history.compact` to anyone) publishes a Control listing a record (a floor and the revisions it removes); honestly, the floor counts and the record removes what lies beneath it, otherwise any floor and any removed revisions |
+| `drop` | storage deleting a revision a record removes, at any later step: until then readers still see it, and it counts for nothing (`Compacted.Mergeable`) |
 
 `takeoverSafety` holds for every history of four steps with three devices,
-at most three Controls and three revisions:
+at most three Controls and three revisions, compactions included:
 
 - `wroteWithRight`: every head that counts was written by a device the
   policy let write it under the Control it names.
@@ -224,9 +230,31 @@ lists no takeovers breaks `countedSurvives`. Trusting a listing from any
 later Control, as the Go code did, breaks `lateWriteSetAside` and
 `noResurrection` in three steps: a member who lost the right to write lists
 its own late revision in another change it may still make
-(`forgedTakeoverIsIgnoredTest`). Left out here: forks of the Control
-DAG (`takeover_fork.qnt` below), compactions (`keptByCompaction`) and the
-revisions a write across a compaction strands.
+(`forgedTakeoverIsIgnoredTest`). Believing a record for its floor whatever
+the floor was, as the Go code did, breaks both as well: a device allowed to
+compact floors a late revision of a writer who lost the right and brings it
+back. A floor now counts only when it counted under the parent of the first
+Control that listed its record (`compactionFloorCountsTest`,
+`forgedFloorIsIgnoredTest`); the model names a record by its floor, and the
+Go code judges each record where it was added, so a second record for the
+same floor counts on its own. A compaction keeps the revisions a takeover
+lists above its floor, beside the head too and even when the floor is the
+head, since they are what made the floor count, and keeps every record whose
+floor it keeps, since a floor may count only through the record added while
+it counted. Vouching follows parents through the revisions storage
+still holds, as `Graph.Ancestors` does. Left out here: forks of the Control DAG
+(`takeover_fork.qnt` below) and the revisions a write across a compaction
+strands.
+
+The model and the Go code are compared step by step as for `keys.qnt`:
+`task spec/traces` also runs `takeover.qnt` at random and
+`pkg/protocol/takeover_itf_test.go` replays every step against
+`protocol.Authority`, the decisions of `app/access.go` taken out as pure
+functions (`MayWriteBetween`, `TookRight`, `Current`, `Vouched`,
+`KeptByCompaction`): the heads it trusts before each step must be the heads
+the model counted (`prevHeads`), and some must count only as a compaction
+floor. A few traces stay in
+`pkg/protocol/testdata/takeover-traces.json`.
 
 ### Across a fork (`takeover_fork.qnt`)
 
@@ -454,7 +482,5 @@ counts a removed admin's branch (`join-counts-discarded-branch` in
 
 ## Next
 
-1. Replaying the traces of `takeover.qnt` against the Go code, as
-   `keys.qnt`'s are, and compactions in the takeover model.
-2. A reader added by an extension in Tamarin (`keys.qnt` checks which key
+1. A reader added by an extension in Tamarin (`keys.qnt` checks which key
    a write reuses; Tamarin would add the attacker's own extensions).

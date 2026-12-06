@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,24 +21,7 @@ import (
 // a fixed seed; ENBU_KEYS_TRACES names a folder of many more (CI).
 func TestPlanKeysFollowsTheModelTraces(t *testing.T) {
 	t.Parallel()
-	var traces []itfTrace
-	if dir := os.Getenv("ENBU_KEYS_TRACES"); dir != "" {
-		paths, err := filepath.Glob(filepath.Join(dir, "*.itf.json"))
-		if err != nil || len(paths) == 0 {
-			t.Fatalf("no traces in %s: %v", dir, err)
-		}
-		for _, path := range paths {
-			traces = append(traces, readTrace(t, path))
-		}
-	} else {
-		data, err := os.ReadFile(filepath.Join("testdata", "keys-traces.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(data, &traces); err != nil {
-			t.Fatal(err)
-		}
-	}
+	traces := loadTraces(t, "ENBU_KEYS_TRACES", "keys-traces.json")
 	seen := map[string]int{}
 	for n, trace := range traces {
 		for i := 1; i < len(trace.States); i++ {
@@ -65,6 +47,7 @@ func TestPlanKeysFollowsTheModelTraces(t *testing.T) {
 
 type itfTrace struct {
 	States []map[string]any `json:"states"`
+	Name   string           `json:"-"`
 }
 
 func readTrace(t *testing.T, path string) itfTrace {

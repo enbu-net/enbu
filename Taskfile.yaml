@@ -149,17 +149,42 @@ tasks:
     cmds:
       - quint run spec/founders.qnt --main founders --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
+  spec/simulate/takeover:
+    desc: Random simulation of spec/takeover.qnt (write authority, takeovers and compactions), SAMPLES histories (20000) of up to STEPS steps (8) with the Quint BACKEND (rust)
+    vars:
+      STEPS: '{{.STEPS | default "8"}}'
+      SAMPLES: '{{.SAMPLES | default "20000"}}'
+      BACKEND: '{{.BACKEND | default "rust"}}'
+    cmds:
+      - quint run spec/takeover.qnt --main takeover --backend={{.BACKEND}} --invariant=takeoverSafety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+
   spec/traces:
-    desc: Replay TRACES random traces (2000) of spec/keys.qnt, from SEED (7), against protocol.PlanKeys (pkg/protocol/keys_itf_test.go) with the Quint BACKEND (rust)
+    desc: Replay TRACES random traces (2000) of spec/keys.qnt and spec/takeover.qnt, from SEED (7), against protocol.PlanKeys and protocol.Authority (pkg/protocol/*_itf_test.go) with the Quint BACKEND (rust)
     vars:
       TRACES: '{{.TRACES | default "2000"}}'
       SEED: '{{.SEED | default "7"}}'
       BACKEND: '{{.BACKEND | default "rust"}}'
-      OUT: '{{.ROOT_DIR}}/.tmp/spec/keys-traces'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec'
     cmds:
-      - rm -rf '{{.OUT}}' && mkdir -p '{{.OUT}}'
-      - quint run spec/keys.qnt --main keys --backend={{.BACKEND}} --max-steps=10 --max-samples={{.TRACES}} --n-traces={{.TRACES}} --seed={{.SEED}} --out-itf '{{.OUT}}/trace_{seq}.itf.json'
-      - ENBU_KEYS_TRACES='{{.OUT}}' go test -count=1 -run '^TestPlanKeysFollowsTheModelTraces$' ./pkg/protocol
+      - rm -rf '{{.OUT}}/keys-traces' '{{.OUT}}/takeover-traces' && mkdir -p '{{.OUT}}/keys-traces' '{{.OUT}}/takeover-traces'
+      # In batches of 2000 traces: Quint holds every trace of a run in memory
+      # before writing it, and 20000 takeover traces outgrow Node's heap.
+      # The first batch takes SEED as given (Quint prints seeds as unsigned
+      # 64-bit hex, past shell arithmetic); each later one a checksum of SEED
+      # and its number, since Quint's generator counts up from its seed and
+      # SEED + 1 would replay most of the batch before it.
+      - for: [keys 10, takeover 8]
+        cmd: |
+          set -- {{.ITEM}}
+          left={{.TRACES}} batch=0
+          while [ "$left" -gt 0 ]; do
+            n=$(( left < 2000 ? left : 2000 ))
+            seed='{{.SEED}}'
+            if [ "$batch" -gt 0 ]; then seed=$(printf '%s-%s' "$seed" "$batch" | cksum | cut -d ' ' -f 1); fi
+            quint run "spec/$1.qnt" --main "$1" --backend={{.BACKEND}} --max-steps="$2" --max-samples="$n" --n-traces="$n" --seed="$seed" --out-itf "{{.OUT}}/$1-traces/trace_${batch}_{seq}.itf.json"
+            left=$(( left - n )) batch=$(( batch + 1 ))
+          done
+      - ENBU_KEYS_TRACES='{{.OUT}}/keys-traces' ENBU_TAKEOVER_TRACES='{{.OUT}}/takeover-traces' go test -count=1 -run '^(TestPlanKeysFollowsTheModelTraces|TestAuthorityFollowsTheTakeoverTraces)$' ./pkg/protocol
 
   cli/test:
     desc: Run all CLI tests

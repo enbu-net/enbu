@@ -80,10 +80,10 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 	head := read.heads[0].Digest
 	floor := compactionFloor(sv, head, keep)
 	kept := keptRevisions(sv.Graph, head, floor)
-	if floor != head {
-		// A head that is its own floor stands for itself through the record.
-		s.keepVouchers(sv, resource, head, kept)
-	}
+	// Every takeover above the floor stays, beside the head too: the record
+	// stands for the floor only while what made it count can still be shown
+	// (protocol.Authority.KeptByCompaction).
+	s.keepVouchers(sv, resource, floor, kept)
 	removed := removedRevisions(sv, kept)
 	scope := storage.StateScope(s.workspace, resource)
 	result = &CompactResult{Kept: len(kept)}
