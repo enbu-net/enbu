@@ -33,6 +33,19 @@ module refound_test {
       .then(writeOpen("m").fail())
 
   // A write that passed its check before the pending naming and published
+  // after the founder's carry rounds converged is refused, yet the founder's
+  // final read carries its revision (completeFounding), so devices that
+  // read the old workspace meanwhile find it in the successor too.
+  run refusedWhilePendingIsCarriedTest =
+    init
+      .then(writeOpen("m")).then(writeCheck("m"))
+      .then(namePending).then(carryRead).then(carryWrite).then(carryRead)
+      .then(writePublish("m")).then(writeConfirm("m"))
+      .expect(all { refused == Set(1), acked == Set() })
+      .then(nameCarried).then(finalRead).then(finalWrite)
+      .expect(all { content.get(SUCC) == Set(1), safety })
+
+  // A write that passed its check before the pending naming and published
   // after the carried one moves to the successor and is written again
   // there (controlMoved, moveWrite).
   run lateWriteMovesTest =

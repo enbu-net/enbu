@@ -92,8 +92,11 @@ module refound {
   // Ghost: the writes that returned success.
   var acked: Set[int]
   // Writes that published and then failed with storage_moved: the caller
-  // was told the change did not happen (foundingInFork).
+  // was told the change did not happen (movedInFork).
   var refused: Set[int]
+  // Ghost: the writes published in the old workspace once the founder had
+  // read it for the last time (completeFounding): nothing carries them.
+  var late: Set[int]
   var lastAction: str
 
   // ------------------------------------------------------------ helpers
@@ -121,7 +124,7 @@ module refound {
     wid' = DEVICES.mapBy(_ => 0),
     ws' = DEVICES.mapBy(_ => PREV),
     nextWrite' = 1,
-    acked' = Set(), refused' = Set(),
+    acked' = Set(), refused' = Set(), late' = Set(),
     lastAction' = "init",
   }
 
@@ -159,7 +162,7 @@ module refound {
   }
 
   action writesUnchanged = all {
-    wphase' = wphase, wid' = wid, ws' = ws, nextWrite' = nextWrite, acked' = acked, refused' = refused,
+    wphase' = wphase, wid' = wid, ws' = ws, nextWrite' = nextWrite, acked' = acked, refused' = refused, late' = late,
   }
 
   // The founder opens the old workspace: as an admin, it joins a fork first.
@@ -285,7 +288,7 @@ module refound {
     else all { heads' = heads, history' = history, forks' = forks },
     wset(d, "open", nextWrite, home.get(d)),
     nextWrite' = nextWrite + 1,
-    acked' = acked, refused' = refused,
+    acked' = acked, refused' = refused, late' = late,
     content' = content, home' = home, founderUnchanged,
     lastAction' = "writeOpen",
   }
@@ -298,7 +301,7 @@ module refound {
       wset(d, "retry", wid.get(d), ws.get(d))
     else
       wset(d, "checked", wid.get(d), ws.get(d)),
-    nextWrite' = nextWrite, acked' = acked, refused' = refused,
+    nextWrite' = nextWrite, acked' = acked, refused' = refused, late' = late,
     heads' = heads, history' = history, forks' = forks, content' = content, home' = home, founderUnchanged,
     lastAction' = "writeCheck",
   }
@@ -308,6 +311,7 @@ module refound {
     content' = content.set(ws.get(d), content.get(ws.get(d)).union(Set(wid.get(d)))),
     wset(d, "published", wid.get(d), ws.get(d)),
     nextWrite' = nextWrite, acked' = acked, refused' = refused,
+    late' = if (ws.get(d) == PREV and Set("final", "done").contains(fphase)) late.union(Set(wid.get(d))) else late,
     heads' = heads, history' = history, forks' = forks, home' = home, founderUnchanged,
     lastAction' = "writePublish",
   }
@@ -322,21 +326,21 @@ module refound {
     if (ws.get(d) == SUCC or not(anyNamed))
       all {
         wset(d, "idle", 0, home.get(d)),
-        acked' = acked.union(Set(wid.get(d))), refused' = refused,
+        acked' = acked.union(Set(wid.get(d))), refused' = refused, late' = late,
         content' = content, home' = home,
         heads' = heads, history' = history, forks' = forks,
       }
     else if (named == CARRIED and (not(forked) or ADMINS.contains(d)))
       all {
         wset(d, "move", wid.get(d), SUCC),
-        acked' = acked, refused' = refused,
+        acked' = acked, refused' = refused, late' = late,
         content' = followed(content), home' = home.set(d, SUCC),
         if (forked) join else all { heads' = heads, history' = history, forks' = forks },
       }
     else
       all {
         wset(d, "idle", 0, home.get(d)),
-        acked' = acked, refused' = refused.union(Set(wid.get(d))),
+        acked' = acked, refused' = refused.union(Set(wid.get(d))), late' = late,
         content' = content, home' = home,
         if (forked and ADMINS.contains(d)) join else all { heads' = heads, history' = history, forks' = forks },
       },
@@ -354,21 +358,21 @@ module refound {
       all {
         content' = content.set(SUCC, content.get(SUCC).union(Set(wid.get(d)))),
         wset(d, "idle", 0, SUCC),
-        acked' = acked.union(Set(wid.get(d))), refused' = refused,
+        acked' = acked.union(Set(wid.get(d))), refused' = refused, late' = late,
         heads' = heads, history' = history, forks' = forks,
       }
     else if (home.get(d) == PREV and named != NONE)
       all {
         content' = content,
         wset(d, "idle", 0, home.get(d)),
-        acked' = acked, refused' = refused,
+        acked' = acked, refused' = refused, late' = late,
         heads' = heads, history' = history, forks' = forks,
       }
     else
       all {
         content' = content,
         wset(d, "open", wid.get(d), home.get(d)),
-        acked' = acked, refused' = refused,
+        acked' = acked, refused' = refused, late' = late,
         heads' = heads, history' = history, forks' = forks,
       },
     nextWrite' = nextWrite, home' = home, founderUnchanged,
@@ -411,9 +415,12 @@ module refound {
 
   // Once the founding is done and no write is under way, nothing written
   // in the old workspace stayed behind, not even a write that was refused
-  // after it published: devices that have not followed yet may have read it.
+  // after it published (devices that have not followed yet may have read
+  // it), unless it landed after the founder's last read: such a write
+  // returns only once it wrote again in the successor (moveWrite), and no
+  // device reads the old workspace once the fork it met is joined.
   val nothingLeft: bool =
-    (fphase == "done" and DEVICES.forall(d => wphase.get(d) == "idle")) implies content.get(PREV).subseteq(content.get(SUCC).union(refused))
+    (fphase == "done" and DEVICES.forall(d => wphase.get(d) == "idle")) implies content.get(PREV).subseteq(content.get(SUCC).union(late))
 
   val safety: bool = nothingEarly and followersSeeAcked and noLostWrite and nothingLeft
 

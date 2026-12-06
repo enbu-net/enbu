@@ -240,11 +240,14 @@ of up to 30 steps):
 - `nothingLeft`: once the founder is done and no write is under way
   (`refound`), or once every device has followed (`migrate`), nothing
   written in the old place stayed behind, except, when founding again, a
-  write that failed with `storage_moved` after it published.
+  write that landed after the founder's last read: it fails with
+  `storage_moved`, or writes again in the successor before it returns.
 
 Each rule matters: a write that does not check the Control after publishing
-breaks `noLostWrite`, and so does a founder that skips the final carry or
-names the successor carried before a round converged (`nothingLeft`). The
+breaks `noLostWrite`, and a founder that skips the final carry breaks
+`nothingLeft` (`refusedWhilePendingIsCarriedTest`). The carry rounds before
+the carried naming serve progress, not safety: with the final carry, naming
+the successor carried after any round keeps every property. The
 storage move model found a write lost to readers: a member's write that
 published just after a move, when another admin's stale change forked the
 old Control, returned success (`controlMoved` keeps a published revision
@@ -254,10 +257,11 @@ write now fails with `storage_moved` (`movedInFork`), as one racing a
 founding already did (`staleForkRefusesTest`; the Go test is
 `TestAWriteRacingAMoveAndAStaleForkIsNotAcknowledged`). The revision stays
 in the old storage, so the write may still take effect once an admin
-follows; when founding again it never does, as the successor only takes
-content from the founder (`refusedWriteStaysBehindTest`). Limit: a read
-whose session opened before the founding may have seen that revision, which
-then disappears. Left out: two moves or foundings at once (merged to the
+follows; when founding again it does only if it landed before the
+founder's last read, as the successor takes old content only from the
+founder (`refusedWriteStaysBehindTest`). Limit: a read whose session opened
+before the founding may have seen such a late revision, which then
+disappears. Left out: two moves or foundings at once (merged to the
 smallest URL or genesis), compactions, Control changes carried over
 (`wsp.CarryChanges`), join requests, signatures, keys and access.
 
