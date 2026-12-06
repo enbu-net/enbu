@@ -72,11 +72,10 @@ jobs:
         run: task spec/test
       # Every history of three steps (four do not fit in a runner's memory),
       # the same with resolutions that keep discarded branches
-      # (Control.Kept), the key bundles and takeovers of one environment one
-      # after the other, and every history of eight steps of founding again
-      # and of a storage move, one after the other. Each check is one solver
-      # thread, so the four run at once on the runner's cores; their logs
-      # follow in turn.
+      # (Control.Kept), the key bundles of one environment, and every history
+      # of eight steps of founding again and of a storage move, one after the
+      # other. Each check is one solver thread, so the four run at once on the
+      # runner's cores; their logs follow in turn. Takeovers follow alone.
       - name: Bounded model checking
         run: |
           log="$RUNNER_TEMP/bmc"
@@ -85,10 +84,7 @@ jobs:
           safety=$!
           task spec/bmc MODULE=control_choice NEXT=stepChoice LENGTH=3 INVARIANT=choiceSafety SERVER=localhost:8823 > "$log/choice.log" 2>&1 &
           choice=$!
-          {
-            task spec/bmc MODULE=keys LENGTH=3 INVARIANT=keySafety SERVER=localhost:8824 &&
-              task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety SERVER=localhost:8824
-          } > "$log/state.log" 2>&1 &
+          task spec/bmc MODULE=keys LENGTH=3 INVARIANT=keySafety SERVER=localhost:8824 > "$log/state.log" 2>&1 &
           state=$!
           {
             task spec/bmc MODULE=refound LENGTH=8 INVARIANT=safety SERVER=localhost:8825 &&
@@ -104,6 +100,13 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      # Every history of four steps of write authority, takeovers and
+      # compactions: alone, since it needs more than the 4 GB heap a check
+      # gets when four share the runner.
+      - name: Bounded model checking of takeovers
+        env:
+          JVM_ARGS: -Xmx12g
+        run: task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety SERVER=localhost:8826
       # The key decisions the model makes, replayed against the Go code:
       # fixed traces on pull requests, new ones every night.
       - name: Replay model traces against the Go code
