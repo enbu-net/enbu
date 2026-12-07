@@ -110,12 +110,12 @@ func (o PullOptions) confirmations() (confirmed, replace map[string]bool) {
 }
 
 // writeFiles writes files into the workspace's folder. Every write stays
-// inside it through os.Root, refuses a path whose folders are symbolic links
-// (checkNoLinks), and creates a private, non-executable file. A path is written only once this device
-// confirmed it, and a file enbu did not write is never replaced without
-// opts.Replace. Files an earlier pull wrote that are no longer in the
-// environment are removed if nobody changed them since. base are the
-// revisions that hold files.
+// inside it through os.Root, refuses links and native aliases of protected
+// paths (checkWritablePath), and creates a private, non-executable file. A
+// path is written only once this device confirmed it, and a file enbu did not
+// write is never replaced without opts.Replace. Files an earlier pull wrote
+// that are no longer in the environment are removed if nobody changed them
+// since. base are the revisions that hold files.
 func (a *App) writeFiles(ctx context.Context, workspace, resource string, files map[string][]byte, base []digest.Digest, opts PullOptions) (*FilesWritten, error) {
 	out := &FilesWritten{Written: []string{}, Pending: []string{}, Blocked: []string{}, Removed: []string{}, Warnings: []Warning{}}
 	lock, err := a.lockLocalState(ctx)
@@ -210,7 +210,7 @@ var errFileInTheWay = errors.New("a file enbu did not write is in the way")
 // a link or folder is never replaced.
 func writeFile(root *os.Root, name string, data []byte, prev string, replace bool) (bool, error) {
 	native := filepath.FromSlash(name)
-	if err := checkNoLinks(root, name); err != nil {
+	if err := checkWritablePath(root, name); err != nil {
 		return false, err
 	}
 	info, err := root.Lstat(native)
@@ -231,7 +231,7 @@ func writeFile(root *os.Root, name string, data []byte, prev string, replace boo
 		}
 		// MkdirAll follows a link another process put there meanwhile only
 		// inside the root; still refuse to write through one.
-		if err := checkNoLinks(root, name); err != nil {
+		if err := checkWritablePath(root, name); err != nil {
 			return false, err
 		}
 	}
@@ -283,9 +283,9 @@ func replaceFile(root *os.Root, name string, data []byte) error {
 		werr = cerr
 	}
 	if werr == nil {
-		// Check the folders once more just before the file appears: a link
-		// put in since stays unused.
-		werr = checkNoLinks(root, name)
+		// Check the destination once more just before the file appears: a
+		// link or protected native alias put in since stays unused.
+		werr = checkWritablePath(root, name)
 	}
 	if werr == nil {
 		werr = root.Rename(tmp, native)

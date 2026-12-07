@@ -64,9 +64,9 @@ func fileDigest(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// protectedSegments are folders a pull never writes into, compared in lower
-// case: version control, and editor, agent or tool settings that run commands
-// when someone opens the folder, enters it or commits.
+// protectedSegments are folders a pull never writes into: version control,
+// and editor, agent or tool settings that run commands when someone opens the
+// folder, enters it or commits.
 var protectedSegments = map[string]bool{
 	".git": true, ".hg": true, ".svn": true, ".jj": true, ".bzr": true,
 	".vscode": true, ".idea": true, ".fleet": true, ".zed": true, ".cursor": true,
@@ -113,10 +113,11 @@ func cleanFilePath(path string) (string, error) {
 		return "", invalid("too long")
 	}
 	for _, r := range path {
-		// Control and format characters (zero-width joiners among them, which
-		// macOS ignores in names) and what Windows does not allow in a name;
-		// ':' also names an NTFS stream and '\' a folder.
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune(`\:*?"<>|`, r) {
+		// Control and default-ignorable characters (zero-width joiners and
+		// variation selectors among them) can disappear in a filesystem's
+		// name comparison. ':' also names an NTFS stream and '\' a folder.
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r) ||
+			unicode.Is(unicode.Variation_Selector, r) || strings.ContainsRune(`\:*?"<>|`, r) {
 			return "", invalid("has a character a file name cannot have")
 		}
 	}
@@ -129,7 +130,7 @@ func cleanFilePath(path string) (string, error) {
 			return "", invalid(reason)
 		}
 	}
-	if len(segments) == 1 && strings.EqualFold(path, "enbu.toml") {
+	if len(segments) == 1 && portableNameEqual(path, "enbu.toml") {
 		return "", invalid("enbu's own file")
 	}
 	return path, nil
@@ -155,14 +156,47 @@ func segmentProblem(seg string, last bool) string {
 	if windowsReserved[stem] || (len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) && stem[3] >= '0' && stem[3] <= '9') {
 		return "reserved name on Windows"
 	}
-	lower := strings.ToLower(seg)
-	if protectedSegments[lower] {
+	if matchesPortableName(seg, protectedSegments) {
 		return "inside a protected folder"
 	}
-	if last && protectedNames[lower] {
+	if last && matchesPortableName(seg, protectedNames) {
 		return "protected file"
 	}
 	return ""
+}
+
+// portableNameEqual compares name with a protected ASCII spelling using the
+// case relationships supported filesystems can apply. SimpleFold covers
+// symmetric folds such as the Kelvin sign; ToUpper also covers asymmetric
+// mappings such as dotless i and long s.
+func portableNameEqual(name, protected string) bool {
+	if utf8.RuneCountInString(name) != len(protected) {
+		return false
+	}
+	i := 0
+	for _, r := range name {
+		want := rune(protected[i])
+		if unicode.ToUpper(r) != unicode.ToUpper(want) {
+			folded := unicode.SimpleFold(r)
+			for folded != r && folded != want {
+				folded = unicode.SimpleFold(folded)
+			}
+			if folded != want {
+				return false
+			}
+		}
+		i++
+	}
+	return true
+}
+
+func matchesPortableName(name string, protected map[string]bool) bool {
+	for candidate := range protected {
+		if portableNameEqual(name, candidate) {
+			return true
+		}
+	}
+	return false
 }
 
 func fileTooLarge(path string) error {
