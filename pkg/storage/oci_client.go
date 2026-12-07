@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -12,7 +13,9 @@ import (
 
 // NewOCI publishes each revision as one OCI manifest under a unique tag. No
 // Referrers `subject` is set: GHCR has no native Referrers support and the
-// specification would then require updating a racy fallback index.
+// specification would then require updating a racy fallback index. A nil
+// credential reads Docker configuration over HTTPS and stays anonymous over
+// plain HTTP.
 func NewOCI(ref string, credential auth.CredentialFunc, plainHTTP bool) (Store, error) {
 	return newOCI(ref, credential, plainHTTP, nil)
 }
@@ -37,12 +40,19 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool, transpor
 	if r.Reference.Reference != "" {
 		return ociStore{}, errors.New("storage OCI URL must identify a repository without a tag or digest")
 	}
-	if credential == nil {
+	if credential == nil && !plainHTTP {
 		store, err := credentials.NewStoreFromDocker(credentials.StoreOptions{})
 		if err != nil {
 			return ociStore{}, err
 		}
 		credential = credentials.Credential(store)
+	}
+	if credential == nil {
+		// A repository-shared plain_http option must not make ambient Docker
+		// credentials cross an unauthenticated transport. Plaintext registries
+		// remain available anonymously, or with a credential explicitly supplied
+		// by a caller that owns that local policy decision.
+		credential = anonymousCredential
 	}
 	// Each store keeps its own connections, so closing another client's idle
 	// connections (httptest.Server.Close does it to the default transport)
@@ -58,4 +68,8 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool, transpor
 	r.PlainHTTP = plainHTTP
 	r.TagListPageSize = tagListPageSize
 	return ociStore{repo: r}, nil
+}
+
+func anonymousCredential(context.Context, string) (auth.Credential, error) {
+	return auth.EmptyCredential, nil
 }
