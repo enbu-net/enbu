@@ -97,7 +97,8 @@ func TestRequiredActions(t *testing.T) {
 		"purge": {func(c *Control) { c.Envs, c.Compactions = nil, nil }, []policy.Request{
 			{Action: policy.EnvPurge, Target: policy.Target{Env: prod}}}},
 		"compact": {func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.FromString("s")}) }, []policy.Request{
-			{Action: policy.HistoryCompact, Target: policy.Target{Env: prod}}}},
+			{Action: policy.HistoryCompact, Target: policy.Target{Env: prod}},
+			{Action: policy.EnvWrite, Target: policy.Target{Env: prod}}}},
 		"policy":  {func(c *Control) { c.Policy = []byte("package enbu\n") }, []policy.Request{{Action: policy.PolicyChange}}},
 		"storage": {func(c *Control) { c.Storage = "s3://bucket/next" }, []policy.Request{{Action: policy.StorageMigrate}}},
 	} {
@@ -115,6 +116,33 @@ func TestRequiredActions(t *testing.T) {
 				t.Fatalf("required %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestACompactorMustAlsoBeAWriter(t *testing.T) {
+	t.Parallel()
+	alice, bob := newActor(t, true), newActor(t, true)
+	d, genesis := newDAG(t, alice)
+	base := d.child(genesis, alice, alice.p, bob.p)
+	withProd := d.mustChange(base, alice, restrictedProd(alice))
+	compactorPolicy := append(bytes.Clone(withProd.Policy), []byte(`
+grants contains {"device": d, "action": "history.compact", "target": {"env": e.id}} if {
+	some d in devices
+	has(d, "admin")
+	some e in input.roster.envs
+}
+`)...)
+	compactor := d.mustChange(withProd, alice, func(c *Control) { c.Policy = compactorPolicy })
+	if ok, err := compactor.Allows(bob.p.ID, policy.HistoryCompact, policy.Target{Env: prod}); err != nil || !ok {
+		t.Fatalf("compaction grant = %v, %v", ok, err)
+	}
+	if ok, err := compactor.Allows(bob.p.ID, policy.EnvWrite, policy.Target{Env: prod}); err != nil || ok {
+		t.Fatalf("write grant = %v, %v", ok, err)
+	}
+	if _, err := d.change(compactor, bob, func(c *Control) {
+		c.SetCompactionRecords(prod, []digest.Digest{digest.FromString("record")})
+	}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a non-writer listed a compaction record: %v", err)
 	}
 }
 

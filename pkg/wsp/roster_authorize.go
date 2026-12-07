@@ -124,6 +124,9 @@ func (r *requests) compactions(parent, child *Control) {
 	slices.Sort(changed)
 	for _, res := range changed {
 		r.add(policy.HistoryCompact, policy.Target{Env: res})
+		// Compaction records can change the effective content by excusing a
+		// previously accepted head, so their signer must also be a writer.
+		r.add(policy.EnvWrite, policy.Target{Env: res})
 	}
 }
 
