@@ -8,8 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"sort"
-	"strings"
 	"uuid"
 
 	"github.com/opencontainers/go-digest"
@@ -203,74 +201,6 @@ func (s local) OpenPayload(ctx context.Context, kind Kind, scope string, rev dig
 		io.Reader
 		io.Closer
 	}{section, f}, nil
-}
-
-func (s local) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error) {
-	prefix, err := namePrefix(kind, scope)
-	if err != nil {
-		return nil, err
-	}
-	root, err := s.openRoot()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	f, err := root.Open(revisionDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, ctx.Err()
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	var revs []digest.Digest
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		entries, err := f.ReadDir(128)
-		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, err
-		}
-		for _, entry := range entries {
-			if rev, ok := revFromName(prefix, entry.Name()); ok {
-				revs = append(revs, rev)
-				if kind == KindRequest && len(revs) > MaxRequestRefs {
-					return nil, ErrDiscoveryLimit
-				}
-			}
-		}
-		if errors.Is(err, io.EOF) {
-			break
-		}
-	}
-	sort.Slice(revs, func(i, j int) bool { return strings.Compare(string(revs[i]), string(revs[j])) < 0 })
-	return revs, ctx.Err()
-}
-
-func (s local) Scopes(ctx context.Context) ([]string, error) {
-	root, err := s.openRoot()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	f, err := root.Open(revisionDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, ctx.Err()
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	entries, err := f.ReadDir(-1)
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, len(entries))
-	for i, entry := range entries {
-		names[i] = entry.Name()
-	}
-	return sortedScopes(names), ctx.Err()
 }
 
 func (s local) Delete(ctx context.Context, kind Kind, scope string, rev digest.Digest) error {

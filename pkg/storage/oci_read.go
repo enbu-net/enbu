@@ -145,12 +145,17 @@ func (s ociStore) Discover(ctx context.Context, kind Kind, scope string) ([]dige
 		return nil, err
 	}
 	var revs []digest.Digest
+	var budget listingBudget
 	err = s.repo.Tags(ctx, "", func(tags []string) error {
 		for _, tag := range tags {
+			if err := budget.add(tag); err != nil {
+				return err
+			}
 			if rev, ok := revFromName(prefix, tag); ok && !strings.ContainsAny(tag, "/") {
-				revs = append(revs, rev)
-				if kind == KindRequest && len(revs) > MaxRequestRefs {
-					return ErrDiscoveryLimit
+				var err error
+				revs, err = appendDiscoveryRef(revs, kind, rev)
+				if err != nil {
+					return err
 				}
 			}
 		}
@@ -167,9 +172,13 @@ func (s ociStore) Discover(ctx context.Context, kind Kind, scope string) ([]dige
 }
 
 func (s ociStore) Scopes(ctx context.Context) ([]string, error) {
-	var names []string
+	listing := newScopeListing()
 	err := s.repo.Tags(ctx, "", func(tags []string) error {
-		names = append(names, tags...)
+		for _, tag := range tags {
+			if err := listing.add(tag); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if errors.Is(err, errdef.ErrNotFound) || repositoryUnknown(err) {
@@ -178,5 +187,5 @@ func (s ociStore) Scopes(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, remoteError(err)
 	}
-	return sortedScopes(names), nil
+	return listing.result(), nil
 }

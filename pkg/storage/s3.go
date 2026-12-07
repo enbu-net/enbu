@@ -187,6 +187,7 @@ func (s s3) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Dig
 	}
 	base := s.key("")
 	var revs []digest.Digest
+	var budget listingBudget
 	listCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// Iterate synchronously so stopping at the budget cannot prefetch another
@@ -195,10 +196,13 @@ func (s s3) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Dig
 		if entry.Err != nil {
 			return nil, s3Error(entry.Err)
 		}
+		if err := budget.add(entry.Key); err != nil {
+			return nil, err
+		}
 		if rev, ok := revFromName(prefix, strings.TrimPrefix(entry.Key, base)); ok {
-			revs = append(revs, rev)
-			if kind == KindRequest && len(revs) > MaxRequestRefs {
-				return nil, ErrDiscoveryLimit
+			revs, err = appendDiscoveryRef(revs, kind, rev)
+			if err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -208,19 +212,21 @@ func (s s3) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Dig
 
 func (s s3) Scopes(ctx context.Context) ([]string, error) {
 	base := s.key("")
-	var names []string
+	listing := newScopeListing()
 	listCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	for _, kind := range []Kind{KindState, KindCompaction} {
 		letter, _ := kind.letter()
-		for entry := range s.client.ListObjects(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + letter + "-", Recursive: true}) {
+		for entry := range s.client.ListObjectsIter(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + letter + "-", Recursive: true}) {
 			if entry.Err != nil {
 				return nil, s3Error(entry.Err)
 			}
-			names = append(names, strings.TrimPrefix(entry.Key, base))
+			if err := listing.add(strings.TrimPrefix(entry.Key, base)); err != nil {
+				return nil, err
+			}
 		}
 	}
-	return sortedScopes(names), ctx.Err()
+	return listing.result(), ctx.Err()
 }
 
 func (s s3) Delete(ctx context.Context, kind Kind, scope string, rev digest.Digest) error {

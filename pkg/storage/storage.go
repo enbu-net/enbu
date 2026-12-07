@@ -28,6 +28,8 @@ const (
 	// MaxRequestRefs bounds request discovery before all pages are accumulated.
 	// Duplicate refs consume the budget too: a hostile listing may repeat them.
 	MaxRequestRefs = 10000
+	// MaxScopes bounds the distinct state scopes one listing can return.
+	MaxScopes = 10000
 )
 
 var (
@@ -35,7 +37,7 @@ var (
 	ErrCorrupt        = errors.New("storage object does not match its name")
 	ErrTooLarge       = fmt.Errorf("payload exceeds %d bytes", MaxPayloadBytes)
 	ErrUnsupported    = errors.New("storage cannot delete objects")
-	ErrDiscoveryLimit = errors.New("request discovery exceeds the reference budget")
+	ErrDiscoveryLimit = errors.New("storage metadata listing exceeds the safety budget")
 )
 
 // Kind separates the object namespaces of one storage location.
@@ -108,11 +110,13 @@ type Store interface {
 	// names, because only the protocol on top knows it.
 	OpenPayload(ctx context.Context, kind Kind, scope string, rev digest.Digest) (io.ReadCloser, error)
 	// Discover lists the revisions it can currently see. The list may be stale
-	// but never names an object that does not exist. Request discovery stops at
-	// MaxRequestRefs and returns ErrDiscoveryLimit without a partial list.
+	// but never names an object that does not exist. Every kind has a hard
+	// MaxDiscoveryRefs limit, and raw names and bytes are bounded before parsing.
+	// An exceeded budget returns ErrDiscoveryLimit without a partial list.
 	Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error)
 	// Scopes lists the state scopes that hold at least one revision it can
-	// currently see, sorted. Like Discover it may be stale.
+	// currently see, sorted. Like Discover it may be stale and returns no partial
+	// list when its raw metadata or MaxScopes budget is exceeded.
 	Scopes(ctx context.Context) ([]string, error)
 	// Delete removes an object. A backend that cannot delete returns ErrUnsupported.
 	Delete(ctx context.Context, kind Kind, scope string, rev digest.Digest) error

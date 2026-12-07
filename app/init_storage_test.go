@@ -12,6 +12,7 @@ import (
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/storage"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 )
 
@@ -21,6 +22,14 @@ func TestStorageErrorClassifiesRegistryForbidden(t *testing.T) {
 	err := storageError(cause)
 	if !apperr.Is(err, apperr.CodeAccessDenied) || !errors.Is(err, cause) {
 		t.Fatalf("403 must preserve cause and report access denied: %v", err)
+	}
+}
+
+func TestStorageErrorClassifiesDiscoveryLimitAsUntrusted(t *testing.T) {
+	t.Parallel()
+	err := storageError(storage.ErrDiscoveryLimit)
+	if !apperr.Is(err, apperr.CodeUntrusted) || !errors.Is(err, storage.ErrDiscoveryLimit) {
+		t.Fatalf("discovery limit must preserve cause and report untrusted storage: %v", err)
 	}
 }
 

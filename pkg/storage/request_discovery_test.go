@@ -24,8 +24,8 @@ import (
 )
 
 // The limit must stop discovery itself, not only reject its complete result.
-// A third page is deliberately available after the first excess request ref.
-func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
+// A third page is deliberately available after the first excess ref.
+func TestRemoteDiscoveryStopsAtBudget(t *testing.T) {
 	t.Parallel()
 	for _, backend := range []string{"oci", "s3"} {
 		for _, mode := range []string{"boundary", "overflow", "duplicate-overflow", "state-overflow"} {
@@ -38,9 +38,10 @@ func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
 				if mode == "state-overflow" {
 					kind, scope = KindState, StateScope("budget-workspace", "resource")
 				}
+				limit := MaxDiscoveryRefs(kind)
 				var names []string
 				var want []digest.Digest
-				for i := range 10001 {
+				for i := range limit + 1 {
 					rev := digest.FromString(fmt.Sprintf("request-budget-%d", i))
 					name, err := Name(kind, scope, rev)
 					if err != nil {
@@ -57,12 +58,12 @@ func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
 						w.WriteHeader(http.StatusForbidden)
 						return
 					}
-					selected := names[:10000]
+					selected := names[:limit]
 					truncated := mode != "boundary"
 					next := "second"
 					if page == "second" {
-						selected, next = names[10000:], "unexpected"
-						truncated = mode != "state-overflow"
+						selected, next = names[limit:], "unexpected"
+						truncated = true
 						if mode == "duplicate-overflow" {
 							selected = names[:1]
 						}
@@ -101,14 +102,12 @@ func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
 					t.Fatal(err)
 				}
 				refs, err := store.Discover(ctx, kind, scope)
-				if mode == "overflow" || mode == "duplicate-overflow" {
+				if mode != "boundary" {
 					if !errors.Is(err, ErrDiscoveryLimit) || refs != nil || pages.Load() != 2 {
-						t.Fatalf("discovery did not stop at its request budget: refs=%d pages=%d err=%v", len(refs), pages.Load(), err)
+						t.Fatalf("discovery did not stop at its metadata budget: refs=%d pages=%d err=%v", len(refs), pages.Load(), err)
 					}
 				} else {
-					if mode == "boundary" {
-						want = want[:10000]
-					}
+					want = want[:limit]
 					slices.Sort(want)
 					if err != nil || !reflect.DeepEqual(refs, want) {
 						t.Fatalf("valid discovery boundary lost refs: got=%d want=%d err=%v", len(refs), len(want), err)
@@ -122,6 +121,81 @@ func TestRemoteRequestDiscoveryStopsAtBudget(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRemoteScopeDiscoveryStopsAtBudget(t *testing.T) {
+	t.Parallel()
+	rev := digest.FromString("scope-budget")
+	names := make([]string, MaxScopes+1)
+	for i := range names {
+		var err error
+		names[i], err = Name(KindState, fmt.Sprintf("%032x", i), rev)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, backend := range []string{"oci", "s3"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			var recovered atomic.Bool
+			var pages atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				pages.Add(1)
+				page := r.URL.Query().Get("last") + r.URL.Query().Get("continuation-token")
+				if page == "unexpected" {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				selected, truncated, next := names[:MaxScopes], true, "second"
+				if page == "second" {
+					selected, next = names[MaxScopes:], "unexpected"
+				}
+				if recovered.Load() {
+					selected, truncated = names[:1], false
+				}
+				if backend == "oci" {
+					w.Header().Set("Content-Type", "application/json")
+					if truncated {
+						w.Header().Set("Link", `</v2/team/secrets/tags/list?last=`+next+`>; rel="next"`)
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"name": "team/secrets", "tags": selected})
+					return
+				}
+				w.Header().Set("Content-Type", "application/xml")
+				_, _ = fmt.Fprintf(w, `<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>team</Name><IsTruncated>%t</IsTruncated><NextContinuationToken>%s</NextContinuationToken>`, truncated, next)
+				for _, name := range selected {
+					_, _ = fmt.Fprintf(w, `<Contents><Key>secrets/revisions/%s</Key><LastModified>2026-01-01T00:00:00Z</LastModified><ETag>"fixture"</ETag><Size>1</Size></Contents>`, name)
+				}
+				_, _ = io.WriteString(w, `</ListBucketResult>`)
+			}))
+			defer server.Close()
+			var store Store
+			var err error
+			if backend == "oci" {
+				store, err = NewOCI(strings.TrimPrefix(server.URL, "http://")+"/team/secrets", func(context.Context, string) (auth.Credential, error) { return auth.EmptyCredential, nil }, true)
+			} else {
+				var client *minio.Client
+				client, err = minio.New(strings.TrimPrefix(server.URL, "http://"), &minio.Options{Region: "us-east-1", BucketLookup: minio.BucketLookupPath, Creds: credentials.NewStaticV4("fixture-access", "fixture-secret", "")})
+				if err == nil {
+					store = NewS3(client, "team", "secrets")
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			scopes, err := store.Scopes(ctx)
+			if !errors.Is(err, ErrDiscoveryLimit) || scopes != nil || pages.Load() != 2 {
+				t.Fatalf("scope discovery did not stop at its budget: scopes=%d pages=%d err=%v", len(scopes), pages.Load(), err)
+			}
+			recovered.Store(true)
+			scopes, err = store.Scopes(ctx)
+			if err != nil || len(scopes) != 1 || scopes[0] != fmt.Sprintf("%032x", 0) {
+				t.Fatalf("same client did not recover exact scopes: scopes=%v err=%v", scopes, err)
+			}
+		})
 	}
 }
 
