@@ -23,12 +23,12 @@ var ErrUnverified = errors.New("update failed verification")
 
 // The release workflow signs checksums.txt with Sigstore's keyless signing:
 // the certificate names the workflow file that ran (release-build.yaml of
-// this repository, called from main or from a pushed version tag) and the
-// GitHub Actions OIDC issuer. Anyone else's signature is refused, as is a
-// signature from another workflow of this repository.
+// this repository, called from protected main) and the GitHub Actions OIDC
+// issuer. Anyone else's signature is refused, as is a signature from another
+// workflow or ref of this repository.
 const (
 	signerIssuer    = "https://token.actions.githubusercontent.com"
-	signerSANRegexp = `^https://github\.com/enbu-net/enbu/\.github/workflows/release-build\.yaml@refs/(heads/main|tags/v[0-9]+\.[0-9]+\.[0-9]+)$`
+	signerSANRegexp = `^https://github\.com/enbu-net/enbu/\.github/workflows/release-build\.yaml@refs/heads/main$`
 	signerRepoURI   = "https://github.com/enbu-net/enbu"
 )
 

@@ -64,7 +64,6 @@ func TestSignerIdentity(t *testing.T) {
 	t.Parallel()
 	for _, san := range []string{
 		"https://github.com/enbu-net/enbu/.github/workflows/release-build.yaml@refs/heads/main",
-		"https://github.com/enbu-net/enbu/.github/workflows/release-build.yaml@refs/tags/v1.2.3",
 	} {
 		if !signerSAN.MatchString(san) {
 			t.Errorf("signer %q refused", san)
@@ -74,6 +73,7 @@ func TestSignerIdentity(t *testing.T) {
 		"https://github.com/enbu-net/enbu/.github/workflows/ci.yaml@refs/heads/main",
 		"https://github.com/enbu-net/enbu/.github/workflows/release-build.yaml@refs/heads/feature",
 		"https://github.com/someone/enbu/.github/workflows/release-build.yaml@refs/heads/main",
+		"https://github.com/enbu-net/enbu/.github/workflows/release-build.yaml@refs/tags/v1.2.3",
 		"https://github.com/enbu-net/enbu/.github/workflows/release-build.yaml@refs/tags/v1.2.3-evil",
 	} {
 		if signerSAN.MatchString(san) {
