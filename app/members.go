@@ -114,7 +114,7 @@ func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 		}
 		// The current Control still authorizes the member's last writes.
 		// After publishing the new Control, those writes need a checkpoint.
-		if err := s.acceptCurrentStates(ctx); err != nil {
+		if err := s.acceptCurrentStates(ctx, removal); err != nil {
 			return err
 		}
 		latest, err := a.openControlView(ctx)
@@ -323,7 +323,7 @@ func (a *App) acceptControlHead(ctx context.Context, v *wsp.Verified) error {
 
 // acceptCurrentStates records each environment in this device's checkpoint
 // before removing an author whose writes it may not have seen yet.
-func (s *session) acceptCurrentStates(ctx context.Context) error {
+func (s *session) acceptCurrentStates(ctx context.Context, removal *memberRemoval) error {
 	// Unknown scopes beyond the discovery budget must not prevent revocation.
 	// The subsequent re-encryption reports any incomplete coverage.
 	targets, _, err := s.environmentResources(ctx)
@@ -340,6 +340,14 @@ func (s *session) acceptCurrentStates(ctx context.Context) error {
 		_, err := s.readResourceWith(ctx, t.resource, readOptions{record: true, check: checkRemovalMetadata})
 		if IsNotFoundError(err) {
 			continue // An environment without revisions has nothing to preserve.
+		}
+		var limit *resourceLimitError
+		if errors.As(err, &limit) {
+			if quarantineErr := s.quarantineRemovalStates(ctx, t.resource, removal); quarantineErr == nil {
+				continue
+			} else {
+				err = errors.Join(err, quarantineErr)
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("reading %s before removing a member: %w", t.name, err)

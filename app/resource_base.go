@@ -15,7 +15,7 @@ import (
 // on its own would count a change only some bases contain as one the heads
 // made, a conflict nobody caused. Bases that conflict themselves fall back to
 // requiring agreement against each one.
-func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []digest.Digest, heads []map[string]string) ([]map[string]string, error) {
+func (s *session) baseContents(ctx context.Context, decryptor *resourceDecryptor, sv *wsp.StateView, refs []digest.Digest, heads []map[string]string) ([]map[string]string, error) {
 	if len(refs) == 0 && len(sv.Graph.Missing()) > 0 {
 		// Heads that share no revision the view holds, in a view whose
 		// history a compaction cut, may share one that it deleted: a head
@@ -26,7 +26,7 @@ func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []di
 		return heads, nil
 	}
 	if len(refs) > 1 {
-		virtual, ok, err := s.virtualBase(ctx, sv, refs)
+		virtual, ok, err := s.virtualBaseWith(ctx, decryptor, sv, refs)
 		if err != nil {
 			return nil, err
 		}
@@ -36,8 +36,8 @@ func (s *session) baseContents(ctx context.Context, sv *wsp.StateView, refs []di
 	}
 	var bases []map[string]string
 	for _, b := range refs {
-		m, err := s.decrypt(ctx, sv.States[b])
-		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok {
+		m, err := decryptor.decrypt(ctx, sv.States[b])
+		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok || errors.Is(err, errQuarantinedRevision) {
 			// A new member can read current heads without having the key
 			// for their pre-join base. Requiring agreement against every
 			// head as a possible base preserves all differing values as
@@ -102,10 +102,14 @@ var errNoVirtualBase = errors.New("no virtual base")
 // virtualBase is the merged content of refs, merging their own bases the same
 // way. ok is false when refs conflict or one of them cannot be decrypted.
 func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []digest.Digest) (map[string]string, bool, error) {
+	return s.virtualBaseWith(ctx, newResourceDecryptor(s), sv, refs)
+}
+
+func (s *session) virtualBaseWith(ctx context.Context, decryptor *resourceDecryptor, sv *wsp.StateView, refs []digest.Digest) (map[string]string, bool, error) {
 	contents := make([]map[string]string, len(refs))
 	for i, ref := range refs {
-		m, err := s.decrypt(ctx, sv.States[ref])
-		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok {
+		m, err := decryptor.decrypt(ctx, sv.States[ref])
+		if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok || errors.Is(err, errQuarantinedRevision) {
 			return nil, false, nil
 		}
 		if err != nil {
@@ -131,7 +135,7 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 		if len(inner) == 0 {
 			return nil, nil
 		}
-		base, ok, err := s.virtualBase(ctx, sv, inner)
+		base, ok, err := s.virtualBaseWith(ctx, decryptor, sv, inner)
 		if err == nil && !ok {
 			err = errNoVirtualBase
 		}
@@ -151,7 +155,7 @@ func (s *session) virtualBase(ctx context.Context, sv *wsp.StateView, refs []dig
 	for i, ref := range refs {
 		states[i] = sv.States[ref]
 	}
-	if conflicts, err = s.settleSubsumed(ctx, sv, states, contents, merged, conflicts); err != nil {
+	if conflicts, err = s.settleSubsumed(ctx, decryptor, sv, states, contents, merged, conflicts); err != nil {
 		return nil, false, err
 	}
 	merged, conflicts = implode(merged, conflicts, contents)

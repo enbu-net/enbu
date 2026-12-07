@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"testing"
 )
@@ -24,6 +26,19 @@ func TestEncodeContentRoundTrip(t *testing.T) {
 		if got == nil || !maps.Equal(got, c) {
 			t.Fatalf("decode(encode(%v)) = %#v", c, got)
 		}
+	}
+}
+
+func TestDecodeContentRejectsEntryAllocationFlood(t *testing.T) {
+	t.Parallel()
+	c := make(envContent, maxContentEntries+1)
+	for i := range maxContentEntries + 1 {
+		c[fmt.Sprintf("K%d", i)] = "v"
+	}
+	_, err := decodeContent(c.encode())
+	var limit *resourceLimitError
+	if !errors.As(err, &limit) {
+		t.Fatalf("entry flood = %v", err)
 	}
 }
 

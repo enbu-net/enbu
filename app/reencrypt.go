@@ -121,6 +121,9 @@ type memberRemoval struct {
 	// that Control still trusted can have raced the removal: one an earlier
 	// change already set aside stays set aside without review.
 	before digest.Digest
+	// quarantined lists trusted current revisions set aside before publication
+	// because their author made the resource exceed a merge bound.
+	quarantined map[string][]digest.Digest
 }
 
 type removalWriteRaceError struct {
@@ -141,8 +144,13 @@ func (s *session) checkRemovalRace(target environmentResource, view *wsp.StateVi
 		return err
 	}
 	var races []error
+	reported := map[digest.Digest]bool{}
+	for _, rev := range removal.quarantined[target.resource] {
+		races = append(races, &removalWriteRaceError{resource: target.resource, revision: rev})
+		reported[rev] = true
+	}
 	for _, head := range view.Heads {
-		if head.Author != removal.device || !view.Compacted.AboveFloors(view.Graph, head.Digest) {
+		if reported[head.Digest] || head.Author != removal.device || !view.Compacted.AboveFloors(view.Graph, head.Digest) {
 			continue
 		}
 		vouched, err := s.vouched(head)

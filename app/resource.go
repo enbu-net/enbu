@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/merge"
@@ -81,49 +80,6 @@ func (s *session) loadResourceWith(ctx context.Context, resource string, checkUn
 // acceptedRetries bounds how often loadResource reads storage again for heads
 // that other processes of this device accepted meanwhile.
 const acceptedRetries = 2
-
-// ciphertextGoneError is a verified revision whose ciphertext storage no longer has.
-type ciphertextGoneError struct{ rev digest.Digest }
-
-func (e ciphertextGoneError) Error() string {
-	return "the ciphertext of " + e.rev.String() + " is gone"
-}
-
-// decrypt reads the ciphertext of one verified revision, checks it is the one
-// the signed State names, and decrypts it. This is the only place a revision's
-// blob is transferred, so only revisions whose content is used cost anything.
-func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (envContent, error) {
-	// A merge of several heads reads the same bases for many steps.
-	if m, ok := s.plain[st.Digest]; ok {
-		return maps.Clone(m), nil
-	}
-	m, err := s.fetchAndDecrypt(ctx, st)
-	if err != nil {
-		return nil, err
-	}
-	if s.plain == nil {
-		s.plain = map[digest.Digest]envContent{}
-	}
-	s.plain[st.Digest] = m
-	return maps.Clone(m), nil
-}
-
-func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (envContent, error) {
-	ciphertext, err := wsp.ReadCiphertext(ctx, s.store, st)
-	// A signed state exists, so a missing blob is lost data, never an empty
-	// environment. Treating it as not-found lets mutations replace its content.
-	if errors.Is(err, storage.ErrNotFound) {
-		return nil, wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, errors.Join(ciphertextGoneError{st.Digest}, err)))
-	}
-	if err != nil {
-		return nil, wspError(err)
-	}
-	plaintext, err := s.open(ctx, st, ciphertext)
-	if err != nil {
-		return nil, err
-	}
-	return decodeContent(plaintext)
-}
 
 // readOptions shape readResourceWith. choices settles conflicts a person has
 // already decided. With record set the verified view becomes this device's
@@ -270,10 +226,14 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 	if len(heads) == 0 {
 		return nil, wspError(fmt.Errorf("%w: no revision of %s was written by a current member", wsp.ErrInvalid, resource))
 	}
+	if len(heads) > s.app.Limits.resourceHeads() {
+		return nil, wspError(newResourceLimitError("has too many concurrent heads"))
+	}
 	r := &resourceRead{view: sv, heads: heads}
+	decryptor := newResourceDecryptor(s)
 	plains := make([]map[string]string, len(r.heads))
 	for i, h := range r.heads {
-		plain, err := s.decrypt(ctx, h)
+		plain, err := decryptor.decrypt(ctx, h)
 		if err != nil {
 			return nil, err
 		}
@@ -301,7 +261,7 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		} else {
 			refsOf, of = sv.Graph.MergeBasesBetween(pick(refs, merged), refs[next]), append(pick(plains, merged), plains[next])
 		}
-		b, err := s.baseContents(ctx, sv, refsOf, of)
+		b, err := s.baseContents(ctx, decryptor, sv, refsOf, of)
 		for i := range b {
 			b[i] = explode(b[i])
 		}
@@ -311,8 +271,13 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 	if err != nil {
 		return nil, err
 	}
-	if conflicts, err = s.settleSubsumed(ctx, sv, r.heads, plains, merged, conflicts); err != nil {
-		return nil, err
+	// Subsumption compares and retains every pair. Above the full-fidelity
+	// fold threshold, keep MergeHeads' bounded all-at-once conflicts for a
+	// person to settle instead of growing quadratic working maps.
+	if len(r.heads) <= merge.MaxFoldHeads {
+		if conflicts, err = s.settleSubsumed(ctx, decryptor, sv, r.heads, plains, merged, conflicts); err != nil {
+			return nil, err
+		}
 	}
 	r.content, r.conflicts = implode(merged, conflicts, plains)
 	settleMetaConflicts(r)

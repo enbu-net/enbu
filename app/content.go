@@ -54,8 +54,22 @@ func isEnvMetaKey(key string) bool {
 	return isMetaKey(key) && !isFileKey(key) && !strings.HasPrefix(key, varPrefix)
 }
 
-// decodeContent reads the plaintext of a revision: a JSON object of strings.
+// decodeContent reads the plaintext of a revision: a bounded JSON object of strings.
 func decodeContent(data []byte) (envContent, error) {
+	c, _, err := decodeContentMeasured(data)
+	return c, err
+}
+
+func decodeContentMeasured(data []byte) (envContent, contentMeasure, error) {
+	measure, err := measureContent(data)
+	if err != nil {
+		return nil, contentMeasure{}, err
+	}
+	c, err := unmarshalContent(data)
+	return c, measure, err
+}
+
+func unmarshalContent(data []byte) (envContent, error) {
 	var c envContent
 	if err := json.Unmarshal(data, &c); err != nil {
 		return nil, fmt.Errorf("parsing environment content: %w", err)

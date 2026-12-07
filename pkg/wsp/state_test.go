@@ -313,6 +313,12 @@ func TestReadCiphertextChecksTheBlobAgainstTheSignedState(t *testing.T) {
 	if err != nil || string(got) != "the ciphertext" {
 		t.Fatalf("ciphertext = %q %v", got, err)
 	}
+	if _, err := ReadCiphertextLimit(ctx, f.store, st, int64(len(got)-1)); !errors.Is(err, storage.ErrTooLarge) {
+		t.Fatalf("ciphertext over aggregate remainder: %v", err)
+	}
+	if exact, err := ReadCiphertextLimit(ctx, f.store, st, int64(len(got))); err != nil || string(exact) != "the ciphertext" {
+		t.Fatalf("ciphertext at aggregate remainder = %q %v", exact, err)
+	}
 	// Storage serves other bytes under the revision: the State names the digest.
 	swapped := storagetest.Wrap(f.store, storagetest.Hooks{
 		OpenPayload: func(context.Context, storage.Store, storage.Kind, string, digest.Digest) (io.ReadCloser, error) {

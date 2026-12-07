@@ -37,6 +37,12 @@ func (s *session) trustedHeadsExcept(sv *wsp.StateView, stranded map[digest.Dige
 			return false
 		}
 		h := state(rev)
+		// An administrator removing a member may quarantine only that
+		// member's revisions after their resource exceeds a merge bound.
+		// Treat them like any other set-aside head and walk to their parents.
+		if s.quarantined[h.Resource][h.Digest] {
+			return false
+		}
 		// A stranded revision whose history is still there is merged as
 		// an ordinary head: every reader may already have seen it, so the
 		// write again must merge it too instead of overwriting what it

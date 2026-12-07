@@ -269,7 +269,13 @@ const MaxCiphertextBytes = storage.MaxPayloadBytes
 // the one the signed State names. It is attached to the revision as its only
 // blob; anything else storage holds there is refused.
 func ReadCiphertext(ctx context.Context, store storage.Store, st *VerifiedState) ([]byte, error) {
-	data, err := storage.ReadPayload(ctx, store, storage.KindState, st.Scope(), st.Digest, MaxCiphertextBytes)
+	return ReadCiphertextLimit(ctx, store, st, MaxCiphertextBytes)
+}
+
+// ReadCiphertextLimit is ReadCiphertext with a smaller caller-owned aggregate
+// budget. It never permits more than the protocol's per-revision maximum.
+func ReadCiphertextLimit(ctx context.Context, store storage.Store, st *VerifiedState, limit int64) ([]byte, error) {
+	data, err := storage.ReadPayload(ctx, store, storage.KindState, st.Scope(), st.Digest, min(limit, int64(MaxCiphertextBytes)))
 	if err != nil {
 		return nil, err
 	}
