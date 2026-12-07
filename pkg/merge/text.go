@@ -20,36 +20,85 @@ func Text(base, ours, theirs string) (merged string, ok bool) {
 	if !utf8.ValidString(base) || !utf8.ValidString(ours) || !utf8.ValidString(theirs) {
 		return "", false
 	}
-	b, o, t := lines(base), lines(ours), lines(theirs)
-	// Lines all three share at both ends need no comparison.
-	pre := 0
-	for pre < len(b) && pre < len(o) && pre < len(t) && b[pre] == o[pre] && b[pre] == t[pre] {
-		pre++
-	}
-	suf := 0
-	for suf < len(b)-pre && suf < len(o)-pre && suf < len(t)-pre &&
-		b[len(b)-1-suf] == o[len(o)-1-suf] && b[len(b)-1-suf] == t[len(t)-1-suf] {
-		suf++
-	}
-	mb, mo, mt := b[pre:len(b)-suf], o[pre:len(o)-suf], t[pre:len(t)-suf]
-	if len(mb) > maxTextLines || len(mo) > maxTextLines || len(mt) > maxTextLines {
+	// Find the shared ends without first allocating a slice for every line.
+	pre := commonLinePrefix(base, ours, theirs)
+	endB, endO, endT := commonLineSuffix(base, ours, theirs, pre)
+	mb, mo, mt := base[pre:endB], ours[pre:endO], theirs[pre:endT]
+	if tooManyLines(mb) || tooManyLines(mo) || tooManyLines(mt) {
 		return "", false
 	}
-	middle, ok := mergeLines(mb, mo, mt)
+	middle, ok := mergeLines(lines(mb), lines(mo), lines(mt))
 	if !ok {
 		return "", false
 	}
 	var out strings.Builder
-	for _, l := range b[:pre] {
-		out.WriteString(l)
-	}
+	out.WriteString(base[:pre])
 	for _, l := range middle {
 		out.WriteString(l)
 	}
-	for _, l := range b[len(b)-suf:] {
-		out.WriteString(l)
-	}
+	out.WriteString(base[endB:])
 	return out.String(), true
+}
+
+// commonLinePrefix returns the byte length of the complete lines shared at
+// the start of all three strings.
+func commonLinePrefix(base, ours, theirs string) int {
+	end := 0
+	for end < len(base) && end < len(ours) && end < len(theirs) {
+		endB := nextLineEnd(base, end)
+		endO := nextLineEnd(ours, end)
+		endT := nextLineEnd(theirs, end)
+		if base[end:endB] != ours[end:endO] || base[end:endB] != theirs[end:endT] {
+			break
+		}
+		end = endB
+	}
+	return end
+}
+
+func nextLineEnd(s string, start int) int {
+	if i := strings.IndexByte(s[start:], '\n'); i >= 0 {
+		return start + i + 1
+	}
+	return len(s)
+}
+
+// commonLineSuffix returns the starts of the complete lines shared at the end
+// without crossing the common prefix.
+func commonLineSuffix(base, ours, theirs string, prefix int) (int, int, int) {
+	endB, endO, endT := len(base), len(ours), len(theirs)
+	for endB > prefix && endO > prefix && endT > prefix {
+		startB := lastLineStart(base, prefix, endB)
+		startO := lastLineStart(ours, prefix, endO)
+		startT := lastLineStart(theirs, prefix, endT)
+		if base[startB:endB] != ours[startO:endO] || base[startB:endB] != theirs[startT:endT] {
+			break
+		}
+		endB, endO, endT = startB, startO, startT
+	}
+	return endB, endO, endT
+}
+
+func lastLineStart(s string, lower, end int) int {
+	if i := strings.LastIndexByte(s[lower:end-1], '\n'); i >= 0 {
+		return lower + i + 1
+	}
+	return lower
+}
+
+// tooManyLines counts only up to the limit, before lines allocates its slice.
+func tooManyLines(s string) bool {
+	for range maxTextLines {
+		if s == "" {
+			return false
+		}
+		i := strings.IndexByte(s, '\n')
+		if i < 0 {
+			return false
+		}
+		s = s[i+1:]
+	}
+	return s != ""
 }
 
 // lines splits s after each newline, so joining them gives s back.

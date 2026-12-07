@@ -63,6 +63,9 @@ func decodeContent(data []byte) (envContent, error) {
 	if c == nil {
 		return nil, errors.New("parsing environment content: expected a JSON object")
 	}
+	if _, err := c.files(); err != nil {
+		return nil, fmt.Errorf("parsing environment content: %w", err)
+	}
 	return c, nil
 }
 
@@ -140,7 +143,9 @@ func (c envContent) files() (map[string][]byte, error) {
 		if clean != path {
 			return nil, apperr.New(apperr.CodeFilePathInvalid, fmt.Sprintf("file path %s: not in NFC", strconv.QuoteToASCII(path)), apperr.Params{paramPath: clean})
 		}
-		if base64.StdEncoding.DecodedLen(len(v)) > MaxFileBytes+3 {
+		// DecodeString allocates for the encoded length before it discovers
+		// invalid base64. Bound that length as well as the decoded result.
+		if len(v) > base64.StdEncoding.EncodedLen(MaxFileBytes) {
 			return nil, fileTooLarge(path)
 		}
 		data, err := base64.StdEncoding.DecodeString(v)

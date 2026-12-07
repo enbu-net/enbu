@@ -122,7 +122,11 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (e
 	if err != nil {
 		return nil, err
 	}
-	return decodeContent(plaintext)
+	content, err := decodeContent(plaintext)
+	if err != nil {
+		return nil, wspError(fmt.Errorf("%w: %w", wsp.ErrInvalid, err))
+	}
+	return content, nil
 }
 
 // readOptions shape readResourceWith. choices settles conflicts a person has

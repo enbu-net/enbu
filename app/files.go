@@ -244,8 +244,15 @@ func mergeFileContents(key, base, ours, theirs string) (string, bool) {
 		return "", false
 	}
 	decode := func(v string) (string, bool) {
+		if len(v) > base64.StdEncoding.EncodedLen(MaxFileBytes) ||
+			base64.StdEncoding.DecodedLen(len(v)) > MaxFileBytes+2 {
+			return "", false
+		}
 		b, err := base64.StdEncoding.DecodeString(v)
-		return string(b), err == nil
+		if err != nil || len(b) > MaxFileBytes {
+			return "", false
+		}
+		return string(b), true
 	}
 	b, okB := decode(base)
 	o, okO := decode(ours)
