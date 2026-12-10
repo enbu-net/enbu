@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -87,14 +88,14 @@ func TestHeadThatAppearsWhileEditingIsMergedBeforePublishing(t *testing.T) {
 	events := &recordingEvents{}
 	alice.Events = events
 	raced := false
-	err := alice.changeEnvironment(bg, Env("default"), writeRequest{op: "add", change: func(secrets envContent) error {
+	err := alice.changeEnvironment(bg, Env("default"), writeRequest{op: "add", change: func(secrets environment.Content) error {
 		if !raced {
 			raced = true
 			if err := bob.AddVariable(bg, Env("default"), "", "FROM_BOB", "b"); err != nil {
 				t.Error(err)
 			}
 		}
-		return secrets.editVariables(".env", func(doc *dotenv.Document) error { return doc.Set("FROM_ALICE", "a") })
+		return secrets.EditVariables(".env", func(doc *dotenv.Document) error { return doc.Set("FROM_ALICE", "a") })
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -236,7 +237,7 @@ func TestSyncEnvironmentCancellation(t *testing.T) {
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"KEY": "value"})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := a.SyncEnvironment(ctx, "default"); !errors.Is(err, context.Canceled) {
+	if err := SyncEnvironment(ctx, a, "default"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("error = %v, want cancellation", err)
 	}
 }
@@ -245,7 +246,7 @@ func TestSecretsChangingEveryAttemptEventuallyReportsAConflict(t *testing.T) {
 	t.Parallel()
 	alice, bob := sharedWorkspace(t)
 	n := 0
-	err := alice.changeEnvironment(bg, Env("default"), writeRequest{op: "add", change: func(secrets envContent) error {
+	err := alice.changeEnvironment(bg, Env("default"), writeRequest{op: "add", change: func(secrets environment.Content) error {
 		n++
 		if err := bob.AddVariable(bg, Env("default"), "", "BUSY"+string(rune('a'+n)), "x"); err != nil {
 			t.Error(err)

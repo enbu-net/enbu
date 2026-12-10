@@ -37,7 +37,7 @@ func tree(t *testing.T, mtime time.Time, files map[string]string) string {
 
 func build(t *testing.T, args ...string) []byte {
 	t.Helper()
-	if err := run(args); err != nil {
+	if err := run(args, testEpoch); err != nil {
 		t.Fatalf("run %v: %v", args, err)
 	}
 	data, err := os.ReadFile(args[1])
@@ -54,10 +54,14 @@ var sample = map[string]string{
 	"enbu-setup.exe": "exe",
 }
 
+// testEpoch is the SOURCE_DATE_EPOCH the tests build with.
+const testEpoch = "1762790400"
+
 func TestArchivesDependOnlyOnContent(t *testing.T) {
-	t.Setenv("SOURCE_DATE_EPOCH", "1762790400")
+	t.Parallel()
 	for _, kind := range []string{"zip", "tar"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			a := tree(t, time.Unix(1, 0), sample)
 			b := tree(t, time.Now(), sample)
 			out := t.TempDir()
@@ -71,7 +75,7 @@ func TestArchivesDependOnlyOnContent(t *testing.T) {
 }
 
 func TestZipEntries(t *testing.T) {
-	t.Setenv("SOURCE_DATE_EPOCH", "1762790400")
+	t.Parallel()
 	out := filepath.Join(t.TempDir(), "out.zip")
 	build(t, "zip", out, tree(t, time.Now(), sample))
 	r, err := zip.OpenReader(out)
@@ -105,7 +109,7 @@ func TestZipEntries(t *testing.T) {
 }
 
 func TestTarEntries(t *testing.T) {
-	t.Setenv("SOURCE_DATE_EPOCH", "1762790400")
+	t.Parallel()
 	out := filepath.Join(t.TempDir(), "out.tar.gz")
 	build(t, "tar", out, tree(t, time.Now(), sample))
 	f, err := os.Open(out)
@@ -153,7 +157,7 @@ func join(s []string) string {
 }
 
 func TestRezipKeepsOrderAndContent(t *testing.T) {
-	t.Setenv("SOURCE_DATE_EPOCH", "1762790400")
+	t.Parallel()
 	write := func(name string, when time.Time) {
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
@@ -201,12 +205,11 @@ func TestRezipKeepsOrderAndContent(t *testing.T) {
 }
 
 func TestRequiresSourceDateEpoch(t *testing.T) {
-	t.Setenv("SOURCE_DATE_EPOCH", "")
-	if err := run([]string{"zip", filepath.Join(t.TempDir(), "x.zip"), t.TempDir()}); err == nil {
+	t.Parallel()
+	if err := run([]string{"zip", filepath.Join(t.TempDir(), "x.zip"), t.TempDir()}, ""); err == nil {
 		t.Fatal("ran without SOURCE_DATE_EPOCH")
 	}
-	t.Setenv("SOURCE_DATE_EPOCH", "yesterday")
-	if err := run([]string{"zip", filepath.Join(t.TempDir(), "x.zip"), t.TempDir()}); err == nil {
+	if err := run([]string{"zip", filepath.Join(t.TempDir(), "x.zip"), t.TempDir()}, "yesterday"); err == nil {
 		t.Fatal("accepted a SOURCE_DATE_EPOCH that is not a number")
 	}
 }

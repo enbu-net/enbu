@@ -9,6 +9,7 @@ import (
 	apptest "github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -25,7 +26,7 @@ type sealed struct {
 
 // rawPayload is a payload that no key bundle sealed, such as junk or a replay.
 func rawPayload(ciphertext []byte) sealed {
-	return sealed{keys: digest.FromString("no such key bundle"), ciphertext: ciphertext}
+	return sealed{keys: digest.SHA384.FromString("no such key bundle"), ciphertext: ciphertext}
 }
 
 // sealFor publishes a key bundle of resource that author signs at control,
@@ -52,12 +53,12 @@ func sealFor(t *testing.T, store storage.Store, author *App, workspace, resource
 		t.Fatal(err)
 	}
 	k := wsp.Keys{Workspace: workspace, Resource: resource, Control: control, Readers: []signing.DeviceID{signer.Public().DeviceID()},
-		Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+		Payload: digest.SHA384.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := store.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,12 +91,12 @@ func publishRevisionAt(t *testing.T, store storage.Store, author *App, workspace
 	}
 	defer func() { _ = signer.Close() }()
 	st := wsp.State{Workspace: workspace, Resource: resource, Parents: parents, Control: control,
-		Ciphertext: digest.FromBytes(payload.ciphertext), Keys: payload.keys, Author: signer.Public().DeviceID(), CreatedAt: createdAt}
+		Ciphertext: digest.SHA384.FromBytes(payload.ciphertext), Keys: payload.keys, Author: signer.Public().DeviceID(), CreatedAt: createdAt}
 	blob, err := wsp.SignState(st, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := store.Publish(bg, storage.Object{Kind: storage.KindState, Scope: st.Scope(), Rev: rev, Head: blob, Payload: payload.ciphertext}); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ var bg = context.Background()
 func newDevice(t *testing.T, alice *App) *App {
 	t.Helper()
 	b := &App{DataDir: t.TempDir(), Storage: alice.Storage, Identities: &apptest.Identities{}, RepositoryDir: t.TempDir(),
-		TokenProvider: &staticTokenProvider{token: "tok", username: "bob"}, RepoDetector: &staticRepoDetector{owner: "owner", repo: "repo"}}
+		TokenProvider: apptest.Token("tok", "bob"), RepoDetector: apptest.Repo("owner", "repo")}
 	cfg, err := alice.loadProject()
 	if err != nil {
 		t.Fatal(err)
@@ -212,11 +213,11 @@ func resourceOf(t *testing.T, a *App, env string) string {
 // targetOf is the EnvironmentTarget a frontend shows for env.
 func targetOf(t *testing.T, a *App, env string) EnvironmentTarget {
 	t.Helper()
-	return EnvironmentTarget{WorkspaceID: mustWorkspace(t, a), Environment: env, Incarnation: strings.TrimPrefix(resourceOf(t, a, env), config.ResourcePrefix)}
+	return EnvironmentTarget{WorkspaceID: mustWorkspace(t, a), Environment: env, Incarnation: strings.TrimPrefix(resourceOf(t, a, env), environment.ResourcePrefix)}
 }
 
 // setStorageURL points a at the storage url names, in place of enbu.toml's
 // (Runtime.StorageURL); "" lets it read enbu.toml again.
 func setStorageURL(a *App, url string) {
-	a.Runtime = a.runtimeWith(func(r *Runtime) { r.StorageURL = url })
+	a.Runtime.StorageURL = url
 }

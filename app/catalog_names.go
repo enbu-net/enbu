@@ -1,7 +1,7 @@
 package app
 
 import (
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -23,7 +23,7 @@ type nameCacheEntry struct {
 }
 
 func (s *session) nameCachePath() string {
-	sum := sha256.Sum256([]byte(s.workspace + "\x00" + s.cfg.ControlGenesis))
+	sum := sha512.Sum384([]byte(s.workspace + "\x00" + s.cfg.ControlGenesis))
 	return filepath.Join(s.app.CheckpointDir(), hex.EncodeToString(sum[:])+".names.json")
 }
 

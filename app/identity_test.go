@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"testing"
 
+	"github.com/enbu-net/enbu/app/apptest"
+
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -40,8 +42,8 @@ func TestInitializeReusesSavedIdentityAfterRegistrationFailure(t *testing.T) {
 			return next.Publish(ctx, o)
 		},
 	})
-	a := &App{DataDir: t.TempDir(), Storage: registry, Identities: manager, TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
-		RepoDetector: &staticRepoDetector{owner: "o", repo: "r"}, RepositoryDir: t.TempDir()}
+	a := &App{DataDir: t.TempDir(), Storage: registry, Identities: manager, TokenProvider: apptest.Token("tok", "alice"),
+		RepoDetector: apptest.Repo("o", "r"), RepositoryDir: t.TempDir()}
 	cfg := config.NewProject()
 	cfg.WorkspaceID = testWorkspaceID
 	cfg.Storage = "local:///unused"

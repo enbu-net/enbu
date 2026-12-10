@@ -2,7 +2,7 @@ package config
 
 import (
 	"bytes"
-	"crypto/sha256"
+	"crypto/sha512"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,7 +26,7 @@ type LocalConfig struct {
 
 // FileRecord is what enbu last wrote at a path, or took from it.
 type FileRecord struct {
-	// Digest is the SHA-256 (hex) of the content.
+	// Digest is the SHA-384 (hex) of the content.
 	Digest string `toml:"digest"`
 	// Base are the revisions (digests) that held that content then: what a
 	// push merges a change made here against.
@@ -43,13 +43,25 @@ func LocalStatePath(dir, workspaceID string) string {
 func LoadLocalStateFrom(dir, workspaceID string) (*LocalConfig, error) {
 	path := LocalStatePath(dir, workspaceID)
 	var cfg LocalConfig
-	if _, err := toml.DecodeFile(path, &cfg); err != nil {
+	if err := decodeFile(path, &cfg); err != nil {
 		if os.IsNotExist(err) {
 			return &LocalConfig{}, nil
 		}
 		return nil, fmt.Errorf("reading local state: %w", err)
 	}
 	return &cfg, nil
+}
+
+// decodeFile decodes the TOML file at path into v. It reads through
+// fsutil.ReadFile, so a read racing another device's atomic replacement on
+// Windows waits for it instead of failing with a sharing violation.
+func decodeFile(path string, v any) error {
+	data, err := fsutil.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	_, err = toml.Decode(string(data), v)
+	return err
 }
 
 // SaveLocalStateTo persists local state for one explicitly selected device.
@@ -68,7 +80,7 @@ func SaveLocalStateTo(dir, workspaceID string, cfg *LocalConfig) error {
 	return nil
 }
 
-func uuidOrHash(id string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(id))) }
+func uuidOrHash(id string) string { return fmt.Sprintf("%x", sha512.Sum384([]byte(id))) }
 
 // stateDir holds the per-user local state of each workspace.
 const stateDir = "state"

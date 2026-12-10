@@ -146,7 +146,10 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 	if warning != "" {
 		result.Warnings = append(result.Warnings, Warning{Code: WarningSoftwareIdentity, Message: warning})
 	}
-	if _, ok := s.head.Principal(device); !ok {
+	if s.head == nil {
+		return nil, nil, apperr.WithStage("init.load_control", s.forkError())
+	}
+	if _, ok := s.head.Principal(device); !ok || a.leftBehind(ctx, s) {
 		if err := s.requestJoin(ctx, name, result); err != nil {
 			return nil, nil, err
 		}
@@ -160,6 +163,13 @@ func (a *App) initializeRepository(ctx context.Context, opts InitOptions) (*Init
 		return nil, nil, err
 	}
 	return result, cfg, nil
+}
+
+// forkError is why a session whose Control forked stops: nobody can tell yet
+// whether this device is in, and Head says whether anyone may join the fork.
+func (s *session) forkError() error {
+	_, err := s.view.Head()
+	return wspError(err)
 }
 
 // initDeviceName is the name admins see for this device: name, or the default.
@@ -206,7 +216,16 @@ func (a *App) initProject(ctx context.Context, opts InitOptions) (*config.Projec
 // checkReadable tells a member whether the current environment has content
 // and whether this device can read it yet.
 func (s *session) checkReadable(ctx context.Context, result *InitResult) error {
-	_, err := s.readResource(ctx, s.resource(result.Environment), true)
+	resource := s.resource(result.Environment)
+	if ok, err := s.canRead(resource); err != nil {
+		return apperr.WithStage("init.read_environment", err)
+	} else if !ok {
+		// A member whose roles do not read this environment has joined all
+		// the same.
+		result.Mode, result.CanDecrypt = InitModeJoin, new(false)
+		return nil
+	}
+	_, err := s.readResource(ctx, resource, true)
 	switch {
 	case err == nil:
 		result.Mode, result.HasContent = InitModeJoin, true
@@ -228,7 +247,7 @@ func (s *session) checkReadable(ctx context.Context, result *InitResult) error {
 // It is used once, when init writes enbu.toml, and never derived again.
 func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 	defer apperr.NormalizeInto(&err)
-	owner, repo, repoErr := a.RepoDetector.LoadRepo(ctx, a.RepositoryDir)
+	owner, repo, repoErr := a.loadRepo(ctx)
 	if repoErr != nil && ctx.Err() != nil {
 		// Without this, a cancelled look at the remote would found the
 		// workspace under the account instead.
@@ -238,10 +257,7 @@ func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
 	if repoErr == nil && ociRepositoryName.MatchString(path) {
 		return ghcrStorageURL(path), nil
 	}
-	if a.TokenProvider == nil {
-		return "", apperr.New(apperr.CodeInvalidArgument, "no GHCR account available; sign in or pass --storage", nil)
-	}
-	_, username, tokenErr := a.TokenProvider.LoadToken()
+	_, username, tokenErr := a.loadToken()
 	if apperr.Is(tokenErr, apperr.CodeNotAuthenticated) {
 		return "", apperr.Wrap(apperr.CodeNotAuthenticated, "sign in to use GHCR or pass --storage", tokenErr, nil)
 	}
@@ -281,12 +297,16 @@ func (a *App) foundGenesis(ctx context.Context, s *session, founder wsp.Principa
 	if own != nil {
 		return own.Digest, nil
 	}
-	for _, k := range []storage.Kind{storage.KindControl, storage.KindRequest} {
-		if revs, err := s.store.Discover(ctx, k, ""); err != nil {
-			return "", storageError(err)
-		} else if len(revs) > 0 {
-			return "", apperr.New(apperr.CodeIncompatibleStorage, "storage already holds a workspace; use the enbu.toml an admin shared, or an empty location", nil)
-		}
+	controls, err := s.store.Discover(ctx, storage.KindControl, "")
+	if err != nil {
+		return "", storageError(err)
+	}
+	requests, err := s.store.DiscoverRequests(ctx)
+	if err != nil {
+		return "", storageError(err)
+	}
+	if len(controls) > 0 || len(requests) > 0 {
+		return "", apperr.New(apperr.CodeIncompatibleStorage, "storage already holds a workspace; use the enbu.toml an admin shared, or an empty location", nil)
 	}
 	blob, genesis, err := wsp.NewGenesis(s.workspace, founder, s.signer)
 	if err != nil {
@@ -326,19 +346,22 @@ func (s *session) requestJoin(ctx context.Context, name string, result *InitResu
 	if err != nil {
 		return apperr.WithStage("init.list_requests", wspError(err))
 	}
-	for _, request := range requests {
-		if request.DeviceID() == device && request.Recipient != publicKey {
-			if err := s.store.Delete(ctx, storage.KindRequest, "", request.Rev); err != nil && !errors.Is(err, storage.ErrUnsupported) && !errors.Is(err, storage.ErrNotFound) {
+	for i := range requests {
+		if request := &requests[i]; request.DeviceID() == device && request.Recipient != publicKey {
+			if err := s.store.Delete(ctx, storage.KindRequest, request.Scope, request.Rev); err != nil && !errors.Is(err, storage.ErrUnsupported) && !errors.Is(err, storage.ErrNotFound) {
 				return apperr.WithStage("init.delete_old_request", storageError(err))
 			}
 		}
 	}
-	blob, err := wsp.NewJoinRequest(s.workspace, name, publicKey, s.app.now(), s.signer)
+	blob, err := wsp.NewJoinRequest(s.workspace, name, publicKey, s.app.newID(), s.app.now(), s.signer)
 	if err != nil {
 		return apperr.WithStage("init.create_request", err)
 	}
 	if _, err := wsp.PublishJoinRequest(ctx, s.store, blob); err != nil {
 		return apperr.WithStage("init.publish_request", storageError(err))
+	}
+	if err := s.requestFollowsSuccessor(ctx); err != nil {
+		return apperr.WithStage("init.carry_request", err)
 	}
 	result.Mode, result.Pending = InitModeJoin, true
 	// Which environments there are is encrypted, so it only tells

@@ -12,7 +12,7 @@ import {
 } from "./types";
 import { createAppError } from "./app-error";
 
-export const previewUsername = "yashikota";
+const previewUsername = "yashikota";
 
 /** The names the real backend accepts (config.ValidEnvironmentName). */
 export function validEnvironmentName(name: string): boolean {

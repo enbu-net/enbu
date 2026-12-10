@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -59,12 +60,9 @@ type EnvironmentConfig struct {
 	Incarnation string
 }
 
-func LoadProject() (*ProjectConfig, error) {
-	return LoadProjectFrom("")
-}
-
+// LoadProjectFrom reads the enbu.toml in dir.
 func LoadProjectFrom(dir string) (*ProjectConfig, error) {
-	path, err := findProjectConfigFrom(dir)
+	path, err := ProjectConfigPathFrom(dir)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.CodeConfigNotFound, "enbu.toml not found", err, nil)
 	}
@@ -97,16 +95,10 @@ func DecodeProject(content string) (*ProjectConfig, error) {
 	return &cfg, nil
 }
 
-// SaveProjectTo honors an explicit destination. Only an implicit destination
-// searches ancestors, so a fresh explicit workspace cannot overwrite a parent.
+// SaveProjectTo writes the enbu.toml in dir, never one above it, so a fresh
+// workspace cannot overwrite a parent's.
 func SaveProjectTo(dir string, cfg *ProjectConfig) error {
-	path := filepath.Join(baseDir(dir), FileName)
-	if dir == "" {
-		if found, err := findProjectConfigFrom(""); err == nil {
-			path = found
-		}
-	}
-
+	path := filepath.Join(cmp.Or(dir, "."), FileName)
 	content, err := MarshalProject(cfg)
 	if err != nil {
 		return fmt.Errorf("encoding enbu.toml: %w", err)
@@ -158,41 +150,26 @@ func NewProjectWithIDs(newID func() string) *ProjectConfig {
 	return &ProjectConfig{Version: currentVersion, WorkspaceID: newID()}
 }
 
+// ProjectConfigPathFrom is the enbu.toml in dir ("" is "."), and an error
+// when there is none.
 func ProjectConfigPathFrom(dir string) (string, error) {
-	return findProjectConfigFrom(dir)
+	path := filepath.Join(cmp.Or(dir, "."), FileName)
+	_, err := os.Stat(path)
+	return path, err
 }
 
-func findProjectConfigFrom(dir string) (string, error) {
-	if dir != "" {
-		path := filepath.Join(dir, FileName)
-		_, err := os.Stat(path)
-		return path, err
-	}
-	dir = baseDir("")
-
+// FindProject is the folder at or above start that holds an enbu.toml, as a
+// command run in a subfolder finds its workspace.
+func FindProject(start string) (string, error) {
+	dir := start
 	for {
-		path := filepath.Join(dir, FileName)
-		if _, err := os.Stat(path); err == nil {
-			return path, nil
+		if _, err := os.Stat(filepath.Join(dir, FileName)); err == nil {
+			return dir, nil
 		}
-
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			break
+			return "", errors.New("enbu.toml not found (run 'enbu init' first)")
 		}
 		dir = parent
 	}
-
-	return "", errors.New("enbu.toml not found (run 'enbu init' first)")
-}
-
-func baseDir(dir string) string {
-	if dir != "" {
-		return dir
-	}
-	wd, err := os.Getwd()
-	if err != nil {
-		return "."
-	}
-	return wd
 }

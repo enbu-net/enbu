@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestCompoundMultiUserMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestCompoundMultiUserMatrix(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -18,6 +18,7 @@ func TestCompoundMultiUserMatrix(t *testing.T) { //nolint:tparallel // its world
 				}
 				for seed := range uint64(4) {
 					t.Run(fmt.Sprintf("%s/%s/%s/seed-%d", control, fault, resolution, seed), func(t *testing.T) {
+						t.Parallel()
 						exercise(t, seed, Plan{Devices: 4, Compound: &CompoundCase{Control: control, Fault: fault, Resolution: resolution}})
 					})
 				}

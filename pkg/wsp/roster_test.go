@@ -67,7 +67,7 @@ func TestRequiredActions(t *testing.T) {
 	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, false), newActor(t, false)
 	base := withPeople(Control{Envs: []Env{{Resource: prod}}}, alice.p, bob.p)
-	base.SetCompactionRecords(prod, []digest.Digest{digest.FromString("r")})
+	base.SetCompactionRecords(prod, []digest.Digest{digest.SHA384.FromString("r")})
 	for name, tc := range map[string]struct {
 		mutate func(*Control)
 		want   []policy.Request
@@ -96,7 +96,7 @@ func TestRequiredActions(t *testing.T) {
 			{Action: policy.EnvConfigure, Target: policy.Target{Env: prod}}}},
 		"purge": {func(c *Control) { c.Envs, c.Compactions = nil, nil }, []policy.Request{
 			{Action: policy.EnvPurge, Target: policy.Target{Env: prod}}}},
-		"compact": {func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.FromString("s")}) }, []policy.Request{
+		"compact": {func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.SHA384.FromString("s")}) }, []policy.Request{
 			{Action: policy.HistoryCompact, Target: policy.Target{Env: prod}},
 			{Action: policy.EnvWrite, Target: policy.Target{Env: prod}}}},
 		"policy":  {func(c *Control) { c.Policy = []byte("package enbu\n") }, []policy.Request{{Action: policy.PolicyChange}}},
@@ -140,7 +140,7 @@ grants contains {"device": d, "action": "history.compact", "target": {"env": e.i
 		t.Fatalf("write grant = %v, %v", ok, err)
 	}
 	if _, err := d.change(compactor, bob, func(c *Control) {
-		c.SetCompactionRecords(prod, []digest.Digest{digest.FromString("record")})
+		c.SetCompactionRecords(prod, []digest.Digest{digest.SHA384.FromString("record")})
 	}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a non-writer listed a compaction record: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestAMemberCreatesEnvironmentsButGivesNoRoles(t *testing.T) {
 		"move the storage":  func(c *Control) { c.Storage = "s3://attacker/bucket" },
 		"compact": func(c *Control) {
 			*c = c.WithEnv("secrets/dev")
-			c.SetCompactionRecords("secrets/dev", []digest.Digest{digest.FromString("r")})
+			c.SetCompactionRecords("secrets/dev", []digest.Digest{digest.SHA384.FromString("r")})
 		},
 	} {
 		if _, err := d.change(base, bob, mutate); !errors.Is(err, ErrInvalid) {
@@ -195,7 +195,7 @@ func TestAnAdminGivesOnlyRolesOnEnvironmentsItReads(t *testing.T) {
 			c.Envs[slices.IndexFunc(c.Envs, func(e Env) bool { return e.Resource == prod })].Labels = nil
 		},
 		"take alice's role":     func(c *Control) { c.SetBinding(Binding{Device: alice.p.ID, Role: "editor", Env: prod}, false) },
-		"compact what it reads": func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.FromString("r")}) },
+		"compact what it reads": func(c *Control) { c.SetCompactionRecords(prod, []digest.Digest{digest.SHA384.FromString("r")}) },
 	} {
 		if _, err := d.change(withProd, bob, mutate); !errors.Is(err, ErrInvalid) {
 			t.Errorf("an admin who cannot read prod may %s: %v", name, err)
@@ -248,6 +248,38 @@ func TestNoPolicyLetsANonReaderGrantReading(t *testing.T) {
 	}
 	if _, err := d.change(lenient, alice, func(c *Control) { c.SetBinding(Binding{Device: bob.p.ID, Role: "viewer", Env: prod}, true) }); err != nil {
 		t.Fatalf("a reader sharing prod: %v", err)
+	}
+}
+
+// Most environments are ones the Control does not list. An admin without the
+// member role reads none of them, and must not be able to change that alone:
+// not by taking the role, nor by listing an environment storage already
+// holds with a role for itself, nor by approving a device of its own.
+func TestANonReaderCannotOpenUnlistedEnvironments(t *testing.T) {
+	t.Parallel()
+	const existing = "secrets/default"
+	alice, bob, mallory := newActor(t, true), newActor(t, true), newActor(t, false)
+	d, genesis := newDAG(t, alice)
+	base := d.child(genesis, alice, alice.p, bob.p)
+	adminOnly := d.mustChange(base, alice, func(c *Control) { c.SetBinding(Binding{Device: bob.p.ID, Role: "member"}, false) })
+	if reads(t, adminOnly.Control, bob, existing) {
+		t.Fatal("an admin without the member role reads an unlisted environment")
+	}
+	for name, mutate := range map[string]func(*Control){
+		"taking the member role": func(c *Control) { c.SetBinding(Binding{Device: bob.p.ID, Role: "member"}, true) },
+		"listing the environment with a role for itself": func(c *Control) {
+			c.Envs = append(c.Envs, Env{Resource: existing, Labels: []string{"restricted"}})
+			c.SetBinding(Binding{Device: bob.p.ID, Role: "editor", Env: existing}, true)
+			c.SetBinding(Binding{Device: alice.p.ID, Role: "editor", Env: existing}, true)
+		},
+		"approving a device of its own": func(c *Control) { admit(c, mallory.p) },
+	} {
+		if _, err := d.change(adminOnly, bob, mutate); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := d.change(adminOnly, alice, mutate); err != nil {
+			t.Errorf("%s, by an admin who reads: %v", name, err)
+		}
 	}
 }
 
@@ -434,9 +466,11 @@ func TestValidateRoster(t *testing.T) {
 		"a role on an unknown env": func(c *Control) {
 			c.Bindings = append(c.Bindings, Binding{Device: alice.p.ID, Role: "viewer", Env: "secrets/dev"})
 		},
-		"an invalid label":          func(c *Control) { c.Envs[0].Labels = []string{"no spaces"} },
-		"an unnamed environment":    func(c *Control) { c.Envs = append(c.Envs, Env{}) },
-		"compactions of an unknown": func(c *Control) { c.SetCompactionRecords("secrets/dev", []digest.Digest{digest.FromString("r")}) },
+		"an invalid label":       func(c *Control) { c.Envs[0].Labels = []string{"no spaces"} },
+		"an unnamed environment": func(c *Control) { c.Envs = append(c.Envs, Env{}) },
+		"compactions of an unknown": func(c *Control) {
+			c.SetCompactionRecords("secrets/dev", []digest.Digest{digest.SHA384.FromString("r")})
+		},
 	} {
 		c := base
 		c.Bindings = slices.Clone(base.Bindings)

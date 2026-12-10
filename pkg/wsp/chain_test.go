@@ -80,7 +80,7 @@ func TestControlsWithoutAuthorityAreIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	publishRaw(t, store, forged)
-	orphan, err := SignControl(&g.Control, withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("nowhere")}, Height: 1, Author: alice.p.ID}, alice.p), alice.signer)
+	orphan, err := SignControl(&g.Control, withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.SHA384.FromString("nowhere")}, Height: 1, Author: alice.p.ID}, alice.p), alice.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestGenesisMustMatchTrustedDigest(t *testing.T) {
 	if _, err := LoadControl(context.Background(), store, testWorkspace, d, nil); err != nil {
 		t.Fatalf("another workspace founder's genesis loads on its own: %v", err)
 	}
-	if _, err := LoadControl(context.Background(), store, testWorkspace, digest.FromString("wrong"), nil); err == nil {
+	if _, err := LoadControl(context.Background(), store, testWorkspace, digest.SHA384.FromString("wrong"), nil); err == nil {
 		t.Fatal("untrusted genesis accepted")
 	}
 	if _, err := LoadControl(context.Background(), store, "0192f3a0-7c1e-7a55-9d3c-000000000000", d, nil); !errors.Is(err, ErrInvalid) {
@@ -331,7 +331,7 @@ func TestSameMembersSince(t *testing.T) {
 	from := addMember(t, store, genesis, alice, bob)
 	compacted, err := UpdateControl(context.Background(), store, load(t, store, genesis), alice.signer, func(c *Control) error {
 		*c = c.WithEnv(testResource)
-		c.SetCompactionRecords(testResource, []digest.Digest{digest.FromString("r")})
+		c.SetCompactionRecords(testResource, []digest.Digest{digest.SHA384.FromString("r")})
 		return nil
 	})
 	if err != nil {

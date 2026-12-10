@@ -136,7 +136,7 @@ func TestNewestJoinRequestNameWins(t *testing.T) {
 		if name != "newest" {
 			at = time.Now().Add(-time.Hour)
 		}
-		blob, err := wsp.NewJoinRequest(workspace, name, recipient, at, signer)
+		blob, err := wsp.NewJoinRequest(workspace, name, recipient, "", at, signer)
 		if err != nil {
 			t.Fatal(err)
 		}

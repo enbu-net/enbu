@@ -11,6 +11,7 @@ import (
 	agecrypto "filippo.io/age"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/opencontainers/go-digest"
 )
@@ -185,11 +186,11 @@ func (h *historyView) exposed(ctx context.Context) ([]ExposedValue, error) {
 // currentContents are the current contents of the environment. While heads
 // conflict, each head's value is a candidate a person may keep, so each is
 // checked.
-func (h *historyView) currentContents(ctx context.Context, read *resourceRead) ([]envContent, error) {
+func (h *historyView) currentContents(ctx context.Context, read *resourceRead) ([]environment.Content, error) {
 	if len(read.conflicts) == 0 {
-		return []envContent{read.content.body()}, nil
+		return []environment.Content{read.content.Body()}, nil
 	}
-	var current []envContent
+	var current []environment.Content
 	for _, head := range read.heads {
 		// A head published after the history was listed is verified all
 		// the same.
@@ -250,8 +251,8 @@ func (h *historyView) seenValues(ctx context.Context, former map[signing.DeviceI
 type placedValue struct{ file, variable, value string }
 
 // values are the variables of m's .env and the contents of its other files.
-func (h *historyView) values(m envContent) ([]placedValue, error) {
-	vars, err := m.variables(h.output)
+func (h *historyView) values(m environment.Content) ([]placedValue, error) {
+	vars, err := m.Variables(h.output)
 	if err != nil {
 		return nil, err
 	}
@@ -260,15 +261,15 @@ func (h *historyView) values(m envContent) ([]placedValue, error) {
 		out = append(out, placedValue{h.output, name, v})
 	}
 	for k, v := range m {
-		if isFileKey(k) && k != fileKey(h.output) {
-			out = append(out, placedValue{strings.TrimPrefix(k, filePrefix), "", v})
+		if environment.IsFileKey(k) && k != environment.FileKey(h.output) {
+			out = append(out, placedValue{strings.TrimPrefix(k, environment.FilePrefix), "", v})
 		}
 	}
 	return out, nil
 }
 
 // noteExposed records in exposedTo which former readers saw each value of now.
-func (h *historyView) noteExposed(exposedTo map[[2]string]map[signing.DeviceID]bool, now envContent, seen map[signing.DeviceID]map[string]bool, ids []signing.DeviceID) error {
+func (h *historyView) noteExposed(exposedTo map[[2]string]map[signing.DeviceID]bool, now environment.Content, seen map[signing.DeviceID]map[string]bool, ids []signing.DeviceID) error {
 	values, err := h.values(now)
 	if err != nil {
 		return err

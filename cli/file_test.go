@@ -37,7 +37,7 @@ func runAtTerminal(t *testing.T, a *app.App, in string, args ...string) (stdout,
 func runOn(t *testing.T, a *app.App, tty bool, in string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	cmd := NewWithApp("test", a)
+	cmd := New("test", a, Process{Dir: a.RepositoryDir})
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
 	cmd.SetIn(strings.NewReader(in))
@@ -53,10 +53,10 @@ func runOn(t *testing.T, a *app.App, tty bool, in string, args ...string) (stdou
 // The whole round: add a file, see it in status, change it, push the change
 // after confirming the list, and stop sharing it.
 func TestAddStatusPushAndRm(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
 	dir := a.RepositoryDir
-	t.Chdir(dir)
 	if err := os.MkdirAll(filepath.Join(dir, "certs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -123,9 +123,9 @@ func TestAddStatusPushAndRm(t *testing.T) {
 
 // run --file takes another .env of the environment.
 func TestRunTakesVariablesFromANamedFile(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, map[string]string{"FROM_ENV": "default"})
 	a.DataDir = t.TempDir()
-	t.Chdir(a.RepositoryDir)
 	if err := a.AddFile(context.Background(), app.Env("default"), ".env.local", []byte("FROM_LOCAL=yes\n")); err != nil {
 		t.Fatal(err)
 	}
@@ -170,9 +170,9 @@ func TestPullAsksOnATerminalBeforeSavingNewFiles(t *testing.T) {
 
 // A push in an environment that shares no file yet says how to start.
 func TestPushWithoutFilesPointsAtAdd(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
-	t.Chdir(a.RepositoryDir)
 	_, errOut, err := runAtTerminal(t, a, "", "push")
 	if err != nil || !strings.Contains(errOut, "Share one with: enbu add .env") {
 		t.Fatalf("push = %q, %v", errOut, err)

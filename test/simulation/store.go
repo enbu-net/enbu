@@ -1,9 +1,8 @@
 package simulation
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -37,10 +36,14 @@ func catchCrash(run func() error) (err error) {
 
 // Fault targets an exact occurrence at an external boundary, rather than a
 // wall-clock duration. After is meaningful for writes: durable effect, lost reply.
+// A fault armed on a device's first store meets its calls to any storage
+// the workspace moved to as well, counted together, unless Home keeps it to
+// the first store.
 type Fault struct {
 	Method string
 	At     int
 	Mode   string
+	Home   bool `json:",omitempty"`
 }
 type Store struct {
 	mu sync.Mutex
@@ -55,6 +58,7 @@ type Store struct {
 	ordinal   int
 	faultHits int
 	listings  map[string][]digest.Digest
+	requests  []storage.RequestRef // the last request listing, for a stale one
 	cancel    context.CancelFunc
 	// Location names a storage other than the device's first one, and home
 	// is that first one, whose scheduling actor this view shares.
@@ -63,25 +67,29 @@ type Store struct {
 }
 
 func (s *Store) effect(method string, input any, f func(string) (any, error)) error {
+	f0 := s
+	if s.home != nil && !s.home.Fault.Home {
+		f0 = s.home
+	}
 	run := func() error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
+		f0.mu.Lock()
+		defer f0.mu.Unlock()
 		if s.advance != nil {
 			s.advance(method)
 		}
-		if s.calls == nil {
-			s.calls = map[string]int{}
+		if f0.calls == nil {
+			f0.calls = map[string]int{}
 		}
-		s.calls[method]++
-		s.ordinal++
-		occurrence := s.calls[method]
-		if s.Fault.Method == "*" {
-			occurrence = s.ordinal
+		f0.calls[method]++
+		f0.ordinal++
+		occurrence := f0.calls[method]
+		if f0.Fault.Method == "*" {
+			occurrence = f0.ordinal
 		}
 		mode := ""
-		if (s.Fault.Method == method || s.Fault.Method == "*") && (s.Fault.At == 0 || s.Fault.At == occurrence) {
-			mode = s.Fault.Mode
-			s.faultHits++
+		if (f0.Fault.Method == method || f0.Fault.Method == "*") && (f0.Fault.At == 0 || f0.Fault.At == occurrence) {
+			mode = f0.Fault.Mode
+			f0.faultHits++
 		}
 		in := struct {
 			Device   int
@@ -94,16 +102,16 @@ func (s *Store) effect(method string, input any, f func(string) (any, error)) er
 			return e
 		}
 		if mode == "context-before" || mode == "context-after" {
-			if s.cancel == nil {
+			if f0.cancel == nil {
 				return fmt.Errorf("context cancellation fault has no operation cancel function")
 			}
 			if mode == "context-before" {
-				s.cancel()
+				f0.cancel()
 			}
 		}
 		out, e := f(mode)
 		if mode == "context-after" {
-			s.cancel()
+			f0.cancel()
 			if e == nil {
 				e = context.Canceled
 			}
@@ -209,9 +217,11 @@ func (s *Store) FetchHead(ctx context.Context, k storage.Kind, scope string, r d
 			out = nil
 			e = storage.ErrNotFound
 		}
-		if mode == "corrupt" && len(out) > 0 {
-			out = bytes.Clone(out)
-			out[0] ^= 1
+		// A backend checks a head against its name (storage.Store), so
+		// damage in transit reads as a corrupt object, not as other bytes.
+		if mode == "corrupt" && e == nil {
+			out = nil
+			e = storage.ErrCorrupt
 		}
 		return out, e
 	})
@@ -279,6 +289,22 @@ func (s *Store) Discover(ctx context.Context, k storage.Kind, scope string) (out
 	})
 	return out, err
 }
+func (s *Store) DiscoverRequests(ctx context.Context) (out []storage.RequestRef, err error) {
+	err = s.effect("discover", []any{storage.KindRequest}, func(mode string) (any, error) {
+		if e := before(ctx, mode); e != nil {
+			return nil, e
+		}
+		var e error
+		out, e = s.Store.DiscoverRequests(ctx)
+		if mode == "stale" {
+			out = append([]storage.RequestRef(nil), s.requests...)
+		} else {
+			s.requests = append([]storage.RequestRef(nil), out...)
+		}
+		return out, e
+	})
+	return out, err
+}
 func (s *Store) Scopes(ctx context.Context) (out []string, err error) {
 	err = s.effect("scopes", nil, func(mode string) (any, error) {
 		if e := before(ctx, mode); e != nil {
@@ -320,7 +346,7 @@ type payloadResponse struct {
 }
 
 func bytesDigest(b []byte) string {
-	sum := sha256.Sum256(b)
+	sum := sha512.Sum384(b)
 	return hex.EncodeToString(sum[:])
 }
 
@@ -338,7 +364,7 @@ func responseDigest(out any) (string, error) {
 	}
 	// Hashed as it is encoded, never held whole: json.Marshal of the same
 	// value with its trailing newline.
-	h := sha256.New()
+	h := sha512.New384()
 	if err := json.NewEncoder(h).Encode(out); err != nil {
 		return "", err
 	}

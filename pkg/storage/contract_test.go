@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -19,6 +18,9 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/local"
+	"github.com/enbu-net/enbu/pkg/storage/oci"
+	"github.com/enbu-net/enbu/pkg/storage/s3"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -35,7 +37,7 @@ func TestMemoryContract(t *testing.T) {
 
 func TestLocalContract(t *testing.T) {
 	t.Parallel()
-	st := storage.NewLocal(filepath.Join(t.TempDir(), "store"))
+	st := local.New(filepath.Join(t.TempDir(), "store"))
 	storagetest.Contract(t, st)
 }
 
@@ -66,20 +68,20 @@ func minis3Client(t *testing.T) (*minio.Client, string) {
 func TestS3Contract(t *testing.T) {
 	t.Parallel()
 	client, bucket := minis3Client(t)
-	storagetest.Contract(t, storage.NewS3(client, bucket, "workspace"))
+	storagetest.Contract(t, s3.New(client, bucket, "workspace"))
 }
 
 func TestS3BucketRootContract(t *testing.T) {
 	t.Parallel()
 	client, bucket := minis3Client(t)
-	storagetest.Contract(t, storage.NewS3(client, bucket, ""))
+	storagetest.Contract(t, s3.New(client, bucket, ""))
 }
 
 func TestS3PrefixesAreIsolated(t *testing.T) {
 	t.Parallel()
 	client, bucket := minis3Client(t)
 	ctx := context.Background()
-	a, b := storage.NewS3(client, bucket, "a"), storage.NewS3(client, bucket, "b")
+	a, b := s3.New(client, bucket, "a"), s3.New(client, bucket, "b")
 	o := storagetest.Object(storage.KindControl, "", "head", "")
 	if err := a.Publish(ctx, o); err != nil {
 		t.Fatal(err)
@@ -93,14 +95,14 @@ func TestS3DiscoverPaginates(t *testing.T) {
 	t.Parallel()
 	client, bucket := minis3Client(t)
 	ctx := context.Background()
-	st := storage.NewS3(client, bucket, "ws")
+	st := s3.New(client, bucket, "ws")
 	const n = 1003
 	for i := range n {
-		if err := st.Publish(ctx, storagetest.Object(storage.KindRequest, "", fmt.Sprintf("request-%d", i), "")); err != nil {
+		if err := st.Publish(ctx, storagetest.Object(storage.KindState, storagetest.Scope("paged"), fmt.Sprintf("state-%d", i), "")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	revs, err := st.Discover(ctx, storage.KindRequest, "")
+	revs, err := st.Discover(ctx, storage.KindState, storagetest.Scope("paged"))
 	if err != nil || len(revs) != n {
 		t.Fatalf("discover = %d %v", len(revs), err)
 	}
@@ -110,7 +112,7 @@ func TestS3FetchRejectsTamperedAndMalformedObjects(t *testing.T) {
 	t.Parallel()
 	client, bucket := minis3Client(t)
 	ctx := context.Background()
-	st := storage.NewS3(client, bucket, "ws")
+	st := s3.New(client, bucket, "ws")
 	o := storagetest.Object(storage.KindControl, "", "head-control", "")
 	if err := st.Publish(ctx, o); err != nil {
 		t.Fatal(err)
@@ -130,64 +132,14 @@ func TestS3FetchRejectsTamperedAndMalformedObjects(t *testing.T) {
 	}
 }
 
-func TestNewS3ClientCredentials(t *testing.T) {
-	for _, source := range []string{"environment", "profile"} {
-		t.Run(source, func(t *testing.T) {
-			for _, k := range []string{"AWS_ACCESS_KEY_ID", "AWS_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SECRET_KEY", "AWS_SESSION_TOKEN"} {
-				t.Setenv(k, "")
-			}
-			t.Setenv("AWS_REGION", "test-region")
-			t.Setenv("AWS_PROFILE", "enbu-test")
-			cfg := filepath.Join(t.TempDir(), "config")
-			creds := filepath.Join(t.TempDir(), "credentials")
-			t.Setenv("AWS_CONFIG_FILE", cfg)
-			t.Setenv("AWS_SHARED_CREDENTIALS_FILE", creds)
-			if err := os.WriteFile(cfg, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if source == "environment" {
-				t.Setenv("AWS_ACCESS_KEY_ID", "test-key")
-				t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
-				t.Setenv("AWS_SESSION_TOKEN", "test-token")
-			} else if err := os.WriteFile(creds, []byte("[enbu-test]\naws_access_key_id=test-key\naws_secret_access_key=test-secret\naws_session_token=test-token\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			o := storagetest.Object(storage.KindControl, "", "head", "")
-			name, _ := storage.Name(o.Kind, o.Scope, o.Rev)
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if (r.Method != http.MethodGet && r.Method != http.MethodHead) || r.URL.Path != "/enbu-test/workspace/revisions/"+name {
-					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-				}
-				if !strings.Contains(r.Header.Get("Authorization"), "Credential=test-key/") ||
-					!strings.Contains(r.Header.Get("Authorization"), "/test-region/s3/aws4_request") ||
-					r.Header.Get("X-Amz-Security-Token") != "test-token" {
-					t.Error("request did not use the selected credentials and region")
-				}
-				w.Header().Set("Content-Type", "application/xml")
-				w.WriteHeader(http.StatusNotFound)
-				_, _ = w.Write([]byte(`<Error><Code>NoSuchKey</Code></Error>`))
-			}))
-			t.Cleanup(server.Close)
-			client, err := storage.NewS3Client(server.URL, "", true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = storage.NewS3(client, "enbu-test", "workspace").FetchHead(context.Background(), o.Kind, o.Scope, o.Rev)
-			if !errors.Is(err, storage.ErrNotFound) {
-				t.Fatalf("authenticated read: %v", err)
-			}
-		})
-	}
-}
-
 func TestNewS3ClientEndpointValidation(t *testing.T) {
 	t.Parallel()
 	for _, endpoint := range []string{"relative", "ftp://example.com", "https://user:password@example.com", "https://example.com/path", "https://example.com?query=1", "https://example.com#fragment"} {
-		if _, err := storage.NewS3Client(endpoint, "us-east-1", false); err == nil {
+		if _, err := s3.NewClient(endpoint, "us-east-1", false); err == nil {
 			t.Fatalf("accepted endpoint %q", endpoint)
 		}
 	}
-	client, err := storage.NewS3Client("", "us-east-1", false)
+	client, err := s3.NewClient("", "us-east-1", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,6 +154,7 @@ type fakeRegistry struct {
 	blobs     map[string][]byte
 	manifests map[string][]byte // by tag and by digest
 	puts      int
+	lists     int // tags/list requests
 	blobPuts  int
 	// lose drops a blob when it is looked up after its upload, as a registry
 	// GC would, as many times as it says.
@@ -219,7 +172,7 @@ func newFakeRegistry(t *testing.T) (*fakeRegistry, storage.Store) {
 	r := &fakeRegistry{blobs: map[string][]byte{}, manifests: map[string][]byte{}}
 	server := httptest.NewServer(r)
 	t.Cleanup(server.Close)
-	s, err := storage.NewOCI(strings.TrimPrefix(server.URL, "http://")+"/enbu", func(context.Context, string) (auth.Credential, error) {
+	s, err := oci.New(strings.TrimPrefix(server.URL, "http://")+"/enbu", func(context.Context, string) (auth.Credential, error) {
 		return auth.EmptyCredential, nil
 	}, true)
 	if err != nil {
@@ -297,6 +250,7 @@ func (r *fakeRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"errors":[{"code":"NAME_UNKNOWN","message":"repository name not known to registry"}]}`))
 	case path == "tags/list":
+		r.lists++
 		var tags []string
 		for k := range r.manifests {
 			if !strings.HasPrefix(k, "sha256:") {
@@ -328,7 +282,7 @@ func TestOCIPublishesOneManifestWithTheHeadAndItsPayload(t *testing.T) {
 	if err := json.Unmarshal(r.manifests[name], &m); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Layers) != 2 || m.Layers[0].Digest != o.Rev || m.Layers[1].Digest != digest.FromBytes(o.Payload) {
+	if len(m.Layers) != 2 || m.Layers[0].Digest != digest.FromBytes(o.Head) || m.Layers[1].Digest != digest.FromBytes(o.Payload) {
 		t.Fatalf("layers are not the head followed by its payload: %+v", m.Layers)
 	}
 	if m.Subject != nil {
@@ -468,10 +422,11 @@ func TestOCIDiscoverTreatsAnUnknownRepositoryAsEmpty(t *testing.T) {
 	r, s := newFakeRegistry(t)
 	r.unknownWhenEmpty = true
 	ctx := context.Background()
-	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest} {
-		if revs, err := s.Discover(ctx, kind, ""); err != nil || len(revs) != 0 {
-			t.Fatalf("%s before the first push: %v %v", kind, revs, err)
-		}
+	if revs, err := s.Discover(ctx, storage.KindControl, ""); err != nil || len(revs) != 0 {
+		t.Fatalf("controls before the first push: %v %v", revs, err)
+	}
+	if refs, err := s.DiscoverRequests(ctx); err != nil || len(refs) != 0 {
+		t.Fatalf("requests before the first push: %v %v", refs, err)
 	}
 	o := storagetest.Object(storage.KindControl, "", "head-control", "")
 	if err := s.Publish(ctx, o); err != nil {

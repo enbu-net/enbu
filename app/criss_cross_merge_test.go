@@ -112,7 +112,7 @@ func TestVirtualBaseNeedsEveryBaseReadable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := sealFor(t, alice.Storage, alice, s.workspace, resource, s.head.Digest, asEnvContent(map[string]string{"KEY": "old"}).encode(), mustKeyPair(t).PublicKey)
+	payload := sealFor(t, alice.Storage, alice, s.workspace, resource, s.head.Digest, asEnvContent(map[string]string{"KEY": "old"}).Encode(), mustKeyPair(t).PublicKey)
 	old := publishRevision(t, alice.Storage, alice, s.workspace, resource, s.head.Digest, payload, read.parents()...)
 	refs := append(read.parents(), old)
 	sv, err := s.loadResource(bg, resource)

@@ -6,9 +6,9 @@ import (
 	"github.com/enbu-net/enbu/pkg/identity"
 )
 
-type TokenProvider interface {
-	LoadToken() (accessToken string, username string, err error)
-}
+// TokenProvider returns the access token and login of the GitHub account in
+// use. A nil one is signed out.
+type TokenProvider func() (accessToken, username string, err error)
 
 // IdentityStore keeps this device's keys, one set per workspace.
 type IdentityStore interface {
@@ -20,9 +20,7 @@ type IdentityStore interface {
 
 // RepoDetector finds the GitHub owner and repository of the Git repository at
 // dir, for the default storage.
-type RepoDetector interface {
-	LoadRepo(ctx context.Context, dir string) (owner, repo string, err error)
-}
+type RepoDetector func(ctx context.Context, dir string) (owner, repo string, err error)
 
 // ProgressStep reports that an operation started or finished one of its
 // steps.

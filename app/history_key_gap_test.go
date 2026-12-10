@@ -33,7 +33,7 @@ func TestHistoryPreservesAncestryAcrossUnreadableRevisions(t *testing.T) {
 					at = 4000
 				}
 				publish := func(recipient string, values map[string]string, parents ...digest.Digest) digest.Digest {
-					cipher := sealFor(t, a.Storage, a, workspace, s.resource("default"), s.head.Digest, asEnvContent(values).encode(), recipient)
+					cipher := sealFor(t, a.Storage, a, workspace, s.resource("default"), s.head.Digest, asEnvContent(values).Encode(), recipient)
 					rev := publishRevisionAt(t, a.Storage, a, workspace, s.resource("default"), s.head.Digest, cipher, at, parents...)
 					if backward {
 						at -= 1000
@@ -82,8 +82,8 @@ func TestHistoryShowsARevisionOnceItsKeyIsChained(t *testing.T) {
 	workspace, resource, control := mustWorkspace(t, a), s.resource("default"), s.head.Digest
 	s.Close()
 	first := publishRevision(t, a.Storage, a, workspace, resource, control,
-		sealFor(t, a.Storage, a, workspace, resource, control, asEnvContent(map[string]string{"A": "1"}).encode(), currentKey.PublicKey))
-	hidden := sealFor(t, a.Storage, a, workspace, resource, control, asEnvContent(map[string]string{"A": "2"}).encode(), historicalKey.PublicKey)
+		sealFor(t, a.Storage, a, workspace, resource, control, asEnvContent(map[string]string{"A": "1"}).Encode(), currentKey.PublicKey))
+	hidden := sealFor(t, a.Storage, a, workspace, resource, control, asEnvContent(map[string]string{"A": "2"}).Encode(), historicalKey.PublicKey)
 	publishRevision(t, a.Storage, a, workspace, resource, control, hidden, first)
 	if entries, err := a.ListHistory(bg, "default"); err != nil || len(entries) != 1 {
 		t.Fatalf("before the chain: %v %v", entries, err)
@@ -117,12 +117,12 @@ func chainTo(t *testing.T, a *App, workspace, resource string, control digest.Di
 		t.Fatal(err)
 	}
 	k := wsp.Keys{Workspace: workspace, Resource: resource, Parents: []digest.Digest{hidden.keys}, Control: control,
-		Readers: []signing.DeviceID{signer.Public().DeviceID()}, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+		Readers: []signing.DeviceID{signer.Public().DeviceID()}, Payload: digest.SHA384.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
+	if err := a.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.SHA384.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -140,7 +140,7 @@ func TestHistoryRechecksARepeatOnceItsParentIsReadable(t *testing.T) {
 	workspace, resource, control := mustWorkspace(t, a), s.resource("default"), s.head.Digest
 	s.Close()
 	seal := func(values map[string]string, recipient string) sealed {
-		return sealFor(t, a.Storage, a, workspace, resource, control, asEnvContent(values).encode(), recipient)
+		return sealFor(t, a.Storage, a, workspace, resource, control, asEnvContent(values).Encode(), recipient)
 	}
 	first := publishRevision(t, a.Storage, a, workspace, resource, control, seal(map[string]string{"A": "1"}, currentKey.PublicKey))
 	hidden := seal(map[string]string{"A": "2"}, historicalKey.PublicKey)

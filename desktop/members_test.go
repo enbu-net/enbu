@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/clock"
+	"github.com/enbu-net/enbu/pkg/storage/local"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/app/apptest"
@@ -44,7 +45,7 @@ func newMembersFixture(t *testing.T) *membersFixture {
 	ctx := context.Background()
 	aliceDir := t.TempDir()
 	alice, aliceApp := newService(aliceDir)
-	store := storage.NewLocal(storageDir)
+	store := local.New(storageDir)
 	if err := apptest.Control(ctx, store, aliceDir, aliceApp.Identities); err != nil {
 		t.Fatal(err)
 	}
@@ -113,9 +114,15 @@ func TestMembersApprovalFlow(t *testing.T) {
 	}
 }
 
-func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) { //nolint:tparallel // its subtests share one fixture
+func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) {
 	t.Parallel()
 	f := newMembersFixture(t)
+	// A parent's cleanup runs after its parallel subtests end.
+	t.Cleanup(func() {
+		if members, err := f.alice.ListMembers(); len(members) != 1 {
+			t.Errorf("membership changed: %+v %v", members, err)
+		}
+	})
 	for name, id := range map[string]string{
 		"never asked": strings.Repeat("a", 64),
 		"empty":       "",
@@ -124,13 +131,11 @@ func TestApprovingAnUnknownOrMalformedDeviceFails(t *testing.T) { //nolint:tpara
 		"upper case":  strings.Repeat("A", 64),
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if err := f.alice.ApproveMember(id, ""); err == nil {
 				t.Fatalf("approved %q", id)
 			}
 		})
-	}
-	if members, _ := f.alice.ListMembers(); len(members) != 1 {
-		t.Fatalf("membership changed: %+v", members)
 	}
 }
 
@@ -207,4 +212,37 @@ func editShown(t *testing.T, s *Service, env, key, value string) error {
 	t.Helper()
 	repo, target := shown(t, s, env)
 	return s.EditVariable(repo, target, "", key, value)
+}
+
+func TestMembersRejectAndDeleteOldRequests(t *testing.T) {
+	t.Parallel()
+	f := newMembersFixture(t)
+	if n, err := f.alice.DeleteOldJoinRequests(0); err != nil || n != 0 {
+		t.Fatalf("deleted %d recent requests: %v", n, err)
+	}
+	if n, err := f.alice.RejectJoinRequest(f.bobDevice); err != nil || n != 1 {
+		t.Fatalf("rejected %d: %v", n, err)
+	}
+	if requests, err := f.alice.ListJoinRequests(); err != nil || len(requests) != 0 {
+		t.Fatalf("requests after rejecting: %+v %v", requests, err)
+	}
+	if _, err := f.alice.RejectJoinRequest(f.bobDevice); !apperr.Is(err, apperr.CodeInvalidArgument) {
+		t.Fatalf("rejecting again: %v", err)
+	}
+}
+
+func TestControlUsageAndRefound(t *testing.T) {
+	t.Parallel()
+	f := newMembersFixture(t)
+	usage, err := f.alice.ControlUsage()
+	if err != nil || usage.Controls != 1 || usage.NearLimit {
+		t.Fatalf("usage = %+v, %v", usage, err)
+	}
+	result, err := f.alice.RefoundWorkspace("")
+	if err != nil || result.Carried != 0 || result.Storage == "" {
+		t.Fatalf("refound = %+v, %v", result, err)
+	}
+	if usage, err = f.alice.ControlUsage(); err != nil || usage.Controls != 1 {
+		t.Fatalf("usage after founding again = %+v, %v", usage, err)
+	}
 }

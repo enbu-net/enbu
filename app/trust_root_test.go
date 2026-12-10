@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	apptest "github.com/enbu-net/enbu/app/apptest"
@@ -154,7 +155,7 @@ func TestUnverifiedGenesisIsNotPinned(t *testing.T) {
 	alice := newAlice(t)
 	bob := newDevice(t, alice)
 	trusted := genesisOf(t, bob)
-	setGenesis(t, bob, "sha256:0000000000000000000000000000000000000000000000000000000000000000")
+	setGenesis(t, bob, "sha384:"+strings.Repeat("0", 96))
 	if _, err := bob.InitializeRepository(bg, InitOptions{}); !apperr.Is(err, apperr.CodeIncompatibleStorage) {
 		t.Fatalf("unknown genesis: %v", err)
 	}

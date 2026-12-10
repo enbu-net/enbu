@@ -14,6 +14,14 @@ runs:
         package-manager: false
         node-manager: false
         cache: ${{ inputs.cache == 'true' }}
+    # The runner images ship Chrome, so the a11y and Bombadil runs use it
+    # instead of downloading Playwright's Chromium from its CDN.
+    - name: Use the runner's Chrome
+      shell: bash
+      run: |
+        if chrome=$(command -v google-chrome); then
+          echo "ENBU_A11Y_CHROMIUM=$chrome" >> "$GITHUB_ENV"
+        fi
     - name: Record frontend environment setup
       shell: bash
       run: echo "ENBU_VP_SYSTEM_FIRST=1" >> "$GITHUB_ENV"

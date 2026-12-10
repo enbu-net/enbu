@@ -5,18 +5,35 @@ import { ErrorAlert } from "../../components/error-alert";
 import { useSession } from "../../lib/session";
 import { m } from "../../paraglide/messages";
 import { Section } from "./section";
+import { useControlUsage } from "../../lib/use-control-usage";
+import { RefoundSection } from "./refound-section";
 import { useStorageMigration } from "./use-settings-backend";
 
 export function StorageSection() {
   const { repo } = useSession();
-  if (!repo?.initialized || !repo.storage) return null;
-  return <WorkspaceStorage key={repo.path} current={repo.storage} />;
+  const storage = repo?.initialized ? (repo.storage ?? "") : "";
+  const usage = useControlUsage(repo && storage ? `${repo.path}:${storage}` : null);
+  if (!repo || !storage) return null;
+  return (
+    <>
+      <WorkspaceStorage key={repo.path} current={storage} />
+      <RefoundSection key={`refound:${repo.path}`} usage={usage} />
+    </>
+  );
 }
 
 function WorkspaceStorage({ current }: { current: string }) {
   const id = useId();
   const [storage, setStorage] = useState(current);
   const [original, setOriginal] = useState(current);
+  // The workspace can move from elsewhere (founded again, or followed on
+  // another screen): take its new storage, keeping a status already shown.
+  const [seen, setSeen] = useState(current);
+  if (seen !== current) {
+    setSeen(current);
+    setStorage(current);
+    setOriginal(current);
+  }
   const [paused, setPaused] = useState(false);
   const [done, setDone] = useState(false);
   const { busy: saving, error, setError, migrate: move } = useStorageMigration();

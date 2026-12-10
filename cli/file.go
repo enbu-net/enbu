@@ -10,10 +10,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// folderPaths turns paths given on the command line, relative to the current
-// folder, into environment paths: slash-separated and relative to the
-// workspace folder, which they must be inside.
-func folderPaths(a *app.App, args []string) ([]string, error) {
+// folderPaths turns paths given on the command line, relative to the working
+// folder dir (the process's own when empty), into environment paths:
+// slash-separated and relative to the workspace folder, which they must be
+// inside.
+func folderPaths(a *app.App, dir string, args []string) ([]string, error) {
 	folder := a.RepositoryDir
 	if folder == "" {
 		folder = "."
@@ -24,6 +25,9 @@ func folderPaths(a *app.App, args []string) ([]string, error) {
 	root := fsutil.Canonical(folder)
 	out := make([]string, 0, len(args))
 	for _, local := range args {
+		if !filepath.IsAbs(local) {
+			local = filepath.Join(dir, local)
+		}
 		abs, err := filepath.Abs(local)
 		if err != nil {
 			return nil, err

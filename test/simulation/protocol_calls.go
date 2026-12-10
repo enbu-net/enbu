@@ -11,6 +11,7 @@ import (
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -19,9 +20,8 @@ import (
 
 // protocolCall runs op on device and reduces the result to what the model
 // checks.
-func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) linearOutput {
+func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) (out linearOutput) {
 	d := w.Devices[device]
-	var out linearOutput
 	var err error
 	target := func() string { return w.Devices[op.Target].ID }
 	scope := func() string {
@@ -30,6 +30,21 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 		}
 		return vaultEnv
 	}
+	faulted := op.Fault != "" && op.Kind != "crash"
+	if faulted {
+		d.Store.Arm(Fault{Method: op.Method, At: op.At, Mode: op.Fault})
+	}
+	defer func() {
+		if !faulted {
+			return
+		}
+		// A fault that met the call leaves its outcome open, unless the
+		// app answered with a decision of its own.
+		if d.Store.faultHits > 0 && interrupted(out.Code) {
+			out = linearOutput{Code: "crash"}
+		}
+		d.Store.Arm(Fault{})
+	}()
 	switch op.Kind {
 	case "restart":
 		w.Restart(device)
@@ -54,15 +69,23 @@ func (w *World) protocolCall(ctx context.Context, device int, op ProtocolOp) lin
 		err = d.App.RemoveFiles(ctx, app.Env(op.Env), []string{op.Key + ".txt"})
 	case "compact":
 		_, err = d.App.CompactHistory(ctx, op.Env, 1)
+	case "migrate":
+		err = d.App.ChangeStorage(ctx, op.Value)
+	case "refound":
+		_, err = d.App.RefoundWorkspace(ctx, op.Value)
 	case "grant", "revoke":
 		err = d.App.SetRole(ctx, target(), op.Role, scope(), op.Kind == "grant")
 	case "remove":
 		err = d.App.RemoveMember(ctx, target())
+	case "approve":
+		err = d.App.ApproveMember(ctx, target(), "")
+	case "request":
+		_, err = d.App.InitializeRepository(ctx, app.InitOptions{})
 	case "read":
 		out.Values, err = w.protocolRead(ctx, device, op.Env)
 	case "resolve":
-		lin := w.linearResolve(ctx, device, op.Env, op.Value)
-		return lin
+		out = w.linearResolve(ctx, device, op.Env, op.Value)
+		return out
 	default:
 		err = fmt.Errorf("unknown protocol operation %q", op.Kind)
 	}
@@ -164,7 +187,9 @@ func (w *World) checkSealed(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	view, err := wsp.LoadControl(ctx, founder.Store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
+	// The founder's last write is where its enbu.toml says the workspace is.
+	store := w.storeIn(0, cfg.Storage)
+	view, err := wsp.LoadControl(ctx, store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
 	if err != nil {
 		return err
 	}
@@ -173,7 +198,7 @@ func (w *World) checkSealed(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		states, err := wsp.LoadStates(ctx, founder.Store, view, cfg.WorkspaceID, resource)
+		states, err := wsp.LoadStates(ctx, store, view, cfg.WorkspaceID, resource)
 		if err != nil {
 			return err
 		}
@@ -198,7 +223,7 @@ func (w *World) checkSealed(ctx context.Context) error {
 					continue
 				}
 				checked++
-				_, err := decryptWith(ctx, founder.Store, view, head, id.Identity)
+				_, err := decryptWith(ctx, store, view, head, id.Identity)
 				if err == nil {
 					_ = id.Close()
 					return &Violation{Kind: "confidentiality/" + env, Detail: fmt.Errorf("device %d, which may not read %s, decrypted its head %s", i, env, head.Digest)}
@@ -215,4 +240,16 @@ func (w *World) checkSealed(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// interrupted reports whether code is how an operation fails when storage
+// fails under it, rather than a decision the model checks. A Control change,
+// or the join of a fork an admin's operation makes first, may publish and
+// then fail re-encrypting.
+func interrupted(code string) bool {
+	switch apperr.Code(code) {
+	case apperr.CodeInternal, apperr.CodeArtifactNotFound, apperr.CodeUntrusted, apperr.CodeReencryptIncomplete:
+		return true
+	}
+	return code == "canceled"
 }

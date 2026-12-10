@@ -10,7 +10,7 @@ import (
 
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
@@ -56,7 +56,7 @@ type historyView struct {
 	output   string // the environment's .env file now
 	entries  []HistoryEntry
 	states   map[digest.Digest]*wsp.VerifiedState
-	plain    map[digest.Digest]envContent // decrypted during this call only
+	plain    map[digest.Digest]environment.Content // decrypted during this call only
 }
 
 func (h *historyView) Close() {
@@ -66,17 +66,17 @@ func (h *historyView) Close() {
 }
 
 // contentAt is content for a listed entry, counting from 1.
-func (h *historyView) contentAt(ctx context.Context, idx int) (envContent, error) {
+func (h *historyView) contentAt(ctx context.Context, idx int) (environment.Content, error) {
 	if idx < 1 || idx > len(h.entries) {
 		return nil, invalidHistoryIndexError(idx, len(h.entries))
 	}
-	d := digest.NewDigestFromEncoded(digest.SHA256, h.entries[idx-1].Tag)
+	d := digest.NewDigestFromEncoded(digest.SHA384, h.entries[idx-1].Tag)
 	return h.content(ctx, d)
 }
 
 // content returns what restoring revision d brings back: its variables and
 // files, without the environment's own name.
-func (h *historyView) content(ctx context.Context, d digest.Digest) (envContent, error) {
+func (h *historyView) content(ctx context.Context, d digest.Digest) (environment.Content, error) {
 	if m, ok := h.plain[d]; ok {
 		return m, nil
 	}
@@ -87,15 +87,15 @@ func (h *historyView) content(ctx context.Context, d digest.Digest) (envContent,
 	m = maps.Clone(m)
 	// The .env file of a revision from before a rename is the one the
 	// environment has now.
-	if from := fileKey(m.output()); from != fileKey(h.output) {
+	if from := environment.FileKey(m.Output()); from != environment.FileKey(h.output) {
 		if data, ok := m[from]; ok {
-			if _, taken := m[fileKey(h.output)]; !taken {
-				m[fileKey(h.output)] = data
+			if _, taken := m[environment.FileKey(h.output)]; !taken {
+				m[environment.FileKey(h.output)] = data
 				delete(m, from)
 			}
 		}
 	}
-	m = m.body()
+	m = m.Body()
 	h.plain[d] = m
 	return m, nil
 }
@@ -109,7 +109,7 @@ func (a *App) openHistory(ctx context.Context, env string) (*historyView, error)
 }
 
 func openHistoryView(ctx context.Context, s *session, env string) (*historyView, error) {
-	h := &historyView{s: s, resource: s.resource(env), output: config.DefaultOutput(env), plain: map[digest.Digest]envContent{}}
+	h := &historyView{s: s, resource: s.resource(env), output: environment.OutputFile(env), plain: map[digest.Digest]environment.Content{}}
 	if err := h.load(ctx, h.resource); err != nil {
 		h.Close()
 		return nil, err

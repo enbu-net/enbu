@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/enbu-net/enbu/pkg/wsp"
+	"github.com/opencontainers/go-digest"
 )
 
 // raceOnControl runs other while the first Control publish of a is in
@@ -102,7 +103,7 @@ func TestConcurrentRoleChangesOfTwoAdminsBothSucceed(t *testing.T) {
 	}
 }
 
-// A session that reloads the Control answers mayWriteSince against the new
+// A session that reloads the Control answers mayWriteBetween up to the new
 // head, not from what it found under the old one.
 func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 	t.Parallel()
@@ -114,7 +115,7 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 	}
 	defer s.Close()
 	named := s.head.Digest
-	if may, err := s.mayWriteSince(named, signing.DeviceID(bobID), config.ResourcePrefix+config.DefaultEnvironment); err != nil || !may {
+	if may, err := s.mayWriteBetween(named, s.head.Digest, signing.DeviceID(bobID), environment.ResourcePrefix+environment.DefaultName); err != nil || !may {
 		t.Fatal("bob may not write before the revocation")
 	}
 	if err := alice.SetRole(bg, bobID, memberRole, "", false); err != nil {
@@ -123,7 +124,7 @@ func TestMayWriteSinceFollowsAReloadedControl(t *testing.T) {
 	if err := alice.verifyControl(bg, s); err != nil {
 		t.Fatal(err)
 	}
-	if may, err := s.mayWriteSince(named, signing.DeviceID(bobID), config.ResourcePrefix+config.DefaultEnvironment); err != nil || may {
+	if may, err := s.mayWriteBetween(named, s.head.Digest, signing.DeviceID(bobID), environment.ResourcePrefix+environment.DefaultName); err != nil || may {
 		t.Fatal("after the reload bob still may write since the Control before his revocation")
 	}
 }
@@ -409,5 +410,58 @@ func TestARemovalVouchesForADeletionPastTheScanBudget(t *testing.T) {
 		if e.Name == "gone" {
 			t.Fatalf("the deleted environment came back: %+v", envs)
 		}
+	}
+}
+
+// A member who lost the right to write an environment may still change the
+// Control in other ways, and a Control lists whatever takeovers its author
+// likes. A revision of theirs that the revocation set aside must stay aside
+// when they list it themselves: only the Control that took the right away
+// vouches for a head.
+func TestAListedTakeoverCountsOnlyFromTheControlThatTookTheRight(t *testing.T) {
+	t.Parallel()
+	alice, bob, dev := restrictedDev(t)
+	bobID := mustMember(t, alice, bob).DeviceID
+	if err := alice.SetRole(bg, bobID, "editor", "dev", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.EditVariable(bg, Env("dev"), "", "K", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	raceOnControl(alice, func() {
+		if err := bob.EditVariable(bg, Env("dev"), "", "K", "raced the revocation"); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := alice.SetRole(bg, bobID, "editor", "dev", false); err != nil {
+		t.Fatal(err)
+	}
+	s, err := bob.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sv, err := s.loadResource(bg, dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var late []digest.Digest
+	for _, h := range sv.Heads {
+		if string(h.Author) == bobID {
+			late = append(late, h.Digest)
+		}
+	}
+	if len(late) != 1 {
+		t.Fatalf("bob's raced revision is not a head: %d heads of his", len(late))
+	}
+	if _, err := wsp.UpdateControl(bg, s.store, s.view, s.signer, func(c *wsp.Control) error {
+		c.Envs = append(c.Envs, wsp.Env{Resource: environment.ResourcePrefix + "another"})
+		c.Takeovers = []wsp.TakeoverSet{{Resource: dev, Heads: late}}
+		return nil
+	}); err != nil {
+		t.Fatalf("bob's Control change: %v", err)
+	}
+	if got, err := alice.ListVariables(bg, "dev", ""); err != nil || got["K"] != "bob" {
+		t.Fatalf("after bob listed his own revision alice reads %v, %v", got, err)
 	}
 }

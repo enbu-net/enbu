@@ -16,7 +16,9 @@ func requiredActions(parent, child *Control) []policy.Request {
 	r.principals(parent, child)
 	r.envs(parent, child)
 	r.bindings(parent, child)
-	if !bytes.Equal(parent.Policy, child.Policy) {
+	// Naming a successor hands the workspace to a genesis its author signed,
+	// as a policy change could.
+	if !bytes.Equal(parent.Policy, child.Policy) || !sameSuccessor(parent.Successor, child.Successor) {
 		r.add(policy.PolicyChange, policy.Target{})
 	}
 	if parent.Storage != child.Storage {
@@ -191,7 +193,7 @@ func authorizeChild(parent, child *Control) error {
 	if err != nil {
 		return err
 	}
-	if err := policy.CheckWidening(parent.Roster(), was, now, []string{string(child.Author)}); err != nil {
+	if err := policy.CheckWidening(was, now, []string{string(child.Author)}); err != nil {
 		return invalid("%v", err)
 	}
 	return nil

@@ -299,8 +299,8 @@ export default defineConfig(({ mode }) => ({
         },
       },
       {
-        // Views render props and state from hooks: the backend is reached
-        // only from use-*.ts hooks (and the session provider).
+        // Views render props and state from hooks: the backend and the host
+        // are reached only from use-*.ts hooks (and the session provider).
         files: ["src/**/*.tsx"],
         rules: {
           "no-restricted-imports": [
@@ -308,8 +308,9 @@ export default defineConfig(({ mode }) => ({
             {
               patterns: [
                 {
-                  group: ["@wailsio/*", "**/lib/backend"],
-                  message: "A view must not call the backend; put the call in a use-*.ts hook.",
+                  group: ["@wailsio/*", "**/lib/backend", "**/lib/platform", "**/lib/host"],
+                  message:
+                    "A view must not call the backend or the host; put the call in a use-*.ts hook.",
                 },
               ],
             },
@@ -317,14 +318,21 @@ export default defineConfig(({ mode }) => ({
         },
       },
       {
+        // Hooks live in use-*.ts files, apart from views and pure modules.
+        files: ["src/**/*.ts", "src/**/*.tsx"],
+        rules: { "enbu/hook-in-hook-file": "error" },
+      },
+      {
         files: [
           "src/**/use-*.ts",
+          "src/**/use-*.tsx",
           "src/**/*.test.ts",
           "src/**/*.test.tsx",
           "src/test/**",
           "src/lib/session.tsx",
+          "src/main.tsx",
         ],
-        rules: { "no-restricted-imports": "off" },
+        rules: { "no-restricted-imports": "off", "enbu/hook-in-hook-file": "off" },
       },
       {
         files: ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test/**"],

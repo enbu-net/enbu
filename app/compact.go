@@ -74,12 +74,16 @@ func (s *session) compactResource(ctx context.Context, resource string, keep int
 		return nil, err
 	}
 	if len(read.heads) != 1 {
-		return nil, apperr.New(apperr.CodeConflict, "the environment has concurrent changes; run 'enbu sync' to merge them, then compact", nil)
+		return nil, apperr.New(apperr.CodeConflict, "the environment has concurrent changes; run 'enbu push' to merge them, then compact", nil)
 	}
 	sv := read.view
 	head := read.heads[0].Digest
 	floor := compactionFloor(sv, head, keep)
 	kept := keptRevisions(sv.Graph, head, floor)
+	// Every takeover above the floor stays, beside the head too: the record
+	// stands for the floor only while what made it count can still be shown
+	// (protocol.Authority.KeptByCompaction).
+	s.keepVouchers(sv, resource, floor, kept)
 	removed := removedRevisions(sv, kept)
 	scope := storage.StateScope(s.workspace, resource)
 	result = &CompactResult{Kept: len(kept)}
@@ -345,7 +349,7 @@ func (s *session) publishCompaction(ctx context.Context, resource string, floor 
 		if err != nil {
 			return nil, err
 		}
-		rev := digest.FromBytes(blob)
+		rev := digest.SHA384.FromBytes(blob)
 		obj := storage.Object{Kind: storage.KindCompaction, Scope: c.Scope(), Rev: rev, Head: blob}
 		if err := s.store.Publish(ctx, obj); err != nil {
 			return nil, fmt.Errorf("saving the compaction record: %w", storageError(err))

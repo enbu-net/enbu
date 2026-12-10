@@ -9,6 +9,7 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/spf13/cobra"
 )
 
@@ -83,7 +84,7 @@ func TestResolveNeedsTheIDOfTheListing(t *testing.T) {
 
 func TestResolveShowsAndPicksFileVersions(t *testing.T) {
 	t.Parallel()
-	conflicts := []app.KeyConflict{{Key: app.FileKeyPrefix + "a.txt", Path: "a.txt", Candidates: []app.ConflictCandidate{
+	conflicts := []app.KeyConflict{{Key: environment.FilePrefix + "a.txt", Path: "a.txt", Candidates: []app.ConflictCandidate{
 		{Value: base64.StdEncoding.EncodeToString([]byte("one\ntwo\n"))},
 		{Value: base64.StdEncoding.EncodeToString([]byte{0, 1, 2})},
 	}}}
@@ -97,7 +98,7 @@ func TestResolveShowsAndPicksFileVersions(t *testing.T) {
 		t.Fatalf("listing:\n%s", out.String())
 	}
 	choices, err := parseChoices(conflicts, nil, []string{"file:a.txt=1"}, nil)
-	if err != nil || len(choices) != 1 || choices[0].Key != app.FileKeyPrefix+"a.txt" || choices[0].Value != conflicts[0].Candidates[0].Value {
+	if err != nil || len(choices) != 1 || choices[0].Key != environment.FilePrefix+"a.txt" || choices[0].Value != conflicts[0].Candidates[0].Value {
 		t.Fatalf("pick = %+v, %v", choices, err)
 	}
 	if _, err := parseChoices(conflicts, []string{"file:a.txt=raw"}, nil, nil); !apperr.Is(err, apperr.CodeInvalidArgument) {

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/enbu-net/enbu/app/apptest"
+
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 )
@@ -84,18 +86,12 @@ func TestAuthStatusSignedOutListsNoAccounts(t *testing.T) {
 	}
 }
 
-type lockedKeyring struct{}
-
-func (lockedKeyring) LoadToken() (string, string, error) {
-	return "", "", apperr.New(apperr.CodeKeyringLocked, "keyring locked", nil)
-}
-
 // A credential store that cannot be read is an error the screen can explain,
 // not a user who has to sign in again.
 func TestAuthStatusReportsAnUnreadableCredentialStore(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t)
-	a.TokenProvider = lockedKeyring{}
+	a.TokenProvider = apptest.TokenErr(apperr.New(apperr.CodeKeyringLocked, "keyring locked", nil))
 	_, err := NewService(a).GetAuthStatus()
 	if public, ok := errors.AsType[*Error](err); !ok || public.Payload().Code != apperr.CodeKeyringLocked {
 		t.Fatalf("GetAuthStatus error = %v, want keyring_locked", err)
@@ -114,7 +110,7 @@ func TestAuthStatusIgnoresCredentialsAWorkspaceDoesNotNeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := newTestApp(t)
-	a.TokenProvider = lockedKeyring{}
+	a.TokenProvider = apptest.TokenErr(apperr.New(apperr.CodeKeyringLocked, "keyring locked", nil))
 	s := NewService(a)
 	if _, err := s.SelectRepository(dir); err != nil {
 		t.Fatal(err)

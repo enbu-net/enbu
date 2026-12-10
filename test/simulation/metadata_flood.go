@@ -66,7 +66,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 	var refs []digest.Digest
 	if !duplicate {
 		for i := range count {
-			refs = append(refs, digest.FromString(fmt.Sprintf("%s-garbage-%d", mode, i)))
+			refs = append(refs, digest.SHA384.FromString(fmt.Sprintf("%s-garbage-%d", mode, i)))
 		}
 		slices.Sort(refs)
 	}
@@ -132,7 +132,13 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 		if err != nil || !reflect.DeepEqual(got, w.Model["default"]) {
 			return fmt.Errorf("duplicate invalid refs changed accepted data: %v", err)
 		}
-		if badReads != 1 || badBlobs != 0 {
+		// A corrupt answer is asked for once more, since storage may
+		// have answered mid-write; never once per duplicate ref.
+		want := 1
+		if kind == storage.KindControl {
+			want = 2
+		}
+		if badReads != want || badBlobs != 0 {
 			return fmt.Errorf("duplicate metadata reads=%d, ciphertext opens=%d", badReads, badBlobs)
 		}
 	} else if mode == "compaction-count" {
@@ -153,7 +159,7 @@ func (w *World) MetadataFlood(ctx context.Context, mode string) error {
 			{"read", func() error { _, err := a.ListVariables(ctx, "default", ""); return err }},
 			{"edit", func() error { return a.EditVariable(ctx, app.Env("default"), "", "BASE", "must-not-commit") }},
 			{"pull", func() error { return pullAll(ctx, a, "default") }},
-			{"sync", func() error { return a.SyncEnvironment(ctx, "default") }},
+			{"sync", func() error { return app.SyncEnvironment(ctx, a, "default") }},
 			{"compact", func() error { _, err := a.CompactHistory(ctx, "default", 1); return err }},
 		} {
 			err := op.run()

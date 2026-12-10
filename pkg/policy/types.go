@@ -333,34 +333,3 @@ func (d *Decision) Holders(action Action, target Target) []string {
 func (d *Decision) Readers(env string) []string {
 	return d.Holders(EnvRead, Target{Env: env})
 }
-
-// CheckWidening enforces the rule no policy can lift: a change that lets a
-// device read an environment it could not read before must be signed by a
-// device that could already read it. Otherwise an admin who cannot read prod
-// could sign "I may read prod", and the next honest writer would hand over
-// the key. An environment the roster did not have before is exempt: its
-// creator makes its first key.
-func CheckWidening(before Roster, was, now *Decision, signers []string) error {
-	listed := before.index().envs
-	for _, g := range now.Grants {
-		if g.Action != EnvRead || !listed[g.Target.Env] || was.Allowed(g.Device, EnvRead, g.Target) {
-			continue
-		}
-		readers := was.Readers(g.Target.Env)
-		if !slices.ContainsFunc(signers, func(s string) bool { return slices.Contains(readers, s) }) {
-			return &WideningError{Env: g.Target.Env, Device: g.Device}
-		}
-	}
-	return nil
-}
-
-// WideningError says that a change lets Device read Env without the
-// signature of anyone who could read Env before.
-type WideningError struct {
-	Env    string
-	Device string
-}
-
-func (e *WideningError) Error() string {
-	return fmt.Sprintf("the change lets %s read %s, but nobody who could read %s signed it", e.Device, e.Env, e.Env)
-}

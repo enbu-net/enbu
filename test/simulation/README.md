@@ -84,8 +84,15 @@ its own.
 workspace. Up to five devices, with one or two admins, run rounds of
 concurrent operations on two environments, `default` and a restricted
 `vault`: set, delete, add and remove a file, read, compact, give and take
-`member`, `viewer` and `editor` (on `vault`), remove a member, restart and
-crash. `protocolModel` keeps one `linearModel` state per environment plus the
+`member`, `viewer` and `editor` (on `vault`), remove a member, a removed
+device asking to join again and an admin approving it, the founder moving
+the workspace to other storage (`migrate`) or founding it again there
+(`refound`, a new genesis every device follows; a write acknowledged in the
+old storage must still be read in the new one, conflicts included; while
+the founder carries, a write refused before it publishes fails with
+`storage_moved` and changes nothing), restart
+and crash.
+`protocolModel` keeps one `linearModel` state per environment plus the
 roles of every device: a device the roles keep from reading an environment
 must get `environment_not_found`, a reader that may not write `access_denied`
 (or the environment missing), a removed device a denial, and a non-admin
@@ -100,9 +107,51 @@ model lets a set-aside write come back only while its author's right is
 current. After the last round
 each environment is resolved and sealed, and a confidentiality oracle checks
 that no device outside the readers of `vault` can decrypt its heads.
+Some operations run under a transient storage fault on one of their first
+four calls to a method (`protocolFaults`): a publish that fails before or after
+it lands, a head or payload fetch that fails, finds nothing, reads a corrupt
+or a cut payload, a failed listing, and a delete that fails before or after it
+lands. Such an operation may succeed or end in an error the model accepts as
+an interruption (`crash`: its writes may or may not count), but must never
+show a rollback, lose an acknowledged write or leave a device stuck.
 `TestProtocolSessionsSmoke` runs in ordinary tests; `TestProtocolSessions`
 explores `ENBU_SIM_PROTOCOL_SEEDS` (48 by default) seeds on two to five
 devices under `ENBU_SIM_EXPLORE=1`.
+
+The lifecycle walk (`LifecycleSessions`, `lifecycle_model.go`) checks names
+against concurrent writers: every device sets, deletes and reads variables of
+the environments named `a` and `b` while device 0 creates, deletes, purges and
+renames them. A name finds the environment that carries it at the operation's
+linearization point, except that a write which found an environment by a name
+it has since lost to a rename may still land in it (`formerName`), as a write
+keeps the environment it opened. A call that finds a deletion's tombstone
+answers `environment_not_found`: it never reads the tombstone a purge cleared
+as an empty environment, and never writes into it. A purge that a write raced
+lays its tombstone over both heads and compacts again (`purge_incomplete`
+still counts as a deletion). One operation in five runs under a transient storage
+fault drawn from `protocolFaults`, after which its writes may or may not
+count, but no environment may look missing. `TestLifecycleSessionsSmoke` runs in ordinary tests;
+`TestLifecycleSessions` explores `ENBU_SIM_LIFECYCLE_SEEDS` (32 by default)
+seeds on two to four devices under `ENBU_SIM_EXPLORE=1`. Only one device
+changes names: two devices creating one name, or renaming one environment at
+once, each succeed and the merge decides (the names are suffixed, or the name
+is a conflict), which no single order explains.
+
+Most bugs these walks found sit in four areas, so `protocol_focus.go` draws
+cases weighted towards each (`GenerateProtocolFocus`, `focusWeights`): `fork`
+(both admins change roles and remove devices at once while those devices
+write), `move` (the founder migrates or founds the workspace again while the
+other admin changes the Control and everyone writes), `compact` (compactions
+racing writes, with failing deletes and fetches) and `fault` (transient
+storage faults on most operations, role changes among them). Every case of
+three devices or more has two admins. `TestProtocolHotspots` explores
+`ENBU_SIM_HOTSPOT_SEEDS` (48 by default) seeds from 9000, seed S taking the
+focus `(S-9000)%4` on `2+((S-9000)/4)%4` devices, and `TestLifecyclePurges`
+explores `ENBU_SIM_PURGE_SEEDS` (32) lifecycle seeds from 12000 where device 0
+changes an environment in three operations of four, purging in half of them,
+and one operation in three meets a fault (`GenerateLifecyclePurge`).
+`TestProtocolHotspotRegressions` replays the seeds they found bugs with in
+ordinary tests.
 
 ## Operation coverage
 
@@ -114,9 +163,9 @@ devices under `ENBU_SIM_EXPLORE=1`.
 | `CreateIdentity`, `IdentityInfo`, `DiagnoseIdentity`, `Diagnose` | public-surface; synthetic software identities. Healthy workspace diagnosis must succeed without storage writes and replay its report; OS/hardware failure stays in identity E2E. |
 | `DefaultStorageURL`, `ForRepository`, `WorkspaceID` | public-surface; fixture repository; shared workspace identifiers and per-device paths. |
 | `CacheDir`, `CheckpointDir`, `LocalStateDir` | Every device keeps its data under its own `DataDir`; `multi-workspace` shares one between workspaces, cold-cache scenarios remove `CacheDir`, `local-processes` checks two processes of one device agree on all three, and local-state scenarios read `LocalStateDir`. |
-| `ListVariables`, `ListVariablesOf` (the oracle reads every environment of a device with it), `AddVariable`, `EditVariable`, `DeleteVariable`, `SetVariables`, `ImportVariables`, `SyncEnvironment`, `PullEnvironment`, `PullDotEnv`, `RunNames` (the names one device lets `enbu run` pass, `file-output`) | Generated independent reference model; duplicate/missing keys, overwrite, invalid operations, changes to a re-created environment (`public-surface`); concurrent-keys, stale-writer, write/read-faults; operation fault matrix. |
+| `ListVariables`, `ListVariablesOf` (the oracle reads every environment of a device with it), `AddVariable`, `EditVariable`, `DeleteVariable`, `SetVariables`, `ImportVariables`, `app.SyncEnvironment` (the test helper that always publishes), `PullEnvironment`, `PullDotEnv`, `RunNames` (the names one device lets `enbu run` pass, `file-output`) | Generated independent reference model; duplicate/missing keys, overwrite, invalid operations, changes to a re-created environment (`public-surface`); concurrent-keys, stale-writer, write/read-faults; operation fault matrix. |
 | `ListConflicts`, `ResolveConflicts` | conflicting-edits; same-key edits stop reads, stale resolution rejected, explicit resolution converges. Existing app conflict tests cover edit/delete and criss-cross merges. |
-| `ListMembers`, `ListJoinRequests`, `ApproveMember`, `RemoveMember`, `SetRole` | membership, control-fork, adversarial-storage; member/admin authorization; fork blocks reads of devices that are not an admin of every head; the next operation of an admin of every head joins it with a 3-way merge against the common ancestor; pending requests and removal/rejoin; operation fault matrix. |
+| `ListMembers`, `ListJoinRequests`, `ApproveMember`, `RejectJoinRequest`, `DeleteOldJoinRequests`, `RemoveMember`, `SetRole` | membership, control-fork, adversarial-storage; a request flood hides older requests without stopping anything, rejecting a device removes its requests (`hidden-request-conflict`) and deleting old requests removes one dated far ahead, and a skewed admin clock takes the target's own requests with it so the target asks again (`request-flood`); member/admin authorization; fork blocks reads of devices that are not an admin of every head; the next operation of an admin of every head joins it with a 3-way merge against the common ancestor; pending requests and removal/rejoin; operation fault matrix. |
 | `ListRoles`, `SetRole`, `SetRoles`, `RestrictEnvironment`, `Policy`, `CheckPolicy`, `SetPolicy` | access-policy; access races (`TestAccessRaceSmoke`, `TestConcurrentAccessMatrix`): two admins restricting, giving and taking environment roles, or replacing the policy at once end in the 3-way merge (a disputed policy keeps the base, a demoted author's branch is discarded), every device then agrees on the roles, someone can still manage the workspace, and the restriction is as expected; the default policy's roles, restricting an environment keeps its restricter an editor, giving and taking a role on one environment, swapping two roles in one change, a member or viewer refused when it restricts, promotes itself or replaces the policy, an undeclared role and a policy that does not compile rejected, checking the current policy changes nothing. `pkg/wsp` and `app/roles_test.go` cover merges and widening. |
 | `ListEnvironments`, `EnvironmentCatalog`, `CurrentEnvironment`, `SwitchEnvironment`, `SwitchPrevious`, `CreateEnvironment`, `DeleteEnvironment`, `RenameEnvironment` | environments, public-surface, local-corruption; personal selections do not leak, rename retains incarnation, recreation starts empty, invalid names and current-environment deletion rejected; the env-access walk checks that a device the policy keeps from an environment counts it as hidden and never sees its name. Names live in each environment's encrypted data, so these read and write storage like any secret change. |
 | `ReadWorkspace` | concurrent-environments; the active environment, environment list, and decrypted values come from one session. |
@@ -127,6 +176,8 @@ devices under `ENBU_SIM_EXPLORE=1`.
 | `PushFiles`, `RemoveFiles`, `FileStatus`, `DiffFiles` | `public-surface`: a stale screen pushes nothing, a file changed here shows as changed (and in the diff, by line) and a push sends it, a removed file stays in the folder; `file-output`: a change here survives a pull and a push merges it with a concurrent change. App unit tests cover conflicts, force, every status. |
 | `PullSecretsToFile`, `PullSecretsToFileWith` | file-output; dotenv output, preservation of local-only variables, deletion with and without markers, repeat pulls, unreadable historical revisions, and explicit replace; file-pull faults verify the original output remains intact on failure and correct after recovery. |
 | `ChangeStorage` | public-surface; unchanged destination is idempotent and an invalid destination leaves configuration unchanged. `storage-move-*` (devices open storage by URL, `RouteStorage`): a write racing the migration, a device sleeping through two moves, two admins moving to different storage at once (either one's move picked by the merge), and a crash or lost reply after the Control lands in the old storage; every device must end in one storage reading every acknowledged write. App migration tests cover copy, retry and history. |
+| `ControlUsage` | `storage-move-refound`: the usage before founding again counts Controls and is not near the limit; the near-limit threshold and limits are app and wsp unit tests. |
+| `RefoundWorkspace` | `storage-move-refound` (devices open storage by URL, `RouteStorage`): a write before the admin founds the workspace again is carried, a device that slept through it follows on its next write, and every device ends in the new storage under the new genesis reading every acknowledged write. App tests cover a member refused, an environment only another member can read carried by that member, and an old enbu.toml refused after following. |
 
 The catalog test fails when an exported App operation has no driver or inventory
 entry. The table describes tested behaviors, not exhaustive proof over all possible
@@ -333,8 +384,9 @@ Each job uses GitHub Actions `parallel` for four lanes. Incremental mode
 runs one job with logical shards 0–3; full mode runs eight jobs per
 platform (see Full-run scheduling). Go runs with `-parallel=1`; each lane has
 separate logs, recordings and an App coverage profile. Without `-parallel=1`
-(the ordinary unit test run), the tests and their cases run in parallel; only
-the native session tests, which swap `http.DefaultTransport`, stay serial. The seed partition test
+(the ordinary unit test run), the tests and their worlds all run in parallel,
+and each test sets its knobs for itself (`setKnobs`), never through the
+process environment. The seed partition test
 proves the full partition retains the original 1,024 workloads per platform.
 Each world keeps its own deterministic scheduler and strict replay. A timeout is
 failure. The full job is limited to six hours, with a 330-minute Go timeout
@@ -366,7 +418,20 @@ checkpoints and fresh writes survive without reusing them;
 separate process replay proves recording independence. Native race tests and E2E
 remain required. No claim of enumerating the entire state space is made.
 
-Thirty-seven isolated mutation experiments check that the oracles detect lost updates,
+Every world ends by checking each Control DAG it left in storage, in every
+storage location and from every genesis there, against the safety properties
+of `spec/control.qnt` (`spec_conformance.go`): someone may change the policy
+(`governed`), every principal was approved by an admin and every reader let in
+by a reader on some path from the genesis (`members-approved`,
+`readers-granted`), a join widens nothing (`join-no-wider`), and a join that
+keeps no discarded branch lets a removal on a standing branch win and changes
+nothing through a branch that does not stand (`removal-wins`,
+`revoked-changes-nothing`). The checks are written again from the model under
+the default policy, not from `pkg/wsp`, so the long, faulted histories of the
+simulation check what the model checker reaches only for a few Controls.
+Controls under another policy are left out.
+
+Sixty-one isolated mutation experiments check that the oracles detect lost updates,
 missed conflicts, unauthorized membership changes, missed rollback, deletion of
 a valid late publication, deletion of a temporarily unreachable publication, a wrong observer acceptance
 epoch, revival of a revoked author, omitted signature verification, unchecked parent-admin authority, unauthorized compaction records, and unsafe fork resolution.
@@ -405,6 +470,35 @@ second environment, restart, legitimate subsequent writes, and compaction.
 `TestAuthorityAttackSmoke` runs all eight attacks in ordinary CI. Three isolated
 mutations disable the corresponding protocol checks and must fail their specific
 behavioral assertions, rather than merely fail compilation.
+
+`TestByzantineWalks` leaves the fixed attacks behind: on five devices, a
+seeded walk mixes what the founder and two members do through the app with
+devices that follow no rule. An admin that reads nothing and a device without
+a role sign any Control they like (`ByzantineMutations`: roles for themselves
+or each other, listing or opening an environment, removing and readmitting
+devices, renaming, a policy that makes everyone a member) on the head or on
+an older Control, vouch for every revision as a takeover, and publish key
+bundles holding keys they made; a member that lost its right to write plants
+late revisions naming the Control that still let it; and the founder's other
+session changes access from an older Control at the same time. Nothing checks
+a forged object before it is published. After every step an oracle that
+shares no code with the verifier (the default policy written out again in Go)
+requires that the two devices read nothing and open no key a reader made, that
+no accepted Control gives a device an environment its author could not read
+and no join gives one no head gave, that a Control from a device that is no
+admin changes nothing, that no writer seals with a forged key, and that every
+device reads and writes exactly as the Control head says and reads only what
+a writer wrote; it explores `ENBU_SIM_BYZANTINE_SEEDS` (32 by default)
+seeds under `ENBU_SIM_EXPLORE=1`. `TestByzantineSmoke` runs a script of every mutation and the
+attacks that need a history in ordinary CI, and six mutations that each
+disable one rule must fail it. The walk found that a join discarding a branch
+took back every write made on it and a renamed device its name, and that a
+Control on another branch, or one of two that took a writer's right at the
+same time, could vouch for a revision written after the right was gone.
+After every step device 0 signs dev again, so each write has a current
+writer's signature at once: an admin that removes a writer without vouching
+for its revisions sets them aside by design, which the walk therefore does not
+count as a forged value.
 
 `locked-device` models a temporarily unavailable key store: initialization,
 reading, editing, pulling, and synchronization must fail with the actionable

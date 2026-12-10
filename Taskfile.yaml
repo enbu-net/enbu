@@ -57,21 +57,33 @@ tasks:
       - quint typecheck takeover.qnt
       - quint typecheck keys_test.qnt
       - quint typecheck takeover_test.qnt
+      - quint typecheck takeover_fork.qnt
+      - quint typecheck takeover_fork_test.qnt
+      - quint typecheck refound.qnt
+      - quint typecheck refound_test.qnt
+      - quint typecheck migrate.qnt
+      - quint typecheck migrate_test.qnt
+      - quint typecheck keys_inductive.qnt
+      - quint typecheck founders.qnt
       - quint test --backend typescript control_test.qnt
       - quint test --backend typescript control_choice.qnt
       - quint test --backend typescript keys_test.qnt
       - quint test --backend typescript takeover_test.qnt
+      - quint test --backend typescript takeover_fork_test.qnt
+      - quint test --backend typescript refound_test.qnt
+      - quint test --backend typescript migrate_test.qnt
 
   spec/bmc:
-    desc: Bounded model checking of spec/MODULE.qnt (control; keys, takeover) with Apalache, NEXT (step) to LENGTH steps (3), for INVARIANT (safety); SERVER (localhost:8822) is the Apalache server Quint compiles with
+    desc: Bounded model checking of spec/MODULE.qnt (control; keys, takeover, takeover_fork, refound, migrate) with Apalache, from INIT (init) by NEXT (step) to LENGTH steps (3), for INVARIANT (safety); SERVER (localhost:8822) is the Apalache server Quint compiles with
     vars:
       MODULE: '{{.MODULE | default "control"}}'
+      INIT: '{{.INIT | default "init"}}'
       NEXT: '{{.NEXT | default "step"}}'
       LENGTH: '{{.LENGTH | default "3"}}'
       INVARIANT: '{{.INVARIANT | default "safety"}}'
       # The Apalache server Quint compiles with; checks run at once need one each.
       SERVER: '{{.SERVER | default "localhost:8822"}}'
-      OUT: '{{.ROOT_DIR}}/.tmp/spec/{{.INVARIANT}}'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec/{{.MODULE}}-{{.INVARIANT}}'
     cmds:
       # Every step publishes at most one Control, so a copy of the model
       # bounded at genesis plus LENGTH loses no history and gives the solver
@@ -82,18 +94,39 @@ tasks:
         sed -i 's/pure val MAX_CONTROLS: int = [0-9]*/pure val MAX_CONTROLS: int = {{add .LENGTH 1}}/' '{{.OUT}}/control.qnt'
         grep -q 'MAX_CONTROLS: int = {{add .LENGTH 1}}$' '{{.OUT}}/control.qnt'
       - quint compile --target tlaplus --server-endpoint {{.SERVER}} --main {{.MODULE}} '{{.OUT}}/{{.MODULE}}.qnt' > '{{.OUT}}/{{.MODULE}}.tla'
-      - cd '{{.OUT}}' && apalache-mc check --init=init --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
+      - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
+
+  spec/inductive:
+    desc: One check of the inductive invariant of spec/keys.qnt (keys_inductive.qnt) with Apalache, from INIT (anyKeyState) by NEXT (inductiveWrite) for INVARIANT (keptConfidential) to LENGTH (1); INIT=init NEXT=step INVARIANT=keyInductive LENGTH=0 is the base case; CI runs every pair; SERVER (localhost:8822) is the Apalache server Quint compiles with
+    vars:
+      INIT: '{{.INIT | default "anyKeyState"}}'
+      NEXT: '{{.NEXT | default "inductiveWrite"}}'
+      INVARIANT: '{{.INVARIANT | default "keptConfidential"}}'
+      LENGTH: '{{.LENGTH | default "1"}}'
+      SERVER: '{{.SERVER | default "localhost:8822"}}'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec/inductive-{{.NEXT}}-{{.INVARIANT}}'
+    cmds:
+      - mkdir -p '{{.OUT}}'
+      - cp spec/*.qnt '{{.OUT}}/'
+      - quint compile --target tlaplus --server-endpoint {{.SERVER}} --main keys_inductive '{{.OUT}}/keys_inductive.qnt' > '{{.OUT}}/keys_inductive.tla'
+      - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} keys_inductive.tla
 
   spec/tamarin:
-    desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping) with Tamarin for unbounded sessions; needs tamarin-prover and maude
+    desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping, composite signatures and hybrid wraps) and spec/succession.spthy (founding again) with Tamarin for unbounded sessions; needs tamarin-prover and maude
     env:
       # Tamarin prints the lemmas with Unicode symbols.
       LC_ALL: C.UTF-8
     cmds:
+      # SEQDFS finds the traces of the exists-trace lemmas, which the default
+      # search does not; a wellformedness warning (such as a variable a rule
+      # matches without deriving it) fails the run, so derivation checks get
+      # the time they need.
       - |
-        out=$(tamarin-prover --prove spec/join.spthy 2>&1) || { echo "$out"; exit 1; }
-        echo "$out" | sed -n '/summary of summaries/,$p'
-        if echo "$out" | grep -qE 'falsified|analysis incomplete'; then exit 1; fi
+        for theory in spec/join.spthy spec/succession.spthy; do
+          out=$(tamarin-prover --prove --stop-on-trace=SEQDFS --derivcheck-timeout=120 "$theory" 2>&1) || { echo "$out"; exit 1; }
+          echo "$out" | sed -n '/summary of summaries/,$p'
+          if echo "$out" | grep -qE 'falsified|analysis incomplete|wellformedness check failed'; then exit 1; fi
+        done
 
   spec/simulate:
     desc: Random simulation of spec/control.qnt, SAMPLES histories (1000) of up to STEPS steps (10), checking INVARIANT (safety) with the Quint BACKEND (rust)
@@ -112,17 +145,62 @@ tasks:
         grep -q 'MAX_CONTROLS: int = {{add .STEPS 1}}$' '{{.OUT}}/control.qnt'
       - quint run '{{.OUT}}/control.qnt' --backend={{.BACKEND}} --invariant={{.INVARIANT}} --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
+  spec/simulate/moves:
+    desc: Random simulation of spec/refound.qnt, spec/migrate.qnt and spec/founders.qnt, SAMPLES histories (20000) each of up to STEPS steps (30), checking safety with the Quint BACKEND (rust)
+    vars:
+      STEPS: '{{.STEPS | default "30"}}'
+      SAMPLES: '{{.SAMPLES | default "20000"}}'
+      BACKEND: '{{.BACKEND | default "rust"}}'
+    cmds:
+      - quint run spec/refound.qnt --main refound --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+      - quint run spec/migrate.qnt --main migrate --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+      - quint run spec/founders.qnt --main founders --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+
+  spec/simulate/founders:
+    desc: Random simulation of spec/founders.qnt (two admins founding again at once), SAMPLES histories (20000) of up to STEPS steps (20) with the Quint BACKEND (typescript)
+    vars:
+      STEPS: '{{.STEPS | default "20"}}'
+      SAMPLES: '{{.SAMPLES | default "20000"}}'
+      BACKEND: '{{.BACKEND | default "typescript"}}'
+    cmds:
+      - quint run spec/founders.qnt --main founders --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+
+  spec/simulate/takeover:
+    desc: Random simulation of spec/takeover.qnt (write authority, takeovers and compactions), SAMPLES histories (20000) of up to STEPS steps (8) with the Quint BACKEND (rust)
+    vars:
+      STEPS: '{{.STEPS | default "8"}}'
+      SAMPLES: '{{.SAMPLES | default "20000"}}'
+      BACKEND: '{{.BACKEND | default "rust"}}'
+    cmds:
+      - quint run spec/takeover.qnt --main takeover --backend={{.BACKEND}} --invariant=takeoverSafety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+
   spec/traces:
-    desc: Replay TRACES random traces (2000) of spec/keys.qnt, from SEED (7), against protocol.PlanKeys (pkg/protocol/keys_itf_test.go) with the Quint BACKEND (rust)
+    desc: Replay TRACES random traces (2000) of spec/keys.qnt and spec/takeover.qnt, from SEED (7), against protocol.PlanKeys and protocol.Authority (pkg/protocol/*_itf_test.go) with the Quint BACKEND (rust)
     vars:
       TRACES: '{{.TRACES | default "2000"}}'
       SEED: '{{.SEED | default "7"}}'
       BACKEND: '{{.BACKEND | default "rust"}}'
-      OUT: '{{.ROOT_DIR}}/.tmp/spec/keys-traces'
+      OUT: '{{.ROOT_DIR}}/.tmp/spec'
     cmds:
-      - rm -rf '{{.OUT}}' && mkdir -p '{{.OUT}}'
-      - quint run spec/keys.qnt --main keys --backend={{.BACKEND}} --max-steps=10 --max-samples={{.TRACES}} --n-traces={{.TRACES}} --seed={{.SEED}} --out-itf '{{.OUT}}/trace_{seq}.itf.json'
-      - ENBU_KEYS_TRACES='{{.OUT}}' go test -count=1 -run '^TestPlanKeysFollowsTheModelTraces$' ./pkg/protocol
+      - rm -rf '{{.OUT}}/keys-traces' '{{.OUT}}/takeover-traces' && mkdir -p '{{.OUT}}/keys-traces' '{{.OUT}}/takeover-traces'
+      # In batches of 2000 traces: Quint holds every trace of a run in memory
+      # before writing it, and 20000 takeover traces outgrow Node's heap.
+      # The first batch takes SEED as given (Quint prints seeds as unsigned
+      # 64-bit hex, past shell arithmetic); each later one a checksum of SEED
+      # and its number, since Quint's generator counts up from its seed and
+      # SEED + 1 would replay most of the batch before it.
+      - for: [keys 10, takeover 8]
+        cmd: |
+          set -- {{.ITEM}}
+          left={{.TRACES}} batch=0
+          while [ "$left" -gt 0 ]; do
+            n=$(( left < 2000 ? left : 2000 ))
+            seed='{{.SEED}}'
+            if [ "$batch" -gt 0 ]; then seed=$(printf '%s-%s' "$seed" "$batch" | cksum | cut -d ' ' -f 1); fi
+            quint run "spec/$1.qnt" --main "$1" --backend={{.BACKEND}} --max-steps="$2" --max-samples="$n" --n-traces="$n" --seed="$seed" --out-itf "{{.OUT}}/$1-traces/trace_${batch}_{seq}.itf.json"
+            left=$(( left - n )) batch=$(( batch + 1 ))
+          done
+      - ENBU_KEYS_TRACES='{{.OUT}}/keys-traces' ENBU_TAKEOVER_TRACES='{{.OUT}}/takeover-traces' go test -count=1 -run '^(TestPlanKeysFollowsTheModelTraces|TestAuthorityFollowsTheTakeoverTraces)$' ./pkg/protocol
 
   cli/test:
     desc: Run all CLI tests
@@ -174,7 +252,7 @@ tasks:
     deps:
       - gui/build/frontend
     cmds:
-      - uv run --project scripts python scripts/tobari.py unit
+      - python3 scripts/tobari.py unit
 
   cli/test/coverage/scenario:
     desc: Collect Go scenario coverage with tobari
@@ -184,17 +262,17 @@ tasks:
       - docker compose up -d --wait
       - defer: docker compose down
       - curl --fail --silent --show-error --retry-all-errors --retry 50 --retry-delay 0 --retry-connrefused --retry-max-time 30 http://localhost:5000/v2/
-      - uv run --project scripts python scripts/tobari.py scenario
+      - python3 scripts/tobari.py scenario
 
   identity/test/coverage:
     desc: Collect Identity E2E and child CLI coverage with tobari
     cmds:
-      - uv run --project scripts python scripts/tobari.py identity
+      - python3 scripts/tobari.py identity
 
   coverage/report:
     desc: Merge all Go coverage suites and generate interactive HTML
     cmds:
-      - uv run --project scripts python scripts/tobari.py report
+      - python3 scripts/tobari.py report
 
   all/coverage:
     desc: Collect Go unit, scenario, Identity, and React coverage
@@ -443,11 +521,13 @@ tasks:
       - test -z "$(git status --porcelain -- web/src/bindings)"
 
   gui/check/web:
-    desc: Format and lint GUI code, scan it for legacy web patterns, then run gui/a11y
+    desc: Format and lint GUI code, find unused code with knip, scan it for legacy web patterns, then run gui/a11y
     deps:
       - gui/install
     cmds:
       - cd web && vp check --deny-warnings
+      # Unused files, exports and dependencies (web/knip.json).
+      - cd web && vp run knip
       # Modern Web Guidance's legacy-pattern scan (web/scripts/legacy-scan.mjs).
       - cd web && node scripts/legacy-scan.mjs
       - task: gui/a11y
@@ -496,6 +576,8 @@ tasks:
     dir: vscode
     cmds:
       - vp check --deny-warnings
+      # Unused files, exports and dependencies (vscode/knip.json).
+      - vp run knip
 
   vscode/build:
     desc: Build the VS Code extension into vscode/dist and vscode/media

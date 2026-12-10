@@ -2,7 +2,10 @@ package wsp
 
 import (
 	"context"
+	"crypto/sha512"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/signing"
@@ -101,7 +104,7 @@ func SignState(s State, signer signing.Signer) ([]byte, error) { //nolint:gocrit
 // It makes no claim about freshness or about whether the author is a member
 // now; see AuthorIsCurrent for revisions that become the head.
 func VerifyRevision(view *ControlView, workspace, resource string, rev digest.Digest, blob []byte) (*VerifiedState, error) {
-	if digest.FromBytes(blob) != rev {
+	if digest.SHA384.FromBytes(blob) != rev {
 		return nil, invalid("state does not match its revision %s", rev)
 	}
 	signed, err := DecodeSigned(blob)
@@ -205,7 +208,7 @@ func LoadStates(ctx context.Context, store storage.Store, view *ControlView, wor
 	if len(revs) > view.limits.revisions() {
 		return nil, invalid("resource has too many revisions")
 	}
-	var key [32]byte
+	var key [sha512.Size384]byte
 	if view.memo != nil {
 		key = stateKey(view.memoKey, workspace, resource, revs, also)
 		if sv, ok := view.memo.state(key); ok {
@@ -269,12 +272,34 @@ const MaxCiphertextBytes = storage.MaxPayloadBytes
 // the one the signed State names. It is attached to the revision as its only
 // blob; anything else storage holds there is refused.
 func ReadCiphertext(ctx context.Context, store storage.Store, st *VerifiedState) ([]byte, error) {
-	data, err := storage.ReadPayload(ctx, store, storage.KindState, st.Scope(), st.Digest, MaxCiphertextBytes)
+	data, err := readPayload(ctx, store, storage.KindState, st.Scope(), st.Digest, MaxCiphertextBytes, st.Ciphertext)
+	if errors.Is(err, errPayloadMismatch) {
+		return nil, fmt.Errorf("%w: ciphertext does not match the signed state", storage.ErrCorrupt)
+	}
+	return data, err
+}
+
+// errPayloadMismatch is a payload that is not the one its signed head names.
+var errPayloadMismatch = errors.New("payload does not match its head")
+
+// readPayload reads the payload of a verified object whose head names its
+// digest want. Like fetchHead, it asks once more when storage answers that the
+// payload is missing, damaged or cut short: one failed answer would otherwise
+// read as lost data, a rollback.
+func readPayload(ctx context.Context, store storage.Store, kind storage.Kind, scope string, rev digest.Digest, limit int64, want digest.Digest) ([]byte, error) {
+	read := func() ([]byte, error) {
+		data, err := storage.ReadPayload(ctx, store, kind, scope, rev, limit)
+		if err == nil && digest.SHA384.FromBytes(data) != want {
+			err = errPayloadMismatch
+		}
+		return data, err
+	}
+	data, err := read()
+	if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) || errors.Is(err, errPayloadMismatch) || errors.Is(err, io.ErrUnexpectedEOF) {
+		data, err = read()
+	}
 	if err != nil {
 		return nil, err
-	}
-	if digest.FromBytes(data) != st.Ciphertext {
-		return nil, fmt.Errorf("%w: ciphertext does not match the signed state", storage.ErrCorrupt)
 	}
 	return data, nil
 }

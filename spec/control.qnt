@@ -5,13 +5,17 @@
 //
 // Modelled:
 //   - Controls with parents, height, author and content. Content is the
-//     principals, the workspace roles (admin, member), the roles of one
-//     environment (viewer, editor) and whether that environment carries the
-//     "restricted" label.
+//     principals, the workspace roles (admin, member), and one environment:
+//     whether the Control lists it, its roles (viewer, editor) and whether it
+//     carries the "restricted" label. An environment a Control does not list
+//     has no roles and no label, and the policy answers for it as for any
+//     unlisted one (policy.UnlistedEnv): its members read and write it.
 //   - The default policy (pkg/policy/default.rego) as plain predicates.
 //   - authorizeChild: the parent's policy allows every action the diff needs,
 //     the child still decides (someone may change the policy) and
-//     CheckWidening holds.
+//     CheckWidening holds, for the environment listed or not. A change that
+//     lists the environment is judged by the parent's roster plus the
+//     environment and the roles the change gives on it (authorizationRoster).
 //   - Fork resolution: mayResolve on every head and the Merge of
 //     control_merge.go (branch discarding, union, intersection, checkJoin).
 //   - Any principal of a Control publishing any child of it the policy
@@ -22,8 +26,7 @@
 // Abstracted away: signatures and digests (an id stands for a digest; the
 // merge base breaks height ties by the smaller id instead of the smaller
 // digest), recipients (no operation changes a principal's key), device names,
-// policy changes, more than one environment, environment creation and purge,
-// and compactions.
+// policy changes, more than one environment, and compactions.
 module control {
   // ---------------------------------------------------------------- types
 
@@ -36,6 +39,7 @@ module control {
     viewer: Set[Dev],   // environment role "viewer"
     editor: Set[Dev],   // environment role "editor"
     restricted: bool,   // the environment's "restricted" label
+    listed: bool,       // whether the Control lists the environment (Control.Envs)
   }
 
   type Node = {
@@ -62,7 +66,7 @@ module control {
   pure val MAX_CONTROLS: int = 5
 
   pure val EMPTY: Content = {
-    members: Set(), admin: Set(), member: Set(), viewer: Set(), editor: Set(), restricted: false,
+    members: Set(), admin: Set(), member: Set(), viewer: Set(), editor: Set(), restricted: false, listed: false,
   }
 
   // Every id the model may use. The DAG is a function over all of them from
@@ -106,6 +110,8 @@ module control {
     c.member.subseteq(c.members),
     c.viewer.subseteq(c.members),
     c.editor.subseteq(c.members),
+    // Roles and labels belong to an environment the Control lists.
+    c.listed or (c.viewer == Set() and c.editor == Set() and not(c.restricted)),
     admins(c) != Set(),
   }
 
@@ -117,21 +123,39 @@ module control {
   // authorizeChild under the default policy: requiredActions, allow_change,
   // decideControl and CheckWidening.
   pure def authorized(p: Content, c: Content, a: Dev): bool = {
+    val created = not(p.listed) and c.listed
+    val purged = p.listed and not(c.listed)
+    // authorizationRoster: the parent's roster, plus the environment the
+    // change lists and the roles it gives the parent's principals on it.
+    val r = if (created) {
+      ...p, listed: true, restricted: c.restricted,
+      viewer: c.viewer.intersect(p.members), editor: c.editor.intersect(p.members),
+    } else p
     val membersChanged = c.members != p.members
     val wsChanged = roleChanged(p.admin, c.admin, c.members) or roleChanged(p.member, c.member, c.members)
-    val envChanged = roleChanged(p.viewer, c.viewer, c.members) or roleChanged(p.editor, c.editor, c.members)
-    val labelChanged = c.restricted != p.restricted
+    // Roles dropped with their environment need only the purge.
+    val envChanged = not(purged) and
+      (roleChanged(p.viewer, c.viewer, c.members) or roleChanged(p.editor, c.editor, c.members))
+    val labelChanged = not(purged) and c.restricted != p.restricted
     and {
       p.members.contains(a),
-      membersChanged or wsChanged or envChanged or labelChanged,
+      membersChanged or wsChanged or envChanged or labelChanged or created or purged,
       decides(c),
       // member.approve, member.remove, workspace role.assign/unassign
       (membersChanged or wsChanged) implies isAdmin(p, a),
+      // env.create: a member or an admin
+      created implies (p.member.contains(a) or p.admin.contains(a)),
+      // env.purge: an admin who writes it
+      purged implies (isAdmin(p, a) and writes(p, a)),
       // role.assign/unassign of the environment's roles: an admin who reads it
-      envChanged implies (isAdmin(p, a) and reads(p, a)),
+      envChanged implies (isAdmin(r, a) and reads(r, a)),
       // env.configure: an admin who writes it
-      labelChanged implies (isAdmin(p, a) and writes(p, a)),
-      // CheckWidening: a new reader needs a signer who read before
+      labelChanged implies (isAdmin(r, a) and writes(r, a)),
+      // CheckWidening: a new reader needs a signer who read before, whether
+      // the environment was listed or not. Checking it only for an
+      // environment both Controls list breaks readersGranted: an admin who
+      // is not a member gives itself the member role, or lists the
+      // environment with a role for itself (spec/README.md).
       readers(c).exclude(readers(p)) != Set() implies reads(p, a),
     }
   }
@@ -170,13 +194,14 @@ module control {
   pure def meet(hs: Set[Set[Dev]]): Set[Dev] =
     hs.fold(Set(), (acc, h) => acc.union(h)).filter(d => hs.forall(h => h.contains(d)))
 
-  // tidy: role bindings follow their principal.
+  // tidy: role bindings follow their principal and their environment.
   pure def tidy(c: Content): Content = {
     ...c,
     admin: c.admin.intersect(c.members),
     member: c.member.intersect(c.members),
-    viewer: c.viewer.intersect(c.members),
-    editor: c.editor.intersect(c.members),
+    viewer: if (c.listed) c.viewer.intersect(c.members) else Set(),
+    editor: if (c.listed) c.editor.intersect(c.members) else Set(),
+    restricted: c.listed and c.restricted,
   }
 
   // union of control_merge.go over the standing branches.
@@ -187,6 +212,9 @@ module control {
     viewer: join3(b.viewer, hs.map(h => h.viewer)),
     editor: join3(b.editor, hs.map(h => h.editor)),
     restricted: if (b.restricted) hs.forall(h => h.restricted) else hs.exists(h => h.restricted),
+    // mergeEnv: an environment of the base stays unless a branch purged it;
+    // one a branch listed is added.
+    listed: if (b.listed) hs.forall(h => h.listed) else hs.exists(h => h.listed),
   })
 
   // intersection of control_merge.go: what every head keeps.
@@ -197,9 +225,11 @@ module control {
     viewer: meet(hs.map(h => h.viewer)),
     editor: meet(hs.map(h => h.editor)),
     restricted: hs.forall(h => h.restricted),
+    listed: hs.forall(h => h.listed),
   })
 
-  // checkJoin: the join decides and lets nobody read what no head allows.
+  // checkJoin: the join decides and lets nobody read what no head allows,
+  // the environment listed or not.
   pure def joinOK(hs: Set[Content], m: Content): bool = and {
     decides(m),
     readers(m).forall(d => hs.exists(h => reads(h, d))),
@@ -250,7 +280,8 @@ module control {
     nondet gv = DEVICES.powerset().oneOf()
     nondet ge = DEVICES.powerset().oneOf()
     nondet gr = Set(true, false).oneOf()
-    val g = { members: gm, admin: ga, member: gmr, viewer: gv, editor: ge, restricted: gr }
+    nondet gl = Set(true, false).oneOf()
+    val g = { members: gm, admin: ga, member: gmr, viewer: gv, editor: ge, restricted: gr, listed: gl }
     all {
       decides(g),
       isAdmin(g, founder),
@@ -291,7 +322,8 @@ module control {
     nondet cv = DEVICES.powerset().oneOf()
     nondet ce = DEVICES.powerset().oneOf()
     nondet cr = Set(true, false).oneOf()
-    val c = { members: cm, admin: ca, member: cmr, viewer: cv, editor: ce, restricted: cr }
+    nondet cl = Set(true, false).oneOf()
+    val c = { members: cm, admin: ca, member: cmr, viewer: cv, editor: ce, restricted: cr, listed: cl }
     all {
       nextId < MAX_CONTROLS,
       authorized(dag.get(p).content, c, d),

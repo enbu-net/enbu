@@ -5,6 +5,12 @@ name: Toolchain images
 #   enbu-apt            the .deb files of each package set of
 #                       .github/actions/apt-packages, per runner image
 #   enbu-release-linux  the release toolchain image of tools/release-linux
+#   enbu-imdisk         the ImDisk installer Windows jobs make their RAM disk
+#                       with (.github/actions/setup-go/imdisk.env pins it)
+#   enbu-spec-tools     Quint, Apalache, Tamarin and Maude for the protocol
+#                       model (.github/actions/spec-tools/tools.env pins them)
+#   mirror/...          the test registry and S3 images the compose files
+#                       name, copied by digest (.github/actions/images)
 # Only this workflow on main may publish what jobs trust: every image is
 # attested, and its users verify that the attestation names this workflow and
 # refs/heads/main, so an image a pull request pushed is never used.
@@ -18,6 +24,12 @@ on:
     paths:
       - tools/release-linux/**
       - .github/actions/apt-packages/**
+      - .github/actions/setup-go/imdisk.env
+      - .github/actions/spec-tools/**
+      - .github/actions/images/**
+      - compose.yaml
+      - test/storage/compose.yaml
+      - .github/actions/ghcr-bundle/**
       - .github/workflows/toolchain.yaml
   workflow_dispatch:
 
@@ -86,13 +98,7 @@ jobs:
             done > "$RUNNER_TEMP/files"
           sudo tar -C / --no-recursion --xattrs --xattrs-include=security.capability \
             -cf - -T "$RUNNER_TEMP/files" | zstd -T0 -q -o "$out/files.tar.zst"
-          printf 'FROM scratch\nCOPY files.tar.zst /\n' | docker build --file - \
-            --label org.opencontainers.image.source=https://github.com/enbu-net/enbu \
-            --tag "$image" "$out"
-          docker push "$image"
-          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$image")
-          echo "name=${image%%:*}" >> "$GITHUB_OUTPUT"
-          echo "digest=${digest##*@}" >> "$GITHUB_OUTPUT"
+          .github/actions/ghcr-bundle/push.sh "$image" "$out"
 
       - name: Attest the packages
         if: steps.publish.outputs.digest != ''
@@ -101,6 +107,151 @@ jobs:
           subject-name: ${{ steps.publish.outputs.name }}
           subject-digest: ${{ steps.publish.outputs.digest }}
           push-to-registry: true
+
+  # Chocolatey's outages failed Windows jobs that installed ImDisk from it.
+  # This copies the installer out of the pinned Chocolatey package once, under
+  # a tag naming its version and hash; jobs install it only when it matches
+  # the hash in imdisk.env, so the copy needs no attestation.
+  imdisk:
+    name: ImDisk installer
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      - name: Copy the installer to GHCR
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          . .github/actions/setup-go/imdisk.env
+          image="ghcr.io/enbu-net/enbu-imdisk:${IMDISK_VERSION}-${IMDISK_SHA256:0:12}"
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            echo "$image exists"
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/imdisk"
+          mkdir -p "$dir"
+          curl -fsSL --retry 5 -o "$dir/imdisk.nupkg" \
+            "https://community.chocolatey.org/api/v2/package/imdisk/${IMDISK_VERSION}"
+          unzip -p "$dir/imdisk.nupkg" tools/imdiskinst.exe > "$dir/imdiskinst.exe"
+          echo "${IMDISK_SHA256}  $dir/imdiskinst.exe" | sha256sum -c -
+          printf 'FROM scratch\nCOPY imdiskinst.exe /\n' |
+            docker buildx build --file - --provenance=false --sbom=false --push \
+              --label org.opencontainers.image.source=https://github.com/enbu-net/enbu \
+              --tag "$image" "$dir"
+
+  spec-tools:
+    name: Protocol model tools
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      - name: Install, pack and publish the tools
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image=$(.github/actions/spec-tools/image.sh)
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            echo "$image exists"
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/spec-tools" out="$RUNNER_TEMP/bundle"
+          mkdir -p "$out"
+          .github/actions/spec-tools/install.sh "$dir"
+          tar -C "$dir" -cf - . | zstd -T0 -q -o "$out/files.tar.zst"
+          .github/actions/ghcr-bundle/push.sh "$image" "$out"
+
+      - name: Attest the tools
+        if: steps.publish.outputs.digest != ''
+        uses: actions/attest@v4.2.2
+        with:
+          subject-name: ${{ steps.publish.outputs.name }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+
+  # Docker Hub and the publishers' registries failed or throttled test jobs
+  # that pulled the registry and S3 images. crane copies each image as it is,
+  # so its copy keeps the digest the compose file pins and needs no
+  # attestation: a job pulls it by that digest.
+  images:
+    name: Test images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      - name: Copy the images to GHCR
+        env:
+          CRANE: github.com/google/go-containerregistry/cmd/crane@v0.22.1 # renovate: datasource=go depName=github.com/google/go-containerregistry
+        run: |
+          set -euo pipefail
+          GOBIN="$RUNNER_TEMP/bin" go install "$CRANE"
+          crane="$RUNNER_TEMP/bin/crane"
+          .github/actions/images/images.sh | while read -r _ ref mirror; do
+            if "$crane" manifest "$mirror" >/dev/null 2>&1; then
+              echo "$mirror exists"
+              continue
+            fi
+            digest=${mirror##*@} repo=${mirror%@*}
+            # GHCR lets this workflow's token create a package only when the
+            # package names this repository as its source, which the copied
+            # image's own labels do not: a small labelled image tagged
+            # "source" creates the package first.
+            if ! "$crane" manifest "$repo:source" >/dev/null 2>&1; then
+              printf 'FROM scratch\nCOPY images.sh /\n' |
+                docker buildx build --file - --provenance=false --sbom=false --push \
+                  --label org.opencontainers.image.source=https://github.com/enbu-net/enbu \
+                  --tag "$repo:source" .github/actions/images
+            fi
+            "$crane" copy "$ref" "$repo:${digest/:/-}"
+            test "$("$crane" digest "$mirror")" = "$digest"
+          done
 
   release-linux:
     name: Release toolchain (${{ matrix.runner }})

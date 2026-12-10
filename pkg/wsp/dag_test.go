@@ -9,7 +9,7 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-func d(s string) digest.Digest { return digest.FromString(s) }
+func d(s string) digest.Digest { return digest.SHA384.FromString(s) }
 
 func sorted(ds ...digest.Digest) []digest.Digest { sortDigests(ds); return ds }
 

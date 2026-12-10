@@ -88,7 +88,7 @@ func TestHistoryDecryptsOnlyWhatIsNew(t *testing.T) {
 	if err := a.EditVariable(ctx, Env("default"), "", "A", "2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SyncEnvironment(ctx, "default"); err != nil { // repeats the content
+	if err := SyncEnvironment(ctx, a, "default"); err != nil { // repeats the content
 		t.Fatal(err)
 	}
 	calls := countCalls(a)
@@ -145,7 +145,7 @@ func TestHistoryIndexCannotAddRevisions(t *testing.T) {
 	resource := s.resource("default")
 	index := a.openHistoryIndex(s, resource)
 	s.Close()
-	forged := digest.FromString("not a revision")
+	forged := digest.SHA384.FromString("not a revision")
 	index.save(map[digest.Digest]historyFlags{forged: {Readable: true}},
 		map[digest.Digest]*wsp.VerifiedState{forged: nil})
 	entries, err := a.ListHistory(ctx, "default")
@@ -283,7 +283,7 @@ func TestHistoryIndexTrustsLocalDisplayFlags(t *testing.T) {
 	}
 	index := a.openHistoryIndex(s, s.resource("default"))
 	s.Close()
-	d := digest.NewDigestFromEncoded(digest.SHA256, entries[0].Tag)
+	d := digest.NewDigestFromEncoded(digest.SHA384, entries[0].Tag)
 	index.save(map[digest.Digest]historyFlags{d: {}}, map[digest.Digest]*wsp.VerifiedState{d: nil})
 	entries, err = a.ListHistory(context.Background(), "default")
 	if err != nil || len(entries) != 0 {
@@ -294,7 +294,7 @@ func TestHistoryIndexTrustsLocalDisplayFlags(t *testing.T) {
 func TestHistoryRepeatBecomesVisibleWhenParentDisappears(t *testing.T) {
 	t.Parallel()
 	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), map[string]string{"A": "1"})
-	if err := a.SyncEnvironment(context.Background(), "default"); err != nil {
+	if err := SyncEnvironment(context.Background(), a, "default"); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := a.ListHistory(context.Background(), "default")
@@ -307,7 +307,7 @@ func TestHistoryRepeatBecomesVisibleWhenParentDisappears(t *testing.T) {
 	}
 	scope := storage.StateScope(s.workspace, s.resource("default"))
 	s.Close()
-	old := digest.NewDigestFromEncoded(digest.SHA256, entries[0].Tag)
+	old := digest.NewDigestFromEncoded(digest.SHA384, entries[0].Tag)
 	if err := a.Storage.Delete(context.Background(), storage.KindState, scope, old); err != nil {
 		t.Fatal(err)
 	}

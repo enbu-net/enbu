@@ -6,15 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/clock"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -143,7 +140,7 @@ func TestMigrateStorageRechecksSourceAfterWaitingForProjectLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := clock.NewFake()
-	a.Runtime = &Runtime{Clock: fake}
+	a.Runtime = Runtime{Clock: fake}
 
 	s, err := a.openSession(t.Context())
 	if err != nil {
@@ -228,35 +225,6 @@ func TestMigrateStorageRefusesAnotherWorkspace(t *testing.T) {
 	}
 }
 
-func TestMigrateStorageUpdatesAncestorConfig(t *testing.T) {
-	a := migrationApp(t)
-	ctx := context.Background()
-	parent := a.RepositoryDir
-	child := filepath.Join(parent, "nested")
-	if err := os.Mkdir(child, 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(child)
-	a.RepositoryDir = ""
-	s, err := a.openSession(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	next := *s.cfg
-	next.Storage = "s3://new-bucket/team"
-	if err := a.migrateStorage(ctx, s, newMemRegistry(), &next); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := config.LoadProjectFrom(parent)
-	if err != nil || cfg.Storage != next.Storage {
-		t.Fatalf("parent config %+v %v", cfg, err)
-	}
-	if _, err := os.Stat(filepath.Join(child, "enbu.toml")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("created child config: %v", err)
-	}
-}
-
 func TestMigrateStorageRefusesCompactionOnlyDestination(t *testing.T) {
 	t.Parallel()
 	a := migrationApp(t)
@@ -302,7 +270,7 @@ func TestMigrateStorageRefusesUnexaminedScopeRevisions(t *testing.T) {
 		}
 		prefix := make([]digest.Digest, maxResourceProbes)
 		for i := range prefix {
-			prefix[i] = digest.FromString(fmt.Sprint("missing", i))
+			prefix[i] = digest.SHA384.FromString(fmt.Sprint("missing", i))
 		}
 		return append(prefix, revs...), nil
 	}})
@@ -364,7 +332,7 @@ func TestMigrateStorageSkipsAnUnusableAncestorBundle(t *testing.T) {
 	resource := s.resource("default")
 	scope := storage.StateScope(s.workspace, resource)
 	junk := []byte("not a key bundle")
-	junkRev := digest.FromBytes(junk)
+	junkRev := digest.SHA384.FromBytes(junk)
 	if err := a.Storage.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: scope, Rev: junkRev, Head: junk, Payload: []byte("x")}); err != nil {
 		t.Fatal(err)
 	}
@@ -383,12 +351,12 @@ func TestMigrateStorageSkipsAnUnusableAncestorBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := wsp.Keys{Workspace: s.workspace, Resource: resource, Parents: []digest.Digest{junkRev}, Control: s.head.Digest,
-		Readers: []signing.DeviceID{signer.Public().DeviceID()}, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+		Readers: []signing.DeviceID{signer.Public().DeviceID()}, Payload: digest.SHA384.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Storage.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: scope, Rev: digest.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
+	if err := a.Storage.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: scope, Rev: digest.SHA384.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
 	target := newMemRegistry()

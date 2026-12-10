@@ -8,6 +8,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/local"
 )
 
 // openLocalStorage opens the filesystem backend. It exists only in fixture
@@ -24,5 +25,5 @@ func openLocalStorage(u *url.URL) (storage.Store, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, apperr.New(apperr.CodeInvalidArgument, "local storage requires an absolute path", nil)
 	}
-	return storage.NewLocal(dir), nil
+	return local.New(dir), nil
 }

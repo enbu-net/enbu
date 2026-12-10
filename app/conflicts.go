@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/merge"
 	"github.com/opencontainers/go-digest"
 )
@@ -50,7 +51,7 @@ func (a *App) ListConflicts(ctx context.Context, env string) (set *ConflictSet, 
 		return nil, err
 	}
 	defer s.Close()
-	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
+	read, err := s.readNamed(ctx, resolved.Name)
 	if IsNotFoundError(err) {
 		return &ConflictSet{Environment: resolved.Name, Heads: []string{}, Conflicts: []KeyConflict{}}, nil
 	}
@@ -62,11 +63,11 @@ func (a *App) ListConflicts(ctx context.Context, env string) (set *ConflictSet, 
 
 func (r *resourceRead) conflictSet(env string) *ConflictSet {
 	heads := headNames(r.parents())
-	return &ConflictSet{Environment: env, ID: conflictID(heads), Heads: heads, Conflicts: toKeyConflicts(r.conflicts, r.content.output())}
+	return &ConflictSet{Environment: env, ID: conflictID(heads), Heads: heads, Conflicts: toKeyConflicts(r.conflicts, r.content.Output())}
 }
 
 func conflictID(heads []string) string {
-	sum := sha256.Sum256([]byte(strings.Join(heads, "\n")))
+	sum := sha512.Sum384([]byte(strings.Join(heads, "\n")))
 	return hex.EncodeToString(sum[:])[:12]
 }
 
@@ -107,7 +108,7 @@ func (a *App) ResolveConflicts(ctx context.Context, env string, seen []string, c
 		return apperr.New(apperr.CodeInvalidArgument, "resolving needs the heads of the conflicts that were listed", nil)
 	}
 	slices.Sort(seen)
-	return a.changeEnvironment(ctx, Env(env), writeRequest{op: OpResolve, choices: picked, seen: seen, change: func(envContent) error { return nil }})
+	return a.changeEnvironment(ctx, Env(env), writeRequest{op: OpResolve, choices: picked, seen: seen, change: func(environment.Content) error { return nil }})
 }
 
 // checkFileChoice refuses a value for a file that is not a file as enbu stores
@@ -115,16 +116,16 @@ func (a *App) ResolveConflicts(ctx context.Context, env string, seen []string, c
 // value would leave the environment unreadable for everyone. A deletion
 // carries no value, which decodes as an empty file.
 func checkFileChoice(c ConflictChoice) error {
-	if !isFileKey(c.Key) {
+	if !environment.IsFileKey(c.Key) {
 		return nil
 	}
-	path := strings.TrimPrefix(c.Key, filePrefix)
+	path := strings.TrimPrefix(c.Key, environment.FilePrefix)
 	data, err := base64.StdEncoding.DecodeString(c.Value)
 	if err != nil {
 		return apperr.New(apperr.CodeInvalidArgument, "the value chosen for a file is not a file's stored content", apperr.Params{paramKey: c.Key})
 	}
-	if len(data) > MaxFileBytes {
-		return fileTooLarge(path)
+	if len(data) > environment.MaxFileBytes {
+		return environment.FileTooLarge(path)
 	}
 	return nil
 }
@@ -134,12 +135,8 @@ func checkFileChoice(c ConflictChoice) error {
 func toKeyConflicts(cs []merge.Conflict, output string) []KeyConflict {
 	out := make([]KeyConflict, len(cs))
 	for i, c := range cs {
-		out[i] = KeyConflict{Key: c.Key, Path: output, Name: c.Key}
-		if path, ok := strings.CutPrefix(c.Key, filePrefix); ok {
-			out[i].Path, out[i].Name = path, ""
-		} else if path, name, ok := splitVarKey(c.Key); ok {
-			out[i].Path, out[i].Name = path, name
-		}
+		path, name := environment.Place(c.Key, output)
+		out[i] = KeyConflict{Key: c.Key, Path: path, Name: name}
 		for _, v := range c.Candidates {
 			out[i].Candidates = append(out[i].Candidates, ConflictCandidate{Value: v.Text, Deleted: v.Deleted})
 		}
@@ -153,7 +150,7 @@ func conflictError(cs []merge.Conflict) error {
 	}
 	keys := make([]string, len(cs))
 	for i, c := range cs {
-		keys[i] = displayKey(c.Key)
+		keys[i] = environment.DisplayKey(c.Key)
 	}
 	return apperr.New(apperr.CodeEditConflict, fmt.Sprintf("concurrent edits changed %s differently; choose a value with 'enbu resolve'", strings.Join(keys, ", ")),
 		apperr.Params{"keys": apperr.List(keys)})
