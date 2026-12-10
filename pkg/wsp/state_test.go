@@ -36,17 +36,17 @@ func newStateFixture(t *testing.T) stateFixture {
 }
 
 func (f stateFixture) state(author actor, parents ...digest.Digest) State {
-	return State{Workspace: testWorkspace, Resource: testResource, Parents: parents, Control: f.headHash, Ciphertext: digest.FromString("ciphertext"), Keys: digest.FromString("keys"), Author: author.p.ID}
+	return State{Workspace: testWorkspace, Resource: testResource, Parents: parents, Control: f.headHash, Ciphertext: digest.SHA384.FromString("ciphertext"), Keys: digest.SHA384.FromString("keys"), Author: author.p.ID}
 }
 
 func (f stateFixture) publish(t *testing.T, s State, by actor, cipher string) digest.Digest {
 	t.Helper()
-	s.Ciphertext = digest.FromString(cipher)
+	s.Ciphertext = digest.SHA384.FromString(cipher)
 	blob, err := SignState(s, by.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := f.store.Publish(context.Background(), storage.Object{Kind: storage.KindState, Scope: s.Scope(), Rev: rev, Head: blob, Payload: []byte(cipher)}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func signedState(t *testing.T, s State, by actor) ([]byte, digest.Digest) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return blob, digest.FromBytes(blob)
+	return blob, digest.SHA384.FromBytes(blob)
 }
 
 func TestStateRoundTrip(t *testing.T) {
@@ -101,7 +101,7 @@ func TestFakeSecretRejected(t *testing.T) {
 	if blob, err = (Signed{Body: body, Signature: sig}).Encode(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyRevision(f.view, testWorkspace, testResource, digest.FromBytes(blob), blob); !errors.Is(err, ErrInvalid) {
+	if _, err := VerifyRevision(f.view, testWorkspace, testResource, digest.SHA384.FromBytes(blob), blob); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("state with a foreign signature accepted: %v", err)
 	}
 }
@@ -118,7 +118,7 @@ func TestStateTamperingAndWrongRevision(t *testing.T) {
 	if err := decodeCanonical(signed.Body, &s); err != nil {
 		t.Fatal(err)
 	}
-	s.Ciphertext = digest.FromString("swapped")
+	s.Ciphertext = digest.SHA384.FromString("swapped")
 	body, err := encMode.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -127,11 +127,11 @@ func TestStateTamperingAndWrongRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyRevision(f.view, testWorkspace, testResource, digest.FromBytes(tampered), tampered); !errors.Is(err, ErrInvalid) {
+	if _, err := VerifyRevision(f.view, testWorkspace, testResource, digest.SHA384.FromBytes(tampered), tampered); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("tampered state accepted: %v", err)
 	}
 	// The bytes are not what the revision name says.
-	if _, err := VerifyRevision(f.view, testWorkspace, testResource, digest.FromString("other"), blob); !errors.Is(err, ErrInvalid) {
+	if _, err := VerifyRevision(f.view, testWorkspace, testResource, digest.SHA384.FromString("other"), blob); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("revision mismatch accepted: %v", err)
 	}
 }
@@ -155,7 +155,7 @@ func TestStateNamingAnUnknownControlNeedsVerification(t *testing.T) {
 	t.Parallel()
 	f := newStateFixture(t)
 	s := f.state(f.bob)
-	s.Control = digest.FromString("a newer control")
+	s.Control = digest.SHA384.FromString("a newer control")
 	blob, rev := signedState(t, s, f.bob)
 	if _, err := VerifyRevision(f.view, testWorkspace, testResource, rev, blob); !errors.Is(err, ErrUnknownStateControl) || errors.Is(err, ErrInvalid) || errors.Is(err, ErrRollback) {
 		t.Fatalf("state naming an unknown control: %v", err)
@@ -168,7 +168,7 @@ func TestLoadStatesSkipsAnUnsignedStateNamingAnUnknownControl(t *testing.T) {
 	f := newStateFixture(t)
 	root := f.publish(t, f.state(f.alice), f.alice, "root")
 	forged := f.state(f.bob, root)
-	forged.Control = digest.FromString("a control nobody signed")
+	forged.Control = digest.SHA384.FromString("a control nobody signed")
 	body, err := encMode.Marshal(forged)
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestLoadStatesSkipsAnUnsignedStateNamingAnUnknownControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := f.store.Publish(ctx, storage.Object{Kind: storage.KindState, Scope: forged.Scope(), Rev: rev, Head: blob, Payload: []byte("junk")}); err != nil {
 		t.Fatal(err)
 	}
@@ -217,15 +217,15 @@ func TestStateSignerMustBeAuthorAndParentsMustBeSortedAndUnique(t *testing.T) {
 	if _, err := SignState(f.state(f.bob), f.alice.signer); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("signer other than author: %v", err)
 	}
-	p := digest.FromString("p")
+	p := digest.SHA384.FromString("p")
 	if _, err := SignState(f.state(f.bob, p, p), f.bob.signer); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("duplicate parents: %v", err)
 	}
 	// Parents are sorted by SignState, so their order cannot change the revision.
-	a, b := digest.FromString("a"), digest.FromString("b")
+	a, b := digest.SHA384.FromString("a"), digest.SHA384.FromString("b")
 	one, _ := SignState(f.state(f.bob, a, b), f.bob.signer)
 	two, _ := SignState(f.state(f.bob, b, a), f.bob.signer)
-	if digest.FromBytes(one) != digest.FromBytes(two) && len(one) != len(two) {
+	if digest.SHA384.FromBytes(one) != digest.SHA384.FromBytes(two) && len(one) != len(two) {
 		t.Fatal("parent order changed the encoding")
 	}
 }
@@ -465,7 +465,7 @@ func TestMembershipContinuityChecksEveryForkBranch(t *testing.T) {
 	names := []string{"genesis", "join", "continuous", "remove", "rejoin", "merge"}
 	hashes := map[string]digest.Digest{}
 	for _, name := range names {
-		hashes[name] = digest.FromString(name)
+		hashes[name] = digest.SHA384.FromString(name)
 	}
 	view := &ControlView{verified: map[digest.Digest]*Verified{}}
 	add := func(name string, present bool, parents ...string) {

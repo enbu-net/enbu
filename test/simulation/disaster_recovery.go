@@ -121,7 +121,18 @@ func (w *World) backupRecoveryStore(ctx context.Context) ([]storage.Object, erro
 		return nil, err
 	}
 	var out []storage.Object
-	for _, kind := range []storage.Kind{storage.KindControl, storage.KindRequest, storage.KindState, storage.KindCompaction} {
+	requests, err := s.DiscoverRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range requests {
+		head, err := s.FetchHead(ctx, storage.KindRequest, r.Scope, r.Rev)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, storage.Object{Kind: storage.KindRequest, Scope: r.Scope, Rev: r.Rev, Head: head})
+	}
+	for _, kind := range []storage.Kind{storage.KindControl, storage.KindState, storage.KindCompaction} {
 		scopes := []string{""}
 		if kind == storage.KindState || kind == storage.KindCompaction {
 			scopes = stateScopes

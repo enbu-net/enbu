@@ -117,9 +117,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 		expected = string(apperr.CodeArtifactNotFound)
 	case c.Operation == "add" && c.State == "populated":
 		expected = string(apperr.CodeVariableExists)
-	case c.Operation == "edit" && c.State == "empty":
-		expected = string(apperr.CodeArtifactNotFound)
-	case c.Operation == "edit" && c.State == "deleted":
+	case c.Operation == "edit" && (c.State == "empty" || c.State == "deleted"):
 		expected = string(apperr.CodeVariableMissing)
 	case c.Operation == "pull" && c.State == "empty":
 		expected = string(apperr.CodeArtifactNotFound)
@@ -150,7 +148,7 @@ func (w *World) StateCase(ctx context.Context, c StateCase) error {
 	case "pull":
 		out, err = a.PullEnvironment(ctx, env)
 	case "sync":
-		err = a.SyncEnvironment(ctx, env)
+		err = app.SyncEnvironment(ctx, a, env)
 	case "history":
 		out, err = a.ListHistory(ctx, env)
 	case "diff":

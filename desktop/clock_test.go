@@ -13,7 +13,7 @@ import (
 func TestOAuthExpiryUsesAppClock(t *testing.T) {
 	t.Parallel()
 	c := clock.NewFake()
-	s := NewService(app.New(c, t.TempDir()))
+	s := NewService(app.New(c, t.TempDir(), nil))
 	s.ctx = t.Context()
 	s.openURL = func(string) error { return nil }
 	canceled := make(chan struct{})

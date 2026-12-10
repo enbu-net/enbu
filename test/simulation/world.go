@@ -39,7 +39,10 @@ type World struct {
 	Model     map[string]map[string]string
 	Clock     string
 	timeline  *clock.Fake
-	tick, id  uint64
+	tick      uint64
+	// ids counts the IDs each device made: devices run at once, so one
+	// counter for all would hand out IDs in scheduling order.
+	ids *deviceIDs
 	// locations holds each storage URL's objects; routes, once storage moves
 	// are enabled (RouteStorage), each device's view of a URL other than
 	// simulationStorage.
@@ -59,6 +62,19 @@ type World struct {
 	namedNext      int
 	// headOrder picks the order a serial head fetch takes, from the seed.
 	headOrder *seededOrder
+}
+
+// deviceIDs counts the IDs each device made.
+type deviceIDs struct {
+	mu sync.Mutex
+	n  map[int]uint64
+}
+
+func (d *deviceIDs) next(device int) uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.n[device]++
+	return d.n[device]
 }
 
 type seededOrder struct {
@@ -92,7 +108,7 @@ func (w *World) advance(method string) {
 }
 
 func NewWorld(root string, tape *Tape, n int) (*World, error) {
-	w := &World{timeline: clock.NewFakeAt(time.Unix(1700000000, 0)), Tape: tape, Scheduler: NewScheduler(tape), headOrder: &seededOrder{rng: mathrand.New(mathrand.NewPCG(tape.Recording.Seed, 0x48454144))}, Root: root, Model: map[string]map[string]string{"default": {}}}
+	w := &World{timeline: clock.NewFakeAt(time.Unix(1700000000, 0)), Tape: tape, Scheduler: NewScheduler(tape), ids: &deviceIDs{n: map[int]uint64{}}, headOrder: &seededOrder{rng: mathrand.New(mathrand.NewPCG(tape.Recording.Seed, 0x48454144))}, Root: root, Model: map[string]map[string]string{"default": {}}}
 	memory := storagetest.NewMemory()
 	w.locations = map[string]storage.Store{simulationStorage: memory}
 	for i := range n {
@@ -364,10 +380,9 @@ func (w *World) Restart(i int) {
 
 func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 	dir := filepath.Join(w.Root, fmt.Sprintf("device-%d", i))
-	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), RepoDetector: simulationRepo{}, TokenProvider: simulationToken{}, Memory: app.NewMemory().KeepKeys()}
-	a.Runtime = &app.Runtime{StorageURL: simulationStorage, Clock: deviceClock{Fake: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
-		w.id++
-		return fmt.Sprintf("%08x-0000-4000-8000-%012x", uint32(w.Tape.Recording.Seed), w.id)
+	a := &app.App{Storage: s, Identities: k, RepositoryDir: dir, DataDir: filepath.Join(dir, "data"), RepoDetector: simulationRepo, TokenProvider: simulationToken, Memory: app.NewMemory().KeepKeys()}
+	a.Runtime = app.Runtime{StorageURL: simulationStorage, Clock: deviceClock{Fake: w.timeline, world: w, device: i, devices: n}, NewID: func() string {
+		return fmt.Sprintf("%08x-0000-4000-8%03x-%012x", uint32(w.Tape.Recording.Seed), i, w.ids.next(i))
 	}, Encrypt: func(p []byte, r []string) ([]byte, error) {
 		var b []byte
 		e := w.Tape.Value("encrypt", []any{i, p, r}, func() (any, error) { return age.EncryptForPublicKeys(p, r) }, &b)
@@ -387,14 +402,10 @@ func (w *World) newApp(i, n int, k *Keys, s *Store) *app.App {
 	return a
 }
 
-type simulationRepo struct{}
-
-func (simulationRepo) LoadRepo(context.Context, string) (string, string, error) {
+func simulationRepo(context.Context, string) (string, string, error) {
 	return "team", "workspace", nil
 }
 
-type simulationToken struct{}
-
-func (simulationToken) LoadToken() (string, string, error) {
+func simulationToken() (string, string, error) {
 	return "synthetic-token", "simulation", nil
 }

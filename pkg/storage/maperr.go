@@ -27,6 +27,10 @@ func (m errorMapper) wrap(err error) error {
 
 func (m errorMapper) CanDelete() bool { return CanDelete(m.Store) }
 
+func (m errorMapper) ForOperation() Store {
+	return errorMapper{Store: Operation(m.Store), mapErr: m.mapErr}
+}
+
 func (m errorMapper) Publish(ctx context.Context, o Object) error {
 	return m.wrap(m.Store.Publish(ctx, o))
 }
@@ -44,6 +48,11 @@ func (m errorMapper) OpenPayload(ctx context.Context, kind Kind, scope string, r
 func (m errorMapper) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error) {
 	revs, err := m.Store.Discover(ctx, kind, scope)
 	return revs, m.wrap(err)
+}
+
+func (m errorMapper) DiscoverRequests(ctx context.Context) ([]RequestRef, error) {
+	refs, err := m.Store.DiscoverRequests(ctx)
+	return refs, m.wrap(err)
 }
 
 func (m errorMapper) Scopes(ctx context.Context) ([]string, error) {

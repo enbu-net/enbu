@@ -16,6 +16,7 @@ const (
 // Usage text of flags several commands share.
 const (
 	usageEnv    = "Environment to use (overrides current)"
+	usageYes    = "Skip the confirmation"
 	usageDevice = "Device id or fingerprint (skips the list)"
 )
 

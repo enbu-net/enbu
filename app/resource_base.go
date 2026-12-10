@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	agecrypto "filippo.io/age"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/merge"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -123,7 +124,7 @@ func (s *session) virtualBaseWith(ctx context.Context, decryptor *resourceDecryp
 	// Merge the bases by variable, as the heads are: a line merge of two
 	// .env files that changed neighboring variables would conflict.
 	for i := range contents {
-		contents[i] = explode(contents[i])
+		contents[i] = environment.Explode(contents[i])
 	}
 	if len(contents) > merge.MaxFoldHeads {
 		return nil, false, nil
@@ -142,8 +143,8 @@ func (s *session) virtualBaseWith(ctx context.Context, decryptor *resourceDecryp
 		if err != nil {
 			return nil, err
 		}
-		return []map[string]string{explode(base)}, nil
-	}, nearerHeads(sv.Graph, refs), nil, mergeFileContents)
+		return []map[string]string{environment.Explode(base)}, nil
+	}, nearerHeads(sv.Graph, refs), nil, environment.MergeFile)
 	if errors.Is(err, errNoVirtualBase) {
 		return nil, false, nil
 	}
@@ -158,7 +159,7 @@ func (s *session) virtualBaseWith(ctx context.Context, decryptor *resourceDecryp
 	if conflicts, err = s.settleSubsumed(ctx, decryptor, sv, states, contents, merged, conflicts); err != nil {
 		return nil, false, err
 	}
-	merged, conflicts = implode(merged, conflicts, contents)
+	merged, conflicts = environment.Implode(merged, conflicts, contents)
 	return merged, len(conflicts) == 0, nil
 }
 

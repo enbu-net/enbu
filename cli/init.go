@@ -39,7 +39,7 @@ func newInitCommand(a *app.App) *cobra.Command {
 		if result.Pending {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "This folder already had a workspace, so this device asked to join it. Send this fingerprint to the admin who invited you (by chat or in person); they approve once it matches:\n  %s\nRun 'enbu join' to wait until they do (next time, 'enbu join' does both).\n", result.Fingerprint)
 		} else if result.CanDecrypt != nil && !*result.CanDecrypt {
-			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Ask an existing member to run 'enbu push', then run 'enbu pull'.")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "This device cannot read the environment yet. Ask an admin to give it a role that reads it, or a member to run 'enbu push', then run 'enbu pull'.")
 		}
 		return nil
 	}}

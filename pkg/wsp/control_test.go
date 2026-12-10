@@ -16,7 +16,7 @@ func genesisOf(t *testing.T, founder actor) ([]byte, digest.Digest) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return blob, digest.FromBytes(blob)
+	return blob, digest.SHA384.FromBytes(blob)
 }
 
 // nextOf signs the successor of prev with the given principals.
@@ -141,7 +141,7 @@ func TestVerifyGenesisChecksTrustedDigest(t *testing.T) {
 	t.Parallel()
 	alice := newActor(t, true)
 	blob, d := genesisOf(t, alice)
-	if _, err := VerifyGenesis(testWorkspace, blob, digest.FromString("other")); !errors.Is(err, ErrInvalid) {
+	if _, err := VerifyGenesis(testWorkspace, blob, digest.SHA384.FromString("other")); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("untrusted genesis accepted: %v", err)
 	}
 	if _, err := VerifyGenesis("0192f3a0-7c1e-7a55-9d3c-000000000000", blob, d); !errors.Is(err, ErrInvalid) {
@@ -155,7 +155,7 @@ func TestSuccessorMustFollowItsPredecessor(t *testing.T) {
 	blob, d := genesisOf(t, alice)
 	genesis, _ := VerifyGenesis(testWorkspace, blob, d)
 	wrong := *genesis
-	wrong.Digest = digest.FromString("not the genesis")
+	wrong.Digest = digest.SHA384.FromString("not the genesis")
 	if _, err := VerifyChild([]*Verified{&wrong}, nextOf(t, genesis, alice, alice.p), nil); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("successor of another predecessor accepted: %v", err)
 	}
@@ -173,14 +173,14 @@ func TestGenesisAuthorMustBeAllowedToChangeThePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyGenesis(testWorkspace, blob, digest.FromBytes(blob)); !errors.Is(err, ErrInvalid) {
+	if _, err := VerifyGenesis(testWorkspace, blob, digest.SHA384.FromBytes(blob)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("genesis signed by a member: %v", err)
 	}
 	blob, err = SignControl(nil, withPeople(Control{Workspace: testWorkspace, Author: bob.p.ID}, bob.p), bob.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyGenesis(testWorkspace, blob, digest.FromBytes(blob)); !errors.Is(err, ErrInvalid) {
+	if _, err := VerifyGenesis(testWorkspace, blob, digest.SHA384.FromBytes(blob)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("genesis nobody may change: %v", err)
 	}
 	if _, err := SignControl(nil, withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p), bob.signer); !errors.Is(err, ErrInvalid) {

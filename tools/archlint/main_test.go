@@ -189,7 +189,7 @@ func TestEnvironmentReads(t *testing.T) {
 		{name: "production code may not read a variable", path: "app/x.go", source: `package app; import "os"; var _ = os.Getenv("X")`, refused: true},
 		{name: "a renamed os import is seen", path: "app/x.go", source: `package app; import sys "os"; var _, _ = sys.LookupEnv("X")`, refused: true},
 		{name: "passing os.Environ along reads it", path: "pkg/wsp/x.go", source: `package wsp; import "os"; var _ = os.Environ`, refused: true},
-		{name: "a reviewed file may read one", path: "pkg/storage/s3.go", source: `package storage; import "os"; var _ = os.Getenv("AWS_REGION")`},
+		{name: "a reviewed file may read one", path: "pkg/storage/s3/s3.go", source: `package s3; import "os"; var _ = os.Getenv("AWS_REGION")`},
 		{name: "a test may read one", path: "app/x_test.go", source: `package app; import "os"; var _ = os.Getenv("X")`},
 		{name: "a simulation may read one", path: "test/simulation/x.go", source: `package simulation; import "os"; var _ = os.Getenv("X")`},
 		{name: "another package's Getenv is not the environment", path: "app/x.go", source: `package app; import "github.com/enbu-net/enbu/pkg/config"; var _ = config.Getenv`},
@@ -211,7 +211,7 @@ func TestEnvironmentReads(t *testing.T) {
 func TestEnvFilesExist(t *testing.T) {
 	t.Parallel()
 	joined := strings.Join(check(nil), "\n")
-	if !strings.Contains(joined, "envFiles lists pkg/storage/s3.go, which reads no environment variable") {
+	if !strings.Contains(joined, "envFiles lists pkg/storage/s3/s3.go, which reads no environment variable") {
 		t.Fatalf("a stale envFiles entry was not reported:\n%s", joined)
 	}
 }

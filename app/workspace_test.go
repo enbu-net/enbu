@@ -13,6 +13,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -35,7 +36,7 @@ func writeStaging(t *testing.T, s *session, secrets map[string]string, parents .
 // encryptForTest encrypts secrets of resource with the key every member of
 // the verified Control reads, the way writeState would.
 func encryptForTest(s *session, resource string, secrets map[string]string) (sealed, error) {
-	k, ciphertext, err := s.seal(bg, resource, asEnvContent(secrets).encode())
+	k, ciphertext, err := s.seal(bg, resource, asEnvContent(secrets).Encode())
 	if err != nil {
 		return sealed{}, err
 	}
@@ -52,12 +53,12 @@ func TestSessionStateRoundTrip(t *testing.T) {
 	defer s.Close()
 	first := writeStaging(t, s, map[string]string{"A": "1"})
 	read, err := s.readResource(bg, s.resource(stagingEnv), true)
-	if err != nil || explode(read.content)["A"] != "1" || len(read.heads) != 1 || read.heads[0].Digest != first {
+	if err != nil || environment.Explode(read.content)["A"] != "1" || len(read.heads) != 1 || read.heads[0].Digest != first {
 		t.Fatalf("first read: %+v %v", read, err)
 	}
 	second := writeStaging(t, s, map[string]string{"A": "2"}, first)
 	read, err = s.readResource(bg, s.resource(stagingEnv), true)
-	if err != nil || explode(read.content)["A"] != "2" || read.heads[0].Digest != second || read.heads[0].Parents[0] != first {
+	if err != nil || environment.Explode(read.content)["A"] != "2" || read.heads[0].Digest != second || read.heads[0].Parents[0] != first {
 		t.Fatalf("second read: %+v %v", read, err)
 	}
 }
@@ -115,7 +116,7 @@ func TestSessionIgnoresRevisionsWithoutAuthority(t *testing.T) {
 
 	// Real ciphertext for the real recipients inside a "state" nobody signed.
 	garbage := []byte("not a signed state")
-	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: scope, Rev: digest.FromBytes(garbage), Head: garbage, Payload: raw.ciphertext}); err != nil {
+	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindState, Scope: scope, Rev: digest.SHA384.FromBytes(garbage), Head: garbage, Payload: raw.ciphertext}); err != nil {
 		t.Fatal(err)
 	}
 	// A valid signature by a device that is not a principal.
@@ -126,7 +127,7 @@ func TestSessionIgnoresRevisionsWithoutAuthority(t *testing.T) {
 
 	genuine := writeStaging(t, s, map[string]string{"A": "genuine"})
 	read, err := s.readResource(bg, s.resource(stagingEnv), true)
-	if err != nil || explode(read.content)["A"] != "genuine" || len(read.heads) != 1 || read.heads[0].Digest != genuine {
+	if err != nil || environment.Explode(read.content)["A"] != "genuine" || len(read.heads) != 1 || read.heads[0].Digest != genuine {
 		t.Fatalf("genuine head not read beside the junk: %+v %v", read, err)
 	}
 }
@@ -205,7 +206,7 @@ func TestSessionDetectsStateRollback(t *testing.T) {
 	}
 	// Seeing it again is not a rollback: a stale listing is temporary.
 	s.store = storeReal
-	if read, err := s.readResource(bg, s.resource(stagingEnv), true); err != nil || explode(read.content)["A"] != "2" {
+	if read, err := s.readResource(bg, s.resource(stagingEnv), true); err != nil || environment.Explode(read.content)["A"] != "2" {
 		t.Fatalf("after storage recovered: %v", err)
 	}
 }
@@ -282,7 +283,7 @@ func TestOpenControlIgnoresForgedControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(forged), Head: forged}); err != nil {
+	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindControl, Rev: digest.SHA384.FromBytes(forged), Head: forged}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := alice.openControl(bg)
@@ -313,7 +314,7 @@ func TestOpenControlNeedsTrustedGenesis(t *testing.T) {
 	if _, err := alice.openControl(bg); !apperr.Is(err, apperr.CodeNotInitialized) {
 		t.Fatalf("opened without a genesis: %v", err)
 	}
-	cfg.ControlGenesis = "sha256:" + string(bytes.Repeat([]byte("0"), 64))
+	cfg.ControlGenesis = "sha384:" + string(bytes.Repeat([]byte("0"), 96))
 	if err := config.SaveProjectTo(alice.RepositoryDir, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +441,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	bobsRev := publishRevision(t, alice.Storage, bob, ws, s.resource(stagingEnv), s.head.Digest, raw)
-	if read, err := s.readResource(bg, s.resource(stagingEnv), true); err != nil || explode(read.content)["A"] != "by bob" {
+	if read, err := s.readResource(bg, s.resource(stagingEnv), true); err != nil || environment.Explode(read.content)["A"] != "by bob" {
 		t.Fatalf("bob's state while he is a member: %v", err)
 	}
 	s.Close()
@@ -456,7 +457,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if read, err := s.readResource(bg, s.resource(stagingEnv), true); err != nil || explode(read.content)["A"] != "by bob" {
+	if read, err := s.readResource(bg, s.resource(stagingEnv), true); err != nil || environment.Explode(read.content)["A"] != "by bob" {
 		t.Fatalf("the state alice already accepted was refused after bob left: %v", err)
 	}
 
@@ -468,7 +469,7 @@ func TestSessionKeepsAnAcceptedStateAfterItsAuthorIsRemoved(t *testing.T) {
 	}
 	publishRevision(t, alice.Storage, bob, ws, s.resource(stagingEnv), oldControl, forged, bobsRev)
 	read, err := s.readResource(bg, s.resource(stagingEnv), true)
-	if err != nil || explode(read.content)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Digest != bobsRev {
+	if err != nil || environment.Explode(read.content)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Digest != bobsRev {
 		t.Fatalf("a revision signed after the removal changed what is read: %+v %v", read, err)
 	}
 }

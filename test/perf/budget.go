@@ -17,14 +17,14 @@ const (
 // that adds round trips fails here instead of making every command slower.
 // Raise one only with a reason; lower it when an operation gets cheaper.
 var requestBudgets = map[string]int64{
-	"read in a new process":                14,
-	"read after writes":                    21,
-	"write one value (up to date)":         29,
-	"write one value (idle since joining)": 82,
-	"first read by the newest device":      118,
-	"write joining the heads":              21,
-	"remove a member":                      98,
-	"give an environment role":             96,
+	"read in a new process":                7,
+	"read after writes":                    14,
+	"write one value (up to date)":         21,
+	"write one value (idle since joining)": 71,
+	"first read by the newest device":      84,
+	"write joining the heads":              14,
+	"remove a member":                      74,
+	"give an environment role":             66,
 }
 
 // requestLatency is a typical round trip to a remote registry such as GHCR,

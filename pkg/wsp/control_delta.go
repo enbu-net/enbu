@@ -54,6 +54,9 @@ type controlBody struct {
 	// ClearStorage returns the workspace to the storage enbu.toml first
 	// named: the merge of two moves to different storage moves nowhere.
 	ClearStorage bool `cbor:"clear_storage,omitempty"`
+	// Successor is the new successor, omitted when it is unchanged. Nothing
+	// clears one: a workspace founded again stays left.
+	Successor *Successor `cbor:"successor,omitempty"`
 }
 
 // diffControl is the body that turns base into c. base is nil for a genesis.
@@ -77,6 +80,9 @@ func diffControl(base *Control, c *Control) controlBody {
 	if base == nil || from.Storage != c.Storage {
 		b.Storage = c.Storage
 		b.ClearStorage = base != nil && c.Storage == ""
+	}
+	if !sameSuccessor(from.Successor, c.Successor) {
+		b.Successor = c.Successor
 	}
 	return b
 }
@@ -168,7 +174,7 @@ func applyControl(base *Control, b *controlBody) (Control, error) {
 		!sortedUnique(b.PutCompactions, compareCompactionSets) || !sortedUnique(b.DropCompactions, strings.Compare) {
 		return Control{}, invalid("control changes must be sorted and unique")
 	}
-	c := Control{Workspace: b.Workspace, Parents: b.Parents, Height: b.Height, Author: b.Author, Policy: from.Policy, Storage: from.Storage}
+	c := Control{Workspace: b.Workspace, Parents: b.Parents, Height: b.Height, Author: b.Author, Policy: from.Policy, Storage: from.Storage, Successor: from.Successor}
 
 	var err error
 	if c.Principals, err = applyKeyed(from.Principals, b.Put, b.Drop, func(p Principal) signing.DeviceID { return p.ID }, samePrincipal, validatePrincipal,
@@ -224,6 +230,12 @@ func applyValues(base *Control, b *controlBody, c *Control) error {
 			return invalid("control clears storage it does not name")
 		}
 		c.Storage = ""
+	}
+	if b.Successor != nil {
+		if base != nil && sameSuccessor(b.Successor, base.Successor) {
+			return invalid("control names its unchanged successor")
+		}
+		c.Successor = b.Successor
 	}
 	return nil
 }

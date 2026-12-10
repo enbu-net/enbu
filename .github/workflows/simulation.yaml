@@ -24,6 +24,8 @@ on:
 
 permissions:
   contents: read
+  # The ImDisk installer of Windows runs (.github/actions/setup-go).
+  packages: read
 
 # A newer push to a pull request replaces its run; the scheduled full
 # exploration and a manual run are never cancelled.

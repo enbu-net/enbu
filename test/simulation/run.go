@@ -18,10 +18,12 @@ type Plan struct {
 	AccessRace      string
 	KeyEpoch        string
 	EnvAccess       []EnvAccessStep
+	Byzantine       []ByzantineStep
 	Team            *TeamCase
 	Concurrent      *ConcurrentCase
 	Linearizable    *LinearizableCase
 	Protocol        *ProtocolCase
+	Lifecycle       *LifecycleCase
 	StateCase       *StateCase
 	FoundingFault   *Fault
 	Probe           *Probe
@@ -68,6 +70,9 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 	w.Clock = plan.Clock
 	if plan.FoundingFault != nil {
 		if _, err := w.FoundingProbe(ctx, *plan.FoundingFault); err != nil {
+			return err
+		}
+		if err := w.checkSpec(ctx); err != nil {
 			return err
 		}
 		return tape.Finish()
@@ -128,6 +133,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 			return err
 		}
 	}
+	if len(plan.Byzantine) > 0 {
+		if err := w.Byzantine(ctx, plan.Byzantine); err != nil {
+			return err
+		}
+	}
 	if plan.AdminRace != "" {
 		if err := w.AdminRace(ctx, plan.AdminRace); err != nil {
 			return err
@@ -153,6 +163,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 			return err
 		}
 	}
+	if plan.Lifecycle != nil {
+		if err := w.LifecycleSessions(ctx, *plan.Lifecycle); err != nil {
+			return err
+		}
+	}
 	if plan.Linearizable != nil {
 		if err := w.LinearizableSessions(ctx, *plan.Linearizable); err != nil {
 			return err
@@ -174,6 +189,11 @@ func Execute(ctx context.Context, tape *Tape, root string) error {
 		}
 	}
 	if e := w.Workload(ctx, plan.Actions, plan.CheckEvery); e != nil {
+		return e
+	}
+	// Every Control DAG the run left must have the properties of
+	// spec/control.qnt.
+	if e := w.checkSpec(ctx); e != nil {
 		return e
 	}
 	if e := tape.Observe("final-model", nil, w.Model); e != nil {

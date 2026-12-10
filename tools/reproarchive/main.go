@@ -27,17 +27,18 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:], os.Getenv("SOURCE_DATE_EPOCH")); err != nil {
 		fmt.Fprintln(os.Stderr, "reproarchive:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
+// run builds what args ask for, dated epoch (SOURCE_DATE_EPOCH).
+func run(args []string, epoch string) error {
 	if len(args) < 2 {
 		return errors.New("usage: reproarchive zip|tar OUT DIR | rezip FILE")
 	}
-	mtime, err := sourceDate(os.Getenv("SOURCE_DATE_EPOCH"))
+	mtime, err := sourceDate(epoch)
 	if err != nil {
 		return err
 	}

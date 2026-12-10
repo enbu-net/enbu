@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"maps"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -21,7 +22,7 @@ func (e ciphertextGoneError) Error() string {
 // decrypt reads the ciphertext of one verified revision, checks it is the one
 // the signed State names, and decrypts it. This is the only place a revision's
 // blob is transferred, so only revisions whose content is used cost anything.
-func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (envContent, error) {
+func (s *session) decrypt(ctx context.Context, st *wsp.VerifiedState) (environment.Content, error) {
 	if cached, ok := s.plain[st.Digest]; ok {
 		return maps.Clone(cached.content), nil
 	}
@@ -50,7 +51,7 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (d
 	if err != nil {
 		return decryptedContent{}, err
 	}
-	content, measure, err := decodeContentMeasured(plaintext)
+	measure, err := measureContent(plaintext)
 	if err != nil {
 		var limit *resourceLimitError
 		if errors.As(err, &limit) {
@@ -58,7 +59,8 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (d
 		}
 		return decryptedContent{}, err
 	}
-	return decryptedContent{content: content, measure: measure}, nil
+	content, err := environment.Decode(plaintext)
+	return decryptedContent{content: content, measure: measure}, err
 }
 
 func (s *session) missingCiphertext(st *wsp.VerifiedState, err error) error {

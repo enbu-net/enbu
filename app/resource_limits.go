@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/enbu-net/enbu/pkg/environment"
 
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -25,7 +26,7 @@ var errQuarantinedRevision = errors.New("revision quarantined during member remo
 // decryptedContent keeps the accounting established before its map was
 // materialized, so a later merge can charge cached content to the same budget.
 type decryptedContent struct {
-	content envContent
+	content environment.Content
 	measure contentMeasure
 }
 
@@ -50,7 +51,7 @@ func newResourceDecryptor(s *session) *resourceDecryptor {
 	}
 }
 
-func (d *resourceDecryptor) decrypt(ctx context.Context, st *wsp.VerifiedState) (envContent, error) {
+func (d *resourceDecryptor) decrypt(ctx context.Context, st *wsp.VerifiedState) (environment.Content, error) {
 	if d.s.quarantined[st.Resource][st.Digest] {
 		return nil, errQuarantinedRevision
 	}
@@ -89,7 +90,7 @@ func (d *resourceDecryptor) decrypt(ctx context.Context, st *wsp.VerifiedState) 
 	if err := d.reserve(measure); err != nil {
 		return nil, wspError(err)
 	}
-	content, err := unmarshalContent(plaintext)
+	content, err := environment.Decode(plaintext)
 	if err != nil {
 		return nil, err
 	}

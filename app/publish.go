@@ -4,18 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
 
-// errControlMoved means the member list changed after the session verified it.
-// Controls that change only the compactions do not move it; a removal undone
-// by a later approval does.
-// Nothing has been published; the caller reopens the session and tries again.
+// errControlMoved means the member list changed after the session verified it,
+// or the Control moved the workspace to other storage. Controls that
+// change only the compactions do not move it; a removal undone by a later
+// approval does. The caller reopens the session, which follows a move and so
+// carries along what this one published, and tries again.
 var errControlMoved = errors.New("workspace members changed while writing")
 
 // controlUnchanged loads the Control DAG again just before and after
@@ -27,10 +29,41 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 	if err != nil {
 		return wspError(err)
 	}
-	if !view.SameMembersSince(s.head.Digest) {
+	if !view.SameMembersSince(s.head.Digest) || slices.ContainsFunc(view.Heads, s.movesStorage) || slices.ContainsFunc(view.Heads, s.namesSuccessor) {
 		return errControlMoved
 	}
 	return nil
+}
+
+// controlAdvanced reports whether the Control head is no longer the one the
+// session opened on, for any change: a compaction record listed by a newer
+// Control may excuse what looked like a rollback in this session.
+func (s *session) controlAdvanced(ctx context.Context) bool {
+	view, err := s.app.Limits.Protocol.LoadControlWith(ctx, s.store, s.app.Memory.controlMemo(), s.workspace, digest.Digest(s.cfg.ControlGenesis), nil)
+	if err != nil {
+		return false
+	}
+	return len(view.Heads) != 1 || view.Heads[0].Digest != s.head.Digest
+}
+
+// namesSuccessor reports whether head names a workspace founded again that
+// the session's head did not: a revision published here after the admin
+// carried the content there would stay behind (moveWrite).
+func (s *session) namesSuccessor(head *wsp.Verified) bool {
+	var was *wsp.Successor
+	if s.head != nil {
+		was = s.head.Successor
+	}
+	return head.Successor != nil && !sameSuccessorAs(head.Successor, was)
+}
+
+// movesStorage reports whether head moved the workspace to storage other
+// than the session's head names: a revision published here after the move
+// would stay behind in the old storage, where devices that followed it no
+// longer look. A successor (RefoundWorkspace) is another workspace, whose
+// follow carries content rather than revisions, so it is not one.
+func (s *session) movesStorage(head *wsp.Verified) bool {
+	return head.Storage != s.head.Storage
 }
 
 // writeState encrypts content with the resource key of the verified readers
@@ -39,7 +72,7 @@ func (s *session) controlUnchanged(ctx context.Context) error {
 // never replaces anything: a concurrent writer's revision stays beside this one
 // and the next reader merges them. The revision is returned once it is
 // published, even when the error says members changed meanwhile.
-func (s *session) writeState(ctx context.Context, resource string, content envContent, parents []digest.Digest) (*wsp.VerifiedState, error) {
+func (s *session) writeState(ctx context.Context, resource string, content environment.Content, parents []digest.Digest) (*wsp.VerifiedState, error) {
 	if err := s.requireWrite(resource); err != nil {
 		return nil, err
 	}
@@ -48,8 +81,8 @@ func (s *session) writeState(ctx context.Context, resource string, content envCo
 
 // publishState is writeState without the policy check, which readers repeat
 // on every revision they accept.
-func (s *session) publishState(ctx context.Context, resource string, content envContent, parents []digest.Digest) (*wsp.VerifiedState, error) {
-	keys, ciphertext, err := s.seal(ctx, resource, content.encode())
+func (s *session) publishState(ctx context.Context, resource string, content environment.Content, parents []digest.Digest) (*wsp.VerifiedState, error) {
+	keys, ciphertext, err := s.seal(ctx, resource, content.Encode())
 	if err != nil {
 		return nil, err
 	}
@@ -57,12 +90,12 @@ func (s *session) publishState(ctx context.Context, resource string, content env
 		return nil, err
 	}
 	next := wsp.State{Workspace: s.workspace, Resource: resource, Parents: parents, Control: s.head.Digest,
-		Ciphertext: digest.FromBytes(ciphertext), Keys: keys.Digest, Author: s.self(), CreatedAt: s.app.now().Unix()}
+		Ciphertext: digest.SHA384.FromBytes(ciphertext), Keys: keys.Digest, Author: s.self(), CreatedAt: s.app.now().Unix()}
 	blob, err := wsp.SignState(next, s.signer)
 	if err != nil {
 		return nil, err
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	// Verify what we are about to publish before it becomes public.
 	st, err := wsp.VerifyRevision(s.view, s.workspace, resource, rev, blob)
 	if err != nil {
@@ -72,8 +105,8 @@ func (s *session) publishState(ctx context.Context, resource string, content env
 	if err := s.store.Publish(ctx, obj); err != nil {
 		return nil, fmt.Errorf("saving the encrypted revision: %w", storageError(err))
 	}
-	if strings.HasPrefix(resource, config.ResourcePrefix) {
-		s.rememberName(resource, []digest.Digest{rev}, content.name(), content.deleted())
+	if strings.HasPrefix(resource, environment.ResourcePrefix) {
+		s.rememberName(resource, []digest.Digest{rev}, content.Name(), content.Deleted())
 	}
 	// Members may have changed while we were publishing. The revision stays, and
 	// the caller publishes again for the new recipient set on top of it.

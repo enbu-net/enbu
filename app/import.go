@@ -11,6 +11,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 )
 
 // ImportResult names what one import did to an environment.
@@ -47,9 +48,8 @@ func (a *App) ImportVariables(ctx context.Context, target EnvironmentTarget, var
 		return nil, err
 	}
 	result = &ImportResult{Environment: resolved.Name, Added: []string{}, Updated: []string{}, Unchanged: []string{}}
-	path := resolved.Output
-	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: s.resource(resolved.Name), op: OpImport, change: func(content envContent) error {
-		return content.editVariables(path, func(doc *dotenv.Document) error {
+	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: s.resource(resolved.Name), op: OpImport, change: func(content environment.Content) error {
+		return content.EditVariables(fileIn(content, resolved.Output, resolved.Output), func(doc *dotenv.Document) error {
 			return importInto(doc, vars, overwrite, result)
 		})
 	}})

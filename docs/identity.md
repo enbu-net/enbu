@@ -129,7 +129,7 @@ checks that loading a device opens the TPM and creates the primary once.
 The CLI, desktop and Windows WSL bridge share the same account operations.
 Active account selection remains in `github-account.json` in the current
 enbu data directory. The store and its lock live under
-`config.DefaultDataDir()/github-auth`, independent of `XDG_DATA_HOME`. The TPM
+`config.DefaultDataDir/github-auth`, independent of `XDG_DATA_HOME`. The TPM
 store uses `~/.local/share/enbu/github-auth` on Linux and the user's local
 application data directory under `%LOCALAPPDATA%\enbu` on Windows. Unix uses
 mode 0700 for the directory and 0600 for files. Windows inherits the user

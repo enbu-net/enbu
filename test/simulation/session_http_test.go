@@ -291,7 +291,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 		world.Devices[i].App.Storage = nil
 		world.Devices[i].App.Runtime.StorageURL = "oci://ghcr.io/team/secrets"
 		world.Devices[i].App.Runtime.HTTPTransport = route
-		world.Devices[i].App.TokenProvider = sessions[i]
+		world.Devices[i].App.TokenProvider = sessions[i].LoadToken
 	}
 	for i := range devices {
 		token, user := fmt.Sprintf("fixture-token-%d", i), fmt.Sprintf("member-%d", i)
@@ -415,7 +415,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 			func() error {
 				return writer.App.AddVariable(ctx, app.Env("default"), "", "MUST_NOT_ACK_READ_ONLY", "blocked")
 			},
-			func() error { return writer.App.SyncEnvironment(ctx, "default") },
+			func() error { return app.SyncEnvironment(ctx, writer.App, "default") },
 		} {
 			var denied *errcode.ErrorResponse
 			if err := call(); !errors.As(err, &denied) || denied.StatusCode != http.StatusForbidden {
@@ -466,7 +466,7 @@ func nativeSessionTeam(t *testing.T, devices int, profile, mode string, committe
 	if err := requireCode(writer.App.SetRole(ctx, writer.ID, "admin", "", true), apperr.CodeAccessDenied); err != nil {
 		t.Fatal(err)
 	}
-	if err := writer.App.SyncEnvironment(ctx, "default"); err != nil {
+	if err := app.SyncEnvironment(ctx, writer.App, "default"); err != nil {
 		t.Fatal(err)
 	}
 	if _, exists := world.Model["default"]["OWN"]; exists {

@@ -19,7 +19,7 @@ import (
 )
 
 // Runtime isolates clocks, identifiers and encryption without
-// changing process globals. Unset dependencies retain production behavior.
+// changing process globals. Unset fields keep production behavior.
 // Encryption injection never bypasses decryption or protocol verification.
 type Runtime struct {
 	Clock   clock.Clock
@@ -43,53 +43,37 @@ type Runtime struct {
 	HTTPTransport http.RoundTripper
 }
 
-func (a *App) httpTransport() http.RoundTripper {
-	if a.Runtime == nil {
-		return nil
-	}
-	return a.Runtime.HTTPTransport
-}
+func (a *App) httpTransport() http.RoundTripper { return a.Runtime.HTTPTransport }
 
-// runtimeWith is a copy of a's Runtime changed by change.
-func (a *App) runtimeWith(change func(*Runtime)) *Runtime {
-	var r Runtime
-	if a.Runtime != nil {
-		r = *a.Runtime
-	}
-	change(&r)
-	return &r
-}
-
-func (a *App) storageOverride() string {
-	if a.Runtime == nil {
-		return ""
-	}
-	return a.Runtime.StorageURL
-}
+func (a *App) storageOverride() string { return a.Runtime.StorageURL }
 
 func (a *App) now() time.Time {
 	return a.clock().Now()
 }
+
 func (a *App) clock() clock.Clock {
-	if a.Runtime != nil && a.Runtime.Clock != nil {
+	if a.Runtime.Clock != nil {
 		return a.Runtime.Clock
 	}
 	return clock.New()
 }
+
 func (a *App) newID() string {
-	if a.Runtime != nil && a.Runtime.NewID != nil {
+	if a.Runtime.NewID != nil {
 		return a.Runtime.NewID()
 	}
 	return uuid.NewV4().String()
 }
+
 func (a *App) encrypt(p []byte, recipients []string) ([]byte, error) {
-	if a.Runtime != nil && a.Runtime.Encrypt != nil {
+	if a.Runtime.Encrypt != nil {
 		return a.Runtime.Encrypt(p, recipients)
 	}
 	return age.EncryptForPublicKeys(p, recipients)
 }
+
 func (a *App) random(n int) ([]byte, error) {
-	if a.Runtime != nil && a.Runtime.Random != nil {
+	if a.Runtime.Random != nil {
 		return a.Runtime.Random(n)
 	}
 	b := make([]byte, n)
@@ -98,6 +82,7 @@ func (a *App) random(n int) ([]byte, error) {
 	}
 	return b, nil
 }
+
 func (a *App) loadLocalState(id string) (*config.LocalConfig, error) {
 	return config.LoadLocalStateFrom(a.LocalStateDir(), id)
 }
@@ -111,7 +96,7 @@ func (a *App) newProject() *config.ProjectConfig {
 // lockLocalState serializes the read, change and write of the per-user local
 // state, so two enbu processes (a pull in the terminal and the desktop app)
 // do not lose each other's change. Close the returned file to unlock.
-func (a *App) lockLocalState(ctx context.Context) (*os.File, error) {
+func (a *App) lockLocalState(ctx context.Context) (*fsutil.Lock, error) {
 	dir := filepath.Join(a.LocalStateDir(), "state")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("creating state directory: %w", err)

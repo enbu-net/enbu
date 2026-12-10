@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
@@ -134,7 +135,7 @@ func TestImportRetryKeepsTheCapturedIncarnation(t *testing.T) {
 	}
 	defer s.Close()
 	read, err := s.readResource(bg, cfg.Resource("default"), true)
-	if err != nil || explode(read.content)["IMPORTED"] != "value" {
+	if err != nil || environment.Explode(read.content)["IMPORTED"] != "value" {
 		t.Fatalf("expected the import only in the captured incarnation: %v", err)
 	}
 }

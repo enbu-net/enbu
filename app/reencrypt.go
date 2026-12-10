@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -62,7 +62,10 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 			// errNoChange publishes only a new key when the readers changed,
 			// so running this again (a retried approve or remove) finishes
 			// only what is left.
-			_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: t.resource, op: OpSync, check: check, change: func(envContent) error { return errNoChange }})
+			_, err = a.changeResource(ctx, s, a.openSession, writeRequest{resource: t.resource, op: OpSync, check: check, change: func(environment.Content) error { return errNoChange }})
+			if apperr.Is(err, apperr.CodeEditConflict) {
+				err = a.rekeyConflicted(ctx, t.resource, check)
+			}
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("re-encrypting %s: %w", t.name, err))
@@ -72,6 +75,32 @@ func (a *App) reencryptAll(ctx context.Context, removal *memberRemoval) error {
 		return errors.Join(errs...)
 	}
 	return nil
+}
+
+// rekeyConflicted replaces only the key of resource, whose heads conflict, so
+// nothing can be written to it until someone resolves them: the resolution is
+// then sealed with a key no removed reader holds. A conflict must not stop
+// the access change, nor the operation that joined a fork, which the admin
+// may be running to resolve that very conflict.
+func (a *App) rekeyConflicted(ctx context.Context, resource string, check func(*session, *wsp.StateView) error) error {
+	s, err := a.openSession(ctx)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	if check != nil {
+		// A removal still reports a write the removed device raced in,
+		// conflicting or not.
+		view, err := s.loadResource(ctx, resource)
+		if err != nil {
+			return err
+		}
+		if err := check(s, view); err != nil {
+			return err
+		}
+	}
+	_, err = s.ensureKeys(ctx, resource)
+	return err
 }
 
 // headCurrent reports whether h needs no taking over: its author is a current
@@ -153,7 +182,7 @@ func (s *session) checkRemovalRace(target environmentResource, view *wsp.StateVi
 		if reported[head.Digest] || head.Author != removal.device || !view.Compacted.AboveFloors(view.Graph, head.Digest) {
 			continue
 		}
-		vouched, err := s.vouched(head)
+		vouched, err := s.vouched(view, head)
 		if err != nil {
 			return err
 		}
@@ -213,7 +242,7 @@ func (s *session) environmentResources(ctx context.Context) (out []environmentRe
 		return nil, 0, err
 	}
 	for _, r := range accepted {
-		if scope := storage.StateScope(s.workspace, r); strings.HasPrefix(r, config.ResourcePrefix) && !known[scope] {
+		if scope := storage.StateScope(s.workspace, r); strings.HasPrefix(r, environment.ResourcePrefix) && !known[scope] {
 			out = append(out, environmentResource{name: r, resource: r})
 			known[scope] = true
 		}
@@ -264,6 +293,11 @@ func (s *session) scopeResource(ctx context.Context, scope string) (string, erro
 			break
 		}
 		head, err := s.store.FetchHead(ctx, storage.KindState, scope, rev)
+		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) {
+			// A read racing the write, or a damaged reply, looks the
+			// same as junk once; ask again before passing it by.
+			head, err = s.store.FetchHead(ctx, storage.KindState, scope, rev)
+		}
 		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) {
 			continue
 		}

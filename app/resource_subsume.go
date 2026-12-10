@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	agecrypto "filippo.io/age"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/merge"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -167,9 +168,9 @@ func (p *pastValues) pair(ctx context.Context, i, j int) (pairMerge, error) {
 		return pairMerge{}, err
 	}
 	for b := range bases {
-		bases[b] = explode(bases[b])
+		bases[b] = environment.Explode(bases[b])
 	}
-	out, conflicts := merge.MergeWith(bases, two, nil, mergeFileContents)
+	out, conflicts := merge.MergeWith(bases, two, nil, environment.MergeFile)
 	m := pairMerge{out: out, conflicts: map[string]bool{}}
 	for _, c := range conflicts {
 		m.conflicts[c.Key] = true
@@ -195,7 +196,7 @@ func (p *pastValues) content(ctx context.Context, rev digest.Digest) (content ma
 	if err != nil {
 		return nil, false, err
 	}
-	content = explode(plain)
+	content = environment.Explode(plain)
 	p.contents[rev] = content
 	return content, true, nil
 }

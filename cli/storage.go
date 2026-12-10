@@ -38,6 +38,6 @@ enbu init --storage.`, Args: appArgs(cobra.ExactArgs(1)), RunE: func(cmd *cobra.
 		return nil
 	}}
 	migrate.Flags().BoolVar(&paused, "writes-paused", false, "Confirm that every team member has paused writes")
-	cmd.AddCommand(migrate)
+	cmd.AddCommand(migrate, newStorageUsageCommand(a), newStorageRefoundCommand(a))
 	return cmd
 }

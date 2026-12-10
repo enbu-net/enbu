@@ -27,7 +27,7 @@ const (
 	actionUnset = "unset"
 )
 
-func newSetCommand(a *app.App) *cobra.Command {
+func newSetCommand(a *app.App, dir string) *cobra.Command {
 	var envName string
 	cmd := &cobra.Command{
 		Use:   "set PATH KEY[=VALUE]...",
@@ -45,7 +45,7 @@ The copy of PATH in this folder follows while it holds what enbu last wrote.`,
   enbu set config/app.env API_KEY        # asks for the value`,
 		Args: appArgs(cobra.MinimumNArgs(2)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := folderPaths(a, args[:1])
+			paths, err := folderPaths(a, dir, args[:1])
 			if err != nil {
 				return err
 			}
@@ -64,7 +64,7 @@ The copy of PATH in this folder follows while it holds what enbu last wrote.`,
 	return cmd
 }
 
-func newUnsetCommand(a *app.App) *cobra.Command {
+func newUnsetCommand(a *app.App, dir string) *cobra.Command {
 	var envName string
 	cmd := &cobra.Command{
 		Use:   "unset PATH KEY...",
@@ -74,7 +74,7 @@ leaves the environment. The copy of PATH in this folder follows while it holds
 what enbu last wrote.`,
 		Args: appArgs(cobra.MinimumNArgs(2)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := folderPaths(a, args[:1])
+			paths, err := folderPaths(a, dir, args[:1])
 			if err != nil {
 				return err
 			}

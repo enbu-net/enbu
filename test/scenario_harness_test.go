@@ -22,7 +22,8 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
-	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/environment"
+	"github.com/enbu-net/enbu/pkg/storage/oci"
 )
 
 type testUser struct {
@@ -339,38 +340,20 @@ func setupTestUser(t *testing.T, workDir, homes, owner, repo, username string) *
 	ks := &apptest.Identities{}
 	ks.Use(cfg.WorkspaceID, kp.Identity, nil)
 
-	st, err := storage.NewOCI("localhost:5000/"+owner+"/"+repo+"-enbu", nil, true)
+	st, err := oci.New("localhost:5000/"+owner+"/"+repo+"-enbu", nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	svc := &enbuapp.App{
 		Storage:       st,
-		TokenProvider: &mockTokenProvider{accessToken: "", username: username},
+		TokenProvider: apptest.Token("", username),
 		Identities:    ks,
-		RepoDetector:  &mockRepoDetector{owner: owner, repo: repo},
+		RepoDetector:  apptest.Repo(owner, repo),
 		RepositoryDir: folder,
 		DataDir:       state,
 	}
 
 	return &testUser{svc: svc, keyPair: kp, name: username}
-}
-
-type mockTokenProvider struct {
-	accessToken string
-	username    string
-}
-
-func (m *mockTokenProvider) LoadToken() (string, string, error) {
-	return m.accessToken, m.username, nil
-}
-
-type mockRepoDetector struct {
-	owner string
-	repo  string
-}
-
-func (m *mockRepoDetector) LoadRepo(context.Context, string) (string, string, error) {
-	return m.owner, m.repo, nil
 }
 
 func pullStdout(t *testing.T, ctx context.Context, user *testUser) string {
@@ -443,7 +426,7 @@ func changeVariables(ctx context.Context, u *testUser, env string, edit func(*do
 		}
 		name = current
 	}
-	path := filepath.Join(u.svc.RepositoryDir, config.DefaultOutput(name))
+	path := filepath.Join(u.svc.RepositoryDir, environment.OutputFile(name))
 	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

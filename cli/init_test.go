@@ -2,12 +2,13 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enbu-net/enbu/app/apptest"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -44,7 +45,7 @@ func TestInitWithoutGitDefaultsToSignedInGHCR(t *testing.T) {
 	if err := os.MkdirAll(a.RepositoryDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	a.RepoDetector = noGitRepo{}
+	a.RepoDetector = apptest.NoRepo
 	a.Storage = storagetest.NewMemory()
 	cmd := NewWithApp("test", a)
 	var out strings.Builder
@@ -65,12 +66,6 @@ func TestInitWithoutGitDefaultsToSignedInGHCR(t *testing.T) {
 	}
 }
 
-type noGitRepo struct{}
-
-func (noGitRepo) LoadRepo(context.Context, string) (string, string, error) {
-	return "", "", errors.New("no git")
-}
-
 // A flag typed on the command line wins over what enbu.toml says, also when
 // it sets a value back to its default.
 func TestInitKeepsExplicitStorageFlags(t *testing.T) {
@@ -80,7 +75,7 @@ func TestInitKeepsExplicitStorageFlags(t *testing.T) {
 	if err := os.MkdirAll(a.RepositoryDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	a.RepoDetector = noGitRepo{}
+	a.RepoDetector = apptest.NoRepo
 	a.Storage = storagetest.NewMemory()
 	if err := config.SaveProjectTo(a.RepositoryDir, &config.ProjectConfig{
 		Version:     "v1alpha3",

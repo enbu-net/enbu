@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"io"
 
 	"github.com/enbu-net/enbu/pkg/dotenv"
@@ -16,7 +17,7 @@ const (
 	maxContentBytes = 10 << 20
 	// Older revisions may hold variables as direct entries, so retain the
 	// dotenv entry limit in addition to current file and metadata entries.
-	maxContentEntries = dotenv.MaxEntries + MaxFiles + 2
+	maxContentEntries = dotenv.MaxEntries + environment.MaxFiles + 2
 	// contentEntryAllocationBytes accounts for map buckets, string headers
 	// and merge bookkeeping beyond the strings themselves.
 	contentEntryAllocationBytes = 128

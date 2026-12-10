@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"time"
 
 	gh "github.com/enbu-net/enbu/pkg/provider/github"
@@ -30,9 +29,7 @@ const (
 	defaultClientID = "Ov23li6nFmfdF4FW9ikd"
 )
 
-var (
-	// Keep these private while allowing E2E builds to route the complete device
-	// flow through a local stub with linker flags.
+const (
 	githubDeviceCodeURL = "https://github.com/login/device/code"
 	githubTokenURL      = "https://github.com/login/oauth/access_token" //nolint:gosec // public OAuth endpoints, not credentials.
 	githubDeviceURL     = "https://github.com/login/device"
@@ -53,7 +50,8 @@ type Client struct {
 	Accounts Accounts
 }
 
-var getGitHubUser = func(ctx context.Context, token string) (string, int64, error) {
+// gitHubUser is the login and user ID token belongs to.
+func gitHubUser(ctx context.Context, token string) (string, int64, error) {
 	user, err := gh.NewClient(token).GetUser(ctx)
 	if err != nil {
 		return "", 0, err
@@ -67,7 +65,9 @@ type deviceFlowClient struct {
 	tokenURL      string
 	http          *http.Client
 	wait          func(context.Context, time.Duration) error
-	accounts      Accounts
+	// user is the login and user ID a token belongs to (gitHubUser).
+	user     func(ctx context.Context, token string) (string, int64, error)
+	accounts Accounts
 }
 
 type deviceCodeResponse struct {
@@ -108,9 +108,10 @@ func (c Client) Login(ctx context.Context, prompt DevicePrompter) (*StoredToken,
 		tokenURL:      githubTokenURL,
 		http:          newHTTPClient(),
 		wait:          func(ctx context.Context, d time.Duration) error { return clock.Wait(ctx, c.Clock, d) },
+		user:          gitHubUser,
 		accounts:      c.Accounts,
 	}
-	return client.login(ctx, clientID(), prompt)
+	return client.login(ctx, clientID(c.Accounts.store().getenv), prompt)
 }
 
 func (c *deviceFlowClient) login(
@@ -205,8 +206,8 @@ func nextPoll(response *deviceTokenResponse, interval time.Duration) (time.Durat
 }
 
 // clientID is the GitHub OAuth app to sign in with: ENBU_CLIENT_ID, or enbu's.
-func clientID() string {
-	if id := os.Getenv("ENBU_CLIENT_ID"); id != "" {
+func clientID(getenv func(string) string) string {
+	if id := getenv("ENBU_CLIENT_ID"); id != "" {
 		return id
 	}
 	return defaultClientID

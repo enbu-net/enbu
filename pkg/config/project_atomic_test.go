@@ -45,7 +45,10 @@ func TestSaveProjectToDoesNotReplaceAncestorConfiguration(t *testing.T) {
 	}
 }
 
+// A command run in a subfolder saves the enbu.toml FindProject found above
+// it, and creates no second one.
 func TestSaveProjectDiscoversImplicitAncestorDestination(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	original, err := MarshalProject(atomicProjectFixture("before"))
 	if err != nil {
@@ -59,8 +62,11 @@ func TestSaveProjectDiscoversImplicitAncestorDestination(t *testing.T) {
 	if err := os.Mkdir(child, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir(child)
-	if err := SaveProjectTo("", atomicProjectFixture("after")); err != nil {
+	found, err := FindProject(child)
+	if err != nil || found != parent {
+		t.Fatalf("FindProject = %q, %v", found, err)
+	}
+	if err := SaveProjectTo(found, atomicProjectFixture("after")); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)

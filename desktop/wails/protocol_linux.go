@@ -30,19 +30,19 @@ func registerProtocolHandler() error {
 		if err := removeUserEntry(dataDir); err != nil {
 			return err
 		}
-		return setDefaultHandler()
+		return setDefaultHandler(xdgMime)
 	}
-	executable, err := launcher()
+	executable, err := launcher(os.Getenv("APPIMAGE"))
 	if err != nil {
 		return err
 	}
-	return registerLinuxProtocolHandler(dataDir, executable, setDefaultHandler)
+	return registerLinuxProtocolHandler(dataDir, executable, func() error { return setDefaultHandler(xdgMime) })
 }
 
-// launcher is the file the desktop entry runs.
-func launcher() (string, error) {
+// launcher is the file the desktop entry runs; appImage is $APPIMAGE.
+func launcher(appImage string) (string, error) {
 	// An AppImage runs from a new mount point each time; the image is stable.
-	if appImage := os.Getenv("APPIMAGE"); filepath.IsAbs(appImage) {
+	if filepath.IsAbs(appImage) {
 		return appImage, nil
 	}
 	return os.Executable()
@@ -65,15 +65,18 @@ func systemEntryInstalled(xdgDataDirs string) bool {
 	return false
 }
 
-// setDefaultHandler makes the entry the handler of enbu:// links, unless it
-// already is, so that a choice the user made in between is not overwritten on
-// every launch.
-func setDefaultHandler() error {
-	current, err := exec.Command("xdg-mime", "query", "default", "x-scheme-handler/enbu").Output()
+// xdgMime is the command that sets the handler of a link scheme.
+const xdgMime = "xdg-mime"
+
+// setDefaultHandler makes the entry the handler of enbu:// links with
+// command (xdgMime), unless it already is, so that a choice the user made in
+// between is not overwritten on every launch.
+func setDefaultHandler(command string) error {
+	current, err := exec.Command(command, "query", "default", "x-scheme-handler/enbu").Output()
 	if err == nil && strings.TrimSpace(string(current)) == desktopFile {
 		return nil
 	}
-	output, err := exec.Command("xdg-mime", "default", desktopFile, "x-scheme-handler/enbu").CombinedOutput()
+	output, err := exec.Command(command, "default", desktopFile, "x-scheme-handler/enbu").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("setting default URI handler: %w: %s", err, strings.TrimSpace(string(output)))
 	}

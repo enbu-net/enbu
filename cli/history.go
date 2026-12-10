@@ -165,7 +165,7 @@ func newHistoryReviewCommand(a *app.App, env *string) *cobra.Command {
 	var reviewBaseline string
 	reviewCmd := &cobra.Command{
 		Use:   "review <revision>",
-		Short: "Review a set-aside revision after a member was removed (admin only)",
+		Short: "Review a revision set aside when its author was removed or lost the right to write (admin only)",
 		Args:  appArgs(cobra.ExactArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("accept") && reviewBaseline == "" {

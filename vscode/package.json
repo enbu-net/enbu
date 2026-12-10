@@ -18,6 +18,7 @@
   "scripts": {
     "build": "vp pack && node scripts/copy-web.mjs",
     "lint": "vp lint",
+    "knip": "knip",
     "fmt": "vp fmt",
     "test": "vp test",
     "check": "vp check && vp test"
@@ -26,6 +27,7 @@
     "@types/node": "26.6.11",
     "@types/vscode": "1.95.0",
     "@vscode/vsce": "4.1.1",
+    "knip": "6.50.0",
     "typescript": "7.0.2",
     "vite": "catalog:",
     "vite-plus": "catalog:"

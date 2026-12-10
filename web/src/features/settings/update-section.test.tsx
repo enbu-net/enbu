@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { backend } from "../../lib/backend";
 import { UpdateMethod, type UpdateStatus } from "../../lib/types";
 import { container, queryButton, root, settle, setupDom } from "../../test/dom";
-import { UpdateSection, homebrewCommand, updateAdvice } from "./update-section";
+import { homebrewCommand, updateAdvice } from "./update-advice";
+import { UpdateSection } from "./update-section";
 
 vi.mock("../../lib/backend", async () => ({
   backend: (await import("../../test/backend-mock")).createBackendMock(),

@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/merge"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -18,7 +21,7 @@ import (
 type resourceRead struct {
 	view      *wsp.StateView
 	heads     []*wsp.VerifiedState
-	content   envContent
+	content   environment.Content
 	conflicts []merge.Conflict
 }
 
@@ -240,12 +243,12 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		plains[i] = plain
 	}
 	if len(plains) == 1 {
-		r.content = plains[0]
+		r.content = maps.Clone(plains[0])
 		settleMetaConflicts(r)
 		return r, nil
 	}
 	for i := range plains {
-		plains[i] = explode(plains[i])
+		plains[i] = environment.Explode(plains[i])
 	}
 	if missing := sv.MissingParents(); len(missing) > 0 {
 		return nil, wspError(fmt.Errorf("%w: revision %s is missing, so the heads cannot be merged yet", wsp.ErrRollback, missing[0]))
@@ -263,11 +266,11 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 		}
 		b, err := s.baseContents(ctx, decryptor, sv, refsOf, of)
 		for i := range b {
-			b[i] = explode(b[i])
+			b[i] = environment.Explode(b[i])
 		}
 		return b, err
 	}
-	merged, conflicts, err := merge.MergeHeads(plains, bases, nearerHeads(sv.Graph, refs), explodeChoices(choices, plains), mergeFileContents)
+	merged, conflicts, err := merge.MergeHeads(plains, bases, nearerHeads(sv.Graph, refs), environment.ExplodeChoices(choices, plains), environment.MergeFile)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +282,37 @@ func (s *session) mergeResourceHeads(ctx context.Context, resource string, sv *w
 			return nil, err
 		}
 	}
-	r.content, r.conflicts = implode(merged, conflicts, plains)
+	r.content, r.conflicts = environment.Implode(merged, conflicts, plains)
 	settleMetaConflicts(r)
 	return r, nil
+}
+
+// readNamed is readResource of the environment name, found by that name
+// before the read. A deletion published in between leaves the name to no
+// environment, so the read answers as if it had come after it: the content
+// of a tombstone, which a purge clears, is no answer for the name.
+func (s *session) readNamed(ctx context.Context, name string) (*resourceRead, error) {
+	read, err := s.readResource(ctx, s.resource(name), true)
+	// A deletion every head agrees on wins over conflicts in what it
+	// deleted, such as a write that raced a purge.
+	if err == nil && read.content.Deleted() && !slices.ContainsFunc(read.conflicts, func(c merge.Conflict) bool { return c.Key == environment.DeletedKey }) {
+		return nil, environmentMissing(name)
+	}
+	if err == nil && s.renamedSince(name, read.content.Name()) {
+		// A rename landed after the catalog found the environment by
+		// name: the name stands for nothing now.
+		return nil, environmentMissing(name)
+	}
+	return read, err
+}
+
+// renamedSince reports whether the environment the catalog listed as name
+// is now called now, another name than its content gave then.
+func (s *session) renamedSince(name, now string) bool {
+	for _, e := range s.catalog {
+		if e.name == name {
+			return e.own != "" && now != "" && now != e.own
+		}
+	}
+	return false
 }

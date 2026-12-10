@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestTeamIncidentMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestTeamIncidentMatrix(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -18,6 +18,7 @@ func TestTeamIncidentMatrix(t *testing.T) { //nolint:tparallel // its worlds run
 				}
 				name := fmt.Sprintf("devices-%d/%s/seed-%d", devices, profile, seed)
 				t.Run(name, func(t *testing.T) {
+					t.Parallel()
 					exercise(t, seed, Plan{Devices: devices, Clock: profile, Scenario: "team-incident"})
 				})
 			}

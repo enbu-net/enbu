@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestCompactionLatePublicationAndCrashRecovery(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestCompactionLatePublicationAndCrashRecovery(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -20,6 +20,7 @@ func TestCompactionLatePublicationAndCrashRecovery(t *testing.T) { //nolint:tpar
 			}
 			for seed := range uint64(4) {
 				t.Run(fmt.Sprintf("%s/%s/seed-%d", publication, fault, seed), func(t *testing.T) {
+					t.Parallel()
 					exercise(t, seed, Plan{Devices: 3, CompactionRace: &CompactionRaceCase{Publication: publication, Fault: fault}})
 				})
 			}

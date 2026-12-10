@@ -42,7 +42,6 @@ func TestConcurrentEnvironmentCreationPreservesBothChanges(t *testing.T) {
 	t.Parallel()
 	a := newAlice(t)
 	b := *a
-	a.Runtime = &Runtime{}
 	started, resume := make(chan struct{}), make(chan struct{})
 	var pause sync.Once
 	a.Runtime.NewID = func() string {
@@ -131,7 +130,7 @@ func TestProjectLockSurvivesGitCleanAndRetries(t *testing.T) {
 		t.Fatalf("git init: %s: %v", out, err)
 	}
 	fake := clock.NewFake()
-	a := &App{DataDir: t.TempDir(), RepositoryDir: dir, Runtime: &Runtime{Clock: fake}}
+	a := &App{DataDir: t.TempDir(), RepositoryDir: dir, Runtime: Runtime{Clock: fake}}
 	lock, err := a.lockProject(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -156,9 +155,24 @@ func TestProjectLockSurvivesGitCleanAndRetries(t *testing.T) {
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)
 	}
-	fake.Advance(time.Second)
-	if err := <-result; err != nil {
-		t.Fatalf("second lock did not retry successfully: %v", err)
+	// A process another test forks at this moment holds the lock's file until
+	// it execs, so one retry may still find it busy: keep advancing while the
+	// second lock waits again.
+	for {
+		fake.Advance(time.Second)
+		waiting := make(chan error, 1)
+		go func() { waiting <- fake.BlockUntilContext(ctx, 1) }()
+		select {
+		case err := <-result:
+			if err != nil {
+				t.Fatalf("second lock did not retry successfully: %v", err)
+			}
+			return
+		case err := <-waiting:
+			if err != nil {
+				t.Fatalf("second lock did not retry successfully: %v", err)
+			}
+		}
 	}
 }
 
@@ -200,7 +214,7 @@ func requireProjectLockBusy(t *testing.T, a *App) {
 	t.Helper()
 	clone := *a
 	fake := clock.NewFake()
-	clone.Runtime = &Runtime{Clock: fake}
+	clone.Runtime = Runtime{Clock: fake}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	result := make(chan error, 1)

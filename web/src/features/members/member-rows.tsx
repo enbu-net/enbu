@@ -9,7 +9,7 @@ import { initials } from "./initials";
 export type Device = { name: string; fingerprint: string };
 
 /** What people call a device: its own name, or its fingerprint when it has none. */
-export function deviceLabel(device: Device | null): string {
+function deviceLabel(device: Device | null): string {
   return device ? device.name || device.fingerprint : "";
 }
 
@@ -156,10 +156,13 @@ export function PendingRow({
   request,
   last = false,
   onApprove,
+  onReject,
 }: {
   request: JoinRequestInfo;
   last?: boolean;
   onApprove: (trigger: HTMLElement) => void;
+  /** Deletes the request; left out when this device may not. */
+  onReject?: (() => void) | undefined;
 }) {
   const requested = new Date(request.requested_at);
   const time = Number.isNaN(requested.getTime()) ? "" : requested.toLocaleString();
@@ -167,9 +170,21 @@ export function PendingRow({
     <RowShell last={last}>
       <DeviceAvatar device={request} />
       <DeviceText device={request} claimed detail={time ? m.members_requestedAt({ time }) : ""} />
-      <Button size="sm" onClick={(event) => onApprove(event.currentTarget)}>
-        {m.members_approve()}
-      </Button>
+      <HStack gap="2">
+        {onReject && (
+          <Button
+            size="sm"
+            variant="outline"
+            title={m.members_rejectDescription()}
+            onClick={onReject}
+          >
+            {m.members_reject()}
+          </Button>
+        )}
+        <Button size="sm" onClick={(event) => onApprove(event.currentTarget)}>
+          {m.members_approve()}
+        </Button>
+      </HStack>
     </RowShell>
   );
 }

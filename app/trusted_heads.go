@@ -64,7 +64,7 @@ func (s *session) trustedHeadsExcept(sv *wsp.StateView, stranded map[digest.Dige
 		// history it removed.
 		for _, check := range []func() (bool, error){
 			func() (bool, error) { return s.headCurrent(h) },
-			func() (bool, error) { return s.vouched(h) },
+			func() (bool, error) { return s.vouched(sv, h) },
 			func() (bool, error) { return s.keptByCompaction(sv, h) },
 		} {
 			ok, err := check()

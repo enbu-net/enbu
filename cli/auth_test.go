@@ -10,7 +10,6 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
-	"github.com/enbu-net/enbu/pkg/winbridge"
 )
 
 func deviceLogin(t *testing.T) func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error) {
@@ -90,11 +89,10 @@ func TestAuthSwitchUsesTheNamedAccount(t *testing.T) {
 	}
 }
 
-func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) { //nolint:paralleltest // replaces winbridge.InWSL
-	original := winbridge.InWSL
-	t.Cleanup(func() { winbridge.InWSL = original })
-	winbridge.InWSL = func() bool { return true }
-	cmd := newAuthLogoutCommand(&app.App{DataDir: t.TempDir()})
+func TestWSLLogoutRequiresAnAccountAsInvalidArgument(t *testing.T) {
+	t.Parallel()
+	accounts := auth.Accounts{DataDir: t.TempDir(), Store: &auth.CredentialStore{Bridge: true}}
+	cmd := newAuthLogoutCommand(&app.App{DataDir: accounts.DataDir, Accounts: accounts})
 	cmd.SetArgs([]string{})
 	if err := cmd.Execute(); !apperr.Is(err, apperr.CodeInvalidArgument) {
 		t.Fatalf("logout without --user: %v", err)
@@ -119,9 +117,10 @@ func TestAuthLogoutUserSignsOutOfThatAccount(t *testing.T) {
 }
 
 func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) {
-	t.Setenv("GITHUB_TOKEN", "ephemeral-test-token")
-	t.Setenv("GITHUB_ACTOR", "ci-test-user")
-	cmd := newAuthLoginCommandWithDeps(authLoginDeps{})
+	t.Parallel()
+	env := map[string]string{"GITHUB_TOKEN": "ephemeral-test-token", "GITHUB_ACTOR": "ci-test-user"}
+	accounts := auth.Accounts{DataDir: t.TempDir(), Store: &auth.CredentialStore{Getenv: func(k string) string { return env[k] }}}
+	cmd := newAuthLoginCommandWithDeps(authLoginDeps{envToken: accounts.EnvToken})
 	var output bytes.Buffer
 	cmd.SetOut(&output)
 	if err := cmd.Execute(); err != nil {
@@ -134,7 +133,7 @@ func TestAuthLoginUsesEnvironmentWithoutDeviceFlow(t *testing.T) {
 
 func TestAuthResetRequiresConfirmation(t *testing.T) {
 	t.Parallel()
-	cmd := newAuthResetCommand()
+	cmd := newAuthResetCommand(func() error { return nil })
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--yes") {

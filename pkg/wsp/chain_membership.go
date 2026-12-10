@@ -41,7 +41,9 @@ func (v *ControlView) SameMembersSince(from digest.Digest) bool {
 // precede: the Controls in force at some point after from, up to head. A
 // Control on a fork branch from never saw counts too, unless the resolution
 // discarded that branch (countedParents). It returns nil when the
-// view lacks from, head or a Control between them.
+// view lacks from, head or a Control between them, or when head does not
+// descend from from: a Control on another branch says nothing about what
+// held since from.
 func (v *ControlView) Since(from, head digest.Digest) []*Verified {
 	start, ok := v.Get(from)
 	if !ok {
@@ -64,10 +66,12 @@ func (v *ControlView) Since(from, head digest.Digest) []*Verified {
 	}
 	out := []*Verified{start}
 	seen := map[digest.Digest]bool{}
+	reached := false
 	queue = []digest.Digest{head}
 	for len(queue) > 0 {
 		d := queue[0]
 		queue = queue[1:]
+		reached = reached || d == from
 		if seen[d] || older[d] {
 			continue
 		}
@@ -79,6 +83,13 @@ func (v *ControlView) Since(from, head digest.Digest) []*Verified {
 		out = append(out, c)
 		queue = append(queue, v.countedParents(c)...)
 	}
+	// A head on another branch has no history since from. A discarded
+	// branch does not lead back to from either, though head follows it.
+	if !reached {
+		if all, ok := v.ancestors(head); !ok || !all[from] {
+			return nil
+		}
+	}
 	return out
 }
 
@@ -86,7 +97,9 @@ func (v *ControlView) Since(from, head digest.Digest) []*Verified {
 // Absence before a device first joins is not removal. This also lets a device
 // judge whether its own accepted-state checkpoint predates a revocation.
 // Fork branches are checked until they meet the ancestors of from, except
-// the branches a resolution discarded (countedParents).
+// the branches a resolution discarded (countedParents): a removal on one
+// breaks nobody's membership, and a Control of one still dates what a member
+// signed while it was the head that member knew.
 type membershipQuery struct {
 	head, from digest.Digest
 	id         signing.DeviceID
@@ -130,7 +143,14 @@ func (v *ControlView) membershipUnbroken(head, from digest.Digest, id signing.De
 		}
 		queue = append(queue, v.countedParents(c)...)
 	}
-	return reached
+	if reached {
+		return true
+	}
+	// from is on a branch a resolution discarded. The branch changed
+	// nothing, but what a device signed while it held is still the device's:
+	// id was not removed in any Control that counts, so it stayed a member.
+	all, ok := v.ancestors(head)
+	return ok && all[from]
 }
 
 // ancestors returns from and every Control before it; false when one is

@@ -11,9 +11,9 @@ import (
 )
 
 func TestDefaultAppWithInvalidBackendReturnsKeystoreError(t *testing.T) {
-	t.Setenv("ENBU_IDENTITY_BACKEND", "invalid")
-
-	a := app.New(clock.New(), t.TempDir())
+	t.Parallel()
+	env := map[string]string{"ENBU_IDENTITY_BACKEND": "invalid"}
+	a := app.New(clock.New(), t.TempDir(), func(k string) string { return env[k] })
 	_, err := a.Identities.Load(context.Background(), "owner/repo")
 	if err == nil {
 		t.Fatal("expected keystore initialization error")

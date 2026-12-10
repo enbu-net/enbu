@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Quint for the protocol model jobs; install.sh installs it with npm ci from package-lock.json",
+  "dependencies": {
+    "@informalsystems/quint": "0.35.0"
+  }
+}

@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 
 	"github.com/enbu-net/enbu/app"
@@ -43,14 +42,12 @@ func execute() int {
 		stop()
 	}()
 
-	service := app.New(clock.New(), config.DataDir())
-	// Paths are relative to the folder holding enbu.toml, wherever below it
-	// the command runs, so a file shared from a subfolder lands at the same
-	// place on every device.
-	if path, err := config.ProjectConfigPathFrom(""); err == nil {
-		service.RepositoryDir = filepath.Dir(path)
+	service := app.New(clock.New(), config.DataDir(os.Getenv), os.Getenv)
+	wd, err := os.Getwd()
+	if err == nil {
+		service.RepositoryDir = repositoryDir(wd)
 	}
-	command := enbucli.NewWithApp(getVersion(), service)
+	command := enbucli.New(getVersion(), service, enbucli.Process{Environ: os.Environ(), Dir: wd})
 	if err := executeCommand(ctx, command); err != nil {
 		return apperr.ExitCode(err)
 	}
@@ -61,7 +58,7 @@ func runCommand(ctx context.Context, command *cobra.Command) error {
 	if err := command.ExecuteContext(ctx); err != nil {
 		err = apperr.Normalize(err)
 		log.SetFlags(0)
-		enbucli.RenderExecutionError(command, err, os.Args[1:])
+		enbucli.RenderExecutionError(command, err, os.Args[1:], os.Getenv("ENBU_DEBUG") != "")
 		return err
 	}
 	return nil
@@ -107,4 +104,15 @@ func getVCSBuildVersion(info *debug.BuildInfo) (string, bool) {
 	}
 
 	return revision + dirty, true
+}
+
+// repositoryDir is the folder holding enbu.toml at or above wd, or wd when
+// there is none. Paths are relative to it, wherever below it the command
+// runs, so a file shared from a subfolder lands at the same place on every
+// device.
+func repositoryDir(wd string) string {
+	if dir, err := config.FindProject(wd); err == nil {
+		return dir
+	}
+	return wd
 }

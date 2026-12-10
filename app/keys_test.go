@@ -11,6 +11,7 @@ import (
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -140,7 +141,7 @@ func TestApprovalChainsTheHistoryForTheNewMember(t *testing.T) {
 	}
 	defer s.Close()
 	got, err := s.decrypt(bg, old)
-	if err != nil || explode(got)["KEY"] != "v1" {
+	if err != nil || environment.Explode(got)["KEY"] != "v1" {
 		t.Fatalf("the new member reads the old revision: %v %v", got, err)
 	}
 }
@@ -305,7 +306,7 @@ func TestUnreachableKeyReadsAsNotForThisDevice(t *testing.T) {
 	}
 	// A bundle storage lost is a rollback, not a key this device lacks.
 	gone := sv.States[rev]
-	gone.Keys = digest.FromString("lost bundle")
+	gone.Keys = digest.SHA384.FromString("lost bundle")
 	s.keys = nil
 	if _, err := s.open(bg, gone, []byte("x")); !apperr.Is(err, apperr.CodeRollback) {
 		t.Fatalf("missing bundle: %v", err)
@@ -369,12 +370,12 @@ func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
 	}
 	resource := old.Resource
 	k := wsp.Keys{Workspace: ws, Resource: resource, Parents: []digest.Digest{old.Keys}, Control: knew,
-		Readers: readers, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+		Readers: readers, Payload: digest.SHA384.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
+	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.SHA384.FromBytes(blob), Head: blob, Payload: payload}); err != nil {
 		t.Fatal(err)
 	}
 	s, err := carol.openSession(bg)
@@ -384,7 +385,7 @@ func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
 	defer s.Close()
 	// With the forged bundle the only route, the old key stays closed
 	// instead of becoming the fake one.
-	forged := digest.FromBytes(blob)
+	forged := digest.SHA384.FromBytes(blob)
 	if err := s.loadBundles(bg, resource); err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +403,7 @@ func TestForgedChainEntryCannotReplaceAParentKey(t *testing.T) {
 	// With every route, the history reads.
 	s.keys = nil
 	got, err := s.decrypt(bg, old)
-	if err != nil || explode(got)["KEY"] != "v1" {
+	if err != nil || environment.Explode(got)["KEY"] != "v1" {
 		t.Fatalf("history after a forged chain entry: %v %v", got, err)
 	}
 }
@@ -443,12 +444,12 @@ func TestPlantedUnusableBundlesStopNobody(t *testing.T) {
 			t.Fatal(err)
 		}
 		k := wsp.Keys{Workspace: ws, Resource: head.Resource, Parents: []digest.Digest{head.Keys}, Control: knew,
-			Readers: readers, Payload: digest.FromBytes(data), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+			Readers: readers, Payload: digest.SHA384.FromBytes(data), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 		blob, err := wsp.SignKeys(k, signer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.FromBytes(blob), Head: blob, Payload: data}); err != nil {
+		if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: digest.SHA384.FromBytes(blob), Head: blob, Payload: data}); err != nil {
 			t.Fatal(err)
 		}
 	}

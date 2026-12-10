@@ -75,7 +75,7 @@ func (w *World) StateSignatureAttack(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		object.Rev = digest.FromBytes(object.Head)
+		object.Rev = digest.SHA384.FromBytes(object.Head)
 		if err := d.Store.Publish(ctx, object); err != nil {
 			return err
 		}
