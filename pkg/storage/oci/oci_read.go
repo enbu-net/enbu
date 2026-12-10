@@ -157,7 +157,13 @@ const scopesQuestion = "scopes"
 func (s ociStore) tags(ctx context.Context, question string) ([]string, error) {
 	return s.listing.Names(question, func() ([]string, error) {
 		var names []string
+		var budget storage.ListingBudget
 		err := s.repo.Tags(ctx, "", func(tags []string) error {
+			for _, name := range tags {
+				if err := budget.Add(name); err != nil {
+					return err
+				}
+			}
 			names = append(names, tags...)
 			return nil
 		})
@@ -180,7 +186,10 @@ func (s ociStore) Discover(ctx context.Context, kind storage.Kind, scope string)
 	var revs []digest.Digest
 	for _, tag := range tags {
 		if rev, ok := storage.RevFromName(prefix, tag); ok {
-			revs = append(revs, rev)
+			revs, err = storage.AppendDiscoveryRef(revs, kind, rev)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	slices.Sort(revs)
@@ -195,8 +204,12 @@ func (s ociStore) Discover(ctx context.Context, kind storage.Kind, scope string)
 func (s ociStore) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
 	prefix := storage.RequestsPrefix()
 	var refs []storage.RequestRef
+	var budget storage.ListingBudget
 	collect := func(tags []string) error {
 		for _, tag := range tags {
+			if err := budget.Add(tag); err != nil {
+				return err
+			}
 			if !strings.HasPrefix(tag, prefix) && tag > prefix {
 				return errListed
 			}
@@ -210,13 +223,7 @@ func (s ociStore) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, e
 		return nil
 	}
 	if tags, ok := s.listing.Known(prefix); ok {
-		// A listing in hand may hold names this store added out of order.
-		for _, tag := range tags {
-			if ref, ok := storage.RequestFromName(tag); ok {
-				refs = append(refs, ref)
-			}
-		}
-		return storage.NewestRequests(refs), nil
+		return requestsFromTags(tags), nil
 	}
 	err := s.repo.Tags(ctx, prefix, collect)
 	if errors.Is(err, errdef.ErrNotFound) || repositoryUnknown(err) {
@@ -236,5 +243,16 @@ func (s ociStore) Scopes(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return storage.SortedScopes(tags), nil
+	return storage.BoundedScopes(tags)
+}
+
+// requestsFromTags scans a cached listing that may include out-of-order local publications.
+func requestsFromTags(tags []string) []storage.RequestRef {
+	var refs []storage.RequestRef
+	for _, tag := range tags {
+		if ref, ok := storage.RequestFromName(tag); ok {
+			refs = append(refs, ref)
+		}
+	}
+	return storage.NewestRequests(refs)
 }
