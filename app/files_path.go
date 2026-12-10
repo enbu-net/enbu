@@ -2,14 +2,14 @@ package app
 
 import (
 	"errors"
-
-	"github.com/enbu-net/enbu/pkg/environment"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/enbu-net/enbu/pkg/environment"
 )
 
 // checkWritablePath refuses links and any existing component the native
