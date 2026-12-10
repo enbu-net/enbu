@@ -325,7 +325,12 @@ earlier heads) there are several merge bases; they are merged into one first, an
 only bases that conflict among themselves make each key agree against every base. Revisions are not trimmed automatically, because a
 revision found late needs its merge base.
 
-`enbu history compact --keep N` (admin only) removes an environment's revisions
+Compaction requires both `history.compact` and `env.write` for the environment.
+A historical compaction signed under a custom policy that granted compaction
+without write access can fail Control verification on an upgraded device.
+Check historical compaction signers before upgrading such a workspace.
+
+`enbu history compact --keep N` removes an environment's revisions
 older than the latest N from its history. The revision N-1 steps behind the head,
 following first parents, becomes the *floor*: it and every revision descending
 from it stay, and everything else leaves the history. The admin publishes a

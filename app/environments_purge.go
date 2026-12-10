@@ -117,9 +117,10 @@ func checkPurgeResource(cfg *config.ProjectConfig, resource, except string) erro
 
 // openPurgeSession opens a session for deleting stored revisions. Before
 // anything is deleted, mayDelete checks that the policy lets this device
-// compact the resource: deleting is not a right that writing to storage
-// gives. A backend that cannot delete fails the first deletion, before
-// anything is gone.
+// compact and write the resource: deleting is not a right that writing to
+// storage gives, while a compaction record can change the effective content.
+// A backend that cannot delete fails the first deletion, before anything is
+// gone.
 //
 // Callers check mayDelete on the resource a name stands for before they say
 // whether the name exists, so a device without the right learns nothing
@@ -129,7 +130,22 @@ func (a *App) openPurgeSession(ctx context.Context) (*session, error) {
 }
 
 // mayDelete fails unless the policy lets this device remove stored revisions
-// of resource.
+// of resource and change its effective content.
 func (s *session) mayDelete(resource string) error {
-	return s.require(policy.HistoryCompact, policy.Target{Env: resource}, "only a workspace admin can delete stored revisions")
+	const denied = "only a workspace admin can delete stored revisions"
+	target := policy.Target{Env: resource}
+	if err := s.require(policy.HistoryCompact, target, denied); err != nil {
+		return err
+	}
+	if err := s.requireWrite(resource); err != nil {
+		return err
+	}
+	ok, err := s.head.AllowsCompaction(s.self(), resource)
+	if err != nil {
+		return wspError(err)
+	}
+	if !ok {
+		return apperr.New(apperr.CodeAccessDenied, denied, nil)
+	}
+	return nil
 }

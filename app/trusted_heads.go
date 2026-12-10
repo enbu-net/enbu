@@ -22,13 +22,7 @@ func (s *session) trustedHeads(sv *wsp.StateView) ([]*wsp.VerifiedState, error) 
 // stranded: a write published them below a compaction floor and writes their
 // change again above it.
 func (s *session) trustedHeadsExcept(sv *wsp.StateView, stranded map[digest.Digest]bool) ([]*wsp.VerifiedState, error) {
-	state := func(rev string) *wsp.VerifiedState {
-		if st, ok := sv.States[digest.Digest(rev)]; ok {
-			return st
-		}
-		i := slices.IndexFunc(sv.Heads, func(h *wsp.VerifiedState) bool { return string(h.Digest) == rev })
-		return sv.Heads[i]
-	}
+	state := func(rev string) *wsp.VerifiedState { return stateByRevision(sv, rev) }
 	// The pick is pure, so the first evaluation that failed is kept here and
 	// returned once it is done.
 	var failed error
@@ -37,6 +31,12 @@ func (s *session) trustedHeadsExcept(sv *wsp.StateView, stranded map[digest.Dige
 			return false
 		}
 		h := state(rev)
+		// An administrator removing a member may quarantine only that
+		// member's revisions after their resource exceeds a merge bound.
+		// Treat them like any other set-aside head and walk to their parents.
+		if s.quarantined[h.Resource][h.Digest] {
+			return false
+		}
 		// A stranded revision whose history is still there is merged as
 		// an ordinary head: every reader may already have seen it, so the
 		// write again must merge it too instead of overwriting what it
@@ -103,4 +103,12 @@ func stateNames(states []*wsp.VerifiedState) []string {
 		out[i] = string(st.Digest)
 	}
 	return out
+}
+
+func stateByRevision(sv *wsp.StateView, rev string) *wsp.VerifiedState {
+	if st, ok := sv.States[digest.Digest(rev)]; ok {
+		return st
+	}
+	i := slices.IndexFunc(sv.Heads, func(h *wsp.VerifiedState) bool { return string(h.Digest) == rev })
+	return sv.Heads[i]
 }

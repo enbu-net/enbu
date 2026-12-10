@@ -247,3 +247,33 @@ grants contains {"device": d, "action": "history.compact", "target": {"env": "`+
 		t.Fatalf("compact default: %v", err)
 	}
 }
+
+// A policy can grant both actions separately but refuse their combination.
+func TestPurgeChecksCombinedGrantBeforePublishingTombstone(t *testing.T) {
+	t.Parallel()
+	alice := newAlice(t)
+	if err := alice.CreateEnvironment(bg, "staging"); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.AddVariable(bg, Env("staging"), "", "KEEP", "yes"); err != nil {
+		t.Fatal(err)
+	}
+	source := bytes.Replace(policy.DefaultSource(), []byte("allow_change if {"), []byte("allow_change if {\n    not compact_change"), 1)
+	source = append(source, []byte("\ncompact_change if { some r in input.change.required; r.action == \"history.compact\" }\n")...)
+	if _, err := alice.SetPolicy(bg, source); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := alice.DeleteEnvironment(bg, "staging", true); !apperr.Is(err, apperr.CodeAccessDenied) {
+		t.Fatalf("purge = %v", err)
+	}
+	envs, err := alice.ListEnvironments(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, env := range envs {
+		if env.Name == "staging" {
+			return
+		}
+	}
+	t.Fatal("purge removed the environment before checking the combined grant")
+}

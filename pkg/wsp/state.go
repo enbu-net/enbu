@@ -272,7 +272,12 @@ const MaxCiphertextBytes = storage.MaxPayloadBytes
 // the one the signed State names. It is attached to the revision as its only
 // blob; anything else storage holds there is refused.
 func ReadCiphertext(ctx context.Context, store storage.Store, st *VerifiedState) ([]byte, error) {
-	data, err := readPayload(ctx, store, storage.KindState, st.Scope(), st.Digest, MaxCiphertextBytes, st.Ciphertext)
+	return ReadCiphertextLimit(ctx, store, st, MaxCiphertextBytes)
+}
+
+// ReadCiphertextLimit also bounds the bytes available to the current read.
+func ReadCiphertextLimit(ctx context.Context, store storage.Store, st *VerifiedState, limit int64) ([]byte, error) {
+	data, err := readPayload(ctx, store, storage.KindState, st.Scope(), st.Digest, min(limit, MaxCiphertextBytes), st.Ciphertext)
 	if errors.Is(err, errPayloadMismatch) {
 		return nil, fmt.Errorf("%w: ciphertext does not match the signed state", storage.ErrCorrupt)
 	}

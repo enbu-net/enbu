@@ -29,8 +29,9 @@ import (
 type Content map[string]string
 
 const (
-	metaPrefix = "enbu:"
-	NameKey    = metaPrefix + "name"
+	errDecodeFile = "decoding file %q: %w"
+	metaPrefix    = "enbu:"
+	NameKey       = metaPrefix + "name"
 	// DeletedKey marks an environment deleted without purging its revisions.
 	DeletedKey = metaPrefix + "deleted"
 	FilePrefix = metaPrefix + "file:"
@@ -57,6 +58,9 @@ func Decode(data []byte) (Content, error) {
 	}
 	if c == nil {
 		return nil, errors.New("parsing environment content: expected a JSON object")
+	}
+	if err := c.CheckFiles(""); err != nil {
+		return nil, fmt.Errorf("parsing environment content: %w", err)
 	}
 	return c, nil
 }
@@ -135,12 +139,14 @@ func (c Content) Files() (map[string][]byte, error) {
 		if clean != path {
 			return nil, apperr.New(apperr.CodeFilePathInvalid, fmt.Sprintf("file path %s: not in NFC", strconv.QuoteToASCII(path)), apperr.Params{paramPath: clean})
 		}
-		if base64.StdEncoding.DecodedLen(len(v)) > MaxFileBytes+3 {
+		// DecodeString allocates for the encoded length before it discovers
+		// invalid base64. Bound that length as well as the decoded result.
+		if len(v) > base64.StdEncoding.EncodedLen(MaxFileBytes) {
 			return nil, FileTooLarge(path)
 		}
 		data, err := base64.StdEncoding.DecodeString(v)
 		if err != nil {
-			return nil, fmt.Errorf("decoding file %q: %w", path, err)
+			return nil, fmt.Errorf(errDecodeFile, path, err)
 		}
 		if len(data) > MaxFileBytes {
 			return nil, FileTooLarge(path)
@@ -161,11 +167,22 @@ func (c Content) CheckFiles(changed string) error {
 		if !IsFileKey(k) {
 			continue
 		}
+		path := strings.TrimPrefix(k, FilePrefix)
 		count++
-		total += base64.StdEncoding.DecodedLen(len(v)) - strings.Count(v[max(len(v)-2, 0):], "=")
-	}
-	if count > MaxFiles || total > MaxFilesBytes {
-		return FileTooLarge(changed)
+		if changed == "" {
+			changed = path
+		}
+		if count > MaxFiles || len(v) > base64.StdEncoding.EncodedLen(MaxFileBytes) {
+			return FileTooLarge(changed)
+		}
+		data, err := base64.StdEncoding.DecodeString(v)
+		if err != nil {
+			return fmt.Errorf(errDecodeFile, path, err)
+		}
+		total += len(data)
+		if len(data) > MaxFileBytes || total > MaxFilesBytes {
+			return FileTooLarge(changed)
+		}
 	}
 	return nil
 }
@@ -188,7 +205,7 @@ func (c Content) Document(path string) (*dotenv.Document, error) {
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return nil, fmt.Errorf("decoding file %q: %w", path, err)
+		return nil, fmt.Errorf(errDecodeFile, path, err)
 	}
 	doc, err := dotenv.ParseDocument(data)
 	if err != nil {

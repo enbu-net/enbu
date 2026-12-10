@@ -11,7 +11,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/devicestate"
-	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/policy"
@@ -69,7 +68,11 @@ type openMode struct {
 // sessionCache holds what a session read or decided, for its own life.
 type sessionCache struct {
 	// plain caches decrypted revisions.
-	plain map[digest.Digest]environment.Content
+	plain map[digest.Digest]decryptedContent
+	// quarantined holds revisions attributed to the member this session is
+	// removing after their resource exceeded a merge bound. They are local to
+	// that explicit removal and are neither accepted nor vouched for.
+	quarantined map[string]map[digest.Digest]bool
 	// keys holds the resource keys and bundles the session opened.
 	keys *keyRing
 	// decisions caches what each Control's policy decided.
