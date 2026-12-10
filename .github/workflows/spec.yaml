@@ -7,6 +7,7 @@ on:
     types: [opened, synchronize, reopened, closed]
     paths:
       - spec/**
+      - pkg/artifact/**
       - pkg/wsp/control.go
       - pkg/wsp/control_merge.go
       - pkg/wsp/control_keep.go
@@ -75,6 +76,8 @@ jobs:
         run: task spec/tamarin
       - name: Typecheck and run the examples
         run: task spec/test
+      - name: Check atomic delivery of Artifact commits
+        run: task spec/bmc MODULE=artifact_register LENGTH=10
       # Every history of three steps (four do not fit in a runner's memory),
       # the same with resolutions that keep discarded branches
       # (Control.Kept), the key bundles of one environment, and every history

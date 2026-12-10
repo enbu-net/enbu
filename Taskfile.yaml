@@ -51,6 +51,8 @@ tasks:
     dir: spec
     cmds:
       - quint typecheck control.qnt
+      - quint typecheck artifact_register.qnt
+      - quint test --backend typescript artifact_register.qnt
       - quint typecheck control_test.qnt
       - quint typecheck control_choice.qnt
       - quint typecheck keys.qnt

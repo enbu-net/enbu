@@ -1,5 +1,12 @@
 # Protocol model
 
+The [Artifact wire specification](artifact.md) and [CDDL](artifact.cddl)
+describe the version 2 repository. `artifact_register.qnt` checks atomic
+delivery, replay and concurrent edits and deletes for two Artifacts. Run its
+examples with `task spec/test` and check the ten fetch and delivery steps with
+`task spec/bmc MODULE=artifact_register LENGTH=10`. The Go register tests also
+try all 120 delivery orders of these five commits.
+
 `control.qnt` is a [Quint](https://quint-lang.org) model of the workspace
 Control DAG (`pkg/wsp`). Apalache checks it by bounded model checking: every
 history of up to N steps, from every valid genesis, with every change the

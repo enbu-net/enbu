@@ -1,0 +1,158 @@
+# Artifact repository protocol, version 2
+
+This working specification describes a new repository format. The released clients
+implement the workspace protocol described in README.md. The two formats have
+separate roots, object namespaces and signature domains.
+
+## Wire objects
+
+Use the closed types in [artifact.cddl](artifact.cddl). Encode exactly one CBOR
+item using RFC 8949 §4.2.1 core deterministic encoding. Reject duplicate keys,
+unknown fields, invalid UTF-8, tags, non-shortest arguments, indefinite lengths
+and trailing bytes. IDs are random 128-bit byte strings. Object links are the
+48 bytes of SHA-384 over the complete encoded object as stored. A signature
+covers the exact deterministic statement bytes including the kind and version.
+Use the device's composite signature and require both halves to verify. Verify
+the pinned workspace, scope, kind, signer and authority before using any link.
+Collections representing sets are unique and sorted by their element's ID bytes
+(versions by Commit then Artifact). Manifest children retain byte order.
+
+For OCI, publish one immutable artifact manifest per object under
+`a2-<kind>-<96 lowercase hex digest>`, with the encoded object as its layer.
+Use the same basename as the S3 key beneath the configured prefix. A registry
+descriptor digest authenticates transport bytes. The protocol digest authenticates
+the layer. Discover Controls and Commits by listing these names, including on
+GHCR. Missing pages, pagination limits or parser limits cannot authorize an
+incomplete update. Local fixtures use the same object contract.
+
+## Control and keys
+
+Genesis names its founder, policy and initial scopes. A child names all Control
+heads the author observed. Verify membership and every changed role, policy,
+scope, recipient set, history grant and retention action against each parent's
+policy. A Control must leave at least one administrator. Pin accepted Controls
+on disk. When Controls fork, clients keep local edits in their outbox and pause
+publication until an administrator authorized under every head signs a
+resolution. Display divergent rosters and grants for explicit approval.
+A device with no such administrator reports a fork requiring recovery.
+
+Each scope has its own Keys object. Its wraps contain the same newly generated
+hybrid age identity, individually age-encrypted to the verified readers. Wrap
+plaintext binds the workspace, scope, epoch and expected recipient. Check the
+signed reader list against the resulting policy. The parent Control list binds
+a proposed Keys change without creating a circular link to the child Control.
+Restrict the Keys signer to an authorized key manager with read access. Unchanged
+reader sets may reuse Keys. Every addition or removal installs fresh Keys.
+
+To activate new Keys, an authorized reader and writer prepares a baseline of
+every live version in that scope, including concurrent alternatives and delete
+candidates. Re-encrypt all material with the new key, preserving each version's
+ID and byte digest. The Control activates the baseline and Keys together after
+their dependencies are durable. An unavailable candidate blocks the transition.
+New readers receive this baseline. Earlier epoch identities are accessible only
+through separate administrator-approved, signed history grants to named devices.
+A grant conveys all surviving content encrypted under that epoch key. Loss of a
+grant or revocation cannot erase keys or plaintext already held on another device.
+
+Commits name exactly one scope, Control and Keys. Check write access at that
+Control. After a cut to new Keys, the old epoch is sealed at its baseline.
+Old-epoch edits outside that cut stay discoverable as pending recovery. A
+current writer with access to their bytes may explicitly import them under the
+new epoch. Never trust a timestamp to establish that an edit preceded revocation.
+When only write access is revoked, seal the scope with the same cut procedure.
+
+## Data and publication
+
+Within one scope a Commit carries at most one change per Artifact. A version is
+the pair (signed Commit digest, Artifact ID). An edit lists the versions of that
+Artifact the user edited from. Creation uses a fresh ID and an empty list.
+Concurrent first writes to the same ID produce alternatives. An observed version
+must resolve within the same workspace, scope and Artifact, including a baseline
+receipt for history removed by retention. A delete writes a tombstone.
+
+The register's live versions equal all accepted versions minus the union of
+their observed references. Applying a validated change removes its listed
+versions and inserts its own version. Replay an already applied Commit as a
+no-op. Stage out-of-order Commits until all causal dependencies validate.
+Validate every change and material dependency before making any of the Commit
+visible. Update the durable applied-ID set, live versions and checkpoint in one
+local transaction. Never interpret a missing object as an empty Artifact.
+Resolution replaces exactly the candidates the user reviewed. A new concurrent
+candidate survives a resolution prepared before it arrived.
+
+The artifact name is metadata. A rename keeps the ID and writes a new version.
+Two IDs with the same name both remain visible, qualified by ID. Output mappings
+are local and keyed by ID. A path collision blocks both writes until the user
+assigns distinct safe paths. Preserve native path checks and overwrite approval.
+
+Store the original bytes. Inline material is part of the encrypted changes.
+For external material, encrypt fixed-size reads into separate age files for the
+scope's epoch recipient. Encrypt manifests bottom-up. Level zero links to chunks,
+level N links to level N−1. Verify the encrypted object kind, workspace, scope,
+key, each child length, the total length and the final plaintext SHA-384.
+Stream to a private temporary file and install only after verification. Limit
+metadata frames to 1 MiB, inline values to 32 KiB, chunks to 4 MiB plaintext and
+fan-out to 256. Larger material uses more chunks and manifest levels. Reject
+overflow, repeated traversal cycles and inconsistent levels. All counts are byte
+counts. Plaintext names and digests remain inside encrypted payloads.
+
+Upload chunks, manifests and changes first, then the signed Commit. Persist
+the exact ciphertext, signed bytes and target ID in a device-protected outbox
+before upload. A lost reply is an unknown result. Retry by digest, reading and
+verifying the object before completing the outbox item. Publication uses no
+mutable head tag or conditional write. Query returns the accepted state and
+pending work. Preview pins the observed versions, outputs and local file digests.
+Apply rechecks authority, local files and the preview's selected candidates.
+Push leaves local bytes in place. Pull installs only confirmed clean outputs.
+Sync reports both outcomes, including a successful push followed by a failed pull.
+
+## Merging and local bases
+
+Keep an encrypted local copy or immutable reference to the exact confirmed base
+for each dirty Artifact and pending outbox entry. Release it after the edit is
+acknowledged and no preview or outbox item references it. Two live successors of
+the same single base may be merged automatically when metadata changes agree
+or affect disjoint fields. Opaque values merge only by equality or when one side
+retained the base. Text merges disjoint line edits. Dotenv merges disjoint
+variable edits only when the editor can preserve unaffected bytes, comments,
+quoting and line endings. Treat ambiguous parsing, conflicting format-only edits,
+missing bases, delete/edit races, incompatible modes and wider forks as explicit
+conflicts. Output becomes a new Commit after preview. Push can always publish
+its independent edit while a merge needs review.
+
+## Retention and offline recovery
+
+Physical pruning is an explicit scope operation requiring retention authority
+and write access. Prepare a fresh epoch and a signed checkpoint. Its baseline
+contains every live candidate. Its inventory commits to the exact old Commits
+included in the cut. Retain authenticated causal receipts for their edits and
+observed versions. Readers with pinned versions verify coverage or a causal path
+to a retained version before accepting the checkpoint. A missing pinned version
+with no receipt stops acceptance. Persist the Control chain, Keys, grants,
+checkpoints, receipts and baseline dependencies needed for recovery.
+
+Publish and verify the replacement baseline before activating it by Control.
+Delete only old data objects explicitly inventoried and copied or superseded
+at the cut. Each Commit owns its newly encrypted material objects. Replay of
+the same Commit can share those objects. Other Commits must freshly encrypt
+their material, including when reusing unchanged bytes. This lets a writer
+racing the cut retain its own copy even if the listing omitted it. Exclude all
+retained objects and current dependencies from deletion. Delete by exact digest,
+retry partial deletion, and report undeletable registry objects. The operation
+removes addressable storage copies where the backend permits it. Backend
+backups, old clones and independently retained plaintext have separate lifetimes.
+
+On reconnect, first preserve pending outbox bytes, dirty files and their bases.
+Verify the Control chain from the local pin, the cut and its causal receipts,
+then stage and verify the baseline. Advance the checkpoint atomically. Match
+outbox IDs against the inventory to detect already accepted edits. For an edit
+outside the cut, preview its complete material as a new candidate. Preserve
+the original observed versions that the receipts authenticate. If any base is
+unknown, require explicit review and retain the edit locally. An offline device
+that lost write access can recover its local work without publishing it.
+
+## Verification status
+
+The CDDL and register model are protocol inputs. Passing register tests covers
+the modeled data transitions. Interoperability, cryptographic transition proofs,
+storage behavior, resource limits and performance require independent checks.

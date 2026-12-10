@@ -16,6 +16,7 @@ var graph = map[string][]string{
 	"desktop/wails":           {"app", "assets", "desktop", "pkg/clock", "pkg/config", "pkg/process", "pkg/selfupdate", "pkg/winbridge", "web"},
 	"pkg/age":                 {"pkg/secretmem"},
 	"pkg/apperr":              {},
+	"pkg/artifact":            {},
 	"pkg/auth":                {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/github", "pkg/winbridge"},
 	"pkg/clock":               {},
 	"pkg/config":              {"pkg/apperr", "pkg/environment", "pkg/fsutil"},
@@ -72,6 +73,7 @@ func rank(pkg string) int {
 // pure packages decide; they never touch files, the network, processes or
 // the OS. Their tests drive them with plain values.
 var pure = []string{
+	"pkg/artifact",
 	"pkg/age",
 	"pkg/apperr",
 	"pkg/dotenv",
