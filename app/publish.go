@@ -82,6 +82,9 @@ func (s *session) writeState(ctx context.Context, resource string, content envir
 // publishState is writeState without the policy check, which readers repeat
 // on every revision they accept.
 func (s *session) publishState(ctx context.Context, resource string, content environment.Content, parents []digest.Digest) (*wsp.VerifiedState, error) {
+	if err := content.CheckFiles(""); err != nil {
+		return nil, err
+	}
 	keys, ciphertext, err := s.seal(ctx, resource, content.Encode())
 	if err != nil {
 		return nil, err

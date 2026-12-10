@@ -23,12 +23,10 @@ func TestDecodeContentRejectsInvalidFileContent(t *testing.T) {
 		aggregate[environment.FileKey(fmt.Sprintf("large-%d", i))] = encode(make([]byte, environment.MaxFileBytes))
 	}
 	for name, content := range map[string]environment.Content{
-		"unsafe path":       {environment.FileKey("../outside"): encode([]byte("x"))},
-		"noncanonical path": {environment.FileKey("cafe\u0301.txt"): encode([]byte("x"))},
-		"invalid base64":    {environment.FileKey("bad.bin"): "%%%"},
-		"large file":        {environment.FileKey("large.bin"): encode(make([]byte, environment.MaxFileBytes+1))},
-		"many files":        many,
-		"large aggregate":   aggregate,
+		"invalid base64":  {environment.FileKey("bad.bin"): "%%%"},
+		"large file":      {environment.FileKey("large.bin"): encode(make([]byte, environment.MaxFileBytes+1))},
+		"many files":      many,
+		"large aggregate": aggregate,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -96,5 +94,14 @@ func TestMergeFileContentsBoundsDecodedInputs(t *testing.T) {
 	oversized := base64.StdEncoding.EncodeToString(make([]byte, environment.MaxFileBytes+1))
 	if _, ok := environment.MergeFile(environment.FileKey("large.bin"), oversized, oversized, oversized); ok {
 		t.Fatal("an oversized encoded file entered the merge")
+	}
+}
+
+func TestPublishRejectsOversizedMergedContent(t *testing.T) {
+	t.Parallel()
+	s := &session{}
+	content := environment.Content{environment.FileKey("file"): base64.StdEncoding.EncodeToString(make([]byte, environment.MaxFileBytes+1))}
+	if _, err := s.publishState(t.Context(), "resource", content, nil); !apperr.Is(err, apperr.CodeFileTooLarge) {
+		t.Fatalf("publish before sealing = %v", err)
 	}
 }

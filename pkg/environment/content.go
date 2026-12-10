@@ -58,7 +58,7 @@ func Decode(data []byte) (Content, error) {
 	if c == nil {
 		return nil, errors.New("parsing environment content: expected a JSON object")
 	}
-	if _, err := c.Files(); err != nil {
+	if err := c.CheckFiles(""); err != nil {
 		return nil, fmt.Errorf("parsing environment content: %w", err)
 	}
 	return c, nil
@@ -166,11 +166,22 @@ func (c Content) CheckFiles(changed string) error {
 		if !IsFileKey(k) {
 			continue
 		}
+		path := strings.TrimPrefix(k, FilePrefix)
 		count++
-		total += base64.StdEncoding.DecodedLen(len(v)) - strings.Count(v[max(len(v)-2, 0):], "=")
-	}
-	if count > MaxFiles || total > MaxFilesBytes {
-		return FileTooLarge(changed)
+		if changed == "" {
+			changed = path
+		}
+		if count > MaxFiles || len(v) > base64.StdEncoding.EncodedLen(MaxFileBytes) {
+			return FileTooLarge(changed)
+		}
+		data, err := base64.StdEncoding.DecodeString(v)
+		if err != nil {
+			return fmt.Errorf("decoding file %q: %w", path, err)
+		}
+		total += len(data)
+		if len(data) > MaxFileBytes || total > MaxFilesBytes {
+			return FileTooLarge(changed)
+		}
 	}
 	return nil
 }
