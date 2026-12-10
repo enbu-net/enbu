@@ -174,6 +174,10 @@ func migratedObject(ctx context.Context, s *session, ref migrationRef) (storage.
 		}
 	case storage.KindControl, storage.KindRequest, storage.KindCompaction:
 		// The signed head is the whole object.
+	case storage.ArtifactCommit, storage.ArtifactControl, storage.ArtifactKeys, storage.ArtifactGrant,
+		storage.ArtifactCheckpoint, storage.ArtifactChanges, storage.ArtifactManifest,
+		storage.ArtifactChunk, storage.ArtifactBaseline, storage.ArtifactInventory:
+		return storage.Object{}, apperr.New(apperr.CodeInternal, "artifact object in legacy migration", nil)
 	case storage.KindPack:
 		// Packs only save requests; the new storage builds its own.
 		return storage.Object{}, apperr.New(apperr.CodeInternal, "packs are not migrated", nil)

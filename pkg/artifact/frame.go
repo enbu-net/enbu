@@ -8,19 +8,23 @@ import (
 )
 
 func encodeFrame(v any) ([]byte, error) {
+	return encodeBounded(v, maxFrameBytes)
+}
+func encodeBounded(v any, limit int) ([]byte, error) {
 	enc, err := cbor.CoreDetEncOptions().EncMode()
 	if err != nil {
 		return nil, err
 	}
 	b, err := enc.Marshal(v)
-	if len(b) > maxFrameBytes {
+	if len(b) > limit {
 		return nil, ErrInvalid
 	}
 	return b, err
 }
 
-func decodeFrame(b []byte, v any) error {
-	if len(b) > maxFrameBytes {
+func decodeFrame(b []byte, v any) error { return decodeBounded(b, v, maxFrameBytes) }
+func decodeBounded(b []byte, v any, limit int) error {
+	if len(b) > limit {
 		return ErrInvalid
 	}
 	dec, err := (cbor.DecOptions{
@@ -34,7 +38,7 @@ func decodeFrame(b []byte, v any) error {
 	if err := dec.Unmarshal(b, v); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	canonical, err := encodeFrame(v)
+	canonical, err := encodeBounded(v, limit)
 	if err != nil || !bytes.Equal(b, canonical) {
 		return ErrInvalid
 	}
