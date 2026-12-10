@@ -40,7 +40,9 @@ A device with no such administrator reports a fork requiring recovery.
 
 Each scope has its own Keys object. Its wraps contain the same newly generated
 hybrid age identity, individually age-encrypted to the verified readers. Wrap
-plaintext binds the workspace, scope, epoch and expected recipient. Check the
+plaintext binds the workspace, scope, epoch and expected device. Derive the
+hybrid recipient from the opened epoch identity and compare it with the public
+epoch recipient in the signed Keys statement. Check the
 signed reader list against the resulting policy. The parent Control list binds
 a proposed Keys change without creating a circular link to the child Control.
 Restrict the Keys signer to an authorized key manager with read access. Unchanged

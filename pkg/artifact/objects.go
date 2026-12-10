@@ -16,11 +16,12 @@ import (
 // Epoch binds every encrypted object to the verified scope and Keys object.
 // Readers and writers construct it only after validating their Control.
 type Epoch struct {
-	Workspace ID
-	Scope     ID
-	Keys      Digest
-	Recipient string
-	Identity  agefile.Identity
+	Generation ID
+	Workspace  ID
+	Scope      ID
+	Keys       Digest
+	Recipient  string
+	Identity   agefile.Identity
 }
 
 type plaintext struct {

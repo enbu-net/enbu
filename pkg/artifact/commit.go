@@ -45,7 +45,10 @@ func (c *Commit) Sign(signer signing.Signer) ([]byte, Digest, error) {
 	}
 	body := *c
 	body.Kind, body.Version, body.Author = commitKind, 2, id
-	encoded, err := encodeFrame(&body)
+	return signStatement(signer, &body)
+}
+func signStatement(signer signing.Signer, statement any) ([]byte, Digest, error) {
+	encoded, err := encodeFrame(statement)
 	if err != nil {
 		return nil, Digest{}, err
 	}
@@ -64,15 +67,8 @@ func (c *Commit) Sign(signer signing.Signer) ([]byte, Digest, error) {
 // key. The caller supplies the workspace and scope and verifies Control authority
 // and the epoch before fetching or applying changes.
 func VerifyCommit(frame []byte, link Digest, workspace, scope ID, key signing.PublicKey) (*Commit, error) {
-	if len(frame) > maxFrameBytes || sha512.Sum384(frame) != link {
-		return nil, ErrInvalid
-	}
-	var envelope signed
-	if err := decodeFrame(frame, &envelope); err != nil {
-		return nil, err
-	}
 	var body Commit
-	if err := decodeFrame(envelope.Body, &body); err != nil {
+	if err := verifyStatement(frame, link, key, &body); err != nil {
 		return nil, err
 	}
 	if body.Kind != commitKind || body.Version != 2 || body.Workspace != workspace || body.Scope != scope {
@@ -85,8 +81,20 @@ func VerifyCommit(frame []byte, link Digest, workspace, scope ID, key signing.Pu
 	if body.Author != id {
 		return nil, ErrInvalid
 	}
-	if err := signing.Verify(key, signatureDomain, envelope.Body, envelope.Signature); err != nil {
-		return nil, err
-	}
 	return &body, nil
+}
+
+// verifyStatement authenticates the exact wire bytes before parsing the signed body.
+func verifyStatement(frame []byte, link Digest, key signing.PublicKey, body any) error {
+	if len(frame) > maxFrameBytes || sha512.Sum384(frame) != link {
+		return ErrInvalid
+	}
+	var envelope signed
+	if err := decodeFrame(frame, &envelope); err != nil {
+		return err
+	}
+	if err := signing.Verify(key, signatureDomain, envelope.Body, envelope.Signature); err != nil {
+		return err
+	}
+	return decodeFrame(envelope.Body, body)
 }

@@ -5,7 +5,11 @@ describe the version 2 repository. `artifact_register.qnt` checks atomic
 delivery, replay and concurrent edits and deletes for two Artifacts. Run its
 examples with `task spec/test` and check the ten fetch and delivery steps with
 `task spec/bmc MODULE=artifact_register LENGTH=10`. The Go register tests also
-try all 120 delivery orders of these five commits.
+try all 120 delivery orders of these five commits. The separate
+`artifact_epoch.qnt` model checks a two-epoch admission, an explicit history
+grant, partial pruning and the import of one offline edit. Run its examples
+with `task spec/test` and its bounded check with
+`task spec/bmc MODULE=artifact_epoch LENGTH=7`.
 
 `control.qnt` is a [Quint](https://quint-lang.org) model of the workspace
 Control DAG (`pkg/wsp`). Apalache checks it by bounded model checking: every

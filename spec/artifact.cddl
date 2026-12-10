@@ -15,7 +15,7 @@ principal = [device, algorithm: tstr, signature-public-key: bstr, age-recipient:
 binding = [device, role: tstr, scope: id / null]
 space = [scope: id, labels: {* tstr => tstr}, keys-id: hash,
          checkpoint-id: hash / null]
-keys = ["enbu.keys", 2, workspace: id, scope: id, epoch: id,
+keys = ["enbu.keys", 2, workspace: id, scope: id, epoch: id, epoch-recipient: tstr,
         parent-controls: [* hash], author: device, wraps: [1* wrap]]
 wrap = [device, age-file: bstr]
 wrapped-key = ["enbu.reader", 2, workspace: id, scope: id, epoch: id, recipient: device, age-identity: tstr]
