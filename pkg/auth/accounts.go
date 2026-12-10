@@ -25,16 +25,21 @@ type activeAccount struct {
 // accounts is in use.
 type Accounts struct {
 	DataDir string
-	// Store is the OS user's credential store; nil is SystemCredentials.
+	// Store is the OS user's credential store; nil is SystemCredentials
+	// with no environment.
 	Store *CredentialStore
 }
 
 func (a Accounts) store() *CredentialStore {
 	if a.Store == nil {
-		return SystemCredentials()
+		return SystemCredentials(nil)
 	}
 	return a.Store
 }
+
+// Bridged reports whether the accounts live in Windows, handed over to
+// enbu.exe from inside WSL.
+func (a Accounts) Bridged() bool { return a.store().Bridge }
 
 // activePath is where this data directory records the account in use.
 func (a Accounts) activePath() string { return filepath.Join(a.DataDir, "github-account.json") }
@@ -75,8 +80,9 @@ func (a Accounts) saveWithSelection(userID int64, save func() error) error {
 	return nil
 }
 
-// TokenFromEnvironment returns the ephemeral GitHub credential, if supplied.
-func TokenFromEnvironment() *StoredToken { return (&CredentialStore{}).envToken() }
+// EnvToken returns the GitHub credential of the environment (GITHUB_TOKEN),
+// or nil.
+func (a Accounts) EnvToken() *StoredToken { return a.store().envToken() }
 
 // envToken is GITHUB_TOKEN as c's environment sets it, or nil.
 func (c *CredentialStore) envToken() *StoredToken {
@@ -197,7 +203,7 @@ func (a Accounts) setActive(userID int64) error {
 
 // storeDeviceToken saves the account a Device Flow sign-in authorized.
 func (c *deviceFlowClient) storeDeviceToken(ctx context.Context, accessToken string) (*StoredToken, error) {
-	login, userID, err := getGitHubUser(ctx, accessToken)
+	login, userID, err := c.user(ctx, accessToken)
 	if err != nil {
 		return nil, fmt.Errorf("getting GitHub user: %w", err)
 	}

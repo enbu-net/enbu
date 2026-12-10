@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	"github.com/enbu-net/enbu/pkg/signing"
-	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/headcache"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -33,10 +33,13 @@ import (
 // Compiled policies, their decisions and verified signatures, pure answers
 // alike for every device, stay in process-wide caches.
 type Memory struct {
-	heads    *storage.HeadMemory
+	heads    *headcache.Memory
 	writers  *writerMemory
 	controls *wsp.ControlMemo
 	keys     *keyMemory
+	// founding serializes completing a founding in this process: two
+	// carries at once could lay an older read over a newer one.
+	founding sync.Mutex
 }
 
 // keyMemory holds unwrapped resource keys by bundle and device.
@@ -76,7 +79,7 @@ func (m *keyMemory) put(bundle string, device signing.DeviceID, key []byte) {
 
 // NewMemory returns an empty Memory that keeps no unwrapped keys.
 func NewMemory() *Memory {
-	return &Memory{heads: storage.NewHeadMemory(), writers: newWriterMemory(), controls: &wsp.ControlMemo{}}
+	return &Memory{heads: headcache.NewMemory(), writers: newWriterMemory(), controls: &wsp.ControlMemo{}}
 }
 
 // KeepKeys makes m keep the resource keys its App unwraps, and returns m.
@@ -85,7 +88,23 @@ func (m *Memory) KeepKeys() *Memory {
 	return m
 }
 
-func (m *Memory) headMemory() *storage.HeadMemory {
+// foundingLock takes m's founding lock, or no lock without m, and returns
+// its release; with wait false it reports false when the lock is taken.
+func (m *Memory) foundingLock(wait bool) (func(), bool) {
+	if m == nil {
+		return func() {}, true
+	}
+	if !wait {
+		if !m.founding.TryLock() {
+			return nil, false
+		}
+		return m.founding.Unlock, true
+	}
+	m.founding.Lock()
+	return m.founding.Unlock, true
+}
+
+func (m *Memory) headMemory() *headcache.Memory {
 	if m == nil {
 		return nil
 	}

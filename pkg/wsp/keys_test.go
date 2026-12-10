@@ -16,7 +16,7 @@ func (f stateFixture) keys(author actor, parents ...digest.Digest) Keys {
 	readers := []signing.DeviceID{f.alice.p.ID, f.bob.p.ID}
 	slices.Sort(readers)
 	return Keys{Workspace: testWorkspace, Resource: testResource, Parents: parents, Control: f.headHash, Readers: readers,
-		Payload: digest.FromString("payload"), KeyCommit: KeyCommitment(bytes.Repeat([]byte{0}, KeySize)), Author: author.p.ID}
+		Payload: digest.SHA384.FromString("payload"), KeyCommit: KeyCommitment(bytes.Repeat([]byte{0}, KeySize)), Author: author.p.ID}
 }
 
 // publishKeys publishes a bundle whose payload chains the given parent keys
@@ -39,13 +39,13 @@ func (f stateFixture) publishKeys(t *testing.T, by actor, key []byte, parents ma
 		t.Fatal(err)
 	}
 	k := f.keys(by, refs...)
-	k.Payload = digest.FromBytes(data)
+	k.Payload = digest.SHA384.FromBytes(data)
 	k.KeyCommit = KeyCommitment(key)
 	blob, err := SignKeys(k, by.signer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := f.store.Publish(context.Background(), storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: data}); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestKeysRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	got, err := VerifyKeys(f.view, testWorkspace, testResource, rev, blob)
 	if err != nil {
 		t.Fatal(err)
@@ -88,15 +88,15 @@ func TestKeysVerificationRejectsWhatCarriesNoAuthority(t *testing.T) {
 	}{
 		"another resource":    {keys: f.keys(f.bob), by: f.bob, resource: "secrets/prod"},
 		"non-principal":       {keys: func() Keys { k := f.keys(outsider); k.Readers = []signing.DeviceID{outsider.p.ID}; return k }(), by: outsider, resource: testResource},
-		"unknown control":     {keys: func() Keys { k := f.keys(f.bob); k.Control = digest.FromString("nope"); return k }(), by: f.bob, resource: testResource},
+		"unknown control":     {keys: func() Keys { k := f.keys(f.bob); k.Control = digest.SHA384.FromString("nope"); return k }(), by: f.bob, resource: testResource},
 		"author not a reader": {keys: func() Keys { k := f.keys(f.bob); k.Readers = []signing.DeviceID{f.alice.p.ID}; return k }(), by: f.bob, signErr: true},
 		"no readers":          {keys: func() Keys { k := f.keys(f.bob); k.Readers = nil; return k }(), by: f.bob, signErr: true},
 		"no key commitment":   {keys: func() Keys { k := f.keys(f.bob); k.KeyCommit = nil; return k }(), by: f.bob, signErr: true},
 		"signed by another":   {keys: f.keys(f.bob), by: f.alice, signErr: true},
-		"extends no parent":   {keys: func() Keys { k := f.keys(f.bob); k.Extends = digest.FromString("base"); return k }(), by: f.bob, signErr: true},
+		"extends no parent":   {keys: func() Keys { k := f.keys(f.bob); k.Extends = digest.SHA384.FromString("base"); return k }(), by: f.bob, signErr: true},
 		"extends one of two": {keys: func() Keys {
-			k := f.keys(f.bob, digest.FromString("base"), digest.FromString("other"))
-			k.Extends = digest.FromString("base")
+			k := f.keys(f.bob, digest.SHA384.FromString("base"), digest.SHA384.FromString("other"))
+			k.Extends = digest.SHA384.FromString("base")
 			return k
 		}(), by: f.bob, signErr: true},
 	} {
@@ -113,7 +113,7 @@ func TestKeysVerificationRejectsWhatCarriesNoAuthority(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := VerifyKeys(f.view, testWorkspace, tc.resource, digest.FromBytes(blob), blob); err == nil {
+			if _, err := VerifyKeys(f.view, testWorkspace, tc.resource, digest.SHA384.FromBytes(blob), blob); err == nil {
 				t.Fatal("verified")
 			}
 		})
@@ -121,10 +121,10 @@ func TestKeysVerificationRejectsWhatCarriesNoAuthority(t *testing.T) {
 	// A signature over other bytes does not verify.
 	blob, _ := SignKeys(f.keys(f.bob), f.bob.signer)
 	signed, _ := DecodeSigned(blob)
-	other, _ := SignKeys(f.keys(f.bob, digest.FromString("parent")), f.bob.signer)
+	other, _ := SignKeys(f.keys(f.bob, digest.SHA384.FromString("parent")), f.bob.signer)
 	otherSigned, _ := DecodeSigned(other)
 	forged, _ := Signed{Body: signed.Body, Signature: otherSigned.Signature}.Encode()
-	if _, err := VerifyKeys(f.view, testWorkspace, testResource, digest.FromBytes(forged), forged); !errors.Is(err, ErrInvalid) {
+	if _, err := VerifyKeys(f.view, testWorkspace, testResource, digest.SHA384.FromBytes(forged), forged); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("forged signature: %v", err)
 	}
 }
@@ -175,9 +175,9 @@ func TestKeysPayloadMustMatchTheSignedBundle(t *testing.T) {
 	k := f.keys(f.alice, first.Digest)
 	// The payload chains nothing although the bundle names a parent.
 	data, _ := EncodeKeysPayload(KeysPayload{Wrapped: [][]byte{[]byte("w"), []byte("w")}})
-	k.Payload = digest.FromBytes(data)
+	k.Payload = digest.SHA384.FromBytes(data)
 	blob, _ := SignKeys(k, f.alice.signer)
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := f.store.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: data}); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestKeysPayloadMustMatchTheSignedBundle(t *testing.T) {
 		t.Fatalf("payload without the parent key: %v", err)
 	}
 	// Bytes storage swapped in do not match the signed digest.
-	vk.Payload = digest.FromString("other")
+	vk.Payload = digest.SHA384.FromString("other")
 	if _, err := ReadKeysPayload(ctx, f.store, vk); !errors.Is(err, storage.ErrCorrupt) {
 		t.Fatalf("swapped payload: %v", err)
 	}
@@ -208,12 +208,12 @@ func TestKeysPayloadWrapsOncePerReader(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		k.Payload = digest.FromBytes(data)
+		k.Payload = digest.SHA384.FromBytes(data)
 		blob, err := SignKeys(k, f.alice.signer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		rev := digest.FromBytes(blob)
+		rev := digest.SHA384.FromBytes(blob)
 		if err := f.store.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: data}); err != nil {
 			t.Fatal(err)
 		}
@@ -330,12 +330,12 @@ func TestKeyExtensionShape(t *testing.T) {
 			t.Fatal(err)
 		}
 		k := f.keys(f.alice, base.Digest)
-		k.Extends, k.Readers, k.KeyCommit, k.Payload = base.Digest, []signing.DeviceID{f.bob.p.ID}, KeyCommitment(key), digest.FromBytes(data)
+		k.Extends, k.Readers, k.KeyCommit, k.Payload = base.Digest, []signing.DeviceID{f.bob.p.ID}, KeyCommitment(key), digest.SHA384.FromBytes(data)
 		blob, err := SignKeys(k, f.alice.signer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		rev := digest.FromBytes(blob)
+		rev := digest.SHA384.FromBytes(blob)
 		if err := f.store.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: data}); err != nil {
 			t.Fatal(err)
 		}

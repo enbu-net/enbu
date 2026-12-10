@@ -128,7 +128,7 @@ func (a *App) Diagnose(ctx context.Context) DoctorReport {
 }
 
 func (a *App) diagnose(ctx context.Context, validateToken func(context.Context, string) error) DoctorReport {
-	r := DoctorReport{Healthy: true, Checks: []DiagnosticCheck{}, GitHubCredentials: enbuauth.DiagnoseCredentials()}
+	r := DoctorReport{Healthy: true, Checks: []DiagnosticCheck{}, GitHubCredentials: a.Accounts.Diagnose()}
 	if a.Identities != nil {
 		r.Diagnosis = a.DiagnoseIdentity(ctx)
 		r.addIdentityBackend()
@@ -204,11 +204,7 @@ func (a *App) diagnoseAuth(ctx context.Context, cfg *config.ProjectConfig, r *Do
 		r.add(CheckGitHubAuth, "", CheckSkip, "GitHub login is only required for GHCR; storage checks validate the configured backend's read access.", nil)
 		return
 	}
-	var token string
-	var err error
-	if a.TokenProvider != nil {
-		token, _, err = a.TokenProvider.LoadToken()
-	}
+	token, _, err := a.loadToken()
 	if err != nil || token == "" {
 		r.add(CheckGitHubAuth, "", CheckFail, "GitHub credentials are unavailable; run enbu auth login.", apperr.New(apperr.CodeNotAuthenticated, "GitHub credentials unavailable", nil))
 		return

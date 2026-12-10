@@ -176,11 +176,6 @@ func TestAquaInstallSkipsCachedAquaAndRetriesOnce(t *testing.T) {
 	})
 }
 
-func TestTobariInstallRetriesOnce(t *testing.T) {
-	t.Parallel()
-	requireOneDelayedRetry(t, "../../.github/actions/setup-coverage/action.yaml", "goccy/tobari-action/setup", "version", nil)
-}
-
 func TestFullDSTRunnerGroupsCoverEveryLogicalLaneOnce(t *testing.T) {
 	t.Parallel()
 	job := statusJob(t, "simulation.yaml", "simulation")

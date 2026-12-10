@@ -10,7 +10,9 @@ import (
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -22,7 +24,7 @@ import (
 func settleMetaConflicts(r *resourceRead) {
 	kept := r.conflicts[:0]
 	for _, c := range r.conflicts {
-		if !isEnvMetaKey(c.Key) {
+		if !environment.IsEnvironmentKey(c.Key) {
 			kept = append(kept, c)
 			continue
 		}
@@ -47,6 +49,7 @@ func settleMetaConflicts(r *resourceRead) {
 // catalogEntry is one environment resource storage holds.
 type catalogEntry struct {
 	name     string // what commands call it; unique in any letter case
+	own      string // the name its content gives, as read
 	resource string
 	deleted  bool
 	hidden   bool // the policy does not let this device read it, so its name stays unknown
@@ -68,7 +71,7 @@ func (s *session) loadEnvironments(ctx context.Context) error {
 	implicit := true
 	s.hiddenEnvironments = 0
 	for _, e := range entries {
-		if e.resource == config.ResourcePrefix+config.DefaultEnvironment {
+		if e.resource == environment.ResourcePrefix+environment.DefaultName {
 			implicit = false
 		}
 		if e.hidden {
@@ -77,14 +80,14 @@ func (s *session) loadEnvironments(ctx context.Context) error {
 			continue
 		}
 		if !e.deleted {
-			envs[e.name] = config.EnvironmentConfig{Output: config.DefaultOutput(e.name), Incarnation: strings.TrimPrefix(e.resource, config.ResourcePrefix)}
+			envs[e.name] = config.EnvironmentConfig{Output: environment.OutputFile(e.name), Incarnation: strings.TrimPrefix(e.resource, environment.ResourcePrefix)}
 		}
 	}
 	// A workspace starts with "default", stored in secrets/default without a
 	// revision until someone writes to it, so creating another environment
 	// does not make it vanish.
-	if _, taken := envs[config.DefaultEnvironment]; implicit && !taken {
-		envs[config.DefaultEnvironment] = config.EnvironmentConfig{Output: config.DefaultOutput(config.DefaultEnvironment), Incarnation: config.DefaultEnvironment}
+	if _, taken := envs[environment.DefaultName]; implicit && !taken {
+		envs[environment.DefaultName] = config.EnvironmentConfig{Output: environment.OutputFile(environment.DefaultName), Incarnation: environment.DefaultName}
 	}
 	// Another session may share the config this one was opened with.
 	cfg := *s.cfg
@@ -135,7 +138,7 @@ func (s *session) catalogResources(ctx context.Context, accepted []string) ([]st
 	known := map[string]bool{}
 	resources := []string{}
 	for _, r := range accepted {
-		if strings.HasPrefix(r, config.ResourcePrefix) {
+		if strings.HasPrefix(r, environment.ResourcePrefix) {
 			known[storage.StateScope(s.workspace, r)] = true
 			resources = append(resources, r)
 		}
@@ -177,6 +180,10 @@ func (s *session) unreadableEntry(resource string, accepted bool, err error) (ca
 	case s.diagnostic:
 		// A diagnosis reports what is wrong with each environment.
 		return catalogEntry{resource: resource}, true, nil
+	case !junk(unwrapTrusted(err)):
+		// Storage failed to answer: the environment may well be there,
+		// under a name this device has not seen yet.
+		return catalogEntry{}, false, unwrapTrusted(err)
 	case accepted:
 		// One this device may no longer read stays hidden, whatever
 		// storage does to it.
@@ -199,6 +206,15 @@ func (s *session) unreadableEntry(resource string, accepted bool, err error) (ca
 		return catalogEntry{}, false, unwrapTrusted(err)
 	}
 	return catalogEntry{}, false, nil // anyone able to write to storage can leave junk there
+}
+
+// junk reports whether err is about what storage holds (missing, damaged,
+// oversized, unverifiable or older than this device accepted), rather than storage
+// failing to answer.
+func junk(err error) bool {
+	return apperr.Is(err, apperr.CodeUntrusted) || apperr.Is(err, apperr.CodeArtifactNotFound) || apperr.Is(err, apperr.CodeRollback) ||
+		errors.Is(err, wsp.ErrInvalid) || errors.Is(err, wsp.ErrUnknownStateControl) ||
+		errors.Is(err, storage.ErrCorrupt) || errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrTooLarge)
 }
 
 // trustedUnreadableError marks a resource a current member wrote that could not be
@@ -247,7 +263,7 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 		refs[i] = h.Digest
 	}
 	if cached, ok := s.cachedName(resource, refs); ok {
-		e.name, e.deleted = cached.Name, cached.Deleted
+		e.name, e.own, e.deleted = cached.Name, cached.Name, cached.Deleted
 		return e, true, nil
 	}
 	r, err := s.mergeResourceHeads(ctx, resource, sv, heads, nil)
@@ -261,8 +277,9 @@ func (s *session) describeEnvironment(ctx context.Context, resource string) (cat
 		// loses part of it is hiding an environment.
 		return e, false, trustedUnreadableError{err}
 	}
-	e.name = r.content[metaName]
-	e.deleted = r.content[metaDeleted] != ""
+	e.name = r.content[environment.NameKey]
+	e.own = e.name
+	e.deleted = r.content[environment.DeletedKey] != ""
 	s.rememberName(resource, refs, e.name, e.deleted)
 	return e, true, nil
 }
@@ -280,10 +297,10 @@ func nameEntries(entries []catalogEntry) {
 		if e.hidden {
 			continue
 		}
-		if !config.ValidEnvironmentName(e.name) {
-			e.name = "env-" + shortID(strings.TrimPrefix(e.resource, config.ResourcePrefix))
-			if e.resource == config.ResourcePrefix+config.DefaultEnvironment {
-				e.name = config.DefaultEnvironment
+		if !environment.ValidName(e.name) {
+			e.name = "env-" + shortID(strings.TrimPrefix(e.resource, environment.ResourcePrefix))
+			if e.resource == environment.ResourcePrefix+environment.DefaultName {
+				e.name = environment.DefaultName
 			}
 		}
 		if !e.deleted {
@@ -297,7 +314,7 @@ func nameEntries(entries []catalogEntry) {
 			continue
 		}
 		if count[strings.ToLower(e.name)] > 1 {
-			e.name += "-" + shortID(strings.TrimPrefix(e.resource, config.ResourcePrefix))
+			e.name += "-" + shortID(strings.TrimPrefix(e.resource, environment.ResourcePrefix))
 		}
 		// Resources differ, so a longer ID part soon tells them apart.
 		base, n := e.name, 2

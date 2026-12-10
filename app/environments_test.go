@@ -8,6 +8,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/merge"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -144,7 +145,7 @@ func TestDeleteKeepsRevisionsUntilPurged(t *testing.T) {
 	}
 	old := resourceOf(t, a, "staging")
 	deleted, err := a.DeleteEnvironment(bg, "staging", false)
-	if err != nil || config.ResourcePrefix+deleted.Incarnation != old {
+	if err != nil || environment.ResourcePrefix+deleted.Incarnation != old {
 		t.Fatalf("delete = %+v, %v", deleted, err)
 	}
 	if got := envNames(t, a); !sameNames(got, "default") {
@@ -199,12 +200,13 @@ func TestEnvironmentNameIsNotASecret(t *testing.T) {
 	if err != nil || len(snapshot.FileVariables(snapshot.Output)) != 1 {
 		t.Fatalf("snapshot = %+v, %v", snapshot, err)
 	}
-	if err := a.AddVariable(bg, Env("staging"), "", metaName, "x"); !apperr.Is(err, apperr.CodeVariableNameInvalid) {
+	if err := a.AddVariable(bg, Env("staging"), "", environment.NameKey, "x"); !apperr.Is(err, apperr.CodeVariableNameInvalid) {
 		t.Fatalf("a secret took enbu's key: %v", err)
 	}
 }
 
 func containsMeta(s string) bool {
+	const metaPrefix = "enbu:"
 	for i := 0; i+len(metaPrefix) <= len(s); i++ {
 		if s[i:i+len(metaPrefix)] == metaPrefix {
 			return true
@@ -226,9 +228,9 @@ func TestEnvironmentsSharingANameAreBothMarked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	twin := config.ResourcePrefix + "00000000-0000-4000-8000-000000000001"
-	if _, err := a.changeResource(bg, s, a.openSession, writeRequest{resource: twin, op: "create", change: func(m envContent) error {
-		m[metaName] = "PROD"
+	twin := environment.ResourcePrefix + "00000000-0000-4000-8000-000000000001"
+	if _, err := a.changeResource(bg, s, a.openSession, writeRequest{resource: twin, op: "create", change: func(m environment.Content) error {
+		m[environment.NameKey] = "PROD"
 		return nil
 	}}); err != nil {
 		t.Fatal(err)
@@ -250,15 +252,15 @@ func TestEnvironmentsSharingANameAreBothMarked(t *testing.T) {
 func TestMetadataConflictsSettleTheSameEverywhere(t *testing.T) {
 	t.Parallel()
 	r := &resourceRead{content: map[string]string{"K": "v"}, conflicts: []merge.Conflict{
-		{Key: metaName, Candidates: []merge.Value{{Text: "zeta"}, {Text: "alpha"}, {Deleted: true}}},
-		{Key: metaDeleted, Candidates: []merge.Value{{Deleted: true}, {Deleted: true}}},
+		{Key: environment.NameKey, Candidates: []merge.Value{{Text: "zeta"}, {Text: "alpha"}, {Deleted: true}}},
+		{Key: environment.DeletedKey, Candidates: []merge.Value{{Deleted: true}, {Deleted: true}}},
 		{Key: "K", Candidates: []merge.Value{{Text: "1"}, {Text: "2"}}},
 	}}
 	settleMetaConflicts(r)
-	if r.content[metaName] != "alpha" || len(r.conflicts) != 1 || r.conflicts[0].Key != "K" {
+	if r.content[environment.NameKey] != "alpha" || len(r.conflicts) != 1 || r.conflicts[0].Key != "K" {
 		t.Fatalf("settled = %+v", r)
 	}
-	if _, ok := r.content[metaDeleted]; ok {
+	if _, ok := r.content[environment.DeletedKey]; ok {
 		t.Fatal("a deletion nobody kept survived")
 	}
 }

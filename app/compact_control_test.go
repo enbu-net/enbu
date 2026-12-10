@@ -51,7 +51,7 @@ func TestARemovedAdminCannotExcuseARollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := bob.Storage.Publish(bg, storage.Object{Kind: storage.KindCompaction, Scope: record.Scope(), Rev: rev, Head: blob}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestARemovedAdminCannotExcuseARollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := bob.Storage.Publish(bg, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(control), Head: control}); err != nil {
+	if err := bob.Storage.Publish(bg, storage.Object{Kind: storage.KindControl, Rev: digest.SHA384.FromBytes(control), Head: control}); err != nil {
 		t.Fatal(err)
 	}
 	if err := bob.Storage.Delete(bg, storage.KindState, record.Scope(), current); err != nil {
@@ -141,7 +141,7 @@ func TestUnlistedRecordsAreIgnored(t *testing.T) {
 	accepted := slices.DeleteFunc(revisionsOf(t, alice, "default"), func(d digest.Digest) bool { return d == sv.Heads[0].Digest })[0]
 	for i := range 3 {
 		// They even name a revision bob accepted.
-		if _, err := s.publishCompaction(bg, resource, sv.Heads[0].Digest, []digest.Digest{digest.FromString(string(rune('a' + i))), accepted}); err != nil {
+		if _, err := s.publishCompaction(bg, resource, sv.Heads[0].Digest, []digest.Digest{digest.SHA384.FromString(string(rune('a' + i))), accepted}); err != nil {
 			t.Fatal(err)
 		}
 	}

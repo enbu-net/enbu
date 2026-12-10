@@ -39,7 +39,11 @@ nightly run, and puts the table in the run summary.
   300 members a write by a device idle since joining takes about 130 requests
   instead of about 1500, and 8 concurrent writes about 1000 instead of 10900.
 - Listing storage on OCI pages through every tag of the repository, so the
-  meter charges a listing one request per 1000 objects in storage.
+  meter charges a listing one request per 100 objects in storage, the page
+  GHCR answers with. The OCI store answers the first time each kind
+  and scope is asked about from its newest listing and lists again for every
+  repeated question (`storage.Listing`),
+  which the meter counts the same way.
 - Accepting a revision checks that its author could write under every
   Control since the one it names; each Control's answer is kept beside the
   checkpoints, so an approval at 260 members takes about 0.25 s instead of

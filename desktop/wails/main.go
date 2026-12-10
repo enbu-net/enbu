@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -74,7 +74,7 @@ func singleInstanceID(dataDir, defaultDir string) string {
 	if dir == resolvedDir(defaultDir) {
 		return desktopID
 	}
-	sum := sha256.Sum256([]byte(dir))
+	sum := sha512.Sum384([]byte(dir))
 	return desktopID + ".d" + hex.EncodeToString(sum[:6])
 }
 
@@ -210,7 +210,7 @@ func run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	core := desktop.NewService(app.New(clock.New(), config.DataDir()))
+	core := desktop.NewService(app.New(clock.New(), config.DataDir(os.Getenv), os.Getenv))
 	core.AppVersion = Version
 
 	var mainWindow *application.WebviewWindow
@@ -259,7 +259,7 @@ func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **a
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(web.FrontendFS()),
 		},
-		SingleInstance: singleInstance(runtime.GOOS, os.Getenv, config.DataDir(), config.DefaultDataDir(), func(data application.SecondInstanceData) {
+		SingleInstance: singleInstance(runtime.GOOS, os.Getenv, config.DataDir(os.Getenv), config.DefaultDataDir(os.Getenv), func(data application.SecondInstanceData) {
 			slog.Info("second instance launch", "args", data.Args, "cwd", data.WorkingDir)
 			if *mainWindow != nil {
 				activate(*mainWindow)

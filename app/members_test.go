@@ -10,6 +10,7 @@ import (
 
 	apptest "github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -98,12 +99,12 @@ func TestForgedJoinRequestsAreIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = id.Close() }()
-	other, err := wsp.NewJoinRequest("0192f3a0-7c1e-7a55-9d3c-000000000000", "", id.Identity.Recipient().String(), time.Now(), vs)
+	other, err := wsp.NewJoinRequest("0192f3a0-7c1e-7a55-9d3c-000000000000", "", id.Identity.Recipient().String(), "", time.Now(), vs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	plant(other)
-	good, err := wsp.NewJoinRequest(ws, "", id.Identity.Recipient().String(), time.Now(), vs)
+	good, err := wsp.NewJoinRequest(ws, "", id.Identity.Recipient().String(), "", time.Now(), vs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +143,7 @@ func TestForgedControlIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(forged), Head: forged}); err != nil {
+	if err := alice.Storage.Publish(bg, storage.Object{Kind: storage.KindControl, Rev: digest.SHA384.FromBytes(forged), Head: forged}); err != nil {
 		t.Fatal(err)
 	}
 	members, err := alice.ListMembers(bg)
@@ -367,7 +368,7 @@ func TestHistoricalStateOfARemovedAuthorStillVerifies(t *testing.T) {
 	}
 	defer as.Close()
 	read, err := as.readResource(bg, as.resource(bobsEnv), true)
-	if err != nil || explode(read.content)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Author != as.self() {
+	if err != nil || environment.Explode(read.content)["A"] != "by bob" || len(read.heads) != 1 || read.heads[0].Author != as.self() {
 		t.Fatalf("the removal did not take over the environment: %+v %v", read, err)
 	}
 	sv, err := as.loadResource(bg, as.resource(bobsEnv))

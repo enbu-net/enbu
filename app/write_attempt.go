@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -26,6 +27,11 @@ type write struct {
 	// stranded are those a compaction may have cut off from their history;
 	// the call writes their change again (withdrawStranded).
 	stranded map[digest.Digest]bool
+	// carried is a change this call published in the workspace an admin
+	// then founded again, which it writes again there (moveWrite).
+	carried *carriedChange
+	// base and content are what the latest attempt read and published.
+	base, content environment.Content
 }
 
 func (w *write) close(ctx context.Context) {
@@ -54,6 +60,13 @@ func (w *write) checkView() func(*wsp.StateView) error {
 // protocol.DecideChange decide what it does; again asks for another attempt.
 func (w *write) attempt(ctx context.Context, last bool) (heads []digest.Digest, again bool, err error) {
 	w.progress(StepFetch, StepStart)
+	if w.req.op != OpSync {
+		// A sync changes no content, only the keys, so it does not stay
+		// behind.
+		if err := w.s.refuseWhileFounding(); err != nil {
+			return nil, false, err
+		}
+	}
 	r, err := w.read(ctx)
 	if err != nil {
 		return nil, false, err
@@ -89,6 +102,10 @@ func (w *write) attempt(ctx context.Context, last bool) (heads []digest.Digest, 
 		// merges the stranded one without its merge base.
 		parents = append(parents, strandedHeads(latest, w.stranded)...)
 	}
+	w.base, w.content = environment.Content{}, content
+	if cur != nil {
+		w.base = cur.content
+	}
 	return w.publish(ctx, content, parents, last)
 }
 
@@ -113,10 +130,18 @@ func (w *write) read(ctx context.Context) (writeRead, error) {
 	if err != nil {
 		return writeRead{}, fmt.Errorf("reading the environment: %w", err)
 	}
+	if cur.content.Deleted() && w.req.op != OpRemove && w.req.op != OpSync && !publishedInRead(cur, w.published) {
+		// A deletion landed after the caller found the environment by its
+		// name: the name stands for nothing now, so nothing is written into
+		// the tombstone (which a purge cleared).
+		name := cur.content.Name()
+		return writeRead{}, environmentMissing(name)
+	}
 	r.cur, r.input.Found = cur, true
 	r.input.Stale = w.req.seen != nil && !slices.Equal(headNames(cur.parents()), w.req.seen)
 	r.input.Conflicted = len(cur.conflicts) > 0
-	r.input.Committed = publishedInRead(cur, w.published)
+	r.input.Overwrites = w.req.overwrite
+	r.input.Committed = publishedInRead(cur, w.published) || w.carriedIn(ctx, cur)
 	return r, nil
 }
 
@@ -138,6 +163,10 @@ func (w *write) decideRead(ctx context.Context, r writeRead) (done bool, heads [
 		if _, err := w.s.ensureKeys(ctx, w.req.resource); err != nil {
 			return true, nil, err
 		}
+		if len(w.published) == 0 {
+			// Carried here by whoever followed first (moveWrite).
+			return true, r.cur.parents(), nil
+		}
 		return true, w.published, nil
 	case protocol.ReadChange:
 	}
@@ -146,8 +175,8 @@ func (w *write) decideRead(ctx context.Context, r writeRead) (done bool, heads [
 
 // apply applies the change to a copy of the merged content and decides with
 // protocol.DecideChange what to publish.
-func (w *write) apply(cur *resourceRead, read protocol.ReadInput) (envContent, []digest.Digest, protocol.ChangeStep, error) {
-	content, parents := envContent{}, []digest.Digest(nil)
+func (w *write) apply(cur *resourceRead, read protocol.ReadInput) (environment.Content, []digest.Digest, protocol.ChangeStep, error) {
+	content, parents := environment.Content{}, []digest.Digest(nil)
 	if cur != nil {
 		content, parents = maps.Clone(cur.content), cur.parents()
 	}
@@ -201,7 +230,7 @@ func (w *write) recheck(ctx context.Context, cur *resourceRead) (latest *wsp.Sta
 }
 
 // publish writes content as a revision on parents and classifies the result.
-func (w *write) publish(ctx context.Context, content envContent, parents []digest.Digest, last bool) ([]digest.Digest, bool, error) {
+func (w *write) publish(ctx context.Context, content environment.Content, parents []digest.Digest, last bool) ([]digest.Digest, bool, error) {
 	w.progress(StepEncrypt, StepStart)
 	w.progress(StepPush, StepStart)
 	st, err := w.s.writeState(ctx, w.req.resource, content, parents)
@@ -232,15 +261,25 @@ func (w *write) publish(ctx context.Context, content envContent, parents []diges
 // revision st already published stays and is merged by the next read, so a
 // last attempt that gives up reports it when readers keep it.
 func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bool) ([]digest.Digest, bool, error) {
+	genesis, from := w.s.cfg.ControlGenesis, w.s.cfg.Storage
 	w.s.Close()
 	s, err := w.reopen(ctx)
 	w.s = s
+	if err == nil && s.cfg.ControlGenesis != genesis {
+		return w.moveWrite(st, last)
+	}
 	if err != nil {
-		// The revision is stored under the Control it was written for, and
-		// readers merge it. A fork of the new Control, which only an admin
-		// joins, does not undo it.
-		if apperr.Is(err, apperr.CodeControlForked) && st != nil {
-			return w.published, false, nil
+		// What this write published, on this attempt or an earlier one, is
+		// stored under the Control it was written for, and readers merge
+		// it. A fork of the new Control, which only an admin joins, does
+		// not undo it.
+		// A revision set aside as stranded counts for nothing.
+		kept := slices.DeleteFunc(slices.Clone(w.published), func(d digest.Digest) bool { return w.stranded[d] })
+		if apperr.Is(err, apperr.CodeControlForked) && len(kept) > 0 {
+			if err := movedInFork(err, genesis, from); err != nil {
+				return nil, false, err
+			}
+			return kept, false, nil
 		}
 		return nil, false, err
 	}
@@ -268,4 +307,47 @@ func (w *write) controlMoved(ctx context.Context, st *wsp.VerifiedState, last bo
 		return heads, false, err
 	}
 	return nil, true, nil
+}
+
+// compactedMeanwhile reports whether err is a rollback that a Control
+// published since the session opened may excuse, such as a purge deleting
+// the revisions this write had just read, and if so reopens the session on
+// that Control for the next attempt. A rollback no Control explains stays
+// one: the next attempt finds it again.
+func (w *write) compactedMeanwhile(ctx context.Context, err error) bool {
+	if !apperr.Is(err, apperr.CodeRollback) || w.s == nil || !w.s.controlAdvanced(ctx) {
+		return false
+	}
+	s, rerr := w.reopen(ctx)
+	if rerr != nil {
+		// Keep the session: close still withdraws what this call stranded.
+		return false
+	}
+	w.s.Close()
+	w.s = s
+	return true
+}
+
+// movedInFork is storage_moved when a head of the fork err reports moves the
+// workspace on: names a successor (errFounding: the founder may have carried
+// before the revision landed, and nobody reads the old workspace once the
+// fork is joined, refuseWhileFounding), or other storage than the write
+// published to (the migration may have copied before the revision landed,
+// and devices already there do not see it until an admin joins the fork and
+// follows). The revision stays where it is, so the write may still take
+// effect.
+func movedInFork(err error, genesis, storageURL string) error {
+	f, ok := errors.AsType[*wsp.ForkError](err)
+	if !ok {
+		return nil
+	}
+	if named := unfollowedSuccessor(f.Heads, genesis); named != nil {
+		return errFounding(named)
+	}
+	for _, h := range f.Heads {
+		if h.Storage != "" && h.Storage != storageURL {
+			return apperr.New(apperr.CodeStorageMoved, "the workspace moved to other storage while saving; an admin must resolve the fork it raced", apperr.Params{paramStorage: h.Storage})
+		}
+	}
+	return nil
 }

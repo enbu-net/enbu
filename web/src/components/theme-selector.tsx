@@ -2,8 +2,9 @@ import type { ComponentProps } from "react";
 import { Flex, styled } from "styled-system/jsx";
 import { NativeSelect } from "./ui/native-select";
 import { isOneOf } from "../lib/guards";
-import { host } from "../lib/host";
-import { themePreferences, useThemePreference, type ThemePreference } from "../lib/theme";
+import { themePreferences, type ThemePreference } from "../lib/settings";
+import { useHost, type Host } from "../lib/use-host";
+import { useThemePreference } from "../lib/use-settings";
 import { m } from "../paraglide/messages";
 
 type ThemeSelectorProps = ComponentProps<typeof Flex> & {
@@ -11,7 +12,7 @@ type ThemeSelectorProps = ComponentProps<typeof Flex> & {
   label?: boolean;
 };
 
-function preferenceName(preference: ThemePreference): string {
+function preferenceName(preference: ThemePreference, host: Host): string {
   switch (preference) {
     case "system":
       // In VS Code, "system" follows the editor's color theme.
@@ -25,6 +26,7 @@ function preferenceName(preference: ThemePreference): string {
 
 export function ThemeSelector({ label = true, ...props }: ThemeSelectorProps) {
   const [preference, setPreference] = useThemePreference();
+  const host = useHost();
   return (
     <Flex alignItems="center" gap="2" {...props}>
       {label && (
@@ -43,7 +45,7 @@ export function ThemeSelector({ label = true, ...props }: ThemeSelectorProps) {
       >
         {themePreferences.map((option) => (
           <option key={option} value={option}>
-            {preferenceName(option)}
+            {preferenceName(option, host)}
           </option>
         ))}
       </NativeSelect>

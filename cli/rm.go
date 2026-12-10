@@ -5,7 +5,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newRmCommand(a *app.App) *cobra.Command {
+func newRmCommand(a *app.App, dir string) *cobra.Command {
 	var envName string
 
 	cmd := &cobra.Command{
@@ -15,7 +15,7 @@ func newRmCommand(a *app.App) *cobra.Command {
 Your teammates' next pull deletes theirs, unless they changed it.`,
 		Args: appArgs(cobra.MinimumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			paths, err := folderPaths(a, args)
+			paths, err := folderPaths(a, dir, args)
 			if err != nil {
 				return err
 			}

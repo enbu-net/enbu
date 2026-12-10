@@ -193,7 +193,7 @@ func SignKeys(k Keys, signer signing.Signer) ([]byte, error) { //nolint:gocritic
 // VerifyKeys checks one stored bundle of workspace and resource against the
 // Control it names, the way VerifyRevision checks a State.
 func VerifyKeys(view *ControlView, workspace, resource string, rev digest.Digest, blob []byte) (*VerifiedKeys, error) {
-	if digest.FromBytes(blob) != rev {
+	if digest.SHA384.FromBytes(blob) != rev {
 		return nil, invalid("keys do not match their revision %s", rev)
 	}
 	signed, err := DecodeSigned(blob)
@@ -254,7 +254,7 @@ func KeysAuthorIsCurrent(view *ControlView, head *Verified, k *VerifiedKeys) boo
 
 // FetchKeys fetches and verifies one bundle by name.
 func FetchKeys(ctx context.Context, store storage.Store, view *ControlView, workspace, resource string, rev digest.Digest) (*VerifiedKeys, error) {
-	blob, err := store.FetchHead(ctx, storage.KindKeys, storage.StateScope(workspace, resource), rev)
+	blob, err := fetchHead(ctx, store, storage.KindKeys, storage.StateScope(workspace, resource), rev)
 	if err != nil {
 		return nil, err
 	}
@@ -339,12 +339,12 @@ func ReadKeysPayload(ctx context.Context, store storage.Store, k *VerifiedKeys) 
 // memo already decoded only once. The payload is still read and checked
 // against the bundle every time: storage that loses it is not excused.
 func ReadKeysPayloadWith(ctx context.Context, store storage.Store, memo *ControlMemo, k *VerifiedKeys) (*KeysPayload, error) {
-	data, err := storage.ReadPayload(ctx, store, storage.KindKeys, k.Scope(), k.Digest, MaxKeysPayloadBytes)
+	data, err := readPayload(ctx, store, storage.KindKeys, k.Scope(), k.Digest, MaxKeysPayloadBytes, k.Payload)
+	if errors.Is(err, errPayloadMismatch) {
+		return nil, fmt.Errorf("%w: key payload does not match the signed bundle", storage.ErrCorrupt)
+	}
 	if err != nil {
 		return nil, err
-	}
-	if digest.FromBytes(data) != k.Payload {
-		return nil, fmt.Errorf("%w: key payload does not match the signed bundle", storage.ErrCorrupt)
 	}
 	if p := memo.keysPayload(k.Digest); p != nil {
 		return p, nil

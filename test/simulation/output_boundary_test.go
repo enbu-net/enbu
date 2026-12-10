@@ -21,10 +21,11 @@ func TestOutputBoundaryClocks(t *testing.T) {
 	}
 }
 
-func TestOutputBoundaryMembershipSmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestOutputBoundaryMembershipSmoke(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"removed-hardlink"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			exercise(t, 101, Plan{Devices: 3, Scenario: "output-boundary-" + kind})
 		})
 	}

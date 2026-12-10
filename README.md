@@ -212,6 +212,8 @@ the request from a list:
 ```bash
 enbu member approve     # choose the request, compare the fingerprint, confirm
 enbu member requests    # list devices waiting for approval
+enbu member reject      # delete a device's request; it may ask again
+enbu member requests --delete-older-than 30   # delete stale requests
 enbu member list        # list members
 enbu member remove      # remove a member; the keys they could read are replaced (by you, or by the next reader to write)
 ```
@@ -255,7 +257,7 @@ and any other environment to `.env.NAME`.
 ```toml
 version = "v1alpha3"
 workspace_id = "11111111-1111-4111-8111-111111111111"
-control_genesis = "sha256:…"   # written by the first init; never edit it
+control_genesis = "sha384:…"   # written by the first init; never edit it
 storage = "oci://ghcr.io/your-org/your-repo-enbu"
 ```
 
@@ -503,7 +505,7 @@ for local commands and report usage.
 ```
 Storage (OCI registry / S3 prefix)
 ├── c-{digest}                          ← Signed member list (each one names its parent)
-├── r-{digest}                          ← A device asking to join (carries no authority)
+├── r-{order}-{digest}                  ← A device asking to join (carries no authority)
 ├── e-{scope}-{digest}                  ← A signed key bundle: an environment's key, wrapped for its readers
 └── s-{scope}-{digest}                  ← A revision of one environment: signed state + ciphertext
 ```
@@ -526,6 +528,11 @@ Storage is untrusted. A name is only a locator; signatures are the authority:
   had already accepted. If the only two admins remove each other, nobody can join them and every
   command stops with `control_unjoinable`: an admin creates the workspace again. Keep at least
   three admins; the desktop app reminds admins while there are fewer.
+  Every device reads the whole Control history, so it is bounded (10000 changes or 32 MiB, about
+  3400 approvals). From 80% the desktop app warns admins (`enbu storage usage`), and
+  `enbu storage refound` starts the workspace over in new storage with the same members, roles,
+  environments and policy but no history; every device follows by itself and brings the current
+  files it may write, so an environment the admin cannot read moves with a member who can.
 - **Signed State** binds a ciphertext digest, its parent revisions and its key bundle to the
   device that wrote it. Readers verify the author and signature before decrypting, and set aside
   anything published by a non-member or by a device the policy does not let write the environment.
@@ -624,7 +631,7 @@ sequenceDiagram
 
     New->>CLI: enbu init (shared enbu.toml)
     CLI->>GHCR: Verify Control from the genesis digest
-    CLI->>GHCR: Publish a join request r-{digest} (no authority)
+    CLI->>GHCR: Publish a join request r-{order}-{digest} (no authority)
     CLI-->>New: Waiting for approval, fingerprint a1b2-c3d4-...
 
     New-->>Admin: Fingerprint, over another channel

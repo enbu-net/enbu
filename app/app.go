@@ -9,6 +9,9 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/storage/headcache"
+	"github.com/enbu-net/enbu/pkg/storage/oci"
+	"github.com/enbu-net/enbu/pkg/storage/s3"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/errcode"
@@ -23,10 +26,13 @@ import (
 )
 
 type App struct {
-	// Runtime supplies per-instance external dependencies. Nil uses production defaults.
-	Runtime *Runtime
+	// Runtime supplies per-instance external dependencies. Zero fields use
+	// the production ones.
+	Runtime Runtime
 
-	Storage       storage.Store
+	Storage storage.Store
+	// Accounts are the GitHub accounts this user signed in with.
+	Accounts      enbuauth.Accounts
 	TokenProvider TokenProvider
 	Identities    IdentityStore
 	RepoDetector  RepoDetector
@@ -159,7 +165,7 @@ func (a *App) openStorage(cfg *config.ProjectConfig) (storage.Store, error) {
 		if err != nil {
 			return nil, err
 		}
-		if a.Runtime != nil && a.Runtime.OpenStorage != nil {
+		if a.Runtime.OpenStorage != nil {
 			store, err = a.Runtime.OpenStorage(storageURL)
 		} else {
 			store, err = a.openBackend(loc)
@@ -168,6 +174,9 @@ func (a *App) openStorage(cfg *config.ProjectConfig) (storage.Store, error) {
 			return nil, err
 		}
 	}
+	// What an earlier operation listed must not answer this one, also when
+	// a.Storage is one store for all of them.
+	store = storage.Operation(store)
 	if loc, err := parseStorageURL(storageURL); err == nil && loc.isGHCR() {
 		store = withGHCRAccess(store, loc.ref())
 	}
@@ -182,23 +191,23 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 		if loc.Host == "" {
 			return nil, apperr.New(apperr.CodeInvalidArgument, "S3 storage requires a bucket", nil)
 		}
-		client, err := storage.NewS3Client(loc.Endpoint, loc.Region, loc.PathStyle)
+		client, err := s3.NewClient(loc.Endpoint, loc.Region, loc.PathStyle)
 		if err != nil {
 			return nil, apperr.Wrap(apperr.CodeInvalidArgument, "invalid S3 configuration", err, nil)
 		}
-		return storage.NewS3(client, loc.Host, strings.Trim(loc.Path, "/")), nil
+		return s3.New(client, loc.Host, strings.Trim(loc.Path, "/")), nil
 	case schemeOCI:
 		// ghcr.io uses enbu's GitHub login; any other registry uses the Docker
 		// credential configuration over HTTPS and stays anonymous over plain HTTP.
 		credential := a.ociCredential(loc.Host)
 		if loc.isGHCR() {
 			// Deleting needs the GitHub Packages API, which the same token can reach.
-			return storage.NewGHCR(loc.ref(), credential, func() (string, error) {
-				token, _, err := a.TokenProvider.LoadToken()
+			return oci.NewGHCR(loc.ref(), credential, func() (string, error) {
+				token, _, err := a.loadToken()
 				return token, err
 			}, a.httpTransport())
 		}
-		return storage.NewOCI(loc.ref(), credential, loc.PlainHTTP)
+		return oci.New(loc.ref(), credential, loc.PlainHTTP)
 	default:
 		return nil, apperr.New(apperr.CodeInvalidArgument, "storage must be specified with oci:// or s3://", nil)
 	}
@@ -208,17 +217,14 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 // login for ghcr.io, or nil, which makes the OCI store read the Docker
 // credential configuration over HTTPS and stay anonymous over plain HTTP.
 func (a *App) ociCredential(registry string) auth.CredentialFunc {
-	if registry != storage.GHCRHost {
+	if registry != oci.GHCRHost {
 		return nil
 	}
 	return func(_ context.Context, host string) (auth.Credential, error) {
-		if host != storage.GHCRHost {
+		if host != oci.GHCRHost {
 			return auth.EmptyCredential, nil
 		}
-		if a.TokenProvider == nil {
-			return auth.EmptyCredential, apperr.New(apperr.CodeNotAuthenticated, "GitHub credentials unavailable", nil)
-		}
-		token, username, err := a.TokenProvider.LoadToken()
+		token, username, err := a.loadToken()
 		if err != nil {
 			switch apperr.CodeOf(err) {
 			case apperr.CodeAuthTPMAccessDenied, apperr.CodeAuthTPMRecovery, apperr.CodeAuthBackendConflict, apperr.CodeKeyringLocked, apperr.CodeUnavailable:
@@ -244,7 +250,7 @@ func (a *App) workspaceStorage(cfg *config.ProjectConfig) (storage.Store, error)
 // headCache caches store's heads in this device's cache directory, mirrored
 // in a.Memory.
 func (a *App) headCache(store storage.Store) storage.Store {
-	return storage.WithHeadCache(store, filepath.Join(a.CacheDir(), headCacheDir), a.Memory.headMemory())
+	return headcache.Wrap(store, filepath.Join(a.CacheDir(), headCacheDir), a.Memory.headMemory())
 }
 
 func storageError(err error) error {
@@ -275,14 +281,21 @@ func (a *App) emitStepProgress(op Operation, step Step, status StepStatus) {
 	}
 }
 
-// New wires the production dependencies around dataDir (DataDir).
-func New(c clock.Clock, dataDir string) *App {
+// New wires the production dependencies around dataDir (DataDir). getenv
+// reads the process environment (os.Getenv); nil sets nothing, so a test
+// sees none of the variables of the process running it.
+func New(c clock.Clock, dataDir string, getenv func(string) string) *App {
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
 	gitClient := gitprovider.NewClient()
+	accounts := enbuauth.Accounts{DataDir: dataDir, Store: enbuauth.SystemCredentials(getenv)}
 	return &App{
-		TokenProvider: &defaultTokenProvider{accounts: enbuauth.Accounts{DataDir: dataDir}},
-		Runtime:       &Runtime{Clock: c},
-		Identities:    identityStore(c, dataDir),
-		RepoDetector:  &defaultRepoDetector{git: gitClient},
+		Accounts:      accounts,
+		TokenProvider: accountToken(accounts),
+		Runtime:       Runtime{Clock: c},
+		Identities:    identityStore(c, dataDir, getenv("ENBU_IDENTITY_BACKEND")),
+		RepoDetector:  gitHubRepo(gitClient),
 		Git:           gitClient,
 		DataDir:       dataDir,
 		Memory:        NewMemory(),
@@ -291,39 +304,57 @@ func New(c clock.Clock, dataDir string) *App {
 
 // identityStore keeps keys in this OS, or inside WSL in Windows: WSL never
 // uses the Linux keystore, so its keys get the Windows TPM and Hello.
-func identityStore(c clock.Clock, dataDir string) IdentityStore {
+func identityStore(c clock.Clock, dataDir, mode string) IdentityStore {
 	if winbridge.InWSL() {
 		return winbridge.Shared()
 	}
-	return identity.New(c, dataDir)
+	return identity.New(c, dataDir, mode)
 }
 
-type defaultTokenProvider struct {
-	accounts enbuauth.Accounts
+// errSignedOut is what loadToken returns without a TokenProvider.
+var errSignedOut = apperr.New(apperr.CodeNotAuthenticated, "not signed in to GitHub", nil)
+
+// loadToken returns the access token and login of the GitHub account in use.
+func (a *App) loadToken() (token, username string, err error) {
+	if a.TokenProvider == nil {
+		return "", "", errSignedOut
+	}
+	return a.TokenProvider()
 }
 
-func (d *defaultTokenProvider) LoadToken() (string, string, error) {
-	token, err := d.accounts.Load()
-	if err != nil {
-		return "", "", err
+// loadRepo returns the GitHub owner and repository of the Git repository at
+// the workspace folder.
+func (a *App) loadRepo(ctx context.Context) (owner, repo string, err error) {
+	if a.RepoDetector == nil {
+		return "", "", errors.New("no git repository detector")
 	}
-	return token.AccessToken, token.Username, nil
+	return a.RepoDetector(ctx, a.RepositoryDir)
 }
 
-type defaultRepoDetector struct {
-	git gitprovider.Client
+// accountToken is the saved GitHub account in use (or GITHUB_TOKEN).
+func accountToken(accounts enbuauth.Accounts) TokenProvider {
+	return func() (string, string, error) {
+		token, err := accounts.Load()
+		if err != nil {
+			return "", "", err
+		}
+		return token.AccessToken, token.Username, nil
+	}
 }
 
-func (d *defaultRepoDetector) LoadRepo(ctx context.Context, dir string) (string, string, error) {
-	if dir == "" {
-		dir = "."
+// gitHubRepo reads the GitHub owner and repository from the origin remote.
+func gitHubRepo(git gitprovider.Client) RepoDetector {
+	return func(ctx context.Context, dir string) (string, string, error) {
+		if dir == "" {
+			dir = "."
+		}
+		repository, err := git.Inspect(ctx, dir)
+		if err != nil {
+			return "", "", err
+		}
+		if !repository.HasRemote {
+			return "", "", errors.New("git remote not found")
+		}
+		return config.ParseGitHubRemote(repository.OriginURL)
 	}
-	repository, err := d.git.Inspect(ctx, dir)
-	if err != nil {
-		return "", "", err
-	}
-	if !repository.HasRemote {
-		return "", "", errors.New("git remote not found")
-	}
-	return config.ParseGitHubRemote(repository.OriginURL)
 }

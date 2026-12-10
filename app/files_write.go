@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/opencontainers/go-digest"
 )
@@ -79,10 +80,10 @@ func (a *App) adoptLocalFile(ctx context.Context, workspace, resource, name stri
 				return errNoChange
 			}
 			existing, err := root.ReadFile(filepath.FromSlash(name))
-			if err != nil || fileDigest(existing) != fileDigest(data) {
+			if err != nil || environment.FileDigest(existing) != environment.FileDigest(data) {
 				return errNoChange
 			}
-			localFiles(local, resource)[name] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(base)}
+			localFiles(local, resource)[name] = config.FileRecord{Digest: environment.FileDigest(data), Base: digestStrings(base)}
 			return nil
 		})
 	})
@@ -171,7 +172,7 @@ func (a *App) writeFiles(ctx context.Context, workspace, resource string, files 
 			return nil, fmt.Errorf("writing %s: %w", name, err)
 		}
 		if written {
-			record[name] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(base)}
+			record[name] = config.FileRecord{Digest: environment.FileDigest(data), Base: digestStrings(base)}
 		}
 		out.Written = append(out.Written, name)
 	}
@@ -249,8 +250,8 @@ func checkExisting(root *os.Root, native string, info fs.FileInfo, data []byte, 
 	if err != nil {
 		return false, err
 	}
-	sum := fileDigest(existing)
-	if sum == fileDigest(data) {
+	sum := environment.FileDigest(existing)
+	if sum == environment.FileDigest(data) {
 		if info.Mode().Perm() != 0o600 {
 			if err := root.Chmod(native, 0o600); err != nil {
 				return false, err
@@ -342,7 +343,7 @@ func removeWritten(root *os.Root, name, want string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if fileDigest(existing) != want {
+	if environment.FileDigest(existing) != want {
 		return false, nil
 	}
 	if err := root.Remove(native); err != nil {

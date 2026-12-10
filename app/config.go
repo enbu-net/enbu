@@ -22,7 +22,7 @@ func (a *App) projectPath() string {
 	return filepath.Join(a.RepositoryDir, "enbu.toml")
 }
 
-func (a *App) lockProject(ctx context.Context) (*os.File, error) {
+func (a *App) lockProject(ctx context.Context) (*fsutil.Lock, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

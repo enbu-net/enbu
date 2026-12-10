@@ -89,7 +89,7 @@ func EncodeCompaction(c Compaction) ([]byte, error) {
 // DecodeCompaction checks a stored record of workspace and resource that was
 // fetched as rev.
 func DecodeCompaction(workspace, resource string, rev digest.Digest, blob []byte) (*VerifiedCompaction, error) {
-	if digest.FromBytes(blob) != rev {
+	if digest.SHA384.FromBytes(blob) != rev {
 		return nil, invalid("compaction does not match its revision %s", rev)
 	}
 	var c Compaction
@@ -112,7 +112,7 @@ func LoadCompactions(ctx context.Context, store storage.Store, head *Verified, w
 	scope := storage.StateScope(workspace, resource)
 	var out []*VerifiedCompaction
 	for _, rev := range head.CompactionRecords(resource) {
-		blob, err := store.FetchHead(ctx, storage.KindCompaction, scope, rev)
+		blob, err := fetchHead(ctx, store, storage.KindCompaction, scope, rev)
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
 			continue
@@ -136,15 +136,18 @@ type Compacted struct {
 	// Floors are the floors the view holds. A head that does not descend from
 	// every one of them was built on removed history.
 	Floors []digest.Digest
+	// FloorOf names the floor of each record, by the record's digest.
+	FloorOf map[digest.Digest]digest.Digest
 	// listed are the revisions the counted records remove, deleted or not.
 	listed map[digest.Digest]bool
 }
 
 // Compute applies records to graph g.
 func Compute(records []*VerifiedCompaction, g *Graph) Compacted {
-	out := Compacted{Removed: map[digest.Digest]bool{}}
+	out := Compacted{Removed: map[digest.Digest]bool{}, FloorOf: map[digest.Digest]digest.Digest{}}
 	floorShown := map[digest.Digest]bool{}
 	for _, r := range records {
+		out.FloorOf[r.Digest] = r.Floor
 		if g.Has(r.Floor) && !floorShown[r.Floor] {
 			floorShown[r.Floor] = true
 			out.Floors = append(out.Floors, r.Floor)
@@ -210,9 +213,13 @@ func countedRecords(records []*VerifiedCompaction, g *Graph) []bool {
 // does not keep. Its records then excuse all the records it replaces did, for
 // a device offline across any number of compactions. replaced are the records
 // its Control drops, deleted once that Control is published: every counted
-// record that lists nothing it keeps. A record that does not count, or one that lists a revision
-// this compaction keeps (written by a concurrent compaction with a higher
-// floor, whose deletions may still be running), stays.
+// record that lists nothing it keeps and whose floor it does not keep. A
+// record that does not count, one that lists a revision this compaction
+// keeps (written by a concurrent compaction with a higher floor, whose
+// deletions may still be running), or one whose floor it keeps stays: a
+// floor may count only through the record that was added while it counted
+// (protocol.Authority.KeptByCompaction), and a new record added now need
+// not show that.
 func Consolidate(records []*VerifiedCompaction, g *Graph, kept map[digest.Digest]bool, removed []digest.Digest) (list, replaced []digest.Digest) {
 	listed := map[digest.Digest]bool{}
 	for _, d := range removed {
@@ -231,7 +238,7 @@ func Consolidate(records []*VerifiedCompaction, g *Graph, kept map[digest.Digest
 				listed[d] = true
 			}
 		}
-		if !keepsOne {
+		if !keepsOne && !kept[r.Floor] {
 			replaced = append(replaced, r.Digest)
 		}
 	}

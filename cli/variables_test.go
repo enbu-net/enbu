@@ -10,9 +10,9 @@ import (
 // set and unset change one key-value file by name, any file; a bare KEY
 // reads its value from standard input, and no value is printed.
 func TestSetAndUnsetVariables(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
-	t.Chdir(a.RepositoryDir)
 	out, _, err := run(t, a, "s3cret\n", "set", "config/app.env", "URL=https://example.test", "TOKEN")
 	if err != nil {
 		t.Fatal(err)
@@ -41,9 +41,9 @@ func TestSetAndUnsetVariables(t *testing.T) {
 
 // A bare KEY with nothing on standard input fails without writing.
 func TestSetWithoutValueFails(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
-	t.Chdir(a.RepositoryDir)
 	if _, _, err := run(t, a, "", "set", "app.env", "TOKEN"); err == nil {
 		t.Fatal("set without a value succeeded")
 	}
@@ -55,9 +55,9 @@ func TestSetWithoutValueFails(t *testing.T) {
 // unset names the variables the file did not have instead of reporting them
 // removed, and set says when there is no copy here to update.
 func TestUnsetMissingAndSetWithoutCopy(t *testing.T) {
+	t.Parallel()
 	a, _ := newSeededApp(t, nil)
 	a.DataDir = t.TempDir()
-	t.Chdir(a.RepositoryDir)
 	out, _, err := run(t, a, "", "set", "app.env", "PORT=1")
 	if err != nil || !strings.Contains(out, "There is no copy here") {
 		t.Fatalf("set = %q, %v", out, err)

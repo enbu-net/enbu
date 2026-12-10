@@ -8,6 +8,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -46,9 +47,14 @@ func (a *App) changeVariables(ctx context.Context, target EnvironmentTarget, pat
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
 	var final string
-	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: op, change: func(content envContent) error {
-		err := content.editVariables(path, edit)
-		final = content[fileKey(path)]
+	// A rename that lands during the write moves the file; the copy here
+	// keeps its old name, so it is not updated until the next pull saves the
+	// file under the new one, as for any rename.
+	asked := path
+	heads, err := a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: op, change: func(content environment.Content) error {
+		path = fileIn(content, asked, resolved.Output)
+		err := content.EditVariables(path, edit)
+		final = content[environment.FileKey(path)]
 		return err
 	}})
 	if err != nil {
@@ -96,6 +102,16 @@ func updateLocalCopy(root *os.Root, record map[string]config.FileRecord, path, e
 		}
 		return false, []Warning{pathWarning(WarningWriteBack, "write", path, err)}
 	}
-	record[path] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(heads)}
+	record[path] = config.FileRecord{Digest: environment.FileDigest(data), Base: digestStrings(heads)}
 	return true, []Warning{}
+}
+
+// fileIn is the file at path in content. The environment's own .env file is
+// named after the environment, and a rename that lands while a write runs
+// renames it, so a write to it edits whatever content names it now.
+func fileIn(content environment.Content, path, output string) string {
+	if path == output {
+		return content.Output()
+	}
+	return path
 }

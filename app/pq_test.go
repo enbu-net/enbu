@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/enbu-net/enbu/app/apptest"
+
 	"github.com/enbu-net/enbu/pkg/identity"
 )
 
@@ -48,7 +50,7 @@ func mustRead(t *testing.T, a *App, key, want string) {
 func TestWorkspaceIsPostQuantumEndToEnd(t *testing.T) {
 	t.Parallel()
 	alice := &App{Storage: newMemRegistry(), Identities: pqKeys(t), DataDir: t.TempDir(),
-		TokenProvider: &staticTokenProvider{token: "tok", username: "alice"}, RepoDetector: &staticRepoDetector{owner: "owner", repo: "repo"}}
+		TokenProvider: apptest.Token("tok", "alice"), RepoDetector: apptest.Repo("owner", "repo")}
 	prepareApp(t, alice, "default")
 	if _, err := alice.InitializeRepository(bg, InitOptions{}); err != nil {
 		t.Fatal(err)

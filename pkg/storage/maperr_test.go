@@ -27,6 +27,9 @@ func (refusing) OpenPayload(context.Context, storage.Kind, string, digest.Digest
 func (refusing) Discover(context.Context, storage.Kind, string) ([]digest.Digest, error) {
 	return nil, errRefused
 }
+func (refusing) DiscoverRequests(context.Context) ([]storage.RequestRef, error) {
+	return nil, errRefused
+}
 func (refusing) Scopes(context.Context) ([]string, error) { return nil, errRefused }
 func (refusing) Delete(context.Context, storage.Kind, string, digest.Digest) error {
 	return errRefused
@@ -43,7 +46,7 @@ func TestMapErrorsRewordsEveryOperation(t *testing.T) {
 		}
 		return reworded
 	})
-	rev := digest.FromString("x")
+	rev := digest.SHA384.FromString("x")
 	for name, call := range map[string]func() error{
 		"Publish": func() error { return store.Publish(ctx, storage.Object{}) },
 		"FetchHead": func() error {
@@ -56,6 +59,10 @@ func TestMapErrorsRewordsEveryOperation(t *testing.T) {
 		},
 		"Discover": func() error {
 			_, err := store.Discover(ctx, storage.KindState, "secrets/default")
+			return err
+		},
+		"DiscoverRequests": func() error {
+			_, err := store.DiscoverRequests(ctx)
 			return err
 		},
 		"Scopes": func() error {

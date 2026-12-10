@@ -2,12 +2,10 @@ package simulation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -18,8 +16,10 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// RequestFlood makes untrusted Discover claim more requests than the protocol
-// permits. The refs need not exist: even fetching nonexistent garbage is work.
+// RequestFlood makes untrusted request discovery claim more requests than the
+// protocol reads, all newer than the genuine one. The refs need not exist:
+// even fetching nonexistent garbage is work. Reading stops at the budget, the
+// genuine request stays hidden behind the flood, and nothing else stops.
 func (w *World) RequestFlood(ctx context.Context) error {
 	admin := w.Devices[0].App
 	target := len(w.Devices) - 1
@@ -37,20 +37,14 @@ func (w *World) RequestFlood(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	refs := make([]digest.Digest, 10001)
+	refs := make([]storage.RequestRef, storage.MaxRequestRefs+1)
 	for i := range refs {
-		refs[i] = digest.FromString(fmt.Sprintf("attacker-request-%d", i))
+		refs[i] = storage.RequestRef{Scope: storage.RequestScope(1 << 40), Rev: digest.SHA384.FromString(fmt.Sprintf("attacker-request-%d", i))}
 	}
-	slices.Sort(refs)
 	requestReads := 0
 	base := w.Devices[0].Store.Store
 	attacked := storagetest.Wrap(base, storagetest.Hooks{
-		Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
-			if kind == storage.KindRequest {
-				return refs, nil
-			}
-			return next.Discover(ctx, kind, scope)
-		},
+		Requests: func(context.Context, storage.Store) ([]storage.RequestRef, error) { return refs, nil },
 		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
 			if kind == storage.KindRequest {
 				requestReads++
@@ -66,24 +60,28 @@ func (w *World) RequestFlood(ctx context.Context) error {
 	if err := os.WriteFile(path, local, 0600); err != nil {
 		return err
 	}
+	requests, err := admin.ListJoinRequests(ctx)
+	if err != nil || len(requests) != 0 {
+		return fmt.Errorf("request flood listed %d requests: %v", len(requests), err)
+	}
+	if requestReads != storage.MaxRequestRefs {
+		return fmt.Errorf("request flood fetched %d attacker objects, want %d", requestReads, storage.MaxRequestRefs)
+	}
 	for _, op := range []struct {
 		name string
 		run  func() error
+		code apperr.Code
 	}{
-		{"list", func() error { _, err := admin.ListJoinRequests(ctx); return err }},
-		{"approve", func() error { return admin.ApproveMember(ctx, w.Devices[target].ID, "") }},
-		{"rejoin", func() error { _, err := w.Devices[target].App.InitializeRepository(ctx, app.InitOptions{}); return err }},
+		{"approve", func() error { return admin.ApproveMember(ctx, w.Devices[target].ID, "") }, apperr.CodeInvalidArgument},
+		{"rejoin", func() error { _, err := w.Devices[target].App.InitializeRepository(ctx, app.InitOptions{}); return err }, ""},
 	} {
 		err := op.run()
-		if requireCode(err, apperr.CodeUntrusted) != nil || !errors.Is(err, wsp.ErrInvalid) {
-			return fmt.Errorf("request flood %s bypassed work limit: %v", op.name, err)
+		if op.code == "" && err != nil || op.code != "" && requireCode(err, op.code) != nil {
+			return fmt.Errorf("request flood %s: %v", op.name, err)
 		}
-		if err := w.Tape.Observe("request-flood-denial", op.name, ErrorCode(err)); err != nil {
+		if err := w.Tape.Observe("request-flood", op.name, ErrorCode(err)); err != nil {
 			return err
 		}
-	}
-	if requestReads != 0 {
-		return fmt.Errorf("request flood fetched %d attacker objects", requestReads)
 	}
 	after, err := admin.ListMembers(ctx)
 	if err != nil {
@@ -102,7 +100,7 @@ func (w *World) RequestFlood(ctx context.Context) error {
 	if _, err := w.Devices[target].App.ListVariables(ctx, "default", ""); requireCode(err, apperr.CodeNotMember) != nil {
 		return fmt.Errorf("request flood implicitly readmitted attacker: %v", err)
 	}
-	// Only membership discovery is refused: acknowledged team work remains usable.
+	// The flood only hides requests: acknowledged team work remains usable.
 	if err := admin.EditVariable(ctx, app.Env("default"), "", "BASE", "teammate-during-flood"); err != nil {
 		return err
 	}
@@ -116,13 +114,27 @@ func (w *World) RequestFlood(ctx context.Context) error {
 			return fmt.Errorf("flood interrupted continuing member %d: %v", i, err)
 		}
 	}
-	// Once the operator removes the malicious listing, explicit approval must
-	// resume with the genuine request and preserve the teammate's newer state.
+	// Once the flood is gone, explicit approval must resume with the genuine
+	// request and preserve the teammate's newer state.
 	for _, d := range w.Devices {
 		d.Store.Store = base
 	}
 	for i := range w.Devices {
 		w.Restart(i)
+	}
+	// A request dated ahead of every clock is what an admin deletes as old.
+	junk := []byte("attacker-request-ahead")
+	if err := w.Devices[0].Store.Publish(ctx, storage.Object{Kind: storage.KindRequest, Scope: storage.RequestScope(1 << 40), Rev: storage.Sum(junk), Head: junk}); err != nil {
+		return err
+	}
+	// Skewed clocks put the target's own requests a year or more ahead of the
+	// admin's: they go too, and the target asks again.
+	n, err := w.Devices[0].App.DeleteOldJoinRequests(ctx, 30)
+	if err != nil || n != 1 && w.Clock != "skewed" || n < 2 && w.Clock == "skewed" {
+		return fmt.Errorf("deleting the request dated ahead removed %d: %v", n, err)
+	}
+	if _, err := w.Devices[target].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
+		return fmt.Errorf("asking again after deleting old requests: %v", err)
 	}
 	if err := w.Devices[0].App.ApproveMember(ctx, w.Devices[target].ID, ""); err != nil {
 		return err
@@ -159,7 +171,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	firstBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", current.Recipient, w.Devices[target].App.Runtime.Clock.Now(), signer)
+	firstBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", current.Recipient, "", w.Devices[target].App.Runtime.Clock.Now(), signer)
 	if err != nil {
 		return err
 	}
@@ -167,7 +179,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ordered := []digest.Digest{first}
+	ordered := []storage.RequestRef{first}
 	spammer := &Keys{Tape: w.Tape, Device: len(w.Devices)}
 	if _, _, _, err := spammer.Create(ctx, cfg.WorkspaceID); err != nil {
 		return err
@@ -185,7 +197,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 			return err
 		}
 		_ = id.Close()
-		blob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", info.Recipient, w.Devices[target].App.Runtime.Clock.Now(), spamSigner)
+		blob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", info.Recipient, "", w.Devices[target].App.Runtime.Clock.Now(), spamSigner)
 		if err != nil {
 			return err
 		}
@@ -200,7 +212,7 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 		return err
 	}
 	_ = alternate.Close()
-	secondBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", info.Recipient, w.Devices[target].App.Runtime.Clock.Now(), signer)
+	secondBlob, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", info.Recipient, "", w.Devices[target].App.Runtime.Clock.Now(), signer)
 	if err != nil {
 		return err
 	}
@@ -210,11 +222,8 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 	}
 	ordered = append(ordered, second)
 	base := w.Devices[0].Store.Store
-	reordered := storagetest.Wrap(base, storagetest.Hooks{Discover: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error) {
-		if kind == storage.KindRequest {
-			return append([]digest.Digest(nil), ordered...), nil
-		}
-		return next.Discover(ctx, kind, scope)
+	reordered := storagetest.Wrap(base, storagetest.Hooks{Requests: func(context.Context, storage.Store) ([]storage.RequestRef, error) {
+		return append([]storage.RequestRef(nil), ordered...), nil
 	}})
 	for _, d := range w.Devices {
 		d.Store.Store = reordered
@@ -251,10 +260,12 @@ func (w *World) HiddenRequestConflict(ctx context.Context) error {
 	for _, d := range w.Devices {
 		d.Store.Store = base
 	}
-	for _, rev := range ordered[1:] {
-		if err := w.Devices[0].Store.Delete(ctx, storage.KindRequest, "", rev); err != nil {
-			return err
-		}
+	spam := spamSigner.Public().DeviceID()
+	if n, err := admin.RejectJoinRequest(ctx, string(spam)); err != nil || n != len(ordered)-2 {
+		return fmt.Errorf("rejecting the filler removed %d: %v", n, err)
+	}
+	if err := w.Devices[0].Store.Delete(ctx, storage.KindRequest, second.Scope, second.Rev); err != nil {
+		return err
 	}
 	if err := admin.ApproveMember(ctx, w.Devices[target].ID, ""); err != nil {
 		return err

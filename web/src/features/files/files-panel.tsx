@@ -12,9 +12,11 @@ import {
   type EnvironmentTarget,
   type FileState,
   type PushResult,
+  type SetAsideRevision,
 } from "../../lib/types";
 import type { RunTransfer } from "../dashboard/use-transfer";
 import { m } from "../../paraglide/messages";
+import { getLocale } from "../../paraglide/runtime";
 import { FilePathModal } from "./file-path-modal";
 import { changedFiles, fileStateLabel, toBase64 } from "./file-state";
 import { useFiles } from "./use-files";
@@ -44,6 +46,7 @@ export function FilesPanel({
   const files = useFiles({ repoPath, target, reloadKey, transfer, onChanged, onError });
   const [removing, setRemoving] = useState<string | null>(null);
   const [chosen, setChosen] = useState<{ path: string; content: string } | null>(null);
+  const [setAsideSeen, setSetAsideSeen] = useState(false);
   const addTrigger = useRef<HTMLButtonElement>(null);
   const changed = changedFiles(files.status);
   const list = files.status?.files ?? [];
@@ -79,6 +82,12 @@ export function FilesPanel({
         </HStack>
       </Flex>
       {files.pushed && <PushedNotice result={files.pushed} onDismiss={files.dismissPushed} />}
+      {!setAsideSeen && files.status && files.status.set_aside.length > 0 && (
+        <SetAsideNotice
+          revisions={files.status.set_aside}
+          onDismiss={() => setSetAsideSeen(true)}
+        />
+      )}
       {files.conflict && files.conflict.length > 0 && (
         <Notice onDismiss={files.dismissConflict}>
           <Text fontSize="sm">{m.files_conflict({ paths: files.conflict.join(", ") })}</Text>
@@ -175,6 +184,30 @@ function AddFileButton({
         {m.files_add()}
       </Button>
     </>
+  );
+}
+
+/** Changes a Control change set aside without vouching for them (app.SetAsideRevision). */
+function SetAsideNotice({
+  revisions,
+  onDismiss,
+}: {
+  revisions: SetAsideRevision[];
+  onDismiss: () => void;
+}) {
+  return (
+    <Notice onDismiss={onDismiss}>
+      {revisions.map((r) => (
+        <Text key={r.revision} fontSize="sm">
+          {m.files_setAside({
+            author: r.author,
+            by: r.by,
+            date: new Date(r.timestamp).toLocaleString(getLocale()),
+          })}
+        </Text>
+      ))}
+      <Text fontSize="sm">{m.files_setAsideHint()}</Text>
+    </Notice>
   );
 }
 

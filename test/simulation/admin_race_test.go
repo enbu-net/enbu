@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestConcurrentAdminMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestConcurrentAdminMatrix(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	for index, kind := range AdminRaces {
@@ -13,7 +13,7 @@ func TestConcurrentAdminMatrix(t *testing.T) { //nolint:tparallel // its worlds 
 			continue
 		}
 		for seed := range uint64(4) {
-			t.Run(fmt.Sprintf("%s/seed-%d", kind, seed), func(t *testing.T) { exercise(t, seed, Plan{Devices: 5, AdminRace: kind}) })
+			t.Run(fmt.Sprintf("%s/seed-%d", kind, seed), func(t *testing.T) { t.Parallel(); exercise(t, seed, Plan{Devices: 5, AdminRace: kind}) })
 		}
 	}
 }

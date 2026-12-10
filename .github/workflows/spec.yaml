@@ -10,106 +10,77 @@ on:
       - pkg/wsp/control.go
       - pkg/wsp/control_merge.go
       - pkg/wsp/control_keep.go
+      - pkg/wsp/control_merge_branches.go
+      - pkg/wsp/successor.go
       - pkg/wsp/roster.go
       - pkg/wsp/chain.go
       - pkg/wsp/join.go
       - pkg/wsp/keys.go
+      - pkg/signing/composite.go
+      - pkg/signing/signing.go
+      - pkg/age/encrypt.go
       - pkg/protocol/keys.go
-      - pkg/protocol/keys_itf_test.go
-      - pkg/protocol/testdata/keys-traces.json
+      - pkg/protocol/authority.go
+      - pkg/protocol/*_itf_test.go
+      - pkg/protocol/testdata/*-traces.json
       - app/access.go
+      - app/authority.go
       - app/resource.go
+      - app/refound*.go
+      - app/storage_migration*.go
+      - app/write_attempt.go
+      - app/write_successor.go
       - pkg/policy/default.rego
       - .github/workflows/spec.yaml
+      - .github/actions/spec-tools/**
       - Taskfile.yaml
   schedule:
     # After the nightly CI (23:07) and before the simulation (00:07 JST).
     - cron: '37 14 * * *' # 23:37 Asia/Tokyo
   workflow_dispatch:
+    inputs:
+      inductive-only:
+        description: Run only the inductive invariant checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  # The protocol model tools bundle on GHCR (.github/actions/spec-tools).
+  packages: read
 
 concurrency:
   group: spec-${{ github.event_name }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  QUINT_VERSION: 0.35.0
-  APALACHE_VERSION: 0.63.0
-  APALACHE_SHA256: 0d135c7a5756a0bb47174a6767ca05dbebbc6ad3e2254f0f19fa574ea86d4da8
-  TAMARIN_VERSION: 1.10.0
-  TAMARIN_SHA256: 538fe055b65f419aac4710015948f0e6a2253d2f61958c136e2d2bd67981028c
-  MAUDE_VERSION: '3.5'
-  MAUDE_SHA256: e74cb8cf91b2d8b45440b54ef037180b581279358facf49f656e5b126eb7d1d3
-
 jobs:
   model:
     name: Protocol model (Quint, Apalache, Tamarin)
-    if: github.event.action != 'closed'
+    if: github.event.action != 'closed' && !inputs.inductive-only
     runs-on: ubuntu-26.04
-    # Bounded checking takes about 3 minutes; the nightly simulation adds up
-    # to an hour.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 120 }}
+    # Bounded checking takes about 4 minutes; the nightly simulations and the
+    # check across a fork add up to under two hours.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 150 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup-tools
       - uses: $/.github/actions/setup-go
-      - name: Install Quint and Apalache
-        run: |
-          # The runner's global npm prefix is not on the PATH Task sees.
-          npm install -g --prefix "$RUNNER_TEMP/quint" "@informalsystems/quint@${QUINT_VERSION}"
-          echo "$RUNNER_TEMP/quint/bin" >> "$GITHUB_PATH"
-          curl -fsSL -o /tmp/apalache.tgz "https://github.com/apalache-mc/apalache/releases/download/v${APALACHE_VERSION}/apalache.tgz"
-          echo "${APALACHE_SHA256}  /tmp/apalache.tgz" | sha256sum -c -
-          tar -xzf /tmp/apalache.tgz -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/apalache/bin" >> "$GITHUB_PATH"
-          java -version
-      # quint downloads its Rust evaluator through the GitHub API without a
-      # token, which shared runner addresses run out of; fetch it with one,
-      # where quint looks first, and check it against the digest GitHub lists
-      # (quint itself checks nothing).
-      - name: Install the Quint evaluator
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(node -p "require('$RUNNER_TEMP/quint/lib/node_modules/@informalsystems/quint/dist/src/rust/binaryManager.js').QUINT_EVALUATOR_VERSION")
-          asset=quint_evaluator-x86_64-unknown-linux-gnu.tar.gz
-          dir="$HOME/.quint/rust-evaluator-$version"
-          gh release download "evaluator/$version" --repo quint-co/quint --pattern "$asset" --dir "$RUNNER_TEMP"
-          digest=$(gh api "repos/quint-co/quint/releases/tags/evaluator/$version" --jq ".assets[] | select(.name == \"$asset\") | .digest // empty")
-          if [ -n "$digest" ]; then
-            echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum -c -
-          fi
-          mkdir -p "$dir"
-          tar -xzf "$RUNNER_TEMP/$asset" -C "$dir"
-          chmod +x "$dir/quint_evaluator"
-          "$dir/quint_evaluator" --version || true
-      - name: Install Tamarin and Maude
-        run: |
-          curl -fsSL -o /tmp/tamarin.tgz "https://github.com/tamarin-prover/tamarin-prover/releases/download/${TAMARIN_VERSION}/tamarin-prover-${TAMARIN_VERSION}-linux64-ubuntu.tar.gz"
-          echo "${TAMARIN_SHA256}  /tmp/tamarin.tgz" | sha256sum -c -
-          curl -fsSL -o /tmp/maude.zip "https://github.com/maude-lang/Maude/releases/download/Maude${MAUDE_VERSION}/Maude-${MAUDE_VERSION}-linux-x86_64.zip"
-          echo "${MAUDE_SHA256}  /tmp/maude.zip" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/tamarin"
-          tar -xzf /tmp/tamarin.tgz -C "$RUNNER_TEMP/tamarin"
-          unzip -q /tmp/maude.zip -d "$RUNNER_TEMP/maude"
-          chmod +x "$RUNNER_TEMP/maude/maude"
-          echo "$RUNNER_TEMP/tamarin" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/maude" >> "$GITHUB_PATH"
-      # Joining, approval and key wrapping against storage as the attacker,
-      # for unbounded sessions; about 10 seconds.
-      - name: Prove the join protocol
+      - uses: $/.github/actions/spec-tools
+      # Joining, approval and key wrapping with composite signatures and
+      # hybrid wraps, and founding again, against storage as the attacker,
+      # for unbounded sessions; about a minute.
+      - name: Prove the join and succession protocols
         run: task spec/tamarin
       - name: Typecheck and run the examples
         run: task spec/test
       # Every history of three steps (four do not fit in a runner's memory),
       # the same with resolutions that keep discarded branches
-      # (Control.Kept), and the key bundles and takeovers of one environment
-      # one after the other. Each check is one solver thread, so the three
-      # run at once on the runner's cores; their logs follow in turn.
+      # (Control.Kept), the key bundles of one environment, and every history
+      # of eight steps of founding again and of a storage move, one after the
+      # other. Each check is one solver thread, so the four run at once on the
+      # runner's cores; their logs follow in turn. Takeovers follow alone.
       - name: Bounded model checking
         run: |
           log="$RUNNER_TEMP/bmc"
@@ -118,13 +89,15 @@ jobs:
           safety=$!
           task spec/bmc MODULE=control_choice NEXT=stepChoice LENGTH=3 INVARIANT=choiceSafety SERVER=localhost:8823 > "$log/choice.log" 2>&1 &
           choice=$!
-          {
-            task spec/bmc MODULE=keys LENGTH=3 INVARIANT=keySafety SERVER=localhost:8824 &&
-              task spec/bmc MODULE=takeover LENGTH=4 INVARIANT=takeoverSafety SERVER=localhost:8824
-          } > "$log/state.log" 2>&1 &
+          task spec/bmc MODULE=keys LENGTH=3 INVARIANT=keySafety SERVER=localhost:8824 > "$log/state.log" 2>&1 &
           state=$!
+          {
+            task spec/bmc MODULE=refound LENGTH=8 INVARIANT=safety SERVER=localhost:8825 &&
+              task spec/bmc MODULE=migrate LENGTH=8 INVARIANT=safety SERVER=localhost:8825
+          } > "$log/moves.log" 2>&1 &
+          moves=$!
           status=0
-          for check in safety:$safety choice:$choice state:$state; do
+          for check in safety:$safety choice:$choice state:$state moves:$moves; do
             name=${check%%:*}
             wait "${check#*:}" || { status=1; echo "::error::bounded model checking of $name failed"; }
             echo "::group::$name"
@@ -132,6 +105,21 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      # Write authority, takeovers and compactions at random: about 20
+      # seconds on a pull request, ten times as many every night. Every
+      # history of three steps takes over ten minutes, so the
+      # `takeover` job below checks it every night.
+      - name: Random simulation of takeovers
+        env:
+          SAMPLES: ${{ github.event_name == 'pull_request' && '20000' || '200000' }}
+        run: task spec/simulate/takeover SAMPLES="$SAMPLES"
+      # The base case of the inductive invariant of key bundles (init
+      # establishes keyInductive), so a change to keys.qnt that breaks it
+      # shows on its pull request; the inductive steps run in the
+      # `inductive` job below.
+      - name: Base case of the inductive invariant
+        if: github.event_name == 'pull_request'
+        run: task spec/inductive INIT=init NEXT=step INVARIANT=keyInductive LENGTH=0 SERVER=localhost:8829
       # The key decisions the model makes, replayed against the Go code:
       # fixed traces on pull requests, new ones every night.
       - name: Replay model traces against the Go code
@@ -139,14 +127,91 @@ jobs:
           SEED: ${{ github.event_name == 'pull_request' && '7' || github.run_id }}
           TRACES: ${{ github.event_name == 'pull_request' && '2000' || '20000' }}
         run: task spec/traces SEED="$SEED" TRACES="$TRACES"
+      # Two admins founding again at once: too slow for Apalache, so sampled
+      # on every pull request (about 30 seconds); the nightly run samples
+      # more with the moves below.
+      - name: Random simulation of two founders
+        if: github.event_name == 'pull_request'
+        run: task spec/simulate/founders
       # Deeper histories, sampled rather than exhaustive.
       - name: Random simulation
         if: github.event_name != 'pull_request'
         run: task spec/simulate STEPS=12 SAMPLES=20000
+      # Takeovers over a forked Control DAG: every history of two steps
+      # from any fork of the genesis (a revision before it, writes on
+      # either branch, the join), about 12 minutes.
+      - name: Bounded model checking of takeovers across a fork
+        if: github.event_name != 'pull_request'
+        run: task spec/bmc MODULE=takeover_fork INIT=initFork LENGTH=2 INVARIANT=takeoverSafety SERVER=localhost:8828
+      - name: Random simulation of founding again and storage moves
+        if: github.event_name != 'pull_request'
+        run: task spec/simulate/moves STEPS=30 SAMPLES=200000
       - name: Upload the counterexample
         if: failure()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: spec-counterexample
+          path: .tmp/spec/**/violation*
+          if-no-files-found: ignore
+
+  # Every history of three steps of write authority, takeovers and
+  # compactions (takeover.qnt), on a runner of its own every night. Four
+  # steps need more memory than a runner has (the solver ran it out at the
+  # fourth state with a 12 GB heap).
+  takeover:
+    name: Bounded model checking of takeovers
+    if: github.event_name != 'pull_request' && !inputs.inductive-only
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-tools
+      - uses: $/.github/actions/spec-tools
+      - name: Check
+        env:
+          JVM_ARGS: -Xmx10g
+        run: task spec/bmc MODULE=takeover LENGTH=3 INVARIANT=takeoverSafety
+      - name: Upload the counterexample
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: takeover-counterexample
+          path: .tmp/spec/**/violation*
+          if-no-files-found: ignore
+
+  # keySafety at every depth: keys_inductive.qnt's keyInductive holds after
+  # init, and each kind of step keeps each of its conjuncts from any state
+  # where it holds. One runner per check, every night and on demand: most
+  # take 2 to 35 minutes, a write keeping confidentiality 45 minutes to over
+  # an hour, with a 12 GB heap.
+  inductive:
+    name: Inductive invariant of key bundles (${{ matrix.next }}, ${{ matrix.invariant }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        next: [inductiveChange, inductiveWrite, inductivePlant]
+        invariant: [keptWellFormed, keptSignersRead, keptHonestInOrder, keptHonestShapes, keptEffectiveHold, keptConfidential, keptReadable]
+        include:
+          - { init: init, next: step, invariant: keyInductive, length: '0' }
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup-tools
+      - uses: $/.github/actions/spec-tools
+      - name: Check
+        env:
+          JVM_ARGS: -Xmx12g
+        run: task spec/inductive INIT=${{ matrix.init || 'anyKeyState' }} NEXT=${{ matrix.next }} INVARIANT=${{ matrix.invariant }} LENGTH=${{ matrix.length || '1' }}
+      - name: Upload the counterexample
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: inductive-${{ matrix.next }}-${{ matrix.invariant }}
           path: .tmp/spec/**/violation*
           if-no-files-found: ignore

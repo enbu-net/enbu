@@ -89,6 +89,8 @@ jobs:
         with:
           set: desktop
 
+      - uses: $/.github/actions/images
+
       - name: Collect Go scenario coverage
         run: task cli/test/coverage/scenario
 
