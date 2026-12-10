@@ -3,8 +3,8 @@ package app
 import (
 	"context"
 	"errors"
-	"github.com/enbu-net/enbu/pkg/environment"
 
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"

@@ -22,13 +22,7 @@ func (s *session) trustedHeads(sv *wsp.StateView) ([]*wsp.VerifiedState, error) 
 // stranded: a write published them below a compaction floor and writes their
 // change again above it.
 func (s *session) trustedHeadsExcept(sv *wsp.StateView, stranded map[digest.Digest]bool) ([]*wsp.VerifiedState, error) {
-	state := func(rev string) *wsp.VerifiedState {
-		if st, ok := sv.States[digest.Digest(rev)]; ok {
-			return st
-		}
-		i := slices.IndexFunc(sv.Heads, func(h *wsp.VerifiedState) bool { return string(h.Digest) == rev })
-		return sv.Heads[i]
-	}
+	state := func(rev string) *wsp.VerifiedState { return stateByRevision(sv, rev) }
 	// The pick is pure, so the first evaluation that failed is kept here and
 	// returned once it is done.
 	var failed error
@@ -109,4 +103,12 @@ func stateNames(states []*wsp.VerifiedState) []string {
 		out[i] = string(st.Digest)
 	}
 	return out
+}
+
+func stateByRevision(sv *wsp.StateView, rev string) *wsp.VerifiedState {
+	if st, ok := sv.States[digest.Digest(rev)]; ok {
+		return st
+	}
+	i := slices.IndexFunc(sv.Heads, func(h *wsp.VerifiedState) bool { return string(h.Digest) == rev })
+	return sv.Heads[i]
 }

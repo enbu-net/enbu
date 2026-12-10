@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/enbu-net/enbu/pkg/environment"
 	"io"
 
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 )
 
 const (
+	parseContentError = "parsing environment content: %w"
 	// maxContentBytes preserves historical direct-entry revisions up to the
 	// protocol's existing per-ciphertext limit; aggregate merge limits are lower.
 	maxContentBytes = 10 << 20
@@ -37,7 +38,7 @@ func measureContent(data []byte) (contentMeasure, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	open, err := dec.Token()
 	if err != nil {
-		return contentMeasure{}, fmt.Errorf("parsing environment content: %w", err)
+		return contentMeasure{}, fmt.Errorf(parseContentError, err)
 	}
 	if open != json.Delim('{') {
 		return contentMeasure{}, errors.New("parsing environment content: expected a JSON object")
@@ -46,7 +47,7 @@ func measureContent(data []byte) (contentMeasure, error) {
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
-			return contentMeasure{}, fmt.Errorf("parsing environment content: %w", err)
+			return contentMeasure{}, fmt.Errorf(parseContentError, err)
 		}
 		name, ok := key.(string)
 		if !ok {
@@ -54,7 +55,7 @@ func measureContent(data []byte) (contentMeasure, error) {
 		}
 		var value string
 		if err := dec.Decode(&value); err != nil {
-			return contentMeasure{}, fmt.Errorf("parsing environment content: %w", err)
+			return contentMeasure{}, fmt.Errorf(parseContentError, err)
 		}
 		entries++
 		if entries > maxContentEntries {
@@ -63,7 +64,7 @@ func measureContent(data []byte) (contentMeasure, error) {
 		stringsBytes += len(name) + len(value)
 	}
 	if _, err := dec.Token(); err != nil {
-		return contentMeasure{}, fmt.Errorf("parsing environment content: %w", err)
+		return contentMeasure{}, fmt.Errorf(parseContentError, err)
 	}
 	if err := consumeJSONEnd(dec); err != nil {
 		return contentMeasure{}, err
@@ -77,7 +78,7 @@ func consumeJSONEnd(dec *json.Decoder) error {
 		if err == nil {
 			return errors.New("parsing environment content: expected one JSON object")
 		}
-		return fmt.Errorf("parsing environment content: %w", err)
+		return fmt.Errorf(parseContentError, err)
 	}
 	return nil
 }

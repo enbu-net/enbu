@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/enbu-net/enbu/pkg/environment"
+	"io"
 	"maps"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
+	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
@@ -62,5 +66,55 @@ func TestDecodeContentRejectsEntryAllocationFlood(t *testing.T) {
 	var limit *resourceLimitError
 	if !errors.As(err, &limit) {
 		t.Fatalf("entry flood = %v", err)
+	}
+}
+
+func TestRemoveMemberQuarantinesTargetHeadFlood(t *testing.T) {
+	t.Parallel()
+	alice := newAlice(t)
+	bob := approved(t, alice)
+	target := mustMember(t, alice, bob).DeviceID
+	s, err := bob.openSession(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resource := s.resource("default")
+	read, err := s.readResource(bg, resource, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parents := read.parents()
+	attackerHeads := map[digest.Digest]bool{}
+	for i := range 3 {
+		st, err := s.writeState(bg, resource, asEnvContent(map[string]string{"BOB": fmt.Sprintf("%d", i)}), parents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		attackerHeads[st.Digest] = true
+	}
+	s.Close()
+
+	alice.Limits.ResourceHeads = 2
+	alice.Storage = storagetest.Wrap(alice.Storage, storagetest.Hooks{
+		OpenPayload: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
+			if kind == storage.KindState && attackerHeads[rev] {
+				t.Errorf("opened quarantined payload %s", rev)
+			}
+			return next.OpenPayload(ctx, kind, scope, rev)
+		},
+	})
+	removal := alice.RemoveMember(bg, target)
+	if !apperr.Is(removal, apperr.CodeRemovalWriteRace) {
+		t.Fatalf("removal after head flood: %v", removal)
+	}
+	if targets := removalReviewTargets(removal); len(targets) != len(attackerHeads) {
+		t.Fatalf("quarantined review targets = %v", targets)
+	}
+	members, err := alice.ListMembers(bg)
+	if err != nil || len(members) != 1 || !members[0].Self {
+		t.Fatalf("membership after quarantine: %+v, %v", members, err)
+	}
+	if got := listOK(t, alice); got["KEY"] != "v1" || got["BOB"] != "" {
+		t.Fatalf("content after quarantine: %v", got)
 	}
 }
