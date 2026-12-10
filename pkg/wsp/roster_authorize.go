@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/policy"
+	"github.com/enbu-net/enbu/pkg/signing"
 )
 
 // requiredActions lists what the change from parent to child needs, in a
@@ -125,10 +126,7 @@ func (r *requests) compactions(parent, child *Control) {
 	}
 	slices.Sort(changed)
 	for _, res := range changed {
-		r.add(policy.HistoryCompact, policy.Target{Env: res})
-		// Compaction records can change the effective content by excusing a
-		// previously accepted head, so their signer must also be a writer.
-		r.add(policy.EnvWrite, policy.Target{Env: res})
+		r.compact(res)
 	}
 }
 
@@ -210,4 +208,25 @@ func decideControl(c *Control) (*policy.Decision, error) {
 		return nil, invalid("nobody could change the policy of this control")
 	}
 	return d, nil
+}
+
+// compact lists the actions a change to a resource's compaction records requires.
+func (r *requests) compact(resource string) {
+	target := policy.Target{Env: resource}
+	r.add(policy.HistoryCompact, target)
+	r.add(policy.EnvWrite, target)
+}
+
+// AllowsCompaction checks the whole proposed policy change before a purge
+// writes its tombstone, including registration of a previously unlisted scope.
+func (c *Control) AllowsCompaction(device signing.DeviceID, resource string) (bool, error) {
+	child := c.WithEnv(resource)
+	r := requests{seen: map[policy.Request]bool{}}
+	r.envs(c, &child)
+	r.compact(resource)
+	p, err := compilePolicy(c.Policy)
+	if err != nil {
+		return false, err
+	}
+	return p.AllowChange(context.Background(), authorizationRoster(c, &child), policy.Change{Required: r.out, Signers: []string{string(device)}})
 }

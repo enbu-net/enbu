@@ -137,5 +137,15 @@ func (s *session) mayDelete(resource string) error {
 	if err := s.require(policy.HistoryCompact, target, denied); err != nil {
 		return err
 	}
-	return s.require(policy.EnvWrite, target, denied)
+	if err := s.requireWrite(resource); err != nil {
+		return err
+	}
+	ok, err := s.head.AllowsCompaction(s.self(), resource)
+	if err != nil {
+		return wspError(err)
+	}
+	if !ok {
+		return apperr.New(apperr.CodeAccessDenied, denied, nil)
+	}
+	return nil
 }
