@@ -1,0 +1,55 @@
+package artifact
+
+import (
+	"errors"
+	"slices"
+	"testing"
+)
+
+func TestRestoreAndImportOffline(t *testing.T) {
+	t.Parallel()
+	id := ID{4}
+	a, b, c := Version{Artifact: id, Commit: Digest{1}}, Version{Artifact: id, Commit: Digest{2}}, Version{Artifact: id, Commit: Digest{3}}
+	live := inline([]byte("current"))
+	receipts := []Receipt{{b, []Version{a}}, {c, []Version{a}}, {a, []Version{}}}
+	candidates := []Candidate{{Version: b, Value: live}, {Version: c}}
+	var r Register
+	if err := r.ApplyVerified(a.Commit, changes(edit(4, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RestoreBaseline(receipts, candidates); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Heads(id), []Version{b, c}) {
+		t.Fatal("baseline lost a concurrent candidate")
+	}
+	offline := Digest{5}
+	if err := r.ApplyVerified(offline, changes(edit(4, live, 1))); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Heads(id)) != 3 {
+		t.Fatal("offline write replaced a candidate outside its base")
+	}
+	if err := r.RestoreBaseline(receipts, candidates); !errors.Is(err, ErrDependency) || len(r.Heads(id)) != 3 {
+		t.Fatal("local pin lost", err)
+	}
+}
+
+func TestRefuseInvalidCheckpoint(t *testing.T) {
+	t.Parallel()
+	a := Version{Artifact: ID{1}, Commit: Digest{1}}
+	b := Version{Artifact: ID{1}, Commit: Digest{2}}
+	var r Register
+	reject := func(receipts []Receipt, candidates []Candidate) {
+		t.Helper()
+		if err := r.RestoreBaseline(receipts, candidates); err == nil || len(r.applied) != 0 {
+			t.Fatal("invalid cut changed register")
+		}
+	}
+	first := Receipt{a, []Version{}}
+	reject([]Receipt{first}, nil)
+	reject([]Receipt{first, first}, []Candidate{{Version: a}})
+	reject([]Receipt{{a, []Version{b}}, {b, []Version{a}}}, nil)
+	reject([]Receipt{first, {b, []Version{a}}}, []Candidate{{Version: a}})
+	reject([]Receipt{first, {b, []Version{}}}, []Candidate{{Version: b}, {Version: b}})
+}
