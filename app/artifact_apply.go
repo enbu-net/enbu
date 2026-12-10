@@ -35,6 +35,21 @@ type ArtifactApplyResult struct {
 // before the first remote write. A nil Source writes a tombstone.
 func (a *App) ArtifactApply(ctx context.Context, where ArtifactLocation, inputs []ArtifactInput) (result ArtifactApplyResult, err error) {
 	defer apperr.NormalizeInto(&err)
+	result, err = a.ArtifactQueue(ctx, where, inputs)
+	if err != nil {
+		return result, err
+	}
+	sent, err := a.ArtifactRetry(ctx, where, result.Outbox)
+	if err != nil {
+		return result, err
+	}
+	return sent, nil
+}
+
+// ArtifactQueue freezes an edit and stores its signed and encrypted objects
+// on this device. Publishing is a separate retryable operation.
+func (a *App) ArtifactQueue(ctx context.Context, where ArtifactLocation, inputs []ArtifactInput) (result ArtifactApplyResult, err error) {
+	defer apperr.NormalizeInto(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return ArtifactApplyResult{}, err
@@ -63,8 +78,7 @@ func (a *App) ArtifactApply(ctx context.Context, where ArtifactLocation, inputs 
 	if err := fsutil.WriteFileAtomic(filepath.Join(dir, artifactOutboxMarker), []byte(result.Commit), 0o600); err != nil {
 		return result, err
 	}
-	err = s.sendArtifact(ctx, result.Outbox, id)
-	return result, err
+	return result, nil
 }
 
 func stageInputs(ctx context.Context, w *artifact.Workspace, s storage.Store, inputs []ArtifactInput) ([]artifact.Change, error) {

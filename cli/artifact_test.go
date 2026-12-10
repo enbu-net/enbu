@@ -34,7 +34,8 @@ func TestArtifactCommandLifecycle(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runArtifact("add", path)
+	runArtifact(artifactAddCommand, path)
+	runArtifact(artifactPushCommand)
 	var result struct {
 		Data app.ArtifactQuery `json:"data"`
 	}
@@ -88,7 +89,10 @@ func TestArtifactRetryUsesQueuedCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	remote.armed.Store(true)
-	_, _, err := run(t, a, "", "artifact", "add", path)
+	if _, _, err := run(t, a, "", "artifact", artifactAddCommand, path); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := run(t, a, "", "artifact", artifactPushCommand)
 	if !errors.Is(err, errArtifactLostReply) {
 		t.Fatal(err)
 	}

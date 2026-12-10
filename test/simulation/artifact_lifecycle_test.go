@@ -300,3 +300,23 @@ func TestArtifactHistoryAndRevocation(t *testing.T) {
 		t.Fatal("removed writer still published")
 	}
 }
+
+func TestArtifactQueueIsLocalUntilPublish(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	backend := storagetest.NewMemory()
+	device := artifactSimulationApp(t, &Store{Store: backend, Tape: NewTape(16, "artifact-stage")})
+	loc, err := device.ArtifactInit(ctx, artifactFixtureURL)
+	artifactOK(t, err)
+	edit, err := device.ArtifactQueue(ctx, loc, artifactInputs())
+	artifactOK(t, err)
+	ids, err := backend.Discover(ctx, storage.ArtifactCommit, "")
+	if err != nil || len(ids) != 0 {
+		t.Fatal(ids, err)
+	}
+	result, err := device.ArtifactRetry(ctx, loc, edit.Outbox)
+	artifactOK(t, err)
+	if edit.Commit != result.Commit {
+		t.Fatal("publish did not use the queued bytes")
+	}
+}

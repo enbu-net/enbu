@@ -223,7 +223,7 @@ trusted channel. Keep the device ID next to its signed enrollment request and
 compare the ID with the joining device before approval.
 
 - `enbu artifact init STORAGE` initializes a repository and its first scope.
-- `enbu artifact add PATH --merge-mode dotenv` publishes a new Artifact.
+- `enbu artifact add PATH --merge-mode dotenv` stages a new Artifact. Run `enbu artifact push` to publish queued changes.
 - `enbu artifact status` lists IDs, candidates, current Keys and recovery work.
 - `enbu artifact push ID PATH --base COMMIT` records the edit against the
   supplied base. Use `resolve` with the reviewed candidate Commit IDs.

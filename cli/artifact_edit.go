@@ -15,6 +15,7 @@ import (
 
 const artifactAddCommand = "add"
 const artifactRemoveCommand = "rm"
+const artifactPushCommand = "push"
 
 type artifactEdit struct {
 	mode  string
@@ -34,6 +35,14 @@ func (c *artifactCLI) editCommand(use, description string) *cobra.Command {
 		Use: use, Short: description, Args: cobra.ExactArgs(argc),
 		RunE: func(cmd *cobra.Command, args []string) error { return c.edit(cmd, args, &opts) },
 	}
+	if name == artifactPushCommand {
+		cmd.Args = cobra.MatchAll(cobra.RangeArgs(0, 2), func(_ *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				return artifact.ErrInvalid
+			}
+			return nil
+		})
+	}
 	if name != artifactAddCommand {
 		cmd.Flags().StringSliceVar(&opts.base, "base", nil, "Observed Commit digests, one per candidate")
 	}
@@ -50,6 +59,9 @@ func (c *artifactCLI) edit(cmd *cobra.Command, args []string, opts *artifactEdit
 	if err != nil {
 		return err
 	}
+	if cmd.Name() == artifactPushCommand && len(args) == 0 {
+		return c.flush(cmd, loc)
+	}
 	in, path, err := opts.input(cmd.Name(), args)
 	if err != nil {
 		return err
@@ -62,7 +74,11 @@ func (c *artifactCLI) edit(cmd *cobra.Command, args []string, opts *artifactEdit
 		defer f.Close()
 		in.Source = f
 	}
-	result, err := c.app.ArtifactApply(cmd.Context(), loc, []app.ArtifactInput{in})
+	apply := c.app.ArtifactApply
+	if cmd.Name() == artifactAddCommand {
+		apply = c.app.ArtifactQueue
+	}
+	result, err := apply(cmd.Context(), loc, []app.ArtifactInput{in})
 	return artifactResult(cmd, result, err)
 }
 
@@ -105,4 +121,20 @@ func (o *artifactEdit) input(command string, args []string) (app.ArtifactInput, 
 		in.Metadata.Annotations = map[string]string{}
 	}
 	return in, path, nil
+}
+
+func (c *artifactCLI) flush(cmd *cobra.Command, loc app.ArtifactLocation) error {
+	q, err := c.app.ArtifactQuery(cmd.Context(), loc)
+	if err != nil {
+		return err
+	}
+	results := make([]app.ArtifactApplyResult, 0, len(q.Outbox))
+	for _, token := range q.Outbox {
+		out, err := c.app.ArtifactRetry(cmd.Context(), loc, token)
+		if err != nil {
+			return artifactResult(cmd, out, err)
+		}
+		results = append(results, out)
+	}
+	return writeJSON(cmd, results)
 }

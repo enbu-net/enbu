@@ -681,6 +681,6 @@ Artifact v2 operation coverage:
 
 | Application operations | Deterministic scenarios |
 | --- | --- |
-| `ArtifactInit`, `ArtifactQuery`, `ArtifactApply`, `ArtifactRetry`, `ArtifactExport` | Atomic publish and restart at each remote write boundary, including a lost reply and a durable Commit |
+| `ArtifactInit`, `ArtifactQuery`, `ArtifactApply`, `ArtifactQueue`, `ArtifactRetry`, `ArtifactExport` | Atomic publish and restart at each remote write boundary, including a lost reply and a durable Commit |
 | `ArtifactEnroll`, `ArtifactAdmit`, `ArtifactRemoveMember`, `ArtifactGrantHistory`, `ArtifactExportHistory` | Enrollment, current-only visibility, explicit access to old ciphertext, and revocation |
 | `ArtifactPreparePrune`, `ArtifactPrune`, `ArtifactRecover` | Interrupted cut, partial delete, and recovery of an accepted two-Artifact Commit racing activation |

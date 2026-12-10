@@ -607,11 +607,15 @@ def test_pushes_leave_mutation_experiments_to_the_nightly_unless_the_simulation_
     assert dst_plan.select([path, "test/simulation/oracle.go"])["mutation"]
     assert dst_plan.select([path, "go.sum"])["mutation"]
 
-@pytest.mark.parametrize("path", ["pkg/artifact/retention.go", "app/artifact_apply.go", "cli/artifact.go"])
+
+@pytest.mark.parametrize(
+    "path", ["pkg/artifact/retention.go", "app/artifact_apply.go", "cli/artifact.go"]
+)
 def test_artifact_changes_select_lifecycle_simulations(path):
     plan = dst_plan.select([path])
     for name in (
         "TestArtifactOutboxBoundaries",
+        "TestArtifactQueueIsLocalUntilPublish",
         "TestArtifactCutPublicationBoundaries",
         "TestArtifactEpochRaceAndRecovery",
         "TestArtifactPruneResumesAfterLostDeleteReply",
