@@ -1,8 +1,6 @@
 package storage
 
 import (
-	"slices"
-
 	"github.com/opencontainers/go-digest"
 )
 
@@ -40,12 +38,12 @@ func MaxDiscoveryRefs(kind Kind) int {
 	}
 }
 
-type listingBudget struct {
+type ListingBudget struct {
 	entries int
 	bytes   int
 }
 
-func (b *listingBudget) add(name string) error {
+func (b *ListingBudget) Add(name string) error {
 	if b.entries >= maxRawListingEntries || len(name) > maxRawListingBytes-b.bytes {
 		return ErrDiscoveryLimit
 	}
@@ -54,43 +52,20 @@ func (b *listingBudget) add(name string) error {
 	return nil
 }
 
-func appendDiscoveryRef(revs []digest.Digest, kind Kind, rev digest.Digest) ([]digest.Digest, error) {
+func AppendDiscoveryRef(revs []digest.Digest, kind Kind, rev digest.Digest) ([]digest.Digest, error) {
 	if len(revs) >= MaxDiscoveryRefs(kind) {
 		return nil, ErrDiscoveryLimit
 	}
 	return append(revs, rev), nil
 }
 
-type scopeListing struct {
-	budget listingBudget
-	seen   map[string]struct{}
-	scopes []string
+// BoundedScopes checks the number of distinct scopes after bounding the raw listing.
+func BoundedScopes(names []string) ([]string, error) {
+	scopes := SortedScopes(names)
+	if len(scopes) > MaxScopes {
+		return nil, ErrDiscoveryLimit
+	}
+	return scopes, nil
 }
 
-func newScopeListing() *scopeListing {
-	return &scopeListing{seen: map[string]struct{}{}}
-}
-
-func (l *scopeListing) add(name string) error {
-	if err := l.budget.add(name); err != nil {
-		return err
-	}
-	scope, ok := scopeFromName(name)
-	if !ok {
-		return nil
-	}
-	if _, ok := l.seen[scope]; ok {
-		return nil
-	}
-	if len(l.scopes) >= MaxScopes {
-		return ErrDiscoveryLimit
-	}
-	l.seen[scope] = struct{}{}
-	l.scopes = append(l.scopes, scope)
-	return nil
-}
-
-func (l *scopeListing) result() []string {
-	slices.Sort(l.scopes)
-	return l.scopes
-}
+const MaxScopes = 10000

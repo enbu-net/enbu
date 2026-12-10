@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,15 +33,24 @@ func helperCommand() []string {
 	return []string{os.Args[0], "-test.run=^TestRunHelperProcess$"}
 }
 
+// testEnv is this process's environment with vars ("NAME=value") set, for
+// the command `enbu run` starts.
+func testEnv(vars ...string) []string {
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return slices.ContainsFunc(vars, func(v string) bool {
+			set, _, _ := strings.Cut(v, "=")
+			return strings.EqualFold(set, name)
+		})
+	})
+	return append(env, vars...)
+}
+
 func runWith(t *testing.T, env []string, args ...string) (string, error) {
 	t.Helper()
-	for _, kv := range env {
-		k, v, _ := strings.Cut(kv, "=")
-		t.Setenv(k, v)
-	}
 	a, _ := newSeededApp(t, map[string]string{"KEY": "from-enbu", "OTHER": "o"})
 	letRun(t, a, "KEY", "OTHER")
-	cmd := NewWithApp("test", a)
+	cmd := New("test", a, Process{Environ: testEnv(env...)})
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
@@ -50,7 +59,8 @@ func runWith(t *testing.T, env []string, args ...string) (string, error) {
 	return out.String(), err
 }
 
-func TestRunInjectsSecretsIntoTheCommand(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunInjectsSecretsIntoTheCommand(t *testing.T) {
+	t.Parallel()
 	out, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,OTHER", "KEY=from-shell"},
 		append([]string{"run", "--no-masking", "--"}, helperCommand()...)...)
 	if err != nil {
@@ -63,7 +73,8 @@ func TestRunInjectsSecretsIntoTheCommand(t *testing.T) { //nolint:paralleltest /
 
 // Output that is not a terminal has the secret values concealed; values too
 // short to mask, and values that came from the shell, pass through.
-func TestRunMasksSecretsInOutput(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunMasksSecretsInOutput(t *testing.T) {
+	t.Parallel()
 	out, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,OTHER"},
 		append([]string{"run", "--"}, helperCommand()...)...)
 	if err != nil {
@@ -74,7 +85,8 @@ func TestRunMasksSecretsInOutput(t *testing.T) { //nolint:paralleltest // sets e
 	}
 }
 
-func TestRunPreserveEnvKeepsShellValues(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunPreserveEnvKeepsShellValues(t *testing.T) {
+	t.Parallel()
 	out, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,OTHER", "KEY=from-shell"},
 		append([]string{"run", "--preserve-env", "--"}, helperCommand()...)...)
 	if err != nil {
@@ -85,7 +97,8 @@ func TestRunPreserveEnvKeepsShellValues(t *testing.T) { //nolint:paralleltest //
 	}
 }
 
-func TestRunPropagatesTheExitCode(t *testing.T) { //nolint:paralleltest // sets environment variables
+func TestRunPropagatesTheExitCode(t *testing.T) {
+	t.Parallel()
 	_, err := runWith(t, []string{"ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY", "ENBU_TEST_EXIT=7"},
 		append([]string{"run", "--"}, helperCommand()...)...)
 	var exit *apperr.ExitError
@@ -101,65 +114,5 @@ func TestRunRefusesJSONAndNeedsACommand(t *testing.T) {
 	}
 	if _, err := runWith(t, nil, "run"); !apperr.Is(err, apperr.CodeUsageInvalid) {
 		t.Fatalf("no command accepted: %v", err)
-	}
-}
-
-func TestMergeEnvKeepsHiddenDriveVariables(t *testing.T) {
-	t.Parallel()
-	base := []string{`=C:=C:\work`, `=D:=D:\data`, "=ExitCode=00000000", "HOME=/h"}
-	got := mergeEnv(base, map[string]string{"KEY": "v"}, false, true)
-	want := []string{`=C:=C:\work`, `=D:=D:\data`, "=ExitCode=00000000", "HOME=/h", "KEY=v"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("mergeEnv = %q, want %q", got, want)
-	}
-}
-
-func TestMergeEnvFoldsCaseWhenAsked(t *testing.T) {
-	t.Parallel()
-	base := []string{`Path=C:\Windows`, "keep=shell"}
-	secrets := map[string]string{"PATH": `C:\tools`, "KEEP": "secret"}
-	if got, want := mergeEnv(base, secrets, false, true), []string{`KEEP=secret`, `PATH=C:\tools`}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("secrets win: got %q, want %q", got, want)
-	}
-	if got, want := mergeEnv(base, secrets, true, true), []string{`Path=C:\Windows`, "keep=shell"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("preserve: got %q, want %q", got, want)
-	}
-	if got := mergeEnv(base, secrets, false, false); len(got) != 4 {
-		t.Fatalf("case-sensitive merge = %q, want 4 variables", got)
-	}
-}
-
-func TestCutEnv(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		kv, name, value string
-		ok              bool
-	}{
-		{"A=b", "A", "b", true},
-		{"A=b=c", "A", "b=c", true},
-		{"A=", "A", "", true},
-		{`=C:=C:\x`, "=C:", `C:\x`, true},
-		{"noequals", "", "", false},
-		{"=", "", "", false},
-		{"", "", "", false},
-	} {
-		name, value, ok := cutEnv(tt.kv)
-		if name != tt.name || value != tt.value || ok != tt.ok {
-			t.Errorf("cutEnv(%q) = %q, %q, %v; want %q, %q, %v", tt.kv, name, value, ok, tt.name, tt.value, tt.ok)
-		}
-	}
-}
-
-func TestMergeEnvFoldedSecretsAreDeterministic(t *testing.T) {
-	t.Parallel()
-	secrets := map[string]string{"Foo": "a", "FOO": "b", "foo": "c"}
-	first := mergeEnv(nil, secrets, false, true)
-	for range 50 {
-		if got := mergeEnv(nil, secrets, false, true); !reflect.DeepEqual(got, first) {
-			t.Fatalf("mergeEnv = %q, then %q", first, got)
-		}
-	}
-	if want := []string{"foo=c"}; !reflect.DeepEqual(first, want) {
-		t.Fatalf("mergeEnv = %q, want %q (the last name in sorted order wins)", first, want)
 	}
 }

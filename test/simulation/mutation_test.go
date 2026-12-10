@@ -24,8 +24,7 @@ func mutationSource(data []byte, old, replacement string) ([]byte, error) {
 
 // Keep recordings outside the disposable source tree, including when a child
 // fails before the experiment can score its behavioral assertion.
-func mutationArtifacts(name, phase string) (string, error) {
-	root := os.Getenv("ENBU_SIM_ARTIFACTS")
+func mutationArtifacts(root, name, phase string) (string, error) {
 	if root == "" {
 		root = filepath.Join(os.TempDir(), "enbu-simulation-failures")
 	}
@@ -33,6 +32,7 @@ func mutationArtifacts(name, phase string) (string, error) {
 }
 
 func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("ENBU_SIM_ARTIFACT_CHILD") == "1" {
 		dir := os.Getenv("ENBU_SIM_ARTIFACTS")
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -45,9 +45,9 @@ func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
 	}
 	for _, phase := range []string{"control", "mutant"} {
 		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
 			artifacts := t.TempDir()
-			t.Setenv("ENBU_SIM_ARTIFACTS", artifacts)
-			dir, err := mutationArtifacts("example", phase)
+			dir, err := mutationArtifacts(artifacts, "example", phase)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -73,10 +73,11 @@ func TestMutationArtifactsSurviveSourceCleanup(t *testing.T) {
 	}
 }
 
-func TestMutationTargetsMatchLFAndCRLF(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestMutationTargetsMatchLFAndCRLF(t *testing.T) {
 	t.Parallel()
 	for _, tc := range mutationCases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			raw, err := os.ReadFile(filepath.Join("../..", tc.file))
 			if err != nil {
 				t.Fatal(err)
@@ -102,19 +103,19 @@ func TestMutationTargetsMatchLFAndCRLF(t *testing.T) { //nolint:tparallel // its
 }
 
 var mutationCases = []struct{ name, file, old, new, scenario string }{
-	{"reuse-key-after-removal", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers)", "return complete && in.Bundles[head].AuthorCurrent && len(ids) > 0", "TestKeyEpochSmoke/crash-after-rotation"},
+	{"reuse-key-after-removal", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers) && in.onlyReaders(head)", "return complete && in.Bundles[head].AuthorCurrent && len(ids) > 0", "TestKeyEpochSmoke/crash-after-rotation"},
 	{"wrap-for-another-reader", "app/keys_write.go", "return strings.Compare(string(a.ID), string(b.ID))", "return strings.Compare(string(b.ID), string(a.ID))", "TestKeyEpochSmoke/remove-two"},
 	{"rotation-drops-history", "app/keys_write.go", "		if key != nil {\n			open[d] = k\n", "		if key != nil && false {\n			open[d] = k\n", "TestKeyEpochSmoke/rejoin"},
-	{"discard-vouched-head", "app/trusted_heads.go", "func() (bool, error) { return s.vouched(h) },", "func() (bool, error) { return false, nil },", "TestEnvAccessSmoke"},
+	{"discard-vouched-head", "app/trusted_heads.go", "func() (bool, error) { return s.vouched(sv, h) },", "func() (bool, error) { return false, nil },", "TestEnvAccessSmoke"},
 	{"contact-fetches-before-root-check", "pkg/wsp/trust.go", "pinned != (Root{}) && pinned != root {", "false && pinned != (Root{}) && pinned != root {", "TestFirstContactSmoke"},
-	{"control-view-forgets-checkpoint-witness", "pkg/wsp/checkpoint.go", "parsedCheckpoints.put(c.path, b, f)\n\treturn f, nil", "f.Control = nil\n\treturn f, nil", "TestObserverControlEquivocationSmoke"},
+	{"control-view-forgets-checkpoint-witness", "pkg/devicestate/checkpoints.go", "parsed.put(c.path, b, cp)\n\treturn cp, nil", "cp.Control = nil\n\treturn cp, nil", "TestObserverControlEquivocationSmoke"},
 	{"decrypt-before-checkpoint-check", "app/resource.go", "err = s.cps.CheckStates(resource, sv.Graph, sv.Compacted.Excuses)", "err = nil", "TestObserverEquivocationSmoke/disjoint"},
 	{"reader-view-excuses-missing-head", "pkg/wsp/checkpoint.go", "return func(d digest.Digest) bool { return g.Has(d) || excused != nil && excused(d) }", "return func(d digest.Digest) bool { return true }", "TestObserverEquivocationSmoke/disjoint"},
 	{"lost-update", "app/variables_edit.go", "return doc.Set(key, value) // a new variable", "return nil", "TestScenarios/concurrent-keys"},
 	{"accept-stranded-write", "app/publish.go", "if err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {", "if false && err == nil && !sv.Compacted.AboveFloors(sv.Graph, st.Digest) {", "TestLinearizableCompactionRace"},
 	{"set-aside-escaped-write", "pkg/wsp/compaction.go", "func (c Compacted) Mergeable(d digest.Digest) bool { return !c.listed[d] }", "func (c Compacted) Mergeable(d digest.Digest) bool { return false }", "TestLinearizableCompactionRace"},
 	{"delete-under-late-write", "app/compact_record.go", "if !deleting[st.Digest] && slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return below[p] }) {", "if false && slices.ContainsFunc(st.Parents, func(p digest.Digest) bool { return below[p] }) {", "TestLinearizableCompactionRace"},
-	{"fold-every-order", "app/resource.go", "merge.MergeHeads(plains, bases, nearerHeads(sv.Graph, refs), explodeChoices(choices, plains), mergeFileContents)", "merge.MergeHeads(plains, bases, nil, explodeChoices(choices, plains), mergeFileContents)", "TestLinearizableManyDevices"},
+	{"fold-every-order", "app/resource.go", "merge.MergeHeads(plains, bases, nearerHeads(sv.Graph, refs), environment.ExplodeChoices(choices, plains), environment.MergeFile)", "merge.MergeHeads(plains, bases, nil, environment.ExplodeChoices(choices, plains), environment.MergeFile)", "TestLinearizableManyDevices"},
 	{"overwrite-seen-stranded", "app/trusted_heads.go", "if stranded[h.Digest] && !parentsPresent(sv, h) {", "if stranded[h.Digest] {", "TestLinearizableManyDevices"},
 	{"delete-removed-at-once", "app/compact_record.go", "\tif !now {", "\tif false && !now {", "TestLinearizableManyDevices"},
 	{"keep-taken-in-conflicts", "app/resource_subsume.go", "if len(winners) != 1 {", "if true || len(winners) != 1 {", "TestLinearizableManyDevices"},
@@ -123,7 +124,7 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"missed-conflict", "app/conflicts.go", "func conflictError(cs []merge.Conflict) error {", "func conflictError(cs []merge.Conflict) error { return nil;", "TestScenarios/conflicting-edits"},
 	{"privilege-escalation", "app/members.go", "if err := s.require(r.Action, r.Target, \"only a workspace admin can change members\"); err != nil {", "if err := s.require(r.Action, r.Target, \"only a workspace admin can change members\"); err != nil && false {", "TestScenarios/membership"},
 	{"missed-rollback", "app/resource.go", "return nil, wspError(fmt.Errorf(\"%w: all previously accepted revisions are missing\", wsp.ErrRollback))", "return nil,storageError(storage.ErrNotFound)", "TestScenarios/adversarial-storage"},
-	{"restored-store-misses-witness", "pkg/wsp/checkpoint.go", "parsedCheckpoints.put(c.path, b, f)\n\treturn f, nil", "return checkpointFile{Version: checkpointVersion}, nil", "TestDisasterRecoverySmoke/witness"},
+	{"restored-store-misses-witness", "pkg/devicestate/checkpoints.go", "parsed.put(c.path, b, cp)\n\treturn cp, nil", "_ = cp\n\treturn wsp.Checkpoint{Version: wsp.CheckpointVersion}, nil", "TestDisasterRecoverySmoke/witness"},
 	{"delete-late-valid-state", "app/compact.go", "return st, errors.Is(err, wsp.ErrInvalid), nil", "return st, true, nil", "TestCompactionLatePublicationAndCrashRecovery"},
 	{"delete-state-with-unknown-control", "app/compact.go", "st, err = wsp.VerifyRevision(view, s.workspace, resource, rev, head)", "return nil, view != nil, nil", "TestCompactionKeepsStateUnderNewControl"},
 	{"delete-temporarily-unreachable-state", "app/compact.go", "case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):\n\t\treturn nil, false, nil", "case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):\n\t\treturn nil, true, nil", "TestCompactionLatePublicationAndCrashRecovery"},
@@ -137,6 +138,10 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"control-parent-admin-check", "pkg/wsp/control_verify.go", "if err := authorizeChild(&parents[0].Control, c); err != nil {", "if err := authorizeChild(&parents[0].Control, c); err != nil && false {", "TestAuthorityAttackSmoke/member-promotes-self"},
 	{"compaction-listed-only", "pkg/wsp/compaction.go", "for _, rev := range head.CompactionRecords(resource) {", "revs, _ := store.Discover(ctx, storage.KindCompaction, scope); for _, rev := range revs {", "TestAuthorityAttackSmoke/member-excuses-rollback"},
 	{"compaction-merge-authority", "pkg/wsp/control_merge_branches.go", "stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)", "stands[i] = true || branchStands(i, heads, ancestors[i], baseAncestors, base)", "TestAuthorityAttackSmoke/removed-admin-excuses-rollback"},
+	// Only the end-of-run check of spec/control.qnt's properties catches this
+	// one: a join counts the branch of a removed admin, which made someone an
+	// admin through it (spec/revoked-changes-nothing).
+	{"join-counts-discarded-branch", "pkg/wsp/control_merge_branches.go", "stands[i] = branchStands(i, heads, ancestors[i], baseAncestors, base)", "stands[i] = true || branchStands(i, heads, ancestors[i], baseAncestors, base)", "TestByzantineSpecWalk"},
 	{"fork-resolution-authority", "pkg/wsp/control_verify.go", "if err := checkResolution(parents, c, get); err != nil {", "if err := checkResolution(parents, c, get); err != nil && false {", "TestAuthorityAttackSmoke/fork-promotes-member"},
 	{"control-work-limit", "pkg/wsp/chain.go", "if len(revs) > l.controls() {", "if len(revs) > l.controls() && false {", "TestScenarios/metadata-control-count"},
 	{"skip-head-recheck", "app/write_attempt.go", "return latest, !sameHeads(heads, cur.heads), nil", "return latest, false && !sameHeads(heads, cur.heads), nil", "TestScenarios/contention-edit-exhausted"},
@@ -145,15 +150,21 @@ var mutationCases = []struct{ name, file, old, new, scenario string }{
 	{"discard-pull-context", "app/pull.go", "func (a *App) PullToFolder(ctx context.Context, env string, opts PullOptions) (written *WrittenFile, err error) {", "func (a *App) PullToFolder(ctx context.Context, env string, opts PullOptions) (written *WrittenFile, err error) { ctx = context.Background();", "TestActualContextCancellationRecovery/pull-file/blob-context-before"},
 	{"permissive-wire-decoder", "pkg/wsp/codec.go", "func decodeCanonical(data []byte, v any) error {", "func decodeCanonical(data []byte, v any) error { if err := cbor.Unmarshal(data, v); err != nil { return invalid(\"decode: %v\", err) }; return nil;", "TestScenarios/wire-format-warm"},
 	{"unsafe-output-overwrite", "app/files_write.go", "f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)", "f, err := root.OpenFile(native, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)", "TestScenarios/output-boundary-hardlink"},
-	{"case-sensitive-environment-collision", "pkg/config/environments.go", "existing != except && strings.EqualFold(existing, name)", "existing != except && existing == name", "TestScenarios/portable-config"},
-	{"trailing-dot-environment", "pkg/config/environments.go", " || strings.HasSuffix(name, \".\")", "", "TestScenarios/portable-config"},
+	{"case-sensitive-environment-collision", "pkg/config/environments.go", "existing != except && strings.EqualFold(existing, name)", "existing != except && strings.Compare(existing, name) == 0", "TestScenarios/portable-config"},
+	{"trailing-dot-environment", "pkg/environment/names.go", " || strings.HasSuffix(name, \".\")", " || false && strings.HasSuffix(name, \".\")", "TestScenarios/portable-config"},
 	{"control-rejected-ref-dedup", "pkg/wsp/chain.go", "if ld.tried[rev] {", "if ld.tried[rev] && false {", "TestScenarios/metadata-control-duplicate"},
 	{"state-work-limit", "pkg/wsp/state.go", "if len(revs) > view.limits.revisions() {", "if len(revs) > view.limits.revisions() && false {", "TestScenarios/metadata-state-count"},
-	{"join-request-work-limit", "pkg/wsp/join.go", "if len(revs) > maxJoinRequestRefs {", "if len(revs) > maxJoinRequestRefs && false {", "TestScenarios/request-flood"},
-	{"request-conflict-display-cap", "app/join_requests.go", "out = append(out, p)", "out = append(out, p); if len(out) >= s.app.Limits.joinRequests() { break }", "TestScenarios/hidden-request-conflict"},
-	{"push-drops-others-change", "app/push_apply.go", "if merged, ok := mergeFileContents(key, plan.base, local, current); ok {", "if merged, ok := mergeFileContents(key, plan.base, local, current); ok { merged = local;", "TestFileSwarmMatrix"},
+	{"join-request-work-limit", "pkg/wsp/join.go", "for _, ref := range refs[:min(len(refs), storage.MaxRequestRefs)] {", "for _, ref := range refs {", "TestScenarios/request-flood"},
+	{"request-conflict-display-cap", "app/join_requests.go", "out = append(out, *p)", "out = append(out, *p); if len(out) >= s.app.Limits.joinRequests() { break }", "TestScenarios/hidden-request-conflict"},
+	{"push-drops-others-change", "app/push_apply.go", "if merged, ok := environment.MergeFile(key, plan.base, local, current); ok {", "if merged, ok := environment.MergeFile(key, plan.base, local, current); ok { merged = local;", "TestFileSwarmMatrix"},
 	{"pull-replaces-change-here", "app/files_write.go", "if sum != prev && !replace {", "if sum != prev && !replace && false {", "TestFileSwarmMatrix"},
 	{"rm-keeps-written-record", "app/push.go", "\t\tdelete(record, p)", "\t\t_, _ = record, p", "TestFileSwarmMatrix"},
+	{"widening-skips-unlisted", "pkg/policy/widening.go", "\tfor _, g := range d.unlisted {\n\t\tif g.Action != EnvRead {", "\tfor _, g := range d.unlisted {\n\t\tif true || g.Action != EnvRead {", "TestByzantineSmoke"},
+	{"join-widens", "pkg/wsp/control_merge.go", "if device, env, ok := now.NewReader(decisions); ok {", "if device, env, ok := now.NewReader(decisions); ok && false {", "TestByzantineSmoke"},
+	{"one-taker-vouches", "pkg/protocol/authority.go", "return listed == r.Rev || covers(listed) }) {\n\t\t\treturn false, nil", "return listed == r.Rev || covers(listed) }) {\n\t\t\tcontinue", "TestByzantineSmoke"},
+	{"discarded-branch-voids-writes", "pkg/wsp/chain_membership.go", "return ok && all[from]", "return ok && all[from] && false", "TestByzantineSmoke"},
+	{"merge-forgets-rename", "pkg/wsp/control_merge_branches.go", "if inBase && p.Name == base {", "if inBase {", "TestByzantineSmoke"},
+	{"reuse-key-with-extra-reader", "pkg/protocol/keys.go", "return complete && in.Bundles[head].AuthorCurrent && slices.Equal(ids, in.Readers) && in.onlyReaders(head)", "return complete && in.Bundles[head].AuthorCurrent && len(Missing(in.Readers, ids)) == 0", "TestByzantineSmoke"},
 	{"readers-ignore-policy", "app/access.go", "if d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "if true || d.Allowed(string(p.ID), policy.EnvRead, policy.Target{Env: resource}) {", "TestEnvAccessSmoke"},
 	{"accept-revision-from-viewer", "app/writers.go", "may := d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource})", "may := d.Allowed(string(device), policy.EnvWrite, policy.Target{Env: resource}) || true", "TestEnvAccessSmoke"},
 	{"write-without-env-write", "app/access.go", "return d.Allowed(string(s.self()), policy.EnvWrite, policy.Target{Env: resource}), nil", "return d.Allowed(string(s.self()), policy.EnvWrite, policy.Target{Env: resource}) || true, nil", "TestEnvAccessSmoke"},
@@ -207,11 +218,11 @@ func TestOracleMutationExperiments(t *testing.T) {
 			// Partition experiments, but run each experiment's complete control
 			// and mutant scenario without inherited exploration partitions.
 			shardCase(t)
-			controlArtifacts, err := mutationArtifacts(tc.name, "control")
+			controlArtifacts, err := mutationArtifacts(knobsOf(t).artifacts, tc.name, "control")
 			if err != nil {
 				t.Fatal(err)
 			}
-			mutantArtifacts, err := mutationArtifacts(tc.name, "mutant")
+			mutantArtifacts, err := mutationArtifacts(knobsOf(t).artifacts, tc.name, "mutant")
 			if err != nil {
 				t.Fatal(err)
 			}

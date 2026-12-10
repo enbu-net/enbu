@@ -101,11 +101,8 @@ func TestTPMRoundTripAndRestart(t *testing.T) {
 	}
 }
 
-func TestTPMLoadChecksItsMetadata(t *testing.T) { //nolint:tparallel // its subtests share one fixture
+func TestTPMLoadChecksItsMetadata(t *testing.T) {
 	t.Parallel()
-	b := newTPMBackend(t)
-	d, md := newTPMDevice(t, b)
-	_ = d.Close()
 	flip := func(b []byte) []byte { b = bytes.Clone(b); b[len(b)-1] ^= 1; return b }
 	for name, damage := range map[string]func(*TPMKeys){
 		"tampered public":   func(k *TPMKeys) { k.ECDH.Public = flip(k.ECDH.Public) },
@@ -118,6 +115,10 @@ func TestTPMLoadChecksItsMetadata(t *testing.T) { //nolint:tparallel // its subt
 		"no pinned primary": func(k *TPMKeys) { k.Parent = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := newTPMBackend(t)
+			d, md := newTPMDevice(t, b)
+			_ = d.Close()
 			bad := *md
 			keys := *md.TPM
 			damage(&keys)
@@ -132,7 +133,7 @@ func TestTPMLoadChecksItsMetadata(t *testing.T) { //nolint:tparallel // its subt
 			}
 		})
 	}
-	if _, _, err := b.Load(&Metadata{Backend: "tpm"}); err == nil {
+	if _, _, err := newTPMBackend(t).Load(&Metadata{Backend: "tpm"}); err == nil {
 		t.Fatal("loaded metadata without TPM keys")
 	}
 }

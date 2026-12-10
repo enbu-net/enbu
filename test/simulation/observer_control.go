@@ -149,7 +149,7 @@ func (w *World) ObserverControlEquivocation(ctx context.Context, cold bool) erro
 				return a.EditVariable(ctx, app.Env("default"), "", "BASE", "control-equivocation-canary")
 			}},
 			{"delete", func() error { return a.DeleteVariable(ctx, app.Env("default"), "", "BASE") }},
-			{"sync", func() error { return a.SyncEnvironment(ctx, "default") }},
+			{"sync", func() error { return app.SyncEnvironment(ctx, a, "default") }},
 			{"resolve secrets", func() error { return a.ResolveConflicts(ctx, "default", slices.Clone(seen.Heads), nil) }},
 			{"restore history", func() error { return a.RestoreHistory(ctx, "default", 1) }},
 			{"promote", func() error { return a.SetRole(ctx, w.Devices[2].ID, "admin", "", true) }},

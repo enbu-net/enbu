@@ -79,7 +79,7 @@ func TestSuccessfulProgressPathsEmitDone(t *testing.T) {
 		a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
 		events := &recordingEvents{}
 		a.Events = events
-		if err := a.SyncEnvironment(context.Background(), "default"); err != nil {
+		if err := SyncEnvironment(context.Background(), a, "default"); err != nil {
 			t.Fatal(err)
 		}
 		assertLastStep(t, events.steps, ProgressStep{Op: "sync", Step: StepFetch, Status: "done"})

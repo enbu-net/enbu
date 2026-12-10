@@ -7,6 +7,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/policy"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
@@ -29,29 +30,43 @@ func (a *App) purge(ctx context.Context, s *session, resource, name, incarnation
 		s.Close()
 		return 0, apperr.New(apperr.CodeInvalidArgument, msgCannotDelete, nil)
 	}
-	if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(content envContent) error {
-		clear(content)
-		content.markDeleted(name)
-		return nil
-	}}); err != nil {
-		return 0, err
-	}
 	incomplete := func(err error) error {
 		return apperr.Wrap(apperr.CodePurgeIncomplete,
 			fmt.Sprintf("environment %q was deleted, but its stored revisions remain", name), err,
 			apperr.Params{paramName: name, "incarnation": incarnation})
 	}
-	s, err := a.openPurgeSession(ctx)
-	if err != nil {
-		return 0, incomplete(err)
+	for attempt := 0; ; attempt++ {
+		if _, err := a.changeResource(ctx, s, a.openSession, writeRequest{resource: resource, op: OpRemove, change: func(content environment.Content) error {
+			clear(content)
+			content.MarkDeleted(name)
+			return nil
+		}, overwrite: true}); err != nil {
+			if attempt > 0 {
+				return 0, incomplete(err)
+			}
+			return 0, err
+		}
+		var err error
+		if s, err = a.openPurgeSession(ctx); err != nil {
+			return 0, incomplete(err)
+		}
+		result, err := s.compactResource(ctx, resource, 1, true)
+		if err == nil {
+			s.Close()
+			return result.Deleted, nil
+		}
+		if !apperr.Is(err, apperr.CodeConflict) || attempt == purgeRetries {
+			s.Close()
+			return 0, incomplete(err)
+		}
+		// A write that raced the tombstone left a second head: lay the
+		// tombstone over both and compact again.
 	}
-	defer s.Close()
-	result, err := s.compactResource(ctx, resource, 1, true)
-	if err != nil {
-		return 0, incomplete(err)
-	}
-	return result.Deleted, nil
 }
+
+// purgeRetries is how many more times a purge lays its tombstone over a
+// write that raced it before it reports purge_incomplete.
+const purgeRetries = 3
 
 // PurgeIncarnation deletes the stored revisions of an environment that was
 // deleted without --purge. The incarnation is the one switch --delete printed.
@@ -69,7 +84,7 @@ func (a *App) PurgeIncarnation(ctx context.Context, incarnation string) (deleted
 		s.Close()
 		return 0, err
 	}
-	resource := config.ResourcePrefix + incarnation
+	resource := environment.ResourcePrefix + incarnation
 	if err := s.mayDelete(resource); err != nil {
 		s.Close()
 		return 0, err

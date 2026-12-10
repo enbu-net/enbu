@@ -98,7 +98,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 				_, err := a.ImportVariables(ctx, app.Env("default"), values, true)
 				return err
 			default:
-				return a.SyncEnvironment(ctx, "default")
+				return app.SyncEnvironment(ctx, a, "default")
 			}
 		}
 	}
@@ -168,7 +168,7 @@ func (w *World) Swarm(ctx context.Context, scene string) error {
 		return err
 	}
 	for _, v := range slices.Backward(w.Devices) {
-		if err := v.App.SyncEnvironment(ctx, "default"); err != nil {
+		if err := app.SyncEnvironment(ctx, v.App, "default"); err != nil {
 			return err
 		}
 	}

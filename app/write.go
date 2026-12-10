@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/merge"
 	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -60,7 +61,10 @@ type writeRequest struct {
 	choices  map[string]merge.Choice
 	seen     []string
 	check    func(*session, *wsp.StateView) error
-	change   func(envContent) error
+	change   func(environment.Content) error
+	// overwrite says change replaces everything it is given, so conflicts
+	// do not stop it (protocol.ReadInput.Overwrites).
+	overwrite bool
 }
 
 // changeEnvironment runs req on target's environment, whose resource it fills in.
@@ -95,6 +99,9 @@ func (a *App) changeResource(ctx context.Context, s *session, reopen func(contex
 	}
 	for attempt := range attempts {
 		heads, again, err := w.attempt(ctx, attempt == attempts-1)
+		if err != nil && attempt < attempts-1 && w.compactedMeanwhile(ctx, err) {
+			continue
+		}
 		if err != nil || !again {
 			return heads, err
 		}
@@ -135,11 +142,12 @@ func (op Operation) onMissing() protocol.OnMissing {
 	switch op {
 	case OpSync, OpDelete:
 		return protocol.MissingSkip
-	case OpEdit, OpResolve:
+	case OpResolve:
 		return protocol.MissingFail
 	default:
-		// add, remove, import, push and pull, and the environment's own
-		// create, rename and restore, write a first revision.
+		// add, edit (which finds no variable to change), remove, import,
+		// push and pull, and the environment's own create, rename and
+		// restore, write a first revision.
 		return protocol.MissingCreate
 	}
 }
@@ -191,7 +199,7 @@ func strandedHeads(sv *wsp.StateView, stranded map[digest.Digest]bool) []digest.
 // without taking anything from it: it keeps the content of the other heads.
 // It returns the revisions it replaced.
 func (s *session) withdrawStranded(ctx context.Context, resource string, stranded map[digest.Digest]bool) map[digest.Digest]bool {
-	cur, err := s.readResourceWith(ctx, resource, readOptions{also: slices.Collect(maps.Keys(stranded)), stranded: stranded})
+	cur, err := s.readResourceWith(ctx, resource, readOptions{also: slices.Sorted(maps.Keys(stranded)), stranded: stranded})
 	if err != nil {
 		return nil
 	}
@@ -219,7 +227,7 @@ func (s *session) withdrawStranded(ctx context.Context, resource string, strande
 // which leaves them conflicting exactly as before. That head's history must be
 // there: one cut off from it may be another writer's stranded revision, which
 // that writer withdraws only while it is still a head.
-func (s *session) withdrawalBase(ctx context.Context, cur *resourceRead) (envContent, []digest.Digest, bool) {
+func (s *session) withdrawalBase(ctx context.Context, cur *resourceRead) (environment.Content, []digest.Digest, bool) {
 	if len(cur.conflicts) == 0 {
 		return cur.content, cur.parents(), true
 	}

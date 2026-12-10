@@ -38,7 +38,7 @@ func (w *World) LockedDevice(ctx context.Context) error {
 		{"read", func() error { _, err := d.App.ListVariables(ctx, "default", ""); return err }},
 		{"write", func() error { return d.App.EditVariable(ctx, app.Env("default"), "", "BASE", "must-not-commit") }},
 		{"pull", func() error { return pullAll(ctx, d.App, "default") }},
-		{"sync", func() error { return d.App.SyncEnvironment(ctx, "default") }},
+		{"sync", func() error { return app.SyncEnvironment(ctx, d.App, "default") }},
 	} {
 		err := op.run()
 		if check := requireCode(err, apperr.CodeIdentityUnavailable); check != nil {

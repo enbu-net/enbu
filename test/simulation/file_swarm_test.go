@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFileSwarmMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestFileSwarmMatrix(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	index := 0
@@ -17,6 +17,7 @@ func TestFileSwarmMatrix(t *testing.T) { //nolint:tparallel // its worlds run on
 			}
 			for seed := range uint64(6) {
 				t.Run(fmt.Sprintf("devices-%d/%s/seed-%d", devices, scene, seed), func(t *testing.T) {
+					t.Parallel()
 					exercise(t, seed, Plan{Devices: devices, Files: &FileSwarmCase{Scene: scene, Rounds: 5}})
 				})
 			}

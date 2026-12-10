@@ -13,10 +13,11 @@ import (
 
 // enbu.toml names a genesis only once its publish was confirmed. A retry after
 // a lost reply finds the genesis this device signed and adopts it.
-func TestFoundingRetriesExactControlAfterLostReply(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestFoundingRetriesExactControlAfterLostReply(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"before", "after", "crash-before", "crash-after"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			tape := NewTape(123, "")
 			w, e := NewWorld(t.TempDir(), tape, 2)
@@ -24,7 +25,7 @@ func TestFoundingRetriesExactControlAfterLostReply(t *testing.T) { //nolint:tpar
 				t.Fatal(e)
 			}
 			d := w.Devices[0]
-			d.Store.Arm(Fault{"publish", 1, mode})
+			d.Store.Arm(Fault{Method: "publish", At: 1, Mode: mode})
 			if e := catchCrash(func() error { _, err := d.App.InitializeRepository(ctx, app.InitOptions{}); return err }); e == nil {
 				t.Fatal("fault not returned")
 			}
@@ -83,7 +84,7 @@ func TestFoundingEveryStorageBoundaryRecovers(t *testing.T) {
 				t.Run(fmt.Sprintf("%s-%d-%s", method, at, mode), func(t *testing.T) {
 					t.Parallel()
 					shardCase(t)
-					exercise(t, 456, Plan{Devices: 2, FoundingFault: &Fault{method, at, mode}})
+					exercise(t, 456, Plan{Devices: 2, FoundingFault: &Fault{Method: method, At: at, Mode: mode}})
 				})
 			}
 		}

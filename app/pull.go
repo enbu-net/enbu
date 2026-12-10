@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -28,7 +29,7 @@ func (p *PulledEnvironment) FileVariables(path string) (map[string]string, error
 	if !ok {
 		return nil, apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", path), apperr.Params{paramPath: path})
 	}
-	return envContent{fileKey(path): base64.StdEncoding.EncodeToString(data)}.variables(path)
+	return environment.Content{environment.FileKey(path): base64.StdEncoding.EncodeToString(data)}.Variables(path)
 }
 
 func (a *App) PullEnvironment(ctx context.Context, env string) (result *PulledEnvironment, err error) {
@@ -66,25 +67,26 @@ func (a *App) pullEnvironment(ctx context.Context, env string, emitDone bool) (*
 	defer s.Close()
 	a.emitStepProgress(OpPull, StepFetch, StepStart)
 	a.emitStepProgress(OpPull, StepDecrypt, StepStart)
-	read, err := s.readResource(ctx, s.resource(resolved.Name), true)
+	read, err := s.readNamed(ctx, resolved.Name)
 	if err != nil {
 		return nil, fmt.Errorf("reading the environment: %w", err)
 	}
 	if err := conflictError(read.conflicts); err != nil {
 		return nil, err
 	}
-	files, err := read.content.files()
+	files, err := read.content.Files()
 	if err != nil {
 		return nil, err
 	}
 	// A .env that is not one enbu can read has no variables, and a pull
 	// still saves it as the file it is.
-	vars, varsErr := read.content.variables(resolved.Output)
+	output := fileIn(read.content, resolved.Output, resolved.Output)
+	vars, varsErr := read.content.Variables(output)
 	if emitDone {
 		a.emitStepProgress(OpPull, StepDecrypt, StepDone)
 	}
 	return &PulledEnvironment{
-		Environment: resolved.Name, Output: resolved.Output, Variables: vars, Files: fileInfos(files),
+		Environment: resolved.Name, Output: output, Variables: vars, Files: fileInfos(files),
 		workspace: s.workspace, genesis: s.cfg.ControlGenesis, resource: s.resource(resolved.Name), files: files, heads: read.parents(), variablesErr: varsErr,
 	}, nil
 }

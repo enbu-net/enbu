@@ -4,7 +4,7 @@ import { Button, Heading, Spinner, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
 import { toDisplayError, displayError, type DisplayError } from "../../lib/app-error";
 import { copySecret } from "../../lib/clipboard";
-import { openURL } from "../../lib/platform";
+import { useOpenURL } from "../../lib/use-host";
 import { OAuthState } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 
@@ -30,6 +30,7 @@ export function OAuthLoginPanel({
   onCancel: () => Promise<void>;
   onRetry: () => void;
 }) {
+  const openURL = useOpenURL();
   const [copiedCode, setCopiedCode] = useState("");
   const [copyError, setCopyError] = useState<DisplayError | null>(null);
   const terminal =

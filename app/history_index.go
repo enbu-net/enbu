@@ -1,7 +1,7 @@
 package app
 
 import (
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -36,7 +36,7 @@ type historyIndexFile struct {
 type historyIndex struct{ path string }
 
 func (a *App) openHistoryIndex(s *session, resource string) historyIndex {
-	sum := sha256.Sum256([]byte(s.workspace + "\x00" + resource + "\x00" + s.id.Recipient().String()))
+	sum := sha512.Sum384([]byte(s.workspace + "\x00" + resource + "\x00" + s.id.Recipient().String()))
 	return historyIndex{path: filepath.Join(a.CacheDir(), "history", hex.EncodeToString(sum[:])+".json")}
 }
 

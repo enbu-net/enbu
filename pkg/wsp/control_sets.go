@@ -17,7 +17,8 @@ type TakeoverSet struct {
 // maxTakeoverSet bounds the heads one resource lists.
 const maxTakeoverSet = 4096
 
-// TakeoverHeads returns the heads c vouches for in resource.
+// TakeoverHeads returns the revisions c lists in resource: it vouches for
+// each and for the history beneath it.
 func (c *Control) TakeoverHeads(resource string) []digest.Digest {
 	for _, set := range c.Takeovers {
 		if set.Resource == resource {
@@ -120,13 +121,13 @@ func validResourceSets[S resourceSet](sets []S, kind setKind) error {
 }
 
 func validDigest(d digest.Digest) error {
-	if storage.IsSHA256(d) {
+	if storage.IsDigest(d) {
 		return nil
 	}
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	if d.Algorithm() != digest.SHA256 {
+	if d.Algorithm() != digest.SHA384 {
 		return invalid("unsupported digest algorithm")
 	}
 	return nil

@@ -108,7 +108,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		if err != nil {
 			return err
 		}
-		if err := w.Devices[1].Store.Publish(ctx, storage.Object{Kind: storage.KindCompaction, Scope: record.Scope(), Rev: digest.FromBytes(signed), Head: signed}); err != nil {
+		if err := w.Devices[1].Store.Publish(ctx, storage.Object{Kind: storage.KindCompaction, Scope: record.Scope(), Rev: digest.SHA384.FromBytes(signed), Head: signed}); err != nil {
 			return err
 		}
 		if mode == "removed-admin-excuses-rollback" {
@@ -123,12 +123,12 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 			forged := old.Control
 			forged.Parents, forged.Height, forged.Author = []digest.Digest{old.Digest}, old.Height+1, signer.Public().DeviceID()
 			forged = forged.WithEnv(record.Resource)
-			forged.SetCompactionRecords(record.Resource, []digest.Digest{digest.FromBytes(signed)})
+			forged.SetCompactionRecords(record.Resource, []digest.Digest{digest.SHA384.FromBytes(signed)})
 			control, err := wsp.SignControl(&old.Control, forged, signer)
 			if err != nil {
 				return err
 			}
-			if err := w.Devices[1].Store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(control), Head: control}); err != nil {
+			if err := w.Devices[1].Store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: digest.SHA384.FromBytes(control), Head: control}); err != nil {
 				return err
 			}
 		}
@@ -211,7 +211,7 @@ func (w *World) AuthorityAttack(ctx context.Context, mode string) error {
 		if err != nil {
 			return err
 		}
-		if err := w.Devices[1].Store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(signed), Head: signed}); err != nil {
+		if err := w.Devices[1].Store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: digest.SHA384.FromBytes(signed), Head: signed}); err != nil {
 			return err
 		}
 	}
@@ -292,7 +292,7 @@ func (w *World) forkResolutionAttack(ctx context.Context, mode string, cfg *conf
 		if err != nil {
 			return err
 		}
-		rev := digest.FromBytes(signed)
+		rev := digest.SHA384.FromBytes(signed)
 		if err := w.Devices[0].Store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: rev, Head: signed}); err != nil {
 			return err
 		}
@@ -322,7 +322,7 @@ func (w *World) forkResolutionAttack(ctx context.Context, mode string, cfg *conf
 	if err != nil {
 		return err
 	}
-	if err := w.Devices[0].Store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(signed), Head: signed}); err != nil {
+	if err := w.Devices[0].Store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: digest.SHA384.FromBytes(signed), Head: signed}); err != nil {
 		return err
 	}
 	// Device 0, the only admin of both heads, joins the fork with its next

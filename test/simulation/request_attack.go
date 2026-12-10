@@ -31,11 +31,11 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 	}
 	for _, request := range previous {
 		if string(request.DeviceID()) == w.Devices[attacker].ID {
-			replayedRequest, err = w.Devices[0].Store.FetchHead(ctx, storage.KindRequest, "", request.Rev)
+			replayedRequest, err = w.Devices[0].Store.FetchHead(ctx, storage.KindRequest, request.Scope, request.Rev)
 			if err != nil {
 				return err
 			}
-			if err := w.Devices[0].Store.Delete(ctx, storage.KindRequest, "", request.Rev); err != nil {
+			if err := w.Devices[0].Store.Delete(ctx, storage.KindRequest, request.Scope, request.Rev); err != nil {
 				return err
 			}
 		}
@@ -55,7 +55,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 		if mode == "foreign-workspace" {
 			workspace = "00000000-0000-4000-8000-000000000000"
 		}
-		signed, err := wsp.NewJoinRequest(workspace, "", id.Identity.Recipient().String(), w.Devices[attacker].App.Runtime.Clock.Now(), signer)
+		signed, err := wsp.NewJoinRequest(workspace, "", id.Identity.Recipient().String(), "", w.Devices[attacker].App.Runtime.Clock.Now(), signer)
 		if err != nil {
 			return err
 		}
@@ -115,7 +115,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ambiguous, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", other.Identity.Recipient().String(), w.Devices[attacker].App.Runtime.Clock.Now().AddDate(10, 0, 0), signer)
+	ambiguous, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", other.Identity.Recipient().String(), "", w.Devices[attacker].App.Runtime.Clock.Now().AddDate(10, 0, 0), signer)
 	_ = other.Close()
 	if err != nil {
 		return err
@@ -124,7 +124,7 @@ func (w *World) RequestSignatureAttack(ctx context.Context) error {
 		return err
 	}
 	if len(replayedRequest) == 0 {
-		actual, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", id.Identity.Recipient().String(), w.Devices[attacker].App.Runtime.Clock.Now(), signer)
+		actual, err := wsp.NewJoinRequest(cfg.WorkspaceID, "", id.Identity.Recipient().String(), "", w.Devices[attacker].App.Runtime.Clock.Now(), signer)
 		if err != nil {
 			return err
 		}

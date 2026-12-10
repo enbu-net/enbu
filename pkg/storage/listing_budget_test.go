@@ -19,18 +19,18 @@ func TestDiscoveryLimitsCoverEveryKind(t *testing.T) {
 
 func TestRawListingBudgetCountsMalformedAndDuplicateNames(t *testing.T) {
 	t.Parallel()
-	entries := listingBudget{entries: maxRawListingEntries - 1}
-	if err := entries.add(""); err != nil {
+	entries := ListingBudget{entries: maxRawListingEntries - 1}
+	if err := entries.Add(""); err != nil {
 		t.Fatalf("exact entry budget: %v", err)
 	}
-	if err := entries.add(""); !errors.Is(err, ErrDiscoveryLimit) {
+	if err := entries.Add(""); !errors.Is(err, ErrDiscoveryLimit) {
 		t.Fatalf("excess entry budget: %v", err)
 	}
-	bytes := listingBudget{bytes: maxRawListingBytes - 1}
-	if err := bytes.add("x"); err != nil {
+	bytes := ListingBudget{bytes: maxRawListingBytes - 1}
+	if err := bytes.Add("x"); err != nil {
 		t.Fatalf("exact byte budget: %v", err)
 	}
-	if err := bytes.add("x"); !errors.Is(err, ErrDiscoveryLimit) {
+	if err := bytes.Add("x"); !errors.Is(err, ErrDiscoveryLimit) {
 		t.Fatalf("excess byte budget: %v", err)
 	}
 }

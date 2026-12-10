@@ -104,6 +104,21 @@ func (m *Memory) Discover(ctx context.Context, kind storage.Kind, scope string) 
 	return revs, nil
 }
 
+func (m *Memory) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var refs []storage.RequestRef
+	for _, o := range m.objs {
+		if o.Kind == storage.KindRequest {
+			refs = append(refs, storage.RequestRef{Scope: o.Scope, Rev: o.Rev})
+		}
+	}
+	return storage.NewestRequests(refs), nil
+}
+
 func (m *Memory) Scopes(ctx context.Context) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -146,6 +161,7 @@ type Hooks struct {
 	FetchHead   func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error)
 	OpenPayload func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error)
 	Discover    func(ctx context.Context, next storage.Store, kind storage.Kind, scope string) ([]digest.Digest, error)
+	Requests    func(ctx context.Context, next storage.Store) ([]storage.RequestRef, error)
 	Delete      func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) error
 }
 
@@ -182,6 +198,13 @@ func (w hooked) Discover(ctx context.Context, kind storage.Kind, scope string) (
 		return w.h.Discover(ctx, w.Store, kind, scope)
 	}
 	return w.Store.Discover(ctx, kind, scope)
+}
+
+func (w hooked) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
+	if w.h.Requests != nil {
+		return w.h.Requests(ctx, w.Store)
+	}
+	return w.Store.DiscoverRequests(ctx)
 }
 
 func (w hooked) CanDelete() bool { return storage.CanDelete(w.Store) }

@@ -7,10 +7,10 @@ package main
 // (rank).
 var graph = map[string][]string{
 	".":                       {"app", "cli", "pkg/apperr", "pkg/clock", "pkg/config", "pkg/process"},
-	"app":                     {"pkg/age", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/dotenv", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/merge", "pkg/policy", "pkg/protocol", "pkg/provider/git", "pkg/provider/github", "pkg/signing", "pkg/storage", "pkg/winbridge", "pkg/wsp"},
+	"app":                     {"pkg/age", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/devicestate", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/merge", "pkg/policy", "pkg/protocol", "pkg/provider/git", "pkg/provider/github", "pkg/signing", "pkg/storage", "pkg/storage/headcache", "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge", "pkg/wsp"},
 	"app/apptest":             {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/signing", "pkg/storage", "pkg/wsp"},
 	"assets":                  {},
-	"cli":                     {"app", "desktop", "desktop/rpc", "pkg/age", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/signing", "pkg/winbridge"},
+	"cli":                     {"app", "desktop", "desktop/rpc", "pkg/age", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/runenv", "pkg/signing", "pkg/winbridge"},
 	"desktop":                 {"app", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/provider/git", "pkg/selfupdate"},
 	"desktop/rpc":             {"desktop", "pkg/apperr"},
 	"desktop/wails":           {"app", "assets", "desktop", "pkg/clock", "pkg/config", "pkg/process", "pkg/selfupdate", "pkg/winbridge", "web"},
@@ -18,8 +18,10 @@ var graph = map[string][]string{
 	"pkg/apperr":              {},
 	"pkg/auth":                {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/github", "pkg/winbridge"},
 	"pkg/clock":               {},
-	"pkg/config":              {"pkg/apperr", "pkg/fsutil"},
+	"pkg/config":              {"pkg/apperr", "pkg/environment", "pkg/fsutil"},
+	"pkg/devicestate":         {"pkg/clock", "pkg/fsutil", "pkg/wsp"},
 	"pkg/dotenv":              {},
+	"pkg/environment":         {"pkg/apperr", "pkg/dotenv", "pkg/merge"},
 	"pkg/fsutil":              {"pkg/clock"},
 	"pkg/identity":            {"pkg/clock", "pkg/config", "pkg/fsutil", "pkg/keystore", "pkg/secretmem", "pkg/signing"},
 	"pkg/keystore":            {"pkg/clock"},
@@ -29,14 +31,19 @@ var graph = map[string][]string{
 	"pkg/protocol":            {},
 	"pkg/provider":            {},
 	"pkg/provider/git":        {"pkg/fsutil"},
+	"pkg/runenv":              {},
 	"pkg/provider/github":     {"pkg/provider"},
 	"pkg/secretmem":           {},
 	"pkg/selfupdate":          {"pkg/clock", "pkg/fsutil"},
 	"pkg/signing":             {"pkg/secretmem"},
-	"pkg/storage":             {"pkg/fsutil"},
+	"pkg/storage":             {},
+	"pkg/storage/headcache":   {"pkg/fsutil", "pkg/storage"},
+	"pkg/storage/local":       {"pkg/fsutil", "pkg/storage"},
+	"pkg/storage/oci":         {"pkg/storage"},
+	"pkg/storage/s3":          {"pkg/storage"},
 	"pkg/storage/storagetest": {"pkg/storage"},
 	"pkg/winbridge":           {"pkg/age", "pkg/apperr", "pkg/clock", "pkg/identity", "pkg/keystore", "pkg/signing"},
-	"pkg/wsp":                 {"pkg/age", "pkg/clock", "pkg/fsutil", "pkg/policy", "pkg/secretmem", "pkg/signing", "pkg/storage"},
+	"pkg/wsp":                 {"pkg/age", "pkg/policy", "pkg/secretmem", "pkg/signing", "pkg/storage"},
 	"web":                     {},
 }
 
@@ -68,11 +75,15 @@ var pure = []string{
 	"pkg/age",
 	"pkg/apperr",
 	"pkg/dotenv",
+	"pkg/environment",
 	"pkg/merge",
 	"pkg/policy",
 	"pkg/protocol",
+	"pkg/runenv",
 	"pkg/secretmem",
 	"pkg/signing",
+	"pkg/storage",
+	"pkg/wsp",
 }
 
 // sideEffectImports are the standard and x/ packages a pure package may not
@@ -107,19 +118,14 @@ var processFiles = map[string]string{
 // envFiles may read the process environment. Every variable enbu reads is a
 // setting a person can change without enbu asking, so they are kept in a few
 // reviewed places; everything else takes the value as a parameter.
-var envFiles = map[string]string{ //nolint:gosec // file paths and reasons, not credentials.
-	"cli/output.go":                         "ENBU_DEBUG shows the causes of errors",
-	"cli/run.go":                            "`enbu run` hands the environment to the command",
-	"desktop/wails/main.go":                 "the single-instance lock follows the data directory variables",
+var envFiles = map[string]string{
+	"desktop/wails/main.go":                 "hands the environment to the App; the single-instance lock follows the data directory variables",
+	"main.go":                               "hands the environment to the App and the CLI (`enbu run`, ENBU_DEBUG)",
 	"desktop/wails/protocol_linux.go":       "XDG directories and AppImage path for the enbu:// handler",
 	"main_coverage.go":                      "where coverage builds write their profile",
-	"pkg/auth/credential_store.go":          "ENBU_AUTH_BACKEND, and the GitHub variables of CI that override the saved accounts",
-	"pkg/auth/device_flow.go":               "ENBU_CLIENT_ID",
-	"pkg/config/datadir.go":                 "XDG and ENBU data directory",
 	"pkg/identity/hardware_identitytest.go": "the TPM simulator of identity tests",
-	"pkg/identity/manager.go":               "ENBU_IDENTITY_BACKEND",
 	"pkg/selfupdate/process.go":             "the relaunched app keeps the environment",
-	"pkg/storage/s3.go":                     "the AWS region variables",
+	"pkg/storage/s3/s3.go":                  "the AWS region variables",
 	"pkg/winbridge/wsl.go":                  "WSL's own variables tell that enbu runs inside WSL",
 }
 

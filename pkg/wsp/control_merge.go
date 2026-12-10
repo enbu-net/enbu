@@ -49,7 +49,8 @@ func Merge(heads []*Verified, get func(digest.Digest) (*Verified, bool)) (Contro
 }
 
 // union merges the standing branches: removals win, additions count.
-func union(base *Control, heads []Control) Control {
+// superseded lists the successors a standing branch passed over.
+func union(base *Control, heads []Control, superseded map[digest.Digest]bool) Control {
 	all := append([]Control{*base}, heads...)
 	out := Control{
 		Principals: unionPrincipals(all, base, heads),
@@ -62,6 +63,7 @@ func union(base *Control, heads []Control) Control {
 		// that admin.
 		Policy:      agreedChange(base, heads, policyOf, bytes.Equal),
 		Storage:     movedStorage(base, heads),
+		Successor:   namedSuccessor(heads, superseded),
 		Compactions: mergeCompactions(base, heads, true),
 	}
 	return tidy(&out)
@@ -174,6 +176,7 @@ func intersection(base *Control, heads []Control) Control {
 	}
 	out.Policy = commonValue(base, heads, policyOf, bytes.Equal)
 	out.Storage = commonValue(base, heads, storageOf, sameString)
+	out.Successor = commonValue(base, heads, successorOf, sameSuccessor)
 	out.Compactions = mergeCompactions(base, heads, false)
 	return tidy(&out)
 }
@@ -199,9 +202,9 @@ func tidy(c *Control) Control {
 	return t
 }
 
-// checkJoin requires merged to decide and to let nobody read an environment
-// of the base that no head lets them read.
-func checkJoin(base *Control, heads []Control, merged *Control) error {
+// checkJoin requires merged to decide and to let nobody read an environment,
+// listed or not, that no head lets them read.
+func checkJoin(heads []Control, merged *Control) error {
 	if len(merged.Principals) == 0 {
 		return invalid("the merged control has no principal")
 	}
@@ -215,16 +218,8 @@ func checkJoin(base *Control, heads []Control, merged *Control) error {
 			return err
 		}
 	}
-	for _, g := range now.Grants {
-		if g.Action != policy.EnvRead {
-			continue
-		}
-		if _, ok := base.Env(g.Target.Env); !ok {
-			continue
-		}
-		if !slices.ContainsFunc(decisions, func(d *policy.Decision) bool { return d.Allowed(g.Device, policy.EnvRead, g.Target) }) {
-			return invalid("the merged control lets %s read %s, which no head allows", g.Device, g.Target.Env)
-		}
+	if device, env, ok := now.NewReader(decisions); ok {
+		return invalid("the merged control lets %s read %s, which no head allows", device, env)
 	}
 	return nil
 }
@@ -303,7 +298,7 @@ func sameContent(a, b *Control) bool {
 	return samePrincipals(ac.Principals, bc.Principals) &&
 		slices.Equal(ac.Bindings, bc.Bindings) &&
 		slices.EqualFunc(ac.Envs, bc.Envs, sameEnv) &&
-		bytes.Equal(ac.Policy, bc.Policy) && ac.Storage == bc.Storage &&
+		bytes.Equal(ac.Policy, bc.Policy) && ac.Storage == bc.Storage && sameSuccessor(ac.Successor, bc.Successor) &&
 		slices.EqualFunc(ac.Compactions, bc.Compactions, func(x, y CompactionSet) bool {
 			return x.Resource == y.Resource && slices.Equal(x.Records, y.Records)
 		})

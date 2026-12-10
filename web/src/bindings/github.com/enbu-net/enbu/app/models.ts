@@ -117,6 +117,48 @@ export class ConflictSet {
     }
 }
 
+/**
+ * ControlUsage is how much of what one load may read the workspace's Control
+ * history takes. Past either limit nobody can open the workspace, so from 80%
+ * (NearLimit) an admin founds it again (RefoundWorkspace).
+ */
+export class ControlUsage {
+    "controls": number;
+    "max_controls": number;
+    "bytes": number;
+    "max_bytes": number;
+    "near_limit": boolean;
+
+    /** Creates a new ControlUsage instance. */
+    constructor($$source: Partial<ControlUsage> = {}) {
+        if (!("controls" in $$source)) {
+            this["controls"] = 0;
+        }
+        if (!("max_controls" in $$source)) {
+            this["max_controls"] = 0;
+        }
+        if (!("bytes" in $$source)) {
+            this["bytes"] = 0;
+        }
+        if (!("max_bytes" in $$source)) {
+            this["max_bytes"] = 0;
+        }
+        if (!("near_limit" in $$source)) {
+            this["near_limit"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ControlUsage instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ControlUsage {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ControlUsage($$parsedSource as Partial<ControlUsage>);
+    }
+}
+
 export class Diff {
     "added": string[];
     "removed": string[];
@@ -388,6 +430,12 @@ export class FilesStatus {
     "output": string;
     "files": FileState[];
 
+    /**
+     * SetAside lists revisions a Control change set aside without vouching
+     * for them, oldest first (SetAsideRevision).
+     */
+    "set_aside": SetAsideRevision[];
+
     /** Creates a new FilesStatus instance. */
     constructor($$source: Partial<FilesStatus> = {}) {
         if (!("environment" in $$source)) {
@@ -399,6 +447,9 @@ export class FilesStatus {
         if (!("files" in $$source)) {
             this["files"] = [];
         }
+        if (!("set_aside" in $$source)) {
+            this["set_aside"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -408,9 +459,13 @@ export class FilesStatus {
      */
     static createFrom($$source: any = {}): FilesStatus {
         const $$createField2_0 = $$createType6;
+        const $$createField3_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
+        }
+        if ("set_aside" in $$parsedSource) {
+            $$parsedSource["set_aside"] = $$createField3_0($$parsedSource["set_aside"]);
         }
         return new FilesStatus($$parsedSource as Partial<FilesStatus>);
     }
@@ -478,7 +533,7 @@ export class FilesWritten {
         const $$createField1_0 = $$createType0;
         const $$createField2_0 = $$createType0;
         const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType8;
+        const $$createField4_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("written" in $$parsedSource) {
             $$parsedSource["written"] = $$createField0_0($$parsedSource["written"]);
@@ -659,7 +714,7 @@ export class InitResult {
      * Creates a new InitResult instance from a string or object.
      */
     static createFrom($$source: any = {}): InitResult {
-        const $$createField18_0 = $$createType8;
+        const $$createField18_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("warnings" in $$parsedSource) {
             $$parsedSource["warnings"] = $$createField18_0($$parsedSource["warnings"]);
@@ -751,7 +806,7 @@ export class KeyConflict {
      * Creates a new KeyConflict instance from a string or object.
      */
     static createFrom($$source: any = {}): KeyConflict {
-        const $$createField3_0 = $$createType10;
+        const $$createField3_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("candidates" in $$parsedSource) {
             $$parsedSource["candidates"] = $$createField3_0($$parsedSource["candidates"]);
@@ -817,7 +872,7 @@ export class MemberInfo {
      * Creates a new MemberInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): MemberInfo {
-        const $$createField6_0 = $$createType12;
+        const $$createField6_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("roles" in $$parsedSource) {
             $$parsedSource["roles"] = $$createField6_0($$parsedSource["roles"]);
@@ -937,7 +992,7 @@ export class PushResult {
         const $$createField0_0 = $$createType0;
         const $$createField1_0 = $$createType0;
         const $$createField2_0 = $$createType0;
-        const $$createField4_0 = $$createType8;
+        const $$createField4_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("pushed" in $$parsedSource) {
             $$parsedSource["pushed"] = $$createField0_0($$parsedSource["pushed"]);
@@ -952,6 +1007,56 @@ export class PushResult {
             $$parsedSource["warnings"] = $$createField4_0($$parsedSource["warnings"]);
         }
         return new PushResult($$parsedSource as Partial<PushResult>);
+    }
+}
+
+/**
+ * RefoundResult is where RefoundWorkspace founded the workspace again.
+ */
+export class RefoundResult {
+    "storage": string;
+    "control_genesis": string;
+
+    /**
+     * Carried counts the environments this device copied there. Left counts
+     * those it may not read or write: each moves when a member who may write
+     * it next opens the workspace.
+     */
+    "carried": number;
+    "left": number;
+
+    /**
+     * GHCROwner, GHCRPackage and GHCRSettingsURL name a new GHCR package,
+     * which GHCR creates private to the admin: teammates need access to it.
+     */
+    "ghcr_owner"?: string;
+    "ghcr_package"?: string;
+    "ghcr_settings_url"?: string;
+
+    /** Creates a new RefoundResult instance. */
+    constructor($$source: Partial<RefoundResult> = {}) {
+        if (!("storage" in $$source)) {
+            this["storage"] = "";
+        }
+        if (!("control_genesis" in $$source)) {
+            this["control_genesis"] = "";
+        }
+        if (!("carried" in $$source)) {
+            this["carried"] = 0;
+        }
+        if (!("left" in $$source)) {
+            this["left"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RefoundResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RefoundResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RefoundResult($$parsedSource as Partial<RefoundResult>);
     }
 }
 
@@ -979,7 +1084,7 @@ export class RemovalReview {
      * Creates a new RemovalReview instance from a string or object.
      */
     static createFrom($$source: any = {}): RemovalReview {
-        const $$createField0_0 = $$createType13;
+        const $$createField0_0 = $$createType15;
         const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diff" in $$parsedSource) {
@@ -1082,8 +1187,8 @@ export class RoleInfo {
      * Creates a new RoleInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): RoleInfo {
-        const $$createField2_0 = $$createType14;
-        const $$createField3_0 = $$createType14;
+        const $$createField2_0 = $$createType16;
+        const $$createField3_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("title" in $$parsedSource) {
             $$parsedSource["title"] = $$createField2_0($$parsedSource["title"]);
@@ -1092,6 +1197,57 @@ export class RoleInfo {
             $$parsedSource["description"] = $$createField3_0($$parsedSource["description"]);
         }
         return new RoleInfo($$parsedSource as Partial<RoleInfo>);
+    }
+}
+
+/**
+ * SetAsideRevision is a revision its author wrote while allowed to that
+ * every device now sets aside: a Control change took the author's right to
+ * write away without vouching for it (Control.Takeovers). The official
+ * client vouches for every head it sees, so this is a write that raced the
+ * change, or an admin whose client left the list out; signatures cannot
+ * tell which, so enbu shows it rather than refusing anything. An admin can
+ * review it (ReviewRemovedRevision) until a compaction removes it.
+ */
+export class SetAsideRevision {
+    /**
+     * the full digest, for review
+     */
+    "revision": string;
+    "timestamp": string;
+
+    /**
+     * Author is the device that wrote it, By the one whose Control change
+     * took the author's right away: names as the Controls give them, or
+     * fingerprints.
+     */
+    "author": string;
+    "by": string;
+
+    /** Creates a new SetAsideRevision instance. */
+    constructor($$source: Partial<SetAsideRevision> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+        if (!("timestamp" in $$source)) {
+            this["timestamp"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("author" in $$source)) {
+            this["author"] = "";
+        }
+        if (!("by" in $$source)) {
+            this["by"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SetAsideRevision instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SetAsideRevision {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SetAsideRevision($$parsedSource as Partial<SetAsideRevision>);
     }
 }
 
@@ -1222,7 +1378,7 @@ export class WrittenFile {
      * Creates a new WrittenFile instance from a string or object.
      */
     static createFrom($$source: any = {}): WrittenFile {
-        const $$createField2_0 = $$createType15;
+        const $$createField2_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
@@ -1239,12 +1395,14 @@ const $$createType3 = ExposedDevice.createFrom;
 const $$createType4 = $Create.Array($$createType3);
 const $$createType5 = FileState.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = Warning.createFrom;
+const $$createType7 = SetAsideRevision.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = ConflictCandidate.createFrom;
+const $$createType9 = Warning.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = RoleBinding.createFrom;
+const $$createType11 = ConflictCandidate.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = Diff.createFrom;
-const $$createType14 = $Create.Map($Create.Any, $Create.Any);
-const $$createType15 = FilesWritten.createFrom;
+const $$createType13 = RoleBinding.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = Diff.createFrom;
+const $$createType16 = $Create.Map($Create.Any, $Create.Any);
+const $$createType17 = FilesWritten.createFrom;

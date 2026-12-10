@@ -5,7 +5,7 @@ import { Heading, Spinner, Text } from "../../components/ui";
 import { m } from "../../paraglide/messages";
 
 /** How often a device waiting for approval asks again, in milliseconds. */
-export const approvalPollInterval = 5000;
+const approvalPollInterval = 5000;
 
 /**
  * Shown while this device waits for an admin. It asks again on its own, so

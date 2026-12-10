@@ -1,4 +1,5 @@
 import { Operation, Step, StepStatus, type ProgressStep } from "../lib/types";
+import { m } from "../paraglide/messages";
 
 /** The operations the progress modal shows. */
 export type TransferOperation =
@@ -80,4 +81,50 @@ export function progressReducer(
       };
     }
   }
+}
+
+/** Which way the current step moves data: to the registry, from it, or on this device. */
+export type TransferDirection = "upload" | "download" | "local";
+
+/** The label of a step, or "" for a step without one. */
+export function stepLabel(step: Step | undefined): string {
+  switch (step) {
+    case Step.StepFetch:
+      return m.transfer_steps_fetch();
+    case Step.StepEncrypt:
+      return m.transfer_steps_encrypt();
+    case Step.StepPush:
+      return m.transfer_steps_push();
+    case Step.StepDecrypt:
+      return m.transfer_steps_decrypt();
+    case Step.StepWrite:
+      return m.transfer_steps_write();
+    case Step.$zero:
+    case undefined:
+      return "";
+  }
+}
+
+export function transferTitle(operation: TransferOperation): string {
+  switch (operation) {
+    case Operation.OpAdd:
+      return m.transfer_addTitle();
+    case Operation.OpPush:
+      return m.transfer_pushTitle();
+    case Operation.OpPull:
+      return m.transfer_pullTitle();
+    case Operation.OpDelete:
+      return m.transfer_deleteTitle();
+  }
+}
+
+export function transferDirection(step: Step | undefined): TransferDirection {
+  if (step === Step.StepPush) return "upload";
+  if (step === Step.StepFetch) return "download";
+  return "local";
+}
+
+/** Whether a step works on this device alone (the "local" direction of a known step). */
+export function isLocalStep(step: Step | undefined): boolean {
+  return step === Step.StepEncrypt || step === Step.StepDecrypt || step === Step.StepWrite;
 }

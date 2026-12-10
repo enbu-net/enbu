@@ -133,23 +133,22 @@ func TestRemoveUserEntry(t *testing.T) {
 }
 
 func TestLauncherPrefersAppImage(t *testing.T) {
-	t.Setenv("APPIMAGE", "/home/kota/Apps/enbu.AppImage")
-	if got, err := launcher(); err != nil || got != "/home/kota/Apps/enbu.AppImage" {
+	t.Parallel()
+	if got, err := launcher("/home/kota/Apps/enbu.AppImage"); err != nil || got != "/home/kota/Apps/enbu.AppImage" {
 		t.Fatalf("launcher() = %q, %v", got, err)
 	}
-	t.Setenv("APPIMAGE", "relative.AppImage")
 	want, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := launcher(); err != nil || got != want {
+	if got, err := launcher("relative.AppImage"); err != nil || got != want {
 		t.Fatalf("launcher() = %q, %v, want %q", got, err, want)
 	}
 }
 
-// fakeXDGMime puts an xdg-mime on PATH that answers query with current and
-// logs every call.
-func fakeXDGMime(t *testing.T, current string) (log string) {
+// fakeXDGMime writes an xdg-mime that answers query with current and logs
+// every call.
+func fakeXDGMime(t *testing.T, current string) (command, log string) {
 	t.Helper()
 	dir := t.TempDir()
 	log = filepath.Join(dir, "calls")
@@ -157,11 +156,11 @@ func fakeXDGMime(t *testing.T, current string) (log string) {
 	if err := os.WriteFile(filepath.Join(dir, "xdg-mime"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir)
-	return log
+	return filepath.Join(dir, "xdg-mime"), log
 }
 
-func TestSetDefaultHandler(t *testing.T) { //nolint:paralleltest // fakeXDGMime sets PATH
+func TestSetDefaultHandler(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		current string
 		want    string
@@ -169,8 +168,8 @@ func TestSetDefaultHandler(t *testing.T) { //nolint:paralleltest // fakeXDGMime 
 		{desktopFile, "query default x-scheme-handler/enbu\n"},
 		{"other.desktop", "query default x-scheme-handler/enbu\ndefault " + desktopFile + " x-scheme-handler/enbu\n"},
 	} {
-		log := fakeXDGMime(t, tt.current)
-		if err := setDefaultHandler(); err != nil {
+		command, log := fakeXDGMime(t, tt.current)
+		if err := setDefaultHandler(command); err != nil {
 			t.Fatal(err)
 		}
 		calls, err := os.ReadFile(log)

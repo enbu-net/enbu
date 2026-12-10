@@ -16,12 +16,12 @@ type joinDeps struct {
 
 func newJoinCommand(a *app.App) *cobra.Command {
 	return newJoinCommandWithDeps(a, joinDeps{
-		login: auth.Client{Clock: clock.New(), Accounts: accounts(a)}.Login, openBrowser: auth.OpenBrowser,
+		login: auth.Client{Clock: clock.New(), Accounts: a.Accounts}.Login, openBrowser: auth.OpenBrowser,
 		signedIn: func() bool {
-			if auth.TokenFromEnvironment() != nil {
+			if a.Accounts.EnvToken() != nil {
 				return true
 			}
-			_, err := accounts(a).Load()
+			_, err := a.Accounts.Load()
 			return !apperr.Is(err, apperr.CodeNotAuthenticated)
 		},
 	})

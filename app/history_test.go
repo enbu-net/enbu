@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -102,7 +102,7 @@ func newHistoryTestApp(t *testing.T) (*App, []digest.Digest) {
 	defer s.Close()
 	ws := mustWorkspace(t, a)
 	publish := func(env string, at int64, secrets map[string]string, parents ...digest.Digest) digest.Digest {
-		ciphertext := sealFor(t, a.Storage, a, ws, s.resource(env), s.head.Digest, asEnvContentFor(config.DefaultOutput(env), secrets).encode(), kp.PublicKey)
+		ciphertext := sealFor(t, a.Storage, a, ws, s.resource(env), s.head.Digest, asEnvContentFor(environment.OutputFile(env), secrets).Encode(), kp.PublicKey)
 		return publishRevisionAt(t, a.Storage, a, ws, s.resource(env), s.head.Digest, ciphertext, at, parents...)
 	}
 	old := publish("default", 1000, map[string]string{"UNCHANGED": "same", "A_CHANGED": "old", "Z_CHANGED": "old", "A_OLD": "removed", "Z_OLD": "removed"})

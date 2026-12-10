@@ -23,7 +23,7 @@
     },
     "control_genesis": {
       "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$",
+      "pattern": "^sha384:[0-9a-f]{96}$",
       "description": "Digest of the workspace's first signed member list: the trust root every device verifies against. Written by the first `enbu init`. Never edit it."
     },
     "storage": {

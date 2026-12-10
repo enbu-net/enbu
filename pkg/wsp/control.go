@@ -23,6 +23,10 @@ type Principal struct {
 	// admin who approved it saw. It only helps people tell devices apart:
 	// the fingerprint, not the name, identifies a device.
 	Name string `cbor:"name,omitempty"`
+	// Requests are the join requests of this device listed when it was
+	// approved. They were answered: once the device is removed, only a
+	// request it files again asks to join.
+	Requests []digest.Digest `cbor:"requests,omitempty"`
 }
 
 // Control lists the principals trusted by a workspace, the roles given to
@@ -62,6 +66,10 @@ type Control struct {
 	// that finds this Control in other storage moves there, so a device
 	// still holding an old enbu.toml stops writing where nobody reads.
 	Storage string `cbor:"storage,omitempty"`
+	// Successor is the workspace founded again from this DAG (policy.change);
+	// like Storage, a child inherits it. A device that finds it follows the
+	// workspace there.
+	Successor *Successor `cbor:"successor,omitempty"`
 }
 
 // maxStorageURL bounds Control.Storage.
@@ -161,6 +169,9 @@ func (c *Control) validateStructure() error {
 	}
 	if len(c.Storage) > maxStorageURL {
 		return invalid("control storage URL is too long")
+	}
+	if err := c.Successor.validate(); err != nil {
+		return err
 	}
 	if len(c.Parents) == 0 {
 		if c.Height != 0 {

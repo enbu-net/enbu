@@ -13,6 +13,7 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/devicestate"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
@@ -28,7 +29,7 @@ func firstContactPins(d *Device, workspace string, want wsp.Root) error {
 	// Repository pins use canonical paths; macOS temporary directories commonly
 	// pass through /var -> /private/var, so Abs alone reads a different pin.
 	path = fsutil.Canonical(path)
-	trust := wsp.OpenTrust(d.App.CheckpointDir(), d.App.Runtime.Clock)
+	trust := devicestate.OpenTrust(d.App.CheckpointDir(), d.App.Runtime.Clock)
 	for _, pinned := range []func() (wsp.Root, error){
 		func() (wsp.Root, error) { return trust.Pinned(workspace) },
 		func() (wsp.Root, error) { return trust.Repository(path) },
@@ -280,7 +281,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 		if err := requireCode(d.App.AddVariable(ctx, app.Env("default"), "", "MUST_NOT_WRITE", "unapproved-canary"), apperr.CodeNotMember); err != nil {
 			return err
 		}
-		if err := requireCode(d.App.SyncEnvironment(ctx, "default"), apperr.CodeNotMember); err != nil {
+		if err := requireCode(app.SyncEnvironment(ctx, d.App, "default"), apperr.CodeNotMember); err != nil {
 			return err
 		}
 		return requireMetadataOnlyStorage(w.Tape.Recording.Entries[start:])
@@ -383,7 +384,7 @@ func (w *World) FirstContact(ctx context.Context, cold bool) error {
 			return fmt.Errorf("foreign root replay blocked writes: %w", err)
 		}
 		w.Model["default"][key] = "acknowledged"
-		if err := d.App.SyncEnvironment(ctx, "default"); err != nil {
+		if err := app.SyncEnvironment(ctx, d.App, "default"); err != nil {
 			return fmt.Errorf("foreign root replay blocked sync: %w", err)
 		}
 		if err := firstContactPins(d, cfg.WorkspaceID, goodRoot); err != nil {

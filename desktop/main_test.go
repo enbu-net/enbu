@@ -8,4 +8,4 @@ import (
 )
 
 // Keep tests away from the real per-user data directory.
-func TestMain(m *testing.M) { os.Exit(apptest.IsolateDataDir(m)) }
+func TestMain(m *testing.M) { os.Exit(apptest.RunInMemory(m.Run)) }

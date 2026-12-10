@@ -102,6 +102,11 @@ export enum Code {
     CodeKeyNotShared = "key_not_shared",
 
     /**
+     * a member change would leave an environment nobody can read
+     */
+    CodeNoReaderLeft = "no_reader_left",
+
+    /**
      * an admin moved the workspace to storage this device cannot use yet
      */
     CodeStorageMoved = "storage_moved",

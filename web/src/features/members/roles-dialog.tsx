@@ -9,7 +9,7 @@ import { m } from "../../paraglide/messages";
 import { getLocale } from "../../paraglide/runtime";
 
 /** A role's name in the person's language, as the policy declares it. */
-export function roleTitle(role: RoleInfo | undefined, name: string): string {
+function roleTitle(role: RoleInfo | undefined, name: string): string {
   return role?.title[getLocale()] || role?.title["en"] || name;
 }
 

@@ -110,7 +110,12 @@ func Shared() *Client { return shared() }
 
 // Exec starts path as the bridge server.
 func Exec(path string) (*Conn, error) {
-	cmd := exec.Command(path, "identity", "bridge", "--stdio")
+	return start(exec.Command(path, "identity", "bridge", "--stdio"))
+}
+
+// start starts cmd, a bridge server.
+func start(cmd *exec.Cmd) (*Conn, error) {
+	path := cmd.Path
 	cmd.Stderr = os.Stderr // TPM messages
 	w, err := cmd.StdinPipe()
 	if err != nil {

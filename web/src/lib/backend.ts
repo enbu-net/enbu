@@ -22,9 +22,6 @@ export type Backend = {
   ) => Promise<Awaited<ReturnType<DesktopService[K]>>>;
 };
 
-/** The desktop service's methods, by their Go names. */
-export type ServiceMethod = keyof Backend;
-
 /**
  * A failed call rejects with the error's AppError payload as its cause (see
  * desktop.ErrorPayload). Anything else, such as a binding missing in an

@@ -59,7 +59,7 @@ module control_choice {
   }
 
   pure def team(members: Set[str], admins: Set[str]): Content = {
-    members: members, admin: admins, member: members, viewer: Set(), editor: Set(), restricted: false,
+    members: members, admin: admins, member: members, viewer: Set(), editor: Set(), restricted: false, listed: false,
   }
 
   // alice removes bob; bob, already removed, forks from the older Control and

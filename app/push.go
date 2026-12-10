@@ -14,6 +14,7 @@ import (
 	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 	"golang.org/x/text/unicode/norm"
@@ -160,16 +161,36 @@ func readPlans(root *os.Root, record map[string]config.FileRecord, explicit map[
 		if err != nil {
 			return nil, err
 		}
-		if len(data) > MaxFileBytes {
-			return nil, fileTooLarge(path)
+		if len(data) > environment.MaxFileBytes {
+			return nil, environment.FileTooLarge(path)
 		}
 		rec, known := record[path]
-		if known && rec.Digest == fileDigest(data) && !explicit[path] {
+		if known && rec.Digest == environment.FileDigest(data) && !explicit[path] {
 			continue
 		}
 		plans = append(plans, pushPlan{path: path, local: data, known: known, named: explicit[path]})
 	}
 	return plans, nil
+}
+
+// headHolding is the file a head of view holds when it is exactly what this
+// device last wrote or took (matches): history no longer holds the revisions
+// the record names, as after the workspace was founded again, but the same
+// bytes are as good a base.
+func (s *session) headHolding(ctx context.Context, view *wsp.StateView, matches func(map[string]string) (string, bool)) (string, bool, error) {
+	for _, h := range view.Heads {
+		m, err := s.decrypt(ctx, h)
+		if unopenable(err) {
+			continue
+		}
+		if err != nil {
+			return "", false, err
+		}
+		if v, ok := matches(m); ok {
+			return v, true, nil
+		}
+	}
+	return "", false, nil
 }
 
 // fileBase is the content of path that rec says this device last wrote or
@@ -181,12 +202,12 @@ func readPlans(root *os.Root, record map[string]config.FileRecord, explicit map[
 // compaction removed the revision) is no base; any other failure is returned.
 func (s *session) fileBase(ctx context.Context, view *wsp.StateView, resource, path string, rec config.FileRecord) (string, bool, error) {
 	matches := func(m map[string]string) (string, bool) {
-		v, ok := m[fileKey(path)]
+		v, ok := m[environment.FileKey(path)]
 		if !ok {
 			return "", false
 		}
 		data, err := base64.StdEncoding.DecodeString(v)
-		return v, err == nil && fileDigest(data) == rec.Digest
+		return v, err == nil && environment.FileDigest(data) == rec.Digest
 	}
 	var heads []*wsp.VerifiedState
 	for _, h := range rec.Base {
@@ -205,6 +226,9 @@ func (s *session) fileBase(ctx context.Context, view *wsp.StateView, resource, p
 		if v, ok := matches(m); ok {
 			return v, true, nil
 		}
+	}
+	if len(heads) == 0 {
+		return s.headHolding(ctx, view, matches)
 	}
 	if len(heads) < 2 || len(heads) != len(rec.Base) {
 		return "", false, nil
@@ -256,7 +280,7 @@ func writeBack(root *os.Root, record map[string]config.FileRecord, plans []pushP
 		if slices.Contains(merged, p.path) {
 			// The copy here is what the push read: replace it only if it
 			// still is.
-			if _, err := writeFile(root, p.path, data, fileDigest(p.local), false); err != nil {
+			if _, err := writeFile(root, p.path, data, environment.FileDigest(p.local), false); err != nil {
 				if !errors.Is(err, errFileInTheWay) {
 					warnings = append(warnings, pathWarning(WarningWriteBack, "write", p.path, err))
 				}
@@ -265,7 +289,7 @@ func writeBack(root *os.Root, record map[string]config.FileRecord, plans []pushP
 				continue
 			}
 		}
-		record[p.path] = config.FileRecord{Digest: fileDigest(data), Base: digestStrings(heads)}
+		record[p.path] = config.FileRecord{Digest: environment.FileDigest(data), Base: digestStrings(heads)}
 	}
 	return unmerged, warnings
 }
@@ -290,12 +314,12 @@ func (a *App) RemoveFiles(ctx context.Context, target EnvironmentTarget, paths [
 		return err
 	}
 	workspace, resource := s.workspace, s.resource(resolved.Name)
-	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpDelete, change: func(content envContent) error {
+	_, err = a.changeResource(ctx, s, reopen, writeRequest{resource: resource, op: OpDelete, change: func(content environment.Content) error {
 		for _, p := range paths {
-			if _, ok := content[fileKey(p)]; !ok {
+			if _, ok := content[environment.FileKey(p)]; !ok {
 				return apperr.New(apperr.CodeFileMissing, fmt.Sprintf("file %s is not in the environment", strconv.QuoteToASCII(p)), apperr.Params{paramPath: p})
 			}
-			delete(content, fileKey(p))
+			delete(content, environment.FileKey(p))
 		}
 		return nil
 	}})
