@@ -125,6 +125,9 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (e
 		return nil, err
 	}
 	content, err := environment.Decode(plaintext)
+	if apperr.Is(err, apperr.CodeFilePathInvalid) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, wspError(fmt.Errorf("%w: %w", wsp.ErrInvalid, err))
 	}
