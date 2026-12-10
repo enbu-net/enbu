@@ -13,6 +13,8 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
+const artifactPrefix = "a2-"
+
 // Epoch binds every encrypted object to the verified scope and Keys object.
 // Readers and writers construct it only after validating their Control.
 type Epoch struct {
@@ -69,7 +71,7 @@ func (e *Epoch) seal(kind storage.Kind, content any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return encodeBounded(&encrypted{Kind: strings.TrimPrefix(string(kind), "a2-"), File: cipher}, limit)
+	return encodeBounded(&encrypted{Kind: strings.TrimPrefix(string(kind), artifactPrefix), File: cipher}, limit)
 }
 
 func (e *Epoch) get(ctx context.Context, s storage.Store, kind storage.Kind, id Digest, content any) error {
@@ -88,7 +90,7 @@ func (e *Epoch) get(ctx context.Context, s storage.Store, kind storage.Kind, id 
 	if err := decodeBounded(wire, &sealed, limit); err != nil {
 		return err
 	}
-	if sealed.Kind != strings.TrimPrefix(string(kind), "a2-") {
+	if sealed.Kind != strings.TrimPrefix(string(kind), artifactPrefix) {
 		return ErrInvalid
 	}
 	data, err := age.Decrypt(sealed.File, e.Identity)

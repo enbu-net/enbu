@@ -10,9 +10,10 @@ import (
 )
 
 const (
-	Opaque = "opaque"
-	Text   = "text"
-	Dotenv = "dotenv"
+	changesKind = "changes"
+	Opaque      = "opaque"
+	Text        = "text"
+	Dotenv      = "dotenv"
 
 	MaxInlineBytes = 32 << 10
 	maxFrameBytes  = 1 << 20
@@ -109,7 +110,7 @@ func DecodeChanges(b []byte) (*Changes, error) {
 }
 
 func (c *Changes) validate() error {
-	if c.Kind != "changes" || len(c.Edits) == 0 || len(c.Edits) > 4096 {
+	if c.Kind != changesKind || len(c.Edits) == 0 || len(c.Edits) > 4096 {
 		return ErrInvalid
 	}
 	for i := range c.Edits {

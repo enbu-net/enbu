@@ -83,6 +83,7 @@ func subcommands(version string, a *app.App, root *cobra.Command, p Process) []*
 		newDoctorCommand(a),
 		newSwitchCommand(a),
 		newStatusCommand(a),
+		newArtifactCommand(a, p.Dir),
 		newDiffCommand(a, p.Dir),
 		newAddCommand(a, p.Dir),
 		newPushCommand(a, p.Dir),

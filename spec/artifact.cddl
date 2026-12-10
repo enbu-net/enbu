@@ -1,7 +1,7 @@
 ; enbu Artifact protocol, wire version 2. First rule is the stored object.
 object = signed / encrypted
 signed = [body: bstr .cbor statement, signature: bstr]
-statement = control / commit / keys / grant / checkpoint
+statement = control / commit / keys / grant / checkpoint / enrollment
 id = bstr .size 16
 hash = bstr .size 48
 device = hash
@@ -11,6 +11,7 @@ version = [commit-id: hash, artifact-id: id]
 control = ["enbu.control", 2, workspace: id, parents: [* hash],
            author: device, members: [1* principal], policy: bstr,
            bindings: [* binding], spaces: [* space], grants: [* hash]]
+enrollment = ["enbu.enrollment", 2, workspace: id, principal]
 principal = [device, algorithm: tstr, signature-public-key: bstr, age-recipient: tstr]
 binding = [device, role: tstr, scope: id / null]
 space = [scope: id, labels: {* tstr => tstr}, keys-id: hash,
@@ -43,9 +44,12 @@ chunk = ["chunk", data: bstr .size (0..4194304)]
 checkpoint = ["enbu.checkpoint", 2, workspace: id, scope: id, parent-controls: [1* hash],
               previous: hash / null, author: device, keys-id: hash,
               baseline-root: hash, inventory-root: hash]
-; Page trees keep both the metadata parser and streaming reads bounded.
-baseline = ["baseline", ([0, [* candidate]] / [1, [1* hash]])]
+; Page trees keep the metadata parser and bounded restore work predictable.
+baseline = ["baseline", 0, [0*16 candidate], []] /
+           ["baseline", 1..3, [], [1*16 hash]]
 candidate = [version, artifact / null]
-inventory = ["inventory", ([0, [* (receipt / retired-object)]] / [1, [1* hash]])]
-receipt = [0, commit-id: hash, artifact-id: id, observed: [0*4096 version]]
-retired-object = [1, object-id: hash]
+inventory = ["inventory", 0, [0*16 inventory-entry], []] /
+            ["inventory", 1..3, [], [1*16 hash]]
+inventory-entry = [version, [0*4096 version], null] /
+                  [null, [], retired-object]
+retired-object = ["a2-commit" / "a2-changes" / "a2-manifest" / "a2-chunk", hash]

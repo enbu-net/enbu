@@ -157,6 +157,8 @@ def select(paths: list[str], full: bool = False) -> dict:
                 SIM / "restart_test.go",
                 SIM / "generated_groups_test.go",
             }
+        elif path.startswith(("pkg/artifact/", "app/artifact_", "cli/artifact")):
+            files.add(SIM / "artifact_lifecycle_test.go")
         elif path.endswith("_test.go") and path.startswith(("app/", "pkg/")):
             # Dependency tests are run by native CI, not compiled into DST.
             continue

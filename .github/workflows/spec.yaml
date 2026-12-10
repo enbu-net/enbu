@@ -8,6 +8,7 @@ on:
     paths:
       - spec/**
       - pkg/artifact/**
+      - app/artifact_*.go
       - pkg/wsp/control.go
       - pkg/wsp/control_merge.go
       - pkg/wsp/control_keep.go
@@ -78,6 +79,8 @@ jobs:
         run: task spec/test
       - name: Check Artifact epoch activation and history retention
         run: task spec/bmc MODULE=artifact_epoch LENGTH=7
+      - name: Check Artifact outbox, repeated cuts and recovery
+        run: task spec/bmc MODULE=artifact_lifecycle LENGTH=12
       - name: Check atomic delivery of Artifact commits
         run: task spec/bmc MODULE=artifact_register LENGTH=10
       # Every history of three steps (four do not fit in a runner's memory),

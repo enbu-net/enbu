@@ -11,6 +11,15 @@ grant, partial pruning and the import of one offline edit. Run its examples
 with `task spec/test` and its bounded check with
 `task spec/bmc MODULE=artifact_epoch LENGTH=7`.
 
+The `artifact_lifecycle.qnt` model explores two independent outbox items
+across publication, lost acknowledgment, Control forks, two epoch changes,
+pruning and recovery. Use `task spec/bmc MODULE=artifact_lifecycle LENGTH=12`
+to check its invariant. The deterministic Go scenarios in
+`test/simulation/artifact_lifecycle_test.go` drive failures before and after
+each publication boundary, restart from the durable outbox and interleave an
+accepted write with a retention cut. They also retry a partial delete and
+verify the replacement baseline.
+
 `control.qnt` is a [Quint](https://quint-lang.org) model of the workspace
 Control DAG (`pkg/wsp`). Apalache checks it by bounded model checking: every
 history of up to N steps, from every valid genesis, with every change the

@@ -12,9 +12,10 @@ var ErrDependency = errors.New("artifact change depends on an unapplied version"
 // serializes access and retains the immutable objects containing their values.
 // A live tombstone has a version just like an edit.
 type Register struct {
-	applied map[Digest]bool
-	known   map[Version]bool
-	live    map[ID]map[Digest]bool
+	applied  map[Digest]bool
+	known    map[Version]bool
+	observed map[Version][]Version
+	live     map[ID]map[Digest]bool
 }
 
 // ApplyVerified applies a whole Commit once. Its caller verifies the digest,
@@ -39,6 +40,7 @@ func (r *Register) ApplyVerified(commit Digest, changes *Changes) error {
 	if r.applied == nil {
 		r.applied = make(map[Digest]bool)
 		r.known = make(map[Version]bool)
+		r.observed = make(map[Version][]Version)
 		r.live = make(map[ID]map[Digest]bool)
 	}
 	for i := range changes.Edits {
@@ -52,7 +54,9 @@ func (r *Register) ApplyVerified(commit Digest, changes *Changes) error {
 			delete(heads, parent.Commit)
 		}
 		heads[commit] = true
-		r.known[Version{Commit: commit, Artifact: e.Artifact}] = true
+		v := Version{Commit: commit, Artifact: e.Artifact}
+		r.known[v] = true
+		r.observed[v] = slices.Clone(e.Observed)
 	}
 	r.applied[commit] = true
 	return nil

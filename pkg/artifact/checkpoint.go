@@ -125,7 +125,7 @@ func replayReceipts(receipts []Receipt) (Register, error) {
 		id := ready[len(ready)-1]
 		ready = ready[:len(ready)-1]
 		g := groups[id]
-		if err := out.ApplyVerified(id, &Changes{Kind: "changes", Edits: g.edits}); err != nil {
+		if err := out.ApplyVerified(id, &Changes{Kind: changesKind, Edits: g.edits}); err != nil {
 			return Register{}, err
 		}
 		for _, dependent := range g.dependents {

@@ -1,0 +1,95 @@
+package artifact
+
+import (
+	"context"
+	"strings"
+
+	"github.com/enbu-net/enbu/pkg/storage"
+)
+
+const pageWidth = 16
+const pageLimit = 1 << 16
+
+type page[T any] struct {
+	_        struct{} `cbor:",toarray"`
+	Kind     string
+	Level    uint64
+	Entries  []T
+	Children []Digest
+}
+
+func writePages[T any](ctx context.Context, e *Epoch, s storage.Store, kind storage.Kind, entries []T) (Digest, error) {
+	name := strings.TrimPrefix(string(kind), artifactPrefix)
+	if len(entries) > pageLimit {
+		return Digest{}, ErrInvalid
+	}
+	if len(entries) == 0 {
+		return e.put(ctx, s, kind, &page[T]{Kind: name, Entries: []T{}, Children: []Digest{}})
+	}
+	links := make([]Digest, 0, (len(entries)+pageWidth-1)/pageWidth)
+	for start := 0; start < len(entries); start += pageWidth {
+		id, err := e.put(ctx, s, kind, &page[T]{Kind: name, Entries: entries[start:min(start+pageWidth, len(entries))], Children: []Digest{}})
+		if err != nil {
+			return Digest{}, err
+		}
+		links = append(links, id)
+	}
+	for level := uint64(1); len(links) > 1; level++ {
+		next := make([]Digest, 0, (len(links)+pageWidth-1)/pageWidth)
+		for start := 0; start < len(links); start += pageWidth {
+			id, err := e.put(ctx, s, kind, &page[T]{Kind: name, Level: level, Entries: []T{}, Children: links[start:min(start+pageWidth, len(links))]})
+			if err != nil {
+				return Digest{}, err
+			}
+			next = append(next, id)
+		}
+		links = next
+	}
+	return links[0], nil
+}
+
+type pageReader[T any] struct {
+	epoch   *Epoch
+	store   storage.Store
+	kind    storage.Kind
+	seen    map[Digest]bool
+	entries []T
+}
+
+func readPages[T any](ctx context.Context, e *Epoch, s storage.Store, kind storage.Kind, root Digest) ([]T, error) {
+	reader := pageReader[T]{epoch: e, store: s, kind: kind, seen: map[Digest]bool{}}
+	if err := reader.read(ctx, root, 0, true); err != nil {
+		return nil, err
+	}
+	return reader.entries, nil
+}
+
+func (r *pageReader[T]) read(ctx context.Context, id Digest, level uint64, root bool) error {
+	if len(r.seen) >= pageLimit || r.seen[id] {
+		return ErrInvalid
+	}
+	r.seen[id] = true
+	var p page[T]
+	if err := r.epoch.get(ctx, r.store, r.kind, id, &p); err != nil {
+		return err
+	}
+	if p.Kind != strings.TrimPrefix(string(r.kind), artifactPrefix) || p.Level > 3 || !root && p.Level != level || p.Entries == nil || p.Children == nil {
+		return ErrInvalid
+	}
+	if p.Level == 0 {
+		if len(p.Children) != 0 || len(p.Entries) > pageWidth || !root && len(p.Entries) == 0 || len(r.entries)+len(p.Entries) > pageLimit {
+			return ErrInvalid
+		}
+		r.entries = append(r.entries, p.Entries...)
+		return nil
+	}
+	if len(p.Entries) != 0 || len(p.Children) == 0 || len(p.Children) > pageWidth {
+		return ErrInvalid
+	}
+	for _, id := range p.Children {
+		if err := r.read(ctx, id, p.Level-1, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}

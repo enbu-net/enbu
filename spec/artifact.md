@@ -215,6 +215,33 @@ explicit coverage for retained versions. Intake of older edits would then
 require manual recovery when a causal base can no longer be authenticated.
 The current cut preserves causal receipts across successive epochs.
 
+## Command-line entry points
+
+The v2 command group writes a repository descriptor containing only the storage
+location, workspace ID, scope ID and genesis digest. Share the descriptor by a
+trusted channel. Keep the device ID next to its signed enrollment request and
+compare the ID with the joining device before approval.
+
+- `enbu artifact init STORAGE` initializes a repository and its first scope.
+- `enbu artifact add PATH --merge-mode dotenv` publishes a new Artifact.
+- `enbu artifact status` lists IDs, candidates, current Keys and recovery work.
+- `enbu artifact push ID PATH --base COMMIT` records the edit against the
+  supplied base. Use `resolve` with the reviewed candidate Commit IDs.
+- `enbu artifact export ID COMMIT` writes verified bytes to standard output.
+- `enbu artifact retry OUTBOX` resumes an interrupted publication.
+- `enbu artifact recover COMMIT` republishes a reviewed commit outside an epoch cut.
+- `enbu artifact member request` creates a signed enrollment request.
+  `member approve REQUEST DEVICE` and `member remove DEVICE` activate a cut.
+- `enbu artifact member grant-history DEVICE KEYS` grants an earlier epoch.
+  `artifact export ID COMMIT --history` reads retained material under that epoch.
+
+For retention, `enbu artifact history prepare-prune` closes the active
+epoch and writes a signed inventory of its accepted Commit dependencies.
+`history prune CONTROL` confirms that exact active Control before deleting
+its inventoried objects. The replacement baseline remains readable after
+deleting the prior Commit records. Long-term removal of objects left behind
+by membership cuts is a separate retention operation.
+
 ## Verification status
 
 The CDDL and register model are protocol inputs. Passing register tests covers

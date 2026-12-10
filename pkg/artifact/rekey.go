@@ -41,16 +41,20 @@ func (e *Epoch) RekeyCandidate(ctx context.Context, s storage.Store, next *Epoch
 }
 
 func (e *Epoch) copyBlob(ctx context.Context, s storage.Store, next *Epoch, ref *BlobReference) (*BlobReference, error) {
+	return e.copyBlobBetween(ctx, s, s, next, ref)
+}
+
+func (e *Epoch) copyBlobBetween(ctx context.Context, from, to storage.Store, next *Epoch, ref *BlobReference) (*BlobReference, error) {
 	stream, cancel := context.WithCancel(ctx)
 	defer cancel()
 	r, w := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := e.LoadBlob(stream, s, ref, w)
+		err := e.LoadBlob(stream, from, ref, w)
 		_ = w.CloseWithError(err)
 		done <- err
 	}()
-	dst, err := next.StoreBlob(stream, s, r)
+	dst, err := next.StoreBlob(stream, to, r)
 	_ = r.CloseWithError(err)
 	cancel()
 	readErr := <-done

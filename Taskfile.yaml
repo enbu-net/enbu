@@ -28,7 +28,7 @@ tasks:
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go test -count=1 -timeout=2m ./test/simulation -run '^TestSimulationSmoke$'
+      - go test -count=1 -timeout=2m ./test/simulation -run '^(TestSimulationSmoke$|TestArtifact)'
 
   perf/test:
     desc: Grow one workspace to ENBU_PERF_MEMBERS devices (default 100, in CI 100 per pull request and 1000 nightly) and measure every operation whose cost grows with the team; ENBU_PERF_REPORT appends a Markdown table
@@ -51,6 +51,8 @@ tasks:
     dir: spec
     cmds:
       - quint typecheck control.qnt
+      - quint typecheck artifact_lifecycle.qnt
+      - quint test --backend typescript artifact_lifecycle.qnt
       - quint typecheck artifact_epoch.qnt
       - quint test --backend typescript artifact_epoch.qnt
       - quint typecheck artifact_register.qnt
