@@ -4,10 +4,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/enbu-net/enbu/pkg/environment"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
@@ -31,6 +31,7 @@ func TestDecodeContentRejectsInvalidFileContent(t *testing.T) {
 		"large aggregate":   aggregate,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if _, err := environment.Decode(content.Encode()); err == nil {
 				t.Fatal("invalid revision content was accepted")
 			}
@@ -54,6 +55,7 @@ func TestDecodeContentAcceptsFileLimits(t *testing.T) {
 		"aggregate limit":       exactTotal,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			if _, err := environment.Decode(content.Encode()); err != nil {
 				t.Fatalf("valid revision content was rejected: %v", err)
 			}
