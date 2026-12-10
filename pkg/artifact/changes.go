@@ -3,6 +3,7 @@ package artifact
 
 import (
 	"bytes"
+	"crypto/sha512"
 	"errors"
 	"slices"
 	"unicode/utf8"
@@ -45,6 +46,24 @@ type BlobReference struct {
 type Material struct {
 	Inline *[]byte        `cbor:"0,keyasint,omitempty"`
 	Blob   *BlobReference `cbor:"1,keyasint,omitempty"`
+}
+
+// MaterialIdentity identifies verified plaintext independently of its storage.
+type MaterialIdentity struct {
+	Size   uint64
+	Digest Digest
+}
+
+// Identity returns the identity declared by this material. Readers verify an
+// external value against this identity when they load and decrypt its bytes.
+func (m Material) Identity() MaterialIdentity {
+	if m.Blob != nil {
+		return MaterialIdentity{Size: m.Blob.Size, Digest: m.Blob.SHA384}
+	}
+	if m.Inline != nil {
+		return MaterialIdentity{Size: uint64(len(*m.Inline)), Digest: sha512.Sum384(*m.Inline)}
+	}
+	return MaterialIdentity{}
 }
 
 type Artifact struct {

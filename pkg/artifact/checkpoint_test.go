@@ -53,3 +53,31 @@ func TestRefuseInvalidCheckpoint(t *testing.T) {
 	reject([]Receipt{first, {b, []Version{a}}}, []Candidate{{Version: a}})
 	reject([]Receipt{first, {b, []Version{}}}, []Candidate{{Version: b}, {Version: b}})
 }
+
+func TestPlanBaselineKeepsWholeConcurrentCommitForRecovery(t *testing.T) {
+	t.Parallel()
+	first, late := Digest{1}, Digest{2}
+	a, b := ID{1}, ID{2}
+	va, vb := Version{Commit: first, Artifact: a}, Version{Commit: first, Artifact: b}
+	baseline := []Candidate{{Version: va}, {Version: vb}}
+	receipts := []Receipt{{va, []Version{}}, {vb, []Version{}}}
+	var r Register
+	if err := r.ApplyVerified(first, changes(edit(1, nil), edit(2, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ApplyVerified(late, changes(edit(1, nil, 1), edit(2, nil, 1))); err != nil {
+		t.Fatal(err)
+	}
+	next, pending, err := r.PlanBaseline(receipts, baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(pending, []Digest{late}) || r.Heads(a)[0].Commit != late || next.Heads(a)[0] != va || next.Heads(b)[0] != vb {
+		t.Fatal("cut did not preserve the local branch for recovery")
+	}
+	partial := Version{Commit: late, Artifact: a}
+	receipts = append(receipts, Receipt{partial, []Version{va}})
+	if _, _, err := r.PlanBaseline(receipts, []Candidate{{Version: partial}, {Version: vb}}); !errors.Is(err, ErrInvalid) {
+		t.Fatal("partial Commit in cut", err)
+	}
+}

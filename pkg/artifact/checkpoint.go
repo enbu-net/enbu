@@ -2,6 +2,7 @@ package artifact
 
 import (
 	"bytes"
+	"maps"
 	"slices"
 )
 
@@ -23,17 +24,51 @@ type Candidate struct {
 // Its caller verifies the checkpoint authority, pages and material before
 // installing the result in the same local transaction as the new epoch.
 func (r *Register) RestoreBaseline(receipts []Receipt, candidates []Candidate) error {
-	next, err := replayReceipts(receipts)
+	next, recovery, err := r.PlanBaseline(receipts, candidates)
 	if err != nil {
 		return err
 	}
+	if len(recovery) != 0 {
+		return ErrDependency
+	}
+	*r = *next
+	return nil
+}
+
+// PlanBaseline computes the next register and which entire pinned Commits
+// fall outside the cut. It does not mutate the current register. The caller
+// verifies and durably saves all listed Commits and their material for recovery
+// before atomically installing the returned register and epoch.
+func (r *Register) PlanBaseline(receipts []Receipt, candidates []Candidate) (*Register, []Digest, error) {
+	next, err := replayReceipts(receipts)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := next.checkCandidates(candidates); err != nil {
+		return nil, nil, err
+	}
+	pending := make(map[Digest]bool)
 	for v := range r.known {
-		if !next.known[v] {
-			return ErrDependency
+		if next.known[v] {
+			continue
+		}
+		if next.applied[v.Commit] {
+			return nil, nil, ErrInvalid
+		}
+		pending[v.Commit] = true
+	}
+	for v := range next.known {
+		if r.applied[v.Commit] && !r.known[v] {
+			return nil, nil, ErrInvalid
 		}
 	}
+	recovery := slices.SortedFunc(maps.Keys(pending), func(a, b Digest) int { return bytes.Compare(a[:], b[:]) })
+	return &next, recovery, nil
+}
+
+func (r *Register) checkCandidates(candidates []Candidate) error {
 	count := 0
-	for _, heads := range next.live {
+	for _, heads := range r.live {
 		count += len(heads)
 	}
 	if count != len(candidates) {
@@ -42,12 +77,11 @@ func (r *Register) RestoreBaseline(receipts []Receipt, candidates []Candidate) e
 	seen := make(map[Version]bool, len(candidates))
 	for i := range candidates {
 		c := &candidates[i]
-		if seen[c.Version] || !next.live[c.Version.Artifact][c.Version.Commit] || c.Value != nil && !c.Value.valid() {
+		if seen[c.Version] || !r.live[c.Version.Artifact][c.Version.Commit] || c.Value != nil && !c.Value.valid() {
 			return ErrInvalid
 		}
 		seen[c.Version] = true
 	}
-	*r = next
 	return nil
 }
 

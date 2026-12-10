@@ -70,6 +70,9 @@ func TestPublication(t *testing.T) {
 	if err := s.Delete(ctx, storage.ArtifactManifest, "", address(blob.Manifest)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.Inspect(ctx, s, id, control, signer.Public()); err != nil {
+		t.Fatalf("metadata required material: %v", err)
+	}
 	var fresh Register
 	if _, err := e.Accept(ctx, s, &fresh, id, control, signer.Public()); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatal(err)

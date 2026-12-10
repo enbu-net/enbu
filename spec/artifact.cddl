@@ -29,16 +29,16 @@ encrypted = [kind: "changes" / "manifest" / "chunk" / "baseline" / "inventory",
 ; Plaintext of each age file binds its purpose, scope and key.
 plaintext = [workspace: id, scope: id, keys-id: hash, content]
 content = changes / manifest / chunk / baseline / inventory
-changes = ["changes", nonce: id, edits: [1* change]]
-change = [artifact-id: id, observed: [* version], value: artifact / null]
+changes = ["changes", nonce: id, edits: [1*4096 change]]
+change = [artifact-id: id, observed: [0*4096 version], value: artifact / null]
 artifact = [metadata, material]
 metadata = [name: tstr, media-type: tstr, mode: "opaque" / "text" / "dotenv",
-            tags: [* tstr], annotations: {* tstr => tstr}]
-material = {0: bstr} / {1: blob-reference}
+            tags: [0*4096 tstr], annotations: {0*4096 tstr => tstr}]
+material = {0: bstr .size (0..32768)} / {1: blob-reference}
 blob-reference = [byte-count: uint, sha384: hash, manifest-id: hash]
-manifest = ["manifest", level: uint, children: [1* child]]
+manifest = ["manifest", level: uint, children: [1*256 child]]
 child = [byte-count: uint, encrypted-object: hash]
-chunk = ["chunk", data: bstr]
+chunk = ["chunk", data: bstr .size (0..4194304)]
 
 checkpoint = ["enbu.checkpoint", 2, workspace: id, scope: id, parent-controls: [1* hash],
               previous: hash / null, author: device, keys-id: hash,
@@ -47,5 +47,5 @@ checkpoint = ["enbu.checkpoint", 2, workspace: id, scope: id, parent-controls: [
 baseline = ["baseline", ([0, [* candidate]] / [1, [1* hash]])]
 candidate = [version, artifact / null]
 inventory = ["inventory", ([0, [* (receipt / retired-object)]] / [1, [1* hash]])]
-receipt = [0, commit-id: hash, artifact-id: id, observed: [* version]]
+receipt = [0, commit-id: hash, artifact-id: id, observed: [0*4096 version]]
 retired-object = [1, object-id: hash]

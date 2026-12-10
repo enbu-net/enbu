@@ -54,6 +54,23 @@ func (p *Publication) Publish(ctx context.Context, s storage.Store) (Digest, err
 // Accept verifies all dependencies before applying changes to the scope's
 // register. Supply the authorized writer's public key and pinned Control.
 func (e *Epoch) Accept(ctx context.Context, s storage.Store, r *Register, id, control Digest, key signing.PublicKey) (*Changes, error) {
+	changes, err := e.Inspect(ctx, s, id, control, key)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.checkBlobs(ctx, s, changes); err != nil {
+		return nil, err
+	}
+	if err := r.ApplyVerified(id, changes); err != nil {
+		return nil, err
+	}
+	return changes, nil
+}
+
+// Inspect verifies the signed Commit and encrypted change metadata without
+// reading external material. The result is suitable for status and previews.
+// Accept verifies material before advancing the register.
+func (e *Epoch) Inspect(ctx context.Context, s storage.Store, id, control Digest, key signing.PublicKey) (*Changes, error) {
 	wire, err := s.FetchHead(ctx, storage.ArtifactCommit, "", address(id))
 	if err != nil {
 		return nil, err
@@ -69,13 +86,7 @@ func (e *Epoch) Accept(ctx context.Context, s storage.Store, r *Register, id, co
 	if err := e.get(ctx, s, storage.ArtifactChanges, c.Payload, &changes); err != nil {
 		return nil, err
 	}
-	if _, err := changes.Encode(); err != nil {
-		return nil, err
-	}
-	if err := e.checkBlobs(ctx, s, &changes); err != nil {
-		return nil, err
-	}
-	if err := r.ApplyVerified(id, &changes); err != nil {
+	if err := changes.validate(); err != nil {
 		return nil, err
 	}
 	return &changes, nil
