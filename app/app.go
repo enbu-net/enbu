@@ -260,6 +260,8 @@ func storageError(err error) error {
 		return err
 	case errors.Is(err, storage.ErrNotFound):
 		return apperr.Wrap(apperr.CodeArtifactNotFound, "storage object not found", err, nil)
+	case errors.Is(err, storage.ErrDiscoveryLimit):
+		return apperr.Wrap(apperr.CodeUntrusted, "stored metadata exceeds the safety limits", err, nil)
 	case errors.Is(err, storage.ErrCorrupt):
 		return apperr.Wrap(apperr.CodeUntrusted, "stored data does not match its name", err, nil)
 	case errors.Is(err, storage.ErrUnsupported):

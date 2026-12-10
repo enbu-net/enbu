@@ -218,7 +218,10 @@ func (s local) Discover(ctx context.Context, kind storage.Kind, scope string) ([
 	var revs []digest.Digest
 	for _, name := range names {
 		if rev, ok := storage.RevFromName(prefix, name); ok {
-			revs = append(revs, rev)
+			revs, err = storage.AppendDiscoveryRef(revs, kind, rev)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	sort.Slice(revs, func(i, j int) bool { return strings.Compare(string(revs[i]), string(revs[j])) < 0 })
@@ -241,6 +244,7 @@ func (s local) names(ctx context.Context) ([]string, error) {
 	}
 	defer func() { _ = f.Close() }()
 	var names []string
+	var budget storage.ListingBudget
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -250,6 +254,9 @@ func (s local) names(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		for _, entry := range entries {
+			if err := budget.Add(entry.Name()); err != nil {
+				return nil, err
+			}
 			names = append(names, entry.Name())
 		}
 		if errors.Is(err, io.EOF) {
@@ -278,7 +285,10 @@ func (s local) Scopes(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return storage.SortedScopes(names), ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return storage.BoundedScopes(names)
 }
 
 func (s local) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {

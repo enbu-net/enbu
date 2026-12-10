@@ -201,6 +201,7 @@ func (s s3) Discover(ctx context.Context, kind storage.Kind, scope string) ([]di
 	}
 	base := s.key("")
 	var revs []digest.Digest
+	var budget storage.ListingBudget
 	listCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// Iterate synchronously so stopping at the budget cannot prefetch another
@@ -209,8 +210,14 @@ func (s s3) Discover(ctx context.Context, kind storage.Kind, scope string) ([]di
 		if entry.Err != nil {
 			return nil, s3Error(entry.Err)
 		}
+		if err := budget.Add(entry.Key); err != nil {
+			return nil, err
+		}
 		if rev, ok := storage.RevFromName(prefix, strings.TrimPrefix(entry.Key, base)); ok {
-			revs = append(revs, rev)
+			revs, err = storage.AppendDiscoveryRef(revs, kind, rev)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	slices.Sort(revs)
@@ -223,6 +230,7 @@ func (s s3) Discover(ctx context.Context, kind storage.Kind, scope string) ([]di
 func (s s3) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
 	base := s.key("")
 	var refs []storage.RequestRef
+	var budget storage.ListingBudget
 	listCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// Iterate synchronously so stopping at the budget cannot prefetch another
@@ -230,6 +238,9 @@ func (s s3) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) 
 	for entry := range s.client.ListObjectsIter(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + storage.RequestsPrefix(), Recursive: true}) {
 		if entry.Err != nil {
 			return nil, s3Error(entry.Err)
+		}
+		if err := budget.Add(entry.Key); err != nil {
+			return nil, err
 		}
 		name := strings.TrimPrefix(entry.Key, base)
 		if !strings.HasPrefix(name, storage.RequestsPrefix()) && name > storage.RequestsPrefix() {
@@ -247,18 +258,25 @@ func (s s3) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) 
 func (s s3) Scopes(ctx context.Context) ([]string, error) {
 	base := s.key("")
 	var names []string
+	var budget storage.ListingBudget
 	listCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	for _, kind := range []storage.Kind{storage.KindState, storage.KindCompaction} {
 		letter, _ := kind.Letter()
-		for entry := range s.client.ListObjects(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + letter + "-", Recursive: true}) {
+		for entry := range s.client.ListObjectsIter(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + letter + "-", Recursive: true}) {
 			if entry.Err != nil {
 				return nil, s3Error(entry.Err)
+			}
+			if err := budget.Add(entry.Key); err != nil {
+				return nil, err
 			}
 			names = append(names, strings.TrimPrefix(entry.Key, base))
 		}
 	}
-	return storage.SortedScopes(names), ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return storage.BoundedScopes(names)
 }
 
 func (s s3) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
