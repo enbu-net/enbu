@@ -94,6 +94,9 @@ func (m *Memory) Discover(ctx context.Context, kind storage.Kind, scope string) 
 	var revs []digest.Digest
 	for _, o := range m.objs {
 		if o.Kind == kind && o.Scope == scope {
+			if len(revs) >= storage.MaxDiscoveryRefs(kind) {
+				return nil, storage.ErrDiscoveryLimit
+			}
 			revs = append(revs, o.Rev)
 		}
 	}
@@ -126,6 +129,9 @@ func (m *Memory) Scopes(ctx context.Context) ([]string, error) {
 	var scopes []string
 	for _, o := range m.objs {
 		if (o.Kind == storage.KindState || o.Kind == storage.KindCompaction) && !seen[o.Scope] {
+			if len(scopes) >= storage.MaxScopes {
+				return nil, storage.ErrDiscoveryLimit
+			}
 			seen[o.Scope] = true
 			scopes = append(scopes, o.Scope)
 		}
