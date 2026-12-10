@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"errors"
+
 	"github.com/opencontainers/go-digest"
 )
 
@@ -69,3 +71,5 @@ func BoundedScopes(names []string) ([]string, error) {
 }
 
 const MaxScopes = 10000
+
+var ErrDiscoveryLimit = errors.New("storage metadata listing exceeds the safety budget")

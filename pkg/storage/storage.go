@@ -38,11 +38,10 @@ const (
 )
 
 var (
-	ErrDiscoveryLimit = errors.New("storage metadata listing exceeds the safety budget")
-	ErrNotFound       = errors.New("storage object not found")
-	ErrCorrupt        = errors.New("storage object does not match its name")
-	ErrTooLarge       = fmt.Errorf("payload exceeds %d bytes", MaxPayloadBytes)
-	ErrUnsupported    = errors.New("storage cannot delete objects")
+	ErrNotFound    = errors.New("storage object not found")
+	ErrCorrupt     = errors.New("storage object does not match its name")
+	ErrTooLarge    = fmt.Errorf("payload exceeds %d bytes", MaxPayloadBytes)
+	ErrUnsupported = errors.New("storage cannot delete objects")
 )
 
 // Kind separates the object namespaces of one storage location.

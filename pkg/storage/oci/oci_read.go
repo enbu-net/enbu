@@ -223,13 +223,7 @@ func (s ociStore) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, e
 		return nil
 	}
 	if tags, ok := s.listing.Known(prefix); ok {
-		// A listing in hand may hold names this store added out of order.
-		for _, tag := range tags {
-			if ref, ok := storage.RequestFromName(tag); ok {
-				refs = append(refs, ref)
-			}
-		}
-		return storage.NewestRequests(refs), nil
+		return requestsFromTags(tags), nil
 	}
 	err := s.repo.Tags(ctx, prefix, collect)
 	if errors.Is(err, errdef.ErrNotFound) || repositoryUnknown(err) {
@@ -250,4 +244,15 @@ func (s ociStore) Scopes(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return storage.BoundedScopes(tags)
+}
+
+// requestsFromTags scans a cached listing that may include out-of-order local publications.
+func requestsFromTags(tags []string) []storage.RequestRef {
+	var refs []storage.RequestRef
+	for _, tag := range tags {
+		if ref, ok := storage.RequestFromName(tag); ok {
+			refs = append(refs, ref)
+		}
+	}
+	return storage.NewestRequests(refs)
 }
