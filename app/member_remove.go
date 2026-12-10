@@ -36,7 +36,7 @@ func (a *App) RemoveMember(ctx context.Context, deviceID string) (err error) {
 		}
 		// The current Control still authorizes the member's last writes.
 		// After publishing the new Control, those writes need a checkpoint.
-		if err := s.acceptCurrentStates(ctx); err != nil {
+		if err := s.acceptCurrentStates(ctx, removal); err != nil {
 			return err
 		}
 		latest, err := a.openControlView(ctx)

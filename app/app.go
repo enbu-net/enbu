@@ -66,6 +66,11 @@ type Limits struct {
 	// Protocol bounds what one load of the Control, an environment's
 	// revisions or its key bundles reads.
 	Protocol wsp.Limits
+	// ResourceHeads caps the concurrent trusted heads merged for one
+	// environment (wsp.MaxParents by default and at most). The byte limits bound the
+	// ciphertext, plaintext and estimated retained/working allocations of one
+	// merge (16 MiB, 16 MiB and 64 MiB).
+	ResourceHeads, ResourceCiphertextBytes, ResourcePlaintextBytes, ResourceAllocationBytes int
 }
 
 func (l Limits) joinRequests() int { return orDefault(l.JoinRequests, 256) }
@@ -74,6 +79,22 @@ func (l Limits) examinedScopes() int { return orDefault(l.ExaminedScopes, 256) }
 
 func (l Limits) compactions() int {
 	return min(orDefault(l.Compactions, wsp.MaxCompactions), wsp.MaxCompactions)
+}
+
+func (l Limits) resourceHeads() int {
+	return min(orDefault(l.ResourceHeads, wsp.MaxParents), wsp.MaxParents)
+}
+
+func (l Limits) resourceCiphertextBytes() int {
+	return orDefault(l.ResourceCiphertextBytes, 16<<20)
+}
+
+func (l Limits) resourcePlaintextBytes() int {
+	return orDefault(l.ResourcePlaintextBytes, 16<<20)
+}
+
+func (l Limits) resourceAllocationBytes() int {
+	return orDefault(l.ResourceAllocationBytes, 64<<20)
 }
 
 func orDefault(n, def int) int {

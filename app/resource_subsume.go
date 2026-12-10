@@ -22,11 +22,11 @@ import (
 // sit between the heads: a later merge of j with that revision agrees with it
 // and drops the conflict without anyone choosing. merged and plains are
 // exploded; the conflicts left are returned.
-func (s *session) settleSubsumed(ctx context.Context, sv *wsp.StateView, heads []*wsp.VerifiedState, plains []map[string]string, merged map[string]string, conflicts []merge.Conflict) ([]merge.Conflict, error) {
+func (s *session) settleSubsumed(ctx context.Context, decryptor *resourceDecryptor, sv *wsp.StateView, heads []*wsp.VerifiedState, plains []map[string]string, merged map[string]string, conflicts []merge.Conflict) ([]merge.Conflict, error) {
 	if len(conflicts) == 0 {
 		return conflicts, nil
 	}
-	p := &pastValues{s: s, sv: sv, heads: heads, plains: plains, contents: map[digest.Digest]map[string]string{}, pairs: map[[2]int]pairMerge{}}
+	p := &pastValues{s: s, decryptor: decryptor, sv: sv, heads: heads, plains: plains, contents: map[digest.Digest]map[string]string{}, pairs: map[[2]int]pairMerge{}}
 	for _, head := range heads {
 		p.ancestors = append(p.ancestors, sv.Graph.Ancestors(head.Digest))
 	}
@@ -59,6 +59,7 @@ var errUnreadableRevision = errors.New("a revision of the history cannot be open
 // decrypting each revision and merging each pair of heads once.
 type pastValues struct {
 	s         *session
+	decryptor *resourceDecryptor
 	sv        *wsp.StateView
 	heads     []*wsp.VerifiedState
 	plains    []map[string]string
@@ -162,7 +163,7 @@ func (p *pastValues) pair(ctx context.Context, i, j int) (pairMerge, error) {
 	}
 	two := []map[string]string{p.plains[k[0]], p.plains[k[1]]}
 	refs := p.sv.Graph.MergeBases([]digest.Digest{p.heads[k[0]].Digest, p.heads[k[1]].Digest})
-	bases, err := p.s.baseContents(ctx, p.sv, refs, two)
+	bases, err := p.s.baseContents(ctx, p.decryptor, p.sv, refs, two)
 	if err != nil {
 		return pairMerge{}, err
 	}
@@ -188,8 +189,8 @@ func (p *pastValues) content(ctx context.Context, rev digest.Digest) (content ma
 		p.contents[rev] = nil
 		return nil, false, nil
 	}
-	plain, err := p.s.decrypt(ctx, st)
-	if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok {
+	plain, err := p.decryptor.decrypt(ctx, st)
+	if _, ok := errors.AsType[*agecrypto.NoIdentityMatchError](err); ok || errors.Is(err, errQuarantinedRevision) {
 		return nil, false, errUnreadableRevision
 	}
 	if err != nil {
