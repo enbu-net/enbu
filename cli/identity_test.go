@@ -15,7 +15,7 @@ import (
 func TestIdentityCommandsWithoutAuthentication(t *testing.T) {
 	t.Parallel()
 	store := &apptest.Identities{}
-	a := &app.App{DataDir: t.TempDir(), Identities: store, RepoDetector: &deleteTestRepoDetector{}}
+	a := &app.App{DataDir: t.TempDir(), Identities: store, RepoDetector: apptest.Repo("owner", "repo")}
 	prepareCLIApp(t, a)
 	created := executeJSON(t, NewWithApp("test", a), "identity", "create", "--json")
 	shown := executeJSON(t, NewWithApp("test", a), "identity", "show", "--json")

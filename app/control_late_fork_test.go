@@ -95,4 +95,7 @@ func TestMutualRemovalOfTheOnlyAdminsIsUnjoinable(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	if _, err := eve.InitializeRepository(bg, InitOptions{}); !apperr.Is(err, apperr.CodeControlUnjoinable) {
+		t.Errorf("init: %v", err)
+	}
 }

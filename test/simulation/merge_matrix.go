@@ -14,6 +14,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
@@ -94,7 +95,7 @@ func envContent(values map[string]string) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		out[app.FileKeyPrefix+".env"] = base64.StdEncoding.EncodeToString(data)
+		out[environment.FilePrefix+".env"] = base64.StdEncoding.EncodeToString(data)
 	}
 	return out, nil
 }
@@ -140,7 +141,7 @@ func (w *World) publishNodeAtControl(ctx context.Context, actor int, epoch diges
 	if err != nil {
 		return storage.Object{}, err
 	}
-	state := wsp.State{Workspace: cfg.WorkspaceID, Resource: resource, Control: control.Digest, Parents: slices.Clone(parents), Author: signer.Public().DeviceID(), Ciphertext: digest.FromBytes(cipher), Keys: keys, CreatedAt: d.App.Runtime.Clock.Now().Unix()}
+	state := wsp.State{Workspace: cfg.WorkspaceID, Resource: resource, Control: control.Digest, Parents: slices.Clone(parents), Author: signer.Public().DeviceID(), Ciphertext: digest.SHA384.FromBytes(cipher), Keys: keys, CreatedAt: d.App.Runtime.Clock.Now().Unix()}
 	if epoch != "" {
 		state.Control = epoch
 	}
@@ -148,7 +149,7 @@ func (w *World) publishNodeAtControl(ctx context.Context, actor int, epoch diges
 	if err != nil {
 		return storage.Object{}, err
 	}
-	obj := storage.Object{Kind: storage.KindState, Scope: state.Scope(), Rev: digest.FromBytes(signed), Head: signed, Payload: cipher}
+	obj := storage.Object{Kind: storage.KindState, Scope: state.Scope(), Rev: digest.SHA384.FromBytes(signed), Head: signed, Payload: cipher}
 	if err := d.Store.Publish(ctx, obj); err != nil {
 		return storage.Object{}, err
 	}
@@ -318,7 +319,7 @@ func (w *World) MergeCase(ctx context.Context, c MergeCase) error {
 		if err := w.Check(ctx, "default"); err != nil {
 			return err
 		}
-		if err := a.SyncEnvironment(ctx, "default"); err != nil {
+		if err := app.SyncEnvironment(ctx, a, "default"); err != nil {
 			return err
 		}
 	}
@@ -416,12 +417,12 @@ func sealNode(ctx context.Context, d *Device, signer signing.Signer, control *ws
 	if err != nil {
 		return "", nil, err
 	}
-	k := wsp.Keys{Workspace: workspace, Resource: resource, Control: control.Digest, Readers: readers, Payload: digest.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
+	k := wsp.Keys{Workspace: workspace, Resource: resource, Control: control.Digest, Readers: readers, Payload: digest.SHA384.FromBytes(payload), KeyCommit: wsp.KeyCommitment(key), Author: signer.Public().DeviceID()}
 	blob, err := wsp.SignKeys(k, signer)
 	if err != nil {
 		return "", nil, err
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	if err := d.Store.Publish(ctx, storage.Object{Kind: storage.KindKeys, Scope: k.Scope(), Rev: rev, Head: blob, Payload: payload}); err != nil {
 		return "", nil, err
 	}

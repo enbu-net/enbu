@@ -64,26 +64,36 @@ func TestUnresolvedHomeIsAbsolute(t *testing.T) {
 }
 
 func TestHomeDirWithoutHOME(t *testing.T) {
-	t.Setenv("HOME", "")
-	t.Setenv("USERPROFILE", "")
-	if got := homeDir(); !filepath.IsAbs(got) {
-		t.Fatalf("homeDir() = %q, want an absolute path", got)
+	t.Parallel()
+	none := func(string) string { return "" }
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		if got := homeDir(goos, none); !filepath.IsAbs(got) {
+			t.Fatalf("homeDir(%s) = %q, want an absolute path", goos, got)
+		}
+		if got := defaultDataDir(goos, none); !filepath.IsAbs(got) {
+			t.Fatalf("defaultDataDir(%s) = %q, want an absolute path", goos, got)
+		}
 	}
-	t.Setenv("XDG_DATA_HOME", "")
-	t.Setenv("LOCALAPPDATA", "")
-	if got := DataDir(); !filepath.IsAbs(got) {
-		t.Fatalf("DataDir() = %q, want an absolute path", got)
+}
+
+func TestHomeDirFollowsHOME(t *testing.T) {
+	t.Parallel()
+	home := abs(t, "/home/kota")
+	env := map[string]string{"HOME": home, "USERPROFILE": abs(t, "/Users/kota")}
+	getenv := func(k string) string { return env[k] }
+	if got := homeDir("linux", getenv); got != home {
+		t.Fatalf("homeDir(linux) = %q, want %q", got, home)
+	}
+	if got := homeDir("windows", getenv); got != env["USERPROFILE"] {
+		t.Fatalf("homeDir(windows) = %q, want %q", got, env["USERPROFILE"])
 	}
 }
 
 func TestDefaultDataDirIgnoresXDGDataHome(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", "")
-	want := DataDir()
-	t.Setenv("XDG_DATA_HOME", filepath.Join(t.TempDir(), "elsewhere"))
-	if got := DefaultDataDir(); got != want {
-		t.Fatalf("DefaultDataDir() with XDG_DATA_HOME = %q, want %q", got, want)
-	}
-	if DataDir() == want {
-		t.Fatal("DataDir() ignored XDG_DATA_HOME")
+	t.Parallel()
+	env := map[string]string{"HOME": abs(t, "/home/kota"), "XDG_DATA_HOME": abs(t, "/elsewhere")}
+	getenv := func(k string) string { return env[k] }
+	if got, want := defaultDataDir("linux", getenv), filepath.Join(env["HOME"], ".local", "share", appDir); got != want {
+		t.Fatalf("defaultDataDir with XDG_DATA_HOME = %q, want %q", got, want)
 	}
 }

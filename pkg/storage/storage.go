@@ -7,7 +7,7 @@ package storage
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -24,18 +24,24 @@ const (
 	MaxPayloadBytes = 10 * 1024 * 1024
 	// MaxHeadBytes bounds the head of an object, which is read for every revision.
 	MaxHeadBytes = 1024 * 1024
-	scopeHexLen  = 32
-	// MaxRequestRefs bounds request discovery before all pages are accumulated.
-	// Duplicate refs consume the budget too: a hostile listing may repeat them.
+	// scopeHexLen keeps the longest name, s-<scope>-<rev>, within the 128
+	// characters an OCI tag may have: 2 + 28 + 1 + 96.
+	scopeHexLen = 28
+	// MaxRequestRefs bounds request discovery: it reads the newest join
+	// requests up to this many and leaves the rest unread. Duplicate refs
+	// consume the budget too: a hostile listing may repeat them.
 	MaxRequestRefs = 10000
+	// requestScopeLen is the width of a join request's order key.
+	requestScopeLen = 12
+	// maxRequestTime is the latest time an order key holds.
+	maxRequestTime = 1<<(4*requestScopeLen) - 1
 )
 
 var (
-	ErrNotFound       = errors.New("storage object not found")
-	ErrCorrupt        = errors.New("storage object does not match its name")
-	ErrTooLarge       = fmt.Errorf("payload exceeds %d bytes", MaxPayloadBytes)
-	ErrUnsupported    = errors.New("storage cannot delete objects")
-	ErrDiscoveryLimit = errors.New("request discovery exceeds the reference budget")
+	ErrNotFound    = errors.New("storage object not found")
+	ErrCorrupt     = errors.New("storage object does not match its name")
+	ErrTooLarge    = fmt.Errorf("payload exceeds %d bytes", MaxPayloadBytes)
+	ErrUnsupported = errors.New("storage cannot delete objects")
 )
 
 // Kind separates the object namespaces of one storage location.
@@ -53,7 +59,7 @@ const (
 	// scoped like the resource's states.
 	KindKeys Kind = "keys"
 	// KindPack holds copies of the heads of many objects of one scope, or of
-	// the Controls and join requests when it has none (pack.go). It carries no
+	// the Controls when it has none (pack.go). It carries no
 	// authority.
 	KindPack Kind = "pack"
 )
@@ -61,7 +67,7 @@ const (
 // scoped reports whether objects of the kind belong to a state scope.
 func (k Kind) scoped() bool { return k == KindState || k == KindCompaction || k == KindKeys }
 
-func (k Kind) letter() (string, bool) {
+func (k Kind) Letter() (string, bool) {
 	switch k {
 	case KindState:
 		return "s", true
@@ -88,7 +94,7 @@ func (k Kind) letter() (string, bool) {
 // payload is fetched only for a revision whose content is actually needed.
 type Object struct {
 	Kind    Kind
-	Scope   string // StateScope for State and Compaction, empty otherwise
+	Scope   string // StateScope for State, Compaction and Keys, RequestScope for a join request, empty otherwise
 	Rev     digest.Digest
 	Head    []byte
 	Payload []byte // empty for none
@@ -108,9 +114,14 @@ type Store interface {
 	// names, because only the protocol on top knows it.
 	OpenPayload(ctx context.Context, kind Kind, scope string, rev digest.Digest) (io.ReadCloser, error)
 	// Discover lists the revisions it can currently see. The list may be stale
-	// but never names an object that does not exist. Request discovery stops at
-	// MaxRequestRefs and returns ErrDiscoveryLimit without a partial list.
+	// but never names an object that does not exist. Join requests are listed
+	// by DiscoverRequests instead.
 	Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error)
+	// DiscoverRequests lists the join requests newest first, by the order key
+	// in their names, and stops at MaxRequestRefs: anyone who can write to
+	// storage can file requests, so the oldest are left unread rather than
+	// failing. Like Discover it may be stale.
+	DiscoverRequests(ctx context.Context) ([]RequestRef, error)
 	// Scopes lists the state scopes that hold at least one revision it can
 	// currently see, sorted. Like Discover it may be stale.
 	Scopes(ctx context.Context) ([]string, error)
@@ -187,13 +198,19 @@ func (bytesPayload) Close() error { return nil }
 // scope from the signed workspace and resource.
 func StateScope(workspace, resource string) string {
 	// Length-prefixed fields keep (workspace, resource) pairs unambiguous.
-	sum := sha256.Sum256([]byte(fmt.Sprintf("enbu.state-scope.v1\x00%d:%s%d:%s", len(workspace), workspace, len(resource), resource)))
+	sum := sha512.Sum384([]byte(fmt.Sprintf("enbu.state-scope.v2\x00%d:%s%d:%s", len(workspace), workspace, len(resource), resource)))
 	return hex.EncodeToString(sum[:])[:scopeHexLen]
 }
 
 func validScope(kind Kind, scope string) error {
 	if kind == KindPack && scope == "" {
 		return nil // a pack of the workspace-wide objects
+	}
+	if kind == KindRequest {
+		if _, ok := requestTime(scope); !ok {
+			return fmt.Errorf("invalid join request order %q", scope)
+		}
+		return nil
 	}
 	if !kind.scoped() && kind != KindPack {
 		if scope != "" {
@@ -213,8 +230,8 @@ func validScope(kind Kind, scope string) error {
 	return nil
 }
 
-func validateRef(kind Kind, scope string, rev digest.Digest) error {
-	if _, ok := kind.letter(); !ok {
+func ValidateRef(kind Kind, scope string, rev digest.Digest) error {
+	if _, ok := kind.Letter(); !ok {
 		return fmt.Errorf("unknown storage kind %q", kind)
 	}
 	if err := validScope(kind, scope); err != nil {
@@ -225,13 +242,13 @@ func validateRef(kind Kind, scope string, rev digest.Digest) error {
 
 // ValidateObject checks everything about an object that does not need the backend.
 func ValidateObject(o Object) error {
-	if err := validateRef(o.Kind, o.Scope, o.Rev); err != nil {
+	if err := ValidateRef(o.Kind, o.Scope, o.Rev); err != nil {
 		return err
 	}
 	if len(o.Head) == 0 || len(o.Head) > MaxHeadBytes {
 		return fmt.Errorf("head must be 1..%d bytes", MaxHeadBytes)
 	}
-	if digest.FromBytes(o.Head) != o.Rev {
+	if Sum(o.Head) != o.Rev {
 		return fmt.Errorf("%w: revision is not the digest of the head", ErrCorrupt)
 	}
 	if len(o.Payload) > MaxPayloadBytes {
@@ -243,42 +260,42 @@ func ValidateObject(o Object) error {
 // Name is the flat tag or file name of a revision: s-<scope>-<rev>,
 // k-<scope>-<rev>, e-<scope>-<rev>, p-<scope>-<rev>, c-<rev>, r-<rev>, p-<rev>.
 func Name(kind Kind, scope string, rev digest.Digest) (string, error) {
-	if err := validateRef(kind, scope, rev); err != nil {
+	if err := ValidateRef(kind, scope, rev); err != nil {
 		return "", err
 	}
-	l, _ := kind.letter()
+	l, _ := kind.Letter()
 	if scope != "" {
 		return l + "-" + scope + "-" + rev.Encoded(), nil
 	}
 	return l + "-" + rev.Encoded(), nil
 }
 
-// namePrefix is the part of a name shared by every revision of a scope.
-func namePrefix(kind Kind, scope string) (string, error) {
-	if _, ok := kind.letter(); !ok {
+// NamePrefix is the part of a name shared by every revision of a scope.
+func NamePrefix(kind Kind, scope string) (string, error) {
+	if _, ok := kind.Letter(); !ok {
 		return "", fmt.Errorf("unknown storage kind %q", kind)
 	}
 	if err := validScope(kind, scope); err != nil {
 		return "", err
 	}
-	l, _ := kind.letter()
+	l, _ := kind.Letter()
 	if scope != "" {
 		return l + "-" + scope + "-", nil
 	}
 	return l + "-", nil
 }
 
-// revFromName extracts the revision from a listed name, or reports that the
+// RevFromName extracts the revision from a listed name, or reports that the
 // name does not belong to the scope or is malformed.
-func revFromName(prefix, name string) (digest.Digest, bool) {
+func RevFromName(prefix, name string) (digest.Digest, bool) {
 	if !strings.HasPrefix(name, prefix) {
 		return "", false
 	}
 	h := strings.TrimPrefix(name, prefix)
-	if len(h) != 64 {
+	if len(h) != sha512.Size384*2 {
 		return "", false
 	}
-	d := digest.NewDigestFromEncoded(digest.SHA256, h)
+	d := digest.NewDigestFromEncoded(Algorithm, h)
 	if d.Validate() != nil {
 		return "", false
 	}
@@ -288,9 +305,9 @@ func revFromName(prefix, name string) (digest.Digest, bool) {
 // scopeFromName extracts the state scope from a listed name, or reports that
 // the name is not a well-formed state revision.
 func scopeFromName(name string) (string, bool) {
-	l, _ := KindState.letter()
+	l, _ := KindState.Letter()
 	if strings.HasPrefix(name, "k-") {
-		l, _ = KindCompaction.letter()
+		l, _ = KindCompaction.Letter()
 	}
 	rest, ok := strings.CutPrefix(name, l+"-")
 	if !ok || len(rest) <= scopeHexLen || rest[scopeHexLen] != '-' {
@@ -300,14 +317,14 @@ func scopeFromName(name string) (string, bool) {
 	if validScope(KindState, scope) != nil {
 		return "", false
 	}
-	if _, ok := revFromName(l+"-"+scope+"-", name); !ok {
+	if _, ok := RevFromName(l+"-"+scope+"-", name); !ok {
 		return "", false
 	}
 	return scope, true
 }
 
-// sortedScopes returns the distinct state or compaction scopes among names, sorted.
-func sortedScopes(names []string) []string {
+// SortedScopes returns the distinct state or compaction scopes among names, sorted.
+func SortedScopes(names []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, n := range names {
@@ -320,27 +337,38 @@ func sortedScopes(names []string) []string {
 	return out
 }
 
+// Algorithm is the digest every object name, signed link and checked
+// content uses: SHA-384, as CNSA 2.0 asks. OCI descriptors stay SHA-256,
+// which registries require; they only locate blobs this side checks again.
+const Algorithm = digest.SHA384
+
+// Sum is the digest of b that names an object or links to content.
+func Sum(b []byte) digest.Digest { return Algorithm.FromBytes(b) }
+
+// SumString is Sum of s.
+func SumString(s string) digest.Digest { return Algorithm.FromString(s) }
+
 func ValidateDigest(d digest.Digest) error {
-	if IsSHA256(d) {
+	if IsDigest(d) {
 		return nil
 	}
 	// Validate first: Algorithm panics on a digest without a separator.
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	if d.Algorithm() != digest.SHA256 {
+	if d.Algorithm() != Algorithm {
 		return fmt.Errorf("unsupported digest %q", d)
 	}
 	return nil
 }
 
-// IsSHA256 reports whether d is a well-formed SHA-256 digest: "sha256:" and 64
-// lowercase hex digits, exactly what digest.Validate accepts for it. Every
-// reference is checked on every read, and Validate runs a regexp.
-func IsSHA256(d digest.Digest) bool {
-	const prefix = "sha256:"
+// IsDigest reports whether d is a well-formed digest of Algorithm: "sha384:"
+// and 96 lowercase hex digits, exactly what digest.Validate accepts for it.
+// Every reference is checked on every read, and Validate runs a regexp.
+func IsDigest(d digest.Digest) bool {
+	const prefix = string(Algorithm) + ":"
 	s := string(d)
-	if len(s) != len(prefix)+64 || s[:len(prefix)] != prefix {
+	if len(s) != len(prefix)+sha512.Size384*2 || s[:len(prefix)] != prefix {
 		return false
 	}
 	for i := len(prefix); i < len(s); i++ {
@@ -357,19 +385,19 @@ func IsSHA256(d digest.Digest) bool {
 //
 // so a reader reaches the head, or the payload after it, with a ranged read.
 
-// maxFrameBytes bounds a stored object so a hostile backend cannot exhaust memory.
-const maxFrameBytes = binary.MaxVarintLen64 + MaxHeadBytes + MaxPayloadBytes
+// MaxFrameBytes bounds a stored object so a hostile backend cannot exhaust memory.
+const MaxFrameBytes = binary.MaxVarintLen64 + MaxHeadBytes + MaxPayloadBytes
 
-func frame(o Object) []byte {
+func Frame(o Object) []byte {
 	var n [binary.MaxVarintLen64]byte
 	out := append([]byte(nil), n[:binary.PutUvarint(n[:], uint64(len(o.Head)))]...)
 	out = append(out, o.Head...)
 	return append(out, o.Payload...)
 }
 
-// readHead reads and verifies the head of a stored object of the given size,
+// ReadHead reads and verifies the head of a stored object of the given size,
 // and returns where the payload starts.
-func readHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, int64, error) {
+func ReadHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, int64, error) {
 	buf := make([]byte, min(size, binary.MaxVarintLen64))
 	if _, err := r.ReadAt(buf, 0); err != nil && !errors.Is(err, io.EOF) {
 		return nil, 0, err
@@ -384,14 +412,14 @@ func readHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, int64, erro
 	if _, err := r.ReadAt(head, int64(n)); err != nil && !errors.Is(err, io.EOF) {
 		return nil, 0, err
 	}
-	if digest.FromBytes(head) != rev {
+	if Sum(head) != rev {
 		return nil, 0, fmt.Errorf("%w: head does not match its revision", ErrCorrupt)
 	}
 	return head, int64(n) + int64(length), nil
 }
 
-// payloadSection is a reader over the payload of a stored object.
-func payloadSection(r io.ReaderAt, size, offset int64) (*io.SectionReader, error) {
+// PayloadSection is a reader over the payload of a stored object.
+func PayloadSection(r io.ReaderAt, size, offset int64) (*io.SectionReader, error) {
 	if offset == size {
 		return nil, fmt.Errorf("%w: the object has no payload", ErrNotFound)
 	}

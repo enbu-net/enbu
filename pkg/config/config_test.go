@@ -67,15 +67,15 @@ func TestParseGitHubRemoteRejectsOthers(t *testing.T) {
 }
 
 func TestLoadProjectConfig(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Chdir(dir)
 
 	content := `version = "v1alpha3"` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	cfg, err := LoadProject()
+	cfg, err := LoadProjectFrom(dir)
 	if err != nil {
 		t.Fatalf("LoadProject: %v", err)
 	}
@@ -141,26 +141,25 @@ func TestCurrentEnvironmentFallsBackToDefaultThenTheFirst(t *testing.T) {
 }
 
 func TestLoadProjectConfigNotFound(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-
-	_, err := LoadProject()
+	t.Parallel()
+	_, err := LoadProjectFrom(t.TempDir())
 	if err == nil {
 		t.Fatal("expected error when enbu.toml not found")
 	}
 }
 
 func TestLoadProjectUnsupportedVersion(t *testing.T) {
+	t.Parallel()
 	versions := []string{"", "0.1", "v2", "1.0"}
 	for _, v := range versions {
 		t.Run(v, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
-			t.Chdir(dir)
 			content := fmt.Sprintf("version = %q\n", v)
 			if err := os.WriteFile(filepath.Join(dir, "enbu.toml"), []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			_, err := LoadProject()
+			_, err := LoadProjectFrom(dir)
 			if err == nil {
 				t.Fatalf("expected error for version %q", v)
 			}
@@ -169,15 +168,14 @@ func TestLoadProjectUnsupportedVersion(t *testing.T) {
 }
 
 func TestSaveProject(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Chdir(dir)
-
 	cfg := NewProject()
-	if err := SaveProjectTo("", cfg); err != nil {
+	if err := SaveProjectTo(dir, cfg); err != nil {
 		t.Fatalf("SaveProjectTo: %v", err)
 	}
 
-	loaded, err := LoadProject()
+	loaded, err := LoadProjectFrom(dir)
 	if err != nil {
 		t.Fatalf("LoadProject after save: %v", err)
 	}
@@ -186,27 +184,6 @@ func TestSaveProject(t *testing.T) {
 	}
 	if loaded.WorkspaceID != cfg.WorkspaceID {
 		t.Fatalf("got workspace %q, want %q", loaded.WorkspaceID, cfg.WorkspaceID)
-	}
-}
-
-func TestValidEnvironmentName(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		want bool
-	}{
-		{"default", true},
-		{"dev", true},
-		{"stage-1", true},
-		{"prod.us", true},
-		{"", false},
-		{"prod/us", false},
-		{"prod us", false},
-	}
-	for _, tt := range tests {
-		if got := ValidEnvironmentName(tt.name); got != tt.want {
-			t.Errorf("ValidEnvironmentName(%q) = %v, want %v", tt.name, got, tt.want)
-		}
 	}
 }
 
@@ -261,7 +238,7 @@ func TestLocalStatePath(t *testing.T) {
 func TestControlGenesisSurvivesSaveAndLoad(t *testing.T) {
 	t.Parallel()
 	cfg := NewProject()
-	cfg.ControlGenesis = "sha256:" + strings.Repeat("a", 64)
+	cfg.ControlGenesis = "sha384:" + strings.Repeat("a", 96)
 	dir := t.TempDir()
 	if err := SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)

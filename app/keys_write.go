@@ -99,7 +99,7 @@ func (s *session) extendKeys(ctx context.Context, base *wsp.VerifiedKeys, key []
 		return nil, nil, err
 	}
 	next := wsp.Keys{Workspace: s.workspace, Resource: base.Resource, Parents: []digest.Digest{base.Digest}, Extends: base.Digest,
-		Control: s.head.Digest, Readers: ids, Payload: digest.FromBytes(data), KeyCommit: base.KeyCommit, Author: s.self()}
+		Control: s.head.Digest, Readers: ids, Payload: digest.SHA384.FromBytes(data), KeyCommit: base.KeyCommit, Author: s.self()}
 	return s.publishKeys(ctx, &next, data, key)
 }
 
@@ -248,7 +248,7 @@ func (s *session) rotateKeys(ctx context.Context, resource string, readers []wsp
 	if err != nil {
 		return nil, nil, err
 	}
-	next.Payload = digest.FromBytes(data)
+	next.Payload = digest.SHA384.FromBytes(data)
 	return s.publishKeys(ctx, &next, data, key)
 }
 
@@ -259,7 +259,7 @@ func (s *session) publishKeys(ctx context.Context, next *wsp.Keys, data, key []b
 	if err != nil {
 		return nil, nil, err
 	}
-	rev := digest.FromBytes(blob)
+	rev := digest.SHA384.FromBytes(blob)
 	k, err := wsp.VerifyKeys(s.view, s.workspace, resource, rev, blob)
 	if err != nil {
 		return nil, nil, err

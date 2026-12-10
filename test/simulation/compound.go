@@ -239,7 +239,7 @@ func (w *World) Compound(ctx context.Context, c CompoundCase) error {
 			return err
 		}
 	}
-	if err := a.SyncEnvironment(ctx, "default"); err != nil {
+	if err := app.SyncEnvironment(ctx, a, "default"); err != nil {
 		return err
 	}
 	if _, err := a.CompactHistory(ctx, "default", 1); err != nil {

@@ -18,7 +18,7 @@ def selected(plan, name):
         "app/app.go",
         "app/members.go",
         "pkg/auth/token.go",
-        "pkg/storage/oci.go",
+        "pkg/storage/oci/oci.go",
         "pkg/clock/clock.go",
         "test/simulation/session_http_test.go",
     ],
@@ -280,6 +280,16 @@ def test_acceptance_epoch_matrix_runs_for_membership_and_checkpoint_changes(path
 )
 def test_team_incident_workflow_is_selected(path):
     assert selected(dst_plan.select([path]), "TestTeamIncidentMatrix")
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["app/members.go", "pkg/wsp/control.go", "test/simulation/byzantine.go"],
+)
+def test_byzantine_walks_are_selected(path):
+    plan = dst_plan.select([path])
+    assert selected(plan, "TestByzantineSmoke")
+    assert selected(plan, "TestByzantineWalks")
 
 
 @pytest.mark.parametrize(

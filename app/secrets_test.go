@@ -18,16 +18,6 @@ const testWorkspaceID = "11111111-1111-4111-8111-111111111111"
 
 func newMemRegistry() storage.Store { return storagetest.NewMemory() }
 
-type staticTokenProvider struct{ token, username string }
-
-func (s *staticTokenProvider) LoadToken() (string, string, error) { return s.token, s.username, nil }
-
-type staticRepoDetector struct{ owner, repo string }
-
-func (s *staticRepoDetector) LoadRepo(context.Context, string) (string, string, error) {
-	return s.owner, s.repo, nil
-}
-
 // newTestApp builds an App wired with in-memory doubles.
 // It registers kp as both the recipient and the stored private key,
 // and pushes a single secret under the given env if secrets != nil.
@@ -40,8 +30,8 @@ func newTestApp(t *testing.T, owner, repo, env string, kp *age.KeyPair, secrets 
 
 	a := &App{
 		Storage:       reg,
-		TokenProvider: &staticTokenProvider{token: "tok", username: "alice"},
-		RepoDetector:  &staticRepoDetector{owner: owner, repo: repo},
+		TokenProvider: apptest.Token("tok", "alice"),
+		RepoDetector:  apptest.Repo(owner, repo),
 		Identities:    ks,
 		DataDir:       t.TempDir(),
 	}

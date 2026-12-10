@@ -1,9 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -16,6 +19,14 @@ type migrationRef struct {
 	kind  storage.Kind
 	scope string
 	rev   digest.Digest
+}
+
+// sortedRefs are the refs of set in a fixed order, so every device asks
+// storage the same questions in the same order.
+func sortedRefs(set map[migrationRef]bool) []migrationRef {
+	return slices.SortedFunc(maps.Keys(set), func(a, b migrationRef) int {
+		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.scope, b.scope), cmp.Compare(a.rev, b.rev))
+	})
 }
 
 func migrationRefs(ctx context.Context, s *session) ([]migrationRef, error) {
@@ -46,8 +57,8 @@ func collectRefs(ctx context.Context, s *session, strict bool) ([]migrationRef, 
 	if err != nil {
 		return nil, wspError(err)
 	}
-	for _, request := range requests {
-		refs = append(refs, migrationRef{storage.KindRequest, "", request.Rev})
+	for i := range requests {
+		refs = append(refs, migrationRef{storage.KindRequest, requests[i].Scope, requests[i].Rev})
 	}
 	sort.Slice(refs, func(i, j int) bool {
 		if refs[i].kind != refs[j].kind {

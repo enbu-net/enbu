@@ -66,7 +66,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 		if devices[0] == 0 || devices[1] == 0 {
 			return fmt.Errorf("compactor must be a distinct actor")
 		}
-		if err := w.Devices[0].App.SyncEnvironment(ctx, "default"); err != nil {
+		if err := app.SyncEnvironment(ctx, w.Devices[0].App, "default"); err != nil {
 			return err
 		}
 	}
@@ -94,7 +94,7 @@ func (w *World) ConcurrentCase(ctx context.Context, c ConcurrentCase) error {
 				_, err := a.ImportVariables(ctx, app.Env("default"), map[string]string{keys[i]: values[i]}, true)
 				return err
 			case "sync":
-				return a.SyncEnvironment(ctx, "default")
+				return app.SyncEnvironment(ctx, a, "default")
 			case "restore":
 				return a.RestoreHistory(ctx, "default", restoreIndex)
 			case "compact":

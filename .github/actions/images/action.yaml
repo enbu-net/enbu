@@ -1,0 +1,27 @@
+name: Pull the test images from GHCR
+description: Pull the registry and S3 images the compose files name from their copies on GHCR, and make compose use them
+
+# The test registry (zot) and S3 server (RustFS) came from their publishers'
+# registries, Docker Hub included, on every run. The toolchain workflow
+# copies each, by the digest the compose file pins, to ghcr.io/enbu-net/mirror;
+# this pulls the copy by that digest and points the compose file's variable
+# at it. An image without a copy yet (a pull request that changes a digest)
+# keeps coming from its publisher.
+runs:
+  using: composite
+  steps:
+    - name: Pull the test images from GHCR
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ACTOR: ${{ github.actor }}
+      run: |
+        set -euo pipefail
+        printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin >/dev/null 2>&1 || true
+        "$GITHUB_ACTION_PATH/images.sh" | while read -r var ref mirror; do
+          if docker pull --quiet "$mirror" >/dev/null; then
+            echo "$var=$mirror" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No copy of $ref on GHCR; compose pulls it from its publisher"
+          fi
+        done

@@ -10,7 +10,7 @@ import (
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/local"
 )
 
 // secondWorkspace founds another workspace that s's device is a member of, in
@@ -23,7 +23,7 @@ func secondWorkspace(t *testing.T, s *Service) string {
 	if err := config.SaveProjectTo(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := apptest.Control(context.Background(), storage.NewLocal(storageDir), dir, s.app.Identities); err != nil {
+	if err := apptest.Control(context.Background(), local.New(storageDir), dir, s.app.Identities); err != nil {
 		t.Fatal(err)
 	}
 	return dir

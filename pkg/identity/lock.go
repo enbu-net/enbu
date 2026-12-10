@@ -13,7 +13,7 @@ import (
 // a process creating the same identity finishes first, and this one then
 // reuses its keys. Waiting also rides out a child process that briefly holds
 // a copy of the descriptor between fork and exec.
-func acquireCreationLock(ctx context.Context, c clock.Clock, path string) (*os.File, error) {
+func acquireCreationLock(ctx context.Context, c clock.Clock, path string) (*fsutil.Lock, error) {
 	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return nil, err

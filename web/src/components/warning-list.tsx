@@ -3,7 +3,7 @@ import { WarningCode, type Warning } from "../lib/types";
 import { m } from "../paraglide/messages";
 
 /** What went wrong without failing an operation, in the UI's own words. */
-export function warningText(warning: Warning): string {
+function warningText(warning: Warning): string {
   const path = warning.path ?? "";
   switch (warning.code) {
     case WarningCode.WarningGitignore:

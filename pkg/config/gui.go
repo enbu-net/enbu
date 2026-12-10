@@ -20,7 +20,7 @@ type GUIConfig struct {
 func LoadGUI(dataDir string) (*GUIConfig, error) {
 	path := guiConfigPath(dataDir)
 	var cfg GUIConfig
-	if _, err := toml.DecodeFile(path, &cfg); err != nil {
+	if err := decodeFile(path, &cfg); err != nil {
 		if os.IsNotExist(err) {
 			return &GUIConfig{}, nil
 		}

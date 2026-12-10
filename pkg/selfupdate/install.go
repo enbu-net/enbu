@@ -101,7 +101,7 @@ func installBinary(target string, extract func(io.Writer) error, moveAside bool)
 	return os.Rename(next, target)
 }
 
-func lockTarget(target string) (string, *os.File, error) {
+func lockTarget(target string) (string, *fsutil.Lock, error) {
 	// Resolve the parent so an alias to the install directory uses the same
 	// lock. The target itself can be absent halfway through a Windows update.
 	dir, err := filepath.EvalSymlinks(filepath.Dir(target))
@@ -109,7 +109,7 @@ func lockTarget(target string) (string, *os.File, error) {
 		return "", nil, err
 	}
 	target = filepath.Join(dir, filepath.Base(target))
-	var lock *os.File
+	var lock *fsutil.Lock
 	if runtime.GOOS == goosWindows {
 		lock, err = fsutil.LockFile(target+".update.lock", false)
 	} else {

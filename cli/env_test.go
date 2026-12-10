@@ -16,8 +16,8 @@ func TestEnvironmentSecretsAreIsolated(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	a := &app.App{DataDir: t.TempDir(),
-		TokenProvider: &deleteTestTokenProvider{},
-		RepoDetector:  &deleteTestRepoDetector{},
+		TokenProvider: apptest.Token("token", "alice"),
+		RepoDetector:  apptest.Repo("owner", "repo"),
 		Identities:    &apptest.Identities{},
 		RepositoryDir: dir,
 	}

@@ -8,10 +8,11 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 )
 
-func TestLinearizableSessionsSmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestLinearizableSessionsSmoke(t *testing.T) {
 	t.Parallel()
 	for seed := uint64(300); seed < 303; seed++ {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
+			t.Parallel()
 			exercise(t, seed, Plan{Devices: 2, Linearizable: new(GenerateLinearizable(seed, 2, 3))})
 		})
 	}
@@ -32,7 +33,7 @@ func TestLinearizableCrissCross(t *testing.T) {
 	}})
 }
 
-func TestLinearizableSessions(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestLinearizableSessions(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	seeds := integer(t, "ENBU_SIM_LINEAR_SEEDS", 64)
@@ -43,6 +44,7 @@ func TestLinearizableSessions(t *testing.T) { //nolint:tparallel // its worlds r
 		seed := uint64(1000 + i)
 		devices := 2 + i%4
 		t.Run(fmt.Sprintf("devices-%d/seed-%d", devices, seed), func(t *testing.T) {
+			t.Parallel()
 			exercise(t, seed, Plan{Devices: devices, Linearizable: new(GenerateLinearizable(seed, devices, 4))})
 		})
 	}
@@ -80,7 +82,7 @@ func read(values map[string]string) linearOutput { return linearOutput{Values: v
 
 // The model must accept what the application promises and reject the classic
 // anomalies; these histories pin both sides without running the application.
-func TestLinearModel(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestLinearModel(t *testing.T) {
 	t.Parallel()
 	conflict := code(apperr.CodeEditConflict)
 	resolve := linearOutput{Conflicts: map[string][]string{"K": {"a", "b"}}}
@@ -123,6 +125,7 @@ func TestLinearModel(t *testing.T) { //nolint:tparallel // its worlds run one af
 		{"exhausted retries write nothing", history{}.op(0, 1, 2, "set", "K", "a", code(apperr.CodeConflict)).op(1, 3, 4, "read", "", "", read(map[string]string{})), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := porcupine.CheckOperations(linearModel(), tc.h); got != tc.want {
 				t.Fatalf("linearizable = %v, want %v", got, tc.want)
 			}
@@ -140,12 +143,13 @@ func TestLinearModel(t *testing.T) { //nolint:tparallel // its worlds run one af
 // that the mutants these seeds kill still die. Since compactions delete what the one
 // before them removed, seeds 1227 (accept-stranded-write) and 1663
 // (delete-under-late-write) are the ones that still strand a write.
-func TestLinearizableCompactionRace(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestLinearizableCompactionRace(t *testing.T) {
 	t.Parallel()
 	// 1003 and 1013 catch a compaction that deletes under a late write
 	// (delete-under-late-write).
 	for _, seed := range []uint64{1003, 1009, 1013, 1158, 1196, 1227, 1663} {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
+			t.Parallel()
 			c := GenerateLinearizable(seed, 2, 4)
 			c.Settled = true
 			exercise(t, seed, Plan{Devices: 2, Linearizable: &c})
@@ -172,13 +176,14 @@ func TestLinearizableCompactionRace(t *testing.T) { //nolint:tparallel // its wo
 // seed 1273 (three devices) has such a pair under a criss-cross merge base.
 // Seeds 1443 and 1492 (four devices) strand writes now that compactions
 // delete late (overwrite-seen-stranded).
-func TestLinearizableManyDevices(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestLinearizableManyDevices(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		seed    uint64
 		devices int
 	}{{1015, 5}, {1094, 4}, {1081, 3}, {1182, 5}, {1378, 5}, {1511, 5}, {1474, 3}, {1264, 3}, {1273, 3}, {1443, 4}, {1492, 4}} {
 		t.Run(fmt.Sprintf("devices-%d/seed-%d", tc.devices, tc.seed), func(t *testing.T) {
+			t.Parallel()
 			exercise(t, tc.seed, Plan{Devices: tc.devices, Linearizable: new(GenerateLinearizable(tc.seed, tc.devices, 4))})
 		})
 	}

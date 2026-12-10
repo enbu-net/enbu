@@ -8,10 +8,11 @@ import (
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
 
-func TestRecoveryProbeRejectsRecordedStorageWrites(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestRecoveryProbeRejectsRecordedStorageWrites(t *testing.T) {
 	t.Parallel()
 	for _, method := range []string{"publish", "delete"} {
 		t.Run(method, func(t *testing.T) {
+			t.Parallel()
 			tape := NewTape(1, "recorded-write-probe")
 			store := &Store{Store: storagetest.NewMemory(), Tape: tape}
 			object := storagetest.Object(storage.KindState, storage.StateScope("fixture", "default"), "head", "payload")
@@ -39,10 +40,11 @@ func TestRecoveryProbeRejectsRecordedStorageWrites(t *testing.T) { //nolint:tpar
 	}
 }
 
-func TestDisasterRecoverySmoke(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestDisasterRecoverySmoke(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"witness", "all-stale", "compacted", "compacted-no-record", "compacted-old-data"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			exercise(t, 113, Plan{Devices: 3, Scenario: "disaster-" + mode + "-cold"})
 		})
 	}

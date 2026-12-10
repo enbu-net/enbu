@@ -201,6 +201,7 @@ export const secretMethods = {
         state: file.state,
         pushable: file.pushable,
       })),
+      set_aside: [],
     };
   },
 } satisfies Partial<Backend>;

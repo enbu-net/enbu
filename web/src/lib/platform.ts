@@ -24,7 +24,7 @@ import { vscodeBridge, type VsCodeBridge } from "./vscode";
  * to the extension host by method name, and come back as the desktop app's do.
  * The webview has no other Wails runtime to call, nor a way to cancel a call.
  */
-export function vscodeTransport(bridge: VsCodeBridge): RuntimeTransport {
+function vscodeTransport(bridge: VsCodeBridge): RuntimeTransport {
   return {
     async call(objectID, _method, _windowName, args) {
       if (objectID !== objectNames.Call) return undefined;
@@ -99,11 +99,6 @@ export function onProgress(callback: (step: ProgressStep) => void): () => void {
     return () => window.removeEventListener(BackendEvents.EnbuProgress, listener);
   }
   return Events.On(BackendEvents.EnbuProgress, (event) => callback(event.data));
-}
-
-/** Lets the preview backend report progress the way the desktop backend does. */
-export function emitPreviewProgress(step: ProgressStep): void {
-  window.dispatchEvent(new CustomEvent(BackendEvents.EnbuProgress, { detail: step }));
 }
 
 let installed = false;

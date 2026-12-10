@@ -18,7 +18,7 @@ import (
 func (w *World) scenarioWriteFaults(ctx context.Context, a, b *app.App) error {
 	for _, mode := range []string{"before", "after", "cancel"} {
 		key := "FAULT_" + mode
-		w.Devices[0].Store.Arm(Fault{"publish", 1, mode})
+		w.Devices[0].Store.Arm(Fault{Method: "publish", At: 1, Mode: mode})
 		e := a.AddVariable(ctx, app.Env("default"), "", key, "durable")
 		if e == nil {
 			return fmt.Errorf("%s publish failure not delivered", mode)
@@ -41,7 +41,7 @@ func (w *World) scenarioWriteFaults(ctx context.Context, a, b *app.App) error {
 }
 
 func (w *World) scenarioReadFaults(ctx context.Context, a, b *app.App) error {
-	for _, f := range []Fault{{"head", 1, "before"}, {"head", 1, "corrupt"}, {"head", 1, "missing"}, {"blob", 1, "short"}, {"blob", 1, "corrupt"}, {"blob", 1, "missing"}, {"discover", 1, "before"}, {"discover", 1, "stale"}} {
+	for _, f := range []Fault{{Method: "head", At: 1, Mode: "before"}, {Method: "head", At: 1, Mode: "corrupt"}, {Method: "head", At: 1, Mode: "missing"}, {Method: "blob", At: 1, Mode: "short"}, {Method: "blob", At: 1, Mode: "corrupt"}, {Method: "blob", At: 1, Mode: "missing"}, {Method: "discover", At: 1, Mode: "before"}, {Method: "discover", At: 1, Mode: "stale"}} {
 		if e := os.RemoveAll(a.CacheDir()); e != nil {
 			return e
 		}
@@ -115,9 +115,13 @@ func (w *World) scenarioAdversarialStorage(ctx context.Context, a, b *app.App) e
 	scope := storage.StateScope(c.WorkspaceID, c.Resource("default"))
 	// Digest-valid objects with invalid signatures or encoding carry no authority.
 	for _, kind := range []storage.Kind{storage.KindState, storage.KindControl, storage.KindRequest} {
-		sc := ""
-		if kind == storage.KindState {
+		var sc string
+		switch kind {
+		case storage.KindState:
 			sc = scope
+		case storage.KindRequest:
+			sc = storage.RequestScope(0)
+		default:
 		}
 		o := storagetest.Object(kind, sc, "forged signed object", "forged ciphertext")
 		if e := w.Devices[0].Store.Publish(ctx, o); e != nil {
@@ -181,7 +185,7 @@ func (w *World) scenarioDeleteFaults(ctx context.Context, a, b *app.App) error {
 			return e
 		}
 		w.Model["default"]["BASE"] = mode + "-again"
-		w.Devices[0].Store.Arm(Fault{"delete", 1, mode})
+		w.Devices[0].Store.Arm(Fault{Method: "delete", At: 1, Mode: mode})
 		if _, e := a.CompactHistory(ctx, "default", 1); e == nil {
 			return fmt.Errorf("delete failure not delivered")
 		}
@@ -197,7 +201,7 @@ func (w *World) scenarioDeleteFaults(ctx context.Context, a, b *app.App) error {
 }
 
 func (w *World) scenarioPartitionRecovery(ctx context.Context, a, b *app.App) error {
-	w.Devices[1].Store.Arm(Fault{"*", 0, "partition"})
+	w.Devices[1].Store.Arm(Fault{Method: "*", At: 0, Mode: "partition"})
 	if e := b.AddVariable(ctx, app.Env("default"), "", "OFFLINE", "lost"); e == nil {
 		return fmt.Errorf("partitioned write acknowledged")
 	}
@@ -207,7 +211,7 @@ func (w *World) scenarioPartitionRecovery(ctx context.Context, a, b *app.App) er
 	w.Model["default"]["ONLINE"] = "kept"
 	w.Devices[1].Store.Arm(Fault{})
 	w.Restart(1)
-	if e := w.Devices[1].App.SyncEnvironment(ctx, "default"); e != nil {
+	if e := app.SyncEnvironment(ctx, w.Devices[1].App, "default"); e != nil {
 		return e
 	}
 	return w.Check(ctx, "default")
@@ -221,13 +225,13 @@ func (w *World) scenarioStaleWriter(ctx context.Context, a, b *app.App) error {
 		return e
 	}
 	w.Model["default"]["FROM_A"] = "kept"
-	w.Devices[1].Store.Arm(Fault{"discover", 0, "stale"})
+	w.Devices[1].Store.Arm(Fault{Method: "discover", At: 0, Mode: "stale"})
 	if e := b.AddVariable(ctx, app.Env("default"), "", "FROM_B", "kept"); e != nil {
 		return e
 	}
 	w.Model["default"]["FROM_B"] = "kept"
 	w.Devices[1].Store.Arm(Fault{})
-	if e := a.SyncEnvironment(ctx, "default"); e != nil {
+	if e := app.SyncEnvironment(ctx, a, "default"); e != nil {
 		return e
 	}
 	return w.Check(ctx, "default")
@@ -277,7 +281,7 @@ func (w *World) scenarioConcurrentEnvironments(ctx context.Context, a, b *app.Ap
 func (w *World) scenarioConcurrentFaults(ctx context.Context, a, b *app.App) error {
 	for index, mode := range []string{"before", "after", "crash-before", "crash-after"} {
 		left, right := fmt.Sprintf("LEFT_%d", index), fmt.Sprintf("RIGHT_%d", index)
-		w.Devices[0].Store.Arm(Fault{"publish", 1, mode})
+		w.Devices[0].Store.Arm(Fault{Method: "publish", At: 1, Mode: mode})
 		results, e := w.runBatch(ctx, "publish", []func(int) error{func(int) error { return a.AddVariable(ctx, app.Env("default"), "", left, "a") }, func(int) error { return b.AddVariable(ctx, app.Env("default"), "", right, "b") }})
 		if e != nil {
 			return e
@@ -303,7 +307,7 @@ func (w *World) scenarioConcurrentFaults(ctx context.Context, a, b *app.App) err
 			}
 			w.Model["default"][left] = "a"
 		}
-		if e := a.SyncEnvironment(ctx, "default"); e != nil {
+		if e := app.SyncEnvironment(ctx, a, "default"); e != nil {
 			return e
 		}
 		if e := w.Check(ctx, "default"); e != nil {

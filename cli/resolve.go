@@ -10,6 +10,7 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/spf13/cobra"
 )
 
@@ -145,7 +146,7 @@ func parseChoices(conflicts []app.KeyConflict, values, picks, deletes []string) 
 		if !ok || key == "" {
 			return nil, apperr.New(apperr.CodeInvalidArgument, "give each decided value as KEY=VALUE", nil)
 		}
-		if c, ok := byKey[key]; ok && strings.HasPrefix(c.Key, app.FileKeyPrefix) {
+		if c, ok := byKey[key]; ok && strings.HasPrefix(c.Key, environment.FilePrefix) {
 			return nil, apperr.New(apperr.CodeInvalidArgument, "choose a version of each conflicted key with --pick KEY=N", nil)
 		}
 		if err := set(key, app.ConflictChoice{Value: value}); err != nil {

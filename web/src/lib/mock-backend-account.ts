@@ -1,5 +1,7 @@
 // The preview backend: accounts, repositories, the device and the app.
 import type {
+  ControlUsage,
+  RefoundResult,
   UpdateStatus,
   AuthStatus,
   IdentityDiagnosis,
@@ -143,6 +145,21 @@ export const accountMethods = {
   async ChangeStorage(storage: string): Promise<void> {
     const repo = mockRepoHistory.find((entry) => entry.path === mock.selectedRepoPath);
     if (repo) repo.storage = storage;
+  },
+  async ControlUsage(): Promise<ControlUsage> {
+    return {
+      controls: 42,
+      max_controls: 10000,
+      bytes: 210_000,
+      max_bytes: 32 << 20,
+      near_limit: false,
+    };
+  },
+  async RefoundWorkspace(storage: string): Promise<RefoundResult> {
+    const repo = mockRepoHistory.find((entry) => entry.path === mock.selectedRepoPath);
+    const next = storage || `${repo?.storage ?? "oci://ghcr.io/demo/app-enbu"}-2`;
+    if (repo) repo.storage = next;
+    return { storage: next, control_genesis: "sha384:demo", carried: 1, left: 0 };
   },
   async GetAppVersion(): Promise<string> {
     return "";

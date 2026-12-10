@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/s3"
 	"github.com/minio/minio-go/v7"
 )
 
@@ -75,7 +75,7 @@ func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses 
 					query.Set("path_style", "true")
 				}
 				cfg.Storage = (&url.URL{Scheme: "s3", Host: os.Getenv("ENBU_TEST_S3_BUCKET"), Path: "/cli/" + cfg.WorkspaceID, RawQuery: query.Encode()}).String()
-				client, err := storage.NewS3Client(endpoint, region, endpoint != "")
+				client, err := s3.NewClient(endpoint, region, endpoint != "")
 				if err != nil {
 					t.Fatal(err)
 				}

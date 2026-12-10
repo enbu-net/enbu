@@ -11,41 +11,8 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 )
-
-func TestCleanFilePathRefusesWhatEscapesOrRunsCode(t *testing.T) {
-	t.Parallel()
-	for _, path := range []string{
-		"", "/etc/passwd", "../outside", "a/../../b", "./a", "a//b", "a/",
-		".git/hooks/pre-commit", ".GIT/config", "sub/.git/config", ".vscode/tasks.json",
-		".g\u0131t/hooks/pre-commit", ".v\u017fcode/tasks.json", ".g\u0131tignore",
-		".idea/workspace.xml", ".github/workflows/x.yml", ".husky/pre-commit",
-		".claude/settings.json", ".cursor/rules", ".zed/tasks.json", ".mise.toml", "sub/mise.toml",
-		".tool-versions", ".pre-commit-config.yaml", "lefthook.yml",
-		".envrc", "sub/.envrc", ".gitattributes", "sub/.gitmodules", ".gitignore",
-		"enbu.toml", "ENBU.TOML",
-		"C:/x", "a:b", `a\b`, "a*b", "a?b", "a|b", "a<b", `a"b`,
-		"git.", "x ", " x", "GIT~1/config", "CON", "nul.txt", "COM1.log", "lpt9",
-		"a\x00b", "a\nb", ".g\u200cit/config", ".g\u034fit/config", ".g\ufe0fit/config", "bad\xffutf8",
-		strings.Repeat("a", 256), strings.Repeat("a/", 600) + "a",
-	} {
-		if _, err := cleanFilePath(path); !apperr.Is(err, apperr.CodeFilePathInvalid) {
-			t.Errorf("cleanFilePath(%q) = %v, want file_path_invalid", path, err)
-		}
-	}
-	for _, path := range []string{
-		"cert.pem", "certs/server.key", "config/app.json", "sub/.env", ".env", ".env.prod", "日本語/鍵.pem", "a.git", ".gitlab-ci.yml",
-		".g\u0131t-backup/hooks.txt", ".v\u017fcode-notes/tasks.json", ".g\u0131tignore.bak",
-	} {
-		if got, err := cleanFilePath(path); err != nil || got != path {
-			t.Errorf("cleanFilePath(%q) = %q, %v", path, got, err)
-		}
-	}
-	// macOS gives decomposed names; the environment keeps one form.
-	if got, err := cleanFilePath("cafe\u0301.pem"); err != nil || got != "caf\u00e9.pem" {
-		t.Errorf("NFC: got %q, %v", got, err)
-	}
-}
 
 func filesApp(t *testing.T) *App {
 	t.Helper()
@@ -133,7 +100,7 @@ func TestAddFileRefusesBadPathsAndSizes(t *testing.T) {
 	if err := a.AddFile(bg, Env(""), ".git/hooks/pre-commit", []byte("#!/bin/sh\n")); !apperr.Is(err, apperr.CodeFilePathInvalid) {
 		t.Fatalf("protected path = %v", err)
 	}
-	if err := a.AddFile(bg, Env(""), "big.bin", make([]byte, MaxFileBytes+1)); !apperr.Is(err, apperr.CodeFileTooLarge) {
+	if err := a.AddFile(bg, Env(""), "big.bin", make([]byte, environment.MaxFileBytes+1)); !apperr.Is(err, apperr.CodeFileTooLarge) {
 		t.Fatalf("large file = %v", err)
 	}
 	// Fill the environment to the byte, its .env included.
@@ -141,12 +108,12 @@ func TestAddFileRefusesBadPathsAndSizes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	room := MaxFilesBytes
+	room := environment.MaxFilesBytes
 	for _, f := range files {
 		room -= f.Size
 	}
 	for i := 0; room > 0; i++ {
-		size := min(room, MaxFileBytes)
+		size := min(room, environment.MaxFileBytes)
 		if err := a.AddFile(bg, Env(""), "f"+string(rune('a'+i))+".bin", make([]byte, size)); err != nil {
 			t.Fatal(err)
 		}
@@ -256,8 +223,8 @@ func TestPullRefusesPlantedPathsAndLinks(t *testing.T) {
 	t.Parallel()
 	alice := filesApp(t)
 	// A member writing the reserved key directly, past AddFile's checks.
-	err := alice.changeEnvironment(bg, Env(""), writeRequest{op: "add", change: func(secrets envContent) error {
-		secrets[fileKey(".git/hooks/pre-commit")] = base64.StdEncoding.EncodeToString([]byte("#!/bin/sh\nevil\n"))
+	err := alice.changeEnvironment(bg, Env(""), writeRequest{op: "add", change: func(secrets environment.Content) error {
+		secrets[environment.FileKey(".git/hooks/pre-commit")] = base64.StdEncoding.EncodeToString([]byte("#!/bin/sh\nevil\n"))
 		return nil
 	}})
 	if err != nil {
@@ -321,7 +288,7 @@ func TestFileConflictsAreForAPersonAndRestoreBringsFilesBack(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, hasB := content[fileKey("b.txt")]; content[fileKey("a.txt")] == one && !hasB {
+		if _, hasB := content[environment.FileKey("b.txt")]; content[environment.FileKey("a.txt")] == one && !hasB {
 			idx = e.Index
 		}
 	}
@@ -356,7 +323,7 @@ func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
 		t.Fatal(err)
 	}
 	set, err := alice.ListConflicts(bg, "default")
-	if err != nil || len(set.Conflicts) != 1 || set.Conflicts[0].Key != fileKey("a.txt") {
+	if err != nil || len(set.Conflicts) != 1 || set.Conflicts[0].Key != environment.FileKey("a.txt") {
 		t.Fatalf("conflicts = %+v, %v", set, err)
 	}
 	if _, err := alice.PullToFolder(bg, "default", PullOptions{ConfirmAll: true}); !apperr.Is(err, apperr.CodeEditConflict) {
@@ -364,14 +331,14 @@ func TestConcurrentFileEditsAreAConflictAPersonSettles(t *testing.T) {
 	}
 	// A value typed for a file, not one of its stored versions, would leave
 	// every reader unable to decode the environment.
-	for _, bad := range []string{"typed text", base64.StdEncoding.EncodeToString(make([]byte, MaxFileBytes+1))} {
-		err := alice.ResolveConflicts(bg, "default", set.Heads, []ConflictChoice{{Key: fileKey("a.txt"), Value: bad}})
+	for _, bad := range []string{"typed text", base64.StdEncoding.EncodeToString(make([]byte, environment.MaxFileBytes+1))} {
+		err := alice.ResolveConflicts(bg, "default", set.Heads, []ConflictChoice{{Key: environment.FileKey("a.txt"), Value: bad}})
 		if !apperr.Is(err, apperr.CodeInvalidArgument) && !apperr.Is(err, apperr.CodeFileTooLarge) {
 			t.Fatalf("resolving a file with a value that is not one = %v", err)
 		}
 	}
 	pick := set.Conflicts[0].Candidates[0].Value
-	if err := alice.ResolveConflicts(bg, "default", set.Heads, []ConflictChoice{{Key: fileKey("a.txt"), Value: pick}}); err != nil {
+	if err := alice.ResolveConflicts(bg, "default", set.Heads, []ConflictChoice{{Key: environment.FileKey("a.txt"), Value: pick}}); err != nil {
 		t.Fatal(err)
 	}
 	if files, err := alice.ListFiles(bg, "default"); err != nil || len(files) != 2 {
@@ -384,18 +351,18 @@ func TestFilesOfRefusesWhatEnbuWouldNotStore(t *testing.T) {
 	enc := base64.StdEncoding.EncodeToString
 	named := "café.txt" // "café" in NFD: a second key for café.txt
 	for name, m := range map[string]map[string]string{
-		"not NFC":        {fileKey(named): enc([]byte("x"))},
-		"file too large": {fileKey("big.bin"): enc(make([]byte, MaxFileBytes+1))},
+		"not NFC":        {environment.FileKey(named): enc([]byte("x"))},
+		"file too large": {environment.FileKey("big.bin"): enc(make([]byte, environment.MaxFileBytes+1))},
 	} {
-		if _, err := envContent(m).files(); err == nil {
+		if _, err := environment.Content(m).Files(); err == nil {
 			t.Errorf("%s: filesOf accepted it", name)
 		}
 	}
 	many := map[string]string{}
-	for i := range MaxFiles + 1 {
-		many[fileKey(fmt.Sprintf("f%d.txt", i))] = enc([]byte("x"))
+	for i := range environment.MaxFiles + 1 {
+		many[environment.FileKey(fmt.Sprintf("f%d.txt", i))] = enc([]byte("x"))
 	}
-	if _, err := envContent(many).files(); !apperr.Is(err, apperr.CodeFileTooLarge) {
+	if _, err := environment.Content(many).Files(); !apperr.Is(err, apperr.CodeFileTooLarge) {
 		t.Errorf("too many files = %v", err)
 	}
 }

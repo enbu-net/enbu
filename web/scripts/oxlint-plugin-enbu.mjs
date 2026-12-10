@@ -5,6 +5,8 @@ const messages = {
   rawErrorDetail: "User-visible errors must pass through toDisplayError.",
   nativeElement:
     "Use the native element: <button> for role=button, ModalDialog (a <dialog> opened with showModal) for role=dialog or aria-modal, and a popover for a menu (modern-web-guidance: accessibility, dialog, menu).",
+  hookInHookFile:
+    "Declare a hook in a use-*.ts file: views (*.tsx) render what hooks give them, and pure modules (*.ts) hold no state.",
   pxFontSize:
     "Size text with the fontSizes tokens or rem, not px, so it follows the user's text size (modern-web-guidance: typography).",
 };
@@ -217,7 +219,38 @@ const noPxFontSize = {
   },
 };
 
+// A hook's name: use followed by a capital letter.
+function isHookName(name) {
+  return typeof name === "string" && /^use[A-Z]/.test(name);
+}
+
+const hookInHookFile = {
+  meta: {
+    type: "problem",
+    messages: { forbidden: messages.hookInHookFile },
+    schema: [],
+  },
+  create(context) {
+    return {
+      FunctionDeclaration(node) {
+        if (isHookName(node.id?.name)) context.report({ node: node.id, messageId: "forbidden" });
+      },
+      VariableDeclarator(node) {
+        const init = node.init?.type;
+        if (
+          node.id?.type === "Identifier" &&
+          isHookName(node.id.name) &&
+          (init === "ArrowFunctionExpression" || init === "FunctionExpression")
+        ) {
+          context.report({ node: node.id, messageId: "forbidden" });
+        }
+      },
+    };
+  },
+};
+
 export const rules = {
+  "hook-in-hook-file": hookInHookFile,
   "no-direct-wails-binding": noDirectWailsBinding,
   "no-error-alert-message": noErrorAlertMessage,
   "no-raw-error-display": noRawErrorDisplay,

@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { toDisplayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
-import type { IdentityDiagnosis, MemberInfo, RemovalReview } from "../../lib/types";
+import type {
+  IdentityDiagnosis,
+  JoinRequestInfo,
+  MemberInfo,
+  RemovalReview,
+} from "../../lib/types";
 import { firstError, useAction } from "../../lib/use-action";
 import { useQuery } from "../../lib/use-query";
 import type { Membership } from "./membership";
@@ -21,7 +26,7 @@ export function useMembership(repoPath: string) {
 }
 
 /**
- * Approving and removing members; both read the members again. A removal
+ * Approving, rejecting and removing members; each reads the members again. A removal
  * that raced a write hands the revisions to recover to onRecovery.
  */
 export function useMemberActions(
@@ -32,6 +37,18 @@ export function useMemberActions(
     approve: async (deviceID: string, name: string) => {
       await backend.ApproveMember(deviceID, name);
       await refresh();
+    },
+    reject: async (deviceID: string) => {
+      await backend.RejectJoinRequest(deviceID);
+      await refresh();
+    },
+    /** Deletes the requests of the default age and those dated ahead; returns how many. */
+    deleteOldRequests: async () => {
+      try {
+        return await backend.DeleteOldJoinRequests(0);
+      } finally {
+        await refresh();
+      }
     },
     remove: async (deviceID: string) => {
       try {
@@ -101,4 +118,31 @@ export function useRemovalReview(resource: string, revision: string, onApplied: 
 /** The code that invites another device into the workspace. */
 export function useInviteCode() {
   return useQuery("invite", () => backend.InviteCode());
+}
+
+const noop = () => {};
+
+/**
+ * Rejecting a join request and deleting old ones, offered only to a device
+ * that manages members and only when the panel was given the actions.
+ */
+export function useRequestCleanup(
+  admin: boolean,
+  run: (action: () => Promise<void>, close: () => void) => Promise<void>,
+  onReject: ((deviceID: string) => Promise<void>) | undefined,
+  onDeleteOldRequests: (() => Promise<number>) | undefined,
+) {
+  const [deleted, setDeleted] = useState<number | null>(null);
+  return {
+    deleted,
+    dismiss: () => setDeleted(null),
+    reject:
+      admin && onReject
+        ? (request: JoinRequestInfo) => void run(() => onReject(request.device_id), noop)
+        : undefined,
+    deleteOld:
+      admin && onDeleteOldRequests
+        ? () => void run(async () => setDeleted(await onDeleteOldRequests()), noop)
+        : undefined,
+  };
 }

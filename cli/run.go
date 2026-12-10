@@ -5,19 +5,16 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"reflect"
 	"runtime"
-	"slices"
-	"sort"
-	"strings"
 	"syscall"
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/runenv"
 	"github.com/spf13/cobra"
 )
 
@@ -27,7 +24,7 @@ type runFlags struct {
 	allow                  []string
 }
 
-func newRunCommand(a *app.App) *cobra.Command {
+func newRunCommand(a *app.App, p Process) *cobra.Command {
 	var f runFlags
 	cmd := &cobra.Command{
 		Use:   "run [flags] -- COMMAND [ARGS...]",
@@ -54,7 +51,7 @@ the like) pass only with --allow NAME, every time.`,
 			if jsonEnabled(cmd) {
 				return invalidArgument("--json cannot be used with run: the command owns stdout", nil)
 			}
-			pulled, all, err := f.variables(cmd, a)
+			pulled, all, err := f.variables(cmd, a, p.Dir)
 			if err != nil {
 				return err
 			}
@@ -68,11 +65,11 @@ the like) pass only with --allow NAME, every time.`,
 			child := exec.Command(args[0], args[1:]...)
 			release := bindToEnbu(child)
 			defer release()
-			child.Env = mergedEnv(os.Environ(), secrets, f.preserveEnv)
+			child.Env = mergedEnv(p.Environ, secrets, f.preserveEnv)
 			child.Stdin = cmd.InOrStdin()
 			// Wait has copied all output once it returns; what a masker
 			// still holds is output that did not turn into a value.
-			defer f.connectOutput(cmd, child, maskable(all, secrets, child.Env))()
+			defer f.connectOutput(cmd, child, runenv.Maskable(all, secrets, child.Env))()
 			return runChild(cmd, child)
 		},
 	}
@@ -86,7 +83,7 @@ the like) pass only with --allow NAME, every time.`,
 }
 
 // variables are the variables of the environment's .env, or of f.file.
-func (f *runFlags) variables(cmd *cobra.Command, a *app.App) (*app.PulledEnvironment, map[string]string, error) {
+func (f *runFlags) variables(cmd *cobra.Command, a *app.App, dir string) (*app.PulledEnvironment, map[string]string, error) {
 	result, err := a.PullEnvironment(cmd.Context(), f.envName)
 	if err != nil {
 		return nil, nil, err
@@ -94,7 +91,7 @@ func (f *runFlags) variables(cmd *cobra.Command, a *app.App) (*app.PulledEnviron
 	if f.file == "" {
 		return result, result.Variables, nil
 	}
-	paths, err := folderPaths(a, []string{f.file})
+	paths, err := folderPaths(a, dir, []string{f.file})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -105,7 +102,7 @@ func (f *runFlags) variables(cmd *cobra.Command, a *app.App) (*app.PulledEnviron
 // connectOutput gives child the command's output, masking secrets where it
 // is not a terminal, and returns what flushes the maskers.
 func (f *runFlags) connectOutput(cmd *cobra.Command, child *exec.Cmd, secrets map[string]string) func() {
-	values := maskedValues(secrets)
+	values := runenv.MaskedValues(secrets)
 	stdout := outputFor(cmd.OutOrStdout(), values, f.noMasking)
 	stderr := stdout
 	if !sameWriter(cmd.ErrOrStderr(), cmd.OutOrStdout()) {
@@ -172,7 +169,7 @@ func sameWriter(a, b io.Writer) bool {
 
 func flushMasked(writers ...io.Writer) {
 	for _, w := range writers {
-		if m, ok := w.(*masker); ok {
+		if m, ok := w.(*runenv.Masker); ok {
 			_ = m.Flush()
 		}
 	}
@@ -205,53 +202,5 @@ func startFailureCode(err error) int {
 // mergedEnv is base with secrets applied. Secrets win over base unless
 // preserve is set. The result is sorted so it is stable.
 func mergedEnv(base []string, secrets map[string]string, preserve bool) []string {
-	return mergeEnv(base, secrets, preserve, runtime.GOOS == "windows")
-}
-
-// mergeEnv is mergedEnv with the platform's rule for names: with foldCase,
-// names that differ only in case are one variable, as on Windows, and the
-// spelling that wins is kept.
-func mergeEnv(base []string, secrets map[string]string, preserve, foldCase bool) []string {
-	type variable struct{ name, value string }
-	key := func(name string) string {
-		if foldCase {
-			return strings.ToUpper(name)
-		}
-		return name
-	}
-	env := map[string]variable{}
-	for _, kv := range base {
-		if name, value, ok := cutEnv(kv); ok {
-			env[key(name)] = variable{name, value}
-		}
-	}
-	// Sorted, so when two secrets fold to one name the same one always wins.
-	for _, name := range slices.Sorted(maps.Keys(secrets)) {
-		value := secrets[name]
-		k := key(name)
-		if _, set := env[k]; set && preserve {
-			continue
-		}
-		env[k] = variable{name, value}
-	}
-	out := make([]string, 0, len(env))
-	for _, v := range env {
-		out = append(out, v.name+"="+v.value)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// cutEnv splits NAME=VALUE. A leading '=' is part of the name: Windows keeps
-// the working directory of each drive in hidden variables such as
-// "=C:=C:\work", which must reach the command unchanged.
-func cutEnv(kv string) (name, value string, ok bool) {
-	if kv == "" {
-		return "", "", false
-	}
-	i := strings.IndexByte(kv[1:], '=')
-	if i < 0 {
-		return "", "", false
-	}
-	return kv[:i+1], kv[i+2:], true
+	return runenv.MergeEnv(base, secrets, preserve, runtime.GOOS == "windows")
 }

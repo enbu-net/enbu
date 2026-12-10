@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+
+	"github.com/enbu-net/enbu/pkg/environment"
 	"io/fs"
 	"os"
 	"path"
@@ -31,37 +33,17 @@ func checkWritablePath(root *os.Root, name string) error {
 		if i > 0 {
 			parent = path.Join(segments[:i]...)
 		}
-		blocked, err := nativeAlias(root, parent, segments[i], info, protectedSegments)
-		if err != nil {
-			return err
-		}
-		if !blocked && i == len(segments)-1 {
-			blocked, err = nativeAlias(root, parent, segments[i], info, protectedNames)
+		for candidate := range environment.ProtectedNames(i == len(segments)-1, i == 0) {
+			same, err := sameNativeFile(root, parent, segments[i], info, candidate)
 			if err != nil {
 				return err
 			}
-		}
-		if !blocked && len(segments) == 1 {
-			blocked, err = sameNativeFile(root, parent, segments[i], info, "enbu.toml")
-			if err != nil {
-				return err
+			if same {
+				return errFileInTheWay
 			}
-		}
-		if blocked {
-			return errFileInTheWay
 		}
 	}
 	return nil
-}
-
-func nativeAlias(root *os.Root, parent, segment string, info fs.FileInfo, protected map[string]bool) (bool, error) {
-	for name := range protected {
-		same, err := sameNativeFile(root, parent, segment, info, name)
-		if err != nil || same {
-			return same, err
-		}
-	}
-	return false, nil
 }
 
 func sameNativeFile(root *os.Root, parent, segment string, info fs.FileInfo, protected string) (bool, error) {

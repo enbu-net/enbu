@@ -21,7 +21,7 @@ import (
 	"github.com/enbu-net/enbu/pkg/wsp"
 )
 
-func TestMain(m *testing.M) { os.Exit(apptest.IsolateDataDir(m)) }
+func TestMain(m *testing.M) { os.Exit(apptest.RunInMemory(m.Run)) }
 
 // Knobs, from the environment so CI picks the size without code changes.
 //
@@ -42,15 +42,11 @@ func knob(t *testing.T, name string, def int) int {
 	return n
 }
 
-type repoDetector struct{}
-
-func (repoDetector) LoadRepo(context.Context, string) (string, string, error) {
+func repoDetector(context.Context, string) (string, string, error) {
 	return "team", "workspace", nil
 }
 
-type tokenProvider struct{}
-
-func (tokenProvider) LoadToken() (string, string, error) { return "synthetic-token", "perf", nil }
+func tokenProvider() (string, string, error) { return "synthetic-token", "perf", nil }
 
 // device is one machine: its own keys, checkpoints, cache and local state,
 // sharing only storage and enbu.toml with the others.
@@ -88,9 +84,9 @@ func (w *world) newDevice(i int) *device {
 
 // appFor is a new process of d: nothing in memory but what its files keep.
 func (w *world) appFor(d *device) *app.App {
-	return &app.App{Storage: w.store, Identities: d.ids, RepositoryDir: d.dir,
-		DataDir: filepath.Join(d.dir, "data"), RepoDetector: repoDetector{}, TokenProvider: tokenProvider{}, Memory: app.NewMemory(),
-		Runtime: &app.Runtime{StorageURL: "oci://perf.invalid/workspace"}}
+	return &app.App{Identities: d.ids, RepositoryDir: d.dir,
+		DataDir: filepath.Join(d.dir, "data"), RepoDetector: repoDetector, TokenProvider: tokenProvider, Memory: app.NewMemory(),
+		Runtime: app.Runtime{StorageURL: "oci://perf.invalid/workspace", OpenStorage: func(string) (storage.Store, error) { return w.store.session(), nil }}}
 }
 
 // measure runs op, records how long it took and what it asked of storage,
@@ -314,7 +310,7 @@ func TestWorkspaceAtScale(t *testing.T) { //nolint:paralleltest // measures the 
 		w.mustRead(newcomer, "default", data["default"])
 		return nil
 	})
-	w.measure("write joining the heads", func() error { return newcomer.app.SyncEnvironment(w.ctx, "default") })
+	w.measure("write joining the heads", func() error { return app.SyncEnvironment(w.ctx, newcomer.app, "default") })
 
 	// Per-environment access: restrict one environment and give a few
 	// devices its editor role; each change re-keys it for its readers.

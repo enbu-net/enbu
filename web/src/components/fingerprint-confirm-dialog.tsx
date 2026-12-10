@@ -158,6 +158,6 @@ function plainFingerprint(value: string): string {
 }
 
 /** Fingerprints match whatever case, spaces or dashes a chat app added. */
-export function sameFingerprint(a: string, b: string): boolean {
+function sameFingerprint(a: string, b: string): boolean {
   return plainFingerprint(a) !== "" && plainFingerprint(a) === plainFingerprint(b);
 }

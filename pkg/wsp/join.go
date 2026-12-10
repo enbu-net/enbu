@@ -3,7 +3,6 @@ package wsp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/enbu-net/enbu/pkg/age"
@@ -21,17 +20,22 @@ type JoinRequest struct {
 	CreatedAt int64             `cbor:"created_at"` // unix seconds, display only
 	// Name is the device's own label, display only; see Principal.Name.
 	Name string `cbor:"name,omitempty"`
+	// Nonce makes each request a device files its own object, so one it
+	// files again is never taken for the one it was approved with
+	// (Principal.Request), even within the same second.
+	Nonce string `cbor:"nonce,omitempty"`
 }
 
 func (r JoinRequest) DeviceID() signing.DeviceID { return r.Signing.DeviceID() }
 
 // NewJoinRequest returns the stored bytes of a request signed by signer. name
-// is the device's label, which ValidateDeviceName must accept.
-func NewJoinRequest(workspace, name, recipient string, now time.Time, signer signing.Signer) ([]byte, error) {
+// is the device's label, which ValidateDeviceName must accept; nonce should
+// differ for every request.
+func NewJoinRequest(workspace, name, recipient, nonce string, now time.Time, signer signing.Signer) ([]byte, error) {
 	if err := ValidateDeviceName(name); err != nil {
 		return nil, invalid("join request: %v", err)
 	}
-	return newRequest(JoinRequest{Workspace: workspace, Signing: signer.Public(), Recipient: recipient, CreatedAt: now.Unix(), Name: name}, signer)
+	return newRequest(JoinRequest{Workspace: workspace, Signing: signer.Public(), Recipient: recipient, CreatedAt: now.Unix(), Name: name, Nonce: nonce}, signer)
 }
 
 func newRequest(r JoinRequest, signer signing.Signer) ([]byte, error) {
@@ -75,30 +79,37 @@ func VerifyJoinRequest(workspace string, blob []byte) (*JoinRequest, error) {
 	return &r, nil
 }
 
-// PublishJoinRequest stores a request from NewJoinRequest and returns its revision.
-func PublishJoinRequest(ctx context.Context, store storage.Store, blob []byte) (digest.Digest, error) {
-	rev := digest.FromBytes(blob)
-	return rev, store.Publish(ctx, storage.Object{Kind: storage.KindRequest, Rev: rev, Head: blob})
+// PublishJoinRequest stores a request from NewJoinRequest under the order key
+// of the time it was signed with and returns its name. Bytes that are no
+// request are stored as the oldest, as anyone able to write to storage could.
+func PublishJoinRequest(ctx context.Context, store storage.Store, blob []byte) (storage.RequestRef, error) {
+	var r JoinRequest
+	if s, err := DecodeSigned(blob); err == nil {
+		_ = decodeCanonical(s.Body, &r)
+	}
+	ref := storage.RequestRef{Scope: storage.RequestScope(r.CreatedAt), Rev: storage.Sum(blob)}
+	return ref, store.Publish(ctx, storage.Object{Kind: storage.KindRequest, Scope: ref.Scope, Rev: ref.Rev, Head: blob})
 }
 
-// PendingRequest is a verified request together with the revision it is stored under.
+// PendingRequest is a verified request together with the name it is stored under.
 type PendingRequest struct {
 	JoinRequest
-	Rev digest.Digest
+	storage.RequestRef
 }
 
-// maxJoinRequestRefs and maxJoinRequestBytes bound work on an untrusted listing,
-// including malformed and foreign requests. They match the Control DAG budgets;
-// the App's smaller display cap cannot bound fetching or signature verification.
-const (
-	maxJoinRequestRefs  = storage.MaxRequestRefs
-	maxJoinRequestBytes = 32 << 20
-)
+// maxJoinRequestBytes bounds work on an untrusted listing, including malformed
+// and foreign requests, beside the MaxRequestRefs storage reads at most. It
+// matches the Control DAG budget; the App's smaller display cap cannot bound
+// fetching or signature verification.
+const maxJoinRequestBytes = 32 << 20
 
-// ListJoinRequests returns the verified requests storage shows, sorted by
-// revision. Several requests from one device are all returned: storage listing
-// order says nothing about which is newest, so the admin chooses. Damaged or
-// foreign objects are skipped.
+// ListJoinRequests returns the verified requests storage shows, newest first
+// by the time each request claims, up to storage.MaxRequestRefs of them and
+// maxJoinRequestBytes: anyone who can write to storage can file requests, so
+// the oldest are left unread instead of failing. Several requests from one
+// device are all returned, and the admin chooses. Damaged or foreign objects,
+// and requests stored under another time than the one they were signed with,
+// are skipped.
 func ListJoinRequests(ctx context.Context, store storage.Store, workspace string) ([]PendingRequest, error) {
 	return ListJoinRequestsWith(ctx, store, nil, workspace)
 }
@@ -107,40 +118,37 @@ func ListJoinRequests(ctx context.Context, store storage.Store, workspace string
 // verified in memo's Verifieds (the process's without one).
 func ListJoinRequestsWith(ctx context.Context, store storage.Store, memo *ControlMemo, workspace string) ([]PendingRequest, error) {
 	objects := verifiedsOf(memo)
-	revs, err := store.Discover(ctx, storage.KindRequest, "")
-	if errors.Is(err, storage.ErrDiscoveryLimit) {
-		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
-	}
+	refs, err := store.DiscoverRequests(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(revs) > maxJoinRequestRefs {
-		return nil, invalid("too many join requests")
-	}
 	total := 0
 	var out []PendingRequest
-	for _, rev := range revs {
-		blob, err := store.FetchHead(ctx, storage.KindRequest, "", rev)
+	for _, ref := range refs[:min(len(refs), storage.MaxRequestRefs)] {
+		rev := ref.Rev
+		blob, err := store.FetchHead(ctx, storage.KindRequest, ref.Scope, rev)
 		if errors.Is(err, storage.ErrNotFound) || errors.Is(err, storage.ErrCorrupt) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		total += len(blob)
-		if total > maxJoinRequestBytes {
-			return nil, invalid("join requests exceed the read budget")
+		if total += len(blob); total > maxJoinRequestBytes {
+			break // the older ones stay unread
 		}
 		// A request this device verified is not checked again; its name is
 		// the digest of the bytes just fetched.
 		r := objects.joinRequest(rev)
-		if r == nil || r.Workspace != workspace || digest.FromBytes(blob) != rev {
+		if r == nil || r.Workspace != workspace || digest.SHA384.FromBytes(blob) != rev {
 			if r, err = VerifyJoinRequest(workspace, blob); err != nil {
 				continue
 			}
 			objects.rememberJoinRequest(rev, r)
 		}
-		out = append(out, PendingRequest{JoinRequest: *r, Rev: rev})
+		if storage.RequestScope(r.CreatedAt) != ref.Scope {
+			continue // filed under another time than it claims
+		}
+		out = append(out, PendingRequest{JoinRequest: *r, RequestRef: ref})
 	}
 	return out, nil
 }

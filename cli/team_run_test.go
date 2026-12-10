@@ -3,7 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"fmt"
 	"io"
 	"os"
@@ -28,7 +28,7 @@ func TestTeamRunChild(t *testing.T) {
 		os.Exit(2)
 	}
 	a, b := os.Getenv("TEAM_A"), os.Getenv("TEAM_B")
-	fmt.Printf("SNAPSHOT=%x\nA=%s\n", sha256.Sum256([]byte(a+"\x00"+b)), a)
+	fmt.Printf("SNAPSHOT=%x\nA=%s\n", sha512.Sum384([]byte(a+"\x00"+b)), a)
 	_, _ = fmt.Fprintf(os.Stderr, "B=%s\n", b)
 	os.Exit(0)
 }
@@ -55,11 +55,12 @@ func (g *teamRunGate) Read(p []byte) (int, error) {
 }
 
 func TestRunSnapshotDuringTeamChanges(t *testing.T) {
+	t.Parallel()
 	for _, change := range []string{"edit", "remove"} {
 		for _, profile := range []string{"", "frozen", "backward", "skewed"} {
 			for _, unmasked := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/unmasked-%t", change, profile, unmasked), func(t *testing.T) {
-					t.Setenv("ENBU_TEAM_RUN_CHILD", "1")
+					t.Parallel()
 					ctx := wsp.WithSerialHeadReads(t.Context())
 					world, err := simulation.NewWorld(t.TempDir(), simulation.NewTape(97, "run-team-change"), 3)
 					if err != nil {
@@ -82,7 +83,7 @@ func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 					gate := &teamRunGate{entered: make(chan struct{}), release: make(chan struct{})}
 					var release sync.Once
 					defer release.Do(func() { close(gate.release) })
-					cmd := newRunCommand(world.Devices[1].App)
+					cmd := newRunCommand(world.Devices[1].App, Process{Environ: testEnv("ENBU_TEAM_RUN_CHILD=1")})
 					cmd.SetContext(ctx)
 					cmd.SetIn(gate)
 					var stdout, stderr bytes.Buffer
@@ -126,7 +127,7 @@ func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 					}
 					// Revocation cannot retract plaintext already obtained. Require
 					// the original complete snapshot, never mixed old/new values.
-					digestLine := fmt.Sprintf("SNAPSHOT=%x\n", sha256.Sum256([]byte(before["TEAM_A"]+"\x00"+before["TEAM_B"])))
+					digestLine := fmt.Sprintf("SNAPSHOT=%x\n", sha512.Sum384([]byte(before["TEAM_A"]+"\x00"+before["TEAM_B"])))
 					wantA, wantB := "<concealed by enbu>", "<concealed by enbu>"
 					if unmasked {
 						wantA, wantB = before["TEAM_A"], before["TEAM_B"]
@@ -135,7 +136,7 @@ func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 						t.Fatal("child snapshot or stdout/stderr masking differed from the expected state")
 					}
 					if change == "remove" {
-						denied := newRunCommand(world.Devices[1].App)
+						denied := newRunCommand(world.Devices[1].App, Process{Environ: testEnv("ENBU_TEAM_RUN_CHILD=1")})
 						denied.SetContext(ctx)
 						var output bytes.Buffer
 						denied.SetOut(&output)

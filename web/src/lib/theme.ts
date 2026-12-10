@@ -1,10 +1,4 @@
-import {
-  getSettings,
-  subscribeSettings,
-  updateSettings,
-  useSettings,
-  type ThemePreference,
-} from "./settings";
+import { getSettings, subscribeSettings, updateSettings, type ThemePreference } from "./settings";
 import { host as currentHost, type Host } from "./host";
 
 /**
@@ -23,7 +17,6 @@ import { host as currentHost, type Host } from "./host";
  * own.
  */
 
-export { themePreferences, type ThemePreference } from "./settings";
 export type Theme = "light" | "dark";
 
 const darkQuery = "(prefers-color-scheme: dark)";
@@ -41,7 +34,7 @@ export function systemTheme(host: Host = currentHost): Theme {
 }
 
 /** Calls onChange when the host's theme may have changed; returns the unsubscribe function. */
-export function watchSystemTheme(onChange: () => void, host: Host = currentHost): () => void {
+function watchSystemTheme(onChange: () => void, host: Host = currentHost): () => void {
   const media = window.matchMedia(darkQuery);
   media.addEventListener("change", onChange);
   let observer: MutationObserver | undefined;
@@ -91,8 +84,4 @@ export function startTheme(host: Host = currentHost): () => void {
 export function setThemePreference(next: ThemePreference) {
   updateSettings({ theme: next });
   render();
-}
-
-export function useThemePreference(): [ThemePreference, (next: ThemePreference) => void] {
-  return [useSettings().theme, setThemePreference];
 }

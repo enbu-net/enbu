@@ -2,6 +2,8 @@ package wsp
 
 import (
 	"context"
+	"errors"
+	"io"
 	"sync/atomic"
 	"testing"
 
@@ -107,13 +109,13 @@ func TestStatesOnARememberedViewAreRememberedUntilTheListingChanges(t *testing.T
 	}
 }
 
-// failingOnce makes the next read of head only return storage.ErrNotFound
-// while fail is set, as a registry does for a manifest it lists before it
+// failing makes the next fails reads of head only return
+// storage.ErrNotFound, as a registry does for a manifest it lists before it
 // serves it.
-func failingOnce(s storage.Store, only digest.Digest, fail *atomic.Bool) storage.Store {
+func failing(s storage.Store, only digest.Digest, fails *atomic.Int32) storage.Store {
 	return storagetest.Wrap(s, storagetest.Hooks{
 		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
-			if rev == only && fail.CompareAndSwap(true, false) {
+			if rev == only && fails.Add(-1) >= 0 {
 				return nil, storage.ErrNotFound
 			}
 			return next.FetchHead(ctx, kind, scope, rev)
@@ -121,15 +123,33 @@ func failingOnce(s storage.Store, only digest.Digest, fail *atomic.Bool) storage
 	})
 }
 
+// One failed answer is asked again: a listed Control read once as missing
+// would otherwise decide what the operation trusts.
+func TestControlLoadAsksAgainForAListedControl(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	base, alice, genesis := workspace(t)
+	v := addMember(t, base, genesis, alice, newActor(t, false))
+	var fails atomic.Int32
+	fails.Store(1)
+	view, err := Limits{}.LoadControlWith(ctx, failing(base, v.Digest, &fails), &ControlMemo{}, testWorkspace, genesis, []digest.Digest{v.Digest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head, err := view.Head(); err != nil || head.Digest != v.Digest {
+		t.Fatalf("one failed read decided the head: %v, %v", head, err)
+	}
+}
+
 func TestControlMemoForgetsAViewMissingAListedControl(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	base, alice, genesis := workspace(t)
 	v := addMember(t, base, genesis, alice, newActor(t, false))
-	var fail atomic.Bool
-	store := failingOnce(base, v.Digest, &fail)
+	var fails atomic.Int32
+	store := failing(base, v.Digest, &fails)
 	memo := &ControlMemo{}
-	fail.Store(true)
+	fails.Store(2)
 	partial, err := Limits{}.LoadControlWith(ctx, store, memo, testWorkspace, genesis, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -151,13 +171,13 @@ func TestStatesMissingARevisionAreNotRemembered(t *testing.T) {
 	ctx := context.Background()
 	f := newStateFixture(t)
 	one := f.publish(t, f.state(f.alice), f.alice, "one")
-	var fail atomic.Bool
-	store := failingOnce(f.store, one, &fail)
+	var fails atomic.Int32
+	store := failing(f.store, one, &fails)
 	view, err := Limits{}.LoadControlWith(ctx, store, &ControlMemo{}, testWorkspace, f.genesis, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fail.Store(true)
+	fails.Store(2)
 	sv, err := LoadStates(ctx, store, view, testWorkspace, testResource)
 	if err != nil || sv.Graph.Len() != 0 {
 		t.Fatalf("first load = %v, %v", sv, err)
@@ -182,5 +202,33 @@ func TestEachDeviceVerifiesTheControlsItReads(t *testing.T) {
 	}
 	if other.verifieds().control(v.Digest) != nil {
 		t.Fatal("another device takes the Control as verified without reading it")
+	}
+}
+
+// A payload read once as missing is asked for again, as a head is.
+func TestCiphertextReadAsksAgainOnce(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newStateFixture(t)
+	f.publish(t, f.state(f.alice), f.alice, "one")
+	sv, err := LoadStates(ctx, f.store, f.view, testWorkspace, testResource)
+	if err != nil || len(sv.Heads) != 1 {
+		t.Fatalf("load = %v, %v", sv, err)
+	}
+	for _, fails := range []int32{1, 2} {
+		var left atomic.Int32
+		left.Store(fails)
+		store := storagetest.Wrap(f.store, storagetest.Hooks{
+			OpenPayload: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
+				if left.Add(-1) >= 0 {
+					return nil, storage.ErrNotFound
+				}
+				return next.OpenPayload(ctx, kind, scope, rev)
+			},
+		})
+		_, err := ReadCiphertext(ctx, store, sv.Heads[0])
+		if fails == 1 && err != nil || fails == 2 && !errors.Is(err, storage.ErrNotFound) {
+			t.Fatalf("%d failed reads: %v", fails, err)
+		}
 	}
 }

@@ -27,13 +27,14 @@ type joined struct {
 }
 
 func mergeJoin(heads []*Verified, get func(digest.Digest) (*Verified, bool), keep []digest.Digest) (Control, joined, error) {
-	base, effective, stands, err := mergeBranches(heads, get, keep)
+	m, err := mergeBranches(heads, get, keep)
 	if err != nil {
 		return Control{}, joined{}, err
 	}
+	base, effective, stands := m.base, m.effective, m.stands
 	if slices.Contains(stands, true) {
-		merged := union(&base.Control, effective)
-		err := checkJoin(&base.Control, effective, &merged)
+		merged := union(&base.Control, effective, m.superseded)
+		err := checkJoin(effective, &merged)
 		if err == nil {
 			return merged, joined{base: base.Digest, counts: stands}, nil
 		}
@@ -52,11 +53,15 @@ func mergeJoin(heads []*Verified, get func(digest.Digest) (*Verified, bool), kee
 		}
 	}
 	merged := intersection(&base.Control, counting)
-	if err := checkJoin(&base.Control, counting, &merged); err != nil {
+	if err := checkJoin(counting, &merged); err != nil {
 		return Control{}, joined{}, err
 	}
 	return merged, joined{base: base.Digest, counts: counts}, nil
 }
+
+// CountedParents returns the Controls through which the history of c counts
+// (countedParents).
+func (v *ControlView) CountedParents(c *Verified) []digest.Digest { return v.countedParents(c) }
 
 // countedParents returns the Controls through which the history of c counts:
 // its parent, or for a resolution the base and the heads whose branches
@@ -124,8 +129,12 @@ func branches(heads []*Verified, get func(digest.Digest) (*Verified, bool)) ([]m
 // what a resolution by this device keeps (MergeKeeping). A device that took a
 // branch first keeps it, so a device that lost its role cannot void that
 // branch by forking from an older Control. It returns nil when there is
-// nothing to keep, or when cp touches every discarded branch: a device that
-// saw them all at once keeps none, like the plain merge.
+// nothing to keep, or when cp touches every discarded branch. Keeping only
+// matters when two or more branches are discarded, as when two admins removed
+// each other: a device that saw them all at once keeps none, like the plain
+// merge. With one discarded branch the standing ones already decide, and its
+// author was removed or lost a base role on them, so the removal wins
+// whatever this device saw first.
 func (v *ControlView) KeepAccepted(cp []digest.Digest) []digest.Digest {
 	if !v.Forked() || len(cp) == 0 {
 		return nil
@@ -207,6 +216,7 @@ func ResolveFork(ctx context.Context, store storage.Store, view *ControlView, si
 		return nil, err
 	}
 	next.Principals, next.Bindings, next.Envs, next.Policy, next.Compactions, next.Storage = merged.Principals, merged.Bindings, merged.Envs, merged.Policy, merged.Compactions, merged.Storage
+	next.Successor = merged.Successor
 	next.Kept = slices.Clone(keep)
 	return publishChild(ctx, store, view, view.Heads, &next, signer)
 }

@@ -34,7 +34,7 @@ const enclaveTokenObject = "toid"
 // milliseconds; a real Secure Enclave was seen to block indefinitely on some
 // malformed wrapped keys and afterwards on every key creation, so enbu must not
 // hang with it.
-var nativeCallTimeout = 15 * time.Second
+const nativeCallTimeout = 15 * time.Second
 
 func (b *enclaveBackend) Probe() Diagnosis {
 	d := Diagnosis{Backend: "secure-enclave", Device: "Secure Enclave"}

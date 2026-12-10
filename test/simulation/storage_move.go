@@ -23,6 +23,7 @@ var StorageMoves = []string{
 	"two-admins-swapped",
 	"crash-after-control",
 	"lost-control-reply",
+	"refound",
 }
 
 // RouteStorage lets every device open storage by URL, as a real device does,
@@ -60,6 +61,15 @@ func (w *World) route(i int, a *app.App) {
 		w.routes[i][url] = s
 		return s, nil
 	}
+}
+
+// storeIn is device i's view of storage, the one it first used unless it
+// followed the workspace to url.
+func (w *World) storeIn(i int, url string) storage.Store {
+	if moved := w.routes[i][url]; moved != nil {
+		return moved
+	}
+	return w.Devices[i].Store
 }
 
 // storageOf is the storage device i's enbu.toml names.
@@ -133,6 +143,8 @@ func (w *World) StorageMove(ctx context.Context, kind string) error {
 		return w.twoAdminMoves(ctx, last, next)
 	case "crash-after-control", "lost-control-reply":
 		return w.interruptedMove(ctx, kind, next)
+	case "refound":
+		return w.refound(ctx, next)
 	default:
 		return fmt.Errorf("unknown storage move %q", kind)
 	}
@@ -218,7 +230,7 @@ func (w *World) interruptedMove(ctx context.Context, kind, next string) error {
 	}
 	// The only publish in the old storage during a migration is its Control;
 	// every copy goes to the new one.
-	d.Store.Arm(Fault{Method: "publish", At: 1, Mode: mode})
+	d.Store.Arm(Fault{Method: "publish", At: 1, Mode: mode, Home: true})
 	err := catchCrash(func() error { return d.App.ChangeStorage(ctx, next) })
 	hits := d.Store.faultHits
 	d.Store.Arm(Fault{})

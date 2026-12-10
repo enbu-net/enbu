@@ -181,3 +181,68 @@ func TestADeviceThatCannotFollowSaysWhereTheWorkspaceMoved(t *testing.T) {
 		t.Fatalf("bob did not follow: %s", got)
 	}
 }
+
+// A request an admin rejected after a migration stays rejected when another
+// device follows the move: following copies no join requests.
+func TestFollowingAMigrationDoesNotBringBackARejectedRequest(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	oldURL, newURL := localStorageURL(t), localStorageURL(t)
+	alice := localDevice(t, nil)
+	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &oldURL}); err != nil {
+		t.Fatal(err)
+	}
+	bob := localDevice(t, alice)
+	if _, err := bob.InitializeRepository(ctx, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := bob.WorkspaceID()
+	if err := alice.ApproveMember(ctx, string(bob.selfDevice(ctx, ws)), ""); err != nil {
+		t.Fatal(err)
+	}
+	carol := localDevice(t, alice)
+	if _, err := carol.InitializeRepository(ctx, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.ChangeStorage(ctx, newURL); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := alice.RejectJoinRequest(ctx, string(carol.selfDevice(ctx, ws))); err != nil || n != 1 {
+		t.Fatalf("rejected %d: %v", n, err)
+	}
+	listOK(t, bob) // follows the move
+	if storageOf(t, bob) != newURL {
+		t.Fatal("bob did not follow")
+	}
+	if requests, err := alice.ListJoinRequests(ctx); err != nil || len(requests) != 0 {
+		t.Fatalf("requests after bob followed = %+v, %v", requests, err)
+	}
+}
+
+func TestARequestFiledInTheOldStorageReachesTheNewOne(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	oldURL, newURL := localStorageURL(t), localStorageURL(t)
+	alice := localDevice(t, nil)
+	if _, err := alice.InitializeRepository(ctx, InitOptions{Storage: &oldURL}); err != nil {
+		t.Fatal(err)
+	}
+	carol := localDevice(t, alice) // keeps the enbu.toml naming the old storage
+	if err := alice.ChangeStorage(ctx, newURL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := carol.InitializeRepository(ctx, InitOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := carol.ListEnvironments(ctx); !apperr.Is(err, apperr.CodeNotMember) {
+		t.Fatalf("carol before approval: %v", err)
+	}
+	if storageOf(t, carol) != newURL {
+		t.Fatal("carol did not follow")
+	}
+	ws, _ := carol.WorkspaceID()
+	requests, err := alice.ListJoinRequests(ctx)
+	if err != nil || len(requests) != 1 || requests[0].DeviceID != string(carol.selfDevice(ctx, ws)) {
+		t.Fatalf("requests in the new storage = %+v, %v", requests, err)
+	}
+}

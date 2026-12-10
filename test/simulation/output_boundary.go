@@ -149,7 +149,7 @@ func (w *World) OutputBoundary(ctx context.Context, kind string) error {
 			for _, run := range []func() error{
 				func() error { _, err := a.ListVariables(ctx, "default", ""); return err },
 				func() error { return pullAll(ctx, a, "default") },
-				func() error { return a.SyncEnvironment(ctx, "default") },
+				func() error { return app.SyncEnvironment(ctx, a, "default") },
 			} {
 				if err := requireCode(run(), apperr.CodeNotMember); err != nil {
 					return fmt.Errorf("revoked reader began another export: %w", err)
