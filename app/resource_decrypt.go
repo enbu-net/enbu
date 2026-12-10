@@ -53,8 +53,7 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (d
 	}
 	measure, err := measureContent(plaintext)
 	if err != nil {
-		var limit *resourceLimitError
-		if errors.As(err, &limit) {
+		if _, ok := errors.AsType[*resourceLimitError](err); ok {
 			err = wspError(err)
 		}
 		return decryptedContent{}, err

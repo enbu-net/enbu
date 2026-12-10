@@ -21,12 +21,11 @@ func TestMergeRejectsHeadFloodBeforeDecryption(t *testing.T) {
 	s := &session{app: &App{Limits: Limits{ResourceHeads: 1}}}
 	resource := "secrets/test"
 	heads := []*wsp.VerifiedState{
-		{State: wsp.State{Resource: resource}, Digest: digest.SHA384.FromString("one")},
-		{State: wsp.State{Resource: resource}, Digest: digest.SHA384.FromString("two")},
+		{Resource: resource, Digest: digest.SHA384.FromString("one")},
+		{Resource: resource, Digest: digest.SHA384.FromString("two")},
 	}
 	_, err := s.mergeResourceHeads(context.Background(), resource, &wsp.StateView{}, heads, nil)
-	var limit *resourceLimitError
-	if !errors.As(err, &limit) {
+	if _, ok := errors.AsType[*resourceLimitError](err); !ok {
 		t.Fatalf("head flood = %v", err)
 	}
 	if len(s.plain) != 0 {
@@ -41,16 +40,15 @@ func TestMergeBudgetChargesCachedContent(t *testing.T) {
 	content := environment.Content{"A": "1"}
 	measure := contentMeasure{plaintext: 8, allocation: 16}
 	s := &session{app: &App{Limits: Limits{ResourcePlaintextBytes: measure.plaintext - 1}},
-		sessionCache: sessionCache{plain: map[digest.Digest]decryptedContent{rev: {content: content, measure: measure}}}}
-	_, err := newResourceDecryptor(s).decrypt(context.Background(), &wsp.VerifiedState{State: wsp.State{Resource: resource}, Digest: rev})
-	var limit *resourceLimitError
-	if !errors.As(err, &limit) {
+		plain: map[digest.Digest]decryptedContent{rev: {content: content, measure: measure}}}
+	_, err := newResourceDecryptor(s).decrypt(context.Background(), &wsp.VerifiedState{Resource: resource, Digest: rev})
+	if _, ok := errors.AsType[*resourceLimitError](err); !ok {
 		t.Fatalf("cached content over budget = %v", err)
 	}
 
 	s.app.Limits.ResourcePlaintextBytes = measure.plaintext
 	s.app.Limits.ResourceAllocationBytes = measure.allocation * 3
-	got, err := newResourceDecryptor(s).decrypt(context.Background(), &wsp.VerifiedState{State: wsp.State{Resource: resource}, Digest: rev})
+	got, err := newResourceDecryptor(s).decrypt(context.Background(), &wsp.VerifiedState{Resource: resource, Digest: rev})
 	if err != nil || !maps.Equal(got, content) {
 		t.Fatalf("cached content at budget = %v, %v", got, err)
 	}
@@ -63,8 +61,7 @@ func TestDecodeContentRejectsEntryAllocationFlood(t *testing.T) {
 		c[fmt.Sprintf("K%d", i)] = "v"
 	}
 	_, err := measureContent(c.Encode())
-	var limit *resourceLimitError
-	if !errors.As(err, &limit) {
+	if _, ok := errors.AsType[*resourceLimitError](err); !ok {
 		t.Fatalf("entry flood = %v", err)
 	}
 }

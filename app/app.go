@@ -67,7 +67,7 @@ type Limits struct {
 	// revisions or its key bundles reads.
 	Protocol wsp.Limits
 	// ResourceHeads caps the concurrent trusted heads merged for one
-	// environment (16, never above wsp.MaxParents). The byte limits bound the
+	// environment (wsp.MaxParents by default and at most). The byte limits bound the
 	// ciphertext, plaintext and estimated retained/working allocations of one
 	// merge (16 MiB, 16 MiB and 64 MiB).
 	ResourceHeads, ResourceCiphertextBytes, ResourcePlaintextBytes, ResourceAllocationBytes int
@@ -82,7 +82,7 @@ func (l Limits) compactions() int {
 }
 
 func (l Limits) resourceHeads() int {
-	return min(orDefault(l.ResourceHeads, 16), wsp.MaxParents)
+	return min(orDefault(l.ResourceHeads, wsp.MaxParents), wsp.MaxParents)
 }
 
 func (l Limits) resourceCiphertextBytes() int {

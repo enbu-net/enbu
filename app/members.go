@@ -329,8 +329,7 @@ func (s *session) acceptCurrentStates(ctx context.Context, removal *memberRemova
 		if IsNotFoundError(err) {
 			continue // An environment without revisions has nothing to preserve.
 		}
-		var limit *resourceLimitError
-		if errors.As(err, &limit) {
+		if _, ok := errors.AsType[*resourceLimitError](err); ok {
 			if quarantineErr := s.quarantineRemovalStates(ctx, t.resource, removal); quarantineErr == nil {
 				continue
 			} else {
