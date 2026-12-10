@@ -16,8 +16,11 @@ func MergeFile(key, base, ours, theirs string) (string, bool) {
 		return "", false
 	}
 	decode := func(v string) (string, bool) {
+		if len(v) > base64.StdEncoding.EncodedLen(MaxFileBytes) {
+			return "", false
+		}
 		b, err := base64.StdEncoding.DecodeString(v)
-		return string(b), err == nil
+		return string(b), err == nil && len(b) <= MaxFileBytes
 	}
 	b, okB := decode(base)
 	o, okO := decode(ours)
@@ -45,8 +48,11 @@ func MergeFile(key, base, ours, theirs string) (string, bool) {
 func MergeKeepingOurs(base, ours, theirs string) (string, bool) {
 	var parts [3][]byte
 	for i, v := range []string{base, ours, theirs} {
+		if len(v) > base64.StdEncoding.EncodedLen(MaxFileBytes) {
+			return "", false
+		}
 		b, err := base64.StdEncoding.DecodeString(v)
-		if err != nil {
+		if err != nil || len(b) > MaxFileBytes {
 			return "", false
 		}
 		parts[i] = b

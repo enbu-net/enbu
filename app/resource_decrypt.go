@@ -53,15 +53,17 @@ func (s *session) fetchAndDecrypt(ctx context.Context, st *wsp.VerifiedState) (d
 	}
 	measure, err := measureContent(plaintext)
 	if err != nil {
-		if _, ok := errors.AsType[*resourceLimitError](err); ok {
-			err = wspError(err)
-		}
-		return decryptedContent{}, err
+		return decryptedContent{}, invalidContent(err)
 	}
 	content, err := environment.Decode(plaintext)
-	return decryptedContent{content: content, measure: measure}, err
+	if err != nil {
+		return decryptedContent{}, invalidContent(err)
+	}
+	return decryptedContent{content: content, measure: measure}, nil
 }
 
 func (s *session) missingCiphertext(st *wsp.VerifiedState, err error) error {
 	return wspError(fmt.Errorf("%w: ciphertext for %s is missing: %w", wsp.ErrRollback, st.Digest, errors.Join(ciphertextGoneError{st.Digest}, err)))
 }
+
+func invalidContent(err error) error { return wspError(fmt.Errorf("%w: %w", wsp.ErrInvalid, err)) }

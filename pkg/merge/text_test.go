@@ -46,3 +46,15 @@ func TestTextRefusesHugeFiles(t *testing.T) {
 		t.Fatal("merged a file past the line limit")
 	}
 }
+
+func TestTextKeepsLargeSharedEndsOutsideTheLineLimit(t *testing.T) {
+	t.Parallel()
+	shared := strings.Repeat("unchanged\n", maxTextLines+1)
+	base := shared + "A=1\nB=2\n" + shared
+	ours := shared + "A=9\nB=2\n" + shared
+	theirs := shared + "A=1\nB=8\n" + shared
+	want := shared + "A=9\nB=8\n" + shared
+	if got, ok := Text(base, ours, theirs); !ok || got != want {
+		t.Fatalf("Text with large shared ends = %q, %v", got, ok)
+	}
+}

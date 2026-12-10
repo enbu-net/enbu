@@ -85,14 +85,14 @@ func (d *resourceDecryptor) decrypt(ctx context.Context, st *wsp.VerifiedState) 
 	}
 	measure, err := measureContent(plaintext)
 	if err != nil {
-		return nil, wspError(err)
+		return nil, invalidContent(err)
 	}
 	if err := d.reserve(measure); err != nil {
 		return nil, wspError(err)
 	}
 	content, err := environment.Decode(plaintext)
 	if err != nil {
-		return nil, err
+		return nil, invalidContent(err)
 	}
 	cached := decryptedContent{content: content, measure: measure}
 	d.contents[st.Digest] = cached

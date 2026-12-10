@@ -85,6 +85,8 @@ func TestSecretOperationsPropagateFailuresWithoutWriting(t *testing.T) {
 						data := sealFor(t, base, a, s.workspace, s.resource("default"), s.head.Digest, []byte("invalid JSON"), kp.PublicKey)
 						if failure == "ciphertext" {
 							data.ciphertext = []byte("invalid ciphertext")
+						} else {
+							wantCode = apperr.CodeUntrusted
 						}
 						publishRevision(t, base, a, s.workspace, s.resource("default"), s.head.Digest, data, sv.Heads[0].Digest)
 						s.Close()
