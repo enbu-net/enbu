@@ -2,8 +2,6 @@ package simulation
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -13,7 +11,7 @@ import (
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
@@ -245,7 +243,7 @@ func (w *World) checkExposed(ctx context.Context, n int, m *envAccessModel) erro
 	}
 	var got []string
 	for _, v := range values {
-		if v.File != config.DefaultOutput("dev") || v.Variable != "K" {
+		if v.File != environment.OutputFile("dev") || v.Variable != "K" {
 			return &Violation{Kind: "env-access/exposed-other", Detail: fmt.Errorf("step %d: %s %s is exposed, dev holds only K", n, v.File, v.Variable)}
 		}
 		for _, d := range v.Devices {
@@ -325,7 +323,7 @@ func (w *World) envAccessInvariants(ctx context.Context, n int, m *envAccessMode
 				if te := w.Tape.Observe("operation", []any{"env-access-list", []any{n, i}}, e.Name); te != nil {
 					return te
 				}
-				if e.Name == "dev" || e.Incarnation == strings.TrimPrefix(resource, config.ResourcePrefix) {
+				if e.Name == "dev" || e.Incarnation == strings.TrimPrefix(resource, environment.ResourcePrefix) {
 					return &Violation{Kind: "env-access/name-shown", Detail: fmt.Errorf("step %d: device %d lists dev, which it may not read", n, i)}
 				}
 			}
@@ -372,87 +370,4 @@ func (w *World) envAccessInvariants(ctx context.Context, n int, m *envAccessMode
 		}
 	}
 	return nil
-}
-
-// plantRevision signs, as device actor, a revision of resource on its current
-// heads that sets K to value, sealed with the newest key, which actor must
-// open, and publishes it without the app.
-func (w *World) plantRevision(ctx context.Context, actor int, resource, name, value string) error {
-	d := w.Devices[actor]
-	cfg, err := config.LoadProjectFrom(d.App.RepositoryDir)
-	if err != nil {
-		return err
-	}
-	view, err := wsp.LoadControl(ctx, d.Store, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
-	if err != nil {
-		return err
-	}
-	control, err := view.Head()
-	if err != nil {
-		return err
-	}
-	bundles, err := wsp.LoadKeys(ctx, d.Store, view, cfg.WorkspaceID, resource)
-	if err != nil {
-		return err
-	}
-	heads := wsp.KeyHeads(bundles)
-	if len(heads) != 1 {
-		return fmt.Errorf("planting into %s with %d key heads", resource, len(heads))
-	}
-	id, err := d.Keys.Load(ctx, cfg.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	keys, err := reachableKeysIn(ctx, d.Store, bundles, id.Identity)
-	_ = id.Close()
-	if err != nil {
-		return err
-	}
-	key, ok := keys[heads[0].Digest]
-	if !ok {
-		return fmt.Errorf("device %d cannot open the newest key of %s", actor, resource)
-	}
-	states, err := wsp.LoadStates(ctx, d.Store, view, cfg.WorkspaceID, resource)
-	if err != nil {
-		return err
-	}
-	var parents []digest.Digest
-	for _, h := range states.Heads {
-		parents = append(parents, h.Digest)
-	}
-	slices.Sort(parents)
-	vars := maps.Clone(w.Model[name])
-	vars["K"] = value
-	data, err := dotenv.Format(vars)
-	if err != nil {
-		return err
-	}
-	content := map[string]string{"enbu:name": name, app.FileKeyPrefix + config.DefaultOutput(name): base64.StdEncoding.EncodeToString(data)}
-	plaintext, err := json.Marshal(content)
-	if err != nil {
-		return err
-	}
-	nonce, err := d.App.Runtime.Random(wsp.NonceSize)
-	if err != nil {
-		return err
-	}
-	cipher, err := wsp.Seal(key, plaintext, wsp.StateAD(heads[0].Digest), nonce)
-	if err != nil {
-		return err
-	}
-	signer, err := d.Keys.Signer(cfg.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = signer.Close() }()
-	state := wsp.State{Workspace: cfg.WorkspaceID, Resource: resource, Control: control.Digest, Parents: parents, Author: signer.Public().DeviceID(), Ciphertext: digest.FromBytes(cipher), Keys: heads[0].Digest, CreatedAt: d.App.Runtime.Clock.Now().Unix()}
-	signed, err := wsp.SignState(state, signer)
-	if err != nil {
-		return err
-	}
-	obj := storage.Object{Kind: storage.KindState, Scope: state.Scope(), Rev: digest.FromBytes(signed), Head: signed, Payload: cipher}
-	if err := d.Store.Publish(ctx, obj); err != nil {
-		return err
-	}
-	return w.Tape.Observe("plant", []any{actor, resource, value}, obj.Rev)
 }

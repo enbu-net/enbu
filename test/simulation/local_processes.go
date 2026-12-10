@@ -70,7 +70,7 @@ func (w *World) localProcessPair(ctx context.Context, otherCheckout bool, c Conc
 			return fmt.Errorf("second checkout reused another config: %s %v", path, err)
 		}
 	}
-	if process == primary.App || process.Runtime == primary.App.Runtime || store == primary.Store || keys == primary.Keys {
+	if process == primary.App || store == primary.Store || keys == primary.Keys {
 		return fmt.Errorf("same-user fixture reused process objects")
 	}
 	if process.CheckpointDir() != primary.App.CheckpointDir() || process.CacheDir() != primary.App.CacheDir() || process.LocalStateDir() != primary.App.LocalStateDir() {
@@ -111,7 +111,7 @@ func (w *World) localProcessPair(ctx context.Context, otherCheckout bool, c Conc
 	if err := w.Check(ctx, "default"); err != nil {
 		return err
 	}
-	if err := primary.App.SyncEnvironment(ctx, "default"); err != nil {
+	if err := app.SyncEnvironment(ctx, primary.App, "default"); err != nil {
 		return err
 	}
 	for i := range w.Devices {

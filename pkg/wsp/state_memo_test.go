@@ -88,7 +88,7 @@ func TestStatesVerifyARememberedRevisionWhoseControlTheViewLacks(t *testing.T) {
 	}
 	// The same revision remembered as naming a Control this view lacks.
 	other := *st
-	other.Control = digest.FromString("a Control of another branch")
+	other.Control = digest.SHA384.FromString("a Control of another branch")
 	memo.putRevision(&other, size)
 	// A new head changes the listing, so the view is built again.
 	f.publish(t, f.state(f.alice), f.alice, "two")

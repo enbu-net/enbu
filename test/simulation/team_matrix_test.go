@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestTeamMembershipWriteMatrix(t *testing.T) { //nolint:tparallel // its worlds run one after another: CI lanes own parallelism and -failfast stops before the next one
+func TestTeamMembershipWriteMatrix(t *testing.T) {
 	t.Parallel()
 	exploration(t)
 	for index, control := range TeamControls {
@@ -15,6 +15,7 @@ func TestTeamMembershipWriteMatrix(t *testing.T) { //nolint:tparallel // its wor
 		for _, write := range TeamWrites {
 			for seed := range uint64(4) {
 				t.Run(fmt.Sprintf("%s/%s/seed-%d", control, write, seed), func(t *testing.T) {
+					t.Parallel()
 					exercise(t, seed, Plan{Devices: 4, Team: &TeamCase{Control: control, Write: write}})
 				})
 			}

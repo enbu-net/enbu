@@ -16,7 +16,8 @@ import { useTransfer, type RunTransfer } from "./use-transfer";
 import { useWorkspace, type Workspace } from "./use-workspace";
 import { addRecoveryTargets, waitingFingerprint } from "./dashboard-state";
 import { PendingApproval } from "./pending-approval";
-import { JoinRequestsBanner, usePendingJoinRequests } from "./join-requests-banner";
+import { JoinRequestsBanner } from "./join-requests-banner";
+import { usePendingJoinRequests } from "./use-pending-join-requests";
 
 type TabContext = {
   repo: RepoInfo;

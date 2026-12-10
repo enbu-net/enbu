@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -53,7 +52,9 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if err := a.checkDestination(ctx, target, refs); err != nil {
 		return err
 	}
-	if err := copyRefs(ctx, s, target, refs, false); err != nil {
+	if err := copyRefs(ctx, s, target, refs, false); errors.Is(err, storage.ErrNotFound) {
+		return errSourceChanged // a compaction deleted what it was copying
+	} else if err != nil {
 		return err
 	}
 	lock, err := a.lockProject(ctx)
@@ -64,7 +65,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	// Look again at the source itself: following a move another admin made
 	// meanwhile would take this lock a second time and never return.
 	pinned := *a
-	pinned.Runtime = a.runtimeWith(func(r *Runtime) { r.StorageURL = s.cfg.Storage })
+	pinned.Runtime.StorageURL = s.cfg.Storage
 	fresh, err := pinned.openSession(ctx)
 	if err != nil {
 		return err
@@ -78,7 +79,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 		return err
 	}
 	if !slices.Equal(refs, after) {
-		return apperr.New(apperr.CodeInvalidArgument, "source changed during migration; pause team writes and retry", nil)
+		return errSourceChanged
 	}
 	current, err := a.loadProject()
 	if err != nil {
@@ -87,7 +88,7 @@ func (a *App) migrateStorage(ctx context.Context, s *session, target storage.Sto
 	if current.Storage != s.cfg.Storage || current.ControlGenesis != next.ControlGenesis || current.WorkspaceID != next.WorkspaceID {
 		return apperr.New(apperr.CodeInvalidArgument, "workspace configuration changed during migration; retry", nil)
 	}
-	if err := recordMove(ctx, fresh, target, next.Storage); err != nil {
+	if err := recordMove(ctx, fresh, target, next.Storage, after); err != nil {
 		return err
 	}
 	// Keep edits made to output names or environments while copying.
@@ -180,28 +181,6 @@ func migratedObject(ctx context.Context, s *session, ref migrationRef) (storage.
 	return object, nil
 }
 
-// checkCopied reads object back from target and checks its head and payload.
-func checkCopied(ctx context.Context, target storage.Store, object storage.Object) error {
-	got, err := target.FetchHead(ctx, object.Kind, object.Scope, object.Rev)
-	if err != nil {
-		return storageError(err)
-	}
-	if !bytes.Equal(got, object.Head) {
-		return storageError(storage.ErrCorrupt)
-	}
-	if object.Kind != storage.KindState && object.Kind != storage.KindKeys {
-		return nil
-	}
-	got, err = storage.ReadPayload(ctx, target, object.Kind, object.Scope, object.Rev, storage.MaxPayloadBytes)
-	if err != nil {
-		return storageError(err)
-	}
-	if !bytes.Equal(got, object.Payload) {
-		return storageError(storage.ErrCorrupt)
-	}
-	return nil
-}
-
 // followStorage moves this device to the storage the Control head names, when
 // enbu.toml still names another: an admin migrated the workspace
 // (ChangeStorage). It first copies there whatever this device can verify and
@@ -210,6 +189,12 @@ func checkCopied(ctx context.Context, target storage.Store, object storage.Objec
 // workspace there. A device whose storage is fixed (a storage override, or a
 // store handed in) stays where it is.
 func (a *App) followStorage(ctx context.Context, s *session, hops int) (*session, error) {
+	if a.followsSuccessor(s) {
+		return a.followSuccessor(ctx, s, hops)
+	}
+	if pendingSuccessor(s.head.Successor) != nil && !finishing(ctx) {
+		return a.finishFounding(ctx, s, hops)
+	}
 	to := s.head.Storage
 	if to == "" || to == s.cfg.Storage || a.storageOverride() != "" || a.Storage != nil {
 		return s, nil
@@ -276,10 +261,26 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 	if err != nil {
 		return nil, err
 	}
+	if err := a.holdDevice(ctx, s); err != nil {
+		return nil, err
+	}
 	refs, err := collectRefs(ctx, s, false)
 	if err != nil {
 		return nil, err
 	}
+	// The migration copied the join requests once. Copying others' again
+	// here would bring back a request an admin rejected in the new storage
+	// since, so a device carries only its own: one it filed in the old
+	// storage after the migration, from an enbu.toml that still named it.
+	own, err := a.ownRequests(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	compacted, err := a.compactedIn(ctx, s, target)
+	if err != nil {
+		return nil, err
+	}
+	refs = slices.DeleteFunc(refs, func(r migrationRef) bool { return r.kind == storage.KindRequest && !own[r] || compacted[r] })
 	if err := copyRefs(ctx, s, target, refs, true); err != nil {
 		return nil, err
 	}
@@ -307,4 +308,32 @@ func (a *App) moveTo(ctx context.Context, s *session, next *config.ProjectConfig
 		return nil, err
 	}
 	return current, nil
+}
+
+// ownRequests is the join requests in s's storage this device signed. A
+// device with no identity here has none.
+func (a *App) ownRequests(ctx context.Context, s *session) (map[migrationRef]bool, error) {
+	if err := a.holdDevice(ctx, s); err != nil {
+		return nil, err
+	}
+	if s.signer == nil {
+		return map[migrationRef]bool{}, nil
+	}
+	self := s.self()
+	return a.requestRefs(ctx, s, func(r *wsp.PendingRequest) bool { return r.DeviceID() == self })
+}
+
+// requestRefs are the join requests in s's storage that keep takes.
+func (a *App) requestRefs(ctx context.Context, s *session, keep func(*wsp.PendingRequest) bool) (map[migrationRef]bool, error) {
+	requests, err := wsp.ListJoinRequestsWith(ctx, s.store, a.Memory.controlMemo(), s.workspace)
+	if err != nil {
+		return nil, wspError(err)
+	}
+	out := map[migrationRef]bool{}
+	for i := range requests {
+		if keep(&requests[i]) {
+			out[migrationRef{storage.KindRequest, requests[i].Scope, requests[i].Rev}] = true
+		}
+	}
+	return out, nil
 }

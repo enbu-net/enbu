@@ -31,7 +31,7 @@ func (w *World) readersOf(ctx context.Context, env string) (readers []string, ok
 	if w.oracleControls == nil {
 		w.oracleControls = &wsp.ControlMemo{}
 	}
-	view, err := wsp.Limits{}.LoadControlWith(ctx, d.Store, w.oracleControls, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
+	view, err := wsp.Limits{}.LoadControlWith(ctx, w.storeIn(0, cfg.Storage), w.oracleControls, cfg.WorkspaceID, digest.Digest(cfg.ControlGenesis), nil)
 	if errors.Is(err, storage.ErrNotFound) && d.App.Storage == nil {
 		// The native session runs talk to a real registry the oracle has
 		// no store for; they keep the default policy and restrict nothing.

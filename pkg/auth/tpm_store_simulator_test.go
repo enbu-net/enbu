@@ -236,7 +236,7 @@ func TestTPMCredentialsRejectSymlink(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(dir, storeFile)); err != nil {
 		t.Fatal(err)
 	}
-	for _, op := range []func() error{func() error { return f.saveToken(testAccount(1)) }, ResetCredentials} {
+	for _, op := range []func() error{func() error { return f.saveToken(testAccount(1)) }, f.store.Reset} {
 		if err := op(); err == nil {
 			t.Fatal("operation followed a symbolic link")
 		}

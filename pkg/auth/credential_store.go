@@ -34,17 +34,19 @@ type CredentialStore struct {
 	Keyring keystore.Backend
 	// Bridge hands every operation to the Windows enbu.exe (inside WSL).
 	Bridge bool
-	// Getenv reads GITHUB_TOKEN and GITHUB_ACTOR; nil is os.Getenv.
+	// Getenv reads the process environment (os.Getenv): GITHUB_TOKEN,
+	// GITHUB_ACTOR and ENBU_CLIENT_ID. Nil sets nothing.
 	Getenv func(string) string
 	// tpm opens this machine's TPM, or returns nil without one.
 	tpm func() tpmKeys
 }
 
-// SystemCredentials is this OS user's credential store.
-func SystemCredentials() *CredentialStore {
-	return &CredentialStore{
-		Mode:    os.Getenv("ENBU_AUTH_BACKEND"),
-		Dir:     filepath.Join(config.DefaultDataDir(), "github-auth"),
+// SystemCredentials is this OS user's credential store, set up by the
+// process environment getenv reads (os.Getenv; nil sets nothing).
+func SystemCredentials(getenv func(string) string) *CredentialStore {
+	c := &CredentialStore{
+		Dir:     filepath.Join(config.DefaultDataDir(getenv), "github-auth"),
+		Getenv:  getenv,
 		Keyring: keystore.New(),
 		Bridge:  winbridge.InWSL(),
 		tpm: func() tpmKeys {
@@ -54,11 +56,13 @@ func SystemCredentials() *CredentialStore {
 			return nil
 		},
 	}
+	c.Mode = c.getenv("ENBU_AUTH_BACKEND")
+	return c
 }
 
 func (c *CredentialStore) getenv(key string) string {
 	if c.Getenv == nil {
-		return os.Getenv(key)
+		return ""
 	}
 	return c.Getenv(key)
 }
@@ -139,7 +143,7 @@ func insecurePermissions(fi os.FileInfo) bool {
 	return runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0
 }
 
-func (s credentialStores) lock() (*os.File, error) {
+func (s credentialStores) lock() (*fsutil.Lock, error) {
 	dir := filepath.Dir(s.path)
 	if err := fsutil.MkdirAll(dir, 0o700); err != nil {
 		return nil, err

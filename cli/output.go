@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/enbu-net/enbu/app"
@@ -205,12 +204,13 @@ func requestedJSON(cmd *cobra.Command, args []string) bool {
 
 // RenderExecutionError writes one command execution error using the selected
 // output format. JSON errors intentionally go to stdout for process consumers.
-func RenderExecutionError(cmd *cobra.Command, err error, args []string) {
+// debug (ENBU_DEBUG) also reports the cause.
+func RenderExecutionError(cmd *cobra.Command, err error, args []string, debug bool) {
 	if _, ok := errors.AsType[*apperr.ExitError](err); ok {
 		return // the command enbu ran has already said what it had to say
 	}
 	err = apperr.Normalize(err)
-	if os.Getenv("ENBU_DEBUG") != "" {
+	if debug {
 		apperr.Report(cmd.Context(), cmd.CommandPath(), err)
 	}
 	if requestedJSON(cmd, args) || jsonEnabled(cmd) {
@@ -220,7 +220,7 @@ func RenderExecutionError(cmd *cobra.Command, err error, args []string) {
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", apperr.PayloadOf(err).Message)
 	// Unclassified errors show only a generic message; the cause chain is for
 	// logs, and ENBU_DEBUG puts it on stderr when someone is debugging.
-	if os.Getenv("ENBU_DEBUG") != "" {
+	if debug {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Debug: %v\n", err)
 	}
 }

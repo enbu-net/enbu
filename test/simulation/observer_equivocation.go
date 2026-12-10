@@ -229,7 +229,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 		if err := requireCode(w.Devices[i].App.AddVariable(ctx, app.Env("default"), "", "MUST_NOT_WRITE", "equivocation-canary"), apperr.CodeRollback); err != nil {
 			return err
 		}
-		if err := requireCode(w.Devices[i].App.SyncEnvironment(ctx, "default"), apperr.CodeRollback); err != nil {
+		if err := requireCode(app.SyncEnvironment(ctx, w.Devices[i].App, "default"), apperr.CodeRollback); err != nil {
 			return err
 		}
 		return requireMetadataOnlyStorage(w.Tape.Recording.Entries[start:])
@@ -261,7 +261,7 @@ func (w *World) ObserverStateEquivocation(ctx context.Context, conflict, cold bo
 			return err
 		}
 		union["BASE"] = "resolved"
-	} else if err := w.Devices[0].App.SyncEnvironment(ctx, "default"); err != nil {
+	} else if err := app.SyncEnvironment(ctx, w.Devices[0].App, "default"); err != nil {
 		return err
 	}
 	merged, err := nextPublication()

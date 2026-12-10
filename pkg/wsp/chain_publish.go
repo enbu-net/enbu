@@ -28,7 +28,7 @@ func NewGenesis(workspace string, founder Principal, signer signing.Signer) ([]b
 	if err != nil {
 		return nil, "", err
 	}
-	d := digest.FromBytes(blob)
+	d := digest.SHA384.FromBytes(blob)
 	if _, err := VerifyGenesis(workspace, blob, d); err != nil {
 		return nil, "", err
 	}
@@ -36,7 +36,7 @@ func NewGenesis(workspace string, founder Principal, signer signing.Signer) ([]b
 }
 
 func publishControl(ctx context.Context, store storage.Store, blob []byte) error {
-	return store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: digest.FromBytes(blob), Head: blob})
+	return store.Publish(ctx, storage.Object{Kind: storage.KindControl, Rev: digest.SHA384.FromBytes(blob), Head: blob})
 }
 
 // PublishGenesis stores a genesis Control from NewGenesis.
@@ -64,7 +64,7 @@ func (l Limits) FindGenesis(ctx context.Context, store storage.Store, workspace 
 	revs = append([]digest.Digest(nil), revs...)
 	sortDigests(revs)
 	for _, rev := range revs {
-		blob, err := store.FetchHead(ctx, storage.KindControl, "", rev)
+		blob, err := fetchHead(ctx, store, storage.KindControl, "", rev)
 		switch {
 		case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrCorrupt):
 			continue

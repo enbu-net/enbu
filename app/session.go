@@ -10,11 +10,15 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/devicestate"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/policy"
+	"github.com/enbu-net/enbu/pkg/protocol"
 	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
+	"github.com/enbu-net/enbu/pkg/storage/headcache"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
@@ -31,7 +35,7 @@ type session struct {
 	workspace string
 	view      *wsp.ControlView
 	head      *wsp.Verified // the only head; nil while the Control is forked
-	cps       *wsp.Checkpoints
+	cps       *devicestate.Checkpoints
 	// accepted are the Control heads this device accepted before this
 	// session, which a fork resolution keeps (wsp.KeepAccepted).
 	accepted []digest.Digest
@@ -50,6 +54,14 @@ type openMode struct {
 	founded bool
 	// diagnostic verifies the existing trust state without pinning or accepting it.
 	diagnostic bool
+	// deferPin verifies a root this device does not trust yet, and works in
+	// it, without pinning it: a device following a workspace founded again
+	// carries what it may there before it moves its trust.
+	deferPin bool
+	// onlyToFollow is set on a genesis this device left for its successor
+	// (wsp.SucceededError): its head must name a successor, which the open
+	// then follows.
+	onlyToFollow bool
 	// replaced is the root that acceptNewGenesis replaced, or a zero Root.
 	replaced wsp.Root
 }
@@ -57,12 +69,12 @@ type openMode struct {
 // sessionCache holds what a session read or decided, for its own life.
 type sessionCache struct {
 	// plain caches decrypted revisions.
-	plain map[digest.Digest]envContent
+	plain map[digest.Digest]environment.Content
 	// keys holds the resource keys and bundles the session opened.
 	keys *keyRing
 	// decisions caches what each Control's policy decided.
 	decisions map[digest.Digest]*policy.Decision
-	writers   map[writerKey]bool // mayWriteSince, by writerKey
+	writers   map[string]map[protocol.Between]bool // protocol.Authority answers, by resource
 	// catalog is every environment resource storage holds, once
 	// loadEnvironments has read them into cfg.Environments.
 	catalog []catalogEntry
@@ -95,17 +107,17 @@ const packTimeout = 10 * time.Second
 func (a *App) maintainPacks(ctx context.Context, store storage.Store) {
 	ctx, cancel := clock.WithTimeout(ctx, a.clock(), packTimeout)
 	defer cancel()
-	_ = storage.MaintainPacks(ctx, store)
+	_ = headcache.MaintainPacks(ctx, store)
 }
 
-func (a *App) checkpoints(workspace, genesis string) *wsp.Checkpoints {
-	return wsp.OpenCheckpoints(a.CheckpointDir(), workspace, digest.Digest(genesis), a.clock())
+func (a *App) checkpoints(workspace, genesis string) *devicestate.Checkpoints {
+	return devicestate.OpenCheckpoints(a.CheckpointDir(), workspace, digest.Digest(genesis), a.clock())
 }
 
 // trust holds the roots this device pinned on first use, per workspace and
 // per repository.
-func (a *App) trust() *wsp.Trust {
-	return wsp.OpenTrust(a.CheckpointDir(), a.clock())
+func (a *App) trust() *devicestate.Trust {
+	return devicestate.OpenTrust(a.CheckpointDir(), a.clock())
 }
 
 // repositoryKey is the canonical path of the repository's enbu.toml, which
@@ -145,7 +157,7 @@ func wspError(err error) error {
 			"an admin creates the workspace again (delete enbu.toml, run 'enbu init --storage NEW_LOCATION'), "+
 			"and every other device joins it after running 'enbu init --accept-new-genesis' with the new enbu.toml", err, apperr.Params{paramHeads: strconv.Itoa(len(fork.Heads))})
 	case errors.As(err, &fork):
-		return apperr.Wrap(apperr.CodeControlForked, "two admins changed the members at the same time; it is resolved when an admin of both changes opens enbu", err, apperr.Params{paramHeads: strconv.Itoa(len(fork.Heads))})
+		return apperr.Wrap(apperr.CodeControlForked, msgControlForked, err, apperr.Params{paramHeads: strconv.Itoa(len(fork.Heads))})
 	case errors.Is(err, wsp.ErrNotAllowed):
 		return apperr.Wrap(apperr.CodeAccessDenied, "the workspace policy does not allow this change", err, nil)
 	case errors.Is(err, wsp.ErrRollback):
@@ -185,11 +197,9 @@ func (a *App) openControlHops(ctx context.Context, cfg *config.ProjectConfig, ho
 		if s.head != nil {
 			return a.followStorage(ctx, s, hops)
 		}
-		resolved := false
-		if attempt < forkRetries {
-			if resolved, err = a.resolveFork(ctx, s); err != nil {
-				return nil, err
-			}
+		resolved, err := a.joinFork(ctx, s, attempt)
+		if err != nil {
+			return nil, err
 		}
 		if !resolved {
 			unjoinable, err := s.view.Unjoinable()
@@ -223,6 +233,23 @@ func (a *App) openControlViewWith(ctx context.Context, cfg *config.ProjectConfig
 	return s, nil
 }
 
+// checkTrust checks root against the pins. A genesis this device left for
+// its successor opens only to follow the successor again, never to work in.
+func (s *session) checkTrust(trust *devicestate.Trust, root wsp.Root, repo string, mode wsp.PinMode) error {
+	err := trust.Check(root, repo, mode)
+	if _, left := errors.AsType[*wsp.SucceededError](err); left {
+		s.deferPin, s.onlyToFollow = true, true
+		return nil
+	}
+	if err != nil {
+		return wspError(err)
+	}
+	return nil
+}
+
+// msgControlForked is what a device that cannot join a forked Control is told.
+const msgControlForked = "two admins changed the members at the same time; it is resolved when an admin of both changes opens enbu"
+
 func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if s.cfg.ControlGenesis == "" {
 		return apperr.New(apperr.CodeNotInitialized, "enbu.toml has no control_genesis; use the enbu.toml shared by an admin and run enbu init", nil)
@@ -241,8 +268,8 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	case s.founded:
 		mode = wsp.PinFounded
 	}
-	if err := trust.Check(root, repo, mode); err != nil {
-		return wspError(err)
+	if err := s.checkTrust(trust, root, repo, mode); err != nil {
+		return err
 	}
 	// The checkpoint belongs to this trust root; the genesis may have just been created.
 	s.cps = a.checkpoints(s.workspace, s.cfg.ControlGenesis)
@@ -258,8 +285,12 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	if err != nil {
 		return wspError(err)
 	}
+	if s.onlyToFollow && (view.Forked() || view.Heads[0].Successor == nil) {
+		pinned, _ := trust.Pinned(s.workspace)
+		return wspError(&wsp.TrustRootChangedError{Pinned: pinned, Configured: root})
+	}
 	if s.diagnostic {
-		s.view, s.head = view, nil
+		s.view, s.head, s.writers = view, nil, nil
 		if !view.Forked() {
 			s.head = view.Heads[0]
 		}
@@ -267,17 +298,19 @@ func (a *App) verifyControl(ctx context.Context, s *session) error {
 	}
 	// Pin only a genesis that verified, so a typo or an unreachable storage
 	// never becomes the trust root.
-	previous, err := trust.Pin(ctx, root, repo, mode)
-	if err != nil {
-		return wspError(err)
-	}
-	if mode == wsp.PinReplace {
-		s.replaced = previous
+	if !s.deferPin {
+		previous, err := trust.Pin(ctx, root, repo, mode)
+		if err != nil {
+			return wspError(err)
+		}
+		if mode == wsp.PinReplace {
+			s.replaced = previous
+		}
 	}
 	if err := s.cps.AcceptControl(ctx, view); err != nil {
 		return wspError(err)
 	}
-	s.view, s.head = view, nil
+	s.view, s.head, s.writers = view, nil, nil
 	if !view.Forked() {
 		s.head = view.Heads[0]
 	}
@@ -324,11 +357,16 @@ func (a *App) openSessionWith(ctx context.Context, cfg *config.ProjectConfig) (*
 	if err != nil {
 		return nil, err
 	}
-	d, err := loadDevice(ctx, a.Identities, s.workspace)
-	if err != nil {
-		return nil, err
+	// A session that stayed where a conflict stopped a follow already holds
+	// this device's keys.
+	if s.signer == nil {
+		d, err := loadDevice(ctx, a.Identities, s.workspace)
+		if err != nil {
+			s.Close()
+			return nil, err
+		}
+		s.id, s.signer = d.Identity, d.Signer
 	}
-	s.id, s.signer = d.Identity, d.Signer
 	if _, ok := s.head.Principal(s.self()); !ok {
 		s.Close()
 		return nil, apperr.New(apperr.CodeNotMember, "this device is not approved for the workspace yet", apperr.Params{"fingerprint": s.self().Fingerprint()})

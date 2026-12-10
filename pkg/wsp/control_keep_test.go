@@ -173,6 +173,30 @@ func TestKeepAcceptedKeepsOnlyTheBranchSeenFirst(t *testing.T) {
 	}
 }
 
+// With one discarded branch the standing ones decide: a device that accepted
+// the change of the admin removed concurrently keeps nothing, so the removal
+// wins on every device alike.
+func TestKeepAcceptedKeepsNothingBesideAStandingBranch(t *testing.T) {
+	t.Parallel()
+	alice, bob, carol, dave := newActor(t, true), newActor(t, true), newActor(t, true), newActor(t, false)
+	d, genesis := newDAG(t, alice)
+	base := d.child(genesis, alice, alice.p, bob.p, carol.p)
+	removal := d.child(base, alice, alice.p, carol.p)
+	added := d.child(base, bob, alice.p, bob.p, carol.p, dave.p)
+	view := viewOf(d, removal, added)
+	for name, cp := range map[string][]digest.Digest{
+		"the removed admin's change": {added.Digest},
+		"the removal":                {removal.Digest},
+		"both":                       {removal.Digest, added.Digest},
+	} {
+		if got := view.KeepAccepted(cp); got != nil {
+			t.Errorf("after accepting %s: kept %v", name, got)
+		}
+	}
+	merged, err := d.merge(removal, added)
+	requireMerge(t, merged, err, alice.p, carol.p)
+}
+
 func TestUnjoinable(t *testing.T) {
 	t.Parallel()
 	d, _, _, _, removal, forked := lateFork(t)

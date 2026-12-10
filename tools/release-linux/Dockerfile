@@ -9,7 +9,7 @@
 # carry the security updates the image was built with (libpcre2-8-0 of the
 # current digest is newer than the 2026-11-01 snapshot, which made apt refuse
 # libgtk-4-dev).
-FROM golang:1.27.4@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666 AS go
+FROM golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS go
 
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 

@@ -176,9 +176,20 @@ func pulledFiles(t *testing.T, a *App) map[string][]byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := read.content.files()
+	files, err := read.content.Files()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return files
+}
+
+// An environment nobody wrote yet has no variables: editing one says so, as
+// it would in one that has a revision.
+func TestEditingAVariableOfAnUnwrittenEnvironment(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newTestApp(t, "owner", "repo", "default", mustKeyPair(t), nil)
+	if err := a.EditVariable(ctx, Env("default"), "", "MISSING", "x"); !apperr.Is(err, apperr.CodeVariableMissing) {
+		t.Fatalf("editing a variable of an unwritten environment: %v", err)
+	}
 }

@@ -43,9 +43,10 @@ type Manager struct {
 	Clock clock.Clock
 }
 
-// New keeps the identities' public metadata under dataDir.
-func New(c clock.Clock, dataDir string) *Manager {
-	return &Manager{Dir: filepath.Join(dataDir, "identities"), Mode: os.Getenv("ENBU_IDENTITY_BACKEND"),
+// New keeps the identities' public metadata under dataDir. mode is
+// ENBU_IDENTITY_BACKEND.
+func New(c clock.Clock, dataDir, mode string) *Manager {
+	return &Manager{Dir: filepath.Join(dataDir, "identities"), Mode: mode,
 		Vault: &keystore.KeyringBackend{Clock: c}, Hardware: platformHardware(c), Clock: c}
 }
 

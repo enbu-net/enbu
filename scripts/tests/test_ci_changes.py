@@ -101,7 +101,7 @@ def test_unreadable_diff_runs_everything(monkeypatch, tmp_path):
         ("packaging/darwin/Info.plist", {"desktop", "macos"}),
         ("web/src/main.tsx", {"desktop", "macos", "web"}),
         ("pkg/identity/tpm.go", {"identity", "macos"}),
-        ("pkg/storage/oci.go", {"identity", "macos"}),
+        ("pkg/storage/oci/oci.go", {"identity", "macos"}),
         ("test/identitye2e/e2e_test.go", {"identity", "macos"}),
         ("renovate.json", {"renovate"}),
         ("app/watch_darwin.go", {"macos"}),

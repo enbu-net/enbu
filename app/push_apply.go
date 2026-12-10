@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/dotenv"
+	"github.com/enbu-net/enbu/pkg/environment"
 )
 
 // pushApply writes the planned files of a push into the content of each
@@ -20,13 +20,13 @@ type pushApply struct {
 
 // change is the mutation of one attempt: it starts again from the plans, as
 // the content of every attempt may differ.
-func (p *pushApply) change(content envContent) error {
+func (p *pushApply) change(content environment.Content) error {
 	clear(p.final)
 	p.result.Pushed, p.result.Merged = []string{}, []string{}
 	var conflicts []string
 	changed := false
 	for _, plan := range p.plans {
-		key := fileKey(plan.path)
+		key := environment.FileKey(plan.path)
 		local := base64.StdEncoding.EncodeToString(plan.local)
 		current, has := content[key]
 		if has && current == local {
@@ -49,7 +49,7 @@ func (p *pushApply) change(content envContent) error {
 		content[key] = next
 		p.result.Pushed = append(p.result.Pushed, plan.path)
 		changed = true
-		if err := content.checkFiles(plan.path); err != nil {
+		if err := content.CheckFiles(plan.path); err != nil {
 			return err
 		}
 	}
@@ -73,13 +73,13 @@ func pushedValue(plan pushPlan, key, local, current string, has, force bool) (st
 		// this device took it.
 		return local, true
 	case plan.hasBase && has:
-		if merged, ok := mergeFileContents(key, plan.base, local, current); ok {
+		if merged, ok := environment.MergeFile(key, plan.base, local, current); ok {
 			return merged, true
 		}
 		if force {
 			// Keep the other side's variables where only they changed
 			// them: forcing overrides only what the two disagree on.
-			if merged, ok := keepOursContents(plan.base, local, current); ok {
+			if merged, ok := environment.MergeKeepingOurs(plan.base, local, current); ok {
 				return merged, true
 			}
 		}
@@ -97,7 +97,7 @@ func pushedValue(plan pushPlan, key, local, current string, has, force bool) (st
 func cleanPaths(paths []string) (map[string]bool, error) {
 	clean := map[string]bool{}
 	for _, p := range paths {
-		c, err := cleanFilePath(p)
+		c, err := environment.CleanPath(p)
 		if err != nil {
 			return nil, err
 		}
@@ -143,23 +143,4 @@ func (s *session) pushNothing(ctx context.Context, read *resourceRead, resource 
 	}
 	rotated, err = s.ensureKeys(ctx, resource)
 	return rotated, true, err
-}
-
-// keepOursContents merges three versions of a key-value file (base64), taking
-// ours wherever both sides changed something differently; ok is false when a
-// version is not a key-value file.
-func keepOursContents(base, ours, theirs string) (string, bool) {
-	var parts [3][]byte
-	for i, v := range []string{base, ours, theirs} {
-		b, err := base64.StdEncoding.DecodeString(v)
-		if err != nil {
-			return "", false
-		}
-		parts[i] = b
-	}
-	merged, ok := dotenv.MergeKeepingOurs(parts[0], parts[1], parts[2])
-	if !ok || len(merged) > MaxFileBytes {
-		return "", false
-	}
-	return base64.StdEncoding.EncodeToString(merged), true
 }

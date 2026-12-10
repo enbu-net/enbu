@@ -38,7 +38,7 @@ func (w *World) Contention(ctx context.Context, mode string) error {
 			_, err := a.ImportVariables(ctx, app.Env("default"), map[string]string{"BASE": "accepted", "OWN": "accepted"}, true)
 			return err
 		case "sync":
-			return a.SyncEnvironment(ctx, "default")
+			return app.SyncEnvironment(ctx, a, "default")
 		default:
 			return fmt.Errorf("unknown contention operation %q", op)
 		}

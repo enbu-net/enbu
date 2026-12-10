@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"time"
+
 	"github.com/enbu-net/enbu/app"
 	"github.com/spf13/cobra"
 )
@@ -33,6 +35,7 @@ func newStatusCommand(a *app.App) *cobra.Command {
 				return writeJSON(cmd, status)
 			}
 			cmd.Printf("Environment: %s\n", status.Environment)
+			printSetAside(cmd, status.SetAside)
 			if len(status.Files) == 0 {
 				cmd.Printf("No files yet. Share one with: enbu add %s\n", status.Output)
 				return nil
@@ -50,4 +53,15 @@ func newStatusCommand(a *app.App) *cobra.Command {
 
 	cmd.Flags().StringVarP(&envName, flagEnv, "e", "", usageEnv)
 	return cmd
+}
+
+// printSetAside warns about revisions a Control change set aside without
+// vouching for them (app.SetAsideRevision): nothing stops, but the people
+// who saw those values should know, and an admin can bring them back.
+func printSetAside(cmd *cobra.Command, revisions []app.SetAsideRevision) {
+	for _, r := range revisions {
+		cmd.Printf("! A change %s wrote on %s was set aside when %s took away their right to write.\n",
+			r.Author, r.Timestamp.Format(time.DateTime), r.By)
+		cmd.Printf("  Everyone now reads the environment without it. An admin can review it: enbu history review %s\n", r.Revision)
+	}
 }

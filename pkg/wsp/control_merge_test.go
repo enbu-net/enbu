@@ -330,7 +330,7 @@ func sortedDigests(ds ...digest.Digest) []digest.Digest {
 func TestMergeCompactionsKeepsAdditionsAndReplacements(t *testing.T) {
 	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
-	r1, r2, r3 := digest.FromString("r1"), digest.FromString("r2"), digest.FromString("r3")
+	r1, r2, r3 := digest.SHA384.FromString("r1"), digest.SHA384.FromString("r2"), digest.SHA384.FromString("r3")
 	d, genesis := newDAG(t, alice)
 	base := d.compacted(genesis, alice, []digest.Digest{r1}, alice.p, bob.p)
 	a := d.compacted(base, alice, []digest.Digest{r2}, alice.p, bob.p)
@@ -360,7 +360,7 @@ func TestMergeCompactionsKeepsAdditionsAndReplacements(t *testing.T) {
 func TestMergeCompactionsDiscardsTheBranchOfARemovedAdmin(t *testing.T) {
 	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, false)
-	r1, forged := digest.FromString("r1"), digest.FromString("forged")
+	r1, forged := digest.SHA384.FromString("r1"), digest.SHA384.FromString("forged")
 	d, genesis := newDAG(t, alice)
 	base := d.compacted(genesis, alice, []digest.Digest{r1}, alice.p, bob.p)
 	removed := d.compacted(base, alice, []digest.Digest{r1}, alice.p, carol.p)
@@ -381,7 +381,7 @@ func TestMergeCompactionsDiscardsTheBranchOfARemovedAdmin(t *testing.T) {
 func TestMergeCompactionsOfMutualRemovalKeepsTheIntersection(t *testing.T) {
 	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, true), newActor(t, true)
-	r1, r2, r3 := digest.FromString("r1"), digest.FromString("r2"), digest.FromString("r3")
+	r1, r2, r3 := digest.SHA384.FromString("r1"), digest.SHA384.FromString("r2"), digest.SHA384.FromString("r3")
 	d, genesis := newDAG(t, alice)
 	base := d.compacted(genesis, alice, []digest.Digest{r1}, alice.p, bob.p, carol.p)
 	a := d.compacted(base, alice, []digest.Digest{r1, r2}, alice.p, carol.p)

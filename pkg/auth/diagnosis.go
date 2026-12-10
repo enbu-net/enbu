@@ -26,9 +26,8 @@ type CredentialDiagnosis struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// DiagnoseCredentials checks this OS user's saved credentials without
-// changing state.
-func DiagnoseCredentials() CredentialDiagnosis { return SystemCredentials().Diagnose() }
+// Diagnose checks the saved credentials without changing state.
+func (a Accounts) Diagnose() CredentialDiagnosis { return a.store().Diagnose() }
 
 // Diagnose checks the saved credentials without changing state.
 func (c *CredentialStore) Diagnose() CredentialDiagnosis {
@@ -97,9 +96,8 @@ func keyringStatus(err error) string {
 	}
 }
 
-// ResetCredentials resets this OS user's credential store without changing
-// Workspace Identity.
-func ResetCredentials() error { return SystemCredentials().Reset() }
+// Reset resets the credential store without changing Workspace Identity.
+func (a Accounts) Reset() error { return a.store().Reset() }
 
 // Reset resets the selected credential store without changing Workspace
 // Identity.

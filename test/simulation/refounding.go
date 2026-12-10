@@ -67,7 +67,7 @@ func (w *World) Refounding(ctx context.Context) error {
 	}
 	// A failed explicit acceptance must not pin an unreachable replacement.
 	d := w.Devices[1]
-	d.Store.Arm(Fault{"head", 1, "before"})
+	d.Store.Arm(Fault{Method: "head", At: 1, Mode: "before"})
 	if _, err := d.App.InitializeRepository(ctx, app.InitOptions{AcceptNewGenesis: true}); err == nil {
 		return fmt.Errorf("unreachable replacement accepted")
 	}

@@ -73,7 +73,7 @@ func materialize(b *controlBody, base *Control) (Control, error) {
 // key listed in the control, and the control's policy must let it change the
 // policy.
 func VerifyGenesis(workspace string, blob []byte, trusted digest.Digest) (*Verified, error) {
-	if d := digest.FromBytes(blob); d != trusted {
+	if d := digest.SHA384.FromBytes(blob); d != trusted {
 		return nil, invalid("genesis control digest %s does not match the trusted %s", d, trusted)
 	}
 	s, err := DecodeSigned(blob)
@@ -134,7 +134,7 @@ func VerifyChild(parents []*Verified, blob []byte, get func(digest.Digest) (*Ver
 	if err := authorizeChange(parents, &c, get); err != nil {
 		return nil, err
 	}
-	return &Verified{Control: c, Digest: digest.FromBytes(blob)}, nil
+	return &Verified{Control: c, Digest: digest.SHA384.FromBytes(blob)}, nil
 }
 
 // childControl rebuilds the Control body states, which must name exactly

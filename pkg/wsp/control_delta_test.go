@@ -42,12 +42,12 @@ func TestControlChangeRoundTrips(t *testing.T) {
 	t.Parallel()
 	alice, bob, carol := newActor(t, true), newActor(t, false), newActor(t, false)
 	base := withEnvs(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p), "secrets/a", "secrets/b")
-	base.SetCompactionRecords("secrets/a", []digest.Digest{digest.FromString("r1")})
+	base.SetCompactionRecords("secrets/a", []digest.Digest{digest.SHA384.FromString("r1")})
 	base = base.canonical()
-	next := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("p")}, Height: 1, Author: alice.p.ID,
+	next := withPeople(Control{Workspace: testWorkspace, Parents: []digest.Digest{digest.SHA384.FromString("p")}, Height: 1, Author: alice.p.ID,
 		Envs: base.Envs, Compactions: base.Compactions, Policy: []byte("package enbu\n")}, alice.p, named(carol.p, "carol"))
 	next.Envs = []Env{{Resource: "secrets/a", Labels: []string{"restricted"}}}
-	next.SetCompactionRecords("secrets/a", []digest.Digest{digest.FromString("r2")})
+	next.SetCompactionRecords("secrets/a", []digest.Digest{digest.SHA384.FromString("r2")})
 	next.SetBinding(Binding{Device: carol.p.ID, Role: "editor", Env: "secrets/a"}, true)
 	next = next.canonical()
 	got, err := applyDiff(&base, &next)
@@ -70,7 +70,7 @@ func TestControlChangeMustBeMinimal(t *testing.T) {
 	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := canonicalOf(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p))
-	parent := []digest.Digest{digest.FromString("p")}
+	parent := []digest.Digest{digest.SHA384.FromString("p")}
 	for name, b := range map[string]controlBody{
 		"unchanged principal": {Put: []Principal{alice.p.Principal}},
 		"drop a stranger":     {Drop: []signing.DeviceID{bob.p.ID}},
@@ -104,7 +104,7 @@ func TestControlDropNeedsItsBindingsDropped(t *testing.T) {
 	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := canonicalOf(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p))
-	b := controlBody{Workspace: testWorkspace, Parents: []digest.Digest{digest.FromString("p")}, Height: 1, Author: alice.p.ID, Drop: []signing.DeviceID{bob.p.ID}}
+	b := controlBody{Workspace: testWorkspace, Parents: []digest.Digest{digest.SHA384.FromString("p")}, Height: 1, Author: alice.p.ID, Drop: []signing.DeviceID{bob.p.ID}}
 	if _, err := materialize(&b, &base); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a dangling binding was accepted: %v", err)
 	}
@@ -136,10 +136,10 @@ func TestTakeoversAreAControlsOwn(t *testing.T) {
 	t.Parallel()
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := canonicalOf(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p))
-	heads := []digest.Digest{digest.FromString("h1"), digest.FromString("h2")}
+	heads := []digest.Digest{digest.SHA384.FromString("h1"), digest.SHA384.FromString("h2")}
 	slices.Sort(heads)
 	next := base
-	next.Parents, next.Height = []digest.Digest{digest.FromString("p")}, 1
+	next.Parents, next.Height = []digest.Digest{digest.SHA384.FromString("p")}, 1
 	next.Takeovers = []TakeoverSet{{Resource: "secrets/a", Heads: heads}}
 	got, err := applyDiff(&base, &next)
 	if err != nil {
@@ -149,7 +149,7 @@ func TestTakeoversAreAControlsOwn(t *testing.T) {
 		t.Fatalf("takeovers after the round trip = %v", h)
 	}
 	child := got
-	child.Parents, child.Height = []digest.Digest{digest.FromString("c")}, 2
+	child.Parents, child.Height = []digest.Digest{digest.SHA384.FromString("c")}, 2
 	child.Takeovers = nil
 	inherited, err := applyDiff(&got, &child)
 	if err != nil {
@@ -181,7 +181,7 @@ func TestStorageIsInheritedAndMerged(t *testing.T) {
 	alice, bob := newActor(t, true), newActor(t, false)
 	base := canonicalOf(withPeople(Control{Workspace: testWorkspace, Author: alice.p.ID}, alice.p, bob.p))
 	next := base
-	next.Parents, next.Height = []digest.Digest{digest.FromString("p")}, 1
+	next.Parents, next.Height = []digest.Digest{digest.SHA384.FromString("p")}, 1
 	next.Storage = "s3://bucket/next"
 	moved, err := applyDiff(&base, &next)
 	if err != nil {
@@ -191,7 +191,7 @@ func TestStorageIsInheritedAndMerged(t *testing.T) {
 		t.Fatalf("storage after the round trip = %q", moved.Storage)
 	}
 	child := moved
-	child.Parents, child.Height = []digest.Digest{digest.FromString("c")}, 2
+	child.Parents, child.Height = []digest.Digest{digest.SHA384.FromString("c")}, 2
 	child.Bindings = append(slices.Clone(child.Bindings), Binding{Device: bob.p.ID, Role: "admin"})
 	body := diffControl(&moved, &child)
 	if body.Storage != "" {
@@ -220,7 +220,7 @@ func TestStorageIsInheritedAndMerged(t *testing.T) {
 		"branches disagree":    {[]Control{next, other}, next.Storage}, // the smaller URL
 		"neither branch moves": {[]Control{base, base}, ""},
 	} {
-		if got := union(&base, tc.heads).Storage; got != tc.want {
+		if got := union(&base, tc.heads, nil).Storage; got != tc.want {
 			t.Errorf("%s: union storage %q, want %q", name, got, tc.want)
 		}
 	}
@@ -231,7 +231,7 @@ func TestStorageIsInheritedAndMerged(t *testing.T) {
 	// That intersection is stored against a parent that moved: the delta
 	// must say it moves back, or no verifier rebuilds the merge it lists.
 	merged := intersection(&base, []Control{next, other})
-	merged.Parents, merged.Height = []digest.Digest{digest.FromString("m")}, 2
+	merged.Parents, merged.Height = []digest.Digest{digest.SHA384.FromString("m")}, 2
 	body = diffControl(&moved, &merged)
 	if !body.ClearStorage {
 		t.Fatal("a return to the first storage is not stored")
@@ -241,7 +241,7 @@ func TestStorageIsInheritedAndMerged(t *testing.T) {
 		t.Fatalf("returning to the first storage = %q, %v", back.Storage, err)
 	}
 	unmoved := base
-	unmoved.Parents, unmoved.Height = []digest.Digest{digest.FromString("u")}, 1
+	unmoved.Parents, unmoved.Height = []digest.Digest{digest.SHA384.FromString("u")}, 1
 	unmoved.Bindings = append(slices.Clone(unmoved.Bindings), Binding{Device: bob.p.ID, Role: "admin"})
 	for name, bad := range map[string]struct {
 		parent *Control

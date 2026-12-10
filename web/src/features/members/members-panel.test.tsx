@@ -171,6 +171,28 @@ describe("MembersPanel approval", () => {
     expect(queryButton("Approve")).toBeTruthy();
   });
 
+  it("lets an admin reject a request and delete old ones", async () => {
+    const onReject = vi.fn(async () => {});
+    const onDeleteOldRequests = vi.fn(async () => 3);
+    renderPanel({ onReject, onDeleteOldRequests });
+    await act(async () => queryButton("Reject")?.click());
+    expect(onReject).toHaveBeenCalledWith(request.device_id);
+    await act(async () => queryButton("Delete old requests")?.click());
+    await settle();
+    expect(onDeleteOldRequests).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("Deleted 3 join requests.");
+  });
+
+  it("offers neither to a device that does not manage members", () => {
+    renderPanel({
+      members: [{ ...sampleMember, self: true }],
+      onReject: async () => {},
+      onDeleteOldRequests: async () => 0,
+    });
+    expect(queryButton("Reject")).toBeFalsy();
+    expect(queryButton("Delete old requests")).toBeFalsy();
+  });
+
   it("shows nothing about approval when no device is waiting", () => {
     renderPanel({ requests: [] });
     expect(container.textContent).not.toContain("Waiting for approval");

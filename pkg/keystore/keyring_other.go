@@ -13,13 +13,10 @@ import (
 // not wait on an unlock prompt the way a locked Secret Service does.
 const checkBeforeUse = false
 
-// probeKeyring checks the OS keyring; KeyringBackend.probe stands in for it in tests.
-var probeKeyring = probeByLookup
-
-// probeByLookup looks up a missing entry. It is the probe on macOS and
+// probeKeyring looks up a missing entry. It is the probe on macOS and
 // Windows, whose keyrings answer without a prompt. The lookup cannot be
 // cancelled, so a hung one is left behind and the probe reports a timeout.
-func probeByLookup(ctx context.Context) error {
+func probeKeyring(ctx context.Context) error {
 	ch := make(chan error, 1)
 	go func() {
 		_, err := keyring.Get("enbu-probe", "probe")

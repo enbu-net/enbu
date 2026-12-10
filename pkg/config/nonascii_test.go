@@ -33,6 +33,7 @@ func TestDataDirInNonASCIIHome(t *testing.T) {
 }
 
 func TestProjectAndGUIConfigInNonASCIIPaths(t *testing.T) {
+	t.Parallel()
 	base := filepath.Join(t.TempDir(), nonASCIIDir)
 	data := filepath.Join(base, "データ")
 	repo := filepath.Join(base, "リポジトリ")
@@ -45,12 +46,11 @@ func TestProjectAndGUIConfigInNonASCIIPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A command run in a subfolder finds the enbu.toml above it.
-	t.Chdir(sub)
-	path, err := ProjectConfigPathFrom("")
-	if err != nil || path != filepath.Join(repo, "enbu.toml") {
-		t.Fatalf("ProjectConfigPathFrom = %q, %v", path, err)
+	found, err := FindProject(sub)
+	if err != nil || found != repo {
+		t.Fatalf("FindProject = %q, %v", found, err)
 	}
-	loaded, err := LoadProjectFrom("")
+	loaded, err := LoadProjectFrom(found)
 	if err != nil || loaded.WorkspaceID != cfg.WorkspaceID {
 		t.Fatalf("LoadProjectFrom = %+v, %v", loaded, err)
 	}

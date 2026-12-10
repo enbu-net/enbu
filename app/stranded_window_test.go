@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
@@ -105,7 +106,7 @@ func TestAStrandedWriteIsWithdrawnWhileOthersConflict(t *testing.T) {
 	}
 	compactAndDelete(t, alice)
 	env := func(text string) map[string]string {
-		return map[string]string{filePrefix + ".env": base64.StdEncoding.EncodeToString([]byte(text))}
+		return map[string]string{environment.FilePrefix + ".env": base64.StdEncoding.EncodeToString([]byte(text))}
 	}
 	publishConcurrent(t, alice, carol, env("KEY=later\nX=a\n"), env("KEY=later\nX=c\n"))
 
@@ -133,7 +134,7 @@ func TestAStrandedWriteIsWithdrawnWhileOthersConflict(t *testing.T) {
 	if !slices.Equal(keys, []string{"X"}) {
 		t.Fatalf("alice reads conflicts on %v, want only alice's and carol's on X", keys)
 	}
-	if doc, err := read.content.document(".env"); err != nil || doc.Values()["FROM_BOB"] != "" {
+	if doc, err := read.content.Document(".env"); err != nil || doc.Values()["FROM_BOB"] != "" {
 		t.Fatalf("alice reads bob's withdrawn variable: %v %v", doc, err)
 	}
 }

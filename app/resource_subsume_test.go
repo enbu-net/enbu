@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/environment"
 	"github.com/opencontainers/go-digest"
 )
 
@@ -29,7 +30,7 @@ func newRevisions(t *testing.T, a *App) *handRevisions {
 func (r *handRevisions) publish(text string, parents ...digest.Digest) digest.Digest {
 	r.t.Helper()
 	resource := r.s.resource("default")
-	cipher, err := encryptForTest(r.s, resource, map[string]string{filePrefix + ".env": base64.StdEncoding.EncodeToString([]byte(text))})
+	cipher, err := encryptForTest(r.s, resource, map[string]string{environment.FilePrefix + ".env": base64.StdEncoding.EncodeToString([]byte(text))})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -64,7 +65,7 @@ func TestAChangeTheOtherHeadMadeAndMovedOnFromDoesNotConflict(t *testing.T) {
 	if keys := conflictKeys(read); len(read.heads) != 2 || len(keys) != 0 {
 		t.Fatalf("read %d heads with conflicts on %v, want two heads and none", len(read.heads), keys)
 	}
-	if doc, err := read.content.document(".env"); err != nil || doc.Values()["K"] != "new" {
+	if doc, err := read.content.Document(".env"); err != nil || doc.Values()["K"] != "new" {
 		t.Fatalf("read %v %v, want K=new", doc, err)
 	}
 }
@@ -89,7 +90,7 @@ func TestAChangeTakenInThroughASharedMergeDoesNotConflict(t *testing.T) {
 	if keys := conflictKeys(read); len(read.heads) != 3 || len(keys) != 0 {
 		t.Fatalf("read %d heads with conflicts on %v, want three heads and none", len(read.heads), keys)
 	}
-	if doc, err := read.content.document(".env"); err != nil || doc.Values()["K"] != "new" || doc.Values()["A"] != "1" {
+	if doc, err := read.content.Document(".env"); err != nil || doc.Values()["K"] != "new" || doc.Values()["A"] != "1" {
 		t.Fatalf("read %v %v, want K=new and A=1", doc, err)
 	}
 }

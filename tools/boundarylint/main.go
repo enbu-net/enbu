@@ -69,6 +69,8 @@ var deletionKinds = map[string]string{
 	"app/compact.go:deleteRevisions":   "KindState",
 	"app/compact.go:deleteCompactions": "KindCompaction",
 	"app/init.go:requestJoin":          "KindRequest",
+	// Join requests carry no authority; an admin deletes them.
+	"app/join_requests.go:deleteRequests": "KindRequest",
 }
 
 func inspect(files *token.FileSet, file *ast.File, layer, path string) []string {

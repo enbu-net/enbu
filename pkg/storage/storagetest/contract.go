@@ -18,7 +18,7 @@ import (
 // Object builds a valid object whose revision is the digest of head, with the
 // given payload ("" for none).
 func Object(kind storage.Kind, scope string, head, payload string) storage.Object {
-	return storage.Object{Kind: kind, Scope: scope, Rev: digest.FromString(head), Head: []byte(head), Payload: []byte(payload)}
+	return storage.Object{Kind: kind, Scope: scope, Rev: digest.SHA384.FromString(head), Head: []byte(head), Payload: []byte(payload)}
 }
 
 // Scope returns a valid state scope derived from name.
@@ -32,9 +32,10 @@ func Contract(t *testing.T, s storage.Store) {
 
 	state := Object(storage.KindState, scope, "head-state-1", "ciphertext-1")
 	control := Object(storage.KindControl, "", "head-control-1", "")
-	request := Object(storage.KindRequest, "", "head-request-1", "")
+	request := Object(storage.KindRequest, storage.RequestScope(1_700_000_000), "head-request-1", "")
+	newer := Object(storage.KindRequest, storage.RequestScope(1_800_000_000), "head-request-2", "")
 	large := Object(storage.KindState, scope, "head-large", strings.Repeat("x", 100000))
-	for _, o := range []storage.Object{state, control, request, large} {
+	for _, o := range []storage.Object{state, control, request, newer, large} {
 		if err := s.Publish(ctx, o); err != nil {
 			t.Fatalf("publish %s: %v", o.Kind, err)
 		}
@@ -80,6 +81,10 @@ func Contract(t *testing.T, s storage.Store) {
 	if revs, err := s.Discover(ctx, storage.KindControl, ""); err != nil || !equalRevs(revs, []digest.Digest{control.Rev}) {
 		t.Fatalf("discover control = %v %v", revs, err)
 	}
+	wantRequests := []storage.RequestRef{{Scope: newer.Scope, Rev: newer.Rev}, {Scope: request.Scope, Rev: request.Rev}}
+	if refs, err := s.DiscoverRequests(ctx); err != nil || !slices.Equal(refs, wantRequests) {
+		t.Fatalf("discover requests = %v %v, want newest first", refs, err)
+	}
 	if revs, err := s.Discover(ctx, storage.KindState, Scope("secrets/none")); err != nil || len(revs) != 0 {
 		t.Fatalf("discover empty scope = %v %v", revs, err)
 	}
@@ -94,10 +99,10 @@ func Contract(t *testing.T, s storage.Store) {
 	}
 
 	// Missing and invalid references.
-	if _, err := s.FetchHead(ctx, storage.KindState, scope, digest.FromString("missing")); !errors.Is(err, storage.ErrNotFound) {
+	if _, err := s.FetchHead(ctx, storage.KindState, scope, digest.SHA384.FromString("missing")); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
-	if _, err := s.OpenPayload(ctx, storage.KindState, scope, digest.FromString("missing")); !errors.Is(err, storage.ErrNotFound) {
+	if _, err := s.OpenPayload(ctx, storage.KindState, scope, digest.SHA384.FromString("missing")); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("missing payload: %v", err)
 	}
 	if _, err := s.FetchHead(ctx, storage.KindState, "../escape", state.Rev); err == nil {
@@ -107,7 +112,7 @@ func Contract(t *testing.T, s storage.Store) {
 		t.Fatal("invalid digest accepted")
 	}
 	bad := state
-	bad.Rev = digest.FromString("something else")
+	bad.Rev = digest.SHA384.FromString("something else")
 	if err := s.Publish(ctx, bad); err == nil {
 		t.Fatal("object whose revision is not the digest of its head was published")
 	}
@@ -185,4 +190,20 @@ func equalRevs(a, b []digest.Digest) bool {
 		}
 	}
 	return true
+}
+
+// RequestNames are n request names, newest first, the first filed at now.
+func RequestNames(tb testing.TB, n int) ([]string, []storage.RequestRef) {
+	tb.Helper()
+	var names []string
+	var refs []storage.RequestRef
+	for i := range n {
+		ref := storage.RequestRef{Scope: storage.RequestScope(int64(2_000_000_000 - i)), Rev: storage.SumString(fmt.Sprintf("request-budget-%d", i))}
+		name, err := storage.Name(storage.KindRequest, ref.Scope, ref.Rev)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		names, refs = append(names, name), append(refs, ref)
+	}
+	return names, refs
 }

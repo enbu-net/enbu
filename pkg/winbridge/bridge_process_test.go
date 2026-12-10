@@ -18,12 +18,17 @@ import (
 )
 
 func TestTheProcessBridge(t *testing.T) {
+	t.Parallel()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(serveEnv, t.TempDir())
-	c := &Client{Dial: func(context.Context) (*Conn, error) { return Exec(exe) }}
+	dir := t.TempDir()
+	c := &Client{Dial: func(context.Context) (*Conn, error) {
+		cmd := exec.Command(exe, "identity", "bridge", "--stdio")
+		cmd.Env = append(os.Environ(), serveEnv+"="+dir)
+		return start(cmd)
+	}}
 	t.Cleanup(func() { _ = c.Close() })
 	device, info, _, err := c.Create(context.Background(), "ws")
 	if err != nil {
@@ -89,13 +94,14 @@ func TestDetect(t *testing.T) {
 }
 
 func TestLocate(t *testing.T) {
-	t.Setenv(ExeEnv, "/mnt/c/tools/enbu.exe")
-	if p, err := Locate(); err != nil || p != "/mnt/c/tools/enbu.exe" {
+	t.Parallel()
+	set := func(string) string { return "/mnt/c/tools/enbu.exe" }
+	if p, err := locate(set, exec.LookPath); err != nil || p != "/mnt/c/tools/enbu.exe" {
 		t.Fatalf("Locate = %q, %v, want the %s path", p, err, ExeEnv)
 	}
-	t.Setenv(ExeEnv, "")
-	t.Setenv("PATH", t.TempDir())
-	if _, err := Locate(); err == nil || !strings.Contains(err.Error(), "not found on PATH") || !strings.Contains(err.Error(), ExeEnv) {
+	unset := func(string) string { return "" }
+	missing := func(string) (string, error) { return "", exec.ErrNotFound }
+	if _, err := locate(unset, missing); err == nil || !strings.Contains(err.Error(), "not found on PATH") || !strings.Contains(err.Error(), ExeEnv) {
 		t.Fatalf("Locate = %v, want a not-found message naming %s", err, ExeEnv)
 	}
 }

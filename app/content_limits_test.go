@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/enbu-net/enbu/pkg/environment"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -13,24 +14,24 @@ import (
 func TestDecodeContentRejectsInvalidFileContent(t *testing.T) {
 	t.Parallel()
 	encode := base64.StdEncoding.EncodeToString
-	many := envContent{}
-	for i := range MaxFiles + 1 {
-		many[fileKey(fmt.Sprintf("many-%d", i))] = ""
+	many := environment.Content{}
+	for i := range environment.MaxFiles + 1 {
+		many[environment.FileKey(fmt.Sprintf("many-%d", i))] = ""
 	}
-	aggregate := envContent{}
-	for i := 0; i <= MaxFilesBytes/MaxFileBytes; i++ {
-		aggregate[fileKey(fmt.Sprintf("large-%d", i))] = encode(make([]byte, MaxFileBytes))
+	aggregate := environment.Content{}
+	for i := 0; i <= environment.MaxFilesBytes/environment.MaxFileBytes; i++ {
+		aggregate[environment.FileKey(fmt.Sprintf("large-%d", i))] = encode(make([]byte, environment.MaxFileBytes))
 	}
-	for name, content := range map[string]envContent{
-		"unsafe path":       {fileKey("../outside"): encode([]byte("x"))},
-		"noncanonical path": {fileKey("cafe\u0301.txt"): encode([]byte("x"))},
-		"invalid base64":    {fileKey("bad.bin"): "%%%"},
-		"large file":        {fileKey("large.bin"): encode(make([]byte, MaxFileBytes+1))},
+	for name, content := range map[string]environment.Content{
+		"unsafe path":       {environment.FileKey("../outside"): encode([]byte("x"))},
+		"noncanonical path": {environment.FileKey("cafe\u0301.txt"): encode([]byte("x"))},
+		"invalid base64":    {environment.FileKey("bad.bin"): "%%%"},
+		"large file":        {environment.FileKey("large.bin"): encode(make([]byte, environment.MaxFileBytes+1))},
 		"many files":        many,
 		"large aggregate":   aggregate,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := decodeContent(content.encode()); err == nil {
+			if _, err := environment.Decode(content.Encode()); err == nil {
 				t.Fatal("invalid revision content was accepted")
 			}
 		})
@@ -40,20 +41,20 @@ func TestDecodeContentRejectsInvalidFileContent(t *testing.T) {
 func TestDecodeContentAcceptsFileLimits(t *testing.T) {
 	t.Parallel()
 	encode := base64.StdEncoding.EncodeToString
-	exactCount := envContent{fileKey("large.bin"): encode(make([]byte, MaxFileBytes))}
-	for i := 1; i < MaxFiles; i++ {
-		exactCount[fileKey(fmt.Sprintf("empty-%d", i))] = ""
+	exactCount := environment.Content{environment.FileKey("large.bin"): encode(make([]byte, environment.MaxFileBytes))}
+	for i := 1; i < environment.MaxFiles; i++ {
+		exactCount[environment.FileKey(fmt.Sprintf("empty-%d", i))] = ""
 	}
-	exactTotal := envContent{}
-	for i := range MaxFilesBytes / MaxFileBytes {
-		exactTotal[fileKey(fmt.Sprintf("large-%d", i))] = encode(make([]byte, MaxFileBytes))
+	exactTotal := environment.Content{}
+	for i := range environment.MaxFilesBytes / environment.MaxFileBytes {
+		exactTotal[environment.FileKey(fmt.Sprintf("large-%d", i))] = encode(make([]byte, environment.MaxFileBytes))
 	}
-	for name, content := range map[string]envContent{
+	for name, content := range map[string]environment.Content{
 		"file and count limits": exactCount,
 		"aggregate limit":       exactTotal,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := decodeContent(content.encode()); err != nil {
+			if _, err := environment.Decode(content.Encode()); err != nil {
 				t.Fatalf("valid revision content was rejected: %v", err)
 			}
 		})
@@ -69,8 +70,8 @@ func TestSessionRejectsInvalidFileBeforeCaching(t *testing.T) {
 	}
 	defer s.Close()
 	resource := s.resource(stagingEnv)
-	oversized := base64.StdEncoding.EncodeToString(make([]byte, MaxFileBytes+1))
-	sealed, err := encryptForTest(s, resource, map[string]string{fileKey("large.bin"): oversized})
+	oversized := base64.StdEncoding.EncodeToString(make([]byte, environment.MaxFileBytes+1))
+	sealed, err := encryptForTest(s, resource, map[string]string{environment.FileKey("large.bin"): oversized})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,12 +87,12 @@ func TestSessionRejectsInvalidFileBeforeCaching(t *testing.T) {
 
 func TestMergeFileContentsBoundsDecodedInputs(t *testing.T) {
 	t.Parallel()
-	exact := base64.StdEncoding.EncodeToString(make([]byte, MaxFileBytes))
-	if got, ok := mergeFileContents(fileKey("large.bin"), exact, exact, exact); !ok || got != exact {
+	exact := base64.StdEncoding.EncodeToString(make([]byte, environment.MaxFileBytes))
+	if got, ok := environment.MergeFile(environment.FileKey("large.bin"), exact, exact, exact); !ok || got != exact {
 		t.Fatal("a file at the byte limit did not merge")
 	}
-	oversized := base64.StdEncoding.EncodeToString(make([]byte, MaxFileBytes+1))
-	if _, ok := mergeFileContents(fileKey("large.bin"), oversized, oversized, oversized); ok {
+	oversized := base64.StdEncoding.EncodeToString(make([]byte, environment.MaxFileBytes+1))
+	if _, ok := environment.MergeFile(environment.FileKey("large.bin"), oversized, oversized, oversized); ok {
 		t.Fatal("an oversized encoded file entered the merge")
 	}
 }

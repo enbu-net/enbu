@@ -22,4 +22,13 @@ func lockFile(f *os.File, wait bool) error {
 	}
 }
 
+func unlockFile(f *os.File) error {
+	for {
+		err := unix.Flock(int(f.Fd()), unix.LOCK_UN)
+		if err != unix.EINTR {
+			return err
+		}
+	}
+}
+
 func lockBusy(err error) bool { return errors.Is(err, unix.EWOULDBLOCK) }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/wsp"
 	"github.com/opencontainers/go-digest"
 )
@@ -76,7 +77,9 @@ func ParseInviteCode(code string) (*config.ProjectConfig, error) {
 	if err != nil {
 		return nil, invalid
 	}
-	if !cfg.HasWorkspaceID() || cfg.ControlGenesis == "" || cfg.Storage == "" {
+	// A root of another digest algorithm (an older version's) never verifies,
+	// so it is not written over a working enbu.toml.
+	if !cfg.HasWorkspaceID() || !storage.IsDigest(digest.Digest(cfg.ControlGenesis)) || cfg.Storage == "" {
 		return nil, invalid
 	}
 	return cfg, nil

@@ -61,6 +61,7 @@ DOMAINS = {
         "workload",
         "linearizability",
         "protocol",
+        "protocol_focus",
     },
     "history": {
         "history_race",
@@ -69,6 +70,7 @@ DOMAINS = {
         "state_matrix",
         "linearizability",
         "protocol",
+        "protocol_focus",
     },
     "members": {
         "team_matrix",
@@ -78,6 +80,7 @@ DOMAINS = {
         "state_matrix",
         "acceptance_matrix",
         "protocol",
+        "protocol_focus",
     },
     "trust": {
         "bootstrap",
@@ -94,6 +97,7 @@ DOMAINS = {
         "generated_groups",
         "linearizability",
         "protocol",
+        "protocol_focus",
     },
     "clock": {"clock", "compound", "compaction_race", "history_race"},
     "files": {"workload", "state_matrix", "output_boundary", "file_swarm", "protocol"},
@@ -185,6 +189,9 @@ def select(paths: list[str], full: bool = False) -> dict:
                     domain = "trust"
                 else:
                     broad = True
+            elif parts[1] == "devicestate":
+                mutation = True
+                domain = "trust"
             elif parts[1] in {"clock", "merge", "identity"}:
                 domain = parts[1]
                 merge |= domain == "merge"
@@ -210,6 +217,7 @@ def select(paths: list[str], full: bool = False) -> dict:
                     SIM / "team_migration_test.go",
                     SIM / "generated_team_test.go",
                     SIM / "authority_attack_test.go",
+                    SIM / "byzantine_test.go",
                     SIM / "refounding_test.go",
                     SIM / "onboarding_test.go",
                     SIM / "local_processes_test.go",

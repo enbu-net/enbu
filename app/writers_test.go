@@ -13,7 +13,7 @@ import (
 func TestWriteAnswersPersist(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	control := digest.FromString("control")
+	control := digest.SHA384.FromString("control")
 	may := writerAnswer{device: "device-a", resource: "secrets/x"}
 	mayNot := writerAnswer{device: "device-b", resource: "secrets/x"}
 	newWriterMemory().store(dir, control, map[writerAnswer]bool{may: true, mayNot: false})
@@ -43,7 +43,7 @@ func TestWriteAnswersPersist(t *testing.T) {
 func TestWriteAnswersWithoutMemoryMerge(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	control := digest.FromString("control")
+	control := digest.SHA384.FromString("control")
 	may := writerAnswer{device: "device-a", resource: "secrets/x"}
 	mayNot := writerAnswer{device: "device-b", resource: "secrets/x"}
 	var none *writerMemory

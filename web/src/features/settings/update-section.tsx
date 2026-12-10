@@ -2,36 +2,11 @@ import { Download, RefreshCw, RotateCcw } from "lucide-react";
 import { Box, Flex, VStack, styled } from "styled-system/jsx";
 import { Button, Text } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { host } from "../../lib/host";
+import { useHost } from "../../lib/use-host";
 import { UpdateMethod, type UpdateStatus } from "../../lib/types";
+import { homebrewCommand, updateAdvice, type UpdateAdvice } from "./update-advice";
 import { m } from "../../paraglide/messages";
 import { useUpdater, type UpdatePhase } from "./use-settings-backend";
-
-/** The Homebrew cask of the desktop app (enbu-net/homebrew-tap). */
-export const homebrewCommand = "brew upgrade --cask enbu-desktop";
-
-/**
- * What an update means for this installation, by who updates it: the app
- * itself, Homebrew, the system's package manager, the person (an app they
- * cannot overwrite), or nobody (development builds).
- */
-export function updateAdvice(
-  status: UpdateStatus,
-): "install" | "homebrew" | "system_package" | "manual" | null {
-  if (!status.available) return null;
-  switch (status.method as string) {
-    case "self":
-      return "install";
-    case "homebrew":
-      return "homebrew";
-    case "system_package":
-      return "system_package";
-    case "manual":
-      return "manual";
-    default:
-      return null;
-  }
-}
 
 function Code({ children }: { children: string }) {
   return (
@@ -57,7 +32,7 @@ function Code({ children }: { children: string }) {
 export function UpdateSection() {
   const { phase, status, error, setError, check, install, restart } = useUpdater();
 
-  if (host === "vscode") {
+  if (useHost() === "vscode") {
     return (
       <Text fontSize="sm" color="fg.muted">
         {m.update_editor()}
@@ -86,7 +61,7 @@ export function UpdateSection() {
   );
 }
 
-type Advice = ReturnType<typeof updateAdvice>;
+type Advice = UpdateAdvice | null;
 
 /** What the last check or install found. */
 function UpdateMessage({ phase, status }: { phase: UpdatePhase; status: UpdateStatus | null }) {
