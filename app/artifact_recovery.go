@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/storage/local"
@@ -17,7 +18,8 @@ import (
 // ArtifactRecover republishes a reviewed old-epoch Commit with its original
 // observed versions. It retains its archived ciphertext and uses an outbox
 // slot derived from the old Commit so retries keep an identical new ID.
-func (a *App) ArtifactRecover(ctx context.Context, where ArtifactLocation, old artifact.Digest) (ArtifactApplyResult, error) {
+func (a *App) ArtifactRecover(ctx context.Context, where ArtifactLocation, old artifact.Digest) (result ArtifactApplyResult, err error) {
+	defer apperr.NormalizeInto(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return ArtifactApplyResult{}, err
@@ -27,7 +29,7 @@ func (a *App) ArtifactRecover(ctx context.Context, where ArtifactLocation, old a
 		return ArtifactApplyResult{}, artifact.ErrDependency
 	}
 	token := sha512.Sum384(append([]byte("enbu.recover"), old[:]...))
-	result := ArtifactApplyResult{Outbox: hex.EncodeToString(token[:16])}
+	result = ArtifactApplyResult{Outbox: hex.EncodeToString(token[:16])}
 	dir := s.spool(result.Outbox)
 	newID, err := readOutboxID(dir)
 	if errors.Is(err, os.ErrNotExist) {

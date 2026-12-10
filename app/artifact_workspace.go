@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/fsutil"
@@ -26,7 +27,8 @@ type ArtifactLocation struct {
 	Genesis   string `json:"genesis"`
 }
 
-func (a *App) ArtifactInit(ctx context.Context, storageURL string) (ArtifactLocation, error) {
+func (a *App) ArtifactInit(ctx context.Context, storageURL string) (result ArtifactLocation, err error) {
+	defer apperr.NormalizeInto(&err)
 	var workspace, scope artifact.ID
 	rand.Read(workspace[:])
 	rand.Read(scope[:])
@@ -223,7 +225,8 @@ type ArtifactQuery struct {
 	Pending   []artifact.Digest `json:"pending"`
 }
 
-func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (ArtifactQuery, error) {
+func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result ArtifactQuery, err error) {
+	defer apperr.NormalizeInto(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return ArtifactQuery{}, err

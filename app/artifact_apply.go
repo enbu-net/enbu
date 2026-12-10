@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -32,7 +33,8 @@ type ArtifactApplyResult struct {
 
 // ArtifactApply prepares an atomic change and stores all encrypted dependencies
 // before the first remote write. A nil Source writes a tombstone.
-func (a *App) ArtifactApply(ctx context.Context, where ArtifactLocation, inputs []ArtifactInput) (ArtifactApplyResult, error) {
+func (a *App) ArtifactApply(ctx context.Context, where ArtifactLocation, inputs []ArtifactInput) (result ArtifactApplyResult, err error) {
+	defer apperr.NormalizeInto(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return ArtifactApplyResult{}, err
@@ -46,7 +48,7 @@ func (a *App) ArtifactApply(ctx context.Context, where ArtifactLocation, inputs 
 	}
 	var token artifact.ID
 	rand.Read(token[:])
-	result := ArtifactApplyResult{Outbox: hex.EncodeToString(token[:])}
+	result = ArtifactApplyResult{Outbox: hex.EncodeToString(token[:])}
 	dir := s.spool(result.Outbox)
 	staging := local.New(dir)
 	edits, err := stageInputs(ctx, s.Workspace, staging, inputs)
@@ -90,7 +92,8 @@ func stageInputs(ctx context.Context, w *artifact.Workspace, s storage.Store, in
 
 // ArtifactRetry uses the same staged ciphertext and signed Commit after an
 // interrupted upload or unknown result.
-func (a *App) ArtifactRetry(ctx context.Context, where ArtifactLocation, token string) (ArtifactApplyResult, error) {
+func (a *App) ArtifactRetry(ctx context.Context, where ArtifactLocation, token string) (result ArtifactApplyResult, err error) {
+	defer apperr.NormalizeInto(&err)
 	raw, err := hex.DecodeString(token)
 	if err != nil || len(raw) != 16 || hex.EncodeToString(raw) != token {
 		return ArtifactApplyResult{}, artifact.ErrInvalid
@@ -146,7 +149,8 @@ func (s *artifactSession) sendArtifact(ctx context.Context, token string, id art
 
 // ArtifactExport streams a selected version. Callers writing to a file must
 // install its staged bytes only once this operation returns successfully.
-func (a *App) ArtifactExport(ctx context.Context, where ArtifactLocation, version artifact.Version, dst io.Writer) error {
+func (a *App) ArtifactExport(ctx context.Context, where ArtifactLocation, version artifact.Version, dst io.Writer) (err error) {
+	defer apperr.NormalizeInto(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return err
@@ -185,7 +189,8 @@ func artifactInputMetadata(w *artifact.Workspace, in *ArtifactInput) (artifact.M
 	return base, nil
 }
 
-func (a *App) ArtifactExportHistory(ctx context.Context, where ArtifactLocation, version artifact.Version, dst io.Writer) error {
+func (a *App) ArtifactExportHistory(ctx context.Context, where ArtifactLocation, version artifact.Version, dst io.Writer) (err error) {
+	defer apperr.NormalizeInto(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return err

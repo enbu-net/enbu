@@ -57,7 +57,9 @@ func TestEveryAppOperationHasSimulationDriver(t *testing.T) {
 	fset := token.NewFileSet()
 	var parsed []*ast.File
 	for _, path := range files {
-		if strings.HasSuffix(path, "_test.go") {
+		// The Artifact lifecycle scenarios drive public methods directly
+		// through typed, fault-injected App calls.
+		if strings.HasSuffix(path, "_test.go") && path != "artifact_lifecycle_test.go" {
 			continue
 		}
 		f, e := parser.ParseFile(fset, path, nil, 0)
@@ -68,7 +70,7 @@ func TestEveryAppOperationHasSimulationDriver(t *testing.T) {
 	}
 	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	// Module packages need their export data located by the go command.
-	out, e := exec.CommandContext(t.Context(), "go", "list", "-export", "-deps", "-f", "{{.ImportPath}}={{.Export}}", ".").Output()
+	out, e := exec.CommandContext(t.Context(), "go", "list", "-export", "-deps", "-f", "{{.ImportPath}}={{.Export}}", ".", "testing", "github.com/enbu-net/enbu/app/apptest").Output()
 	if e != nil {
 		t.Fatalf("go list -export: %v", e)
 	}

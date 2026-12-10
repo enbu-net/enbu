@@ -152,7 +152,7 @@ func TestArtifactEpochRaceAndRecovery(t *testing.T) {
 	resumeArtifactRace(t, writer, loc, late.Commit)
 }
 
-func enrollArtifactActor(t *testing.T, admin, writer *app.App, loc app.ArtifactLocation) {
+func enrollArtifactActor(t *testing.T, admin, writer *app.App, loc app.ArtifactLocation) artifact.Digest {
 	t.Helper()
 	e, err := writer.ArtifactEnroll(t.Context(), loc)
 	artifactOK(t, err)
@@ -161,6 +161,7 @@ func enrollArtifactActor(t *testing.T, admin, writer *app.App, loc app.ArtifactL
 	artifactOK(t, err)
 	_, err = admin.ArtifactAdmit(t.Context(), loc, e.Request, id)
 	artifactOK(t, err)
+	return id
 }
 
 func resumeArtifactRace(t *testing.T, writer *app.App, loc app.ArtifactLocation, late string) {
@@ -263,5 +264,39 @@ func simulateArtifactCut(t *testing.T, mode string, n int) {
 	activated := n == 7 && (mode == "after" || mode == "crash-after")
 	if (fresh.Control != prior.Control) != activated {
 		t.Fatal("wrong cut activation")
+	}
+}
+
+func TestArtifactHistoryAndRevocation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	backend := storagetest.NewMemory()
+	admin := artifactSimulationApp(t, &Store{Store: backend, Tape: NewTape(15, "artifact-admin")})
+	reader := artifactSimulationApp(t, &Store{Store: backend, Tape: NewTape(15, "artifact-reader")})
+	loc, err := admin.ArtifactInit(ctx, artifactFixtureURL)
+	artifactOK(t, err)
+	first, err := admin.ArtifactApply(ctx, loc, artifactInputs())
+	artifactOK(t, err)
+	old, err := admin.ArtifactQuery(ctx, loc)
+	artifactOK(t, err)
+	device := enrollArtifactActor(t, admin, reader, loc)
+	var version artifact.Version
+	version.Artifact = artifact.ID{2}
+	_, err = hex.Decode(version.Commit[:], []byte(first.Commit))
+	artifactOK(t, err)
+	artifactOK(t, reader.ArtifactExport(ctx, loc, version, io.Discard))
+	if err := reader.ArtifactExportHistory(ctx, loc, version, io.Discard); err == nil {
+		t.Fatal("admission exposed historical epoch")
+	}
+	var key artifact.Digest
+	_, err = hex.Decode(key[:], []byte(old.Keys))
+	artifactOK(t, err)
+	_, err = admin.ArtifactGrantHistory(ctx, loc, device, key)
+	artifactOK(t, err)
+	artifactOK(t, reader.ArtifactExportHistory(ctx, loc, version, io.Discard))
+	_, err = admin.ArtifactRemoveMember(ctx, loc, device)
+	artifactOK(t, err)
+	if _, err := reader.ArtifactApply(ctx, loc, artifactInputs()); err == nil {
+		t.Fatal("removed writer still published")
 	}
 }
