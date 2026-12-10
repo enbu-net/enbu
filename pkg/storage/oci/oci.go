@@ -79,7 +79,7 @@ const maxOCILayers = 2
 // fixed layer order (the head, then the payload), so publishing the same
 // object twice is byte-identical. It returns every blob the manifest names.
 func manifestFor(o storage.Object) (blobs []ociBlob, body []byte, desc ocispec.Descriptor, err error) {
-	blobs = []ociBlob{{blobDescriptor(ociConfigMediaType, []byte("{}")), []byte("{}")}, {blobDescriptor(ociHeadMediaType, o.Head), o.Head}}
+	blobs = []ociBlob{{blobDescriptor(ociConfigMediaType, []byte("{}")), []byte("{}")}, {blobDescriptor(headMediaType(o.Kind), o.Head), o.Head}}
 	if len(o.Payload) > 0 {
 		blobs = append(blobs, ociBlob{blobDescriptor(ociPayloadMediaType, o.Payload), o.Payload})
 	}

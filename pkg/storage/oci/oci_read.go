@@ -18,6 +18,13 @@ import (
 	"oras.land/oras-go/v2/registry/remote/errcode"
 )
 
+func headMediaType(kind storage.Kind) string {
+	if kind.ArtifactObject() {
+		return "application/vnd.enbu.artifact.v2+cbor"
+	}
+	return ociHeadMediaType
+}
+
 // fetchLimited reads a descriptor of at most limit bytes and checks its digest.
 func fetchLimited(ctx context.Context, r *remote.Repository, d ocispec.Descriptor, limit int64) ([]byte, error) {
 	if d.Size < 0 || d.Size > limit {
@@ -58,7 +65,7 @@ func (s ociStore) manifest(ctx context.Context, kind storage.Kind, scope string,
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return ocispec.Manifest{}, "", fmt.Errorf("%w: manifest: %w", storage.ErrCorrupt, err)
 	}
-	if len(m.Layers) == 0 || len(m.Layers) > maxOCILayers || m.Layers[0].MediaType != ociHeadMediaType {
+	if len(m.Layers) == 0 || len(m.Layers) > maxOCILayers || m.Layers[0].MediaType != headMediaType(kind) || kind.ArtifactObject() && len(m.Layers) != 1 {
 		return ocispec.Manifest{}, "", fmt.Errorf("%w: manifest of %s does not match its name", storage.ErrCorrupt, name)
 	}
 	return m, name, nil
@@ -69,7 +76,7 @@ func (s ociStore) FetchHead(ctx context.Context, kind storage.Kind, scope string
 	if err != nil {
 		return nil, err
 	}
-	head, err := fetchLimited(ctx, s.repo, m.Layers[0], storage.MaxHeadBytes)
+	head, err := fetchLimited(ctx, s.repo, m.Layers[0], kind.HeadLimit())
 	if err != nil {
 		return nil, err
 	}

@@ -16,7 +16,7 @@ var graph = map[string][]string{
 	"desktop/wails":           {"app", "assets", "desktop", "pkg/clock", "pkg/config", "pkg/process", "pkg/selfupdate", "pkg/winbridge", "web"},
 	"pkg/age":                 {"pkg/secretmem"},
 	"pkg/apperr":              {},
-	"pkg/artifact":            {},
+	"pkg/artifact":            {"pkg/signing"},
 	"pkg/auth":                {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/github", "pkg/winbridge"},
 	"pkg/clock":               {},
 	"pkg/config":              {"pkg/apperr", "pkg/environment", "pkg/fsutil"},

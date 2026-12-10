@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha512"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -69,6 +68,9 @@ func (k Kind) scoped() bool { return k == KindState || k == KindCompaction || k 
 
 func (k Kind) Letter() (string, bool) {
 	switch k {
+	case ArtifactCommit, ArtifactControl, ArtifactKeys, ArtifactGrant, ArtifactCheckpoint,
+		ArtifactChanges, ArtifactManifest, ArtifactChunk, ArtifactBaseline, ArtifactInventory:
+		return string(k), true
 	case KindState:
 		return "s", true
 	case KindControl:
@@ -245,11 +247,14 @@ func ValidateObject(o Object) error {
 	if err := ValidateRef(o.Kind, o.Scope, o.Rev); err != nil {
 		return err
 	}
-	if len(o.Head) == 0 || len(o.Head) > MaxHeadBytes {
-		return fmt.Errorf("head must be 1..%d bytes", MaxHeadBytes)
+	if len(o.Head) == 0 || int64(len(o.Head)) > o.Kind.HeadLimit() {
+		return fmt.Errorf("head must be 1..%d bytes", o.Kind.HeadLimit())
 	}
 	if Sum(o.Head) != o.Rev {
 		return fmt.Errorf("%w: revision is not the digest of the head", ErrCorrupt)
+	}
+	if o.Kind.ArtifactObject() && len(o.Payload) != 0 {
+		return ErrCorrupt
 	}
 	if len(o.Payload) > MaxPayloadBytes {
 		return ErrTooLarge
@@ -377,51 +382,4 @@ func IsDigest(d digest.Digest) bool {
 		}
 	}
 	return true
-}
-
-// A single-file backend (S3, local) stores an object as
-//
-//	uvarint(len(head)) head payload
-//
-// so a reader reaches the head, or the payload after it, with a ranged read.
-
-// MaxFrameBytes bounds a stored object so a hostile backend cannot exhaust memory.
-const MaxFrameBytes = binary.MaxVarintLen64 + MaxHeadBytes + MaxPayloadBytes
-
-func Frame(o Object) []byte {
-	var n [binary.MaxVarintLen64]byte
-	out := append([]byte(nil), n[:binary.PutUvarint(n[:], uint64(len(o.Head)))]...)
-	out = append(out, o.Head...)
-	return append(out, o.Payload...)
-}
-
-// ReadHead reads and verifies the head of a stored object of the given size,
-// and returns where the payload starts.
-func ReadHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, int64, error) {
-	buf := make([]byte, min(size, binary.MaxVarintLen64))
-	if _, err := r.ReadAt(buf, 0); err != nil && !errors.Is(err, io.EOF) {
-		return nil, 0, err
-	}
-	length, n := binary.Uvarint(buf)
-	// The head has its own bound, checked before anything is added, so a length
-	// a hostile backend made huge cannot place the head outside the object.
-	if n <= 0 || length == 0 || length > MaxHeadBytes || int64(n)+int64(length) > size || size-int64(n)-int64(length) > MaxPayloadBytes {
-		return nil, 0, fmt.Errorf("%w: malformed object", ErrCorrupt)
-	}
-	head := make([]byte, length)
-	if _, err := r.ReadAt(head, int64(n)); err != nil && !errors.Is(err, io.EOF) {
-		return nil, 0, err
-	}
-	if Sum(head) != rev {
-		return nil, 0, fmt.Errorf("%w: head does not match its revision", ErrCorrupt)
-	}
-	return head, int64(n) + int64(length), nil
-}
-
-// PayloadSection is a reader over the payload of a stored object.
-func PayloadSection(r io.ReaderAt, size, offset int64) (*io.SectionReader, error) {
-	if offset == size {
-		return nil, fmt.Errorf("%w: the object has no payload", ErrNotFound)
-	}
-	return io.NewSectionReader(r, offset, size-offset), nil
 }

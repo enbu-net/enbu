@@ -4,11 +4,8 @@ package artifact
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"slices"
 	"unicode/utf8"
-
-	"github.com/fxamacker/cbor/v2"
 )
 
 const (
@@ -77,37 +74,17 @@ func (c *Changes) Encode() ([]byte, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
-	enc, err := cbor.CoreDetEncOptions().EncMode()
-	if err != nil {
-		return nil, err
-	}
-	b, err := enc.Marshal(c)
-	if len(b) > maxFrameBytes {
-		return nil, ErrInvalid
-	}
-	return b, err
+	return encodeFrame(c)
 }
 
-// DecodeChanges rejects alternate encodings before their values enter a register.
+// DecodeChanges validates syntax, canonical encoding and change semantics.
 func DecodeChanges(b []byte) (*Changes, error) {
-	if len(b) > maxFrameBytes {
-		return nil, ErrInvalid
-	}
-	dec, err := (cbor.DecOptions{
-		DupMapKey: cbor.DupMapKeyEnforcedAPF, IndefLength: cbor.IndefLengthForbidden,
-		TagsMd: cbor.TagsForbidden, ExtraReturnErrors: cbor.ExtraDecErrorUnknownField,
-		MaxNestedLevels: 12, MaxArrayElements: 4096, MaxMapPairs: 4096,
-	}).DecMode()
-	if err != nil {
+	var changes Changes
+	if err := decodeFrame(b, &changes); err != nil {
 		return nil, err
 	}
-	var changes Changes
-	if err := dec.Unmarshal(b, &changes); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
-	}
-	canonical, err := changes.Encode()
-	if err != nil || !bytes.Equal(b, canonical) {
-		return nil, ErrInvalid
+	if err := changes.validate(); err != nil {
+		return nil, err
 	}
 	return &changes, nil
 }

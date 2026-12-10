@@ -23,6 +23,9 @@ const (
 // A zero result means kind is unknown.
 func MaxDiscoveryRefs(kind Kind) int {
 	switch kind {
+	case ArtifactCommit, ArtifactControl, ArtifactKeys, ArtifactGrant, ArtifactCheckpoint,
+		ArtifactChanges, ArtifactManifest, ArtifactChunk, ArtifactBaseline, ArtifactInventory:
+		return maxStateRefs
 	case KindControl:
 		return maxControlRefs
 	case KindState:

@@ -46,6 +46,6 @@ checkpoint = ["enbu.checkpoint", 2, workspace: id, scope: id, parent-controls: [
 ; Page trees keep both the metadata parser and streaming reads bounded.
 baseline = ["baseline", ([0, [* candidate]] / [1, [1* hash]])]
 candidate = [version, artifact / null]
-inventory = ["inventory", ([0, [* receipt]] / [1, [1* hash]])]
-receipt = [commit-id: hash, edits: [1* [artifact-id: id, observed: [* version]]],
-           retired-objects: [* hash]]
+inventory = ["inventory", ([0, [* (receipt / retired-object)]] / [1, [1* hash]])]
+receipt = [0, commit-id: hash, artifact-id: id, observed: [* version]]
+retired-object = [1, object-id: hash]

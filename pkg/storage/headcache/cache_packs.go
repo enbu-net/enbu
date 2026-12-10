@@ -25,13 +25,11 @@ const (
 // packScope is the scope of the packs that hold objects of kind in scope, and
 // whether packs hold that kind at all.
 func packScope(kind storage.Kind, scope string) (string, bool) {
-	switch kind {
-	case storage.KindControl:
+	if kind == storage.KindControl {
 		return "", true
-	case storage.KindState, storage.KindCompaction, storage.KindKeys:
+	}
+	if kind == storage.KindState || kind == storage.KindCompaction || kind == storage.KindKeys {
 		return scope, true
-	case storage.KindPack, storage.KindRequest:
-		return "", false
 	}
 	return "", false
 }

@@ -11,15 +11,17 @@ item using RFC 8949 §4.2.1 core deterministic encoding. Reject duplicate keys,
 unknown fields, invalid UTF-8, tags, non-shortest arguments, indefinite lengths
 and trailing bytes. IDs are random 128-bit byte strings. Object links are the
 48 bytes of SHA-384 over the complete encoded object as stored. A signature
-covers the exact deterministic statement bytes including the kind and version.
+uses the ASCII domain `enbu.artifact.v2`, one zero byte and the exact
+deterministic statement bytes including the kind and version.
 Use the device's composite signature and require both halves to verify. Verify
 the pinned workspace, scope, kind, signer and authority before using any link.
 Collections representing sets are unique and sorted by their element's ID bytes
 (versions by Commit then Artifact). Manifest children retain byte order.
 
 For OCI, publish one immutable artifact manifest per object under
-`a2-<kind>-<96 lowercase hex digest>`, with the encoded object as its layer.
-Use the same basename as the S3 key beneath the configured prefix. A registry
+`a2-<kind>-<96 lowercase hex digest>`, with its sole layer of media type
+`application/vnd.enbu.artifact.v2+cbor` holding the encoded object.
+Use the same basename as the S3 key beneath `<configured-prefix>/revisions/`, storing the raw CBOR object. A registry
 descriptor digest authenticates transport bytes. The protocol digest authenticates
 the layer. Discover Controls and Commits by listing these names, including on
 GHCR. Missing pages, pagination limits or parser limits cannot authorize an
@@ -133,7 +135,9 @@ checkpoints, receipts and baseline dependencies needed for recovery.
 
 Publish and verify the replacement baseline before activating it by Control.
 Delete only old data objects explicitly inventoried and copied or superseded
-at the cut. Each Commit owns its newly encrypted material objects. Replay of
+at the cut. Inventory leaf entries individually identify each causal receipt or object
+selected for retirement so large uploads can span multiple pages.
+Each Commit owns its newly encrypted material objects. Replay of
 the same Commit can share those objects. Other Commits must freshly encrypt
 their material, including when reusing unchanged bytes. This lets a writer
 racing the cut retain its own copy even if the listing omitted it. Exclude all

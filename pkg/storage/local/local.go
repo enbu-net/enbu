@@ -145,7 +145,7 @@ func (s local) Publish(ctx context.Context, o storage.Object) error {
 	if size != int64(len(data)) {
 		return fmt.Errorf("%w: %s has the wrong size after publishing", storage.ErrCorrupt, name)
 	}
-	_, _, err = storage.ReadHead(f, size, o.Rev)
+	_, _, err = o.Kind.ReadHead(f, size, o.Rev)
 	return err
 }
 
@@ -167,7 +167,7 @@ func (s local) FetchHead(ctx context.Context, kind storage.Kind, scope string, r
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	head, _, err := storage.ReadHead(f, size, rev)
+	head, _, err := kind.ReadHead(f, size, rev)
 	return head, err
 }
 
@@ -190,7 +190,7 @@ func (s local) OpenPayload(ctx context.Context, kind storage.Kind, scope string,
 	if err != nil {
 		return nil, err
 	}
-	_, offset, err := storage.ReadHead(f, size, rev)
+	_, offset, err := kind.ReadHead(f, size, rev)
 	if err != nil {
 		_ = f.Close()
 		return nil, err
