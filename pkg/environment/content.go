@@ -29,8 +29,9 @@ import (
 type Content map[string]string
 
 const (
-	metaPrefix = "enbu:"
-	NameKey    = metaPrefix + "name"
+	errDecodeFile = "decoding file %q: %w"
+	metaPrefix    = "enbu:"
+	NameKey       = metaPrefix + "name"
 	// DeletedKey marks an environment deleted without purging its revisions.
 	DeletedKey = metaPrefix + "deleted"
 	FilePrefix = metaPrefix + "file:"
@@ -145,7 +146,7 @@ func (c Content) Files() (map[string][]byte, error) {
 		}
 		data, err := base64.StdEncoding.DecodeString(v)
 		if err != nil {
-			return nil, fmt.Errorf("decoding file %q: %w", path, err)
+			return nil, fmt.Errorf(errDecodeFile, path, err)
 		}
 		if len(data) > MaxFileBytes {
 			return nil, FileTooLarge(path)
@@ -176,7 +177,7 @@ func (c Content) CheckFiles(changed string) error {
 		}
 		data, err := base64.StdEncoding.DecodeString(v)
 		if err != nil {
-			return fmt.Errorf("decoding file %q: %w", path, err)
+			return fmt.Errorf(errDecodeFile, path, err)
 		}
 		total += len(data)
 		if len(data) > MaxFileBytes || total > MaxFilesBytes {
@@ -204,7 +205,7 @@ func (c Content) Document(path string) (*dotenv.Document, error) {
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return nil, fmt.Errorf("decoding file %q: %w", path, err)
+		return nil, fmt.Errorf(errDecodeFile, path, err)
 	}
 	doc, err := dotenv.ParseDocument(data)
 	if err != nil {
