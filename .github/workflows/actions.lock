@@ -16,7 +16,7 @@ workflows:
         - 'voidzero-dev/setup-vp@v1.22.0'
     '.github/workflows/claude-code-review.yaml':
         - 'actions/checkout@v7.0.1'
-        - 'anthropics/claude-code-action@v1.0.292'
+        - 'anthropics/claude-code-action@v1.0.296'
     '.github/workflows/preview.yaml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
@@ -140,9 +140,9 @@ dependencies:
         commit: 'sha1-dfcb83b97731532d72be422cbc51ee64adb6fd56'
         owner_id: 16208487
         repo_id: 399925381
-    'anthropics/claude-code-action@v1.0.292':
-        ref: 'v1.0.292'
-        commit: 'sha1-9f8ede8e419ef9c96137a6e6da7e943d25a08412'
+    'anthropics/claude-code-action@v1.0.296':
+        ref: 'v1.0.296'
+        commit: 'sha1-d305b0f28abc435c6c13fb5a49abec683fbfc74f'
         owner_id: 76263028
         repo_id: 986421638
         uses:
