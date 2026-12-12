@@ -1,4 +1,4 @@
-// Package artifact implements version 2 Artifact changes and their register.
+// Package artifact implements version 1 Artifact changes and their register.
 package artifact
 
 import (

@@ -11,7 +11,7 @@ import (
 // ArtifactRemove keeps the local file. A tombstone only observes the base
 // installed on this device. An unseen remote successor remains a candidate.
 func (a *App) ArtifactRemove(ctx context.Context, loc ArtifactLocation, path string) (result ArtifactApplyResult, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	return a.removeArtifact(ctx, loc, path, nil)
 }
 

@@ -36,7 +36,7 @@ func ExportLocal(ctx context.Context, spool storage.Store, raw []byte, v artifac
 	if err := artifact.DecodeFrame(raw, &info); err != nil {
 		return err
 	}
-	frame, err := spool.FetchHead(ctx, storage.ArtifactCommit, "", address(v.Commit))
+	frame, err := spool.FetchHead(ctx, storage.ArtifactCommit, address(v.Commit))
 	if err != nil {
 		return err
 	}

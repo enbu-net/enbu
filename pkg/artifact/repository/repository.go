@@ -46,7 +46,7 @@ func (r *Repository) OpenControls(ctx context.Context, pinned artifact.Digest) (
 
 // ControlGraph exposes verified branches for review even during a fork.
 func (r *Repository) ControlGraph(ctx context.Context, pinned artifact.Digest) (*Controls, error) {
-	ids, err := r.Store.Discover(ctx, storage.ArtifactControl, "")
+	ids, err := r.Store.Discover(ctx, storage.ArtifactControl)
 	if err != nil {
 		return nil, err
 	}

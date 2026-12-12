@@ -70,7 +70,7 @@ func TestEveryAppOperationHasSimulationDriver(t *testing.T) {
 	}
 	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	// Module packages need their export data located by the go command.
-	out, e := exec.CommandContext(t.Context(), "go", "list", "-export", "-deps", "-f", "{{.ImportPath}}={{.Export}}", ".", "testing", "github.com/enbu-net/enbu/app/apptest").Output()
+	out, e := exec.CommandContext(t.Context(), "go", "list", "-export", "-deps", "-test", "-f", "{{.ImportPath}}={{.Export}}", ".").Output()
 	if e != nil {
 		t.Fatalf("go list -export: %v", e)
 	}

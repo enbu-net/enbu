@@ -4,18 +4,19 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha512"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/wsp"
-	"github.com/enbu-net/enbu/test/simulation"
+	"github.com/enbu-net/enbu/app/apptest"
+	"github.com/enbu-net/enbu/pkg/artifact"
 )
 
 func TestTeamRunChild(t *testing.T) {
@@ -57,110 +58,112 @@ func (g *teamRunGate) Read(p []byte) (int, error) {
 func TestRunSnapshotDuringTeamChanges(t *testing.T) {
 	t.Parallel()
 	for _, change := range []string{"edit", "remove"} {
-		for _, profile := range []string{"", "frozen", "backward", "skewed"} {
-			for _, unmasked := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s/%s/unmasked-%t", change, profile, unmasked), func(t *testing.T) {
-					t.Parallel()
-					ctx := wsp.WithSerialHeadReads(t.Context())
-					world, err := simulation.NewWorld(t.TempDir(), simulation.NewTape(97, "run-team-change"), 3)
+		for _, unmasked := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/unmasked-%t", change, unmasked), func(t *testing.T) {
+				t.Parallel()
+				ctx := t.Context()
+				before := map[string]string{"TEAM_A": "old-private-canary-a", "TEAM_B": "old-private-canary-b"}
+				admin := seededRunApp(t, before)
+				peer, device := runPeer(t, admin)
+				gate := &teamRunGate{entered: make(chan struct{}), release: make(chan struct{})}
+				var release sync.Once
+				defer release.Do(func() { close(gate.release) })
+				cmd := newRunCommand(peer, Process{Environ: testEnv("ENBU_TEAM_RUN_CHILD=1")})
+				cmd.SetContext(ctx)
+				cmd.SetIn(gate)
+				var stdout, stderr bytes.Buffer
+				cmd.SetOut(&stdout)
+				cmd.SetErr(&stderr)
+				args := []string{"--allow", "TEAM_A", "--allow", "TEAM_B"}
+				if unmasked {
+					args = append(args, "--no-masking")
+				}
+				cmd.SetArgs(append(args, "--", os.Args[0], "-test.run=^TestTeamRunChild$"))
+				done := make(chan error, 1)
+				go func() { done <- cmd.Execute() }()
+				watchdog, stop := context.WithTimeout(ctx, 10*time.Second)
+				defer stop()
+				select {
+				case <-gate.entered:
+					// exec starts stdin copying only after freezing child.Env.
+				case err := <-done:
+					t.Fatalf("run stopped before child input: %v", err)
+				case <-watchdog.Done():
+					t.Fatal("child launch did not reach stdin")
+				}
+				if _, _, err := run(t, admin, "", "pull", "--yes"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(admin.RepositoryDir, ".env"), []byte("TEAM_A=new-private-canary-a\nTEAM_B=new-private-canary-b\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := run(t, admin, "", "push"); err != nil {
+					t.Fatal(err)
+				}
+				if change == "remove" {
+					if _, _, err := run(t, admin, "", "member", "remove", device); err != nil {
+						t.Fatal(err)
+					}
+				}
+				release.Do(func() { close(gate.release) })
+				select {
+				case err := <-done:
 					if err != nil {
 						t.Fatal(err)
 					}
-					world.Clock = profile
-					if err := world.Bootstrap(ctx); err != nil {
-						t.Fatal(err)
+				case <-watchdog.Done():
+					t.Fatal("child did not finish")
+				}
+				// Revocation cannot retract plaintext already obtained. Require
+				// the original complete snapshot, never mixed old/new values.
+				digestLine := fmt.Sprintf("SNAPSHOT=%x\n", sha512.Sum384([]byte(before["TEAM_A"]+"\x00"+before["TEAM_B"])))
+				wantA, wantB := "<concealed by enbu>", "<concealed by enbu>"
+				if unmasked {
+					wantA, wantB = before["TEAM_A"], before["TEAM_B"]
+				}
+				if stdout.String() != digestLine+"A="+wantA+"\n" || stderr.String() != "B="+wantB+"\n" {
+					t.Fatal("child snapshot or stdout/stderr masking differed from the expected state")
+				}
+				if change == "remove" {
+					denied := newRunCommand(peer, Process{Environ: testEnv("ENBU_TEAM_RUN_CHILD=1")})
+					denied.SetContext(ctx)
+					var output bytes.Buffer
+					denied.SetOut(&output)
+					denied.SetErr(&output)
+					denied.SetArgs([]string{"--", os.Args[0], "-test.run=^TestTeamRunChild$"})
+					// The current key has no wrap for this device.
+					if err := denied.Execute(); !errors.Is(err, artifact.ErrInvalid) {
+						t.Fatalf("expected the new key to reject the removed member, got %v", err)
 					}
-					before := map[string]string{"TEAM_A": "old-private-canary-a", "TEAM_B": "old-private-canary-b"}
-					after := map[string]string{"TEAM_A": "new-private-canary-a", "TEAM_B": "new-private-canary-b"}
-					admin := world.Devices[0].App
-					if _, err := admin.ImportVariables(ctx, app.Env("default"), before, true); err != nil {
-						t.Fatal(err)
+					if strings.Contains(output.String(), "SNAPSHOT=") {
+						t.Fatal("denied export launched a child")
 					}
-					world.Model["default"] = before
-					if err := world.Check(ctx, "default"); err != nil {
-						t.Fatal(err)
-					}
-					gate := &teamRunGate{entered: make(chan struct{}), release: make(chan struct{})}
-					var release sync.Once
-					defer release.Do(func() { close(gate.release) })
-					cmd := newRunCommand(world.Devices[1].App, Process{Environ: testEnv("ENBU_TEAM_RUN_CHILD=1")})
-					cmd.SetContext(ctx)
-					cmd.SetIn(gate)
-					var stdout, stderr bytes.Buffer
-					cmd.SetOut(&stdout)
-					cmd.SetErr(&stderr)
-					args := []string{"--env", "default", "--allow", "TEAM_A", "--allow", "TEAM_B"}
-					if unmasked {
-						args = append(args, "--no-masking")
-					}
-					cmd.SetArgs(append(args, "--", os.Args[0], "-test.run=^TestTeamRunChild$"))
-					done := make(chan error, 1)
-					go func() { done <- cmd.Execute() }()
-					watchdog, stop := context.WithTimeout(ctx, 10*time.Second)
-					defer stop()
-					select {
-					case <-gate.entered:
-						// exec starts stdin copying only after freezing child.Env.
-					case err := <-done:
-						t.Fatalf("run stopped before child input: %v", err)
-					case <-watchdog.Done():
-						t.Fatal("child launch did not reach stdin")
-					}
-					if _, err := admin.ImportVariables(ctx, app.Env("default"), after, true); err != nil {
-						t.Fatal(err)
-					}
-					world.Model["default"] = after
-					switch change {
-					case "remove":
-						if err := admin.RemoveMember(ctx, world.Devices[1].ID); err != nil {
-							t.Fatal(err)
-						}
-					}
-					release.Do(func() { close(gate.release) })
-					select {
-					case err := <-done:
-						if err != nil {
-							t.Fatal(err)
-						}
-					case <-watchdog.Done():
-						t.Fatal("child did not finish")
-					}
-					// Revocation cannot retract plaintext already obtained. Require
-					// the original complete snapshot, never mixed old/new values.
-					digestLine := fmt.Sprintf("SNAPSHOT=%x\n", sha512.Sum384([]byte(before["TEAM_A"]+"\x00"+before["TEAM_B"])))
-					wantA, wantB := "<concealed by enbu>", "<concealed by enbu>"
-					if unmasked {
-						wantA, wantB = before["TEAM_A"], before["TEAM_B"]
-					}
-					if stdout.String() != digestLine+"A="+wantA+"\n" || stderr.String() != "B="+wantB+"\n" {
-						t.Fatal("child snapshot or stdout/stderr masking differed from the expected state")
-					}
-					if change == "remove" {
-						denied := newRunCommand(world.Devices[1].App, Process{Environ: testEnv("ENBU_TEAM_RUN_CHILD=1")})
-						denied.SetContext(ctx)
-						var output bytes.Buffer
-						denied.SetOut(&output)
-						denied.SetErr(&output)
-						denied.SetArgs([]string{"--env", "default", "--", os.Args[0], "-test.run=^TestTeamRunChild$"})
-						if err := denied.Execute(); !apperr.Is(err, apperr.CodeNotMember) {
-							t.Fatalf("removed member started a new export: %v", err)
-						}
-						if strings.Contains(output.String(), "SNAPSHOT=") {
-							t.Fatal("denied export launched a child")
-						}
-						if _, err := world.Devices[1].App.InitializeRepository(ctx, app.InitOptions{}); err != nil {
-							t.Fatal(err)
-						}
-						if err := admin.ApproveMember(ctx, world.Devices[1].ID, ""); err != nil {
-							t.Fatal(err)
-						}
-					}
-					world.Restart(1)
-					if err := world.Check(ctx, "default"); err != nil {
-						t.Fatal(err)
-					}
-				})
-			}
+				}
+			})
 		}
 	}
+}
+
+func runPeer(t *testing.T, admin *app.App) (*app.App, string) {
+	t.Helper()
+	peer := &app.App{Storage: admin.Storage, DataDir: t.TempDir(), RepositoryDir: t.TempDir(), Identities: &apptest.Identities{}}
+	descriptor, err := os.ReadFile(filepath.Join(admin.RepositoryDir, artifactDescriptor))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(peer.RepositoryDir, artifactDescriptor), descriptor, 0600); err != nil {
+		t.Fatal(err)
+	}
+	loc, err := peer.ArtifactLocation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := peer.ArtifactRequestDocument(t.Context(), loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.AdmitArtifactRequest(t.Context(), loc, request.Request, request.Device); err != nil {
+		t.Fatal(err)
+	}
+	return peer, request.Device
 }

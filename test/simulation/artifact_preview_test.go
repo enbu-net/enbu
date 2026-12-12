@@ -24,12 +24,12 @@ func TestArtifactStatusUsesImmutableMetadata(t *testing.T) {
 	artifactOK(t, err)
 	var reads, chunks int
 	peer := artifactSimulationApp(t, storagetest.Wrap(backend, storagetest.Hooks{
-		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, id digest.Digest) ([]byte, error) {
+		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, id digest.Digest) ([]byte, error) {
 			reads++
 			if kind == storage.ArtifactChunk || kind == storage.ArtifactManifest {
 				chunks++
 			}
-			return next.FetchHead(ctx, kind, scope, id)
+			return next.FetchHead(ctx, kind, id)
 		},
 	}))
 	enrollArtifactActor(t, admin, peer, loc)
@@ -134,11 +134,11 @@ func TestArtifactReplicaSkipsAcceptedChanges(t *testing.T) {
 	ctx := t.Context()
 	store := storagetest.NewMemory()
 	var reads int
-	peer := artifactSimulationApp(t, storagetest.Wrap(store, storagetest.Hooks{FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, id digest.Digest) ([]byte, error) {
+	peer := artifactSimulationApp(t, storagetest.Wrap(store, storagetest.Hooks{FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, id digest.Digest) ([]byte, error) {
 		if kind == storage.ArtifactCommit || kind == storage.ArtifactChanges {
 			reads++
 		}
-		return next.FetchHead(ctx, kind, scope, id)
+		return next.FetchHead(ctx, kind, id)
 	}}))
 	loc, err := peer.ArtifactInit(ctx, artifactFixtureURL)
 	artifactOK(t, err)

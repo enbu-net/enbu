@@ -33,7 +33,7 @@ describe("RpcClient", () => {
   it("rejects an oversized encoded file without disturbing other requests", async () => {
     const { client, send, next } = setup();
     await expect(
-      client.request("AddFile", ["/repo", {}, ".env", "\\".repeat(8 << 20)]),
+      client.request("TrackArtifact", ["/repo", "selection", "\\".repeat(8 << 20)]),
     ).rejects.toMatchObject({ data: { code: "invalid_argument" } });
     const version = client.request("GetAppVersion");
     expect(await next()).toMatchObject({ id: 2, method: "GetAppVersion" });
@@ -44,7 +44,7 @@ describe("RpcClient", () => {
   it("settles every pending call after an error without a request ID", async () => {
     const { client, send, next, toServer } = setup();
     const results = Promise.allSettled([
-      client.request("AddFile"),
+      client.request("TrackArtifact", ["/repo", "selection", "config.json"]),
       client.request("GetAppVersion"),
     ]);
     await next();
@@ -58,20 +58,25 @@ describe("RpcClient", () => {
   });
   it("sends positional params and resolves each call with its own result", async () => {
     const { client, send, next } = setup();
-    const first = client.request("ListSecrets", ["dev"]);
+    const first = client.request("GetArtifacts", ["/demo", "shown"]);
     const second = client.request("GetAppVersion");
-    expect(await next()).toEqual({ jsonrpc: "2.0", id: 1, method: "ListSecrets", params: ["dev"] });
+    expect(await next()).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "GetArtifacts",
+      params: ["/demo", "shown"],
+    });
     expect(await next()).toEqual({ jsonrpc: "2.0", id: 2, method: "GetAppVersion", params: [] });
 
     send({ jsonrpc: "2.0", id: 2, result: "1.2.3" });
-    send({ jsonrpc: "2.0", id: 1, result: { environment: "dev" } });
+    send({ jsonrpc: "2.0", id: 1, result: { files: [], outbox: 0, pending: 0, recovery: [] } });
     await expect(second).resolves.toBe("1.2.3");
-    await expect(first).resolves.toEqual({ environment: "dev" });
+    await expect(first).resolves.toEqual({ files: [], outbox: 0, pending: 0, recovery: [] });
   });
 
   it("resolves a call without a result to null", async () => {
     const { client, send, next } = setup();
-    const call = client.request("AddSecret", ["dev", "K", "v"]);
+    const call = client.request("TrackArtifact", ["/demo", "shown", "file.txt"]);
     await next();
     send({ jsonrpc: "2.0", id: 1 });
     await expect(call).resolves.toBeNull();
@@ -79,7 +84,7 @@ describe("RpcClient", () => {
 
   it("rejects with the AppError payload of an application error", async () => {
     const { client, send, next } = setup();
-    const call = client.request("ApproveMember", ["d2"]);
+    const call = client.request("AdmitArtifact", ["/repo", "shown", "request", "device"]);
     await next();
     send({
       jsonrpc: "2.0",
@@ -122,9 +127,9 @@ describe("RpcClient", () => {
     send({
       jsonrpc: "2.0",
       method: "event",
-      params: { name: "enbu:progress", data: { op: "push" } },
+      params: { name: "test:progress", data: { op: "push" } },
     });
-    await vi.waitFor(() => expect(event).toHaveBeenCalledWith("enbu:progress", { op: "push" }));
+    await vi.waitFor(() => expect(event).toHaveBeenCalledWith("test:progress", { op: "push" }));
   });
 
   it("answers pickDirectory with the chosen folder", async () => {
@@ -158,7 +163,7 @@ describe("RpcClient", () => {
 
   it("rejects calls in flight and later calls once the server goes away", async () => {
     const { client, next, fromServer } = setup();
-    const call = client.request("ListConflicts", ["dev"]);
+    const call = client.request("GetArtifacts", ["/demo", "shown"]);
     await next();
     fromServer.end();
     await expect(call).rejects.toBeInstanceOf(RpcError);
@@ -172,7 +177,7 @@ describe("initialize", () => {
     const result = initialize(client);
     expect(await next()).toMatchObject({ method: "initialize" });
     const info = {
-      protocol_version: 4,
+      protocol_version: 5,
       app_version: "1.0.0",
       methods: ["GetAppVersion"],
       events: [],

@@ -28,15 +28,15 @@ func TestRemotePermissionLossDuringPagination(t *testing.T) {
 	t.Parallel()
 	for _, backend := range []string{"oci", "s3"} {
 		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
-			for _, operation := range []string{"discover", "scopes"} {
-				t.Run(backend+"/"+strconv.Itoa(status)+"/"+operation, func(t *testing.T) {
+			for _, operation := range []storage.Kind{storage.ArtifactCommit, storage.ArtifactControl} {
+				t.Run(backend+"/"+strconv.Itoa(status)+"/"+string(operation), func(t *testing.T) {
 					t.Parallel()
 
 					ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 					defer cancel() // Deadlock guard only; HTTP pagination defines the order.
-					scope := storage.StateScope("permission-workspace", "permission-resource")
+
 					rev := storage.SumString("signed fixture")
-					name, err := storage.Name(storage.KindState, scope, rev)
+					name, err := storage.Name(operation, rev)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -88,10 +88,7 @@ func TestRemotePermissionLossDuringPagination(t *testing.T) {
 						t.Fatal(err)
 					}
 					list := func() ([]string, error) {
-						if operation == "scopes" {
-							return store.Scopes(ctx)
-						}
-						refs, err := store.Discover(ctx, storage.KindState, scope)
+						refs, err := store.Discover(ctx, operation)
 						var out []string
 						for _, ref := range refs {
 							out = append(out, ref.String())
@@ -106,9 +103,6 @@ func TestRemotePermissionLossDuringPagination(t *testing.T) {
 					}
 					restored.Store(true)
 					want := []string{rev.String()}
-					if operation == "scopes" {
-						want = []string{scope}
-					}
 					got, err := list()
 					if err != nil || !reflect.DeepEqual(got, want) {
 						t.Fatalf("same client did not recover exact listing: got=%v want=%v err=%v", got, want, err)

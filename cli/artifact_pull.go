@@ -10,13 +10,14 @@ func (c *artifactCLI) pullCommand() *cobra.Command {
 	cmd.Flags().BoolP(flagYes, "y", false, "Save new paths without asking")
 	return cmd
 }
+
 func (c *artifactCLI) pullAll(cmd *cobra.Command, loc app.ArtifactLocation) error {
 	plan, err := c.app.PreviewArtifactPull(cmd.Context(), loc)
 	if err != nil {
 		return err
 	}
 	allow, _ := cmd.Flags().GetBool(flagYes)
-	if !allow && len(plan.Pending) > 0 && interactive(cmd) && !jsonEnabled(cmd) {
+	if !allow && len(plan.Pending) > 0 && interactive(cmd) {
 		allow, err = confirmOutputs(cmd, plan.Pending)
 		if err != nil {
 			return err

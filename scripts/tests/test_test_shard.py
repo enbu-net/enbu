@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_every_simulation_test_lands_in_exactly_one_shard():
     names = test_shard.tests(ROOT / "test" / "simulation")
-    assert "TestActualContextCancellationRecovery" in names
+    assert "TestActualCancellationStopsLaterEffects" in names
     seen: list[str] = []
     for shard in range(2):
         pattern = test_shard.pattern(names, shard, 2)

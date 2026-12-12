@@ -170,7 +170,7 @@ export default defineConfig({
             emphasized: { value: { _light: "{colors.accent.emphasized}", _dark: "{colors.accent.emphasized}" } },
             fg: { value: { _light: "{colors.accent.fg}", _dark: "{colors.accent.fg}" } },
           },
-          // The enbu.toml editor stays dark in both themes, like Monaco's vs-dark.
+          // The JSON settings editor stays dark in both themes.
           editor: {
             bg: { value: "{colors.enbu.editorBg}" },
             surface: { value: "{colors.enbu.editorSurface}" },

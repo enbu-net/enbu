@@ -18,8 +18,8 @@ func (g *artifactGraph) IndexArtifactManifest(manifest, commit digest.Digest) {
 
 // A root populates the operation's locator index. Only manifest pages are
 // fetched here. Reading one dependency never downloads its sibling layers.
-func (g *artifactGraph) FetchHead(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
-	name, err := storage.Name(kind, scope, rev)
+func (g *artifactGraph) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest) ([]byte, error) {
+	name, err := storage.Name(kind, rev)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (g *artifactGraph) dependency(ctx context.Context, name string, kind storag
 	}
 	// The first read of a blob opens its manifest before any child. The
 	// Commit's OCI pages locate the whole tree without fetching the Commit.
-	root, err := storage.Name(storage.ArtifactCommit, "", commit)
+	root, err := storage.Name(storage.ArtifactCommit, commit)
 	if err != nil {
 		return ocispec.Descriptor{}, err
 	}
@@ -93,7 +93,7 @@ func (g *artifactGraph) root(ctx context.Context, name string) (ocispec.Descript
 		}
 		for j := range page {
 			key := page[j].Annotations[artifactName]
-			if !strings.HasPrefix(key, "a2-") || len(key) > 128 {
+			if !strings.HasPrefix(key, storage.ArtifactPrefix) || len(key) > 128 {
 				return ocispec.Descriptor{}, storage.ErrCorrupt
 			}
 			g.layers[key] = page[j]
@@ -134,7 +134,7 @@ func (g *artifactGraph) page(ctx context.Context, desc *ocispec.Descriptor) ([]o
 	}
 	for i := range m.Layers {
 		d := &m.Layers[i]
-		if d.MediaType != headMediaType(storage.ArtifactCommit) || d.Digest.Validate() != nil || d.Size <= 0 || d.Size > storage.ArtifactChunk.HeadLimit() {
+		if d.MediaType != artifactMediaType || d.Digest.Validate() != nil || d.Size <= 0 || d.Size > storage.ArtifactChunk.HeadLimit() {
 			return nil, storage.ErrCorrupt
 		}
 	}

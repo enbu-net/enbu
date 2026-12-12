@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"errors"
+	"os"
 	"runtime"
 	"strings"
 
@@ -13,18 +14,13 @@ import (
 )
 
 type RepoInfo struct {
-	Artifact          string  `json:"artifact,omitempty"`
-	Path              string  `json:"path,omitempty"`
-	WorkspaceID       string  `json:"workspace_id,omitempty"`
-	Owner             string  `json:"owner,omitempty"`
-	Repo              string  `json:"repo,omitempty"`
-	Initialized       bool    `json:"initialized"`
-	HasRemote         bool    `json:"has_remote"`
-	StorageConfigured bool    `json:"storage_configured"`
-	StorageDraft      *string `json:"storage_draft,omitempty"`
-	// Storage is where a founded workspace keeps its revisions, for the
-	// settings that move it.
-	Storage *string `json:"storage,omitempty"`
+	Artifact    string  `json:"artifact,omitempty"`
+	Path        string  `json:"path,omitempty"`
+	WorkspaceID string  `json:"workspace_id,omitempty"`
+	Owner       string  `json:"owner,omitempty"`
+	Repo        string  `json:"repo,omitempty"`
+	HasRemote   bool    `json:"has_remote"`
+	Storage     *string `json:"storage,omitempty"`
 }
 
 func (s *Service) BrowseRepository() (_ RepoInfo, err error) {
@@ -191,24 +187,16 @@ func (s *Service) repoInfo(repo *SelectedRepo) (RepoInfo, error) {
 		HasRemote: repo.HasRemote,
 	}
 	return withRepoPathResult(s, repo.Path, func(a *app.App) (RepoInfo, error) {
-		if loc, err := a.ArtifactLocation(); err == nil {
-			info.Artifact = loc.Selection()
-			info.WorkspaceID = loc.Workspace
-			info.StorageConfigured = true
-			info.Storage = &loc.Storage
+		loc, err := a.ArtifactLocation()
+		if errors.Is(err, os.ErrNotExist) {
 			return info, nil
 		}
-		if cfg, err := config.LoadProjectFrom(repo.Path); err == nil {
-			info.WorkspaceID = cfg.WorkspaceID
-			info.StorageConfigured = cfg.Storage != "" && cfg.ControlGenesis != ""
-			if info.StorageConfigured {
-				info.Storage = &cfg.Storage
-			} else if cfg.Storage != "" {
-				info.StorageDraft = &cfg.Storage
-			}
-			_, identityErr := a.IdentityInfo(s.context())
-			info.Initialized = info.StorageConfigured && identityErr == nil
+		if err != nil {
+			return info, err
 		}
+		info.Artifact = loc.Selection()
+		info.WorkspaceID = loc.Workspace
+		info.Storage = &loc.Storage
 		return info, nil
 	})
 }

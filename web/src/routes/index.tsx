@@ -5,9 +5,8 @@ import { Button, Spinner, Text } from "../components/ui";
 import { PageCenter } from "../components/layout";
 import { Artifacts } from "../features/artifact/artifacts";
 import { SignIn } from "../features/auth/sign-in";
-import { Dashboard } from "../features/dashboard/dashboard";
 import { RepositorySetup } from "../features/repository/repository-setup";
-import { setupStep } from "../features/repository/setup-step";
+import { needsGitHubSignIn } from "../features/repository/setup-step";
 import { Welcome } from "../features/repository/welcome";
 import { useSession } from "../lib/session";
 import { m } from "../paraglide/messages";
@@ -16,11 +15,6 @@ export const Route = createFileRoute("/")({
   component: HomePage,
 });
 
-/**
- * Leads the person through each step enbu needs, in order: choose a
- * repository on the welcome screen, sign in when its storage is on GHCR, set
- * it up, then work in the dashboard.
- */
 export function HomePage() {
   const { status, loading, error, repo } = useSession();
 
@@ -36,6 +30,8 @@ export function HomePage() {
     );
   }
   if (!repo.path) return <Welcome />;
+  if (repo.artifact && needsGitHubSignIn(status, repo.storage ?? "")) return <SignIn />;
+  if (repo.artifact && error && !status) return <ReadFailed />;
   if (repo.artifact)
     return (
       <Artifacts
@@ -44,22 +40,7 @@ export function HomePage() {
         selection={repo.artifact}
       />
     );
-  const step = setupStep(repo);
-  // An unconfigured workspace must choose storage before we know whether it
-  // needs a GitHub account.
-  if (step !== "found" && !status?.authenticated && !status?.workspace_configured) {
-    // A sign-in that could not be read is not a missing one.
-    return error && !status ? <ReadFailed /> : <SignIn />;
-  }
-  if (step)
-    return (
-      <RepositorySetup
-        key={JSON.stringify([repo.path, step])}
-        step={step}
-        storageDraft={repo.storage_draft ?? undefined}
-      />
-    );
-  return <Dashboard key={repo.path} repo={repo} />;
+  return <RepositorySetup key={repo.path} path={repo.path} />;
 }
 
 /** Why the repository or the sign-in could not be read, with a retry. */

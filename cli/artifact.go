@@ -2,19 +2,18 @@ package cli
 
 import (
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
+	"filippo.io/age"
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/spf13/cobra"
 )
 
 const artifactDescriptor = app.ArtifactDescriptor
-const artifactRepositoryFlag = "repository"
 const artifactStatusCommand = "status"
 const artifactHistoryFlag = "history"
 const artifactOutboxFlag = "outbox"
@@ -25,28 +24,27 @@ type artifactCLI struct {
 	descriptor string
 }
 
-func newArtifactCommand(a *app.App, dir string) *cobra.Command {
-	c := &artifactCLI{app: a, dir: dir}
-	if a.RepositoryDir != "" {
-		dir = a.RepositoryDir
+func artifactCommands(a *app.App, dir string) []*cobra.Command {
+	root := a.RepositoryDir
+	if root == "" {
+		root = dir
 	}
-	cmd := &cobra.Command{Use: "artifact", Short: "Manage a v2 Artifact repository"}
-	cmd.PersistentFlags().StringVar(&c.descriptor, artifactRepositoryFlag, filepath.Join(dir, artifactDescriptor), "Artifact repository descriptor")
-	cmd.AddCommand(c.memberCommand(), c.historyCommand(), c.controlCommand(),
-		&cobra.Command{Use: "checkout ID PATH", Short: "Save one Artifact under a distinct local path", Args: cobra.ExactArgs(2), RunE: c.checkout},
-		&cobra.Command{Use: "sync PATH...", Short: "Send tracked edits, then save selected files", Args: cobra.MinimumNArgs(1), RunE: c.syncFiles},
+	c := &artifactCLI{app: a, dir: dir, descriptor: filepath.Join(root, artifactDescriptor)}
+	return []*cobra.Command{
+		c.memberCommand(), c.historyCommand(), c.controlCommand(),
+		{Use: "checkout ID PATH", Short: "Save one Artifact under a distinct local path", Args: appArgs(cobra.ExactArgs(2)), RunE: c.checkout},
+		{Use: "sync PATH...", Short: "Send tracked edits, then save selected files", Args: appArgs(cobra.MinimumNArgs(1)), RunE: c.syncFiles},
 		c.pullCommand(),
-		&cobra.Command{Use: "init STORAGE", Args: cobra.ExactArgs(1), RunE: c.init},
-		&cobra.Command{Use: artifactStatusCommand, Args: cobra.NoArgs, RunE: c.query},
+		{Use: "init STORAGE", Short: "Create a workspace at an OCI registry or S3 prefix", Args: appArgs(cobra.ExactArgs(1)), RunE: c.init},
+		{Use: artifactStatusCommand, Short: "Show tracked files and current versions", Args: appArgs(cobra.NoArgs), RunE: c.query},
 		c.editCommand("add PATH", "Stage a new Artifact for push"),
 		c.editCommand("push [ID PATH]", "Publish an edited Artifact from its observed versions"),
 		c.editCommand("resolve ID (PATH | --take COMMIT)", "Resolve the versions listed with --base using a file or one reviewed candidate"),
 		c.editCommand("rm PATH|ID", "Stop tracking a file and keep its local copy"),
 		c.exportCommand(),
-		&cobra.Command{Use: "retry OUTBOX", Args: cobra.ExactArgs(1), RunE: c.retry},
+		{Use: "retry OUTBOX", Short: "Retry an interrupted publication", Args: appArgs(cobra.ExactArgs(1)), RunE: c.retry},
 		c.recoverCommand(),
-	)
-	return cmd
+	}
 }
 
 func (c *artifactCLI) init(cmd *cobra.Command, args []string) error {
@@ -83,7 +81,7 @@ func (c *artifactCLI) retry(cmd *cobra.Command, args []string) error {
 }
 
 func (c *artifactCLI) exportCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "export ID [COMMIT]", Args: cobra.RangeArgs(1, 2), RunE: c.export}
+	cmd := &cobra.Command{Use: "export ID [COMMIT]", Short: "Write a verified version to stdout", Args: appArgs(cobra.RangeArgs(1, 2)), RunE: c.export}
 	cmd.Flags().String(artifactOutboxFlag, "", "Read a staged edit on this device without contacting storage")
 	cmd.Flags().Bool(artifactHistoryFlag, false, "Read the Commit using its historical epoch")
 	return cmd
@@ -106,34 +104,61 @@ func (c *artifactCLI) export(cmd *cobra.Command, args []string) error {
 	} else if history {
 		return artifact.ErrInvalid
 	}
+	token, _ := cmd.Flags().GetString(artifactOutboxFlag)
+	if token != "" && (history || len(args) != 1) {
+		return artifact.ErrInvalid
+	}
 	temp, err := os.CreateTemp("", "enbu-export-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(temp.Name())
 	defer temp.Close()
-	export := c.app.ArtifactExport
-	if history {
-		export = c.app.ArtifactExportHistory
-	}
-	if token, _ := cmd.Flags().GetString(artifactOutboxFlag); token != "" {
-		if history || len(args) != 1 {
-			return artifact.ErrInvalid
+	return verifiedExport(temp, cmd.OutOrStdout(), func(dst io.Writer) error {
+		switch {
+		case token != "":
+			return c.app.ArtifactExportLocal(cmd.Context(), loc, token, version.Artifact, dst)
+		case len(args) == 1:
+			return c.app.ArtifactExportView(cmd.Context(), loc, version.Artifact, dst)
+		case history:
+			return c.app.ArtifactExportHistory(cmd.Context(), loc, version, dst)
+		default:
+			return c.app.ArtifactExport(cmd.Context(), loc, version, dst)
 		}
-		err = c.app.ArtifactExportLocal(cmd.Context(), loc, token, version.Artifact, temp)
-	} else if len(args) == 1 {
-		err = c.app.ArtifactExportView(cmd.Context(), loc, version.Artifact, temp)
-	} else {
-		err = export(cmd.Context(), loc, version, temp)
-	}
+	})
+}
+
+// An export can fail after streaming its last byte, including when saving
+// the local pin. Keep only ciphertext on disk and the one-use key in memory.
+func verifiedExport(spool io.ReadWriteSeeker, stdout io.Writer, export func(io.Writer) error) error {
+	key, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return err
 	}
-	if _, err := temp.Seek(0, io.SeekStart); err != nil {
+	encrypted, err := age.Encrypt(spool, key.Recipient())
+	if err != nil {
 		return err
 	}
-	_, err = io.Copy(cmd.OutOrStdout(), temp)
-	return err
+	if err := export(encrypted); err != nil {
+		return err
+	}
+	if err := encrypted.Close(); err != nil {
+		return err
+	}
+	// Authenticate even the final chunk before releasing any plaintext.
+	for _, dst := range []io.Writer{io.Discard, stdout} {
+		if _, err := spool.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		plain, err := age.Decrypt(spool, key)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(dst, plain); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func parseArtifactHex(out []byte, text string) error {
@@ -162,7 +187,7 @@ func artifactResult(cmd *cobra.Command, out app.ArtifactApplyResult, err error) 
 const artifactPreviewFlag = "preview"
 
 func (c *artifactCLI) recoverCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "recover COMMIT", Short: "Reapply one reviewed change from an earlier epoch", Args: cobra.ExactArgs(1), RunE: c.recoverCommit}
+	cmd := &cobra.Command{Use: "recover COMMIT", Short: "Reapply one reviewed change from an earlier epoch", Args: appArgs(cobra.ExactArgs(1)), RunE: c.recoverCommit}
 	cmd.Flags().Bool(artifactPreviewFlag, false, "Verify the complete edit and list its effects without publishing")
 	return cmd
 }
@@ -232,22 +257,8 @@ func (c *artifactCLI) syncFiles(cmd *cobra.Command, paths []string) error {
 		return err
 	}
 	result, err := c.app.ArtifactSync(cmd.Context(), loc, paths)
-	if writeErr := writeJSON(cmd, result); writeErr != nil {
-		return errors.Join(err, writeErr)
+	if err != nil {
+		return &partialError{error: err, data: result}
 	}
-	return err
-}
-
-func artifactRootCommands(version string, a *app.App, root *cobra.Command, p Process) []*cobra.Command {
-	group := newArtifactCommand(a, p.Dir)
-	direct := group.Commands()
-	group.RemoveCommand(direct...)
-	return append(direct, newArtifactRunCommand(a, p), newAuthCommand(a), newIdentityCommand(version, a), newRPCCommand(version, a), newCompletionCommand(root), newArtifactCommand(a, p.Dir))
-}
-func inArtifactProject(a *app.App) bool {
-	if a.RepositoryDir == "" {
-		return false
-	}
-	_, err := os.Stat(filepath.Join(a.RepositoryDir, artifactDescriptor))
-	return err == nil
+	return writeJSON(cmd, result)
 }

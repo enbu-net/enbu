@@ -43,7 +43,7 @@ func TestRekeyPreservesCandidates(t *testing.T) {
 	if err := next.LoadBlob(ctx, s, source, io.Discard); err == nil {
 		t.Fatal("new reader opened previous epoch")
 	}
-	if err := s.Delete(ctx, storage.ArtifactManifest, "", address(source.Manifest)); err != nil {
+	if err := s.Delete(ctx, storage.ArtifactManifest, address(source.Manifest)); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := old.rekeyCandidate(ctx, s, stage, next, &candidate); err == nil || got != nil {

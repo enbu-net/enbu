@@ -28,7 +28,7 @@ func TestParseStorageURLOptions(t *testing.T) {
 	}
 }
 
-// TestParseStorageURLRefusesWhatItDoesNotKnow: the URL is shared in enbu.toml
+// TestParseStorageURLRefusesWhatItDoesNotKnow: the URL is shared in enbu.artifact.json
 // and invite codes, so it holds no credentials, and an option a backend does
 // not read is refused rather than silently ignored.
 func TestParseStorageURLRefusesWhatItDoesNotKnow(t *testing.T) {

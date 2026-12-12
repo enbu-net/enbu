@@ -3,8 +3,10 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +25,7 @@ func TestArtifactCommandLifecycle(t *testing.T) {
 	a := &app.App{RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Identities: &apptest.Identities{}, Storage: storagetest.NewMemory()}
 	runArtifact := func(args ...string) string {
 		t.Helper()
-		out, _, err := run(t, a, "", append([]string{"artifact"}, args...)...)
+		out, _, err := run(t, a, "", args...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,18 +84,24 @@ func TestArtifactRetryUsesQueuedCommit(t *testing.T) {
 	t.Parallel()
 	remote := &artifactLostReply{Store: storagetest.NewMemory()}
 	a := &app.App{RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Identities: &apptest.Identities{}, Storage: remote}
-	if _, _, err := run(t, a, "", "artifact", "init", "s3://artifact-tests"); err != nil {
+	if _, _, err := run(t, a, "", "init", "s3://artifact-tests"); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(a.RepositoryDir, "file")
-	if err := os.WriteFile(path, bytes.Repeat([]byte{0, 9}, 30000), 0o600); err != nil {
+	want := bytes.Repeat([]byte{0, 9}, 30000)
+	if err := os.WriteFile(path, want, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	remote.armed.Store(true)
-	if _, _, err := run(t, a, "", "artifact", artifactAddCommand, path); err != nil {
+	added, _, err := run(t, a, "", artifactAddCommand, path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := run(t, a, "", "artifact", artifactPushCommand)
+	var tracked struct{ Data app.ArtifactFile }
+	if err := json.Unmarshal([]byte(added), &tracked); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = run(t, a, "", artifactPushCommand)
 	if !errors.Is(err, errArtifactLostReply) {
 		t.Fatal(err)
 	}
@@ -101,10 +109,14 @@ func TestArtifactRetryUsesQueuedCommit(t *testing.T) {
 	if len(token) != 32 {
 		t.Fatalf("missing resumable token: %v", err)
 	}
-	if _, _, err := run(t, a, "", "artifact", "retry", token); err != nil {
+	id := hex.EncodeToString(tracked.Data.ID[:])
+	if out, _, err := run(t, a, "", "export", id, "--outbox", token); err != nil || !bytes.Equal([]byte(out), want) {
+		t.Fatal("local export changed the queued bytes", err)
+	}
+	if _, _, err := run(t, a, "", "retry", token); err != nil {
 		t.Fatal(err)
 	}
-	ids, err := remote.Discover(t.Context(), storage.ArtifactCommit, "")
+	ids, err := remote.Discover(t.Context(), storage.ArtifactCommit)
 	if err != nil || len(ids) != 1 {
 		t.Fatal(ids, err)
 	}
@@ -113,7 +125,7 @@ func TestArtifactRetryUsesQueuedCommit(t *testing.T) {
 func TestArtifactNativeCommandsInSubfolder(t *testing.T) {
 	t.Parallel()
 	a := &app.App{RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Identities: &apptest.Identities{}, Storage: storagetest.NewMemory()}
-	if _, _, err := run(t, a, "", "artifact", "init", "s3://nested"); err != nil {
+	if _, _, err := run(t, a, "", "init", "s3://nested"); err != nil {
 		t.Fatal(err)
 	}
 	sub := filepath.Join(a.RepositoryDir, "config")
@@ -161,7 +173,7 @@ func TestArtifactPullNewPathsNeedConsent(t *testing.T) {
 			t.Fatal(args, err)
 		}
 	}
-	invoke("artifact", "init", "s3://pull")
+	invoke("init", "s3://pull")
 	loc, err := a.ArtifactLocation()
 	if err != nil {
 		t.Fatal(err)
@@ -193,7 +205,7 @@ func TestArtifactMemberApprovalAndRetry(t *testing.T) {
 	ctx := t.Context()
 	store := storagetest.NewMemory()
 	a := &app.App{RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Identities: &apptest.Identities{}, Storage: store}
-	if _, _, err := run(t, a, "", "artifact", "init", "s3://control-retry"); err != nil {
+	if _, _, err := run(t, a, "", "init", "s3://control-retry"); err != nil {
 		t.Fatal(err)
 	}
 	loc, err := a.ArtifactLocation()
@@ -235,5 +247,125 @@ func TestArtifactMemberApprovalAndRetry(t *testing.T) {
 	}
 	if _, err := peer.ArtifactQuery(ctx, loc); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWorkspaceCommandsAreAlwaysAtRoot(t *testing.T) {
+	t.Parallel()
+	a := &app.App{RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Identities: &apptest.Identities{}, Storage: storagetest.NewMemory()}
+	check := func() {
+		t.Helper()
+		root := NewWithApp("test", a)
+		for _, name := range []string{"init", "add", "push", "pull", "rm", "resolve", "run", "export", "retry", "control", "member", "history"} {
+			cmd, _, err := root.Find([]string{name})
+			if err != nil || cmd.Parent() != root || cmd.Name() != name {
+				t.Fatalf("missing workspace command %q: %v", name, err)
+			}
+		}
+		for _, name := range []string{"artifact", "policy", "switch", "set", "unset"} {
+			if _, _, err := run(t, a, "", name); err == nil {
+				t.Fatalf("unsupported command %q succeeded", name)
+			}
+		}
+	}
+	check()
+	if _, _, err := run(t, a, "", "init", "s3://commands"); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func TestSyncJSONPreservesSentCommitOnPullFailure(t *testing.T) {
+	t.Parallel()
+	a := &app.App{RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Identities: &apptest.Identities{}, Storage: storagetest.NewMemory()}
+	if _, _, err := run(t, a, "", "init", "s3://sync"); err != nil {
+		t.Fatal(err)
+	}
+	const name = "to-send"
+	if err := os.WriteFile(filepath.Join(a.RepositoryDir, name), []byte("send these bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, a, "", "add", name); err != nil {
+		t.Fatal(err)
+	}
+	// The push succeeds before the missing output fails the pull.
+	response, err := executeJSONResult(t, New("test", a, Process{Dir: a.RepositoryDir}), "sync", "missing", "--json")
+	if err == nil || response["ok"] != false || stringField(t, objectField(t, response, "error"), "code") == "" {
+		t.Fatal("missing failure response", response, err)
+	}
+	sent := objectField(t, objectField(t, response, "data"), "sent")
+	loc, err := a.ArtifactLocation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	query, err := a.ArtifactQuery(t.Context(), loc)
+	if err != nil || len(query.Artifacts) != 1 || len(query.Artifacts[0].Candidates) != 1 {
+		t.Fatal("missing published change", err)
+	}
+	if commit := stringField(t, sent, "commit"); commit == "" || commit != query.Artifacts[0].Candidates[0].Commit {
+		t.Fatal("missing or wrong sent commit", sent)
+	}
+	success := executeJSON(t, New("test", a, Process{Dir: a.RepositoryDir}), "sync", name, "--json")
+	if success["ok"] != true {
+		t.Fatal(success)
+	}
+}
+
+type truncatedExport struct{ *os.File }
+
+func (s truncatedExport) Seek(offset int64, whence int) (int64, error) {
+	n, err := s.File.Seek(0, io.SeekEnd)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.Truncate(n - 1); err != nil {
+		return 0, err
+	}
+	return s.File.Seek(offset, whence)
+}
+
+func TestExportWithholdsPlaintextUntilVerified(t *testing.T) {
+	t.Parallel()
+	// Enough data to span multiple age chunks, so truncation loses the
+	// last authentication tag after the first chunks have been verified.
+	secret := []byte("private-multi-chunk-export-canary")
+	payload := bytes.Repeat(secret, 50000)
+	for _, mode := range []string{"success", "late-error", "truncated"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			file, err := os.CreateTemp(t.TempDir(), "export-*")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			var spool io.ReadWriteSeeker = file
+			if mode == "truncated" {
+				spool = truncatedExport{file}
+			}
+			var stdout bytes.Buffer
+			err = verifiedExport(spool, &stdout, func(w io.Writer) error {
+				if _, err := w.Write(payload); err != nil {
+					return err
+				}
+				if mode == "late-error" {
+					return errArtifactLostReply
+				}
+				return nil
+			})
+			if mode == "success" {
+				if err != nil || !bytes.Equal(stdout.Bytes(), payload) {
+					t.Fatal("round trip failed", err)
+				}
+			} else if err == nil || stdout.Len() != 0 {
+				t.Fatal("a failed export released plaintext", err)
+			}
+			if mode == "late-error" && !errors.Is(err, errArtifactLostReply) {
+				t.Fatal("lost the original export failure", err)
+			}
+			raw, err := os.ReadFile(file.Name())
+			if err != nil || len(raw) == 0 || bytes.Contains(raw, secret) {
+				t.Fatal("expected only ciphertext in the spool", err)
+			}
+		})
 	}
 }

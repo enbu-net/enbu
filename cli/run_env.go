@@ -16,7 +16,7 @@ import (
 // terminal it asks about names it has not let pass yet; elsewhere it leaves
 // them out. A loader variable passes only when --allow names it, and is
 // never remembered.
-func (f *runFlags) passed(cmd *cobra.Command, a *app.App, pulled *app.PulledEnvironment, all map[string]string) (map[string]string, error) {
+func (f *runFlags) passed(cmd *cobra.Command, a *app.App, pulled *app.PulledEnvironment) (map[string]string, error) {
 	allowed := map[string]bool{}
 	for _, name := range f.allow {
 		allowed[strings.ToUpper(name)] = true
@@ -26,7 +26,7 @@ func (f *runFlags) passed(cmd *cobra.Command, a *app.App, pulled *app.PulledEnvi
 		return nil, err
 	}
 	var add, fresh, loaders []string
-	for _, name := range slices.Sorted(maps.Keys(all)) {
+	for _, name := range slices.Sorted(maps.Keys(pulled.Variables)) {
 		upper := strings.ToUpper(name)
 		switch {
 		case runenv.IsLoaderVariable(name):
@@ -58,7 +58,7 @@ func (f *runFlags) passed(cmd *cobra.Command, a *app.App, pulled *app.PulledEnvi
 	if len(loaders) > 0 {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: not passed to the command, since they change what programs load: %s (pass --allow NAME for each one you expect)\n", strings.Join(loaders, ", "))
 	}
-	return runenv.Passed(all, allowed, known), nil
+	return runenv.Passed(pulled.Variables, allowed, known), nil
 }
 
 // askToPass asks at a terminal whether run may pass the names fresh, now and

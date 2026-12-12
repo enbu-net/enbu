@@ -2,8 +2,7 @@
 // JSON message per line. Editor extensions run `enbu rpc --stdio` as a child
 // process and show the same frontend as the desktop app against it.
 //
-// Requests call the methods in Methods with positional params. The server sends
-// backend events as "event" notifications and asks the client for what needs
+// Requests call the methods in Methods with positional params. The server asks the client for what needs
 // the editor: "pickDirectory" (a native folder dialog) and "openExternal" (the
 // OS browser).
 //
@@ -32,7 +31,7 @@ import (
 
 // ProtocolVersion changes when a client built for an older server can no
 // longer talk to this one.
-const ProtocolVersion = 4
+const ProtocolVersion = 5
 
 // Methods are the methods a client may call: every exported method of
 // desktop.Service, by its Go name, as the desktop app binds them.
@@ -50,7 +49,6 @@ func serviceMethods() []string {
 // Methods handled by the server itself rather than desktop.Service.
 const (
 	methodInitialize = "initialize"
-	methodEvent      = "event"
 	methodPickDir    = "pickDirectory"
 	methodOpenURL    = "openExternal"
 )
@@ -115,11 +113,6 @@ type InitializeResult struct {
 	Events          []string `json:"events"`
 }
 
-type eventParams struct {
-	Name string `json:"name"`
-	Data any    `json:"data"`
-}
-
 // Server is one connection to one client.
 type Server struct {
 	// MaxMessageSize bounds one message (16 MiB when zero).
@@ -173,9 +166,6 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		},
 		OpenURL: func(url string) error {
 			return s.call(ctx, methodOpenURL, []string{url}, nil)
-		},
-		Emit: func(name string, data any) {
-			s.notify(methodEvent, eventParams{Name: name, Data: data})
 		},
 	})
 
@@ -274,7 +264,7 @@ func (s *Server) handle(msg message) {
 			ProtocolVersion: ProtocolVersion,
 			AppVersion:      s.core.GetAppVersion(),
 			Methods:         Methods,
-			Events:          []string{desktop.EventProgress},
+			Events:          []string{},
 		}, nil)
 		return
 	}

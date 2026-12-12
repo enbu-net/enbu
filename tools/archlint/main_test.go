@@ -13,7 +13,7 @@ func TestImportRules(t *testing.T) {
 	}{
 		{
 			name: "an edge in the graph is allowed",
-			path: "app/write.go", source: `package app; import "github.com/enbu-net/enbu/pkg/wsp"`,
+			path: "app/artifact_apply.go", source: `package app; import "github.com/enbu-net/enbu/pkg/artifact"`,
 		},
 		{
 			name: "causal replay cannot acquire a Store",
@@ -61,7 +61,7 @@ func TestImportRules(t *testing.T) {
 		},
 		{
 			name: "a lower layer may not import a higher one",
-			path: "app/write.go", source: `package app; import "github.com/enbu-net/enbu/cli"`,
+			path: "app/artifact_apply.go", source: `package app; import "github.com/enbu-net/enbu/cli"`,
 			diagnostic: "app may not import cli",
 		},
 		{
@@ -94,7 +94,7 @@ func TestImportRules(t *testing.T) {
 		},
 		{
 			name: "only reviewed files use unsafe",
-			path: "pkg/wsp/x.go", source: `package wsp; import "unsafe"`,
+			path: "pkg/artifact/x.go", source: `package artifact; import "unsafe"`,
 			diagnostic: "imports unsafe",
 		},
 		{
@@ -108,7 +108,7 @@ func TestImportRules(t *testing.T) {
 		},
 		{
 			name: "production code may not use math/rand",
-			path: "pkg/wsp/x.go", source: `package wsp; import "math/rand/v2"`,
+			path: "pkg/artifact/x.go", source: `package artifact; import "math/rand/v2"`,
 			diagnostic: "use crypto/rand",
 		},
 		{
@@ -117,12 +117,12 @@ func TestImportRules(t *testing.T) {
 		},
 		{
 			name: "a test may use test helpers and lower layers",
-			path: "cli/x_test.go", source: `package cli; import ("github.com/enbu-net/enbu/app/apptest"; "github.com/enbu-net/enbu/test/simulation"; "github.com/enbu-net/enbu/pkg/wsp")`,
+			path: "cli/x_test.go", source: `package cli; import ("github.com/enbu-net/enbu/app/apptest"; "github.com/enbu-net/enbu/test/simulation"; "github.com/enbu-net/enbu/pkg/artifact")`,
 		},
 		{
 			name: "a test may not import a higher layer",
-			path: "pkg/wsp/x_test.go", source: `package wsp; import "github.com/enbu-net/enbu/app"`,
-			diagnostic: "a test of pkg/wsp may not import app",
+			path: "pkg/artifact/x_test.go", source: `package artifact; import "github.com/enbu-net/enbu/app"`,
+			diagnostic: "a test of pkg/artifact may not import app",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -227,7 +227,7 @@ func TestEnvironmentReads(t *testing.T) {
 	}{
 		{name: "production code may not read a variable", path: "app/x.go", source: `package app; import "os"; var _ = os.Getenv("X")`, refused: true},
 		{name: "a renamed os import is seen", path: "app/x.go", source: `package app; import sys "os"; var _, _ = sys.LookupEnv("X")`, refused: true},
-		{name: "passing os.Environ along reads it", path: "pkg/wsp/x.go", source: `package wsp; import "os"; var _ = os.Environ`, refused: true},
+		{name: "passing os.Environ along reads it", path: "pkg/artifact/x.go", source: `package artifact; import "os"; var _ = os.Environ`, refused: true},
 		{name: "a reviewed file may read one", path: "pkg/storage/s3/s3.go", source: `package s3; import "os"; var _ = os.Getenv("AWS_REGION")`},
 		{name: "a test may read one", path: "app/x_test.go", source: `package app; import "os"; var _ = os.Getenv("X")`},
 		{name: "a simulation may read one", path: "test/simulation/x.go", source: `package simulation; import "os"; var _ = os.Getenv("X")`},

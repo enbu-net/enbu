@@ -22,9 +22,6 @@ describe("messages", () => {
       "Folder: octo/hello",
     );
     expect(m.auth_expiresIn({ seconds: 30 }, { locale: "ja" })).toBe("有効期限まで 30 秒");
-    expect(m.dashboard_duplicateKey({ key: "MY_SECRET" }, { locale: "ja" })).toBe(
-      "変数「MY_SECRET」はすでにあります。そちらを編集してください。",
-    );
   });
 
   it("follows the current locale", async () => {

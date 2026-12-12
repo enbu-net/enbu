@@ -1,8 +1,8 @@
-# Artifact repository protocol, version 2
+# Artifact repository protocol, version 1
 
-This working specification describes a new repository format. The released clients
-implement the workspace protocol described in README.md. The two formats have
-separate roots, object namespaces and signature domains.
+The CLI, desktop app and editor extension use this repository format. The
+descriptor and the signed genesis identify a workspace. This revision of v1
+breaks compatibility with earlier storage layouts.
 
 ## Wire objects
 
@@ -11,7 +11,7 @@ item using RFC 8949 §4.2.1 core deterministic encoding. Reject duplicate keys,
 unknown fields, invalid UTF-8, tags, non-shortest arguments, indefinite lengths
 and trailing bytes. IDs are random 128-bit byte strings. Object links are the
 48 bytes of SHA-384 over the complete encoded object as stored. A signature
-uses the ASCII domain `enbu.artifact.v2`, one zero byte and the exact
+uses the ASCII domain `enbu.artifact.v1`, one zero byte and the exact
 deterministic statement bytes including the kind and version.
 Use the device's composite signature and require both halves to verify. Verify
 the pinned workspace, scope, kind, signer and authority before using any link.
@@ -26,7 +26,7 @@ page. The maximum logical size is 32 MiB. Verify the table, page sizes and
 digests, then verify the reconstructed signed statement. Publish pages
 before their root. A small envelope remains its own root.
 
-S3 uses `a2-<kind>-<96 lowercase hex digest>` beneath the configured
+S3 uses `a1-<kind>-<96 lowercase hex digest>` beneath the configured
 `revisions/` prefix. Discover Controls and Commits. Fetch dependencies by
 address. A missing page or a partial listing cannot authorize an update.
 
@@ -247,30 +247,36 @@ The current cut preserves causal receipts across successive epochs.
 
 ## Command-line entry points
 
-The v2 command group writes an `enbu.artifact.json` descriptor containing only the storage
+A device shares accepted proofs, the replica and the publication queue across
+checkouts of one workspace. The encrypted working-copy map is keyed by the
+digest of each checkout's absolute directory. File paths, digests and observed
+versions belong to that checkout. A retry in any checkout acknowledges only the
+one that staged the edit. Base cleanup retains versions referenced by any copy.
+
+The CLI writes an `enbu.artifact.json` descriptor containing only the storage
 location, workspace ID, scope ID and genesis digest. Share the descriptor by a
 trusted channel. Keep the device ID next to its signed enrollment request and
 compare the ID with the joining device before approval.
 
-- `enbu artifact init STORAGE` initializes a repository and its first scope.
+- `enbu init STORAGE` initializes a repository and its first scope.
   Inside that workspace, use `enbu add`, `enbu push`, `enbu status` and
   the other subcommands directly, including from a subdirectory.
-- `enbu artifact rm PATH` stops tracking a file. It observes only the local
+- `enbu rm PATH` stops tracking a file. It observes only the local
   base and keeps the working copy.
-- `enbu artifact add PATH --merge-mode dotenv` tracks a file locally.
-  `enbu artifact push` retries interrupted uploads first. Otherwise it reads
+- `enbu add PATH --merge-mode dotenv` tracks a file locally.
+  `enbu push` retries interrupted uploads first. Otherwise it reads
   all changed tracked files and publishes them as one Commit.
 - `enbu pull` refreshes tracked files. New paths require confirmation or
   `--yes`. If any reviewed candidate changes, repeat the preview before writing.
-- `enbu artifact pull PATH...` saves selected files after verifying the local
+- `enbu pull PATH...` saves selected files after verifying the local
   copy is unchanged. `checkout ID PATH` gives a distinct output to an ID
   with a conflicting name.
-- `enbu artifact sync PATH...` reports the sent Commit and the outputs
+- `enbu sync PATH...` reports the sent Commit and the outputs
   already written, even when a subsequent output fails.
-- `enbu artifact export ID` reads a verified current or merged view.
+- `enbu export ID` reads a verified current or merged view.
   Use `--outbox OUTBOX` to retrieve an unsent edit on its original device
   without contacting the repository.
-- `enbu artifact control heads` shows each branch's members, roles, policy
+- `enbu control heads` shows each branch's members, roles, policy
   and grants. `control resolve SELECTED OTHER...` requires all current heads.
   It uses the selected roster and policy and combines the branches' data
   under new Keys if every parent authorizes the operation.
@@ -281,26 +287,26 @@ compare the ID with the joining device before approval.
 - `enbu run` reads the verified dotenv view for `.env` or `--file PATH`.
   Saved approvals are scoped to the workspace, genesis, scope and Artifact.
   Loader variables require explicit permission on every invocation.
-- `enbu artifact status` lists IDs, candidates, current Keys and recovery work.
-- `enbu artifact push ID PATH --base COMMIT` records the edit against the
+- `enbu status` lists IDs, candidates, current Keys and recovery work.
+- `enbu push ID PATH --base COMMIT` records the edit against the
   supplied base. For a conflict, use `resolve ID PATH --base A --base B` to
   publish a file, or `resolve ID --take A --base A --base B` to retain an
   entire assignment, including its metadata or deletion. Include every
   reviewed candidate. A change to that set before staging requires new review.
   A concurrent publication after staging remains an independent candidate.
-- `enbu artifact export ID COMMIT` writes verified bytes to standard output.
-- `enbu artifact retry OUTBOX` resumes an interrupted publication.
-- `enbu artifact control retry CONTROL` resumes the exact pending publication
+- `enbu export ID COMMIT` writes verified bytes to standard output.
+- `enbu retry OUTBOX` resumes an interrupted publication.
+- `enbu control retry CONTROL` resumes the exact pending publication
   shown in the `management` field of status.
-- `enbu artifact recover COMMIT --preview` shows affected files, deletions,
+- `enbu recover COMMIT --preview` shows affected files, deletions,
   concurrent alternatives and missing bases. `recover COMMIT` republishes
   the reviewed changes outside an epoch cut.
-- `enbu artifact member request` creates a signed enrollment request.
+- `enbu member request` creates a signed enrollment request.
   `member approve REQUEST DEVICE` and `member remove DEVICE` activate a cut.
-- `enbu artifact member grant-history DEVICE KEYS` grants an earlier epoch.
-  `artifact export ID COMMIT --history` reads retained material under that epoch.
+- `enbu member grant-history DEVICE KEYS` grants an earlier epoch.
+  `export ID COMMIT --history` reads retained material under that epoch.
 
-For retention, `enbu artifact history prepare-prune` closes the active
+For retention, `enbu history prepare-prune` closes the active
 epoch and writes a signed inventory of its accepted Commit dependencies.
 `history prune CONTROL` confirms that exact Control before deleting
 its inventoried objects. The replacement baseline remains readable after

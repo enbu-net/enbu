@@ -27,7 +27,7 @@ func TestArtifactDistributionRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return storage.ArtifactRepository(backend)
+		return backend
 	}
 	old, kept := graphObject(storage.ArtifactCommit, 1), graphObject(storage.ArtifactCommit, 2)
 	for _, root := range []storage.Object{old, kept} {
@@ -45,7 +45,7 @@ func TestArtifactDistributionRoundTrip(t *testing.T) {
 	retireDistributionTag(t, server, old)
 	cold := open()
 	checkDistributionRecord(t, cold, kept, 1)
-	if _, err := cold.FetchHead(ctx, old.Kind, "", old.Rev); !errors.Is(err, storage.ErrNotFound) {
+	if _, err := cold.FetchHead(ctx, old.Kind, old.Rev); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatal("retired root visible", err)
 	}
 }
@@ -53,16 +53,16 @@ func TestArtifactDistributionRoundTrip(t *testing.T) {
 func checkDistributionRecord(t *testing.T, s storage.Store, root storage.Object, n int) {
 	t.Helper()
 	ctx := t.Context()
-	ids, err := s.Discover(ctx, root.Kind, "")
+	ids, err := s.Discover(ctx, root.Kind)
 	if err != nil || len(ids) != n {
 		t.Fatal(ids, err)
 	}
-	chunks, err := s.Discover(ctx, storage.ArtifactChunk, "")
+	chunks, err := s.Discover(ctx, storage.ArtifactChunk)
 	if err != nil || len(chunks) != 0 {
 		t.Fatal("unexpected chunk tags", chunks, err)
 	}
 	for _, obj := range []storage.Object{root, graphObject(storage.ArtifactChunk, 0), graphObject(storage.ArtifactChunk, 127)} {
-		raw, err := s.FetchHead(ctx, obj.Kind, "", obj.Rev)
+		raw, err := s.FetchHead(ctx, obj.Kind, obj.Rev)
 		if err != nil || !bytes.Equal(raw, obj.Head) {
 			t.Fatal(obj.Kind, err)
 		}
@@ -71,7 +71,7 @@ func checkDistributionRecord(t *testing.T, s storage.Store, root storage.Object,
 
 func retireDistributionTag(t *testing.T, s *httptest.Server, o storage.Object) {
 	t.Helper()
-	name, err := storage.Name(o.Kind, "", o.Rev)
+	name, err := storage.Name(o.Kind, o.Rev)
 	if err != nil {
 		t.Fatal(err)
 	}

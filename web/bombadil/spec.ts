@@ -7,15 +7,11 @@ import { extract, type State } from "@antithesishq/bombadil/browser";
 import { defaultActions } from "@antithesishq/bombadil/browser/defaults";
 import en from "../messages/en.json" with { type: "json" };
 import ja from "../messages/ja.json" with { type: "json" };
-import { historyRestores, initialIsolationDone, secretRoundTrips } from "./workspace.ts";
-
 // The default properties (no uncaught exceptions, unhandled rejections,
 // console errors or HTTP error responses).
 export * from "@antithesishq/bombadil/browser/defaults/properties";
 
-export const explore = defaultActions.when(initialIsolationDone);
-export const exploreHistory = historyRestores.when(initialIsolationDone);
-export const exploreImports = secretRoundTrips.when(initialIsolationDone);
+export const explore = defaultActions;
 
 const locales = [en, ja];
 
@@ -46,24 +42,6 @@ export const loadingFinishes = always(
   now(() => loading.current).implies(eventually(() => !loading.current).within(5, "seconds")),
 );
 
-const secretKeys = extract((state) =>
-  [...state.document.querySelectorAll("input[aria-label], textarea[aria-label]")].flatMap(
-    (input) => {
-      const label = input.getAttribute("aria-label") ?? "";
-      const prefix = locales
-        .map((messages) => `${messages.dashboard_value}: `)
-        .find((p) => label.startsWith(p));
-      return prefix ? [label.slice(prefix.length)] : [];
-    },
-  ),
-);
-
-// An environment lists each secret once, however saves, deletes, imports and
-// merges interleave.
-export const uniqueSecretKeys = always(
-  () => new Set(secretKeys.current).size === secretKeys.current.length,
-);
-
 const overflow = extract(
   (state) => state.document.documentElement.scrollWidth - state.window.innerWidth,
 );
@@ -71,12 +49,4 @@ const overflow = extract(
 // Nothing the user types widens the page past the window.
 export const noHorizontalOverflow = always(() => overflow.current <= 0);
 
-export {
-  historyOrdersRevisionsAndProtectsLatest,
-  environmentNamesAndDeletionControlsAreConsistent,
-  initialIsolationCompletes,
-  initialSecretIsolation,
-  restoredRevisionMatchesItsSource,
-  secretMaskMatchesControl,
-  secretWritesStayInTheirEnvironment,
-} from "./workspace.ts";
+export { confirmsOnlySelectedVersions, noDuplicateOutputs } from "./workspace.ts";

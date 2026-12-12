@@ -94,7 +94,7 @@ def test_unreadable_diff_runs_everything(monkeypatch, tmp_path):
     "path,areas",
     [
         ("app/app.go", set()),
-        ("pkg/wsp/control.go", set()),
+        ("pkg/artifact/repository/control.go", set()),
         ("cli/push.go", set()),
         ("desktop/wails/main.go", {"desktop", "macos"}),
         ("desktop/service.go", {"desktop", "macos"}),
@@ -105,7 +105,7 @@ def test_unreadable_diff_runs_everything(monkeypatch, tmp_path):
         ("test/identitye2e/e2e_test.go", {"identity", "macos"}),
         ("renovate.json", {"renovate"}),
         ("app/watch_darwin.go", {"macos"}),
-        ("pkg/wsp/lock_unix_test.go", {"macos"}),
+        ("pkg/artifact/repository/lock_unix_test.go", {"macos"}),
         ("app/darwinish.go", set()),
     ],
 )

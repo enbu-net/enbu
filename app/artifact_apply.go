@@ -9,7 +9,6 @@ import (
 	"os"
 	"slices"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -39,7 +38,7 @@ type ArtifactApplyResult struct {
 // ArtifactApply prepares an atomic change and stores all encrypted dependencies
 // before the first remote write. A nil Source writes a tombstone.
 func (a *App) ArtifactApply(ctx context.Context, where ArtifactLocation, inputs []ArtifactInput) (result ArtifactApplyResult, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	result, err = a.ArtifactQueue(ctx, where, inputs)
 	if err != nil {
 		return result, err
@@ -54,7 +53,7 @@ func (a *App) ArtifactApply(ctx context.Context, where ArtifactLocation, inputs 
 // ArtifactQueue freezes an edit and stores its signed and encrypted objects
 // on this device. Publishing is a separate retryable operation.
 func (a *App) ArtifactQueue(ctx context.Context, where ArtifactLocation, inputs []ArtifactInput) (result ArtifactApplyResult, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return ArtifactApplyResult{}, err
@@ -126,7 +125,7 @@ func stageInputs(ctx context.Context, w *repository.Workspace, s storage.Store, 
 // ArtifactRetry uses the same staged ciphertext and signed Commit after an
 // interrupted upload or unknown result.
 func (a *App) ArtifactRetry(ctx context.Context, where ArtifactLocation, token string) (result ArtifactApplyResult, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	if !validOutboxToken(token) {
 		return result, artifact.ErrInvalid
 	}
@@ -195,7 +194,7 @@ func (s *artifactSession) sendArtifact(ctx context.Context, token string, id art
 // ArtifactExport streams a selected version. Callers writing to a file must
 // install its staged bytes only once this operation returns successfully.
 func (a *App) ArtifactExport(ctx context.Context, where ArtifactLocation, version artifact.Version, dst io.Writer) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return err
@@ -253,7 +252,7 @@ func overlayMetadata(base, meta artifact.Metadata) artifact.Metadata {
 }
 
 func (a *App) ArtifactExportHistory(ctx context.Context, where ArtifactLocation, version artifact.Version, dst io.Writer) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return err
@@ -269,7 +268,7 @@ func (a *App) ArtifactExportHistory(ctx context.Context, where ArtifactLocation,
 // ArtifactExportView streams the selected Artifact's unambiguous current
 // content without writing a new Commit or resolving unrelated conflicts.
 func (a *App) ArtifactExportView(ctx context.Context, where ArtifactLocation, id artifact.ID, dst io.Writer) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return err

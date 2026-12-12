@@ -1,4 +1,4 @@
-; enbu Artifact protocol, wire version 2. First rule is the stored object.
+; enbu Artifact protocol, wire version 1. First rule is the stored object.
 object = signed / encrypted / page-table / management-page
 page-table = [size: 1048577..33554432, pages: [2*32 hash]]
 management-page = bstr .size (1..1048576)
@@ -10,22 +10,22 @@ device = hash
 version = [commit-id: hash, artifact-id: id]
 
 ; The application pins the signed genesis object's hash.
-control = ["enbu.control", 2, workspace: id, parents: [* hash],
+control = ["enbu.control", 1, workspace: id, parents: [* hash],
            author: device, members: [1* principal], policy: bstr,
            bindings: [* binding], spaces: [* space], grants: [* hash]]
-enrollment = ["enbu.enrollment", 2, workspace: id, principal]
+enrollment = ["enbu.enrollment", 1, workspace: id, principal]
 principal = [device, algorithm: tstr, signature-public-key: bstr, age-recipient: tstr]
 binding = [device, role: tstr, scope: id / null]
 space = [scope: id, labels: {* tstr => tstr}, keys-id: hash,
          checkpoint-id: hash / null]
-keys = ["enbu.keys", 2, workspace: id, scope: id, epoch: id, epoch-recipient: tstr,
+keys = ["enbu.keys", 1, workspace: id, scope: id, epoch: id, epoch-recipient: tstr,
         parent-controls: [* hash], author: device, wraps: [1* wrap]]
 wrap = [device, age-file: bstr]
-wrapped-key = ["enbu.reader", 2, workspace: id, scope: id, epoch: id, recipient: device, age-identity: tstr]
-grant = ["enbu.history", 2, workspace: id, scope: id, epoch-keys: hash,
+wrapped-key = ["enbu.reader", 1, workspace: id, scope: id, epoch: id, recipient: device, age-identity: tstr]
+grant = ["enbu.history", 1, workspace: id, scope: id, epoch-keys: hash,
          parent-control: hash, author: device, wrap]
 
-commit = ["enbu.commit", 2, workspace: id, scope: id, control-id: hash,
+commit = ["enbu.commit", 1, workspace: id, scope: id, control-id: hash,
           keys-id: hash, author: device, payload: hash]
 encrypted = [kind: "changes" / "manifest" / "chunk" / "baseline" / "inventory" / "retirement",
              age-file: bstr]
@@ -45,7 +45,7 @@ manifest = ["manifest", level: uint, children: [1*256 child]]
 child = [byte-count: uint, encrypted-object: hash]
 chunk = ["chunk", data: bstr .size (0..4194304)]
 
-checkpoint = ["enbu.checkpoint", 2, workspace: id, scope: id, parent-controls: [1* hash],
+checkpoint = ["enbu.checkpoint", 1, workspace: id, scope: id, parent-controls: [1* hash],
               previous: hash / null, author: device, keys-id: hash,
               baseline-root: hash, inventory-root: hash, retirement-root: hash / null]
 ; Page trees keep the metadata parser and bounded restore work predictable.
@@ -57,4 +57,4 @@ inventory = ["inventory", 0, [0*16 inventory-entry], []] /
 inventory-entry = [version, [0*4096 version], recovery-origins]
 retirement = ["retirement", 0, [0*16 retired-object], []] /
              ["retirement", 1..3, [], [1*16 hash]]
-retired-object = ["a2-commit" / "a2-changes" / "a2-manifest" / "a2-chunk", hash]
+retired-object = ["a1-commit" / "a1-changes" / "a1-manifest" / "a1-chunk", hash]

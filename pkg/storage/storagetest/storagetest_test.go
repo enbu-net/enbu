@@ -23,24 +23,24 @@ func TestHooksInterceptAndPassThrough(t *testing.T) {
 			}
 			return next.Publish(ctx, o)
 		},
-		Discover: func(context.Context, storage.Store, storage.Kind, string) ([]digest.Digest, error) {
+		Discover: func(context.Context, storage.Store, storage.Kind) ([]digest.Digest, error) {
 			return nil, nil // stale listing
 		},
 	})
-	o := Object(storage.KindControl, "", "head", "")
+	o := Object(storage.ArtifactControl, "head")
 	if err := wrapped.Publish(ctx, o); !errors.Is(err, boom) {
 		t.Fatalf("first publish: %v", err)
 	}
 	if err := wrapped.Publish(ctx, o); err != nil {
 		t.Fatal(err)
 	}
-	if revs, _ := wrapped.Discover(ctx, storage.KindControl, ""); len(revs) != 0 {
+	if revs, _ := wrapped.Discover(ctx, storage.ArtifactControl); len(revs) != 0 {
 		t.Fatal("hook did not hide the revision")
 	}
-	if revs, _ := base.Discover(ctx, storage.KindControl, ""); len(revs) != 1 {
+	if revs, _ := base.Discover(ctx, storage.ArtifactControl); len(revs) != 1 {
 		t.Fatal("the base store lost the revision")
 	}
-	if _, err := wrapped.FetchHead(ctx, o.Kind, o.Scope, o.Rev); err != nil {
+	if _, err := wrapped.FetchHead(ctx, o.Kind, o.Rev); err != nil {
 		t.Fatalf("fetch passes through: %v", err)
 	}
 }

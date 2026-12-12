@@ -13,30 +13,16 @@ import (
 
 // LocalConfig is per-user state of one workspace, kept outside the repository.
 type LocalConfig struct {
-	Current  string `toml:"current,omitempty"`
-	Previous string `toml:"previous,omitempty"`
-	// Files are the environment files enbu wrote or took from the
-	// workspace's folder, by environment resource and slash-separated path.
-	Files map[string]map[string]FileRecord `toml:"files,omitempty"`
 	// RunNames are the variable names, upper-cased, that the person let
-	// `enbu run` pass to commands, by trust root (control_genesis) and
-	// environment resource, separated by a space.
+	// `enbu run` pass to commands, by genesis and
+	// scope and Artifact ID, separated by a space.
 	RunNames map[string][]string `toml:"run_names,omitempty"`
-}
-
-// FileRecord is what enbu last wrote at a path, or took from it.
-type FileRecord struct {
-	// Digest is the SHA-384 (hex) of the content.
-	Digest string `toml:"digest"`
-	// Base are the revisions (digests) that held that content then: what a
-	// push merges a change made here against.
-	Base []string `toml:"base,omitempty"`
 }
 
 // LocalStatePath is the file of the local state of a workspace in the data
 // directory dir.
 func LocalStatePath(dir, workspaceID string) string {
-	return filepath.Join(dir, stateDir, uuidOrHash(workspaceID)+".toml")
+	return filepath.Join(dir, stateDir, workspaceHash(workspaceID)+".toml")
 }
 
 // LoadLocalStateFrom reads local state for one explicitly selected device.
@@ -80,7 +66,7 @@ func SaveLocalStateTo(dir, workspaceID string, cfg *LocalConfig) error {
 	return nil
 }
 
-func uuidOrHash(id string) string { return fmt.Sprintf("%x", sha512.Sum384([]byte(id))) }
+func workspaceHash(id string) string { return fmt.Sprintf("%x", sha512.Sum384([]byte(id))) }
 
 // stateDir holds the per-user local state of each workspace.
 const stateDir = "state"

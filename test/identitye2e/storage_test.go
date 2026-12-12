@@ -5,6 +5,7 @@ package identitye2e
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/dotenv"
 	"github.com/enbu-net/enbu/pkg/storage/s3"
 	"github.com/minio/minio-go/v7"
 )
@@ -60,13 +62,9 @@ func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses 
 	for _, backend := range backends {
 		t.Run(backend, func(t *testing.T) {
 			alice := newHarness(t, binary, "keyring")
-			cfg, err := config.LoadProjectFrom(alice.dir)
-			if err != nil {
-				t.Fatal(err)
-			}
 			switch backend {
 			case "local":
-				cfg.Storage = localStorageURL(filepath.Join(t.TempDir(), "objects"))
+				alice.storageURL = localStorageURL(filepath.Join(t.TempDir(), "objects"))
 			case "s3":
 				endpoint, region := os.Getenv("ENBU_TEST_S3_ENDPOINT"), os.Getenv("AWS_REGION")
 				query := url.Values{}
@@ -77,7 +75,7 @@ func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses 
 					query.Set("endpoint", endpoint)
 					query.Set("path_style", "true")
 				}
-				cfg.Storage = (&url.URL{Scheme: "s3", Host: os.Getenv("ENBU_TEST_S3_BUCKET"), Path: "/cli/" + cfg.WorkspaceID, RawQuery: query.Encode()}).String()
+				alice.storageURL = (&url.URL{Scheme: "s3", Host: os.Getenv("ENBU_TEST_S3_BUCKET"), Path: "/cli/" + alice.repository, RawQuery: query.Encode()}).String()
 				client, err := s3.NewClient(endpoint, region, endpoint != "")
 				if err != nil {
 					t.Fatal(err)
@@ -86,7 +84,7 @@ func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses 
 					ctx, cancel := context.WithCancel(context.Background())
 					defer cancel()
 					bucket := os.Getenv("ENBU_TEST_S3_BUCKET")
-					for object := range client.ListObjects(ctx, bucket, minio.ListObjectsOptions{Prefix: "cli/" + cfg.WorkspaceID + "/", Recursive: true}) {
+					for object := range client.ListObjects(ctx, bucket, minio.ListObjectsOptions{Prefix: "cli/" + alice.repository + "/", Recursive: true}) {
 						if object.Err != nil {
 							t.Error(object.Err)
 							return
@@ -97,44 +95,22 @@ func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses 
 					}
 				})
 			}
-			if err := config.SaveProjectTo(alice.dir, cfg); err != nil {
-				t.Fatal(err)
-			}
-			alice.env["GITHUB_TOKEN"] = ""
-			alice.env["GITHUB_ACTOR"] = ""
-			alice.run("init")
+			alice.initialize()
 			alice.setVariable("DATABASE_URL", "first")
 			assertSecret(t, alice, "first")
+			id, commit := alice.version()
 			alice.setVariable("DATABASE_URL", "second")
-			alice.run("history", "diff", "1", "2")
-			alice.run("history", "restore", "1")
+			alice.restore(id, commit)
 			assertSecret(t, alice, "first")
 			bob := newHarness(t, binary, "keyring")
-			bob.env["GITHUB_TOKEN"] = ""
-			bob.env["GITHUB_ACTOR"] = ""
-			// Bob receives alice's enbu.toml, which now carries the trusted genesis.
-			shared, err := config.LoadProjectFrom(alice.dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := config.SaveProjectTo(bob.dir, shared); err != nil {
-				t.Fatal(err)
-			}
-			bob.workspaceID = cfg.WorkspaceID
-			joined := bob.run("init")
-			if joined["pending"] != true {
-				t.Fatalf("joining member: %+v", joined)
-			}
-			bob.fails("pull")
-			alice.run("member", "approve", "--device", joined["device_id"].(string))
+			bob.join(alice)
 			assertSecret(t, bob, "first")
-			bob.save()
 			bob.unsetVariable("DATABASE_URL")
 			alice.run("pull", "--yes")
 			if file, err := os.ReadFile(filepath.Join(alice.dir, ".env")); err != nil || strings.Contains(string(file), "DATABASE_URL") {
 				t.Fatalf("delete: %q %v", file, err)
 			}
-			// Moving a workspace retains its device Identity because its UUID is stable.
+			// Moving a workspace retains its device Identity because its ID is stable.
 			before := alice.run("identity", "show")["recipient"]
 			moved := filepath.Join(t.TempDir(), "moved")
 			if err := os.Rename(alice.dir, moved); err != nil {
@@ -153,13 +129,8 @@ func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses 
 func artifactOCI(t *testing.T, binary string, fixture *registryFixture) {
 	t.Helper()
 	h := newHarness(t, binary, "keyring")
-	if err := os.Remove(filepath.Join(h.dir, config.FileName)); err != nil {
-		t.Fatal(err)
-	}
-	h.env["GITHUB_TOKEN"], h.env["GITHUB_ACTOR"] = "", ""
-	repo := "e2e/" + h.workspaceID
-	loc := h.run("artifact", "init", h.storageURL)
-	h.workspaceID = loc["workspace"].(string)
+	h.initialize()
+	repo := h.repository
 	const name = "shared.bin"
 	path := filepath.Join(h.dir, name)
 	data := bytes.Repeat([]byte{0, 255}, 20000)
@@ -188,8 +159,80 @@ func artifactOCI(t *testing.T, binary string, fixture *registryFixture) {
 		t.Fatalf("expected two root tags, got %v", fixture.tags[repo])
 	}
 	for tag := range fixture.tags[repo] {
-		if !strings.HasPrefix(tag, "a2-control-") && !strings.HasPrefix(tag, "a2-commit-") {
+		if !strings.HasPrefix(tag, "a1-control-") && !strings.HasPrefix(tag, "a1-commit-") {
 			t.Fatal("tagged a dependency", tag)
 		}
 	}
+}
+
+func (h *cliHarness) initialize() {
+	h.t.Helper()
+	result := h.run("init", h.storageURL)
+	workspace, ok := result["workspace"].(string)
+	if !ok || workspace == "" || result["storage"] != h.storageURL {
+		h.t.Fatal("init did not return the workspace descriptor")
+	}
+	h.workspaceID = workspace
+}
+
+// Each process reads its own local identity. Only the descriptor and the
+// signed request cross the boundary between these two devices.
+func (h *cliHarness) join(admin *cliHarness) {
+	h.t.Helper()
+	raw, err := os.ReadFile(filepath.Join(admin.dir, config.FileName))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.dir, config.FileName), raw, 0600); err != nil {
+		h.t.Fatal(err)
+	}
+	h.workspaceID = admin.workspaceID
+	out, stderr, err := h.process("member", "request")
+	var req struct{ Device string }
+	if err != nil || json.Unmarshal(out, &req) != nil || req.Device == "" {
+		h.t.Fatal("request failed", err, string(stderr))
+	}
+	h.fails("pull")
+	request := filepath.Join(h.t.TempDir(), "request.json")
+	if err := os.WriteFile(request, out, 0600); err != nil {
+		h.t.Fatal(err)
+	}
+	admin.run("member", "approve", request, req.Device)
+}
+
+func (h *cliHarness) version() (string, string) {
+	h.t.Helper()
+	out, _, err := h.process("status", "--json")
+	var result struct {
+		Data struct {
+			Artifacts []struct {
+				ID         string
+				Candidates []struct{ Commit string }
+			}
+		}
+	}
+	if err != nil || json.Unmarshal(out, &result) != nil || len(result.Data.Artifacts) != 1 {
+		h.t.Fatal("expected one tracked file", err)
+	}
+	file := result.Data.Artifacts[0]
+	if len(file.Candidates) != 1 {
+		h.t.Fatal("expected one candidate")
+	}
+	return file.ID, file.Candidates[0].Commit
+}
+
+func (h *cliHarness) restore(id, commit string) {
+	h.t.Helper()
+	data, stderr, err := h.process("export", id, commit, "--history")
+	if err != nil {
+		h.t.Fatal("historical export failed", err, string(stderr))
+	}
+	vars, err := dotenv.Parse(data)
+	if err != nil || vars["DATABASE_URL"] != "first" {
+		h.t.Fatal("did not recover the original value", err)
+	}
+	if err := os.WriteFile(filepath.Join(h.dir, ".env"), data, 0600); err != nil {
+		h.t.Fatal(err)
+	}
+	h.run("push")
 }

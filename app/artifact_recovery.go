@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/storage/local"
 )
@@ -18,7 +17,7 @@ import (
 // observed versions. It retains its archived ciphertext and uses an outbox
 // slot derived from the old Commit so retries keep an identical new ID.
 func (a *App) ArtifactRecover(ctx context.Context, where ArtifactLocation, old artifact.Digest) (result ArtifactApplyResult, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return ArtifactApplyResult{}, err

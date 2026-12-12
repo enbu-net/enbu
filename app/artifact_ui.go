@@ -17,7 +17,7 @@ type ArtifactScreen struct {
 }
 
 func (a *App) ArtifactScreen(ctx context.Context, l ArtifactLocation) (screen ArtifactScreen, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	screen.ArtifactPanel, err = a.ArtifactPanel(ctx, l)
 	if !errors.Is(err, artifact.ErrControlFork) {
 		return screen, err
@@ -56,7 +56,7 @@ func parseArtifactSelection(id string, dst []byte) error {
 // ResolveArtifactBranches requires an explicit choice and the full reviewed
 // set. ArtifactResolveControl compares it against a fresh authenticated graph.
 func (a *App) ResolveArtifactBranches(ctx context.Context, l ArtifactLocation, selected string, reviewed []string) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	var choice artifact.Digest
 	if err := parseArtifactSelection(selected, choice[:]); err != nil {
 		return err
@@ -75,7 +75,7 @@ func (a *App) ResolveArtifactBranches(ctx context.Context, l ArtifactLocation, s
 }
 
 func (a *App) CheckoutArtifactPath(ctx context.Context, l ArtifactLocation, item, path string) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	var id artifact.ID
 	if err := parseArtifactSelection(item, id[:]); err != nil {
 		return err
@@ -86,7 +86,7 @@ func (a *App) CheckoutArtifactPath(ctx context.Context, l ArtifactLocation, item
 // RemoveArtifactPath binds confirmation to the mapping and installed revisions
 // shown on this device. A push or a re-add while the dialog is open invalidates it.
 func (a *App) RemoveArtifactPath(ctx context.Context, l ArtifactLocation, item, path string, base []string) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	var selected artifactSelection
 	if err := parseArtifactSelection(item, selected.id[:]); err != nil {
 		return err

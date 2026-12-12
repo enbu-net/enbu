@@ -17,6 +17,11 @@ import (
 
 // Only an edit submitted from this working copy may acknowledge its files.
 // Recovering someone else's Commit never changes this device's baseline.
+type checkoutIntent struct {
+	Checkout string
+	Entries  map[artifact.ID]fileIntent
+}
+
 type fileIntent struct {
 	Before []artifact.Version
 	Digest string
@@ -35,7 +40,7 @@ func (s *artifactSession) saveIntent(dir string, inputs []ArtifactInput) error {
 	if len(entries) == 0 {
 		return nil
 	}
-	raw, err := cbor.Marshal(entries)
+	raw, err := cbor.Marshal(checkoutIntent{Checkout: s.checkout, Entries: entries})
 	if err != nil {
 		return err
 	}
@@ -77,14 +82,15 @@ func (s *artifactSession) recordFiles(ctx context.Context, id artifact.Digest, t
 		return err
 	}
 	defer clear(data)
-	var entries map[artifact.ID]fileIntent
-	if err := cbor.Unmarshal(data, &entries); err != nil {
+	var intent checkoutIntent
+	if err := cbor.Unmarshal(data, &intent); err != nil {
 		return err
 	}
+	files := s.copies[intent.Checkout]
 	removed := map[artifact.ID]bool{}
-	for i := range s.files {
-		f := &s.files[i]
-		entry, ok := entries[f.ID]
+	for i := range files {
+		f := &files[i]
+		entry, ok := intent.Entries[f.ID]
 		if !ok || !slices.Equal(f.input().Observed, entry.Before) {
 			continue
 		}
@@ -103,8 +109,8 @@ func (s *artifactSession) recordFiles(ctx context.Context, id artifact.Digest, t
 			return err
 		}
 	}
-	s.files = slices.DeleteFunc(s.files, func(f ArtifactFile) bool { return removed[f.ID] })
-	return s.sealFiles()
+	files = slices.DeleteFunc(files, func(f ArtifactFile) bool { return removed[f.ID] })
+	return s.saveFiles(intent.Checkout, files)
 }
 
 // A different device may have imported an edit that this one already

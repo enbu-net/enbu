@@ -20,7 +20,7 @@ type page[T any] struct {
 }
 
 func writePages[T any](ctx context.Context, e *Epoch, s storage.Store, kind storage.Kind, entries []T) (artifact.Digest, error) {
-	name := strings.TrimPrefix(string(kind), artifactPrefix)
+	name := strings.TrimPrefix(string(kind), storage.ArtifactPrefix)
 	if len(entries) > pageLimit {
 		return artifact.Digest{}, artifact.ErrInvalid
 	}
@@ -74,7 +74,7 @@ func (r *pageReader[T]) read(ctx context.Context, id artifact.Digest, level uint
 	if err := r.epoch.get(ctx, r.store, r.kind, id, &p); err != nil {
 		return err
 	}
-	if p.Kind != strings.TrimPrefix(string(r.kind), artifactPrefix) || p.Level > 3 || !root && p.Level != level || p.Entries == nil || p.Children == nil {
+	if p.Kind != strings.TrimPrefix(string(r.kind), storage.ArtifactPrefix) || p.Level > 3 || !root && p.Level != level || p.Entries == nil || p.Children == nil {
 		return artifact.ErrInvalid
 	}
 	if p.Level == 0 {

@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/age"
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/environment"
 )
@@ -28,7 +27,17 @@ type ArtifactFile struct {
 	State    string            `json:"state,omitempty"`
 }
 
-func (s *artifactSession) loadFiles() error {
+// Checkouts share the accepted repository and outbox, but never the paths
+// or observations used to publish local changes. Keep all mappings in one
+// encrypted pin so a retry can acknowledge the originating checkout.
+func (s *artifactSession) loadFiles(folder string) error {
+	dir, err := filepath.Abs(folder)
+	if err != nil {
+		return err
+	}
+	id := sha512.Sum384([]byte(dir))
+	s.checkout = hex.EncodeToString(id[:])
+	s.copies = make(map[string][]ArtifactFile)
 	if len(s.pin.Files) == 0 {
 		return nil
 	}
@@ -37,9 +46,10 @@ func (s *artifactSession) loadFiles() error {
 		return err
 	}
 	defer clear(raw)
-	if err := json.Unmarshal(raw, &s.files); err != nil {
-		return err
+	if err := json.Unmarshal(raw, &s.copies); err != nil || s.copies == nil {
+		return artifact.ErrInvalid
 	}
+	s.files = s.copies[s.checkout]
 	for i := range s.files {
 		path, err := environment.CleanPath(s.files[i].Path)
 		if err != nil || path != s.files[i].Path {
@@ -50,7 +60,17 @@ func (s *artifactSession) loadFiles() error {
 }
 
 func (s *artifactSession) sealFiles() error {
-	raw, err := json.Marshal(s.files)
+	return s.saveFiles(s.checkout, s.files)
+}
+
+func (s *artifactSession) saveFiles(checkout string, files []ArtifactFile) error {
+	if len(files) == 0 {
+		delete(s.copies, checkout)
+	} else {
+		s.copies[checkout] = files
+	}
+	s.files = s.copies[s.checkout]
+	raw, err := json.Marshal(s.copies)
 	if err != nil {
 		return err
 	}
@@ -80,7 +100,7 @@ func (a *App) artifactPath(path string) (string, error) {
 // ArtifactTrack registers a file without opening the network or freezing its
 // contents. A later push snapshots every changed file in one publication.
 func (a *App) ArtifactTrack(ctx context.Context, where ArtifactLocation, path string, meta artifact.Metadata) (result ArtifactFile, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	name, err := a.artifactPath(path)
 	if err != nil {
 		return ArtifactFile{}, err

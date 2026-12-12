@@ -10,7 +10,7 @@
  * Messages from the extension host to the webview:
  *   { type: "result", id, result }
  *   { type: "error", id, error }           error is the AppError payload
- *   { type: "event", name, data }          a backend event, such as enbu:progress
+ *   { type: "event", name, data }          a backend event
  */
 
 /** The AppError payload a failed backend call carries. */

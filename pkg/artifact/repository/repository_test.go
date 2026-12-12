@@ -135,7 +135,7 @@ func TestControlRequiresParentAuthorityAndEpochCut(t *testing.T) {
 	if _, _, _, err := epoch.ReadCut(ctx, store, check, new(artifact.Register)); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Delete(ctx, storage.ArtifactInventory, "", address(c.Inventory)); err != nil {
+	if err := store.Delete(ctx, storage.ArtifactInventory, address(c.Inventory)); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := epoch.ReadCut(ctx, store, check, new(artifact.Register)); !errors.Is(err, storage.ErrNotFound) {

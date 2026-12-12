@@ -4,15 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strconv"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
 )
-
-var listingScope = storagetest.Scope("secrets/dev")
 
 func (r *fakeRegistry) listings() int {
 	r.mu.Lock()
@@ -23,7 +20,7 @@ func (r *fakeRegistry) listings() int {
 // plant puts a tag in the registry as another writer would.
 func (r *fakeRegistry) plant(t *testing.T, o storage.Object) {
 	t.Helper()
-	name, err := storage.Name(o.Kind, o.Scope, o.Rev)
+	name, err := storage.Name(o.Kind, o.Rev)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,28 +33,22 @@ func TestOCIAnswersTheQuestionsOfAnOperationFromOneListing(t *testing.T) {
 	t.Parallel()
 	r, s := newFakeRegistry(t)
 	ctx := context.Background()
-	control := storagetest.Object(storage.KindControl, "", "control", "")
-	state := storagetest.Object(storage.KindState, listingScope, "state", "payload")
+	control := storagetest.Object(storage.ArtifactControl, "control")
+	state := storagetest.Object(storage.ArtifactCommit, "state")
 	r.plant(t, control)
 	r.plant(t, state)
 
-	if revs, err := s.Discover(ctx, storage.KindControl, ""); err != nil || !slices.Equal(revs, []digest.Digest{control.Rev}) {
+	if revs, err := s.Discover(ctx, storage.ArtifactControl); err != nil || !slices.Equal(revs, []digest.Digest{control.Rev}) {
 		t.Fatalf("controls = %v %v", revs, err)
 	}
-	if revs, err := s.Discover(ctx, storage.KindState, listingScope); err != nil || !slices.Equal(revs, []digest.Digest{state.Rev}) {
+	if revs, err := s.Discover(ctx, storage.ArtifactCommit); err != nil || !slices.Equal(revs, []digest.Digest{state.Rev}) {
 		t.Fatalf("states = %v %v", revs, err)
 	}
-	if scopes, err := s.Scopes(ctx); err != nil || !slices.Equal(scopes, []string{listingScope}) {
-		t.Fatalf("scopes = %v %v", scopes, err)
-	}
-	if revs, err := s.Discover(ctx, storage.KindKeys, listingScope); err != nil || len(revs) != 0 {
+	if revs, err := s.Discover(ctx, storage.ArtifactKeys); err != nil || len(revs) != 0 {
 		t.Fatalf("keys = %v %v", revs, err)
 	}
-	if refs, err := s.DiscoverRequests(ctx); err != nil || len(refs) != 0 {
-		t.Fatalf("requests = %v %v", refs, err)
-	}
 	if got := r.listings(); got != 1 {
-		t.Fatalf("five questions listed the registry %d times, want once", got)
+		t.Fatalf("three questions listed the registry %d times, want once", got)
 	}
 }
 
@@ -65,24 +56,24 @@ func TestOCIListsAgainWhenAskedTheSameQuestionTwice(t *testing.T) {
 	t.Parallel()
 	r, s := newFakeRegistry(t)
 	ctx := context.Background()
-	first := storagetest.Object(storage.KindState, listingScope, "first", "payload")
+	first := storagetest.Object(storage.ArtifactCommit, "first")
 	r.plant(t, first)
-	if revs, err := s.Discover(ctx, storage.KindState, listingScope); err != nil || len(revs) != 1 {
+	if revs, err := s.Discover(ctx, storage.ArtifactCommit); err != nil || len(revs) != 1 {
 		t.Fatalf("states = %v %v", revs, err)
 	}
 
 	// Another device publishes a revision and its key bundle.
-	second := storagetest.Object(storage.KindState, listingScope, "second", "payload")
-	keys := storagetest.Object(storage.KindKeys, listingScope, "keys", "payload")
+	second := storagetest.Object(storage.ArtifactCommit, "second")
+	keys := storagetest.Object(storage.ArtifactKeys, "keys")
 	r.plant(t, second)
 	r.plant(t, keys)
 
 	// The check before a write asks again and sees it; what it asks next is
 	// answered as of that listing.
-	if revs, err := s.Discover(ctx, storage.KindState, listingScope); err != nil || len(revs) != 2 {
+	if revs, err := s.Discover(ctx, storage.ArtifactCommit); err != nil || len(revs) != 2 {
 		t.Fatalf("states asked again = %v %v", revs, err)
 	}
-	if revs, err := s.Discover(ctx, storage.KindKeys, listingScope); err != nil || !slices.Equal(revs, []digest.Digest{keys.Rev}) {
+	if revs, err := s.Discover(ctx, storage.ArtifactKeys); err != nil || !slices.Equal(revs, []digest.Digest{keys.Rev}) {
 		t.Fatalf("keys = %v %v", revs, err)
 	}
 	if got := r.listings(); got != 2 {
@@ -94,14 +85,14 @@ func TestOCISeesItsOwnPublishWithoutListing(t *testing.T) {
 	t.Parallel()
 	r, s := newFakeRegistry(t)
 	ctx := context.Background()
-	if scopes, err := s.Scopes(ctx); err != nil || len(scopes) != 0 {
+	if scopes, err := s.Discover(ctx, storage.ArtifactControl); err != nil || len(scopes) != 0 {
 		t.Fatalf("scopes = %v %v", scopes, err)
 	}
-	o := storagetest.Object(storage.KindState, listingScope, "mine", "payload")
+	o := storagetest.Object(storage.ArtifactCommit, "mine")
 	if err := s.Publish(ctx, o); err != nil {
 		t.Fatal(err)
 	}
-	if revs, err := s.Discover(ctx, storage.KindState, listingScope); err != nil || !slices.Equal(revs, []digest.Digest{o.Rev}) {
+	if revs, err := s.Discover(ctx, storage.ArtifactCommit); err != nil || !slices.Equal(revs, []digest.Digest{o.Rev}) {
 		t.Fatalf("states = %v %v", revs, err)
 	}
 	if got := r.listings(); got != 1 {
@@ -113,39 +104,18 @@ func TestOCIStartsANewListingForEachOperation(t *testing.T) {
 	t.Parallel()
 	r, s := newFakeRegistry(t)
 	ctx := context.Background()
-	if revs, err := s.Discover(ctx, storage.KindControl, ""); err != nil || len(revs) != 0 {
+	if revs, err := s.Discover(ctx, storage.ArtifactControl); err != nil || len(revs) != 0 {
 		t.Fatalf("controls = %v %v", revs, err)
 	}
-	state := storagetest.Object(storage.KindState, listingScope, "state", "payload")
+	state := storagetest.Object(storage.ArtifactCommit, "state")
 	r.plant(t, state)
 	// The same operation may answer as of its listing; the next one may not.
-	if revs, err := s.Discover(ctx, storage.KindState, listingScope); err != nil || len(revs) != 0 {
+	if revs, err := s.Discover(ctx, storage.ArtifactCommit); err != nil || len(revs) != 0 {
 		t.Fatalf("states in the same operation = %v %v", revs, err)
 	}
 	next := storage.Operation(storage.MapErrors(s, func(err error) error { return err }))
-	if revs, err := next.Discover(ctx, storage.KindState, listingScope); err != nil || !slices.Equal(revs, []digest.Digest{state.Rev}) {
+	if revs, err := next.Discover(ctx, storage.ArtifactCommit); err != nil || !slices.Equal(revs, []digest.Digest{state.Rev}) {
 		t.Fatalf("states in the next operation = %v %v", revs, err)
-	}
-}
-
-func TestOCIReadsTheNewestRequestsFromAListingItHas(t *testing.T) {
-	t.Parallel()
-	r, s := newFakeRegistry(t)
-	ctx := context.Background()
-	r.mu.Lock()
-	for i := range storage.MaxRequestRefs + 1 {
-		r.manifests["r-"+storage.RequestScope(int64(i))+"-"+digest.SHA384.FromString(strconv.Itoa(i)).Encoded()] = []byte("{}")
-	}
-	r.mu.Unlock()
-	if _, err := s.Scopes(ctx); err != nil {
-		t.Fatal(err)
-	}
-	refs, err := s.DiscoverRequests(ctx)
-	if err != nil || len(refs) != storage.MaxRequestRefs || refs[0].Scope != storage.RequestScope(storage.MaxRequestRefs) {
-		t.Fatalf("requests = %d %v", len(refs), err)
-	}
-	if got := r.listings(); got != 1 {
-		t.Fatalf("listed the registry %d times, want once", got)
 	}
 }
 

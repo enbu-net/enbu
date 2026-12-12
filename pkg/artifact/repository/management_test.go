@@ -117,7 +117,7 @@ func TestArtifactThousandMemberControl(t *testing.T) {
 		t.Fatal(err)
 	}
 	pageID := storage.Sum(wire[:artifact.MaxFrameBytes])
-	if err := store.Delete(ctx, storage.ArtifactPage, "", pageID); err != nil {
+	if err := store.Delete(ctx, storage.ArtifactPage, pageID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fetchManagement(ctx, store, storage.ArtifactControl, id); err == nil {

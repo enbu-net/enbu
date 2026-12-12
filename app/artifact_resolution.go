@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 )
 
@@ -35,7 +34,7 @@ func ObservedEdit(item string, commits []string, resolve bool) (ArtifactInput, e
 // ResolveArtifactCandidate keeps the complete selected assignment, including
 // its metadata or a deletion. It never installs bytes into a working copy.
 func (a *App) ResolveArtifactCandidate(ctx context.Context, l ArtifactLocation, item, chosen string, reviewed []string) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	in, err := ObservedEdit(item, reviewed, true)
 	if err != nil {
 		return err

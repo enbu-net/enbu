@@ -120,12 +120,8 @@ func hasNormalizeDefer(body *ast.BlockStmt) bool {
 		if !ok {
 			continue
 		}
-		selector, ok := deferStatement.Call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			continue
-		}
-		ident, identOK := selector.X.(*ast.Ident)
-		if identOK && ident.Name == apperrPkg && selector.Sel.Name == "NormalizeInto" {
+		ident, ok := deferStatement.Call.Fun.(*ast.Ident)
+		if ok && ident.Name == "normalizeError" && len(deferStatement.Call.Args) == 1 {
 			return true
 		}
 	}

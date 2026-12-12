@@ -31,8 +31,8 @@ func TestNewClientCredentials(t *testing.T) {
 			} else if err := os.WriteFile(creds, []byte("[enbu-test]\naws_access_key_id=test-key\naws_secret_access_key=test-secret\naws_session_token=test-token\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			o := storagetest.Object(storage.KindControl, "", "head", "")
-			name, _ := storage.Name(o.Kind, o.Scope, o.Rev)
+			o := storagetest.Object(storage.ArtifactControl, "head")
+			name, _ := storage.Name(o.Kind, o.Rev)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if (r.Method != http.MethodGet && r.Method != http.MethodHead) || r.URL.Path != "/enbu-test/workspace/revisions/"+name {
 					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
@@ -52,7 +52,7 @@ func TestNewClientCredentials(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = New(client, "enbu-test", "workspace").FetchHead(context.Background(), o.Kind, o.Scope, o.Rev)
+			_, err = New(client, "enbu-test", "workspace").FetchHead(context.Background(), o.Kind, o.Rev)
 			if !errors.Is(err, storage.ErrNotFound) {
 				t.Fatalf("authenticated read: %v", err)
 			}

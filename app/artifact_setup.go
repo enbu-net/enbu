@@ -9,14 +9,13 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
-	"github.com/enbu-net/enbu/pkg/config"
 )
 
-// InitArtifactRepository reserves the descriptor before publishing. A v1
-// workspace must remain discoverable even if its configuration is incomplete.
+// InitArtifactRepository reserves the descriptor before publishing and leaves
+// existing projects untouched.
 func (a *App) InitArtifactRepository(ctx context.Context, path, storageURL string) (result ArtifactLocation, err error) {
-	defer apperr.NormalizeInto(&err)
-	if _, err := os.Lstat(filepath.Join(filepath.Dir(path), config.FileName)); !errors.Is(err, os.ErrNotExist) {
+	defer normalizeError(&err)
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(path), "enbu.toml")); !errors.Is(err, os.ErrNotExist) {
 		if err == nil {
 			return result, apperr.New(apperr.CodeConflict, "workspace already configured", nil)
 		}
@@ -67,7 +66,7 @@ type ArtifactJoinRequest struct {
 }
 
 func (a *App) ArtifactRequestDocument(ctx context.Context, l ArtifactLocation) (result ArtifactJoinRequest, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	enrollment, err := a.ArtifactEnroll(ctx, l)
 	if err != nil {
 		return result, err
@@ -80,7 +79,7 @@ func (a *App) ArtifactRequestDocument(ctx context.Context, l ArtifactLocation) (
 }
 
 func (a *App) AdmitArtifactRequest(ctx context.Context, l ArtifactLocation, request, device string) (result artifact.Digest, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	var expected artifact.Digest
 	if err := parseArtifactSelection(device, expected[:]); err != nil {
 		return result, err

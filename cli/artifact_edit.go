@@ -29,7 +29,7 @@ func (c *artifactCLI) editCommand(use, description string) *cobra.Command {
 	var opts artifactEdit
 	name, _, _ := strings.Cut(use, " ")
 	cmd := &cobra.Command{
-		Use: use, Short: description, Args: opts.validateArgs,
+		Use: use, Short: description, Args: appArgs(opts.validateArgs),
 		RunE: func(cmd *cobra.Command, args []string) error { return c.edit(cmd, args, &opts) },
 	}
 	if name == artifactResolveCommand {

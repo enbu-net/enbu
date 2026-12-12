@@ -98,7 +98,7 @@ func (w *Workspace) PruneAt(ctx context.Context, admin signing.PublicKey, identi
 		if graph && !job.Kind.ArtifactRoot() {
 			continue
 		}
-		err := w.repo.Store.Delete(ctx, job.Kind, "", address(job.ID))
+		err := w.repo.Store.Delete(ctx, job.Kind, address(job.ID))
 		if errors.Is(err, storage.ErrNotFound) {
 			continue
 		}
@@ -115,7 +115,7 @@ func (w *Workspace) readCheckpoint(ctx context.Context, epoch *Epoch, ref artifa
 	if err != nil {
 		return nil, err
 	}
-	raw, err := w.repo.Store.FetchHead(ctx, storage.ArtifactCheckpoint, "", address(ref))
+	raw, err := w.repo.Store.FetchHead(ctx, storage.ArtifactCheckpoint, address(ref))
 	if err != nil {
 		return nil, err
 	}

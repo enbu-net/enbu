@@ -1,3 +1,6 @@
 # The embedded default policy is part of every new workspace Control, so its
 # bytes must not depend on the checkout platform.
 *.rego text eol=lf
+
+# Signed release fixtures must retain their exact bytes on Windows.
+pkg/selfupdate/testdata/checksums-*.txt text eol=lf

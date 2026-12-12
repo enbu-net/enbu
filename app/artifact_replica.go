@@ -64,7 +64,7 @@ func (p *artifactPin) advance(view *repository.Workspace, preserve func(artifact
 // when the backend has not yet updated its listing.
 func (s *artifactSession) refresh(ctx context.Context, id artifact.Digest) error {
 	// A publish can race a Control change made after the initial listing.
-	s.repo.Store = storage.ArtifactRepository(storage.Operation(s.repo.Store))
+	s.repo.Store = storage.Operation(s.repo.Store)
 	controls, err := s.repo.OpenControls(ctx, s.pin.Control)
 	if err != nil {
 		return err

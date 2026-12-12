@@ -6,17 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/identity"
-
-	"github.com/enbu-net/enbu/app"
 )
 
 func TestIdentityCommandsWithoutAuthentication(t *testing.T) {
 	t.Parallel()
-	store := &apptest.Identities{}
-	a := &app.App{DataDir: t.TempDir(), Identities: store, RepoDetector: apptest.Repo("owner", "repo")}
-	prepareCLIApp(t, a)
+	a, _, _ := artifactRunProject(t, artifactRunInput(1, "sample", "value"))
 	created := executeJSON(t, NewWithApp("test", a), "identity", "create", "--json")
 	shown := executeJSON(t, NewWithApp("test", a), "identity", "show", "--json")
 	if objectField(t, created, "data")["recipient"] != objectField(t, shown, "data")["recipient"] {
@@ -25,8 +22,8 @@ func TestIdentityCommandsWithoutAuthentication(t *testing.T) {
 	if objectField(t, shown, "data")["backend"] != "keyring" {
 		t.Fatal("backend omitted")
 	}
-	// Doctor needs neither token provider nor repository detector.
-	doctor := executeJSON(t, NewWithApp("test", &app.App{DataDir: t.TempDir(), Identities: store}), "doctor", "--json")
+	// Device diagnostics work outside a workspace.
+	doctor := executeJSON(t, NewWithApp("test", &app.App{DataDir: t.TempDir(), Identities: a.Identities}), "doctor", "--json")
 	if objectField(t, doctor, "data")["fallback_available"] != true {
 		t.Fatal("fallback result omitted")
 	}
@@ -66,7 +63,7 @@ func TestDoctorReportsDeniedHardwareAndLockedKeyring(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Hardware key: present, but this user may not use it", "OS keyring: locked",
-		"identity_backend: warn", "this user may not use it", "Something needs attention",
+		"this user may not use it",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %q", want, out.String())
@@ -90,7 +87,6 @@ func TestDoctorReportsEachBackend(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Hardware key: none found (no TPM)", "OS keyring: available",
-		"GitHub sign-in: ", "identity_backend: ok", "config: skip", "✓ Everything works.",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %q", want, out.String())
@@ -98,9 +94,6 @@ func TestDoctorReportsEachBackend(t *testing.T) {
 	}
 	result := executeJSON(t, NewWithApp("test", a), "doctor", "--json")
 	data := objectField(t, result, "data")
-	if data["healthy"] != true || len(data["checks"].([]any)) == 0 {
-		t.Fatalf("missing workspace diagnosis: %+v", data)
-	}
 	if _, ok := data["creds_available"]; ok || data["keyring_available"] != true {
 		t.Fatalf("diagnosis = %+v", data)
 	}

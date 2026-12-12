@@ -12,7 +12,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
-	"github.com/enbu-net/enbu/pkg/config"
 )
 
 type AuthStatus struct {
@@ -65,7 +64,7 @@ func (s *Service) GetAuthStatus() (_ AuthStatus, err error) {
 	path := s.repoPath
 	s.repoMu.Unlock()
 	if path != "" {
-		if cfg, err := config.LoadProjectFrom(path); err == nil {
+		if cfg, err := s.app.ForRepository(path).ArtifactLocation(); err == nil {
 			status.WorkspaceConfigured = cfg.Storage != "" && !app.UsesGitHubLogin(cfg.Storage)
 		}
 	}

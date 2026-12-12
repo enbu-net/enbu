@@ -87,10 +87,11 @@ func (s *artifactSession) releasedBases() []artifact.Version {
 		return nil
 	}
 	keep := map[artifact.Version]bool{}
-	for i := range s.files {
-		f := &s.files[i]
-		for _, id := range f.Base {
-			keep[artifact.Version{Artifact: f.ID, Commit: id}] = true
+	for _, files := range s.copies {
+		for i := range files {
+			for _, id := range files[i].Base {
+				keep[artifact.Version{Artifact: files[i].ID, Commit: id}] = true
+			}
 		}
 	}
 	var released []artifact.Version

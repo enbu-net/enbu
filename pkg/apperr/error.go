@@ -10,56 +10,31 @@ import (
 type Code string
 
 const (
-	CodeInternal             Code = "internal"
-	CodeInvalidArgument      Code = "invalid_argument"
-	CodeNotAuthenticated     Code = "not_authenticated"
-	CodeAccessDenied         Code = "access_denied"
-	CodeGHCRAccessDenied     Code = "ghcr_access_denied" // ghcr.io refused this GitHub account; an admin must grant it the package
-	CodeAuthExpired          Code = "authentication_expired"
-	CodeNotInitialized       Code = "not_initialized"
-	CodeConfigNotFound       Code = "config_not_found"
-	CodeConfigProtected      Code = "config_protected"       // an edit would change the trust root or where secrets are stored
-	CodeInviteInvalid        Code = "invite_invalid"         // the text pasted as an invite code is not one
-	CodeInviteOtherWorkspace Code = "invite_other_workspace" // the folder already belongs to another workspace
-	CodeEnvironmentMissing   Code = "environment_not_found"
-	CodeEnvironmentExists    Code = "environment_already_exists"
-	CodePurgeIncomplete      Code = "purge_incomplete" // an environment was deleted but its stored revisions were not
-	CodeVariableMissing      Code = "variable_not_found"
-	CodeVariableExists       Code = "variable_already_exists"
-	CodeVariableNameInvalid  Code = "variable_name_invalid"
-	CodeImportConflict       Code = "import_conflict"
-	CodeArtifactNotFound     Code = "artifact_not_found"
-	CodeConflict             Code = "conflict"
-	CodeUnavailable          Code = "unavailable"
+	CodeInternal         Code = "internal"
+	CodeInvalidArgument  Code = "invalid_argument"
+	CodeNotAuthenticated Code = "not_authenticated"
+	CodeAccessDenied     Code = "access_denied"
+	CodeGHCRAccessDenied Code = "ghcr_access_denied" // ghcr.io refused this GitHub account; an admin must grant it the package
+	CodeAuthExpired      Code = "authentication_expired"
+	CodeNotInitialized   Code = "not_initialized"
+	CodeConflict         Code = "conflict"
+	CodeUnavailable      Code = "unavailable"
 
 	// Workspace security protocol.
-	CodeNotMember              Code = "not_member"           // device is not (yet) in the verified Control
-	CodeUntrusted              Code = "untrusted_state"      // signature, author or encoding failed verification
-	CodeRollback               Code = "rollback_detected"    // storage returned something older than accepted
-	CodeIncompatibleStorage    Code = "incompatible_storage" // storage lacks a workspace control
-	CodeEditConflict           Code = "edit_conflict"        // concurrent edits changed a variable or file differently; a person must choose
-	CodeControlForked          Code = "control_forked"       // two admins changed the members at once; an admin's next operation resolves it
-	CodeControlUnjoinable      Code = "control_unjoinable"   // the members forked and no device may join the heads; the workspace is founded again
-	CodeRemovalWriteRace       Code = "removal_write_race"
-	CodeRecoveryPreviewChanged Code = "recovery_preview_changed"
-	CodeReencryptIncomplete    Code = "reencrypt_incomplete" // access changed but some environment keys are not replaced yet
-	CodeKeyNotShared           Code = "key_not_shared"       // this device may read an environment, but no reader has wrapped its key for it yet
-	CodeNoReaderLeft           Code = "no_reader_left"       // a member change would leave an environment nobody can read
-	CodeStorageMoved           Code = "storage_moved"        // an admin moved the workspace to storage this device cannot use yet
-	CodeTrustRootChanged       Code = "trust_root_changed"   // enbu.toml names a genesis other than the one this device pinned
+	CodeUntrusted Code = "untrusted_state" // signature, author or encoding failed verification
+
+	CodeControlForked Code = "control_forked"
 
 	// Local device.
 	CodeIdentityUnavailable Code = "identity_unavailable" // no hardware or keyring backend can hold a key here
-	CodeOutputUnreadable    Code = "output_unreadable"    // the output file is not dotenv; pulling again with replace overwrites it
+	CodeOutputUnreadable    Code = "output_unreadable"    // enbu run requires dotenv input
 	CodeAuthTPMAccessDenied Code = "auth_tpm_access_denied"
 	CodeAuthTPMRecovery     Code = "auth_tpm_recovery"
 	CodeAuthBackendConflict Code = "auth_backend_conflict"
 	CodeKeyringLocked       Code = "keyring_locked"    // the OS keyring exists but is locked; the person must unlock it
 	CodeUpdateUnverified    Code = "update_unverified" // a downloaded update failed its signature or checksum and was not installed
 	CodeFilePathInvalid     Code = "file_path_invalid" // an environment file's path is outside the folder or a place enbu never writes
-	CodeFileTooLarge        Code = "file_too_large"    // an environment file, or all of them together, exceed what an environment holds
-	CodeFileMissing         Code = "file_not_found"
-	CodeFileConflict        Code = "file_conflict" // a file changed here and in the environment in ways that do not merge
+	CodeFileTooLarge        Code = "file_too_large"    // the dotenv input exceeds the run limit
 
 	// Command line mistakes. Their parameters are command names, flag names
 	// and usage lines enbu itself defines, never what was typed as a value,
@@ -73,14 +48,6 @@ const (
 
 // Params are the values an error's localized message names.
 type Params map[string]string
-
-// ListSeparator separates the items of a list param. No item may contain it:
-// file paths refuse control characters and keys are names.
-const ListSeparator = "\n"
-
-// List encodes items as one list param, which a frontend splits on
-// ListSeparator and shows as a list.
-func List(items []string) string { return strings.Join(items, ListSeparator) }
 
 type Payload struct {
 	Code    Code   `json:"code"`
@@ -211,8 +178,7 @@ func PayloadOf(err error) Payload {
 	}
 	pairs := make([]string, 0, len(params)*2)
 	for key, value := range params {
-		// A list param reads as a comma-separated list in the message.
-		pairs = append(pairs, "{"+key+"}", strings.ReplaceAll(value, ListSeparator, ", "))
+		pairs = append(pairs, "{"+key+"}", value)
 	}
 	return Payload{Code: appErr.code, Message: strings.NewReplacer(pairs...).Replace(message), Params: params}
 }
@@ -243,15 +209,13 @@ func ExitCode(err error) int {
 		return exit.Code
 	}
 	switch CodeOf(err) {
-	case CodeInvalidArgument, CodeVariableNameInvalid, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid:
+	case CodeInvalidArgument, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid:
 		return 2
 	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied:
 		return 3
-	case CodeConflict, CodeRecoveryPreviewChanged:
+	case CodeConflict, CodeControlForked:
 		return 4
-	case CodeNotMember:
-		return 3
-	case CodeUntrusted, CodeRollback:
+	case CodeUntrusted:
 		return 5
 	default:
 		return 1

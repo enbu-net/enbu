@@ -107,7 +107,7 @@ func (w *Workspace) openHistoricalEpoch(ctx context.Context, store storage.Store
 
 func (w *Workspace) openHistoryGrant(ctx context.Context, store storage.Store, epoch *Epoch, device artifact.Digest, identity agefile.Identity) (*Epoch, error) {
 	for _, g := range w.controls.Head.control.Grants {
-		frame, err := store.FetchHead(ctx, storage.ArtifactGrant, "", address(g))
+		frame, err := store.FetchHead(ctx, storage.ArtifactGrant, address(g))
 		if err != nil {
 			return nil, err
 		}

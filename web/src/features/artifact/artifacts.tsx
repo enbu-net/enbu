@@ -107,6 +107,7 @@ export function Artifacts({ path, selection }: { path: string; selection: string
       {view.data?.files.map((row) => (
         <Flex
           key={row.id}
+          data-artifact={row.id}
           gap="3"
           alignItems="center"
           justifyContent="space-between"

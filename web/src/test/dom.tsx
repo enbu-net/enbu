@@ -87,14 +87,6 @@ export function queryButton(label: string, scope: ParentNode = container) {
   );
 }
 
-export function queryInput(value: string) {
-  return (
-    Array.from(container.querySelectorAll<HTMLInputElement>("input")).find(
-      (el) => el.value === value || el.defaultValue === value,
-    ) ?? null
-  );
-}
-
 /** Types into a controlled input the way React notices. */
 export function typeInto(input: HTMLInputElement | null, value: string) {
   act(() => {

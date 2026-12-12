@@ -33,7 +33,7 @@ func (c *Checkpoint) Sign(signer signing.Signer) ([]byte, artifact.Digest, error
 		return nil, artifact.Digest{}, err
 	}
 	body := *c
-	body.Kind, body.Version, body.Author = checkpointKind, 2, author
+	body.Kind, body.Version, body.Author = checkpointKind, wireVersion, author
 	if !body.valid() {
 		return nil, artifact.Digest{}, artifact.ErrInvalid
 	}
@@ -41,7 +41,7 @@ func (c *Checkpoint) Sign(signer signing.Signer) ([]byte, artifact.Digest, error
 }
 
 func (c *Checkpoint) valid() bool {
-	return c.Kind == checkpointKind && c.Version == 2 && len(c.Parents) > 0 && artifact.UniqueDigests(c.Parents) &&
+	return c.Kind == checkpointKind && c.Version == wireVersion && len(c.Parents) > 0 && artifact.UniqueDigests(c.Parents) &&
 		c.Keys != (artifact.Digest{}) && c.Baseline != (artifact.Digest{}) && c.Inventory != (artifact.Digest{})
 }
 

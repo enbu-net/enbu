@@ -105,7 +105,7 @@ func (w *Workspace) SendStaged(ctx context.Context, staging storage.Store, id ar
 func transferDependencies(ctx context.Context, from, to storage.Store, objects objectSet) error {
 	for _, o := range objects.sorted() {
 		rev := address(o.ID)
-		wire, err := from.FetchHead(ctx, o.Kind, "", rev)
+		wire, err := from.FetchHead(ctx, o.Kind, rev)
 		if err != nil {
 			return err
 		}

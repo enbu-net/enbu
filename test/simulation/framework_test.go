@@ -92,11 +92,11 @@ func TestAmbiguousPublishIsDurable(t *testing.T) {
 	t.Parallel()
 	s := &Store{Store: storagetest.NewMemory(), Tape: NewTape(0, "")}
 	s.Arm(Fault{Method: "publish", At: 1, Mode: "after"})
-	o := storagetest.Object(storage.KindControl, "", "control", "")
+	o := storagetest.Object(storage.ArtifactControl, "control")
 	if e := s.Publish(context.Background(), o); !errors.Is(e, ErrOffline) {
 		t.Fatal(e)
 	}
-	if _, e := s.FetchHead(context.Background(), o.Kind, o.Scope, o.Rev); e != nil {
+	if _, e := s.FetchHead(context.Background(), o.Kind, o.Rev); e != nil {
 		t.Fatal(e)
 	}
 }
@@ -111,38 +111,21 @@ func TestActualCancellationStopsLaterEffects(t *testing.T) {
 			base := storagetest.NewMemory()
 			s := &Store{Store: base, Tape: NewTape(0, ""), cancel: cancel}
 			s.Arm(Fault{Method: "publish", At: 1, Mode: mode})
-			first := storagetest.Object(storage.KindControl, "", "first", "")
+			first := storagetest.Object(storage.ArtifactControl, "first")
 			if err := s.Publish(ctx, first); !errors.Is(err, context.Canceled) || !errors.Is(ctx.Err(), context.Canceled) {
 				t.Fatalf("operation context was not canceled: result=%v context=%v", err, ctx.Err())
 			}
-			_, err := base.FetchHead(t.Context(), first.Kind, first.Scope, first.Rev)
+			_, err := base.FetchHead(t.Context(), first.Kind, first.Rev)
 			if mode == "context-before" && !errors.Is(err, storage.ErrNotFound) || mode == "context-after" && err != nil {
 				t.Fatalf("wrong durable side of cancellation: %v", err)
 			}
-			second := storagetest.Object(storage.KindControl, "", "second", "")
+			second := storagetest.Object(storage.ArtifactControl, "second")
 			if err := s.Publish(ctx, second); !errors.Is(err, context.Canceled) {
 				t.Fatalf("subsequent call ignored cancellation: %v", err)
 			}
-			if _, err := base.FetchHead(t.Context(), second.Kind, second.Scope, second.Rev); !errors.Is(err, storage.ErrNotFound) {
+			if _, err := base.FetchHead(t.Context(), second.Kind, second.Rev); !errors.Is(err, storage.ErrNotFound) {
 				t.Fatalf("subsequent call had a durable effect: %v", err)
 			}
 		})
-	}
-}
-func TestOracleDetectsLostWrite(t *testing.T) {
-	t.Parallel()
-	w, e := NewWorld(t.TempDir(), NewTape(0, ""), 2)
-	if e != nil {
-		t.Fatal(e)
-	}
-	if e := w.Bootstrap(context.Background()); e != nil {
-		t.Fatal(e)
-	}
-	// A deliberately lost acknowledged update must fail independently of merge.
-	w.Model["default"]["LOST"] = "acknowledged"
-	err := w.Check(context.Background(), "default")
-	var violation *Violation
-	if !errors.As(err, &violation) || violation.Kind != "model/default/LOST" {
-		t.Fatalf("oracle did not identify the lost-key property: %v", err)
 	}
 }

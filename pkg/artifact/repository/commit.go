@@ -8,7 +8,9 @@ import (
 	"github.com/enbu-net/enbu/pkg/signing"
 )
 
-const signatureDomain = "enbu.artifact.v2"
+const wireVersion = 1
+
+const signatureDomain = "enbu.artifact.v1"
 const commitKind = "enbu.commit"
 
 type Commit struct {
@@ -45,7 +47,7 @@ func (c *Commit) Sign(signer signing.Signer) ([]byte, artifact.Digest, error) {
 		return nil, artifact.Digest{}, err
 	}
 	body := *c
-	body.Kind, body.Version, body.Author = commitKind, 2, id
+	body.Kind, body.Version, body.Author = commitKind, wireVersion, id
 	return signStatement(signer, &body)
 }
 func signStatement(signer signing.Signer, statement any) ([]byte, artifact.Digest, error) {
@@ -83,7 +85,7 @@ func verifyCommit(frame []byte, link artifact.Digest, workspace, scope artifact.
 	if artifact.DecodeFrame(frame, &envelope) != nil || artifact.DecodeFrame(envelope.Body, &body) != nil {
 		return nil, artifact.ErrInvalid
 	}
-	if body.Kind != commitKind || body.Version != 2 || body.Workspace != workspace || body.Scope != scope {
+	if body.Kind != commitKind || body.Version != wireVersion || body.Workspace != workspace || body.Scope != scope {
 		return nil, artifact.ErrInvalid
 	}
 	key, err := writer(&body)

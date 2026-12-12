@@ -18,7 +18,7 @@ import (
 func TestErrorWrapPreservesCauseAndCode(t *testing.T) {
 	t.Parallel()
 	cause := errors.New("disk full")
-	err := Wrap(CodeUnavailable, "saving config", cause, Params{"path": "enbu.toml"})
+	err := Wrap(CodeUnavailable, "saving config", cause, Params{"path": "enbu.artifact.json"})
 
 	if got := err.Error(); got != "saving config: disk full" {
 		t.Fatalf("Error() = %q", got)
@@ -34,7 +34,7 @@ func TestErrorWrapPreservesCauseAndCode(t *testing.T) {
 func TestParamsAreDefensivelyCopied(t *testing.T) {
 	t.Parallel()
 	input := Params{"name": "default"}
-	err := New(CodeEnvironmentMissing, "environment missing", input)
+	err := New(CodeConflict, "changed", input)
 	input["name"] = "changed"
 
 	got := err.Params()
@@ -78,7 +78,7 @@ func TestPayloadAndExitCode(t *testing.T) {
 	if ExitCode(New(CodeAccessDenied, "denied", nil)) != 3 {
 		t.Fatal("access denied exit code is not 3")
 	}
-	for _, code := range []Code{CodeConflict, CodeRecoveryPreviewChanged} {
+	for _, code := range []Code{CodeConflict, CodeControlForked} {
 		if got := ExitCode(New(code, "changed", nil)); got != 4 {
 			t.Fatalf("%s exit code = %d, want 4", code, got)
 		}
@@ -125,37 +125,11 @@ func TestPayloadOfInternalHidesParams(t *testing.T) {
 	}
 }
 
-func TestWorkspaceSecurityCodes(t *testing.T) {
-	t.Parallel()
-	for _, code := range []Code{CodeNotMember, CodeUntrusted, CodeRollback, CodeIncompatibleStorage, CodeReencryptIncomplete} {
-		if !IsKnownCode(code) {
-			t.Fatalf("%q is not a known code", code)
-		}
-		params := Params{}
-		for _, name := range definitions[code].params {
-			params[name] = "test"
-		}
-		if got := PayloadOf(New(code, "message", params)).Code; got != code {
-			t.Fatalf("payload code = %q, want %q", got, code)
-		}
-	}
-	// Integrity failures and a device that is not approved each get their own
-	// exit status so scripts can tell them from ordinary errors.
-	if ExitCode(New(CodeNotMember, "pending", nil)) != 3 {
-		t.Fatal("not_member exit code is not 3")
-	}
-	for _, code := range []Code{CodeUntrusted, CodeRollback} {
-		if ExitCode(New(code, "integrity", nil)) != 5 {
-			t.Fatalf("%s exit code is not 5", code)
-		}
-	}
-}
-
 func TestPublicPayloadDropsDetailsAndUndeclaredParams(t *testing.T) {
 	t.Parallel()
-	err := Wrap(CodeVariableMissing, "token=secret", errors.New("private cause"), Params{"key": "NAME", "token": "secret"})
+	err := Wrap(CodeFilePathInvalid, "token=secret", errors.New("private cause"), Params{"path": "NAME", "token": "secret"})
 	p := PayloadOf(err)
-	if p.Message != `Variable "NAME" does not exist.` || p.Params["key"] != "NAME" || len(p.Params) != 1 {
+	if !strings.Contains(p.Message, "NAME") || p.Params["path"] != "NAME" || len(p.Params) != 1 {
 		t.Fatalf("unsafe payload: %#v", p)
 	}
 	if StackTraceOf(err) == nil {
@@ -215,8 +189,8 @@ func TestNormalizePreservesWrappedText(t *testing.T) {
 }
 func TestMissingPublicParameterIsInternal(t *testing.T) {
 	t.Parallel()
-	for _, params := range []Params{nil, {"key": ""}} {
-		if p := PayloadOf(New(CodeVariableMissing, "detail", params)); p.Code != CodeInternal || len(p.Params) != 0 {
+	for _, params := range []Params{nil, {"path": ""}} {
+		if p := PayloadOf(New(CodeFilePathInvalid, "detail", params)); p.Code != CodeInternal || len(p.Params) != 0 {
 			t.Fatal(p)
 		}
 	}
@@ -226,14 +200,6 @@ func TestIdentityPayloadDoesNotExposeBackendReason(t *testing.T) {
 	p := PayloadOf(New(CodeIdentityUnavailable, "private cause", Params{"reason": "secret-value"}))
 	if strings.Contains(p.Message, "secret-value") || len(p.Params) != 0 {
 		t.Fatal(p)
-	}
-}
-
-func TestListParamReadsAsAList(t *testing.T) {
-	t.Parallel()
-	p := PayloadOf(New(CodeImportConflict, "import conflicts", Params{"count": "2", "keys": List([]string{"A", "B"})}))
-	if p.Params["keys"] != "A\nB" || p.Message != "2 variables already have different values: A, B. Use --overwrite to replace them." {
-		t.Fatalf("payload = %#v", p)
 	}
 }
 
@@ -251,7 +217,7 @@ func TestInvalidArgumentCarriesItsReason(t *testing.T) {
 	if p := PayloadOf(New(CodeInvalidArgument, "", nil)); p.Message != "The input is invalid." || len(p.Params) != 0 {
 		t.Fatalf("payload without a reason = %#v", p)
 	}
-	if p := PayloadOf(New(CodeVariableMissing, "detail", Params{"key": "K"})); p.Params["reason"] != "" {
+	if p := PayloadOf(New(CodeFilePathInvalid, "detail", Params{"path": "K"})); p.Params["reason"] != "" {
 		t.Fatalf("a code without a detailed message took a reason: %#v", p)
 	}
 }

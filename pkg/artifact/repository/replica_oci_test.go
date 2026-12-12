@@ -37,7 +37,13 @@ func TestOCIReplicaLocatesBlobsOnDemand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	open := func() storage.Store { return storage.ArtifactRepository(storage.Operation(backend)) }
+	open := func() storage.Store {
+		store := storage.Operation(storage.MapErrors(backend, func(err error) error { return err }))
+		if !storage.ArtifactGraph(store) {
+			t.Fatal("error mapping hid OCI manifest support")
+		}
+		return store
+	}
 	owner, key, signer := cutDevice(t, 0)
 	repo, err := Initialize(ctx, open(), artifact.ID{1}, artifact.ID{2}, signer, owner.Recipient)
 	if err != nil {

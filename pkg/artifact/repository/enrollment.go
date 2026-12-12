@@ -23,7 +23,7 @@ func Enroll(workspace artifact.ID, signer signing.Signer, recipient string) ([]b
 	if err != nil {
 		return nil, err
 	}
-	e := enrollment{Kind: enrollKind, Version: 2, Workspace: workspace, Principal: p}
+	e := enrollment{Kind: enrollKind, Version: wireVersion, Workspace: workspace, Principal: p}
 	wire, _, err := signStatement(signer, &e)
 	return wire, err
 }
@@ -37,7 +37,7 @@ func VerifyEnrollment(workspace artifact.ID, wire []byte, expected artifact.Dige
 	if err := artifact.DecodeFrame(env.Body, &e); err != nil {
 		return nil, err
 	}
-	if e.Kind != enrollKind || e.Version != 2 || e.Workspace != workspace || e.Principal.Device != expected {
+	if e.Kind != enrollKind || e.Version != wireVersion || e.Workspace != workspace || e.Principal.Device != expected {
 		return nil, artifact.ErrAuthority
 	}
 	p, err := NewPrincipal(e.Principal.signingKey(), e.Principal.Recipient)

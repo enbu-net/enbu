@@ -60,7 +60,7 @@ func publishManagement(ctx context.Context, s storage.Store, kind storage.Kind, 
 }
 
 func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id artifact.Digest) ([]byte, error) {
-	raw, err := s.FetchHead(ctx, kind, "", address(id))
+	raw, err := s.FetchHead(ctx, kind, address(id))
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 	}
 	result := make([]byte, 0, table.Size)
 	for _, ref := range table.Pages {
-		page, err := s.FetchHead(ctx, storage.ArtifactPage, "", address(ref))
+		page, err := s.FetchHead(ctx, storage.ArtifactPage, address(ref))
 		if err != nil {
 			return nil, err
 		}

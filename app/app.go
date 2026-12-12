@@ -3,18 +3,13 @@ package app
 import (
 	"context"
 	"errors"
-	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/storage/headcache"
 	"github.com/enbu-net/enbu/pkg/storage/oci"
 	"github.com/enbu-net/enbu/pkg/storage/s3"
-	"github.com/enbu-net/enbu/pkg/wsp"
 	"oras.land/oras-go/v2/registry/remote/auth"
-	"oras.land/oras-go/v2/registry/remote/errcode"
 
 	enbuauth "github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
@@ -37,75 +32,11 @@ type App struct {
 	Identities    IdentityStore
 	RepoDetector  RepoDetector
 	Git           gitprovider.Client
-	Events        EventHandler
 	RepositoryDir string
 	// DataDir holds what this user keeps on this device: the local state,
 	// the rollback checkpoints, the cache, the identities' metadata and the
 	// GitHub account in use. Production passes config.DataDir.
 	DataDir string
-	// Limits bound the work storage can make this device do. Zero fields
-	// use the defaults; a negative one allows nothing.
-	Limits Limits
-	// Memory keeps what operations read from the data directory for the
-	// next ones. Nil keeps nothing.
-	Memory *Memory
-}
-
-// Limits bound the work anyone able to write to storage can make an
-// operation do.
-type Limits struct {
-	// JoinRequests caps the distinct pending join requests listed (256).
-	JoinRequests int
-	// ExaminedScopes caps the scopes missing from enbu.toml examined for an
-	// environment, trusted or not (256): examining one lists and fetches
-	// revisions, and anyone able to write to storage can create scopes.
-	ExaminedScopes int
-	// Compactions caps the compaction records of one environment a
-	// compaction may leave in the Control (wsp.MaxCompactions, its most).
-	Compactions int
-	// Protocol bounds what one load of the Control, an environment's
-	// revisions or its key bundles reads.
-	Protocol wsp.Limits
-	// ResourceHeads caps the concurrent trusted heads merged for one
-	// environment (wsp.MaxParents by default and at most). The byte limits bound the
-	// ciphertext, plaintext and estimated retained/working allocations of one
-	// merge (16 MiB, 16 MiB and 64 MiB).
-	ResourceHeads, ResourceCiphertextBytes, ResourcePlaintextBytes, ResourceAllocationBytes int
-}
-
-func (l Limits) joinRequests() int { return orDefault(l.JoinRequests, 256) }
-
-func (l Limits) examinedScopes() int { return orDefault(l.ExaminedScopes, 256) }
-
-func (l Limits) compactions() int {
-	return min(orDefault(l.Compactions, wsp.MaxCompactions), wsp.MaxCompactions)
-}
-
-func (l Limits) resourceHeads() int {
-	return min(orDefault(l.ResourceHeads, wsp.MaxParents), wsp.MaxParents)
-}
-
-func (l Limits) resourceCiphertextBytes() int {
-	return orDefault(l.ResourceCiphertextBytes, 16<<20)
-}
-
-func (l Limits) resourcePlaintextBytes() int {
-	return orDefault(l.ResourcePlaintextBytes, 16<<20)
-}
-
-func (l Limits) resourceAllocationBytes() int {
-	return orDefault(l.ResourceAllocationBytes, 64<<20)
-}
-
-func orDefault(n, def int) int {
-	switch {
-	case n < 0:
-		return 0
-	case n == 0:
-		return def
-	default:
-		return n
-	}
 }
 
 // dataDir is DataDir. An App without one is a programming error: falling
@@ -118,16 +49,6 @@ func (a *App) dataDir() string {
 	return a.DataDir
 }
 
-// CacheDir holds what this device keeps to avoid fetching again: heads of
-// stored revisions and the history index. Nothing in it is trusted or secret.
-func (a *App) CacheDir() string { return filepath.Join(a.dataDir(), "cache") }
-
-// CheckpointDir holds the local rollback checkpoints and the trust pins.
-func (a *App) CheckpointDir() string { return filepath.Join(a.dataDir(), "checkpoints") }
-
-// LocalStateDir holds the per-user local state (config.LoadLocalStateFrom).
-func (a *App) LocalStateDir() string { return a.dataDir() }
-
 // ForRepository returns a copy of a that works in the repository at dir.
 func (a *App) ForRepository(dir string) *App {
 	c := *a
@@ -135,48 +56,7 @@ func (a *App) ForRepository(dir string) *App {
 	return &c
 }
 
-// loadProject reads enbu.toml and the environment this user switched to.
-func (a *App) loadProject() (*config.ProjectConfig, error) {
-	cfg, err := config.LoadProjectFrom(a.RepositoryDir)
-	if err != nil {
-		return nil, err
-	}
-	if cfg.HasWorkspaceID() {
-		// A broken local state must not silently send commands to the team default.
-		local, err := a.loadLocalState(cfg.WorkspaceID)
-		if err != nil {
-			return nil, err
-		}
-		cfg.Current = local.Current
-	}
-	return cfg, nil
-}
-
-func (a *App) saveProject(cfg *config.ProjectConfig) error {
-	return config.SaveProjectTo(filepath.Dir(a.projectPath()), cfg)
-}
-
-func (a *App) loadLocal() (*config.LocalConfig, error) {
-	id, err := a.WorkspaceID()
-	if err != nil {
-		return nil, err
-	}
-	return a.loadLocalState(id)
-}
-func (a *App) WorkspaceID() (id string, err error) {
-	defer apperr.NormalizeInto(&err)
-	cfg, err := a.loadProject()
-	if err != nil {
-		return "", err
-	}
-	if !cfg.HasWorkspaceID() {
-		return "", apperr.New(apperr.CodeNotInitialized, "invalid or missing workspace ID (run enbu init)", nil)
-	}
-	return cfg.WorkspaceID, nil
-}
-
-func (a *App) openStorage(cfg *config.ProjectConfig) (storage.Store, error) {
-	storageURL := cfg.Storage
+func (a *App) openStorage(storageURL string) (storage.Store, error) {
 	if override := a.storageOverride(); override != "" {
 		storageURL = override
 	}
@@ -257,53 +137,6 @@ func (a *App) ociCredential(registry string) auth.CredentialFunc {
 	}
 }
 
-func (a *App) workspaceStorage(cfg *config.ProjectConfig) (storage.Store, error) {
-	if !cfg.HasWorkspaceID() {
-		return nil, apperr.New(apperr.CodeNotInitialized, "workspace ID missing or invalid", nil)
-	}
-	store, err := a.openStorage(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return a.headCache(store), nil
-}
-
-// headCache caches store's heads in this device's cache directory, mirrored
-// in a.Memory.
-func (a *App) headCache(store storage.Store) storage.Store {
-	return headcache.Wrap(store, filepath.Join(a.CacheDir(), headCacheDir), a.Memory.headMemory())
-}
-
-func storageError(err error) error {
-	var response *errcode.ErrorResponse
-	switch {
-	case apperr.Is(err, apperr.CodeGHCRAccessDenied):
-		return err
-	case errors.Is(err, storage.ErrNotFound):
-		return apperr.Wrap(apperr.CodeArtifactNotFound, "storage object not found", err, nil)
-	case errors.Is(err, storage.ErrDiscoveryLimit):
-		return apperr.Wrap(apperr.CodeUntrusted, "stored metadata exceeds the safety limits", err, nil)
-	case errors.Is(err, storage.ErrCorrupt):
-		return apperr.Wrap(apperr.CodeUntrusted, "stored data does not match its name", err, nil)
-	case errors.Is(err, storage.ErrUnsupported):
-		return apperr.Wrap(apperr.CodeInvalidArgument, msgCannotDelete, err, nil)
-	case errors.As(err, &response) && response.StatusCode == http.StatusForbidden:
-		return apperr.Wrap(apperr.CodeAccessDenied, "storage access was denied", err, nil)
-	default:
-		return err
-	}
-}
-
-func (a *App) emitStepProgress(op Operation, step Step, status StepStatus) {
-	if a.Events != nil {
-		a.Events.OnStepProgress(ProgressStep{
-			Op:     op,
-			Step:   step,
-			Status: status,
-		})
-	}
-}
-
 // New wires the production dependencies around dataDir (DataDir). getenv
 // reads the process environment (os.Getenv); nil sets nothing, so a test
 // sees none of the variables of the process running it.
@@ -321,7 +154,6 @@ func New(c clock.Clock, dataDir string, getenv func(string) string) *App {
 		RepoDetector:  gitHubRepo(gitClient),
 		Git:           gitClient,
 		DataDir:       dataDir,
-		Memory:        NewMemory(),
 	}
 }
 

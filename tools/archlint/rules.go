@@ -14,8 +14,8 @@ const (
 // (rank).
 var graph = map[string][]string{
 	".":                       {"app", "cli", "pkg/apperr", "pkg/clock", "pkg/config", "pkg/process"},
-	"app":                     {"pkg/age", "pkg/apperr", artifactPkg, artifactRepoPkg, "pkg/auth", "pkg/clock", "pkg/config", "pkg/devicestate", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/merge", "pkg/policy", "pkg/protocol", "pkg/provider/git", "pkg/provider/github", "pkg/signing", storagePkg, "pkg/storage/headcache", "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge", "pkg/wsp"},
-	"app/apptest":             {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/signing", storagePkg, "pkg/wsp"},
+	"app":                     {"pkg/age", "pkg/apperr", artifactPkg, artifactRepoPkg, "pkg/auth", "pkg/clock", "pkg/config", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/git", storagePkg, "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge"},
+	"app/apptest":             {"pkg/fsutil", "pkg/identity", "pkg/signing"},
 	"assets":                  {},
 	"cli":                     {"app", "desktop", "desktop/rpc", "pkg/age", "pkg/apperr", artifactPkg, "pkg/auth", "pkg/clock", "pkg/config", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/runenv", "pkg/signing", "pkg/winbridge"},
 	"desktop":                 {"app", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/provider/git", "pkg/selfupdate"},
@@ -28,17 +28,15 @@ var graph = map[string][]string{
 	artifactRepoPkg:           {"pkg/age", artifactPkg, "pkg/policy", "pkg/signing", storagePkg},
 	"pkg/auth":                {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/github", "pkg/winbridge"},
 	"pkg/clock":               {},
-	"pkg/config":              {"pkg/apperr", "pkg/environment", "pkg/fsutil"},
-	"pkg/devicestate":         {"pkg/clock", "pkg/fsutil", "pkg/wsp"},
+	"pkg/config":              {"pkg/fsutil"},
 	"pkg/dotenv":              {},
-	"pkg/environment":         {"pkg/apperr", "pkg/dotenv", "pkg/merge"},
+	"pkg/environment":         {"pkg/apperr"},
 	"pkg/fsutil":              {"pkg/clock"},
 	"pkg/identity":            {"pkg/clock", "pkg/config", "pkg/fsutil", "pkg/keystore", "pkg/secretmem", "pkg/signing"},
 	"pkg/keystore":            {"pkg/clock"},
 	"pkg/merge":               {},
 	"pkg/policy":              {"pkg/clock"},
 	"pkg/process":             {},
-	"pkg/protocol":            {},
 	"pkg/provider":            {},
 	"pkg/provider/git":        {"pkg/fsutil"},
 	"pkg/runenv":              {},
@@ -47,13 +45,11 @@ var graph = map[string][]string{
 	"pkg/selfupdate":          {"pkg/clock", "pkg/fsutil"},
 	"pkg/signing":             {"pkg/secretmem"},
 	storagePkg:                {},
-	"pkg/storage/headcache":   {"pkg/fsutil", storagePkg},
 	"pkg/storage/local":       {"pkg/fsutil", storagePkg},
 	"pkg/storage/oci":         {storagePkg},
 	"pkg/storage/s3":          {storagePkg},
 	"pkg/storage/storagetest": {storagePkg},
 	"pkg/winbridge":           {"pkg/age", "pkg/apperr", "pkg/clock", "pkg/identity", "pkg/keystore", "pkg/signing"},
-	"pkg/wsp":                 {"pkg/age", "pkg/policy", "pkg/secretmem", "pkg/signing", storagePkg},
 	"web":                     {},
 }
 
@@ -91,12 +87,10 @@ var pure = []string{
 	"pkg/environment",
 	"pkg/merge",
 	"pkg/policy",
-	"pkg/protocol",
 	"pkg/runenv",
 	"pkg/secretmem",
 	"pkg/signing",
 	storagePkg,
-	"pkg/wsp",
 }
 
 // sideEffectImports are the standard and x/ packages a pure package may not

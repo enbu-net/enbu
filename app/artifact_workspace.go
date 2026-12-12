@@ -8,11 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/clock"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/local"
@@ -27,12 +25,12 @@ type ArtifactLocation struct {
 }
 
 func (a *App) ArtifactInit(ctx context.Context, storageURL string) (result ArtifactLocation, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	var workspace, scope artifact.ID
 	rand.Read(workspace[:])
 	rand.Read(scope[:])
 	id := hex.EncodeToString(workspace[:])
-	store, err := a.openStorage(&config.ProjectConfig{Storage: storageURL})
+	store, err := a.openStorage(storageURL)
 	if err != nil {
 		return ArtifactLocation{}, err
 	}
@@ -41,7 +39,7 @@ func (a *App) ArtifactInit(ctx context.Context, storageURL string) (result Artif
 		return ArtifactLocation{}, err
 	}
 	defer dev.Close()
-	repo, err := repository.Initialize(ctx, storage.ArtifactRepository(store), workspace, scope, dev.Signer, dev.Identity.Recipient().String())
+	repo, err := repository.Initialize(ctx, store, workspace, scope, dev.Signer, dev.Identity.Recipient().String())
 	if err != nil {
 		return ArtifactLocation{}, err
 	}
@@ -73,6 +71,8 @@ type artifactSession struct {
 	queued        []string
 	acknowledged  map[string]artifact.Digest
 	localRecovery map[artifact.Digest]string
+	checkout      string
+	copies        map[string][]ArtifactFile
 	files         []ArtifactFile
 }
 
@@ -119,7 +119,7 @@ func (a *App) localArtifactSession(ctx context.Context, where ArtifactLocation) 
 	s := &artifactSession{repo: repo, scope: scope, root: root, clock: a.clock(), device: dev, directory: key}
 	s.pin, err = s.readPin(ctx)
 	if err == nil {
-		err = s.loadFiles()
+		err = s.loadFiles(a.folder())
 	}
 	if err != nil {
 		s.close()
@@ -146,13 +146,11 @@ func (l ArtifactLocation) addresses() (artifact.ID, artifact.Digest, error) {
 }
 
 func (a *App) openArtifact(ctx context.Context, l ArtifactLocation, s *artifactSession, preview bool) error {
-	store, err := a.openStorage(&config.ProjectConfig{Storage: l.Storage})
+	store, err := a.openStorage(l.Storage)
 	if err != nil {
 		return err
 	}
-	if storage.ArtifactGraph(store) {
-		store = storage.ArtifactRepository(store)
-	} else if preview {
+	if preview && !storage.ArtifactGraph(store) {
 		store = artifactCache(store, s.directory)
 	}
 	s.repo.Store = store
@@ -224,7 +222,7 @@ type ArtifactQuery struct {
 }
 
 func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result ArtifactQuery, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.openArtifactSession(ctx, where, true)
 	if err != nil {
 		return ArtifactQuery{}, err

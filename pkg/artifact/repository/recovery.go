@@ -16,12 +16,12 @@ type recoveryStore struct {
 	staged storage.Store
 }
 
-func (s recoveryStore) FetchHead(ctx context.Context, kind storage.Kind, scope string, id digest.Digest) ([]byte, error) {
-	wire, err := s.Store.FetchHead(ctx, kind, scope, id)
+func (s recoveryStore) FetchHead(ctx context.Context, kind storage.Kind, id digest.Digest) ([]byte, error) {
+	wire, err := s.Store.FetchHead(ctx, kind, id)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.staged.Publish(ctx, storage.Object{Kind: kind, Scope: scope, Rev: id, Head: wire}); err != nil {
+	if err := s.staged.Publish(ctx, storage.Object{Kind: kind, Rev: id, Head: wire}); err != nil {
 		return nil, err
 	}
 	return wire, nil

@@ -27,7 +27,6 @@ type Recording struct {
 type Tape struct {
 	// Journal preserves the executed prefix even when a timeout terminates Go.
 	Journal   io.Writer
-	plan      *Plan
 	mu        sync.Mutex
 	Recording Recording
 	Replay    bool
@@ -36,7 +35,7 @@ type Tape struct {
 }
 
 func NewTape(seed uint64, revision string) *Tape {
-	return &Tape{Recording: Recording{Format: "enbu-simulation-v1", Seed: seed, Revision: revision}}
+	return &Tape{Recording: Recording{Format: "enbu-artifact-simulation-v1", Seed: seed, Revision: revision}}
 }
 func LoadTape(path string) (*Tape, error) {
 	b, e := os.ReadFile(path)
@@ -49,7 +48,7 @@ func LoadTape(path string) (*Tape, error) {
 	if e = dec.Decode(&r); e != nil {
 		return nil, e
 	}
-	if r.Format != "enbu-simulation-v1" {
+	if r.Format != "enbu-artifact-simulation-v1" {
 		return nil, fmt.Errorf("unsupported recording format %q", r.Format)
 	}
 	var trailing any

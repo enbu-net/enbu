@@ -54,12 +54,12 @@ func TestLargeBlob(t *testing.T) {
 	if err := e.LoadBlob(ctx, s, ref, &dst); err != nil || !bytes.Equal(dst.Bytes(), data) {
 		t.Fatal("large blob", err)
 	}
-	chunks, err := s.Discover(ctx, storage.ArtifactChunk, "")
+	chunks, err := s.Discover(ctx, storage.ArtifactChunk)
 	if err != nil || len(chunks) != 2 {
 		t.Fatal(chunks, err)
 	}
 	for _, rev := range chunks {
-		b, err := s.FetchHead(ctx, storage.ArtifactChunk, "", rev)
+		b, err := s.FetchHead(ctx, storage.ArtifactChunk, rev)
 		if err != nil || bytes.Contains(b, marker) {
 			t.Fatal("ciphertext", err)
 		}
@@ -83,7 +83,7 @@ func TestLargeBlob(t *testing.T) {
 	if err := e.LoadBlob(ctx, s, &wrongRef, io.Discard); !errors.Is(err, artifact.ErrInvalid) {
 		t.Fatal(err)
 	}
-	if err := s.Delete(ctx, storage.ArtifactChunk, "", chunks[0]); err != nil {
+	if err := s.Delete(ctx, storage.ArtifactChunk, chunks[0]); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.LoadBlob(ctx, s, ref, io.Discard); !errors.Is(err, storage.ErrNotFound) {

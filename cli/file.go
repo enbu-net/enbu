@@ -42,33 +42,18 @@ func folderPaths(a *app.App, dir string, args []string) ([]string, error) {
 	return out, nil
 }
 
-// confirmPendingFiles asks on a terminal whether a pull may save files at
-// paths this device has not written before, and pulls again to save the ones
-// agreed to. Without a terminal it leaves them for pull --yes.
-func confirmPendingFiles(cmd *cobra.Command, a *app.App, env string, replace bool, written *app.WrittenFile) (*app.WrittenFile, error) {
-	pending := written.Files.Pending
-	if len(pending) == 0 || !interactive(cmd) {
-		return written, nil
-	}
-	ok, err := confirmOutputs(cmd, pending)
-	if err != nil || !ok {
-		return written, err
-	}
-	again, err := a.PullToFolder(cmd.Context(), env, app.PullOptions{Replace: replace, Confirm: pending})
-	if err != nil {
-		return nil, err
-	}
-	// The first pull already removed the files the environment dropped; the
-	// second finds nothing left to remove.
-	again.Files.Removed = append(slices.Clone(written.Files.Removed), again.Files.Removed...)
-	return again, nil
-}
-
 func confirmOutputs(cmd *cobra.Command, pending []string) (bool, error) {
-	cmd.PrintErrln("This environment has files this computer has not saved before:")
+	cmd.PrintErrln("This workspace has files this computer has not saved before:")
 	for _, p := range pending {
 		cmd.PrintErrf("  %s\n", p)
 	}
 	cmd.PrintErrln("Save them only if you expect these files from your team.")
 	return confirm(cmd, "Save these files in this folder?")
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return slices.Clone(s)
 }

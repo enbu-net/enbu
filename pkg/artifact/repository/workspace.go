@@ -87,7 +87,7 @@ func (e *Epoch) writeMaterial(ctx context.Context, s storage.Store, m artifact.M
 }
 
 func (w *Workspace) verifiedHeader(ctx context.Context, s storage.Store, id artifact.Digest) ([]byte, *Commit, error) {
-	wire, err := s.FetchHead(ctx, storage.ArtifactCommit, "", address(id))
+	wire, err := s.FetchHead(ctx, storage.ArtifactCommit, address(id))
 	if err != nil {
 		return nil, nil, err
 	}

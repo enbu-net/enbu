@@ -8,7 +8,7 @@ import (
 // Listing keeps one listing of every name in a storage and answers the
 // questions of one operation from it. A backend whose only listing is of
 // everything (an OCI registry lists all tags of the repository) would
-// otherwise page through all of it for each kind and scope it is asked about.
+// otherwise page through all of it for each kind it is asked about.
 //
 // A question asked a second time lists again, every time: whoever asks twice
 // is checking for something new, as a write does for the members just before

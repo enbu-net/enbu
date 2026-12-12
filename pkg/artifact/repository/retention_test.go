@@ -36,14 +36,14 @@ func TestPruneKeepsBaseline(t *testing.T) {
 	if _, err := workspace.PreparePrune(ctx, signer, key.Identity); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.FetchHead(ctx, storage.ArtifactCommit, "", address(id)); err != nil {
+	if _, err := store.FetchHead(ctx, storage.ArtifactCommit, address(id)); err != nil {
 		t.Fatal(err)
 	}
 	workspace = cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
 	if n, err := workspace.Prune(ctx, signer.Public()); err != nil || n != 4 {
 		t.Fatal(n, err)
 	}
-	if _, err := store.FetchHead(ctx, storage.ArtifactCommit, "", address(id)); !errors.Is(err, storage.ErrNotFound) {
+	if _, err := store.FetchHead(ctx, storage.ArtifactCommit, address(id)); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatal(err)
 	}
 	workspace = cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
@@ -62,11 +62,11 @@ type deletionGraph struct {
 	loseReply bool
 }
 
-func (g *deletionGraph) ForArtifacts() storage.Store { return g }
+func (g *deletionGraph) UsesArtifactGraph() bool { return true }
 
-func (g *deletionGraph) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
+func (g *deletionGraph) Delete(ctx context.Context, kind storage.Kind, rev digest.Digest) error {
 	g.attempts = append(g.attempts, kind)
-	if err := g.Store.Delete(ctx, kind, scope, rev); err != nil {
+	if err := g.Store.Delete(ctx, kind, rev); err != nil {
 		return err
 	}
 	if g.loseReply {
@@ -81,7 +81,7 @@ func TestPruneGraphResumesByRootAfterLostReply(t *testing.T) {
 	ctx := t.Context()
 	graph := &deletionGraph{Store: storagetest.NewMemory()}
 	owner, key, signer := cutDevice(t, 0)
-	repo, err := Initialize(ctx, graph, artifact.ID{1}, artifact.ID{2}, signer, owner.Recipient)
+	repo, err := Initialize(ctx, storage.MapErrors(graph, func(err error) error { return err }), artifact.ID{1}, artifact.ID{2}, signer, owner.Recipient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestPruneGraphResumesByRootAfterLostReply(t *testing.T) {
 			t.Fatalf("unexpected deletion of %s", kind)
 		}
 	}
-	if ids, err := graph.Discover(ctx, storage.ArtifactCommit, ""); err != nil || len(ids) != 0 {
+	if ids, err := graph.Discover(ctx, storage.ArtifactCommit); err != nil || len(ids) != 0 {
 		t.Fatal(ids, err)
 	}
 	w = cutWorkspace(t, ctx, repo, owner.Device, key.Identity)

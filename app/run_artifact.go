@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/dotenv"
 	"github.com/enbu-net/enbu/pkg/environment"
 )
 
@@ -13,9 +14,9 @@ import (
 // at path, without touching the working copy. An empty path selects .env at
 // the repository root.
 func (a *App) ArtifactRunEnvironment(ctx context.Context, where ArtifactLocation, path string) (_ *PulledEnvironment, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	if path == "" {
-		path = environment.OutputFile(environment.DefaultName)
+		path = ".env"
 	}
 	path, err = a.artifactPath(path)
 	if err != nil {
@@ -42,15 +43,20 @@ func (a *App) ArtifactRunEnvironment(ctx context.Context, where ArtifactLocation
 	}
 	// Approvals follow an Artifact within its scope. A different Artifact
 	// using the same file name must ask again.
-	result := &PulledEnvironment{
+	doc, err := dotenv.ParseDocument(data.Bytes())
+	if err != nil {
+		return nil, apperr.Wrap(apperr.CodeOutputUnreadable, "cannot read dotenv file", err, apperr.Params{"file": path})
+	}
+	return &PulledEnvironment{
 		workspace: where.Workspace, genesis: where.Genesis,
 		resource: "artifact/" + where.Scope + "/" + hex.EncodeToString(plan.id[:]),
-		Output:   path, files: map[string][]byte{path: data.Bytes()},
-	}
-	result.Files = fileInfos(result.files)
-	result.Variables, err = result.FileVariables(path)
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+		Output:   path, Variables: doc.Values(),
+	}, nil
+}
+
+// PulledEnvironment binds execution approvals to one verified Artifact.
+type PulledEnvironment struct {
+	Output                       string
+	Variables                    map[string]string
+	workspace, genesis, resource string
 }

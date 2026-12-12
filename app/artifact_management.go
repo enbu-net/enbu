@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/local"
@@ -121,7 +120,7 @@ func (p *controlAttempt) send(ctx context.Context, s *artifactSession) error {
 		if last && (ref.Kind != storage.ArtifactControl || ref.Rev.Encoded() != hex.EncodeToString(p.Root[:])) {
 			return artifact.ErrInvalid
 		}
-		raw, err := stage.FetchHead(ctx, ref.Kind, "", ref.Rev)
+		raw, err := stage.FetchHead(ctx, ref.Kind, ref.Rev)
 		if err != nil {
 			return err
 		}
@@ -138,7 +137,7 @@ func (p *controlAttempt) send(ctx context.Context, s *artifactSession) error {
 // RetryArtifactControl resumes the exact operation shown by status. Reject a
 // different parent set, even when the operator still has the same role.
 func (a *App) RetryArtifactControl(ctx context.Context, l ArtifactLocation, confirmed string) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	var root artifact.Digest
 	if err := parseArtifactSelection(confirmed, root[:]); err != nil {
 		return err

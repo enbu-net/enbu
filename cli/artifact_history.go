@@ -8,8 +8,8 @@ import (
 func (c *artifactCLI) historyCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "history", Short: "Prepare and apply Artifact history retention"}
 	cmd.AddCommand(
-		&cobra.Command{Use: "prepare-prune", Args: cobra.NoArgs, RunE: c.preparePrune},
-		&cobra.Command{Use: "prune CONTROL", Args: cobra.ExactArgs(1), RunE: c.prune},
+		&cobra.Command{Use: "prepare-prune", Short: "Publish the retention boundary for review", Args: appArgs(cobra.NoArgs), RunE: c.preparePrune},
+		&cobra.Command{Use: "prune CONTROL", Short: "Remove obsolete history at the reviewed boundary", Args: appArgs(cobra.ExactArgs(1)), RunE: c.prune},
 	)
 	return cmd
 }

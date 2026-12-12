@@ -39,7 +39,7 @@ func TestSendStagedOnlyPublishesVerifiedDependencies(t *testing.T) {
 	checkCount := func(want int) {
 		t.Helper()
 		for _, kind := range []storage.Kind{storage.ArtifactCommit, storage.ArtifactChanges, storage.ArtifactManifest, storage.ArtifactChunk} {
-			found, err := remote.Discover(ctx, kind, "")
+			found, err := remote.Discover(ctx, kind)
 			if err != nil || len(found) != want {
 				t.Fatalf("kind %s got %d, want %d, error %v", kind, len(found), want, err)
 			}
@@ -75,7 +75,7 @@ func TestStageEditSpillPreservesInput(t *testing.T) {
 	if _, err := w.StageEdit(ctx, spool, signer, edits); err != nil {
 		t.Fatal(err)
 	}
-	if objs, err := spool.Discover(ctx, storage.ArtifactManifest, ""); err != nil || len(objs) == 0 {
+	if objs, err := spool.Discover(ctx, storage.ArtifactManifest); err != nil || len(objs) == 0 {
 		t.Fatalf("expected a spilled material, got %v %v", objs, err)
 	}
 	for i := range edits {

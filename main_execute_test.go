@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/config"
-
 	"github.com/spf13/cobra"
 )
 
@@ -30,24 +29,6 @@ func TestExecuteCommandPreservesError(t *testing.T) {
 	}
 }
 
-func TestRepositoryDirIsTheFolderHoldingEnbuToml(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	sub := filepath.Join(root, "a", "b")
-	if err := os.MkdirAll(sub, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if got := repositoryDir(sub); got != sub {
-		t.Fatalf("without enbu.toml: %q, want %q", got, sub)
-	}
-	if err := os.WriteFile(filepath.Join(root, config.FileName), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := repositoryDir(sub); got != root {
-		t.Fatalf("below enbu.toml: %q, want %q", got, root)
-	}
-}
-
 func TestArtifactRepositoryDir(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -55,7 +36,10 @@ func TestArtifactRepositoryDir(t *testing.T) {
 	if err := os.Mkdir(nested, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, config.ArtifactFileName), []byte("{}"), 0600); err != nil {
+	if got := repositoryDir(nested); got != nested {
+		t.Fatal("a folder without a workspace should use the working directory", got)
+	}
+	if err := os.WriteFile(filepath.Join(root, config.FileName), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if got := repositoryDir(nested); got != root {

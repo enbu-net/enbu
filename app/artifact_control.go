@@ -5,11 +5,8 @@ import (
 	"encoding/hex"
 	"slices"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
-	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/storage"
 )
 
 type ArtifactBranch struct {
@@ -27,17 +24,17 @@ type ArtifactBinding struct {
 }
 
 func (a *App) artifactBranches(ctx context.Context, where ArtifactLocation, s *artifactSession) (*repository.Controls, error) {
-	store, err := a.openStorage(&config.ProjectConfig{Storage: where.Storage})
+	store, err := a.openStorage(where.Storage)
 	if err != nil {
 		return nil, err
 	}
-	s.repo.Store = storage.ArtifactRepository(store)
+	s.repo.Store = store
 	return s.repo.ControlGraph(ctx, s.pin.Control)
 }
 
 // ArtifactBranches remains available when the normal sync stops at a fork.
 func (a *App) ArtifactBranches(ctx context.Context, where ArtifactLocation) (result []ArtifactBranch, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.localArtifactSession(ctx, where)
 	if err != nil {
 		return nil, err
@@ -75,7 +72,7 @@ func (a *App) ArtifactBranches(ctx context.Context, where ArtifactLocation) (res
 }
 
 func (a *App) ArtifactResolveControl(ctx context.Context, where ArtifactLocation, selected artifact.Digest, reviewed []artifact.Digest) (result artifact.Digest, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.localArtifactSession(ctx, where)
 	if err != nil {
 		return artifact.Digest{}, err
@@ -103,11 +100,11 @@ func (a *App) ArtifactResolveControl(ctx context.Context, where ArtifactLocation
 // acceptControl reopens the published root and all data needed by the new
 // epoch. A missing dependency or a fork leaves the durable prior pin intact.
 func (a *App) acceptControl(ctx context.Context, where ArtifactLocation, s *artifactSession, id artifact.Digest) error {
-	store, err := a.openStorage(&config.ProjectConfig{Storage: where.Storage})
+	store, err := a.openStorage(where.Storage)
 	if err != nil {
 		return err
 	}
-	s.repo.Store = storage.ArtifactRepository(store)
+	s.repo.Store = store
 	controls, err := s.repo.OpenControls(ctx, id)
 	if err != nil {
 		return err

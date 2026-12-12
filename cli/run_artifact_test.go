@@ -27,7 +27,7 @@ func artifactRunInput(id byte, name, data string) app.ArtifactInput {
 func artifactRunProject(t *testing.T, inputs ...app.ArtifactInput) (*app.App, app.ArtifactLocation, app.ArtifactApplyResult) {
 	t.Helper()
 	a := &app.App{RepositoryDir: t.TempDir(), DataDir: t.TempDir(), Identities: &apptest.Identities{}, Storage: storagetest.NewMemory()}
-	if _, _, err := run(t, a, "", "artifact", "init", "s3://run-tests"); err != nil {
+	if _, _, err := run(t, a, "", "init", "s3://run-tests"); err != nil {
 		t.Fatal(err)
 	}
 	loc, err := a.ArtifactLocation()

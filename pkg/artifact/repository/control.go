@@ -92,7 +92,7 @@ func (c *Control) Sign(signer signing.Signer) ([]byte, artifact.Digest, error) {
 		return nil, artifact.Digest{}, err
 	}
 	body := *c
-	body.Kind, body.Version, body.Author = controlKind, 2, id
+	body.Kind, body.Version, body.Author = controlKind, wireVersion, id
 	if err := body.validate(); err != nil {
 		return nil, artifact.Digest{}, err
 	}

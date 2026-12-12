@@ -216,7 +216,7 @@ func TestArtifactPruneResumesAfterLostDeleteReply(t *testing.T) {
 	_, err = hex.Decode(version.Commit[:], []byte(edit.Commit))
 	artifactOK(t, err)
 	artifactOK(t, admin.ArtifactExport(ctx, loc, version, io.Discard))
-	ids, err := remote.Discover(ctx, storage.ArtifactCommit, "")
+	ids, err := remote.Discover(ctx, storage.ArtifactCommit)
 	if err != nil || len(ids) != 0 {
 		t.Fatal(ids, err)
 	}
@@ -326,7 +326,7 @@ func TestArtifactQueueIsLocalUntilPublish(t *testing.T) {
 	artifactOK(t, err)
 	edit, err := device.ArtifactQueue(ctx, loc, artifactInputs())
 	artifactOK(t, err)
-	ids, err := backend.Discover(ctx, storage.ArtifactCommit, "")
+	ids, err := backend.Discover(ctx, storage.ArtifactCommit)
 	if err != nil || len(ids) != 0 {
 		t.Fatal(ids, err)
 	}

@@ -62,3 +62,37 @@ func TestSignedCommit(t *testing.T) {
 	}
 	reject(changed, sha512.Sum384(changed), c.Workspace, c.Scope)
 }
+
+func TestCommitWireVersion(t *testing.T) {
+	t.Parallel()
+	signer, err := signing.NewSoftwareSigner(make([]byte, signing.SoftwareSeedSize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer signer.Close()
+	body := Commit{Workspace: artifact.ID{1}, Scope: artifact.ID{2}, Control: artifact.Digest{3}, Keys: artifact.Digest{4}, Payload: artifact.Digest{5}}
+	frame, id, err := body.Sign(signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := signer.Public()
+	got, err := VerifyCommit(frame, id, body.Workspace, body.Scope, key)
+	if err != nil || got.Version != 1 {
+		t.Fatalf("wrong wire version: %v, %v", got, err)
+	}
+	var envelope signed
+	if err := artifact.DecodeFrame(frame, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if err := signing.Verify(key, "enbu.artifact.v1", envelope.Body, envelope.Signature); err != nil {
+		t.Fatal(err)
+	}
+	got.Version++
+	other, link, err := signStatement(signer, got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyCommit(other, link, body.Workspace, body.Scope, key); err == nil {
+		t.Fatal("accepted another wire version")
+	}
+}

@@ -11,7 +11,7 @@ import (
 
 // storageLocation is a parsed storage URL. The URL is the whole location:
 // what a backend needs besides the place itself goes in its query, so
-// enbu.toml and an invite code carry one value.
+// The project descriptor carries one value.
 //
 //	s3://bucket/prefix?region=ap-northeast-1&endpoint=https://minio.example&path_style=true
 //	oci://localhost:5000/team/secrets?plain_http=true
@@ -47,7 +47,7 @@ func invalidStorage(message string) error {
 }
 
 // parseStorageURL accepts only the options each backend knows, each once.
-// Credentials never go in the URL: it is shared in enbu.toml and invite
+// Credentials never go in the URL: it is shared in the project descriptor and invite
 // codes, so the backend reads them from the GitHub login, Docker or AWS
 // configuration instead.
 func parseStorageURL(raw string) (storageLocation, error) {
@@ -110,3 +110,5 @@ func UsesGitHubLogin(storageURL string) bool {
 	loc, err := parseStorageURL(storageURL)
 	return err == nil && loc.isGHCR()
 }
+
+const schemeOCI = "oci"

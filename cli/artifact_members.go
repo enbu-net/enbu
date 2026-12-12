@@ -13,10 +13,10 @@ import (
 func (c *artifactCLI) memberCommand() *cobra.Command {
 	root := &cobra.Command{Use: "member", Short: "Manage Artifact repository members"}
 	root.AddCommand(
-		&cobra.Command{Use: "request", Args: cobra.NoArgs, RunE: c.enroll},
-		&cobra.Command{Use: "approve REQUEST DEVICE", Args: cobra.ExactArgs(2), RunE: c.admit},
-		&cobra.Command{Use: "remove DEVICE", Args: cobra.ExactArgs(1), RunE: c.removeMember},
-		&cobra.Command{Use: "grant-history DEVICE KEYS", Args: cobra.ExactArgs(2), RunE: c.grantHistory},
+		&cobra.Command{Use: "request", Short: "Print a signed request to share with an administrator", Args: appArgs(cobra.NoArgs), RunE: c.enroll},
+		&cobra.Command{Use: "approve REQUEST DEVICE", Short: "Approve a request file after verifying the device ID", Args: appArgs(cobra.ExactArgs(2)), RunE: c.admit},
+		&cobra.Command{Use: "remove DEVICE", Short: "Revoke a device's access to future changes", Args: appArgs(cobra.ExactArgs(1)), RunE: c.removeMember},
+		&cobra.Command{Use: "grant-history DEVICE KEYS", Short: "Grant a device access to a previous key generation", Args: appArgs(cobra.ExactArgs(2)), RunE: c.grantHistory},
 	)
 	return root
 }

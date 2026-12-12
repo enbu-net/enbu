@@ -1,31 +1,137 @@
 import type { Backend } from "./backend";
+import type { ArtifactRow } from "./types";
+import { createAppError } from "./app-error";
 import { accountMethods } from "./mock-backend-account";
-import { fileMethods } from "./mock-backend-files";
-import { secretMethods } from "./mock-backend-secrets";
+import { mock, mockRepoHistory } from "./mock-state";
 
-export { validEnvironmentName } from "./mock-state";
+const example = "config.json";
+const metadata = {
+  name: example,
+  mode: "opaque",
+  mediaType: "application/json",
+  tags: [],
+  annotations: {},
+};
+const files = new Map<string, ArtifactRow[]>([
+  [
+    "preview",
+    [
+      {
+        id: "config",
+        path: example,
+        state: "unchanged",
+        versions: 2,
+        base: ["release"],
+        candidates: [
+          { commit: "release", metadata, size: 2048 },
+          { commit: "local", metadata, size: 2456 },
+        ],
+      },
+      {
+        id: "cert",
+        path: "certificate.pem",
+        state: "remote",
+        versions: 1,
+        candidates: [
+          {
+            commit: "certificate",
+            metadata: { ...metadata, name: "certificate.pem", mediaType: "application/x-pem-file" },
+            size: 1234,
+          },
+        ],
+      },
+    ],
+  ],
+]);
+function selected(path: string, selection: string) {
+  const rows = files.get(selection);
+  if (
+    !rows ||
+    mock.selectedRepoPath !== path ||
+    !mockRepoHistory.some((repo) => repo.path === path && repo.artifact === selection)
+  )
+    throw createAppError("conflict");
+  return rows;
+}
+function find(path: string, selection: string, item: string) {
+  const row = selected(path, selection).find((file) => file.id === item);
+  if (!row) throw createAppError("conflict");
+  return row;
+}
+let sequence = 0;
 
-/** The browser preview's backend: an in-memory workspace that behaves like desktop.Service. */
 export const mockBackend: Backend = {
   ...accountMethods,
-  ...secretMethods,
-  ...fileMethods,
-  async InitArtifact() {},
+  async InitArtifact(path, storage) {
+    const repo = mockRepoHistory.find((item) => item.path === path);
+    if (!repo || repo.artifact || path !== mock.selectedRepoPath) throw createAppError("conflict");
+    repo.artifact = "preview-" + String(++sequence);
+    repo.storage = storage;
+    files.set(repo.artifact, []);
+  },
+  async GetArtifacts(path, selection) {
+    return {
+      files: structuredClone(selected(path, selection)),
+      outbox: 0,
+      pending: 0,
+      recovery: [],
+    };
+  },
+  async TrackArtifact(path, selection, file) {
+    const rows = selected(path, selection);
+    if (rows.some((row) => row.path === file)) throw createAppError("conflict");
+    rows.push({ id: String(++sequence), path: file, state: "added", versions: 0, candidates: [] });
+  },
+  async PushArtifacts(path, selection) {
+    for (const row of selected(path, selection)) {
+      if (row.state !== "added") continue;
+      const commit = String(++sequence);
+      row.state = "unchanged";
+      row.versions = 1;
+      row.base = [commit];
+      row.candidates = [{ commit, metadata: { ...metadata, name: row.path }, size: 0 }];
+    }
+  },
+  async PullArtifact(path, selection, item, file) {
+    const row = find(path, selection, item);
+    if (row.candidates.length !== 1) throw createAppError("conflict");
+    row.path = file;
+    row.state = "unchanged";
+    row.base = row.candidates.map((candidate) => candidate.commit);
+  },
+  async RemoveArtifact(path, selection, item, file, base) {
+    const row = find(path, selection, item);
+    if (row.path !== file || JSON.stringify(row.base ?? []) !== JSON.stringify(base))
+      throw createAppError("conflict");
+    files.set(
+      selection,
+      selected(path, selection).filter((candidate) => candidate.id !== item),
+    );
+  },
+  async ResolveArtifactCandidate(path, selection, item, chosen, reviewed) {
+    const row = find(path, selection, item);
+    const candidate = row.candidates.find((c) => c.commit === chosen);
+    if (
+      !candidate ||
+      JSON.stringify(row.candidates.map((c) => c.commit)) !== JSON.stringify(reviewed)
+    )
+      throw createAppError("conflict");
+    row.versions = 1;
+    row.candidates = [candidate];
+  },
   async EnrollArtifact() {
     return { device: "preview", request: "preview" };
   },
-  async AdmitArtifact() {},
-  async GetArtifacts() {
-    return { files: [], outbox: 0, pending: 0, recovery: [] };
+  async AdmitArtifact() {
+    throw createAppError("invalid_argument");
   },
-  async PushArtifacts() {},
-  async PullArtifact() {},
-  async RemoveArtifact() {},
-  async TrackArtifact() {},
-  async PreviewArtifactRecovery(_path, _selection, commit) {
-    return { commit, changes: [] };
+  async PreviewArtifactRecovery() {
+    throw createAppError("conflict");
   },
-  async RecoverArtifact() {},
-  async ResolveArtifactCandidate() {},
-  async ResolveArtifactControl() {},
+  async RecoverArtifact() {
+    throw createAppError("conflict");
+  },
+  async ResolveArtifactControl() {
+    throw createAppError("conflict");
+  },
 };

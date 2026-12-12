@@ -34,7 +34,7 @@ func New(version string, a *app.App, p Process) *cobra.Command {
 
 	rootCmd := &cobra.Command{
 		Use:           "enbu",
-		Short:         "Keyless .env management with pluggable Identity and Storage",
+		Short:         "Share encrypted files through OCI or S3",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -72,34 +72,14 @@ func New(version string, a *app.App, p Process) *cobra.Command {
 
 // subcommands are the commands of enbu, in the order help lists them.
 func subcommands(version string, a *app.App, root *cobra.Command, p Process) []*cobra.Command {
-	if inArtifactProject(a) {
-		return artifactRootCommands(version, a, root, p)
-	}
-	return []*cobra.Command{
+	return append(artifactCommands(a, p.Dir),
 		newAuthCommand(a),
-		newInitCommand(a),
-		newJoinCommand(a),
-		newStorageCommand(a),
 		newIdentityCommand(version, a),
-		newMemberCommand(a),
-		newPolicyCommand(a),
 		newDoctorCommand(a),
-		newSwitchCommand(a),
-		newStatusCommand(a),
-		newArtifactCommand(a, p.Dir),
-		newDiffCommand(a, p.Dir),
-		newAddCommand(a, p.Dir),
-		newPushCommand(a, p.Dir),
-		newPullCommand(a),
-		newRmCommand(a, p.Dir),
-		newSetCommand(a, p.Dir),
-		newUnsetCommand(a, p.Dir),
 		newRunCommand(a, p),
-		newResolveCommand(a),
-		newHistoryCommand(a),
 		newRPCCommand(version, a),
 		newCompletionCommand(root),
-	}
+	)
 }
 
 func init() { cobra.AddTemplateFunc("plainBoolFlags", plainBoolFlags) } //nolint:gochecknoinits // cobra template functions are global; registering once avoids a race between commands.
@@ -153,8 +133,14 @@ func appArgs(validate cobra.PositionalArgs) cobra.PositionalArgs {
 // group's own help or returns an unclassified error that reads as an
 // unexpected failure.
 func rejectUnknownSubcommands(cmd *cobra.Command) {
-	if cmd.HasSubCommands() && cmd.Args == nil {
-		cmd.Args = appArgs(cobra.NoArgs)
+	if cmd.HasSubCommands() {
+		if cmd.Args == nil {
+			cmd.Args = appArgs(cobra.NoArgs)
+		}
+		// Cobra skips argument validation on groups without a handler.
+		if !cmd.Runnable() {
+			cmd.RunE = func(cmd *cobra.Command, _ []string) error { return renderHelp(cmd) }
+		}
 	}
 	for _, sub := range cmd.Commands() {
 		rejectUnknownSubcommands(sub)

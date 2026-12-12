@@ -139,10 +139,10 @@ func TestWailsLoggerDropsDebugRecords(t *testing.T) {
 func TestMarshalErrorCarriesPayloadWithoutCause(t *testing.T) {
 	t.Parallel()
 	var payload apperr.Payload
-	if err := json.Unmarshal(marshalError(fmt.Errorf("wrapped: %w", apperr.New(apperr.CodeEnvironmentMissing, "missing", apperr.Params{"name": "dev"}))), &payload); err != nil {
+	if err := json.Unmarshal(marshalError(fmt.Errorf("wrapped: %w", apperr.New(apperr.CodeFilePathInvalid, "missing", apperr.Params{"path": "settings"}))), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Code != apperr.CodeEnvironmentMissing || payload.Params["name"] != "dev" {
+	if payload.Code != apperr.CodeFilePathInvalid || payload.Params["path"] != "settings" {
 		t.Fatalf("payload = %+v", payload)
 	}
 	data := marshalError(errors.New("token=secret"))

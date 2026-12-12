@@ -31,12 +31,12 @@ func (e *Epoch) GrantHistory(control artifact.Digest, reader Reader, manager sig
 	if !ok || key == nil || key.Recipient().String() != e.Recipient {
 		return nil, artifact.Digest{}, artifact.ErrInvalid
 	}
-	b := wrappedKey{Kind: readerKind, Version: 2, Workspace: e.Workspace, Scope: e.Scope, Epoch: e.Generation, Identity: key.String()}
+	b := wrappedKey{Kind: readerKind, Version: wireVersion, Workspace: e.Workspace, Scope: e.Scope, Epoch: e.Generation, Identity: key.String()}
 	w, err := b.forReader(reader)
 	if err != nil {
 		return nil, artifact.Digest{}, err
 	}
-	g := historyGrant{Kind: historyKind, Version: 2, Workspace: e.Workspace, Scope: e.Scope, Keys: e.Keys, Control: control, Author: id, Wrap: w}
+	g := historyGrant{Kind: historyKind, Version: wireVersion, Workspace: e.Workspace, Scope: e.Scope, Keys: e.Keys, Control: control, Author: id, Wrap: w}
 	return signStatement(manager, &g)
 }
 
@@ -52,7 +52,7 @@ func (e *Epoch) OpenHistory(frame []byte, id, control, device artifact.Digest, m
 	if err != nil {
 		return nil, err
 	}
-	if g.Kind != historyKind || g.Version != 2 || g.Workspace != e.Workspace || g.Scope != e.Scope || g.Keys != e.Keys || g.Control != control || g.Author != author || g.Wrap.Device != device {
+	if g.Kind != historyKind || g.Version != wireVersion || g.Workspace != e.Workspace || g.Scope != e.Scope || g.Keys != e.Keys || g.Control != control || g.Author != author || g.Wrap.Device != device {
 		return nil, artifact.ErrInvalid
 	}
 	return openWrapped(g.Wrap.File, e, device, identity)

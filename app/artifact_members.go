@@ -5,7 +5,6 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
 )
@@ -16,7 +15,7 @@ type ArtifactEnrollment struct {
 }
 
 func (a *App) ArtifactEnroll(ctx context.Context, where ArtifactLocation) (result ArtifactEnrollment, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	if _, _, err := where.addresses(); err != nil {
 		return ArtifactEnrollment{}, err
 	}
@@ -43,7 +42,7 @@ func (a *App) ArtifactEnroll(ctx context.Context, where ArtifactLocation) (resul
 // ArtifactAdmit accepts a signed enrollment after the caller confirms the
 // expected device ID via a trusted channel.
 func (a *App) ArtifactAdmit(ctx context.Context, where ArtifactLocation, request []byte, expected artifact.Digest) (result artifact.Digest, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return artifact.Digest{}, err
@@ -63,7 +62,7 @@ func (a *App) ArtifactAdmit(ctx context.Context, where ArtifactLocation, request
 }
 
 func (a *App) ArtifactRemoveMember(ctx context.Context, where ArtifactLocation, device artifact.Digest) (result artifact.Digest, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return artifact.Digest{}, err
@@ -75,7 +74,7 @@ func (a *App) ArtifactRemoveMember(ctx context.Context, where ArtifactLocation, 
 }
 
 func (a *App) ArtifactGrantHistory(ctx context.Context, where ArtifactLocation, device, key artifact.Digest) (result artifact.Digest, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return artifact.Digest{}, err

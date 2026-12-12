@@ -19,7 +19,7 @@ const (
 	writeFixture(t, root, "app/app.go", `package app
 type App struct{}
 func (a *App) Run() (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	if err != nil && err.Error() == "missing" { return err }
 	return nil
 }`)
@@ -58,7 +58,7 @@ func (a *App) Run() error { return apperr.New(apperr.CodeInternal, "failed", nil
 		t.Fatal(err)
 	}
 	joined := strings.Join(violations, "\n")
-	if !strings.Contains(joined, "must defer apperr.NormalizeInto") {
+	if !strings.Contains(joined, "must defer normalizeError") {
 		t.Fatalf("missing normalization violation:\n%s", joined)
 	}
 	if !strings.Contains(joined, "mismatched placeholders") {
@@ -122,7 +122,7 @@ type App struct{}
 func cleanup() {}
 func (a *App) Run() (err error) {
 	defer cleanup()
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	return nil
 }`)
 	writeFixture(t, root, "tools/apperrlint/self.go", `package main
@@ -140,8 +140,8 @@ func run() error { return apperr.New(apperr.CodeInternal, "failed", nil) }`)
 	if !strings.Contains(joined, "CodeOnlySelf is unused") {
 		t.Fatalf("self package was not excluded:\n%s", joined)
 	}
-	if strings.Contains(joined, "must defer apperr.NormalizeInto") {
-		t.Fatalf("direct defer hid NormalizeInto:\n%s", joined)
+	if strings.Contains(joined, "must defer normalizeError") {
+		t.Fatalf("direct defer hid normalizeError:\n%s", joined)
 	}
 }
 

@@ -28,15 +28,6 @@ func (s *Server) reply(id json.RawMessage, result any, rpcErr *Error) {
 	s.write(msg)
 }
 
-func (s *Server) notify(method string, params any) {
-	data, err := json.Marshal(params)
-	if err != nil {
-		slog.Error("rpc notification not encodable", "method", method, "err", err)
-		return
-	}
-	s.write(message{JSONRPC: "2.0", Method: method, Params: data})
-}
-
 func (s *Server) write(msg message) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()

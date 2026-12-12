@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/fsutil"
@@ -119,7 +118,7 @@ func (s *artifactSession) markOutbox(dir string, id artifact.Digest) error {
 }
 
 func (a *App) ArtifactExportLocal(ctx context.Context, l ArtifactLocation, token string, item artifact.ID, dst io.Writer) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	if !validOutboxToken(token) {
 		return artifact.ErrInvalid
 	}

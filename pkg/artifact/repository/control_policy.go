@@ -16,7 +16,7 @@ func (c *Control) validate() error {
 	if len(c.Members) > 4096 || len(c.Bindings) > 4096 || len(c.Spaces) > 4096 || len(c.Parents) > 4096 || len(c.Grants) > 4096 {
 		return artifact.ErrInvalid
 	}
-	if c.Kind != controlKind || c.Version != 2 || !artifact.UniqueDigests(c.Parents) || !artifact.UniqueDigests(c.Grants) || len(c.Members) == 0 || len(c.Policy) == 0 || c.Bindings == nil || c.Spaces == nil {
+	if c.Kind != controlKind || c.Version != wireVersion || !artifact.UniqueDigests(c.Parents) || !artifact.UniqueDigests(c.Grants) || len(c.Members) == 0 || len(c.Policy) == 0 || c.Bindings == nil || c.Spaces == nil {
 		return artifact.ErrInvalid
 	}
 	for i := range c.Members {

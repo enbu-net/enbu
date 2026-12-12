@@ -29,7 +29,7 @@ func TestArtifactRecoverPreviewCommand(t *testing.T) {
 	if _, err := a.ArtifactPreparePrune(t.Context(), loc); err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := run(t, a, "", "artifact", "recover", item.Commit, "--preview")
+	out, _, err := run(t, a, "", "recover", item.Commit, "--preview")
 	if err != nil || strings.Contains(out, body) {
 		t.Fatal("preview failed or printed file contents", err)
 	}
@@ -43,7 +43,7 @@ func TestArtifactRecoverPreviewCommand(t *testing.T) {
 	if p.Commit != item.Commit || len(p.Changes) != 1 || p.Changes[0].Name != meta.Name || p.Changes[0].Size != uint64(len(body)) {
 		t.Fatal(p)
 	}
-	if _, _, err := run(t, a, "", "artifact", "recover", item.Commit); err != nil {
+	if _, _, err := run(t, a, "", "recover", item.Commit); err != nil {
 		t.Fatal(err)
 	}
 	view, err := a.ArtifactQuery(t.Context(), loc)

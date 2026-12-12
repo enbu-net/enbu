@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -28,7 +27,7 @@ type ArtifactRecoveryChange struct {
 }
 
 func (a *App) PreviewArtifactRecoveryCommit(ctx context.Context, l ArtifactLocation, commit string) (result ArtifactRecoveryPreview, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	var id artifact.Digest
 	if err := parseArtifactSelection(commit, id[:]); err != nil {
 		return ArtifactRecoveryPreview{}, err
@@ -39,7 +38,7 @@ func (a *App) PreviewArtifactRecoveryCommit(ctx context.Context, l ArtifactLocat
 // PreviewArtifactRecovery verifies one whole recovery candidate. It never
 // advances the accepted pin or consumes an outbox entry.
 func (a *App) PreviewArtifactRecovery(ctx context.Context, l ArtifactLocation, old artifact.Digest) (result ArtifactRecoveryPreview, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.openArtifactSession(ctx, l, true)
 	if err != nil {
 		return result, err

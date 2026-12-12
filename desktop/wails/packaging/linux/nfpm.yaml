@@ -7,7 +7,7 @@ arch: ${ARCH}
 version: ${VERSION}
 version_schema: semver
 maintainer: enbu <https://github.com/enbu-net/enbu>
-description: Desktop app for enbu, keyless .env management
+description: Desktop app for enbu, end-to-end encrypted file sharing
 homepage: https://github.com/enbu-net/enbu
 license: MIT
 section: utils

@@ -3,12 +3,11 @@ package app
 import (
 	"context"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 )
 
 func (a *App) ArtifactPreparePrune(ctx context.Context, where ArtifactLocation) (result artifact.Digest, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return artifact.Digest{}, err
@@ -23,7 +22,7 @@ func (a *App) ArtifactPreparePrune(ctx context.Context, where ArtifactLocation) 
 }
 
 func (a *App) ArtifactPrune(ctx context.Context, where ArtifactLocation, confirmed artifact.Digest) (result int, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return 0, err

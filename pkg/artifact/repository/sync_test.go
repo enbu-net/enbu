@@ -56,7 +56,7 @@ func TestPublication(t *testing.T) {
 	if err != nil || retry != id {
 		t.Fatal("retry", err)
 	}
-	commits, err := s.Discover(ctx, storage.ArtifactCommit, "")
+	commits, err := s.Discover(ctx, storage.ArtifactCommit)
 	if err != nil || len(commits) != 1 {
 		t.Fatal(commits, err)
 	}
@@ -68,7 +68,7 @@ func TestPublication(t *testing.T) {
 	if err != nil || !bytes.Equal(*got.Edits[0].Value.Material.Inline, []byte("inline material")) {
 		t.Fatal("accept", err)
 	}
-	if err := s.Delete(ctx, storage.ArtifactManifest, "", address(blob.Manifest)); err != nil {
+	if err := s.Delete(ctx, storage.ArtifactManifest, address(blob.Manifest)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.Inspect(ctx, s, id, control, signer.Public()); err != nil {

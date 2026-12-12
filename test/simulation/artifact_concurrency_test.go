@@ -124,13 +124,13 @@ func TestArtifactPullRechecksDeviceAtInstall(t *testing.T) {
 	artifactWrite(t, a, "added", []byte("new"))
 	changed := false
 	a.Storage = storagetest.Wrap(backend, storagetest.Hooks{
-		FetchHead: func(ctx context.Context, next storage.Store, k storage.Kind, scope string, id digest.Digest) ([]byte, error) {
+		FetchHead: func(ctx context.Context, next storage.Store, k storage.Kind, id digest.Digest) ([]byte, error) {
 			if !changed && k == storage.ArtifactChunk {
 				assertDeviceUnlocked(t, a, loc)
 				changed = true
 				artifactOK(t, a.TrackArtifactPath(ctx, loc, "added"))
 			}
-			return next.FetchHead(ctx, k, scope, id)
+			return next.FetchHead(ctx, k, id)
 		},
 	})
 	_, err = a.ArtifactPull(ctx, loc, []string{path})

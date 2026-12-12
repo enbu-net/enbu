@@ -94,8 +94,8 @@ func (p *KeyPlan) Rotate(manager signing.Signer) ([]byte, artifact.Digest, error
 	}
 	var epoch artifact.ID
 	rand.Read(epoch[:])
-	k := keys{Kind: keysKind, Version: 2, Workspace: p.Workspace, Scope: p.Scope, Epoch: epoch, Recipient: pair.PublicKey, Parents: p.Parents, Author: author, Wraps: make([]wrap, 0, len(p.Readers))}
-	key := wrappedKey{Kind: readerKind, Version: 2, Workspace: p.Workspace, Scope: p.Scope, Epoch: epoch, Identity: pair.Identity.String()}
+	k := keys{Kind: keysKind, Version: wireVersion, Workspace: p.Workspace, Scope: p.Scope, Epoch: epoch, Recipient: pair.PublicKey, Parents: p.Parents, Author: author, Wraps: make([]wrap, 0, len(p.Readers))}
+	key := wrappedKey{Kind: readerKind, Version: wireVersion, Workspace: p.Workspace, Scope: p.Scope, Epoch: epoch, Identity: pair.Identity.String()}
 	total := 0
 	for _, r := range p.Readers {
 		w, err := key.forReader(r)
@@ -161,7 +161,7 @@ func (p *KeyPlan) verify(frame []byte, id artifact.Digest, manager signing.Publi
 	if err != nil {
 		return nil, err
 	}
-	if !p.valid(author) || k.Kind != keysKind || k.Version != 2 || k.Author != author || k.Workspace != p.Workspace || k.Scope != p.Scope || k.Parents == nil || !slices.Equal(k.Parents, p.Parents) || len(p.Readers) != len(k.Wraps) {
+	if !p.valid(author) || k.Kind != keysKind || k.Version != wireVersion || k.Author != author || k.Workspace != p.Workspace || k.Scope != p.Scope || k.Parents == nil || !slices.Equal(k.Parents, p.Parents) || len(p.Readers) != len(k.Wraps) {
 		return nil, artifact.ErrInvalid
 	}
 	if _, err := agefile.ParseHybridRecipient(k.Recipient); err != nil {
@@ -188,7 +188,7 @@ func openWrapped(file []byte, expected *Epoch, device artifact.Digest, identity 
 	if err := artifact.DecodeFrame(raw, &key); err != nil {
 		return nil, err
 	}
-	if key.Kind != readerKind || key.Version != 2 || key.Workspace != expected.Workspace || key.Scope != expected.Scope || key.Epoch != expected.Generation || key.Recipient != device {
+	if key.Kind != readerKind || key.Version != wireVersion || key.Workspace != expected.Workspace || key.Scope != expected.Scope || key.Epoch != expected.Generation || key.Recipient != device {
 		return nil, artifact.ErrInvalid
 	}
 	secret, err := agefile.ParseHybridIdentity(key.Identity)

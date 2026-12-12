@@ -82,11 +82,11 @@ func TestS3PrefixesAreIsolated(t *testing.T) {
 	client, bucket := minis3Client(t)
 	ctx := context.Background()
 	a, b := s3.New(client, bucket, "a"), s3.New(client, bucket, "b")
-	o := storagetest.Object(storage.KindControl, "", "head", "")
+	o := storagetest.Object(storage.ArtifactControl, "head")
 	if err := a.Publish(ctx, o); err != nil {
 		t.Fatal(err)
 	}
-	if revs, err := b.Discover(ctx, storage.KindControl, ""); err != nil || len(revs) != 0 {
+	if revs, err := b.Discover(ctx, storage.ArtifactControl); err != nil || len(revs) != 0 {
 		t.Fatalf("other prefix sees %v %v", revs, err)
 	}
 }
@@ -98,11 +98,11 @@ func TestS3DiscoverPaginates(t *testing.T) {
 	st := s3.New(client, bucket, "ws")
 	const n = 1003
 	for i := range n {
-		if err := st.Publish(ctx, storagetest.Object(storage.KindState, storagetest.Scope("paged"), fmt.Sprintf("state-%d", i), "")); err != nil {
+		if err := st.Publish(ctx, storagetest.Object(storage.ArtifactCommit, fmt.Sprintf("state-%d", i))); err != nil {
 			t.Fatal(err)
 		}
 	}
-	revs, err := st.Discover(ctx, storage.KindState, storagetest.Scope("paged"))
+	revs, err := st.Discover(ctx, storage.ArtifactCommit)
 	if err != nil || len(revs) != n {
 		t.Fatalf("discover = %d %v", len(revs), err)
 	}
@@ -113,17 +113,17 @@ func TestS3FetchRejectsTamperedAndMalformedObjects(t *testing.T) {
 	client, bucket := minis3Client(t)
 	ctx := context.Background()
 	st := s3.New(client, bucket, "ws")
-	o := storagetest.Object(storage.KindControl, "", "head-control", "")
+	o := storagetest.Object(storage.ArtifactControl, "head-control")
 	if err := st.Publish(ctx, o); err != nil {
 		t.Fatal(err)
 	}
-	name, _ := storage.Name(o.Kind, o.Scope, o.Rev)
+	name, _ := storage.Name(o.Kind, o.Rev)
 	key := "ws/revisions/" + name
 	for _, body := range []string{"", "garbage", "\x01\x0dhead-controlX"} {
 		if _, err := client.PutObject(ctx, bucket, key, strings.NewReader(body), int64(len(body)), minio.PutObjectOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.FetchHead(ctx, o.Kind, o.Scope, o.Rev); !errors.Is(err, storage.ErrCorrupt) {
+		if _, err := st.FetchHead(ctx, o.Kind, o.Rev); !errors.Is(err, storage.ErrCorrupt) {
 			t.Fatalf("body %q: %v", body, err)
 		}
 	}
@@ -288,133 +288,11 @@ func TestOCIContractAgainstFakeRegistry(t *testing.T) {
 	storagetest.Contract(t, s)
 }
 
-func TestOCIPublishesOneManifestWithTheHeadAndItsPayload(t *testing.T) {
-	t.Parallel()
-	r, s := newFakeRegistry(t)
-	o := storagetest.Object(storage.KindState, storagetest.Scope("secrets/dev"), "head-state", "ciphertext")
-	if err := s.Publish(context.Background(), o); err != nil {
-		t.Fatal(err)
-	}
-	name, _ := storage.Name(o.Kind, o.Scope, o.Rev)
-	var m ocispec.Manifest
-	if err := json.Unmarshal(r.manifests[name], &m); err != nil {
-		t.Fatal(err)
-	}
-	if len(m.Layers) != 2 || m.Layers[0].Digest != digest.FromBytes(o.Head) || m.Layers[1].Digest != digest.FromBytes(o.Payload) {
-		t.Fatalf("layers are not the head followed by its payload: %+v", m.Layers)
-	}
-	if m.Subject != nil {
-		t.Fatal("a subject would trigger the racy referrers fallback")
-	}
-	if r.puts != 1 {
-		t.Fatalf("manifest puts = %d", r.puts)
-	}
-	// Republishing is idempotent: nothing is uploaded again.
-	blobPuts := r.blobPuts
-	if err := s.Publish(context.Background(), o); err != nil {
-		t.Fatal(err)
-	}
-	if r.puts != 1 || r.blobPuts != blobPuts {
-		t.Fatalf("republish uploaded again: manifests=%d blobs=%d->%d", r.puts, blobPuts, r.blobPuts)
-	}
-}
-
-func TestOCIFetchRejectsTamperedContent(t *testing.T) {
-	t.Parallel()
-	r, s := newFakeRegistry(t)
-	ctx := context.Background()
-	o := storagetest.Object(storage.KindState, storagetest.Scope("secrets/dev"), "head-state", "ciphertext")
-	if err := s.Publish(ctx, o); err != nil {
-		t.Fatal(err)
-	}
-	name, _ := storage.Name(o.Kind, o.Scope, o.Rev)
-
-	// The registry serves other bytes under the ciphertext digest.
-	r.mu.Lock()
-	r.blobs[digest.FromBytes(o.Payload).String()] = []byte("tampered!!")
-	r.mu.Unlock()
-	// The head is still fine; the tampered payload is caught when it is read.
-	if _, err := s.FetchHead(ctx, o.Kind, o.Scope, o.Rev); err != nil {
-		t.Fatalf("head of an object with a tampered payload: %v", err)
-	}
-	if _, err := storage.ReadPayload(ctx, s, o.Kind, o.Scope, o.Rev, storage.MaxPayloadBytes); !errors.Is(err, storage.ErrCorrupt) {
-		t.Fatalf("tampered payload accepted: %v", err)
-	}
-
-	// The tag is retargeted at another revision's manifest.
-	other := storagetest.Object(storage.KindState, storagetest.Scope("secrets/dev"), "head-state-2", "ciphertext-2")
-	if err := s.Publish(ctx, other); err != nil {
-		t.Fatal(err)
-	}
-	otherName, _ := storage.Name(other.Kind, other.Scope, other.Rev)
-	r.mu.Lock()
-	r.manifests[name] = r.manifests[otherName]
-	r.mu.Unlock()
-	if _, err := s.FetchHead(ctx, o.Kind, o.Scope, o.Rev); !errors.Is(err, storage.ErrCorrupt) {
-		t.Fatalf("retargeted tag: %v", err)
-	}
-	if err := s.Publish(ctx, o); !errors.Is(err, storage.ErrCorrupt) {
-		t.Fatalf("publish over a retargeted tag: %v", err)
-	}
-}
-
-func TestOCIPublishUploadsADisappearedBlobAgain(t *testing.T) {
-	t.Parallel()
-	r, s := newFakeRegistry(t)
-	ctx := context.Background()
-	o := storagetest.Object(storage.KindState, storagetest.Scope("secrets/dev"), "head-state", "ciphertext")
-	if err := s.Publish(ctx, o); err != nil {
-		t.Fatal(err)
-	}
-	// A registry GC drops the ciphertext after the manifest exists; republishing uploads it again.
-	payload := digest.FromBytes(o.Payload).String()
-	r.mu.Lock()
-	delete(r.blobs, payload)
-	r.mu.Unlock()
-	if err := s.Publish(ctx, o); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := storage.ReadPayload(ctx, s, o.Kind, o.Scope, o.Rev, storage.MaxPayloadBytes); err != nil || !bytes.Equal(got, o.Payload) {
-		t.Fatalf("payload after republishing: %q %v", got, err)
-	}
-
-	// A blob dropped once between its upload and the read-back is uploaded again.
-	other := storagetest.Object(storage.KindState, storagetest.Scope("secrets/dev"), "head-state-2", "ciphertext-2")
-	r.mu.Lock()
-	r.lose = map[string]int{digest.FromBytes(other.Payload).String(): 1}
-	r.mu.Unlock()
-	if err := s.Publish(ctx, other); err != nil {
-		t.Fatalf("publish after one lost blob: %v", err)
-	}
-
-	// A blob dropped between its upload and the manifest push is uploaded again.
-	early := storagetest.Object(storage.KindState, storagetest.Scope("secrets/dev"), "head-state-4", "ciphertext-4")
-	r.mu.Lock()
-	r.loseBeforeManifest = map[string]int{digest.FromBytes(early.Payload).String(): 1}
-	r.mu.Unlock()
-	if err := s.Publish(ctx, early); err != nil {
-		t.Fatalf("publish after a blob lost before the manifest: %v", err)
-	}
-	if got, err := storage.ReadPayload(ctx, s, early.Kind, early.Scope, early.Rev, storage.MaxPayloadBytes); err != nil || !bytes.Equal(got, early.Payload) {
-		t.Fatalf("payload after a blob lost before the manifest: %q %v", got, err)
-	}
-
-	// A blob the registry keeps dropping fails the publish, and never as a
-	// missing object: the caller would take that for an absent environment.
-	lost := storagetest.Object(storage.KindState, storagetest.Scope("secrets/dev"), "head-state-3", "ciphertext-3")
-	r.mu.Lock()
-	r.lose = map[string]int{digest.FromBytes(lost.Payload).String(): 1000}
-	r.mu.Unlock()
-	if err := s.Publish(ctx, lost); err == nil || errors.Is(err, storage.ErrNotFound) {
-		t.Fatalf("publish acknowledged a missing blob or reported it missing: %v", err)
-	}
-}
-
 func TestOCIDiscoverIgnoresForeignTags(t *testing.T) {
 	t.Parallel()
 	r, s := newFakeRegistry(t)
 	ctx := context.Background()
-	o := storagetest.Object(storage.KindControl, "", "head-control", "")
+	o := storagetest.Object(storage.ArtifactControl, "head-control")
 	if err := s.Publish(ctx, o); err != nil {
 		t.Fatal(err)
 	}
@@ -423,11 +301,11 @@ func TestOCIDiscoverIgnoresForeignTags(t *testing.T) {
 		r.manifests[tag] = []byte("{}")
 	}
 	r.mu.Unlock()
-	revs, err := s.Discover(ctx, storage.KindControl, "")
+	revs, err := s.Discover(ctx, storage.ArtifactControl)
 	if err != nil || len(revs) != 1 || revs[0] != o.Rev {
 		t.Fatalf("discover = %v %v", revs, err)
 	}
-	if err := s.Delete(ctx, storage.KindControl, "", o.Rev); !errors.Is(err, storage.ErrUnsupported) {
+	if err := s.Delete(ctx, storage.ArtifactControl, o.Rev); !errors.Is(err, storage.ErrUnsupported) {
 		t.Fatalf("OCI cannot delete through the registry API: %v", err)
 	}
 	if storage.CanDelete(s) {
@@ -440,17 +318,17 @@ func TestOCIDiscoverTreatsAnUnknownRepositoryAsEmpty(t *testing.T) {
 	r, s := newFakeRegistry(t)
 	r.unknownWhenEmpty = true
 	ctx := context.Background()
-	if revs, err := s.Discover(ctx, storage.KindControl, ""); err != nil || len(revs) != 0 {
+	if revs, err := s.Discover(ctx, storage.ArtifactControl); err != nil || len(revs) != 0 {
 		t.Fatalf("controls before the first push: %v %v", revs, err)
 	}
-	if refs, err := s.DiscoverRequests(ctx); err != nil || len(refs) != 0 {
-		t.Fatalf("requests before the first push: %v %v", refs, err)
+	if refs, err := s.Discover(ctx, storage.ArtifactCommit); err != nil || len(refs) != 0 {
+		t.Fatalf("commits before the first push: %v %v", refs, err)
 	}
-	o := storagetest.Object(storage.KindControl, "", "head-control", "")
+	o := storagetest.Object(storage.ArtifactControl, "head-control")
 	if err := s.Publish(ctx, o); err != nil {
 		t.Fatal(err)
 	}
-	if revs, err := s.Discover(ctx, storage.KindControl, ""); err != nil || len(revs) != 1 {
+	if revs, err := s.Discover(ctx, storage.ArtifactControl); err != nil || len(revs) != 1 {
 		t.Fatalf("after the first push: %v %v", revs, err)
 	}
 }

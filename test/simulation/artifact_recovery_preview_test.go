@@ -65,7 +65,7 @@ func TestArtifactRecoveryPreviewLocalEditAndDeletion(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(peer.RepositoryDir, paths[1])); err != nil || string(data) != "A=one\n" {
 		t.Fatal("preview changed working copy", err)
 	}
-	if ids, err := store.Discover(ctx, storage.ArtifactCommit, ""); err != nil || len(ids) != 2 {
+	if ids, err := store.Discover(ctx, storage.ArtifactCommit); err != nil || len(ids) != 2 {
 		t.Fatal("preview published", ids, err)
 	}
 	_, err = peer.ArtifactRecover(ctx, loc, artifactDigest(t, edit.Commit))
@@ -81,14 +81,14 @@ func TestArtifactRecoveryPreviewVerifiesOnlySelectedLateWork(t *testing.T) {
 	var chunks int
 	var unavailable bool
 	viewer := artifactSimulationApp(t, storagetest.Wrap(backend, storagetest.Hooks{
-		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
+		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, rev digest.Digest) ([]byte, error) {
 			if kind == storage.ArtifactChunk {
 				chunks++
 				if unavailable {
 					return nil, storage.ErrNotFound
 				}
 			}
-			return next.FetchHead(ctx, kind, scope, rev)
+			return next.FetchHead(ctx, kind, rev)
 		},
 	}))
 	loc, err := admin.ArtifactInit(ctx, artifactFixtureURL)

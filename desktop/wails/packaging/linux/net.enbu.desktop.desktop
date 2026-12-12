@@ -2,7 +2,7 @@
 Type=Application
 Name=enbu
 GenericName=Secret Manager
-Comment=Keyless .env management
+Comment=End-to-end encrypted file sharing
 Exec=enbu-desktop %u
 Icon=net.enbu.desktop
 Terminal=false

@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	artifactName = "net.enbu.object"
-	graphWidth   = 128
-	graphLeaves  = 1024
+	artifactMediaType = "application/vnd.enbu.artifact.v1+cbor"
+	artifactName      = "net.enbu.object"
+	graphWidth        = 128
+	graphLeaves       = 1024
 )
 
 // Each operation has its own pending descriptors. Only root tags participate
@@ -29,7 +30,12 @@ type artifactGraph struct {
 	roots   map[digest.Digest]digest.Digest
 }
 
-func (s ociStore) ForArtifacts() storage.Store {
+func (g *artifactGraph) UsesArtifactGraph() bool { return true }
+
+func (g *artifactGraph) ForOperation() storage.Store { return g.graph() }
+
+func (s ociStore) graph() *artifactGraph {
+	s.listing = &storage.Listing{}
 	return &artifactGraph{
 		ociStore: s, pending: map[string]ocispec.Descriptor{},
 		layers: map[string]ocispec.Descriptor{}, roots: map[digest.Digest]digest.Digest{},
@@ -43,11 +49,11 @@ func (g *artifactGraph) Publish(ctx context.Context, o storage.Object) error {
 	if err := storage.ValidateObject(o); err != nil {
 		return err
 	}
-	name, err := storage.Name(o.Kind, o.Scope, o.Rev)
+	name, err := storage.Name(o.Kind, o.Rev)
 	if err != nil {
 		return err
 	}
-	desc := blobDescriptor(headMediaType(o.Kind), o.Head)
+	desc := blobDescriptor(artifactMediaType, o.Head)
 	desc.Annotations = map[string]string{artifactName: name}
 	if err := g.pushBlob(ctx, desc, o.Head); err != nil {
 		return err

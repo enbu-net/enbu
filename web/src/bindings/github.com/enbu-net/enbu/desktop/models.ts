@@ -7,9 +7,6 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as app$0 from "../app/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as apperr$0 from "../pkg/apperr/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -192,27 +189,13 @@ export class RepoInfo {
     "workspace_id"?: string;
     "owner"?: string;
     "repo"?: string;
-    "initialized": boolean;
     "has_remote": boolean;
-    "storage_configured": boolean;
-    "storage_draft"?: string | null;
-
-    /**
-     * Storage is where a founded workspace keeps its revisions, for the
-     * settings that move it.
-     */
     "storage"?: string | null;
 
     /** Creates a new RepoInfo instance. */
     constructor($$source: Partial<RepoInfo> = {}) {
-        if (!("initialized" in $$source)) {
-            this["initialized"] = false;
-        }
         if (!("has_remote" in $$source)) {
             this["has_remote"] = false;
-        }
-        if (!("storage_configured" in $$source)) {
-            this["storage_configured"] = false;
         }
 
         Object.assign(this, $$source);
@@ -237,170 +220,9 @@ export const UpdateStatus = selfupdate$0.Status;
  */
 export type UpdateStatus = selfupdate$0.Status;
 
-/**
- * VariableFile is one key-value file and its variables, sorted by name.
- */
-export class VariableFile {
-    "path": string;
-    "variables": VariableItem[];
-
-    /** Creates a new VariableFile instance. */
-    constructor($$source: Partial<VariableFile> = {}) {
-        if (!("path" in $$source)) {
-            this["path"] = "";
-        }
-        if (!("variables" in $$source)) {
-            this["variables"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new VariableFile instance from a string or object.
-     */
-    static createFrom($$source: any = {}): VariableFile {
-        const $$createField1_0 = $$createType6;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("variables" in $$parsedSource) {
-            $$parsedSource["variables"] = $$createField1_0($$parsedSource["variables"]);
-        }
-        return new VariableFile($$parsedSource as Partial<VariableFile>);
-    }
-}
-
-export class VariableItem {
-    "key": string;
-    "value": string;
-
-    /** Creates a new VariableItem instance. */
-    constructor($$source: Partial<VariableItem> = {}) {
-        if (!("key" in $$source)) {
-            this["key"] = "";
-        }
-        if (!("value" in $$source)) {
-            this["value"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new VariableItem instance from a string or object.
-     */
-    static createFrom($$source: any = {}): VariableItem {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new VariableItem($$parsedSource as Partial<VariableItem>);
-    }
-}
-
-/**
- * VariablesResponse is the key-value files of an environment, the files
- * whose content reads as KEY=VALUE lines, whatever their names.
- */
-export class VariablesResponse {
-    "environment": string;
-
-    /**
-     * Output is the environment's .env file, offered to start when the
-     * environment has no key-value file yet.
-     */
-    "output": string;
-    "files": VariableFile[];
-
-    /** Creates a new VariablesResponse instance. */
-    constructor($$source: Partial<VariablesResponse> = {}) {
-        if (!("environment" in $$source)) {
-            this["environment"] = "";
-        }
-        if (!("output" in $$source)) {
-            this["output"] = "";
-        }
-        if (!("files" in $$source)) {
-            this["files"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new VariablesResponse instance from a string or object.
-     */
-    static createFrom($$source: any = {}): VariablesResponse {
-        const $$createField2_0 = $$createType8;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("files" in $$parsedSource) {
-            $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
-        }
-        return new VariablesResponse($$parsedSource as Partial<VariablesResponse>);
-    }
-}
-
-export class WorkspaceResponse {
-    "workspace_id": string;
-    "environments": app$0.EnvInfo[];
-
-    /**
-     * HiddenEnvironments counts the environments this device may not read.
-     */
-    "hidden_environments": number;
-    "variables": VariablesResponse;
-    "conflicts": app$0.ConflictSet | null;
-
-    /** Creates a new WorkspaceResponse instance. */
-    constructor($$source: Partial<WorkspaceResponse> = {}) {
-        if (!("workspace_id" in $$source)) {
-            this["workspace_id"] = "";
-        }
-        if (!("environments" in $$source)) {
-            this["environments"] = [];
-        }
-        if (!("hidden_environments" in $$source)) {
-            this["hidden_environments"] = 0;
-        }
-        if (!("variables" in $$source)) {
-            this["variables"] = (new VariablesResponse());
-        }
-        if (!("conflicts" in $$source)) {
-            this["conflicts"] = null;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new WorkspaceResponse instance from a string or object.
-     */
-    static createFrom($$source: any = {}): WorkspaceResponse {
-        const $$createField1_0 = $$createType10;
-        const $$createField3_0 = $$createType11;
-        const $$createField4_0 = $$createType13;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("environments" in $$parsedSource) {
-            $$parsedSource["environments"] = $$createField1_0($$parsedSource["environments"]);
-        }
-        if ("variables" in $$parsedSource) {
-            $$parsedSource["variables"] = $$createField3_0($$parsedSource["variables"]);
-        }
-        if ("conflicts" in $$parsedSource) {
-            $$parsedSource["conflicts"] = $$createField4_0($$parsedSource["conflicts"]);
-        }
-        return new WorkspaceResponse($$parsedSource as Partial<WorkspaceResponse>);
-    }
-}
-
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = RepoInfo.createFrom;
 const $$createType2 = $Create.Nullable($$createType1);
 const $$createType3 = apperr$0.Payload.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = VariableItem.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = VariableFile.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = app$0.EnvInfo.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = VariablesResponse.createFrom;
-const $$createType12 = app$0.ConflictSet.createFrom;
-const $$createType13 = $Create.Nullable($$createType12);

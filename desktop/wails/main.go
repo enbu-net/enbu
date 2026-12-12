@@ -35,18 +35,11 @@ var Version string
 // directory.
 const desktopID = "net.enbu.desktop"
 
-// Typed events let the binding generator emit their payload types for the
-// frontend.
-
 // appName names the app window, its log and cache folders.
 const appName = "enbu"
 
 // logKeyError is the attribute that carries a failure in log records.
 const logKeyError = "error"
-
-func init() { //nolint:gochecknoinits // the binding generator reads typed event registrations from init.
-	application.RegisterEvent[app.ProgressStep](desktop.EventProgress)
-}
 
 // singleInstance keeps one app running per user and data directory. On Linux
 // Wails finds the running app over the D-Bus session bus and stops with a fatal
@@ -220,9 +213,6 @@ func run() error {
 			return pickDirectory(ctx, wailsApp, mainWindow)
 		},
 		OpenURL: wailsApp.Browser.OpenURL,
-		Emit: func(name string, data any) {
-			wailsApp.Event.Emit(name, data)
-		},
 		Updater: newUpdater(Version, wailsApp.Quit),
 	})
 
@@ -249,7 +239,7 @@ func run() error {
 func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **application.WebviewWindow) application.Options {
 	return application.Options{
 		Name:        appName,
-		Description: "Keyless .env management",
+		Description: "End-to-end encrypted file sharing",
 		Icon:        assets.Icon,
 		Logger:      wailsLogger(slog.Default()),
 		Services: []application.Service{

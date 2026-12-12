@@ -2,27 +2,22 @@ theory EnbuJoin
 begin
 
 /*
- * Joining a workspace, in the symbolic model of Tamarin: the trust root of
- * enbu.toml (or an invite code), the join request a device publishes
- * (pkg/wsp/join.go), approval by an admin who compared the device's
- * fingerprint out of band (enbu member approve), the Control that adds the
- * device, and a key bundle that wraps an environment key for its recipient
- * (pkg/wsp/keys.go). spec/README.md maps it to the Go code.
+ * Enrollment, approval and per-reader epoch keys. The descriptor
+ * enbu.artifact.json pins the genesis. The device sends its signed
+ * enrollment to the admin, who checks its DeviceID independently
+ * (pkg/artifact/repository/enrollment.go, control.go and keys.go).
  *
- * Storage is the attacker: everything published goes out on the network,
+  * Storage is the attacker: everything published goes out on the network,
  * and anything read comes from it, so storage can drop, replay, reorder and
  * forge whatever it can build. Keys of any device or admin may leak.
  *
- * Assumed: the invite (enbu.toml) reaches the joining device unaltered, as a
+ * Assumed: the descriptor reaches the joining device unaltered, as a
  * repository a person clones does; the fingerprint a person reads out reaches
  * the admin unaltered (a call, a chat the admin trusts); hashes resist
- * collisions (Fingerprint is the first 128 bits of the DeviceID, the hash of
- * the signing key, which the model keeps whole).
+ * collisions. The model uses the full signing key for DeviceID.
  *
- * A removal is modelled by what follows it: the admin's next write makes a
- * new key, wrapped for the admin alone, whose bundle carries the old key
- * sealed with the new one (rotateKeys), so the removed device, whose keys may
- * leak, reads nothing written since.
+ * After removal the admin writes in a new epoch. Only the admin
+ * receives that epoch key.
  *
  * Every key is a pair, as in pkg/signing and pkg/age: a signature is an
  * ML-DSA-87 half and a classical half over the same tagged message, and
@@ -33,9 +28,8 @@ begin
  * every lemma survives one half of each key leaking.
  *
  * Abstracted away: digests of signed bytes (a term stands for its digest),
- * Control histories (control.qnt), several environments, extensions of keys
- * and who rotates when (keys.qnt), and the policy: the founder is the only
- * admin and reads every environment.
+ * branching histories, history grants, and policy evaluation. The
+ * founder is the only admin and there is one scope.
  */
 
 builtins: hashing, asymmetric-encryption, signing, symmetric-encryption
@@ -57,7 +51,7 @@ restriction Equal:
   "All x y #i. Eq(x, y) @ #i ==> x = y"
 
 // The founder creates the workspace: its genesis names the founder's signing
-// key and recipient, and enbu.toml names the genesis by its digest.
+// key and recipient, and enbu.artifact.json names the genesis by its digest.
 rule Found:
   let genesis = <'genesis', ~ws, pub(~sqA, ~scA), <pk(~mkA), pk(~xkA)>>
   in
@@ -98,7 +92,7 @@ rule RevealDeviceClassical:
   [ !Device(ws, gd, sq, sc, mk, xk) ] --[ RevealDeviceClassical(pub(sq, sc)) ]-> [ Out(sc), Out(xk) ]
 
 // The admin approves a request from the list after its fingerprint matched
-// what the person read out: VerifyJoinRequest, then a Control child, signed
+// what the person read out: VerifyEnrollment, then a Control child, signed
 // by the admin, that adds the device's signing key and recipient.
 rule Approve:
   let pkD = <pq, pc>
@@ -119,25 +113,24 @@ rule Write:
   in
   [ !Admin(ws, sq, sc, mk, xk, gd), !Member(ws, gd, pkD, <mkp, xkp>), Fr(~k), Fr(~s1), Fr(~s2), Fr(~s) ]
   --[ Wrote(ws, pkD, ~s) ]->
-  [ !Key(ws, pkD, ~k)
+  [ !PriorWrite(ws, pkD)
   , Out(<bundle, csign(bundle, sq, sc)>)
   , Out(<state, csign(state, sq, sc)>)
   ]
 
 // The admin removes the member and writes again: a new key wrapped for the
-// admin's own recipient, in a bundle that chains the key the member held by
-// sealing it with the new one, and a revision sealed with the new key.
+// remaining reader, using an independent epoch key.
 rule WriteAfterRemoval:
-  let bundle = <'keys', gd, pub(sq, sc), wrap(~k2, ~s1, ~s2, pk(mk), pk(xk)), senc(k, ~k2)>
+  let bundle = <'keys', gd, pub(sq, sc), wrap(~k2, ~s1, ~s2, pk(mk), pk(xk))>
       state = <'state', gd, senc(~s, ~k2)>
   in
-  [ !Admin(ws, sq, sc, mk, xk, gd), !Key(ws, pkD, k), Fr(~k2), Fr(~s1), Fr(~s2), Fr(~s) ]
+  [ !Admin(ws, sq, sc, mk, xk, gd), !PriorWrite(ws, pkD), Fr(~k2), Fr(~s1), Fr(~s2), Fr(~s) ]
   --[ WroteAfterRemoval(ws, pkD, ~s) ]->
   [ Out(<bundle, csign(bundle, sq, sc)>)
   , Out(<state, csign(state, sq, sc)>)
   ]
 
-// The device reads: the genesis must match the digest the invite named, the
+// The device reads: the genesis must match the digest the descriptor named, the
 // Control that adds it, the key bundle and the revision must carry the
 // genesis key's composite signature, and it opens its own wrap with both
 // halves of its recipient.
@@ -211,7 +204,7 @@ lemma secret_after_removal:
      not (Ex #j. K(s) @ #j)
      | ((Ex #r. RevealAdminPQ(ws) @ #r) & (Ex #r. RevealAdminClassical(ws) @ #r))"
 
-// A device reads only what an admin of the workspace its invite named wrote
+// A device reads only what an admin of the workspace its descriptor named wrote
 // for it: storage cannot found a look-alike workspace or forge a key bundle
 // unless it holds both halves of the admin's signing key.
 lemma read_authentic:

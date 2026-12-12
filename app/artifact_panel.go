@@ -10,12 +10,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/config"
 )
 
-const ArtifactDescriptor = config.ArtifactFileName
+const ArtifactDescriptor = config.FileName
 
 func ReadArtifactLocation(path string) (ArtifactLocation, error) {
 	var loc ArtifactLocation
@@ -39,7 +38,7 @@ func ReadArtifactLocation(path string) (ArtifactLocation, error) {
 }
 
 func (a *App) ArtifactLocation() (loc ArtifactLocation, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	return ReadArtifactLocation(filepath.Join(a.RepositoryDir, ArtifactDescriptor))
 }
 
@@ -70,7 +69,7 @@ type ArtifactRow struct {
 }
 
 func (a *App) ArtifactPanel(ctx context.Context, l ArtifactLocation) (result ArtifactPanel, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	q, err := a.ArtifactQuery(ctx, l)
 	if err != nil {
 		return ArtifactPanel{}, err
@@ -113,13 +112,13 @@ func (a *App) ArtifactPanel(ctx context.Context, l ArtifactLocation) (result Art
 	return result, nil
 }
 func (a *App) TrackArtifactPath(ctx context.Context, l ArtifactLocation, path string) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	_, err = a.ArtifactTrack(ctx, l, path, artifact.Metadata{})
 	return err
 }
 
 func (a *App) RecoverArtifactCommit(ctx context.Context, l ArtifactLocation, commit string) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	var id artifact.Digest
 	raw, err := hex.DecodeString(commit)
 	if err != nil || len(raw) != len(id) {

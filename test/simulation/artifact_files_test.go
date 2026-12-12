@@ -51,7 +51,7 @@ func TestArtifactWorkingCopy(t *testing.T) {
 	}
 	_, err = peer.ArtifactPush(ctx, loc)
 	artifactOK(t, err)
-	ids, err := backend.Discover(ctx, storage.ArtifactCommit, "")
+	ids, err := backend.Discover(ctx, storage.ArtifactCommit)
 	if err != nil || len(ids) != 1 {
 		t.Fatal("unchanged push published", err)
 	}

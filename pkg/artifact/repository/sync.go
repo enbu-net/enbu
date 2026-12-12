@@ -72,7 +72,7 @@ func (e *Epoch) Accept(ctx context.Context, s storage.Store, r *artifact.Registe
 // reading external material. The result is suitable for status and previews.
 // Accept verifies material before advancing the register.
 func (e *Epoch) Inspect(ctx context.Context, s storage.Store, id, control artifact.Digest, key signing.PublicKey) (*artifact.Changes, error) {
-	wire, err := s.FetchHead(ctx, storage.ArtifactCommit, "", address(id))
+	wire, err := s.FetchHead(ctx, storage.ArtifactCommit, address(id))
 	if err != nil {
 		return nil, err
 	}

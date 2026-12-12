@@ -5,7 +5,6 @@ import (
 	"os"
 	"slices"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
 )
@@ -52,7 +51,7 @@ func (r *artifactPullReview) matches(p *artifactOutput) bool {
 }
 
 func (a *App) PreviewArtifactPull(ctx context.Context, l ArtifactLocation) (result ArtifactPullPlan, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.openArtifactSession(ctx, l, true)
 	if err != nil {
 		return result, err
@@ -111,7 +110,7 @@ func (a *App) capturePullDigests(ctx context.Context, selected map[string]*artif
 }
 
 func (a *App) ApplyArtifactPull(ctx context.Context, l ArtifactLocation, p ArtifactPullPlan, allowNew bool) (written []string, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	if l.Selection() != p.repo {
 		return nil, artifact.ErrConflict
 	}

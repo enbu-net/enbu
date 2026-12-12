@@ -9,9 +9,9 @@ import (
 
 func (c *artifactCLI) controlCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "control", Short: "Review management changes"}
-	cmd.AddCommand(&cobra.Command{Use: "heads", Short: "Compare current memberships, role bindings, grants and policies", Args: cobra.NoArgs, RunE: c.heads},
-		&cobra.Command{Use: "retry CONTROL", Short: "Resume the pending management publication shown in status", Args: cobra.ExactArgs(1), RunE: c.retryControl},
-		&cobra.Command{Use: "resolve SELECTED OTHER...", Short: "Adopt the selected authority settings, keeping edits from all reviewed branches", Args: cobra.MinimumNArgs(2), RunE: c.resolveHeads})
+	cmd.AddCommand(&cobra.Command{Use: "heads", Short: "Compare current memberships, role bindings, grants and policies", Args: appArgs(cobra.NoArgs), RunE: c.heads},
+		&cobra.Command{Use: "retry CONTROL", Short: "Resume the pending management publication shown in status", Args: appArgs(cobra.ExactArgs(1)), RunE: c.retryControl},
+		&cobra.Command{Use: "resolve SELECTED OTHER...", Short: "Adopt the selected authority settings, keeping edits from all reviewed branches", Args: appArgs(cobra.MinimumNArgs(2)), RunE: c.resolveHeads})
 	return cmd
 }
 

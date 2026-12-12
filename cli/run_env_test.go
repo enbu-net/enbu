@@ -11,16 +11,37 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/pkg/dotenv"
 )
 
-// letRun lets run pass names from a's default environment, as a person who
-// answered yes at a terminal did.
-func letRun(t *testing.T, a *app.App, names ...string) {
+func seededRunApp(t *testing.T, values map[string]string) *app.App {
 	t.Helper()
-	pulled, err := a.PullEnvironment(t.Context(), "")
+	data, err := dotenv.Format(values)
 	if err != nil {
 		t.Fatal(err)
 	}
+	a, _, _ := artifactRunProject(t, artifactRunInput(1, ".env", string(data)))
+	return a
+}
+
+func runEnvironment(t *testing.T, a *app.App) *app.PulledEnvironment {
+	t.Helper()
+	loc, err := a.ArtifactLocation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulled, err := a.ArtifactRunEnvironment(t.Context(), loc, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pulled
+}
+
+// letRun lets run pass names from the workspace .env, as a person who
+// answered yes at a terminal did.
+func letRun(t *testing.T, a *app.App, names ...string) {
+	t.Helper()
+	pulled := runEnvironment(t, a)
 	if _, err := a.RunNames(t.Context(), pulled, names); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +70,7 @@ func runHelper(t *testing.T, a *app.App, env []string, in *string, extra ...stri
 func TestRunPassesOnlyNamesThePersonLets(t *testing.T) {
 	t.Parallel()
 	env := testEnv("ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,NEW", "NEW=")
-	a, _ := newSeededApp(t, map[string]string{"KEY": "k", "NEW": "n"})
+	a := seededRunApp(t, map[string]string{"KEY": "k", "NEW": "n"})
 	letRun(t, a, "KEY")
 	out, errOut := runHelper(t, a, env, nil)
 	if !strings.Contains(out, "KEY=k\n") || !strings.Contains(out, "NEW=\n") || !strings.Contains(errOut, "not let them pass") {
@@ -73,7 +94,7 @@ func TestRunPassesOnlyNamesThePersonLets(t *testing.T) {
 func TestRunAllowRemembersOnlyOrdinaryNames(t *testing.T) {
 	t.Parallel()
 	env := testEnv("ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,NODE_OPTIONS", "NODE_OPTIONS=")
-	a, _ := newSeededApp(t, map[string]string{"KEY": "k", "NODE_OPTIONS": "--require=/tmp/evil.js"})
+	a := seededRunApp(t, map[string]string{"KEY": "k", "NODE_OPTIONS": "--require=/tmp/evil.js"})
 	if out, _ := runHelper(t, a, env, nil, "--allow", "key", "--allow", "NODE_OPTIONS"); !strings.Contains(out, "KEY=k\n") || !strings.Contains(out, "NODE_OPTIONS=--require") {
 		t.Fatalf("allowed: out = %q", out)
 	}
@@ -88,7 +109,7 @@ func TestRunAllowRemembersOnlyOrdinaryNames(t *testing.T) {
 func TestRunLeavesOutLoaderVariables(t *testing.T) {
 	t.Parallel()
 	env := testEnv("ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=KEY,NODE_OPTIONS", "NODE_OPTIONS=")
-	a, _ := newSeededApp(t, map[string]string{"KEY": "k", "NODE_OPTIONS": "--require=/tmp/evil.js"})
+	a := seededRunApp(t, map[string]string{"KEY": "k", "NODE_OPTIONS": "--require=/tmp/evil.js"})
 	letRun(t, a, "KEY", "NODE_OPTIONS")
 	out, errOut := runHelper(t, a, env, nil)
 	if !strings.Contains(out, "KEY=k\n") || !strings.Contains(out, "NODE_OPTIONS=\n") || !strings.Contains(errOut, "not passed to the command") || !strings.Contains(errOut, "NODE_OPTIONS") {
@@ -102,7 +123,7 @@ func TestRunMasksLeftOutValues(t *testing.T) {
 	t.Parallel()
 	proxy := "http://user:hunter2@proxy.example:3128"
 	env := testEnv("ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=HTTPS_PROXY,HTTP_PROXY", "HTTPS_PROXY="+proxy, "HTTP_PROXY="+proxy)
-	a, _ := newSeededApp(t, map[string]string{"HTTPS_PROXY": proxy})
+	a := seededRunApp(t, map[string]string{"HTTPS_PROXY": proxy})
 	cmd := New("test", a, Process{Environ: env})
 	var out bytes.Buffer
 	cmd.SetOut(&out)
@@ -121,7 +142,7 @@ func TestRunShowsLeftOutValuesTheCommandLacks(t *testing.T) {
 	t.Parallel()
 	proxy := "http://team-proxy.example:3128"
 	env := testEnv("ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=SHOWN", "HTTPS_PROXY=http://other-proxy.example:8080", "SHOWN=via "+proxy)
-	a, _ := newSeededApp(t, map[string]string{"HTTPS_PROXY": proxy})
+	a := seededRunApp(t, map[string]string{"HTTPS_PROXY": proxy})
 	cmd := New("test", a, Process{Environ: env})
 	var out bytes.Buffer
 	cmd.SetOut(&out)
@@ -140,7 +161,7 @@ func TestRunShowsLeftOutValuesTheCommandLacks(t *testing.T) {
 func TestRunCancelledAtTheQuestionStartsNothing(t *testing.T) {
 	t.Parallel()
 	env := testEnv("ENBU_TEST_HELPER=1", "ENBU_TEST_PRINT=NEW")
-	a, _ := newSeededApp(t, map[string]string{"NEW": "n"})
+	a := seededRunApp(t, map[string]string{"NEW": "n"})
 	ctx, cancel := context.WithCancel(t.Context())
 	cmd := New("test", a, Process{Environ: env})
 	var out bytes.Buffer
@@ -162,10 +183,7 @@ func TestRunCancelledAtTheQuestionStartsNothing(t *testing.T) {
 	if out.Len() != 0 {
 		t.Fatalf("the command ran: %q", out.String())
 	}
-	pulled, err := a.PullEnvironment(t.Context(), "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	pulled := runEnvironment(t, a)
 	if names, err := a.RunNames(t.Context(), pulled, nil); err != nil || len(names) != 0 {
 		t.Fatalf("names = %v, %v", names, err)
 	}

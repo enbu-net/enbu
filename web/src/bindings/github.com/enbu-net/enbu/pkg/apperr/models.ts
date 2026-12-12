@@ -22,99 +22,15 @@ export enum Code {
     CodeGHCRAccessDenied = "ghcr_access_denied",
     CodeAuthExpired = "authentication_expired",
     CodeNotInitialized = "not_initialized",
-    CodeConfigNotFound = "config_not_found",
-
-    /**
-     * an edit would change the trust root or where secrets are stored
-     */
-    CodeConfigProtected = "config_protected",
-
-    /**
-     * the text pasted as an invite code is not one
-     */
-    CodeInviteInvalid = "invite_invalid",
-
-    /**
-     * the folder already belongs to another workspace
-     */
-    CodeInviteOtherWorkspace = "invite_other_workspace",
-    CodeEnvironmentMissing = "environment_not_found",
-    CodeEnvironmentExists = "environment_already_exists",
-
-    /**
-     * an environment was deleted but its stored revisions were not
-     */
-    CodePurgeIncomplete = "purge_incomplete",
-    CodeVariableMissing = "variable_not_found",
-    CodeVariableExists = "variable_already_exists",
-    CodeVariableNameInvalid = "variable_name_invalid",
-    CodeImportConflict = "import_conflict",
-    CodeArtifactNotFound = "artifact_not_found",
     CodeConflict = "conflict",
     CodeUnavailable = "unavailable",
 
     /**
      * Workspace security protocol.
-     * device is not (yet) in the verified Control
-     */
-    CodeNotMember = "not_member",
-
-    /**
      * signature, author or encoding failed verification
      */
     CodeUntrusted = "untrusted_state",
-
-    /**
-     * storage returned something older than accepted
-     */
-    CodeRollback = "rollback_detected",
-
-    /**
-     * storage lacks a workspace control
-     */
-    CodeIncompatibleStorage = "incompatible_storage",
-
-    /**
-     * concurrent edits changed a variable or file differently; a person must choose
-     */
-    CodeEditConflict = "edit_conflict",
-
-    /**
-     * two admins changed the members at once; an admin's next operation resolves it
-     */
     CodeControlForked = "control_forked",
-
-    /**
-     * the members forked and no device may join the heads; the workspace is founded again
-     */
-    CodeControlUnjoinable = "control_unjoinable",
-    CodeRemovalWriteRace = "removal_write_race",
-    CodeRecoveryPreviewChanged = "recovery_preview_changed",
-
-    /**
-     * access changed but some environment keys are not replaced yet
-     */
-    CodeReencryptIncomplete = "reencrypt_incomplete",
-
-    /**
-     * this device may read an environment, but no reader has wrapped its key for it yet
-     */
-    CodeKeyNotShared = "key_not_shared",
-
-    /**
-     * a member change would leave an environment nobody can read
-     */
-    CodeNoReaderLeft = "no_reader_left",
-
-    /**
-     * an admin moved the workspace to storage this device cannot use yet
-     */
-    CodeStorageMoved = "storage_moved",
-
-    /**
-     * enbu.toml names a genesis other than the one this device pinned
-     */
-    CodeTrustRootChanged = "trust_root_changed",
 
     /**
      * Local device.
@@ -149,12 +65,6 @@ export enum Code {
      * an environment file, or all of them together, exceed what an environment holds
      */
     CodeFileTooLarge = "file_too_large",
-    CodeFileMissing = "file_not_found",
-
-    /**
-     * a file changed here and in the environment in ways that do not merge
-     */
-    CodeFileConflict = "file_conflict",
 
     /**
      * Command line mistakes. Their parameters are command names, flag names

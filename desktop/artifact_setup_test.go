@@ -10,7 +10,6 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
@@ -19,7 +18,7 @@ const artifactSetupStorage = "s3://artifact-setup"
 
 func TestArtifactSetupRefusesExistingConfiguration(t *testing.T) {
 	t.Parallel()
-	for _, file := range []string{config.FileName, app.ArtifactDescriptor} {
+	for _, file := range []string{"enbu.toml", app.ArtifactDescriptor} {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
@@ -38,7 +37,7 @@ func TestArtifactSetupRefusesExistingConfiguration(t *testing.T) {
 			if data, err := os.ReadFile(path); err != nil || string(data) != "existing" {
 				t.Fatal(string(data), err)
 			}
-			if ids, err := store.Discover(t.Context(), storage.ArtifactControl, ""); err != nil || len(ids) != 0 {
+			if ids, err := store.Discover(t.Context(), storage.ArtifactControl); err != nil || len(ids) != 0 {
 				t.Fatal(ids, err)
 			}
 			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {

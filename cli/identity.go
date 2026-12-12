@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"slices"
-
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/spf13/cobra"
@@ -51,34 +49,20 @@ func newIdentityCommand(version string, a *app.App) *cobra.Command {
 }
 
 func newDoctorCommand(a *app.App) *cobra.Command {
-	return &cobra.Command{Use: "doctor", Short: "Diagnose identity backends, configuration, authentication, storage and workspace integrity", Args: appArgs(cobra.NoArgs),
+	return &cobra.Command{Use: "doctor", Short: "Diagnose device key storage", Args: appArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			d := a.Diagnose(cmd.Context())
+			d := a.DiagnoseIdentity(cmd.Context())
 			if jsonEnabled(cmd) {
 				return writeJSON(cmd, d)
 			}
 			printWSL(cmd, &d)
 			printBackends(cmd, &d)
-			printCredentials(cmd, &d)
-			for _, check := range d.Checks {
-				name := string(check.Name)
-				if check.Environment != "" {
-					name += " [" + check.Environment + "]"
-				}
-				cmd.Printf("%s: %s — %s\n", name, check.Status, check.Message)
-			}
-			warned := slices.ContainsFunc(d.Checks, func(c app.DiagnosticCheck) bool { return c.Status == app.CheckWarn })
-			if d.Healthy && !warned {
-				cmd.Println("✓ Everything works.")
-			} else {
-				cmd.Println("Something needs attention: see above. 'enbu doctor --json' has the details for a bug report.")
-			}
 			return nil
 		}}
 }
 
 // printWSL says, inside WSL, which Windows enbu.exe keeps the keys.
-func printWSL(cmd *cobra.Command, d *app.DoctorReport) {
+func printWSL(cmd *cobra.Command, d *identity.Diagnosis) {
 	if d.WSL == nil {
 		return
 	}
@@ -99,7 +83,7 @@ func printWSL(cmd *cobra.Command, d *app.DoctorReport) {
 
 // printBackends describes, in words, where keys can be kept on this device:
 // hardware, the OS keyring, and whether a new key falls back to the keyring.
-func printBackends(cmd *cobra.Command, d *app.DoctorReport) {
+func printBackends(cmd *cobra.Command, d *identity.Diagnosis) {
 	hardware := "none found"
 	switch {
 	case d.Denied:
@@ -144,35 +128,4 @@ func keyStorageText(backend string) string {
 		return "Windows, through enbu.exe"
 	}
 	return backend
-}
-
-var credentialStateText = map[string]string{
-	"keyring_locked":         "the OS keyring is locked: unlock it and try again",
-	"keyring_missing":        "not signed in",
-	"tpm_absent":             "no TPM",
-	"tpm_unsupported":        "the TPM cannot keep it",
-	"bridge_unavailable":     "the Windows enbu.exe did not answer",
-	"configuration_conflict": "ENBU_AUTH_BACKEND conflicts with what is saved",
-	"invalid_configuration":  "ENBU_AUTH_BACKEND has an unknown value",
-	"unavailable":            "cannot be read: 'enbu auth reset --yes' starts over",
-}
-
-// printCredentials describes where the GitHub sign-in is kept.
-func printCredentials(cmd *cobra.Command, d *app.DoctorReport) {
-	auth := d.GitHubCredentials
-	where := keyStorageText(auth.Backend)
-	switch {
-	case auth.Environment:
-		cmd.Println("GitHub sign-in: using GITHUB_TOKEN")
-	case auth.SignedIn:
-		cmd.Printf("GitHub sign-in: saved in %s\n", where)
-	case credentialStateText[auth.State] != "":
-		state := credentialStateText[auth.State]
-		if auth.Reason != "" {
-			state += " (" + auth.Reason + ")"
-		}
-		cmd.Printf("GitHub sign-in: %s, kept in %s\n", state, where)
-	default:
-		cmd.Printf("GitHub sign-in: not signed in, would be kept in %s\n", where)
-	}
 }

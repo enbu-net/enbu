@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/fsutil"
 )
@@ -17,7 +16,7 @@ import (
 // ArtifactPull installs only explicitly selected outputs. Every selected
 // path is resolved before any writes, including collisions with local mappings.
 func (a *App) ArtifactPull(ctx context.Context, where ArtifactLocation, paths []string) (written []string, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	if len(paths) == 0 {
 		return nil, artifact.ErrInvalid
 	}
@@ -190,6 +189,10 @@ func (s *artifactSession) installOutput(ctx context.Context, root *os.Root, plan
 }
 
 func (s *artifactSession) installVerified(ctx context.Context, root *os.Root, plan *artifactOutput) error {
+	// Protect both the staging file and the final name before decrypting.
+	if err := ignoreOutput(ctx, root, plan.path); err != nil {
+		return err
+	}
 	var lock *fsutil.Lock
 	defer func() {
 		if lock != nil {
@@ -215,7 +218,7 @@ func (s *artifactSession) installVerified(ctx context.Context, root *os.Root, pl
 // ArtifactCheckout assigns a distinct output to one selected ID. Never move
 // another mapping or orphan the existing base of a dirty working copy.
 func (a *App) ArtifactCheckout(ctx context.Context, l ArtifactLocation, id artifact.ID, name string) (err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	path, err := a.artifactPath(name)
 	if err != nil {
 		return err
@@ -252,7 +255,7 @@ type ArtifactSyncResult struct {
 // ArtifactSync preserves the outcome of a successful push when a later
 // selected output cannot be installed. Each phase checks current authority.
 func (a *App) ArtifactSync(ctx context.Context, l ArtifactLocation, paths []string) (result ArtifactSyncResult, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	if len(paths) == 0 {
 		return result, artifact.ErrInvalid
 	}

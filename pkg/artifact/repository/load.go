@@ -51,7 +51,7 @@ func (r *Repository) Load(ctx context.Context, controls *Controls, epoch *Epoch,
 			return nil, nil, err
 		}
 	}
-	ids, err := r.Store.Discover(ctx, storage.ArtifactCommit, "")
+	ids, err := r.Store.Discover(ctx, storage.ArtifactCommit)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -16,7 +15,7 @@ import (
 // ArtifactPush resumes an interrupted publication first. A retry never folds
 // an edit made after staging into the old signed Commit.
 func (a *App) ArtifactPush(ctx context.Context, where ArtifactLocation) (result ArtifactApplyResult, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return ArtifactApplyResult{}, err
