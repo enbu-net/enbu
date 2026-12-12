@@ -7,7 +7,317 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as artifact$0 from "../pkg/artifact/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as protocol$0 from "../pkg/protocol/models.js";
+
+export class ArtifactBinding {
+    "device": string;
+    "role": string;
+    "scope"?: string;
+
+    /** Creates a new ArtifactBinding instance. */
+    constructor($$source: Partial<ArtifactBinding> = {}) {
+        if (!("device" in $$source)) {
+            this["device"] = "";
+        }
+        if (!("role" in $$source)) {
+            this["role"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactBinding instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactBinding {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ArtifactBinding($$parsedSource as Partial<ArtifactBinding>);
+    }
+}
+
+export class ArtifactBranch {
+    "head": string;
+    "members": string[];
+    "bindings": ArtifactBinding[];
+    "grants": string[];
+    "policy": string;
+
+    /** Creates a new ArtifactBranch instance. */
+    constructor($$source: Partial<ArtifactBranch> = {}) {
+        if (!("head" in $$source)) {
+            this["head"] = "";
+        }
+        if (!("members" in $$source)) {
+            this["members"] = [];
+        }
+        if (!("bindings" in $$source)) {
+            this["bindings"] = [];
+        }
+        if (!("grants" in $$source)) {
+            this["grants"] = [];
+        }
+        if (!("policy" in $$source)) {
+            this["policy"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactBranch instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactBranch {
+        const $$createField1_0 = $$createType0;
+        const $$createField2_0 = $$createType2;
+        const $$createField3_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("members" in $$parsedSource) {
+            $$parsedSource["members"] = $$createField1_0($$parsedSource["members"]);
+        }
+        if ("bindings" in $$parsedSource) {
+            $$parsedSource["bindings"] = $$createField2_0($$parsedSource["bindings"]);
+        }
+        if ("grants" in $$parsedSource) {
+            $$parsedSource["grants"] = $$createField3_0($$parsedSource["grants"]);
+        }
+        return new ArtifactBranch($$parsedSource as Partial<ArtifactBranch>);
+    }
+}
+
+export class ArtifactCandidateSummary {
+    "commit": string;
+    "metadata": artifact$0.Metadata | null;
+    "size": number;
+
+    /** Creates a new ArtifactCandidateSummary instance. */
+    constructor($$source: Partial<ArtifactCandidateSummary> = {}) {
+        if (!("commit" in $$source)) {
+            this["commit"] = "";
+        }
+        if (!("metadata" in $$source)) {
+            this["metadata"] = null;
+        }
+        if (!("size" in $$source)) {
+            this["size"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactCandidateSummary instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactCandidateSummary {
+        const $$createField1_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("metadata" in $$parsedSource) {
+            $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
+        }
+        return new ArtifactCandidateSummary($$parsedSource as Partial<ArtifactCandidateSummary>);
+    }
+}
+
+/**
+ * ArtifactJoinRequest keeps the CLI's entire request document available to
+ * copy. The administrator enters the expected device ID separately.
+ */
+export class ArtifactJoinRequest {
+    "device": string;
+    "request": string;
+
+    /** Creates a new ArtifactJoinRequest instance. */
+    constructor($$source: Partial<ArtifactJoinRequest> = {}) {
+        if (!("device" in $$source)) {
+            this["device"] = "";
+        }
+        if (!("request" in $$source)) {
+            this["request"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactJoinRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactJoinRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ArtifactJoinRequest($$parsedSource as Partial<ArtifactJoinRequest>);
+    }
+}
+
+export class ArtifactRecoveryChange {
+    "id": string;
+    "name": string;
+    "path": string;
+    "size": number;
+    "deleted": boolean;
+    "conflict": boolean;
+    "missingBase": boolean;
+
+    /** Creates a new ArtifactRecoveryChange instance. */
+    constructor($$source: Partial<ArtifactRecoveryChange> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("size" in $$source)) {
+            this["size"] = 0;
+        }
+        if (!("deleted" in $$source)) {
+            this["deleted"] = false;
+        }
+        if (!("conflict" in $$source)) {
+            this["conflict"] = false;
+        }
+        if (!("missingBase" in $$source)) {
+            this["missingBase"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactRecoveryChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactRecoveryChange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ArtifactRecoveryChange($$parsedSource as Partial<ArtifactRecoveryChange>);
+    }
+}
+
+export class ArtifactRecoveryPreview {
+    "commit": string;
+    "changes": ArtifactRecoveryChange[];
+
+    /** Creates a new ArtifactRecoveryPreview instance. */
+    constructor($$source: Partial<ArtifactRecoveryPreview> = {}) {
+        if (!("commit" in $$source)) {
+            this["commit"] = "";
+        }
+        if (!("changes" in $$source)) {
+            this["changes"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactRecoveryPreview instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactRecoveryPreview {
+        const $$createField1_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("changes" in $$parsedSource) {
+            $$parsedSource["changes"] = $$createField1_0($$parsedSource["changes"]);
+        }
+        return new ArtifactRecoveryPreview($$parsedSource as Partial<ArtifactRecoveryPreview>);
+    }
+}
+
+export class ArtifactRow {
+    "candidates": ArtifactCandidateSummary[];
+    "id": string;
+    "path": string;
+    "state": string;
+    "versions": number;
+    "base"?: string[];
+
+    /** Creates a new ArtifactRow instance. */
+    constructor($$source: Partial<ArtifactRow> = {}) {
+        if (!("candidates" in $$source)) {
+            this["candidates"] = [];
+        }
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("versions" in $$source)) {
+            this["versions"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactRow instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactRow {
+        const $$createField0_0 = $$createType8;
+        const $$createField5_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("candidates" in $$parsedSource) {
+            $$parsedSource["candidates"] = $$createField0_0($$parsedSource["candidates"]);
+        }
+        if ("base" in $$parsedSource) {
+            $$parsedSource["base"] = $$createField5_0($$parsedSource["base"]);
+        }
+        return new ArtifactRow($$parsedSource as Partial<ArtifactRow>);
+    }
+}
+
+/**
+ * ArtifactScreen presents the current files or the exact set of competing
+ * Controls. Do not display files from a branch the reviewer has not selected.
+ */
+export class ArtifactScreen {
+    "files": ArtifactRow[];
+    "outbox": number;
+    "pending": number;
+    "recovery": string[];
+    "branches"?: ArtifactBranch[];
+
+    /** Creates a new ArtifactScreen instance. */
+    constructor($$source: Partial<ArtifactScreen> = {}) {
+        if (!("files" in $$source)) {
+            this["files"] = [];
+        }
+        if (!("outbox" in $$source)) {
+            this["outbox"] = 0;
+        }
+        if (!("pending" in $$source)) {
+            this["pending"] = 0;
+        }
+        if (!("recovery" in $$source)) {
+            this["recovery"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactScreen instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactScreen {
+        const $$createField0_0 = $$createType10;
+        const $$createField3_0 = $$createType0;
+        const $$createField4_0 = $$createType12;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("files" in $$parsedSource) {
+            $$parsedSource["files"] = $$createField0_0($$parsedSource["files"]);
+        }
+        if ("recovery" in $$parsedSource) {
+            $$parsedSource["recovery"] = $$createField3_0($$parsedSource["recovery"]);
+        }
+        if ("branches" in $$parsedSource) {
+            $$parsedSource["branches"] = $$createField4_0($$parsedSource["branches"]);
+        }
+        return new ArtifactScreen($$parsedSource as Partial<ArtifactScreen>);
+    }
+}
 
 export class ConflictCandidate {
     "value": string;
@@ -105,7 +415,7 @@ export class ConflictSet {
      */
     static createFrom($$source: any = {}): ConflictSet {
         const $$createField2_0 = $$createType0;
-        const $$createField3_0 = $$createType2;
+        const $$createField3_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("heads" in $$parsedSource) {
             $$parsedSource["heads"] = $$createField2_0($$parsedSource["heads"]);
@@ -368,7 +678,7 @@ export class ExposedValue {
      * Creates a new ExposedValue instance from a string or object.
      */
     static createFrom($$source: any = {}): ExposedValue {
-        const $$createField2_0 = $$createType4;
+        const $$createField2_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("devices" in $$parsedSource) {
             $$parsedSource["devices"] = $$createField2_0($$parsedSource["devices"]);
@@ -458,8 +768,8 @@ export class FilesStatus {
      * Creates a new FilesStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): FilesStatus {
-        const $$createField2_0 = $$createType6;
-        const $$createField3_0 = $$createType8;
+        const $$createField2_0 = $$createType18;
+        const $$createField3_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
@@ -533,7 +843,7 @@ export class FilesWritten {
         const $$createField1_0 = $$createType0;
         const $$createField2_0 = $$createType0;
         const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType10;
+        const $$createField4_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("written" in $$parsedSource) {
             $$parsedSource["written"] = $$createField0_0($$parsedSource["written"]);
@@ -714,7 +1024,7 @@ export class InitResult {
      * Creates a new InitResult instance from a string or object.
      */
     static createFrom($$source: any = {}): InitResult {
-        const $$createField18_0 = $$createType10;
+        const $$createField18_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("warnings" in $$parsedSource) {
             $$parsedSource["warnings"] = $$createField18_0($$parsedSource["warnings"]);
@@ -806,7 +1116,7 @@ export class KeyConflict {
      * Creates a new KeyConflict instance from a string or object.
      */
     static createFrom($$source: any = {}): KeyConflict {
-        const $$createField3_0 = $$createType12;
+        const $$createField3_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("candidates" in $$parsedSource) {
             $$parsedSource["candidates"] = $$createField3_0($$parsedSource["candidates"]);
@@ -872,7 +1182,7 @@ export class MemberInfo {
      * Creates a new MemberInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): MemberInfo {
-        const $$createField6_0 = $$createType14;
+        const $$createField6_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("roles" in $$parsedSource) {
             $$parsedSource["roles"] = $$createField6_0($$parsedSource["roles"]);
@@ -992,7 +1302,7 @@ export class PushResult {
         const $$createField0_0 = $$createType0;
         const $$createField1_0 = $$createType0;
         const $$createField2_0 = $$createType0;
-        const $$createField4_0 = $$createType10;
+        const $$createField4_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("pushed" in $$parsedSource) {
             $$parsedSource["pushed"] = $$createField0_0($$parsedSource["pushed"]);
@@ -1084,7 +1394,7 @@ export class RemovalReview {
      * Creates a new RemovalReview instance from a string or object.
      */
     static createFrom($$source: any = {}): RemovalReview {
-        const $$createField0_0 = $$createType15;
+        const $$createField0_0 = $$createType27;
         const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("diff" in $$parsedSource) {
@@ -1187,8 +1497,8 @@ export class RoleInfo {
      * Creates a new RoleInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): RoleInfo {
-        const $$createField2_0 = $$createType16;
-        const $$createField3_0 = $$createType16;
+        const $$createField2_0 = $$createType28;
+        const $$createField3_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("title" in $$parsedSource) {
             $$parsedSource["title"] = $$createField2_0($$parsedSource["title"]);
@@ -1378,7 +1688,7 @@ export class WrittenFile {
      * Creates a new WrittenFile instance from a string or object.
      */
     static createFrom($$source: any = {}): WrittenFile {
-        const $$createField2_0 = $$createType17;
+        const $$createField2_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField2_0($$parsedSource["files"]);
@@ -1389,20 +1699,32 @@ export class WrittenFile {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = KeyConflict.createFrom;
+const $$createType1 = ArtifactBinding.createFrom;
 const $$createType2 = $Create.Array($$createType1);
-const $$createType3 = ExposedDevice.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = FileState.createFrom;
+const $$createType3 = artifact$0.Metadata.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
+const $$createType5 = ArtifactRecoveryChange.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = SetAsideRevision.createFrom;
+const $$createType7 = ArtifactCandidateSummary.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = Warning.createFrom;
+const $$createType9 = ArtifactRow.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = ConflictCandidate.createFrom;
+const $$createType11 = ArtifactBranch.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = RoleBinding.createFrom;
+const $$createType13 = KeyConflict.createFrom;
 const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = Diff.createFrom;
-const $$createType16 = $Create.Map($Create.Any, $Create.Any);
-const $$createType17 = FilesWritten.createFrom;
+const $$createType15 = ExposedDevice.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = FileState.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = SetAsideRevision.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = Warning.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = ConflictCandidate.createFrom;
+const $$createType24 = $Create.Array($$createType23);
+const $$createType25 = RoleBinding.createFrom;
+const $$createType26 = $Create.Array($$createType25);
+const $$createType27 = Diff.createFrom;
+const $$createType28 = $Create.Map($Create.Any, $Create.Any);
+const $$createType29 = FilesWritten.createFrom;

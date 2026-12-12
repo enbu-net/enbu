@@ -683,4 +683,13 @@ Artifact v2 operation coverage:
 | --- | --- |
 | `ArtifactInit`, `ArtifactQuery`, `ArtifactApply`, `ArtifactQueue`, `ArtifactRetry`, `ArtifactExport` | Atomic publish and restart at each remote write boundary, including a lost reply and a durable Commit |
 | `ArtifactEnroll`, `ArtifactAdmit`, `ArtifactRemoveMember`, `ArtifactGrantHistory`, `ArtifactExportHistory` | Enrollment, current-only visibility, explicit access to old ciphertext, and revocation |
+| `PreviewArtifactRecovery`, `PreviewArtifactRecoveryCommit` | Verify one local or remote recovery edit, including deletion, concurrent alternatives, missing parents and incomplete material. Leave the pin, working copy and remote history unchanged. |
 | `ArtifactPreparePrune`, `ArtifactPrune`, `ArtifactRecover` | Interrupted cut, partial delete, and recovery of an accepted two-Artifact Commit racing activation |
+| `ArtifactTrack`, `ArtifactPush`, `ArtifactPull`, `ArtifactRemove`, `ArtifactSync`, `ArtifactCheckout` | Changed files in one publication, partial sync, independent paths, stale edits and restart after a deletion |
+| `PreviewArtifactPull`, `ApplyArtifactPull`, `ArtifactExportLocal`, `ArtifactExportView` | Candidate changes during confirmation, revoked device reading its outbox, and exact merges after pruning |
+| `RetryArtifactControl` | Reopening a staged membership change after a lost reply, including refusal of a different confirmation |
+| `ArtifactBranches`, `ArtifactResolveControl`, `ResolveArtifactBranches` | Concurrent admissions, incomplete review and selection with both heads |
+| `ArtifactLocation`, `ArtifactScreen`, `ArtifactPanel`, `TrackArtifactPath`, `CheckoutArtifactPath`, `RemoveArtifactPath`, `RecoverArtifactCommit` | Reopened descriptor, stale removal, preserving checked out bytes and recovering a queued edit after a cut |
+| `InitArtifactRepository`, `ArtifactRequestDocument`, `AdmitArtifactRequest` | Descriptor creation, reopening and out-of-band review of a device request before sharing a file |
+| `ArtifactRunEnvironment` | Running against the same merged dotenv view that export returns, without replacing the two live candidates |
+| `ResolveArtifactCandidate` | Refusing stale and incomplete reviews, preserving a selected large file through pruning, and resolving to a deletion |

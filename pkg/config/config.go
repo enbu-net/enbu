@@ -17,6 +17,7 @@ import (
 const currentVersion = "v1alpha3"
 
 const FileName = "enbu.toml"
+const ArtifactFileName = "enbu.artifact.json"
 
 // ProjectLockDir is reserved for the checkout lock beside enbu.toml.
 const ProjectLockDir = ".enbu-lock"
@@ -158,11 +159,14 @@ func ProjectConfigPathFrom(dir string) (string, error) {
 	return path, err
 }
 
-// FindProject is the folder at or above start that holds an enbu.toml, as a
+// FindProject is the folder at or above start that holds a project descriptor, as a
 // command run in a subfolder finds its workspace.
 func FindProject(start string) (string, error) {
 	dir := start
 	for {
+		if _, err := os.Stat(filepath.Join(dir, ArtifactFileName)); err == nil {
+			return dir, nil
+		}
 		if _, err := os.Stat(filepath.Join(dir, FileName)); err == nil {
 			return dir, nil
 		}

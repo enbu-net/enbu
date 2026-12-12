@@ -173,6 +173,20 @@ function FoundWorkspace({
       >
         {needsGitHub ? m.auth_connect() : m.init_found()}
       </Button>
+      {!needsGitHub && (
+        <VStack alignItems="stretch" gap="2">
+          <Button
+            variant="outline"
+            disabled={!url || action.busy}
+            onClick={() => void setup.foundArtifact(url)}
+          >
+            {m.artifact_init()}
+          </Button>
+          <Text color="fg.muted" fontSize="sm">
+            {m.artifact_initHelp()}
+          </Text>
+        </VStack>
+      )}
     </SetupScreen>
   );
 }

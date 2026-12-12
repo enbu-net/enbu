@@ -50,12 +50,7 @@ func confirmPendingFiles(cmd *cobra.Command, a *app.App, env string, replace boo
 	if len(pending) == 0 || !interactive(cmd) {
 		return written, nil
 	}
-	cmd.PrintErrln("This environment has files this computer has not saved before:")
-	for _, p := range pending {
-		cmd.PrintErrf("  %s\n", p)
-	}
-	cmd.PrintErrln("Save them only if you expect these files from your team.")
-	ok, err := confirm(cmd, "Save these files in this folder?")
+	ok, err := confirmOutputs(cmd, pending)
 	if err != nil || !ok {
 		return written, err
 	}
@@ -67,4 +62,13 @@ func confirmPendingFiles(cmd *cobra.Command, a *app.App, env string, replace boo
 	// second finds nothing left to remove.
 	again.Files.Removed = append(slices.Clone(written.Files.Removed), again.Files.Removed...)
 	return again, nil
+}
+
+func confirmOutputs(cmd *cobra.Command, pending []string) (bool, error) {
+	cmd.PrintErrln("This environment has files this computer has not saved before:")
+	for _, p := range pending {
+		cmd.PrintErrf("  %s\n", p)
+	}
+	cmd.PrintErrln("Save them only if you expect these files from your team.")
+	return confirm(cmd, "Save these files in this folder?")
 }

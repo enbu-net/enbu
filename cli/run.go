@@ -20,16 +20,24 @@ import (
 
 type runFlags struct {
 	envName, file          string
+	artifact               bool
 	preserveEnv, noMasking bool
 	allow                  []string
 }
 
 func newRunCommand(a *app.App, p Process) *cobra.Command {
-	var f runFlags
+	return (&runFlags{}).command(a, p)
+}
+
+func newArtifactRunCommand(a *app.App, p Process) *cobra.Command {
+	return (&runFlags{artifact: true}).command(a, p)
+}
+
+func (f *runFlags) command(a *app.App, p Process) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [flags] -- COMMAND [ARGS...]",
 		Short: "Run a command with the secrets in its environment",
-		Long: `Decrypts the variables of the environment's .env file (or of the file --file
+		Long: `Decrypts the variables of the shared .env file (or of the file --file
 names) and runs COMMAND with them as environment variables, without writing
 the file. Secrets replace variables of the same
 name unless --preserve-env is given. The command's exit status is returned.
@@ -74,28 +82,45 @@ the like) pass only with --allow NAME, every time.`,
 		},
 	}
 	cmd.Flags().SetInterspersed(false)
-	cmd.Flags().StringVarP(&f.envName, flagEnv, "e", "", usageEnv)
+	if !f.artifact {
+		cmd.Flags().StringVarP(&f.envName, flagEnv, "e", "", usageEnv)
+	}
 	cmd.Flags().BoolVar(&f.preserveEnv, "preserve-env", false, "Keep variables already set in the environment over secrets of the same name")
 	cmd.Flags().BoolVar(&f.noMasking, "no-masking", false, "Do not conceal secret values in output that is not a terminal")
 	cmd.Flags().StringArrayVar(&f.allow, "allow", nil, "Pass this variable, and let it pass from now on unless it changes what programs load, such as PATH or NODE_OPTIONS (repeatable)")
-	cmd.Flags().StringVar(&f.file, "file", "", "Take the variables from this .env file of the environment instead of its own .env")
+	cmd.Flags().StringVar(&f.file, "file", "", "Read the variables from this shared file instead of .env")
 	return cmd
 }
 
 // variables are the variables of the environment's .env, or of f.file.
 func (f *runFlags) variables(cmd *cobra.Command, a *app.App, dir string) (*app.PulledEnvironment, map[string]string, error) {
+	var path string
+	if f.file != "" {
+		paths, err := folderPaths(a, dir, []string{f.file})
+		if err != nil {
+			return nil, nil, err
+		}
+		path = paths[0]
+	}
+	if f.artifact {
+		loc, err := a.ArtifactLocation()
+		if err != nil {
+			return nil, nil, err
+		}
+		result, err := a.ArtifactRunEnvironment(cmd.Context(), loc, path)
+		if err != nil {
+			return nil, nil, err
+		}
+		return result, result.Variables, nil
+	}
 	result, err := a.PullEnvironment(cmd.Context(), f.envName)
 	if err != nil {
 		return nil, nil, err
 	}
-	if f.file == "" {
+	if path == "" {
 		return result, result.Variables, nil
 	}
-	paths, err := folderPaths(a, dir, []string{f.file})
-	if err != nil {
-		return nil, nil, err
-	}
-	vars, err := result.FileVariables(paths[0])
+	vars, err := result.FileVariables(path)
 	return result, vars, err
 }
 

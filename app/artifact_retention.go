@@ -17,12 +17,9 @@ func (a *App) ArtifactPreparePrune(ctx context.Context, where ArtifactLocation) 
 	if len(s.pending) != 0 {
 		return artifact.Digest{}, artifact.ErrDependency
 	}
-	id, err := s.PreparePrune(ctx, s.device.Signer, s.device.Identity)
-	if err != nil {
-		return id, err
-	}
-	s.pin.Control = id
-	return id, s.savePin()
+	return a.changeControl(ctx, where, s, []artifact.Digest{s.ControlID()}, controlRequest("prune"), func() (artifact.Digest, error) {
+		return s.PreparePrune(ctx, s.device.Signer, s.device.Identity)
+	})
 }
 
 func (a *App) ArtifactPrune(ctx context.Context, where ArtifactLocation, confirmed artifact.Digest) (result int, err error) {
@@ -32,8 +29,8 @@ func (a *App) ArtifactPrune(ctx context.Context, where ArtifactLocation, confirm
 		return 0, err
 	}
 	defer s.close()
-	if s.ControlID() != confirmed || len(s.pending) != 0 {
+	if len(s.pending) != 0 {
 		return 0, artifact.ErrDependency
 	}
-	return s.Prune(ctx, s.device.Signer.Public())
+	return s.PruneAt(ctx, s.device.Signer.Public(), s.device.Identity, confirmed)
 }

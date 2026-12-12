@@ -3,6 +3,7 @@
 package identitye2e
 
 import (
+	"bytes"
 	"context"
 	"net/http/httptest"
 	"net/url"
@@ -46,10 +47,12 @@ func TestLocalStorageURL(t *testing.T) { //nolint:paralleltest // uses the real 
 // Every operation starts a new production CLI process. These workspaces have
 // neither a Git repository nor GitHub credentials.
 func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses the real keyring and TPM of this machine
-	registry := httptest.NewServer(newRegistry())
+	fixture := newRegistry()
+	registry := httptest.NewServer(fixture)
 	defer registry.Close()
 	host := "localhost:" + strings.Split(registry.Listener.Addr().String(), ":")[1]
 	binary := buildCLI(t, host, true)
+	t.Run("artifact-oci", func(t *testing.T) { artifactOCI(t, binary, fixture) })
 	backends := []string{"local", "oci"}
 	if os.Getenv("ENBU_TEST_S3_BUCKET") != "" {
 		backends = append(backends, "s3")
@@ -144,5 +147,49 @@ func TestStorageBackendLifecycles(t *testing.T) { //nolint:paralleltest // uses 
 				t.Fatal("moving workspace replaced Identity")
 			}
 		})
+	}
+}
+
+func artifactOCI(t *testing.T, binary string, fixture *registryFixture) {
+	t.Helper()
+	h := newHarness(t, binary, "keyring")
+	if err := os.Remove(filepath.Join(h.dir, config.FileName)); err != nil {
+		t.Fatal(err)
+	}
+	h.env["GITHUB_TOKEN"], h.env["GITHUB_ACTOR"] = "", ""
+	repo := "e2e/" + h.workspaceID
+	loc := h.run("artifact", "init", h.storageURL)
+	h.workspaceID = loc["workspace"].(string)
+	const name = "shared.bin"
+	path := filepath.Join(h.dir, name)
+	data := bytes.Repeat([]byte{0, 255}, 20000)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	h.run("add", name)
+	sent := h.run("push")
+	if sent["commit"] == "" {
+		t.Fatal("no commit")
+	}
+	h.run("status")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, stderr, err := h.process("pull", name); err != nil {
+		t.Fatal(err, string(stderr))
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatal("cold pull", err)
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	if len(fixture.tags[repo]) != 2 {
+		t.Fatalf("expected two root tags, got %v", fixture.tags[repo])
+	}
+	for tag := range fixture.tags[repo] {
+		if !strings.HasPrefix(tag, "a2-control-") && !strings.HasPrefix(tag, "a2-commit-") {
+			t.Fatal("tagged a dependency", tag)
+		}
 	}
 }

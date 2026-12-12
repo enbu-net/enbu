@@ -11,7 +11,7 @@ func TestRestoreAndImportOffline(t *testing.T) {
 	id := ID{4}
 	a, b, c := Version{Artifact: id, Commit: Digest{1}}, Version{Artifact: id, Commit: Digest{2}}, Version{Artifact: id, Commit: Digest{3}}
 	live := inline([]byte("current"))
-	receipts := []Receipt{{b, []Version{a}}, {c, []Version{a}}, {a, []Version{}}}
+	receipts := []Receipt{{Version: b, Observed: []Version{a}}, {Version: c, Observed: []Version{a}}, {Version: a, Observed: []Version{}}}
 	candidates := []Candidate{{Version: b, Value: live}, {Version: c}}
 	var r Register
 	if err := r.ApplyVerified(a.Commit, changes(edit(4, nil))); err != nil {
@@ -46,12 +46,12 @@ func TestRefuseInvalidCheckpoint(t *testing.T) {
 			t.Fatal("invalid cut changed register")
 		}
 	}
-	first := Receipt{a, []Version{}}
+	first := Receipt{Version: a, Observed: []Version{}}
 	reject([]Receipt{first}, nil)
 	reject([]Receipt{first, first}, []Candidate{{Version: a}})
-	reject([]Receipt{{a, []Version{b}}, {b, []Version{a}}}, nil)
-	reject([]Receipt{first, {b, []Version{a}}}, []Candidate{{Version: a}})
-	reject([]Receipt{first, {b, []Version{}}}, []Candidate{{Version: b}, {Version: b}})
+	reject([]Receipt{{Version: a, Observed: []Version{b}}, {Version: b, Observed: []Version{a}}}, nil)
+	reject([]Receipt{first, {Version: b, Observed: []Version{a}}}, []Candidate{{Version: a}})
+	reject([]Receipt{first, {Version: b, Observed: []Version{}}}, []Candidate{{Version: b}, {Version: b}})
 }
 
 func TestPlanBaselineKeepsWholeConcurrentCommitForRecovery(t *testing.T) {
@@ -60,7 +60,7 @@ func TestPlanBaselineKeepsWholeConcurrentCommitForRecovery(t *testing.T) {
 	a, b := ID{1}, ID{2}
 	va, vb := Version{Commit: first, Artifact: a}, Version{Commit: first, Artifact: b}
 	baseline := []Candidate{{Version: va}, {Version: vb}}
-	receipts := []Receipt{{va, []Version{}}, {vb, []Version{}}}
+	receipts := []Receipt{{Version: va, Observed: []Version{}}, {Version: vb, Observed: []Version{}}}
 	var r Register
 	if err := r.ApplyVerified(first, changes(edit(1, nil), edit(2, nil))); err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestPlanBaselineKeepsWholeConcurrentCommitForRecovery(t *testing.T) {
 		t.Fatal("cut did not preserve the local branch for recovery")
 	}
 	partial := Version{Commit: late, Artifact: a}
-	receipts = append(receipts, Receipt{partial, []Version{va}})
+	receipts = append(receipts, Receipt{Version: partial, Observed: []Version{va}})
 	if _, _, err := r.PlanBaseline(receipts, []Candidate{{Version: partial}, {Version: vb}}); !errors.Is(err, ErrInvalid) {
 		t.Fatal("partial Commit in cut", err)
 	}

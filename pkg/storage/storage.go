@@ -69,7 +69,7 @@ func (k Kind) scoped() bool { return k == KindState || k == KindCompaction || k 
 func (k Kind) Letter() (string, bool) {
 	switch k {
 	case ArtifactCommit, ArtifactControl, ArtifactKeys, ArtifactGrant, ArtifactCheckpoint,
-		ArtifactChanges, ArtifactManifest, ArtifactChunk, ArtifactBaseline, ArtifactInventory:
+		ArtifactChanges, ArtifactManifest, ArtifactChunk, ArtifactBaseline, ArtifactInventory, ArtifactPage, ArtifactRetirement:
 		return string(k), true
 	case KindState:
 		return "s", true

@@ -222,10 +222,13 @@ func TestArtifactPruneResumesAfterLostDeleteReply(t *testing.T) {
 	}
 }
 
+// Keys, chunk, manifest, retirement plan, baseline, inventory, Checkpoint, Control.
+const cutPublications = 8
+
 func TestArtifactCutPublicationBoundaries(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"before", "after", "crash-after"} {
-		for n := 1; n <= 7; n++ {
+	for _, mode := range []string{"before", "after", "crash-before", "crash-after"} {
+		for n := 1; n <= cutPublications; n++ {
 			t.Run(fmt.Sprintf("%s/%d", mode, n), func(t *testing.T) {
 				t.Parallel()
 				simulateArtifactCut(t, mode, n)
@@ -261,9 +264,22 @@ func simulateArtifactCut(t *testing.T, mode string, n int) {
 		t.Fatal("incomplete baseline became visible")
 	}
 	assertArtifactPair(t, fresh, initial.Commit)
-	activated := n == 7 && (mode == "after" || mode == "crash-after")
+	activated := n == cutPublications && (mode == "after" || mode == "crash-after")
 	if (fresh.Control != prior.Control) != activated {
 		t.Fatal("wrong cut activation")
+	}
+	if fresh.Management == "" || len(fresh.Outbox) != 0 {
+		t.Fatal("lost the management attempt or queued it as a data edit")
+	}
+	resumed, err := restarted.ArtifactPreparePrune(ctx, loc)
+	artifactOK(t, err)
+	if resumed != artifactDigest(t, fresh.Management) {
+		t.Fatal("resuming created a different signed Control")
+	}
+	done, err := restarted.ArtifactQuery(ctx, loc)
+	artifactOK(t, err)
+	if done.Control != fresh.Management || done.Management != "" {
+		t.Fatal("published Control not acknowledged")
 	}
 }
 

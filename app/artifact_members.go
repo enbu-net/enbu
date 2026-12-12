@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"crypto/sha512"
 	"encoding/hex"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/repository"
 )
 
 type ArtifactEnrollment struct {
@@ -27,11 +29,11 @@ func (a *App) ArtifactEnroll(ctx context.Context, where ArtifactLocation) (resul
 		return ArtifactEnrollment{}, err
 	}
 	defer dev.Close()
-	id, err := artifact.DeviceAddress(dev.Signer.Public())
+	id, err := repository.DeviceAddress(dev.Signer.Public())
 	if err != nil {
 		return ArtifactEnrollment{}, err
 	}
-	wire, err := artifact.Enroll(workspace, dev.Signer, dev.Identity.Recipient().String())
+	wire, err := repository.Enroll(workspace, dev.Signer, dev.Identity.Recipient().String())
 	if err != nil {
 		return ArtifactEnrollment{}, err
 	}
@@ -51,16 +53,13 @@ func (a *App) ArtifactAdmit(ctx context.Context, where ArtifactLocation, request
 	if _, err := hex.Decode(workspace[:], []byte(where.Workspace)); err != nil {
 		return artifact.Digest{}, err
 	}
-	p, err := artifact.VerifyEnrollment(workspace, request, expected)
+	p, err := repository.VerifyEnrollment(workspace, request, expected)
 	if err != nil {
 		return artifact.Digest{}, err
 	}
-	id, err := s.Admit(ctx, s.device.Signer, s.device.Identity, p)
-	if err != nil {
-		return id, err
-	}
-	s.pin.Control = id
-	return id, s.savePin()
+	return a.changeControl(ctx, where, s, []artifact.Digest{s.ControlID()}, controlRequest("admit", expected, sha512.Sum384(request)), func() (artifact.Digest, error) {
+		return s.Admit(ctx, s.device.Signer, s.device.Identity, p)
+	})
 }
 
 func (a *App) ArtifactRemoveMember(ctx context.Context, where ArtifactLocation, device artifact.Digest) (result artifact.Digest, err error) {
@@ -70,12 +69,9 @@ func (a *App) ArtifactRemoveMember(ctx context.Context, where ArtifactLocation, 
 		return artifact.Digest{}, err
 	}
 	defer s.close()
-	id, err := s.Remove(ctx, s.device.Signer, s.device.Identity, device)
-	if err != nil {
-		return id, err
-	}
-	s.pin.Control = id
-	return id, s.savePin()
+	return a.changeControl(ctx, where, s, []artifact.Digest{s.ControlID()}, controlRequest("remove-member", device), func() (artifact.Digest, error) {
+		return s.Remove(ctx, s.device.Signer, s.device.Identity, device)
+	})
 }
 
 func (a *App) ArtifactGrantHistory(ctx context.Context, where ArtifactLocation, device, key artifact.Digest) (result artifact.Digest, err error) {
@@ -85,10 +81,7 @@ func (a *App) ArtifactGrantHistory(ctx context.Context, where ArtifactLocation, 
 		return artifact.Digest{}, err
 	}
 	defer s.close()
-	id, err := s.GrantEarlierEpoch(ctx, s.device.Signer, s.device.Identity, device, key)
-	if err != nil {
-		return id, err
-	}
-	s.pin.Control = id
-	return id, s.savePin()
+	return a.changeControl(ctx, where, s, []artifact.Digest{s.ControlID()}, controlRequest("history", device, key), func() (artifact.Digest, error) {
+		return s.GrantEarlierEpoch(ctx, s.device.Signer, s.device.Identity, device, key)
+	})
 }

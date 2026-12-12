@@ -7,12 +7,11 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
-	"github.com/enbu-net/enbu/pkg/fsutil"
+	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/local"
 )
@@ -24,6 +23,12 @@ type ArtifactInput struct {
 	Observed []artifact.Version
 	Metadata artifact.Metadata
 	Source   io.Reader
+	complete bool
+	resolve  bool
+	selected *artifact.Version
+	expected string
+	root     *os.Root
+	path     string
 }
 
 type ArtifactApplyResult struct {
@@ -55,16 +60,22 @@ func (a *App) ArtifactQueue(ctx context.Context, where ArtifactLocation, inputs 
 		return ArtifactApplyResult{}, err
 	}
 	defer s.close()
-	if err := s.savePin(); err != nil {
-		return ArtifactApplyResult{}, err
-	}
+	return s.queue(ctx, inputs)
+}
+
+func (s *artifactSession) queue(ctx context.Context, inputs []ArtifactInput) (ArtifactApplyResult, error) {
 	if len(inputs) == 0 || len(inputs) > 4096 {
 		return ArtifactApplyResult{}, artifact.ErrInvalid
 	}
 	var token artifact.ID
 	rand.Read(token[:])
-	result = ArtifactApplyResult{Outbox: hex.EncodeToString(token[:])}
-	dir := s.spool(result.Outbox)
+	result := ArtifactApplyResult{Outbox: hex.EncodeToString(token[:])}
+	draft, err := s.newDraft(ctx)
+	if err != nil {
+		return result, err
+	}
+	defer draft.discard()
+	dir := draft.dir
 	staging := local.New(dir)
 	edits, err := stageInputs(ctx, s.Workspace, staging, inputs)
 	if err != nil {
@@ -75,28 +86,36 @@ func (a *App) ArtifactQueue(ctx context.Context, where ArtifactLocation, inputs 
 		return result, err
 	}
 	result.Commit = hex.EncodeToString(id[:])
-	if err := fsutil.WriteFileAtomic(filepath.Join(dir, artifactOutboxMarker), []byte(result.Commit), 0o600); err != nil {
+	if err := s.saveIntent(dir, inputs); err != nil {
+		return result, err
+	}
+	if err := s.commitDraft(ctx, draft, result.Outbox, id); err != nil {
 		return result, err
 	}
 	return result, nil
 }
 
-func stageInputs(ctx context.Context, w *artifact.Workspace, s storage.Store, inputs []ArtifactInput) ([]artifact.Change, error) {
+func stageInputs(ctx context.Context, w *repository.Workspace, s storage.Store, inputs []ArtifactInput) ([]artifact.Change, error) {
 	edits := make([]artifact.Change, 0, len(inputs))
 	for i := range inputs {
 		in := &inputs[i]
 		observed := append([]artifact.Version{}, in.Observed...)
 		edit := artifact.Change{Artifact: in.ID, Observed: observed}
-		if in.Source != nil {
-			m, err := w.Stage(ctx, s, in.Source)
+		if in.resolve && !w.Reviewed(in.ID, in.Observed) {
+			return nil, artifact.ErrConflict
+		}
+		if in.selected != nil {
+			value, err := w.StageCandidate(ctx, s, *in.selected)
 			if err != nil {
 				return nil, err
 			}
-			metadata, err := artifactInputMetadata(w, in)
+			edit.Value = value
+		} else if in.Source != nil || in.root != nil {
+			value, err := in.stage(ctx, w, s)
 			if err != nil {
 				return nil, err
 			}
-			edit.Value = &artifact.Artifact{Metadata: metadata, Material: m}
+			edit.Value = value
 		}
 		edits = append(edits, edit)
 	}
@@ -108,15 +127,17 @@ func stageInputs(ctx context.Context, w *artifact.Workspace, s storage.Store, in
 // interrupted upload or unknown result.
 func (a *App) ArtifactRetry(ctx context.Context, where ArtifactLocation, token string) (result ArtifactApplyResult, err error) {
 	defer apperr.NormalizeInto(&err)
-	raw, err := hex.DecodeString(token)
-	if err != nil || len(raw) != 16 || hex.EncodeToString(raw) != token {
-		return ArtifactApplyResult{}, artifact.ErrInvalid
+	if !validOutboxToken(token) {
+		return result, artifact.ErrInvalid
 	}
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return ArtifactApplyResult{}, err
 	}
 	defer s.close()
+	if id, ok := s.acknowledged[token]; ok {
+		return ArtifactApplyResult{Outbox: token, Commit: hex.EncodeToString(id[:])}, nil
+	}
 	id, err := readOutboxID(s.spool(token))
 	if err != nil {
 		return ArtifactApplyResult{}, err
@@ -149,16 +170,26 @@ func readOutboxID(dir string) (artifact.Digest, error) {
 
 func (s *artifactSession) sendArtifact(ctx context.Context, token string, id artifact.Digest) error {
 	dir := s.spool(token)
-	if !slices.Contains(s.pin.Accepted, id) {
+	if !s.AcceptedCommit(id) && !s.Imported(id) {
 		if err := s.SendStaged(ctx, local.New(dir), id, s.device.Signer.Public()); err != nil {
 			return err
 		}
-		s.pin.Accepted = append(s.pin.Accepted, id)
-		if err := s.savePin(); err != nil {
+		if err := s.refresh(ctx, id); err != nil {
 			return err
 		}
 	}
-	return os.Remove(filepath.Join(dir, artifactOutboxMarker))
+	if s.AcceptedCommit(id) {
+		if err := s.recordFiles(ctx, id, token); err != nil {
+			return err
+		}
+	}
+	if !s.AcceptedCommit(id) && !s.Imported(id) {
+		if err := s.savePin(ctx); err != nil {
+			return err
+		}
+		return artifact.ErrDependency
+	}
+	return s.savePin(ctx, token)
 }
 
 // ArtifactExport streams a selected version. Callers writing to a file must
@@ -173,18 +204,36 @@ func (a *App) ArtifactExport(ctx context.Context, where ArtifactLocation, versio
 	if err := s.Read(ctx, version, dst); err != nil {
 		return err
 	}
-	return s.savePin()
+	return s.savePin(ctx)
 }
 
-func artifactInputMetadata(w *artifact.Workspace, in *ArtifactInput) (artifact.Metadata, error) {
+func artifactInputMetadata(w *repository.Workspace, in *ArtifactInput) (artifact.Metadata, error) {
 	meta := in.Metadata
+	if in.complete {
+		return meta, nil
+	}
 	if len(in.Observed) == 0 {
 		return meta, nil
 	}
-	base, ok := w.MetadataAt(in.Observed[0])
-	if !ok {
+	var chosen *artifact.Metadata
+	for _, v := range in.Observed {
+		base, ok := w.MetadataAt(v)
+		if !ok {
+			continue
+		}
+		candidate := overlayMetadata(base, meta)
+		if chosen != nil && !chosen.Equal(&candidate) {
+			return meta, artifact.ErrDependency
+		}
+		chosen = &candidate
+	}
+	if chosen == nil {
 		return meta, artifact.ErrDependency
 	}
+	return *chosen, nil
+}
+
+func overlayMetadata(base, meta artifact.Metadata) artifact.Metadata {
 	if meta.Name != "" {
 		base.Name = meta.Name
 	}
@@ -200,7 +249,7 @@ func artifactInputMetadata(w *artifact.Workspace, in *ArtifactInput) (artifact.M
 	if meta.Annotations != nil {
 		base.Annotations = meta.Annotations
 	}
-	return base, nil
+	return base
 }
 
 func (a *App) ArtifactExportHistory(ctx context.Context, where ArtifactLocation, version artifact.Version, dst io.Writer) (err error) {
@@ -210,9 +259,24 @@ func (a *App) ArtifactExportHistory(ctx context.Context, where ArtifactLocation,
 		return err
 	}
 	defer s.close()
-	device, err := artifact.DeviceAddress(s.device.Signer.Public())
+	device, err := repository.DeviceAddress(s.device.Signer.Public())
 	if err != nil {
 		return err
 	}
 	return s.HistoricalExport(ctx, device, s.device.Identity, version, dst)
+}
+
+// ArtifactExportView streams the selected Artifact's unambiguous current
+// content without writing a new Commit or resolving unrelated conflicts.
+func (a *App) ArtifactExportView(ctx context.Context, where ArtifactLocation, id artifact.ID, dst io.Writer) (err error) {
+	defer apperr.NormalizeInto(&err)
+	s, err := a.artifactSession(ctx, where)
+	if err != nil {
+		return err
+	}
+	defer s.close()
+	if _, err := s.ExportView(ctx, id, dst); err != nil {
+		return err
+	}
+	return s.savePin(ctx)
 }

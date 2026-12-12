@@ -13,6 +13,7 @@ import (
 )
 
 type RepoInfo struct {
+	Artifact          string  `json:"artifact,omitempty"`
 	Path              string  `json:"path,omitempty"`
 	WorkspaceID       string  `json:"workspace_id,omitempty"`
 	Owner             string  `json:"owner,omitempty"`
@@ -190,6 +191,13 @@ func (s *Service) repoInfo(repo *SelectedRepo) (RepoInfo, error) {
 		HasRemote: repo.HasRemote,
 	}
 	return withRepoPathResult(s, repo.Path, func(a *app.App) (RepoInfo, error) {
+		if loc, err := a.ArtifactLocation(); err == nil {
+			info.Artifact = loc.Selection()
+			info.WorkspaceID = loc.Workspace
+			info.StorageConfigured = true
+			info.Storage = &loc.Storage
+			return info, nil
+		}
 		if cfg, err := config.LoadProjectFrom(repo.Path); err == nil {
 			info.WorkspaceID = cfg.WorkspaceID
 			info.StorageConfigured = cfg.Storage != "" && cfg.ControlGenesis != ""

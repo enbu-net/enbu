@@ -40,7 +40,7 @@ var protectedSegments = map[string]bool{
 // that make a tool run commands when someone enters the folder or commits, or
 // change what Git does.
 var protectedNames = map[string]bool{
-	".envrc": true, ".gitignore": true, ".gitattributes": true, ".gitmodules": true,
+	"enbu.artifact.json": true, ".envrc": true, ".gitignore": true, ".gitattributes": true, ".gitmodules": true,
 	"mise.toml": true, ".mise.toml": true, ".tool-versions": true,
 	".pre-commit-config.yaml": true, "lefthook.yml": true, ".lefthook.yml": true,
 }

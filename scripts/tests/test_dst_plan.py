@@ -609,16 +609,31 @@ def test_pushes_leave_mutation_experiments_to_the_nightly_unless_the_simulation_
 
 
 @pytest.mark.parametrize(
-    "path", ["pkg/artifact/retention.go", "app/artifact_apply.go", "cli/artifact.go"]
+    "path",
+    [
+        "pkg/artifact/repository/retention.go",
+        "pkg/artifact/register.go",
+        "app/artifact_apply.go",
+        "app/run_artifact.go",
+        "desktop/artifact.go",
+        "cli/artifact.go",
+        "cli/run.go",
+    ],
 )
 def test_artifact_changes_select_lifecycle_simulations(path):
     plan = dst_plan.select([path])
     for name in (
         "TestArtifactOutboxBoundaries",
+        "TestArtifactConcurrentLocalTrackAndPush",
+        "TestArtifactPullRechecksDeviceAtInstall",
+        "TestArtifactResolutionRequiresFreshReview",
         "TestArtifactQueueIsLocalUntilPublish",
         "TestArtifactCutPublicationBoundaries",
         "TestArtifactEpochRaceAndRecovery",
         "TestArtifactPruneResumesAfterLostDeleteReply",
         "TestArtifactHistoryAndRevocation",
+        "TestArtifactRetryAcrossHistoryGrant",
+        "TestArtifactRecoverCausalBranchOnAnotherDevice",
+        "TestArtifactRecoveryLostReplyUsesNormalRetry",
     ):
         assert selected(plan, name)

@@ -4,18 +4,17 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/repository"
+	"github.com/enbu-net/enbu/pkg/clock"
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/identity"
+	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/local"
 )
 
@@ -42,7 +41,7 @@ func (a *App) ArtifactInit(ctx context.Context, storageURL string) (result Artif
 		return ArtifactLocation{}, err
 	}
 	defer dev.Close()
-	repo, err := artifact.Initialize(ctx, store, workspace, scope, dev.Signer, dev.Identity.Recipient().String())
+	repo, err := repository.Initialize(ctx, storage.ArtifactRepository(store), workspace, scope, dev.Signer, dev.Identity.Recipient().String())
 	if err != nil {
 		return ArtifactLocation{}, err
 	}
@@ -50,28 +49,55 @@ func (a *App) ArtifactInit(ctx context.Context, storageURL string) (result Artif
 }
 
 type artifactPin struct {
+	Management *controlAttempt
+	Generation uint64
+	Replica    []byte
+	Bases      []artifact.Version
+
+	Files    []byte            `json:"files,omitempty"`
 	Control  artifact.Digest   `json:"control"`
-	Accepted []artifact.Digest `json:"accepted"`
+	Accepted []artifact.Proof  `json:"accepted"`
 	Recovery []artifact.Digest `json:"recovery"`
 }
 
 type artifactSession struct {
-	*artifact.Workspace
-	device    *identity.Device
-	root      *os.Root
-	lock      *fsutil.Lock
-	directory string
-	pin       artifactPin
-	pending   []artifact.Digest
+	*repository.Workspace
+	repo          *repository.Repository
+	scope         artifact.ID
+	device        *identity.Device
+	root          *os.Root
+	clock         clock.Clock
+	directory     string
+	pin           artifactPin
+	pending       []artifact.Digest
+	queued        []string
+	acknowledged  map[string]artifact.Digest
+	localRecovery map[artifact.Digest]string
+	files         []ArtifactFile
 }
 
 func (s *artifactSession) close() {
-	_ = s.lock.Close()
 	_ = s.root.Close()
 	_ = s.device.Close()
 }
 
 func (a *App) artifactSession(ctx context.Context, where ArtifactLocation) (*artifactSession, error) {
+	return a.openArtifactSession(ctx, where, false)
+}
+
+func (a *App) openArtifactSession(ctx context.Context, where ArtifactLocation, preview bool) (*artifactSession, error) {
+	s, err := a.localArtifactSession(ctx, where)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.openArtifact(ctx, where, s, preview); err != nil {
+		s.close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (a *App) localArtifactSession(ctx context.Context, where ArtifactLocation) (*artifactSession, error) {
 	scope, genesis, err := where.addresses()
 	if err != nil {
 		return nil, err
@@ -84,18 +110,22 @@ func (a *App) artifactSession(ctx context.Context, where ArtifactLocation) (*art
 	if err != nil {
 		return nil, err
 	}
-	lock, err := fsutil.LockFileContext(ctx, a.clock(), root, "operation.lock")
+	repo := &repository.Repository{Genesis: genesis}
+	dev, err := a.Identities.Load(ctx, where.Workspace)
 	if err != nil {
 		_ = root.Close()
 		return nil, err
 	}
-	view, pin, pending, dev, err := a.openArtifact(ctx, where, scope, genesis, root)
+	s := &artifactSession{repo: repo, scope: scope, root: root, clock: a.clock(), device: dev, directory: key}
+	s.pin, err = s.readPin(ctx)
+	if err == nil {
+		err = s.loadFiles()
+	}
 	if err != nil {
-		_ = lock.Close()
-		_ = root.Close()
+		s.close()
 		return nil, err
 	}
-	return &artifactSession{Workspace: view, root: root, lock: lock, device: dev, directory: key, pin: pin, pending: pending}, nil
+	return s, nil
 }
 
 func (l ArtifactLocation) addresses() (artifact.ID, artifact.Digest, error) {
@@ -115,37 +145,38 @@ func (l ArtifactLocation) addresses() (artifact.ID, artifact.Digest, error) {
 	return scope, genesis, nil
 }
 
-func (a *App) openArtifact(ctx context.Context, l ArtifactLocation, scope artifact.ID, genesis artifact.Digest, root *os.Root) (*artifact.Workspace, artifactPin, []artifact.Digest, *identity.Device, error) {
-	pin, err := loadArtifactPin(root)
-	if err != nil {
-		return nil, pin, nil, nil, err
-	}
+func (a *App) openArtifact(ctx context.Context, l ArtifactLocation, s *artifactSession, preview bool) error {
 	store, err := a.openStorage(&config.ProjectConfig{Storage: l.Storage})
 	if err != nil {
-		return nil, pin, nil, nil, err
+		return err
 	}
-	repo := artifact.Repository{Store: store, Genesis: genesis}
-	controls, err := repo.OpenControls(ctx, pin.Control)
+	if storage.ArtifactGraph(store) {
+		store = storage.ArtifactRepository(store)
+	} else if preview {
+		store = artifactCache(store, s.directory)
+	}
+	s.repo.Store = store
+	controls, err := s.repo.OpenControls(ctx, s.pin.Control)
 	if err != nil {
-		return nil, pin, nil, nil, err
+		return err
 	}
 	if id := controls.Head.Workspace(); hex.EncodeToString(id[:]) != l.Workspace {
-		return nil, pin, nil, nil, artifact.ErrAuthority
+		return artifact.ErrAuthority
 	}
-	dev, err := a.Identities.Load(ctx, l.Workspace)
+	s.Workspace, s.pending, err = openArtifactFor(ctx, s.repo, controls, s.device, s.scope, &s.pin, s.directory, repository.LoadOptions{Preview: preview})
 	if err != nil {
-		return nil, pin, nil, nil, err
+		return err
 	}
-	view, pending, err := openArtifactFor(ctx, &repo, controls, dev, scope, &pin, root.Name())
-	if err != nil {
-		_ = dev.Close()
-		return nil, pin, nil, nil, err
+	if !preview {
+		if err := s.rebindFiles(ctx); err != nil {
+			return err
+		}
 	}
-	return view, pin, pending, dev, nil
+	return s.inspectOutbox(ctx, preview)
 }
 
-func openArtifactFor(ctx context.Context, repo *artifact.Repository, controls *artifact.Controls, dev *identity.Device, scope artifact.ID, pin *artifactPin, dir string) (*artifact.Workspace, []artifact.Digest, error) {
-	id, err := artifact.DeviceAddress(dev.Signer.Public())
+func openArtifactFor(ctx context.Context, repo *repository.Repository, controls *repository.Controls, dev *identity.Device, scope artifact.ID, pin *artifactPin, dir string, opts repository.LoadOptions) (*repository.Workspace, []artifact.Digest, error) {
+	id, err := repository.DeviceAddress(dev.Signer.Public())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -153,99 +184,67 @@ func openArtifactFor(ctx context.Context, repo *artifact.Repository, controls *a
 	if err != nil {
 		return nil, nil, err
 	}
-	view, pending, err := repo.OpenWorkspacePinned(ctx, controls, epoch, pin.Accepted)
+	opts.Verified = pin.Accepted
+	opts.LoadBase = func(v artifact.Version) (*repository.Base, error) { return pin.readBase(dir, dev, v) }
+	if pin.Control == controls.Head.ID() && len(pin.Replica) > 0 {
+		opts.Replica = pin.openReplica(dev)
+		defer clear(opts.Replica)
+	}
+	view, pending, err := repo.Load(ctx, controls, epoch, opts)
 	if err != nil {
 		return nil, nil, err
 	}
-	accepted := view.Accepted()
-	known := make(map[artifact.Digest]bool, len(accepted))
-	for _, d := range accepted {
-		known[d] = true
+	archive := local.New(filepath.Join(dir, "recovery"))
+	preserve := func(d artifact.Digest) error {
+		if opts.Preview {
+			return view.InspectRecovery(ctx, id, dev.Identity, d)
+		}
+		return view.PreserveRecovery(ctx, archive, id, dev.Identity, d)
 	}
-	for _, d := range pin.Accepted {
-		if known[d] {
-			continue
-		}
-		if pin.Control == view.ControlID() {
-			return nil, nil, artifact.ErrDependency
-		}
-		if err := view.PreserveRecovery(ctx, local.New(filepath.Join(dir, "recovery")), id, dev.Identity, d); err != nil {
-			return nil, nil, err
-		}
-		if !slices.Contains(pin.Recovery, d) {
-			pin.Recovery = append(pin.Recovery, d)
-		}
+	waiting, err := pin.advance(view, preserve)
+	if err != nil {
+		return nil, nil, err
 	}
-	pin.Control = view.ControlID()
-	pin.Accepted = accepted
-	return view, pending, nil
+	return view, append(pending, waiting...), nil
 }
 
-const artifactPinName = "pin.json"
+const artifactPinName = "pin.cbor"
 const artifactOutboxDir = "outbox"
 
-func loadArtifactPin(root *os.Root) (artifactPin, error) {
-	var p artifactPin
-	f, err := root.Open(artifactPinName)
-	if errors.Is(err, os.ErrNotExist) {
-		return p, nil
-	}
-	if err != nil {
-		return p, err
-	}
-	defer f.Close()
-	const limit = 16 << 20
-	b, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return p, err
-	}
-	if len(b) > limit {
-		return p, artifact.ErrInvalid
-	}
-	if err := json.Unmarshal(b, &p); err != nil {
-		return artifactPin{}, err
-	}
-	return p, nil
-}
-
-func (s *artifactSession) savePin() error {
-	b, err := json.Marshal(&s.pin)
-	if err != nil {
-		return err
-	}
-	return fsutil.WriteFileAtomic(filepath.Join(s.directory, artifactPinName), b, 0o600)
-}
-
 type ArtifactQuery struct {
-	Control   string            `json:"control"`
-	Outbox    []string          `json:"outbox"`
-	Recovery  []string          `json:"recovery"`
-	Keys      string            `json:"keys"`
-	Artifacts []ArtifactSummary `json:"artifacts"`
-	Pending   []artifact.Digest `json:"pending"`
+	Management   string            `json:"management,omitempty"`
+	Files        []ArtifactFile    `json:"files"`
+	MetadataOnly bool              `json:"metadataOnly"`
+	Control      string            `json:"control"`
+	Outbox       []string          `json:"outbox"`
+	Recovery     []string          `json:"recovery"`
+	Keys         string            `json:"keys"`
+	Artifacts    []ArtifactSummary `json:"artifacts"`
+	Pending      []artifact.Digest `json:"pending"`
 }
 
 func (a *App) ArtifactQuery(ctx context.Context, where ArtifactLocation) (result ArtifactQuery, err error) {
 	defer apperr.NormalizeInto(&err)
-	s, err := a.artifactSession(ctx, where)
+	s, err := a.openArtifactSession(ctx, where, true)
 	if err != nil {
 		return ArtifactQuery{}, err
 	}
 	defer s.close()
-	if err := s.savePin(); err != nil {
-		return ArtifactQuery{}, err
-	}
-	outbox, err := s.outboxItems()
-	if err != nil {
-		return ArtifactQuery{}, err
-	}
+	outbox := s.queued
 	keys := s.KeysID()
 	recovery := make([]string, 0, len(s.pin.Recovery))
 	for _, d := range s.pin.Recovery {
 		recovery = append(recovery, hex.EncodeToString(d[:]))
 	}
 	control := s.ControlID()
-	return ArtifactQuery{Control: hex.EncodeToString(control[:]), Outbox: outbox, Recovery: recovery, Keys: hex.EncodeToString(keys[:]), Artifacts: artifactSummaries(s.Query()), Pending: slices.Clone(s.pending)}, nil
+	if err := a.describeFiles(s); err != nil {
+		return ArtifactQuery{}, err
+	}
+	var management string
+	if op := s.pin.Management; op != nil {
+		management = hex.EncodeToString(op.Root[:])
+	}
+	return ArtifactQuery{Management: management, Files: s.files, MetadataOnly: true, Control: hex.EncodeToString(control[:]), Outbox: outbox, Recovery: recovery, Keys: hex.EncodeToString(keys[:]), Artifacts: artifactSummaries(s.Query()), Pending: slices.Clone(s.pending)}, nil
 }
 
 func (s *artifactSession) spool(name string) string {
@@ -263,7 +262,7 @@ type ArtifactCandidateSummary struct {
 	Size     uint64             `json:"size"`
 }
 
-func artifactSummaries(values []artifact.ArtifactState) []ArtifactSummary {
+func artifactSummaries(values []repository.ArtifactState) []ArtifactSummary {
 	summaries := make([]ArtifactSummary, 0, len(values))
 	for i := range values {
 		v := &values[i]
@@ -280,41 +279,4 @@ func artifactSummaries(values []artifact.ArtifactState) []ArtifactSummary {
 		summaries = append(summaries, row)
 	}
 	return summaries
-}
-
-func (s *artifactSession) outboxItems() ([]string, error) {
-	names := make([]string, 0)
-	dir, err := s.root.Open(artifactOutboxDir)
-	if errors.Is(err, os.ErrNotExist) {
-		return names, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer dir.Close()
-	for {
-		entries, err := dir.ReadDir(128)
-		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, err
-		}
-		for _, entry := range entries {
-			name := entry.Name()
-			if !entry.IsDir() || len(name) != 32 {
-				continue
-			}
-			if _, err := hex.DecodeString(name); err != nil {
-				continue
-			}
-			if _, err := s.root.Stat(filepath.Join(artifactOutboxDir, name, artifactOutboxMarker)); err == nil {
-				names = append(names, name)
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return nil, err
-			}
-		}
-		if errors.Is(err, io.EOF) {
-			break
-		}
-	}
-	slices.Sort(names)
-	return names, nil
 }

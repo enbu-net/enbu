@@ -1,5 +1,7 @@
 ; enbu Artifact protocol, wire version 2. First rule is the stored object.
-object = signed / encrypted
+object = signed / encrypted / page-table / management-page
+page-table = [size: 1048577..33554432, pages: [2*32 hash]]
+management-page = bstr .size (1..1048576)
 signed = [body: bstr .cbor statement, signature: bstr]
 statement = control / commit / keys / grant / checkpoint / enrollment
 id = bstr .size 16
@@ -25,12 +27,14 @@ grant = ["enbu.history", 2, workspace: id, scope: id, epoch-keys: hash,
 
 commit = ["enbu.commit", 2, workspace: id, scope: id, control-id: hash,
           keys-id: hash, author: device, payload: hash]
-encrypted = [kind: "changes" / "manifest" / "chunk" / "baseline" / "inventory",
+encrypted = [kind: "changes" / "manifest" / "chunk" / "baseline" / "inventory" / "retirement",
              age-file: bstr]
 ; Plaintext of each age file binds its purpose, scope and key.
 plaintext = [workspace: id, scope: id, keys-id: hash, content]
-content = changes / manifest / chunk / baseline / inventory
-changes = ["changes", nonce: id, edits: [1*4096 change]]
+content = changes / manifest / chunk / baseline / inventory / retirement
+changes = ["changes", nonce: id, edits: [1*4096 change], recovered-from: recovery-origins]
+; All previous attempts, sorted by digest with no duplicates.
+recovery-origins = [1*4096 hash] / null
 change = [artifact-id: id, observed: [0*4096 version], value: artifact / null]
 artifact = [metadata, material]
 metadata = [name: tstr, media-type: tstr, mode: "opaque" / "text" / "dotenv",
@@ -43,13 +47,14 @@ chunk = ["chunk", data: bstr .size (0..4194304)]
 
 checkpoint = ["enbu.checkpoint", 2, workspace: id, scope: id, parent-controls: [1* hash],
               previous: hash / null, author: device, keys-id: hash,
-              baseline-root: hash, inventory-root: hash]
+              baseline-root: hash, inventory-root: hash, retirement-root: hash / null]
 ; Page trees keep the metadata parser and bounded restore work predictable.
 baseline = ["baseline", 0, [0*16 candidate], []] /
            ["baseline", 1..3, [], [1*16 hash]]
 candidate = [version, artifact / null]
 inventory = ["inventory", 0, [0*16 inventory-entry], []] /
             ["inventory", 1..3, [], [1*16 hash]]
-inventory-entry = [version, [0*4096 version], null] /
-                  [null, [], retired-object]
+inventory-entry = [version, [0*4096 version], recovery-origins]
+retirement = ["retirement", 0, [0*16 retired-object], []] /
+             ["retirement", 1..3, [], [1*16 hash]]
 retired-object = ["a2-commit" / "a2-changes" / "a2-manifest" / "a2-chunk", hash]

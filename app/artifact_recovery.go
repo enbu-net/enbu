@@ -11,7 +11,6 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
-	"github.com/enbu-net/enbu/pkg/fsutil"
 	"github.com/enbu-net/enbu/pkg/storage/local"
 )
 
@@ -25,47 +24,76 @@ func (a *App) ArtifactRecover(ctx context.Context, where ArtifactLocation, old a
 		return ArtifactApplyResult{}, err
 	}
 	defer s.close()
-	if !slices.Contains(s.pin.Recovery, old) {
-		return ArtifactApplyResult{}, artifact.ErrDependency
-	}
-	token := sha512.Sum384(append([]byte("enbu.recover"), old[:]...))
-	result = ArtifactApplyResult{Outbox: hex.EncodeToString(token[:16])}
-	dir := s.spool(result.Outbox)
-	newID, err := readOutboxID(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		newID, err = s.stageRecovery(ctx, dir, old)
-	}
+	attempt, err := s.recoveryAttempt(old)
 	if err != nil {
 		return result, err
 	}
-	result.Commit = hex.EncodeToString(newID[:])
-	if !slices.Contains(s.pin.Accepted, newID) {
-		if err := s.SendStaged(ctx, local.New(dir), newID, s.device.Signer.Public()); err != nil {
+	result.Outbox = attempt.token
+	id := attempt.prepared
+	if id == (artifact.Digest{}) {
+		id, err = s.stageRecovery(ctx, attempt.token, attempt.source)
+		if err != nil {
 			return result, err
 		}
-		s.pin.Accepted = append(s.pin.Accepted, newID)
 	}
-	s.pin.Recovery = slices.DeleteFunc(s.pin.Recovery, func(d artifact.Digest) bool { return d == old })
-	if err := s.savePin(); err != nil {
-		return result, err
-	}
-	return result, os.Remove(filepath.Join(dir, artifactOutboxMarker))
+	result.Commit = hex.EncodeToString(id[:])
+	return result, s.sendArtifact(ctx, attempt.token, id)
 }
 
-func (s *artifactSession) stageRecovery(ctx context.Context, dir string, old artifact.Digest) (artifact.Digest, error) {
-	device, err := artifact.DeviceAddress(s.device.Signer.Public())
+type recoveryAttempt struct {
+	source   artifact.Digest
+	token    string
+	prepared artifact.Digest
+}
+
+// Traverse displaced attempts identically in preview and publication. The
+// first absent marker denotes the next attempt, which only publication creates.
+func (s *artifactSession) recoveryAttempt(old artifact.Digest) (recoveryAttempt, error) {
+	if !slices.Contains(s.pin.Recovery, old) {
+		return recoveryAttempt{}, artifact.ErrDependency
+	}
+	for range len(s.localRecovery) + 1 {
+		key := sha512.Sum384(append([]byte("enbu.recover"), old[:]...))
+		token := hex.EncodeToString(key[:16])
+		id, err := readOutboxID(s.spool(token))
+		if errors.Is(err, os.ErrNotExist) {
+			return recoveryAttempt{source: old, token: token}, nil
+		}
+		if err != nil {
+			return recoveryAttempt{}, err
+		}
+		if s.localRecovery[id] != token || s.Imported(id) {
+			return recoveryAttempt{source: old, token: token, prepared: id}, nil
+		}
+		old = id
+	}
+	return recoveryAttempt{}, artifact.ErrDependency
+}
+
+func (s *artifactSession) recoveryArchive(id artifact.Digest) string {
+	if token, ok := s.localRecovery[id]; ok {
+		return s.spool(token)
+	}
+	return filepath.Join(s.directory, "recovery")
+}
+
+func (s *artifactSession) stageRecovery(ctx context.Context, target string, old artifact.Digest) (artifact.Digest, error) {
+	draft, err := s.newDraft(ctx)
 	if err != nil {
 		return artifact.Digest{}, err
 	}
+	defer draft.discard()
+	dir := draft.dir
 	stage := local.New(dir)
-	archive := local.New(filepath.Join(s.directory, "recovery"))
-	edits, err := s.RecoveryChanges(ctx, archive, stage, device, s.device.Identity, old)
+	archive := local.New(s.recoveryArchive(old))
+	id, err := s.StageRecovery(ctx, archive, stage, s.device.Signer, s.device.Identity, old)
 	if err != nil {
 		return artifact.Digest{}, err
 	}
-	id, err := s.StageEdit(ctx, stage, s.device.Signer, edits)
-	if err != nil {
-		return artifact.Digest{}, err
+	if token, localSource := s.localRecovery[old]; localSource {
+		if err := s.inheritIntent(s.spool(token), dir); err != nil {
+			return artifact.Digest{}, err
+		}
 	}
-	return id, fsutil.WriteFileAtomic(filepath.Join(dir, artifactOutboxMarker), []byte(hex.EncodeToString(id[:])), 0o600)
+	return id, s.commitDraft(ctx, draft, target, id)
 }

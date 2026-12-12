@@ -187,6 +187,7 @@ export class OAuthStatus {
 }
 
 export class RepoInfo {
+    "artifact"?: string;
     "path"?: string;
     "workspace_id"?: string;
     "owner"?: string;

@@ -40,7 +40,9 @@ func remoteError(err error) error {
 // Delete removes the revision's package version through the registry
 // provider. Without a provider's delete API a registry cannot do it.
 func (s ociStore) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
-	if s.packages == nil {
+	// A layer has no package tag. Only the registry can reclaim it after
+	// its last referencing manifest is gone.
+	if s.packages == nil || kind.ArtifactObject() && !kind.ArtifactRoot() {
 		return storage.ErrUnsupported
 	}
 	name, err := storage.Name(kind, scope, rev)

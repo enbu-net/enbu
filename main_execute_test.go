@@ -47,3 +47,18 @@ func TestRepositoryDirIsTheFolderHoldingEnbuToml(t *testing.T) {
 		t.Fatalf("below enbu.toml: %q, want %q", got, root)
 	}
 }
+
+func TestArtifactRepositoryDir(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	nested := filepath.Join(root, "sub")
+	if err := os.Mkdir(nested, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, config.ArtifactFileName), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := repositoryDir(nested); got != root {
+		t.Fatal(got)
+	}
+}

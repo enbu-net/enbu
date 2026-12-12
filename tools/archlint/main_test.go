@@ -16,6 +16,45 @@ func TestImportRules(t *testing.T) {
 			path: "app/write.go", source: `package app; import "github.com/enbu-net/enbu/pkg/wsp"`,
 		},
 		{
+			name: "causal replay cannot acquire a Store",
+			path: "pkg/artifact/internal/causal/order.go", source: `package causal; import "github.com/enbu-net/enbu/pkg/storage"`,
+			diagnostic: "pkg/artifact/internal/causal may not import pkg/storage",
+		},
+		{
+			name: "causal replay cannot import an adapter",
+			path: "pkg/artifact/internal/causal/other.go", source: `package causal; import "net/http"`,
+			diagnostic: "may not import net/http",
+		},
+		{
+			name: "artifact decisions cannot acquire a Store",
+			path: "pkg/artifact/register.go", source: `package artifact; import "github.com/enbu-net/enbu/pkg/storage"`,
+			diagnostic: "artifact protocol decisions may not import pkg/storage",
+		},
+		{
+			name: "artifact decision cannot reach storage through its receiver",
+			path: "pkg/artifact/proof.go", source: `package artifact; func (w *Workspace) bad() { _ = w.repo.Store.FetchHead }`,
+			diagnostic: "artifact protocol decisions may not access the repository or Store",
+		},
+		{
+			name: "a new register file cannot depend on repository I/O",
+			path: "pkg/artifact/new.go", source: `package artifact; import "github.com/enbu-net/enbu/pkg/artifact/repository"`,
+			diagnostic: "pkg/artifact may not import pkg/artifact/repository",
+		},
+		{
+			name: "Control decisions stay pure in the repository",
+			path: "pkg/artifact/repository/control_index.go", source: `package repository; import "github.com/enbu-net/enbu/pkg/storage"`,
+			diagnostic: "artifact protocol decisions may not import pkg/storage",
+		},
+		{
+			name: "CLI must go through app to open an artifact repository",
+			path: "cli/edit.go", source: `package cli; import "github.com/enbu-net/enbu/pkg/artifact/repository"`,
+			diagnostic: "cli may not import pkg/artifact/repository",
+		},
+		{
+			name: "artifact orchestration can pass a Store",
+			path: "pkg/artifact/repository/staging.go", source: `package repository; import "github.com/enbu-net/enbu/pkg/storage"`,
+		},
+		{
 			name: "an edge outside the graph is refused",
 			path: "pkg/merge/merge.go", source: `package merge; import "github.com/enbu-net/enbu/pkg/storage"`,
 			diagnostic: "pkg/merge may not import pkg/storage",

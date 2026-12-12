@@ -1,5 +1,12 @@
 package main
 
+const (
+	artifactPkg       = "pkg/artifact"
+	artifactRepoPkg   = artifactPkg + "/repository"
+	artifactCausalPkg = artifactPkg + "/internal/causal"
+	storagePkg        = "pkg/storage"
+)
+
 // graph pins the module's package graph: for each package (a directory
 // relative to the repository root), the packages of this module its non-test
 // files may import. A new edge is a design change: add it here in the same
@@ -7,16 +14,18 @@ package main
 // (rank).
 var graph = map[string][]string{
 	".":                       {"app", "cli", "pkg/apperr", "pkg/clock", "pkg/config", "pkg/process"},
-	"app":                     {"pkg/age", "pkg/apperr", "pkg/artifact", "pkg/auth", "pkg/clock", "pkg/config", "pkg/devicestate", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/merge", "pkg/policy", "pkg/protocol", "pkg/provider/git", "pkg/provider/github", "pkg/signing", "pkg/storage", "pkg/storage/headcache", "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge", "pkg/wsp"},
-	"app/apptest":             {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/signing", "pkg/storage", "pkg/wsp"},
+	"app":                     {"pkg/age", "pkg/apperr", artifactPkg, artifactRepoPkg, "pkg/auth", "pkg/clock", "pkg/config", "pkg/devicestate", "pkg/dotenv", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/merge", "pkg/policy", "pkg/protocol", "pkg/provider/git", "pkg/provider/github", "pkg/signing", storagePkg, "pkg/storage/headcache", "pkg/storage/local", "pkg/storage/oci", "pkg/storage/s3", "pkg/winbridge", "pkg/wsp"},
+	"app/apptest":             {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/signing", storagePkg, "pkg/wsp"},
 	"assets":                  {},
-	"cli":                     {"app", "desktop", "desktop/rpc", "pkg/age", "pkg/apperr", "pkg/artifact", "pkg/auth", "pkg/clock", "pkg/config", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/runenv", "pkg/signing", "pkg/winbridge"},
+	"cli":                     {"app", "desktop", "desktop/rpc", "pkg/age", "pkg/apperr", artifactPkg, "pkg/auth", "pkg/clock", "pkg/config", "pkg/environment", "pkg/fsutil", "pkg/identity", "pkg/runenv", "pkg/signing", "pkg/winbridge"},
 	"desktop":                 {"app", "pkg/apperr", "pkg/auth", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/provider/git", "pkg/selfupdate"},
 	"desktop/rpc":             {"desktop", "pkg/apperr"},
 	"desktop/wails":           {"app", "assets", "desktop", "pkg/clock", "pkg/config", "pkg/process", "pkg/selfupdate", "pkg/winbridge", "web"},
 	"pkg/age":                 {"pkg/secretmem"},
 	"pkg/apperr":              {},
-	"pkg/artifact":            {"pkg/age", "pkg/dotenv", "pkg/merge", "pkg/policy", "pkg/signing", "pkg/storage"},
+	artifactCausalPkg:         {},
+	artifactPkg:               {artifactCausalPkg, "pkg/dotenv", "pkg/merge"},
+	artifactRepoPkg:           {"pkg/age", artifactPkg, "pkg/policy", "pkg/signing", storagePkg},
 	"pkg/auth":                {"pkg/apperr", "pkg/clock", "pkg/config", "pkg/fsutil", "pkg/identity", "pkg/keystore", "pkg/provider/github", "pkg/winbridge"},
 	"pkg/clock":               {},
 	"pkg/config":              {"pkg/apperr", "pkg/environment", "pkg/fsutil"},
@@ -37,14 +46,14 @@ var graph = map[string][]string{
 	"pkg/secretmem":           {},
 	"pkg/selfupdate":          {"pkg/clock", "pkg/fsutil"},
 	"pkg/signing":             {"pkg/secretmem"},
-	"pkg/storage":             {},
-	"pkg/storage/headcache":   {"pkg/fsutil", "pkg/storage"},
-	"pkg/storage/local":       {"pkg/fsutil", "pkg/storage"},
-	"pkg/storage/oci":         {"pkg/storage"},
-	"pkg/storage/s3":          {"pkg/storage"},
-	"pkg/storage/storagetest": {"pkg/storage"},
+	storagePkg:                {},
+	"pkg/storage/headcache":   {"pkg/fsutil", storagePkg},
+	"pkg/storage/local":       {"pkg/fsutil", storagePkg},
+	"pkg/storage/oci":         {storagePkg},
+	"pkg/storage/s3":          {storagePkg},
+	"pkg/storage/storagetest": {storagePkg},
 	"pkg/winbridge":           {"pkg/age", "pkg/apperr", "pkg/clock", "pkg/identity", "pkg/keystore", "pkg/signing"},
-	"pkg/wsp":                 {"pkg/age", "pkg/policy", "pkg/secretmem", "pkg/signing", "pkg/storage"},
+	"pkg/wsp":                 {"pkg/age", "pkg/policy", "pkg/secretmem", "pkg/signing", storagePkg},
 	"web":                     {},
 }
 
@@ -73,7 +82,9 @@ func rank(pkg string) int {
 // pure packages decide; they never touch files, the network, processes or
 // the OS. Their tests drive them with plain values.
 var pure = []string{
-	"pkg/artifact",
+	artifactPkg,
+	artifactRepoPkg,
+	artifactCausalPkg,
 	"pkg/age",
 	"pkg/apperr",
 	"pkg/dotenv",
@@ -84,7 +95,7 @@ var pure = []string{
 	"pkg/runenv",
 	"pkg/secretmem",
 	"pkg/signing",
-	"pkg/storage",
+	storagePkg,
 	"pkg/wsp",
 }
 
@@ -149,3 +160,10 @@ const (
 // longFiles are over the limit today. Each may not grow; remove its entry once
 // it is split below the limit. Never add one.
 var longFiles = map[string]int{}
+
+// Control verification and key planning also stay free of Store access
+// inside the repository. The whole parent package is checked by graph.
+var artifactDecisions = []string{
+	"ack.go", "commit.go", "control.go", "control_index.go", "control_policy.go",
+	"enrollment.go", "grant.go", "keys.go", "replica.go",
+}

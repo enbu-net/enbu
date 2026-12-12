@@ -9,8 +9,11 @@ import (
 // Receipt authenticates one edit's causal references after its material has
 // been retired. A Commit may have several receipts, one per Artifact.
 type Receipt struct {
+	_ struct{} `cbor:",toarray"`
+
 	Version  Version
 	Observed []Version
+	Origins  []Digest
 }
 
 type Candidate struct {
@@ -40,7 +43,7 @@ func (r *Register) RestoreBaseline(receipts []Receipt, candidates []Candidate) e
 // verifies and durably saves all listed Commits and their material for recovery
 // before atomically installing the returned register and epoch.
 func (r *Register) PlanBaseline(receipts []Receipt, candidates []Candidate) (*Register, []Digest, error) {
-	next, err := replayReceipts(receipts)
+	next, err := ReplayReceipts(receipts)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -50,6 +53,9 @@ func (r *Register) PlanBaseline(receipts []Receipt, candidates []Candidate) (*Re
 	pending := make(map[Digest]bool)
 	for v := range r.known {
 		if next.known[v] {
+			if !slices.Equal(r.observed[v], next.observed[v]) || !slices.Equal(r.origins[v.Commit], next.origins[v.Commit]) {
+				return nil, nil, ErrInvalid
+			}
 			continue
 		}
 		if next.applied[v.Commit] {
@@ -77,7 +83,7 @@ func (r *Register) checkCandidates(candidates []Candidate) error {
 	seen := make(map[Version]bool, len(candidates))
 	for i := range candidates {
 		c := &candidates[i]
-		if seen[c.Version] || !r.live[c.Version.Artifact][c.Version.Commit] || c.Value != nil && !c.Value.valid() {
+		if seen[c.Version] || !r.live[c.Version.Artifact][c.Version.Commit] || c.Value != nil && !c.Value.Valid() {
 			return ErrInvalid
 		}
 		seen[c.Version] = true
@@ -85,58 +91,30 @@ func (r *Register) checkCandidates(candidates []Candidate) error {
 	return nil
 }
 
-type receiptGroup struct {
-	edits      []Change
-	dependents []Digest
-	waiting    int
-}
-
-// Topological replay also rejects cycles spanning different Artifacts of
-// atomic Commits. Each edge contributes one increment and one decrement.
-func replayReceipts(receipts []Receipt) (Register, error) {
-	groups := map[Digest]*receiptGroup{}
+// ReplayReceipts restores complete Commits in causal order. Every edit of
+// one Commit must authenticate the exact same recovery attempts.
+func ReplayReceipts(receipts []Receipt) (Register, error) {
+	queue := make(map[Digest]*Changes)
 	for i := range receipts {
-		c := receipts[i].Version.Commit
-		if groups[c] == nil {
-			groups[c] = new(receiptGroup)
+		item := &receipts[i]
+		id := item.Version.Commit
+		c := queue[id]
+		if c == nil {
+			c = &Changes{Kind: ChangesKind, Origins: item.Origins}
+			queue[id] = c
+		} else if !validOrigins(item.Origins) || !slices.Equal(c.Origins, item.Origins) {
+			return Register{}, ErrInvalid
 		}
-		g := groups[c]
-		g.edits = append(g.edits, Change{Artifact: receipts[i].Version.Artifact, Observed: receipts[i].Observed})
+		c.Edits = append(c.Edits, Change{Artifact: item.Version.Artifact, Observed: item.Observed})
 	}
-	var ready []Digest
-	for id, g := range groups {
-		slices.SortFunc(g.edits, func(a, b Change) int { return bytes.Compare(a.Artifact[:], b.Artifact[:]) })
-		for i := range g.edits {
-			for _, v := range g.edits[i].Observed {
-				parent := groups[v.Commit]
-				if parent == nil {
-					return Register{}, ErrDependency
-				}
-				parent.dependents = append(parent.dependents, id)
-				g.waiting++
-			}
-		}
-		if g.waiting == 0 {
-			ready = append(ready, id)
-		}
+	for _, c := range queue {
+		slices.SortFunc(c.Edits, func(a, b Change) int { return bytes.Compare(a.Artifact[:], b.Artifact[:]) })
 	}
 	var out Register
-	for len(ready) > 0 {
-		id := ready[len(ready)-1]
-		ready = ready[:len(ready)-1]
-		g := groups[id]
-		if err := out.ApplyVerified(id, &Changes{Kind: changesKind, Edits: g.edits}); err != nil {
-			return Register{}, err
-		}
-		for _, dependent := range g.dependents {
-			next := groups[dependent]
-			next.waiting--
-			if next.waiting == 0 {
-				ready = append(ready, dependent)
-			}
-		}
+	if err := out.Replay(queue); err != nil {
+		return Register{}, err
 	}
-	if len(out.applied) != len(groups) {
+	if len(out.applied) != len(queue) {
 		return Register{}, ErrDependency
 	}
 	return out, nil

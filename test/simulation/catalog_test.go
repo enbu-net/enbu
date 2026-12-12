@@ -59,7 +59,7 @@ func TestEveryAppOperationHasSimulationDriver(t *testing.T) {
 	for _, path := range files {
 		// The Artifact lifecycle scenarios drive public methods directly
 		// through typed, fault-injected App calls.
-		if strings.HasSuffix(path, "_test.go") && path != "artifact_lifecycle_test.go" {
+		if strings.HasSuffix(path, "_test.go") && !strings.HasPrefix(path, "artifact_") {
 			continue
 		}
 		f, e := parser.ParseFile(fset, path, nil, 0)

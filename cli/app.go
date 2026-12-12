@@ -72,6 +72,9 @@ func New(version string, a *app.App, p Process) *cobra.Command {
 
 // subcommands are the commands of enbu, in the order help lists them.
 func subcommands(version string, a *app.App, root *cobra.Command, p Process) []*cobra.Command {
+	if inArtifactProject(a) {
+		return artifactRootCommands(version, a, root, p)
+	}
 	return []*cobra.Command{
 		newAuthCommand(a),
 		newInitCommand(a),

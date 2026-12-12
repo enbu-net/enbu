@@ -176,7 +176,8 @@ func migratedObject(ctx context.Context, s *session, ref migrationRef) (storage.
 		// The signed head is the whole object.
 	case storage.ArtifactCommit, storage.ArtifactControl, storage.ArtifactKeys, storage.ArtifactGrant,
 		storage.ArtifactCheckpoint, storage.ArtifactChanges, storage.ArtifactManifest,
-		storage.ArtifactChunk, storage.ArtifactBaseline, storage.ArtifactInventory:
+		storage.ArtifactChunk, storage.ArtifactBaseline, storage.ArtifactInventory,
+		storage.ArtifactRetirement, storage.ArtifactPage:
 		return storage.Object{}, apperr.New(apperr.CodeInternal, "artifact object in legacy migration", nil)
 	case storage.KindPack:
 		// Packs only save requests; the new storage builds its own.

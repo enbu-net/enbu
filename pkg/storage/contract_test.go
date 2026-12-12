@@ -225,16 +225,30 @@ func (r *fakeRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		for _, d := range append([]ocispec.Descriptor{m.Config}, m.Layers...) {
-			if r.loseBeforeManifest[d.Digest.String()] > 0 {
-				r.loseBeforeManifest[d.Digest.String()]--
-				delete(r.blobs, d.Digest.String())
-			}
-			if _, ok := r.blobs[d.Digest.String()]; !ok {
-				w.Header().Set("Content-Type", "application/json")
+		if m.MediaType == ocispec.MediaTypeImageIndex {
+			var index ocispec.Index
+			if json.Unmarshal(b, &index) != nil {
 				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte(`{"errors":[{"code":"MANIFEST_BLOB_UNKNOWN","message":"blob unknown to registry"}]}`))
 				return
+			}
+			for i := range index.Manifests {
+				if _, ok := r.manifests[index.Manifests[i].Digest.String()]; !ok {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+			}
+		} else {
+			for _, d := range append([]ocispec.Descriptor{m.Config}, m.Layers...) {
+				if r.loseBeforeManifest[d.Digest.String()] > 0 {
+					r.loseBeforeManifest[d.Digest.String()]--
+					delete(r.blobs, d.Digest.String())
+				}
+				if _, ok := r.blobs[d.Digest.String()]; !ok {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"errors":[{"code":"MANIFEST_BLOB_UNKNOWN","message":"blob unknown to registry"}]}`))
+					return
+				}
 			}
 		}
 		r.puts++
@@ -244,7 +258,11 @@ func (r *fakeRegistry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 	case strings.HasPrefix(path, "manifests/"):
 		b, ok := r.manifests[strings.TrimPrefix(path, "manifests/")]
-		serve(b, ok, ocispec.MediaTypeImageManifest, digest.FromBytes(b).String())
+		media := ocispec.MediaTypeImageManifest
+		if bytes.Contains(b, []byte(ocispec.MediaTypeImageIndex)) {
+			media = ocispec.MediaTypeImageIndex
+		}
+		serve(b, ok, media, digest.FromBytes(b).String())
 	case path == "tags/list" && r.unknownWhenEmpty && len(r.blobs) == 0:
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)

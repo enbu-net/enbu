@@ -11,6 +11,18 @@ import type { Backend } from "../lib/backend";
  */
 export function createBackendMock() {
   return {
+    InitArtifact: vi.fn(async () => {}),
+    EnrollArtifact: vi.fn(),
+    AdmitArtifact: vi.fn(async () => {}),
+    GetArtifacts: vi.fn(),
+    ResolveArtifactCandidate: vi.fn(async () => {}),
+    ResolveArtifactControl: vi.fn(async () => {}),
+    PushArtifacts: vi.fn(async () => {}),
+    PullArtifact: vi.fn(async () => {}),
+    RemoveArtifact: vi.fn(async () => {}),
+    TrackArtifact: vi.fn(async () => {}),
+    PreviewArtifactRecovery: vi.fn(),
+    RecoverArtifact: vi.fn(async () => {}),
     GetAuthStatus: vi.fn(async () => ({ authenticated: false, workspace_configured: false })),
     StartOAuthLogin: vi.fn(),
     GetOAuthLoginStatus: vi.fn(),

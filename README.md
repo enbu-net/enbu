@@ -474,6 +474,21 @@ caller to bypass the Windows credential store for authentication. Any Linux user
 distribution can start enbu.exe as the same Windows user, as with any Windows
 program.
 
+## Recover an edit in a v2 Artifact repository
+
+After a membership change or a history cleanup, `enbu artifact status` lists
+edits from an earlier epoch under `recovery`. Choose a Commit ID from that list.
+
+```bash
+enbu artifact recover COMMIT --preview
+```
+
+The preview verifies all files in that edit and shows their IDs, names, tracked
+paths, byte counts and deletions. File contents stay private. `conflict` means
+another version will remain alongside the recovered edit. If `missingBase` is
+true, review or recover the parent edit first. To publish the entire edit,
+run `enbu artifact recover COMMIT` without `--preview`.
+
 ## JSON output
 
 Pass `--json` to any command when invoking enbu from a process such as a VS Code extension.

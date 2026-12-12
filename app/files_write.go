@@ -268,6 +268,12 @@ func checkExisting(root *os.Root, native string, info fs.FileInfo, data []byte, 
 // replaceFile writes data to a private temporary file beside name and renames
 // it over name.
 func replaceFile(root *os.Root, name string, data []byte) error {
+	return writeStaged(root, name, func(f *os.File) error { _, err := f.Write(data); return err }, nil)
+}
+
+// writeStaged streams to a private sibling and only installs a completely
+// verified file. A caller can recheck the local base just before the rename.
+func writeStaged(root *os.Root, name string, write func(*os.File) error, check func() error) error {
 	native := filepath.FromSlash(name)
 	var suffix [8]byte
 	_, _ = rand.Read(suffix[:])
@@ -276,7 +282,7 @@ func replaceFile(root *os.Root, name string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	_, werr := f.Write(data)
+	werr := write(f)
 	if werr == nil {
 		werr = fsutil.Sync(f)
 	}
@@ -287,6 +293,9 @@ func replaceFile(root *os.Root, name string, data []byte) error {
 		// Check the destination once more just before the file appears: a
 		// link or protected native alias put in since stays unused.
 		werr = checkWritablePath(root, name)
+	}
+	if werr == nil && check != nil {
+		werr = check()
 	}
 	if werr == nil {
 		werr = root.Rename(tmp, native)

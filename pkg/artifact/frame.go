@@ -14,9 +14,9 @@ var frameDecoder, frameDecoderErr = (cbor.DecOptions{
 	MaxNestedLevels: 12, MaxArrayElements: 4096, MaxMapPairs: 4096,
 }).DecMode()
 
-func encodeFrame(v any) ([]byte, error) { return encodeBounded(v, maxFrameBytes) }
+func EncodeFrame(v any) ([]byte, error) { return EncodeBounded(v, MaxFrameBytes) }
 
-func encodeBounded(v any, limit int) ([]byte, error) {
+func EncodeBounded(v any, limit int) ([]byte, error) {
 	if frameEncoderErr != nil {
 		return nil, frameEncoderErr
 	}
@@ -27,8 +27,8 @@ func encodeBounded(v any, limit int) ([]byte, error) {
 	return b, err
 }
 
-func decodeFrame(b []byte, v any) error { return decodeBounded(b, v, maxFrameBytes) }
-func decodeBounded(b []byte, v any, limit int) error {
+func DecodeFrame(b []byte, v any) error { return DecodeBounded(b, v, MaxFrameBytes) }
+func DecodeBounded(b []byte, v any, limit int) error {
 	if len(b) > limit {
 		return ErrInvalid
 	}
@@ -38,7 +38,7 @@ func decodeBounded(b []byte, v any, limit int) error {
 	if err := frameDecoder.Unmarshal(b, v); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
-	canonical, err := encodeBounded(v, limit)
+	canonical, err := EncodeBounded(v, limit)
 	if err != nil || !bytes.Equal(b, canonical) {
 		return ErrInvalid
 	}

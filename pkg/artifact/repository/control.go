@@ -1,0 +1,213 @@
+package repository
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha512"
+	"encoding/hex"
+	"slices"
+
+	"github.com/enbu-net/enbu/pkg/age"
+	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/policy"
+	"github.com/enbu-net/enbu/pkg/signing"
+)
+
+const controlKind = "enbu.control"
+
+// Control is the signed authorization state of a workspace.
+type Control struct {
+	_         struct{} `cbor:",toarray"`
+	Kind      string
+	Version   uint64
+	Workspace artifact.ID
+	Parents   []artifact.Digest
+	Author    artifact.Digest
+	Members   []Principal
+	Policy    []byte
+	Bindings  []Binding
+	Spaces    []Space
+	Grants    []artifact.Digest
+}
+
+type Principal struct {
+	_         struct{} `cbor:",toarray"`
+	Device    artifact.Digest
+	Algorithm signing.Algorithm
+	PublicKey []byte
+	Recipient string
+}
+
+type Binding struct {
+	_      struct{} `cbor:",toarray"`
+	Device artifact.Digest
+	Role   string
+	Scope  *artifact.ID
+}
+
+type Space struct {
+	_          struct{} `cbor:",toarray"`
+	Scope      artifact.ID
+	Labels     map[string]string
+	Keys       artifact.Digest
+	Checkpoint *artifact.Digest
+}
+
+func NewPrincipal(key signing.PublicKey, recipient string) (Principal, error) {
+	device, err := authorID(key)
+	if err != nil {
+		return Principal{}, err
+	}
+	if _, err := age.ParseRecipient(recipient); err != nil {
+		return Principal{}, err
+	}
+	return Principal{Device: device, Algorithm: key.Alg, PublicKey: bytes.Clone(key.Bytes), Recipient: recipient}, nil
+}
+
+func (p *Principal) signingKey() signing.PublicKey {
+	return signing.PublicKey{Alg: p.Algorithm, Bytes: p.PublicKey}
+}
+
+// validate checks both canonical orders before looking up any binding.
+// Membership and scope diffs can then use the same sorted data directly.
+func (c *Control) principal(id artifact.Digest) *Principal {
+	i, ok := slices.BinarySearchFunc(c.Members, id, func(p Principal, key artifact.Digest) int { return artifact.CompareDigest(p.Device, key) })
+	if !ok {
+		return nil
+	}
+	return &c.Members[i]
+}
+
+func (c *Control) space(id artifact.ID) *Space {
+	i, ok := slices.BinarySearchFunc(c.Spaces, id, func(s Space, key artifact.ID) int { return bytes.Compare(s.Scope[:], key[:]) })
+	if !ok {
+		return nil
+	}
+	return &c.Spaces[i]
+}
+
+func (c *Control) Sign(signer signing.Signer) ([]byte, artifact.Digest, error) {
+	id, err := authorID(signer.Public())
+	if err != nil {
+		return nil, artifact.Digest{}, err
+	}
+	body := *c
+	body.Kind, body.Version, body.Author = controlKind, 2, id
+	if err := body.validate(); err != nil {
+		return nil, artifact.Digest{}, err
+	}
+	return signStatement(signer, &body)
+}
+
+// VerifiedControl ties the decision to the authenticated Control bytes.
+type VerifiedControl struct {
+	id       artifact.Digest
+	control  Control
+	policy   *policy.Policy
+	decision *policy.Decision
+	roster   policy.Roster
+}
+
+func (v *VerifiedControl) ID() artifact.Digest    { return v.id }
+func (v *VerifiedControl) Workspace() artifact.ID { return v.control.Workspace }
+
+func (v *VerifiedControl) Writer(scope artifact.ID, device artifact.Digest) (signing.PublicKey, error) {
+	p := v.control.principal(device)
+	if p == nil || v.control.space(scope) == nil || !v.decision.Allowed(deviceName(device), policy.EnvWrite, policy.Target{Env: scopeName(scope)}) {
+		return signing.PublicKey{}, artifact.ErrAuthority
+	}
+	return p.signingKey(), nil
+}
+
+func deviceName(id artifact.Digest) string { return hex.EncodeToString(id[:]) }
+func scopeName(id artifact.ID) string      { return hex.EncodeToString(id[:]) }
+
+// A draft may supply parent references for loading. Only verify can
+// promote these exact parsed bytes to a VerifiedControl.
+type controlDraft struct {
+	id       artifact.Digest
+	envelope signed
+	body     Control
+}
+
+func parseControl(frame []byte, id artifact.Digest) (*controlDraft, error) {
+	if len(frame) > maxManagementBytes || sha512.Sum384(statementRoot(frame)) != id {
+		return nil, artifact.ErrInvalid
+	}
+	d := &controlDraft{id: id}
+	if err := artifact.DecodeBounded(frame, &d.envelope, maxManagementBytes); err != nil {
+		return nil, err
+	}
+	if err := artifact.DecodeBounded(d.envelope.Body, &d.body, maxManagementBytes); err != nil {
+		return nil, err
+	}
+	if err := d.body.validate(); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// VerifyControl verifies genesis against a pinned address. A successor must
+// name exactly the authenticated parents supplied by its caller.
+func VerifyControl(ctx context.Context, frame []byte, id, genesis artifact.Digest, parents []*VerifiedControl) (*VerifiedControl, error) {
+	draft, err := parseControl(frame, id)
+	if err != nil {
+		return nil, err
+	}
+	return draft.verify(ctx, genesis, parents)
+}
+
+func (d *controlDraft) verify(ctx context.Context, genesis artifact.Digest, parents []*VerifiedControl) (*VerifiedControl, error) {
+	c, sig, id := &d.body, &d.envelope, d.id
+	if len(c.Parents) != len(parents) || len(parents) == 0 && id != genesis {
+		return nil, artifact.ErrAuthority
+	}
+	signerControl := c
+	if len(parents) > 0 {
+		signerControl = &parents[0].control
+	}
+	author := signerControl.principal(c.Author)
+	if author == nil {
+		return nil, artifact.ErrAuthority
+	}
+	if err := signing.Verify(author.signingKey(), signatureDomain, sig.Body, sig.Signature); err != nil {
+		return nil, err
+	}
+	v, err := evaluateControl(ctx, id, c)
+	if err != nil {
+		return nil, err
+	}
+	for i, parent := range parents {
+		if parent.id != c.Parents[i] || parent.Workspace() != c.Workspace {
+			return nil, artifact.ErrAuthority
+		}
+		if err := parent.authorize(ctx, v, author); err != nil {
+			return nil, err
+		}
+	}
+	return v, nil
+}
+
+func evaluateControl(ctx context.Context, id artifact.Digest, c *Control) (*VerifiedControl, error) {
+	roster := c.roster()
+	p, err := policy.Compile(ctx, c.Policy)
+	if err != nil {
+		return nil, err
+	}
+	d, err := p.Evaluate(ctx, roster)
+	if err != nil {
+		return nil, err
+	}
+	if len(d.Holders(policy.PolicyChange, policy.Target{})) == 0 {
+		return nil, artifact.ErrAuthority
+	}
+	if len(c.Parents) == 0 && !d.Allowed(deviceName(c.Author), policy.PolicyChange, policy.Target{}) {
+		return nil, artifact.ErrAuthority
+	}
+	for _, space := range c.Spaces {
+		if len(d.Readers(scopeName(space.Scope))) == 0 {
+			return nil, artifact.ErrAuthority
+		}
+	}
+	return &VerifiedControl{id: id, control: *c, policy: p, decision: d, roster: roster}, nil
+}

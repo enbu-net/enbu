@@ -12,6 +12,7 @@ import {
   typeInto,
   withSession,
 } from "../../test/dom";
+import { m } from "../../paraglide/messages";
 import { RepositorySetup } from "./repository-setup";
 import { setupStep } from "./setup-step";
 import { defined } from "../../test/must";
@@ -52,6 +53,20 @@ describe("setupStep", () => {
 });
 
 describe("RepositorySetup", () => {
+  it("creates v2 only by explicit choice and reloads the selected folder", async () => {
+    const reloadAll = vi.fn(async () => {});
+    const repo = repoInfo();
+    act(() => root.render(withSession(<RepositorySetup step="found" />, { repo, reloadAll })));
+    await settle();
+    const create = defined(queryButton(m.artifact_init()));
+    expect(create.disabled).toBe(true);
+    typeInto(container.querySelector("#init-storage"), " s3://team/workspace ");
+    await act(async () => create.click());
+    await settle();
+    expect(mocked.InitArtifact).toHaveBeenCalledWith(repo.path, "s3://team/workspace");
+    expect(mocked.Initialize).not.toHaveBeenCalled();
+    expect(reloadAll).toHaveBeenCalledOnce();
+  });
   it("founds a workspace in suggested GHCR storage without a Git remote", async () => {
     mocked.SuggestStorage.mockResolvedValueOnce("oci://ghcr.io/octo/app-enbu");
     mocked.Initialize.mockResolvedValueOnce(

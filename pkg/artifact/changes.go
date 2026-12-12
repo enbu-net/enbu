@@ -5,18 +5,19 @@ import (
 	"bytes"
 	"crypto/sha512"
 	"errors"
+	"maps"
 	"slices"
 	"unicode/utf8"
 )
 
 const (
-	changesKind = "changes"
+	ChangesKind = "changes"
 	Opaque      = "opaque"
 	Text        = "text"
 	Dotenv      = "dotenv"
 
 	MaxInlineBytes = 32 << 10
-	maxFrameBytes  = 1 << 20
+	MaxFrameBytes  = 1 << 20
 )
 
 type ID [16]byte
@@ -29,12 +30,12 @@ type Version struct {
 }
 
 type Metadata struct {
-	_           struct{} `cbor:",toarray"`
-	Name        string
-	MediaType   string
-	Mode        string
-	Tags        []string
-	Annotations map[string]string
+	_           struct{}          `cbor:",toarray"`
+	Name        string            `json:"name"`
+	MediaType   string            `json:"mediaType"`
+	Mode        string            `json:"mode"`
+	Tags        []string          `json:"tags"`
+	Annotations map[string]string `json:"annotations"`
 }
 
 type BlobReference struct {
@@ -81,36 +82,55 @@ type Change struct {
 }
 
 type Changes struct {
-	_     struct{} `cbor:",toarray"`
-	Kind  string
-	Nonce ID
-	Edits []Change
+	_       struct{} `cbor:",toarray"`
+	Kind    string
+	Nonce   ID
+	Edits   []Change
+	Origins []Digest
 }
+
+var ErrAuthority = errors.New("artifact operation lacks verified authority")
+
+var ErrConflict = errors.New("artifact candidates need explicit resolution")
+
+var ErrControlFork = errors.New("workspace has concurrent Control heads")
 
 var ErrInvalid = errors.New("invalid artifact change")
 
 // Encode returns the deterministic CBOR plaintext of a changes payload.
 func (c *Changes) Encode() ([]byte, error) {
-	if err := c.validate(); err != nil {
+	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	return encodeFrame(c)
+	return EncodeFrame(c)
 }
 
 // DecodeChanges validates syntax, canonical encoding and change semantics.
 func DecodeChanges(b []byte) (*Changes, error) {
 	var changes Changes
-	if err := decodeFrame(b, &changes); err != nil {
+	if err := DecodeFrame(b, &changes); err != nil {
 		return nil, err
 	}
-	if err := changes.validate(); err != nil {
+	if err := changes.Validate(); err != nil {
 		return nil, err
 	}
 	return &changes, nil
 }
 
-func (c *Changes) validate() error {
-	if c.Kind != changesKind || len(c.Edits) == 0 || len(c.Edits) > 4096 {
+// A recovery can itself fall outside another cut. Keep all earlier
+// attempts in a canonical set so any one of them can be acknowledged.
+func validOrigins(ids []Digest) bool {
+	if len(ids) == 0 {
+		return ids == nil
+	}
+	return len(ids) <= 4096 && ids[0] != (Digest{}) && UniqueDigests(ids)
+}
+
+func (c *Changes) Validate() error {
+	if !validOrigins(c.Origins) {
+		return ErrInvalid
+	}
+	if c.Kind != ChangesKind || len(c.Edits) == 0 || len(c.Edits) > 4096 {
 		return ErrInvalid
 	}
 	for i := range c.Edits {
@@ -127,14 +147,14 @@ func (c *Changes) validate() error {
 				return ErrInvalid
 			}
 		}
-		if e.Value != nil && !e.Value.valid() {
+		if e.Value != nil && !e.Value.Valid() {
 			return ErrInvalid
 		}
 	}
 	return nil
 }
 
-func (a *Artifact) valid() bool {
+func (a *Artifact) Valid() bool {
 	m := &a.Metadata
 	if m.Name == "" || !utf8.ValidString(m.Name) || !utf8.ValidString(m.MediaType) ||
 		(m.Mode != Opaque && m.Mode != Text && m.Mode != Dotenv) ||
@@ -156,4 +176,28 @@ func (a *Artifact) valid() bool {
 		return a.Material.Blob != nil
 	}
 	return a.Material.Blob == nil && *a.Material.Inline != nil && len(*a.Material.Inline) <= MaxInlineBytes
+}
+
+func UniqueDigests(ids []Digest) bool {
+	return ids != nil && slices.IsSortedFunc(ids, CompareDigest) && len(slices.Compact(slices.Clone(ids))) == len(ids)
+}
+
+func CompareDigest(a, b Digest) int { return bytes.Compare(a[:], b[:]) }
+
+func CompareVersions(a, b Version) int {
+	if order := CompareDigest(a.Commit, b.Commit); order != 0 {
+		return order
+	}
+	return slices.Compare(a.Artifact[:], b.Artifact[:])
+}
+
+func Equivalent(a, b *Artifact) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return sameMaterial(a.Material, b.Material) && a.Metadata.Equal(&b.Metadata)
+}
+
+func (m *Metadata) Equal(other *Metadata) bool {
+	return m.Name == other.Name && m.MediaType == other.MediaType && m.Mode == other.Mode && slices.Equal(m.Tags, other.Tags) && maps.Equal(m.Annotations, other.Annotations)
 }

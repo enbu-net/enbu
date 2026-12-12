@@ -57,6 +57,10 @@ export function AddVariable(repoPath: string, target: app$0.EnvironmentTarget, p
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AddVariable", repoPath, target, path, key, value);
 }
 
+export function AdmitArtifact(path: string, selection: string, request: string, device: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AdmitArtifact", path, selection, request, device);
+}
+
 /**
  * ApproveMember is called after the admin has compared the device's
  * fingerprint with the person who owns it.
@@ -151,13 +155,19 @@ export function EditVariable(repoPath: string, target: app$0.EnvironmentTarget, 
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EditVariable", repoPath, target, path, key, value);
 }
 
+export function EnrollArtifact(path: string, selection: string): $CancellablePromise<app$0.ArtifactJoinRequest> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EnrollArtifact", path, selection).then(($result: any) => {
+        return $$createType6($result);
+    });
+}
+
 /**
  * ExposedValues lists the values of env, as they are now, that a device which
  * lost access to env could read before.
  */
 export function ExposedValues(env: string): $CancellablePromise<app$0.ExposedValue[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ExposedValues", env).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
     });
 }
 
@@ -166,12 +176,18 @@ export function ExposedValues(env: string): $CancellablePromise<app$0.ExposedVal
  */
 export function FileStatus(env: string): $CancellablePromise<app$0.FilesStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.FileStatus", env).then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
 export function GetAppVersion(): $CancellablePromise<string> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAppVersion");
+}
+
+export function GetArtifacts(path: string, selection: string): $CancellablePromise<app$0.ArtifactScreen> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetArtifacts", path, selection).then(($result: any) => {
+        return $$createType10($result);
+    });
 }
 
 /**
@@ -181,7 +197,7 @@ export function GetAppVersion(): $CancellablePromise<string> {
  */
 export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAuthStatus").then(($result: any) => {
-        return $$createType9($result);
+        return $$createType11($result);
     });
 }
 
@@ -191,13 +207,13 @@ export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
  */
 export function GetIdentity(): $CancellablePromise<identity$0.PublicInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetIdentity").then(($result: any) => {
-        return $$createType10($result);
+        return $$createType12($result);
     });
 }
 
 export function GetOAuthLoginStatus(sessionID: string): $CancellablePromise<$models.OAuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetOAuthLoginStatus", sessionID).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType13($result);
     });
 }
 
@@ -209,8 +225,12 @@ export function GetRepoStatus(): $CancellablePromise<$models.RepoInfo> {
 
 export function GetWorkspace(repoPath: string): $CancellablePromise<$models.WorkspaceResponse> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetWorkspace", repoPath).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType14($result);
     });
+}
+
+export function InitArtifact(path: string, storageURL: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InitArtifact", path, storageURL);
 }
 
 /**
@@ -223,7 +243,7 @@ export function GetWorkspace(repoPath: string): $CancellablePromise<$models.Work
  */
 export function Initialize(storage: string, acceptNewGenesis: boolean, name: string): $CancellablePromise<app$0.InitResult> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.Initialize", storage, acceptNewGenesis, name).then(($result: any) => {
-        return $$createType13($result);
+        return $$createType15($result);
     });
 }
 
@@ -248,37 +268,37 @@ export function InviteCode(): $CancellablePromise<string> {
 
 export function ListConflicts(env: string): $CancellablePromise<app$0.ConflictSet> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListConflicts", env).then(($result: any) => {
-        return $$createType14($result);
+        return $$createType16($result);
     });
 }
 
 export function ListEnvironments(): $CancellablePromise<app$0.EnvInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListEnvironments").then(($result: any) => {
-        return $$createType16($result);
+        return $$createType18($result);
     });
 }
 
 export function ListHistory(env: string): $CancellablePromise<app$0.HistoryEntry[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListHistory", env).then(($result: any) => {
-        return $$createType18($result);
+        return $$createType20($result);
     });
 }
 
 export function ListJoinRequests(): $CancellablePromise<app$0.JoinRequestInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListJoinRequests").then(($result: any) => {
-        return $$createType20($result);
+        return $$createType22($result);
     });
 }
 
 export function ListMembers(): $CancellablePromise<app$0.MemberInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListMembers").then(($result: any) => {
-        return $$createType22($result);
+        return $$createType24($result);
     });
 }
 
 export function ListRepositories(): $CancellablePromise<$models.RepoInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRepositories").then(($result: any) => {
-        return $$createType23($result);
+        return $$createType25($result);
     });
 }
 
@@ -287,7 +307,7 @@ export function ListRepositories(): $CancellablePromise<$models.RepoInfo[]> {
  */
 export function ListRoles(): $CancellablePromise<app$0.RoleInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRoles").then(($result: any) => {
-        return $$createType25($result);
+        return $$createType27($result);
     });
 }
 
@@ -297,7 +317,7 @@ export function ListRoles(): $CancellablePromise<app$0.RoleInfo[]> {
  */
 export function ListVariables(env: string, path: string): $CancellablePromise<$models.VariablesResponse> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListVariables", env, path).then(($result: any) => {
-        return $$createType26($result);
+        return $$createType28($result);
     });
 }
 
@@ -308,6 +328,16 @@ export function ListVariables(env: string, path: string): $CancellablePromise<$m
  */
 export function Logout(login: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.Logout", login);
+}
+
+export function PreviewArtifactRecovery(path: string, selection: string, commit: string): $CancellablePromise<app$0.ArtifactRecoveryPreview> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PreviewArtifactRecovery", path, selection, commit).then(($result: any) => {
+        return $$createType29($result);
+    });
+}
+
+export function PullArtifact(path: string, selection: string, item: string, file: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullArtifact", path, selection, item, file);
 }
 
 /**
@@ -321,7 +351,7 @@ export function Logout(login: string): $CancellablePromise<void> {
  */
 export function PullFiles(env: string, replace: boolean, confirm: string[], replaceFiles: string[]): $CancellablePromise<app$0.WrittenFile> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullFiles", env, replace, confirm, replaceFiles).then(($result: any) => {
-        return $$createType27($result);
+        return $$createType30($result);
     });
 }
 
@@ -333,6 +363,10 @@ export function PurgeIncarnation(incarnation: string): $CancellablePromise<numbe
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PurgeIncarnation", incarnation);
 }
 
+export function PushArtifacts(path: string, selection: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PushArtifacts", path, selection);
+}
+
 /**
  * PushFiles sends the files changed in the folder to the environment the
  * frontend showed (see app.PushFiles): paths, or every changed file when
@@ -340,8 +374,12 @@ export function PurgeIncarnation(incarnation: string): $CancellablePromise<numbe
  */
 export function PushFiles(repoPath: string, target: app$0.EnvironmentTarget, paths: string[], force: boolean): $CancellablePromise<app$0.PushResult> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PushFiles", repoPath, target, paths, force).then(($result: any) => {
-        return $$createType28($result);
+        return $$createType31($result);
     });
+}
+
+export function RecoverArtifact(path: string, selection: string, commit: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RecoverArtifact", path, selection, commit);
 }
 
 /**
@@ -350,7 +388,7 @@ export function PushFiles(repoPath: string, target: app$0.EnvironmentTarget, pat
  */
 export function RefoundWorkspace(storageURL: string): $CancellablePromise<app$0.RefoundResult> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RefoundWorkspace", storageURL).then(($result: any) => {
-        return $$createType29($result);
+        return $$createType32($result);
     });
 }
 
@@ -360,6 +398,10 @@ export function RefoundWorkspace(storageURL: string): $CancellablePromise<app$0.
  */
 export function RejectJoinRequest(deviceID: string): $CancellablePromise<number> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RejectJoinRequest", deviceID);
+}
+
+export function RemoveArtifact(path: string, selection: string, item: string, file: string, base: string[]): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RemoveArtifact", path, selection, item, file, base);
 }
 
 /**
@@ -380,6 +422,14 @@ export function RemoveRepository(path: string): $CancellablePromise<void> {
 
 export function RenameEnvironment(name: string, newName: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RenameEnvironment", name, newName);
+}
+
+export function ResolveArtifactCandidate(path: string, selection: string, item: string, chosen: string, reviewed: string[]): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ResolveArtifactCandidate", path, selection, item, chosen, reviewed);
+}
+
+export function ResolveArtifactControl(path: string, selection: string, chosen: string, reviewed: string[]): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ResolveArtifactControl", path, selection, chosen, reviewed);
 }
 
 /**
@@ -412,7 +462,7 @@ export function RestrictEnvironment(name: string, restricted: boolean): $Cancell
 
 export function ReviewRemovedRevision(resource: string, revision: string, baseline: string): $CancellablePromise<app$0.RemovalReview> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ReviewRemovedRevision", resource, revision, baseline).then(($result: any) => {
-        return $$createType30($result);
+        return $$createType33($result);
     });
 }
 
@@ -432,7 +482,7 @@ export function SetRoles(deviceID: string, env: string, changes: app$0.RoleChang
 
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
-        return $$createType31($result);
+        return $$createType34($result);
     });
 }
 
@@ -463,6 +513,10 @@ export function SwitchEnvironment(name: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SwitchEnvironment", name);
 }
 
+export function TrackArtifact(path: string, selection: string, file: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.TrackArtifact", path, selection, file);
+}
+
 // Private type creation functions
 const $$createType0 = $models.RepoInfo.createFrom;
 const $$createType1 = selfupdate$0.Status.createFrom;
@@ -470,29 +524,32 @@ const $$createType2 = app$0.ControlUsage.createFrom;
 const $$createType3 = app$0.EnvironmentDeletion.createFrom;
 const $$createType4 = $models.IdentityDiagnosis.createFrom;
 const $$createType5 = app$0.Diff.createFrom;
-const $$createType6 = app$0.ExposedValue.createFrom;
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = app$0.FilesStatus.createFrom;
-const $$createType9 = $models.AuthStatus.createFrom;
-const $$createType10 = identity$0.PublicInfo.createFrom;
-const $$createType11 = $models.OAuthStatus.createFrom;
-const $$createType12 = $models.WorkspaceResponse.createFrom;
-const $$createType13 = app$0.InitResult.createFrom;
-const $$createType14 = app$0.ConflictSet.createFrom;
-const $$createType15 = app$0.EnvInfo.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = app$0.HistoryEntry.createFrom;
+const $$createType6 = app$0.ArtifactJoinRequest.createFrom;
+const $$createType7 = app$0.ExposedValue.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = app$0.FilesStatus.createFrom;
+const $$createType10 = app$0.ArtifactScreen.createFrom;
+const $$createType11 = $models.AuthStatus.createFrom;
+const $$createType12 = identity$0.PublicInfo.createFrom;
+const $$createType13 = $models.OAuthStatus.createFrom;
+const $$createType14 = $models.WorkspaceResponse.createFrom;
+const $$createType15 = app$0.InitResult.createFrom;
+const $$createType16 = app$0.ConflictSet.createFrom;
+const $$createType17 = app$0.EnvInfo.createFrom;
 const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = app$0.JoinRequestInfo.createFrom;
+const $$createType19 = app$0.HistoryEntry.createFrom;
 const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = app$0.MemberInfo.createFrom;
+const $$createType21 = app$0.JoinRequestInfo.createFrom;
 const $$createType22 = $Create.Array($$createType21);
-const $$createType23 = $Create.Array($$createType0);
-const $$createType24 = app$0.RoleInfo.createFrom;
-const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = $models.VariablesResponse.createFrom;
-const $$createType27 = app$0.WrittenFile.createFrom;
-const $$createType28 = app$0.PushResult.createFrom;
-const $$createType29 = app$0.RefoundResult.createFrom;
-const $$createType30 = app$0.RemovalReview.createFrom;
-const $$createType31 = $models.OAuthStart.createFrom;
+const $$createType23 = app$0.MemberInfo.createFrom;
+const $$createType24 = $Create.Array($$createType23);
+const $$createType25 = $Create.Array($$createType0);
+const $$createType26 = app$0.RoleInfo.createFrom;
+const $$createType27 = $Create.Array($$createType26);
+const $$createType28 = $models.VariablesResponse.createFrom;
+const $$createType29 = app$0.ArtifactRecoveryPreview.createFrom;
+const $$createType30 = app$0.WrittenFile.createFrom;
+const $$createType31 = app$0.PushResult.createFrom;
+const $$createType32 = app$0.RefoundResult.createFrom;
+const $$createType33 = app$0.RemovalReview.createFrom;
+const $$createType34 = $models.OAuthStart.createFrom;

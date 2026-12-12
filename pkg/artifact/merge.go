@@ -21,7 +21,7 @@ type MergeCandidate struct {
 // this new change only after approval. Later arrivals remain live.
 func PreviewMerge(base Version, value *Artifact, candidates []MergeCandidate) (*Change, bool) {
 	change, ok := previewMerge(base, value, candidates, mergeMaterial)
-	if !ok || !change.Value.valid() {
+	if !ok || !change.Value.Valid() {
 		return nil, false
 	}
 	return change, true
@@ -30,12 +30,12 @@ func PreviewMerge(base Version, value *Artifact, candidates []MergeCandidate) (*
 type materialMerge func(base, left, right *Artifact) (Material, bool)
 
 func previewMerge(base Version, value *Artifact, candidates []MergeCandidate, combine materialMerge) (*Change, bool) {
-	if value == nil || len(candidates) != 2 || !value.valid() {
+	if value == nil || len(candidates) != 2 || !value.Valid() {
 		return nil, false
 	}
 	for i := range candidates {
 		c := &candidates[i]
-		if c.Change == nil || c.Version.Artifact != base.Artifact || c.Change.Artifact != base.Artifact || c.Change.Value == nil || !c.Change.Value.valid() {
+		if c.Change == nil || c.Version.Artifact != base.Artifact || c.Change.Artifact != base.Artifact || c.Change.Value == nil || !c.Change.Value.Valid() {
 			return nil, false
 		}
 		if len(c.Change.Observed) != 1 || c.Change.Observed[0] != base || c.Version == base {

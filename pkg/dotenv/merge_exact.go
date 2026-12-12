@@ -26,6 +26,11 @@ func MergeExact(base, left, right []byte) ([]byte, bool) {
 	}
 	var out strings.Builder
 	expected := make(map[string]string)
+	// Keys excludes comments and blank lines. A different number of
+	// layout entries cannot be matched by position without losing text.
+	if len(l) != len(b) || len(r) != len(b) {
+		return nil, false
+	}
 	for i, e := range b {
 		if l[i].Key != e.Key || r[i].Key != e.Key {
 			return nil, false

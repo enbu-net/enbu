@@ -3,6 +3,8 @@ package artifact
 import (
 	"bytes"
 	"errors"
+	"iter"
+	"maps"
 	"slices"
 )
 
@@ -13,6 +15,7 @@ var ErrDependency = errors.New("artifact change depends on an unapplied version"
 // A live tombstone has a version just like an edit.
 type Register struct {
 	applied  map[Digest]bool
+	origins  map[Digest][]Digest
 	known    map[Version]bool
 	observed map[Version][]Version
 	live     map[ID]map[Digest]bool
@@ -24,21 +27,18 @@ func (r *Register) ApplyVerified(commit Digest, changes *Changes) error {
 	if r.applied[commit] {
 		return nil
 	}
-	if changes == nil {
+	if changes == nil || slices.Contains(changes.Origins, commit) {
 		return ErrInvalid
 	}
-	if err := changes.validate(); err != nil {
+	if err := changes.Validate(); err != nil {
 		return err
 	}
-	for i := range changes.Edits {
-		for _, parent := range changes.Edits[i].Observed {
-			if !r.known[parent] {
-				return ErrDependency
-			}
-		}
+	if err := r.CheckParents(changes.Edits); err != nil {
+		return err
 	}
 	if r.applied == nil {
 		r.applied = make(map[Digest]bool)
+		r.origins = make(map[Digest][]Digest)
 		r.known = make(map[Version]bool)
 		r.observed = make(map[Version][]Version)
 		r.live = make(map[ID]map[Digest]bool)
@@ -58,6 +58,9 @@ func (r *Register) ApplyVerified(commit Digest, changes *Changes) error {
 		r.known[v] = true
 		r.observed[v] = slices.Clone(e.Observed)
 	}
+	if changes.Origins != nil {
+		r.origins[commit] = slices.Clone(changes.Origins)
+	}
 	r.applied[commit] = true
 	return nil
 }
@@ -69,5 +72,35 @@ func (r *Register) Heads(id ID) []Version {
 		out = append(out, Version{Commit: d, Artifact: id})
 	}
 	slices.SortFunc(out, func(a, b Version) int { return bytes.Compare(a.Commit[:], b.Commit[:]) })
+	return out
+}
+
+// checkParents applies the same causal precondition before staging and
+// before retrying the exact frozen edit. Concurrent heads may still exist.
+func (r *Register) CheckParents(edits []Change) error {
+	for i := range edits {
+		for _, parent := range edits[i].Observed {
+			if !r.known[parent] {
+				return ErrDependency
+			}
+		}
+	}
+	return nil
+}
+
+func (r *Register) Known(v Version) bool         { return r.known[v] }
+func (r *Register) Applied(id Digest) bool       { return r.applied[id] }
+func (r *Register) Live(v Version) bool          { return r.live[v.Artifact][v.Commit] }
+func (r *Register) Observed(v Version) []Version { return slices.Clone(r.observed[v]) }
+func (r *Register) Commits() iter.Seq[Digest]    { return maps.Keys(r.applied) }
+func (r *Register) IDs() []ID {
+	return slices.SortedFunc(maps.Keys(r.live), func(a, b ID) int { return slices.Compare(a[:], b[:]) })
+}
+func (r *Register) Receipts() []Receipt {
+	out := make([]Receipt, 0, len(r.observed))
+	for v, parents := range r.observed {
+		out = append(out, Receipt{Version: v, Observed: slices.Clone(parents), Origins: slices.Clone(r.origins[v.Commit])})
+	}
+	slices.SortFunc(out, func(a, b Receipt) int { return CompareVersions(a.Version, b.Version) })
 	return out
 }

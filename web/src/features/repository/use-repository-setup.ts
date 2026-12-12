@@ -13,7 +13,7 @@ const noStorage = "";
 
 /** The operations of `enbu init` in a selected folder: found, join with an invite, or join enbu.toml's. */
 export function useRepositorySetup(step: SetupStep) {
-  const { reloadAll } = useSession();
+  const { reloadAll, repo } = useSession();
   const action = useAction();
   const [done, setDone] = useState<InitResult | null>(null);
   const [name, setName] = useDeviceName();
@@ -44,6 +44,12 @@ export function useRepositorySetup(step: SetupStep) {
     /** Why no default could be looked up, other than being signed out. */
     suggestionError: suggestion.error,
     suggestAgain: suggestion.reload,
+    foundArtifact: (storage: string) =>
+      action.run(async () => {
+        if (!repo?.path) return;
+        await backend.InitArtifact(repo.path, storage);
+        await reloadAll();
+      }),
     found: (storage: string) => action.run(() => initialize(storage, false)),
     join: (code: string) =>
       action.run(async () => {

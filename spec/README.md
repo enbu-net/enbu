@@ -11,6 +11,11 @@ grant, partial pruning and the import of one offline edit. Run its examples
 with `task spec/test` and its bounded check with
 `task spec/bmc MODULE=artifact_epoch LENGTH=7`.
 
+The `artifact_replica.qnt` model separates publication from each device's
+listing, local acceptance, and observation of a management cut. It checks
+lost replies and recovery of a parent and its child using new Commit IDs.
+Run `task spec/bmc MODULE=artifact_replica LENGTH=9` for the bounded model.
+
 The `artifact_lifecycle.qnt` model explores two independent outbox items
 across publication, lost acknowledgment, Control forks, two epoch changes,
 pruning and recovery. Use `task spec/bmc MODULE=artifact_lifecycle LENGTH=12`

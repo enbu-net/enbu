@@ -47,12 +47,17 @@ func main() {
 
 // file is what the rules need of one Go source file.
 type file struct {
-	path      string // slash-separated, relative to the repository root
-	pkg       string // its directory, "." for the root
-	test      bool   // a _test.go file
-	imports   []importAt
-	envReads  []int // lines that read the process environment
-	codeLines int
+	path        string // slash-separated, relative to the repository root
+	pkg         string // its directory, "." for the root
+	test        bool   // a _test.go file
+	imports     []importAt
+	storeAccess int   // first direct use of an artifact repository or Store
+	envReads    []int // lines that read the process environment
+	codeLines   int
+}
+
+func (f file) artifactDecision() bool {
+	return f.pkg == artifactPkg || f.pkg == artifactRepoPkg && slices.Contains(artifactDecisions, path.Base(f.path))
 }
 
 type importAt struct {
@@ -125,17 +130,32 @@ func parseFile(rel string, src []byte) (file, error) {
 			}
 		}
 	}
-	if osName != "" {
-		ast.Inspect(parsed, func(n ast.Node) bool {
-			if sel, ok := n.(*ast.SelectorExpr); ok && envReaders[sel.Sel.Name] {
-				if x, ok := sel.X.(*ast.Ident); ok && x.Name == osName {
-					f.envReads = append(f.envReads, fset.Position(sel.Pos()).Line)
-				}
-			}
-			return true
-		})
-	}
+	f.inspectSelectors(fset, parsed, osName)
 	return f, nil
+}
+
+func (f *file) inspectSelectors(fset *token.FileSet, parsed *ast.File, osName string) {
+	decision := f.artifactDecision()
+	if osName == "" && !decision {
+		return
+	}
+	ast.Inspect(parsed, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		// A decision can reach the Store through a Workspace even
+		// without importing pkg/storage in this file.
+		if decision && f.storeAccess == 0 && (sel.Sel.Name == "repo" || sel.Sel.Name == "Store") {
+			f.storeAccess = fset.Position(sel.Pos()).Line
+		}
+		if envReaders[sel.Sel.Name] {
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == osName {
+				f.envReads = append(f.envReads, fset.Position(sel.Pos()).Line)
+			}
+		}
+		return true
+	})
 }
 
 // codeLines counts the lines that hold a token other than a comment.
@@ -169,6 +189,9 @@ func check(files []file) []string {
 	seenLong, seenEnv := map[string]bool{}, map[string]bool{}
 	for _, f := range files {
 		checkImports(f, emit)
+		if f.storeAccess != 0 {
+			emit(f, f.storeAccess, "artifact protocol decisions may not access the repository or Store")
+		}
 		if len(f.envReads) > 0 && !f.test && rank(f.pkg) < rank(testDir) {
 			seenEnv[f.path] = true
 			if envFiles[f.path] == "" {
@@ -240,13 +263,21 @@ func checkImports(f file, emit func(file, int, string, ...any)) {
 			checkTestImport(f, imp, target, emit)
 			continue
 		}
-		allowed, known := graph[f.pkg]
-		switch {
-		case !known && rank(f.pkg) < 6:
-			emit(f, imp.line, "package %s is not in the pinned graph: add it to graph in tools/archlint/rules.go", f.pkg)
-		case known && !slices.Contains(allowed, target):
-			emit(f, imp.line, "%s may not import %s: the edge is not in graph (tools/archlint/rules.go)", f.pkg, target)
-		}
+		checkProductionImport(f, imp, target, emit)
+	}
+}
+
+func checkProductionImport(f file, imp importAt, target string, emit func(file, int, string, ...any)) {
+	if target == storagePkg && f.artifactDecision() {
+		emit(f, imp.line, "artifact protocol decisions may not import pkg/storage")
+		return
+	}
+	allowed, known := graph[f.pkg]
+	switch {
+	case !known && rank(f.pkg) < 6:
+		emit(f, imp.line, "package %s is not in the pinned graph: add it to graph in tools/archlint/rules.go", f.pkg)
+	case known && !slices.Contains(allowed, target):
+		emit(f, imp.line, "%s may not import %s: the edge is not in graph (tools/archlint/rules.go)", f.pkg, target)
 	}
 }
 

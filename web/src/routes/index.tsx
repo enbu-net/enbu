@@ -3,6 +3,7 @@ import { VStack } from "styled-system/jsx";
 import { ErrorAlert } from "../components/error-alert";
 import { Button, Spinner, Text } from "../components/ui";
 import { PageCenter } from "../components/layout";
+import { Artifacts } from "../features/artifact/artifacts";
 import { SignIn } from "../features/auth/sign-in";
 import { Dashboard } from "../features/dashboard/dashboard";
 import { RepositorySetup } from "../features/repository/repository-setup";
@@ -35,6 +36,14 @@ export function HomePage() {
     );
   }
   if (!repo.path) return <Welcome />;
+  if (repo.artifact)
+    return (
+      <Artifacts
+        key={JSON.stringify([repo.path, repo.artifact])}
+        path={repo.path}
+        selection={repo.artifact}
+      />
+    );
   const step = setupStep(repo);
   // An unconfigured workspace must choose storage before we know whether it
   // needs a GitHub account.

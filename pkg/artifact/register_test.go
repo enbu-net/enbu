@@ -31,8 +31,8 @@ func inline(data []byte) *Artifact {
 
 func TestChangesWireVector(t *testing.T) {
 	t.Parallel()
-	// ["changes", h'00...00', [[h'01...00', [], null]]]
-	golden := "83676368616e67657350" + strings.Repeat("00", 16) + "81835001" + strings.Repeat("00", 15) + "80f6"
+	// ["changes", h'00...00', [[h'01...00', [], null]], null]
+	golden := "84676368616e67657350" + strings.Repeat("00", 16) + "81835001" + strings.Repeat("00", 15) + "80f6f6"
 	b, err := hex.DecodeString(golden)
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestChangesWireVector(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(sample, decoded) {
 		t.Fatalf("decoded = %+v, %v", decoded, err)
 	}
-	for _, invalid := range [][]byte{append(slices.Clone(b), 0), append([]byte{0x98, 3}, b[1:]...), b[:len(b)-1]} {
+	for _, invalid := range [][]byte{append(slices.Clone(b), 0), append([]byte{0x98, 4}, b[1:]...), b[:len(b)-1]} {
 		if _, err := DecodeChanges(invalid); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("accepted invalid encoding %x", invalid)
 		}

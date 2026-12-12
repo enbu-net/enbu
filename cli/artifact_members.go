@@ -2,12 +2,10 @@ package cli
 
 import (
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 
-	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/spf13/cobra"
 )
@@ -40,20 +38,16 @@ func (c *artifactCLI) admit(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	var device artifact.Digest
-	if err := parseArtifactHex(device[:], args[1]); err != nil {
-		return err
-	}
 	f, err := os.Open(args[0])
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	var request app.ArtifactEnrollment
-	if err := json.NewDecoder(io.LimitReader(f, 64<<10)).Decode(&request); err != nil {
+	request, err := io.ReadAll(io.LimitReader(f, (64<<10)+1))
+	if err != nil {
 		return err
 	}
-	id, err := c.app.ArtifactAdmit(cmd.Context(), loc, request.Request, device)
+	id, err := c.app.AdmitArtifactRequest(cmd.Context(), loc, string(request), args[1])
 	return writeControlID(cmd, id, err)
 }
 

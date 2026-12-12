@@ -81,6 +81,8 @@ jobs:
         run: task spec/bmc MODULE=artifact_epoch LENGTH=7
       - name: Check Artifact outbox, repeated cuts and recovery
         run: task spec/bmc MODULE=artifact_lifecycle LENGTH=12
+      - name: Check independent Artifact observations and imports
+        run: task spec/bmc MODULE=artifact_replica LENGTH=9
       - name: Check atomic delivery of Artifact commits
         run: task spec/bmc MODULE=artifact_register LENGTH=10
       # Every history of three steps (four do not fit in a runner's memory),

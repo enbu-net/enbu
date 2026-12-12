@@ -18,32 +18,30 @@ the pinned workspace, scope, kind, signer and authority before using any link.
 Collections representing sets are unique and sorted by their element's ID bytes
 (versions by Commit then Artifact). Manifest children retain byte order.
 
-For OCI, publish one immutable artifact manifest per object under
-`a2-<kind>-<96 lowercase hex digest>`, with its sole layer of media type
-`application/vnd.enbu.artifact.v2+cbor` holding the encoded object.
-Use the same basename as the S3 key beneath `<configured-prefix>/revisions/`, storing the raw CBOR object. A registry
-descriptor digest authenticates transport bytes. The protocol digest authenticates
-the layer. Discover Controls and Commits by listing these names, including on
-GHCR. Missing pages, pagination limits or parser limits cannot authorize an
-incomplete update. Local fixtures use the same object contract.
+Control and Keys envelopes larger than 1 MiB use an ordered page table.
+Split the signed envelope into consecutive 1 MiB pages with only the last
+page allowed to be shorter. The address of the record is the SHA-384 of
+the canonical table containing the total size and the SHA-384 of each raw
+page. The maximum logical size is 32 MiB. Verify the table, page sizes and
+digests, then verify the reconstructed signed statement. Publish pages
+before their root. A small envelope remains its own root.
 
-### OCI transport under development
+S3 uses `a2-<kind>-<96 lowercase hex digest>` beneath the configured
+`revisions/` prefix. Discover Controls and Commits. Fetch dependencies by
+address. A missing page or a partial listing cannot authorize an update.
 
-Discovery enumerates signed Control and Commit records. Changes, manifest pages
-and chunks are fetched through authenticated references. The current adapter
-stores one tag per object. The replacement transport will tag each discoverable
-record and retain the referenced objects through its OCI manifest graph.
+### OCI transport
 
-Use bounded OCI image manifests as leaves of that graph, keeping encrypted
-objects in their layers. Index nodes by descriptor digest and anchor the root
-at the record tag. A reader verifies the transport descriptor and the v2
-SHA-384 object link before decrypting. A durable upload queue saves both
-digests, sizes and manifest bytes. Publish the record tag after every layer
-and child manifest is readable. Store a paged index keyed by protocol digest
-to map each dependency to its OCI descriptor. Treat the index as a transport
-hint and verify every returned object against the authenticated protocol link.
-Do not treat unreferenced uploads as durable:
-after a retry, confirm the dependency graph and resend missing objects.
+The graph adapter publishes a tag for each Control and Commit. Layer zero
+holds the signed record or its page table. The other layers retain the
+dependencies for that publication in object-name order. A manifest holds
+up to 128 layers. Larger groups use an OCI index of at most 1,024 manifests
+pushed by digest. The root tag is published last. Each descriptor carries
+the logical name in `net.enbu.object`. Check each layer against both the
+transport digest and the requested protocol address. Retry a staged Commit
+with its original encrypted dependencies. The local HTTP registry tests
+cover the boundary sizes, an interrupted publication, cold reads and the
+loss of a different record sharing a layer.
 
 The protocol must support retrieving each retained object without enumerating
 tags or reading its sibling layers. Before enabling this layout on GHCR,
@@ -135,13 +133,34 @@ Upload chunks, manifests and changes first, then the signed Commit. Acknowledge
 only after confirming the published record. Release the queued material after
 recording acknowledgment and updating the local base atomically. A lost reply is an unknown result. Retry by digest, reading and
 verifying the object before completing the outbox item. Publication uses no
-mutable head tag or conditional write. Query can inspect authenticated change metadata without downloading external
+mutable head tag or conditional write. Query inspects authenticated change metadata without downloading external
 material. Show discovery, verified metadata and material readiness separately.
 Advance the accepted register only after checking all Commit dependencies.
-Present pending work alongside the accepted state. Preview pins the observed versions, outputs and local file digests.
+Present pending work alongside the accepted state. A preview never
+advances the device pin. The local CBOR pin holds the confirmed Control,
+whole-Commit proofs, pending recovery IDs, encrypted working-copy records
+and a replaceable encrypted view of up to 16 MiB. A matching view skips
+known Commits when reopening the repository. OCI uses the verified association
+between a blob manifest and its owning Commit to rebuild layer locators on
+demand. Baseline layers are anchored by their Control. A larger or unavailable view falls back to
+replay. Discovery still lists the remote roots. Preview pins the observed versions, outputs and local file digests.
 Apply rechecks authority, local files and the preview's selected candidates.
 Push leaves local bytes in place. Pull installs only confirmed clean outputs.
 Sync reports both outcomes, including a successful push followed by a failed pull.
+
+Management changes have their own pending publication in the device pin.
+Before uploading any part of a membership change, history grant, prune plan
+or fork resolution, persist the signed Control and every referenced new
+object. Bind the attempt to the repository selection, request and parent
+set. A retry with those parents sends the same bytes. If the new Control
+has already become the sole head, verify its dependencies before recording
+success. A normal data push never publishes a management change.
+
+Each device holds its update lock only during local transitions. Writers
+prepare large inputs in separate leased directories. A writer must still
+hold the current device generation when committing its draft or installing
+a file. After a crash the next scan reclaims unleased drafts, keeping the
+one referenced by any pending management publication.
 
 ## Merging and local bases
 
@@ -178,8 +197,12 @@ checkpoints, receipts and baseline dependencies needed for recovery.
 
 Publish and verify the replacement baseline before activating it by Control.
 Delete only old data objects explicitly inventoried and copied or superseded
-at the cut. Inventory leaf entries individually identify each causal receipt or object
-selected for retirement so large uploads can span multiple pages.
+at the cut. Separate encrypted page trees hold causal receipts and deletion
+targets. Each has its own 65,536-entry limit. A signed Checkpoint binds
+both roots. A recovery Commit lists the source and all previous recovery
+attempts in digest order inside its encrypted changes. Preserve that list in
+the receipts and the local proof so a later child can refer to the corresponding
+imported parent even after another cut. Ambiguous imports require review.
 Each Commit owns its newly encrypted material objects. Replay of
 the same Commit can share those objects. Other Commits must freshly encrypt
 their material, including when reusing unchanged bytes. This lets a writer
@@ -199,6 +222,13 @@ the original observed versions that the receipts authenticate. If any base is
 unknown, require explicit review and retain the edit locally. An offline device
 that lost write access can recover its local work without publishing it.
 
+A device records its own encrypted working-copy intent before marking a
+publication ready. Acknowledging an import advances a tracked file only if
+its recorded base still matches and the accepted bytes and metadata match
+the intended edit. Importing another device's edit leaves this device's
+working copy unchanged. An already installed version may be rebound to a
+unique identical import while preserving later edits on disk.
+
 ## Epoch cost and retention generations
 
 The implemented age profile re-encrypts live material on a cut. A future
@@ -217,19 +247,54 @@ The current cut preserves causal receipts across successive epochs.
 
 ## Command-line entry points
 
-The v2 command group writes a repository descriptor containing only the storage
+The v2 command group writes an `enbu.artifact.json` descriptor containing only the storage
 location, workspace ID, scope ID and genesis digest. Share the descriptor by a
 trusted channel. Keep the device ID next to its signed enrollment request and
 compare the ID with the joining device before approval.
 
 - `enbu artifact init STORAGE` initializes a repository and its first scope.
-- `enbu artifact add PATH --merge-mode dotenv` stages a new Artifact. Run `enbu artifact push` to publish queued changes.
+  Inside that workspace, use `enbu add`, `enbu push`, `enbu status` and
+  the other subcommands directly, including from a subdirectory.
+- `enbu artifact rm PATH` stops tracking a file. It observes only the local
+  base and keeps the working copy.
+- `enbu artifact add PATH --merge-mode dotenv` tracks a file locally.
+  `enbu artifact push` retries interrupted uploads first. Otherwise it reads
+  all changed tracked files and publishes them as one Commit.
+- `enbu pull` refreshes tracked files. New paths require confirmation or
+  `--yes`. If any reviewed candidate changes, repeat the preview before writing.
+- `enbu artifact pull PATH...` saves selected files after verifying the local
+  copy is unchanged. `checkout ID PATH` gives a distinct output to an ID
+  with a conflicting name.
+- `enbu artifact sync PATH...` reports the sent Commit and the outputs
+  already written, even when a subsequent output fails.
+- `enbu artifact export ID` reads a verified current or merged view.
+  Use `--outbox OUTBOX` to retrieve an unsent edit on its original device
+  without contacting the repository.
+- `enbu artifact control heads` shows each branch's members, roles, policy
+  and grants. `control resolve SELECTED OTHER...` requires all current heads.
+  It uses the selected roster and policy and combines the branches' data
+  under new Keys if every parent authorizes the operation.
+- Desktop and VS Code detect `enbu.artifact.json` in the selected repository.
+  Their shared screen supports setup, signed device requests and approval,
+  tracking, sending, saving, recovery and conflict resolution through the same
+  application operations. Resolving a conflict leaves local files untouched.
+- `enbu run` reads the verified dotenv view for `.env` or `--file PATH`.
+  Saved approvals are scoped to the workspace, genesis, scope and Artifact.
+  Loader variables require explicit permission on every invocation.
 - `enbu artifact status` lists IDs, candidates, current Keys and recovery work.
 - `enbu artifact push ID PATH --base COMMIT` records the edit against the
-  supplied base. Use `resolve` with the reviewed candidate Commit IDs.
+  supplied base. For a conflict, use `resolve ID PATH --base A --base B` to
+  publish a file, or `resolve ID --take A --base A --base B` to retain an
+  entire assignment, including its metadata or deletion. Include every
+  reviewed candidate. A change to that set before staging requires new review.
+  A concurrent publication after staging remains an independent candidate.
 - `enbu artifact export ID COMMIT` writes verified bytes to standard output.
 - `enbu artifact retry OUTBOX` resumes an interrupted publication.
-- `enbu artifact recover COMMIT` republishes a reviewed commit outside an epoch cut.
+- `enbu artifact control retry CONTROL` resumes the exact pending publication
+  shown in the `management` field of status.
+- `enbu artifact recover COMMIT --preview` shows affected files, deletions,
+  concurrent alternatives and missing bases. `recover COMMIT` republishes
+  the reviewed changes outside an epoch cut.
 - `enbu artifact member request` creates a signed enrollment request.
   `member approve REQUEST DEVICE` and `member remove DEVICE` activate a cut.
 - `enbu artifact member grant-history DEVICE KEYS` grants an earlier epoch.
@@ -237,10 +302,15 @@ compare the ID with the joining device before approval.
 
 For retention, `enbu artifact history prepare-prune` closes the active
 epoch and writes a signed inventory of its accepted Commit dependencies.
-`history prune CONTROL` confirms that exact active Control before deleting
+`history prune CONTROL` confirms that exact Control before deleting
 its inventoried objects. The replacement baseline remains readable after
-deleting the prior Commit records. Long-term removal of objects left behind
-by membership cuts is a separate retention operation.
+deleting the prior Commit records. The plan includes retained Commits from earlier epochs that the
+administrator can still verify. Resuming it after a later cut requires current
+authority and another check of live references. On OCI only tagged roots
+are delete targets. The reported count covers successful delete responses
+in this invocation and excludes explicit missing-object responses.
+The provider decides when
+unreferenced physical bytes are reclaimed.
 
 ## Verification status
 

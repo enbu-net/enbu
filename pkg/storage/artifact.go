@@ -7,8 +7,8 @@ import (
 	"github.com/opencontainers/go-digest"
 )
 
-// Version 2 stores each complete signed or encrypted CBOR object under one
-// flat name. Kind is also its OCI tag prefix.
+// Each v2 object has a protocol name. Flat stores use all of them directly.
+// Graph stores tag roots and keep the other objects as referenced layers.
 const (
 	ArtifactCommit     Kind = "a2-commit"
 	ArtifactControl    Kind = "a2-control"
@@ -20,6 +20,8 @@ const (
 	ArtifactChunk      Kind = "a2-chunk"
 	ArtifactBaseline   Kind = "a2-baseline"
 	ArtifactInventory  Kind = "a2-inventory"
+	ArtifactPage       Kind = "a2-page"
+	ArtifactRetirement Kind = "a2-retirement"
 )
 
 func (k Kind) ArtifactObject() bool {
@@ -56,4 +58,23 @@ func (k Kind) ReadHead(r io.ReaderAt, size int64, rev digest.Digest) ([]byte, in
 		return nil, 0, ErrCorrupt
 	}
 	return b, size, nil
+}
+
+// ArtifactRepository selects a publication-scoped transport. A graph backend
+// holds dependencies until a signed Control or Commit anchors them. Do not
+// share the resulting store between concurrent operations.
+func ArtifactRepository(s Store) Store {
+	if provider, ok := s.(interface{ ForArtifacts() Store }); ok {
+		return provider.ForArtifacts()
+	}
+	return s
+}
+
+func (k Kind) ArtifactRoot() bool { return k == ArtifactControl || k == ArtifactCommit }
+
+// ArtifactGraph reports whether reads locate layers through a root manifest
+// and only roots are individually addressable for deletion.
+func ArtifactGraph(s Store) bool {
+	_, ok := s.(interface{ ForArtifacts() Store })
+	return ok
 }
