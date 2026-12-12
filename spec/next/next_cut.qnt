@@ -248,14 +248,19 @@ module next_cut {
       (held.contains(c) or dropped.exists(v => v.c == c)) and not(snap.exists(v => v.c == c)))
     // A planned Commit that a stored, unhandled import names waits, so
     // receivers can still check the import against it.
-    val wait = plan.filter(c => referenced(s, c))
+    // A cut that covers the last such import releases the wait at once,
+    // while it still knows the import is handled.
+    val cov = s.applied.get(AUTHORITY)
+    val wait = plan.filter(c => referencedWith(s, c, cov))
+    val release = s.deferred.exclude(s.deleted).filter(c =>
+      not(referencedWith(s, c, cov)) and not(snap.exists(v => v.c == c)))
     all {
       s.inbox.forall(c => s.deleted.contains(c) or plan.contains(c) or s.deferred.contains(c) or
         not(coveredTruth(s, c)) or s.coveredAt.get(c) >= h or snap.exists(v => v.c == c)),
       s' = s.with("anchors", s.anchors.append({ snapshot: snap, coverage: s.applied.get(AUTHORITY),
                     writers: writers(s, AUTHORITY).exclude(revoked), horizon: h }))
-            .with("deleted", s.deleted.union(plan.exclude(wait)))
-            .with("deferred", s.deferred.union(wait))
+            .with("deleted", s.deleted.union(plan.exclude(wait)).union(release))
+            .with("deferred", s.deferred.union(wait).exclude(release))
             .with("coveredAt", s.applied.get(AUTHORITY).fold(s.coveredAt, (m, c) => m.put(c, k)))
             .with("gone", dropped.fold(s.gone, (m, v) => m.put(v.a, k)))
             .with("pin", s.pin.set(AUTHORITY, k)).with("applied", s.applied.set(AUTHORITY, Set()))
@@ -316,8 +321,12 @@ module next_cut {
   // A Commit that a stored, not yet handled import names as its origin
   // stays, so the import can still be checked against it and its original
   // author found.
-  pure def referenced(st: State, c: int): bool =
-    st.inbox.exclude(st.deleted).exists(i => commit(st, i).origin == c and not(handled(st, AUTHORITY, i)))
+  pure def referenced(st: State, c: int): bool = referencedWith(st, c, Set())
+  // `extra`: Commits the Authority's cut is covering right now.
+  pure def referencedWith(st: State, c: int, extra: Set[int]): bool = {
+    val done = handledBy(st, st.commits.keys().filter(x => coveredFor(st, AUTHORITY, x)).union(extra))
+    st.inbox.exclude(st.deleted).exists(i => commit(st, i).origin == c and not(done.contains(i)))
+  }
 
   // An import published after its source was deleted (the source was
   // already handled when the Authority saw no import naming it) cannot be
@@ -595,6 +604,16 @@ module next_cut {
       .then(advance(2, 3)).then(reviewImport(2, 2)).then(publish(2, 4)).then(deliver(1, 4))
       .then(cut(Set(), 3)).then(prune)
       .expect(safety and s.deleted.contains(1) and s.deleted.contains(2))
+
+  // The cut that covers the import releases the waiting source, so the
+  // horizon may pass that Coverage before any pruning runs.
+  run deferredReleasedByCutTest =
+    init.then(write(2, Set(1), false)).then(publish(2, 1)).then(deliver(1, 1)).then(cut(Set(), 0))
+      .then(cut(Set(), 2)).then(advance(2, 2)).then(reviewImport(2, 1)).then(publish(2, 2))
+      .then(write(1, Set(1), false)).then(publish(1, 3)).then(cut(Set(), 2))
+      .then(advance(2, 3)).then(reviewImport(2, 2)).then(publish(2, 4)).then(deliver(1, 4))
+      .then(cut(Set(), 3)).expect(s.deleted.contains(1) and not(s.deferred.contains(1)))
+      .then(cut(Set(), 5)).expect(safety and s.deleted.contains(1))
 
   run sourceKeptForPendingImportTest =
     init.then(write(2, Set(1), false)).then(publish(2, 1)).then(cut(Set(), 0)).then(advance(2, 1))
