@@ -4,6 +4,7 @@
 package selfupdate
 
 import (
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -60,10 +61,18 @@ func Detect(in Installation) Method {
 		return MethodSystemPackage
 	}
 	target, ok := Target(in.GOOS, in.Executable)
-	if !ok || in.Writable == nil || !in.Writable(filepath.Dir(target)) {
+	if !ok || in.Writable == nil || !in.Writable(targetDirectory(in.GOOS, target)) {
 		return MethodManual
 	}
 	return MethodSelf
+}
+
+// Detect can describe a Unix installation even when the caller runs on Windows.
+func targetDirectory(goos, target string) string {
+	if goos == goosDarwin || goos == goosLinux {
+		return path.Dir(target)
+	}
+	return filepath.Dir(target)
 }
 
 // IsRelease reports whether version names a release (vMAJOR.MINOR.PATCH,
@@ -83,10 +92,10 @@ func Target(goos, executable string) (string, bool) {
 	if goos != goosDarwin {
 		return executable, true
 	}
-	macos := filepath.Dir(executable)
-	contents := filepath.Dir(macos)
-	bundle := filepath.Dir(contents)
-	if filepath.Base(macos) != "MacOS" || filepath.Base(contents) != "Contents" || filepath.Ext(bundle) != ".app" {
+	macos := path.Dir(executable)
+	contents := path.Dir(macos)
+	bundle := path.Dir(contents)
+	if path.Base(macos) != "MacOS" || path.Base(contents) != "Contents" || path.Ext(bundle) != ".app" {
 		return "", false
 	}
 	return bundle, true

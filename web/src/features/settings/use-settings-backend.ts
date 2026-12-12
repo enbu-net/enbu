@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { backend } from "../../lib/backend";
 import { useSession } from "../../lib/session";
-import type { RefoundResult, UpdateStatus } from "../../lib/types";
+import type { UpdateStatus } from "../../lib/types";
 import { useAction } from "../../lib/use-action";
 import { useQuery } from "../../lib/use-query";
 
@@ -66,35 +66,7 @@ export function useAccountActions() {
   };
 }
 
-/** Moves the workspace's storage (`enbu storage migrate`); resolves whether it moved. */
-export function useStorageMigration() {
-  const { reloadRepo } = useSession();
-  const action = useAction();
-  return {
-    ...action,
-    migrate: async (next: string) => {
-      const failure = await action.run(() => backend.ChangeStorage(next));
-      if (failure) return false;
-      await reloadRepo();
-      return true;
-    },
-  };
-}
-
-/** Founds the workspace again in new storage (`enbu storage refound`); resolves to where, or null. */
-export function useRefound() {
-  const { reloadRepo } = useSession();
-  const action = useAction();
-  return {
-    ...action,
-    refound: async (storage: string): Promise<RefoundResult | null> => {
-      const done: { result: RefoundResult | null } = { result: null };
-      const failure = await action.run(async () => {
-        done.result = await backend.RefoundWorkspace(storage);
-      });
-      if (failure) return null;
-      await reloadRepo();
-      return done.result;
-    },
-  };
+export function useDeviceIdentity() {
+  const { repo } = useSession();
+  return useQuery(repo?.artifact ?? null, () => backend.GetIdentity());
 }

@@ -1,20 +1,17 @@
 // The preview backend: accounts, repositories, the device and the app.
 import type {
-  ControlUsage,
-  RefoundResult,
   UpdateStatus,
   AuthStatus,
   IdentityDiagnosis,
-  InitResult,
   OAuthStart,
   OAuthStatus,
   PublicInfo,
   RepoInfo,
 } from "./types";
-import { InitMode, noRepo, OAuthState, UpdateMethod } from "./types";
+import { noRepo, OAuthState, UpdateMethod } from "./types";
 import { createAppError } from "./app-error";
 import type { Backend } from "./backend";
-import { mockRepoHistory, mockSignInAccount, mock, selfMember } from "./mock-state";
+import { mockRepoHistory, mockSignInAccount, mock } from "./mock-state";
 
 export const accountMethods = {
   async GetAuthStatus(): Promise<AuthStatus> {
@@ -70,45 +67,13 @@ export const accountMethods = {
   },
 
   async BrowseRepository(): Promise<RepoInfo> {
+    mock.selectedRepoPath = mockRepoHistory[0]?.path ?? "";
     return accountMethods.GetRepoStatus();
   },
 
   async SelectRepository(path: string): Promise<RepoInfo> {
     mock.selectedRepoPath = path;
     return accountMethods.GetRepoStatus();
-  },
-
-  async InviteCode(): Promise<string> {
-    return "enbu1-demo-invite-code";
-  },
-
-  async AcceptInvite(code: string): Promise<void> {
-    if (!code.trim().startsWith("enbu1-")) throw createAppError("invite_invalid");
-  },
-
-  async SuggestDeviceName(): Promise<string> {
-    return "you@laptop";
-  },
-
-  async Initialize(storage: string, _acceptNewGenesis: boolean, name: string): Promise<InitResult> {
-    return {
-      public_key: "age1demo...",
-      environment: "development",
-      workspace_id: "3f2b8c1e-9a4d-4e6b-8c2f-1a5d7e9b0c3d",
-      control_genesis: "",
-      key_created: true,
-      mode: InitMode.InitModeInitialize,
-      has_content: false,
-      can_decrypt: null,
-      device_id: selfMember().device_id,
-      fingerprint: selfMember().fingerprint,
-      name: name || "you@laptop",
-      pending: false,
-      storage: storage || "oci://ghcr.io/enbu-net/enbu-enbu",
-      ...(storage ? {} : { ghcr_owner: "enbu-net", ghcr_package: "enbu-enbu" }),
-      founded: true,
-      warnings: [],
-    };
   },
 
   async SuggestStorage(): Promise<string> {
@@ -124,13 +89,12 @@ export const accountMethods = {
     if (mock.selectedRepoPath === path) mock.selectedRepoPath = "";
   },
   async GetIdentity(): Promise<PublicInfo> {
-    const self = selfMember();
     return {
       backend: "keyring",
       algorithm: "MLKEM768-X25519",
       recipient: "age1pq1demo...",
-      device_id: self.device_id,
-      fingerprint: self.fingerprint,
+      device_id: "ab".repeat(48),
+      fingerprint: "ab".repeat(24),
     };
   },
   async DiagnoseIdentity(): Promise<IdentityDiagnosis> {
@@ -141,25 +105,6 @@ export const accountMethods = {
       fallback_available: true,
       keyring_locked: false,
     };
-  },
-  async ChangeStorage(storage: string): Promise<void> {
-    const repo = mockRepoHistory.find((entry) => entry.path === mock.selectedRepoPath);
-    if (repo) repo.storage = storage;
-  },
-  async ControlUsage(): Promise<ControlUsage> {
-    return {
-      controls: 42,
-      max_controls: 10000,
-      bytes: 210_000,
-      max_bytes: 32 << 20,
-      near_limit: false,
-    };
-  },
-  async RefoundWorkspace(storage: string): Promise<RefoundResult> {
-    const repo = mockRepoHistory.find((entry) => entry.path === mock.selectedRepoPath);
-    const next = storage || `${repo?.storage ?? "oci://ghcr.io/demo/app-enbu"}-2`;
-    if (repo) repo.storage = next;
-    return { storage: next, control_genesis: "sha384:demo", carried: 1, left: 0 };
   },
   async GetAppVersion(): Promise<string> {
     return "";

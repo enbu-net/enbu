@@ -1,6 +1,6 @@
 const messages = {
-  directWailsBinding:
-    "Wails bindings and runtime may only be used through src/lib/backend.ts, src/lib/platform.ts and src/lib/types.ts.",
+  directBackendAdapter:
+    "Use the shared backend, platform and types modules instead of importing a host adapter directly.",
   errorAlertMessage: "ErrorAlert accepts typed DisplayError through the error prop.",
   rawErrorDetail: "User-visible errors must pass through toDisplayError.",
   nativeElement:
@@ -79,25 +79,27 @@ function isRawErrorFallback(node) {
   );
 }
 
-// The generated bindings (src/bindings) and the Wails runtime.
-function isWailsModule(source) {
+// Hooks call the shared backend. Only lib wires it to Wails, the VS Code
+// bridge or the preview; the adapters can still use their sibling helpers.
+function isBackendAdapter(source) {
   return (
     typeof source === "string" &&
     (source === "@wailsio/runtime" ||
       source.startsWith("@wailsio/runtime/") ||
-      /(^|\/)bindings(\/|$)/.test(source))
+      /(^|\/)bindings(\/|$)/.test(source) ||
+      /(^|\/)lib\/(?:vscode|mock-[^/]+)(?:\.[jt]s)?(?:[?#]|$)/.test(source))
   );
 }
 
-const noDirectWailsBinding = {
+const noDirectBackendAdapter = {
   meta: {
     type: "problem",
-    messages: { forbidden: messages.directWailsBinding },
+    messages: { forbidden: messages.directBackendAdapter },
     schema: [],
   },
   create(context) {
     const check = (node) => {
-      if (isWailsModule(node.source?.value)) context.report({ node, messageId: "forbidden" });
+      if (isBackendAdapter(node.source?.value)) context.report({ node, messageId: "forbidden" });
     };
     return {
       ImportDeclaration: check,
@@ -251,7 +253,7 @@ const hookInHookFile = {
 
 export const rules = {
   "hook-in-hook-file": hookInHookFile,
-  "no-direct-wails-binding": noDirectWailsBinding,
+  "no-direct-backend-adapter": noDirectBackendAdapter,
   "no-error-alert-message": noErrorAlertMessage,
   "no-raw-error-display": noRawErrorDisplay,
   "no-px-font-size": noPxFontSize,

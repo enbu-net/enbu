@@ -1,8 +1,4 @@
 // Checks the built browser preview (dist-preview, `vp build --mode preview`)
-// against WCAG 2.2 A and AA with axe-core in Chromium: every dashboard tab and
-// the popovers and dialogs it opens, in the light and the dark theme, in
-// English and Japanese, and in a narrow window. Any violation fails the run. Run it with `task gui/a11y`.
-//
 // ENBU_A11Y_CHROMIUM overrides the Chromium binary (a preinstalled browser).
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -19,17 +15,6 @@ const runs = ["light", "dark"].flatMap((theme) => [
   { theme, locale: "ja", width: 1280 },
   { theme, locale: "en", width: 400 },
 ]);
-
-// One control of each kind that opens a popover or a dialog, in both languages.
-const openers = [
-  'button[aria-label^="Current environment"]',
-  'button[aria-label^="現在の環境"]',
-  'button[aria-haspopup="dialog"]',
-  'button[aria-label^="Delete: "]',
-  'button[aria-label^="削除: "]',
-  'button:text-is("Approve")',
-  'button:text-is("承認")',
-];
 
 const server = await servePreview();
 const url = server.url;
@@ -58,29 +43,6 @@ const violations = [];
 const pageErrors = [];
 let audits = 0;
 
-async function checkSecretEditorKeyboard(page) {
-  const input = page.locator('input[type="password"][aria-label^="Value:"]').first();
-  await input.waitFor();
-  const original = await input.inputValue();
-  const updated = original + "-keyboard-check";
-  await input.fill(updated);
-  const save = page.getByRole("button", { name: "Save", exact: true });
-  await save.waitFor();
-  await input.press("Enter");
-  await save.waitFor({ state: "hidden" });
-  const label = (await input.getAttribute("aria-label")) ?? "";
-  const row = input.locator("../..");
-  await row.getByRole("button", { name: "Show value" }).click();
-  const editor = page.getByRole("textbox", { name: label, exact: true });
-  await editor.press("End");
-  await editor.press("Enter");
-  if ((await editor.inputValue()) !== updated + "\n") {
-    throw new Error("Enter did not insert a newline in the revealed editor");
-  }
-  await save.waitFor();
-  await page.reload();
-}
-
 // The runs use separate browser contexts, so they audit side by side.
 try {
   await Promise.all(
@@ -92,73 +54,53 @@ try {
         viewport: { width, height: 800 },
         reducedMotion: "reduce",
       });
-      await context.addInitScript(
-        ([savedTheme, savedLocale]) => {
-          localStorage.setItem("enbu-theme", savedTheme);
-          localStorage.setItem("PARAGLIDE_LOCALE", savedLocale);
-        },
-        [theme, locale],
-      );
+      await context.addInitScript((savedLocale) => {
+        localStorage.setItem("PARAGLIDE_LOCALE", savedLocale);
+      }, locale);
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(url);
-      const tabs = page.getByRole("tab");
-      await tabs.first().waitFor();
-      if (theme === "light" && locale === "en" && width === 1280) {
-        await checkSecretEditorKeyboard(page);
-        await tabs.first().waitFor();
-      }
-      const count = await tabs.count();
-      const opened = new Set();
-      for (let i = 0; i < count; i++) {
-        const tab = tabs.nth(i);
-        const name = (await tab.getAttribute("aria-label")) ?? `tab ${i + 1}`;
-        await tab.click();
-        await page.waitForLoadState("networkidle");
-        // Let transitions and the tab's first backend calls settle.
-        await page.waitForTimeout(300);
+      const messages = require(`../messages/${locale}.json`);
+      const button = (name) => page.getByRole("button", { name, exact: true }).first();
+      const inspect = async (name) => {
         violations.push(...(await audit(page, `${run}: ${name}`)));
         audits++;
-        const messages = require(`../messages/${locale}.json`);
-        const showValue = page
-          .getByRole("button", { name: messages.dashboard_showValue, exact: true })
-          .first();
-        if (await showValue.isVisible()) {
-          await showValue.click();
-          violations.push(...(await audit(page, `${run}: ${name} > revealed editor`)));
-          audits++;
-          await page
-            .getByRole("button", { name: messages.dashboard_hideValue, exact: true })
-            .first()
-            .click();
-        }
-        // Popovers and dialogs the tab opens, each checked open and then closed,
-        // once per page for a control every tab shares.
-        for (const selector of openers) {
-          const opener = page.locator(`${selector}:visible:enabled`).first();
-          if (!(await opener.count())) continue;
-          const label = (
-            (await opener.getAttribute("aria-label")) ?? (await opener.innerText())
-          ).trim();
-          if (opened.has(label)) continue;
-          await opener.click();
-          // Audit the open popover or dialog, not the page before it renders.
-          // Some openers show neither (a menu item that navigates), so a short
-          // wait that gives up keeps them from stalling the run.
-          await page
-            .locator("dialog[open], :popover-open")
-            .first()
-            .waitFor({ state: "attached", timeout: 5000 })
-            .catch(() => {});
-          await page.waitForTimeout(300);
-          opened.add(label);
-          violations.push(...(await audit(page, `${run}: ${name} > ${label}`)));
-          audits++;
-          await page.keyboard.press("Escape");
-          await page.waitForTimeout(200);
-        }
+      };
+      await page.getByRole("heading", { name: messages.artifact_title }).waitFor();
+      await button(messages.artifact_stopSharing).waitFor();
+      const dark = await page.locator("html.dark").isVisible();
+      if (dark !== (theme === "dark")) {
+        errors.push("Preview did not apply the requested system theme");
       }
+      await inspect("files");
+      await page.getByText(messages.artifact_membership, { exact: true }).click();
+      await inspect("membership");
+      await button(messages.artifact_stopSharing).click();
+      await page.locator("dialog[open]").waitFor();
+      await inspect("stop sharing");
+      await page.keyboard.press("Escape");
+      await page.locator("dialog[open]").waitFor({ state: "detached" });
+      const choice = page.locator('input[type="radio"]').first();
+      await choice.locator("xpath=ancestor::details/summary").click();
+      await choice.check();
+      await inspect("versions");
+      await button(messages.artifact_reviewVersion).click();
+      await page.locator("dialog[open]").waitFor();
+      await inspect("confirm version");
+      await page.keyboard.press("Escape");
+      await page.locator("dialog[open]").waitFor({ state: "detached" });
+      const file = page.getByRole("textbox", { name: messages.artifact_path, exact: true });
+      await file.fill("keyboard-test.txt");
+      await file.press("Enter");
+      await page.getByText("keyboard-test.txt", { exact: true }).waitFor();
+      await inspect("track file");
+      // A reduced-motion theme change must apply foreground and background together.
+      const transitioning = await page.evaluate(() => {
+        document.documentElement.classList.toggle("dark");
+        return document.getAnimations().some((animation) => animation instanceof CSSTransition);
+      });
+      if (transitioning) errors.push("Theme transition with reduced motion enabled");
       pageErrors.push(...errors.map((message) => `${run}: ${message}`));
       await context.close();
     }),

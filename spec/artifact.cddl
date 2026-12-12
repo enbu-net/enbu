@@ -1,0 +1,60 @@
+; enbu Artifact protocol, wire version 1. First rule is the stored object.
+object = signed / encrypted / page-table / management-page
+page-table = [size: 1048577..33554432, pages: [2*32 hash]]
+management-page = bstr .size (1..1048576)
+signed = [body: bstr .cbor statement, signature: bstr]
+statement = control / commit / keys / grant / checkpoint / enrollment
+id = bstr .size 16
+hash = bstr .size 48
+device = hash
+version = [commit-id: hash, artifact-id: id]
+
+; The application pins the signed genesis object's hash.
+control = ["enbu.control", 1, workspace: id, parents: [* hash],
+           author: device, members: [1* principal], policy: bstr,
+           bindings: [* binding], spaces: [* space], grants: [* hash]]
+enrollment = ["enbu.enrollment", 1, workspace: id, principal]
+principal = [device, algorithm: tstr, signature-public-key: bstr, age-recipient: tstr]
+binding = [device, role: tstr, scope: id / null]
+space = [scope: id, labels: {* tstr => tstr}, keys-id: hash,
+         checkpoint-id: hash / null]
+keys = ["enbu.keys", 1, workspace: id, scope: id, epoch: id, epoch-recipient: tstr,
+        parent-controls: [* hash], author: device, wraps: [1* wrap]]
+wrap = [device, age-file: bstr]
+wrapped-key = ["enbu.reader", 1, workspace: id, scope: id, epoch: id, recipient: device, age-identity: tstr]
+grant = ["enbu.history", 1, workspace: id, scope: id, epoch-keys: hash,
+         parent-control: hash, author: device, wrap]
+
+commit = ["enbu.commit", 1, workspace: id, scope: id, control-id: hash,
+          keys-id: hash, author: device, payload: hash]
+encrypted = [kind: "changes" / "manifest" / "chunk" / "baseline" / "inventory" / "retirement",
+             age-file: bstr]
+; Plaintext of each age file binds its purpose, scope and key.
+plaintext = [workspace: id, scope: id, keys-id: hash, content]
+content = changes / manifest / chunk / baseline / inventory / retirement
+changes = ["changes", nonce: id, edits: [1*4096 change], recovered-from: recovery-origins]
+; All previous attempts, sorted by digest with no duplicates.
+recovery-origins = [1*4096 hash] / null
+change = [artifact-id: id, observed: [0*4096 version], value: artifact / null]
+artifact = [metadata, material]
+metadata = [name: tstr, media-type: tstr, mode: "opaque" / "text" / "dotenv",
+            tags: [0*4096 tstr], annotations: {0*4096 tstr => tstr}]
+material = {0: bstr .size (0..32768)} / {1: blob-reference}
+blob-reference = [byte-count: uint, sha384: hash, manifest-id: hash]
+manifest = ["manifest", level: uint, children: [1*256 child]]
+child = [byte-count: uint, encrypted-object: hash]
+chunk = ["chunk", data: bstr .size (0..4194304)]
+
+checkpoint = ["enbu.checkpoint", 1, workspace: id, scope: id, parent-controls: [1* hash],
+              previous: hash / null, author: device, keys-id: hash,
+              baseline-root: hash, inventory-root: hash, retirement-root: hash / null]
+; Page trees keep the metadata parser and bounded restore work predictable.
+baseline = ["baseline", 0, [0*16 candidate], []] /
+           ["baseline", 1..3, [], [1*16 hash]]
+candidate = [version, artifact / null]
+inventory = ["inventory", 0, [0*16 inventory-entry], []] /
+            ["inventory", 1..3, [], [1*16 hash]]
+inventory-entry = [version, [0*4096 version], recovery-origins]
+retirement = ["retirement", 0, [0*16 retired-object], []] /
+             ["retirement", 1..3, [], [1*16 hash]]
+retired-object = ["a1-commit" / "a1-changes" / "a1-manifest" / "a1-chunk", hash]

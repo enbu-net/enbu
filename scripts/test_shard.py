@@ -35,7 +35,8 @@ def pattern(names: list[str], shard: int, shards: int) -> str:
 
 def main() -> None:
     package, shard, shards = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-    print(pattern(tests(Path(package)), shard, shards))
+    # Command substitution can preserve the CR of a Windows line ending.
+    sys.stdout.write(pattern(tests(Path(package)), shard, shards))
 
 
 if __name__ == "__main__":

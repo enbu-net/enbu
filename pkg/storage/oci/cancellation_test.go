@@ -23,7 +23,7 @@ import (
 func TestRemoteCancellationWhileWaiting(t *testing.T) {
 	t.Parallel()
 	for _, backend := range []string{"oci", "s3"} {
-		for _, op := range []string{"discover", "head", "blob", "publish", "delete"} {
+		for _, op := range []string{"discover", "head", "publish", "delete"} {
 			if backend == "oci" && op == "delete" {
 				continue // OCI physical deletion uses a separate provider API.
 			}
@@ -77,7 +77,7 @@ func TestRemoteCancellationWhileWaiting(t *testing.T) {
 					store = s3.New(client, "team", "secrets")
 				}
 				head := []byte("fixture signed header")
-				object := storage.Object{Kind: storage.KindState, Scope: storage.StateScope("fixture-workspace", "fixture-resource"), Rev: storage.Sum(head), Head: head}
+				object := storage.Object{Kind: storage.ArtifactCommit, Rev: storage.Sum(head), Head: head}
 				ctx, cancel := context.WithCancel(watchdog)
 				defer cancel()
 				result := make(chan error, 1)
@@ -85,19 +85,13 @@ func TestRemoteCancellationWhileWaiting(t *testing.T) {
 					var err error
 					switch op {
 					case "discover":
-						_, err = store.Discover(ctx, object.Kind, object.Scope)
+						_, err = store.Discover(ctx, object.Kind)
 					case "head":
-						_, err = store.FetchHead(ctx, object.Kind, object.Scope, object.Rev)
-					case "blob":
-						var reader io.ReadCloser
-						reader, err = store.OpenPayload(ctx, object.Kind, object.Scope, object.Rev)
-						if reader != nil {
-							_ = reader.Close()
-						}
+						_, err = store.FetchHead(ctx, object.Kind, object.Rev)
 					case "publish":
 						err = store.Publish(ctx, object)
 					case "delete":
-						err = store.Delete(ctx, object.Kind, object.Scope, object.Rev)
+						err = store.Delete(ctx, object.Kind, object.Rev)
 					}
 					result <- err
 				}()
@@ -123,7 +117,7 @@ func TestRemoteCancellationWhileWaiting(t *testing.T) {
 					t.Fatal("canceled HTTP request remained connected")
 				}
 				// A canceled request must not poison the shared transport/client.
-				if refs, err := store.Discover(watchdog, object.Kind, object.Scope); err != nil || len(refs) != 0 {
+				if refs, err := store.Discover(watchdog, object.Kind); err != nil || len(refs) != 0 {
 					t.Fatalf("fresh request could not recover: refs=%v err=%v", refs, err)
 				}
 			})

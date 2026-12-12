@@ -211,7 +211,7 @@ func codeLiteralArgument(call *ast.CallExpr) *ast.BasicLit {
 
 func (in *goFileInspection) checkFunc(fn *ast.FuncDecl) {
 	if requiresAppNormalization(fn) && !hasNormalizeDefer(fn.Body) {
-		in.report(fn.Pos(), "exported app operation %s must defer apperr.NormalizeInto", fn.Name.Name)
+		in.report(fn.Pos(), "exported app operation %s must defer normalizeError", fn.Name.Name)
 	}
 	if isDesktopBindingMethod(in.relative, fn) && returnsError(fn) && !callsBindingHelper(fn.Body) {
 		in.report(fn.Pos(), "exported desktop.Service method %s must return its error through withRepo, withRepoResult, publicError or publicInto", fn.Name.Name)

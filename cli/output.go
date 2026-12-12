@@ -7,7 +7,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -19,9 +18,19 @@ type successEnvelope struct {
 	Warnings []string `json:"warnings"`
 }
 
+// A command that completed only some steps returns their results with the
+// failure. Only RenderExecutionError writes the response.
+type partialError struct {
+	error
+	data any
+}
+
+func (e *partialError) Unwrap() error { return e.error }
+
 type errorEnvelope struct {
 	OK    bool          `json:"ok"`
 	Error errorResponse `json:"error"`
+	Data  any           `json:"data,omitempty"`
 }
 
 type errorResponse struct {
@@ -66,10 +75,11 @@ func writeJSON(cmd *cobra.Command, data any, warnings ...string) error {
 	})
 }
 
-func writeErrorJSON(w io.Writer, err error) error {
+func writeErrorJSON(w io.Writer, err error, data any) error {
 	payload := apperr.PayloadOf(err)
 	return encodeJSON(w, errorEnvelope{
-		OK: false,
+		OK:   false,
+		Data: data,
 		Error: errorResponse{
 			Code:    payload.Code,
 			Message: payload.Message,
@@ -143,17 +153,6 @@ func humanErrorf(cmd *cobra.Command, format string, args ...any) {
 	}
 }
 
-func resolvedEnvironmentName(cmd *cobra.Command, a *app.App, requested string) string {
-	if requested != "" {
-		return requested
-	}
-	current, err := a.CurrentEnvironment(cmd.Context())
-	if err != nil {
-		return app.DefaultEnvironment
-	}
-	return current
-}
-
 func requestedJSON(cmd *cobra.Command, args []string) bool {
 	// Find the target subcommand to know which flags consume a value.
 	target, _, _ := cmd.Find(args)
@@ -213,8 +212,15 @@ func RenderExecutionError(cmd *cobra.Command, err error, args []string, debug bo
 	if debug {
 		apperr.Report(cmd.Context(), cmd.CommandPath(), err)
 	}
-	if requestedJSON(cmd, args) || jsonEnabled(cmd) {
-		_ = writeErrorJSON(cmd.OutOrStdout(), err)
+	var data any
+	if partial, ok := errors.AsType[*partialError](err); ok {
+		data = partial.data
+	}
+	jsonOutput := requestedJSON(cmd, args) || jsonEnabled(cmd)
+	if jsonOutput || data != nil {
+		_ = writeErrorJSON(cmd.OutOrStdout(), err, data)
+	}
+	if jsonOutput {
 		return
 	}
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Error: %s\n", apperr.PayloadOf(err).Message)

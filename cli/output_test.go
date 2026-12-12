@@ -10,11 +10,8 @@ import (
 	"testing"
 
 	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/app/apptest"
-	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
-	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/spf13/cobra"
 )
 
@@ -125,11 +122,11 @@ func TestRenderExecutionErrorSkipsOptionValues(t *testing.T) {
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&stderr)
 
-	// --env consumes the next argument as its value; --json is that value, not a flag
-	RenderExecutionError(cmd, errors.New("failed"), []string{"add", "KEY", "VALUE", "--env", "--json"}, false)
+	// --name consumes the next argument as its value; --json is that value, not a flag
+	RenderExecutionError(cmd, errors.New("failed"), []string{"add", "KEY", "--name", "--json"}, false)
 
 	if stdout.Len() != 0 {
-		t.Fatalf("stdout = %q, want empty (--json was a value for --env, not a flag)", stdout.String())
+		t.Fatalf("stdout = %q, want empty (--json was a value for --name, not a flag)", stdout.String())
 	}
 	if got := stderr.String(); got != "Error: An unexpected error occurred.\n" {
 		t.Fatalf("stderr = %q", got)
@@ -142,12 +139,12 @@ func TestJSONUserInputErrorsAreInvalidArguments(t *testing.T) {
 		args []string
 		code apperr.Code
 	}{
-		{[]string{"history", "diff", "nope", "1", "--json"}, apperr.CodeInvalidArgument},
-		{[]string{"history", "restore", "nope", "--json"}, apperr.CodeInvalidArgument},
+		{[]string{"init", "--json"}, apperr.CodeUsageInvalid},
+		{[]string{"checkout", "--json"}, apperr.CodeUsageInvalid},
 		{[]string{"completion", "nope", "--json"}, apperr.CodeInvalidArgument},
-		{[]string{"switch", "--delete", "--json"}, apperr.CodeInvalidArgument},
-		{[]string{"switch", "--move", "old", "--json"}, apperr.CodeInvalidArgument},
-		{[]string{"pull", "--stdout", "--json"}, apperr.CodeInvalidArgument},
+		{[]string{"push", "id", "--json"}, apperr.CodeUsageInvalid},
+		{[]string{"resolve", "--json"}, apperr.CodeUsageInvalid},
+		{[]string{"pull", "--stdout", "--json"}, apperr.CodeFlagUnknown},
 		{[]string{"add", "--json"}, apperr.CodeUsageInvalid},
 		{[]string{"rm", "--json"}, apperr.CodeUsageInvalid},
 		{[]string{"auth", "login", "--device", "--json"}, apperr.CodeFlagUnknown},
@@ -186,12 +183,12 @@ func TestCommandLineMistakes(t *testing.T) {
 		{[]string{"pul"}, "Error: There is no such command. Did you mean 'enbu pull'?\n"},
 		{[]string{"member", "aprove"}, "Error: There is no such command. Did you mean 'enbu member approve'?\n"},
 		{[]string{"member", secret}, "Error: There is no such command. Run 'enbu member --help' to see the commands.\n"},
-		{[]string{"add"}, "Error: The arguments do not fit this command. Usage: enbu add PATH... [flags]\n"},
+		{[]string{"add"}, "Error: The arguments do not fit this command. Usage: enbu add PATH [flags]\n"},
 		{[]string{"status", secret}, "Error: The arguments do not fit this command. Usage: enbu status [flags]\n"},
 		{[]string{"pull", "--" + secret + "=" + secret}, "Error: enbu pull has no such option. Run 'enbu pull --help' to see its options.\n"},
 		{[]string{"pull", "-x" + secret}, "Error: enbu pull has no such option. Run 'enbu pull --help' to see its options.\n"},
-		{[]string{"pull", "--env"}, "Error: Option --env needs a valid value. Run 'enbu pull --help' for details.\n"},
-		{[]string{"pull", "--replace=" + secret}, "Error: Option --replace needs a valid value. Run 'enbu pull --help' for details.\n"},
+		{[]string{"add", "--name"}, "Error: Option --name needs a valid value. Run 'enbu add --help' for details.\n"},
+		{[]string{"pull", "--yes=" + secret}, "Error: Option --yes needs a valid value. Run 'enbu pull --help' for details.\n"},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -288,12 +285,7 @@ func TestJSONAuthLogout(t *testing.T) {
 
 func TestJSONAuthStatus(t *testing.T) {
 	t.Parallel()
-	dir := tempRepository(t)
-	keyPair, err := age.GenerateKeyPair()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &app.App{DataDir: t.TempDir(), RepoDetector: apptest.Repo("owner", "repo"), RepositoryDir: dir}
+	a, loc, _ := artifactRunProject(t, artifactRunInput(1, "shared", "value"))
 	status := newAuthStatusCommandWithDeps(a, authStatusDeps{
 		loadToken: func() (*auth.StoredToken, error) {
 			return &auth.StoredToken{Username: "octo"}, nil
@@ -301,12 +293,13 @@ func TestJSONAuthStatus(t *testing.T) {
 		accounts: func() ([]string, string, error) {
 			return []string{"octo-work", "octo"}, "octo", nil
 		},
-		identityInfo: func(ctx context.Context) (identity.PublicInfo, error) {
-			return (&apptest.Identities{Age: keyPair.Identity}).Info(ctx, "")
-		},
+		identityInfo: a.IdentityInfo,
 	})
 	envelope := executeJSON(t, jsonTestRoot(status), "status", "--json")
 	data := objectField(t, envelope, "data")
+	if data["repository"] != loc.Workspace || data["config_initialized"] != true || data["public_key"] == nil {
+		t.Fatal("auth status did not use the workspace", data)
+	}
 	if authenticated, _ := data["authenticated"].(bool); !authenticated {
 		t.Fatalf("authenticated = %#v", data["authenticated"])
 	}
@@ -422,7 +415,7 @@ func TestHelpShowsBooleanFlagsAsSwitches(t *testing.T) {
 	cmd := NewWithApp("test", &app.App{DataDir: t.TempDir()})
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"init", "--help"})
+	cmd.SetArgs([]string{"pull", "--help"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -431,9 +424,7 @@ func TestHelpShowsBooleanFlagsAsSwitches(t *testing.T) {
 		t.Fatalf("help still spells booleans with [=true|false]:\n%s", help)
 	}
 	for _, want := range []string{
-		"      --accept-new-genesis   Trust",
-		"  -h, --help                 help for init",
-		"      --storage string       Storage URL",
+		"--help", "help for pull", "--yes", "Save new paths without asking",
 	} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help lacks aligned line %q:\n%s", want, help)
@@ -450,11 +441,16 @@ func TestPlainBoolFlagsKeepsContinuationLines(t *testing.T) {
 	}
 }
 
-// TestStorageOverrideOnlyOnInit: other commands read storage from enbu.toml
-// alone, so a mistyped or pasted --storage cannot point one run elsewhere.
-func TestStorageOverrideOnlyOnInit(t *testing.T) {
+// Init takes storage as a positional argument. Other commands read it from
+// the descriptor, so a pasted flag cannot point one run elsewhere.
+func TestRetiredWorkspaceFlagsAreRejected(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"pull", "--storage", "oci://example.com/x"}, {"member", "list", "--storage", "oci://example.com/x"}} {
+	for _, args := range [][]string{
+		{"init", "--storage", "oci://example.com/x"},
+		{"init", "--accept-new-genesis"},
+		{"pull", "--storage", "oci://example.com/x"},
+		{"member", "request", "--storage", "oci://example.com/x"},
+	} {
 		_, err := executeJSONResult(t, NewWithApp("test", &app.App{DataDir: t.TempDir()}), append(args, "--json")...)
 		if !apperr.Is(err, apperr.CodeFlagUnknown) {
 			t.Fatalf("%v: error = %v, want flag_unknown", args, err)

@@ -27,45 +27,8 @@ import * as selfupdate$0 from "../pkg/selfupdate/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
-/**
- * AcceptInvite writes the enbu.toml of an invite code into the selected
- * folder, so Initialize then joins that workspace.
- */
-export function AcceptInvite(code: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AcceptInvite", code);
-}
-
-/**
- * AddFile puts content (standard base64) in the environment the frontend
- * showed as the file at path, relative to the workspace folder. The person
- * picks a file and where the team's pulls save it; when the folder already
- * holds that content there, it counts as written by enbu here.
- */
-export function AddFile(repoPath: string, target: app$0.EnvironmentTarget, path: string, content: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AddFile", repoPath, target, path, content);
-}
-
-/**
- * AddVariable, EditVariable and DeleteVariable change a variable of the
- * key-value file at path in the repository and environment the frontend
- * showed, named by repoPath and target. If the selected repository or the
- * environment's incarnation changed since, they write nothing and fail with
- * CodeConflict, so a screen left over from a switch cannot write elsewhere.
- * The copy of the file here follows while it holds what enbu last wrote.
- */
-export function AddVariable(repoPath: string, target: app$0.EnvironmentTarget, path: string, key: string, value: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AddVariable", repoPath, target, path, key, value);
-}
-
-/**
- * ApproveMember is called after the admin has compared the device's
- * fingerprint with the person who owns it.
- * 
- * name is what the admin calls the member, "" for the name the device asked
- * under.
- */
-export function ApproveMember(deviceID: string, name: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ApproveMember", deviceID, name);
+export function AdmitArtifact(path: string, selection: string, request: string, device: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.AdmitArtifact", path, selection, request, device);
 }
 
 export function BrowseRepository(): $CancellablePromise<$models.RepoInfo> {
@@ -79,13 +42,6 @@ export function CancelOAuthLogin(sessionID: string): $CancellablePromise<void> {
 }
 
 /**
- * ChangeStorage migrates verified history before updating the shared configuration.
- */
-export function ChangeStorage(storageURL: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ChangeStorage", storageURL);
-}
-
-/**
  * CheckForUpdate compares the running app with the newest release. Without
  * an updater the app is an editor extension's, which the editor updates.
  */
@@ -96,82 +52,29 @@ export function CheckForUpdate(): $CancellablePromise<$models.UpdateStatus> {
 }
 
 /**
- * ControlUsage reports how close the member history is to its limits.
- */
-export function ControlUsage(): $CancellablePromise<app$0.ControlUsage> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ControlUsage").then(($result: any) => {
-        return $$createType2($result);
-    });
-}
-
-export function CreateEnvironment(name: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.CreateEnvironment", name);
-}
-
-/**
- * DeleteEnvironment takes an environment off the list, keeping its revisions;
- * the result names the incarnation PurgeIncarnation deletes them by later.
- * With purge its stored revisions are deleted instead (admin only).
- */
-export function DeleteEnvironment(name: string, purge: boolean): $CancellablePromise<app$0.EnvironmentDeletion> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteEnvironment", name, purge).then(($result: any) => {
-        return $$createType3($result);
-    });
-}
-
-/**
- * DeleteOldJoinRequests deletes the join requests filed more than the given
- * number of days ago (0: the default age) and those dated ahead.
- */
-export function DeleteOldJoinRequests(days: number): $CancellablePromise<number> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteOldJoinRequests", days);
-}
-
-export function DeleteVariable(repoPath: string, target: app$0.EnvironmentTarget, path: string, key: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DeleteVariable", repoPath, target, path, key);
-}
-
-/**
  * DiagnoseIdentity probes the hardware and the software key storage, as `enbu doctor`
  * does. It needs no repository.
  */
 export function DiagnoseIdentity(): $CancellablePromise<$models.IdentityDiagnosis> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DiagnoseIdentity").then(($result: any) => {
-        return $$createType4($result);
+        return $$createType2($result);
     });
 }
 
-export function DiffHistory(env: string, $from: number, to: number): $CancellablePromise<app$0.Diff> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.DiffHistory", env, $from, to).then(($result: any) => {
-        return $$createType5($result);
-    });
-}
-
-export function EditVariable(repoPath: string, target: app$0.EnvironmentTarget, path: string, key: string, value: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EditVariable", repoPath, target, path, key, value);
-}
-
-/**
- * ExposedValues lists the values of env, as they are now, that a device which
- * lost access to env could read before.
- */
-export function ExposedValues(env: string): $CancellablePromise<app$0.ExposedValue[]> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ExposedValues", env).then(($result: any) => {
-        return $$createType7($result);
-    });
-}
-
-/**
- * FileStatus compares the files in the folder with env's (see app.FileStatus).
- */
-export function FileStatus(env: string): $CancellablePromise<app$0.FilesStatus> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.FileStatus", env).then(($result: any) => {
-        return $$createType8($result);
+export function EnrollArtifact(path: string, selection: string): $CancellablePromise<app$0.ArtifactJoinRequest> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.EnrollArtifact", path, selection).then(($result: any) => {
+        return $$createType3($result);
     });
 }
 
 export function GetAppVersion(): $CancellablePromise<string> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAppVersion");
+}
+
+export function GetArtifacts(path: string, selection: string): $CancellablePromise<app$0.ArtifactScreen> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetArtifacts", path, selection).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
@@ -181,7 +84,7 @@ export function GetAppVersion(): $CancellablePromise<string> {
  */
 export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetAuthStatus").then(($result: any) => {
-        return $$createType9($result);
+        return $$createType5($result);
     });
 }
 
@@ -191,13 +94,13 @@ export function GetAuthStatus(): $CancellablePromise<$models.AuthStatus> {
  */
 export function GetIdentity(): $CancellablePromise<identity$0.PublicInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetIdentity").then(($result: any) => {
-        return $$createType10($result);
+        return $$createType6($result);
     });
 }
 
 export function GetOAuthLoginStatus(sessionID: string): $CancellablePromise<$models.OAuthStatus> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetOAuthLoginStatus", sessionID).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType7($result);
     });
 }
 
@@ -207,24 +110,8 @@ export function GetRepoStatus(): $CancellablePromise<$models.RepoInfo> {
     });
 }
 
-export function GetWorkspace(repoPath: string): $CancellablePromise<$models.WorkspaceResponse> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.GetWorkspace", repoPath).then(($result: any) => {
-        return $$createType12($result);
-    });
-}
-
-/**
- * Initialize sets this device up in the selected repository, as `enbu init`
- * does. It founds a workspace at the storage URL, or at SuggestStorage's when
- * storage is empty; with an enbu.toml anchored to an existing Control it joins
- * that workspace, and storage must be empty. acceptNewGenesis is
- * `--accept-new-genesis`, and name is `--name`: what admins see for this
- * device, SuggestDeviceName's when empty.
- */
-export function Initialize(storage: string, acceptNewGenesis: boolean, name: string): $CancellablePromise<app$0.InitResult> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.Initialize", storage, acceptNewGenesis, name).then(($result: any) => {
-        return $$createType13($result);
-    });
+export function InitArtifact(path: string, storageURL: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InitArtifact", path, storageURL);
 }
 
 /**
@@ -238,66 +125,9 @@ export function InstallUpdate(): $CancellablePromise<$models.UpdateStatus> {
     });
 }
 
-/**
- * InviteCode is the line an admin sends a new member: the workspace's
- * enbu.toml, which they open with AcceptInvite.
- */
-export function InviteCode(): $CancellablePromise<string> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InviteCode");
-}
-
-export function ListConflicts(env: string): $CancellablePromise<app$0.ConflictSet> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListConflicts", env).then(($result: any) => {
-        return $$createType14($result);
-    });
-}
-
-export function ListEnvironments(): $CancellablePromise<app$0.EnvInfo[]> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListEnvironments").then(($result: any) => {
-        return $$createType16($result);
-    });
-}
-
-export function ListHistory(env: string): $CancellablePromise<app$0.HistoryEntry[]> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListHistory", env).then(($result: any) => {
-        return $$createType18($result);
-    });
-}
-
-export function ListJoinRequests(): $CancellablePromise<app$0.JoinRequestInfo[]> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListJoinRequests").then(($result: any) => {
-        return $$createType20($result);
-    });
-}
-
-export function ListMembers(): $CancellablePromise<app$0.MemberInfo[]> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListMembers").then(($result: any) => {
-        return $$createType22($result);
-    });
-}
-
 export function ListRepositories(): $CancellablePromise<$models.RepoInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRepositories").then(($result: any) => {
-        return $$createType23($result);
-    });
-}
-
-/**
- * ListRoles returns the roles the workspace policy declares, for the pickers.
- */
-export function ListRoles(): $CancellablePromise<app$0.RoleInfo[]> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRoles").then(($result: any) => {
-        return $$createType25($result);
-    });
-}
-
-/**
- * ListVariables reads the variables of the key-value file at path in env
- * (the current environment when empty; its .env file when path is empty).
- */
-export function ListVariables(env: string, path: string): $CancellablePromise<$models.VariablesResponse> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListVariables", env, path).then(($result: any) => {
-        return $$createType26($result);
+        return $$createType8($result);
     });
 }
 
@@ -310,85 +140,38 @@ export function Logout(login: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.Logout", login);
 }
 
-/**
- * PullFiles writes the environment's secrets to its output file and its
- * files into the folder. With replace the file's current content is dropped,
- * including a file enbu cannot read (output_unreadable), which a pull
- * otherwise refuses to overwrite, and files enbu did not write are replaced.
- * confirm are the new file paths (WrittenFile.Files.Pending of an earlier
- * pull) the person agreed to save, and replaceFiles the files in the way
- * (WrittenFile.Files.Blocked) they agreed to have replaced.
- */
-export function PullFiles(env: string, replace: boolean, confirm: string[], replaceFiles: string[]): $CancellablePromise<app$0.WrittenFile> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullFiles", env, replace, confirm, replaceFiles).then(($result: any) => {
-        return $$createType27($result);
+export function PreviewArtifactRecovery(path: string, selection: string, commit: string): $CancellablePromise<app$0.ArtifactRecoveryPreview> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PreviewArtifactRecovery", path, selection, commit).then(($result: any) => {
+        return $$createType9($result);
     });
 }
 
-/**
- * PurgeIncarnation deletes the stored revisions of an environment deleted
- * without purging them (admin only), and returns how many it deleted.
- */
-export function PurgeIncarnation(incarnation: string): $CancellablePromise<number> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PurgeIncarnation", incarnation);
+export function PullArtifact(path: string, selection: string, item: string, file: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PullArtifact", path, selection, item, file);
 }
 
-/**
- * PushFiles sends the files changed in the folder to the environment the
- * frontend showed (see app.PushFiles): paths, or every changed file when
- * empty. force keeps the local version over a change that does not merge.
- */
-export function PushFiles(repoPath: string, target: app$0.EnvironmentTarget, paths: string[], force: boolean): $CancellablePromise<app$0.PushResult> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PushFiles", repoPath, target, paths, force).then(($result: any) => {
-        return $$createType28($result);
-    });
+export function PushArtifacts(path: string, selection: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PushArtifacts", path, selection);
 }
 
-/**
- * RefoundWorkspace founds the workspace again in new storage, without its
- * history; "" picks the storage. Every member follows by itself.
- */
-export function RefoundWorkspace(storageURL: string): $CancellablePromise<app$0.RefoundResult> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RefoundWorkspace", storageURL).then(($result: any) => {
-        return $$createType29($result);
-    });
+export function RecoverArtifact(path: string, selection: string, commit: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RecoverArtifact", path, selection, commit);
 }
 
-/**
- * RejectJoinRequest deletes the join requests of a device that asked to join;
- * it may ask again.
- */
-export function RejectJoinRequest(deviceID: string): $CancellablePromise<number> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RejectJoinRequest", deviceID);
-}
-
-/**
- * RemoveFiles removes the files at paths from the environment the frontend
- * showed; the copies in the folder stay.
- */
-export function RemoveFiles(repoPath: string, target: app$0.EnvironmentTarget, paths: string[]): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RemoveFiles", repoPath, target, paths);
-}
-
-export function RemoveMember(deviceID: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RemoveMember", deviceID);
+export function RemoveArtifact(path: string, selection: string, item: string, file: string, base: string[]): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RemoveArtifact", path, selection, item, file, base);
 }
 
 export function RemoveRepository(path: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RemoveRepository", path);
 }
 
-export function RenameEnvironment(name: string, newName: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RenameEnvironment", name, newName);
+export function ResolveArtifactCandidate(path: string, selection: string, item: string, chosen: string, reviewed: string[]): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ResolveArtifactCandidate", path, selection, item, chosen, reviewed);
 }
 
-/**
- * ResolveConflicts publishes a decision for every conflicted key. heads are the
- * ConflictSet.Heads the person decided from; if anyone wrote since, nothing is
- * published and the call fails with CodeConflict.
- */
-export function ResolveConflicts(env: string, heads: string[], choices: app$0.ConflictChoice[]): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ResolveConflicts", env, heads, choices);
+export function ResolveArtifactControl(path: string, selection: string, chosen: string, reviewed: string[]): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ResolveArtifactControl", path, selection, chosen, reviewed);
 }
 
 /**
@@ -398,55 +181,20 @@ export function RestartApp(): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RestartApp");
 }
 
-export function RestoreHistory(repoPath: string, target: app$0.EnvironmentTarget, tag: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RestoreHistory", repoPath, target, tag);
-}
-
-/**
- * RestrictEnvironment lets only an environment's viewers and editors read
- * it, making this device its editor, or opens it to every member again.
- */
-export function RestrictEnvironment(name: string, restricted: boolean): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RestrictEnvironment", name, restricted);
-}
-
-export function ReviewRemovedRevision(resource: string, revision: string, baseline: string): $CancellablePromise<app$0.RemovalReview> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ReviewRemovedRevision", resource, revision, baseline).then(($result: any) => {
-        return $$createType30($result);
-    });
-}
-
 export function SelectRepository(path: string): $CancellablePromise<$models.RepoInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SelectRepository", path).then(($result: any) => {
         return $$createType0($result);
     });
 }
 
-/**
- * SetRoles changes a member's roles, for one environment when env names it,
- * in one Control change. The workspace policy decides who may.
- */
-export function SetRoles(deviceID: string, env: string, changes: app$0.RoleChange[]): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SetRoles", deviceID, env, changes);
-}
-
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
-        return $$createType31($result);
+        return $$createType10($result);
     });
 }
 
 /**
- * SuggestDeviceName is the name Initialize gives this device when it is
- * given none.
- */
-export function SuggestDeviceName(): $CancellablePromise<string> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SuggestDeviceName");
-}
-
-/**
- * SuggestStorage is the storage Initialize founds a workspace in when given
- * none: GHCR beside the GitHub origin, or under the signed-in account.
+ * SuggestStorage proposes a GHCR package beside the GitHub origin or under the signed-in account.
  */
 export function SuggestStorage(): $CancellablePromise<string> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SuggestStorage");
@@ -459,40 +207,19 @@ export function SwitchAccount(login: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SwitchAccount", login);
 }
 
-export function SwitchEnvironment(name: string): $CancellablePromise<void> {
-    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SwitchEnvironment", name);
+export function TrackArtifact(path: string, selection: string, file: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.TrackArtifact", path, selection, file);
 }
 
 // Private type creation functions
 const $$createType0 = $models.RepoInfo.createFrom;
 const $$createType1 = selfupdate$0.Status.createFrom;
-const $$createType2 = app$0.ControlUsage.createFrom;
-const $$createType3 = app$0.EnvironmentDeletion.createFrom;
-const $$createType4 = $models.IdentityDiagnosis.createFrom;
-const $$createType5 = app$0.Diff.createFrom;
-const $$createType6 = app$0.ExposedValue.createFrom;
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = app$0.FilesStatus.createFrom;
-const $$createType9 = $models.AuthStatus.createFrom;
-const $$createType10 = identity$0.PublicInfo.createFrom;
-const $$createType11 = $models.OAuthStatus.createFrom;
-const $$createType12 = $models.WorkspaceResponse.createFrom;
-const $$createType13 = app$0.InitResult.createFrom;
-const $$createType14 = app$0.ConflictSet.createFrom;
-const $$createType15 = app$0.EnvInfo.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = app$0.HistoryEntry.createFrom;
-const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = app$0.JoinRequestInfo.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = app$0.MemberInfo.createFrom;
-const $$createType22 = $Create.Array($$createType21);
-const $$createType23 = $Create.Array($$createType0);
-const $$createType24 = app$0.RoleInfo.createFrom;
-const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = $models.VariablesResponse.createFrom;
-const $$createType27 = app$0.WrittenFile.createFrom;
-const $$createType28 = app$0.PushResult.createFrom;
-const $$createType29 = app$0.RefoundResult.createFrom;
-const $$createType30 = app$0.RemovalReview.createFrom;
-const $$createType31 = $models.OAuthStart.createFrom;
+const $$createType2 = $models.IdentityDiagnosis.createFrom;
+const $$createType3 = app$0.ArtifactJoinRequest.createFrom;
+const $$createType4 = app$0.ArtifactScreen.createFrom;
+const $$createType5 = $models.AuthStatus.createFrom;
+const $$createType6 = identity$0.PublicInfo.createFrom;
+const $$createType7 = $models.OAuthStatus.createFrom;
+const $$createType8 = $Create.Array($$createType0);
+const $$createType9 = app$0.ArtifactRecoveryPreview.createFrom;
+const $$createType10 = $models.OAuthStart.createFrom;

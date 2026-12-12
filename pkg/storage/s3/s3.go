@@ -120,11 +120,11 @@ func (s s3) Publish(ctx context.Context, o storage.Object) error {
 	if err := storage.ValidateObject(o); err != nil {
 		return err
 	}
-	name, err := storage.Name(o.Kind, o.Scope, o.Rev)
+	name, err := storage.Name(o.Kind, o.Rev)
 	if err != nil {
 		return err
 	}
-	data := storage.Frame(o)
+	data := o.Head
 	opts := minio.PutObjectOptions{ContentType: "application/octet-stream", DisableMultipart: true}
 	opts.SetMatchETagExcept("*")
 	_, err = s.client.PutObject(ctx, s.bucket, s.key(name), bytes.NewReader(data), int64(len(data)), opts)
@@ -151,12 +151,12 @@ func (s s3) Publish(ctx context.Context, o storage.Object) error {
 	if size != int64(len(data)) {
 		return fmt.Errorf("%w: %s has the wrong size after publishing", storage.ErrCorrupt, name)
 	}
-	_, _, err = storage.ReadHead(obj, size, o.Rev)
+	_, err = o.Kind.ReadHead(obj, size, o.Rev)
 	return err
 }
 
-func (s s3) FetchHead(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
-	name, err := storage.Name(kind, scope, rev)
+func (s s3) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest) ([]byte, error) {
+	name, err := storage.Name(kind, rev)
 	if err != nil {
 		return nil, err
 	}
@@ -165,37 +165,12 @@ func (s s3) FetchHead(ctx context.Context, kind storage.Kind, scope string, rev 
 		return nil, err
 	}
 	defer func() { _ = obj.Close() }()
-	head, _, err := storage.ReadHead(obj, size, rev)
+	head, err := kind.ReadHead(obj, size, rev)
 	return head, err
 }
 
-func (s s3) OpenPayload(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
-	name, err := storage.Name(kind, scope, rev)
-	if err != nil {
-		return nil, err
-	}
-	obj, size, err := s.open(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	_, offset, err := storage.ReadHead(obj, size, rev)
-	if err != nil {
-		_ = obj.Close()
-		return nil, err
-	}
-	section, err := storage.PayloadSection(obj, size, offset)
-	if err != nil {
-		_ = obj.Close()
-		return nil, err
-	}
-	return struct {
-		io.Reader
-		io.Closer
-	}{section, obj}, nil
-}
-
-func (s s3) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
-	prefix, err := storage.NamePrefix(kind, scope)
+func (s s3) Discover(ctx context.Context, kind storage.Kind) ([]digest.Digest, error) {
+	prefix, err := storage.NamePrefix(kind)
 	if err != nil {
 		return nil, err
 	}
@@ -224,63 +199,8 @@ func (s s3) Discover(ctx context.Context, kind storage.Kind, scope string) ([]di
 	return revs, ctx.Err()
 }
 
-// DiscoverRequests lists the join requests newest first: S3 lists keys in
-// lexical order, which for request names is newest first, so it stops at
-// MaxRequestRefs without listing the rest.
-func (s s3) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
-	base := s.key("")
-	var refs []storage.RequestRef
-	var budget storage.ListingBudget
-	listCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	// Iterate synchronously so stopping at the budget cannot prefetch another
-	// page through the channel-based listing API.
-	for entry := range s.client.ListObjectsIter(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + storage.RequestsPrefix(), Recursive: true}) {
-		if entry.Err != nil {
-			return nil, s3Error(entry.Err)
-		}
-		if err := budget.Add(entry.Key); err != nil {
-			return nil, err
-		}
-		name := strings.TrimPrefix(entry.Key, base)
-		if !strings.HasPrefix(name, storage.RequestsPrefix()) && name > storage.RequestsPrefix() {
-			break // past the request names
-		}
-		if ref, ok := storage.RequestFromName(name); ok {
-			if refs = append(refs, ref); len(refs) >= storage.MaxRequestRefs {
-				break
-			}
-		}
-	}
-	return storage.NewestRequests(refs), ctx.Err()
-}
-
-func (s s3) Scopes(ctx context.Context) ([]string, error) {
-	base := s.key("")
-	var names []string
-	var budget storage.ListingBudget
-	listCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	for _, kind := range []storage.Kind{storage.KindState, storage.KindCompaction} {
-		letter, _ := kind.Letter()
-		for entry := range s.client.ListObjectsIter(listCtx, s.bucket, minio.ListObjectsOptions{Prefix: base + letter + "-", Recursive: true}) {
-			if entry.Err != nil {
-				return nil, s3Error(entry.Err)
-			}
-			if err := budget.Add(entry.Key); err != nil {
-				return nil, err
-			}
-			names = append(names, strings.TrimPrefix(entry.Key, base))
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return storage.BoundedScopes(names)
-}
-
-func (s s3) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
-	name, err := storage.Name(kind, scope, rev)
+func (s s3) Delete(ctx context.Context, kind storage.Kind, rev digest.Digest) error {
+	name, err := storage.Name(kind, rev)
 	if err != nil {
 		return err
 	}

@@ -23,6 +23,7 @@ func TestSelectDirectoryCancellationAndErrors(t *testing.T) {
 		{"folder", `C:\日本語\project`, nil, `C:\日本語\project`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got, err := selectDirectory(context.Background(), 0, func(...zenity.Option) (string, error) { return tc.path, tc.err })
 			if got != tc.want || (err != nil) != tc.wantErr {
 				t.Fatalf("got %q %v", got, err)

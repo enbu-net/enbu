@@ -6,17 +6,4 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as app$0 from "../../../../enbu-net/enbu/app/models.js";
-
-function configure() {
-    Object.freeze(Object.assign($Create.Events, {
-        "enbu:progress": $$createType0,
-    }));
-}
-
-// Private type creation functions
-const $$createType0 = app$0.ProgressStep.createFrom;
-
-configure();
+Object.freeze($Create.Events);

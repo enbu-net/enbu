@@ -5,11 +5,9 @@ import (
 	"time"
 )
 
-// defaultMembers and defaultEnvs are the workspace the request budgets are
-// set for: ENBU_PERF_MEMBERS's and ENBU_PERF_ENVS's defaults.
 const (
 	defaultMembers = 6
-	defaultEnvs    = 4
+	defaultWriters = 4
 )
 
 // requestBudgets bound the storage requests of the everyday operations at
@@ -17,14 +15,12 @@ const (
 // that adds round trips fails here instead of making every command slower.
 // Raise one only with a reason; lower it when an operation gets cheaper.
 var requestBudgets = map[string]int64{
-	"read in a new process":                7,
-	"read after writes":                    14,
-	"write one value (up to date)":         21,
-	"write one value (idle since joining)": 71,
-	"first read by the newest device":      84,
-	"write joining the heads":              14,
-	"remove a member":                      74,
-	"give an environment role":             66,
+	"admit the newest device":  22,
+	"read in a new process":    14,
+	"write from the same base": 35,
+	"export one candidate":     14,
+	"resolve all candidates":   24,
+	"remove a member":          24,
 }
 
 // requestLatency is a typical round trip to a remote registry such as GHCR,

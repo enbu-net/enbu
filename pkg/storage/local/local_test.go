@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/storage"
@@ -17,7 +16,7 @@ func TestLocalDiscoverIgnoresForeignFiles(t *testing.T) {
 	dir := t.TempDir()
 	st := New(dir)
 	ctx := context.Background()
-	o := storagetest.Object(storage.KindRequest, storage.RequestScope(1), "head-request", "")
+	o := storagetest.Object(storage.ArtifactControl, "head-request")
 	if err := st.Publish(ctx, o); err != nil {
 		t.Fatal(err)
 	}
@@ -26,8 +25,8 @@ func TestLocalDiscoverIgnoresForeignFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	refs, err := st.DiscoverRequests(ctx)
-	if err != nil || len(refs) != 1 || refs[0] != (storage.RequestRef{Scope: o.Scope, Rev: o.Rev}) {
+	refs, err := st.Discover(ctx, o.Kind)
+	if err != nil || len(refs) != 1 || refs[0] != o.Rev {
 		t.Fatalf("discover = %v %v", refs, err)
 	}
 }
@@ -37,11 +36,11 @@ func TestLocalRejectsCorruptionAndSymlinks(t *testing.T) {
 	dir := t.TempDir()
 	st := New(dir)
 	ctx := context.Background()
-	o := storagetest.Object(storage.KindControl, "", "head-control", "")
+	o := storagetest.Object(storage.ArtifactControl, "head-control")
 	if err := st.Publish(ctx, o); err != nil {
 		t.Fatal(err)
 	}
-	name, err := storage.Name(storage.KindControl, "", o.Rev)
+	name, err := storage.Name(storage.ArtifactControl, o.Rev)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +49,7 @@ func TestLocalRejectsCorruptionAndSymlinks(t *testing.T) {
 	if err := os.WriteFile(path, []byte("garbage"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.FetchHead(ctx, o.Kind, o.Scope, o.Rev); !errors.Is(err, storage.ErrCorrupt) {
+	if _, err := st.FetchHead(ctx, o.Kind, o.Rev); !errors.Is(err, storage.ErrCorrupt) {
 		t.Fatalf("garbage file: %v", err)
 	}
 	if err := st.Publish(ctx, o); !errors.Is(err, storage.ErrCorrupt) {
@@ -61,32 +60,13 @@ func TestLocalRejectsCorruptionAndSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(dir, "elsewhere")
-	if err := os.WriteFile(target, storage.Frame(o), 0o600); err != nil {
+	if err := os.WriteFile(target, o.Head, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, path); err != nil {
 		t.Skip("symlinks are not available:", err)
 	}
-	if _, err := st.FetchHead(ctx, o.Kind, o.Scope, o.Rev); err == nil || errors.Is(err, storage.ErrNotFound) {
+	if _, err := st.FetchHead(ctx, o.Kind, o.Rev); err == nil || errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("symlink followed: %v", err)
-	}
-}
-
-func TestLocalRequestDiscoveryReadsTheNewest(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	revisions := filepath.Join(dir, revisionDir)
-	if err := os.MkdirAll(revisions, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	names, want := storagetest.RequestNames(t, storage.MaxRequestRefs+1)
-	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(revisions, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	refs, err := New(dir).DiscoverRequests(t.Context())
-	if err != nil || !reflect.DeepEqual(refs, want[:storage.MaxRequestRefs]) {
-		t.Fatalf("local discovery: refs=%d err=%v", len(refs), err)
 	}
 }

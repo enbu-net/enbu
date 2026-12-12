@@ -7,7 +7,7 @@ import (
 
 func TestDiscoveryLimitsCoverEveryKind(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []Kind{KindControl, KindState, KindRequest, KindCompaction, KindKeys, KindPack} {
+	for _, kind := range []Kind{ArtifactCommit, ArtifactControl, ArtifactChunk, ArtifactManifest, ArtifactChanges, ArtifactKeys, ArtifactCheckpoint, ArtifactGrant, ArtifactBaseline, ArtifactInventory, ArtifactPage, ArtifactRetirement} {
 		if MaxDiscoveryRefs(kind) <= 0 {
 			t.Errorf("%s has no discovery limit", kind)
 		}

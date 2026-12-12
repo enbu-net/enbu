@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"io"
 
 	"github.com/opencontainers/go-digest"
 )
@@ -35,31 +34,26 @@ func (m errorMapper) Publish(ctx context.Context, o Object) error {
 	return m.wrap(m.Store.Publish(ctx, o))
 }
 
-func (m errorMapper) FetchHead(ctx context.Context, kind Kind, scope string, rev digest.Digest) ([]byte, error) {
-	head, err := m.Store.FetchHead(ctx, kind, scope, rev)
+func (m errorMapper) FetchHead(ctx context.Context, kind Kind, rev digest.Digest) ([]byte, error) {
+	head, err := m.Store.FetchHead(ctx, kind, rev)
 	return head, m.wrap(err)
 }
 
-func (m errorMapper) OpenPayload(ctx context.Context, kind Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
-	payload, err := m.Store.OpenPayload(ctx, kind, scope, rev)
-	return payload, m.wrap(err)
-}
-
-func (m errorMapper) Discover(ctx context.Context, kind Kind, scope string) ([]digest.Digest, error) {
-	revs, err := m.Store.Discover(ctx, kind, scope)
+func (m errorMapper) Discover(ctx context.Context, kind Kind) ([]digest.Digest, error) {
+	revs, err := m.Store.Discover(ctx, kind)
 	return revs, m.wrap(err)
 }
 
-func (m errorMapper) DiscoverRequests(ctx context.Context) ([]RequestRef, error) {
-	refs, err := m.Store.DiscoverRequests(ctx)
-	return refs, m.wrap(err)
+func (m errorMapper) Delete(ctx context.Context, kind Kind, rev digest.Digest) error {
+	return m.wrap(m.Store.Delete(ctx, kind, rev))
 }
 
-func (m errorMapper) Scopes(ctx context.Context) ([]string, error) {
-	scopes, err := m.Store.Scopes(ctx)
-	return scopes, m.wrap(err)
-}
+func (m errorMapper) UsesArtifactGraph() bool { return ArtifactGraph(m.Store) }
 
-func (m errorMapper) Delete(ctx context.Context, kind Kind, scope string, rev digest.Digest) error {
-	return m.wrap(m.Store.Delete(ctx, kind, scope, rev))
+func (m errorMapper) IndexArtifactManifest(manifest, commit digest.Digest) {
+	if index, ok := m.Store.(interface {
+		IndexArtifactManifest(manifest, commit digest.Digest)
+	}); ok {
+		index.IndexArtifactManifest(manifest, commit)
+	}
 }

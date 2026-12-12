@@ -1,21 +1,24 @@
 import { describe, expect, it } from "vite-plus/test";
 import { isWebURL, parseWebviewMessage } from "./protocol";
 
-const methods = new Set(["ListSecrets", "GetAppVersion"]);
+const methods = new Set(["GetArtifacts", "GetAppVersion"]);
 
 describe("parseWebviewMessage", () => {
   it("accepts calls to methods enbu serves", () => {
     expect(
-      parseWebviewMessage({ type: "call", id: 1, method: "ListSecrets", params: ["dev"] }, methods),
-    ).toEqual({ type: "call", id: 1, method: "ListSecrets", params: ["dev"] });
+      parseWebviewMessage(
+        { type: "call", id: 1, method: "GetArtifacts", params: ["/demo", "shown"] },
+        methods,
+      ),
+    ).toEqual({ type: "call", id: 1, method: "GetArtifacts", params: ["/demo", "shown"] });
   });
 
   it.each([
     ["an unknown method", { type: "call", id: 1, method: "initialize", params: [] }],
     ["a method from the prototype", { type: "call", id: 1, method: "constructor", params: [] }],
-    ["a missing id", { type: "call", method: "ListSecrets", params: [] }],
-    ["a fractional id", { type: "call", id: 1.5, method: "ListSecrets", params: [] }],
-    ["params that are not a list", { type: "call", id: 1, method: "ListSecrets", params: "dev" }],
+    ["a missing id", { type: "call", method: "GetArtifacts", params: [] }],
+    ["a fractional id", { type: "call", id: 1.5, method: "GetArtifacts", params: [] }],
+    ["params that are not a list", { type: "call", id: 1, method: "GetArtifacts", params: "dev" }],
     ["an unknown type", { type: "eval", code: "1" }],
     ["a non-object", "call"],
     ["null", null],

@@ -13,7 +13,7 @@ vi.stubGlobal("acquireVsCodeApi", () => ({
 vi.useFakeTimers();
 const { host } = await import("./host");
 const { backend } = await import("./backend");
-const { onProgress, openURL } = await import("./platform");
+const { openURL } = await import("./platform");
 vi.clearAllTimers();
 vi.useRealTimers();
 
@@ -40,53 +40,43 @@ describe("in a VS Code webview", () => {
 
   it("calls the desktop service methods by name with the desktop app's arguments", async () => {
     posted.length = 0;
-    const target = { workspace_id: "workspace-a", environment: "default", incarnation: "" };
-    const call = backend.PushFiles("/repo", target, [".env"], true);
+    const call = backend.GetArtifacts("/repo", "selection");
     await Promise.resolve();
     expect(posted.at(-1)).toMatchObject({
       type: "call",
-      method: "PushFiles",
-      params: ["/repo", target, [".env"], true],
+      method: "GetArtifacts",
+      params: ["/repo", "selection"],
     });
-    reply({ type: "result", result: { pushed: [".env"] } });
-    await expect(call).resolves.toMatchObject({ pushed: [".env"], merged: [] });
+    reply({ type: "result", result: { files: null, recovery: null, pending: 0, outbox: 0 } });
+    await expect(call).resolves.toMatchObject({ files: [], recovery: [] });
   });
 
-  it("builds results like the generated bindings, so Go's null lists become empty", async () => {
-    const envs = backend.ListEnvironments();
+  it("passes the chosen version and the full reviewed set through the generated binding", async () => {
+    posted.length = 0;
+    const call = backend.ResolveArtifactCandidate("/repo", "selection", "item", "b", ["a", "b"]);
     await Promise.resolve();
+    expect(posted).toHaveLength(1);
+    expect(posted.at(-1)).toMatchObject({
+      type: "call",
+      method: "ResolveArtifactCandidate",
+      params: ["/repo", "selection", "item", "b", ["a", "b"]],
+    });
     reply({ type: "result", result: null });
-    await expect(envs).resolves.toEqual([]);
-
-    const variables = backend.ListVariables("dev", ".env");
-    await Promise.resolve();
-    reply({ type: "result", result: { environment: "dev", output: ".env", files: null } });
-    await expect(variables).resolves.toMatchObject({ environment: "dev", files: [] });
+    await call;
   });
 
   it("rejects with the AppError the service returned", async () => {
-    const call = backend.ListConflicts("dev");
+    const call = backend.GetArtifacts("/repo", "stale");
     await Promise.resolve();
-    reply({ type: "error", error: { code: "edit_conflict", message: "raw", params: {} } });
+    reply({ type: "error", error: { code: "conflict", message: "raw", params: {} } });
     const err = await call.catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AppError);
-    expect(toDisplayError(err).code).toBe("edit_conflict");
+    expect(toDisplayError(err).code).toBe("conflict");
   });
 
   it("asks the extension host to open links", () => {
     posted.length = 0;
     openURL("https://github.com/enbu-net/enbu");
     expect(posted).toEqual([{ type: "openExternal", url: "https://github.com/enbu-net/enbu" }]);
-  });
-
-  it("passes progress events from the extension host to the listener", () => {
-    const listener = vi.fn();
-    const off = onProgress(listener);
-    const step = { op: "add", step: "push", status: "start" };
-    window.dispatchEvent(
-      new MessageEvent("message", { data: { type: "event", name: "enbu:progress", data: step } }),
-    );
-    off();
-    expect(listener).toHaveBeenCalledWith(step);
   });
 });

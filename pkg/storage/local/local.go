@@ -104,11 +104,11 @@ func (s local) Publish(ctx context.Context, o storage.Object) error {
 	if err := storage.ValidateObject(o); err != nil {
 		return err
 	}
-	name, err := storage.Name(o.Kind, o.Scope, o.Rev)
+	name, err := storage.Name(o.Kind, o.Rev)
 	if err != nil {
 		return err
 	}
-	data := storage.Frame(o)
+	data := o.Head
 	root, err := s.openRoot()
 	if err != nil {
 		return err
@@ -145,15 +145,15 @@ func (s local) Publish(ctx context.Context, o storage.Object) error {
 	if size != int64(len(data)) {
 		return fmt.Errorf("%w: %s has the wrong size after publishing", storage.ErrCorrupt, name)
 	}
-	_, _, err = storage.ReadHead(f, size, o.Rev)
+	_, err = o.Kind.ReadHead(f, size, o.Rev)
 	return err
 }
 
-func (s local) FetchHead(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) ([]byte, error) {
+func (s local) FetchHead(ctx context.Context, kind storage.Kind, rev digest.Digest) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	name, err := storage.Name(kind, scope, rev)
+	name, err := storage.Name(kind, rev)
 	if err != nil {
 		return nil, err
 	}
@@ -167,47 +167,14 @@ func (s local) FetchHead(ctx context.Context, kind storage.Kind, scope string, r
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	head, _, err := storage.ReadHead(f, size, rev)
+	head, err := kind.ReadHead(f, size, rev)
 	return head, err
 }
 
 // OpenPayload streams the payload. The file stays open until the reader is
 // closed, and reads only the payload's range.
-func (s local) OpenPayload(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) (io.ReadCloser, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	name, err := storage.Name(kind, scope, rev)
-	if err != nil {
-		return nil, err
-	}
-	root, err := s.openRoot()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }()
-	f, size, err := openLocal(root, revisionDir+"/"+name)
-	if err != nil {
-		return nil, err
-	}
-	_, offset, err := storage.ReadHead(f, size, rev)
-	if err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	section, err := storage.PayloadSection(f, size, offset)
-	if err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	return struct {
-		io.Reader
-		io.Closer
-	}{section, f}, nil
-}
-
-func (s local) Discover(ctx context.Context, kind storage.Kind, scope string) ([]digest.Digest, error) {
-	prefix, err := storage.NamePrefix(kind, scope)
+func (s local) Discover(ctx context.Context, kind storage.Kind) ([]digest.Digest, error) {
+	prefix, err := storage.NamePrefix(kind)
 	if err != nil {
 		return nil, err
 	}
@@ -266,33 +233,8 @@ func (s local) names(ctx context.Context) ([]string, error) {
 }
 
 // DiscoverRequests lists the join requests newest first, up to MaxRequestRefs.
-func (s local) DiscoverRequests(ctx context.Context) ([]storage.RequestRef, error) {
-	names, err := s.names(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var refs []storage.RequestRef
-	for _, name := range names {
-		if ref, ok := storage.RequestFromName(name); ok {
-			refs = append(refs, ref)
-		}
-	}
-	return storage.NewestRequests(refs), ctx.Err()
-}
-
-func (s local) Scopes(ctx context.Context) ([]string, error) {
-	names, err := s.names(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return storage.BoundedScopes(names)
-}
-
-func (s local) Delete(ctx context.Context, kind storage.Kind, scope string, rev digest.Digest) error {
-	name, err := storage.Name(kind, scope, rev)
+func (s local) Delete(ctx context.Context, kind storage.Kind, rev digest.Digest) error {
+	name, err := storage.Name(kind, rev)
 	if err != nil {
 		return err
 	}

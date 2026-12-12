@@ -3,7 +3,7 @@
   "displayName": "enbu",
   "version": "0.0.0",
   "private": true,
-  "description": "Manage the team's encrypted .env secrets with enbu, in the same UI as the enbu desktop app.",
+  "description": "Manage the team's encrypted files with enbu, in the same UI as the enbu desktop app.",
   "categories": [
     "Other"
   ],
@@ -61,7 +61,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "enbu runs the enbu binary against the workspace's enbu.toml and decrypts secrets."
+      "description": "enbu runs the enbu binary against the workspace's enbu.artifact.json and decrypts shared files."
     },
     "virtualWorkspaces": false
   }

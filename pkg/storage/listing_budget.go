@@ -7,12 +7,6 @@ import (
 )
 
 const (
-	maxControlRefs    = 10000
-	maxStateRefs      = 20000
-	maxCompactionRefs = 4096
-	maxKeyRefs        = 4096
-	maxPackRefs       = 10000
-
 	// These bounds count every raw name before syntax filtering, so malformed
 	// or unrelated metadata cannot force unbounded pagination or parsing.
 	maxRawListingEntries = 100000
@@ -22,22 +16,10 @@ const (
 // MaxDiscoveryRefs is the hard reference limit for one discovery operation.
 // A zero result means kind is unknown.
 func MaxDiscoveryRefs(kind Kind) int {
-	switch kind {
-	case KindControl:
-		return maxControlRefs
-	case KindState:
-		return maxStateRefs
-	case KindRequest:
-		return MaxRequestRefs
-	case KindCompaction:
-		return maxCompactionRefs
-	case KindKeys:
-		return maxKeyRefs
-	case KindPack:
-		return maxPackRefs
-	default:
-		return 0
+	if kind.ArtifactObject() {
+		return 20000
 	}
+	return 0
 }
 
 type ListingBudget struct {
@@ -60,16 +42,5 @@ func AppendDiscoveryRef(revs []digest.Digest, kind Kind, rev digest.Digest) ([]d
 	}
 	return append(revs, rev), nil
 }
-
-// BoundedScopes checks the number of distinct scopes after bounding the raw listing.
-func BoundedScopes(names []string) ([]string, error) {
-	scopes := SortedScopes(names)
-	if len(scopes) > MaxScopes {
-		return nil, ErrDiscoveryLimit
-	}
-	return scopes, nil
-}
-
-const MaxScopes = 10000
 
 var ErrDiscoveryLimit = errors.New("storage metadata listing exceeds the safety budget")

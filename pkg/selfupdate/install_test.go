@@ -98,7 +98,8 @@ func TestInstallLinuxReplacesTheBinary(t *testing.T) {
 		t.Errorf("target = %q, want new", got)
 	}
 	info, err := os.Stat(target)
-	if err != nil || info.Mode().Perm()&0o100 == 0 {
+	// Windows reports only the read-only attribute through os.FileMode.
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm()&0o100 == 0 {
 		t.Errorf("target is not executable: %v %v", info, err)
 	}
 	if paths := stagingPaths(target); len(paths) != 0 {

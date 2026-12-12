@@ -14,22 +14,22 @@ function setup() {
 describe("VsCodeBridge", () => {
   it("posts calls with fresh ids and resolves each with its own result", async () => {
     const { bridge, posted, reply } = setup();
-    const first = bridge.call("ListVariables", ["dev", ".env"]);
+    const first = bridge.call("GetArtifacts", ["/repo", "selection"]);
     const second = bridge.call("GetAppVersion", []);
     expect(posted).toEqual([
-      { type: "call", id: 1, method: "ListVariables", params: ["dev", ".env"] },
+      { type: "call", id: 1, method: "GetArtifacts", params: ["/repo", "selection"] },
       { type: "call", id: 2, method: "GetAppVersion", params: [] },
     ]);
 
     reply({ type: "result", id: 2, result: "1.2.3" });
-    reply({ type: "result", id: 1, result: { environment: "dev", files: [] } });
+    reply({ type: "result", id: 1, result: { files: [], recovery: [], pending: 0, outbox: 0 } });
     await expect(second).resolves.toBe("1.2.3");
-    await expect(first).resolves.toEqual({ environment: "dev", files: [] });
+    await expect(first).resolves.toEqual({ files: [], recovery: [], pending: 0, outbox: 0 });
   });
 
   it("rejects with the AppError payload as the cause", async () => {
     const { bridge, reply } = setup();
-    const call = bridge.call("ApproveMember", ["d2"]);
+    const call = bridge.call("AdmitArtifact", ["/repo", "selection", "request", "device"]);
     reply({ type: "error", id: 1, error: { code: "access_denied", message: "raw", params: {} } });
     const err = await call.catch((e: unknown) => e);
     expect((err as Error).cause).toMatchObject({ code: "access_denied" });
@@ -48,12 +48,12 @@ describe("VsCodeBridge", () => {
     const { bridge, reply } = setup();
     const progress = vi.fn();
     const other = vi.fn();
-    const off = bridge.on("enbu:progress", progress);
-    bridge.on("enbu:conflict_retry", other);
+    const off = bridge.on("test:progress", progress);
+    bridge.on("test:other", other);
 
-    reply({ type: "event", name: "enbu:progress", data: { op: "add" } });
+    reply({ type: "event", name: "test:progress", data: { op: "add" } });
     off();
-    reply({ type: "event", name: "enbu:progress", data: { op: "push" } });
+    reply({ type: "event", name: "test:progress", data: { op: "push" } });
 
     expect(progress).toHaveBeenCalledOnce();
     expect(progress).toHaveBeenCalledWith({ op: "add" });

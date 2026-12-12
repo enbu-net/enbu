@@ -115,7 +115,7 @@ func userIconPath(dataDir string) string {
 }
 
 func userEntry(executable string) string {
-	return fmt.Sprintf("[Desktop Entry]\nType=Application\nName=enbu\nComment=Keyless .env management\n"+
+	return fmt.Sprintf("[Desktop Entry]\nType=Application\nName=enbu\nComment=End-to-end encrypted file sharing\n"+
 		"Exec=%s %%u\nIcon=%s\nTerminal=false\nCategories=Development;Security;Utility;\n"+
 		"MimeType=x-scheme-handler/enbu;\nStartupWMClass=%s\n", quoteDesktopExec(executable), desktopID, desktopID)
 }

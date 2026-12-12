@@ -28,7 +28,8 @@ tasks:
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go test -count=1 -timeout=2m ./test/simulation -run '^TestSimulationSmoke$'
+      # Include the full publish/crash matrix on Windows, even on two busy cores.
+      - go test -count=1 -timeout=15m ./test/simulation -run '^(TestSimulationSmoke$|TestArtifact)'
 
   perf/test:
     desc: Grow one workspace to ENBU_PERF_MEMBERS devices (default 100, in CI 100 per pull request and 1000 nightly) and measure every operation whose cost grows with the team; ENBU_PERF_REPORT appends a Markdown table
@@ -50,33 +51,18 @@ tasks:
     desc: Typecheck the Quint protocol model (spec/) and run its examples
     dir: spec
     cmds:
-      - quint typecheck control.qnt
-      - quint typecheck control_test.qnt
-      - quint typecheck control_choice.qnt
-      - quint typecheck keys.qnt
-      - quint typecheck takeover.qnt
-      - quint typecheck keys_test.qnt
-      - quint typecheck takeover_test.qnt
-      - quint typecheck takeover_fork.qnt
-      - quint typecheck takeover_fork_test.qnt
-      - quint typecheck refound.qnt
-      - quint typecheck refound_test.qnt
-      - quint typecheck migrate.qnt
-      - quint typecheck migrate_test.qnt
-      - quint typecheck keys_inductive.qnt
-      - quint typecheck founders.qnt
-      - quint test --backend typescript control_test.qnt
-      - quint test --backend typescript control_choice.qnt
-      - quint test --backend typescript keys_test.qnt
-      - quint test --backend typescript takeover_test.qnt
-      - quint test --backend typescript takeover_fork_test.qnt
-      - quint test --backend typescript refound_test.qnt
-      - quint test --backend typescript migrate_test.qnt
-
+      - quint typecheck artifact_replica.qnt
+      - quint test --backend typescript artifact_replica.qnt
+      - quint typecheck artifact_lifecycle.qnt
+      - quint test --backend typescript artifact_lifecycle.qnt
+      - quint typecheck artifact_epoch.qnt
+      - quint test --backend typescript artifact_epoch.qnt
+      - quint typecheck artifact_register.qnt
+      - quint test --backend typescript artifact_register.qnt
   spec/bmc:
-    desc: Bounded model checking of spec/MODULE.qnt (control; keys, takeover, takeover_fork, refound, migrate) with Apalache, from INIT (init) by NEXT (step) to LENGTH steps (3), for INVARIANT (safety); SERVER (localhost:8822) is the Apalache server Quint compiles with
+    desc: Check the selected Artifact model with Apalache
     vars:
-      MODULE: '{{.MODULE | default "control"}}'
+      MODULE: '{{.MODULE | default "artifact_register"}}'
       INIT: '{{.INIT | default "init"}}'
       NEXT: '{{.NEXT | default "step"}}'
       LENGTH: '{{.LENGTH | default "3"}}'
@@ -85,34 +71,13 @@ tasks:
       SERVER: '{{.SERVER | default "localhost:8822"}}'
       OUT: '{{.ROOT_DIR}}/.tmp/spec/{{.MODULE}}-{{.INVARIANT}}'
     cmds:
-      # Every step publishes at most one Control, so a copy of the model
-      # bounded at genesis plus LENGTH loses no history and gives the solver
-      # smaller arrays: about half the time of the model's own bound.
       - mkdir -p '{{.OUT}}'
-      - cp spec/*.qnt '{{.OUT}}/'
-      - |
-        sed -i 's/pure val MAX_CONTROLS: int = [0-9]*/pure val MAX_CONTROLS: int = {{add .LENGTH 1}}/' '{{.OUT}}/control.qnt'
-        grep -q 'MAX_CONTROLS: int = {{add .LENGTH 1}}$' '{{.OUT}}/control.qnt'
+      - cp 'spec/{{.MODULE}}.qnt' '{{.OUT}}/'
       - quint compile --target tlaplus --server-endpoint {{.SERVER}} --main {{.MODULE}} '{{.OUT}}/{{.MODULE}}.qnt' > '{{.OUT}}/{{.MODULE}}.tla'
       - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} {{.MODULE}}.tla
 
-  spec/inductive:
-    desc: One check of the inductive invariant of spec/keys.qnt (keys_inductive.qnt) with Apalache, from INIT (anyKeyState) by NEXT (inductiveWrite) for INVARIANT (keptConfidential) to LENGTH (1); INIT=init NEXT=step INVARIANT=keyInductive LENGTH=0 is the base case; CI runs every pair; SERVER (localhost:8822) is the Apalache server Quint compiles with
-    vars:
-      INIT: '{{.INIT | default "anyKeyState"}}'
-      NEXT: '{{.NEXT | default "inductiveWrite"}}'
-      INVARIANT: '{{.INVARIANT | default "keptConfidential"}}'
-      LENGTH: '{{.LENGTH | default "1"}}'
-      SERVER: '{{.SERVER | default "localhost:8822"}}'
-      OUT: '{{.ROOT_DIR}}/.tmp/spec/inductive-{{.NEXT}}-{{.INVARIANT}}'
-    cmds:
-      - mkdir -p '{{.OUT}}'
-      - cp spec/*.qnt '{{.OUT}}/'
-      - quint compile --target tlaplus --server-endpoint {{.SERVER}} --main keys_inductive '{{.OUT}}/keys_inductive.qnt' > '{{.OUT}}/keys_inductive.tla'
-      - cd '{{.OUT}}' && apalache-mc check --init={{.INIT}} --next={{.NEXT}} --inv={{.INVARIANT}} --length={{.LENGTH}} keys_inductive.tla
-
   spec/tamarin:
-    desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping, composite signatures and hybrid wraps) and spec/succession.spthy (founding again) with Tamarin for unbounded sessions; needs tamarin-prover and maude
+    desc: Prove the lemmas of spec/join.spthy (joining, approval, key wrapping, composite signatures and hybrid wraps) with Tamarin for unbounded sessions; needs tamarin-prover and maude
     env:
       # Tamarin prints the lemmas with Unicode symbols.
       LC_ALL: C.UTF-8
@@ -122,85 +87,19 @@ tasks:
       # matches without deriving it) fails the run, so derivation checks get
       # the time they need.
       - |
-        for theory in spec/join.spthy spec/succession.spthy; do
-          out=$(tamarin-prover --prove --stop-on-trace=SEQDFS --derivcheck-timeout=120 "$theory" 2>&1) || { echo "$out"; exit 1; }
-          echo "$out" | sed -n '/summary of summaries/,$p'
-          if echo "$out" | grep -qE 'falsified|analysis incomplete|wellformedness check failed'; then exit 1; fi
-        done
+        out=$(tamarin-prover --prove --stop-on-trace=SEQDFS --derivcheck-timeout=120 spec/join.spthy 2>&1) || { echo "$out"; exit 1; }
+        echo "$out" | sed -n '/summary of summaries/,$p'
+        if echo "$out" | grep -qE 'falsified|analysis incomplete|wellformedness check failed'; then exit 1; fi
 
   spec/simulate:
-    desc: Random simulation of spec/control.qnt, SAMPLES histories (1000) of up to STEPS steps (10), checking INVARIANT (safety) with the Quint BACKEND (rust)
+    desc: Explore histories of the Artifact models
     vars:
-      STEPS: '{{.STEPS | default "10"}}'
+      STEPS: '{{.STEPS | default "12"}}'
       SAMPLES: '{{.SAMPLES | default "1000"}}'
-      INVARIANT: '{{.INVARIANT | default "safety"}}'
-      BACKEND: '{{.BACKEND | default "rust"}}'
-      OUT: '{{.ROOT_DIR}}/.tmp/spec/simulate'
-    cmds:
-      # The model publishes at most MAX_CONTROLS - 1 Controls after genesis;
-      # a copy allows one per step so deeper histories are reachable.
-      - mkdir -p '{{.OUT}}'
-      - |
-        sed 's/pure val MAX_CONTROLS: int = [0-9]*/pure val MAX_CONTROLS: int = {{add .STEPS 1}}/' spec/control.qnt > '{{.OUT}}/control.qnt'
-        grep -q 'MAX_CONTROLS: int = {{add .STEPS 1}}$' '{{.OUT}}/control.qnt'
-      - quint run '{{.OUT}}/control.qnt' --backend={{.BACKEND}} --invariant={{.INVARIANT}} --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
-
-  spec/simulate/moves:
-    desc: Random simulation of spec/refound.qnt, spec/migrate.qnt and spec/founders.qnt, SAMPLES histories (20000) each of up to STEPS steps (30), checking safety with the Quint BACKEND (rust)
-    vars:
-      STEPS: '{{.STEPS | default "30"}}'
-      SAMPLES: '{{.SAMPLES | default "20000"}}'
       BACKEND: '{{.BACKEND | default "rust"}}'
     cmds:
-      - quint run spec/refound.qnt --main refound --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
-      - quint run spec/migrate.qnt --main migrate --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
-      - quint run spec/founders.qnt --main founders --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
-
-  spec/simulate/founders:
-    desc: Random simulation of spec/founders.qnt (two admins founding again at once), SAMPLES histories (20000) of up to STEPS steps (20) with the Quint BACKEND (typescript)
-    vars:
-      STEPS: '{{.STEPS | default "20"}}'
-      SAMPLES: '{{.SAMPLES | default "20000"}}'
-      BACKEND: '{{.BACKEND | default "typescript"}}'
-    cmds:
-      - quint run spec/founders.qnt --main founders --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
-
-  spec/simulate/takeover:
-    desc: Random simulation of spec/takeover.qnt (write authority, takeovers and compactions), SAMPLES histories (20000) of up to STEPS steps (8) with the Quint BACKEND (rust)
-    vars:
-      STEPS: '{{.STEPS | default "8"}}'
-      SAMPLES: '{{.SAMPLES | default "20000"}}'
-      BACKEND: '{{.BACKEND | default "rust"}}'
-    cmds:
-      - quint run spec/takeover.qnt --main takeover --backend={{.BACKEND}} --invariant=takeoverSafety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
-
-  spec/traces:
-    desc: Replay TRACES random traces (2000) of spec/keys.qnt and spec/takeover.qnt, from SEED (7), against protocol.PlanKeys and protocol.Authority (pkg/protocol/*_itf_test.go) with the Quint BACKEND (rust)
-    vars:
-      TRACES: '{{.TRACES | default "2000"}}'
-      SEED: '{{.SEED | default "7"}}'
-      BACKEND: '{{.BACKEND | default "rust"}}'
-      OUT: '{{.ROOT_DIR}}/.tmp/spec'
-    cmds:
-      - rm -rf '{{.OUT}}/keys-traces' '{{.OUT}}/takeover-traces' && mkdir -p '{{.OUT}}/keys-traces' '{{.OUT}}/takeover-traces'
-      # In batches of 2000 traces: Quint holds every trace of a run in memory
-      # before writing it, and 20000 takeover traces outgrow Node's heap.
-      # The first batch takes SEED as given (Quint prints seeds as unsigned
-      # 64-bit hex, past shell arithmetic); each later one a checksum of SEED
-      # and its number, since Quint's generator counts up from its seed and
-      # SEED + 1 would replay most of the batch before it.
-      - for: [keys 10, takeover 8]
-        cmd: |
-          set -- {{.ITEM}}
-          left={{.TRACES}} batch=0
-          while [ "$left" -gt 0 ]; do
-            n=$(( left < 2000 ? left : 2000 ))
-            seed='{{.SEED}}'
-            if [ "$batch" -gt 0 ]; then seed=$(printf '%s-%s' "$seed" "$batch" | cksum | cut -d ' ' -f 1); fi
-            quint run "spec/$1.qnt" --main "$1" --backend={{.BACKEND}} --max-steps="$2" --max-samples="$n" --n-traces="$n" --seed="$seed" --out-itf "{{.OUT}}/$1-traces/trace_${batch}_{seq}.itf.json"
-            left=$(( left - n )) batch=$(( batch + 1 ))
-          done
-      - ENBU_KEYS_TRACES='{{.OUT}}/keys-traces' ENBU_TAKEOVER_TRACES='{{.OUT}}/takeover-traces' go test -count=1 -run '^(TestPlanKeysFollowsTheModelTraces|TestAuthorityFollowsTheTakeoverTraces)$' ./pkg/protocol
+      - for: [artifact_epoch, artifact_lifecycle, artifact_replica, artifact_register]
+        cmd: quint run spec/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
   cli/test:
     desc: Run all CLI tests
@@ -302,7 +201,7 @@ tasks:
     env:
       CGO_ENABLED: '0'
     cmds:
-      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/wsp/...
+      - go test -v ${ENBU_TEST_SHUFFLE--shuffle=on} -tags=fixture ./app/... ./desktop ./desktop/rpc ./pkg/config/... ./pkg/dotenv/... ./pkg/fsutil/... ./pkg/provider/... ./pkg/storage/... ./pkg/artifact/...
 
   identity/test/e2e:
     desc: Run Identity CLI E2E with local OCI and persistent vTPM (real OS keyring required)

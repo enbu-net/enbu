@@ -44,7 +44,7 @@ describe("enbu Oxlint rules", () => {
   });
 
   it("rejects Wails access outside the backend adapter", () => {
-    const { report, visitors } = visitorsFor("no-direct-wails-binding");
+    const { report, visitors } = visitorsFor("no-direct-backend-adapter");
     const literal = (value: string) => ({ type: "Literal", value });
     visitors.ImportDeclaration({
       source: literal("../bindings/github.com/enbu-net/enbu/desktop/wails"),
@@ -56,6 +56,21 @@ describe("enbu Oxlint rules", () => {
     visitors.ImportDeclaration({ source: literal("./binding-helpers") });
     visitors.ExportNamedDeclaration({ source: null });
 
+    expect(report).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps hooks on the shared backend across the editor and preview", () => {
+    const { report, visitors } = visitorsFor("no-direct-backend-adapter");
+    const source = (value: string) => ({ source: { type: "Literal", value } });
+    visitors.ImportDeclaration(source("../../lib/vscode"));
+    visitors.ImportExpression(source("../../lib/mock-backend"));
+    visitors.ExportNamedDeclaration(source("../lib/vscode.ts"));
+    visitors.ExportAllDeclaration(source("../lib/mock-state"));
+    expect(report).toHaveBeenCalledTimes(4);
+
+    visitors.ImportDeclaration(source("../../lib/backend"));
+    visitors.ImportDeclaration(source("../../lib/use-host"));
+    visitors.ImportDeclaration(source("../../lib/webview-protocol"));
     expect(report).toHaveBeenCalledTimes(4);
   });
 

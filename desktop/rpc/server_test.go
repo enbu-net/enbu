@@ -8,7 +8,6 @@ import (
 	"io"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,9 +134,6 @@ func TestInitialize(t *testing.T) {
 	if got.ProtocolVersion != ProtocolVersion || got.AppVersion != "1.2.3" || len(got.Methods) != len(Methods) {
 		t.Errorf("initialize = %+v", got)
 	}
-	if !slices.Contains(got.Events, desktop.EventProgress) {
-		t.Errorf("events = %v, want %q", got.Events, desktop.EventProgress)
-	}
 }
 
 func TestCallsServiceMethods(t *testing.T) {
@@ -180,9 +176,9 @@ func TestRejectsBadRequests(t *testing.T) {
 		{"invalid JSON", `{`, codeParseError},
 		{"wrong version", `{"jsonrpc":"1.0","id":1,"method":"GetAppVersion"}`, codeInvalidRequest},
 		{"unknown method", `{"jsonrpc":"2.0","id":1,"method":"Start"}`, codeMethodNotFound},
-		{"params not an array", `{"jsonrpc":"2.0","id":1,"method":"ListVariables","params":{"env":"dev"}}`, codeInvalidParams},
-		{"too many params", `{"jsonrpc":"2.0","id":1,"method":"ListVariables","params":["dev","",""]}`, codeInvalidParams},
-		{"wrong param type", `{"jsonrpc":"2.0","id":1,"method":"ListVariables","params":[1]}`, codeInvalidParams},
+		{"params not an array", `{"jsonrpc":"2.0","id":1,"method":"GetArtifacts","params":{"env":"dev"}}`, codeInvalidParams},
+		{"too many params", `{"jsonrpc":"2.0","id":1,"method":"GetArtifacts","params":["dev","",""]}`, codeInvalidParams},
+		{"wrong param type", `{"jsonrpc":"2.0","id":1,"method":"GetArtifacts","params":[1,""]}`, codeInvalidParams},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -204,32 +200,6 @@ func TestNotificationGetsNoResponse(t *testing.T) {
 	c.request(2, "GetAppVersion")
 	if resp := c.receive(); string(resp.ID) != "2" {
 		t.Errorf("first response id = %s, want 2", resp.ID)
-	}
-}
-
-func TestEventsBecomeNotifications(t *testing.T) {
-	t.Parallel()
-	c := startServer(t)
-	// Serve installs the emitter before it reads; a request round trip
-	// guarantees that has happened.
-	c.request(1, "GetAppVersion")
-	c.receive()
-
-	// The pipe blocks the writer until the test reads.
-	go c.app.Events.OnStepProgress(app.ProgressStep{Op: app.OpPull, Step: app.StepDecrypt, Status: app.StepStart})
-	msg := c.receive()
-	if msg.Method != methodEvent || msg.ID != nil {
-		t.Fatalf("message = %+v, want an event notification", msg)
-	}
-	var params struct {
-		Name string           `json:"name"`
-		Data app.ProgressStep `json:"data"`
-	}
-	if err := json.Unmarshal(msg.Params, &params); err != nil {
-		t.Fatalf("unmarshal params: %v", err)
-	}
-	if params.Name != desktop.EventProgress || params.Data.Step != app.StepDecrypt {
-		t.Errorf("event = %+v", params)
 	}
 }
 
@@ -295,11 +265,11 @@ func TestPendingCallsFailWhenClientLeaves(t *testing.T) {
 func TestPanicRepliesInternalAndKeepsServing(t *testing.T) {
 	t.Parallel()
 	c := startServerWith(t, func(s *Server) {
-		s.methods["ListVariables"] = reflect.ValueOf(func(env, path string) (desktop.VariablesResponse, error) {
-			panic("secret value " + env)
+		s.methods["GetArtifacts"] = reflect.ValueOf(func(path, selection string) (app.ArtifactScreen, error) {
+			panic("secret value " + path)
 		})
 	})
-	c.request(1, "ListVariables", "dev", "")
+	c.request(1, "GetArtifacts", "dev", "")
 	resp := c.receive()
 	if resp.Error == nil || resp.Error.Data == nil || resp.Error.Data.Code != apperr.CodeInternal {
 		t.Fatalf("error = %+v, want an internal application error", resp.Error)
@@ -364,7 +334,7 @@ func TestServiceStopsWritingAfterServeReturns(t *testing.T) {
 		t.Fatalf("Serve() error = %v", err)
 	}
 	out.closed = true
-	a.Events.OnStepProgress(app.ProgressStep{Op: app.OpPull, Step: app.StepDecrypt, Status: app.StepDone})
+
 	if _, err := core.BrowseRepository(); err == nil {
 		t.Error("BrowseRepository after Serve returned succeeded, want no picker")
 	}

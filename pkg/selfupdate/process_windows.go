@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"math"
 	"os"
 
 	"golang.org/x/sys/windows"
@@ -10,7 +11,11 @@ import (
 const stillActive = 259
 
 func processAlive(pid int) bool {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	id := int64(pid)
+	if id <= 0 || id > math.MaxUint32 {
+		return false
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(id))
 	if err != nil {
 		return false
 	}

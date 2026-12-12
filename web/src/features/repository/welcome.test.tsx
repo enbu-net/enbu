@@ -23,7 +23,6 @@ vi.mock("../../lib/backend", async () => ({
 }));
 vi.mock("../../lib/platform", () => ({
   openURL: vi.fn(),
-  onProgress: () => () => {},
 }));
 
 setupDom();
@@ -35,9 +34,7 @@ function repoInfo(overrides: Partial<RepoInfo> = {}): RepoInfo {
     path: "/home/octo/app",
     owner: "octo",
     repo: "app",
-    initialized: true,
     has_remote: true,
-    storage_configured: true,
     ...overrides,
   };
 }
@@ -178,9 +175,9 @@ describe("Welcome", () => {
     expect(steps().map((step) => step.open)).toEqual([false, true, false, false]);
   });
 
-  it("tells a joiner to send the fingerprint to the admin", async () => {
+  it("tells a joiner to verify their device ID with the admin", async () => {
     await renderWelcome();
-    expect(nth(steps(), 3).textContent).toContain("Send it to the admin");
+    expect(nth(steps(), 3).textContent).toContain("Confirm your device ID");
   });
 
   it("shows the device code of the sign-in in place of the welcome", async () => {

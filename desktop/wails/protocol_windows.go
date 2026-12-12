@@ -30,8 +30,13 @@ func registerProtocolHandler() error {
 		return fmt.Errorf("creating protocol command key: %w", err)
 	}
 	defer func() { _ = commandKey.Close() }()
-	if err := commandKey.SetStringValue("", fmt.Sprintf(`"%s" "%%1"`, executable)); err != nil {
+	if err := commandKey.SetStringValue("", protocolCommand(executable)); err != nil {
 		return fmt.Errorf("setting protocol command: %w", err)
 	}
 	return nil
+}
+
+// The registry needs the literal Windows path, including its backslashes.
+func protocolCommand(executable string) string {
+	return `"` + executable + `" "%1"`
 }

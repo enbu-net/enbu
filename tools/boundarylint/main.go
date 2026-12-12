@@ -1,5 +1,5 @@
-// boundarylint enforces storage boundaries that keep destructive operations
-// behind application-layer authorization and validation.
+// boundarylint checks how clients reach Artifact operations and where
+// storage may be modified.
 package main
 
 import (
@@ -36,7 +36,7 @@ func main() {
 
 func run(root string) ([]string, error) {
 	var violations []string
-	for _, layer := range []string{appLayer, "cli", "desktop"} {
+	for _, layer := range []string{appLayer, "cli", "desktop", repositoryLayer} {
 		err := filepath.WalkDir(filepath.Join(root, layer), func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -63,97 +63,59 @@ func run(root string) ([]string, error) {
 	return violations, nil
 }
 
-// Adding a new physical deletion path needs explicit review of its trust and
-// concurrency conditions. Restrict each approved path to its own object kind.
-var deletionKinds = map[string]string{
-	"app/compact.go:deleteRevisions":   "KindState",
-	"app/compact.go:deleteCompactions": "KindCompaction",
-	"app/init.go:requestJoin":          "KindRequest",
-	// Join requests carry no authority; an admin deletes them.
-	"app/join_requests.go:deleteRequests": "KindRequest",
-}
-
 func inspect(files *token.FileSet, file *ast.File, layer, path string) []string {
 	var violations []string
 	emit := func(position token.Pos, message string) {
 		violations = append(violations, fmt.Sprintf("%s:%d: %s", path, files.Position(position).Line, message))
 	}
-	storageAlias := ""
-	for _, spec := range file.Imports {
-		importPath, _ := strconv.Unquote(spec.Path.Value)
-		if layer != appLayer && isStorageImplementation(importPath) {
-			emit(spec.Pos(), "route workspace storage and signed history through app")
-		}
-		if importPath == module+"pkg/storage" {
-			storageAlias = "storage"
-			if spec.Name != nil {
-				storageAlias = spec.Name.Name
-			}
-		}
-	}
-	if layer != appLayer {
+	if layer != appLayer && layer != repositoryLayer {
+		inspectClient(file, emit)
 		return violations
 	}
-	allowed := approvedDeletions(file, path, storageAlias)
-	ast.Inspect(file, func(node ast.Node) bool {
-		if literal, ok := node.(*ast.CompositeLit); ok && path == "app/conflicts.go" {
-			allowConflictChoice(literal, allowed)
-		}
-		if method, ok := node.(*ast.SelectorExpr); ok && method.Sel.Name == deleteMethod && !allowed[method] {
-			emit(method.Pos(), "physical storage deletion must stay in a reviewed path with a fixed object kind")
-		}
-		return true
-	})
-	return violations
-}
-
-// approvedDeletions finds the storage Delete calls of the reviewed deletion
-// paths in file, each with its fixed object kind.
-func approvedDeletions(file *ast.File, path, storageAlias string) map[*ast.SelectorExpr]bool {
-	allowed := map[*ast.SelectorExpr]bool{}
 	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
-		}
-		kind := deletionKinds[path+":"+fn.Name.Name]
-		if kind == "" {
-			continue
-		}
-		ast.Inspect(fn.Body, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if ok && len(call.Args) == 4 {
-				if method, ok := call.Fun.(*ast.SelectorExpr); ok && method.Sel.Name == deleteMethod &&
-					isImportedSelector(call.Args[1], storageAlias, kind) {
-					allowed[method] = true
+		ast.Inspect(decl, func(node ast.Node) bool {
+			if method, ok := node.(*ast.SelectorExpr); ok {
+				if layer == appLayer && rawStoreMethod(method.Sel.Name) && !appTransport(path, decl, method) {
+					emit(method.Pos(), "route Artifact reads and publication through the repository")
 				}
+				if method.Sel.Name == deleteMethod {
+					emit(method.Pos(), "physical storage deletion must stay in a reviewed path using the retirement inventory")
+				}
+			}
+			// An allowed call is terminal. Referring to Delete as a value
+			// anywhere else is rejected, including inside PruneAt.
+			if call, ok := node.(*ast.CallExpr); ok && isRetirement(call, decl, path) {
+				return false
 			}
 			return true
 		})
 	}
-	return allowed
+	return violations
 }
 
-// allowConflictChoice allows the boolean Delete field of a merge.Choice
-// literal: conflict choices carry it in the wire format.
-func allowConflictChoice(literal *ast.CompositeLit, allowed map[*ast.SelectorExpr]bool) {
-	if !isImportedSelector(literal.Type, "merge", "Choice") {
-		return
+func isRetirement(call *ast.CallExpr, decl ast.Decl, path string) bool {
+	f, ok := decl.(*ast.FuncDecl)
+	if !ok || f.Name.Name != "PruneAt" || receiver(f) != "Workspace" || path != repositoryLayer+"/retention.go" || len(call.Args) != 3 {
+		return false
 	}
-	for _, element := range literal.Elts {
-		field, ok := element.(*ast.KeyValueExpr)
-		if !ok {
-			continue
-		}
-		if key, ok := field.Key.(*ast.Ident); ok && key.Name == deleteMethod && isImportedSelector(field.Value, "c", deleteMethod) {
-			if value, ok := field.Value.(*ast.SelectorExpr); ok {
-				allowed[value] = true
-			}
-		}
+	method, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || method.Sel.Name != deleteMethod || !isSelector(call.Args[1], "job", "Kind") {
+		return false
 	}
+	recv, ok := method.X.(*ast.SelectorExpr)
+	ctx, ctxOK := call.Args[0].(*ast.Ident)
+	if !ok || recv.Sel.Name != "Store" || !isSelector(recv.X, "w", "repo") || !ctxOK || ctx.Name != "ctx" {
+		return false
+	}
+	addr, ok := call.Args[2].(*ast.CallExpr)
+	if !ok || len(addr.Args) != 1 || !isSelector(addr.Args[0], "job", "ID") {
+		return false
+	}
+	name, ok := addr.Fun.(*ast.Ident)
+	return ok && name.Name == "address"
 }
 
-func isImportedSelector(expr ast.Expr, alias, member string) bool {
+func isSelector(expr ast.Expr, alias, member string) bool {
 	sel, ok := expr.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != member {
 		return false
@@ -163,7 +125,7 @@ func isImportedSelector(expr ast.Expr, alias, member string) bool {
 }
 
 func isStorageImplementation(path string) bool {
-	for _, root := range []string{module + "pkg/storage", module + "pkg/wsp", "oras.land/oras-go/v2", "github.com/minio/minio-go/v7"} {
+	for _, root := range []string{module + "pkg/storage", module + repositoryLayer, "github.com/fxamacker/cbor", "oras.land/oras-go/v2", "github.com/minio/minio-go/v7"} {
 		if path == root || strings.HasPrefix(path, root+"/") {
 			return true
 		}
@@ -171,9 +133,89 @@ func isStorageImplementation(path string) bool {
 	return false
 }
 
+// The app implements a local metadata cache and stages or resends the
+// exact objects of a management attempt. Other operations go through
+// repository methods, including ordinary edits and history reads.
+func appTransport(path string, decl ast.Decl, sel *ast.SelectorExpr) bool {
+	f, ok := decl.(*ast.FuncDecl)
+	if !ok || sel.Sel.Name == "Discover" {
+		return false
+	}
+	switch path {
+	case "app/artifact_cache.go":
+		return receiver(f) == "artifactMetadataStore" && f.Name.Name == fetchHead &&
+			(sel.Sel.Name == fetchHead || isSelector(sel.X, "s", "cache"))
+	case "app/artifact_management.go":
+		return receiver(f) == "controlAttempt" && f.Name.Name == "send" ||
+			receiver(f) == "controlOutput" && f.Name.Name == publish && sel.Sel.Name == publish
+	}
+	return false
+}
+
+func receiver(f *ast.FuncDecl) string {
+	if f.Recv == nil {
+		return ""
+	}
+	ptr, ok := f.Recv.List[0].Type.(*ast.StarExpr)
+	if !ok {
+		return ""
+	}
+	if typ, ok := ptr.X.(*ast.Ident); ok {
+		return typ.Name
+	}
+	return ""
+}
+
+func rawStoreMethod(name string) bool {
+	switch name {
+	case publish, "Discover", fetchHead:
+		return true
+	}
+	return false
+}
+
+func inspectClient(file *ast.File, emit func(token.Pos, string)) {
+	alias := ""
+	for _, spec := range file.Imports {
+		path, _ := strconv.Unquote(spec.Path.Value)
+		switch {
+		case isStorageImplementation(path):
+			emit(spec.Pos(), "route workspace storage and signed history through app")
+		case path == module+"pkg/artifact":
+			alias = "artifact"
+			if spec.Name != nil {
+				alias = spec.Name.Name
+			}
+			if alias == "." {
+				emit(spec.Pos(), "use qualified Artifact values in clients")
+			}
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		name := sel.Sel.Name
+		if rawStoreMethod(name) || name == "OpenStorage" {
+			emit(sel.Pos(), "route workspace storage and signed history through app")
+		}
+		if ident, ok := sel.X.(*ast.Ident); ok && ident.Name == alias {
+			switch name {
+			case "ID", "Digest", "Version", "Metadata", "ErrInvalid": // command arguments and their validation
+			default:
+				emit(sel.Pos(), "route Artifact decisions through app")
+			}
+		}
+		return true
+	})
+}
+
 const (
-	// appLayer is the only layer that may reach storage.
-	appLayer = "app"
+	repositoryLayer = "pkg/artifact/repository"
+	appLayer        = "app"
 	// deleteMethod is the name of Storage's physical deletion.
 	deleteMethod = "Delete"
+	fetchHead    = "FetchHead"
+	publish      = "Publish"
 )

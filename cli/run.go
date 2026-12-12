@@ -19,7 +19,7 @@ import (
 )
 
 type runFlags struct {
-	envName, file          string
+	file                   string
 	preserveEnv, noMasking bool
 	allow                  []string
 }
@@ -29,7 +29,7 @@ func newRunCommand(a *app.App, p Process) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [flags] -- COMMAND [ARGS...]",
 		Short: "Run a command with the secrets in its environment",
-		Long: `Decrypts the variables of the environment's .env file (or of the file --file
+		Long: `Decrypts the variables of the shared .env file (or of the file --file
 names) and runs COMMAND with them as environment variables, without writing
 the file. Secrets replace variables of the same
 name unless --preserve-env is given. The command's exit status is returned.
@@ -51,11 +51,11 @@ the like) pass only with --allow NAME, every time.`,
 			if jsonEnabled(cmd) {
 				return invalidArgument("--json cannot be used with run: the command owns stdout", nil)
 			}
-			pulled, all, err := f.variables(cmd, a, p.Dir)
+			pulled, err := f.variables(cmd, a, p.Dir)
 			if err != nil {
 				return err
 			}
-			secrets, err := f.passed(cmd, a, pulled, all)
+			secrets, err := f.passed(cmd, a, pulled)
 			if err != nil {
 				return err
 			}
@@ -69,34 +69,32 @@ the like) pass only with --allow NAME, every time.`,
 			child.Stdin = cmd.InOrStdin()
 			// Wait has copied all output once it returns; what a masker
 			// still holds is output that did not turn into a value.
-			defer f.connectOutput(cmd, child, runenv.Maskable(all, secrets, child.Env))()
+			defer f.connectOutput(cmd, child, runenv.Maskable(pulled.Variables, secrets, child.Env))()
 			return runChild(cmd, child)
 		},
 	}
 	cmd.Flags().SetInterspersed(false)
-	cmd.Flags().StringVarP(&f.envName, flagEnv, "e", "", usageEnv)
 	cmd.Flags().BoolVar(&f.preserveEnv, "preserve-env", false, "Keep variables already set in the environment over secrets of the same name")
 	cmd.Flags().BoolVar(&f.noMasking, "no-masking", false, "Do not conceal secret values in output that is not a terminal")
 	cmd.Flags().StringArrayVar(&f.allow, "allow", nil, "Pass this variable, and let it pass from now on unless it changes what programs load, such as PATH or NODE_OPTIONS (repeatable)")
-	cmd.Flags().StringVar(&f.file, "file", "", "Take the variables from this .env file of the environment instead of its own .env")
+	cmd.Flags().StringVar(&f.file, "file", "", "Read the variables from this shared file instead of .env")
 	return cmd
 }
 
-// variables are the variables of the environment's .env, or of f.file.
-func (f *runFlags) variables(cmd *cobra.Command, a *app.App, dir string) (*app.PulledEnvironment, map[string]string, error) {
-	result, err := a.PullEnvironment(cmd.Context(), f.envName)
+func (f *runFlags) variables(cmd *cobra.Command, a *app.App, dir string) (*app.PulledEnvironment, error) {
+	var path string
+	if f.file != "" {
+		paths, err := folderPaths(a, dir, []string{f.file})
+		if err != nil {
+			return nil, err
+		}
+		path = paths[0]
+	}
+	loc, err := a.ArtifactLocation()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if f.file == "" {
-		return result, result.Variables, nil
-	}
-	paths, err := folderPaths(a, dir, []string{f.file})
-	if err != nil {
-		return nil, nil, err
-	}
-	vars, err := result.FileVariables(paths[0])
-	return result, vars, err
+	return a.ArtifactRunEnvironment(cmd.Context(), loc, path)
 }
 
 // connectOutput gives child the command's output, masking secrets where it

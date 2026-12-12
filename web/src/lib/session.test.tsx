@@ -52,9 +52,7 @@ describe("SessionProvider", () => {
 
     const repo = {
       path: "/s3",
-      initialized: true,
       has_remote: false,
-      storage_configured: true,
     };
     await act(async () => session().setRepo(repo));
     await settle();
@@ -68,7 +66,7 @@ describe("SessionProvider", () => {
     mocked.GetAuthStatus.mockResolvedValue({ authenticated: false, workspace_configured: true });
     const session = await renderSession();
     mocked.GetAuthStatus.mockRejectedValue(new Error("keyring locked"));
-    const repo = { path: "/ghcr", initialized: true, has_remote: true, storage_configured: true };
+    const repo = { path: "/ghcr", has_remote: true, storage_configured: true };
     await act(async () => session().setRepo(repo));
     await settle();
 

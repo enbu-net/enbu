@@ -16,9 +16,9 @@ function rejection(code: string, params: Record<string, string> = {}) {
 
 describe("toAppError", () => {
   it("keeps the payload the desktop service marshalled", () => {
-    const err = toAppError(rejection("edit_conflict", { keys: "A" }));
+    const err = toAppError(rejection("conflict", { keys: "A" }));
     expect(err).toBeInstanceOf(AppError);
-    expect(err.payload).toMatchObject({ code: "edit_conflict", params: { keys: "A" } });
+    expect(err.payload).toMatchObject({ code: "conflict", params: { keys: "A" } });
   });
 
   it("turns anything else into internal without exposing its message", () => {
@@ -42,22 +42,23 @@ describe("serviceBackend", () => {
   }
 
   it("calls every method of the service with its arguments and result", async () => {
-    const AddVariable = vi.fn(async () => {});
+    const TrackArtifact = vi.fn(async () => {});
     const GetAppVersion = vi.fn(async () => "1.2.3");
-    const backend = service({ AddVariable, GetAppVersion });
-    const target = { workspace_id: "w", environment: "default", incarnation: "i" };
-    await backend.AddVariable("/repo", target, ".env", "TOKEN", "secret");
-    expect(AddVariable).toHaveBeenCalledWith("/repo", target, ".env", "TOKEN", "secret");
+    const backend = service({ TrackArtifact, GetAppVersion });
+    await backend.TrackArtifact("/repo", "selection", "file.txt");
+    expect(TrackArtifact).toHaveBeenCalledWith("/repo", "selection", "file.txt");
     await expect(backend.GetAppVersion()).resolves.toBe("1.2.3");
   });
 
   it("rejects with the AppError the desktop service returned", async () => {
     const backend = service({
-      ApproveMember: async () => {
+      AdmitArtifact: async () => {
         throw rejection("access_denied");
       },
     });
-    const err = await backend.ApproveMember("d2", "").catch((e: unknown) => e);
+    const err = await backend
+      .AdmitArtifact("/repo", "selection", "request", "device")
+      .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AppError);
     expect(toDisplayError(err).code).toBe("access_denied");
   });

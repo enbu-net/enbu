@@ -18,7 +18,6 @@ type request struct {
 	err    error
 }
 type Actor struct {
-	id     int
 	events chan request
 	ctx    context.Context
 }
@@ -44,8 +43,9 @@ type Scheduler struct {
 	// Hold defers this boundary while another actor can reach it, forcing a race.
 	Hold string
 
-	Tape *Tape
-	rng  *rand.Rand
+	Tape  *Tape
+	rng   *rand.Rand
+	steps int
 }
 
 func NewScheduler(t *Tape) *Scheduler {
@@ -75,7 +75,7 @@ func (s *Scheduler) Run(ctx context.Context, jobs []func(*Actor) error) ([]error
 		}
 	}
 	for i, job := range jobs {
-		a := &Actor{id: i, events: make(chan request), ctx: ctx}
+		a := &Actor{events: make(chan request), ctx: ctx}
 		actors[i] = a
 		wg.Go(func() {
 			var e error
@@ -129,6 +129,7 @@ func (s *Scheduler) Run(ctx context.Context, jobs []func(*Actor) error) ([]error
 		if e := s.Tape.Observe("boundary", chosen, r.name); e != nil {
 			return nil, e
 		}
+		s.steps++
 		e := r.run()
 		select {
 		case r.resume <- e:

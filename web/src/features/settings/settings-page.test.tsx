@@ -130,9 +130,8 @@ describe("SettingsPage", () => {
         withSession(<SettingsPage onAddAccount={addAccount} />, {
           repo: {
             path: "/workspace",
-            initialized: true,
+            artifact: "selection",
             has_remote: false,
-            storage_configured: true,
             storage: "oci://ghcr.io/octo/workspace-enbu",
           },
         }),

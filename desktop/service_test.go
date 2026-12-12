@@ -8,15 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/enbu-net/enbu/app"
-	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/config"
@@ -37,28 +34,6 @@ func TestValidateRepoPath(t *testing.T) {
 	}
 	if repo.Owner != "octo" || repo.Repo != "hello" {
 		t.Fatalf("repo = %s/%s, want octo/hello", repo.Owner, repo.Repo)
-	}
-}
-
-func TestProgressEmitsEvents(t *testing.T) {
-	t.Parallel()
-	s := NewService(newTestApp(t))
-	// Without an emitter the hooks are no-ops.
-	s.app.Events.OnStepProgress(app.ProgressStep{Op: "pull"})
-
-	type event struct {
-		name string
-		data any
-	}
-	var events []event
-	Attach(t.Context(), s, Host{Emit: func(name string, data any) {
-		events = append(events, event{name, data})
-	}})
-	step := app.ProgressStep{Op: "pull", Step: "decrypt", Status: "done"}
-	s.app.Events.OnStepProgress(step)
-	want := []event{{EventProgress, step}}
-	if !reflect.DeepEqual(events, want) {
-		t.Fatalf("events = %#v, want %#v", events, want)
 	}
 }
 
@@ -288,9 +263,6 @@ func TestListRepositoriesDeduplicatesHistory(t *testing.T) {
 func TestRepositoryOperationsDoNotChangeWorkingDirectory(t *testing.T) {
 	t.Parallel()
 	repoDir := newGitRepo(t)
-	if err := os.WriteFile(filepath.Join(repoDir, "enbu.toml"), []byte("version = \"v1alpha3\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	original, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -301,91 +273,13 @@ func TestRepositoryOperationsDoNotChangeWorkingDirectory(t *testing.T) {
 	if _, err := s.SelectRepository(repoDir); err != nil {
 		t.Fatal(err)
 	}
-	// Listing needs a founded workspace; failing must not move the process
-	// either.
-	_, _ = s.ListEnvironments()
+	_, _ = s.GetArtifacts(repoDir, "stale")
 	current, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if current != original {
 		t.Fatalf("working directory changed to %q, want %q", current, original)
-	}
-}
-
-func TestRepoInfoRequiresPrivateKeyForInitialized(t *testing.T) {
-	t.Parallel()
-	repoDir := newGitRepo(t)
-	if err := os.WriteFile(filepath.Join(repoDir, "enbu.toml"), []byte("version = \"v1alpha3\"\nworkspace_id = \"11111111-1111-4111-8111-111111111111\"\ncontrol_genesis = \"sha256:example\"\nstorage = \"s3://test/store\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	keyStore := &apptest.Identities{}
-	a := newTestApp(t)
-	a.Identities = keyStore
-	s := NewService(a)
-
-	info, err := s.SelectRepository(repoDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Initialized {
-		t.Fatal("repository reported initialized without a private key")
-	}
-
-	keyStore.Use("11111111-1111-4111-8111-111111111111", nil, nil)
-	info, err = s.GetRepoStatus()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !info.Initialized {
-		t.Fatal("repository not initialized after private key was stored")
-	}
-}
-
-func TestRepoInfoReturnsUnfoundedStorageSettings(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	cfg := config.NewProject()
-	cfg.Storage = "s3://bucket/team?region=test-region&endpoint=https://storage.example.test&path_style=true"
-	if err := config.SaveProjectTo(dir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	s := NewService(newTestApp(t))
-	info, err := s.SelectRepository(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Initialized || info.StorageConfigured || info.StorageDraft == nil || *info.StorageDraft != cfg.Storage {
-		t.Fatalf("unfinished workspace: %+v", info)
-	}
-}
-
-func TestConfiguredStorageCanBeSelectedWithoutGitOrGitHub(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	cfg := config.NewProject()
-	cfg.Storage = "local:///tmp/enbu-desktop-test"
-	cfg.ControlGenesis = "sha256:example"
-	if err := config.SaveProjectTo(dir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	s := NewService(newTestApp(t))
-	info, err := s.SelectRepository(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !info.StorageConfigured || info.HasRemote {
-		t.Fatalf("%+v", info)
-	}
-	if status, err := s.GetAuthStatus(); err != nil || !status.WorkspaceConfigured {
-		t.Fatalf("%+v, %v", status, err)
-	}
-	cfg.Storage = "oci://ghcr.io/example/workspace"
-	if err := config.SaveProjectTo(dir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	if status, err := s.GetAuthStatus(); err != nil || status.WorkspaceConfigured {
-		t.Fatalf("GitHub auth mode bypassed login: %+v, %v", status, err)
 	}
 }
 

@@ -14,17 +14,12 @@ import (
 	gitprovider "github.com/enbu-net/enbu/pkg/provider/git"
 )
 
-// The shell supplies native dialogs, the OS browser and events to the
+// The shell supplies native dialogs, the OS browser to the
 // frontend, so this package stays independent of the GUI toolkit.
 type (
 	DirectoryPicker func(context.Context) (string, error)
 	BrowserOpener   func(string) error
-	EventEmitter    func(name string, data any)
 )
-
-// EventProgress is the event that carries an operation's progress
-// (app.ProgressStep) to the frontend.
-const EventProgress = "enbu:progress"
 
 // Service is everything the frontend can call: the desktop app binds its
 // exported methods, and desktop/rpc serves the same methods to editor
@@ -46,7 +41,6 @@ type Service struct {
 	sessions   map[string]*oauthSession
 	authLogin  func(context.Context, auth.DevicePrompter) (*auth.StoredToken, error)
 	accounts   accountStore
-	emit       EventEmitter
 	updater    AppUpdater
 	updateMu   sync.Mutex
 	AppVersion string
@@ -76,18 +70,15 @@ func NewService(a *app.App) *Service {
 	if s.git == nil {
 		s.git = gitprovider.NewClient()
 	}
-	a.Events = events{s}
 	s.loadSelectedRepo()
 	return s
 }
 
-// Host is what the shell running a Service supplies: a native folder dialog,
-// the OS browser, and delivery of events to the frontend. A nil field is a
+// Host is what the shell running a Service supplies: a native folder dialog and the OS browser. A nil field is a
 // feature the shell lacks.
 type Host struct {
 	PickDirectory DirectoryPicker
 	OpenURL       BrowserOpener
-	Emit          EventEmitter
 	// Updater updates the desktop app; nil in an editor extension, which the
 	// editor updates.
 	Updater AppUpdater
@@ -99,17 +90,7 @@ func Attach(ctx context.Context, s *Service, host Host) {
 	s.ctx = ctx
 	s.pickDir = host.PickDirectory
 	s.openURL = host.OpenURL
-	s.emit = host.Emit
 	s.updater = host.Updater
-}
-
-// events delivers the app's progress to the frontend.
-type events struct{ s *Service }
-
-func (e events) OnStepProgress(step app.ProgressStep) {
-	if emit := e.s.emit; emit != nil {
-		emit(EventProgress, step)
-	}
 }
 
 func (s *Service) GetAppVersion() string {
@@ -163,15 +144,6 @@ func (s *Service) selectedRepository() string {
 	s.repoMu.Lock()
 	defer s.repoMu.Unlock()
 	return s.repoPath
-}
-
-// requireShown refuses a target without the workspace and environment the
-// frontend showed: the app would write to whatever environment has the name.
-func requireShown(target app.EnvironmentTarget) error {
-	if target.WorkspaceID == "" || target.Environment == "" {
-		return apperr.New(apperr.CodeInvalidArgument, "the workspace and environment on screen are required", nil)
-	}
-	return nil
 }
 
 func errRepositoryChanged() error {

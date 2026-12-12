@@ -27,9 +27,7 @@ function repoInfo(path: string, owner = "", repo = ""): RepoInfo {
     path,
     owner,
     repo,
-    initialized: true,
     has_remote: true,
-    storage_configured: true,
   };
 }
 

@@ -103,12 +103,12 @@ func TestDoctorShowsTheWindowsEnbuInsideWSL(t *testing.T) {
 		want   []string
 	}{
 		{identity.WSLStatus{Exe: "/mnt/c/enbu/enbu.exe", Version: "v1.0.0"}, false,
-			[]string{"Windows enbu: /mnt/c/enbu/enbu.exe (v1.0.0)", "identity_backend: ok — New identities use the hardware (tpm) of Windows"}},
+			[]string{"Windows enbu: /mnt/c/enbu/enbu.exe (v1.0.0)", "Hardware key: available"}},
 		{identity.WSLStatus{Error: "the Windows enbu.exe was not found on PATH"}, false,
-			[]string{"Windows enbu: (not found)", "Windows enbu error: the Windows enbu.exe was not found on PATH", "identity_backend: warn", "Something needs attention"}},
+			[]string{"Windows enbu: (not found)", "Windows enbu error: the Windows enbu.exe was not found on PATH"}},
 		// The Linux Secret Service would not help: WSL never uses it.
 		{identity.WSLStatus{Exe: "/mnt/c/enbu/enbu.exe", Version: "v1.0.0"}, true,
-			[]string{"Credential Manager is disabled. Run enbu.exe doctor in Windows.", "Something needs attention"}},
+			[]string{"Credential Manager is disabled"}},
 	} {
 		a := &app.App{DataDir: t.TempDir(), Identities: &wslDoctorKeyStore{status: tc.status, noKeys: tc.noKeys}, RepositoryDir: t.TempDir()}
 		cmd := NewWithApp("test", a)

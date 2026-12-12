@@ -87,7 +87,7 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 	t.Parallel()
 	for _, backend := range []string{"oci", "s3"} {
 		for _, fault := range []string{"unknown-authority", "wrong-host", "expired", "not-yet-valid"} {
-			for _, operation := range []string{"discover", "head", "blob"} {
+			for _, operation := range []string{"discover", "head"} {
 				t.Run(backend+"/"+fault+"/"+operation, func(t *testing.T) {
 					t.Parallel()
 
@@ -95,13 +95,13 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 					var active atomic.Pointer[tls.Certificate]
 					active.Store(&valid)
 					var requests atomic.Int32
-					object := storage.Object{Kind: storage.KindState, Scope: storage.StateScope("team", "default"), Head: []byte("signed-header-fixture"), Payload: []byte("encrypted-payload-fixture")}
+					object := storage.Object{Kind: storage.ArtifactCommit, Head: []byte("signed-header-fixture")}
 					object.Rev = storage.Sum(object.Head)
-					_, manifest, desc, err := manifestFor(object)
+					manifest, desc, err := fixtureManifest(object)
 					if err != nil {
 						t.Fatal(err)
 					}
-					name, err := storage.Name(object.Kind, object.Scope, object.Rev)
+					name, err := storage.Name(object.Kind, object.Rev)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -116,7 +116,7 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 							w.Header().Set("Content-Type", "application/octet-stream")
 							w.Header().Set("ETag", `"fixture-etag"`)
 							w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
-							http.ServeContent(w, r, "fixture", time.Time{}, bytes.NewReader(storage.Frame(object)))
+							http.ServeContent(w, r, "fixture", time.Time{}, bytes.NewReader(object.Head))
 							return
 						}
 						var data []byte
@@ -130,8 +130,6 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 							data, media, dgst = manifest, ocispec.MediaTypeImageManifest, desc.Digest.String()
 						case strings.HasSuffix(r.URL.Path, "/blobs/"+digest.FromBytes(object.Head).String()):
 							data, media, dgst = object.Head, "application/octet-stream", digest.FromBytes(object.Head).String()
-						case strings.HasSuffix(r.URL.Path, "/blobs/"+digest.FromBytes(object.Payload).String()):
-							data, media, dgst = object.Payload, "application/octet-stream", digest.FromBytes(object.Payload).String()
 						default:
 							http.NotFound(w, r)
 							return
@@ -174,7 +172,7 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 					attempt := func() error {
 						switch operation {
 						case "discover":
-							refs, err := store.Discover(t.Context(), object.Kind, object.Scope)
+							refs, err := store.Discover(t.Context(), object.Kind)
 							if err != nil {
 								return err
 							}
@@ -182,26 +180,14 @@ func TestRemoteTLSCertificateBoundaries(t *testing.T) {
 								return fmt.Errorf("unexpected revisions: %v", refs)
 							}
 						case "head":
-							head, err := store.FetchHead(t.Context(), object.Kind, object.Scope, object.Rev)
+							head, err := store.FetchHead(t.Context(), object.Kind, object.Rev)
 							if err != nil {
 								return err
 							}
 							if !bytes.Equal(head, object.Head) {
 								return fmt.Errorf("wrong header")
 							}
-						case "blob":
-							reader, err := store.OpenPayload(t.Context(), object.Kind, object.Scope, object.Rev)
-							if err != nil {
-								return err
-							}
-							defer func() { _ = reader.Close() }()
-							payload, err := io.ReadAll(reader)
-							if err != nil {
-								return err
-							}
-							if !bytes.Equal(payload, object.Payload) {
-								return fmt.Errorf("wrong payload")
-							}
+
 						}
 						return nil
 					}

@@ -10,7 +10,6 @@ import (
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/clock"
-	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/identity"
 	"github.com/spf13/cobra"
 )
@@ -202,7 +201,7 @@ func newAuthStatusCommand(a *app.App) *cobra.Command {
 func newAuthStatusCommandWithDeps(a *app.App, deps authStatusDeps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Show authentication and environment status",
+		Short: "Show GitHub sign-in and workspace status",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return deps.run(cmd, a)
 		},
@@ -230,23 +229,16 @@ func (deps authStatusDeps) run(cmd *cobra.Command, a *app.App) error {
 		"public_key":         nil,
 		"config_initialized": nil,
 	}
-	owner, repo, err := a.RepoDetector(cmd.Context(), a.RepositoryDir)
-	if err != nil {
-		if jsonEnabled(cmd) {
-			return writeJSON(cmd, status)
-		}
-		cmd.Println("Repo: not in a git repository")
-		return nil
-	}
-	humanPrintf(cmd, "Repo: %s/%s\n", owner, repo)
-	status["repository"] = map[string]string{"owner": owner, "name": repo}
-	status["public_key"] = deps.identityKey(cmd)
-	_, err = config.LoadProjectFrom(a.RepositoryDir)
+	loc, err := a.ArtifactLocation()
 	status["config_initialized"] = err == nil
 	if err == nil {
-		humanPrintf(cmd, "Config: enbu.toml found\n")
-	} else {
+		status["repository"] = loc.Workspace
+		humanPrintf(cmd, "Workspace: %s\n", loc.Workspace)
+		status["public_key"] = deps.identityKey(cmd)
+	} else if errors.Is(err, fs.ErrNotExist) || apperr.Is(err, apperr.CodeNotInitialized) {
 		humanPrintf(cmd, "Config: not initialized\n")
+	} else {
+		return err
 	}
 	if jsonEnabled(cmd) {
 		return writeJSON(cmd, status)

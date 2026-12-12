@@ -18,8 +18,78 @@ func TestBoundaryRules(t *testing.T) {
 		{
 			name:  "a desktop service cannot bypass the app layer",
 			layer: "desktop", path: "desktop/service.go",
-			source:     `package desktop; import wire "github.com/enbu-net/enbu/pkg/wsp"`,
+			source:     `package desktop; import wire "github.com/enbu-net/enbu/pkg/artifact/repository"`,
 			diagnostic: "route workspace storage and signed history through app",
+		},
+		{
+			name:  "a client can parse identifiers and metadata",
+			layer: "cli", path: "cli/artifact.go",
+			source: `package cli;import a "github.com/enbu-net/enbu/pkg/artifact";var _=a.Metadata{};var _ a.Version`,
+		},
+		{
+			name:  "a client cannot reimplement merge decisions",
+			layer: "cli", path: "cli/merge.go",
+			source:     `package cli;import domain "github.com/enbu-net/enbu/pkg/artifact";var merge=domain.MergeView`,
+			diagnostic: "route Artifact decisions through app",
+		},
+		{
+			name:  "a dot import cannot hide a decision",
+			layer: "cli", path: "cli/merge.go",
+			source:     `package cli;import . "github.com/enbu-net/enbu/pkg/artifact"`,
+			diagnostic: "qualified Artifact values",
+		},
+		{
+			name:  "a UI cannot parse signed wire data",
+			layer: "desktop", path: "desktop/decode.go",
+			source:     `package desktop;import wire "github.com/fxamacker/cbor/v2"`,
+			diagnostic: "route workspace storage",
+		},
+		{
+			name:  "a client cannot read storage through injected App dependencies",
+			layer: "desktop", path: "desktop/read.go",
+			source:     `package desktop;func read(){fetch:=a.Storage.FetchHead;_=fetch}`,
+			diagnostic: "route workspace storage",
+		},
+		{
+			name:  "app cannot publish an edit behind the repository",
+			layer: "app", path: "app/artifact_push.go",
+			source:     `package app;func push(){send:=s.repo.Store.Publish;_=send}`,
+			diagnostic: "through the repository",
+		},
+		{
+			name:  "cache can read verified metadata",
+			layer: "app", path: "app/artifact_cache.go",
+			source: `package app;func(s *artifactMetadataStore) FetchHead(){s.Store.FetchHead(ctx,k,id)}`,
+		},
+		{
+			name:  "the metadata cache cannot publish remotely",
+			layer: "app", path: "app/artifact_cache.go",
+			source:     `package app;func(s *artifactMetadataStore) FetchHead(){s.Store.Publish(ctx,o)}`,
+			diagnostic: "through the repository",
+		},
+		{
+			name:  "management cannot rediscover a different inventory",
+			layer: "app", path: "app/artifact_management.go",
+			source:     `package app;func(p *controlAttempt) send(){s.repo.Store.Discover(ctx)}`,
+			diagnostic: "through the repository",
+		},
+		{
+			name:  "an unrelated helper in a transport file cannot publish",
+			layer: "app", path: "app/artifact_management.go",
+			source:     `package app;func(s *artifactSession) helper(){s.repo.Store.Publish(ctx,o)}`,
+			diagnostic: "through the repository",
+		},
+		{
+			name:  "an unrelated store cannot be substituted",
+			layer: repositoryLayer, path: repositoryLayer + "/retention.go",
+			source:     `package repository;func(w *Workspace) PruneAt(){other.Delete(ctx,job.Kind,address(job.ID))}`,
+			diagnostic: "physical storage deletion",
+		},
+		{
+			name:  "retirement requires the caller context",
+			layer: repositoryLayer, path: repositoryLayer + "/retention.go",
+			source:     `package repository;func(w *Workspace) PruneAt(){w.repo.Store.Delete(otherContext(),job.Kind,address(job.ID))}`,
+			diagnostic: "physical storage deletion",
 		},
 		{
 			name:  "a CLI command can use app",
@@ -29,48 +99,30 @@ func TestBoundaryRules(t *testing.T) {
 		{
 			name:  "an unrelated package name is permitted",
 			layer: "desktop", path: "desktop/copy.go",
-			source: `package desktop; import "example.com/wsp"`,
+			source: `package desktop; import "example.com/repository"`,
 		},
 		{
-			name:  "a helper cannot delete unverified state",
-			layer: "app", path: "app/compact.go",
-			source: `package app
-import disk "github.com/enbu-net/enbu/pkg/storage"
-func cleanup() { _ = s.store.Delete(ctx, disk.KindState, scope, rev) }`,
-			diagnostic: "physical storage deletion must stay in a reviewed path",
+			name:  "app cannot delete a publication",
+			layer: "app", path: "app/artifact_retention.go",
+			source:     `package app; func cleanup(){_ = store.Delete(ctx, kind, rev)}`,
+			diagnostic: "physical storage deletion",
 		},
 		{
-			name:  "compaction can delete state",
-			layer: "app", path: "app/compact.go",
-			source: `package app
-import disk "github.com/enbu-net/enbu/pkg/storage"
-func (s *session) deleteRevisions() { _ = s.store.Delete(ctx, disk.KindState, scope, rev) }`,
+			name:  "only the inventory deletion is allowed",
+			layer: repositoryLayer, path: repositoryLayer + "/retention.go",
+			source: `package repository; func (w *Workspace) PruneAt(){_ = w.repo.Store.Delete(ctx,job.Kind,address(job.ID))}`,
 		},
 		{
-			name:  "a join request cleanup cannot delete state",
-			layer: "app", path: "app/init.go",
-			source: `package app
-import "github.com/enbu-net/enbu/pkg/storage"
-func (a *App) initializeRepository() { _ = s.store.Delete(ctx, storage.KindState, scope, rev) }`,
-			diagnostic: "physical storage deletion must stay in a reviewed path",
+			name:  "an unverified ID cannot replace an inventory entry",
+			layer: repositoryLayer, path: repositoryLayer + "/retention.go",
+			source:     `package repository; func (w *Workspace) PruneAt(){_ = w.repo.Store.Delete(ctx, job.Kind,address(other.ID))}`,
+			diagnostic: "physical storage deletion",
 		},
 		{
-			name:  "conflict choice can copy its boolean field",
-			layer: "app", path: "app/conflicts.go",
-			source: `package app; func copy(c SecretChoice) { _ = merge.Choice{Delete: c.Delete} }`,
-		},
-		{
-			name:  "a literal cannot capture a deletion method",
-			layer: "app", path: "app/conflicts.go",
-			source:     `package app; func capture(c Store) { _ = struct{ Delete any }{Delete: c.Delete} }`,
-			diagnostic: "physical storage deletion must stay in a reviewed path",
-		},
-		{
-			name:  "physical deletion has a fixed kind",
-			layer: "app", path: "app/compact.go",
-			source: `package app
-func (s *session) deleteRevisions() { _ = s.store.Delete(ctx, kind, scope, rev) }`,
-			diagnostic: "physical storage deletion must stay in a reviewed path",
+			name:  "a helper cannot capture a deletion method",
+			layer: repositoryLayer, path: repositoryLayer + "/retention.go",
+			source:     `package repository; func helper(){del:=store.Delete; del(ctx)}`,
+			diagnostic: "physical storage deletion",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,7 +144,7 @@ func (s *session) deleteRevisions() { _ = s.store.Delete(ctx, kind, scope, rev) 
 func TestCommandRejectsBoundaryViolations(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	for _, dir := range []string{"app", "cli", "desktop/nested"} {
+	for _, dir := range []string{"app", "cli", "desktop/nested", repositoryLayer} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
 			t.Fatal(err)
 		}

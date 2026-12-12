@@ -47,12 +47,17 @@ func main() {
 
 // file is what the rules need of one Go source file.
 type file struct {
-	path      string // slash-separated, relative to the repository root
-	pkg       string // its directory, "." for the root
-	test      bool   // a _test.go file
-	imports   []importAt
-	envReads  []int // lines that read the process environment
-	codeLines int
+	path        string // slash-separated, relative to the repository root
+	pkg         string // its directory, "." for the root
+	test        bool   // a _test.go file
+	imports     []importAt
+	storeAccess int   // first direct use of an artifact repository or Store
+	envReads    []int // lines that read the process environment
+	codeLines   int
+}
+
+func (f file) artifactDecision() bool {
+	return f.pkg == artifactPkg || f.pkg == artifactRepoPkg && slices.Contains(artifactDecisions, path.Base(f.path))
 }
 
 type importAt struct {
@@ -125,17 +130,32 @@ func parseFile(rel string, src []byte) (file, error) {
 			}
 		}
 	}
-	if osName != "" {
-		ast.Inspect(parsed, func(n ast.Node) bool {
-			if sel, ok := n.(*ast.SelectorExpr); ok && envReaders[sel.Sel.Name] {
-				if x, ok := sel.X.(*ast.Ident); ok && x.Name == osName {
-					f.envReads = append(f.envReads, fset.Position(sel.Pos()).Line)
-				}
-			}
-			return true
-		})
-	}
+	f.inspectSelectors(fset, parsed, osName)
 	return f, nil
+}
+
+func (f *file) inspectSelectors(fset *token.FileSet, parsed *ast.File, osName string) {
+	decision := f.artifactDecision()
+	if osName == "" && !decision {
+		return
+	}
+	ast.Inspect(parsed, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		// A decision can reach the Store through a Workspace even
+		// without importing pkg/storage in this file.
+		if decision && f.storeAccess == 0 && (sel.Sel.Name == "repo" || sel.Sel.Name == "Store") {
+			f.storeAccess = fset.Position(sel.Pos()).Line
+		}
+		if envReaders[sel.Sel.Name] {
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == osName {
+				f.envReads = append(f.envReads, fset.Position(sel.Pos()).Line)
+			}
+		}
+		return true
+	})
 }
 
 // codeLines counts the lines that hold a token other than a comment.
@@ -169,6 +189,9 @@ func check(files []file) []string {
 	seenLong, seenEnv := map[string]bool{}, map[string]bool{}
 	for _, f := range files {
 		checkImports(f, emit)
+		if f.storeAccess != 0 {
+			emit(f, f.storeAccess, "artifact protocol decisions may not access the repository or Store")
+		}
 		if len(f.envReads) > 0 && !f.test && rank(f.pkg) < rank(testDir) {
 			seenEnv[f.path] = true
 			if envFiles[f.path] == "" {
@@ -196,6 +219,7 @@ func check(files []file) []string {
 			violations = append(violations, fmt.Sprintf("tools/archlint/rules.go: envFiles lists %s, which reads no environment variable", p))
 		}
 	}
+	violations = append(violations, checkGraphUsage(files)...)
 	return append(violations, checkGraph()...)
 }
 
@@ -213,6 +237,11 @@ func limit(f file) int {
 }
 
 func checkImports(f file, emit func(file, int, string, ...any)) {
+	if !f.test && !outsideGraph(f.pkg) {
+		if _, ok := graph[f.pkg]; !ok {
+			emit(f, 1, "package %s is not in the pinned graph: add it to graph in tools/archlint/rules.go", f.pkg)
+		}
+	}
 	testCode := f.test || hasPathPrefix(f.pkg, testDir) || slices.Contains(testHelpers, f.pkg)
 	for _, imp := range f.imports {
 		switch {
@@ -225,28 +254,28 @@ func checkImports(f file, emit func(file, int, string, ...any)) {
 		case hasPathPrefix(imp.path, "math/rand") && !testCode:
 			emit(f, imp.line, "imports %s: use crypto/rand", imp.path)
 		}
-		if !f.test && slices.Contains(pure, f.pkg) && sideEffect(imp.path) {
+		if !f.test && slices.Contains(pure, f.pkg) && sideEffect(f.pkg, imp.path) {
 			emit(f, imp.line, "%s is a pure package and may not import %s", f.pkg, imp.path)
 		}
-		target, ok := strings.CutPrefix(imp.path, module)
-		if !ok || (target != "" && target[0] != '/') {
+		target, ok := localPackage(imp.path)
+		if !ok {
 			continue
-		}
-		target = strings.TrimPrefix(target, "/")
-		if target == "" {
-			target = "."
 		}
 		if f.test {
 			checkTestImport(f, imp, target, emit)
 			continue
 		}
-		allowed, known := graph[f.pkg]
-		switch {
-		case !known && rank(f.pkg) < 6:
-			emit(f, imp.line, "package %s is not in the pinned graph: add it to graph in tools/archlint/rules.go", f.pkg)
-		case known && !slices.Contains(allowed, target):
-			emit(f, imp.line, "%s may not import %s: the edge is not in graph (tools/archlint/rules.go)", f.pkg, target)
-		}
+		checkProductionImport(f, imp, target, emit)
+	}
+}
+
+func checkProductionImport(f file, imp importAt, target string, emit func(file, int, string, ...any)) {
+	if target == storagePkg && f.artifactDecision() {
+		emit(f, imp.line, "artifact protocol decisions may not import pkg/storage")
+		return
+	}
+	if allowed, known := graph[f.pkg]; known && !slices.Contains(allowed, target) {
+		emit(f, imp.line, "%s may not import %s: the edge is not in graph (tools/archlint/rules.go)", f.pkg, target)
 	}
 }
 
@@ -259,29 +288,16 @@ func checkTestImport(f file, imp importAt, target string, emit func(file, int, s
 	emit(f, imp.line, "a test of %s may not import %s, a higher layer", f.pkg, target)
 }
 
-// checkGraph keeps the pinned graph itself within the layers.
-func checkGraph() []string {
-	var violations []string
-	for _, from := range sortedKeys(graph) {
-		for _, to := range graph[from] {
-			if _, ok := graph[to]; !ok {
-				violations = append(violations, fmt.Sprintf("tools/archlint/rules.go: graph lets %s import %s, which is not in graph", from, to))
-				continue
-			}
-			lower := rank(to) < rank(from)
-			bothPkg := hasPathPrefix(from, pkgDir) && hasPathPrefix(to, pkgDir) && from != to
-			if !lower && !bothPkg {
-				violations = append(violations, fmt.Sprintf("tools/archlint/rules.go: graph lets %s import %s, against the layers", from, to))
-			}
-			if slices.Contains(pure, from) && !slices.Contains(pure, to) && to != clockPkg {
-				violations = append(violations, fmt.Sprintf("tools/archlint/rules.go: pure package %s may import only pure packages and pkg/clock, not %s", from, to))
-			}
+func sideEffect(pkg, importPath string) bool {
+	if pkg == artifactPkg || pkg == artifactCausalPkg {
+		// Register and causal decisions receive IDs and time as values. The only
+		// external dependency in the decision layer is the canonical CBOR codec.
+		first, _, _ := strings.Cut(importPath, "/")
+		if importPath == "time" || importPath == "crypto/rand" || strings.Contains(first, ".") && !hasPathPrefix(importPath, module) && importPath != "github.com/fxamacker/cbor/v2" {
+			return true
 		}
 	}
-	return violations
-}
 
-func sideEffect(importPath string) bool {
 	for _, p := range sideEffectImports {
 		if hasPathPrefix(importPath, p) {
 			return true

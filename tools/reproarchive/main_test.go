@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -90,7 +91,8 @@ func TestZipEntries(t *testing.T) {
 			t.Errorf("%s: modified %v", f.Name, f.Modified)
 		}
 		want := os.FileMode(0o644)
-		if f.Name == "enbu" || f.Name == "enbu-setup.exe" {
+		// Only Unix hosts expose the executable bits set by tree.
+		if runtime.GOOS != "windows" && (f.Name == "enbu" || f.Name == "enbu-setup.exe") {
 			want = 0o755
 		}
 		if f.Mode().Perm() != want {
@@ -211,5 +213,20 @@ func TestRequiresSourceDateEpoch(t *testing.T) {
 	}
 	if err := run([]string{"zip", filepath.Join(t.TempDir(), "x.zip"), t.TempDir()}, "yesterday"); err == nil {
 		t.Fatal("accepted a SOURCE_DATE_EPOCH that is not a number")
+	}
+}
+
+func TestZipPreservesExecutableFlag(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	if err := writeZip(&buf, []entry{{name: "enbu", exec: true}}, time.Unix(1762790400, 0)); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.File) != 1 || r.File[0].Mode().Perm() != 0755 {
+		t.Fatal("lost executable mode")
 	}
 }

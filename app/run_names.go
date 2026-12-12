@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/config"
 )
 
@@ -15,7 +14,7 @@ import (
 // passes only once the person here lets it. The names belong to the trust
 // root too: a workspace founded again under the same ID starts with none.
 func (a *App) RunNames(ctx context.Context, p *PulledEnvironment, add []string) (names map[string]bool, err error) {
-	defer apperr.NormalizeInto(&err)
+	defer normalizeError(&err)
 	key := p.genesis + " " + p.resource
 	err = a.updateLocalState(ctx, p.workspace, func(local *config.LocalConfig) error {
 		known := local.RunNames[key]

@@ -5,11 +5,11 @@ package identitye2e
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -20,7 +20,6 @@ import (
 	"time"
 	"unicode/utf16"
 
-	agecrypto "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/config"
 	"github.com/enbu-net/enbu/pkg/dotenv"
 	"github.com/enbu-net/enbu/pkg/identity"
@@ -28,10 +27,10 @@ import (
 )
 
 type cliHarness struct {
-	t                       *testing.T
-	binary, dir             string
-	env                     map[string]string
-	workspaceID, storageURL string
+	t                                   *testing.T
+	binary, dir                         string
+	env                                 map[string]string
+	workspaceID, storageURL, repository string
 }
 
 func (h *cliHarness) process(args ...string) ([]byte, []byte, error) {
@@ -97,26 +96,22 @@ func (h *cliHarness) fails(args ...string) {
 
 func newHarness(t *testing.T, binary, backend string) *cliHarness {
 	t.Helper()
-	return newHarnessIn(t, binary, backend, t.TempDir(), nil)
+	return newHarnessIn(t, binary, backend, t.TempDir())
 }
 
-// newHarnessIn sets up the repository in dir, letting edit change the
-// enbu.toml first.
-func newHarnessIn(t *testing.T, binary, backend, dir string, edit func(*config.ProjectConfig)) *cliHarness {
+func newHarnessIn(t *testing.T, binary, backend, dir string) *cliHarness {
 	t.Helper()
-	cfg := config.NewProject()
-	cfg.Storage = "oci://" + binaryHosts[binary] + "/e2e/" + cfg.WorkspaceID + "?plain_http=true"
-	if edit != nil {
-		edit(cfg)
-	}
-	if err := config.SaveProjectTo(dir, cfg); err != nil {
-		t.Fatal(err)
-	}
-	h := &cliHarness{t: t, binary: binary, dir: dir, workspaceID: cfg.WorkspaceID, storageURL: cfg.Storage, env: map[string]string{
+	var suffix [16]byte
+	rand.Read(suffix[:])
+	repo := "e2e/" + hex.EncodeToString(suffix[:])
+	h := &cliHarness{t: t, binary: binary, dir: dir, repository: repo, storageURL: "oci://" + binaryHosts[binary] + "/" + repo + "?plain_http=true", env: map[string]string{
 		"XDG_DATA_HOME": filepath.Join(dir, "data"), "ENBU_IDENTITY_BACKEND": backend, "ENBU_TEST_TPM_URL": "",
-		"GITHUB_TOKEN": "fixture-token", "GITHUB_ACTOR": "e2e-user", "NO_COLOR": "1",
+		"GITHUB_TOKEN": "", "GITHUB_ACTOR": "", "NO_COLOR": "1",
 	}}
 	t.Cleanup(func() {
+		if h.workspaceID == "" {
+			return
+		}
 		m := &identity.Manager{Dir: filepath.Join(h.env["XDG_DATA_HOME"], "enbu", "identities")}
 		b, err := os.ReadFile(m.Path(h.workspaceID))
 		if err != nil {
@@ -134,17 +129,12 @@ var binaryHosts = map[string]string{}
 
 func buildCLI(t *testing.T, host string, testTransport bool) string {
 	t.Helper()
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"type":"User"}`))
-	}))
-	t.Cleanup(api.Close)
 	name := "enbu"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
 	binary := filepath.Join(t.TempDir(), name)
-	args := []string{"build", "-buildvcs=false", "-ldflags", "-X main.Version=identity-e2e -X github.com/enbu-net/enbu/pkg/provider/github.apiBaseURL=" + api.URL + "/", "-o", binary}
+	args := []string{"build", "-buildvcs=false", "-ldflags", "-X main.Version=identity-e2e", "-o", binary}
 	// The shared CLI lifecycle runs against local:// too, which only fixture builds accept.
 	tags := []string{"fixture"}
 	if testTransport {
@@ -153,10 +143,7 @@ func buildCLI(t *testing.T, host string, testTransport bool) string {
 	if os.Getenv("ENBU_TEST_COVERAGE_DIR") != "" {
 		tags = append(tags, "enbucoverage")
 	}
-	if len(tags) != 0 {
-		args = append(args, "-tags="+strings.Join(tags, ","))
-	}
-	args = append(args, ".")
+	args = append(args, "-tags="+strings.Join(tags, ","), ".")
 	cmd := exec.Command("go", args...)
 	cmd.Dir = filepath.Join("..", "..")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
@@ -177,7 +164,8 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 		state := filepath.Join(t.TempDir(), "vtpm.json")
 		endpoint, stop := startVTPM(t, state)
 		h.env["ENBU_TEST_TPM_URL"] = endpoint
-		created := h.run("identity", "create")
+		h.initialize()
+		created := h.run("identity", "show")
 		if created["backend"] != "tpm" || created["algorithm"] != "MLKEM768-P256" {
 			t.Fatalf("%+v", created)
 		}
@@ -188,21 +176,14 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 		if d := h.run("doctor"); d["available"] != true {
 			t.Fatalf("doctor: %+v", d)
 		}
-		if result := h.run("init"); result["public_key"] != recipient {
-			t.Fatalf("init changed key: %+v", result)
-		}
+		h.fails("init", h.storageURL)
 		h.setVariable("DATABASE_URL", "first")
 		assertSecret(t, h, "first")
+		id, commit := h.version()
 		h.setVariable("DATABASE_URL", "second")
-		// Add a real software member through the signed Control.
-		x, err := agecrypto.GenerateHybridIdentity()
-		if err != nil {
-			t.Fatal(err)
-		}
-		approveSoftware(t, h, x)
-		if vars := variablesIn(t, decryptCurrent(t, h, x)); vars["DATABASE_URL"] != "second" {
-			t.Fatalf("software member recovered the wrong bundle: %v", vars)
-		}
+		peer := newHarness(t, binary, "keyring")
+		peer.join(h)
+		assertSecret(t, peer, "second")
 		stop()
 		endpoint, _ = startVTPM(t, state)
 		h.env["ENBU_TEST_TPM_URL"] = endpoint
@@ -210,8 +191,7 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 			t.Fatal("recipient changed after restart")
 		}
 		assertSecret(t, h, "second")
-		h.run("history", "diff", "1", "2")
-		h.run("history", "restore", "1")
+		h.restore(id, commit)
 		assertSecret(t, h, "first")
 		// Missing TPM and corrupt blobs must not replace a saved identity.
 		m := &identity.Manager{Dir: filepath.Join(h.env["XDG_DATA_HOME"], "enbu", "identities")}
@@ -245,7 +225,8 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 	t.Run("OSKeyringFallbackAndReload", func(t *testing.T) {
 		h := newHarness(t, binary, "auto")
 		h.env["ENBU_TEST_TPM_URL"] = "http://127.0.0.1:1"
-		created := h.run("identity", "create") // Mandatory real keyring, no mocks.
+		h.initialize()
+		created := h.run("identity", "show") // Mandatory real keyring, no mocks.
 		if created["backend"] != "keyring" || created["algorithm"] != "MLKEM768-X25519" {
 			t.Fatalf("fallback: %+v", created)
 		}
@@ -266,7 +247,6 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = keyring.Delete("enbu-identity-v1", md.Reference) })
-		h.run("init")
 		h.setVariable("DATABASE_URL", "first")
 		assertSecret(t, h, "first")
 		h.env["ENBU_IDENTITY_BACKEND"] = "hardware"
@@ -301,13 +281,13 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 			t.Fatal(err)
 		}
 		const output = ".env"
-		h := newHarnessIn(t, installed, "keyring", repo, nil)
+		h := newHarnessIn(t, installed, "keyring", repo)
 		h.env["XDG_DATA_HOME"] = filepath.Join(base, "データ 置き場")
-		created := h.run("identity", "create")
+		h.initialize()
+		created := h.run("identity", "show")
 		if created["backend"] != "keyring" {
 			t.Fatalf("identity: %+v", created)
 		}
-		h.run("init")
 		h.setVariable("DATABASE_URL", "postgres://ユーザー:パス@ホスト/データベース")
 		h.setVariable("GREETING", "こんにちは 世界")
 		// A file named in Japanese, in UTF-16 as Windows PowerShell 5.1 writes
@@ -322,7 +302,8 @@ func TestIdentityCLI(t *testing.T) { //nolint:paralleltest // uses the real keyr
 			t.Fatal(err)
 		}
 		h.run("add", named)
-		// A subfolder finds the enbu.toml above it.
+		h.run("push")
+		// A subfolder finds the workspace descriptor above it.
 		h.dir = filepath.Join(repo, "サブ フォルダ")
 		assertSecret(t, h, "postgres://ユーザー:パス@ホスト/データベース")
 		h.dir = repo
@@ -375,6 +356,7 @@ func (h *cliHarness) editEnv(edit func(*dotenv.Document) error) {
 	h.t.Helper()
 	path := filepath.Join(h.dir, ".env")
 	data, err := os.ReadFile(path)
+	exists := err == nil
 	if err != nil && !os.IsNotExist(err) {
 		h.t.Fatal(err)
 	}
@@ -388,50 +370,19 @@ func (h *cliHarness) editEnv(edit func(*dotenv.Document) error) {
 	if err := os.WriteFile(path, doc.Bytes(), 0o600); err != nil {
 		h.t.Fatal(err)
 	}
-	h.run("add", ".env")
-}
-
-// save pulls the environment's files into the folder.
-func (h *cliHarness) save() {
-	h.t.Helper()
-	if out, stderr, err := h.process("pull", "--yes", "--replace"); err != nil {
-		h.t.Fatalf("pull: %v\n%s\n%s", err, out, stderr)
+	if !exists {
+		h.run("add", ".env", "--merge-mode", "dotenv")
 	}
-}
-
-// variablesIn reads the variables of the .env in a decrypted environment.
-func variablesIn(t *testing.T, plaintext []byte) map[string]string {
-	t.Helper()
-	var content map[string]string
-	if err := json.Unmarshal(plaintext, &content); err != nil {
-		t.Fatalf("decrypted content: %v", err)
-	}
-	file, err := base64.StdEncoding.DecodeString(content["enbu:file:.env"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	vars, err := dotenv.Parse(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return vars
+	h.run("push")
 }
 
 // assertSecret pulls and checks DATABASE_URL in the .env pull saved at the
-// root of the folder (the one holding enbu.toml, at or above h.dir). pull
-// --json prints no values.
+// workspace root, including when invoked from a subfolder.
 func assertSecret(t *testing.T, h *cliHarness, want string) {
 	t.Helper()
-	root := h.dir
-	for {
-		if _, err := os.Stat(filepath.Join(root, "enbu.toml")); err == nil {
-			break
-		}
-		parent := filepath.Dir(root)
-		if parent == root {
-			t.Fatal("no enbu.toml at or above the folder")
-		}
-		root = parent
+	root, err := config.FindProject(h.dir)
+	if err != nil {
+		t.Fatal(err)
 	}
 	// Only a value the pull itself saved counts, not a copy left from before.
 	if err := os.Remove(filepath.Join(root, ".env")); err != nil && !errors.Is(err, os.ErrNotExist) {

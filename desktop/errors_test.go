@@ -16,11 +16,11 @@ import (
 
 func TestPublicErrorKeepsStructuredAppError(t *testing.T) {
 	t.Parallel()
-	err := publicError(fmt.Errorf("wrapped: %w", apperr.New(apperr.CodeEnvironmentMissing, "environment missing", apperr.Params{"name": "dev"})))
-	if !apperr.Is(err, apperr.CodeEnvironmentMissing) {
+	err := publicError(fmt.Errorf("wrapped: %w", apperr.New(apperr.CodeFilePathInvalid, "path invalid", apperr.Params{"path": "settings"})))
+	if !apperr.Is(err, apperr.CodeFilePathInvalid) {
 		t.Fatalf("code lost: %v", err)
 	}
-	if payload := ErrorPayload(err); payload.Code != apperr.CodeEnvironmentMissing || payload.Params["name"] != "dev" {
+	if payload := ErrorPayload(err); payload.Code != apperr.CodeFilePathInvalid || payload.Params["path"] != "settings" {
 		t.Fatalf("payload = %+v", payload)
 	}
 	if publicError(nil) != nil {

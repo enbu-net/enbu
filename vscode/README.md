@@ -1,6 +1,6 @@
 # enbu for VS Code
 
-Manage the team's encrypted `.env` secrets from VS Code, in the same UI as the
+Manage the team's encrypted files from VS Code, in the same UI as the
 enbu desktop app. Run **enbu: Open enbu** from the Command Palette.
 
 The extension runs `enbu rpc --stdio` on this machine and shows the desktop
@@ -27,11 +27,8 @@ the VSIX files like every other asset.
 
 - `enbu.path`: the `enbu` binary to run. When empty, the extension uses the
   binary bundled for this platform (`bin/<platform>-<arch>/`), then `enbu` on
-  `PATH`. On macOS, a Secure Enclave identity works only with the binary that
-  created it, so point this at that binary. The extension and the selected binary
-  must use the same RPC protocol version. If you need to keep an older binary for
-  its Secure Enclave identity, keep the corresponding extension version until
-  you can set up the identity with the new binary.
+  `PATH`. The extension and the selected binary must use the same RPC
+  protocol version.
 
 ## Development
 
@@ -59,4 +56,5 @@ How it fits together:
   Policy. `web/src/lib/vscode.ts` is the webview side; the messages both
   sides exchange are defined once in `web/src/lib/webview-protocol.ts`.
 
-Params and results carry secret values. Nothing in the extension logs them.
+Request parameters and results can contain private paths and account data.
+The extension does not log them.

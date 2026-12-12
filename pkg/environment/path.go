@@ -13,15 +13,9 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// What a file of an environment may hold.
 const (
-	// MaxFileBytes is the largest file an environment holds.
-	MaxFileBytes = 64 << 10
-	// MaxFilesBytes is the most all files of an environment hold together.
-	MaxFilesBytes = 1 << 20
-	// MaxFiles is the most files an environment holds.
-	MaxFiles = 256
-
+	// MaxFileBytes is the largest dotenv input enbu run accepts.
+	MaxFileBytes        = 64 << 10
 	maxFilePathBytes    = 1024
 	maxFileSegmentBytes = 255
 )
@@ -40,7 +34,7 @@ var protectedSegments = map[string]bool{
 // that make a tool run commands when someone enters the folder or commits, or
 // change what Git does.
 var protectedNames = map[string]bool{
-	".envrc": true, ".gitignore": true, ".gitattributes": true, ".gitmodules": true,
+	"enbu.artifact.json": true, ".envrc": true, ".gitignore": true, ".gitattributes": true, ".gitmodules": true,
 	"mise.toml": true, ".mise.toml": true, ".tool-versions": true,
 	".pre-commit-config.yaml": true, "lefthook.yml": true, ".lefthook.yml": true,
 }
@@ -162,9 +156,7 @@ func matchesPortableName(name string, protected map[string]bool) bool {
 }
 
 func FileTooLarge(path string) error {
-	return apperr.New(apperr.CodeFileTooLarge, path+" does not fit in the environment", apperr.Params{
-		paramPath: path, "limit": "64 KiB", "total": "1 MiB",
-	})
+	return apperr.New(apperr.CodeFileTooLarge, "dotenv input exceeds the run limit", apperr.Params{paramPath: path})
 }
 
 // ProtectedNames yields the portable spellings to check on the native filesystem.
@@ -187,3 +179,5 @@ func ProtectedNames(last, root bool) iter.Seq[string] {
 		}
 	}
 }
+
+const paramPath = "path"

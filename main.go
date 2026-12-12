@@ -106,7 +106,7 @@ func getVCSBuildVersion(info *debug.BuildInfo) (string, bool) {
 	return revision + dirty, true
 }
 
-// repositoryDir is the folder holding enbu.toml at or above wd, or wd when
+// repositoryDir is the folder holding the workspace descriptor at or above wd, or wd when
 // there is none. Paths are relative to it, wherever below it the command
 // runs, so a file shared from a subfolder lands at the same place on every
 // device.

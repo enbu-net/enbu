@@ -25,6 +25,7 @@ func TestWriteFileRefusesNativeProtectedAliases(t *testing.T) {
 		{"Git ignore file", ".gitignore", ".g\u0131tignore", ".gitignore", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			protected := filepath.Join(dir, tc.protected)
 			if tc.directory {
@@ -45,8 +46,8 @@ func TestWriteFileRefusesNativeProtectedAliases(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer root.Close()
-			if _, err := writeFile(root, tc.alias, []byte("replace\n"), "", true); !errors.Is(err, errFileInTheWay) {
-				t.Fatalf("writeFile(%q) = %v, want file in the way", tc.alias, err)
+			if err := checkWritablePath(root, tc.alias); !errors.Is(err, errFileInTheWay) {
+				t.Fatalf("checkWritablePath(%q) = %v, want file in the way", tc.alias, err)
 			}
 			if tc.directory {
 				if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(tc.sink))); !errors.Is(err, fs.ErrNotExist) {

@@ -4,489 +4,164 @@ package test
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	enbuapp "github.com/enbu-net/enbu/app"
+	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/app/apptest"
-	enbucli "github.com/enbu-net/enbu/cli"
-	"github.com/enbu-net/enbu/pkg/age"
-	"github.com/enbu-net/enbu/pkg/apperr"
+	"github.com/enbu-net/enbu/cli"
 	"github.com/enbu-net/enbu/pkg/config"
-	"github.com/enbu-net/enbu/pkg/dotenv"
-	"github.com/enbu-net/enbu/pkg/environment"
-	"github.com/enbu-net/enbu/pkg/storage/oci"
+	"github.com/google/go-containerregistry/pkg/registry"
 )
 
-type testUser struct {
-	// svc works in a folder and local state of its own, as each member's
-	// computer does.
-	svc      *enbuapp.App
-	keyPair  *age.KeyPair
-	name     string
-	deviceID string
-}
-
-type ScenarioState struct {
-	ctx         context.Context
-	owner       string
-	repo        string
-	workDir     string // holds the enbu.toml every member's folder copies
-	homes       string // holds each member's folder and local state, for the whole scenario
-	registryRef string
-	users       map[string]*testUser
-	// founder created the workspace and is its first admin. Later users join
-	// and are approved by the founder.
-	founder *testUser
-}
-
-type Step struct {
-	name string
-	run  func(t *testing.T, s *ScenarioState)
-}
-
-func StepFunc(name string, fn func(t *testing.T, s *ScenarioState)) Step {
-	return Step{name: name, run: fn}
-}
-
-func RunScenario(t *testing.T, steps ...Step) {
+// The task starts a Docker registry. ENBU_SCENARIO_REGISTRY=local runs the
+// same scenarios against a loopback Distribution server without Docker.
+func scenarioStorage(t *testing.T) string {
 	t.Helper()
-
-	workDir := t.TempDir()
-
-	owner, repo := uniqueRepo(t)
-	cfg := config.NewProject()
-	cfg.Storage = "oci://localhost:5000/" + owner + "/" + repo + "-enbu?plain_http=true"
-	if err := config.SaveProjectTo(workDir, cfg); err != nil {
-		t.Fatal(err)
+	host := "localhost:5000"
+	if os.Getenv("ENBU_SCENARIO_REGISTRY") == "local" {
+		s := httptest.NewServer(registry.New())
+		t.Cleanup(s.Close)
+		host = s.Listener.Addr().String()
 	}
-	state := &ScenarioState{
-		ctx:         context.Background(),
-		owner:       owner,
-		repo:        repo,
-		workDir:     workDir,
-		homes:       t.TempDir(),
-		registryRef: fmt.Sprintf("localhost:5000/%s/%s-enbu", owner, repo),
-		users:       make(map[string]*testUser),
-	}
-
-	for _, step := range steps {
-		if ok := t.Run(step.name, func(t *testing.T) {
-			step.run(t, state)
-		}); !ok {
-			t.FailNow()
-		}
-	}
+	var id [16]byte
+	rand.Read(id[:])
+	return "oci://" + host + "/scenario/" + hex.EncodeToString(id[:]) + "?plain_http=true"
 }
 
-func Users(names ...string) Step {
-	return StepFunc(fmt.Sprintf("users %s", strings.Join(names, ", ")), func(t *testing.T, s *ScenarioState) {
-		for _, name := range names {
-			if _, ok := s.users[name]; ok {
-				t.Fatalf("duplicate user %q", name)
-			}
-			s.users[name] = setupTestUser(t, s.workDir, s.homes, s.owner, s.repo, name)
-		}
-	})
+type actor struct {
+	t *testing.T
+	a *app.App
 }
 
-// Register makes user a member: the first user creates the workspace, and every
-// later user requests to join and is approved by the founder.
-func Register(user string) Step {
-	return StepFunc(fmt.Sprintf("%s registers", user), func(t *testing.T, s *ScenarioState) {
-		s.register(t, s.user(t, user))
-	})
-}
-
-// Join makes user request to join without anyone approving it.
-func Join(user string) Step {
-	return StepFunc(fmt.Sprintf("%s requests to join", user), func(t *testing.T, s *ScenarioState) {
-		u := s.user(t, user)
-		res, err := u.svc.InitializeRepository(s.ctx, enbuapp.InitOptions{})
-		if err != nil {
-			t.Fatalf("%s init: %v", user, err)
-		}
-		if !res.Pending {
-			t.Fatalf("%s should be waiting for approval", user)
-		}
-		u.deviceID = res.DeviceID
-	})
-}
-
-// Approve has admin approve user's pending join request.
-func Approve(admin, user string) Step {
-	return StepFunc(fmt.Sprintf("%s approves %s", admin, user), func(t *testing.T, s *ScenarioState) {
-		u := s.user(t, user)
-		if err := s.user(t, admin).svc.ApproveMember(s.ctx, u.deviceID, ""); err != nil {
-			t.Fatalf("%s approves %s: %v", admin, user, err)
-		}
-		if _, err := u.svc.InitializeRepository(s.ctx, enbuapp.InitOptions{}); err != nil {
-			t.Fatalf("%s init after approval: %v", user, err)
-		}
-	})
-}
-
-// Remove has admin remove user from the workspace.
-func Remove(admin, user string) Step {
-	return StepFunc(fmt.Sprintf("%s removes %s", admin, user), func(t *testing.T, s *ScenarioState) {
-		if err := s.user(t, admin).svc.RemoveMember(s.ctx, s.user(t, user).deviceID); err != nil {
-			t.Fatalf("%s removes %s: %v", admin, user, err)
-		}
-	})
-}
-
-func (s *ScenarioState) register(t *testing.T, u *testUser) {
+func newActor(t *testing.T) *actor {
 	t.Helper()
-	res, err := u.svc.InitializeRepository(s.ctx, enbuapp.InitOptions{})
-	if err != nil {
-		t.Fatalf("%s init: %v", u.name, err)
-	}
-	u.deviceID = res.DeviceID
-	if s.founder == nil {
-		if res.Pending {
-			t.Fatalf("%s should have created the workspace", u.name)
-		}
-		s.founder = u
-		s.shareConfig(t)
-		return
-	}
-	if !res.Pending {
-		return
-	}
-	if err := s.founder.svc.ApproveMember(s.ctx, res.DeviceID, ""); err != nil {
-		t.Fatalf("%s approves %s: %v", s.founder.name, u.name, err)
-	}
-	if res, err = u.svc.InitializeRepository(s.ctx, enbuapp.InitOptions{}); err != nil || res.Pending {
-		t.Fatalf("%s init after approval: pending=%v err=%v", u.name, res != nil && res.Pending, err)
-	}
+	return &actor{t: t, a: &app.App{DataDir: t.TempDir(), RepositoryDir: t.TempDir(), Identities: &apptest.Identities{}}}
 }
 
-// CreateEnvironments has user create envs, then switch to the first, as
-// someone setting up a workspace with several environments does.
-func CreateEnvironments(user string, envs ...string) Step {
-	return StepFunc(fmt.Sprintf("%s creates %s", user, strings.Join(envs, ", ")), func(t *testing.T, s *ScenarioState) {
-		u := s.user(t, user)
-		for _, env := range envs {
-			if err := u.svc.CreateEnvironment(s.ctx, env); err != nil {
-				t.Fatalf("%s creates %s: %v", user, env, err)
-			}
-		}
-		if err := u.svc.SwitchEnvironment(s.ctx, envs[0]); err != nil {
-			t.Fatalf("%s switches to %s: %v", user, envs[0], err)
-		}
-	})
-}
-
-// Add has user set key in the current environment's .env: pull, change the
-// file, send it.
-func Add(user, key, value string) Step {
-	return AddEnv(user, "", key, value)
-}
-
-func AddEnv(user, env, key, value string) Step {
-	return StepFunc(fmt.Sprintf("%s sets %s in %q", user, key, env), func(t *testing.T, s *ScenarioState) {
-		u := s.user(t, user)
-		if err := setVariable(s.ctx, u, env, key, value); err != nil {
-			t.Fatalf("%s sets %s: %v", user, key, err)
-		}
-	})
-}
-
-func AddFails(user, key, value string) Step {
-	return StepFunc(fmt.Sprintf("%s setting %s fails", user, key), func(t *testing.T, s *ScenarioState) {
-		if err := setVariable(s.ctx, s.user(t, user), "", key, value); err == nil {
-			t.Fatalf("expected %s setting %s to fail", user, key)
-		}
-	})
-}
-
-func Edit(user, key, value string) Step {
-	return Add(user, key, value)
-}
-
-func Delete(user, key string) Step {
-	return StepFunc(fmt.Sprintf("%s deletes %s", user, key), func(t *testing.T, s *ScenarioState) {
-		if err := deleteVariable(s.ctx, s.user(t, user), "", key); err != nil {
-			t.Fatalf("%s deletes %s: %v", user, key, err)
-		}
-	})
-}
-
-// Push runs a push with nothing changed here, which merges the heads and
-// re-encrypts for the current members when they need it.
-func Push(user string) Step {
-	return StepFunc(fmt.Sprintf("%s pushes", user), func(t *testing.T, s *ScenarioState) {
-		pushNothing(t, s.ctx, s.user(t, user), "")
-	})
-}
-
-func PushEnv(user, env string) Step {
-	return StepFunc(fmt.Sprintf("%s pushes %s", user, env), func(t *testing.T, s *ScenarioState) {
-		pushNothing(t, s.ctx, s.user(t, user), env)
-	})
-}
-
-func PullFails(user string) Step {
-	return StepFunc(fmt.Sprintf("%s pull fails", user), func(t *testing.T, s *ScenarioState) {
-		if err := pullExpectFail(t, s.ctx, s.user(t, user)); err == nil {
-			t.Fatalf("expected %s pull to fail", user)
-		}
-	})
-}
-
-func PullFailsEnv(user, env string) Step {
-	return StepFunc(fmt.Sprintf("%s pull %s fails", user, env), func(t *testing.T, s *ScenarioState) {
-		if err := pullExpectFailEnv(t, s.ctx, s.user(t, user), env); err == nil {
-			t.Fatalf("expected %s pull %s to fail", user, env)
-		}
-	})
-}
-
-func PullContains(user, expected string) Step {
-	return PullContainsAll(user, expected)
-}
-
-func PullContainsAll(user string, expected ...string) Step {
-	return StepFunc(fmt.Sprintf("%s pull contains %s", user, strings.Join(expected, ", ")), func(t *testing.T, s *ScenarioState) {
-		output := pullStdout(t, s.ctx, s.user(t, user))
-		for _, want := range expected {
-			if !strings.Contains(output, want) {
-				t.Fatalf("%s pull missing %q: %s", user, want, output)
-			}
-		}
-	})
-}
-
-func PullEnvContainsAll(user, env string, expected ...string) Step {
-	return StepFunc(fmt.Sprintf("%s pull %s contains %s", user, env, strings.Join(expected, ", ")), func(t *testing.T, s *ScenarioState) {
-		output := pullStdoutEnv(t, s.ctx, s.user(t, user), env)
-		for _, want := range expected {
-			if !strings.Contains(output, want) {
-				t.Fatalf("%s pull %s missing %q: %s", user, env, want, output)
-			}
-		}
-	})
-}
-
-func PullDoesNotContain(user string, unexpected ...string) Step {
-	return StepFunc(fmt.Sprintf("%s pull excludes %s", user, strings.Join(unexpected, ", ")), func(t *testing.T, s *ScenarioState) {
-		output := pullStdout(t, s.ctx, s.user(t, user))
-		for _, notWant := range unexpected {
-			if strings.Contains(output, notWant) {
-				t.Fatalf("%s pull unexpectedly contained %q: %s", user, notWant, output)
-			}
-		}
-	})
-}
-
-func PullEnvDoesNotContain(user, env string, unexpected ...string) Step {
-	return StepFunc(fmt.Sprintf("%s pull %s excludes %s", user, env, strings.Join(unexpected, ", ")), func(t *testing.T, s *ScenarioState) {
-		output := pullStdoutEnv(t, s.ctx, s.user(t, user), env)
-		for _, notWant := range unexpected {
-			if strings.Contains(output, notWant) {
-				t.Fatalf("%s pull %s unexpectedly contained %q: %s", user, env, notWant, output)
-			}
-		}
-	})
-}
-
-func (s *ScenarioState) user(t *testing.T, name string) *testUser {
+func startWorkspace(t *testing.T) *actor {
 	t.Helper()
-	user, ok := s.users[name]
-	if !ok {
-		t.Fatalf("unknown scenario user %q", name)
-	}
+	user := newActor(t)
+	user.run("init", scenarioStorage(t))
 	return user
 }
 
-func uniqueRepo(t *testing.T) (owner, repo string) {
-	t.Helper()
-	b := make([]byte, 4)
-	if _, err := rand.Read(b); err != nil {
-		t.Fatalf("generating random bytes: %v", err)
-	}
-	return "test", fmt.Sprintf("%s-%s", strings.ToLower(t.Name()), hex.EncodeToString(b))
-}
-
-func setupTestUser(t *testing.T, workDir, homes, owner, repo, username string) *testUser {
-	t.Helper()
-	// A step is a subtest, whose TempDir goes when the step ends.
-	folder := filepath.Join(homes, username, "folder")
-	state := filepath.Join(homes, username, "state")
-	for _, dir := range []string{folder, state} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	copyConfig(t, workDir, folder)
-
-	kp, err := age.GenerateKeyPair()
-	if err != nil {
-		t.Fatalf("GenerateKeyPair for %s: %v", username, err)
-	}
-
-	cfg, err := config.LoadProjectFrom(folder)
-	if err != nil {
-		t.Fatalf("loading scenario workspace: %v", err)
-	}
-	ks := &apptest.Identities{}
-	ks.Use(cfg.WorkspaceID, kp.Identity, nil)
-
-	st, err := oci.New("localhost:5000/"+owner+"/"+repo+"-enbu", nil, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := &enbuapp.App{
-		Storage:       st,
-		TokenProvider: apptest.Token("", username),
-		Identities:    ks,
-		RepoDetector:  apptest.Repo(owner, repo),
-		RepositoryDir: folder,
-		DataDir:       state,
-	}
-
-	return &testUser{svc: svc, keyPair: kp, name: username}
-}
-
-func pullStdout(t *testing.T, ctx context.Context, user *testUser) string {
-	t.Helper()
-	var out bytes.Buffer
-	if err := executeCommandTo(ctx, user.svc, &out, "pull", "--stdout"); err != nil {
-		t.Fatalf("%s pull: %v", user.name, err)
-	}
-	return out.String()
-}
-
-func pullStdoutEnv(t *testing.T, ctx context.Context, user *testUser, env string) string {
-	t.Helper()
-	var out bytes.Buffer
-	if err := executeCommandTo(ctx, user.svc, &out, "pull", "--env", env, "--stdout"); err != nil {
-		t.Fatalf("%s pull %s: %v", user.name, env, err)
-	}
-	return out.String()
-}
-
-func pullExpectFail(t *testing.T, ctx context.Context, user *testUser) error {
-	t.Helper()
-	return executeCommandTo(ctx, user.svc, io.Discard, "pull", "--stdout")
-}
-
-func pullExpectFailEnv(t *testing.T, ctx context.Context, user *testUser, env string) error {
-	t.Helper()
-	return executeCommandTo(ctx, user.svc, io.Discard, "pull", "--env", env, "--stdout")
-}
-
-func copyConfig(t *testing.T, from, to string) {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(from, "enbu.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(to, "enbu.toml"), data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// shareConfig hands the founder's enbu.toml to every member, as committing it
-// does.
-func (s *ScenarioState) shareConfig(t *testing.T) {
-	t.Helper()
-	copyConfig(t, s.founder.svc.RepositoryDir, s.workDir)
-	for _, u := range s.users {
-		if u != s.founder {
-			copyConfig(t, s.workDir, u.svc.RepositoryDir)
-		}
-	}
-}
-
-// changeVariables pulls env into user's folder, lets edit change its .env,
-// and sends the file, as a person editing .env and running push does.
-func changeVariables(ctx context.Context, u *testUser, env string, edit func(*dotenv.Document) error) error {
-	args := []string{"pull", "--yes", "--replace"}
-	if env != "" {
-		args = append(args, "--env", env)
-	}
-	// An environment nobody wrote to yet has nothing to pull.
-	if err := executeCommand(ctx, u.svc, args...); err != nil && !apperr.Is(err, apperr.CodeArtifactNotFound) {
-		return err
-	}
-	name := env
-	if name == "" {
-		current, err := u.svc.CurrentEnvironment(ctx)
-		if err != nil {
-			return err
-		}
-		name = current
-	}
-	path := filepath.Join(u.svc.RepositoryDir, environment.OutputFile(name))
-	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	existed := err == nil
-	doc, err := dotenv.ParseDocument(data)
-	if err != nil {
-		return err
-	}
-	if err := edit(doc); err != nil {
-		return err
-	}
-	if !existed && len(doc.Keys()) == 0 {
-		return nil
-	}
-	if err := os.WriteFile(path, doc.Bytes(), 0o600); err != nil {
-		return err
-	}
-	args = []string{"add", path}
-	if env != "" {
-		args = append(args, "--env", env)
-	}
-	return executeCommand(ctx, u.svc, args...)
-}
-
-func setVariable(ctx context.Context, u *testUser, env, key, value string) error {
-	return changeVariables(ctx, u, env, func(doc *dotenv.Document) error { return doc.Set(key, value) })
-}
-
-func deleteVariable(ctx context.Context, u *testUser, env, key string) error {
-	return changeVariables(ctx, u, env, func(doc *dotenv.Document) error {
-		doc.Unset(key)
-		return nil
-	})
-}
-
-func pushNothing(t *testing.T, ctx context.Context, user *testUser, env string) {
-	t.Helper()
-	args := []string{"push"}
-	if env != "" {
-		args = append(args, "--env", env)
-	}
-	if err := executeCommand(ctx, user.svc, args...); err != nil {
-		t.Fatalf("%s push %s: %v", user.name, env, err)
-	}
-}
-
-func executeCommand(ctx context.Context, svc *enbuapp.App, args ...string) error {
-	return executeCommandTo(ctx, svc, io.Discard, args...)
-}
-
-// executeCommandTo runs the CLI with args, writing its output to out. Every
-// test passes its own writer, so tests run in parallel.
-func executeCommandTo(ctx context.Context, svc *enbuapp.App, out io.Writer, args ...string) error {
-	cmd := enbucli.NewWithApp("test", svc)
-	cmd.SetOut(out)
-	cmd.SetErr(io.Discard)
+func (u *actor) invoke(args ...string) ([]byte, error) {
+	var out, stderr bytes.Buffer
+	cmd := cli.New("scenario", u.a, cli.Process{Dir: u.a.RepositoryDir})
+	cmd.SetOut(&out)
+	cmd.SetErr(&stderr)
+	cmd.SetIn(bytes.NewReader(nil))
 	cmd.SetArgs(args)
-	cmd.SetContext(ctx)
-	cmd.SilenceErrors = true
-	cmd.SilenceUsage = true
-	return cmd.Execute()
+	err := cmd.ExecuteContext(u.t.Context())
+	return out.Bytes(), err
+}
+
+func (u *actor) run(args ...string) []byte {
+	u.t.Helper()
+	out, err := u.invoke(args...)
+	if err != nil {
+		u.t.Fatalf("%v: %v", args, err)
+	}
+	return out
+}
+
+func (u *actor) refuse(args ...string) {
+	u.t.Helper()
+	if b, err := u.invoke(args...); err == nil || len(b) != 0 {
+		u.t.Fatalf("%v: expected refusal with no data, got %d bytes, %v", args, len(b), err)
+	}
+}
+
+func (u *actor) file(name string) string {
+	return filepath.Join(u.a.RepositoryDir, filepath.FromSlash(name))
+}
+
+func (u *actor) write(name string, data []byte) {
+	u.t.Helper()
+	p := u.file(name)
+	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		u.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, data, 0600); err != nil {
+		u.t.Fatal(err)
+	}
+}
+
+func (u *actor) read(name string) []byte {
+	u.t.Helper()
+	data, err := os.ReadFile(u.file(name))
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	return data
+}
+
+func (u *actor) missing(name string) {
+	u.t.Helper()
+	if _, err := os.Lstat(u.file(name)); !errors.Is(err, os.ErrNotExist) {
+		u.t.Fatalf("%s exists, %v", name, err)
+	}
+}
+
+func (u *actor) check(name string, want []byte) {
+	u.t.Helper()
+	if got := u.read(name); !bytes.Equal(got, want) {
+		u.t.Fatalf("%s: unexpected content (%d bytes)", name, len(got))
+	}
+}
+
+func (u *actor) request(admin *actor) string {
+	u.t.Helper()
+	u.write(config.FileName, admin.read(config.FileName))
+	doc := u.run("member", "request")
+	var join app.ArtifactEnrollment
+	if err := json.Unmarshal(doc, &join); err != nil || join.Device == "" || len(join.Request) == 0 {
+		u.t.Fatal("invalid enrollment", err)
+	}
+	request := admin.file("request.json")
+	admin.write("request.json", doc)
+	u.refuse("pull", "--yes")
+	admin.run("member", "approve", request, join.Device)
+	return join.Device
+}
+
+func (u *actor) publish(name string, data []byte) {
+	u.t.Helper()
+	u.write(name, data)
+	u.run("add", name, "--merge-mode", "dotenv")
+	u.run("push")
+}
+
+func (u *actor) status() app.ArtifactQuery {
+	u.t.Helper()
+	var result struct{ Data app.ArtifactQuery }
+	if err := json.Unmarshal(u.run("status"), &result); err != nil {
+		u.t.Fatal(err)
+	}
+	return result.Data
+}
+
+func (u *actor) onlyArtifact() app.ArtifactSummary {
+	u.t.Helper()
+	rows := u.status().Artifacts
+	if len(rows) != 1 {
+		u.t.Fatalf("got %d artifacts", len(rows))
+	}
+	return rows[0]
+}
+
+func (u *actor) version() (string, string) {
+	u.t.Helper()
+	row := u.onlyArtifact()
+	if len(row.Candidates) != 1 {
+		u.t.Fatalf("got %d candidates", len(row.Candidates))
+	}
+	return row.ID, row.Candidates[0].Commit
 }

@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"net/http"
-	"net/url"
+	"path/filepath"
+	"regexp"
 	"strings"
 
 	"oras.land/oras-go/v2/registry/remote/errcode"
@@ -32,27 +34,42 @@ func withGHCRAccess(store storage.Store, ref string) storage.Store {
 	})
 }
 
-// ghcrSettingsURL is the GitHub page where the owner of a GHCR package gives
-// people access to it: under the signed-in account when it owns the package,
-// else under the organization that does.
-func ghcrSettingsURL(owner, pkg, login string) string {
-	kind := "orgs"
-	if strings.EqualFold(owner, login) {
-		kind = "users"
+func (a *App) DefaultStorageURL(ctx context.Context) (_ string, err error) {
+	defer normalizeError(&err)
+	owner, repo, repoErr := a.loadRepo(ctx)
+	if repoErr != nil && ctx.Err() != nil {
+		// Without this, a cancelled look at the remote would found the
+		// workspace under the account instead.
+		return "", ctx.Err()
 	}
-	return "https://github.com/" + kind + "/" + url.PathEscape(owner) + "/packages/container/" + url.PathEscape(pkg) + "/settings"
+	path := strings.ToLower(owner) + "/" + strings.ToLower(repo) + "-enbu"
+	if repoErr == nil && ociRepositoryName.MatchString(path) {
+		return ghcrStorageURL(path), nil
+	}
+	_, username, tokenErr := a.loadToken()
+	if apperr.Is(tokenErr, apperr.CodeNotAuthenticated) {
+		return "", apperr.Wrap(apperr.CodeNotAuthenticated, "sign in to use GHCR or pass --storage", tokenErr, nil)
+	}
+	if tokenErr != nil {
+		return "", tokenErr
+	}
+	dir, err := filepath.Abs(a.RepositoryDir)
+	if err != nil {
+		return "", err
+	}
+	name := strings.Trim(ghcrFolderSeparator.ReplaceAllString(strings.ToLower(filepath.Base(dir)), "-"), "-")
+	if name == "" {
+		name = "workspace"
+	}
+	path = strings.ToLower(username) + "/" + name + "-enbu"
+	if username == "" || !ociRepositoryName.MatchString(path) {
+		return "", apperr.New(apperr.CodeInvalidArgument, "no valid GHCR account available; sign in or pass --storage", nil)
+	}
+	return ghcrStorageURL(path), nil
 }
 
-// describeGHCRPackage names the package of storage on GHCR in result, with
-// its settings page when the signed-in login tells a personal package from an
-// organization's. Without a saved login (GITHUB_TOKEN, or none) the page is
-// left out rather than guessed.
-func (a *App) describeGHCRPackage(result *InitResult, storage string) {
-	result.GHCROwner, result.GHCRPackage, _ = GHCRPackage(storage)
-	if result.GHCRPackage == "" {
-		return
-	}
-	if _, login, err := a.loadToken(); err == nil && login != "" {
-		result.GHCRSettingsURL = ghcrSettingsURL(result.GHCROwner, result.GHCRPackage, login)
-	}
-}
+// ghcrFolderSeparator is what a folder name may not keep in a package name.
+var ghcrFolderSeparator = regexp.MustCompile(`[^a-z0-9]+`)
+
+// ociRepositoryName is the OCI distribution spec's repository name grammar.
+var ociRepositoryName = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$`)

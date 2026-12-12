@@ -17,7 +17,7 @@ import { useQuery } from "./use-query";
 /**
  * What every screen needs to know: who is signed in and which repository the
  * app works on. Screens change the repository through setRepo, so the sidebar,
- * the setup flow and the dashboard never disagree about it.
+ * the setup flow and the file list never disagree about it.
  */
 export type Session = {
   status: AuthStatus | null;

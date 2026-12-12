@@ -7,7 +7,7 @@ import (
 	"github.com/enbu-net/enbu/app/apptest"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
-	"github.com/enbu-net/enbu/pkg/config"
+	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 )
 
 // memoryAccounts is an accountStore of the given logins.
@@ -103,16 +103,14 @@ func TestAuthStatusReportsAnUnreadableCredentialStore(t *testing.T) {
 func TestAuthStatusIgnoresCredentialsAWorkspaceDoesNotNeed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	cfg := config.NewProject()
-	cfg.Storage = "s3://bucket/prefix"
-	cfg.ControlGenesis = "sha256:example"
-	if err := config.SaveProjectTo(dir, cfg); err != nil {
-		t.Fatal(err)
-	}
 	a := newTestApp(t)
+	a.Storage = storagetest.NewMemory()
 	a.TokenProvider = apptest.TokenErr(apperr.New(apperr.CodeKeyringLocked, "keyring locked", nil))
 	s := NewService(a)
 	if _, err := s.SelectRepository(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InitArtifact(dir, artifactSetupStorage); err != nil {
 		t.Fatal(err)
 	}
 	if status, err := s.GetAuthStatus(); err != nil || !status.WorkspaceConfigured || status.Authenticated {

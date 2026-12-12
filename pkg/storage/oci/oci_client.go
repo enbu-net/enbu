@@ -16,7 +16,11 @@ import (
 // Referrers `subject` is set: GHCR has no native Referrers support and the
 // specification would then require updating a racy fallback index. Without an explicit credential, plain HTTP stays anonymous.
 func New(ref string, credential auth.CredentialFunc, plainHTTP bool) (storage.Store, error) {
-	return newOCI(ref, credential, plainHTTP, nil)
+	s, err := newOCI(ref, credential, plainHTTP, nil)
+	if err != nil {
+		return nil, err
+	}
+	return s.graph(), nil
 }
 
 // NewGHCR is NewOCI for ghcr.io, which also deletes revisions through the
@@ -28,7 +32,7 @@ func NewGHCR(ref string, credential auth.CredentialFunc, token func() (string, e
 		return nil, err
 	}
 	s.packages, _ = GHCRPackagesFor(ref, token)
-	return s, nil
+	return s.graph(), nil
 }
 
 func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool, transport http.RoundTripper) (ociStore, error) {
@@ -66,7 +70,7 @@ func newOCI(ref string, credential auth.CredentialFunc, plainHTTP bool, transpor
 	r.Client = &auth.Client{Client: &http.Client{Transport: retry.NewTransport(transport)}, Credential: credential, Cache: auth.NewCache()}
 	r.PlainHTTP = plainHTTP
 	r.TagListPageSize = tagListPageSize
-	return ociStore{repo: r, listing: &storage.Listing{}}, nil
+	return ociStore{repo: r}, nil
 }
 
 func anonymousCredential(context.Context, string) (auth.Credential, error) {
