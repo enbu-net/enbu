@@ -45,7 +45,9 @@ recipient = tstr
 ; the first 16 bytes of its statement ID. Every later record names it.
 root = [
   kind: "enbu.root",
-  version: 1,
+  version: 1,                       ; record format, not the update number
+  number: uint,                     ; 0 in genesis, previous number + 1;
+                                    ; storage name r-{number}
   workspace: id / null,             ; null only in the genesis Root
   previous: record-ref / null,      ; null only in the genesis Root
   threshold: uint,                  ; 1 <= threshold <= len(signers)

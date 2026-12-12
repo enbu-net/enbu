@@ -399,7 +399,7 @@ view equals the set view, so delivery order does not matter) and
 ```go
 type Store interface {
     Put(ctx context.Context, o Object) error
-    Get(ctx context.Context, id Digest) (Object, error)
+    Get(ctx context.Context, at Placement, id Digest) (Object, error)
     Publish(ctx context.Context, r Root) error           // a root holds what it needs
     Discover(ctx context.Context, q Query) iter.Seq2[Root, error]
     Retire(ctx context.Context, id RootID) error
@@ -422,7 +422,7 @@ type Store interface {
   a reviewed recovery depends on no source. The plan runs only after that Anchor is
   published and the Authority then probed for the next term's Grant
   (`g-{scope}-{term + 1}`) and found none, and for the next Root update
-  (`r-{version + 1}`) and found none or one that still carries its Grant. A new Authority publishes its
+  (`r-{number + 1}`) and found none or one that still carries its Grant. A new Authority publishes its
   Grant before it reads the old term, and its first Anchor follows the
   newest Anchor of the old term that discovery finds (the Grant's base is
   only a lower bound, signed earlier by the Root). With read-after-write storage, an old
@@ -436,21 +436,54 @@ type Store interface {
   Commit not yet handled. `next_gc.qnt` checks this as `retained`.
 - A grace period (for example 7 days) protects against operator mistakes
   only; correctness never depends on time.
-- GHCR: a workspace uses two OCI repositories (packages): `{name}` holds
-  Inbox Commit tags and is listed, `{name}-control` holds Root, Grant and
-  Anchor tags and is only probed by name (see Discovery); everything else
-  is reached by digest from either. Keeping control tags out of the listed
-  repository keeps the Inbox listing proportional to pending late edits
-  plus covered Commits whose deletion is still queued (a Commit tag goes
-  only with its package version; [performance.md](performance.md)). `enbu init` creates both and prints
-  the access setting for both. Deleting a package
+- Placement: every object has one place, decided by its kind alone, so
+  `Get` never searches. On S3 and the fixture a place is a key prefix. On
+  OCI it is a repository, because a blob is fetched through a repository:
+
+  | Repository | Holds | Listed |
+  | --- | --- | --- |
+  | `{name}-control` | Root, Grant and Anchor manifests, each with its own small packs (keyset, policy, coverage, deletions) | never; probed by name (Discovery) |
+  | `{name}` | Commit roots (Changes pack, material chunks), Snapshot roots (snapshot pack, and references to the material of every current value) | yes, the Inbox |
+
+  A pack-ref in an Anchor to its Snapshot pack therefore resolves to
+  `{name}` (pack-kind `snapshot`), every other Anchor pack to
+  `{name}-control`. A Snapshot root references material chunks that
+  Commit roots uploaded into the same repository, so no blob crosses a
+  repository and none is uploaded twice: adding a reader writes a new
+  Snapshot pack only, since the chunks and their DEKs stay. Whether GHCR
+  keeps a chunk after the Commit package version that uploaded it is
+  deleted, while a Snapshot manifest still references it, is the first
+  thing the GHCR spike measures; if it does not, the Authority copies the
+  chunks a cut keeps into the Snapshot root (bytes O(values changed since
+  the previous cut), Authority only). Snapshot roots are tagged
+  `s-{scope}-{term}-{seq}` (at most the current and the previous per scope,
+  so the Inbox listing gains at most 2S tags). Keeping control tags out of
+  the listed repository keeps the Inbox listing proportional to the
+  current Anchors' Commits, pending late edits and covered Commits whose
+  deletion is still queued (a Commit tag goes only with its package
+  version; [performance.md](performance.md)). Writers need write access to
+  `{name}` and read access to `{name}-control`; Authority devices need
+  write to both. `enbu init` creates both and prints the access setting
+  for both. Deleting a package
   version is one REST call (GitHub asks for at least one second between
   mutations), so deletions run from a resumable queue and never block push
   or pull. Only Authority devices need a token with `delete:packages`.
 - Backend equivalence: the same operation sequence gives the same logical
   state on every backend.
-- Control-record visibility (a capability, not required of every
-  backend): once publishing a named control record (Root, Grant, Anchor)
+- Control-record visibility is a capability with three states per
+  backend, recorded in the workspace's local configuration from the
+  contract tests (a test that passes is evidence, not proof; S3 is
+  strongly consistent by its specification, OCI registries are not):
+
+  | State | Physical deletion |
+  | --- | --- |
+  | Guaranteed (specified by the provider and its contract test passes) | after `confirm` (the Authority's own probe) |
+  | Handover only (contract test passes, or no specification) | only for terms whose old Authority acknowledged the handover by name (`handover` in its last Anchor) |
+  | None (contract test fails) | never; plans accumulate until the workspace moves |
+
+  GHCR starts in "handover only" until the early real-registry spike
+  (performance.md) says otherwise.
+- Control-record visibility (the property): once publishing a named control record (Root, Grant, Anchor)
   returns, every later probe or read of that name from any client sees
   it, and a "not found" is never served from a cache after the record
   exists. Keeping published objects is a different property and does not
@@ -461,8 +494,8 @@ type Store interface {
   Anchor). Contract tests check it per backend (publish then probe from a
   second client, repeated, with the registry's caches in place); GHCR is
   measured first.
-- A backend without the capability, or one whose contract test has not
-  passed, never deletes physically on the Authority's own confirmation:
+- A backend in the "handover only" state never deletes physically on the
+  Authority's own confirmation:
   plans are recorded and carried into each Anchor, so storage grows, but
   nothing a newer term needs can disappear. Physical deletion resumes
   only after a handover that the old Authority acknowledges by name (its
@@ -483,10 +516,33 @@ listing history:
 
 | Record | Name | Found by |
 | --- | --- | --- |
-| Root | `r-{version}` | probing version + 1, + 2, … from the pinned Root |
-| Grant | `g-{scope}-{term}` | probing term + 1 from the pinned term |
+| Root | `r-{number}` (`root.number`, not the format `version`) | probing number + 1 from the pinned Root |
+| Grant | `g-{scope}-{term}` | probing term + 1 from the pinned term; the newest Root's `grants` |
 | Anchor | `a-{scope}-{term}-{seq}` | probing seq + 1; doubling then bisecting when far behind |
 | Directory | an ordinary scope: one artifact per scope, whose value is a `directory-entry` | reading its Snapshot and Inbox like any scope |
+
+Naming rules (correctness, not only speed):
+
+- `root.number` is the previous Root's number + 1 (0 for genesis). It is
+  separate from `version`, the record format, which stays 1 for every
+  Root of this format.
+- A term is one more than the highest term the signers saw for that
+  scope, and they see only published Grants, so `g-{scope}-{t+1}` exists
+  before any Grant of term t + 2. Concurrent signers may both pick t + 1
+  (a Root fork of the scope's administration, detected as such), never
+  skip it. Anchor seqs are consecutive within a term.
+- Control records are never deleted (Retention). A missing name below one
+  that exists is therefore a storage fault, not history: the device
+  reports it, stops deleting, and keeps verifying by `previous` digests,
+  which name records by object ID and need no name.
+- Names find records; `previous` links prove them. A device fetching the
+  newest Root, Grant or Anchor by name (or through a head hint) follows
+  `previous` back to its pin before trusting it. A stale hint only makes
+  the probe start lower; a hint ahead of storage is a record the device
+  fetches by digest like any other, or a fault.
+- "No newer record" is concluded from a missing name only where the
+  storage capability below allows it (GC `confirm`); everywhere else it
+  just means "nothing newer found yet".
 
 On OCI a name is a tag; a second record pushed under the same name
 replaces the tag, and a device holding the first by digest sees the

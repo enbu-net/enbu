@@ -29,9 +29,11 @@ grows with history.
 
 Costs are stated in four separate variables, never folded into one
 "history": edit history H (cumulative Commits), administrative history A
-(Root updates, Grants, Anchors kept), pending late Commits L (Inbox), and
-pending deletions D, of which D_c are covered Commit roots whose tags
-still sit in the Inbox repository. Only H must have no effect; A, L and D appear in the
+(Root updates, Grants, Anchors kept), U Commits made under the current
+Anchors and not cut yet, pending late Commits L, and pending deletions D,
+of which D_c are covered Commit roots whose tags still sit in the Inbox
+repository. The Inbox listing holds U + L + D_c Commit tags plus at most
+2S Snapshot tags; write I = U + L + D_c + 2S. Only H must have no effect; A, U, L and D appear in the
 formulas below and are measured as such. Request counts follow the
 discovery procedure in the README exactly (S scopes, page size P of the
 backend's listing, n new Commits):
@@ -39,7 +41,7 @@ backend's listing, n new Commits):
 | Operation | Requests | Bytes | Local work |
 | --- | --- | --- | --- |
 | `status` with nothing new | 0 HTTP | 0 | reads local state only |
-| Sync with nothing new | 1 Root probe + per scope 1 Grant probe and 1 Anchor probe + max(1, ⌈(L + D_c) / P⌉) Inbox listing pages: 1 + 2S + max(1, ⌈(L + D_c) / P⌉) (S = 20, L + D_c ≤ P, including an empty Inbox: 42) | O(S) | O(S) |
+| Sync with nothing new | 1 Root probe + per scope 1 Grant probe and 1 Anchor probe + max(1, ⌈I / P⌉) Inbox listing pages: 1 + 2S + max(1, ⌈I / P⌉) (S = 20, I ≤ P: 42) | O(S + I) | O(S + I) |
 | Sync with n new Commits | the above + n Commit fetches (a Commit root and its Changes pack each); no cross-Commit packing in the protocol | O(new data) | O(n) |
 | Push of one edit | 1 Commit root (manifest + its layers) | O(edit) | O(edit) |
 | Device back after k Anchors | k Anchor fetches, issued in parallel after O(log k) probes | O(k) small records | O(k) |
@@ -50,11 +52,33 @@ backend's listing, n new Commits):
 
 On GHCR the Inbox listing must contain Inbox tags only: control records
 live in a separate OCI repository of the workspace (see the README), so
-⌈L / P⌉ does not grow with A. Distribution's tag listing cannot start at
+⌈I / P⌉ does not grow with A. Distribution's tag listing cannot start at
 a prefix (an absent `last` drops the first tag), so a shared repository
 would cost ⌈(L + A) / P⌉ pages: about 149 pages of 100 for 20 scopes
 cutting daily for two years, against 3 for the Inbox alone. A contract
 test checks the split on GHCR; other backends list by prefix.
+
+## GHCR spike (before implementation)
+
+A small program against real GHCR, run early and in parallel with the
+spec, decides the GHCR capability state and the placement fallback:
+
+1. Control-record visibility: publish a tag in one client, probe it from
+   a second client (fresh token, no shared cache) in a tight loop, many
+   times, also after deleting and re-pushing another tag; any "not found"
+   after the push returned means "handover only".
+2. Blob survival: push a manifest with a chunk, push a second manifest
+   referencing the same chunk, delete the first package version, fetch the
+   chunk through the second; failure means the copy fallback.
+3. Tag listing: pages, `n` limits, ordering and the `last` behaviour with
+   a few thousand tags.
+4. Rate limits: package-version deletion spacing, burst behaviour of
+   manifest pushes and HEAD probes.
+5. Access: two packages, repository-inherited access, a reader token that
+   can read both and write neither.
+
+Results go into the contract tests, so a GHCR change shows up as a
+failing test rather than a silent assumption.
 
 A signed per-workspace index of the newest control names could replace
 the 2S probes later, as a hint only (never proof of freshness or
