@@ -24,8 +24,6 @@ module next_cut {
     outbox: int -> Set[int],
     inbox: Set[int],
     deleted: Set[int],
-    // Planned deletions held back because a stored import still names
-    // them; recorded in the Anchor so pruning can finish them later.
     pin: int -> int,
     applied: int -> Set[int],
     // Each device's live set, maintained step by step as an
@@ -37,6 +35,8 @@ module next_cut {
     coveredAt: int -> int,
     gone: int -> int,
     revived: Set[int],
+    // Ghost: imports published after their source was deleted.
+    lateVoid: Set[int],
     next: int,
   }
 
@@ -68,6 +68,7 @@ module next_cut {
     coveredAt: Map(0 -> 0),
     gone: Map(),
     revived: Set(),
+    lateVoid: Set(),
     next: 1,
   }
 
@@ -186,7 +187,8 @@ module next_cut {
 
   action publish(d: int, c: int): bool = all {
     s.outbox.get(d).contains(c),
-    s' = s.with("inbox", s.inbox.union(Set(c))).with("outbox", s.outbox.setBy(d, o => o.exclude(Set(c)))),
+    s' = s.with("inbox", s.inbox.union(Set(c))).with("outbox", s.outbox.setBy(d, o => o.exclude(Set(c))))
+          .with("lateVoid", if (void(s, c)) s.lateVoid.union(Set(c)) else s.lateVoid),
   }
 
   // Every artifact a Commit touches is either one it observed or one it
@@ -468,8 +470,10 @@ module next_cut {
   // the situation it names occurs (task spec/simulate checks them).
   val noGone = s.gone.keys() == Set()
   val noRevival = s.revived == Set()
-  // A late void import (never covered) was pruned.
-  val noVoidPruned = not(s.deleted.exists(c => void(s, c) and not(coveredTruth(s, c))))
+  // An import that arrived after its source was deleted was pruned (the
+  // publication order is recorded, so an import published earlier and
+  // pruned with its source does not reach this probe).
+  val noVoidPruned = not(s.deleted.exists(c => s.lateVoid.contains(c)))
   val noLatePruned = not(s.deleted.exists(c => not(coveredTruth(s, c)) and handledTruth(s, c)))
   val noUnknownLate = not(s.inbox.exclude(s.deleted).exists(c =>
     not(coveredTruth(s, c)) and commit(s, c).anchor + 1 < anchorAt(s, latest(s)).horizon))
@@ -649,4 +653,16 @@ module next_cut {
     init.then(write(2, Set(1), false)).then(write(3, Set(1), false)).then(publish(2, 1)).then(publish(3, 2))
       .then(deliver(1, 1)).then(deliver(1, 2)).then(cut(Set(), 0))
       .expect(safety and anchorAt(s, 1).snapshot.filter(v => v.a == 1) == Set({ c: 1, a: 1 }, { c: 2, a: 1 }))
+
+  // Two identical imports published before their source is deleted: a cut
+  // covers one, pruning deletes the source and the other together. That
+  // import did not arrive late, so the void-pruning probe is not reached.
+  run earlyImportPrunedWithSourceTest =
+    init.then(write(2, Set(1), false)).then(cut(Set(), 0))
+      .then(publish(2, 1)).then(advance(2, 1))
+      .then(autoImport(1, 1)).then(autoImport(2, 1))
+      .then(publish(1, 2)).then(publish(2, 3))
+      .then(cut(Set(), 0))
+      .then(prune)
+      .expect(s.deleted.contains(1) and s.deleted.contains(3) and s.lateVoid == Set() and noVoidPruned)
 }
