@@ -139,7 +139,8 @@ commit = [
   workspace: id,
   scope: id,
   anchor: record-ref,
-  author: digest,                   ; must be a writer in the Anchor's keyset
+  author: digest,                   ; must be a writer in the Anchor's keyset, like
+                                    ; origin.author inside the changes pack
   changes: pack-ref,
 ]
 
@@ -149,11 +150,13 @@ pack = [
   workspace: id,
   scope: id,
   content: pack-kind,
-  payload: bstr,                    ; age ciphertext unless content is keyset or index
+  payload: bstr,                    ; keyset: plaintext; material: one chunk
+                                    ; encrypted under its version's DEK; every
+                                    ; other kind: age under the scope data key
 ]
 
 pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
-            "changes" / "material" / "index"
+            "changes" / "material"
 
 ; ---- Pack payloads (after decryption) ----
 

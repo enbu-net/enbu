@@ -8,10 +8,10 @@ Compatibility with it is out of scope.
 | File | Content |
 | --- | --- |
 | [protocol.cddl](protocol.cddl) | Wire records and pack payloads |
-| [next_authority.qnt](next_authority.qnt) | Trust plane: Root, Grant, term, Anchor, emergency recovery, revocation, equivocation |
-| [next_cut.qnt](next_cut.qnt) | Data plane: per-device views, multi-artifact Commits, creates and tombstones, cuts racing edits, Coverage horizon, auto-import, exact pruning |
-| [next_recovery.qnt](next_recovery.qnt) | Replacing the Recovery Code across scopes: interruption at any step, scopes created meanwhile |
-| [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, an old Authority still deleting, emergency terms |
+| [next_authority.qnt](next_authority.qnt) | Trust plane: Root, Grant (active, historical, inactive), term, Anchor, read and write rights, emergency recovery, revocation, equivocation |
+| [next_cut.qnt](next_cut.qnt) | Data plane: per-device views, one acceptance rule, multi-artifact Commits, creates and tombstones, cuts racing edits, Coverage horizon, auto-import, completion certified by the Authority, reviewed recovery, exact pruning |
+| [next_recovery.qnt](next_recovery.qnt) | Replacing the Recovery Code across scopes, three times in a row: interruption at any step, scopes created meanwhile or missed, the old kit's destruction gate |
+| [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, an old Authority still deleting, emergency terms, a Root that ends a term |
 | [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
 
 ## Why
@@ -51,7 +51,7 @@ The current repository keeps growing with total history:
 | History | Snapshot plus the Commits since it; exact Coverage; no cumulative receipts |
 | Transfer | CBOR packs (restic-style aggregation) |
 | Encryption | age, per-version data keys (envelope), keyset per scope |
-| Late edits | Auto-import with one Origin link |
+| Late edits | Auto-import with one Origin link; every reader accepts Commits by one rule; the Authority certifies completion at a cut |
 | Local state | Encrypted CBOR in generation directories behind a `CURRENT` pointer |
 | Storage | Storage contract; GHCR first |
 | Not adopted | DVV, MST, Prolly tree, Hypercore logs, SQLite (until measured), consensus protocols, text CRDTs, the Control DAG, cumulative receipts |
@@ -62,9 +62,9 @@ Five record kinds ([protocol.cddl](protocol.cddl)):
 
 | Record | Signed by | Created when |
 | --- | --- | --- |
-| Root | k Root signers of the previous Root and k of the new one | Recovery devices change |
+| Root | k Root signers of the previous Root and k of the new one | Root signers, the Recovery Code, active Grants or scope registrations change |
 | Grant | k Root signers | An Authority is appointed |
-| Anchor | The scope Authority | Membership, policy, keys or a cut change |
+| Anchor | The scope Authority | Readers, writers, policy, keys or a cut change |
 | Commit | A writer | An edit is published |
 | Pack | Nobody (content-addressed, referenced by a signed record) | Data is stored |
 
@@ -78,7 +78,7 @@ Five record kinds ([protocol.cddl](protocol.cddl)):
   ID; the genesis Root itself has no workspace field. `enbu.toml` keeps the
   genesis reference, as today.
 - Packs are age-encrypted except `keyset` (writer keys and key wraps, which
-  verifiers need first) and `index`.
+  verifiers need first).
 
 ## Trust plane
 
