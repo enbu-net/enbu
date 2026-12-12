@@ -54,13 +54,9 @@ try {
         viewport: { width, height: 800 },
         reducedMotion: "reduce",
       });
-      await context.addInitScript(
-        ([savedTheme, savedLocale]) => {
-          localStorage.setItem("enbu-theme", savedTheme);
-          localStorage.setItem("PARAGLIDE_LOCALE", savedLocale);
-        },
-        [theme, locale],
-      );
+      await context.addInitScript((savedLocale) => {
+        localStorage.setItem("PARAGLIDE_LOCALE", savedLocale);
+      }, locale);
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
@@ -73,6 +69,10 @@ try {
       };
       await page.getByRole("heading", { name: messages.artifact_title }).waitFor();
       await button(messages.artifact_stopSharing).waitFor();
+      const dark = await page.locator("html.dark").isVisible();
+      if (dark !== (theme === "dark")) {
+        errors.push("Preview did not apply the requested system theme");
+      }
       await inspect("files");
       await page.getByText(messages.artifact_membership, { exact: true }).click();
       await inspect("membership");
@@ -95,6 +95,12 @@ try {
       await file.press("Enter");
       await page.getByText("keyboard-test.txt", { exact: true }).waitFor();
       await inspect("track file");
+      // A reduced-motion theme change must apply foreground and background together.
+      const transitioning = await page.evaluate(() => {
+        document.documentElement.classList.toggle("dark");
+        return document.getAnimations().some((animation) => animation instanceof CSSTransition);
+      });
+      if (transitioning) errors.push("Theme transition with reduced motion enabled");
       pageErrors.push(...errors.map((message) => `${run}: ${message}`));
       await context.close();
     }),
