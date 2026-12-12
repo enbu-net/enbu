@@ -24,6 +24,9 @@ module next_cut {
     outbox: int -> Set[int],
     inbox: Set[int],
     deleted: Set[int],
+    // Planned deletions held back because a stored import still names
+    // them; recorded in the Anchor so pruning can finish them later.
+    deferred: Set[int],
     pin: int -> int,
     applied: int -> Set[int],
     // Each device's live set, maintained step by step as an
@@ -60,6 +63,7 @@ module next_cut {
     outbox: DEVICES.mapBy(_ => Set()),
     inbox: Set(),
     deleted: Set(),
+    deferred: Set(),
     pin: DEVICES.mapBy(_ => 0),
     applied: DEVICES.mapBy(_ => Set()),
     view: DEVICES.mapBy(_ => genesis),
@@ -242,12 +246,16 @@ module next_cut {
     val held = anchorAt(s, latest(s)).snapshot.map(v => v.c)
     val plan = s.inbox.exclude(s.deleted).filter(c =>
       (held.contains(c) or dropped.exists(v => v.c == c)) and not(snap.exists(v => v.c == c)))
+    // A planned Commit that a stored, unhandled import names waits, so
+    // receivers can still check the import against it.
+    val wait = plan.filter(c => referenced(s, c))
     all {
-      s.inbox.forall(c => s.deleted.contains(c) or plan.contains(c) or not(coveredTruth(s, c)) or
-        s.coveredAt.get(c) >= h or snap.exists(v => v.c == c)),
+      s.inbox.forall(c => s.deleted.contains(c) or plan.contains(c) or s.deferred.contains(c) or
+        not(coveredTruth(s, c)) or s.coveredAt.get(c) >= h or snap.exists(v => v.c == c)),
       s' = s.with("anchors", s.anchors.append({ snapshot: snap, coverage: s.applied.get(AUTHORITY),
                     writers: writers(s, AUTHORITY).exclude(revoked), horizon: h }))
-            .with("deleted", s.deleted.union(plan))
+            .with("deleted", s.deleted.union(plan.exclude(wait)))
+            .with("deferred", s.deferred.union(wait))
             .with("coveredAt", s.applied.get(AUTHORITY).fold(s.coveredAt, (m, c) => m.put(c, k)))
             .with("gone", dropped.fold(s.gone, (m, v) => m.put(v.a, k)))
             .with("pin", s.pin.set(AUTHORITY, k)).with("applied", s.applied.set(AUTHORITY, Set()))
@@ -325,7 +333,7 @@ module next_cut {
     val hold = anchorAt(s, latest(s)).snapshot.map(v => v.c)
     val dels = s.inbox.exclude(s.deleted).filter(c =>
       not(hold.contains(c)) and not(referenced(s, c)) and
-        (coveredFor(s, AUTHORITY, c) or handled(s, AUTHORITY, c) or void(s, c)))
+        (coveredFor(s, AUTHORITY, c) or handled(s, AUTHORITY, c) or void(s, c) or s.deferred.contains(c)))
     all { dels != Set(), s' = s.with("deleted", s.deleted.union(dels)) },
   }
 
@@ -576,6 +584,18 @@ module next_cut {
   // Two imports of one edit replace different versions (a cut came
   // between them); covering one does not let pruning drop the source
   // while the other is still stored.
+  // A cut that replaces a held Commit while a reviewed import of it is
+  // pending defers its deletion; the import stays checkable and pruning
+  // finishes the deletion once the import is covered.
+  run deferredWhileImportPendingTest =
+    init.then(write(2, Set(1), false)).then(publish(2, 1)).then(deliver(1, 1)).then(cut(Set(), 0))
+      .then(cut(Set(), 2)).then(advance(2, 2)).then(reviewImport(2, 1)).then(publish(2, 2))
+      .then(write(1, Set(1), false)).then(publish(1, 3)).then(cut(Set(), 2))
+      .expect(safety and s.deferred.contains(1) and not(s.deleted.contains(1)) and referenced(s, 1))
+      .then(advance(2, 3)).then(reviewImport(2, 2)).then(publish(2, 4)).then(deliver(1, 4))
+      .then(cut(Set(), 3)).then(prune)
+      .expect(safety and s.deleted.contains(1) and s.deleted.contains(2))
+
   run sourceKeptForPendingImportTest =
     init.then(write(2, Set(1), false)).then(publish(2, 1)).then(cut(Set(), 0)).then(advance(2, 1))
       .then(autoImport(2, 1)).then(publish(2, 2))

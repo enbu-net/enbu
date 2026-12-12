@@ -309,7 +309,11 @@ type Store interface {
   the previous Snapshot held that the new one replaced (the cut plans
   them itself, because once the horizon passes their Coverage pruning
   can no longer show they were covered). The plan
-  is part of the Anchor (`deletions`) and runs only after that Anchor is
+  is part of the Anchor (`deletions`). A Commit the plan names that a
+  stored, unhandled import still names as its source is deferred: the
+  plan lists it as waiting, and pruning deletes it once no such import
+  is left (the Anchor's record is what lets pruning finish it after the
+  horizon has passed its Coverage). The plan runs only after that Anchor is
   published and the Authority then probed for the next term's Grant
   (`g-{scope}-{term + 1}`) and found none. A new Authority publishes its
   Grant before it reads the old term, and its first Anchor follows the
@@ -520,7 +524,7 @@ shows approval per scope ("production: waiting for こたのPC").
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
 | Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 24 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 20 tests; 60000 traces of 25 steps; 7 probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 21 tests; 60000 traces of 25 steps; 7 probes reached |
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 8 tests; 50000 traces of 20 steps; 3 probes reached |
 | Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done | 5 tests; 20000 traces; finishing is reached; destroying the old kit early or finishing before every scope moved is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
