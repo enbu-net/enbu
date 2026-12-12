@@ -64,7 +64,7 @@ module next_authority {
     val last = s.issued.get(a)
     val x = anchor(s, last)
     all {
-      open(s, a, last),
+      open(s, a, last), term(s, last) >= term(s, s.pin.get(a)),
       s.grants.get(x.grant).authority == a,
       val id = s.nextAnchor
       s' = s.with("anchors", s.anchors.put(id, { grant: x.grant, seq: x.seq + 1, prev: last,
@@ -176,7 +176,7 @@ module next_authority {
     x != y, anchor(st, x).grant == anchor(st, y).grant, anchor(st, x).seq == anchor(st, y).seq,
   }
   action detect(d: int, x: int): bool = all {
-    s.anchors.keys().contains(x), s.halted.get(d) == 0,
+    s.anchors.keys().contains(x), s.halted.get(d) == 0, term(s, x) == term(s, s.pin.get(d)),
     ancestors(s, s.pin.get(d)).exists(y => conflicting(s, x, y)) or
       s.grants.keys().exists(g => g != anchor(s, x).grant and
         s.grants.get(g).term == term(s, x) and
@@ -254,6 +254,13 @@ module next_authority {
       .then(restoreBackup(1)).then(issue(1, Set(4), Set())).then(detect(2, 2))
       .then(normalGrant(Set(2), 3, 1)).then(accept(2, 3))
       .expect(safety and s.halted.get(2) == 0 and s.pin.get(2) == 3)
+      .then(detect(2, 2)).fail()
+
+  // An Authority that followed a handover never issues in its old term.
+  run noIssueAfterHandoverTest =
+    init.then(issue(1, Set(), Set())).then(accept(1, 1)).then(accept(2, 1))
+      .then(normalGrant(Set(2), 3, 1)).then(accept(1, 2))
+      .then(issue(1, Set(), Set())).fail()
 
   // Member 4 is removed, device 2 sees it, the Authority adds 4 back and
   // hands over from there: device 2 follows without counting 4 revoked.

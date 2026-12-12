@@ -350,7 +350,7 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tool | Scope | Status |
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) conformant; not checked in CI until the tool is added to the spec-tools bundle (before the format is relied on) |
-| Quint `next_authority` | Terms, handover, emergency, Recovery Code takeover, revocation, equivocation and its end | 8 tests; 30000 random traces of 12 and 20 steps with no violation; weakening the base rule is caught |
+| Quint `next_authority` | Terms, handover, emergency, Recovery Code takeover, revocation, equivocation and its end | 9 tests; 30000 random traces of 12 and 20 steps with no violation; weakening the base rule is caught |
 | Quint `next_cut` | Cut races, auto-import (repeated, reviewed), exact pruning, laundering | 7 tests; 3000 traces of 25 steps with no violation; dropping the writer check or the Snapshot exclusion is caught |
 | Tamarin | Root threshold (2-of-3 first, other k-of-n separately), Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | Long-term operation (1M Commits), backend equivalence, request counts | To do |
