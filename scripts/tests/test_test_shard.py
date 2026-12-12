@@ -1,6 +1,7 @@
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -59,3 +60,11 @@ def test_matches_what_go_test_lists():
     )
     names = sorted(line for line in listed.splitlines() if line.startswith("Test"))
     assert test_shard.tests(ROOT / "test" / "simulation") == names
+
+
+def test_command_output_is_an_exact_go_pattern(tmp_path):
+    (tmp_path / "sample_test.go").write_text("func TestA(t *testing.T) {}\n")
+    result = subprocess.check_output(
+        [sys.executable, test_shard.__file__, str(tmp_path), "0", "1"]
+    )
+    assert result == b"^(TestA)$"

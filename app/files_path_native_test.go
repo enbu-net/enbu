@@ -25,6 +25,7 @@ func TestWriteFileRefusesNativeProtectedAliases(t *testing.T) {
 		{"Git ignore file", ".gitignore", ".g\u0131tignore", ".gitignore", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			protected := filepath.Join(dir, tc.protected)
 			if tc.directory {

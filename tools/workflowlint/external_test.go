@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -32,12 +31,9 @@ func TestJobsDownloadNothingFromPackageManagers(t *testing.T) {
 		if filepath.Base(file) == "toolchain.yaml" {
 			continue
 		}
-		data, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
+		data := readWorkflowText(t, file)
 		// A command continued on the next line is checked whole.
-		text := regexp.MustCompile("[`\\\\]\n").ReplaceAllString(string(data), " ")
+		text := regexp.MustCompile("[`\\\\]\n").ReplaceAllString(data, " ")
 		for n, line := range strings.Split(text, "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "#") {
 				continue

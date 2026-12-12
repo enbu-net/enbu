@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,12 +12,9 @@ import (
 // publishes, or every job using it would fall back to the Ubuntu archive.
 func TestToolchainPublishesEveryAptPackageSet(t *testing.T) {
 	t.Parallel()
-	script, err := os.ReadFile("../../.github/actions/apt-packages/bundle.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := readWorkflowText(t, "../../.github/actions/apt-packages/bundle.sh")
 	var defined []string
-	for _, m := range regexp.MustCompile(`(?m)^  ([a-z]+)\) packages=`).FindAllStringSubmatch(string(script), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^  ([a-z]+)\) packages=`).FindAllStringSubmatch(script, -1) {
 		defined = append(defined, m[1])
 	}
 	slices.Sort(defined)
@@ -41,14 +37,11 @@ func TestToolchainPublishesEveryAptPackageSet(t *testing.T) {
 	}
 	use := regexp.MustCompile(`uses: \$/\.github/actions/apt-packages\n(?:\s+if: .*\n)?\s+with:\n\s+set: (\S+)`)
 	for _, file := range files {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(data), "desktop-deps") {
+		text := readWorkflowText(t, file)
+		if strings.Contains(text, "desktop-deps") {
 			t.Fatalf("%s still uses desktop-deps", file)
 		}
-		for _, m := range use.FindAllStringSubmatch(string(data), -1) {
+		for _, m := range use.FindAllStringSubmatch(text, -1) {
 			used[m[1]] = true
 		}
 	}
