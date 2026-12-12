@@ -160,14 +160,16 @@ pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
 ; keyset must agree with it: writers = keys of members with "write", in
 ; the same order, and the current generation has exactly one wrap per
 ; member with "read" (to that member's recipient) plus one per
-; recovery-signer of the Root the Anchor's Grant names whose scopes include
+; recovery-signer of the keyset's Root (`keyset.root`) whose scopes include
 ; this scope. While that Root's `recovery` names an old code key, the wrap
 ; to that key is optional (a moved scope has dropped it); the wrap to every
-; other listed code key is required, so checking an Anchor never waits for
-; a later Root update.
-; A wrap to a code key that any Root up to the verifier's pin removed is
-; refused in a keyset generation the verifier had not accepted before it
-; learned of the removal, whatever Root the Grant names.
+; other listed code key is required.
+; keyset.root is the newest Root the publisher knew: the Root the Anchor's
+; Grant names or a later one on the same chain (a carried Grant may name
+; an older Root than the code keys in force). A verifier fetches Roots up
+; to keyset.root if it is behind, and refuses a wrap to a code key that
+; any Root up to max(its pin, keyset.root) removed, so a removed code key
+; is excluded monotonically and is never required again.
 policy = [
   members: [* member],
 ]
@@ -186,6 +188,7 @@ right = "read" / "write" / "admin"
 ; Blob DEKs inside the packs are reused for current values.
 keyset = [
   generation: uint,
+  root: record-ref,                 ; the Root whose code keys this generation wraps to
   writers: [* public-key],
   wraps: [* key-wrap],
 ]

@@ -96,6 +96,16 @@ module next_recovery {
           .with("recipients", s.recipients.put(sc, if (read) s.signers else Set())),
   }
 
+  // Any later key rotation of an active scope (a reader added or removed)
+  // wraps to the code keys of the newest Root the publisher knows
+  // (`keyset.root`), never to those of the Root a carried Grant names: a
+  // removed code key is never wrapped to again.
+  action rekey(sc: int): bool = all {
+    s.scopes.contains(sc), not(s.progress.contains(sc)),
+    s' = s.with("recipients", s.recipients.put(sc,
+      if (s.reads.contains(sc)) s.codesAt.get(s.rootVer) else Set())),
+  }
+
   // Step 4: Root update B removes the old code once the list is empty and
   // no scope in the directory wraps its current data key to the old code,
   // and every scope the codes read wraps to the new one.
@@ -119,7 +129,7 @@ module next_recovery {
     nondet read = Bool.oneOf()
     nondet seen = 0.to(s.rootVer).oneOf()
     nondet h = s.held.union(Set(0)).oneOf()
-    any { idle, prepare, rootA, move(sc), create(read, seen), approve(h), rootB, destroyOld }
+    any { idle, prepare, rootA, move(sc), rekey(sc), create(read, seen), approve(h), rootB, destroyOld }
   }
 
   // At every point (including a stop or a crash between any two steps)
@@ -189,4 +199,11 @@ module next_recovery {
   // Approvals wait while a recovery is in progress.
   run approveWaitsTest =
     init.then(prepare).then(rootA).then(create(true, 0)).then(approve(4)).fail()
+
+  // A scope whose Grant was carried from the Root before recovery adds a
+  // reader after Root update B: the new data key wraps to the new code
+  // only, although the Grant's Root still lists the old one.
+  run rekeyAfterRemovalTest =
+    init.then(prepare).then(rootA).then(move(1)).then(move(2)).then(rootB).then(destroyOld).then(rekey(1))
+      .expect(safety and s.recipients.get(1) == Set(NEW))
 }

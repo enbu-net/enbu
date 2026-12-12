@@ -520,11 +520,14 @@ stores it; the person keeps it on paper or in their own password manager.
   A replacement code keeps the scope set of the code it replaces:
   migration, the Root B gate and completion cover only those scopes, and
   a scope no code reads never wraps to one.
-- Once a Root update removes a code key, no later keyset wraps to it: a
-  verifier refuses a keyset generation, published after it learned of the
-  removal, that wraps to any code key a Root up to its pin removed, even
-  when the Anchor's Grant names an older Root that still lists the key.
-  Removed code keys are excluded monotonically, like revoked members.
+- Once a Root update removes a code key, no later keyset wraps to it.
+  Each keyset generation names the Root whose code keys it wraps to
+  (`keyset.root`: the newest Root its publisher knew, the Grant's Root or
+  a later one), and the required code wraps come from that Root, not from
+  the Root a carried Grant names. A verifier refuses a wrap to any code
+  key that a Root up to its pin (or up to `keyset.root`, fetched first if
+  newer) removed. Removed code keys are excluded monotonically, like
+  revoked members, and a carried Grant never makes one required again.
 - Derived keys live only inside `pkg/secretmem`; Go and library copies are
   erased only on linux/amd64 and linux/arm64.
 
@@ -658,7 +661,7 @@ shows approval per scope ("production: waiting for こたのPC").
 | Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 28 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
 | Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 25 tests; 60000 traces of 25 steps; 7 probes reached |
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 15 tests; 50000 traces of 20 steps; 5 probes reached (including an actual equivocation, which `retained` no longer exempts) |
-| Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done, scopes registered by devices behind the Root held and approved later | 9 tests; 20000 traces; finishing and approving a held scope are reached; destroying the old kit early, finishing before every scope moved, or activating a stale registration is caught |
+| Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done, scopes registered by devices behind the Root held and approved later | 10 tests; 20000 traces; finishing and approving a held scope are reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, or rekeying to the code keys of a carried Grant's older Root is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |
