@@ -106,6 +106,10 @@ device, which the other devices follow automatically, and removes the code
 from the Root. Normal handover: Root
 signers bring their pins and the base must descend every one of them.
 
+When a device follows a handover whose base is newer than its pin, it
+applies every verified Anchor between its pin and the base in order, so
+revocations and re-approvals on that path both count.
+
 Revocation guarantee: a right a device saw revoked returns only through an
 explicit re-approval (an `added` member, an emergency Grant, or a review).
 Re-joining stays possible. `next_authority.qnt` checks this as
@@ -119,8 +123,10 @@ an Authority sign two Anchors with the same Grant and seq, and a 1-of-2
 Root can issue two Grants for one term. A device that sees either stops
 administration and pruning for that scope until a new term (or, for a Root
 fork, a new trust setup shared out of band). Deletions done before
-detection cannot be undone. The Authority persists its issued state before
-publishing.
+detection cannot be undone. The halt is scoped to the term: the device
+still follows a newer term (normal or reviewed), which is the remedy and
+clears the halt, and an Authority that detected it stops issuing in that
+term. The Authority persists its issued state before publishing.
 
 Authority and data: an Authority must read its scope (it verifies Commits
 and builds Snapshots). Per-scope Authorities keep, for example, a
@@ -163,20 +169,24 @@ warning and stops administration. `next_cut.qnt` checks this as
 A Commit made under an older Anchor and not in the next Anchor's coverage
 is late. It is never applied directly. Its author, or the Authority at a
 cut, republishes it under the current Anchor with `origin` set, replacing
-only the observed versions still known. Conditions:
+only the observed versions still known. An import that is itself late
+(another cut landed before the Authority applied it) is imported again with
+the same original `origin`, until one import is covered; the original edit
+stays reachable throughout. Conditions:
 
 | Condition | Result |
 | --- | --- |
 | Original author still a writer, importer a writer, no conflict | Auto-import |
 | Same, conflicting | Both candidates kept |
 | Original author no longer a writer | Not imported; the Authority may discard it |
-| Edit base unknown | Explicit review |
+| A base version no Anchor ever took in or covered | Explicit review by the author (the Authority does not import it) |
 | Unknown whether it was already imported (coverage pruned) | Keep the original, do not re-apply |
 
 The author and the Authority can import the same edit before seeing each
 other; both imports stay candidates (identical material and metadata may be
 shown as one). `next_cut.qnt` checks `noLaundering` (an import never takes
-in an edit of a non-writer) and `noResurrection`.
+in an edit of a non-writer), `noStranded` (an edit of a current writer is
+covered, imported or still pending) and `noResurrection`.
 
 ## Storage contract
 
@@ -331,9 +341,9 @@ shows approval per scope ("production: waiting for こたのPC").
 
 | Tool | Scope | Status |
 | --- | --- | --- |
-| CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) conformant; not yet in the spec-tools bundle |
-| Quint `next_authority` | Terms, handover, emergency, Recovery Code takeover, revocation, equivocation | 6 tests; 30000 random traces of 12 and 20 steps with no violation; weakening the base rule is caught |
-| Quint `next_cut` | Cut races, auto-import, exact pruning, laundering | 4 tests; 3000 traces of 25 steps with no violation; dropping the writer check or the Snapshot exclusion is caught |
+| CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) conformant; not checked in CI until the tool is added to the spec-tools bundle (before the format is relied on) |
+| Quint `next_authority` | Terms, handover, emergency, Recovery Code takeover, revocation, equivocation and its end | 8 tests; 30000 random traces of 12 and 20 steps with no violation; weakening the base rule is caught |
+| Quint `next_cut` | Cut races, auto-import (repeated, reviewed), exact pruning, laundering | 7 tests; 3000 traces of 25 steps with no violation; dropping the writer check or the Snapshot exclusion is caught |
 | Tamarin | Root threshold (2-of-3 first, other k-of-n separately), Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | Long-term operation (1M Commits), backend equivalence, request counts | To do |
 

@@ -102,26 +102,45 @@ module next_cut {
           .with("applied", s.applied.set(AUTHORITY, Set())),
   }
 
-  // Auto-import: the author or the Authority republishes a late Commit
-  // under the current Anchor, once, while its author is still a writer.
-  // It replaces only what the original edit observed and is still known.
-  action autoImport(d: int, c: int): bool = all { s.commits.keys().contains(c), importKnown(d, c) }
-  action importKnown(d: int, c: int): bool = {
+  // The edit an import stands for: an import of an import keeps the
+  // original as its origin.
+  pure def root(st: State, c: int): int =
+    if (st.commits.get(c).origin == NONE) c else st.commits.get(c).origin
+  // A base version is resolved when some Anchor took it in or covered it;
+  // it may since have been replaced, which keeps the import concurrent.
+  pure def resolved(st: State, v: int): bool =
+    covered(st, v) or 0.to(latest(st)).exists(k => anchorAt(st, k).snapshot.contains(v))
+
+  // Auto-import: the original author or the Authority republishes a late
+  // Commit under the current Anchor, while the original author is still a
+  // writer. It replaces only what the edit observed and is still known.
+  // A late import can be imported again until one import is covered.
+  action autoImport(d: int, c: int): bool = all {
+    s.commits.keys().contains(c), importKnown(d, c, false),
+  }
+  // With an unresolved base, only the author, after reviewing, imports.
+  action reviewImport(d: int, c: int): bool = all {
+    s.commits.keys().contains(c), importKnown(d, c, true),
+  }
+  action importKnown(d: int, c: int, reviewed: bool): bool = {
     val x = s.commits.get(c)
+    val o = root(s, c)
+    val author = s.commits.get(o).author
     val mine = s.outbox.get(d).contains(c)
     all {
       s.next <= MAX_ID,
-      d == x.author or d == AUTHORITY,
+      if (reviewed) d == author else (d == author or d == AUTHORITY or d == x.author),
+      reviewed or x.observed.forall(v => known(s, d).contains(v) or resolved(s, v)),
       mine or (s.inbox.contains(c) and not(s.deleted.contains(c))),
-      x.origin == NONE, late(s, d, c),
-      writers(s, d).contains(d), writers(s, d).contains(x.author),
-      not(s.commits.keys().exists(i => s.commits.get(i).origin == c and
+      late(s, d, c),
+      writers(s, d).contains(d), writers(s, d).contains(author),
+      not(s.commits.keys().exists(i => i != c and s.commits.get(i).origin == o and
         (known(s, d).contains(i) or covered(s, i) or s.outbox.get(d).contains(i)))),
       val i = s.next
       s' = s.with("commits", s.commits.put(i, { author: d, anchor: s.pin.get(d),
-                    observed: x.observed.intersect(known(s, d)), origin: c }))
-            .with("outbox", s.outbox.setBy(d, o => o.exclude(Set(c)).union(Set(i))))
-            .with("applied", s.applied.setBy(d, a => a.union(Set(i))))
+                    observed: x.observed.intersect(known(s, d)), origin: o }))
+            .with("outbox", s.outbox.setBy(d, ob => ob.exclude(Set(c)).union(Set(i))))
+            .with("applied", s.applied.setBy(d, ap => ap.union(Set(i))))
             .with("next", i + 1),
     }
   }
@@ -132,7 +151,7 @@ module next_cut {
   action prune = all {
     s.pin.get(AUTHORITY) == latest(s),
     val hold = anchorAt(s, latest(s)).snapshot
-    val dels = s.inbox.filter(c => not(hold.contains(c)) and (covered(s, c) or coveredImport(s, c)))
+    val dels = s.inbox.filter(c => not(hold.contains(c)) and (covered(s, c) or coveredImport(s, root(s, c))))
     all { dels != Set(), s' = s.with("deleted", s.deleted.union(dels)) },
   }
 
@@ -150,7 +169,7 @@ module next_cut {
     nondet revoked = Set(Set(), Set(2), Set(3)).oneOf()
     any {
       edit(d), publish(d, c), deliver(d, c), advance(d, k),
-      cut(revoked), autoImport(d, c), prune, discard(c),
+      cut(revoked), autoImport(d, c), reviewImport(d, c), prune, discard(c),
     }
   }
 
@@ -166,8 +185,17 @@ module next_cut {
   // No published edit of a current writer disappears unless the Snapshot
   // took it in, directly or as an import.
   val noLoss = s.deleted.forall(c =>
-    covered(s, c) or coveredImport(s, c) or
-      not(anchorAt(s, latest(s)).writers.contains(s.commits.get(c).author)))
+    covered(s, c) or coveredImport(s, root(s, c)) or
+      not(anchorAt(s, latest(s)).writers.contains(s.commits.get(root(s, c)).author)))
+
+  // Every edit of a current writer stays reachable: covered, imported, or
+  // some record of it (the original or an import) is still pending.
+  val noStranded = s.commits.keys().forall(o =>
+    o == 0 or s.commits.get(o).origin != NONE or covered(s, o) or coveredImport(s, o) or
+      not(anchorAt(s, latest(s)).writers.contains(s.commits.get(o).author)) or
+      s.commits.keys().exists(i => root(s, i) == o and
+        (DEVICES.exists(d => s.outbox.get(d).contains(i)) or
+          (s.inbox.contains(i) and not(s.deleted.contains(i))))))
 
   // An import never launders the edit of an author who was not a writer.
   val noLaundering = s.commits.keys().forall(i => {
@@ -185,7 +213,7 @@ module next_cut {
   val singleImport = s.commits.keys().forall(c =>
     s.commits.keys().filter(i => s.commits.get(i).origin == c and covered(s, i)).size() <= 1)
 
-  val safety = and { compaction, pruning, noLoss, noLaundering, noResurrection }
+  val safety = and { compaction, pruning, noLoss, noStranded, noLaundering, noResurrection }
 
   // Device 2 edits under Anchor 0 while the Authority cuts. The edit is
   // late, its author imports it, the next cut covers it, and pruning
@@ -209,6 +237,25 @@ module next_cut {
       .then(autoImport(2, 1)).then(autoImport(1, 1)).then(publish(2, 2)).then(publish(1, 3))
       .then(deliver(1, 2)).then(cut(Set()))
       .expect(safety and not(singleImport) and anchorAt(s, 2).snapshot == Set(2, 3))
+
+  // An unpublished edit is imported, the import is published, and another
+  // cut lands before the Authority applies it: the import is imported again.
+  run importAcrossTwoCutsTest =
+    init.then(edit(2)).then(cut(Set())).then(advance(2, 1)).then(autoImport(2, 1))
+      .then(publish(2, 2)).then(cut(Set())).then(advance(2, 2)).then(autoImport(2, 2))
+      .then(publish(2, 3)).then(deliver(1, 3)).then(cut(Set()))
+      .expect(safety and coveredImport(s, 1) and anchorAt(s, 3).snapshot == Set(3))
+      .then(prune).expect(safety and s.deleted == Set(2))
+
+  // B observed A; neither reached a cut. The Authority finds only B: its
+  // base A is unresolved, so B is not imported automatically.
+  run unresolvedBaseNeedsReviewTest =
+    init.then(edit(2)).then(publish(2, 1)).then(deliver(3, 1)).then(edit(3)).then(publish(3, 2))
+      .then(cut(Set())).then(autoImport(1, 2)).fail()
+
+  run unresolvedBaseReviewedTest =
+    init.then(edit(2)).then(publish(2, 1)).then(deliver(3, 1)).then(edit(3)).then(publish(3, 2))
+      .then(cut(Set())).then(advance(3, 1)).then(reviewImport(3, 2)).expect(safety)
 
   // Concurrent edits stay as two candidates through a cut.
   run concurrentEditsSurviveCutTest =

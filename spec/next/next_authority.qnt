@@ -17,7 +17,7 @@ module next_authority {
     pin: int -> int,
     revoked: int -> Set[int],
     reviewed: int -> Set[int],
-    halted: int -> bool,
+    halted: int -> int,
     lost: Set[int],
     nextAnchor: int,
     nextGrant: int,
@@ -43,7 +43,7 @@ module next_authority {
     pin: DEVICES.mapBy(_ => 0),
     revoked: DEVICES.mapBy(_ => Set()),
     reviewed: DEVICES.mapBy(_ => Set()),
-    halted: DEVICES.mapBy(_ => false),
+    halted: DEVICES.mapBy(_ => 0),
     lost: Set(),
     nextAnchor: 1,
     nextGrant: 1,
@@ -64,6 +64,7 @@ module next_authority {
     val last = s.issued.get(a)
     val x = anchor(s, last)
     all {
+      open(s, a, last),
       s.grants.get(x.grant).authority == a,
       val id = s.nextAnchor
       s' = s.with("anchors", s.anchors.put(id, { grant: x.grant, seq: x.seq + 1, prev: last,
@@ -130,24 +131,43 @@ module next_authority {
     }
   }
 
-  pure def nextRevoked(st: State, d: int, x: int): Set[int] =
-    st.revoked.get(d).union(anchor(st, st.pin.get(d)).members.exclude(anchor(st, x).members))
-      .exclude(anchor(st, x).reapproved)
+  // The Anchors after `start` up to `target`, oldest first, along previous links.
+  pure def chain(st: State, start: int, target: int): List[int] =
+    1.to(DEPTH).fold({ cur: target, acc: List() }, (a, _) =>
+      if (a.cur == start or a.cur < 0) a
+      else { cur: anchor(st, a.cur).prev, acc: [a.cur].concat(a.acc) }).acc
+
+  // Revocations and re-approvals apply in order along the verified path, so
+  // a member re-added before a handover's base is not counted as revoked.
+  pure def nextRevoked(st: State, d: int, x: int): Set[int] = {
+    val start = { revoked: st.revoked.get(d), members: anchor(st, st.pin.get(d)).members }
+    chain(st, st.pin.get(d), x).foldl(start, (acc, a) => {
+      revoked: acc.revoked.union(acc.members.exclude(anchor(st, a).members)).exclude(anchor(st, a).reapproved),
+      members: anchor(st, a).members,
+    }).revoked
+  }
+
+  // A device halted in term t still follows a newer term, which is the
+  // remedy for an equivocation; it never acts on term t again.
+  pure def open(st: State, d: int, x: int): bool = term(st, x) > st.halted.get(d)
+  pure def unhalt(st: State, d: int, x: int): int = if (term(st, x) > st.halted.get(d)) 0 else st.halted.get(d)
 
   // Automatic acceptance only along the verification rules above.
   action accept(d: int, x: int): bool = all {
-    s.anchors.keys().contains(x), not(s.halted.get(d)), not(s.lost.contains(d)),
+    s.anchors.keys().contains(x), open(s, d, x), not(s.lost.contains(d)),
     follows(s, s.pin.get(d), x),
-    s' = s.with("revoked", s.revoked.set(d, nextRevoked(s, d, x))).with("pin", s.pin.set(d, x)),
+    s' = s.with("revoked", s.revoked.set(d, nextRevoked(s, d, x))).with("pin", s.pin.set(d, x))
+          .with("halted", s.halted.set(d, unhalt(s, d, x))),
   }
 
   // Anything else in a newer term needs a person to review and approve the
   // membership it shows; that approval is the explicit re-approval.
   action review(d: int, x: int): bool = all {
-    s.anchors.keys().contains(x), not(s.halted.get(d)), not(s.lost.contains(d)),
+    s.anchors.keys().contains(x), open(s, d, x), not(s.lost.contains(d)),
     term(s, x) > term(s, s.pin.get(d)), not(follows(s, s.pin.get(d), x)),
     s' = s.with("revoked", s.revoked.set(d, Set())).with("pin", s.pin.set(d, x))
-          .with("reviewed", s.reviewed.setBy(d, r => r.union(Set(anchor(s, x).grant)))),
+          .with("reviewed", s.reviewed.setBy(d, r => r.union(Set(anchor(s, x).grant))))
+          .with("halted", s.halted.set(d, unhalt(s, d, x))),
   }
 
   // Two Anchors at one position of one term, or two Grants for one term,
@@ -156,12 +176,12 @@ module next_authority {
     x != y, anchor(st, x).grant == anchor(st, y).grant, anchor(st, x).seq == anchor(st, y).seq,
   }
   action detect(d: int, x: int): bool = all {
-    s.anchors.keys().contains(x), not(s.halted.get(d)),
+    s.anchors.keys().contains(x), s.halted.get(d) == 0,
     ancestors(s, s.pin.get(d)).exists(y => conflicting(s, x, y)) or
       s.grants.keys().exists(g => g != anchor(s, x).grant and
         s.grants.get(g).term == term(s, x) and
         ancestors(s, s.pin.get(d)).exists(y => anchor(s, y).grant == g)),
-    s' = s.with("halted", s.halted.set(d, true)),
+    s' = s.with("halted", s.halted.set(d, term(s, s.pin.get(d)))),
   }
 
   action step = {
@@ -225,5 +245,21 @@ module next_authority {
   run equivocationHaltsTest =
     init.then(saveBackup(1)).then(issue(1, Set(), Set())).then(accept(2, 1))
       .then(restoreBackup(1)).then(issue(1, Set(4), Set()))
-      .then(detect(2, 2)).expect(s.halted.get(2))
+      .then(detect(2, 2)).expect(s.halted.get(2) == 1)
+      .then(accept(2, 2)).fail()
+
+  // A halted device follows the next term and is open again.
+  run haltEndsWithNewTermTest =
+    init.then(saveBackup(1)).then(issue(1, Set(), Set())).then(accept(2, 1))
+      .then(restoreBackup(1)).then(issue(1, Set(4), Set())).then(detect(2, 2))
+      .then(normalGrant(Set(2), 3, 1)).then(accept(2, 3))
+      .expect(safety and s.halted.get(2) == 0 and s.pin.get(2) == 3)
+
+  // Member 4 is removed, device 2 sees it, the Authority adds 4 back and
+  // hands over from there: device 2 follows without counting 4 revoked.
+  run reapprovalBeforeHandoverTest =
+    init.then(issue(1, Set(4), Set())).then(accept(2, 1))
+      .then(issue(1, Set(), Set(4))).then(accept(1, 1)).then(accept(1, 2))
+      .then(normalGrant(Set(1), 3, 2)).then(accept(2, 3))
+      .expect(safety and anchor(s, s.pin.get(2)).members.contains(4))
 }
