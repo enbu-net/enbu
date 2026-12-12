@@ -234,12 +234,11 @@ Late edits). Each edit either observes versions of its artifact or
 creates it: `create` names an Anchor and a 16-byte nonce and the artifact
 ID is `SHA-384("enbu.artifact.v1" || anchor || nonce)[0:16]`, so verifiers
 check that the ID was made under the Commit's own Anchor (for an import,
-an Anchor at or after the horizon and before the import's). A Commit may
-also touch an artifact that already exists for the reader without
-observing it (an import whose base a cut replaced); it then stays beside
-the newer value as a concurrent candidate. A deleted
-artifact's ID can therefore never be created again. Deleting writes a
-tombstone; an edit and a delete of one artifact are two candidates like
+an Anchor at or after the horizon and before the import's). A deleted
+artifact's ID can therefore never be created again. A Commit may also
+touch an artifact that already exists for the reader without observing it
+(an import whose base a cut replaced); it then stays beside the newer
+value as a concurrent candidate. Deleting writes a tombstone; an edit and a delete of one artifact are two candidates like
 any conflict.
 
 ### Cut
@@ -281,9 +280,13 @@ of an old generation it moves the horizon to the first Anchor it can read,
 which turns only those Commits to unknown). Only an emergency term (no
 `previous`, so its first Anchor is its own horizon) or a horizon the
 Authority moves on purpose makes late Commits unknown. Recovery of late
-edits therefore survives an ordinary change of the managing device. The Authority moves the horizon only
-past Commits that pruning already removed or the Snapshot still holds; a
-tombstone leaves the Snapshot once its own Coverage is behind the horizon
+edits therefore survives an ordinary change of the managing device.
+
+The Authority moves the horizon only past what it no longer needs: no
+stored Commit may be covered or listed in `handles` only by Anchors behind
+the new horizon, unless the Snapshot holds it (a cut plans such Commits
+for deletion first). Late Commits nobody covered may fall behind it; their
+status becomes unknown and they wait for review. A tombstone leaves the Snapshot once its own Coverage is behind the horizon
 and it is the only candidate of its artifact, so forgetting never resolves
 an edit-delete conflict.
 
@@ -377,9 +380,15 @@ every device shows who did it.
 | Auto-import | Republishes the late edit as it is | Only the importer, to read it; never a reader |
 | Reviewed recovery | A new edit decision by the original author over the current state | No |
 
-The Snapshot's `candidate.author` is the original author the covered
-Commit named, for display. It proves nothing about other artifacts of
-that Commit and nothing relies on it.
+`origin.author` is a claim by the signer, used for the writer check and
+for nothing else. Devices always show the signer; before a cut an import
+reads "imported by <signer> for <author>". The Snapshot's
+`candidate.author` is the original author only when the Authority
+certified the import's source at that cut (or the Commit has no origin);
+otherwise it is the signer. It is display information and proves nothing
+about other artifacts of that Commit, and nothing relies on it. A writer
+that lies in `origin.author` gains nothing it could not do by writing the
+values itself, and cannot name a non-writer.
 
 `next_cut.qnt` checks `noLoss` and `noStranded` (an edit of a current
 writer is handled or still pending), `certification` (every Commit an
@@ -465,15 +474,14 @@ type Store interface {
 - Writers never reuse another root's blobs. Only the Authority's Snapshot
   references older roots, so only the Authority knows about sharing.
 - The protocol deletes only an exact set: covered Commits the current
-  Snapshot does not hold, late Commits that are handled, the previous
+  Snapshot does not hold, late Commits an Anchor lists in `handles`, the previous
   Snapshot root, Commits that held only dropped tombstones, and Commits
   the previous Snapshot held that the new one replaced (the cut plans
   them itself, because once the horizon passes their Coverage pruning
   can no longer show they were covered). The plan
-  is part of the Anchor (`deletions`). A cut plans only Commits the
-  previous Snapshot covered, and only an uncovered late edit can be
-  auto-imported, so no planned Commit is the source of a pending import;
-  a reviewed recovery depends on no source. The plan runs only after that Anchor is
+  is part of the Anchor (`deletions`). No reader ever needs an import's
+  source, so deleting one never stops an import. The plan runs only after
+  that Anchor is
   published and the Authority then probed for the next term's Grant
   (`g-{scope}-{term + 1}`) and found none, and for the next Root update
   (`r-{number + 1}`) and found none or one that still carries its Grant. A new Authority publishes its

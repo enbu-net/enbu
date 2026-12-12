@@ -285,9 +285,9 @@ snapshot = [* candidate]
 candidate = [
   version: version-id,
   value: artifact / null,
-  author: public-key,               ; the original author the Commit named
-                                    ; (origin.author, or its signer); shown to
-                                    ; people, never used for authorization
+  author: public-key,               ; the signer, or origin.author when the
+                                    ; Authority certified the import's source at
+                                    ; this cut; display only
   previous: [version: version-id, value: artifact] / null,
                                     ; text and dotenv only: the version this candidate
                                     ; replaced, kept (with its material) while the
