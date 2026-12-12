@@ -211,10 +211,14 @@ changes = [
 ]
 
 ; An auto-import names the Commit it republishes (itself possibly an
-; import) and the author of the original edit, who must be a writer of this
-; Anchor; receivers check it against that stored source. A reviewed recovery
-; (reviewed = true) is the author's own new edit: `commit` is audit
-; information only and need not be stored.
+; import) and the author of the original edit. Every reader accepts it by
+; the same rule as any Commit: the signer and `author` are writers of this
+; Anchor, observed versions are known, the shape is valid. No reader
+; fetches the source. Whether the source is done is the Authority's
+; decision, certified in the next Anchor's coverage pack (`handles`).
+; A reviewed recovery (reviewed = true) is the author's own new edit: its
+; observed versions are the ones the person reviewed, and `commit` is
+; audit information only (it need not be stored).
 origin = [
   commit: record-ref,               ; the source Commit
   author: digest,                   ; signer of the original edit
@@ -225,8 +229,9 @@ origin = [
 
 edit = [
   artifact: id,
-  create: creation / null,          ; set when observed is empty, except in an
-                                    ; import of an artifact its original edit observed
+  create: creation / null,          ; set when observed is empty, unless the
+                                    ; artifact already exists for the verifier
+                                    ; (an import whose base a cut replaced)
   observed: [* version-id],
   value: artifact / null,           ; null deletes (a tombstone)
 ]
@@ -273,13 +278,22 @@ snapshot = [* candidate]
 candidate = [
   version: version-id,
   value: artifact / null,
-  author: public-key,               ; the edit's original author, checked by the
-                                    ; Authority along the Origin chain when it
-                                    ; covered the Commit; receivers trust it here
-                                    ; instead of fetching sources pruning deleted
+  author: public-key,               ; the original author the Commit named
+                                    ; (origin.author, or its signer); shown to
+                                    ; people, never used for authorization
 ]
 
-coverage = [* digest]               ; sorted statement IDs of covered Commits
+; `covered`: the Commits this Anchor applied. `handles`: stored late
+; Commits the Authority read and found carried by a covered Commit (an
+; import with the same values whose observed versions are a subset, a
+; reviewed recovery by the same author, or an import identical to one of
+; those), down the Origin chain. Pruning deletes a late Commit only when an
+; Anchor it keeps lists it. Both lists are kept back to the horizon like
+; the rest of the pack; nothing carries over between Anchors.
+coverage = [
+  covered: [* digest],              ; sorted statement IDs
+  handles: [* digest],              ; sorted statement IDs
+]
 
 deletions = [* digest]              ; exact object IDs still to delete
 

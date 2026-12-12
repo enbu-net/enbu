@@ -212,16 +212,17 @@ Live = (Snapshot ∪ W) \ R
 
 `W` are the Commits accepted under the current Anchor, `R` the versions
 they replace. A Commit is applied whole (every artifact it touches) only
-under the Anchor it names, after its author (and for an import the
-original author) was a writer there and every observed version is known;
-otherwise it waits. Each edit either observes versions of its artifact or
+under the Anchor it names, after its signer and the original author it
+names were writers there and every observed version is known; otherwise
+it waits (the same rule for every reader and every kind of Commit; see
+Late edits). Each edit either observes versions of its artifact or
 creates it: `create` names an Anchor and a 16-byte nonce and the artifact
 ID is `SHA-384("enbu.artifact.v1" || anchor || nonce)[0:16]`, so verifiers
 check that the ID was made under the Commit's own Anchor (for an import,
-an Anchor at or after the horizon and before the import's). An import may
-also touch an artifact with nothing left to replace when the edit it
-stands for observed a resolved version that a cut has since replaced; it
-then stays beside the newer value as a concurrent candidate. A deleted
+an Anchor at or after the horizon and before the import's). A Commit may
+also touch an artifact that already exists for the reader without
+observing it (an import whose base a cut replaced); it then stays beside
+the newer value as a concurrent candidate. A deleted
 artifact's ID can therefore never be created again. Deleting writes a
 tombstone; an edit and a delete of one artifact are two candidates like
 any conflict.
@@ -268,91 +269,97 @@ Anchors) cannot audit that cut and accepts it as a new device would.
 
 ### Late edits and auto-import
 
+Two decisions are kept apart:
+
+| Decision | Who | Reads |
+| --- | --- | --- |
+| Accept a Commit | every reader, by one rule | the Commit and the reader's own Anchors |
+| A late edit is done (its record may be deleted) | the Authority, at a cut | the stored late Commits and the Commits it covers |
+
+**Acceptance** is the same for an edit, an import and a reviewed recovery:
+the Commit names the reader's current Anchor, its signer and the original
+author it names (`origin.author`, or the signer when there is no origin)
+are writers there, its observed versions are known, and its shape is
+valid (each touched artifact is observed, already exists for the reader,
+or is created under the Commit's own Anchor; an import may also carry a
+creation from an Anchor between the horizon and its own; a reviewed
+recovery may bring back an artifact behind the horizon). No reader fetches
+an import's source, compares values with it, or walks an Origin chain.
+A reader that joined after the source's Anchor therefore needs nothing it
+cannot decrypt.
+
 A Commit made under an older Anchor and not in the next Anchor's coverage
-is late. It is never applied directly. Its author, the Authority at a cut,
-or the importer of a late import republishes it under the current Anchor
-with `origin` naming the Commit it republishes and the original author.
-The source is published first (a device publishes its own late edit
-before importing it), and every source on a stored, not yet handled
-import's Origin chain stays (each link down to the first Commit the
-newest Anchor attests), so every receiver can check the import against
-it. A
-cut or a prune skips such a source even when its own status is settled
-(two devices may import the same late edit; the first import being
-covered does not free the source of the second). An import that arrives
-after its source is gone cannot be checked and is void: receivers ignore
-it and pruning deletes it. Nothing is lost, because the Authority deletes
-a source only once its edit is handled (or its author lost write access). The import replaces only the
-observed versions still known. Origin identifies the
-source; it does not decide that the work is done. A device counts the link
-only after checking the import against the source record: the same values,
-and observed versions a subset of the source's. "Same values" is plaintext
-identity per artifact: the same plaintext size, SHA-384 and metadata (or
-the same tombstone). Per-version encryption fields (`dek`, `chunks`) are
-ignored, since an import re-encrypts under its own DEK. An edit is handled once
-it, such an import of it, or an import identical to one of its imports
-(same values and the same observed versions) is covered. A covered import of the
-same edit with different content does not handle another import.
+is late. It is never applied directly. Its original author or the
+Authority republishes it under the current Anchor as an **auto-import**:
+the same values, observed versions cut down to those still known, and
+`origin` naming the Commit it republishes and the original author it
+copies from that Commit. The importer checks, from the Commit in its hand,
+that the Commit's signer and the original author it names are still
+writers. The source is a stored Commit, or for the author its own
+unpublished one, which is then never published at all.
 
 | Condition | Result |
 | --- | --- |
-| Original author still a writer, importer a writer, status known, base resolved | Auto-import |
+| Signer and named original author still writers, status known, base resolved | Auto-import |
 | Same, conflicting | Both candidates kept |
-| Original author no longer a writer | Not imported; the Authority may discard it |
+| Signer or named original author no longer a writer | Not imported; the Authority may discard it |
 | A base version no Anchor at or after the horizon took in or covered | Review by the author |
 | Status unknown (behind the horizon) | Kept, never re-applied automatically; review by the author |
 
-The author and the Authority can import the same edit before seeing each
-other; both imports stay candidates (identical values may be shown as
-one), also for a creation: an artifact ID that another import of the same
-edit brought is not a duplicate creation.
+**Completion** is certified by the Authority, which is already trusted
+for the Snapshot. At a cut it reads the stored late Commits and lists in
+the coverage pack (`handles`) those carried by what the Anchor covers: a
+source whose covered import has the same values (plaintext identity: size,
+SHA-384 and metadata, or the same tombstone; `dek` and `chunks` differ per
+encryption) and observed versions a subset of the source's; the source of
+a covered reviewed recovery signed by the source's own author; an import
+identical (same values, same observed versions) to one of those; and so
+on down the Origin chain while the links are stored. Pruning deletes a
+late Commit only when an Anchor it keeps covers or lists it. The list is
+kept back to the horizon like Coverage, and the horizon never passes a
+stored Commit an Anchor below it covers or lists, so the Authority never
+forgets what it may delete. Nothing accumulates: an Anchor lists only what
+it certified.
 
-There are two operations, kept apart:
+A source is never kept for a pending import: no reader needs it. If a
+cut certifies a source through one import while a different import of it
+(another base, made after a cut replaced the base) is still stored, the
+source goes and that import stays a late Commit of its own signer, handled
+or imported in turn. A forged import (other values, any origin) is
+accepted like any Commit of its signer, who could have written those
+values directly; it certifies nothing, so the real edit stays late and is
+still imported. The author and the Authority can import the same edit
+before seeing each other; both imports stay candidates (identical values
+may be shown as one).
+
+**Reviewed recovery** is an ordinary new Commit by the original author,
+made from its own local record of an edit it signed as original author
+(stored or not). The person looks at the current state, so the Commit's
+observed versions are the versions of those artifacts shown now: it
+replaces what the person reviewed, not what the old edit saw. It is never
+merged with other imports, never counted as identical to one, and depends
+on no source; `origin` (with `reviewed`) is audit information that lets
+the Authority certify the source once the recovery is covered. It may
+bring back an artifact deleted behind the horizon, with its original ID;
+every device shows who did it.
 
 | Operation | What it is | Needs its source |
 | --- | --- | --- |
-| Auto-import | Republishes the original edit as it is; a duplicate may be skipped | Yes: receivers check it against the stored source, which stays until the import is handled |
-| Reviewed recovery | A new edit decision by the original author, made after looking at the current state | No: it is an ordinary Commit signed by the author; `origin` (with `reviewed`) is audit information only |
+| Auto-import | Republishes the late edit as it is | Only the importer, to read it; never a reader |
+| Reviewed recovery | A new edit decision by the original author over the current state | No |
 
-A reviewed recovery may bring back an artifact deleted behind the
-horizon, with its original ID even when the creation's Anchor is behind
-the verifier's horizon; every device shows who did it. Because it does
-not depend on the source, pruning the source never voids it, and a
-recovery that is itself late is carried forward by its author like any
-own edit. The author recovers only values that match an edit it made
-(its local record of the original). Any other import keeps the horizon
-rule. A device publishes an auto-import as soon as it makes it. If one
-turns out void anyway (its source was deleted first because another
-import of it was covered), its values already reached a covered Commit;
-at most a replacement it named stays as a concurrent candidate, the
-outcome any import with a replaced base has.
-
-Every import names its source, and each Origin link is checked (same
-values, observed versions a subset) before the chain's author counts for
-the writer check, so a forged origin cannot borrow another writer's
-authorship. The check walks down only to the first Commit the receiving
-device holds authenticated evidence for: an Anchor it holds (between its
-horizon and its pin) covers it, or its pinned Snapshot keeps a version of
-it. The Authority checked the chain below that Commit when it covered it,
-and the Snapshot entry keeps the original author (`candidate.author`), so
-a receiver never needs a source that pruning deleted.
-
-A reader that joined after the source's Anchor cannot decrypt the
-source's Changes pack (history stays closed to it), so it cannot compare
-values. It still checks everything outside the pack: the source record
-exists, is signed by the author the import names, and sits under an
-Anchor it can verify; the import's importer is that author or the
-Authority (the only devices that auto-import); and the import's own values
-are well formed. It then applies the import. The value comparison it
-skipped is made by the Authority, which reads every pack: a link that
-fails it does not handle the source, the Authority reports it, and the
-import stays an ordinary candidate of its signer. Neither importer can
-launder anything by lying here: the author would only be republishing its
-own edit, and the Authority already decides what the Snapshot holds.
+The Snapshot's `candidate.author` is the original author the covered
+Commit named, for display. It proves nothing about other artifacts of
+that Commit and nothing relies on it.
 
 `next_cut.qnt` checks `noLoss` and `noStranded` (an edit of a current
-writer is handled or still pending), `noLaundering` (no honest device makes
-or applies an import of a non-writer's edit), `epochIsolation`,
+writer is handled or still pending), `certification` (every Commit an
+Anchor lists in `handles` is carried by a covered Commit), `noForgotten`
+(no stored Commit is covered or listed only behind the horizon),
+`noLaundering` and `origTruth` (an honest import republishes its source
+as it is and only while the original author it copies is a writer, so on
+a chain of such imports the named author is the real one),
+`epochIsolation`,
 `noResurrection` (an artifact whose last tombstone was dropped never shows
 a value again without a reviewed import), `convergence` (the step-by-step
 view equals the set view, so delivery order does not matter) and
@@ -436,8 +443,8 @@ type Store interface {
   storage) is the way to reclaim space there.
 
 `next_cut.qnt` checks `pruning` (the current Snapshot never loses a root)
-and `noLoss` (a deleted Commit of a current writer was handled, or is a
-void import whose source edit was).
+and `noLoss` (a deleted Commit of a current writer was handled and its
+values reached a covered Commit).
 
 ### Discovery and cache
 
@@ -611,7 +618,7 @@ an available TPM NV counter is an optional hardening (not on macOS).
 | Property | Guarantee |
 | --- | --- |
 | Convergence | The same valid Commits under one Anchor give the same candidates |
-| No silent loss | Concurrent edits are kept; a late edit of a current writer is imported or kept until its values are covered; a reviewed recovery is an ordinary edit and is never voided |
+| No silent loss | Concurrent edits are kept; a late edit of a current writer is imported or kept until its values are covered; a reviewed recovery is an ordinary edit |
 | Atomic Commit | All edits of one Commit within one scope, or none |
 | Compaction safety | A cut does not change the current candidates |
 | Pruning safety | Correct pruning never deletes what the current state or an unimported edit needs |
@@ -659,7 +666,7 @@ shows approval per scope ("production: waiting for こたのPC").
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
 | Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 28 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 25 tests; 60000 traces of 25 steps; 7 probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import, completion certified by the Authority, reviewed recovery, exact pruning, convergence | 29 tests; 40000 traces of 25 steps; 7 probes reached |
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 15 tests; 50000 traces of 20 steps; 5 probes reached (including an actual equivocation, which `retained` no longer exempts) |
 | Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done, scopes registered by devices behind the Root held and approved later | 10 tests; 20000 traces; finishing and approving a held scope are reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, or rekeying to the code keys of a carried Grant's older Root is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
@@ -677,25 +684,30 @@ base that skips the pin; a review that lets a revoked member back;
 following a Recovery-only Root update or Grant without review; an
 emergency first Anchor that differs from the policy (tests only);
 delivering a Commit before its observed versions; delivering an import of
-a non-writer's edit; pruning a Commit the Snapshot holds; creating an
+a non-writer's edit; certifying a source by origin alone (without the
+value and observed comparison); auto-importing without checking the named
+original author, or the signer, is still a writer; reviewing an edit the
+device did not sign as original author (tests only); accepting an
+unobserved artifact the reader does not know (tests only); moving the
+horizon past a stored Commit only `handles` lists; pruning a Commit the Snapshot holds; creating an
 artifact with an id from an older Anchor (tests only); a deletion plan that
 includes Commits the Snapshot holds. Two mutations are equivalent in the
-models: treating "same origin" as handled (imports copy values verbatim
-and observe only versions their Anchor still knows, so nothing is lost)
-and auto-importing an unknown-status Commit (the base-resolution check
+models: auto-importing an unknown-status Commit (the base-resolution check
 already refuses it); the rules stay as defense in depth.
 
 Model conventions. Each model separates what a device can observe from
 ghost state kept only to state properties. Guards of actions use only
 observable state: stored records and packs, a device's own view and pins
-(`chainFaithful` and `attested` over stored sources and the device's own Anchors, `coveredFor` from the horizon a
-device holds, `confirm` and `handover` from discovery). Ghost helpers
+(acceptance from the Commit and the device's own Anchors, `handled` from
+the Anchors a device holds, the Authority's certification from stored
+Commits, a reviewed recovery from the Commits the device signed,
+`coveredFor` from the horizon a device holds, `confirm` and `handover` from discovery). Ghost helpers
 read the complete history that no device has: `coveredTruth`,
-`chainTrue`, `handledTruth`, `staleDeleted` and the full record maps in
+`root`, `genuine`, `handledTruth`, `staleDeleted` and the full record maps in
 `next_gc` and `next_authority`. Invariants may use ghosts; a guard that
-uses one is a modelling bug. The one exception is a reviewed recovery in
-`next_cut`, which requires `chainTrue`: it stands for the author re-signing
-their own edit, which a device checks by signature.
+uses one is a modelling bug. Deleted Commit bodies stay in the model's
+record map only for ghosts: a guard reads a Commit only while it is
+stored, applied by the device, or signed by it.
 
 The four models share these assumptions: records are signed and
 immutable, so a name maps to one record unless someone equivocates; the
