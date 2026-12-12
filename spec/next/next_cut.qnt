@@ -163,12 +163,15 @@ module next_cut {
 
   // Every artifact a Commit touches is either one it observed or one it
   // creates with an id bound to its Anchor; an import may carry the id of
-  // an Anchor between the horizon and its own.
+  // an Anchor between the horizon and its own, or an artifact the edit it
+  // stands for observed at a resolved version that a cut has since
+  // replaced (it stays a concurrent candidate).
   // A reviewed import is a person's explicit choice and may bring back an
   // artifact whose id is behind the horizon; every device shows who did.
   pure def wellFormed(st: State, d: int, x: Commit): bool =
     x.reviewed or x.values.keys().forall(a => or {
       x.observed.exists(v => v.a == a),
+      x.origin != NONE and commit(st, root(st, x.origin)).observed.exists(v => v.a == a and resolved(st, d, v)),
       and {
         not(known(st, d).exists(v => v.a == a)),
         idAnchor(a) == x.anchor or
@@ -220,9 +223,13 @@ module next_cut {
     val lv = live(s, AUTHORITY)
     val dropped = drops(s, lv, h)
     val snap = lv.exclude(dropped)
-    // The Commits that held only dropped tombstones go into this Anchor's
-    // deletion plan.
-    val plan = s.inbox.exclude(s.deleted).filter(c => dropped.exists(v => v.c == c) and not(snap.exists(v => v.c == c)))
+    // The Commits that the previous Snapshot held, or that held only
+    // dropped tombstones, and that the new Snapshot no longer holds go
+    // into this Anchor's deletion plan: once the horizon passes their
+    // Coverage, pruning could no longer tell they were covered.
+    val held = anchorAt(s, latest(s)).snapshot.map(v => v.c)
+    val plan = s.inbox.exclude(s.deleted).filter(c =>
+      (held.contains(c) or dropped.exists(v => v.c == c)) and not(snap.exists(v => v.c == c)))
     all {
       s.inbox.forall(c => s.deleted.contains(c) or plan.contains(c) or not(coveredTruth(s, c)) or
         s.coveredAt.get(c) >= h or snap.exists(v => v.c == c)),
@@ -488,6 +495,23 @@ module next_cut {
     init.then(create(2)).then(cut(Set(), 0)).then(publish(2, 1)).then(advance(2, 1))
       .then(autoImport(2, 1)).then(publish(2, 2)).then(deliver(1, 2)).then(cut(Set(), 0))
       .expect(safety and anchorAt(s, 2).snapshot.contains({ c: 2, a: 11 }))
+
+  // A held value is replaced after the horizon passed its Coverage: the
+  // cut plans the old Commit, so the horizon can keep moving.
+  run replacedBehindHorizonTest =
+    init.then(write(2, Set(1), false)).then(publish(2, 1)).then(deliver(1, 1)).then(cut(Set(), 0))
+      .then(cut(Set(), 2)).then(advance(2, 2)).then(write(2, Set(1), false)).then(publish(2, 2))
+      .then(deliver(1, 2)).then(cut(Set(), 2))
+      .expect(safety and s.deleted.contains(1) and anchorAt(s, 3).snapshot.contains({ c: 2, a: 1 }))
+
+  // A late edit whose base a cut replaced is imported with nothing left
+  // to replace and stays beside the newer value.
+  run importWithReplacedBaseTest =
+    init.then(write(2, Set(1), false)).then(write(3, Set(1), false)).then(publish(3, 2))
+      .then(deliver(1, 2)).then(cut(Set(), 0)).then(publish(2, 1)).then(advance(2, 1))
+      .then(autoImport(2, 1)).expect(commit(s, 3).observed == Set()).then(publish(2, 3))
+      .then(deliver(1, 3)).then(cut(Set(), 0))
+      .expect(safety and anchorAt(s, 2).snapshot.filter(v => v.a == 1) == Set({ c: 2, a: 1 }, { c: 3, a: 1 }))
 
   // Concurrent edits stay as two candidates through a cut.
   run concurrentEditsSurviveCutTest =

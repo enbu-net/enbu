@@ -162,7 +162,8 @@ origin = [
 
 edit = [
   artifact: id,
-  create: creation / null,          ; set exactly when observed is empty
+  create: creation / null,          ; set when observed is empty, except in an
+                                    ; import of an artifact its original edit observed
   observed: [* version-id],
   value: artifact / null,           ; null deletes (a tombstone)
 ]

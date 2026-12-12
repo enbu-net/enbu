@@ -79,9 +79,9 @@ module next_gc {
 
   // Cut: the Snapshot takes the Commits made under the current Anchor; its
   // new root holds every blob of it. The plan inherits what is not done
-  // yet and adds the previous Snapshot root and every covered Commit root
-  // the new Snapshot does not hold. The Anchor is published before any
-  // of its plan runs.
+  // yet and adds the previous Snapshot root and every Commit root the
+  // previous Snapshot or this Coverage held that the new Snapshot does
+  // not. The Anchor is published before any of its plan runs.
   action cut(a: int): bool = all {
     s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT,
     val me = s.auth.get(a)
@@ -89,7 +89,7 @@ module next_gc {
     val cov = s.commits.keys().filter(c => s.commits.get(c).anchor == me.cur and s.live.contains(c))
     val snap = x.snapshot.union(cov).exclude(cov.map(c => s.commits.get(c).replaces).flatten())
     val root = SNAPSHOT_ROOTS + s.nextRoot
-    val plan = x.plan.exclude(me.done).union(Set(x.root)).union(cov.exclude(snap))
+    val plan = x.plan.exclude(me.done).union(Set(x.root)).union(x.snapshot.union(cov).exclude(snap))
     all {
       me.cur >= 0, me.term == s.term or me.term == x.term,
       snap.forall(b => present(s, b)),
@@ -220,6 +220,15 @@ module next_gc {
     init.then(write(0, Set(0))).then(cut(1))
       .expect(anchor(s, 1).plan == Set(SNAPSHOT_ROOTS, 0) and anchor(s, 1).snapshot == Set(1))
       .then(execute(1, SNAPSHOT_ROOTS)).then(execute(1, 0)).expect(retained)
+
+  // A Commit root the Snapshot held is planned once a later cut replaces
+  // it, so storage does not keep every replaced value.
+  run replacedSnapshotCommitDeletedTest =
+    init.then(write(0, Set())).then(cut(1)).expect(anchor(s, 1).snapshot == Set(0, 1))
+      .then(write(1, Set(1))).then(cut(1))
+      .expect(anchor(s, 2).snapshot == Set(0, 3) and anchor(s, 2).plan.contains(1))
+      .then(execute(1, 1)).then(execute(1, anchor(s, 1).root))
+      .expect(retained and not(present(s, 1)) and present(s, 3))
 
   // A handover inherits the unfinished plan; the old Authority, not yet
   // aware, keeps deleting, and nothing the new term needs goes.

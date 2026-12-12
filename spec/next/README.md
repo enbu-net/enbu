@@ -178,7 +178,10 @@ otherwise it waits. Each edit either observes versions of its artifact or
 creates it: `create` names an Anchor and a 16-byte nonce and the artifact
 ID is `SHA-384("enbu.artifact.v1" || anchor || nonce)[0:16]`, so verifiers
 check that the ID was made under the Commit's own Anchor (for an import,
-an Anchor at or after the horizon and before the import's). A deleted
+an Anchor at or after the horizon and before the import's). An import may
+also touch an artifact with nothing left to replace when the edit it
+stands for observed a resolved version that a cut has since replaced; it
+then stays beside the newer value as a concurrent candidate. A deleted
 artifact's ID can therefore never be created again. Deleting writes a
 tombstone; an edit and a delete of one artifact are two candidates like
 any conflict.
@@ -265,7 +268,10 @@ type Store interface {
   references older roots, so only the Authority knows about sharing.
 - The protocol deletes only an exact set: covered Commits the current
   Snapshot does not hold, late Commits that are handled, the previous
-  Snapshot root, and Commits that held only dropped tombstones. The plan
+  Snapshot root, Commits that held only dropped tombstones, and Commits
+  the previous Snapshot held that the new one replaced (the cut plans
+  them itself, because once the horizon passes their Coverage pruning
+  can no longer show they were covered). The plan
   is part of the Anchor (`deletions`) and runs only after that Anchor is
   published. A new term inherits the plan of its base, and its base is the
   newest Anchor of the old term that discovery finds (so nothing the old
@@ -461,8 +467,8 @@ shows approval per scope ("production: waiting for こたのPC").
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
 | Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 17 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 14 tests; 50000 traces of 25 steps; 6 probes reached |
-| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation | 4 tests; 50000 traces of 20 steps; 3 probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 16 tests; 50000 traces of 25 steps; 6 probes reached |
+| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation | 5 tests; 50000 traces of 20 steps; 3 probes reached |
 | Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps | 3 tests; 20000 traces; finishing is reached; destroying the old kit early or finishing before every scope moved is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
