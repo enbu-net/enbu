@@ -1,0 +1,184 @@
+; Next protocol wire records (draft). spec/next/README.md gives the rules
+; that CDDL cannot express: who may sign, how each record is verified and
+; which state transitions are allowed. Every record uses deterministic CBOR
+; (RFC 8949 section 4.2.1).
+
+object = signed-record / pack
+
+digest = bstr .size 48              ; SHA-384
+id = bstr .size 16                  ; random
+pack-ref = digest                   ; object ID of a pack
+
+; A statement is what signers sign. Its ID is SHA-384 of the body bytes;
+; the object ID is SHA-384 of the whole signed record. Two signature sets
+; over one body are one statement: forks are judged by statement ID.
+record-ref = [
+  statement: digest,
+  object: digest,
+]
+
+signed-record = [
+  body: bstr .cbor statement,
+  signatures: [+ signature],
+]
+
+; The signed message is "enbu.sig.v1" || kind || body, where kind is the
+; first element of the statement, so a signature never moves between kinds.
+signature = [
+  signer: digest,                   ; SHA-384 of the encoded public key
+  value: bstr,
+]
+
+statement = root / grant / anchor / commit
+
+; Composite ML-DSA-87 + P-256 or Ed25519, as pkg/signing defines today.
+public-key = [
+  suite: "enbu.sign.v1",
+  key: bstr,
+]
+
+; age hybrid recipient: "age1pq1..." (ML-KEM-768 + X25519) or
+; "age1tagpq1..." (ML-KEM-768 + P-256 hardware).
+recipient = tstr
+
+; The genesis Root has no previous and no workspace: the workspace ID is
+; the first 16 bytes of its statement ID. Every later record names it.
+root = [
+  kind: "enbu.root",
+  version: 1,
+  workspace: id / null,             ; null only in the genesis Root
+  previous: record-ref / null,      ; null only in the genesis Root
+  threshold: uint,                  ; 1 <= threshold <= len(signers)
+  signers: [+ root-signer],
+]
+
+root-signer = [
+  key: public-key,
+  recovery: bool,                   ; true for a Recovery Code key
+]
+
+grant = [
+  kind: "enbu.grant",
+  version: 1,
+  workspace: id,
+  scope: id,
+  root: record-ref,
+  previous: record-ref / null,      ; the Grant this term follows
+  term: uint,                       ; greater than every term it follows
+  authority: public-key,
+  base: record-ref / null,          ; null: emergency, membership re-approved
+]
+
+; seq starts at 0 in every term. The first Anchor of a term has
+; previous = the Grant's base (normal) or null (emergency).
+; Two Anchors with the same grant and seq are an equivocation.
+anchor = [
+  kind: "enbu.anchor",
+  version: 1,
+  workspace: id,
+  scope: id,
+  grant: record-ref,
+  seq: uint,
+  previous: record-ref / null,
+  keyset: pack-ref,                 ; plaintext: writers and key wraps
+  policy: pack-ref,                 ; encrypted
+  snapshot: pack-ref,               ; encrypted
+  coverage: pack-ref,               ; encrypted
+  deletions: pack-ref / null,       ; encrypted, unfinished deletion plan
+]
+
+; The edit itself, its observed versions and its origin live in the
+; encrypted changes pack. Only the author's key and the Anchor are public.
+commit = [
+  kind: "enbu.commit",
+  version: 1,
+  workspace: id,
+  scope: id,
+  anchor: record-ref,
+  author: digest,                   ; must be a writer in the Anchor's keyset
+  changes: pack-ref,
+]
+
+pack = [
+  kind: "enbu.pack",
+  version: 1,
+  workspace: id,
+  scope: id,
+  content: pack-kind,
+  payload: bstr,                    ; age ciphertext unless content is keyset or index
+]
+
+pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
+            "changes" / "material" / "index"
+
+; ---- Pack payloads (after decryption) ----
+
+; Plaintext: verifiers need writer keys and wraps before they can decrypt.
+keyset = [
+  writers: [* public-key],
+  wraps: [* key-wrap],
+]
+
+key-wrap = [
+  to: recipient,
+  generation: uint,
+  stanza: bstr,                     ; age-wrapped scope data key
+]
+
+version-id = [
+  commit: digest,                   ; statement ID of the Commit
+  artifact: id,
+]
+
+changes = [
+  observed-anchor: record-ref,
+  origin: digest / null,            ; statement ID of the late Commit imported
+  edits: [+ edit],
+]
+
+edit = [
+  artifact: id,                     ; new artifacts: H(anchor statement, nonce)[0:16]
+  observed: [* version-id],
+  value: artifact / null,           ; null deletes
+]
+
+artifact = [
+  metadata: metadata,
+  material: material,
+]
+
+metadata = [
+  name: tstr,
+  media-type: tstr,
+  merge: "opaque" / "text" / "dotenv",
+  tags: [* tstr],
+  annotations: { * tstr => tstr },
+]
+
+material = inline-material / blob-material
+inline-material = [0, data: bstr]
+blob-material = [
+  1,
+  size: uint,
+  sha384: digest,                   ; plaintext identity
+  root: digest,                     ; the root that holds the blob
+  dek: bstr,                        ; per-version data key
+]
+
+snapshot = [* candidate]
+candidate = [version: version-id, value: artifact / null]
+
+coverage = [* digest]               ; sorted statement IDs of covered Commits
+
+deletions = [* digest]              ; exact object IDs still to delete
+
+; ---- Recovery Kit (printed, never stored by enbu) ----
+
+recovery-kit = [
+  kind: "enbu.recovery-kit",
+  version: 1,
+  suite: "enbu.recovery.v1",
+  salt: bstr .size 32,              ; random, public
+  genesis: record-ref,
+  storage: tstr,
+]
