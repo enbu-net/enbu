@@ -26,7 +26,6 @@ module next_cut {
     deleted: Set[int],
     // Planned deletions held back because a stored import still names
     // them; recorded in the Anchor so pruning can finish them later.
-    deferred: Set[int],
     pin: int -> int,
     applied: int -> Set[int],
     // Each device's live set, maintained step by step as an
@@ -63,7 +62,6 @@ module next_cut {
     outbox: DEVICES.mapBy(_ => Set()),
     inbox: Set(),
     deleted: Set(),
-    deferred: Set(),
     pin: DEVICES.mapBy(_ => 0),
     applied: DEVICES.mapBy(_ => Set()),
     view: DEVICES.mapBy(_ => genesis),
@@ -125,7 +123,7 @@ module next_cut {
   pure def chainFaithful(st: State, c: int): bool =
     1.to(MAX_ID).fold({ x: c, ok: true }, (acc, _) => {
       val o = commit(st, acc.x).origin
-      if (o == NONE or coveredTruth(st, acc.x)) { x: acc.x, ok: acc.ok }
+      if (not(imports(st, acc.x)) or coveredTruth(st, acc.x)) { x: acc.x, ok: acc.ok }
       else { x: o, ok: acc.ok and not(st.deleted.contains(o)) and faithful(st, acc.x, o) }
     }).ok
   // Ghost: every link of the whole chain is faithful, deleted or not.
@@ -221,8 +219,9 @@ module next_cut {
       x.anchor == s.pin.get(d), writers(s, d).contains(x.author),
       x.reviewed or writers(s, d).contains(rootAuthor(s, c)),
       x.observed.subseteq(known(s, d)), wellFormed(s, d, x), chainFaithful(s, c),
-      // An import is checked against its published source.
-      x.origin == NONE or (s.inbox.contains(x.origin) and not(s.deleted.contains(x.origin))),
+      // An import is checked against its published source; a reviewed
+      // recovery stands on its author's signature alone.
+      not(imports(s, c)) or (s.inbox.contains(x.origin) and not(s.deleted.contains(x.origin))),
       s' = s.with("applied", s.applied.setBy(d, a => a.union(Set(c))))
             .with("view", s.view.setBy(d, w => w.exclude(x.observed).union(versions(s, c)))),
     }
@@ -264,21 +263,12 @@ module next_cut {
     val held = anchorAt(s, latest(s)).snapshot.map(v => v.c)
     val plan = s.inbox.exclude(s.deleted).filter(c =>
       (held.contains(c) or dropped.exists(v => v.c == c)) and not(snap.exists(v => v.c == c)))
-    // A planned Commit that a stored, unhandled import names waits, so
-    // receivers can still check the import against it.
-    // A cut that covers the last such import releases the wait at once,
-    // while it still knows the import is handled.
-    val cov = s.applied.get(AUTHORITY)
-    val wait = plan.filter(c => referencedWith(s, c, cov))
-    val release = s.deferred.exclude(s.deleted).filter(c =>
-      not(referencedWith(s, c, cov)) and not(snap.exists(v => v.c == c)))
     all {
-      s.inbox.forall(c => s.deleted.contains(c) or plan.contains(c) or s.deferred.contains(c) or
+      s.inbox.forall(c => s.deleted.contains(c) or plan.contains(c) or
         not(coveredTruth(s, c)) or s.coveredAt.get(c) >= h or snap.exists(v => v.c == c)),
       s' = s.with("anchors", s.anchors.append({ snapshot: snap, coverage: s.applied.get(AUTHORITY),
                     writers: writers(s, AUTHORITY).exclude(revoked), horizon: h }))
-            .with("deleted", s.deleted.union(plan.exclude(wait)).union(release))
-            .with("deferred", s.deferred.union(wait).exclude(release))
+            .with("deleted", s.deleted.union(plan))
             .with("coveredAt", s.applied.get(AUTHORITY).fold(s.coveredAt, (m, c) => m.put(c, k)))
             .with("gone", dropped.fold(s.gone, (m, v) => m.put(v.a, k)))
             .with("pin", s.pin.set(AUTHORITY, k)).with("applied", s.applied.set(AUTHORITY, Set()))
@@ -312,9 +302,12 @@ module next_cut {
         statusKnown(s, d, c),
         x.observed.forall(v => known(s, d).contains(v) or resolved(s, d, v)),
       },
-      // The source is published first, so every receiver can check the
-      // import against it.
-      s.inbox.contains(c), not(s.deleted.contains(c)), chainFaithful(s, c),
+      // An import's source is published first, so every receiver can
+      // check the import against it. A reviewed recovery is the author's
+      // own new edit from the values it holds locally: it needs no stored
+      // source, and names it only for audit. The author recovers only what
+      // matches an edit it made itself (its local record of the original).
+      if (reviewed) chainTrue(s, c) else (s.inbox.contains(c) and not(s.deleted.contains(c)) and chainFaithful(s, c)),
       x.anchor < s.pin.get(d), not(coveredFor(s, d, c)), not(handled(s, d, c)),
       writers(s, d).contains(d), writers(s, d).contains(author),
       not(s.commits.keys().exists(i => commit(s, i).origin == c and
@@ -339,18 +332,19 @@ module next_cut {
   // A Commit that a stored, not yet handled import names as its origin
   // stays, so the import can still be checked against it and its original
   // author found.
-  pure def referenced(st: State, c: int): bool = referencedWith(st, c, Set())
-  // `extra`: Commits the Authority's cut is covering right now.
-  pure def referencedWith(st: State, c: int, extra: Set[int]): bool = {
-    val done = handledBy(st, st.commits.keys().filter(x => coveredFor(st, AUTHORITY, x)).union(extra))
-    st.inbox.exclude(st.deleted).exists(i => commit(st, i).origin == c and not(done.contains(i)))
-  }
+  pure def referenced(st: State, c: int): bool =
+    st.inbox.exclude(st.deleted).exists(i => imports(st, i) and commit(st, i).origin == c and
+      not(handled(st, AUTHORITY, i)))
+  // An import republishes its source and depends on it; a reviewed
+  // recovery is the author's own new edit and names its source only for
+  // audit.
+  pure def imports(st: State, i: int): bool = commit(st, i).origin != NONE and not(commit(st, i).reviewed)
 
   // An import published after its source was deleted (the source was
   // already handled when the Authority saw no import naming it) cannot be
   // checked; receivers ignore it and pruning may delete it.
   pure def void(st: State, i: int): bool =
-    commit(st, i).origin != NONE and st.deleted.contains(commit(st, i).origin)
+    imports(st, i) and st.deleted.contains(commit(st, i).origin)
 
   // Pruning deletes an exact set: covered Commits the current Snapshot does
   // not hold, and late Commits that are handled. Unknown status keeps the
@@ -360,7 +354,7 @@ module next_cut {
     val hold = anchorAt(s, latest(s)).snapshot.map(v => v.c)
     val dels = s.inbox.exclude(s.deleted).filter(c =>
       not(hold.contains(c)) and not(referenced(s, c)) and
-        (coveredFor(s, AUTHORITY, c) or handled(s, AUTHORITY, c) or void(s, c) or s.deferred.contains(c)))
+        (coveredFor(s, AUTHORITY, c) or handled(s, AUTHORITY, c) or void(s, c)))
     all { dels != Set(), s' = s.with("deleted", s.deleted.union(dels)) },
   }
 
@@ -619,27 +613,16 @@ module next_cut {
   // Two imports of one edit replace different versions (a cut came
   // between them); covering one does not let pruning drop the source
   // while the other is still stored.
-  // A cut that replaces a held Commit while a reviewed import of it is
-  // pending defers its deletion; the import stays checkable and pruning
-  // finishes the deletion once the import is covered.
-  run deferredWhileImportPendingTest =
+  // A reviewed recovery is the author's own edit: a cut that replaces and
+  // deletes its source before it is published does not void it, and the
+  // author carries it forward to the current Anchor.
+  run reviewedRecoveryOutlivesSourceTest =
     init.then(write(2, Set(1), false)).then(publish(2, 1)).then(deliver(1, 1)).then(cut(Set(), 0))
-      .then(cut(Set(), 2)).then(advance(2, 2)).then(reviewImport(2, 1)).then(publish(2, 2))
+      .then(cut(Set(), 2)).then(advance(2, 2)).then(reviewImport(2, 1))
       .then(write(1, Set(1), false)).then(publish(1, 3)).then(cut(Set(), 2))
-      .expect(safety and s.deferred.contains(1) and not(s.deleted.contains(1)) and referenced(s, 1))
-      .then(advance(2, 3)).then(reviewImport(2, 2)).then(publish(2, 4)).then(deliver(1, 4))
-      .then(cut(Set(), 3)).then(prune)
-      .expect(safety and s.deleted.contains(1) and s.deleted.contains(2))
-
-  // The cut that covers the import releases the waiting source, so the
-  // horizon may pass that Coverage before any pruning runs.
-  run deferredReleasedByCutTest =
-    init.then(write(2, Set(1), false)).then(publish(2, 1)).then(deliver(1, 1)).then(cut(Set(), 0))
-      .then(cut(Set(), 2)).then(advance(2, 2)).then(reviewImport(2, 1)).then(publish(2, 2))
-      .then(write(1, Set(1), false)).then(publish(1, 3)).then(cut(Set(), 2))
-      .then(advance(2, 3)).then(reviewImport(2, 2)).then(publish(2, 4)).then(deliver(1, 4))
-      .then(cut(Set(), 3)).expect(s.deleted.contains(1) and not(s.deferred.contains(1)))
-      .then(cut(Set(), 5)).expect(safety and s.deleted.contains(1))
+      .expect(s.deleted.contains(1) and not(void(s, 2)))
+      .then(publish(2, 2)).then(advance(2, 3)).then(reviewImport(2, 2)).then(publish(2, 4)).then(deliver(1, 4))
+      .expect(safety and s.applied.get(1).contains(4))
 
   // Restoring an import behind the horizon whose own source was pruned:
   // the chain check stops at the covered import, so receivers never need

@@ -27,17 +27,39 @@ must not change the cost of any daily operation. Each row is compared
 between the two histories; "same" means within 10 % and with no term that
 grows with history.
 
+Costs are stated in four separate variables, never folded into one
+"history": edit history H (cumulative Commits), administrative history A
+(Root updates, Grants, Anchors kept), pending late Commits L (Inbox), and
+pending deletions D. Only H must have no effect; A, L and D appear in the
+formulas below and are measured as such. Request counts follow the
+discovery procedure in the README exactly (S scopes, page size P of the
+backend's listing, n new Commits):
+
 | Operation | Requests | Bytes | Local work |
 | --- | --- | --- | --- |
 | `status` with nothing new | 0 HTTP | 0 | reads local state only |
-| Sync with nothing new | 1 probe per scope (next Anchor name) + 1 Inbox listing page | O(scopes) | O(scopes) |
-| Sync with n new Commits | the above + ≤ ⌈n / pack size⌉ pack fetches | O(new data) | O(n) |
+| Sync with nothing new | 1 Root probe + per scope 1 Grant probe and 1 Anchor probe + ⌈L / P⌉ Inbox listing pages: 1 + 2S + ⌈L / P⌉ (S = 20, L ≤ P: 42) | O(S) | O(S) |
+| Sync with n new Commits | the above + n Commit fetches (a Commit root and its Changes pack each); no cross-Commit packing in the protocol | O(new data) | O(n) |
 | Push of one edit | 1 Commit root (manifest + its layers) | O(edit) | O(edit) |
 | Device back after k Anchors | k Anchor fetches, issued in parallel after O(log k) probes | O(k) small records | O(k) |
 | New device join | Root chain + directory + per scope (Grant, newest Anchor, Snapshot packs) | O(current state) | O(current state) |
 | Cut | O(Commits since the last cut) reads, 1 Snapshot root, 1 Anchor | O(current state) for a full Snapshot | O(current + new) |
 | Pruning | O(deletion plan) deletes, resumable, rate-limited (GHCR ≥ 1 s apart) | — | O(plan) |
 | Open after restart | 0 HTTP; verification results come from the cache | 0 | O(current state) |
+
+On GHCR the Inbox listing must contain Inbox tags only: control records
+live in a separate OCI repository of the workspace (see the README), so
+⌈L / P⌉ does not grow with A. Distribution's tag listing cannot start at
+a prefix (an absent `last` drops the first tag), so a shared repository
+would cost ⌈(L + A) / P⌉ pages: about 149 pages of 100 for 20 scopes
+cutting daily for two years, against 3 for the Inbox alone. A contract
+test checks the split on GHCR; other backends list by prefix.
+
+A signed per-workspace index of the newest control names could replace
+the 2S probes later, as a hint only (never proof of freshness or
+completeness); it is not part of this draft. Batching several Commits into
+one fetch (a sync pack) is likewise left until measurements show the n
+Commit fetches matter.
 
 Further conditions:
 
@@ -52,6 +74,33 @@ Further conditions:
   horizon + unhandled late Commits).
 - An interrupted cut, prune, recovery or migration resumes from durable
   state without redoing finished requests.
+
+## Degraded and long-running scenarios
+
+Measured separately, each against the conditions above where they apply:
+
+| Scenario | What must hold |
+| --- | --- |
+| Authority offline for a year | pushes keep working; Inbox grows (L), sync cost grows only by ⌈L / P⌉ |
+| Deletion API refused or rate-limited for months | the deletion queue (D) grows; push, pull and sync are unaffected |
+| A device back after 10 years | it moves like a new device (pin older than every kept Anchor), reviews members, and its late edits get the unknown status and a reviewed recovery |
+| Many old unrecovered Commits | Inbox listing and cut cost grow with L only; the Authority can discard edits of authors who lost write access |
+| Scopes added and removed repeatedly | directory Snapshot stays O(live scopes) |
+| Root updated repeatedly | a new device verifies the Root chain once (O(A_root)); later opens use the cache |
+
+## Faults (DST)
+
+The models treat each publish as atomic, so these are checked by the
+deterministic simulation with injected faults instead, each against the
+guarantees in the README:
+
+| Fault | What must hold |
+| --- | --- |
+| A Pack fetch fails or returns a truncated body half way | nothing from it is applied; a retry fetches it again |
+| A publish returns an error after the record landed | the retry finds the record by name and does not publish a second one (no equivocation) |
+| A crash before or after `CURRENT` switches | the device opens the old or the new generation, never a mix |
+| Local persistence fails (disk full) | the pin does not move; nothing is published that the device cannot remember |
+| A crash between a cut's Anchor and its deletions | the next run confirms and resumes the plan, or leaves it to the next term |
 
 ## Reporting
 

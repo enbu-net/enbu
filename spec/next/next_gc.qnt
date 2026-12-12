@@ -26,8 +26,9 @@ module next_gc {
     term: int,
     // The Authority each published Grant names, by term.
     appointed: int -> int,
-    equivocated: bool,
-    // Ghost: an old Authority deleted while a newer term's Anchor existed.
+    // Ghost: an old Authority deleted after a newer term's Grant was
+    // published (from the Grant on, not only once that term's first Anchor
+    // exists: the window between them is the one the probe must reach).
     staleDeleted: bool,
     nextAnchor: int,
     nextRoot: int,
@@ -55,7 +56,6 @@ module next_gc {
     halted: Set(),
     term: 1,
     appointed: Map(1 -> 1),
-    equivocated: false,
     staleDeleted: false,
     nextAnchor: 1,
     nextRoot: 1,
@@ -66,6 +66,10 @@ module next_gc {
   pure def ancestors(st: State, x: int): Set[int] =
     1.to(DEPTH).fold(Set(x), (acc, _) => acc.union(acc.map(a => anchor(st, a).prev).filter(p => p >= 0)))
   // The newest Anchor of a term that storage shows (discovery by probing).
+  // The newest Anchor of the newest term below t that has any: a Grant
+  // may have been issued and superseded before its Authority ever issued.
+  pure def newestBelow(st: State, t: int): int =
+    1.to(MAX_TERM).fold(-1, (m, u) => if (u < t and newestOf(st, u) >= 0) newestOf(st, u) else m)
   pure def newestOf(st: State, t: int): int =
     st.anchors.keys().filter(x => anchor(st, x).term == t).fold(-1, (m, x) =>
       if (m < 0 or anchor(st, x).seq > anchor(st, m).seq) x else m)
@@ -127,15 +131,14 @@ module next_gc {
     anchor(s, s.auth.get(a).cur).plan.contains(r), s.live.contains(r),
     s' = s.with("live", s.live.exclude(Set(r)))
           .with("auth", s.auth.setBy(a, m => { ...m, done: m.done.union(Set(r)) }))
-          .with("staleDeleted", s.staleDeleted or
-            s.anchors.keys().exists(x => anchor(s, x).term > anchor(s, s.auth.get(a).cur).term)),
+          .with("staleDeleted", s.staleDeleted or s.term > anchor(s, s.auth.get(a).cur).term),
   }
 
   // Appointment: the Grant of the next term is published first. It names
   // the term and the Authority, not the Anchor it continues from, so an
   // old Authority's probe sees it from here on.
   action appoint(b: int): bool = all {
-    s.term < MAX_TERM, not(AUTHORITIES.exists(a => waiting(s, a))),
+    s.term < MAX_TERM,
     s' = s.with("auth", s.auth.set(b, { cur: -1, term: s.term + 1, done: Set(), confirmed: -1 }))
           .with("term", s.term + 1).with("appointed", s.appointed.put(s.term + 1, b)),
   }
@@ -149,7 +152,7 @@ module next_gc {
   // Anchor and inherits its plan.
   action handover(b: int): bool = all {
     s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT, waiting(s, b),
-    val base = newestOf(s, s.term - 1)
+    val base = newestBelow(s, s.term)
     val x = anchor(s, base)
     val root = SNAPSHOT_ROOTS + s.nextRoot
     all {
@@ -168,7 +171,7 @@ module next_gc {
   // its term owns, and starts with an empty plan.
   action emergency(b: int): bool = all {
     s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT, waiting(s, b),
-    val x = anchor(s, newestOf(s, s.term - 1))
+    val x = anchor(s, newestBelow(s, s.term))
     val root = SNAPSHOT_ROOTS + s.nextRoot
     all {
       x.snapshot.forall(b2 => present(s, b2)),
@@ -192,7 +195,7 @@ module next_gc {
   action restoreBackup(a: int): bool = all {
     s.backup.get(a) >= 0, s.backup.get(a) != s.auth.get(a).cur,
     s.auth.get(a).term == anchor(s, s.backup.get(a)).term,
-    s' = s.with("auth", s.auth.setBy(a, m => { ...m, cur: s.backup.get(a) })).with("equivocated", true),
+    s' = s.with("auth", s.auth.setBy(a, m => { ...m, cur: s.backup.get(a) })),
   }
   // Seeing two Anchors at one position halts its deletions.
   action detect(a: int): bool = all {
@@ -220,7 +223,7 @@ module next_gc {
   // The newest Anchor of the current term, or of the previous one while
   // the new Authority has not issued yet.
   pure def current(st: State): int =
-    if (newestOf(st, st.term) >= 0) newestOf(st, st.term) else newestOf(st, st.term - 1)
+    if (newestOf(st, st.term) >= 0) newestOf(st, st.term) else newestBelow(st, st.term)
   // Commits the current state still needs: every Commit the current
   // chain has not covered (late ones, and those an abandoned branch
   // covered), unless a Commit still stored replaced it, directly or
@@ -241,18 +244,29 @@ module next_gc {
     pending(s).forall(c => present(s, c)),
   }
 
-  // Without equivocation, the current state never loses a blob: every blob
-  // of the current Anchor's Snapshot and every Commit still pending is readable.
-  val retained = s.equivocated or keptAll
+  // Two Anchors at one position actually exist (a restored backup alone,
+  // before it signs again, does not count).
+  pure def doubleIssued(st: State): bool =
+    st.anchors.keys().exists(x => st.anchors.keys().exists(y =>
+      x != y and anchor(st, x).term == anchor(st, y).term and anchor(st, x).seq == anchor(st, y).seq))
+  // The current state never loses a blob, with or without an
+  // equivocation: every blob of the current Anchor's Snapshot and every
+  // Commit still pending is readable. Equivocation is handled apart: a
+  // device that sees two Anchors at one position halts its deletions
+  // (`detect`), and the probe `noDoubleIssue` makes sure the simulation
+  // reaches such states, so they are checked rather than exempted.
+  val retained = keptAll
   val safety = retained
 
   // Probes (each must be violated): an old Authority deleting after a
-  // handover, a deletion plan crossing terms, an emergency term, and an
-  // equivocation that loses data (the documented limit).
+  // handover, a deletion plan crossing terms, an emergency term, a skipped
+  // term, and an actual equivocation.
   val noStaleDelete = not(s.staleDeleted)
   val noInheritedPlan = not(s.anchors.keys().exists(x => anchor(s, x).seq == 0 and anchor(s, x).term > 1 and anchor(s, x).plan != Set()))
+  val noSkippedTerm = not(s.anchors.keys().exists(x => anchor(s, x).seq == 0 and anchor(s, x).prev >= 0 and
+    anchor(s, anchor(s, x).prev).term < anchor(s, x).term - 1))
   val noEmergency = not(s.anchors.keys().exists(x => anchor(s, x).prev == -1 and anchor(s, x).term > 1))
-  val equivocationKeepsData = keptAll
+  val noDoubleIssue = not(doubleIssued(s))
 
   // ---- Examples ----
 
@@ -310,6 +324,17 @@ module next_gc {
   // holds its own Snapshot root.
   // An emergency term drops the old chain's Coverage; a value that a
   // later Commit replaced through a deleted Commit is not pending.
+  // Term 2's Authority never issues before term 3 is granted: the new
+  // Authority continues from the newest Anchor of term 1 and inherits its
+  // confirmed plan.
+  run skippedTermTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(confirm(1))
+      .then(appoint(2)).then(appoint(1)).then(handover(2)).fail()
+  run skippedTermHandoverTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(confirm(1))
+      .then(appoint(2)).then(appoint(1)).then(handover(1))
+      .expect(retained and anchor(s, 2).term == 3 and anchor(s, 2).prev == 1 and anchor(s, 2).plan.contains(0))
+
   run emergencyAfterChainOfReplacementsTest =
     init.then(write(0, Set(0))).then(cut(1))
       .then(write(1, Set(1))).then(cut(1))

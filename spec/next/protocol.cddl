@@ -50,10 +50,12 @@ root = [
   previous: record-ref / null,      ; null only in the genesis Root
   threshold: uint,                  ; 1 <= threshold <= len(signers)
   signers: [+ root-signer],
-  directory: id,                    ; the scope whose Snapshot lists every scope
+  directory: id,                    ; the scope whose artifacts list every scope
   recovery: recovery-progress / null,
-  grants: [* record-ref],           ; each scope's current Grant, carried over:
-                                    ; stays valid under this Root (empty in genesis)
+  grants: [* record-ref],           ; each scope's Grant that stays active under
+                                    ; this Root (historically valid under an older
+                                    ; one); a scope left out waits for a Grant under
+                                    ; this Root. Empty in genesis.
 ]
 
 ; Present while a Recovery Code replacement is under way: the old code
@@ -61,6 +63,11 @@ root = [
 ; scope the old code reads has its current data key wrapped to the new
 ; code and not to the old one; the Root update that removes it sets null.
 ; The new code's recovery-signer carries the old code's scopes.
+; Root update A fixes `scopes`: the scopes its `grants` carry that the old
+; code reads. Later updates only remove moved scopes; a scope registered
+; meanwhile under the current Root starts with the new code only, and one
+; registered under an older Root is held (directory-entry) and never added.
+; Root update B (recovery null) is valid only when this list is empty.
 recovery-progress = [
   old-key: digest,                  ; the Recovery Code key being replaced
   scopes: [* id],                   ; scopes the old code reads not moved yet, sorted
@@ -115,6 +122,10 @@ anchor = [
   snapshot: pack-ref,               ; encrypted
   coverage: pack-ref,               ; encrypted
   deletions: pack-ref / null,       ; encrypted, unfinished deletion plan
+  handover: record-ref / null,      ; set only in an old Authority's last Anchor:
+                                    ; the next Grant it hands over to. On a backend
+                                    ; without control-record visibility, physical
+                                    ; deletion of inherited plans needs it
 ]
 
 ; The edit itself, its observed versions and its origin live in the
@@ -139,7 +150,7 @@ pack = [
 ]
 
 pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
-            "changes" / "material" / "index" / "directory"
+            "changes" / "material" / "index"
 
 ; ---- Pack payloads (after decryption) ----
 
@@ -167,7 +178,9 @@ right = "read" / "write" / "admin"
 
 ; Plaintext: verifiers need writer keys and wraps before they can decrypt.
 ; A new keyset record is written whenever writers or readers change; the
-; scope data key changes (generation + 1) only when readers change.
+; scope data key (which encrypts packs) changes, generation + 1, whenever
+; readers change, added or removed, so a new reader opens no older pack.
+; Blob DEKs inside the packs are reused for current values.
 keyset = [
   generation: uint,
   writers: [* public-key],
@@ -191,10 +204,13 @@ changes = [
   edits: [+ edit],
 ]
 
-; An import names the Commit it republishes (itself possibly an import) and
-; the author of the original edit, who must be a writer of this Anchor.
+; An auto-import names the Commit it republishes (itself possibly an
+; import) and the author of the original edit, who must be a writer of this
+; Anchor; receivers check it against that stored source. A reviewed recovery
+; (reviewed = true) is the author's own new edit: `commit` is audit
+; information only and need not be stored.
 origin = [
-  commit: record-ref,               ; the imported Commit, published before this one
+  commit: record-ref,               ; the source Commit
   author: digest,                   ; signer of the original edit
   reviewed: bool,                   ; true only when this Commit is signed by
                                     ; `author`: a person's choice, which may keep
@@ -259,19 +275,25 @@ candidate = [
 
 coverage = [* digest]               ; sorted statement IDs of covered Commits
 
-deletions = [
-  delete: [* digest],               ; exact object IDs still to delete
-  waiting: [* digest],              ; sources of unhandled imports: delete
-                                    ; once no stored, unhandled import
-                                    ; names them
-]
+deletions = [* digest]              ; exact object IDs still to delete
 
-; The directory scope's Snapshot (readable by every member) lists scopes.
-directory = [* directory-entry]
+; The directory scope is an ordinary scope (readable by every member):
+; each other scope is one artifact there, created, renamed and removed by
+; ordinary Commits, whose value must decode as a directory-entry (receivers
+; refuse a Commit whose value does not). Its Snapshot is an ordinary
+; snapshot pack.
+;
+; An entry is active when the current Root's `grants` carry the scope's
+; Grant, or when `root` is the current Root and the Grant names it. An
+; entry registered under an older Root that no later Root carried is held:
+; no Grant of it is active, nobody writes into it, and no recovery gate
+; counts it, until a Root update after recovery carries a new Grant (with
+; a new keyset for the current code keys).
 directory-entry = [
   scope: id,
   name: tstr,
-  grant: record-ref,                ; the scope's current Grant
+  root: record-ref,                 ; the Root the registering device saw
+  grant: record-ref,                ; the scope's first Grant, under that Root
 ]
 
 ; ---- Recovery Kit (printed, never stored by enbu) ----
