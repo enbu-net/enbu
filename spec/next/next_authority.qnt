@@ -10,7 +10,10 @@
 // keys, 8 is a device key the thief owns, 9 and 7 are the old and the new
 // Recovery Code. A stolen key signs whatever the thief wants.
 module next_authority {
-  type Root = { signers: Set[int], threshold: int, prev: int, recoveryOnly: bool }
+  type Root = {
+    signers: Set[int], threshold: int, prev: int, recoveryOnly: bool,
+    oldSigning: Set[int], newSigning: Set[int],
+  }
   type Grant = {
     root: int, term: int, authority: int, base: int, policy: Set[int],
     signedBy: Set[int], recoveryOnly: bool,
@@ -60,7 +63,8 @@ module next_authority {
   var s: State
 
   action init = s' = {
-    roots: Map(0 -> { signers: Set(1, 2, RECOVERY), threshold: 1, prev: -1, recoveryOnly: false }),
+    roots: Map(0 -> { signers: Set(1, 2, RECOVERY), threshold: 1, prev: -1, recoveryOnly: false,
+                      oldSigning: Set(), newSigning: Set() }),
     grants: Map(0 -> { root: 0, term: 1, authority: 1, base: EMERGENCY, policy: MEMBERS,
                        signedBy: Set(1), recoveryOnly: false }),
     anchors: Map(0 -> { grant: 0, seq: 0, prev: EMERGENCY, members: MEMBERS }),
@@ -122,21 +126,31 @@ module next_authority {
         CODES.contains(k) or honest(s, k) and s.rootPin.get(k) == r),
       meets(s, r, oldSigning), newSigning.subseteq(signers), newSigning.size() >= threshold,
       not(signers.contains(THIEF)),
-      newRoot(r, signers, threshold, recoveryOnly(oldSigning)),
+      newRoot(r, signers, threshold, oldSigning, newSigning),
     }
   }
 
-  // The thief signs a Root update with stolen keys alone, from any Root.
-  action stolenRoot(oldSigning: Set[int], r: int, signers: Set[int]): bool = all {
+  // The thief signs a Root update with stolen keys alone, from any Root,
+  // naming any new signers and signing for them with stolen keys and its
+  // own key 8; devices check both thresholds.
+  action stolenRoot(oldSigning: Set[int], newSigning: Set[int], r: int, signers: Set[int]): bool = all {
     s.nextRoot < MAX_ROOT, s.roots.keys().contains(r),
-    oldSigning.subseteq(s.stolen), meets(s, r, oldSigning),
-    newRoot(r, signers, 1, recoveryOnly(oldSigning)),
+    oldSigning.subseteq(s.stolen), newSigning.subseteq(s.stolen.union(Set(THIEF))),
+    newRoot(r, signers, 1, oldSigning, newSigning),
   }
 
-  action newRoot(r: int, signers: Set[int], threshold: int, ro: bool): bool = all {
-    s' = s.with("roots", s.roots.put(s.nextRoot, { signers: signers, threshold: threshold, prev: r, recoveryOnly: ro }))
+  action newRoot(r: int, signers: Set[int], threshold: int, oldSigning: Set[int], newSigning: Set[int]): bool = all {
+    s' = s.with("roots", s.roots.put(s.nextRoot, { signers: signers, threshold: threshold, prev: r,
+                  recoveryOnly: recoveryOnly(oldSigning), oldSigning: oldSigning, newSigning: newSigning }))
           .with("nextRoot", s.nextRoot + 1),
   }
+
+  // A Root update verifies only with signatures that meet the previous
+  // Root's threshold and its own.
+  pure def rootValid(st: State, r: int): bool = and {
+    meets(st, st.roots.get(r).prev, st.roots.get(r).oldSigning), meets(st, r, st.roots.get(r).newSigning),
+  }
+  pure def chainValid(st: State, r: int): bool = rootChain(st, r).forall(x => x == 0 or rootValid(st, x))
 
   // Keys that leave the Root on the way from `start` to `target`.
   pure def removedBetween(st: State, start: int, target: int): Set[int] =
@@ -147,7 +161,7 @@ module next_authority {
   // includes a device key; a Recovery-only update needs review.
   action acceptRoot(d: int, r: int): bool = all {
     s.roots.keys().contains(r), honest(s, d), not(s.rootHalted.get(d)),
-    s.roots.get(r).prev == s.rootPin.get(d), not(s.roots.get(r).recoveryOnly),
+    s.roots.get(r).prev == s.rootPin.get(d), not(s.roots.get(r).recoveryOnly), rootValid(s, r),
     moveRoot(d, r, false),
   }
   // A person reviews a Root update the device does not follow by itself,
@@ -157,6 +171,7 @@ module next_authority {
     all {
       s.roots.keys().contains(r), honest(s, d), r != p,
       rootChain(s, r).contains(p) or s.rootHalted.get(d) and rootChain(s, r).contains(s.roots.get(p).prev),
+      chainValid(s, r),
       moveRoot(d, r, true),
     }
   }
@@ -165,8 +180,10 @@ module next_authority {
     val passed = rootChain(s, r).exclude(rootChain(s, p))
     all {
       s' = s.with("rootPin", s.rootPin.set(d, r))
+            // A key the Root's threshold explicitly put back counts again.
             .with("removedSeen", s.removedSeen.setBy(d, x => x.union(removedBetween(s, p, r))
-              .union(if (rootChain(s, r).contains(p)) Set() else s.roots.get(p).signers.exclude(s.roots.get(r).signers))))
+              .union(if (rootChain(s, r).contains(p)) Set() else s.roots.get(p).signers.exclude(s.roots.get(r).signers))
+              .exclude(s.roots.get(r).signers)))
             .with("reviewedRoots", s.reviewedRoots.setBy(d, x => if (rev) x.union(passed) else x))
             .with("rootHalted", s.rootHalted.set(d, false)),
     }
@@ -237,7 +254,8 @@ module next_authority {
     s.seenGrants.get(a).contains(g), not(hasFirst(s, g)),
     val x = s.grants.get(g)
     all {
-      x.authority == a,
+      x.authority == a, x.term > s.halted.get(a), x.term >= term(s, s.pin.get(a)),
+      s.issued.get(a) < 0 or x.term > term(s, s.issued.get(a)),
       val emergency = x.base == EMERGENCY
       newAnchor(a, { grant: g, seq: 0, prev: x.base,
                      members: if (emergency) x.policy else anchor(s, x.base).members }),
@@ -309,6 +327,13 @@ module next_authority {
     anchor(st, x).prev == g.base and (g.base != EMERGENCY or anchor(st, x).members == g.policy)
   }
 
+  // The Grants of the Anchors after the pin up to x (or all of x's
+  // ancestors the pin does not have, after a jump).
+  pure def newGrants(st: State, pinned: int, x: int): Set[int] =
+    ancestors(st, x).exclude(ancestors(st, pinned)).map(a => anchor(st, a).grant)
+
+  // A device follows automatically only when no Grant on the way is
+  // Recovery-only (unless a person already reviewed it there).
   pure def follows(st: State, d: int, x: int): bool = {
     val pinned = st.pin.get(d)
     val p = anchor(st, pinned)
@@ -317,7 +342,8 @@ module next_authority {
     or {
       y.grant == p.grant and y.prev == pinned and y.seq == p.seq + 1,
       and {
-        g.term > term(st, pinned), y.seq == 0, not(g.recoveryOnly), valid(st, d, y.grant),
+        g.term > term(st, pinned), y.seq == 0, valid(st, d, y.grant),
+        newGrants(st, pinned, x).forall(h => not(st.grants.get(h).recoveryOnly) or st.reviewed.get(d).contains(h)),
         startsRight(st, x),
         g.base == EMERGENCY or ancestors(st, y.prev).contains(pinned),
       },
@@ -348,7 +374,8 @@ module next_authority {
   // path from its pin every step counts. Without one (a jump to a term
   // whose base skips the pin, or an emergency term) everyone the pin
   // listed and the new term's first Anchor does not is revoked, and only
-  // the Root's emergency policy re-approves.
+  // the Root's emergency policy re-approves: the new term's own later
+  // additions do not, since that Authority never saw the revocations.
   pure def nextRevoked(st: State, d: int, x: int): Set[int] = {
     val p = st.pin.get(d)
     if (ancestors(st, x).contains(p)) applyChain(st, st.revoked.get(d), p, chain(st, p, x))
@@ -356,7 +383,8 @@ module next_authority {
       val f = firstOf(st, x)
       val g = grantOf(st, f)
       val rev0 = st.revoked.get(d).union(anchor(st, p).members.exclude(anchor(st, f).members))
-      applyChain(st, if (g.base == EMERGENCY) rev0.exclude(g.policy) else rev0, f, chain(st, f, x))
+      val kept = if (g.base == EMERGENCY) rev0.exclude(g.policy) else rev0
+      applyChain(st, kept, f, chain(st, f, x)).union(kept)
     }
   }
 
@@ -390,7 +418,7 @@ module next_authority {
       anchor(s, x).members.intersect(rev) == Set(),
       s' = withSeen(s, Set(d), anchor(s, x).grant)
             .with("revoked", s.revoked.set(d, rev)).with("pin", s.pin.set(d, x))
-            .with("reviewed", s.reviewed.setBy(d, r => r.union(Set(anchor(s, x).grant))))
+            .with("reviewed", s.reviewed.setBy(d, r => r.union(newGrants(s, s.pin.get(d), x))))
             .with("halted", s.halted.set(d, unhalt(s, d, x))),
     }
   }
@@ -411,7 +439,7 @@ module next_authority {
     val t = term(s, s.pin.get(d))
     val mine = anchor(s, s.pin.get(d)).grant
     all {
-      ancestors(s, s.pin.get(d)).exists(y => conflicting(s, x, y)) or
+      term(s, x) == t and ancestors(s, s.pin.get(d)).exists(y => conflicting(s, x, y)) or
         s.seenGrants.get(d).union(Set(anchor(s, x).grant)).exists(g => g != mine and s.grants.get(g).term == t),
       s' = withSeen(s, Set(d), anchor(s, x).grant).with("halted", s.halted.set(d, t)),
     }
@@ -431,13 +459,13 @@ module next_authority {
     nondet removed = Set(Set(), Set(3), Set(4)).oneOf()
     nondet added = Set(Set(), Set(3), Set(4)).oneOf()
     nondet signing = Set(Set(1), Set(2), Set(RECOVERY), Set(1, 2), Set(2, NEW_RECOVERY), Set(NEW_RECOVERY)).oneOf()
-    nondet newSigning = Set(Set(1), Set(2), Set(NEW_RECOVERY), Set(THIEF)).oneOf()
+    nondet newSigning = Set(Set(1), Set(2), Set(RECOVERY), Set(NEW_RECOVERY), Set(THIEF)).oneOf()
     nondet signers = Set(Set(1, 2, NEW_RECOVERY), Set(2, RECOVERY), Set(2, NEW_RECOVERY), Set(1, 2, THIEF)).oneOf()
     nondet threshold = Set(1, 2).oneOf()
     nondet policy = Set(Set(1, 2), Set(1, 2, 3), Set(2, 3), Set(2, 4)).oneOf()
     nondet base = Set(EMERGENCY).union(s.anchors.keys()).oneOf()
     any {
-      idle, updateRoot(d, signing, newSigning, signers, threshold), stolenRoot(signing, r, signers),
+      idle, updateRoot(d, signing, newSigning, signers, threshold), stolenRoot(signing, newSigning, r, signers),
       acceptRoot(d, r), reviewRoot(d, r), detectRoot(d, r),
       grant(signing, d, base, if (base == EMERGENCY) policy else Set()),
       stolenGrant(signing, r, t, b, base, policy),
@@ -455,11 +483,11 @@ module next_authority {
     anchor(s, s.pin.get(d)).members.intersect(s.revoked.get(d)) == Set())
 
   // A Recovery Code alone never takes a device over silently: every
-  // Recovery-only Root on the device's Root chain, and its pinned Grant if
-  // Recovery-only, were reviewed by a person on that device.
+  // Recovery-only Root on the device's Root chain, and every Recovery-only
+  // Grant on its pinned Anchor chain, were reviewed by a person on that device.
   val recoveryVisible = DEVICES.forall(d => and {
-    val g = anchor(s, s.pin.get(d)).grant
-    not(s.grants.get(g).recoveryOnly) or s.reviewed.get(d).contains(g),
+    ancestors(s, s.pin.get(d)).forall(a =>
+      not(grantOf(s, a).recoveryOnly) or s.reviewed.get(d).contains(anchor(s, a).grant)),
     rootChain(s, s.rootPin.get(d)).forall(r =>
       not(s.roots.get(r).recoveryOnly) or s.reviewedRoots.get(d).contains(r)),
   })
@@ -516,6 +544,13 @@ module next_authority {
       .then(grant(Set(1), 3, 0, Set())).then(issueFirst(3, 1)).then(issue(3, Set(4), Set()))
       .then(review(2, 3)).expect(safety and s.pin.get(2) == 3)
 
+  // The new Authority, which never saw the removal, adds 4 again: that is
+  // no re-approval, so the review is refused.
+  run staleBaseReAddRefusedTest =
+    init.then(issue(1, Set(4), Set())).then(accept(2, 1))
+      .then(grant(Set(1), 3, 0, Set())).then(issueFirst(3, 1)).then(issue(3, Set(4), Set()))
+      .then(issue(3, Set(), Set(4))).then(review(2, 4)).fail()
+
   // Losing every device leaves the Recovery Code: it appoints a new
   // Authority whose policy the Root approves; the device reviews it.
   run recoveryCodeTest =
@@ -537,8 +572,22 @@ module next_authority {
 
   // Nor a Root update that adds the thief's own device key.
   run recoveryThiefRootNeedsReviewTest =
-    init.then(steal(RECOVERY)).then(stolenRoot(Set(RECOVERY), 0, Set(1, 2, THIEF)))
+    init.then(steal(RECOVERY)).then(stolenRoot(Set(RECOVERY), Set(THIEF), 0, Set(1, 2, THIEF)))
       .then(acceptRoot(2, 1)).fail()
+
+  // A Root no stolen key can sign for (new signers 1, 2, 7) is not even
+  // reviewable: it lacks the new threshold.
+  run unsignedRootRefusedTest =
+    init.then(steal(RECOVERY)).then(stolenRoot(Set(RECOVERY), Set(RECOVERY), 0, Set(1, 2, NEW_RECOVERY)))
+      .then(reviewRoot(2, 1)).fail()
+
+  // A key removed from the Root and put back by its threshold signs again.
+  run reinstatedKeyTest =
+    init.then(updateRoot(2, Set(2), Set(2), Set(2, RECOVERY), 1)).then(acceptRoot(1, 1)).then(acceptRoot(2, 1))
+      .then(updateRoot(2, Set(2), Set(2), Set(1, 2, NEW_RECOVERY), 1)).then(acceptRoot(2, 2)).then(acceptRoot(1, 2))
+      .expect(not(s.removedSeen.get(2).contains(1)))
+      .then(grant(Set(1), 2, 0, Set())).then(issueFirst(2, 1)).then(accept(2, 1))
+      .expect(safety)
 
   // Device 1 is stolen; device 2 removes it from the Root. The thief signs
   // a Grant with key 1 under the old Root: device 2 refuses it.
@@ -582,6 +631,24 @@ module next_authority {
       .then(restoreBackup(1)).then(issue(1, Set(4), Set())).then(detect(2, 2))
       .then(grant(Set(2), 3, 1, Set())).then(issueFirst(3, 1)).then(accept(2, 3))
       .expect(safety and s.halted.get(2) == 0 and s.pin.get(2) == 3)
+      // The old term's fork no longer halts the new term.
+      .then(detect(2, 2)).fail()
+
+  // Appointed for terms 2 and 3, an Authority that first issued in term 3
+  // never issues in term 2 afterwards.
+  run issueFirstKeepsNewestTermTest =
+    init.then(grant(Set(1), 3, 0, Set())).then(grant(Set(1), 3, 0, Set()))
+      .then(issueFirst(3, 2)).then(issueFirst(3, 1)).fail()
+
+  // A Recovery-only term between the pin and a device-signed term still
+  // needs review: the device does not follow the device-signed term.
+  run recoveryOnlyOnPathTest =
+    init.then(grant(Set(RECOVERY), 2, 0, Set())).then(issueFirst(2, 1)).then(review(2, 1))
+      .then(grant(Set(2), 3, 1, Set())).then(issueFirst(3, 2)).then(accept(1, 2)).fail()
+  run recoveryOnlyOnPathReviewedTest =
+    init.then(grant(Set(RECOVERY), 2, 0, Set())).then(issueFirst(2, 1)).then(review(2, 1))
+      .then(grant(Set(2), 3, 1, Set())).then(issueFirst(3, 2)).then(review(1, 2))
+      .expect(safety and s.reviewed.get(1).contains(1))
 
   // An Authority that followed a handover never issues in its old term.
   run noIssueAfterHandoverTest =

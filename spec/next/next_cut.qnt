@@ -105,12 +105,20 @@ module next_cut {
     commit(st, x).values == commit(st, y).values, commit(st, x).observed == commit(st, y).observed,
   }
 
-  // An edit is handled once it, an import of it, or an identical import
-  // of the same edit is covered. A covered import of the same origin with
-  // different content does not handle it.
+  // An import carries its source only if it has the same values and
+  // replaces nothing the source did not observe; devices check this
+  // against the source record before counting the link.
+  pure def faithful(st: State, i: int, x: int): bool = and {
+    commit(st, i).origin == x, commit(st, i).values == commit(st, x).values,
+    commit(st, i).observed.subseteq(commit(st, x).observed),
+  }
+
+  // An edit is handled once it, a faithful import of it, or an identical
+  // import of the same edit is covered. A covered import of the same origin
+  // with different content does not handle it.
   pure def handledBy(st: State, covered: Set[int]): Set[int] =
     1.to(MAX_ID).fold(covered, (h, _) => h.union(st.commits.keys().filter(x =>
-      h.exists(i => commit(st, i).origin == x or sameChange(st, x, i)))))
+      h.exists(i => faithful(st, i, x) or sameChange(st, x, i)))))
   pure def handled(st: State, d: int, x: int): bool =
     handledBy(st, st.commits.keys().filter(c => coveredFor(st, d, c))).contains(x)
   pure def handledTruth(st: State, x: int): bool =
@@ -172,6 +180,8 @@ module next_cut {
     x.reviewed or x.values.keys().forall(a => or {
       x.observed.exists(v => v.a == a),
       x.origin != NONE and commit(st, root(st, x.origin)).observed.exists(v => v.a == a and resolved(st, d, v)),
+      // Another import of the same edit already brought the created id.
+      x.origin != NONE and known(st, d).exists(v => v.a == a and root(st, v.c) == root(st, x.origin)),
       and {
         not(known(st, d).exists(v => v.a == a)),
         idAnchor(a) == x.anchor or
@@ -353,8 +363,12 @@ module next_cut {
   pure def currentWriter(st: State, c: int): bool = anchorAt(st, latest(st)).writers.contains(rootAuthor(st, c))
 
   // A deleted Commit of a current writer was handled: covered, or carried
-  // on by an import (or an identical import) that was covered.
-  val noLoss = s.deleted.forall(c => handledTruth(s, c) or not(currentWriter(s, c)))
+  // on by an import (or an identical import) that was covered; and its
+  // values reached some covered Commit.
+  val noLoss = s.deleted.forall(c => not(currentWriter(s, c)) or and {
+    handledTruth(s, c),
+    s.commits.keys().exists(i => coveredTruth(s, i) and commit(s, i).values == commit(s, c).values),
+  })
 
   // Every edit of a current writer stays reachable: handled, or some
   // record of it (the original or an import) is still pending.
@@ -512,6 +526,21 @@ module next_cut {
       .then(autoImport(2, 1)).expect(commit(s, 3).observed == Set()).then(publish(2, 3))
       .then(deliver(1, 3)).then(cut(Set(), 0))
       .expect(safety and anchorAt(s, 2).snapshot.filter(v => v.a == 1) == Set({ c: 2, a: 1 }, { c: 3, a: 1 }))
+
+  // A forged import that names an edit as its origin but carries other
+  // values does not handle that edit, so pruning keeps it.
+  run forgedOriginDoesNotHandleTest =
+    init.then(write(2, Set(1), false)).then(cut(Set(), 0)).then(publish(2, 1)).then(advance(3, 1))
+      .then(forge(3, 1, 1)).then(publish(3, 2)).then(deliver(1, 2)).then(cut(Set(), 0))
+      .expect(safety and not(handled(s, 1, 1)))
+
+  // The Authority and the author import the same late creation before
+  // seeing each other: both imports stay candidates.
+  run doubleImportOfCreationTest =
+    init.then(create(2)).then(cut(Set(), 0)).then(publish(2, 1)).then(advance(2, 1))
+      .then(autoImport(1, 1)).then(autoImport(2, 1)).then(publish(1, 2)).then(publish(2, 3)).then(deliver(1, 3))
+      .then(cut(Set(), 0))
+      .expect(safety and anchorAt(s, 2).snapshot.filter(v => v.a == 11) == Set({ c: 2, a: 11 }, { c: 3, a: 11 }))
 
   // Concurrent edits stay as two candidates through a cut.
   run concurrentEditsSurviveCutTest =

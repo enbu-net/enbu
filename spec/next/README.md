@@ -112,8 +112,11 @@ A device accepts a new Anchor automatically only when one of these holds:
      whose digest the Grant names (`grant.policy`). The Root signers
      approve that membership; the Authority cannot add to it.
 
-Anything else in a newer term (a Grant signed by the Recovery Code alone,
-or a base that skips the pin) is shown to a person. That review decides
+Every Grant between the pin and the new Anchor counts, not only the last
+one: if any of them is Recovery-only and this device has not reviewed it,
+the device does not follow automatically, even when a later Grant is
+device-signed. Anything else in a newer term (a Grant signed by the
+Recovery Code alone, or a base that skips the pin) is shown to a person. That review decides
 whether to trust the new administration; it is not a membership
 approval and never brings back a revoked member: the device takes the new
 term only once its current Anchor lists nobody the device saw revoked
@@ -125,7 +128,10 @@ approve?"). An owner who refuses answers with a normal handover of a
 higher term from their own device and removes the code from the Root.
 
 Root updates name their previous Root and carry signatures that meet the
-old threshold and the new one. A device follows one automatically only
+old threshold and the new one; a device verifies both (the record's signatures are counted once against the
+previous Root's signers and once against its own) and pins nothing else,
+even after review. A key that a later update puts back into the
+Root, signed by the threshold, signs again. A device follows one automatically only
 when the old-Root signatures include a device key; a Recovery-only update
 needs review (otherwise, with a 1-of-2 Root, a thief could add their own
 device key with the code and then sign Grants that look device-signed).
@@ -138,13 +144,17 @@ the path in order: a member missing from one Anchor is revoked, and a
 member an Anchor adds back is re-approved by that Authority's signature.
 When there is no such path (a review, an emergency term), everyone the
 pin listed and the new first Anchor does not is revoked, and only the
-Root's emergency policy re-approves.
+Root's emergency policy re-approves: additions by the new term's
+Authority on the way do not, because it never saw those revocations.
+Once the device pins the new term, later additions on paths from that pin
+count as usual.
 
 Revocation guarantee: a right a device saw revoked returns only through
 an Authority's explicit addition on a verified path or a Root-approved
 emergency policy. `next_authority.qnt` checks it as `revocation`. It also
 checks `recoveryVisible` (every Recovery-only Root update on a device's
-Root chain and a Recovery-only Grant it pins were reviewed there) and
+Root chain and every Recovery-only Grant on its pinned Anchor chain were
+reviewed there) and
 `removedPowerless` (a key a device saw leave its Root never appoints an
 Authority that device adopts automatically).
 
@@ -152,10 +162,12 @@ Non-branching is an assumption, not a guarantee. A restored backup can make
 an Authority sign two Anchors with the same Grant and seq; two signers can
 appoint two Authorities for one term; two Root updates can name one
 previous Root. A device that sees two Anchors at one position or two
-Grants of its pinned term stops administration and pruning for that term;
+Grants of its pinned term stops administration and pruning for that term
+(a fork in an older term, already left behind, halts nothing);
 the device still follows a newer term (normal or reviewed), which is the
 remedy and clears the halt, and an Authority that detected it stops
-issuing in that term. A device that sees two Root updates of one Root
+issuing in that term. An Authority appointed for several terms never
+issues in a term older than one it has already issued in. A device that sees two Root updates of one Root
 stops following Root updates until a person picks one. The Authority
 persists its issued state before publishing.
 
@@ -224,9 +236,11 @@ is late. It is never applied directly. Its author, the Authority at a cut,
 or the importer of a late import republishes it under the current Anchor
 with `origin` naming the Commit it republishes and the original author,
 replacing only the observed versions still known. Origin identifies the
-source; it does not decide that the work is done. An edit is handled once
-it, an import of it, or an import identical to one of its imports (same
-values and the same observed versions) is covered. A covered import of the
+source; it does not decide that the work is done. A device counts the link
+only after checking the import against the source record: the same values,
+and observed versions a subset of the source's. An edit is handled once
+it, such an import of it, or an import identical to one of its imports
+(same values and the same observed versions) is covered. A covered import of the
 same edit with different content does not handle another import.
 
 | Condition | Result |
@@ -239,8 +253,13 @@ same edit with different content does not handle another import.
 
 The author and the Authority can import the same edit before seeing each
 other; both imports stay candidates (identical values may be shown as
-one). A reviewed import is a person's explicit choice and may bring back
-an artifact deleted behind the horizon; every device shows who did it.
+one), also for a creation: an artifact ID that another import of the same
+edit brought is not a duplicate creation. A reviewed import
+(`origin.reviewed`, signed by the original author) is a person's explicit
+choice and may bring back an artifact deleted behind the horizon, with
+its original ID even when the creation's Anchor is behind the verifier's
+horizon; every device shows who did it. Any other import keeps the
+horizon rule.
 
 `next_cut.qnt` checks `noLoss` and `noStranded` (an edit of a current
 writer is handled or still pending), `noLaundering` (no honest device makes
@@ -317,8 +336,10 @@ the missing Anchors of its term (one request each, in parallel once the
 end is found) because revocations apply in order; this is proportional to
 administrative changes, not to edits.
 
-Old Anchor bodies (policy, snapshot, coverage packs) are deleted with the
-plan once superseded; the signed Anchor records stay for one term after
+Old policy and snapshot packs are deleted with the plan once superseded.
+A coverage pack stays while the horizon still needs it (Anchor k's
+Coverage is kept while k is at or after the newest Anchor's horizon) and
+goes with the cut that moves the horizon past it. The signed Anchor records stay for one term after
 the next handover and then go with the term's deletion plan. A device
 whose pin is older than every remaining Anchor moves like a new device
 and reviews the membership (`offline too long: confirm members`), still
@@ -376,20 +397,23 @@ valid until both are done:
    the lost device leaves, and `recovery` lists the old code key and every
    scope still to move. The old code key stays a signer and recipient.
 3. Per scope: emergency Grant (its policy is the membership the Root
-   approves), first Anchor carrying that policy, new keyset wrapping to the
-   new device and the new code key, without the lost device. Each finished
+   approves), first Anchor carrying that policy, and a new keyset with a
+   new data key (generation + 1) wrapped to the new device and the new
+   code key, and to neither the lost device nor the old code key, so the
+   scope's later data is closed to them from this step on. Each finished
    scope is dropped from `recovery` with the next Root update, or tracked
    locally and dropped in one update at the end.
 4. Root update B: once every scope in the directory (including any made
-   during recovery, which start with the new keys) has a keyset wrapping to
-   the new code key, the old code key leaves the Root and `recovery`
+   during recovery, which start with the new keys only) has a current data
+   key wrapped to the new code key and not to the old one, the old code key leaves the Root and `recovery`
    becomes null. Only then does the UI say "recovery complete" and ask the
    person to destroy the old kit.
 
 A crash at any point resumes from local state and the Root's `recovery`
-list; if local state is lost, a device reads the list from the Root and
-continues with either kit, because the old one still decrypts every scope
-not moved yet.
+list. If local state is lost, a device reads the list from the Root and
+continues with the new kit for the scopes already moved and the old kit
+for the rest (only the old code decrypts a scope not moved yet), so the
+person keeps both kits until recovery is complete.
 
 | Situation | Guarantee or limit |
 | --- | --- |
@@ -466,10 +490,10 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tool | Scope | Status |
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
-| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 17 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 16 tests; 50000 traces of 25 steps; 6 probes reached |
+| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 23 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 18 tests; 50000 traces of 25 steps; 6 probes reached |
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation | 5 tests; 50000 traces of 20 steps; 3 probes reached |
-| Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps | 3 tests; 20000 traces; finishing is reached; destroying the old kit early or finishing before every scope moved is caught |
+| Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done | 4 tests; 20000 traces; finishing is reached; destroying the old kit early or finishing before every scope moved is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |

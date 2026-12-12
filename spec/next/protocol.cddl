@@ -55,8 +55,9 @@ root = [
 ]
 
 ; Present while a Recovery Code replacement is under way: the old code
-; stays a signer and a recipient until every listed scope has a keyset that
-; wraps to the new one; the Root update that removes it sets null.
+; stays a signer, and a recipient of scopes not moved yet, until every
+; scope's current data key is wrapped to the new code and not to the old
+; one; the Root update that removes it sets null.
 recovery-progress = [
   old-key: digest,                  ; the Recovery Code key being replaced
   scopes: [* id],                   ; directory scopes not moved yet, sorted
@@ -127,6 +128,24 @@ pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
 
 ; ---- Pack payloads (after decryption) ----
 
+; The membership an Anchor carries. grant.policy is SHA-384 of this
+; payload's deterministic CBOR encoding (RFC 8949 section 4.2.1), before
+; encryption. Members are sorted by key and appear once. The Anchor's
+; keyset must agree with it: writers = keys of members with "write", in
+; the same order, and the current generation has exactly one wrap per
+; member with "read" (to that member's recipient) plus Recovery Code
+; recipients the Root lists for this scope.
+policy = [
+  members: [* member],
+]
+member = [
+  key: public-key,                  ; device signing key
+  recipient: recipient,
+  name: tstr,                       ; display name set by an admin
+  rights: [+ right],                ; sorted, unique
+]
+right = "read" / "write" / "admin"
+
 ; Plaintext: verifiers need writer keys and wraps before they can decrypt.
 ; A new keyset record is written whenever writers or readers change; the
 ; scope data key changes (generation + 1) only when readers change.
@@ -158,6 +177,9 @@ changes = [
 origin = [
   commit: digest,                   ; statement ID of the imported Commit
   author: digest,                   ; signer of the original edit
+  reviewed: bool,                   ; true only when this Commit is signed by
+                                    ; `author`: a person's choice, which may keep
+                                    ; a creation whose Anchor is behind the horizon
 ]
 
 edit = [
@@ -170,7 +192,7 @@ edit = [
 
 ; artifact = SHA-384("enbu.artifact.v1" || anchor statement ID || nonce)[0:16].
 ; The anchor is the Commit's own, or for an import one at or after the
-; verifier's horizon and before the import's Anchor.
+; verifier's horizon (any, if origin.reviewed) and before the import's Anchor.
 creation = [
   anchor: record-ref,
   nonce: bstr .size 16,

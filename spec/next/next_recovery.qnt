@@ -38,33 +38,31 @@ module next_recovery {
     s' = s.with("signers", s.signers.union(Set(NEW))).with("progress", s.scopes).with("recovering", true),
   }
 
-  // Step 3: one scope gets a keyset that wraps to the new code (the old
-  // code stays until the end) and leaves the list.
+  // Step 3: one scope gets a new data key (generation + 1) wrapped to the
+  // new code and not to the old one, and leaves the list. Its later data
+  // is closed to the old code from here on.
   action move(sc: int): bool = all {
     s.recovering, s.progress.contains(sc),
-    s' = s.with("recipients", s.recipients.setBy(sc, r => r.union(Set(NEW))))
+    s' = s.with("recipients", s.recipients.setBy(sc, r => r.exclude(Set(OLD)).union(Set(NEW))))
           .with("progress", s.progress.exclude(Set(sc))),
   }
 
-  // A scope created meanwhile wraps to every code key the Root lists.
+  // A scope created meanwhile wraps to the code keys the Root lists, only
+  // to the new one once recovery started.
   action create = all {
     s.nextScope <= MAX_SCOPE,
     val sc = s.nextScope
     s' = s.with("scopes", s.scopes.union(Set(sc)))
-          .with("recipients", s.recipients.put(sc, s.signers))
+          .with("recipients", s.recipients.put(sc, if (s.recovering) s.signers.exclude(Set(OLD)) else s.signers))
           .with("nextScope", sc + 1),
   }
 
   // Step 4: Root update B removes the old code once the list is empty and
-  // every scope in the directory wraps to the new code; then each scope's
-  // next keyset drops the old recipient.
+  // no scope in the directory wraps its current data key to the old code.
   action rootB = all {
-    s.recovering, s.progress == Set(), s.scopes.forall(sc => s.recipients.get(sc).contains(NEW)),
+    s.recovering, s.progress == Set(),
+    s.scopes.forall(sc => s.recipients.get(sc).contains(NEW) and not(s.recipients.get(sc).contains(OLD))),
     s' = s.with("signers", s.signers.exclude(Set(OLD))).with("recovering", false),
-  }
-  action dropOld(sc: int): bool = all {
-    not(s.signers.contains(OLD)), s.recipients.get(sc).contains(OLD),
-    s' = s.with("recipients", s.recipients.setBy(sc, r => r.exclude(Set(OLD)))),
   }
 
   // The old kit is destroyed only after the Root no longer lists it.
@@ -77,7 +75,7 @@ module next_recovery {
 
   action step = {
     nondet sc = s.scopes.oneOf()
-    any { idle, prepare, rootA, move(sc), create, rootB, dropOld(sc), destroyOld }
+    any { idle, prepare, rootA, move(sc), create, rootB, destroyOld }
   }
 
   // At every point (including a stop or a crash between any two steps)
@@ -85,19 +83,26 @@ module next_recovery {
   // Root still lists, and sign as that key.
   val recoverable = s.scopes.forall(sc =>
     s.recipients.get(sc).intersect(s.kits).intersect(s.signers) != Set())
-  val safety = recoverable
+  // Once the Root no longer lists the old code ("recovery complete"), no
+  // scope's current data key is wrapped to it.
+  val oldClosed = s.signers.contains(OLD) or s.scopes.forall(sc => not(s.recipients.get(sc).contains(OLD)))
+  val safety = recoverable and oldClosed
 
   // Probe: recovery completes.
   val neverDone = not(s.kits == Set(NEW) and s.scopes.forall(sc => s.recipients.get(sc) == Set(NEW)))
 
   run fullRecoveryTest =
     init.then(prepare).then(rootA).then(move(1)).then(create).then(move(2)).then(rootB)
-      .then(dropOld(1)).then(dropOld(2)).then(dropOld(3)).then(destroyOld)
+      .then(destroyOld)
       .expect(safety and not(neverDone))
 
   // A scope created during recovery already wraps to the new code.
   run scopeCreatedMidwayTest =
-    init.then(prepare).then(rootA).then(create).expect(s.recipients.get(3) == Set(OLD, NEW))
+    init.then(prepare).then(rootA).then(create).expect(s.recipients.get(3) == Set(NEW))
+
+  // Moving a scope closes its new data key to the old code at once.
+  run moveRotatesTest =
+    init.then(prepare).then(rootA).then(move(1)).expect(safety and s.recipients.get(1) == Set(NEW))
 
   // Root update B before every scope moved is refused.
   run earlyFinishRefusedTest =
