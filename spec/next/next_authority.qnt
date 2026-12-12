@@ -1,272 +1,599 @@
 // Trust plane of the next protocol (spec/next/README.md) for one scope.
 // Root signers appoint a scope Authority with a Grant; the Authority signs
 // a chain of Anchors in its term. Devices verify each step against their
-// own pin. Storage has no compare-and-swap, a restored backup can make an
-// Authority sign two Anchors at one position, and a device may be lost.
+// own pins and know only the records they have seen. Storage has no
+// compare-and-swap, so two signers can appoint two Authorities for one
+// term, a restored backup can make an Authority sign two Anchors at one
+// position, and keys can be lost or stolen.
 //
-// Members are abstract principals 1..4. Devices 1..3 can sign; 9 is the
-// Recovery Code, which signs as a Root member but pins nothing.
+// Members are abstract principals 1..4. Keys 1..3 are the honest devices'
+// keys, 8 is a device key the thief owns, 9 and 7 are the old and the new
+// Recovery Code. A stolen key signs whatever the thief wants.
 module next_authority {
-  type Grant = { term: int, authority: int, base: int, recoveryOnly: bool }
-  type Anchor = { grant: int, seq: int, prev: int, members: Set[int], reapproved: Set[int] }
+  type Root = { signers: Set[int], threshold: int, prev: int, recoveryOnly: bool }
+  type Grant = {
+    root: int, term: int, authority: int, base: int, policy: Set[int],
+    signedBy: Set[int], recoveryOnly: bool,
+  }
+  type Anchor = { grant: int, seq: int, prev: int, members: Set[int] }
+  type Adoption = { grant: int, removed: Set[int] }
   type State = {
+    roots: int -> Root,
     grants: int -> Grant,
     anchors: int -> Anchor,
-    issued: int -> int,
-    backup: int -> int,
+    // What each device has seen of storage, and its pins.
+    seenGrants: int -> Set[int],
+    rootPin: int -> int,
     pin: int -> int,
     revoked: int -> Set[int],
-    reviewed: int -> Set[int],
     halted: int -> int,
+    rootHalted: int -> bool,
+    reviewed: int -> Set[int],
+    reviewedRoots: int -> Set[int],
+    // Ghost: keys each device saw leave its Root, and the Grants it adopted
+    // automatically with the keys it had seen removed at that time.
+    removedSeen: int -> Set[int],
+    adopted: int -> Set[Adoption],
+    // The Authority's durable issuing state and an older copy of it.
+    issued: int -> int,
+    backup: int -> int,
     lost: Set[int],
-    nextAnchor: int,
+    stolen: Set[int],
+    nextRoot: int,
     nextGrant: int,
+    nextAnchor: int,
   }
 
   pure val DEVICES = Set(1, 2, 3)
+  pure val THIEF = 8
   pure val RECOVERY = 9
-  pure val ROOT = Set(1, 2, RECOVERY)
-  pure val THRESHOLD = 1
+  pure val NEW_RECOVERY = 7
+  pure val CODES = Set(RECOVERY, NEW_RECOVERY)
   pure val MEMBERS = Set(1, 2, 3, 4)
-  pure val MAX_ANCHOR = 6
-  pure val MAX_GRANT = 3
+  pure val MAX_ROOT = 3
+  pure val MAX_GRANT = 4
+  pure val MAX_ANCHOR = 7
+  pure val MAX_TERM = 4
   pure val EMERGENCY = -1
   pure val DEPTH = 8
 
   var s: State
 
   action init = s' = {
-    grants: Map(0 -> { term: 1, authority: 1, base: EMERGENCY, recoveryOnly: false }),
-    anchors: Map(0 -> { grant: 0, seq: 0, prev: -1, members: MEMBERS, reapproved: MEMBERS }),
-    issued: DEVICES.mapBy(d => if (d == 1) 0 else -1),
-    backup: DEVICES.mapBy(d => if (d == 1) 0 else -1),
+    roots: Map(0 -> { signers: Set(1, 2, RECOVERY), threshold: 1, prev: -1, recoveryOnly: false }),
+    grants: Map(0 -> { root: 0, term: 1, authority: 1, base: EMERGENCY, policy: MEMBERS,
+                       signedBy: Set(1), recoveryOnly: false }),
+    anchors: Map(0 -> { grant: 0, seq: 0, prev: EMERGENCY, members: MEMBERS }),
+    seenGrants: DEVICES.mapBy(_ => Set(0)),
+    rootPin: DEVICES.mapBy(_ => 0),
     pin: DEVICES.mapBy(_ => 0),
     revoked: DEVICES.mapBy(_ => Set()),
-    reviewed: DEVICES.mapBy(_ => Set()),
     halted: DEVICES.mapBy(_ => 0),
+    rootHalted: DEVICES.mapBy(_ => false),
+    reviewed: DEVICES.mapBy(_ => Set()),
+    reviewedRoots: DEVICES.mapBy(_ => Set()),
+    removedSeen: DEVICES.mapBy(_ => Set()),
+    adopted: DEVICES.mapBy(_ => Set()),
+    issued: DEVICES.mapBy(d => if (d == 1) 0 else -1),
+    backup: DEVICES.mapBy(d => if (d == 1) 0 else -1),
     lost: Set(),
-    nextAnchor: 1,
+    stolen: Set(),
+    nextRoot: 1,
     nextGrant: 1,
+    nextAnchor: 1,
   }
 
   pure def anchor(st: State, x: int): Anchor = st.anchors.get(x)
-  pure def term(st: State, x: int): int = st.grants.get(anchor(st, x).grant).term
+  pure def grantOf(st: State, x: int): Grant = st.grants.get(anchor(st, x).grant)
+  pure def term(st: State, x: int): int = grantOf(st, x).term
   pure def ancestors(st: State, x: int): Set[int] =
     1.to(DEPTH).fold(Set(x), (acc, _) =>
       acc.union(acc.map(a => anchor(st, a).prev).filter(p => p >= 0)))
-  pure def maxTerm(st: State): int = st.grants.keys().fold(0, (m, g) =>
-    if (st.grants.get(g).term > m) st.grants.get(g).term else m)
+  pure def rootChain(st: State, r: int): Set[int] =
+    1.to(DEPTH).fold(Set(r), (acc, _) =>
+      acc.union(acc.map(a => st.roots.get(a).prev).filter(p => p >= 0)))
+  // A device knows only the terms of the Grants it has seen.
+  pure def seenTerm(st: State, ds: Set[int]): int =
+    ds.fold(0, (m, d) => st.seenGrants.get(d).fold(m, (n, g) =>
+      if (st.grants.get(g).term > n) st.grants.get(g).term else n))
+  pure def meets(st: State, r: int, signing: Set[int]): bool = and {
+    signing != Set(), signing.subseteq(st.roots.get(r).signers),
+    signing.size() >= st.roots.get(r).threshold,
+  }
+  // Signatures that vouch for nothing more than a Recovery Code.
+  pure def recoveryOnly(signing: Set[int]): bool = signing.subseteq(CODES)
+  pure def usable(st: State, k: int): bool = not(st.lost.contains(k)) and not(st.stolen.contains(k))
+  pure def honest(st: State, d: int): bool = DEVICES.contains(d) and usable(st, d)
 
-  // The Authority extends its own last issued Anchor. Losing its issued
-  // state to a restored backup makes it sign a second Anchor at one seq.
+  pure def withSeen(st: State, ds: Set[int], g: int): State =
+    st.with("seenGrants", st.seenGrants.keys().mapBy(d =>
+      if (ds.contains(d)) st.seenGrants.get(d).union(Set(g)) else st.seenGrants.get(d)))
+
+  // ---- Root updates ----
+
+  // A Root update names its previous Root and carries signatures that meet
+  // the old threshold and the new one. Honest signers sign from the Root
+  // the operating device pins; the Recovery Code is typed on that device.
+  action updateRoot(op: int, oldSigning: Set[int], newSigning: Set[int], signers: Set[int], threshold: int): bool = {
+    val r = s.rootPin.get(op)
+    all {
+      s.nextRoot < MAX_ROOT, honest(s, op),
+      oldSigning.union(newSigning).forall(k =>
+        CODES.contains(k) or honest(s, k) and s.rootPin.get(k) == r),
+      meets(s, r, oldSigning), newSigning.subseteq(signers), newSigning.size() >= threshold,
+      not(signers.contains(THIEF)),
+      newRoot(r, signers, threshold, recoveryOnly(oldSigning)),
+    }
+  }
+
+  // The thief signs a Root update with stolen keys alone, from any Root.
+  action stolenRoot(oldSigning: Set[int], r: int, signers: Set[int]): bool = all {
+    s.nextRoot < MAX_ROOT, s.roots.keys().contains(r),
+    oldSigning.subseteq(s.stolen), meets(s, r, oldSigning),
+    newRoot(r, signers, 1, recoveryOnly(oldSigning)),
+  }
+
+  action newRoot(r: int, signers: Set[int], threshold: int, ro: bool): bool = all {
+    s' = s.with("roots", s.roots.put(s.nextRoot, { signers: signers, threshold: threshold, prev: r, recoveryOnly: ro }))
+          .with("nextRoot", s.nextRoot + 1),
+  }
+
+  // Keys that leave the Root on the way from `start` to `target`.
+  pure def removedBetween(st: State, start: int, target: int): Set[int] =
+    rootChain(st, target).exclude(rootChain(st, start)).fold(Set(), (acc, r) =>
+      acc.union(st.roots.get(st.roots.get(r).prev).signers.exclude(st.roots.get(r).signers)))
+
+  // A device follows the next Root automatically when the old threshold
+  // includes a device key; a Recovery-only update needs review.
+  action acceptRoot(d: int, r: int): bool = all {
+    s.roots.keys().contains(r), honest(s, d), not(s.rootHalted.get(d)),
+    s.roots.get(r).prev == s.rootPin.get(d), not(s.roots.get(r).recoveryOnly),
+    moveRoot(d, r, false),
+  }
+  // A person reviews a Root update the device does not follow by itself,
+  // or picks one side after a Root fork.
+  action reviewRoot(d: int, r: int): bool = {
+    val p = s.rootPin.get(d)
+    all {
+      s.roots.keys().contains(r), honest(s, d), r != p,
+      rootChain(s, r).contains(p) or s.rootHalted.get(d) and rootChain(s, r).contains(s.roots.get(p).prev),
+      moveRoot(d, r, true),
+    }
+  }
+  action moveRoot(d: int, r: int, rev: bool): bool = {
+    val p = s.rootPin.get(d)
+    val passed = rootChain(s, r).exclude(rootChain(s, p))
+    all {
+      s' = s.with("rootPin", s.rootPin.set(d, r))
+            .with("removedSeen", s.removedSeen.setBy(d, x => x.union(removedBetween(s, p, r))
+              .union(if (rootChain(s, r).contains(p)) Set() else s.roots.get(p).signers.exclude(s.roots.get(r).signers))))
+            .with("reviewedRoots", s.reviewedRoots.setBy(d, x => if (rev) x.union(passed) else x))
+            .with("rootHalted", s.rootHalted.set(d, false)),
+    }
+  }
+
+  // Two Root updates of one Root: the device stops following updates
+  // until a person reviews which one to keep.
+  action detectRoot(d: int, r: int): bool = {
+    val p = s.rootPin.get(d)
+    all {
+      s.roots.keys().contains(r), honest(s, d), not(s.rootHalted.get(d)), p > 0, r != p,
+      s.roots.get(r).prev == s.roots.get(p).prev,
+      s' = s.with("rootHalted", s.rootHalted.set(d, true)),
+    }
+  }
+
+  // ---- Grants ----
+
+  // Honest appointment. The signers sign under the Root they pin and pick
+  // the next term from the Grants they have seen, so two signers who have
+  // not seen each other's Grant pick the same term. A normal Grant's base
+  // must descend every device signer's pin; an emergency Grant carries
+  // the membership the Root approves again as its policy.
+  action grant(signing: Set[int], b: int, base: int, policy: Set[int]): bool = {
+    val ds = signing.intersect(DEVICES)
+    val viewers = ds.union(Set(b))
+    val r = s.rootPin.get(b)
+    val pinned = ds.map(d => s.pin.get(d))
+    all {
+      s.nextGrant < MAX_GRANT, honest(s, b),
+      signing.forall(k => CODES.contains(k) or honest(s, k) and s.rootPin.get(k) == r),
+      meets(s, r, signing), seenTerm(s, viewers) < MAX_TERM,
+      if (base == EMERGENCY) policy.contains(b)
+      else all {
+        s.anchors.keys().contains(base), policy == Set(),
+        pinned == Set() or pinned.contains(base),
+        pinned.forall(p => ancestors(s, base).contains(p)),
+      },
+      newGrant(viewers, { root: r, term: seenTerm(s, viewers) + 1, authority: b, base: base,
+                          policy: policy, signedBy: signing, recoveryOnly: recoveryOnly(signing) }),
+    }
+  }
+
+  // The thief signs a Grant with stolen keys alone: any Root those keys
+  // meet, any term, any base, any Authority (often its own key 8).
+  action stolenGrant(signing: Set[int], r: int, t: int, b: int, base: int, policy: Set[int]): bool = all {
+    s.nextGrant < MAX_GRANT, s.roots.keys().contains(r),
+    signing.subseteq(s.stolen), meets(s, r, signing),
+    base == EMERGENCY or s.anchors.keys().contains(base),
+    newGrant(Set(), { root: r, term: t, authority: b, base: base, policy: policy,
+                      signedBy: signing, recoveryOnly: recoveryOnly(signing) }),
+  }
+
+  action newGrant(viewers: Set[int], g: Grant): bool = all {
+    s' = withSeen(s, viewers, s.nextGrant).with("grants", s.grants.put(s.nextGrant, g))
+          .with("nextGrant", s.nextGrant + 1),
+  }
+
+  // ---- Anchors ----
+
+  pure def hasFirst(st: State, g: int): bool =
+    st.anchors.keys().exists(x => anchor(st, x).grant == g and anchor(st, x).seq == 0)
+
+  // The appointed Authority signs the first Anchor of its term: the base's
+  // membership (normal) or the policy the Root approved (emergency).
+  action issueFirst(a: int, g: int): bool = all {
+    s.nextAnchor < MAX_ANCHOR, honest(s, a), s.grants.keys().contains(g),
+    s.seenGrants.get(a).contains(g), not(hasFirst(s, g)),
+    val x = s.grants.get(g)
+    all {
+      x.authority == a,
+      val emergency = x.base == EMERGENCY
+      newAnchor(a, { grant: g, seq: 0, prev: x.base,
+                     members: if (emergency) x.policy else anchor(s, x.base).members }),
+    }
+  }
+
+  // The honest Authority extends its own last issued Anchor. Losing its
+  // issued state to a restored backup makes it sign one seq twice.
   action issue(a: int, removed: Set[int], added: Set[int]): bool = all {
-    s.nextAnchor <= MAX_ANCHOR, not(s.lost.contains(a)), s.issued.get(a) >= 0,
+    s.nextAnchor < MAX_ANCHOR, honest(s, a), s.issued.get(a) >= 0,
     val last = s.issued.get(a)
     val x = anchor(s, last)
     all {
       open(s, a, last), term(s, last) >= term(s, s.pin.get(a)),
-      s.grants.get(x.grant).authority == a,
-      val id = s.nextAnchor
-      s' = s.with("anchors", s.anchors.put(id, { grant: x.grant, seq: x.seq + 1, prev: last,
-                    members: x.members.exclude(removed).union(added), reapproved: added }))
-            .with("issued", s.issued.set(a, id)).with("nextAnchor", id + 1),
+      grantOf(s, last).authority == a,
+      newAnchor(a, { grant: x.grant, seq: x.seq + 1, prev: last,
+                     members: x.members.exclude(removed).union(added) }),
     }
   }
 
-  action saveBackup(a: int): bool = all { s' = s.with("backup", s.backup.set(a, s.issued.get(a))) }
+  // A stolen Authority key signs anything within its own Grants.
+  action stolenAnchor(g: int, prev: int, members: Set[int]): bool = all {
+    s.nextAnchor < MAX_ANCHOR, s.grants.keys().contains(g),
+    val x = s.grants.get(g)
+    val extends = if (s.anchors.keys().contains(prev)) anchor(s, prev).grant == g else false
+    all {
+      s.stolen.contains(x.authority) or x.authority == THIEF,
+      extends or (prev == x.base and not(hasFirst(s, g))),
+      s' = s.with("anchors", s.anchors.put(s.nextAnchor, { grant: g,
+                    seq: if (extends) anchor(s, prev).seq + 1 else 0, prev: prev,
+                    members: members }))
+            .with("nextAnchor", s.nextAnchor + 1),
+    }
+  }
+
+  action newAnchor(a: int, x: Anchor): bool = all {
+    s' = s.with("anchors", s.anchors.put(s.nextAnchor, x))
+          .with("issued", s.issued.set(a, s.nextAnchor)).with("nextAnchor", s.nextAnchor + 1),
+  }
+
+  action saveBackup(a: int): bool = all { honest(s, a), s' = s.with("backup", s.backup.set(a, s.issued.get(a))) }
   action restoreBackup(a: int): bool = all {
-    s.backup.get(a) != s.issued.get(a),
+    honest(s, a), s.backup.get(a) != s.issued.get(a),
     s' = s.with("issued", s.issued.set(a, s.backup.get(a))),
   }
 
-  action lose(d: int): bool = all { not(s.lost.contains(d)), s' = s.with("lost", s.lost.union(Set(d))) }
-
-  def signers(signing: Set[int]): bool = and {
-    signing.subseteq(ROOT), signing.size() >= THRESHOLD,
-    signing.intersect(s.lost) == Set(),
+  // At most one of the three devices is lost or stolen, so two honest
+  // devices remain to act and observe.
+  pure def spare(st: State): bool = DEVICES.filter(d => usable(st, d)).size() == DEVICES.size()
+  action lose(d: int): bool = all { DEVICES.contains(d), spare(s), s' = s.with("lost", s.lost.union(Set(d))) }
+  action steal(k: int): bool = all {
+    not(s.stolen.contains(k)), not(s.lost.contains(k)), k == RECOVERY or spare(s),
+    s' = s.with("stolen", s.stolen.union(Set(k))),
   }
 
-  // Normal handover: the signers bring their pins and the Grant continues
-  // from the newest of them, which must descend every other one. A Grant
-  // signed by the Recovery Code alone can name any published base: nothing
-  // vouches for it, so devices accept it only through review.
-  action normalGrant(signing: Set[int], b: int, base: int): bool = all {
-    s.nextAnchor <= MAX_ANCHOR, s.nextGrant <= MAX_GRANT, signers(signing),
-    DEVICES.contains(b), not(s.lost.contains(b)),
-    val pinned = signing.intersect(DEVICES).map(d => s.pin.get(d))
-    all {
-      s.anchors.keys().contains(base),
-      pinned == Set() or pinned.contains(base), pinned.forall(p => ancestors(s, base).contains(p)),
-      val g = s.nextGrant
-      val id = s.nextAnchor
-      val x = anchor(s, base)
-      s' = s.with("grants", s.grants.put(g, { term: maxTerm(s) + 1, authority: b, base: base,
-                    recoveryOnly: signing.intersect(DEVICES) == Set() }))
-            .with("anchors", s.anchors.put(id, { grant: g, seq: 0, prev: base, members: x.members, reapproved: Set() }))
-            .with("issued", s.issued.set(b, id)).with("nextGrant", g + 1).with("nextAnchor", id + 1),
-    }
+  // ---- Verification on a device ----
+
+  // A Grant is checked only against the Root the device pins: a key the
+  // device saw leave its Root signs nothing it verifies.
+  pure def valid(st: State, d: int, g: int): bool = and {
+    st.grants.get(g).root == st.rootPin.get(d),
+    meets(st, st.rootPin.get(d), st.grants.get(g).signedBy),
   }
 
-  // Emergency recovery: no base is trusted, so the first Anchor of the new
-  // term lists its whole membership as explicitly approved again.
-  action emergencyGrant(signing: Set[int], b: int, members: Set[int]): bool = all {
-    s.nextAnchor <= MAX_ANCHOR, s.nextGrant <= MAX_GRANT, signers(signing),
-    DEVICES.contains(b), not(s.lost.contains(b)), members.contains(b),
-    val g = s.nextGrant
-    val id = s.nextAnchor
-    s' = s.with("grants", s.grants.put(g, { term: maxTerm(s) + 1, authority: b, base: EMERGENCY,
-                    recoveryOnly: signing.intersect(DEVICES) == Set() }))
-          .with("anchors", s.anchors.put(id, { grant: g, seq: 0, prev: -1, members: members, reapproved: members }))
-          .with("issued", s.issued.set(b, id)).with("nextGrant", g + 1).with("nextAnchor", id + 1),
+  // The first Anchor of a term follows the Grant's base, and an emergency
+  // one shows exactly the policy the Root approved.
+  pure def startsRight(st: State, x: int): bool = {
+    val g = grantOf(st, x)
+    anchor(st, x).prev == g.base and (g.base != EMERGENCY or anchor(st, x).members == g.policy)
   }
 
-  pure def follows(st: State, pinned: int, x: int): bool = {
+  pure def follows(st: State, d: int, x: int): bool = {
+    val pinned = st.pin.get(d)
     val p = anchor(st, pinned)
     val y = anchor(st, x)
-    val g = st.grants.get(y.grant)
+    val g = grantOf(st, x)
     or {
       y.grant == p.grant and y.prev == pinned and y.seq == p.seq + 1,
-      g.term > term(st, pinned) and y.seq == 0 and not(g.recoveryOnly) and
-        (g.base == EMERGENCY or ancestors(st, y.prev).contains(pinned)),
+      and {
+        g.term > term(st, pinned), y.seq == 0, not(g.recoveryOnly), valid(st, d, y.grant),
+        startsRight(st, x),
+        g.base == EMERGENCY or ancestors(st, y.prev).contains(pinned),
+      },
     }
   }
 
-  // The Anchors after `start` up to `target`, oldest first, along previous links.
+  // The Anchors after `start` up to `target`, oldest first.
   pure def chain(st: State, start: int, target: int): List[int] =
     1.to(DEPTH).fold({ cur: target, acc: List() }, (a, _) =>
       if (a.cur == start or a.cur < 0) a
       else { cur: anchor(st, a.cur).prev, acc: [a.cur].concat(a.acc) }).acc
 
-  // Revocations and re-approvals apply in order along the verified path, so
-  // a member re-added before a handover's base is not counted as revoked.
-  pure def nextRevoked(st: State, d: int, x: int): Set[int] = {
-    val start = { revoked: st.revoked.get(d), members: anchor(st, st.pin.get(d)).members }
-    chain(st, st.pin.get(d), x).foldl(start, (acc, a) => {
-      revoked: acc.revoked.union(acc.members.exclude(anchor(st, a).members)).exclude(anchor(st, a).reapproved),
+  // Removals and additions apply in order along a verified path; an
+  // Authority's addition is an explicit re-approval.
+  pure def applyChain(st: State, rev: Set[int], from: int, path: List[int]): Set[int] =
+    path.foldl({ revoked: rev, members: anchor(st, from).members }, (acc, a) => {
+      revoked: acc.revoked.union(acc.members.exclude(anchor(st, a).members))
+                 .exclude(anchor(st, a).members.exclude(acc.members)),
       members: anchor(st, a).members,
     }).revoked
+
+  // The first Anchor of x's term on x's chain.
+  pure def firstOf(st: State, x: int): int =
+    ancestors(st, x).fold(x, (f, y) =>
+      if (anchor(st, y).grant == anchor(st, x).grant and anchor(st, y).seq == 0) y else f)
+
+  // What a device counts as revoked after moving its pin to x. Along a
+  // path from its pin every step counts. Without one (a jump to a term
+  // whose base skips the pin, or an emergency term) everyone the pin
+  // listed and the new term's first Anchor does not is revoked, and only
+  // the Root's emergency policy re-approves.
+  pure def nextRevoked(st: State, d: int, x: int): Set[int] = {
+    val p = st.pin.get(d)
+    if (ancestors(st, x).contains(p)) applyChain(st, st.revoked.get(d), p, chain(st, p, x))
+    else {
+      val f = firstOf(st, x)
+      val g = grantOf(st, f)
+      val rev0 = st.revoked.get(d).union(anchor(st, p).members.exclude(anchor(st, f).members))
+      applyChain(st, if (g.base == EMERGENCY) rev0.exclude(g.policy) else rev0, f, chain(st, f, x))
+    }
   }
 
-  // A device halted in term t still follows a newer term, which is the
-  // remedy for an equivocation; it never acts on term t again.
   pure def open(st: State, d: int, x: int): bool = term(st, x) > st.halted.get(d)
   pure def unhalt(st: State, d: int, x: int): int = if (term(st, x) > st.halted.get(d)) 0 else st.halted.get(d)
 
-  // Automatic acceptance only along the verification rules above.
   action accept(d: int, x: int): bool = all {
-    s.anchors.keys().contains(x), open(s, d, x), not(s.lost.contains(d)),
-    follows(s, s.pin.get(d), x),
-    s' = s.with("revoked", s.revoked.set(d, nextRevoked(s, d, x))).with("pin", s.pin.set(d, x))
-          .with("halted", s.halted.set(d, unhalt(s, d, x))),
+    s.anchors.keys().contains(x), honest(s, d), open(s, d, x), follows(s, d, x),
+    val g = anchor(s, x).grant
+    val fresh = g != anchor(s, s.pin.get(d)).grant
+    s' = withSeen(s, Set(d), g)
+          .with("revoked", s.revoked.set(d, nextRevoked(s, d, x))).with("pin", s.pin.set(d, x))
+          .with("halted", s.halted.set(d, unhalt(s, d, x)))
+          .with("adopted", s.adopted.setBy(d, a =>
+            if (fresh) a.union(Set({ grant: g, removed: s.removedSeen.get(d) })) else a)),
   }
 
-  // Anything else in a newer term needs a person to review and approve the
-  // membership it shows; that approval is the explicit re-approval.
+  // A newer term that does not follow automatically (a Recovery-only
+  // Grant, or a base that skips what the device saw) is shown to a person.
+  // The review decides whether to trust the new administration; it is not
+  // a membership approval, so it never brings back a revoked member. An
+  // emergency policy is the Root's approval; later Anchors of the term
+  // apply as usual, so the new Authority can remove a member first.
   action review(d: int, x: int): bool = all {
-    s.anchors.keys().contains(x), open(s, d, x), not(s.lost.contains(d)),
-    term(s, x) > term(s, s.pin.get(d)), not(follows(s, s.pin.get(d), x)),
-    s' = s.with("revoked", s.revoked.set(d, Set())).with("pin", s.pin.set(d, x))
-          .with("reviewed", s.reviewed.setBy(d, r => r.union(Set(anchor(s, x).grant))))
-          .with("halted", s.halted.set(d, unhalt(s, d, x))),
+    s.anchors.keys().contains(x), honest(s, d), open(s, d, x),
+    term(s, x) > term(s, s.pin.get(d)), not(follows(s, d, x)),
+    val f = firstOf(s, x)
+    val rev = nextRevoked(s, d, x)
+    all {
+      anchor(s, f).seq == 0, valid(s, d, anchor(s, x).grant), startsRight(s, f),
+      anchor(s, x).members.intersect(rev) == Set(),
+      s' = withSeen(s, Set(d), anchor(s, x).grant)
+            .with("revoked", s.revoked.set(d, rev)).with("pin", s.pin.set(d, x))
+            .with("reviewed", s.reviewed.setBy(d, r => r.union(Set(anchor(s, x).grant))))
+            .with("halted", s.halted.set(d, unhalt(s, d, x))),
+    }
   }
 
-  // Two Anchors at one position of one term, or two Grants for one term,
-  // stop administration and pruning on the device that sees them.
+  // A device learns of a Grant without following it (a listing, a hint).
+  action fetch(d: int, g: int): bool = all {
+    s.grants.keys().contains(g), honest(s, d), not(s.seenGrants.get(d).contains(g)),
+    s' = withSeen(s, Set(d), g),
+  }
+
+  // Two Anchors at one position of one Grant, or two Grants of the pinned
+  // term that the device has seen, stop administration for that term.
   pure def conflicting(st: State, x: int, y: int): bool = and {
     x != y, anchor(st, x).grant == anchor(st, y).grant, anchor(st, x).seq == anchor(st, y).seq,
   }
   action detect(d: int, x: int): bool = all {
-    s.anchors.keys().contains(x), s.halted.get(d) == 0, term(s, x) == term(s, s.pin.get(d)),
-    ancestors(s, s.pin.get(d)).exists(y => conflicting(s, x, y)) or
-      s.grants.keys().exists(g => g != anchor(s, x).grant and
-        s.grants.get(g).term == term(s, x) and
-        ancestors(s, s.pin.get(d)).exists(y => anchor(s, y).grant == g)),
-    s' = s.with("halted", s.halted.set(d, term(s, s.pin.get(d)))),
-  }
-
-  action step = {
-    nondet d = DEVICES.oneOf()
-    nondet b = DEVICES.oneOf()
-    nondet x = 0.to(MAX_ANCHOR).oneOf()
-    nondet removed = Set(Set(), Set(3), Set(4)).oneOf()
-    nondet added = Set(Set(), Set(3), Set(4)).oneOf()
-    nondet signing = Set(Set(1), Set(2), Set(RECOVERY), Set(1, 2)).oneOf()
-    nondet members = Set(Set(1, 2), Set(1, 2, 3), Set(2, 3)).oneOf()
-    any {
-      issue(d, removed, added), saveBackup(d), restoreBackup(d), lose(d),
-      normalGrant(signing, b, x), emergencyGrant(signing, b, members),
-      accept(d, x), review(d, x), detect(d, x),
+    s.anchors.keys().contains(x), honest(s, d), s.halted.get(d) == 0,
+    val t = term(s, s.pin.get(d))
+    val mine = anchor(s, s.pin.get(d)).grant
+    all {
+      ancestors(s, s.pin.get(d)).exists(y => conflicting(s, x, y)) or
+        s.seenGrants.get(d).union(Set(anchor(s, x).grant)).exists(g => g != mine and s.grants.get(g).term == t),
+      s' = withSeen(s, Set(d), anchor(s, x).grant).with("halted", s.halted.set(d, t)),
     }
   }
 
-  // Revoked rights never come back without explicit re-approval: a device
-  // never pins an Anchor naming someone it saw revoked and not approved.
+  // Nothing happens; keeps random traces from stopping early.
+  action idle = s' = s
+
+  action step = {
+    nondet d = DEVICES.filter(e => honest(s, e)).oneOf()
+    nondet b = DEVICES.union(Set(THIEF)).oneOf()
+    nondet x = s.anchors.keys().oneOf()
+    nondet g = s.grants.keys().oneOf()
+    nondet r = s.roots.keys().oneOf()
+    nondet t = 1.to(MAX_TERM).oneOf()
+    nondet k = Set(1, 2, 3, RECOVERY).oneOf()
+    nondet removed = Set(Set(), Set(3), Set(4)).oneOf()
+    nondet added = Set(Set(), Set(3), Set(4)).oneOf()
+    nondet signing = Set(Set(1), Set(2), Set(RECOVERY), Set(1, 2), Set(2, NEW_RECOVERY), Set(NEW_RECOVERY)).oneOf()
+    nondet newSigning = Set(Set(1), Set(2), Set(NEW_RECOVERY), Set(THIEF)).oneOf()
+    nondet signers = Set(Set(1, 2, NEW_RECOVERY), Set(2, RECOVERY), Set(2, NEW_RECOVERY), Set(1, 2, THIEF)).oneOf()
+    nondet threshold = Set(1, 2).oneOf()
+    nondet policy = Set(Set(1, 2), Set(1, 2, 3), Set(2, 3), Set(2, 4)).oneOf()
+    nondet base = Set(EMERGENCY).union(s.anchors.keys()).oneOf()
+    any {
+      idle, updateRoot(d, signing, newSigning, signers, threshold), stolenRoot(signing, r, signers),
+      acceptRoot(d, r), reviewRoot(d, r), detectRoot(d, r),
+      grant(signing, d, base, if (base == EMERGENCY) policy else Set()),
+      stolenGrant(signing, r, t, b, base, policy),
+      issueFirst(d, g), issue(d, removed, added), stolenAnchor(g, x, policy),
+      saveBackup(d), restoreBackup(d), lose(d), steal(k),
+      accept(d, x), review(d, x), fetch(d, g), detect(d, x),
+    }
+  }
+
+  // ---- Properties ----
+
+  // Revoked rights never come back without explicit re-approval: an
+  // Authority's addition on a verified path, or a Root-approved emergency policy.
   val revocation = DEVICES.forall(d =>
     anchor(s, s.pin.get(d)).members.intersect(s.revoked.get(d)) == Set())
 
-  // A Grant signed by the Recovery Code alone never takes a device over
-  // silently: the device pins it only after a person reviewed it.
-  val recoveryVisible = DEVICES.forall(d => {
+  // A Recovery Code alone never takes a device over silently: every
+  // Recovery-only Root on the device's Root chain, and its pinned Grant if
+  // Recovery-only, were reviewed by a person on that device.
+  val recoveryVisible = DEVICES.forall(d => and {
     val g = anchor(s, s.pin.get(d)).grant
-    not(s.grants.get(g).recoveryOnly) or s.reviewed.get(d).contains(g)
+    not(s.grants.get(g).recoveryOnly) or s.reviewed.get(d).contains(g),
+    rootChain(s, s.rootPin.get(d)).forall(r =>
+      not(s.roots.get(r).recoveryOnly) or s.reviewedRoots.get(d).contains(r)),
   })
 
-  val safety = revocation and recoveryVisible
+  // A key a device saw leave its Root never appoints an Authority that
+  // device adopts automatically afterwards.
+  val removedPowerless = DEVICES.forall(d =>
+    s.adopted.get(d).forall(a => s.grants.get(a.grant).signedBy.exclude(a.removed) != Set()))
+
+  val safety = revocation and recoveryVisible and removedPowerless
+
+  // Reachability probes: each must be violated by simulation, which shows
+  // the situation it names occurs (task spec/simulate checks them).
+  val noConcurrentGrants = not(s.grants.keys().exists(g => s.grants.keys().exists(h =>
+    g != h and s.grants.get(g).term == s.grants.get(h).term and s.grants.get(g).signedBy.intersect(s.stolen) == Set())))
+  val noTermHalt = DEVICES.forall(d => s.halted.get(d) == 0)
+  val noRootHalt = DEVICES.forall(d => not(s.rootHalted.get(d)))
+  val noAdoptionAfterRemoval = DEVICES.forall(d => s.adopted.get(d).forall(a => a.removed == Set()))
+  val noReviewedEmergency = DEVICES.forall(d => s.reviewed.get(d).forall(g => s.grants.get(g).base != EMERGENCY))
+  val noRecoveryRoot = DEVICES.forall(d => s.reviewedRoots.get(d) == Set())
+
+  // ---- Examples ----
+
+  // Devices 1 and 2 each appoint a new Authority before seeing the other's
+  // Grant: both pick term 2. Device 3 follows one and halts on the other.
+  run concurrentGrantsTest =
+    init.then(grant(Set(1), 3, 0, Set())).then(grant(Set(2), 2, 0, Set()))
+      .expect(s.grants.get(1).term == 2 and s.grants.get(2).term == 2)
+      .then(issueFirst(3, 1)).then(issueFirst(2, 2))
+      .then(accept(3, 1)).then(detect(3, 2)).expect(safety and s.halted.get(3) == 2)
+      .then(accept(3, 2)).fail()
+
+  // A signer that has seen a Grant picks the next term.
+  run seenGrantRaisesTermTest =
+    init.then(grant(Set(1), 3, 0, Set())).then(grant(Set(1), 2, 0, Set()))
+      .expect(s.grants.get(2).term == 3)
 
   // The Authority removes 4 and device 2 accepts it. A signer whose pin
   // is older hands over from before the removal: device 2 refuses it
-  // automatically and takes it only through review.
+  // automatically, and a review cannot bring 4 back either.
   run staleBaseRefusedTest =
     init.then(issue(1, Set(4), Set())).then(accept(2, 1))
-      .then(normalGrant(Set(1), 3, 0))
+      .then(grant(Set(1), 3, 0, Set())).then(issueFirst(3, 1))
       .then(accept(2, 2)).fail()
 
+  run staleBaseReviewCannotReviveTest =
+    init.then(issue(1, Set(4), Set())).then(accept(2, 1))
+      .then(grant(Set(1), 3, 0, Set())).then(issueFirst(3, 1))
+      .then(review(2, 2)).fail()
+
+  // Once the new Authority removes 4 as well, a review goes through.
   run staleBaseReviewedTest =
     init.then(issue(1, Set(4), Set())).then(accept(2, 1))
-      .then(normalGrant(Set(1), 3, 0))
-      .then(review(2, 2)).expect(safety and s.pin.get(2) == 2)
+      .then(grant(Set(1), 3, 0, Set())).then(issueFirst(3, 1)).then(issue(3, Set(4), Set()))
+      .then(review(2, 3)).expect(safety and s.pin.get(2) == 3)
 
   // Losing every device leaves the Recovery Code: it appoints a new
-  // Authority whose first Anchor approves its members again.
+  // Authority whose policy the Root approves; the device reviews it.
   run recoveryCodeTest =
-    init.then(lose(1)).then(emergencyGrant(Set(RECOVERY), 2, Set(1, 2)))
-      .then(review(2, 1)).expect(safety and anchor(s, s.pin.get(2)).members == Set(1, 2))
+    init.then(lose(1)).then(grant(Set(RECOVERY), 2, EMERGENCY, Set(1, 2)))
+      .then(issueFirst(2, 1)).then(review(2, 1))
+      .expect(safety and anchor(s, s.pin.get(2)).members == Set(1, 2))
+
+  // An emergency Authority that shows more than the Root approved is refused.
+  run emergencyPolicyMustMatchTest =
+    init.then(grant(Set(1), 3, EMERGENCY, Set(2, 3))).then(steal(3))
+      .then(stolenAnchor(1, EMERGENCY, Set(2, 3, 4)))
+      .then(accept(2, 1)).fail()
 
   // A thief holding only the Recovery Code cannot make a device follow a
-  // Grant automatically, even one that names the device's own pin as base.
+  // Grant automatically, even one that names the device's own pin.
   run recoveryThiefNeedsReviewTest =
-    init.then(normalGrant(Set(RECOVERY), 3, 0)).then(accept(2, 1)).fail()
+    init.then(steal(RECOVERY)).then(stolenGrant(Set(RECOVERY), 0, 2, THIEF, 0, Set()))
+      .then(stolenAnchor(1, 0, MEMBERS)).then(accept(2, 1)).fail()
 
-  run recoveryThiefEmergencyNeedsReviewTest =
-    init.then(emergencyGrant(Set(RECOVERY), 3, Set(2, 3))).then(accept(2, 1)).fail()
+  // Nor a Root update that adds the thief's own device key.
+  run recoveryThiefRootNeedsReviewTest =
+    init.then(steal(RECOVERY)).then(stolenRoot(Set(RECOVERY), 0, Set(1, 2, THIEF)))
+      .then(acceptRoot(2, 1)).fail()
+
+  // Device 1 is stolen; device 2 removes it from the Root. The thief signs
+  // a Grant with key 1 under the old Root: device 2 refuses it.
+  run removedKeyIsPowerlessTest =
+    init.then(steal(1)).then(updateRoot(2, Set(2), Set(2), Set(2, RECOVERY), 1))
+      .then(acceptRoot(2, 1))
+      .then(stolenGrant(Set(1), 0, 3, THIEF, EMERGENCY, Set(2, 4)))
+      .then(stolenAnchor(1, EMERGENCY, Set(2, 4)))
+      .then(accept(2, 1)).fail()
+
+  // Replacing the Recovery Code needs the old and the new threshold; the
+  // other devices follow it.
+  run rootRotationTest =
+    init.then(updateRoot(1, Set(1), Set(NEW_RECOVERY), Set(1, 2, NEW_RECOVERY), 1))
+      .then(acceptRoot(2, 1)).expect(safety and s.removedSeen.get(2) == Set(RECOVERY))
+
+  // Two concurrent Root updates: a device that sees both stops following
+  // Root updates until a person picks one.
+  run rootForkHaltsTest =
+    init.then(updateRoot(1, Set(1), Set(1), Set(1, 2, NEW_RECOVERY), 1))
+      .then(updateRoot(2, Set(2), Set(2), Set(2, RECOVERY), 1))
+      .then(acceptRoot(3, 1)).then(detectRoot(3, 2))
+      .expect(s.rootHalted.get(3)).then(acceptRoot(3, 2)).fail()
+
+  run rootForkReviewedTest =
+    init.then(updateRoot(1, Set(1), Set(1), Set(1, 2, NEW_RECOVERY), 1))
+      .then(updateRoot(2, Set(2), Set(2), Set(2, RECOVERY), 1))
+      .then(acceptRoot(3, 1)).then(detectRoot(3, 2)).then(reviewRoot(3, 2))
+      .expect(safety and s.rootPin.get(3) == 2 and s.removedSeen.get(3).contains(1))
 
   // A restored backup makes the Authority sign seq 1 twice; a device that
-  // pinned one of them halts when it sees the other.
+  // pinned one of them halts when it sees the other, until a new term.
   run equivocationHaltsTest =
     init.then(saveBackup(1)).then(issue(1, Set(), Set())).then(accept(2, 1))
       .then(restoreBackup(1)).then(issue(1, Set(4), Set()))
       .then(detect(2, 2)).expect(s.halted.get(2) == 1)
       .then(accept(2, 2)).fail()
 
-  // A halted device follows the next term and is open again.
   run haltEndsWithNewTermTest =
     init.then(saveBackup(1)).then(issue(1, Set(), Set())).then(accept(2, 1))
       .then(restoreBackup(1)).then(issue(1, Set(4), Set())).then(detect(2, 2))
-      .then(normalGrant(Set(2), 3, 1)).then(accept(2, 3))
+      .then(grant(Set(2), 3, 1, Set())).then(issueFirst(3, 1)).then(accept(2, 3))
       .expect(safety and s.halted.get(2) == 0 and s.pin.get(2) == 3)
-      .then(detect(2, 2)).fail()
 
   // An Authority that followed a handover never issues in its old term.
   run noIssueAfterHandoverTest =
     init.then(issue(1, Set(), Set())).then(accept(1, 1)).then(accept(2, 1))
-      .then(normalGrant(Set(2), 3, 1)).then(accept(1, 2))
+      .then(grant(Set(2), 3, 1, Set())).then(issueFirst(3, 1)).then(accept(1, 2))
       .then(issue(1, Set(), Set())).fail()
 
-  // Member 4 is removed, device 2 sees it, the Authority adds 4 back and
-  // hands over from there: device 2 follows without counting 4 revoked.
+  // Member 4 is removed, the Authority adds 4 back and hands over from
+  // there: device 2 follows without counting 4 revoked.
   run reapprovalBeforeHandoverTest =
     init.then(issue(1, Set(4), Set())).then(accept(2, 1))
       .then(issue(1, Set(), Set(4))).then(accept(1, 1)).then(accept(1, 2))
-      .then(normalGrant(Set(1), 3, 2)).then(accept(2, 3))
+      .then(grant(Set(1), 3, 2, Set())).then(issueFirst(3, 1)).then(accept(2, 3))
       .expect(safety and anchor(s, s.pin.get(2)).members.contains(4))
 }

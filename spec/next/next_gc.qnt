@@ -1,0 +1,241 @@
+// Retention across Authority terms (spec/next/README.md, Storage contract).
+// The trust and data models stay separate; this one joins only what GC
+// depends on from both: terms and handovers, deletion plans carried in
+// Anchors, the roots that physically hold blobs, an old Authority that
+// keeps deleting before it learns of a handover, and equivocation.
+//
+// Storage holds roots. A Commit root holds the blob of its own value; a
+// Snapshot root holds every blob of its Snapshot (OCI: manifest
+// references; S3: its own copies). A blob is readable while some live
+// root holds it. Only the Authority's Snapshot root shares blobs.
+module next_gc {
+  type Anchor = {
+    term: int, seq: int, prev: int, snapshot: Set[int], root: int,
+    coverage: Set[int], plan: Set[int],
+  }
+  type Commit = { anchor: int, replaces: Set[int] }
+  type Authority = { cur: int, term: int, done: Set[int] }
+  type State = {
+    anchors: int -> Anchor,
+    commits: int -> Commit,
+    holds: int -> Set[int],
+    live: Set[int],
+    auth: int -> Authority,
+    backup: int -> int,
+    halted: Set[int],
+    term: int,
+    equivocated: bool,
+    nextAnchor: int,
+    nextRoot: int,
+  }
+
+  pure val AUTHORITIES = Set(1, 2)
+  pure val MAX_ANCHOR = 6
+  pure val MAX_ROOT = 14
+  pure val EMERGENCY = -1
+  pure val DEPTH = 8
+  // Snapshot roots are numbered from 100 so they never collide with blobs.
+  pure val SNAPSHOT_ROOTS = 100
+
+  var s: State
+
+  action init = s' = {
+    anchors: Map(0 -> { term: 1, seq: 0, prev: -1, snapshot: Set(0), root: SNAPSHOT_ROOTS,
+                        coverage: Set(), plan: Set() }),
+    commits: Map(0 -> { anchor: 0, replaces: Set() }),
+    holds: Map(0 -> Set(0), SNAPSHOT_ROOTS -> Set(0)),
+    live: Set(0, SNAPSHOT_ROOTS),
+    auth: Map(1 -> { cur: 0, term: 1, done: Set() }, 2 -> { cur: -1, term: 0, done: Set() }),
+    backup: Map(1 -> 0, 2 -> -1),
+    halted: Set(),
+    term: 1,
+    equivocated: false,
+    nextAnchor: 1,
+    nextRoot: 1,
+  }
+
+  pure def anchor(st: State, x: int): Anchor = st.anchors.get(x)
+  pure def present(st: State, b: int): bool = st.live.exists(r => st.holds.get(r).contains(b))
+  pure def ancestors(st: State, x: int): Set[int] =
+    1.to(DEPTH).fold(Set(x), (acc, _) => acc.union(acc.map(a => anchor(st, a).prev).filter(p => p >= 0)))
+  // The newest Anchor of a term that storage shows (discovery by probing).
+  pure def newestOf(st: State, t: int): int =
+    st.anchors.keys().filter(x => anchor(st, x).term == t).fold(-1, (m, x) =>
+      if (m < 0 or anchor(st, x).seq > anchor(st, m).seq) x else m)
+
+  // A writer, possibly offline on an old Anchor, publishes a Commit root
+  // whose value replaces versions it saw: the Snapshot or other Commits
+  // under the same Anchor.
+  pure def visible(st: State, k: int): Set[int] =
+    anchor(st, k).snapshot.union(st.commits.keys().filter(c => c > 0 and st.commits.get(c).anchor == k))
+  action write(k: int, replaces: Set[int]): bool = all {
+    s.nextRoot < SNAPSHOT_ROOTS, s.anchors.keys().contains(k),
+    replaces.subseteq(visible(s, k)),
+    val c = s.nextRoot
+    s' = s.with("commits", s.commits.put(c, { anchor: k, replaces: replaces }))
+          .with("holds", s.holds.put(c, Set(c))).with("live", s.live.union(Set(c)))
+          .with("nextRoot", c + 1),
+  }
+
+  // Cut: the Snapshot takes the Commits made under the current Anchor; its
+  // new root holds every blob of it. The plan inherits what is not done
+  // yet and adds the previous Snapshot root and every covered Commit root
+  // the new Snapshot does not hold. The Anchor is published before any
+  // of its plan runs.
+  action cut(a: int): bool = all {
+    s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT,
+    val me = s.auth.get(a)
+    val x = anchor(s, me.cur)
+    val cov = s.commits.keys().filter(c => s.commits.get(c).anchor == me.cur and s.live.contains(c))
+    val snap = x.snapshot.union(cov).exclude(cov.map(c => s.commits.get(c).replaces).flatten())
+    val root = SNAPSHOT_ROOTS + s.nextRoot
+    val plan = x.plan.exclude(me.done).union(Set(x.root)).union(cov.exclude(snap))
+    all {
+      me.cur >= 0, me.term == s.term or me.term == x.term,
+      snap.forall(b => present(s, b)),
+      val id = s.nextAnchor
+      s' = s.with("anchors", s.anchors.put(id, { term: x.term, seq: x.seq + 1, prev: me.cur, snapshot: snap,
+                    root: root, coverage: cov, plan: plan }))
+            .with("holds", s.holds.put(root, snap)).with("live", s.live.union(Set(root)))
+            .with("auth", s.auth.set(a, { ...me, cur: id }))
+            .with("nextAnchor", id + 1).with("nextRoot", s.nextRoot + 1),
+    }
+  }
+
+  // The Authority deletes one root of its current Anchor's plan, even an
+  // old Authority that has not seen a newer term yet. A halted one stops.
+  action execute(a: int, r: int): bool = all {
+    not(s.halted.contains(a)), s.auth.get(a).cur >= 0,
+    anchor(s, s.auth.get(a).cur).plan.contains(r), s.live.contains(r),
+    s' = s.with("live", s.live.exclude(Set(r)))
+          .with("auth", s.auth.setBy(a, m => { ...m, done: m.done.union(Set(r)) })),
+  }
+
+  // Normal handover: the new Authority continues from the newest Anchor of
+  // the old term that storage shows, and inherits its plan.
+  action handover(b: int): bool = all {
+    s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT,
+    val base = newestOf(s, s.term)
+    val x = anchor(s, base)
+    val root = SNAPSHOT_ROOTS + s.nextRoot
+    all {
+      x.snapshot.forall(b2 => present(s, b2)),
+      val id = s.nextAnchor
+      s' = s.with("anchors", s.anchors.put(id, { term: s.term + 1, seq: 0, prev: base, snapshot: x.snapshot,
+                    root: root, coverage: Set(), plan: x.plan.union(Set(x.root)) }))
+            .with("holds", s.holds.put(root, x.snapshot)).with("live", s.live.union(Set(root)))
+            .with("auth", s.auth.set(b, { cur: id, term: s.term + 1, done: Set() }))
+            .with("term", s.term + 1).with("nextAnchor", id + 1).with("nextRoot", s.nextRoot + 1),
+    }
+  }
+
+  // Emergency: the old plan is not trusted. The new Authority copies the
+  // current values (the newest Anchor it can read) into a Snapshot root
+  // its term owns, and starts with an empty plan.
+  action emergency(b: int): bool = all {
+    s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT,
+    val x = anchor(s, newestOf(s, s.term))
+    val root = SNAPSHOT_ROOTS + s.nextRoot
+    all {
+      x.snapshot.forall(b2 => present(s, b2)),
+      val id = s.nextAnchor
+      s' = s.with("anchors", s.anchors.put(id, { term: s.term + 1, seq: 0, prev: -1, snapshot: x.snapshot,
+                    root: root, coverage: Set(), plan: Set() }))
+            .with("holds", s.holds.put(root, x.snapshot)).with("live", s.live.union(Set(root)))
+            .with("auth", s.auth.set(b, { cur: id, term: s.term + 1, done: Set() }))
+            .with("term", s.term + 1).with("nextAnchor", id + 1).with("nextRoot", s.nextRoot + 1),
+    }
+  }
+
+  // An old Authority learns of the newer term and stops.
+  action learn(a: int): bool = all {
+    s.auth.get(a).term < s.term, s.auth.get(a).cur >= 0,
+    s' = s.with("auth", s.auth.set(a, { cur: -1, term: s.term, done: Set() })),
+  }
+
+  // A restored backup makes the Authority cut again from an older Anchor.
+  action saveBackup(a: int): bool = all { s' = s.with("backup", s.backup.set(a, s.auth.get(a).cur)) }
+  action restoreBackup(a: int): bool = all {
+    s.backup.get(a) >= 0, s.backup.get(a) != s.auth.get(a).cur,
+    s.auth.get(a).term == anchor(s, s.backup.get(a)).term,
+    s' = s.with("auth", s.auth.setBy(a, m => { ...m, cur: s.backup.get(a) })).with("equivocated", true),
+  }
+  // Seeing two Anchors at one position halts its deletions.
+  action detect(a: int): bool = all {
+    not(s.halted.contains(a)),
+    s.anchors.keys().exists(x => s.anchors.keys().exists(y =>
+      x != y and anchor(s, x).term == anchor(s, y).term and anchor(s, x).seq == anchor(s, y).seq)),
+    s' = s.with("halted", s.halted.union(Set(a))),
+  }
+
+  action idle = s' = s
+
+  action step = {
+    nondet a = AUTHORITIES.oneOf()
+    nondet k = s.anchors.keys().oneOf()
+    nondet r = s.live.oneOf()
+    nondet replaces = Set(Set(), anchor(s, k).snapshot, visible(s, k)).oneOf()
+    any {
+      idle, write(k, replaces), cut(a), execute(a, r), handover(a), emergency(a), learn(a),
+      saveBackup(a), restoreBackup(a), detect(a),
+    }
+  }
+
+  // ---- Properties ----
+
+  pure def current(st: State): int = newestOf(st, st.term)
+  // Commits the current state still needs: every Commit the current
+  // chain has not covered (late ones, and those an abandoned branch
+  // covered), unless a Commit still stored replaced it.
+  pure def pending(st: State): Set[int] = {
+    val chain = ancestors(st, current(st))
+    val onChain = chain.map(x => anchor(st, x).coverage).flatten()
+    val replacedLive = st.commits.keys().filter(r => st.live.contains(r)).map(r => st.commits.get(r).replaces).flatten()
+    st.commits.keys().filter(c => c > 0 and not(onChain.contains(c)) and not(replacedLive.contains(c)))
+  }
+
+  val keptAll = current(s) < 0 or and {
+    anchor(s, current(s)).snapshot.forall(b => present(s, b)),
+    pending(s).forall(c => present(s, c)),
+  }
+
+  // Without equivocation, the current state never loses a blob: every blob
+  // of the current Anchor's Snapshot and every Commit still pending is readable.
+  val retained = s.equivocated or keptAll
+
+  // Probes (each must be violated): an old Authority deleting after a
+  // handover, a deletion plan crossing terms, an emergency term, and an
+  // equivocation that loses data (the documented limit).
+  val noStaleDelete = not(AUTHORITIES.exists(a => s.auth.get(a).term < s.term and s.auth.get(a).done != Set()))
+  val noInheritedPlan = not(s.anchors.keys().exists(x => anchor(s, x).seq == 0 and anchor(s, x).term > 1 and anchor(s, x).plan != Set()))
+  val noEmergency = not(s.anchors.keys().exists(x => anchor(s, x).prev == -1 and anchor(s, x).term > 1))
+  val equivocationKeepsData = keptAll
+
+  // ---- Examples ----
+
+  // A cut schedules the previous Snapshot root and the replaced Commit;
+  // deleting both keeps the head readable.
+  run cutAndDeleteTest =
+    init.then(write(0, Set(0))).then(cut(1))
+      .expect(anchor(s, 1).plan == Set(SNAPSHOT_ROOTS, 0) and anchor(s, 1).snapshot == Set(1))
+      .then(execute(1, SNAPSHOT_ROOTS)).then(execute(1, 0)).expect(retained)
+
+  // A handover inherits the unfinished plan; the old Authority, not yet
+  // aware, keeps deleting, and nothing the new term needs goes.
+  run handoverInheritsPlanTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(handover(2))
+      .expect(anchor(s, 2).plan.contains(0))
+      .then(execute(1, 0)).then(execute(2, SNAPSHOT_ROOTS)).expect(retained)
+
+  // A writer offline on Anchor 0 publishes after the cut: its Commit stays
+  // pending and is never in a plan.
+  run lateCommitKeptTest =
+    init.then(cut(1)).then(write(0, Set())).then(cut(1))
+      .expect(retained and pending(s).contains(2) and anchor(s, 2).plan.forall(r => r != 2))
+
+  // Emergency: the old Authority keeps deleting its plan; the new term
+  // holds its own Snapshot root.
+  run emergencyOwnsSnapshotTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(emergency(2))
+      .then(execute(1, 0)).then(execute(1, SNAPSHOT_ROOTS)).expect(retained)
+}
