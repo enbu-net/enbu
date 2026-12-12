@@ -294,7 +294,10 @@ apply it again as a new edit, because it was a person's choice.
 Every import names its source, and each Origin link is checked (same
 values, observed versions a subset) before the chain's author counts for
 the writer check, so a forged origin cannot borrow another writer's
-authorship.
+authorship. The check walks down only to the first Commit an Anchor
+already covered: the Authority checked the chain below it then, and the
+Snapshot entry keeps the original author (`candidate.author`), so a
+receiver never needs a source that pruning deleted.
 
 `next_cut.qnt` checks `noLoss` and `noStranded` (an edit of a current
 writer is handled or still pending), `noLaundering` (no honest device makes
@@ -545,7 +548,7 @@ shows approval per scope ("production: waiting for こたのPC").
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
 | Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 28 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 23 tests; 60000 traces of 25 steps; 7 probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 24 tests; 60000 traces of 25 steps; 7 probes reached |
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 12 tests; 50000 traces of 20 steps; 3 probes reached |
 | Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done | 5 tests; 20000 traces; finishing is reached; destroying the old kit early or finishing before every scope moved is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |

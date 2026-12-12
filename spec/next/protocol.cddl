@@ -248,7 +248,14 @@ blob-material = [
 ]
 
 snapshot = [* candidate]
-candidate = [version: version-id, value: artifact / null]
+candidate = [
+  version: version-id,
+  value: artifact / null,
+  author: public-key,               ; the edit's original author, checked by the
+                                    ; Authority along the Origin chain when it
+                                    ; covered the Commit; receivers trust it here
+                                    ; instead of fetching sources pruning deleted
+]
 
 coverage = [* digest]               ; sorted statement IDs of covered Commits
 

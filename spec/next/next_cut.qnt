@@ -118,11 +118,22 @@ module next_cut {
   }
 
   // Every Origin link from c down to the edit it stands for is faithful,
-  // so the chain's author really wrote these values.
+  // so the chain's author really wrote these values. A receiver checks a
+  // link against the stored source; the walk stops at a Commit an Anchor
+  // already attests (it covered it, and its Snapshot entry keeps the
+  // original author), so a deleted source behind it is never needed.
   pure def chainFaithful(st: State, c: int): bool =
-    1.to(MAX_ID).fold({ x: c, ok: true }, (acc, _) =>
-      if (commit(st, acc.x).origin == NONE) acc
-      else { x: commit(st, acc.x).origin, ok: acc.ok and faithful(st, acc.x, commit(st, acc.x).origin) }).ok
+    1.to(MAX_ID).fold({ x: c, ok: true }, (acc, _) => {
+      val o = commit(st, acc.x).origin
+      if (o == NONE or coveredTruth(st, acc.x)) { x: acc.x, ok: acc.ok }
+      else { x: o, ok: acc.ok and not(st.deleted.contains(o)) and faithful(st, acc.x, o) }
+    }).ok
+  // Ghost: every link of the whole chain is faithful, deleted or not.
+  pure def chainTrue(st: State, c: int): bool =
+    1.to(MAX_ID).fold({ x: c, ok: true }, (acc, _) => {
+      val o = commit(st, acc.x).origin
+      if (o == NONE) acc else { x: o, ok: acc.ok and faithful(st, acc.x, o) }
+    }).ok
 
   // An edit is handled once it, a faithful import of it, or an identical
   // import of the same edit is covered. A covered import of the same origin
@@ -426,7 +437,7 @@ module next_cut {
   val noLaundering = s.commits.keys().forall(i => {
     val x = commit(s, i)
     x.origin == NONE or
-      (chainFaithful(s, i) and (x.reviewed or anchorAt(s, x.anchor).writers.contains(rootAuthor(s, i)))) or
+      (chainTrue(s, i) and (x.reviewed or anchorAt(s, x.anchor).writers.contains(rootAuthor(s, i)))) or
       not(HONEST.contains(x.author) or HONEST.exists(d => s.applied.get(d).contains(i)))
   })
 
@@ -629,6 +640,17 @@ module next_cut {
       .then(advance(2, 3)).then(reviewImport(2, 2)).then(publish(2, 4)).then(deliver(1, 4))
       .then(cut(Set(), 3)).expect(s.deleted.contains(1) and not(s.deferred.contains(1)))
       .then(cut(Set(), 5)).expect(safety and s.deleted.contains(1))
+
+  // Restoring an import behind the horizon whose own source was pruned:
+  // the chain check stops at the covered import, so receivers never need
+  // the deleted source.
+  run restoreImportOfPrunedSourceTest =
+    init.then(write(2, Set(1), false)).then(cut(Set(), 0)).then(publish(2, 1)).then(advance(2, 1))
+      .then(autoImport(2, 1)).then(publish(2, 2)).then(deliver(1, 2)).then(cut(Set(), 0)).then(prune)
+      .expect(s.deleted.contains(1))
+      .then(cut(Set(), 3)).then(advance(2, 3))
+      .then(reviewImport(2, 2)).then(publish(2, 3)).then(deliver(1, 3))
+      .expect(safety and s.applied.get(1).contains(3))
 
   run sourceKeptForPendingImportTest =
     init.then(write(2, Set(1), false)).then(publish(2, 1)).then(cut(Set(), 0)).then(advance(2, 1))
