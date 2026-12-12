@@ -280,7 +280,11 @@ module next_cut {
       (held.contains(c) or dropped.exists(v => v.c == c)) and not(snap.exists(v => v.c == c)))
     all {
       s.inbox.forall(c => s.deleted.contains(c) or plan.contains(c) or
-        not(coveredTruth(s, c)) or s.coveredAt.get(c) >= h or snap.exists(v => v.c == c)),
+        // From the Anchors the Authority still holds: none it keeps below
+        // the new horizon covers c (Anchors below the old horizon were
+        // checked by the cut that moved it there).
+        not(horizon(s, AUTHORITY).to(h - 1).exists(k => anchorAt(s, k).coverage.contains(c))) or
+        snap.exists(v => v.c == c)),
       s' = s.with("anchors", s.anchors.append({ snapshot: snap, coverage: s.applied.get(AUTHORITY),
                     writers: writers(s, AUTHORITY).exclude(revoked), horizon: h }))
             .with("deleted", s.deleted.union(plan))
