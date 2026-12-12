@@ -219,7 +219,7 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 		return s3.New(client, loc.Host, strings.Trim(loc.Path, "/")), nil
 	case schemeOCI:
 		// ghcr.io uses enbu's GitHub login; any other registry uses the Docker
-		// credential configuration.
+		// credential configuration over HTTPS and stays anonymous over plain HTTP.
 		credential := a.ociCredential(loc.Host)
 		if loc.isGHCR() {
 			// Deleting needs the GitHub Packages API, which the same token can reach.
@@ -236,7 +236,7 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 
 // ociCredential is the credential for an OCI registry host: enbu's GitHub
 // login for ghcr.io, or nil, which makes the OCI store read the Docker
-// credential configuration.
+// credential configuration over HTTPS and stay anonymous over plain HTTP.
 func (a *App) ociCredential(registry string) auth.CredentialFunc {
 	if registry != oci.GHCRHost {
 		return nil
