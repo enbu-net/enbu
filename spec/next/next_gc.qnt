@@ -202,6 +202,7 @@ module next_gc {
   // Without equivocation, the current state never loses a blob: every blob
   // of the current Anchor's Snapshot and every Commit still pending is readable.
   val retained = s.equivocated or keptAll
+  val safety = retained
 
   // Probes (each must be violated): an old Authority deleting after a
   // handover, a deletion plan crossing terms, an emergency term, and an

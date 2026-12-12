@@ -50,6 +50,16 @@ root = [
   previous: record-ref / null,      ; null only in the genesis Root
   threshold: uint,                  ; 1 <= threshold <= len(signers)
   signers: [+ root-signer],
+  directory: id,                    ; the scope whose Snapshot lists every scope
+  recovery: recovery-progress / null,
+]
+
+; Present while a Recovery Code replacement is under way: the old code
+; stays a signer and a recipient until every listed scope has a keyset that
+; wraps to the new one; the Root update that removes it sets null.
+recovery-progress = [
+  old-key: digest,                  ; the Recovery Code key being replaced
+  scopes: [* id],                   ; directory scopes not moved yet, sorted
 ]
 
 root-signer = [
@@ -67,6 +77,8 @@ grant = [
   term: uint,                       ; greater than every term it follows
   authority: public-key,
   base: record-ref / null,          ; null: emergency, membership re-approved
+  policy: digest / null,            ; emergency only: SHA-384 of the policy
+                                    ; payload the first Anchor must carry
 ]
 
 ; seq starts at 0 in every term. The first Anchor of a term has
@@ -80,6 +92,8 @@ anchor = [
   grant: record-ref,
   seq: uint,
   previous: record-ref / null,
+  horizon: uint,                    ; oldest seq of this term whose Coverage is kept;
+                                    ; earlier terms' Coverage is unknown
   keyset: pack-ref,                 ; plaintext: writers and key wraps
   policy: pack-ref,                 ; encrypted
   snapshot: pack-ref,               ; encrypted
@@ -109,12 +123,15 @@ pack = [
 ]
 
 pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
-            "changes" / "material" / "index"
+            "changes" / "material" / "index" / "directory"
 
 ; ---- Pack payloads (after decryption) ----
 
 ; Plaintext: verifiers need writer keys and wraps before they can decrypt.
+; A new keyset record is written whenever writers or readers change; the
+; scope data key changes (generation + 1) only when readers change.
 keyset = [
+  generation: uint,
   writers: [* public-key],
   wraps: [* key-wrap],
 ]
@@ -132,14 +149,30 @@ version-id = [
 
 changes = [
   observed-anchor: record-ref,
-  origin: digest / null,            ; statement ID of the late Commit imported
+  origin: origin / null,
   edits: [+ edit],
 ]
 
+; An import names the Commit it republishes (itself possibly an import) and
+; the author of the original edit, who must be a writer of this Anchor.
+origin = [
+  commit: digest,                   ; statement ID of the imported Commit
+  author: digest,                   ; signer of the original edit
+]
+
 edit = [
-  artifact: id,                     ; new artifacts: H(anchor statement, nonce)[0:16]
+  artifact: id,
+  create: creation / null,          ; set exactly when observed is empty
   observed: [* version-id],
-  value: artifact / null,           ; null deletes
+  value: artifact / null,           ; null deletes (a tombstone)
+]
+
+; artifact = SHA-384("enbu.artifact.v1" || anchor statement ID || nonce)[0:16].
+; The anchor is the Commit's own, or for an import one at or after the
+; verifier's horizon and before the import's Anchor.
+creation = [
+  anchor: record-ref,
+  nonce: bstr .size 16,
 ]
 
 artifact = [
@@ -157,12 +190,19 @@ metadata = [
 
 material = inline-material / blob-material
 inline-material = [0, data: bstr]
+
+; Large values are split into fixed 4 MiB plaintext chunks, each encrypted
+; with the per-version data key as its own blob. The Commit's root holds
+; the chunks it introduced; Snapshot roots hold the chunks of every value
+; they keep. A chunk is found by its object ID, never by a root, so a
+; record never names the root that contains it. A range read fetches
+; chunks offset / CHUNK_SIZE to (offset + length - 1) / CHUNK_SIZE.
 blob-material = [
   1,
   size: uint,
   sha384: digest,                   ; plaintext identity
-  root: digest,                     ; the root that holds the blob
   dek: bstr,                        ; per-version data key
+  chunks: [+ digest],               ; object IDs of the encrypted chunks, in order
 ]
 
 snapshot = [* candidate]
@@ -171,6 +211,14 @@ candidate = [version: version-id, value: artifact / null]
 coverage = [* digest]               ; sorted statement IDs of covered Commits
 
 deletions = [* digest]              ; exact object IDs still to delete
+
+; The directory scope's Snapshot (readable by every member) lists scopes.
+directory = [* directory-entry]
+directory-entry = [
+  scope: id,
+  name: tstr,
+  grant: record-ref,                ; the scope's current Grant
+]
 
 ; ---- Recovery Kit (printed, never stored by enbu) ----
 

@@ -9,7 +9,10 @@ Compatibility with it is out of scope.
 | --- | --- |
 | [protocol.cddl](protocol.cddl) | Wire records and pack payloads |
 | [next_authority.qnt](next_authority.qnt) | Trust plane: Root, Grant, term, Anchor, emergency recovery, revocation, equivocation |
-| [next_cut.qnt](next_cut.qnt) | Data plane: per-device views, cuts racing edits, auto-import, exact pruning |
+| [next_cut.qnt](next_cut.qnt) | Data plane: per-device views, multi-artifact Commits, creates and tombstones, cuts racing edits, Coverage horizon, auto-import, exact pruning |
+| [next_recovery.qnt](next_recovery.qnt) | Replacing the Recovery Code across scopes: interruption at any step, scopes created meanwhile |
+| [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, an old Authority still deleting, emergency terms |
+| [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
 
 ## Why
 
@@ -86,55 +89,75 @@ Root (k of n device keys, optional Recovery Code)
            └─ Commits (signed by writers named in the Anchor's keyset)
 ```
 
-A device pins one Anchor per scope and accepts a new Anchor automatically
-only when one of these holds:
+Every device works from what it has seen: its pinned Root, its pinned
+Anchor per scope and the Grants it has fetched. Nothing is global. A
+signer picks a new term as one more than the highest term it has seen, so
+two signers who have not seen each other's Grant pick the same term; that
+is a Root fork (below), not something the term rule prevents.
+
+A Grant is verified only against the Root the device pins: its `root`
+field must be that Root and its signatures must meet that Root's
+threshold. A Grant signed under an older Root (for example by a key that
+has since been removed) is refused; the signers sign it again under the
+current Root.
+
+A device accepts a new Anchor automatically only when one of these holds:
 
 1. Same Grant, `seq = pin.seq + 1`, `previous = pin`.
-2. A Grant with a higher term, `seq = 0`, signed by at least one device
-   key, and either its base descends from the pin (normal handover) or it
-   is an emergency Grant (no base), whose first Anchor approves its whole
-   membership again.
+2. A Grant with a higher term, `seq = 0`, valid under the pinned Root,
+   signed by at least one device key, and either
+   - normal handover: the first Anchor's `previous` is the Grant's base and
+     the base descends from the pin, or
+   - emergency: no base, and the first Anchor carries exactly the policy
+     whose digest the Grant names (`grant.policy`). The Root signers
+     approve that membership; the Authority cannot add to it.
 
-Anything else in a newer term needs a person to review the membership it
-shows; that review is the explicit re-approval. In particular a Grant
-signed by the Recovery Code alone is never accepted automatically: nothing
-but the code vouches for its base, so a device that still works asks its
-owner first ("the Recovery Code appointed a new manager: approve?"). The
-recovering device takes it because its owner just typed the code. An owner
-who refuses answers with a normal handover of a higher term from their own
-device, which the other devices follow automatically, and removes the code
-from the Root.
+Anything else in a newer term (a Grant signed by the Recovery Code alone,
+or a base that skips the pin) is shown to a person. That review decides
+whether to trust the new administration; it is not a membership
+approval and never brings back a revoked member: the device takes the new
+term only once its current Anchor lists nobody the device saw revoked
+(the new Authority removes them first, or an emergency policy approved by
+the Root re-admits them). The recovering device takes a Recovery-only
+Grant because its owner just typed the code; a device that still works
+asks its owner first ("the Recovery Code appointed a new manager:
+approve?"). An owner who refuses answers with a normal handover of a
+higher term from their own device and removes the code from the Root.
 
-The same holds one level up. A device pins the Root and follows a Root
-update automatically only when the old Root's threshold is met with at
-least one device key; an update whose old-Root signatures come from the
-Recovery Code alone needs review. Otherwise, with a 1-of-2 Root, a thief
-could add their own device key to the Root with the code and then sign
-Grants that look device-signed. Keys a device has not accepted into its
-pinned Root sign nothing it will verify. Normal handover: Root
-signers bring their pins and the base must descend every one of them.
+Root updates name their previous Root and carry signatures that meet the
+old threshold and the new one. A device follows one automatically only
+when the old-Root signatures include a device key; a Recovery-only update
+needs review (otherwise, with a 1-of-2 Root, a thief could add their own
+device key with the code and then sign Grants that look device-signed).
+Keys a device has not accepted into its pinned Root sign nothing it
+verifies.
 
-When a device follows a handover whose base is newer than its pin, it
-applies every verified Anchor between its pin and the base in order, so
-revocations and re-approvals on that path both count.
+When a device moves its pin along a path of Anchors (same term, or a
+normal handover whose base descends the pin), it applies every Anchor on
+the path in order: a member missing from one Anchor is revoked, and a
+member an Anchor adds back is re-approved by that Authority's signature.
+When there is no such path (a review, an emergency term), everyone the
+pin listed and the new first Anchor does not is revoked, and only the
+Root's emergency policy re-approves.
 
-Revocation guarantee: a right a device saw revoked returns only through an
-explicit re-approval (an `added` member, an emergency Grant, or a review).
-Re-joining stays possible. `next_authority.qnt` checks this as
-`revocation`; with rule 2 weakened to accept any base, simulation finds a
-revoked member coming back. It also checks `recoveryVisible`: no device
-pins a Grant signed by the Recovery Code alone without a review; dropping
-the device-signature condition is caught.
+Revocation guarantee: a right a device saw revoked returns only through
+an Authority's explicit addition on a verified path or a Root-approved
+emergency policy. `next_authority.qnt` checks it as `revocation`. It also
+checks `recoveryVisible` (every Recovery-only Root update on a device's
+Root chain and a Recovery-only Grant it pins were reviewed there) and
+`removedPowerless` (a key a device saw leave its Root never appoints an
+Authority that device adopts automatically).
 
 Non-branching is an assumption, not a guarantee. A restored backup can make
-an Authority sign two Anchors with the same Grant and seq, and a 1-of-2
-Root can issue two Grants for one term. A device that sees either stops
-administration and pruning for that scope until a new term (or, for a Root
-fork, a new trust setup shared out of band). Deletions done before
-detection cannot be undone. The halt is scoped to the term: the device
-still follows a newer term (normal or reviewed), which is the remedy and
-clears the halt, and an Authority that detected it stops issuing in that
-term. The Authority persists its issued state before publishing.
+an Authority sign two Anchors with the same Grant and seq; two signers can
+appoint two Authorities for one term; two Root updates can name one
+previous Root. A device that sees two Anchors at one position or two
+Grants of its pinned term stops administration and pruning for that term;
+the device still follows a newer term (normal or reviewed), which is the
+remedy and clears the halt, and an Authority that detected it stops
+issuing in that term. A device that sees two Root updates of one Root
+stops following Root updates until a person picks one. The Authority
+persists its issued state before publishing.
 
 Authority and data: an Authority must read its scope (it verifies Commits
 and builds Snapshots). Per-scope Authorities keep, for example, a
@@ -148,53 +171,81 @@ Live = (Snapshot ∪ W) \ R
 ```
 
 `W` are the Commits accepted under the current Anchor, `R` the versions
-they replace. A Commit is applied only under the Anchor it names, after its
-author was a writer there and every observed version is known; otherwise it
-waits. New artifact IDs are `H(anchor statement, nonce)`, so an ID from an
-older Anchor cannot be created again.
+they replace. A Commit is applied whole (every artifact it touches) only
+under the Anchor it names, after its author (and for an import the
+original author) was a writer there and every observed version is known;
+otherwise it waits. Each edit either observes versions of its artifact or
+creates it: `create` names an Anchor and a 16-byte nonce and the artifact
+ID is `SHA-384("enbu.artifact.v1" || anchor || nonce)[0:16]`, so verifiers
+check that the ID was made under the Commit's own Anchor (for an import,
+an Anchor at or after the horizon and before the import's). A deleted
+artifact's ID can therefore never be created again. Deleting writes a
+tombstone; an edit and a delete of one artifact are two candidates like
+any conflict.
 
 ### Cut
 
 The Authority builds the next Anchor from its own view: `snapshot` is its
 live set, `coverage` the exact statement IDs of the Commits it applied.
-No receipts carry over. Cuts and keysets are independent:
+No receipts carry over. A keyset record (writer keys and wraps) and the
+scope data key are different things: the record changes whenever writers
+or readers change, the data key (`generation`) only when readers do.
 
-| Operation | New Anchor | New keyset |
-| --- | --- | --- |
-| Push | no | no |
-| Cut (history cleanup) | yes | no |
-| Writer change | yes | only if readers change |
-| Reader added | yes | yes (wrap current data keys only) |
-| Reader removed | yes | yes (re-encrypt current values under strict revocation) |
+| Operation | New Anchor | New keyset record | New data key |
+| --- | --- | --- | --- |
+| Push | no | no | no |
+| Cut (history cleanup) | yes | no | no |
+| Writer change | yes | yes | no |
+| Reader added | yes | yes | no (wrap current keys to the new reader) |
+| Reader removed | yes | yes | yes (and current values re-encrypted under strict revocation) |
+
+Coverage is kept back to a horizon (`anchor.horizon`). For a Commit made
+under Anchor k a device knows one of three things: covered (Anchor k + 1
+is at or after the horizon and lists it), not covered (Anchor k + 1 is at
+or after the horizon and does not), or unknown (Anchor k + 1 is behind
+the horizon, or in an earlier term). The Authority moves the horizon only
+past Commits that pruning already removed or the Snapshot still holds; a
+tombstone leaves the Snapshot once its own Coverage is behind the horizon
+and it is the only candidate of its artifact, so forgetting never resolves
+an edit-delete conflict.
 
 Snapshot audit: a device that applied the same Commits recomputes
-`previous snapshot ∪ coverage \ replaced` and compares; a mismatch is a
-warning and stops administration. `next_cut.qnt` checks this as
-`compaction`.
+`previous snapshot ∪ coverage \ replaced \ dropped tombstones` and
+compares; a mismatch is a warning and stops administration.
+`next_cut.qnt` checks this as `compaction`.
 
 ### Late edits and auto-import
 
 A Commit made under an older Anchor and not in the next Anchor's coverage
-is late. It is never applied directly. Its author, or the Authority at a
-cut, republishes it under the current Anchor with `origin` set, replacing
-only the observed versions still known. An import that is itself late
-(another cut landed before the Authority applied it) is imported again with
-the same original `origin`, until one import is covered; the original edit
-stays reachable throughout. Conditions:
+is late. It is never applied directly. Its author, the Authority at a cut,
+or the importer of a late import republishes it under the current Anchor
+with `origin` naming the Commit it republishes and the original author,
+replacing only the observed versions still known. Origin identifies the
+source; it does not decide that the work is done. An edit is handled once
+it, an import of it, or an import identical to one of its imports (same
+values and the same observed versions) is covered. A covered import of the
+same edit with different content does not handle another import.
 
 | Condition | Result |
 | --- | --- |
-| Original author still a writer, importer a writer, no conflict | Auto-import |
+| Original author still a writer, importer a writer, status known, base resolved | Auto-import |
 | Same, conflicting | Both candidates kept |
 | Original author no longer a writer | Not imported; the Authority may discard it |
-| A base version no Anchor ever took in or covered | Explicit review by the author (the Authority does not import it) |
-| Unknown whether it was already imported (coverage pruned) | Keep the original, do not re-apply |
+| A base version no Anchor at or after the horizon took in or covered | Review by the author |
+| Status unknown (behind the horizon) | Kept, never re-applied automatically; review by the author |
 
 The author and the Authority can import the same edit before seeing each
-other; both imports stay candidates (identical material and metadata may be
-shown as one). `next_cut.qnt` checks `noLaundering` (an import never takes
-in an edit of a non-writer), `noStranded` (an edit of a current writer is
-covered, imported or still pending) and `noResurrection`.
+other; both imports stay candidates (identical values may be shown as
+one). A reviewed import is a person's explicit choice and may bring back
+an artifact deleted behind the horizon; every device shows who did it.
+
+`next_cut.qnt` checks `noLoss` and `noStranded` (an edit of a current
+writer is handled or still pending), `noLaundering` (no honest device makes
+or applies an import of a non-writer's edit), `epochIsolation`,
+`noResurrection` (an artifact whose last tombstone was dropped never shows
+a value again without a reviewed import), `convergence` (the step-by-step
+view equals the set view, so delivery order does not matter) and
+`atomicity`.
 
 ## Storage contract
 
@@ -213,16 +264,20 @@ type Store interface {
 - Writers never reuse another root's blobs. Only the Authority's Snapshot
   references older roots, so only the Authority knows about sharing.
 - The protocol deletes only an exact set: covered Commits the current
-  Snapshot does not hold, and late Commits whose import is covered. The
-  plan is part of the Anchor (`deletions`) so a new term inherits it. A
-  root scheduled for deletion is never referenced again. On emergency
-  recovery, when the old plan is unknown, current values are copied to
-  roots the new term owns.
+  Snapshot does not hold, late Commits that are handled, the previous
+  Snapshot root, and Commits that held only dropped tombstones. The plan
+  is part of the Anchor (`deletions`) and runs only after that Anchor is
+  published. A new term inherits the plan of its base, and its base is the
+  newest Anchor of the old term that discovery finds (so nothing the old
+  Authority deleted is needed by the new term). An emergency term starts
+  with an empty plan and its own Snapshot root holding every current blob;
+  the old Authority may keep deleting until it learns of the new term.
+  A deletion plan never names a root holding the current Snapshot or a
+  Commit not yet handled. `next_gc.qnt` checks this as `retained`.
 - A grace period (for example 7 days) protects against operator mistakes
   only; correctness never depends on time.
-- GHCR: only Inbox Commit tags and an optional mutable latest-Anchor tag
-  are listed; everything else is reached by digest. The mutable tag is a
-  hint; trust comes from signatures and the local pin. Deleting a package
+- GHCR: Inbox Commit tags are listed; control records are probed by
+  name (see Discovery); everything else is reached by digest. Deleting a package
   version is one REST call (GitHub asks for at least one second between
   mutations), so deletions run from a resumable queue and never block push
   or pull. Only Authority devices need a token with `delete:packages`.
@@ -230,8 +285,48 @@ type Store interface {
   state on every backend.
 
 `next_cut.qnt` checks `pruning` (the current Snapshot never loses a root)
-and `noLoss` (a deleted Commit of a current writer was covered or its
-import was).
+and `noLoss` (a deleted Commit of a current writer was handled).
+
+### Discovery and cache
+
+Control records are few and small, so they are found by name, not by
+listing history:
+
+| Record | Name | Found by |
+| --- | --- | --- |
+| Root | `r-{version}` | probing version + 1, + 2, … from the pinned Root |
+| Grant | `g-{scope}-{term}` | probing term + 1 from the pinned term |
+| Anchor | `a-{scope}-{term}-{seq}` | probing seq + 1; doubling then bisecting when far behind |
+| Directory | the directory scope's Snapshot | every member reads it |
+
+On OCI a name is a tag; a second record pushed under the same name
+replaces the tag, and a device holding the first by digest sees the
+mismatch as an equivocation. On S3 a name is a prefix and every record
+under it is listed. A mutable head tag stays a hint only. A new device
+starts from the genesis reference in `enbu.toml` (or the Recovery Kit),
+walks the Root chain, reads the directory, and for each scope verifies the
+current Grant and the newest Anchor; it needs no Anchor before the newest
+because it has no earlier pin to protect. A device behind its pin fetches
+the missing Anchors of its term (one request each, in parallel once the
+end is found) because revocations apply in order; this is proportional to
+administrative changes, not to edits.
+
+Old Anchor bodies (policy, snapshot, coverage packs) are deleted with the
+plan once superseded; the signed Anchor records stay for one term after
+the next handover and then go with the term's deletion plan. A device
+whose pin is older than every remaining Anchor moves like a new device
+and reviews the membership (`offline too long: confirm members`), still
+refusing anyone it saw revoked.
+
+Local cache entries are keyed by what they derive from and never need a
+time-based expiry:
+
+| Cache | Key | Invalid when |
+| --- | --- | --- |
+| Verified Root, Grant, Anchor | statement ID | never (immutable); the pins say which is current |
+| Decrypted packs, material chunks | object ID | never; removed by local GC when no pin references them |
+| Merge result | (Anchor statement ID, sorted applied Commit IDs) | never; dropped when the pin moves |
+| Scope listing | directory Snapshot statement ID | the directory Anchor moves |
 
 ## Recovery Code
 
@@ -264,16 +359,31 @@ stores it; the person keeps it on paper or in their own password manager.
 - Derived keys live only inside `pkg/secretmem`; Go and library copies are
   erased only on linux/amd64 and linux/arm64.
 
-Recovery is resumable, one scope at a time:
+Recovery is resumable. Moving to a new Root and moving every scope's
+decryption to the new keys are separate steps, and the old code stays
+valid until both are done:
 
-1. Prepare: new device key, new Recovery Code; the person confirms the new
-   kit is saved.
-2. Root update: the old recovery key leaves the Root (and the lost device
-   too).
-3. Per scope: emergency Grant, first Anchor re-approving members, new
-   keyset without the old recovery key and the lost device.
-4. Done when every scope is updated; until then the UI shows "recovery in
-   progress".
+1. Prepare: new device key and new Recovery Code; the person confirms the
+   new kit is saved. The plan (scopes from the directory, the new keys) is
+   written to local state before anything is published.
+2. Root update A: the new device key and the new code key join the Root,
+   the lost device leaves, and `recovery` lists the old code key and every
+   scope still to move. The old code key stays a signer and recipient.
+3. Per scope: emergency Grant (its policy is the membership the Root
+   approves), first Anchor carrying that policy, new keyset wrapping to the
+   new device and the new code key, without the lost device. Each finished
+   scope is dropped from `recovery` with the next Root update, or tracked
+   locally and dropped in one update at the end.
+4. Root update B: once every scope in the directory (including any made
+   during recovery, which start with the new keys) has a keyset wrapping to
+   the new code key, the old code key leaves the Root and `recovery`
+   becomes null. Only then does the UI say "recovery complete" and ask the
+   person to destroy the old kit.
+
+A crash at any point resumes from local state and the Root's `recovery`
+list; if local state is lost, a device reads the list from the Root and
+continues with either kit, because the old one still decrypts every scope
+not moved yet.
 
 | Situation | Guarantee or limit |
 | --- | --- |
@@ -349,14 +459,40 @@ shows approval per scope ("production: waiting for こたのPC").
 
 | Tool | Scope | Status |
 | --- | --- | --- |
-| CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) conformant; not checked in CI until the tool is added to the spec-tools bundle (before the format is relied on) |
-| Quint `next_authority` | Terms, handover, emergency, Recovery Code takeover, revocation, equivocation and its end | 9 tests; 30000 random traces of 12 and 20 steps with no violation; weakening the base rule is caught |
-| Quint `next_cut` | Cut races, auto-import (repeated, reviewed), exact pruning, laundering | 7 tests; 3000 traces of 25 steps with no violation; dropping the writer check or the Snapshot exclusion is caught |
-| Tamarin | Root threshold (2-of-3 first, other k-of-n separately), Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
-| DST, contract tests, benchmarks | Long-term operation (1M Commits), backend equivalence, request counts | To do |
+| CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
+| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 17 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 14 tests; 50000 traces of 25 steps; 6 probes reached |
+| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation | 4 tests; 50000 traces of 20 steps; 3 probes reached |
+| Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps | 3 tests; 20000 traces; finishing is reached; destroying the old kit early or finishing before every scope moved is caught |
+| Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
+| Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
+| DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |
 
-Open points: Root changes (old and new threshold, and the review rule for
-a Recovery-only update) in `next_authority.qnt`; the
-multi-scope recovery in progress; pack page format; Coverage encoding past
-one page; Apalache bounds for the two models; the Recovery Code test
-vectors.
+`task spec/next` runs the three models' safety simulations and checks
+that every reachability probe is violated, so a model change that stops
+reaching a situation fails instead of passing vacuously. It runs on every
+pull request that touches `spec/`.
+
+Mutations checked by hand (each makes a test or the simulation fail):
+accepting a Grant whose signers do not meet the pinned Root; accepting a
+base that skips the pin; a review that lets a revoked member back;
+following a Recovery-only Root update or Grant without review; an
+emergency first Anchor that differs from the policy (tests only);
+delivering a Commit before its observed versions; delivering an import of
+a non-writer's edit; pruning a Commit the Snapshot holds; creating an
+artifact with an id from an older Anchor (tests only); a deletion plan that
+includes Commits the Snapshot holds. Two mutations are equivalent in the
+models: treating "same origin" as handled (imports copy values verbatim
+and observe only versions their Anchor still knows, so nothing is lost)
+and auto-importing an unknown-status Commit (the base-resolution check
+already refuses it); the rules stay as defense in depth.
+
+Model limits: `next_gc` gives every Snapshot root its own holding of all
+its blobs (OCI semantics; an S3 adapter copies or reference-counts per
+root), and within its bounds an equivocation did not lose data; halting on
+equivocation stays required because two plans can diverge. The data model
+covers one scope; cross-scope atomicity is out of scope.
+
+Open points: pack page format and Coverage encoding past one page;
+Apalache bounds for the next models; the Recovery Code test vectors;
+Tamarin.

@@ -7,6 +7,7 @@
 #   DIR/apalache    Apalache
 #   DIR/tamarin     Tamarin
 #   DIR/maude       Maude, which Tamarin runs
+#   DIR/cddl/bin    cddl, the CDDL checker
 # The toolchain workflow runs it once per pin and publishes DIR; the spec job
 # runs it only when that bundle is missing (a pull request changing a pin).
 set -euo pipefail
@@ -59,3 +60,5 @@ fetch "https://github.com/maude-lang/Maude/releases/download/Maude${MAUDE_VERSIO
   "$MAUDE_SHA256" "$tmp/maude.zip"
 unzip -q "$tmp/maude.zip" -d "$dir/maude"
 chmod +x "$dir/maude/maude"
+
+cargo install cddl --version "$CDDL_VERSION" --locked --root "$dir/cddl"
