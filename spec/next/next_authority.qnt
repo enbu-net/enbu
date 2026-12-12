@@ -40,6 +40,9 @@ module next_authority {
     // The Authority's durable issuing state and an older copy of it.
     issued: int -> int,
     backup: int -> int,
+    // The highest term each Authority issued in; kept apart from the
+    // issuing state (a hardware counter), so a backup cannot lower it.
+    topTerm: int -> int,
     lost: Set[int],
     stolen: Set[int],
     nextRoot: int,
@@ -80,6 +83,7 @@ module next_authority {
     adopted: DEVICES.mapBy(_ => Set()),
     issued: DEVICES.mapBy(d => if (d == 1) 0 else -1),
     backup: DEVICES.mapBy(d => if (d == 1) 0 else -1),
+    topTerm: DEVICES.mapBy(d => if (d == 1) 1 else 0),
     lost: Set(),
     stolen: Set(),
     nextRoot: 1,
@@ -170,7 +174,9 @@ module next_authority {
     val p = s.rootPin.get(d)
     all {
       s.roots.keys().contains(r), honest(s, d), r != p,
-      rootChain(s, r).contains(p) or s.rootHalted.get(d) and rootChain(s, r).contains(s.roots.get(p).prev),
+      // After a fork halt: one side of the fork, never back to its parent
+      // (that would revive keys a later Root removed).
+      rootChain(s, r).contains(p) or s.rootHalted.get(d) and r != s.roots.get(p).prev and rootChain(s, r).contains(s.roots.get(p).prev),
       chainValid(s, r),
       moveRoot(d, r, true),
     }
@@ -195,7 +201,7 @@ module next_authority {
     val p = s.rootPin.get(d)
     all {
       s.roots.keys().contains(r), honest(s, d), not(s.rootHalted.get(d)), p > 0, r != p,
-      s.roots.get(r).prev == s.roots.get(p).prev,
+      s.roots.get(r).prev == s.roots.get(p).prev, chainValid(s, r),
       s' = s.with("rootHalted", s.rootHalted.set(d, true)),
     }
   }
@@ -264,7 +270,7 @@ module next_authority {
     val x = s.grants.get(g)
     all {
       x.authority == a, x.term > s.halted.get(a), x.term >= term(s, s.pin.get(a)),
-      s.issued.get(a) < 0 or x.term > term(s, s.issued.get(a)),
+      s.issued.get(a) < 0 or x.term > term(s, s.issued.get(a)), x.term > s.topTerm.get(a),
       continues(s, x.base, prev),
       val emergency = x.base == EMERGENCY
       newAnchor(a, { grant: g, seq: 0, prev: prev,
@@ -279,7 +285,7 @@ module next_authority {
     val last = s.issued.get(a)
     val x = anchor(s, last)
     all {
-      open(s, a, last), term(s, last) >= term(s, s.pin.get(a)),
+      open(s, a, last), term(s, last) >= term(s, s.pin.get(a)), term(s, last) >= s.topTerm.get(a),
       grantOf(s, last).authority == a,
       newAnchor(a, { grant: x.grant, seq: x.seq + 1, prev: last,
                      members: x.members.exclude(removed).union(added) }),
@@ -303,7 +309,8 @@ module next_authority {
 
   action newAnchor(a: int, x: Anchor): bool = all {
     s' = s.with("anchors", s.anchors.put(s.nextAnchor, x))
-          .with("issued", s.issued.set(a, s.nextAnchor)).with("nextAnchor", s.nextAnchor + 1),
+          .with("issued", s.issued.set(a, s.nextAnchor)).with("nextAnchor", s.nextAnchor + 1)
+          .with("topTerm", s.topTerm.setBy(a, t => if (s.grants.get(x.grant).term > t) s.grants.get(x.grant).term else t)),
   }
 
   action saveBackup(a: int): bool = all { honest(s, a), s' = s.with("backup", s.backup.set(a, s.issued.get(a))) }
@@ -627,6 +634,27 @@ module next_authority {
       .then(updateRoot(2, Set(2), Set(2), Set(2, RECOVERY), 1))
       .then(acceptRoot(3, 1)).then(detectRoot(3, 2)).then(reviewRoot(3, 2))
       .expect(safety and s.rootPin.get(3) == 2 and s.removedSeen.get(3).contains(1))
+
+  // After a fork halt a person picks a side, never the fork's parent:
+  // that would bring back key 1, which Root 1 removed.
+  run rootForkNoParentTest =
+    init.then(updateRoot(1, Set(1), Set(2), Set(2, RECOVERY), 1))
+      .then(updateRoot(2, Set(2), Set(2), Set(2, 3, RECOVERY), 1))
+      .then(acceptRoot(3, 1)).then(detectRoot(3, 2)).then(reviewRoot(3, 0)).fail()
+
+  // A sibling whose signatures do not verify does not halt the device.
+  run invalidSiblingNoHaltTest =
+    init.then(updateRoot(1, Set(1), Set(1), Set(1, 2, NEW_RECOVERY), 1)).then(acceptRoot(2, 1))
+      .then(stolenRoot(Set(), Set(), 0, Set(2, NEW_RECOVERY))).then(detectRoot(2, 2)).fail()
+
+  // A restored backup cannot lower the highest term the Authority issued
+  // in: after term 3 it issues neither in term 2 nor in term 1 again.
+  run backupKeepsTopTermTest =
+    init.then(grant(Set(2), 1, 0, Set())).then(grant(Set(2), 1, 0, Set()))
+      .then(issueFirst(1, 2)).then(restoreBackup(1)).then(issueFirst(1, 1)).fail()
+  run backupKeepsTopTermIssueTest =
+    init.then(grant(Set(2), 1, 0, Set())).then(issueFirst(1, 1)).then(restoreBackup(1))
+      .then(issue(1, Set(), Set())).fail()
 
   // A restored backup makes the Authority sign seq 1 twice; a device that
   // pinned one of them halts when it sees the other, until a new term.

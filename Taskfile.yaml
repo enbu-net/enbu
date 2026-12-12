@@ -117,6 +117,10 @@ tasks:
     vars:
       STEPS: '{{.STEPS | default "20"}}'
       SAMPLES: '{{.SAMPLES | default "20000"}}'
+      # A probe stops at the first trace that reaches it, so a large bound
+      # costs time only when a probe is about to be lost; rare situations
+      # are then still found on every run.
+      PROBE_SAMPLES: '{{.PROBE_SAMPLES | default "200000"}}'
       BACKEND: '{{.BACKEND | default "rust"}}'
       PROBES: >-
         next_authority:noConcurrentGrants next_authority:noTermHalt next_authority:noRootHalt
@@ -133,7 +137,7 @@ tasks:
         cmd: >-
           m='{{splitList ":" .ITEM | first}}' p='{{splitList ":" .ITEM | last}}';
           if quint run "spec/next/$m.qnt" --main "$m" --backend={{.BACKEND}} --invariant="$p"
-          --max-steps={{.STEPS}} --max-samples={{.SAMPLES}} > /dev/null 2>&1;
+          --max-steps={{.STEPS}} --max-samples={{.PROBE_SAMPLES}} > /dev/null 2>&1;
           then echo "probe $m.$p was not reached" >&2; exit 1; fi
 
   cli/test:

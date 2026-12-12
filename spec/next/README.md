@@ -95,11 +95,17 @@ signer picks a new term as one more than the highest term it has seen, so
 two signers who have not seen each other's Grant pick the same term; that
 is a Root fork (below), not something the term rule prevents.
 
-A Grant is verified only against the Root the device pins: its `root`
+A new Grant is verified against the Root the device pins: its `root`
 field must be that Root and its signatures must meet that Root's
 threshold. A Grant signed under an older Root (for example by a key that
-has since been removed) is refused; the signers sign it again under the
-current Root.
+has since been removed) is refused unless a Root update on the chain
+carries it: every Root update lists, in `grants`, the Grant each scope
+currently runs under (as the signers found it), and those Grants stay
+valid with their Anchors after the update. So a scope that a recovery has
+not moved yet stays verifiable until its emergency Grant, while a stolen
+old key cannot add a Grant: anything signed under an older Root that no
+update carried is refused. (The Quint models check Grants against the
+pinned Root only; carrying is a CDDL and implementation rule.)
 
 A device accepts a new Anchor automatically only when one of these holds:
 
@@ -277,7 +283,18 @@ edit brought is not a duplicate creation. A reviewed import
 choice and may bring back an artifact deleted behind the horizon, with
 its original ID even when the creation's Anchor is behind the verifier's
 horizon; every device shows who did it. Any other import keeps the
-horizon rule.
+horizon rule. A device publishes an import as soon as it makes it. If an
+import turns out void anyway (its source was deleted first because
+another import of it was covered), its values already reached a covered
+Commit; at most a replacement it named stays as a concurrent candidate,
+the outcome any import with a replaced base has. A void reviewed import
+is reported to its author ("your restore of X was not applied"), who can
+apply it again as a new edit, because it was a person's choice.
+
+Every import names its source, and each Origin link is checked (same
+values, observed versions a subset) before the chain's author counts for
+the writer check, so a forged origin cannot borrow another writer's
+authorship.
 
 `next_cut.qnt` checks `noLoss` and `noStranded` (an edit of a current
 writer is handled or still pending), `noLaundering` (no honest device makes
@@ -340,7 +357,8 @@ type Store interface {
   state on every backend.
 
 `next_cut.qnt` checks `pruning` (the current Snapshot never loses a root)
-and `noLoss` (a deleted Commit of a current writer was handled).
+and `noLoss` (a deleted Commit of a current writer was handled, or is a
+void import whose source edit was).
 
 ### Discovery and cache
 
@@ -438,10 +456,11 @@ valid until both are done:
    scope's later data is closed to them from this step on. Each finished
    scope is dropped from `recovery` with the next Root update, or tracked
    locally and dropped in one update at the end.
-4. Root update B: once every scope in the directory (including any made
-   during recovery, which start with the new keys only) has a current data
-   key wrapped to the new code key and not to the old one, the old code key leaves the Root and `recovery`
-   becomes null. Only then does the UI say "recovery complete" and ask the
+4. Root update B: once every scope the codes read (all directory scopes
+   by default, including any made during recovery, which start with the
+   new keys only) has a current data key wrapped to the new code key and
+   not to the old one, the old code key leaves the Root and `recovery`
+   becomes null. Scopes the codes do not read are not part of the gate. Only then does the UI say "recovery complete" and ask the
    person to destroy the old kit.
 
 A crash at any point resumes from local state and the Root's `recovery`
@@ -480,7 +499,7 @@ an available TPM NV counter is an optional hardening (not on macOS).
 | Property | Guarantee |
 | --- | --- |
 | Convergence | The same valid Commits under one Anchor give the same candidates |
-| No silent loss | Concurrent edits are kept; a late edit of a current writer is imported or kept |
+| No silent loss | Concurrent edits are kept; a late edit of a current writer is imported or kept until its values are covered; a void reviewed import is reported to its author |
 | Atomic Commit | All edits of one Commit within one scope, or none |
 | Compaction safety | A cut does not change the current candidates |
 | Pruning safety | Correct pruning never deletes what the current state or an unimported edit needs |
@@ -525,9 +544,9 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tool | Scope | Status |
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
-| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 24 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 22 tests; 60000 traces of 25 steps; 7 probes reached |
-| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 11 tests; 50000 traces of 20 steps; 3 probes reached |
+| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 28 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 23 tests; 60000 traces of 25 steps; 7 probes reached |
+| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 12 tests; 50000 traces of 20 steps; 3 probes reached |
 | Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done | 5 tests; 20000 traces; finishing is reached; destroying the old kit early or finishing before every scope moved is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |

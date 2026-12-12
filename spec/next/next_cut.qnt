@@ -117,6 +117,13 @@ module next_cut {
     commit(st, i).observed.subseteq(commit(st, x).observed),
   }
 
+  // Every Origin link from c down to the edit it stands for is faithful,
+  // so the chain's author really wrote these values.
+  pure def chainFaithful(st: State, c: int): bool =
+    1.to(MAX_ID).fold({ x: c, ok: true }, (acc, _) =>
+      if (commit(st, acc.x).origin == NONE) acc
+      else { x: commit(st, acc.x).origin, ok: acc.ok and faithful(st, acc.x, commit(st, acc.x).origin) }).ok
+
   // An edit is handled once it, a faithful import of it, or an identical
   // import of the same edit is covered. A covered import of the same origin
   // with different content does not handle it.
@@ -202,7 +209,7 @@ module next_cut {
       s.inbox.contains(c), not(s.deleted.contains(c)), not(s.applied.get(d).contains(c)),
       x.anchor == s.pin.get(d), writers(s, d).contains(x.author),
       x.reviewed or writers(s, d).contains(rootAuthor(s, c)),
-      x.observed.subseteq(known(s, d)), wellFormed(s, d, x),
+      x.observed.subseteq(known(s, d)), wellFormed(s, d, x), chainFaithful(s, c),
       // An import is checked against its published source.
       x.origin == NONE or (s.inbox.contains(x.origin) and not(s.deleted.contains(x.origin))),
       s' = s.with("applied", s.applied.setBy(d, a => a.union(Set(c))))
@@ -296,7 +303,7 @@ module next_cut {
       },
       // The source is published first, so every receiver can check the
       // import against it.
-      s.inbox.contains(c), not(s.deleted.contains(c)),
+      s.inbox.contains(c), not(s.deleted.contains(c)), chainFaithful(s, c),
       x.anchor < s.pin.get(d), not(coveredFor(s, d, c)), not(handled(s, d, c)),
       writers(s, d).contains(d), writers(s, d).contains(author),
       not(s.commits.keys().exists(i => commit(s, i).origin == c and
@@ -414,10 +421,12 @@ module next_cut {
         (DEVICES.exists(d => s.outbox.get(d).contains(i)) or (s.inbox.contains(i) and not(s.deleted.contains(i))))))
 
   // No honest device makes or applies an import that launders the edit
-  // of an author who is not a writer of the import's Anchor.
+  // of an author who is not a writer of the import's Anchor, or whose
+  // Origin chain claims an author who did not write its values.
   val noLaundering = s.commits.keys().forall(i => {
     val x = commit(s, i)
-    x.origin == NONE or x.reviewed or anchorAt(s, x.anchor).writers.contains(rootAuthor(s, i)) or
+    x.origin == NONE or
+      (chainFaithful(s, i) and (x.reviewed or anchorAt(s, x.anchor).writers.contains(rootAuthor(s, i)))) or
       not(HONEST.contains(x.author) or HONEST.exists(d => s.applied.get(d).contains(i)))
   })
 
@@ -454,7 +463,8 @@ module next_cut {
   // the situation it names occurs (task spec/simulate checks them).
   val noGone = s.gone.keys() == Set()
   val noRevival = s.revived == Set()
-  val noVoidPruned = not(s.deleted.exists(c => void(s, c)))
+  // A late void import (never covered) was pruned.
+  val noVoidPruned = not(s.deleted.exists(c => void(s, c) and not(coveredTruth(s, c))))
   val noLatePruned = not(s.deleted.exists(c => not(coveredTruth(s, c)) and handledTruth(s, c)))
   val noUnknownLate = not(s.inbox.exclude(s.deleted).exists(c =>
     not(coveredTruth(s, c)) and commit(s, c).anchor + 1 < anchorAt(s, latest(s)).horizon))
@@ -572,10 +582,15 @@ module next_cut {
 
   // A forged import that names an edit as its origin but carries other
   // values does not handle that edit, so pruning keeps it.
-  run forgedOriginDoesNotHandleTest =
+  // A forged import (other values, origin naming device 2's edit) does not
+  // borrow device 2's authorship once its real author is revoked.
+  run forgedOriginNotImportedTest =
+    init.then(write(2, Set(1), false)).then(publish(2, 1)).then(forge(3, 1, 1)).then(publish(3, 2))
+      .then(cut(Set(3), 0)).then(autoImport(1, 2)).fail()
+
+  run forgedOriginNotDeliveredTest =
     init.then(write(2, Set(1), false)).then(cut(Set(), 0)).then(publish(2, 1)).then(advance(3, 1))
-      .then(forge(3, 1, 1)).then(publish(3, 2)).then(deliver(1, 2)).then(cut(Set(), 0))
-      .expect(safety and not(handled(s, 1, 1)))
+      .then(forge(3, 1, 1)).then(publish(3, 2)).then(deliver(1, 2)).fail()
 
   // The Authority and the author import the same late creation before
   // seeing each other: both imports stay candidates.

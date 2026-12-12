@@ -52,6 +52,8 @@ root = [
   signers: [+ root-signer],
   directory: id,                    ; the scope whose Snapshot lists every scope
   recovery: recovery-progress / null,
+  grants: [* record-ref],           ; each scope's current Grant, carried over:
+                                    ; stays valid under this Root (empty in genesis)
 ]
 
 ; Present while a Recovery Code replacement is under way: the old code
@@ -253,7 +255,8 @@ coverage = [* digest]               ; sorted statement IDs of covered Commits
 deletions = [
   delete: [* digest],               ; exact object IDs still to delete
   waiting: [* digest],              ; sources of unhandled imports: delete
-                                    ; once no stored import names them
+                                    ; once no stored, unhandled import
+                                    ; names them
 ]
 
 ; The directory scope's Snapshot (readable by every member) lists scopes.

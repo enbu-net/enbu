@@ -27,6 +27,8 @@ module next_gc {
     // The Authority each published Grant names, by term.
     appointed: int -> int,
     equivocated: bool,
+    // Ghost: an old Authority deleted while a newer term's Anchor existed.
+    staleDeleted: bool,
     nextAnchor: int,
     nextRoot: int,
   }
@@ -54,6 +56,7 @@ module next_gc {
     term: 1,
     appointed: Map(1 -> 1),
     equivocated: false,
+    staleDeleted: false,
     nextAnchor: 1,
     nextRoot: 1,
   }
@@ -123,7 +126,9 @@ module next_gc {
     not(s.halted.contains(a)), s.auth.get(a).cur >= 0, s.auth.get(a).confirmed == s.auth.get(a).cur,
     anchor(s, s.auth.get(a).cur).plan.contains(r), s.live.contains(r),
     s' = s.with("live", s.live.exclude(Set(r)))
-          .with("auth", s.auth.setBy(a, m => { ...m, done: m.done.union(Set(r)) })),
+          .with("auth", s.auth.setBy(a, m => { ...m, done: m.done.union(Set(r)) }))
+          .with("staleDeleted", s.staleDeleted or
+            s.anchors.keys().exists(x => anchor(s, x).term > anchor(s, s.auth.get(a).cur).term)),
   }
 
   // Appointment: the Grant of the next term is published first. It names
@@ -218,11 +223,16 @@ module next_gc {
     if (newestOf(st, st.term) >= 0) newestOf(st, st.term) else newestOf(st, st.term - 1)
   // Commits the current state still needs: every Commit the current
   // chain has not covered (late ones, and those an abandoned branch
-  // covered), unless a Commit still stored replaced it.
+  // covered), unless a Commit still stored replaced it, directly or
+  // through Commits since deleted (an emergency term starts a new chain,
+  // so only replacement shows that an old value is superseded).
+  pure def replacedFrom(st: State, rs: Set[int]): Set[int] =
+    1.to(DEPTH).fold(rs.map(r => st.commits.get(r).replaces).flatten(), (acc, _) =>
+      acc.union(acc.filter(c => st.commits.keys().contains(c)).map(c => st.commits.get(c).replaces).flatten()))
   pure def pending(st: State): Set[int] = {
     val chain = ancestors(st, current(st))
     val onChain = chain.map(x => anchor(st, x).coverage).flatten()
-    val replacedLive = st.commits.keys().filter(r => st.live.contains(r)).map(r => st.commits.get(r).replaces).flatten()
+    val replacedLive = replacedFrom(st, st.commits.keys().filter(r => st.live.contains(r)))
     st.commits.keys().filter(c => c > 0 and not(onChain.contains(c)) and not(replacedLive.contains(c)))
   }
 
@@ -239,7 +249,7 @@ module next_gc {
   // Probes (each must be violated): an old Authority deleting after a
   // handover, a deletion plan crossing terms, an emergency term, and an
   // equivocation that loses data (the documented limit).
-  val noStaleDelete = not(AUTHORITIES.exists(a => s.auth.get(a).term < s.term and s.auth.get(a).done != Set()))
+  val noStaleDelete = not(s.staleDeleted)
   val noInheritedPlan = not(s.anchors.keys().exists(x => anchor(s, x).seq == 0 and anchor(s, x).term > 1 and anchor(s, x).plan != Set()))
   val noEmergency = not(s.anchors.keys().exists(x => anchor(s, x).prev == -1 and anchor(s, x).term > 1))
   val equivocationKeepsData = keptAll
@@ -298,6 +308,15 @@ module next_gc {
 
   // Emergency: the old Authority keeps deleting its plan; the new term
   // holds its own Snapshot root.
+  // An emergency term drops the old chain's Coverage; a value that a
+  // later Commit replaced through a deleted Commit is not pending.
+  run emergencyAfterChainOfReplacementsTest =
+    init.then(write(0, Set(0))).then(cut(1))
+      .then(write(1, Set(1))).then(cut(1))
+      .then(write(2, Set(3))).then(cut(1)).then(confirm(1))
+      .then(appoint(2)).then(emergency(2))
+      .then(execute(1, 1)).then(execute(1, 3)).then(execute(1, 102)).expect(retained)
+
   run emergencyOwnsSnapshotTest =
     init.then(write(0, Set(0))).then(cut(1)).then(confirm(1)).then(appoint(2)).then(emergency(2))
       .then(execute(1, 0)).then(execute(1, SNAPSHOT_ROOTS)).expect(retained)
