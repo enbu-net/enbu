@@ -24,6 +24,8 @@ module next_gc {
     backup: int -> int,
     halted: Set[int],
     term: int,
+    // The Authority each published Grant names, by term.
+    appointed: int -> int,
     equivocated: bool,
     nextAnchor: int,
     nextRoot: int,
@@ -50,6 +52,7 @@ module next_gc {
     backup: Map(1 -> 0, 2 -> -1),
     halted: Set(),
     term: 1,
+    appointed: Map(1 -> 1),
     equivocated: false,
     nextAnchor: 1,
     nextRoot: 1,
@@ -129,10 +132,12 @@ module next_gc {
   action appoint(b: int): bool = all {
     s.term < MAX_TERM, not(AUTHORITIES.exists(a => waiting(s, a))),
     s' = s.with("auth", s.auth.set(b, { cur: -1, term: s.term + 1, done: Set(), confirmed: -1 }))
-          .with("term", s.term + 1),
+          .with("term", s.term + 1).with("appointed", s.appointed.put(s.term + 1, b)),
   }
+  // Only the Authority the Grant names may start the term; an old
+  // Authority that merely learned of the Grant may not.
   pure def waiting(st: State, b: int): bool =
-    st.auth.get(b).term == st.term and st.auth.get(b).cur < 0 and newestOf(st, st.term) < 0
+    st.appointed.get(st.term) == b and st.auth.get(b).term == st.term and st.auth.get(b).cur < 0 and newestOf(st, st.term) < 0
 
   // Normal handover: afterwards the new Authority reads the newest Anchor
   // of the old term that storage shows, continues from it with its first
@@ -270,6 +275,11 @@ module next_gc {
   run baseReadAfterGrantTest =
     init.then(appoint(2)).then(write(0, Set())).then(cut(1))
       .then(handover(2)).expect(anchor(s, 2).prev == 1 and retained)
+  // Learning of the Grant does not let the old Authority start the term.
+  run onlyGranteeHandoverTest = init.then(appoint(2)).then(learn(1)).then(handover(1)).fail()
+  run onlyGranteeEmergencyTest = init.then(appoint(2)).then(learn(1)).then(emergency(1)).fail()
+  run granteeStartsAfterLearnTest =
+    init.then(appoint(2)).then(learn(1)).then(handover(2)).expect(s.auth.get(2).cur >= 0 and retained)
   run noConfirmAfterGrantTest =
     init.then(appoint(2)).then(write(0, Set())).then(cut(1)).then(confirm(1)).fail()
 
