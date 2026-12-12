@@ -1,7 +1,9 @@
 import json
 import re
+import shutil
 import subprocess
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -20,10 +22,13 @@ def selected(plan, name):
         "pkg/artifact/register.go",
         "pkg/policy/default.rego",
         "pkg/storage/oci/oci.go",
+        "test/simulation/README.md",
         "test/simulation/artifact_seed_test.go",
         "test/simulation/testdata/nightly-regressions.json",
         "test/simulation/removed_driver.go",
+        ".github/actions/setup-go/action.yaml",
         ".github/workflows/simulation.yaml",
+        "scripts/ci_changes.py",
         "scripts/dst_plan.py",
         "scripts/test_shard.py",
         "go.mod",
@@ -39,17 +44,45 @@ def test_shared_drivers_and_dependencies_exercise_the_whole_catalog(path):
         )
     assert selected(plan, "TestSimulation")
     assert selected(plan, "TestArtifactOutboxBoundaries")
+    assert selected(plan, "TestArtifactIndependentCheckouts")
+    assert selected(plan, "TestArtifactRecoveryWorkingCopy")
     assert selected(plan, "TestEveryAppOperationHasSimulationDriver")
     assert not selected(plan, "TestSimulationFake")
 
 
 @pytest.mark.parametrize(
     "path",
-    ["README.md", "test/simulation/README.md", "app/a_test.go", "web/index.html"],
+    ["README.md", "docs/storage.md", "app/a_test.go", "web/index.html"],
 )
 def test_unrelated_paths_skip_dst(path):
     plan = dst_plan.select([path])
     assert not plan["run"] and not plan["mutation"] and not plan["merge"]
+
+
+@pytest.mark.skipif(shutil.which("go") is None, reason="needs the Go toolchain")
+def test_incremental_selection_covers_every_local_simulation_dependency():
+    # Detect new package roots in CI without requiring Go in the planning job.
+    directories = subprocess.check_output(
+        [
+            "go",
+            "list",
+            "-deps",
+            "-test",
+            "-f",
+            "{{if and .Module .Module.Main}}{{.Dir}}{{end}}",
+            "./test/simulation",
+        ],
+        cwd=dst_plan.ROOT,
+        text=True,
+    )
+    packages = {Path(line) for line in directories.splitlines() if line}
+    assert dst_plan.SIM in packages
+    for package in packages:
+        for source in package.glob("*.go"):
+            if package != dst_plan.SIM and source.name.endswith("_test.go"):
+                continue
+            path = source.relative_to(dst_plan.ROOT).as_posix()
+            assert dst_plan.affects_simulation(path), path
 
 
 def test_full_run_and_merge_changes_also_run_merge_properties():
@@ -77,8 +110,8 @@ def test_pull_request_diff_covers_every_push_of_it(monkeypatch):
         ]
         return b"app/artifact_workspace.go\0pkg/auth/token.go\0path with spaces\0"
 
-    monkeypatch.setattr(dst_plan.subprocess, "check_output", output)
-    paths = dst_plan.changed({"pull_request": {"number": 1}})
+    monkeypatch.setattr(subprocess, "check_output", output)
+    paths = dst_plan.changed()
     assert paths == [
         "app/artifact_workspace.go",
         "pkg/auth/token.go",
@@ -93,8 +126,8 @@ def test_missing_merge_parent_never_skips_coverage(monkeypatch):
     def output(command, **_kwargs):
         raise subprocess.CalledProcessError(1, command)
 
-    monkeypatch.setattr(dst_plan.subprocess, "check_output", output)
-    assert dst_plan.changed({"pull_request": {"number": 1}}) == ["go.mod"]
+    monkeypatch.setattr(subprocess, "check_output", output)
+    assert dst_plan.changed() == ["go.mod"]
 
 
 def targets(platforms):
@@ -126,10 +159,7 @@ def test_nightly_dst_explores_linux_and_rotates_the_slower_platforms():
 
 
 def test_main_hands_the_matrix_a_json_platform_list(tmp_path, monkeypatch):
-    event = tmp_path / "event.json"
-    event.write_text("{}")
     output = tmp_path / "output"
-    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)

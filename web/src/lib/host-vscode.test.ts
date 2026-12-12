@@ -51,6 +51,20 @@ describe("in a VS Code webview", () => {
     await expect(call).resolves.toMatchObject({ files: [], recovery: [] });
   });
 
+  it("passes the chosen version and the full reviewed set through the generated binding", async () => {
+    posted.length = 0;
+    const call = backend.ResolveArtifactCandidate("/repo", "selection", "item", "b", ["a", "b"]);
+    await Promise.resolve();
+    expect(posted).toHaveLength(1);
+    expect(posted.at(-1)).toMatchObject({
+      type: "call",
+      method: "ResolveArtifactCandidate",
+      params: ["/repo", "selection", "item", "b", ["a", "b"]],
+    });
+    reply({ type: "result", result: null });
+    await call;
+  });
+
   it("rejects with the AppError the service returned", async () => {
     const call = backend.GetArtifacts("/repo", "stale");
     await Promise.resolve();

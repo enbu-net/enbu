@@ -219,6 +219,7 @@ func check(files []file) []string {
 			violations = append(violations, fmt.Sprintf("tools/archlint/rules.go: envFiles lists %s, which reads no environment variable", p))
 		}
 	}
+	violations = append(violations, checkGraphUsage(files)...)
 	return append(violations, checkGraph()...)
 }
 
@@ -236,6 +237,11 @@ func limit(f file) int {
 }
 
 func checkImports(f file, emit func(file, int, string, ...any)) {
+	if !f.test && !outsideGraph(f.pkg) {
+		if _, ok := graph[f.pkg]; !ok {
+			emit(f, 1, "package %s is not in the pinned graph: add it to graph in tools/archlint/rules.go", f.pkg)
+		}
+	}
 	testCode := f.test || hasPathPrefix(f.pkg, testDir) || slices.Contains(testHelpers, f.pkg)
 	for _, imp := range f.imports {
 		switch {
@@ -248,16 +254,12 @@ func checkImports(f file, emit func(file, int, string, ...any)) {
 		case hasPathPrefix(imp.path, "math/rand") && !testCode:
 			emit(f, imp.line, "imports %s: use crypto/rand", imp.path)
 		}
-		if !f.test && slices.Contains(pure, f.pkg) && sideEffect(imp.path) {
+		if !f.test && slices.Contains(pure, f.pkg) && sideEffect(f.pkg, imp.path) {
 			emit(f, imp.line, "%s is a pure package and may not import %s", f.pkg, imp.path)
 		}
-		target, ok := strings.CutPrefix(imp.path, module)
-		if !ok || (target != "" && target[0] != '/') {
+		target, ok := localPackage(imp.path)
+		if !ok {
 			continue
-		}
-		target = strings.TrimPrefix(target, "/")
-		if target == "" {
-			target = "."
 		}
 		if f.test {
 			checkTestImport(f, imp, target, emit)
@@ -272,11 +274,7 @@ func checkProductionImport(f file, imp importAt, target string, emit func(file, 
 		emit(f, imp.line, "artifact protocol decisions may not import pkg/storage")
 		return
 	}
-	allowed, known := graph[f.pkg]
-	switch {
-	case !known && rank(f.pkg) < 6:
-		emit(f, imp.line, "package %s is not in the pinned graph: add it to graph in tools/archlint/rules.go", f.pkg)
-	case known && !slices.Contains(allowed, target):
+	if allowed, known := graph[f.pkg]; known && !slices.Contains(allowed, target) {
 		emit(f, imp.line, "%s may not import %s: the edge is not in graph (tools/archlint/rules.go)", f.pkg, target)
 	}
 }
@@ -290,29 +288,16 @@ func checkTestImport(f file, imp importAt, target string, emit func(file, int, s
 	emit(f, imp.line, "a test of %s may not import %s, a higher layer", f.pkg, target)
 }
 
-// checkGraph keeps the pinned graph itself within the layers.
-func checkGraph() []string {
-	var violations []string
-	for _, from := range sortedKeys(graph) {
-		for _, to := range graph[from] {
-			if _, ok := graph[to]; !ok {
-				violations = append(violations, fmt.Sprintf("tools/archlint/rules.go: graph lets %s import %s, which is not in graph", from, to))
-				continue
-			}
-			lower := rank(to) < rank(from)
-			bothPkg := hasPathPrefix(from, pkgDir) && hasPathPrefix(to, pkgDir) && from != to
-			if !lower && !bothPkg {
-				violations = append(violations, fmt.Sprintf("tools/archlint/rules.go: graph lets %s import %s, against the layers", from, to))
-			}
-			if slices.Contains(pure, from) && !slices.Contains(pure, to) && to != clockPkg {
-				violations = append(violations, fmt.Sprintf("tools/archlint/rules.go: pure package %s may import only pure packages and pkg/clock, not %s", from, to))
-			}
+func sideEffect(pkg, importPath string) bool {
+	if pkg == artifactPkg || pkg == artifactCausalPkg {
+		// Register and causal decisions receive IDs and time as values. The only
+		// external dependency in the decision layer is the canonical CBOR codec.
+		first, _, _ := strings.Cut(importPath, "/")
+		if importPath == "time" || importPath == "crypto/rand" || strings.Contains(first, ".") && !hasPathPrefix(importPath, module) && importPath != "github.com/fxamacker/cbor/v2" {
+			return true
 		}
 	}
-	return violations
-}
 
-func sideEffect(importPath string) bool {
 	for _, p := range sideEffectImports {
 		if hasPathPrefix(importPath, p) {
 			return true

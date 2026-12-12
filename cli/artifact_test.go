@@ -256,15 +256,27 @@ func TestWorkspaceCommandsAreAlwaysAtRoot(t *testing.T) {
 	check := func() {
 		t.Helper()
 		root := NewWithApp("test", a)
-		for _, name := range []string{"init", "add", "push", "pull", "rm", "resolve", "run", "export", "retry", "control", "member", "history"} {
-			cmd, _, err := root.Find([]string{name})
-			if err != nil || cmd.Parent() != root || cmd.Name() != name {
-				t.Fatalf("missing workspace command %q: %v", name, err)
+		for _, path := range []string{
+			"init", "status", "add", "push", "pull", "rm", "resolve", "run",
+			"checkout", "sync", "export", "retry", "recover",
+			"control heads", "member request", "member approve", "history prepare-prune",
+		} {
+			cmd, _, err := root.Find(strings.Fields(path))
+			if err != nil || cmd.CommandPath() != "enbu "+path || cmd.Hidden || !cmd.Runnable() {
+				t.Fatalf("missing workspace command %q: %v", path, err)
+			}
+			if cmd.Flag("env") != nil || cmd.Flag("repository") != nil {
+				t.Fatalf("%q accepts a retired workspace selector", path)
 			}
 		}
-		for _, name := range []string{"artifact", "policy", "switch", "set", "unset"} {
-			if _, _, err := run(t, a, "", name); err == nil {
-				t.Fatalf("unsupported command %q succeeded", name)
+		// A command that requires arguments would fail if invoked with just
+		// its name. Check registration directly, including hidden aliases.
+		for _, path := range []string{
+			"artifact", "join", "storage", "policy", "switch", "diff", "set", "unset",
+			"member invite", "member requests", "member role", "history restore", "history compact",
+		} {
+			if _, rest, err := root.Find(strings.Fields(path)); err == nil && len(rest) == 0 {
+				t.Fatalf("retired command %q is registered", path)
 			}
 		}
 	}

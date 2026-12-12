@@ -2,10 +2,10 @@
 
 import json
 import os
-import subprocess
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from ci_changes import changed
 from test_shard import tests
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,25 +37,30 @@ def platforms(mode: str, event: str, day: date) -> list[dict]:
     ]
 
 
-def select(paths: list[str], full: bool = False) -> dict:
-    # The scenarios share application drivers and an in-memory storage backend.
-    # Discover the complete set so a new operation or a moved fixture cannot
-    # silently fall out of incremental coverage.
-    related = full or any(
+def affects_simulation(path: str) -> bool:
+    # The operation catalog reads test/simulation/README.md and the scenarios
+    # consume their own fixtures. The job uses the same Go setup on every lane.
+    return (
         path
         in {
             "go.mod",
             "go.sum",
             ".github/workflows/simulation.yaml",
+            "scripts/ci_changes.py",
             "scripts/dst_plan.py",
             "scripts/test_shard.py",
         }
-        or (path.startswith("test/simulation/") and not path.endswith(".md"))
+        or path.startswith(("test/simulation/", ".github/actions/setup-go/"))
         or (
             path.startswith(("app/", "pkg/")) and not path.endswith(("_test.go", ".md"))
         )
-        for path in paths
     )
+
+
+def select(paths: list[str], full: bool = False) -> dict:
+    # Drivers and fixtures are shared. Discover the whole catalog so moving an
+    # operation between packages or splitting a test cannot narrow coverage.
+    related = full or any(map(affects_simulation, paths))
     names = tests(SIM) if related else []
     # Mutations have a separate invocation. Explicit file replay is local.
     names = [
@@ -78,26 +83,9 @@ def select(paths: list[str], full: bool = False) -> dict:
     }
 
 
-def changed(_event: dict) -> list[str]:
-    # actions/checkout of a pull request checks out its merge commit, whose
-    # first parent is the base branch tip: the diff is everything the pull
-    # request brings, so a newer push that cancelled an older run still
-    # selects the older push's tests.
-    try:
-        data = subprocess.check_output(
-            ["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"],
-            cwd=ROOT,
-        )
-    except subprocess.CalledProcessError:
-        # An unavailable base or head must broaden coverage.
-        return ["go.mod"]
-    return [path for path in data.decode().split("\0") if path]
-
-
 def main() -> None:
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     full = os.environ["GITHUB_EVENT_NAME"] in {"schedule", "workflow_dispatch"}
-    paths = [] if full else changed(event)
+    paths = [] if full else changed()
     plan = select(paths, full)
     plan["platforms"] = json.dumps(
         platforms(

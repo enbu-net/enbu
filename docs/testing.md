@@ -25,3 +25,16 @@ collection.
 
 The [model guide](../spec/README.md) lists additional formal checks.
 See [performance](../test/perf/README.md) for scale parameters.
+
+## Checking the Artifact architecture
+
+Run `task cli/check` when moving Go code. For fast feedback, run
+`go run ./tools/archlint .` and `go run ./tools/boundarylint .`.
+The pinned graph in `tools/archlint/rules.go` must match production imports
+across platforms and build tags. Remove unused edges and review the decision
+file list when moving protocol logic. Test imports cannot keep an edge open.
+
+Keep CLI and desktop operations in `app`. The repository owns signed history
+and physical deletion. Run `task gui/check` to catch imports that bypass
+the shared backend in views and hooks. Use `task simulation/smoke` to
+exercise behavior across the package boundaries.

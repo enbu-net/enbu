@@ -51,12 +51,6 @@ func (w *Workspace) PreparePrune(ctx context.Context, admin signing.Signer, iden
 	return w.rotate(ctx, admin, identity, next, ids)
 }
 
-// Prune applies the inventory authorized by the active checkpoint. A partial
-// backend failure can be retried against the same signed inventory.
-func (w *Workspace) Prune(ctx context.Context, admin signing.PublicKey) (int, error) {
-	return w.PruneAt(ctx, admin, nil, w.ControlID())
-}
-
 // PruneAt resumes exactly the confirmed immutable plan. A subsequent Control
 // may have changed both membership and epoch. Recheck authority now, and
 // exclude every object required by the current baseline or its successors.

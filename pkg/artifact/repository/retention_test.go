@@ -33,14 +33,15 @@ func TestPruneKeepsBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	workspace = cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
-	if _, err := workspace.PreparePrune(ctx, signer, key.Identity); err != nil {
+	confirmed, err := workspace.PreparePrune(ctx, signer, key.Identity)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.FetchHead(ctx, storage.ArtifactCommit, address(id)); err != nil {
 		t.Fatal(err)
 	}
 	workspace = cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
-	if n, err := workspace.Prune(ctx, signer.Public()); err != nil || n != 4 {
+	if n, err := workspace.PruneAt(ctx, signer.Public(), key.Identity, confirmed); err != nil || n != 4 {
 		t.Fatal(n, err)
 	}
 	if _, err := store.FetchHead(ctx, storage.ArtifactCommit, address(id)); !errors.Is(err, storage.ErrNotFound) {
@@ -51,7 +52,7 @@ func TestPruneKeepsBaseline(t *testing.T) {
 	if err := workspace.Read(ctx, artifact.Version{Commit: id, Artifact: artifact.ID{1}}, &restored); err != nil || restored.Len() != artifact.MaxInlineBytes+1 {
 		t.Fatal(err)
 	}
-	if n, err := workspace.Prune(ctx, signer.Public()); err != nil || n != 0 {
+	if n, err := workspace.PruneAt(ctx, signer.Public(), key.Identity, confirmed); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
 }
@@ -97,19 +98,23 @@ func TestPruneGraphResumesByRootAfterLostReply(t *testing.T) {
 		}
 	}
 	w = cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
-	if _, err = w.PreparePrune(ctx, signer, key.Identity); err != nil {
+	confirmed, err := w.PreparePrune(ctx, signer, key.Identity)
+	if err != nil {
 		t.Fatal(err)
 	}
 	w = cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
+	if _, err := w.PruneAt(ctx, signer.Public(), key.Identity, repo.Genesis); !errors.Is(err, artifact.ErrAuthority) || len(graph.attempts) > 0 {
+		t.Fatalf("unexpected pruning without a confirmed inventory: %v, attempts %v", err, graph.attempts)
+	}
 	graph.loseReply = true
-	if n, err := w.Prune(ctx, signer.Public()); !errors.Is(err, context.DeadlineExceeded) || n != 0 {
+	if n, err := w.PruneAt(ctx, signer.Public(), key.Identity, confirmed); !errors.Is(err, context.DeadlineExceeded) || n != 0 {
 		t.Fatal(n, err)
 	}
 	w = cutWorkspace(t, ctx, repo, owner.Device, key.Identity)
-	if n, err := w.Prune(ctx, signer.Public()); err != nil || n != 1 {
+	if n, err := w.PruneAt(ctx, signer.Public(), key.Identity, confirmed); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
-	if n, err := w.Prune(ctx, signer.Public()); err != nil || n != 0 {
+	if n, err := w.PruneAt(ctx, signer.Public(), key.Identity, confirmed); err != nil || n != 0 {
 		t.Fatal(n, err)
 	}
 	for _, kind := range graph.attempts {

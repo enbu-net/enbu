@@ -12,6 +12,30 @@ func TestImportRules(t *testing.T) {
 		name, path, source, diagnostic string
 	}{
 		{
+			name: "a standard-library-only package must still be reviewed",
+			path: "pkg/other/standalone.go", source: `package other; import "bytes"`, diagnostic: "not in the pinned graph",
+		}, {
+			name: "a package without imports must be pinned",
+			path: "app/parallel/types.go", source: `package parallel; type State struct{}`, diagnostic: "not in the pinned graph",
+		}, {
+			name: "a new root cannot bypass the layers",
+			path: "extra/code.go", source: `package extra`, diagnostic: "not in the pinned graph",
+		}, {
+			name: "test-only packages are independent",
+			path: "extra/code_test.go", source: `package extra`,
+		}, {
+			name: "a register cannot read wall time",
+			path: "pkg/artifact/timestamp.go", source: `package artifact; import "time"`, diagnostic: "may not import time",
+		}, {
+			name: "causal order cannot draw randomness",
+			path: "pkg/artifact/internal/causal/nonce.go", source: `package causal; import "crypto/rand"`, diagnostic: "may not import crypto/rand",
+		}, {
+			name: "a third-party storage client is not a pure decision",
+			path: "pkg/artifact/remote.go", source: `package artifact; import reg "oras.land/oras-go/v2/registry"`, diagnostic: "may not import oras.land",
+		}, {
+			name: "artifact frames use the canonical encoding",
+			path: "pkg/artifact/encode.go", source: `package artifact; import "github.com/fxamacker/cbor/v2"`,
+		}, {
 			name: "an edge in the graph is allowed",
 			path: "app/artifact_apply.go", source: `package app; import "github.com/enbu-net/enbu/pkg/artifact"`,
 		},
@@ -132,12 +156,12 @@ func TestImportRules(t *testing.T) {
 				t.Fatal(err)
 			}
 			var got []string
-			checkImports(f, func(_ file, _ int, format string, args ...any) {
-				got = append(got, format)
-				_ = args
-			})
-			violations := check([]file{f})
-			joined := strings.Join(violations, "\n")
+			for _, v := range check([]file{f}) {
+				if strings.HasPrefix(v, tc.path+":") {
+					got = append(got, v)
+				}
+			}
+			joined := strings.Join(got, "\n")
 			if tc.diagnostic == "" && len(got) > 0 {
 				t.Fatalf("unexpected violations:\n%s", joined)
 			}
@@ -155,8 +179,8 @@ func TestFileLength(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, source, diagnostic string
 	}{
-		{name: "comments and blank lines do not count", path: "pkg/x/x.go", source: commented},
-		{name: "production code over the limit", path: "pkg/x/x.go", source: "package x\n" + long, diagnostic: "more than 300"},
+		{name: "comments and blank lines do not count", path: "pkg/merge/x.go", source: commented},
+		{name: "production code over the limit", path: "pkg/merge/x.go", source: "package x\n" + long, diagnostic: "more than 300"},
 		{name: "a test has a higher limit", path: "pkg/x/x_test.go", source: "package x\n" + long},
 		{name: "simulation code is test code", path: "test/simulation/x.go", source: "package simulation\n" + long},
 	} {
@@ -252,5 +276,37 @@ func TestEnvFilesExist(t *testing.T) {
 	joined := strings.Join(check(nil), "\n")
 	if !strings.Contains(joined, "envFiles lists pkg/storage/s3/s3.go, which reads no environment variable") {
 		t.Fatalf("a stale envFiles entry was not reported:\n%s", joined)
+	}
+}
+
+func TestGraphTracksOnlyProductionImports(t *testing.T) {
+	t.Parallel()
+	const target = "pkg/fsutil"
+	const stale = "unused edge pkg/config -> pkg/fsutil"
+	files := []file{
+		{pkg: "pkg/config", path: "pkg/config/config.go"},
+		{pkg: "pkg/config", path: "pkg/config/config_test.go", test: true, imports: []importAt{{path: module + "/" + target}}},
+	}
+	diagnostics := func() string { return strings.Join(checkGraphUsage(files), "\n") }
+	if !strings.Contains(diagnostics(), stale) {
+		t.Fatal("test import kept production access open")
+	}
+	if !strings.Contains(diagnostics(), "missing production package "+target) {
+		t.Fatal("left a removed package in graph")
+	}
+	files = append(files, file{pkg: "pkg/config", path: "pkg/config/config_darwin.go", imports: []importAt{{path: module + "/" + target}}})
+	if strings.Contains(diagnostics(), stale) {
+		t.Fatal("ignored a platform-specific production import")
+	}
+}
+
+func TestDecisionRulesFollowFileMoves(t *testing.T) {
+	t.Parallel()
+	name := artifactDecisions[0]
+	f := file{pkg: artifactRepoPkg, path: artifactRepoPkg + "/" + name}
+	missing := "missing Artifact decision file " + name
+	if !strings.Contains(strings.Join(checkGraphUsage(nil), "\n"), missing) ||
+		strings.Contains(strings.Join(checkGraphUsage([]file{f}), "\n"), missing) {
+		t.Fatal("decision file inventory did not follow production sources")
 	}
 }

@@ -91,7 +91,7 @@ func (s *artifactSession) commitDraft(ctx context.Context, d *artifactDraft, tok
 	if err := os.Remove(filepath.Join(d.dir, draftLease)); err != nil {
 		return err
 	}
-	if err := s.writePin(); err != nil {
+	if err := lock.writePin(); err != nil {
 		return err
 	}
 	return fsutil.Rename(d.dir, s.spool(token))

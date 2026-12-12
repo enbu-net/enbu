@@ -441,11 +441,16 @@ func TestPlainBoolFlagsKeepsContinuationLines(t *testing.T) {
 	}
 }
 
-// TestStorageOverrideOnlyOnInit: other commands read storage from the descriptor
-// alone, so a mistyped or pasted --storage cannot point one run elsewhere.
-func TestStorageOverrideOnlyOnInit(t *testing.T) {
+// Init takes storage as a positional argument. Other commands read it from
+// the descriptor, so a pasted flag cannot point one run elsewhere.
+func TestRetiredWorkspaceFlagsAreRejected(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"pull", "--storage", "oci://example.com/x"}, {"member", "request", "--storage", "oci://example.com/x"}} {
+	for _, args := range [][]string{
+		{"init", "--storage", "oci://example.com/x"},
+		{"init", "--accept-new-genesis"},
+		{"pull", "--storage", "oci://example.com/x"},
+		{"member", "request", "--storage", "oci://example.com/x"},
+	} {
 		_, err := executeJSONResult(t, NewWithApp("test", &app.App{DataDir: t.TempDir()}), append(args, "--json")...)
 		if !apperr.Is(err, apperr.CodeFlagUnknown) {
 			t.Fatalf("%v: error = %v, want flag_unknown", args, err)

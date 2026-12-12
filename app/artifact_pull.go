@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
-	"github.com/enbu-net/enbu/pkg/fsutil"
 )
 
 // ArtifactPull installs only explicitly selected outputs. Every selected
@@ -193,7 +192,7 @@ func (s *artifactSession) installVerified(ctx context.Context, root *os.Root, pl
 	if err := ignoreOutput(ctx, root, plan.path); err != nil {
 		return err
 	}
-	var lock *fsutil.Lock
+	var lock *pinLock
 	defer func() {
 		if lock != nil {
 			_ = lock.Close()
@@ -212,7 +211,7 @@ func (s *artifactSession) installVerified(ctx context.Context, root *os.Root, pl
 	if err != nil {
 		return err
 	}
-	return s.writePin()
+	return lock.writePin()
 }
 
 // ArtifactCheckout assigns a distinct output to one selected ID. Never move

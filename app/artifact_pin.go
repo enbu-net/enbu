@@ -51,9 +51,21 @@ func (s *artifactSession) readPin(ctx context.Context) (artifactPin, error) {
 	return loadArtifactPin(s.root)
 }
 
+// Only a session holding the device lock for its verified generation may
+// persist the pin. Closing the lock invalidates the writer.
+type pinLock struct {
+	lock    *fsutil.Lock
+	session *artifactSession
+}
+
+func (l *pinLock) Close() error {
+	l.session = nil
+	return l.lock.Close()
+}
+
 // Authorize the short local commit against the snapshot used for remote
 // work. Never wait for the repository while holding the device lock.
-func (s *artifactSession) lockState(ctx context.Context) (*fsutil.Lock, error) {
+func (s *artifactSession) lockState(ctx context.Context) (*pinLock, error) {
 	lock, err := fsutil.LockFileContext(ctx, s.clock, s.root, artifactLock)
 	if err != nil {
 		return nil, err
@@ -66,7 +78,7 @@ func (s *artifactSession) lockState(ctx context.Context) (*fsutil.Lock, error) {
 		_ = lock.Close()
 		return nil, err
 	}
-	return lock, nil
+	return &pinLock{lock: lock, session: s}, nil
 }
 
 func (s *artifactSession) savePin(ctx context.Context, sent ...string) error {
@@ -75,7 +87,7 @@ func (s *artifactSession) savePin(ctx context.Context, sent ...string) error {
 		return err
 	}
 	defer lock.Close()
-	if err := s.writePin(); err != nil {
+	if err := lock.writePin(); err != nil {
 		return err
 	}
 	for _, token := range sent {
@@ -86,8 +98,11 @@ func (s *artifactSession) savePin(ctx context.Context, sent ...string) error {
 	return nil
 }
 
-// writePin requires the generation check and the device lock.
-func (s *artifactSession) writePin() error {
+func (l *pinLock) writePin() error {
+	if l.session == nil {
+		return os.ErrClosed
+	}
+	s := l.session
 	s.pin.Generation++
 	if err := s.snapshot(); err != nil {
 		return err
