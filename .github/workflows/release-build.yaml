@@ -10,6 +10,10 @@ on:
         description: "Release tag to build (e.g. v1.2.3)"
         required: true
         type: string
+      commit:
+        description: "Commit authorized by the release workflow"
+        required: true
+        type: string
       dry-run:
         description: "Build and compare only: check out the triggering commit, tag it locally, and skip signing"
         required: false
@@ -24,6 +28,37 @@ env:
   XCODE_VERSION: "16.4"
 
 jobs:
+  authorize:
+    name: Authorize release source
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require the protected release workflow
+        shell: bash
+        env:
+          COMMIT: ${{ inputs.commit }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          EVENT_NAME: ${{ github.event_name }}
+          EXPECTED_WORKFLOW_REF: enbu-net/enbu/.github/workflows/release.yaml@refs/heads/main
+          REF: ${{ github.ref }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            exit 0
+          fi
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] || \
+             [ "$REPOSITORY" != "enbu-net/enbu" ] || \
+             [ "$WORKFLOW_REF" != "$EXPECTED_WORKFLOW_REF" ] || \
+             [ "$REF" != "refs/heads/main" ] || \
+             [ "$COMMIT" != "$SHA" ]; then
+            echo "::error::Signing requires release.yaml dispatched from main at its triggering commit"
+            exit 1
+          fi
+
   # Every asset is reproducible: `task release/build` gives the same bytes from
   # the same tag on any machine of its platform (docs/reproducible-builds.md).
   # On Linux it builds the CLI, its packages, the Windows desktop app, the VS
@@ -32,6 +67,7 @@ jobs:
   # publishes them, and the arm64 one publishes only its own desktop app.
   build:
     name: Build (${{ matrix.suffix }})
+    needs: [authorize]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -53,8 +89,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ inputs.dry-run && github.sha || format('refs/tags/{0}', inputs.version) }}
+          ref: ${{ inputs.commit }}
           fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
 
       # A dry run has no pushed tag; a local one on HEAD stands in for it.
@@ -63,6 +100,17 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: git tag "$VERSION"
+
+      - name: Require the release tag on the authorized commit
+        if: ${{ !inputs.dry-run }}
+        shell: bash
+        env:
+          COMMIT: ${{ inputs.commit }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test "$(git rev-parse "refs/tags/$VERSION^{commit}")" = "$COMMIT"
 
       - parallel:
           - uses: $/.github/actions/setup-go
@@ -151,7 +199,7 @@ jobs:
     name: Rebuild and compare (${{ matrix.suffix }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    needs: [build]
+    needs: [authorize, build]
     permissions:
       contents: read
       packages: read
@@ -171,8 +219,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ inputs.dry-run && github.sha || format('refs/tags/{0}', inputs.version) }}
+          ref: ${{ inputs.commit }}
           fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
 
       # A dry run has no pushed tag; a local one on HEAD stands in for it.
@@ -181,6 +230,17 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: git tag "$VERSION"
+
+      - name: Require the release tag on the authorized commit
+        if: ${{ !inputs.dry-run }}
+        shell: bash
+        env:
+          COMMIT: ${{ inputs.commit }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test "$(git rev-parse "refs/tags/$VERSION^{commit}")" = "$COMMIT"
 
       - parallel:
           - uses: $/.github/actions/setup-go
@@ -222,12 +282,14 @@ jobs:
 
       - name: Rebuild reproducible assets
         env:
+          COMMIT: ${{ inputs.commit }}
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
           git clone --quiet --no-local "$GITHUB_WORKSPACE" "$RUNNER_TEMP/rebuild/enbu"
           cd "$RUNNER_TEMP/rebuild/enbu"
-          git checkout --quiet "refs/tags/$VERSION"
+          git checkout --quiet "$COMMIT"
+          test "$(git rev-parse "refs/tags/$VERSION^{commit}")" = "$COMMIT"
           task release/build VERSION="$VERSION"
 
       - name: Download the assets to publish
@@ -263,6 +325,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     needs:
+      - authorize
       - build
       - reproduce
     permissions:
