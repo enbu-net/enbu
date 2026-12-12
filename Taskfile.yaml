@@ -127,7 +127,7 @@ tasks:
         next_authority:noAdoptionAfterRemoval next_authority:noReviewedEmergency next_authority:noRecoveryRoot next_authority:noCarriedGrant next_authority:noEndedPin
         next_cut:noGone next_cut:noRevival next_cut:noLatePruned next_cut:noUnknownLate
         next_cut:noDistinctImports next_cut:noMultiArtifactCut next_cut:noSourceGoneFirst
-        next_gc:noStaleDelete next_gc:noInheritedPlan next_gc:noEmergency next_gc:noSkippedTerm next_gc:noDoubleIssue next_gc:noEndedHandover next_recovery:neverDone next_recovery:neverApproved
+        next_gc:noStaleDelete next_gc:noInheritedPlan next_gc:noEmergency next_gc:noSkippedTerm next_gc:noDoubleIssue next_gc:noEndedHandover next_recovery:neverDone next_recovery:neverThree next_recovery:neverApproved next_recovery:neverMissed
     cmds:
       - for: [next_cut, next_authority, next_gc, next_recovery]
         cmd: quint run spec/next/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}

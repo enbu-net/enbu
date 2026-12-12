@@ -599,7 +599,12 @@ valid until both are done:
    the lost device leaves, and `recovery` lists the old code key and the
    target set: every scope its `grants` carry that the old code reads.
    The set is fixed here; later updates only remove moved scopes. The old
-   code key stays a signer and recipient.
+   code key stays a signer and recipient. `grants` carries only the scopes
+   the signers saw (the directory as they read it). A scope in use that
+   they missed (registered by a device whose directory entry they had not
+   fetched yet) is not carried, so from here on it is held like a stale
+   registration: its Grant is historical, nobody writes into it, and it
+   waits for approval after recovery.
 3. Per scope: emergency Grant (its policy is the membership the Root
    approves), first Anchor carrying that policy, and a new keyset with a
    new data key (generation + 1) wrapped to the new device and the new
@@ -614,7 +619,16 @@ valid until both are done:
    new code key and not to the old one. The old code key leaves the Root
    and `recovery` becomes null. Scopes the codes do not read and held
    scopes are not part of the gate. Only then does the UI say "recovery
-   complete" and ask the person to destroy the old kit.
+   complete".
+5. Destroying the old kit is a separate gate: every held scope whose
+   current data key still wraps to the old code is first approved under
+   the current codes (new data key) or explicitly given up by the person
+   ("only on the devices that hold it"). Until then the UI keeps asking
+   to keep the old kit.
+
+A new recovery starts only after the previous one completed (Root update
+B), so recoveries never overlap; repeating them is just running the steps
+again with the next code. `next_recovery.qnt` runs three in a row.
 
 Scope creation is bound to the Root. A directory entry names the Root the
 registering device saw, and the scope's first Grant names the same Root.
@@ -627,10 +641,25 @@ registers under an older Root, possibly wrapping to the old code; no Root
 carried that first Grant, so the registration is held: no Grant of the
 scope is active, nobody writes into it, and no gate counts it. After recovery a
 Root update approves it with a new Grant and a new keyset for the current
-code keys; the device that made it is told "waiting for approval". Only
-these rare administrative operations wait during recovery; edits in active
-scopes continue. `next_recovery.qnt` checks this (`heldApart`, held scopes
-approved later, a stale creation made active breaks `oldClosed`).
+code keys; the device that made it is told "waiting for approval". New
+registrations and approvals wait while a recovery is in progress (a
+registration made then is held until after Root update B); edits in
+active scopes continue. The Directory scope only names and displays
+scopes; it authorizes nothing. `next_recovery.qnt` checks this
+(`heldApart`, `noSilentLoss`, held and missed scopes approved or abandoned
+later, a stale creation made active breaks `oldClosed`).
+
+Recovery scenarios and where they are checked:
+
+| Scenario | Outcome | Checked in |
+| --- | --- | --- |
+| Three recoveries in a row | each closes the previous code; only the newest kit remains | `next_recovery` (`threeRecoveriesTest`, probe `neverThree`) |
+| A scope in use that Root update A did not carry | held; the old kit stays until it is approved or given up | `next_recovery` (`missedScope*`, probe `neverMissed`) |
+| Registration from a device behind the Root | held, approved after recovery | `next_recovery` (`staleCreationHeldTest`) |
+| The recovering device changes midway | the next device resumes from the Root's `recovery` list and the kits; every step reads only that | `next_recovery` (state is the Root and storage, no device-local step) |
+| An Authority with an old Root view comes back | its keyset wraps to a removed code and is refused; it catches up first | `next_recovery` (`staleRekey`) |
+| A Root fork during recovery | devices halt Root updates until a person picks a side | `next_authority` (`detectRoot`, Root forks) |
+| A Root update that ends a scope's Authority | the Grant turns historical; a new Grant under the current Root takes over | `next_authority` (`endAuthority`), `next_gc` (`endTerm`) |
 
 A crash at any point resumes from local state and the Root's `recovery`
 list. If local state is lost, a device reads the list from the Root and
@@ -715,10 +744,10 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tool | Scope | Status |
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
-| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 28 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
+| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 33 tests; 60000 random traces of 20 steps; 8 reachability probes reached |
 | Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import, completion certified by the Authority, reviewed recovery, exact pruning, convergence | 29 tests; 40000 traces of 25 steps; 7 probes reached |
-| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 15 tests; 50000 traces of 20 steps; 5 probes reached (including an actual equivocation, which `retained` no longer exempts) |
-| Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done, scopes registered by devices behind the Root held and approved later | 10 tests; 20000 traces; finishing and approving a held scope are reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, or rekeying to the code keys of a carried Grant's older Root is caught |
+| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, a Root that ends a term, equivocation, probing for a newer term and Root before deleting | 17 tests; 50000 traces of 20 steps; 6 probes reached (including an actual equivocation, which `retained` no longer exempts) |
+| Quint `next_recovery` | Recovery Code replacement across scopes, repeated three times, stopping between any two steps, the old code closed once done, scopes Root update A missed and scopes registered behind the Root held, approved or given up, the old kit kept until then, a stale Authority rekeying | 16 tests; 50000 traces of 30 steps; 4 probes reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, keeping a missed scope active, or a keyset wrapping a removed code is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |
