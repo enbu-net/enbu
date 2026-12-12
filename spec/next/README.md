@@ -103,7 +103,15 @@ owner first ("the Recovery Code appointed a new manager: approve?"). The
 recovering device takes it because its owner just typed the code. An owner
 who refuses answers with a normal handover of a higher term from their own
 device, which the other devices follow automatically, and removes the code
-from the Root. Normal handover: Root
+from the Root.
+
+The same holds one level up. A device pins the Root and follows a Root
+update automatically only when the old Root's threshold is met with at
+least one device key; an update whose old-Root signatures come from the
+Recovery Code alone needs review. Otherwise, with a 1-of-2 Root, a thief
+could add their own device key to the Root with the code and then sign
+Grants that look device-signed. Keys a device has not accepted into its
+pinned Root sign nothing it will verify. Normal handover: Root
 signers bring their pins and the base must descend every one of them.
 
 When a device follows a handover whose base is newer than its pin, it
@@ -347,7 +355,8 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tamarin | Root threshold (2-of-3 first, other k-of-n separately), Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | Long-term operation (1M Commits), backend equivalence, request counts | To do |
 
-Open points: Root changes (old and new threshold) in the models; the
+Open points: Root changes (old and new threshold, and the review rule for
+a Recovery-only update) in `next_authority.qnt`; the
 multi-scope recovery in progress; pack page format; Coverage encoding past
 one page; Apalache bounds for the two models; the Recovery Code test
 vectors.
