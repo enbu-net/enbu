@@ -236,6 +236,10 @@ edit = [
                                     ; artifact already exists for the verifier
                                     ; (an import whose base a cut replaced)
   observed: [* version-id],
+  base: version-id / null,          ; merge hint only: the version the edit started
+                                    ; from (an import keeps its original edit's, even
+                                    ; when its observed list was cut down); replaces
+                                    ; nothing and authorizes nothing
   value: artifact / null,           ; null deletes (a tombstone)
 ]
 
@@ -284,6 +288,10 @@ candidate = [
   author: public-key,               ; the original author the Commit named
                                     ; (origin.author, or its signer); shown to
                                     ; people, never used for authorization
+  previous: [version: version-id, value: artifact] / null,
+                                    ; text and dotenv only: the version this candidate
+                                    ; replaced, kept (with its material) while the
+                                    ; candidate stands, as a three-way merge base
 ]
 
 ; `covered`: the Commits this Anchor applied. `handles`: stored late

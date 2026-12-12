@@ -394,6 +394,60 @@ a value again without a reviewed import), `convergence` (the step-by-step
 view equals the set view, so delivery order does not matter) and
 `atomicity`.
 
+### Read view, merge and the working copy
+
+The protocol state per artifact is a set of candidates (versions); what a
+person sees is derived from it on the device and never published:
+
+| Candidates | Shown |
+| --- | --- |
+| one | its value |
+| several with the same plaintext identity | one value |
+| an edit and a tombstone | a conflict, never merged |
+| several edits, `merge = "opaque"` | a conflict |
+| several edits, `"text"` or `"dotenv"`, a common base known | a three-way merge (lines, or variables by key); if it succeeds the merged value is shown, marked "merged automatically" with the authors; otherwise a conflict |
+| several edits without a common base | a conflict |
+
+Each edit names a `base`, a merge hint: the version it started from (an
+import keeps its original edit's base even when its observed list was cut
+down by a cut). It replaces nothing and authorizes nothing. Two candidates
+share a base when both name the same one, or when one names the version
+the other replaced. The base's value must still be readable after a cut
+has pruned its Commit, and a late edit arrives exactly then, so for
+`text` and `dotenv` artifacts every Snapshot candidate keeps `previous`:
+the version it replaced, with its material, while the candidate stands.
+That doubles at most the stored size of the changed small files and
+covers a late edit made from the value just before the current one; an
+edit made from an older value is a conflict. Within the current Anchor the
+device already holds every base it needs. Every device with the same
+Anchor and Commits therefore derives the same view (the Snapshot audit
+recomputes `previous` too). The merged view is a display: it is never
+stored as a Commit, never counts as a resolution, and changes nothing for
+other devices. Accepting it is an ordinary edit.
+
+The working copy is per checkout. For each path local state records the
+artifact, the candidate versions the checkout wrote (or the merged view's
+inputs), and the file's digest at that time:
+
+- Push makes a Commit that observes exactly those recorded versions, not
+  whatever is live now, so an edit that arrived meanwhile stays a
+  candidate beside the push instead of being replaced unseen.
+- Pull writes a path only when the file still has the recorded digest (no
+  local change). Otherwise the local file stays as it is and the person
+  sees "changed here and elsewhere": for `text` and `dotenv` a three-way
+  merge with the recorded version as base is offered; nothing is
+  overwritten without a choice. A delete from elsewhere never removes a
+  locally changed file.
+- Resolving a conflict is an ordinary Commit that observes the candidates
+  the person was shown and chose between, so it replaces only those. A
+  candidate that arrives after the screen was opened stays a candidate
+  (the same rule as reviewed recovery).
+
+Merge inputs are untrusted (any writer can craft a candidate): parsing has
+the existing size limits, and an automatic merge always shows whose
+values it combined. People see "both changed this file", never versions or
+candidates; for `dotenv` the comparison is per variable.
+
 ## Storage contract
 
 ```go
@@ -593,7 +647,7 @@ a time-based expiry and none outlives a trust change:
 | Object content | object ID (digest) | fetched and decrypted packs, material chunks | never; local GC removes what no pin references |
 | Signature and format verification | (statement ID, signature set, rules version) | "these signatures verify and this record matches the CDDL" | the rules version changes |
 | Current authorization | (trusted Root, Grant, Anchor statement IDs) | who may write, read and administer; which scopes are active | the pin moves to another Root, Grant or Anchor |
-| Merge result | (merge algorithm version, Anchor statement ID, base Snapshot, sorted applied Commit IDs) | the read view | never; dropped when the pin moves |
+| Merge result | (merge algorithm version, merge kind, base version ID, sorted candidate version IDs) per artifact | the derived value or "conflict" | never (version IDs name immutable values); unused entries are removed by local GC |
 
 Verification says a record is well formed and signed; only the
 authorization cache, keyed by the trusted chain, says it counts now. A
