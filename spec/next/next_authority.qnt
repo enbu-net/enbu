@@ -7,7 +7,7 @@
 // Members are abstract principals 1..4. Devices 1..3 can sign; 9 is the
 // Recovery Code, which signs as a Root member but pins nothing.
 module next_authority {
-  type Grant = { term: int, authority: int, base: int }
+  type Grant = { term: int, authority: int, base: int, recoveryOnly: bool }
   type Anchor = { grant: int, seq: int, prev: int, members: Set[int], reapproved: Set[int] }
   type State = {
     grants: int -> Grant,
@@ -16,6 +16,7 @@ module next_authority {
     backup: int -> int,
     pin: int -> int,
     revoked: int -> Set[int],
+    reviewed: int -> Set[int],
     halted: int -> bool,
     lost: Set[int],
     nextAnchor: int,
@@ -35,12 +36,13 @@ module next_authority {
   var s: State
 
   action init = s' = {
-    grants: Map(0 -> { term: 1, authority: 1, base: EMERGENCY }),
+    grants: Map(0 -> { term: 1, authority: 1, base: EMERGENCY, recoveryOnly: false }),
     anchors: Map(0 -> { grant: 0, seq: 0, prev: -1, members: MEMBERS, reapproved: MEMBERS }),
     issued: DEVICES.mapBy(d => if (d == 1) 0 else -1),
     backup: DEVICES.mapBy(d => if (d == 1) 0 else -1),
     pin: DEVICES.mapBy(_ => 0),
     revoked: DEVICES.mapBy(_ => Set()),
+    reviewed: DEVICES.mapBy(_ => Set()),
     halted: DEVICES.mapBy(_ => false),
     lost: Set(),
     nextAnchor: 1,
@@ -84,17 +86,21 @@ module next_authority {
   }
 
   // Normal handover: the signers bring their pins and the Grant continues
-  // from the newest of them, which must descend every other one.
+  // from the newest of them, which must descend every other one. A Grant
+  // signed by the Recovery Code alone can name any published base: nothing
+  // vouches for it, so devices accept it only through review.
   action normalGrant(signing: Set[int], b: int, base: int): bool = all {
     s.nextAnchor <= MAX_ANCHOR, s.nextGrant <= MAX_GRANT, signers(signing),
     DEVICES.contains(b), not(s.lost.contains(b)),
     val pinned = signing.intersect(DEVICES).map(d => s.pin.get(d))
     all {
-      pinned.contains(base), pinned.forall(p => ancestors(s, base).contains(p)),
+      s.anchors.keys().contains(base),
+      pinned == Set() or pinned.contains(base), pinned.forall(p => ancestors(s, base).contains(p)),
       val g = s.nextGrant
       val id = s.nextAnchor
       val x = anchor(s, base)
-      s' = s.with("grants", s.grants.put(g, { term: maxTerm(s) + 1, authority: b, base: base }))
+      s' = s.with("grants", s.grants.put(g, { term: maxTerm(s) + 1, authority: b, base: base,
+                    recoveryOnly: signing.intersect(DEVICES) == Set() }))
             .with("anchors", s.anchors.put(id, { grant: g, seq: 0, prev: base, members: x.members, reapproved: Set() }))
             .with("issued", s.issued.set(b, id)).with("nextGrant", g + 1).with("nextAnchor", id + 1),
     }
@@ -107,7 +113,8 @@ module next_authority {
     DEVICES.contains(b), not(s.lost.contains(b)), members.contains(b),
     val g = s.nextGrant
     val id = s.nextAnchor
-    s' = s.with("grants", s.grants.put(g, { term: maxTerm(s) + 1, authority: b, base: EMERGENCY }))
+    s' = s.with("grants", s.grants.put(g, { term: maxTerm(s) + 1, authority: b, base: EMERGENCY,
+                    recoveryOnly: signing.intersect(DEVICES) == Set() }))
           .with("anchors", s.anchors.put(id, { grant: g, seq: 0, prev: -1, members: members, reapproved: members }))
           .with("issued", s.issued.set(b, id)).with("nextGrant", g + 1).with("nextAnchor", id + 1),
   }
@@ -118,7 +125,7 @@ module next_authority {
     val g = st.grants.get(y.grant)
     or {
       y.grant == p.grant and y.prev == pinned and y.seq == p.seq + 1,
-      g.term > term(st, pinned) and y.seq == 0 and
+      g.term > term(st, pinned) and y.seq == 0 and not(g.recoveryOnly) and
         (g.base == EMERGENCY or ancestors(st, y.prev).contains(pinned)),
     }
   }
@@ -139,7 +146,8 @@ module next_authority {
   action review(d: int, x: int): bool = all {
     s.anchors.keys().contains(x), not(s.halted.get(d)), not(s.lost.contains(d)),
     term(s, x) > term(s, s.pin.get(d)), not(follows(s, s.pin.get(d), x)),
-    s' = s.with("revoked", s.revoked.set(d, Set())).with("pin", s.pin.set(d, x)),
+    s' = s.with("revoked", s.revoked.set(d, Set())).with("pin", s.pin.set(d, x))
+          .with("reviewed", s.reviewed.setBy(d, r => r.union(Set(anchor(s, x).grant)))),
   }
 
   // Two Anchors at one position of one term, or two Grants for one term,
@@ -176,7 +184,14 @@ module next_authority {
   val revocation = DEVICES.forall(d =>
     anchor(s, s.pin.get(d)).members.intersect(s.revoked.get(d)) == Set())
 
-  val safety = revocation
+  // A Grant signed by the Recovery Code alone never takes a device over
+  // silently: the device pins it only after a person reviewed it.
+  val recoveryVisible = DEVICES.forall(d => {
+    val g = anchor(s, s.pin.get(d)).grant
+    not(s.grants.get(g).recoveryOnly) or s.reviewed.get(d).contains(g)
+  })
+
+  val safety = revocation and recoveryVisible
 
   // The Authority removes 4 and device 2 accepts it. A signer whose pin
   // is older hands over from before the removal: device 2 refuses it
@@ -195,7 +210,15 @@ module next_authority {
   // Authority whose first Anchor approves its members again.
   run recoveryCodeTest =
     init.then(lose(1)).then(emergencyGrant(Set(RECOVERY), 2, Set(1, 2)))
-      .then(accept(2, 1)).expect(safety and anchor(s, s.pin.get(2)).members == Set(1, 2))
+      .then(review(2, 1)).expect(safety and anchor(s, s.pin.get(2)).members == Set(1, 2))
+
+  // A thief holding only the Recovery Code cannot make a device follow a
+  // Grant automatically, even one that names the device's own pin as base.
+  run recoveryThiefNeedsReviewTest =
+    init.then(normalGrant(Set(RECOVERY), 3, 0)).then(accept(2, 1)).fail()
+
+  run recoveryThiefEmergencyNeedsReviewTest =
+    init.then(emergencyGrant(Set(RECOVERY), 3, Set(2, 3))).then(accept(2, 1)).fail()
 
   // A restored backup makes the Authority sign seq 1 twice; a device that
   // pinned one of them halts when it sees the other.

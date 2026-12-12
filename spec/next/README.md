@@ -90,19 +90,29 @@ A device pins one Anchor per scope and accepts a new Anchor automatically
 only when one of these holds:
 
 1. Same Grant, `seq = pin.seq + 1`, `previous = pin`.
-2. A Grant with a higher term, `seq = 0`, and either its base descends from
-   the pin (normal handover) or it is an emergency Grant (no base), whose
-   first Anchor approves its whole membership again.
+2. A Grant with a higher term, `seq = 0`, signed by at least one device
+   key, and either its base descends from the pin (normal handover) or it
+   is an emergency Grant (no base), whose first Anchor approves its whole
+   membership again.
 
 Anything else in a newer term needs a person to review the membership it
-shows; that review is the explicit re-approval. Normal handover: Root
+shows; that review is the explicit re-approval. In particular a Grant
+signed by the Recovery Code alone is never accepted automatically: nothing
+but the code vouches for its base, so a device that still works asks its
+owner first ("the Recovery Code appointed a new manager: approve?"). The
+recovering device takes it because its owner just typed the code. An owner
+who refuses answers with a normal handover of a higher term from their own
+device, which the other devices follow automatically, and removes the code
+from the Root. Normal handover: Root
 signers bring their pins and the base must descend every one of them.
 
 Revocation guarantee: a right a device saw revoked returns only through an
 explicit re-approval (an `added` member, an emergency Grant, or a review).
 Re-joining stays possible. `next_authority.qnt` checks this as
 `revocation`; with rule 2 weakened to accept any base, simulation finds a
-revoked member coming back.
+revoked member coming back. It also checks `recoveryVisible`: no device
+pins a Grant signed by the Recovery Code alone without a review; dropping
+the device-signature condition is caught.
 
 Non-branching is an assumption, not a guarantee. A restored backup can make
 an Authority sign two Anchors with the same Grant and seq, and a 1-of-2
@@ -253,7 +263,7 @@ Recovery is resumable, one scope at a time:
 | Code leaked | Its signing rights and readable scopes are exposed |
 | Code revoked | Later keys and data are protected; earlier ciphertext stays readable to it |
 | Storage account lost | The kit alone cannot recover |
-| Code used | Devices warn on their next sync ("the Recovery Code was used") |
+| Code used | A device that still works asks for review on its next sync before following |
 
 ## Local state
 
@@ -303,7 +313,7 @@ availability because the Authority is not always online.
 | Storage writer | Delete or hide objects (denial of service), roll back hint tags | Forge records; make a device accept an older Anchor than its pin |
 | Removed member | Keep what they already read; sign late Commits under old Anchors | Have them imported; read data under later keysets |
 | Stolen Authority device | Sign Anchors, prune its scope until replaced | Appoint Authorities; act after a new term reaches devices |
-| Recovery Code thief | What the code was granted (Root signing, chosen scopes) | Act unseen: devices warn on next sync |
+| Recovery Code thief | Read the scopes the code was granted; appoint an Authority that devices without a working owner (or a new device) accept | Take over a device that still works: it asks for review, and its owner can answer with a higher term |
 | Restored backup | Make the Authority equivocate | Go unnoticed by devices that see both records |
 
 ## Beginner UX
@@ -322,7 +332,7 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tool | Scope | Status |
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) conformant; not yet in the spec-tools bundle |
-| Quint `next_authority` | Terms, handover, emergency, revocation, equivocation | 4 tests; 30000 random traces of 12 and 20 steps with no violation; weakening the base rule is caught |
+| Quint `next_authority` | Terms, handover, emergency, Recovery Code takeover, revocation, equivocation | 6 tests; 30000 random traces of 12 and 20 steps with no violation; weakening the base rule is caught |
 | Quint `next_cut` | Cut races, auto-import, exact pruning, laundering | 4 tests; 3000 traces of 25 steps with no violation; dropping the writer check or the Snapshot exclusion is caught |
 | Tamarin | Root threshold (2-of-3 first, other k-of-n separately), Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | Long-term operation (1M Commits), backend equivalence, request counts | To do |
