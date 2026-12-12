@@ -2,8 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"math"
+	"reflect"
+	"runtime"
 	"sync"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -37,19 +39,36 @@ var joinKillOnCloseJob = sync.OnceValue(func() error {
 // starts a child (CREATE_BREAKAWAY_FROM_JOB), which only programs that mean to
 // outlive their parent do; refusing would make them fail to start.
 func newKillOnCloseJob() (windows.Handle, error) {
-	job, err := windows.CreateJobObject(nil, nil)
-	if err != nil {
-		return 0, fmt.Errorf("creating a job object: %w", err)
-	}
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
 		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
 			LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK,
 		},
 	}
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+	var pin runtime.Pinner
+	defer pin.Unpin()
+	addr, size, err := pinJobLimits(&pin, &info)
+	if err != nil {
+		return 0, err
+	}
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return 0, fmt.Errorf("creating a job object: %w", err)
+	}
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, addr, size); err != nil {
 		_ = windows.CloseHandle(job)
 		return 0, fmt.Errorf("configuring the job object: %w", err)
 	}
 	return job, nil
+}
+
+// The Windows bindings take an integer address, which does not keep the
+// Go object alive. Pin the structure until the caller completes the syscall.
+func pinJobLimits(pin *runtime.Pinner, info *windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION) (uintptr, uint32, error) {
+	v := reflect.ValueOf(info)
+	size := v.Type().Elem().Size()
+	if size > math.MaxUint32 {
+		return 0, 0, windows.ERROR_BAD_LENGTH
+	}
+	pin.Pin(info)
+	return v.Pointer(), uint32(size), nil
 }

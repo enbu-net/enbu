@@ -138,7 +138,6 @@ var envFiles = map[string]string{
 
 // unsafeFiles may import unsafe.
 var unsafeFiles = map[string]string{
-	"cli/run_windows.go":                 "Job Object structures for `enbu run`",
 	"pkg/identity/enclave_api_darwin.go": "Secure Enclave through CoreFoundation",
 }
 

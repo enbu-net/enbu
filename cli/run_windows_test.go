@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"runtime"
 	"testing"
 	"time"
 
@@ -91,5 +92,33 @@ func TestMergedEnvFoldsCaseOnWindows(t *testing.T) {
 	got := mergedEnv([]string{"Path=C:\\Windows"}, map[string]string{"PATH": "C:\\tools"}, false)
 	if len(got) != 1 || got[0] != "PATH=C:\\tools" {
 		t.Fatalf("mergedEnv = %q, want one PATH", got)
+	}
+}
+
+func TestKillOnCloseJobLimits(t *testing.T) {
+	t.Parallel()
+	job, err := newKillOnCloseJob()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = windows.CloseHandle(job) }()
+
+	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	var pin runtime.Pinner
+	defer pin.Unpin()
+	addr, size, err := pinJobLimits(&pin, &limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read uint32
+	if err := windows.QueryInformationJobObject(job, windows.JobObjectExtendedLimitInformation, addr, size, &read); err != nil {
+		t.Fatal(err)
+	}
+	if read != size {
+		t.Fatalf("Windows returned %d bytes for a %d-byte limit structure", read, size)
+	}
+	const want = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
+	if got := limits.BasicLimitInformation.LimitFlags; got != want {
+		t.Fatalf("job limits = %#x, want %#x", got, want)
 	}
 }
