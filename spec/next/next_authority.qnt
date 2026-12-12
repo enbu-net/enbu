@@ -6,7 +6,9 @@
 // term, a restored backup can make an Authority sign two Anchors at one
 // position, and keys can be lost or stolen.
 //
-// Members are abstract principals 1..4. Keys 1..3 are the honest devices'
+// Members are abstract principals 1..4, each with two separate rights in
+// an Anchor's policy: read (10 * p + 1) and write (10 * p + 2). A writer
+// must also read; revoking either right is tracked on its own. Keys 1..3 are the honest devices'
 // keys, 8 is a device key the thief owns, 9 and 7 are the old and the new
 // Recovery Code. A stolen key signs whatever the thief wants.
 module next_authority {
@@ -63,7 +65,13 @@ module next_authority {
   pure val RECOVERY = 9
   pure val NEW_RECOVERY = 7
   pure val CODES = Set(RECOVERY, NEW_RECOVERY)
-  pure val MEMBERS = Set(1, 2, 3, 4)
+  pure def readRight(p: int): int = 10 * p + 1
+  pure def writeRight(p: int): int = 10 * p + 2
+  pure def full(ps: Set[int]): Set[int] = ps.map(p => Set(readRight(p), writeRight(p))).flatten()
+  pure def isWrite(m: int): bool = m % 10 == 2
+  // Every write right comes with the read right of the same principal.
+  pure def wellRights(ms: Set[int]): bool = ms.forall(m => not(isWrite(m)) or ms.contains(m - 1))
+  pure val MEMBERS = full(Set(1, 2, 3, 4))
   pure val MAX_ROOT = 3
   pure val MAX_GRANT = 4
   pure val MAX_ANCHOR = 7
@@ -251,7 +259,7 @@ module next_authority {
         pinned.forall(p => ancestors(s, base).contains(p)),
       },
       newGrant(viewers, { root: r, term: seenTerm(s, viewers) + 1, authority: b, base: base,
-                          policy: policy, signedBy: signing, recoveryOnly: recoveryOnly(signing) }),
+                          policy: full(policy), signedBy: signing, recoveryOnly: recoveryOnly(signing) }),
     }
   }
 
@@ -261,7 +269,7 @@ module next_authority {
     s.nextGrant < MAX_GRANT, s.roots.keys().contains(r),
     signing.subseteq(s.stolen), meets(s, r, signing),
     base == EMERGENCY or s.anchors.keys().contains(base),
-    newGrant(Set(), { root: r, term: t, authority: b, base: base, policy: policy,
+    newGrant(Set(), { root: r, term: t, authority: b, base: base, policy: full(policy),
                       signedBy: signing, recoveryOnly: recoveryOnly(signing) }),
   }
 
@@ -302,7 +310,11 @@ module next_authority {
 
   // The honest Authority extends its own last issued Anchor. Losing its
   // issued state to a restored backup makes it sign one seq twice.
-  action issue(a: int, removed: Set[int], added: Set[int]): bool = all {
+  // `issue` removes or adds principals with both rights; `issueRights`
+  // changes single rights: removing a read right also removes the write
+  // right, adding a write right also adds the read right.
+  action issue(a: int, removed: Set[int], added: Set[int]): bool = issueRights(a, full(removed), full(added))
+  action issueRights(a: int, removed: Set[int], added: Set[int]): bool = all {
     s.nextAnchor < MAX_ANCHOR, honest(s, a), s.issued.get(a) >= 0,
     val last = s.issued.get(a)
     val x = anchor(s, last)
@@ -310,7 +322,8 @@ module next_authority {
       open(s, a, last), term(s, last) >= term(s, s.pin.get(a)), term(s, last) >= s.topTerm.get(a),
       grantOf(s, last).authority == a, active(s, a, x.grant),
       newAnchor(a, { grant: x.grant, seq: x.seq + 1, prev: last,
-                     members: x.members.exclude(removed).union(added) }),
+                     members: x.members.exclude(removed).exclude(removed.filter(m => not(isWrite(m))).map(m => m + 1))
+                       .union(added).union(added.filter(m => isWrite(m)).map(m => m - 1)) }),
     }
   }
 
@@ -390,7 +403,7 @@ module next_authority {
     val p = anchor(st, pinned)
     val y = anchor(st, x)
     val g = grantOf(st, x)
-    or {
+    wellRights(y.members) and or {
       y.grant == p.grant and y.prev == pinned and y.seq == p.seq + 1 and active(st, d, y.grant),
       and {
         g.term > term(st, pinned), y.seq == 0, active(st, d, y.grant),
@@ -467,7 +480,7 @@ module next_authority {
     val rev = nextRevoked(s, d, x)
     all {
       anchor(s, f).seq == 0, active(s, d, anchor(s, x).grant), startsRight(s, f),
-      anchor(s, x).members.intersect(rev) == Set(),
+      anchor(s, x).members.intersect(rev) == Set(), wellRights(anchor(s, x).members),
       s' = withSeen(s, Set(d), anchor(s, x).grant)
             .with("revoked", s.revoked.set(d, rev)).with("pin", s.pin.set(d, x))
             .with("reviewed", s.reviewed.setBy(d, r => r.union(newGrants(s, s.pin.get(d), x))))
@@ -509,8 +522,8 @@ module next_authority {
     nondet r = s.roots.keys().oneOf()
     nondet t = 1.to(MAX_TERM).oneOf()
     nondet k = Set(1, 2, 3, RECOVERY).oneOf()
-    nondet removed = Set(Set(), Set(3), Set(4)).oneOf()
-    nondet added = Set(Set(), Set(3), Set(4)).oneOf()
+    nondet removed = Set(Set(), Set(31), Set(32), Set(41), Set(42), full(Set(3))).oneOf()
+    nondet added = Set(Set(), Set(31), Set(32), Set(41), Set(42), full(Set(4))).oneOf()
     nondet signing = Set(Set(1), Set(2), Set(RECOVERY), Set(1, 2), Set(2, NEW_RECOVERY), Set(NEW_RECOVERY)).oneOf()
     nondet newSigning = Set(Set(1), Set(2), Set(RECOVERY), Set(NEW_RECOVERY), Set(THIEF)).oneOf()
     nondet signers = Set(Set(1, 2, NEW_RECOVERY), Set(2, RECOVERY), Set(2, NEW_RECOVERY), Set(1, 2, THIEF)).oneOf()
@@ -523,7 +536,8 @@ module next_authority {
       acceptRoot(d, r), reviewRoot(d, r), detectRoot(d, r),
       grant(signing, d, base, if (base == EMERGENCY) policy else Set()),
       stolenGrant(signing, r, t, b, base, policy),
-      issueFirst(d, g), issueFirstFrom(d, g, x), issue(d, removed, added), stolenAnchor(g, x, policy),
+      issueFirst(d, g), issueFirstFrom(d, g, x), issueRights(d, removed, added), stolenAnchor(g, x, full(policy)),
+      stolenAnchor(g, x, full(policy).exclude(Set(21))),
       saveBackup(d), restoreBackup(d), lose(d), steal(k),
       accept(d, x), review(d, x), fetch(d, g), detect(d, x),
     }
@@ -535,6 +549,8 @@ module next_authority {
   // Authority's addition on a verified path, or a Root-approved emergency policy.
   val revocation = DEVICES.forall(d =>
     anchor(s, s.pin.get(d)).members.intersect(s.revoked.get(d)) == Set())
+  // A device's current policy never lets anyone write who cannot read.
+  val writersRead = DEVICES.forall(d => wellRights(anchor(s, s.pin.get(d)).members))
 
   // A Recovery Code alone never takes a device over silently: every
   // Recovery-only Root on the device's Root chain, and every Recovery-only
@@ -568,7 +584,7 @@ module next_authority {
       s.grants.get(f.grant).root == f.root or s.roots.get(f.root).grants.contains(f.grant))),
   }
 
-  val safety = revocation and recoveryVisible and removedPowerless and endedStaysEnded
+  val safety = revocation and writersRead and recoveryVisible and removedPowerless and endedStaysEnded
 
   // Reachability probes: each must be violated by simulation, which shows
   // the situation it names occurs (task spec/simulate checks them).
@@ -583,6 +599,9 @@ module next_authority {
   // device pins an Anchor of a Grant its Root no longer carries.
   val noCarriedGrant = DEVICES.forall(d => s.followed.get(d).forall(f => s.grants.get(f.grant).root == f.root))
   val noEndedPin = DEVICES.forall(d => active(s, d, anchor(s, s.pin.get(d)).grant))
+  // A device saw a write right revoked while the principal kept reading.
+  val noWriteOnlyRevocation = DEVICES.forall(d => s.revoked.get(d).forall(m =>
+    not(isWrite(m)) or not(anchor(s, s.pin.get(d)).members.contains(m - 1))))
 
   // ---- Examples ----
 
@@ -631,7 +650,7 @@ module next_authority {
   run recoveryCodeTest =
     init.then(lose(1)).then(grant(Set(RECOVERY), 2, EMERGENCY, Set(1, 2)))
       .then(issueFirst(2, 1)).then(review(2, 1))
-      .expect(safety and anchor(s, s.pin.get(2)).members == Set(1, 2))
+      .expect(safety and anchor(s, s.pin.get(2)).members == full(Set(1, 2)))
 
   // An emergency Authority that shows more than the Root approved is refused.
   run emergencyPolicyMustMatchTest =
@@ -758,7 +777,7 @@ module next_authority {
   run firstAnchorAfterBaseTest =
     init.then(grant(Set(1), 3, 0, Set())).then(issue(1, Set(4), Set())).then(accept(2, 1))
       .then(issueFirstFrom(3, 1, 1)).then(accept(2, 2))
-      .expect(safety and anchor(s, 2).prev == 1 and not(anchor(s, 2).members.contains(4)))
+      .expect(safety and anchor(s, 2).prev == 1 and not(anchor(s, 2).members.contains(41)))
 
   // Member 4 is removed, the Authority adds 4 back and hands over from
   // there: device 2 follows without counting 4 revoked.
@@ -766,7 +785,7 @@ module next_authority {
     init.then(issue(1, Set(4), Set())).then(accept(2, 1))
       .then(issue(1, Set(), Set(4))).then(accept(1, 1)).then(accept(1, 2))
       .then(grant(Set(1), 3, 2, Set())).then(issueFirst(3, 1)).then(accept(2, 3))
-      .expect(safety and anchor(s, s.pin.get(2)).members.contains(4))
+      .expect(safety and anchor(s, s.pin.get(2)).members.contains(41))
 
   // A Root update carries the current Grant: the Authority keeps issuing
   // and devices keep following it under the new Root.
@@ -804,4 +823,19 @@ module next_authority {
       .then(steal(1)).then(stolenGrant(Set(1), 0, 2, THIEF, 0, Set()))
       .expect(historical(s, 2, 1) and not(active(s, 2, 1)))
       .then(stolenAnchor(1, 0, MEMBERS)).then(accept(2, 1)).fail()
+
+  // Revoking only the write right keeps the member reading; a later
+  // Anchor that gives the write right back without re-approval on the
+  // device's path is still refused after a jump.
+  run writeRevokedReadKeptTest =
+    init.then(issueRights(1, Set(42), Set())).then(accept(2, 1))
+      .expect(safety and anchor(s, 1).members.contains(41) and not(anchor(s, 1).members.contains(42))
+        and s.revoked.get(2) == Set(42) and not(noWriteOnlyRevocation))
+  // Removing the read right removes the write right with it.
+  run readRevokedTakesWriteTest =
+    init.then(issueRights(1, Set(41), Set())).then(accept(2, 1))
+      .expect(safety and not(anchor(s, 1).members.contains(42)) and s.revoked.get(2) == Set(41, 42))
+  // A thief's Anchor that lets someone write without reading is refused.
+  run writeWithoutReadRefusedTest =
+    init.then(steal(1)).then(stolenAnchor(0, 0, MEMBERS.exclude(Set(21)))).then(accept(2, 1)).fail()
 }

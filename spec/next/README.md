@@ -89,6 +89,21 @@ Root (k of n device keys, optional Recovery Code)
            └─ Commits (signed by writers named in the Anchor's keyset)
 ```
 
+Roles (one device may hold several):
+
+| Role | Who | May |
+| --- | --- | --- |
+| Root signer ("admin" in the UI) | a key in the Root, k of them together | update the Root (signers, threshold, Recovery Code, which Grants stay active), appoint or end a scope's Authority with a Grant, register and approve scopes |
+| Authority | the device a scope's active Grant names | sign that scope's Anchors: cuts, writers and readers of the scope, deletion plans |
+| Writer | a write right in the scope's current policy | sign Commits under that scope's Anchors; a writer always also reads |
+| Reader | a read right in the scope's current policy | receive the scope's data key |
+
+Read and write rights are revoked separately: losing the write right
+keeps the person reading, losing the read right takes the write right with
+it, and either comes back only through explicit re-approval (see below).
+`next_authority.qnt` models rights per principal (`writersRead`, and
+`revocation` per right).
+
 Every device works from what it has seen: its pinned Root, its pinned
 Anchor per scope and the Grants it has fetched. Nothing is global. A
 signer picks a new term as one more than the highest term it has seen, so
@@ -862,7 +877,7 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tool | Scope | Status |
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
-| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 33 tests; 60000 random traces of 20 steps; 8 reachability probes reached |
+| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), read and write rights revoked separately, emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 36 tests; 60000 random traces of 20 steps; 9 reachability probes reached |
 | Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import, completion certified by the Authority, reviewed recovery, exact pruning, convergence | 29 tests; 40000 traces of 25 steps; 7 probes reached |
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, a Root that ends a term, equivocation, probing for a newer term and Root before deleting | 17 tests; 50000 traces of 20 steps; 6 probes reached (including an actual equivocation, which `retained` no longer exempts) |
 | Quint `next_recovery` | Recovery Code replacement across scopes, repeated three times, stopping between any two steps, the old code closed once done, scopes Root update A missed and scopes registered behind the Root held, approved or given up, the old kit kept until then, a stale Authority rekeying | 16 tests; 50000 traces of 30 steps; 4 probes reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, keeping a missed scope active, or a keyset wrapping a removed code is caught |
