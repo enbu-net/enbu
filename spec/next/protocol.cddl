@@ -63,9 +63,18 @@ recovery-progress = [
   scopes: [* id],                   ; directory scopes not moved yet, sorted
 ]
 
-root-signer = [
+root-signer = device-signer / recovery-signer
+device-signer = [
   key: public-key,
-  recovery: bool,                   ; true for a Recovery Code key
+  recovery: false,
+]
+; A Recovery Code key also names its age recipient and the scopes whose
+; keysets must wrap to it (null: every scope).
+recovery-signer = [
+  key: public-key,
+  recovery: true,
+  recipient: recipient,
+  scopes: [* id] / null,
 ]
 
 grant = [
@@ -133,8 +142,12 @@ pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
 ; encryption. Members are sorted by key and appear once. The Anchor's
 ; keyset must agree with it: writers = keys of members with "write", in
 ; the same order, and the current generation has exactly one wrap per
-; member with "read" (to that member's recipient) plus Recovery Code
-; recipients the Root lists for this scope.
+; member with "read" (to that member's recipient) plus one per
+; recovery-signer of the Root the Anchor's Grant names whose scopes include
+; this scope. While that Root's `recovery` names an old code key, the wrap
+; to that key is optional (a moved scope has dropped it); the wrap to every
+; other listed code key is required, so checking an Anchor never waits for
+; a later Root update.
 policy = [
   members: [* member],
 ]

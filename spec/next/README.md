@@ -393,7 +393,9 @@ stores it; the person keeps it on paper or in their own password manager.
     Checked: `hpke.MLKEM768X25519().NewPrivateKey(seed)` is deterministic
     for a 32-byte seed.
 - The recovery key is one Root signer and, per scope by choice, one keyset
-  recipient. Personal default: Root 1-of-2 (device + Recovery Code).
+  recipient. Its Root entry carries its age recipient and the scopes it
+  reads (all by default), so a verifier checks every keyset against the
+  Root alone. Personal default: Root 1-of-2 (device + Recovery Code).
   Organizations: it counts as one of k and reads only the scopes chosen.
 - Derived keys live only inside `pkg/secretmem`; Go and library copies are
   erased only on linux/amd64 and linux/arm64.
