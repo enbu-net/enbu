@@ -39,7 +39,7 @@ export enum Code {
     CodeIdentityUnavailable = "identity_unavailable",
 
     /**
-     * the output file is not dotenv; pulling again with replace overwrites it
+     * enbu run requires dotenv input
      */
     CodeOutputUnreadable = "output_unreadable",
     CodeAuthTPMAccessDenied = "auth_tpm_access_denied",
@@ -62,7 +62,7 @@ export enum Code {
     CodeFilePathInvalid = "file_path_invalid",
 
     /**
-     * an environment file, or all of them together, exceed what an environment holds
+     * the dotenv input exceeds the run limit
      */
     CodeFileTooLarge = "file_too_large",
 
