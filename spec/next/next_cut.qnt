@@ -199,6 +199,8 @@ module next_cut {
       x.anchor == s.pin.get(d), writers(s, d).contains(x.author),
       x.reviewed or writers(s, d).contains(rootAuthor(s, c)),
       x.observed.subseteq(known(s, d)), wellFormed(s, d, x),
+      // An import is checked against its published source.
+      x.origin == NONE or (s.inbox.contains(x.origin) and not(s.deleted.contains(x.origin))),
       s' = s.with("applied", s.applied.setBy(d, a => a.union(Set(c))))
             .with("view", s.view.setBy(d, w => w.exclude(x.observed).union(versions(s, c)))),
     }
@@ -271,7 +273,6 @@ module next_cut {
   action importKnown(d: int, c: int, reviewed: bool): bool = {
     val x = commit(s, c)
     val author = rootAuthor(s, c)
-    val mine = s.outbox.get(d).contains(c)
     all {
       s.next <= MAX_ID,
       if (reviewed) d == author
@@ -280,7 +281,9 @@ module next_cut {
         statusKnown(s, d, c),
         x.observed.forall(v => known(s, d).contains(v) or resolved(s, d, v)),
       },
-      mine or (s.inbox.contains(c) and not(s.deleted.contains(c))),
+      // The source is published first, so every receiver can check the
+      // import against it.
+      s.inbox.contains(c), not(s.deleted.contains(c)),
       x.anchor < s.pin.get(d), not(coveredFor(s, d, c)), not(handled(s, d, c)),
       writers(s, d).contains(d), writers(s, d).contains(author),
       not(s.commits.keys().exists(i => commit(s, i).origin == c and
@@ -455,11 +458,11 @@ module next_cut {
   // An import is published and another cut lands before the Authority
   // applies it: the import is imported again.
   run importAcrossTwoCutsTest =
-    init.then(write(2, Set(1), false)).then(cut(Set(), 0)).then(advance(2, 1)).then(autoImport(2, 1))
+    init.then(write(2, Set(1), false)).then(cut(Set(), 0)).then(publish(2, 1)).then(advance(2, 1)).then(autoImport(2, 1))
       .then(publish(2, 2)).then(cut(Set(), 0)).then(advance(2, 2)).then(autoImport(2, 2))
       .then(publish(2, 3)).then(deliver(1, 3)).then(cut(Set(), 0))
       .expect(safety and handled(s, 1, 1) and handled(s, 1, 2))
-      .then(prune).expect(safety and s.deleted == Set(2))
+      .then(prune).expect(safety and s.deleted == Set(1, 2))
 
   // B observed A; neither reached a cut. The Authority finds only B: its
   // base A is unresolved, so B is not imported automatically.
@@ -541,6 +544,11 @@ module next_cut {
       .then(autoImport(1, 1)).then(autoImport(2, 1)).then(publish(1, 2)).then(publish(2, 3)).then(deliver(1, 3))
       .then(cut(Set(), 0))
       .expect(safety and anchorAt(s, 2).snapshot.filter(v => v.a == 11) == Set({ c: 2, a: 11 }, { c: 3, a: 11 }))
+
+  // An unpublished edit is not imported: receivers could not check the
+  // import against it.
+  run unpublishedSourceNotImportedTest =
+    init.then(write(2, Set(1), false)).then(cut(Set(), 0)).then(advance(2, 1)).then(autoImport(2, 1)).fail()
 
   // Concurrent edits stay as two candidates through a cut.
   run concurrentEditsSurviveCutTest =

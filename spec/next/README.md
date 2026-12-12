@@ -226,7 +226,11 @@ an edit-delete conflict.
 
 Snapshot audit: a device that applied the same Commits recomputes
 `previous snapshot ∪ coverage \ replaced \ dropped tombstones` and
-compares; a mismatch is a warning and stops administration.
+compares; a mismatch is a warning and stops administration. The previous
+Snapshot comes from the device's own pin (kept in its local state), so
+deleting the previous Snapshot root does not stop the audit; a device
+that never held the previous Snapshot (a new device, or one that skipped
+Anchors) cannot audit that cut and accepts it as a new device would.
 `next_cut.qnt` checks this as `compaction`.
 
 ### Late edits and auto-import
@@ -234,8 +238,11 @@ compares; a mismatch is a warning and stops administration.
 A Commit made under an older Anchor and not in the next Anchor's coverage
 is late. It is never applied directly. Its author, the Authority at a cut,
 or the importer of a late import republishes it under the current Anchor
-with `origin` naming the Commit it republishes and the original author,
-replacing only the observed versions still known. Origin identifies the
+with `origin` naming the Commit it republishes and the original author.
+The source is published first (a device publishes its own late edit
+before importing it), and it stays until the import is handled, so every
+receiver checks the import against it. The import replaces only the
+observed versions still known. Origin identifies the
 source; it does not decide that the work is done. A device counts the link
 only after checking the import against the source record: the same values,
 and observed versions a subset of the source's. An edit is handled once
@@ -292,11 +299,16 @@ type Store interface {
   them itself, because once the horizon passes their Coverage pruning
   can no longer show they were covered). The plan
   is part of the Anchor (`deletions`) and runs only after that Anchor is
-  published. A new term inherits the plan of its base, and its base is the
-  newest Anchor of the old term that discovery finds (so nothing the old
-  Authority deleted is needed by the new term). An emergency term starts
+  published and the Authority then probed for the next term's Grant
+  (`g-{scope}-{term + 1}`) and found none. A new Authority publishes its
+  Grant before it reads its base, and its base is the newest Anchor of the
+  old term that discovery finds. With read-after-write storage, an old
+  Authority whose probe found no Grant published its Anchor before that
+  read, so the new term inherits the plan and covers what it covered; an
+  old Authority that keeps cutting after an unseen handover can confirm
+  none of those Anchors and deletes nothing of them. An emergency term starts
   with an empty plan and its own Snapshot root holding every current blob;
-  the old Authority may keep deleting until it learns of the new term.
+  the old Authority may keep running plans it confirmed earlier.
   A deletion plan never names a root holding the current Snapshot or a
   Commit not yet handled. `next_gc.qnt` checks this as `retained`.
 - A grace period (for example 7 days) protects against operator mistakes
@@ -491,8 +503,8 @@ shows approval per scope ("production: waiting for こたのPC").
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
 | Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 23 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 18 tests; 50000 traces of 25 steps; 6 probes reached |
-| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation | 5 tests; 50000 traces of 20 steps; 3 probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 19 tests; 50000 traces of 25 steps; 6 probes reached |
+| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 6 tests; 50000 traces of 20 steps; 3 probes reached |
 | Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done | 4 tests; 20000 traces; finishing is reached; destroying the old kit early or finishing before every scope moved is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |

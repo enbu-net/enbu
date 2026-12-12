@@ -175,7 +175,7 @@ changes = [
 ; An import names the Commit it republishes (itself possibly an import) and
 ; the author of the original edit, who must be a writer of this Anchor.
 origin = [
-  commit: digest,                   ; statement ID of the imported Commit
+  commit: record-ref,               ; the imported Commit, published before this one
   author: digest,                   ; signer of the original edit
   reviewed: bool,                   ; true only when this Commit is signed by
                                     ; `author`: a person's choice, which may keep
