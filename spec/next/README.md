@@ -106,8 +106,13 @@ A device accepts a new Anchor automatically only when one of these holds:
 1. Same Grant, `seq = pin.seq + 1`, `previous = pin`.
 2. A Grant with a higher term, `seq = 0`, valid under the pinned Root,
    signed by at least one device key, and either
-   - normal handover: the first Anchor's `previous` is the Grant's base and
-     the base descends from the pin, or
+   - normal handover: the Grant's base descends from the pin, and the
+     first Anchor's `previous` is the base or an Anchor of the base's
+     Grant that descends from it. The base is a lower bound fixed when the
+     Root signs; the old Authority may cut again before the new one
+     starts. The new Authority publishes the Grant, then reads the newest
+     Anchor of the old term and continues from that one, so it inherits
+     every deletion plan the old Authority confirmed. Or
    - emergency: no base, and the first Anchor carries exactly the policy
      whose digest the Grant names (`grant.policy`). The Root signers
      approve that membership; the Authority cannot add to it.
@@ -240,8 +245,14 @@ is late. It is never applied directly. Its author, the Authority at a cut,
 or the importer of a late import republishes it under the current Anchor
 with `origin` naming the Commit it republishes and the original author.
 The source is published first (a device publishes its own late edit
-before importing it), and it stays until the import is handled, so every
-receiver checks the import against it. The import replaces only the
+before importing it), and it stays while any stored import that names it
+is not yet handled, so every receiver checks the import against it. A
+cut or a prune skips such a source even when its own status is settled
+(two devices may import the same late edit; the first import being
+covered does not free the source of the second). An import that arrives
+after its source is gone cannot be checked and is void: receivers ignore
+it and pruning deletes it. Nothing is lost, because the Authority deletes
+a source only once its edit is handled (or its author lost write access). The import replaces only the
 observed versions still known. Origin identifies the
 source; it does not decide that the work is done. A device counts the link
 only after checking the import against the source record: the same values,
@@ -301,8 +312,9 @@ type Store interface {
   is part of the Anchor (`deletions`) and runs only after that Anchor is
   published and the Authority then probed for the next term's Grant
   (`g-{scope}-{term + 1}`) and found none. A new Authority publishes its
-  Grant before it reads its base, and its base is the newest Anchor of the
-  old term that discovery finds. With read-after-write storage, an old
+  Grant before it reads the old term, and its first Anchor follows the
+  newest Anchor of the old term that discovery finds (the Grant's base is
+  only a lower bound, signed earlier by the Root). With read-after-write storage, an old
   Authority whose probe found no Grant published its Anchor before that
   read, so the new term inherits the plan and covers what it covered; an
   old Authority that keeps cutting after an unseen handover can confirm
@@ -397,6 +409,9 @@ stores it; the person keeps it on paper or in their own password manager.
   reads (all by default), so a verifier checks every keyset against the
   Root alone. Personal default: Root 1-of-2 (device + Recovery Code).
   Organizations: it counts as one of k and reads only the scopes chosen.
+  A replacement code keeps the scope set of the code it replaces:
+  migration, the Root B gate and completion cover only those scopes, and
+  a scope no code reads never wraps to one.
 - Derived keys live only inside `pkg/secretmem`; Go and library copies are
   erased only on linux/amd64 and linux/arm64.
 
@@ -504,10 +519,10 @@ shows approval per scope ("production: waiting for こたのPC").
 | Tool | Scope | Status |
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
-| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 23 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 19 tests; 50000 traces of 25 steps; 6 probes reached |
-| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 6 tests; 50000 traces of 20 steps; 3 probes reached |
-| Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done | 4 tests; 20000 traces; finishing is reached; destroying the old kit early or finishing before every scope moved is caught |
+| Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 24 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 20 tests; 60000 traces of 25 steps; 7 probes reached |
+| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 8 tests; 50000 traces of 20 steps; 3 probes reached |
+| Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done | 5 tests; 20000 traces; finishing is reached; destroying the old kit early or finishing before every scope moved is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |

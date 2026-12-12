@@ -248,17 +248,27 @@ module next_authority {
     st.anchors.keys().exists(x => anchor(st, x).grant == g and anchor(st, x).seq == 0)
 
   // The appointed Authority signs the first Anchor of its term: the base's
-  // membership (normal) or the policy the Root approved (emergency).
+  // membership (normal) or the policy the Root approved (emergency). The
+  // Grant's base is a lower bound: after the Grant is published the
+  // Authority continues from the newest Anchor of that term it finds,
+  // which descends from the base.
   action issueFirst(a: int, g: int): bool = all {
+    s.grants.keys().contains(g), issueFirstFrom(a, g, s.grants.get(g).base),
+  }
+  pure def continues(st: State, base: int, prev: int): bool =
+    prev == base or (base != EMERGENCY and st.anchors.keys().contains(prev) and
+      ancestors(st, prev).contains(base) and anchor(st, prev).grant == anchor(st, base).grant)
+  action issueFirstFrom(a: int, g: int, prev: int): bool = all {
     s.nextAnchor < MAX_ANCHOR, honest(s, a), s.grants.keys().contains(g),
     s.seenGrants.get(a).contains(g), not(hasFirst(s, g)),
     val x = s.grants.get(g)
     all {
       x.authority == a, x.term > s.halted.get(a), x.term >= term(s, s.pin.get(a)),
       s.issued.get(a) < 0 or x.term > term(s, s.issued.get(a)),
+      continues(s, x.base, prev),
       val emergency = x.base == EMERGENCY
-      newAnchor(a, { grant: g, seq: 0, prev: x.base,
-                     members: if (emergency) x.policy else anchor(s, x.base).members }),
+      newAnchor(a, { grant: g, seq: 0, prev: prev,
+                     members: if (emergency) x.policy else anchor(s, prev).members }),
     }
   }
 
@@ -324,7 +334,7 @@ module next_authority {
   // one shows exactly the policy the Root approved.
   pure def startsRight(st: State, x: int): bool = {
     val g = grantOf(st, x)
-    anchor(st, x).prev == g.base and (g.base != EMERGENCY or anchor(st, x).members == g.policy)
+    continues(st, g.base, anchor(st, x).prev) and (g.base != EMERGENCY or anchor(st, x).members == g.policy)
   }
 
   // The Grants of the Anchors after the pin up to x (or all of x's
@@ -469,7 +479,7 @@ module next_authority {
       acceptRoot(d, r), reviewRoot(d, r), detectRoot(d, r),
       grant(signing, d, base, if (base == EMERGENCY) policy else Set()),
       stolenGrant(signing, r, t, b, base, policy),
-      issueFirst(d, g), issue(d, removed, added), stolenAnchor(g, x, policy),
+      issueFirst(d, g), issueFirstFrom(d, g, x), issue(d, removed, added), stolenAnchor(g, x, policy),
       saveBackup(d), restoreBackup(d), lose(d), steal(k),
       accept(d, x), review(d, x), fetch(d, g), detect(d, x),
     }
@@ -655,6 +665,14 @@ module next_authority {
     init.then(issue(1, Set(), Set())).then(accept(1, 1)).then(accept(2, 1))
       .then(grant(Set(2), 3, 1, Set())).then(issueFirst(3, 1)).then(accept(1, 2))
       .then(issue(1, Set(), Set())).fail()
+
+  // The old Authority removes 4 after the Grant named its base: the new
+  // Authority continues from that later Anchor, and device 2, which saw
+  // the removal, follows.
+  run firstAnchorAfterBaseTest =
+    init.then(grant(Set(1), 3, 0, Set())).then(issue(1, Set(4), Set())).then(accept(2, 1))
+      .then(issueFirstFrom(3, 1, 1)).then(accept(2, 2))
+      .expect(safety and anchor(s, 2).prev == 1 and not(anchor(s, 2).members.contains(4)))
 
   // Member 4 is removed, the Authority adds 4 back and hands over from
   // there: device 2 follows without counting 4 revoked.

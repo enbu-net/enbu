@@ -34,6 +34,7 @@ module next_gc {
   pure val MAX_ROOT = 14
   pure val EMERGENCY = -1
   pure val DEPTH = 8
+  pure val MAX_TERM = 4
   // Snapshot roots are numbered from 100 so they never collide with blobs.
   pure val SNAPSHOT_ROOTS = 100
 
@@ -122,21 +123,33 @@ module next_gc {
           .with("auth", s.auth.setBy(a, m => { ...m, done: m.done.union(Set(r)) })),
   }
 
-  // Normal handover: the new Authority continues from the newest Anchor of
-  // the old term that storage shows, and inherits its plan.
+  // Appointment: the Grant of the next term is published first. It names
+  // the term and the Authority, not the Anchor it continues from, so an
+  // old Authority's probe sees it from here on.
+  action appoint(b: int): bool = all {
+    s.term < MAX_TERM, not(AUTHORITIES.exists(a => waiting(s, a))),
+    s' = s.with("auth", s.auth.set(b, { cur: -1, term: s.term + 1, done: Set(), confirmed: -1 }))
+          .with("term", s.term + 1),
+  }
+  pure def waiting(st: State, b: int): bool =
+    st.auth.get(b).term == st.term and st.auth.get(b).cur < 0 and newestOf(st, st.term) < 0
+
+  // Normal handover: afterwards the new Authority reads the newest Anchor
+  // of the old term that storage shows, continues from it with its first
+  // Anchor and inherits its plan.
   action handover(b: int): bool = all {
-    s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT,
-    val base = newestOf(s, s.term)
+    s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT, waiting(s, b),
+    val base = newestOf(s, s.term - 1)
     val x = anchor(s, base)
     val root = SNAPSHOT_ROOTS + s.nextRoot
     all {
       x.snapshot.forall(b2 => present(s, b2)),
       val id = s.nextAnchor
-      s' = s.with("anchors", s.anchors.put(id, { term: s.term + 1, seq: 0, prev: base, snapshot: x.snapshot,
+      s' = s.with("anchors", s.anchors.put(id, { term: s.term, seq: 0, prev: base, snapshot: x.snapshot,
                     root: root, coverage: Set(), plan: x.plan.union(Set(x.root)) }))
             .with("holds", s.holds.put(root, x.snapshot)).with("live", s.live.union(Set(root)))
-            .with("auth", s.auth.set(b, { cur: id, term: s.term + 1, done: Set(), confirmed: -1 }))
-            .with("term", s.term + 1).with("nextAnchor", id + 1).with("nextRoot", s.nextRoot + 1),
+            .with("auth", s.auth.setBy(b, m => { ...m, cur: id }))
+            .with("nextAnchor", id + 1).with("nextRoot", s.nextRoot + 1),
     }
   }
 
@@ -144,17 +157,17 @@ module next_gc {
   // current values (the newest Anchor it can read) into a Snapshot root
   // its term owns, and starts with an empty plan.
   action emergency(b: int): bool = all {
-    s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT,
-    val x = anchor(s, newestOf(s, s.term))
+    s.nextAnchor < MAX_ANCHOR, s.nextRoot < MAX_ROOT, waiting(s, b),
+    val x = anchor(s, newestOf(s, s.term - 1))
     val root = SNAPSHOT_ROOTS + s.nextRoot
     all {
       x.snapshot.forall(b2 => present(s, b2)),
       val id = s.nextAnchor
-      s' = s.with("anchors", s.anchors.put(id, { term: s.term + 1, seq: 0, prev: -1, snapshot: x.snapshot,
+      s' = s.with("anchors", s.anchors.put(id, { term: s.term, seq: 0, prev: -1, snapshot: x.snapshot,
                     root: root, coverage: Set(), plan: Set() }))
             .with("holds", s.holds.put(root, x.snapshot)).with("live", s.live.union(Set(root)))
-            .with("auth", s.auth.set(b, { cur: id, term: s.term + 1, done: Set(), confirmed: -1 }))
-            .with("term", s.term + 1).with("nextAnchor", id + 1).with("nextRoot", s.nextRoot + 1),
+            .with("auth", s.auth.setBy(b, m => { ...m, cur: id }))
+            .with("nextAnchor", id + 1).with("nextRoot", s.nextRoot + 1),
     }
   }
 
@@ -187,14 +200,17 @@ module next_gc {
     nondet r = s.live.oneOf()
     nondet replaces = Set(Set(), anchor(s, k).snapshot, visible(s, k)).oneOf()
     any {
-      idle, write(k, replaces), cut(a), confirm(a), execute(a, r), handover(a), emergency(a), learn(a),
+      idle, write(k, replaces), cut(a), confirm(a), execute(a, r), appoint(a), handover(a), emergency(a), learn(a),
       saveBackup(a), restoreBackup(a), detect(a),
     }
   }
 
   // ---- Properties ----
 
-  pure def current(st: State): int = newestOf(st, st.term)
+  // The newest Anchor of the current term, or of the previous one while
+  // the new Authority has not issued yet.
+  pure def current(st: State): int =
+    if (newestOf(st, st.term) >= 0) newestOf(st, st.term) else newestOf(st, st.term - 1)
   // Commits the current state still needs: every Commit the current
   // chain has not covered (late ones, and those an abandoned branch
   // covered), unless a Commit still stored replaced it.
@@ -244,15 +260,24 @@ module next_gc {
   // A handover inherits the unfinished plan; the old Authority, not yet
   // aware, keeps deleting, and nothing the new term needs goes.
   run handoverInheritsPlanTest =
-    init.then(write(0, Set(0))).then(cut(1)).then(confirm(1)).then(handover(2))
+    init.then(write(0, Set(0))).then(cut(1)).then(confirm(1)).then(appoint(2)).then(handover(2))
       .expect(anchor(s, 2).plan.contains(0))
       .then(execute(1, 0)).then(confirm(2)).then(execute(2, SNAPSHOT_ROOTS)).expect(retained)
+
+  // The Grant is out before the new Authority reads its base. The old
+  // Authority, not aware yet, cuts and cannot confirm; the base the new
+  // Authority then reads includes that cut.
+  run baseReadAfterGrantTest =
+    init.then(appoint(2)).then(write(0, Set())).then(cut(1))
+      .then(handover(2)).expect(anchor(s, 2).prev == 1 and retained)
+  run noConfirmAfterGrantTest =
+    init.then(appoint(2)).then(write(0, Set())).then(cut(1)).then(confirm(1)).fail()
 
   // An old Authority that keeps cutting after a handover it has not seen
   // cannot confirm its new Anchors, so it never deletes what only its
   // own branch covered.
   run staleBranchCannotDeleteTest =
-    init.then(handover(2)).then(write(0, Set())).then(cut(1)).then(write(2, Set(2))).then(cut(1))
+    init.then(appoint(2)).then(handover(2)).then(write(0, Set())).then(cut(1)).then(write(2, Set(2))).then(cut(1))
       .expect(anchor(s, 3).plan.contains(2)).then(confirm(1)).fail()
 
   // A writer offline on Anchor 0 publishes after the cut: its Commit stays
@@ -264,6 +289,6 @@ module next_gc {
   // Emergency: the old Authority keeps deleting its plan; the new term
   // holds its own Snapshot root.
   run emergencyOwnsSnapshotTest =
-    init.then(write(0, Set(0))).then(cut(1)).then(confirm(1)).then(emergency(2))
+    init.then(write(0, Set(0))).then(cut(1)).then(confirm(1)).then(appoint(2)).then(emergency(2))
       .then(execute(1, 0)).then(execute(1, SNAPSHOT_ROOTS)).expect(retained)
 }

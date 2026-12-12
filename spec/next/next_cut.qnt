@@ -305,6 +305,18 @@ module next_cut {
 
   // ---- Pruning ----
 
+  // A Commit that a stored, not yet handled import names as its origin
+  // stays, so the import can still be checked against it and its original
+  // author found.
+  pure def referenced(st: State, c: int): bool =
+    st.inbox.exclude(st.deleted).exists(i => commit(st, i).origin == c and not(handled(st, AUTHORITY, i)))
+
+  // An import published after its source was deleted (the source was
+  // already handled when the Authority saw no import naming it) cannot be
+  // checked; receivers ignore it and pruning may delete it.
+  pure def void(st: State, i: int): bool =
+    commit(st, i).origin != NONE and st.deleted.contains(commit(st, i).origin)
+
   // Pruning deletes an exact set: covered Commits the current Snapshot does
   // not hold, and late Commits that are handled. Unknown status keeps the
   // Commit. Only the Authority's Snapshot shares roots.
@@ -312,7 +324,8 @@ module next_cut {
     s.pin.get(AUTHORITY) == latest(s),
     val hold = anchorAt(s, latest(s)).snapshot.map(v => v.c)
     val dels = s.inbox.exclude(s.deleted).filter(c =>
-      not(hold.contains(c)) and (coveredFor(s, AUTHORITY, c) or handled(s, AUTHORITY, c)))
+      not(hold.contains(c)) and not(referenced(s, c)) and
+        (coveredFor(s, AUTHORITY, c) or handled(s, AUTHORITY, c) or void(s, c)))
     all { dels != Set(), s' = s.with("deleted", s.deleted.union(dels)) },
   }
 
@@ -322,7 +335,7 @@ module next_cut {
     s.commits.keys().contains(c), s.inbox.contains(c), not(s.deleted.contains(c)),
     commit(s, c).anchor < latest(s), not(coveredFor(s, AUTHORITY, c)),
     not(anchorAt(s, latest(s)).snapshot.exists(v => v.c == c)),
-    not(anchorAt(s, latest(s)).writers.contains(rootAuthor(s, c))),
+    not(anchorAt(s, latest(s)).writers.contains(rootAuthor(s, c))), not(referenced(s, c)),
     s' = s.with("deleted", s.deleted.union(Set(c))),
   }
 
@@ -367,11 +380,14 @@ module next_cut {
 
   // A deleted Commit of a current writer was handled: covered, or carried
   // on by an import (or an identical import) that was covered; and its
-  // values reached some covered Commit.
-  val noLoss = s.deleted.forall(c => not(currentWriter(s, c)) or and {
-    handledTruth(s, c),
-    s.commits.keys().exists(i => coveredTruth(s, i) and commit(s, i).values == commit(s, c).values),
-  })
+  // values reached some covered Commit. A void import may go once the
+  // edit it stands for was handled that way.
+  pure def done(st: State, c: int): bool = and {
+    handledTruth(st, c),
+    st.commits.keys().exists(i => coveredTruth(st, i) and commit(st, i).values == commit(st, c).values),
+  }
+  val noLoss = s.deleted.forall(c => not(currentWriter(s, c)) or done(s, c) or
+    (void(s, c) and done(s, root(s, c))))
 
   // Every edit of a current writer stays reachable: handled, or some
   // record of it (the original or an import) is still pending.
@@ -406,8 +422,14 @@ module next_cut {
   val atomicity = HONEST.forall(d =>
     s.applied.get(d).forall(c => versions(s, c).subseteq(known(s, d))))
 
+  // A source goes only once its work is done: a stored import whose
+  // source is gone stands for an edit that was handled (or whose author
+  // lost write access), so ignoring the import loses nothing.
+  val originsKept = s.inbox.exclude(s.deleted).forall(i =>
+    not(void(s, i)) or handledTruth(s, i) or handledTruth(s, root(s, i)) or not(currentWriter(s, i)))
+
   val safety = and {
-    compaction, pruning, noLoss, noStranded, noLaundering, epochIsolation,
+    compaction, pruning, noLoss, originsKept, noStranded, noLaundering, epochIsolation,
     noResurrection, convergence, atomicity,
   }
 
@@ -415,6 +437,7 @@ module next_cut {
   // the situation it names occurs (task spec/simulate checks them).
   val noGone = s.gone.keys() == Set()
   val noRevival = s.revived == Set()
+  val noVoidPruned = not(s.deleted.exists(c => void(s, c)))
   val noLatePruned = not(s.deleted.exists(c => not(coveredTruth(s, c)) and handledTruth(s, c)))
   val noUnknownLate = not(s.inbox.exclude(s.deleted).exists(c =>
     not(coveredTruth(s, c)) and commit(s, c).anchor + 1 < anchorAt(s, latest(s)).horizon))
@@ -549,6 +572,18 @@ module next_cut {
   // import against it.
   run unpublishedSourceNotImportedTest =
     init.then(write(2, Set(1), false)).then(cut(Set(), 0)).then(advance(2, 1)).then(autoImport(2, 1)).fail()
+
+  // Two imports of one edit replace different versions (a cut came
+  // between them); covering one does not let pruning drop the source
+  // while the other is still stored.
+  run sourceKeptForPendingImportTest =
+    init.then(write(2, Set(1), false)).then(publish(2, 1)).then(cut(Set(), 0)).then(advance(2, 1))
+      .then(autoImport(2, 1)).then(publish(2, 2))
+      .then(write(1, Set(1), false)).then(publish(1, 3)).then(cut(Set(), 0))
+      .then(autoImport(1, 1)).then(publish(1, 4)).then(cut(Set(), 0))
+      .expect(safety and handled(s, 1, 1) and not(handled(s, 1, 2)) and referenced(s, 1))
+      // Nothing may go: 1 is referenced by 2, 2 is not handled.
+      .then(prune).fail()
 
   // Concurrent edits stay as two candidates through a cut.
   run concurrentEditsSurviveCutTest =

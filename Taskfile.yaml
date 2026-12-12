@@ -122,7 +122,7 @@ tasks:
         next_authority:noConcurrentGrants next_authority:noTermHalt next_authority:noRootHalt
         next_authority:noAdoptionAfterRemoval next_authority:noReviewedEmergency next_authority:noRecoveryRoot
         next_cut:noGone next_cut:noRevival next_cut:noLatePruned next_cut:noUnknownLate
-        next_cut:noDistinctImports next_cut:noMultiArtifactCut
+        next_cut:noDistinctImports next_cut:noMultiArtifactCut next_cut:noVoidPruned
         next_gc:noStaleDelete next_gc:noInheritedPlan next_gc:noEmergency next_recovery:neverDone
     cmds:
       - for: [next_cut, next_authority, next_gc, next_recovery]

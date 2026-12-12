@@ -56,11 +56,12 @@ root = [
 
 ; Present while a Recovery Code replacement is under way: the old code
 ; stays a signer, and a recipient of scopes not moved yet, until every
-; scope's current data key is wrapped to the new code and not to the old
-; one; the Root update that removes it sets null.
+; scope the old code reads has its current data key wrapped to the new
+; code and not to the old one; the Root update that removes it sets null.
+; The new code's recovery-signer carries the old code's scopes.
 recovery-progress = [
   old-key: digest,                  ; the Recovery Code key being replaced
-  scopes: [* id],                   ; directory scopes not moved yet, sorted
+  scopes: [* id],                   ; scopes the old code reads not moved yet, sorted
 ]
 
 root-signer = device-signer / recovery-signer
@@ -92,7 +93,10 @@ grant = [
 ]
 
 ; seq starts at 0 in every term. The first Anchor of a term has
-; previous = the Grant's base (normal) or null (emergency).
+; previous = null (emergency) or, normally, the Grant's base or an Anchor
+; of the base's Grant descending from it: the base is a lower bound, and
+; the new Authority continues from the newest old-term Anchor it finds
+; after publishing the Grant.
 ; Two Anchors with the same grant and seq are an equivocation.
 anchor = [
   kind: "enbu.anchor",
