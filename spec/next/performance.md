@@ -69,10 +69,14 @@ Further conditions:
   [README.md](README.md#discovery-and-cache)).
 - No step reads all historical Commits, Anchors or Coverage; Coverage is
   read only between the horizon and the pin.
-- Local state size is O(current state + Inbox + outbox), independent of
-  cumulative history.
+- Local state size is O(current state + Inbox + outbox + A_seen), where
+  A_seen counts the administrative records a device verified since it
+  started (their statement IDs in the verified cache); it is independent
+  of cumulative edits.
 - Storage size after pruning is O(current state + Commits since the
-  horizon + unhandled late Commits).
+  horizon + unhandled late Commits + A), where A counts administrative
+  Anchors (each keeps its small Anchor record, keyset and policy packs;
+  README.md, Retention).
 - An interrupted cut, prune, recovery or migration resumes from durable
   state without redoing finished requests.
 

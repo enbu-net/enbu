@@ -115,8 +115,9 @@ anchor = [
   grant: record-ref,
   seq: uint,
   previous: record-ref / null,
-  horizon: uint,                    ; oldest seq of this term whose Coverage is kept;
-                                    ; earlier terms' Coverage is unknown
+  horizon: record-ref,              ; oldest Anchor on this Anchor's previous chain
+                                    ; (any term) whose coverage pack is kept; this
+                                    ; Anchor itself when nothing before is known
   keyset: pack-ref,                 ; plaintext: writers and key wraps
   policy: pack-ref,                 ; encrypted
   snapshot: pack-ref,               ; encrypted

@@ -13,13 +13,18 @@ module next_authority {
   type Root = {
     signers: Set[int], threshold: int, prev: int, recoveryOnly: bool,
     oldSigning: Set[int], newSigning: Set[int],
+    // The Grants (signed under earlier Roots) that stay active under this
+    // Root: each scope's current Grant as the signers found it.
+    grants: Set[int],
+    // Ghost: signed by the thief.
+    forged: bool,
   }
   type Grant = {
     root: int, term: int, authority: int, base: int, policy: Set[int],
     signedBy: Set[int], recoveryOnly: bool,
   }
   type Anchor = { grant: int, seq: int, prev: int, members: Set[int] }
-  type Adoption = { grant: int, removed: Set[int] }
+  type Adoption = { grant: int, removed: Set[int], root: int }
   type State = {
     roots: int -> Root,
     grants: int -> Grant,
@@ -37,6 +42,9 @@ module next_authority {
     // automatically with the keys it had seen removed at that time.
     removedSeen: int -> Set[int],
     adopted: int -> Set[Adoption],
+    // Ghost: the Grants each device followed an Anchor of, with the Root
+    // it pinned then.
+    followed: int -> Set[{ grant: int, root: int }],
     // The Authority's durable issuing state and an older copy of it.
     issued: int -> int,
     backup: int -> int,
@@ -67,7 +75,7 @@ module next_authority {
 
   action init = s' = {
     roots: Map(0 -> { signers: Set(1, 2, RECOVERY), threshold: 1, prev: -1, recoveryOnly: false,
-                      oldSigning: Set(), newSigning: Set() }),
+                      oldSigning: Set(), newSigning: Set(), grants: Set(), forged: false }),
     grants: Map(0 -> { root: 0, term: 1, authority: 1, base: EMERGENCY, policy: MEMBERS,
                        signedBy: Set(1), recoveryOnly: false }),
     anchors: Map(0 -> { grant: 0, seq: 0, prev: EMERGENCY, members: MEMBERS }),
@@ -81,6 +89,7 @@ module next_authority {
     reviewedRoots: DEVICES.mapBy(_ => Set()),
     removedSeen: DEVICES.mapBy(_ => Set()),
     adopted: DEVICES.mapBy(_ => Set()),
+    followed: DEVICES.mapBy(_ => Set()),
     issued: DEVICES.mapBy(d => if (d == 1) 0 else -1),
     backup: DEVICES.mapBy(d => if (d == 1) 0 else -1),
     topTerm: DEVICES.mapBy(d => if (d == 1) 1 else 0),
@@ -122,30 +131,43 @@ module next_authority {
   // A Root update names its previous Root and carries signatures that meet
   // the old threshold and the new one. Honest signers sign from the Root
   // the operating device pins; the Recovery Code is typed on that device.
-  action updateRoot(op: int, oldSigning: Set[int], newSigning: Set[int], signers: Set[int], threshold: int): bool = {
+  // The update carries the Grant of the operator's pinned Anchor while it
+  // is active there; `endAuthority` leaves it out, which is how the Root
+  // ends that Authority.
+  action updateRoot(op: int, oldSigning: Set[int], newSigning: Set[int], signers: Set[int], threshold: int): bool =
+    updateRootCarrying(op, oldSigning, newSigning, signers, threshold, true)
+  action endAuthority(op: int, oldSigning: Set[int], newSigning: Set[int], signers: Set[int], threshold: int): bool =
+    updateRootCarrying(op, oldSigning, newSigning, signers, threshold, false)
+  action updateRootCarrying(op: int, oldSigning: Set[int], newSigning: Set[int], signers: Set[int], threshold: int,
+                            carry: bool): bool = {
     val r = s.rootPin.get(op)
+    val g = anchor(s, s.pin.get(op)).grant
     all {
       s.nextRoot < MAX_ROOT, honest(s, op),
       oldSigning.union(newSigning).forall(k =>
         CODES.contains(k) or honest(s, k) and s.rootPin.get(k) == r),
       meets(s, r, oldSigning), newSigning.subseteq(signers), newSigning.size() >= threshold,
       not(signers.contains(THIEF)),
-      newRoot(r, signers, threshold, oldSigning, newSigning),
+      newRoot(r, signers, threshold, oldSigning, newSigning,
+              if (carry and active(s, op, g)) Set(g) else Set(), false),
     }
   }
 
   // The thief signs a Root update with stolen keys alone, from any Root,
   // naming any new signers and signing for them with stolen keys and its
-  // own key 8; devices check both thresholds.
+  // own key 8, and carrying every Grant there is; devices check both
+  // thresholds.
   action stolenRoot(oldSigning: Set[int], newSigning: Set[int], r: int, signers: Set[int]): bool = all {
     s.nextRoot < MAX_ROOT, s.roots.keys().contains(r),
     oldSigning.subseteq(s.stolen), newSigning.subseteq(s.stolen.union(Set(THIEF))),
-    newRoot(r, signers, 1, oldSigning, newSigning),
+    newRoot(r, signers, 1, oldSigning, newSigning, s.grants.keys(), true),
   }
 
-  action newRoot(r: int, signers: Set[int], threshold: int, oldSigning: Set[int], newSigning: Set[int]): bool = all {
+  action newRoot(r: int, signers: Set[int], threshold: int, oldSigning: Set[int], newSigning: Set[int],
+                 grants: Set[int], forged: bool): bool = all {
     s' = s.with("roots", s.roots.put(s.nextRoot, { signers: signers, threshold: threshold, prev: r,
-                  recoveryOnly: recoveryOnly(oldSigning), oldSigning: oldSigning, newSigning: newSigning }))
+                  recoveryOnly: recoveryOnly(oldSigning), oldSigning: oldSigning, newSigning: newSigning,
+                  grants: grants, forged: forged }))
           .with("nextRoot", s.nextRoot + 1),
   }
 
@@ -269,7 +291,7 @@ module next_authority {
     s.seenGrants.get(a).contains(g), not(hasFirst(s, g)),
     val x = s.grants.get(g)
     all {
-      x.authority == a, x.term > s.halted.get(a), x.term >= term(s, s.pin.get(a)),
+      x.authority == a, x.term > s.halted.get(a), x.term >= term(s, s.pin.get(a)), active(s, a, g),
       s.issued.get(a) < 0 or x.term > term(s, s.issued.get(a)), x.term > s.topTerm.get(a),
       continues(s, x.base, prev),
       val emergency = x.base == EMERGENCY
@@ -286,7 +308,7 @@ module next_authority {
     val x = anchor(s, last)
     all {
       open(s, a, last), term(s, last) >= term(s, s.pin.get(a)), term(s, last) >= s.topTerm.get(a),
-      grantOf(s, last).authority == a,
+      grantOf(s, last).authority == a, active(s, a, x.grant),
       newAnchor(a, { grant: x.grant, seq: x.seq + 1, prev: last,
                      members: x.members.exclude(removed).union(added) }),
     }
@@ -330,11 +352,23 @@ module next_authority {
 
   // ---- Verification on a device ----
 
-  // A Grant is checked only against the Root the device pins: a key the
-  // device saw leave its Root signs nothing it verifies.
-  pure def valid(st: State, d: int, g: int): bool = and {
-    st.grants.get(g).root == st.rootPin.get(d),
-    meets(st, st.rootPin.get(d), st.grants.get(g).signedBy),
+  // A Grant is in one of three states for a device:
+  // - historical: signed by the threshold of the Root it names, a Root on
+  //   the device's verified Root chain (a later Root never makes that
+  //   signature invalid);
+  // - active: historical, and signed under the Root the device pins or
+  //   carried by that Root's `grants`;
+  // - inactive: anything else.
+  // Only an active Grant's Authority is followed; a historical one still
+  // explains the Anchors a device already holds. A key the device saw
+  // leave its Root can therefore sign only historical Grants.
+  pure def historical(st: State, d: int, g: int): bool = and {
+    rootChain(st, st.rootPin.get(d)).contains(st.grants.get(g).root),
+    meets(st, st.grants.get(g).root, st.grants.get(g).signedBy),
+  }
+  pure def active(st: State, d: int, g: int): bool = and {
+    historical(st, d, g),
+    st.grants.get(g).root == st.rootPin.get(d) or st.roots.get(st.rootPin.get(d)).grants.contains(g),
   }
 
   // The first Anchor of a term follows the Grant's base, and an emergency
@@ -357,9 +391,9 @@ module next_authority {
     val y = anchor(st, x)
     val g = grantOf(st, x)
     or {
-      y.grant == p.grant and y.prev == pinned and y.seq == p.seq + 1,
+      y.grant == p.grant and y.prev == pinned and y.seq == p.seq + 1 and active(st, d, y.grant),
       and {
-        g.term > term(st, pinned), y.seq == 0, valid(st, d, y.grant),
+        g.term > term(st, pinned), y.seq == 0, active(st, d, y.grant),
         newGrants(st, pinned, x).forall(h => not(st.grants.get(h).recoveryOnly) or st.reviewed.get(d).contains(h)),
         startsRight(st, x),
         g.base == EMERGENCY or ancestors(st, y.prev).contains(pinned),
@@ -416,7 +450,8 @@ module next_authority {
           .with("revoked", s.revoked.set(d, nextRevoked(s, d, x))).with("pin", s.pin.set(d, x))
           .with("halted", s.halted.set(d, unhalt(s, d, x)))
           .with("adopted", s.adopted.setBy(d, a =>
-            if (fresh) a.union(Set({ grant: g, removed: s.removedSeen.get(d) })) else a)),
+            if (fresh) a.union(Set({ grant: g, removed: s.removedSeen.get(d), root: s.rootPin.get(d) })) else a))
+          .with("followed", s.followed.setBy(d, f => f.union(Set({ grant: g, root: s.rootPin.get(d) })))),
   }
 
   // A newer term that does not follow automatically (a Recovery-only
@@ -431,11 +466,12 @@ module next_authority {
     val f = firstOf(s, x)
     val rev = nextRevoked(s, d, x)
     all {
-      anchor(s, f).seq == 0, valid(s, d, anchor(s, x).grant), startsRight(s, f),
+      anchor(s, f).seq == 0, active(s, d, anchor(s, x).grant), startsRight(s, f),
       anchor(s, x).members.intersect(rev) == Set(),
       s' = withSeen(s, Set(d), anchor(s, x).grant)
             .with("revoked", s.revoked.set(d, rev)).with("pin", s.pin.set(d, x))
             .with("reviewed", s.reviewed.setBy(d, r => r.union(newGrants(s, s.pin.get(d), x))))
+            .with("followed", s.followed.setBy(d, f => f.union(Set({ grant: anchor(s, x).grant, root: s.rootPin.get(d) }))))
             .with("halted", s.halted.set(d, unhalt(s, d, x))),
     }
   }
@@ -483,6 +519,7 @@ module next_authority {
     nondet base = Set(EMERGENCY).union(s.anchors.keys()).oneOf()
     any {
       idle, updateRoot(d, signing, newSigning, signers, threshold), stolenRoot(signing, newSigning, r, signers),
+      endAuthority(d, signing, newSigning, signers, threshold),
       acceptRoot(d, r), reviewRoot(d, r), detectRoot(d, r),
       grant(signing, d, base, if (base == EMERGENCY) policy else Set()),
       stolenGrant(signing, r, t, b, base, policy),
@@ -509,12 +546,29 @@ module next_authority {
       not(s.roots.get(r).recoveryOnly) or s.reviewedRoots.get(d).contains(r)),
   })
 
-  // A key a device saw leave its Root never appoints an Authority that
-  // device adopts automatically afterwards.
+  // A key a device saw leave its Root never appoints, on its own, an
+  // Authority that device adopts automatically afterwards.
   val removedPowerless = DEVICES.forall(d =>
-    s.adopted.get(d).forall(a => s.grants.get(a.grant).signedBy.exclude(a.removed) != Set()))
+    s.adopted.get(d).forall(a => s.grants.get(a.grant).signedBy.exclude(a.removed) != Set() or
+      // The Root the device pinned vouched for it by carrying it: the
+      // current threshold decided to keep that Authority.
+      s.roots.get(a.root).grants.contains(a.grant)))
 
-  val safety = revocation and recoveryVisible and removedPowerless
+  // A Root update that leaves a Grant out ends it for good: no Root the
+  // honest signers make carries a Grant that a Root before it on its chain
+  // left out (a thief holding enough Root keys could, as it could grant
+  // anything). A device follows an Anchor only of a Grant that the Root it
+  // pins signed or carries.
+  val endedStaysEnded = and {
+    s.roots.keys().forall(q => s.roots.get(q).forged or s.roots.get(q).grants.forall(g => {
+      val gr = s.grants.get(g).root
+      rootChain(s, q).forall(p => p == gr or not(rootChain(s, p).contains(gr)) or s.roots.get(p).grants.contains(g))
+    })),
+    DEVICES.forall(d => s.followed.get(d).forall(f =>
+      s.grants.get(f.grant).root == f.root or s.roots.get(f.root).grants.contains(f.grant))),
+  }
+
+  val safety = revocation and recoveryVisible and removedPowerless and endedStaysEnded
 
   // Reachability probes: each must be violated by simulation, which shows
   // the situation it names occurs (task spec/simulate checks them).
@@ -525,6 +579,10 @@ module next_authority {
   val noAdoptionAfterRemoval = DEVICES.forall(d => s.adopted.get(d).forall(a => a.removed == Set()))
   val noReviewedEmergency = DEVICES.forall(d => s.reviewed.get(d).forall(g => s.grants.get(g).base != EMERGENCY))
   val noRecoveryRoot = DEVICES.forall(d => s.reviewedRoots.get(d) == Set())
+  // A device follows a Grant signed under an older Root (carried), and a
+  // device pins an Anchor of a Grant its Root no longer carries.
+  val noCarriedGrant = DEVICES.forall(d => s.followed.get(d).forall(f => s.grants.get(f.grant).root == f.root))
+  val noEndedPin = DEVICES.forall(d => active(s, d, anchor(s, s.pin.get(d)).grant))
 
   // ---- Examples ----
 
@@ -709,4 +767,41 @@ module next_authority {
       .then(issue(1, Set(), Set(4))).then(accept(1, 1)).then(accept(1, 2))
       .then(grant(Set(1), 3, 2, Set())).then(issueFirst(3, 1)).then(accept(2, 3))
       .expect(safety and anchor(s, s.pin.get(2)).members.contains(4))
+
+  // A Root update carries the current Grant: the Authority keeps issuing
+  // and devices keep following it under the new Root.
+  run carriedGrantStaysActiveTest =
+    init.then(updateRoot(1, Set(1), Set(1), Set(1, 2, RECOVERY), 1)).then(acceptRoot(1, 1)).then(acceptRoot(2, 1))
+      .expect(active(s, 2, 0) and s.roots.get(1).grants == Set(0))
+      .then(issue(1, Set(4), Set())).then(accept(2, 1))
+      .expect(safety and not(noCarriedGrant))
+
+  // A Root update that leaves the Grant out ends that Authority: it stops
+  // issuing, and a device that moved to the new Root does not follow an
+  // Anchor it issued before learning of it.
+  run endedAuthorityTest =
+    init.then(endAuthority(2, Set(2), Set(2), Set(1, 2, RECOVERY), 1)).then(acceptRoot(2, 1))
+      .expect(historical(s, 2, 0) and not(active(s, 2, 0)) and not(noEndedPin))
+      .then(issue(1, Set(4), Set())).then(accept(2, 1)).fail()
+  run endedAuthorityStopsIssuingTest =
+    init.then(endAuthority(2, Set(2), Set(2), Set(1, 2, RECOVERY), 1)).then(acceptRoot(1, 1))
+      .then(issue(1, Set(4), Set())).fail()
+
+  // After the Root ended an Authority, a later update by a device still
+  // pinned there does not carry it again, and a new Grant under the
+  // current Root takes over.
+  run endedNotCarriedAgainTest =
+    init.then(endAuthority(2, Set(2), Set(2), Set(1, 2, RECOVERY), 1)).then(acceptRoot(1, 1)).then(acceptRoot(2, 1))
+      .then(updateRoot(1, Set(1), Set(1), Set(1, 2, RECOVERY), 1)).then(acceptRoot(2, 2))
+      .expect(s.roots.get(2).grants == Set() and not(active(s, 2, 0)))
+      .then(grant(Set(2), 2, 0, Set())).then(issueFirst(2, 1)).then(accept(2, 1))
+      .expect(safety and active(s, 2, 1))
+
+  // A key of the old Root signs a Grant for the old Root after the update:
+  // it is historically valid but no Root carries it, so it stays inactive.
+  run oldRootKeyGrantInactiveTest =
+    init.then(updateRoot(2, Set(2), Set(2), Set(2, NEW_RECOVERY), 1)).then(acceptRoot(2, 1))
+      .then(steal(1)).then(stolenGrant(Set(1), 0, 2, THIEF, 0, Set()))
+      .expect(historical(s, 2, 1) and not(active(s, 2, 1)))
+      .then(stolenAnchor(1, 0, MEMBERS)).then(accept(2, 1)).fail()
 }

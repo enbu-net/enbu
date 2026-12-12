@@ -26,6 +26,11 @@ module next_gc {
     term: int,
     // The Authority each published Grant names, by term.
     appointed: int -> int,
+    // Terms whose Grant the current Root no longer carries (a Root update
+    // ended that Authority; the scope waits for a Grant of a newer term).
+    ended: Set[int],
+    // Ghost: an Authority confirmed an Anchor after the Root ended its term.
+    endedConfirmed: bool,
     // Ghost: an old Authority deleted after a newer term's Grant was
     // published (from the Grant on, not only once that term's first Anchor
     // exists: the window between them is the one the probe must reach).
@@ -56,6 +61,8 @@ module next_gc {
     halted: Set(),
     term: 1,
     appointed: Map(1 -> 1),
+    ended: Set(),
+    endedConfirmed: false,
     staleDeleted: false,
     nextAnchor: 1,
     nextRoot: 1,
@@ -118,10 +125,22 @@ module next_gc {
   // Grant. A new Authority publishes its Grant before it reads its base,
   // so if the probe finds none, any later handover's base already
   // includes this Anchor and inherits its plan.
+  // The probe also reads the newest Root (`r-{version + 1}` finds none):
+  // a Root update that no longer carries this term's Grant ends it, and an
+  // ended Authority confirms nothing more. Plans it confirmed before stay
+  // valid (the next term inherits them through its base).
   action confirm(a: int): bool = all {
     s.auth.get(a).cur >= 0, s.auth.get(a).confirmed != s.auth.get(a).cur,
     s.term == anchor(s, s.auth.get(a).cur).term,
-    s' = s.with("auth", s.auth.setBy(a, m => { ...m, confirmed: m.cur })),
+    not(s.ended.contains(anchor(s, s.auth.get(a).cur).term)),
+    s' = s.with("auth", s.auth.setBy(a, m => { ...m, confirmed: m.cur }))
+          .with("endedConfirmed", s.endedConfirmed or s.ended.contains(anchor(s, s.auth.get(a).cur).term)),
+  }
+
+  // A Root update leaves the current term's Grant out.
+  action endTerm = all {
+    not(s.ended.contains(s.term)),
+    s' = s.with("ended", s.ended.union(Set(s.term))),
   }
 
   // The Authority deletes one root of its current Anchor's plan once it
@@ -215,6 +234,7 @@ module next_gc {
     nondet replaces = Set(Set(), anchor(s, k).snapshot, visible(s, k)).oneOf()
     any {
       idle, write(k, replaces), cut(a), confirm(a), execute(a, r), appoint(a), handover(a), emergency(a), learn(a),
+      endTerm,
       saveBackup(a), restoreBackup(a), detect(a),
     }
   }
@@ -257,7 +277,9 @@ module next_gc {
   // (`detect`), and the probe `noDoubleIssue` makes sure the simulation
   // reaches such states, so they are checked rather than exempted.
   val retained = keptAll
-  val safety = retained
+  // An Authority whose Grant the Root ended confirms nothing more.
+  val endedSilent = not(s.endedConfirmed)
+  val safety = retained and endedSilent
 
   // Probes (each must be violated): an old Authority deleting after a
   // handover, a deletion plan crossing terms, an emergency term, a skipped
@@ -268,6 +290,8 @@ module next_gc {
     anchor(s, anchor(s, x).prev).term < anchor(s, x).term - 1))
   val noEmergency = not(s.anchors.keys().exists(x => anchor(s, x).prev == -1 and anchor(s, x).term > 1))
   val noDoubleIssue = not(doubleIssued(s))
+  // A later term starts after the Root ended the one before.
+  val noEndedHandover = not(s.anchors.keys().exists(x => anchor(s, x).seq == 0 and s.ended.contains(anchor(s, x).term - 1)))
 
   // ---- Examples ----
 
@@ -352,4 +376,15 @@ module next_gc {
   run newestEarlierTermTest =
     init.then(appoint(2)).then(handover(2)).then(write(1, Set(0))).then(cut(2)).then(appoint(1))
       .expect(newestBelow(s, 3) == newestOf(s, 2) and anchor(s, newestBelow(s, 3)).term == 2)
+
+  // The Root ends the Authority's Grant: it confirms no further Anchor
+  // and so deletes nothing of it; what it confirmed before still runs,
+  // and the next term inherits the rest.
+  run endedConfirmsNothingTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(confirm(1)).then(endTerm)
+      .then(write(1, Set(1))).then(cut(1)).then(confirm(1)).fail()
+  run endedKeepsConfirmedPlanTest =
+    init.then(write(0, Set(0))).then(cut(1)).then(confirm(1)).then(endTerm)
+      .then(execute(1, 0)).then(appoint(2)).then(handover(2))
+      .expect(retained and anchor(s, 2).plan.contains(SNAPSHOT_ROOTS) and not(noEndedHandover))
 }

@@ -95,7 +95,15 @@ signer picks a new term as one more than the highest term it has seen, so
 two signers who have not seen each other's Grant pick the same term; that
 is a Root fork (below), not something the term rule prevents.
 
-A Grant is checked in two separate ways:
+A Grant is in one of three states for a device:
+
+| State | Meaning | Use |
+| --- | --- | --- |
+| Active | historically valid, and signed under the device's current Root or carried by it | its Authority's Anchors are followed |
+| Historical | historically valid only | explains Anchors already held; nothing new is followed |
+| Inactive | not validly signed for any Root on the device's chain | ignored (and reported) |
+
+The two checks behind them:
 
 - Historical validity: it was signed by the threshold of the Root it
   names (`grant.root`), and that Root is on the device's verified Root
@@ -114,8 +122,15 @@ So a stolen key of an older Root cannot activate a Grant: it can produce
 historically valid signatures only for that old Root, and no update
 carries them. A Root update that leaves out a scope's Grant (or names a
 different one) is how the Root ends that Authority; the scope then waits
-for a Grant under the current Root. (The Quint models check activation
-against the pinned Root only; carrying is a CDDL and implementation rule.)
+for a Grant under the current Root. Honest signers carry a Grant only
+while it is active for them, so an ended Grant is never carried again.
+The state is recomputed whenever the device's Root pin moves: an
+Authority whose Grant turns historical issues nothing more, and its
+devices stop following it. `next_authority.qnt` models this (`active`,
+`historical`, `updateRoot` carrying, `endAuthority`) and checks
+`endedStaysEnded`; `next_gc.qnt` makes an ended Authority's `confirm`
+fail (it probes the next Root as well as the next term's Grant), so it
+deletes nothing it had not confirmed before.
 
 Terms need not be consecutive. A Grant may be issued and superseded
 before its Authority ever issued an Anchor, so a term number proves
@@ -248,11 +263,25 @@ before it joined stays closed without re-encrypting any blob.
 | Reader added | yes | yes | yes; the Anchor's Snapshot is written under it | current values' DEKs reused, no blob re-encrypted |
 | Reader removed | yes | yes | yes | kept; new DEKs and re-encrypted blobs under strict revocation |
 
-Coverage is kept back to a horizon (`anchor.horizon`). For a Commit made
-under Anchor k a device knows one of three things: covered (Anchor k + 1
-is at or after the horizon and lists it), not covered (Anchor k + 1 is at
-or after the horizon and does not), or unknown (Anchor k + 1 is behind
-the horizon, or in an earlier term). The Authority moves the horizon only
+Coverage is kept back to a horizon (`anchor.horizon`): the oldest Anchor
+on the current Anchor's `previous` chain whose coverage pack is kept. The
+chain crosses terms at a normal handover, so the horizon is a verified
+Anchor boundary, not a term boundary. For a Commit made under Anchor A a
+device knows one of three things: covered (the Anchor whose `previous` is
+A is at or after the horizon and lists it), not covered (that Anchor is at
+or after the horizon and does not), or unknown (it is behind the horizon).
+A Commit made under an Anchor that is not on the chain (a void Anchor an
+old Authority issued after an unseen handover) is not covered, and its
+base resolves only through Anchors on the chain.
+
+A normal handover keeps the horizon: the new Authority continues the
+chain and reads the old term's coverage packs back to the old horizon (it
+is a reader of the scope, so it holds those data keys; if it lacks the key
+of an old generation it moves the horizon to the first Anchor it can read,
+which turns only those Commits to unknown). Only an emergency term (no
+`previous`, so its first Anchor is its own horizon) or a horizon the
+Authority moves on purpose makes late Commits unknown. Recovery of late
+edits therefore survives an ordinary change of the managing device. The Authority moves the horizon only
 past Commits that pruning already removed or the Snapshot still holds; a
 tombstone leaves the Snapshot once its own Coverage is behind the horizon
 and it is the only candidate of its artifact, so forgetting never resolves
@@ -392,7 +421,8 @@ type Store interface {
   auto-imported, so no planned Commit is the source of a pending import;
   a reviewed recovery depends on no source. The plan runs only after that Anchor is
   published and the Authority then probed for the next term's Grant
-  (`g-{scope}-{term + 1}`) and found none. A new Authority publishes its
+  (`g-{scope}-{term + 1}`) and found none, and for the next Root update
+  (`r-{version + 1}`) and found none or one that still carries its Grant. A new Authority publishes its
   Grant before it reads the old term, and its first Anchor follows the
   newest Anchor of the old term that discovery finds (the Grant's base is
   only a lower bound, signed earlier by the Root). With read-after-write storage, an old
@@ -470,14 +500,34 @@ the missing Anchors of its term (one request each, in parallel once the
 end is found) because revocations apply in order; this is proportional to
 administrative changes, not to edits.
 
-Old policy and snapshot packs are deleted with the plan once superseded.
-A coverage pack stays while the horizon still needs it (Anchor k's
-Coverage is kept while k is at or after the newest Anchor's horizon) and
-goes with the cut that moves the horizon past it. The signed Anchor records stay for one term after
-the next handover and then go with the term's deletion plan. A device
-whose pin is older than every remaining Anchor moves like a new device
-and reviews the membership (`offline too long: confirm members`), still
-refusing anyone it saw revoked.
+Retention. Administrative history is small and stays, so authorization
+history remains verifiable; only data-plane objects whose size follows
+edits are deleted:
+
+| Object | Kept | Reason |
+| --- | --- | --- |
+| Root records | forever | trust chain from genesis |
+| Grant records | forever | which Authority was valid when, and its base |
+| Anchor records | forever (about 1 KB each, found by name, never listed) | the `previous` chain a device replays from its pin |
+| Keyset packs (plaintext) | forever, deduplicated by digest | who could write and read under each Anchor |
+| Policy packs | forever, deduplicated by digest (new only on an administrative change) | why each Anchor's writers and readers were allowed |
+| Coverage packs (`covered`, `handles`) | back to the horizon | status of late Commits; finite by construction |
+| Snapshot packs and their roots | the current one and the previous one (audit) | current state |
+| Commit roots and Changes packs | until covered and not held by the Snapshot, or listed in `handles` | late-edit recovery |
+| Material chunks | while a kept Snapshot root or stored Commit root holds them | values |
+| Deletion plans (`deletions`) | until executed | GC across terms |
+
+Storage therefore grows with administrative changes (O(A) small records,
+A = administrative Anchors) and stays independent of edit history.
+
+Starting point. Every device verifies forward from its own pin, and every
+record it needs for that is kept. A device that cannot or need not replay
+history (a new device, or one whose old data keys are gone) starts from the
+newest Anchor that the trusted Root chain and that scope's current Grant
+authenticate. It then has no Snapshot to audit the first cut against,
+knows nothing about Commits behind that Anchor's horizon (unknown status:
+review only), and, when it had a pin before, still refuses anyone it saw
+revoked and asks a person to confirm the membership.
 
 Local caches are split by what a cached answer depends on, so none needs
 a time-based expiry and none outlives a trust change:
