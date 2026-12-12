@@ -10,6 +10,11 @@
 | `artifact_replica` | Independent observations and imports | 9 |
 | `artifact_register` | Dependencies and atomic Commit delivery | 10 |
 
+[next/](next/README.md) drafts the next protocol (Root, Grant, Anchor,
+Commit, Pack) with its CDDL and two Quint models, `next/next_authority.qnt`
+and `next/next_cut.qnt`, which `task spec/test` and `task spec/simulate`
+also run.
+
 Run `task spec/test` for type checking and examples, `task spec/bmc MODULE=artifact_epoch LENGTH=7`
 for a bounded Apalache check, and `task spec/simulate` for randomized
 histories. These finite models abstract away cryptography and storage I/O.

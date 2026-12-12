@@ -59,6 +59,10 @@ tasks:
       - quint test --backend typescript artifact_epoch.qnt
       - quint typecheck artifact_register.qnt
       - quint test --backend typescript artifact_register.qnt
+      - quint typecheck next/next_cut.qnt
+      - quint test --backend typescript next/next_cut.qnt
+      - quint typecheck next/next_authority.qnt
+      - quint test --backend typescript next/next_authority.qnt
   spec/bmc:
     desc: Check the selected Artifact model with Apalache
     vars:
@@ -100,6 +104,8 @@ tasks:
     cmds:
       - for: [artifact_epoch, artifact_lifecycle, artifact_replica, artifact_register]
         cmd: quint run spec/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
+      - for: [next_cut, next_authority]
+        cmd: quint run spec/next/{{.ITEM}}.qnt --main {{.ITEM}} --backend={{.BACKEND}} --invariant=safety --max-steps={{.STEPS}} --max-samples={{.SAMPLES}}
 
   cli/test:
     desc: Run all CLI tests
