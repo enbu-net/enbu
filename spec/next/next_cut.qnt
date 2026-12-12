@@ -116,15 +116,28 @@ module next_cut {
     commit(st, i).observed.subseteq(commit(st, x).observed),
   }
 
+  // A Commit device d holds authenticated evidence for: an Anchor it
+  // holds (between its horizon and its pin) covers it, or its pinned
+  // Snapshot keeps a version of it (with the original author).
+  pure def attested(st: State, d: int, x: int): bool =
+    coveredFor(st, d, x) or anchorAt(st, st.pin.get(d)).snapshot.exists(v => v.c == x)
+
+  // The sources device d must read to check c's Origin chain: each link
+  // until a Commit that is not an import or that d holds evidence for.
+  pure def chainSources(st: State, d: int, c: int): Set[int] =
+    1.to(MAX_ID).fold({ x: c, need: Set() }, (acc, _) =>
+      if (not(imports(st, acc.x)) or attested(st, d, acc.x)) acc
+      else { x: commit(st, acc.x).origin, need: acc.need.union(Set(commit(st, acc.x).origin)) }
+    ).need
+
   // Every Origin link from c down to the edit it stands for is faithful,
-  // so the chain's author really wrote these values. A receiver checks a
-  // link against the stored source; the walk stops at a Commit an Anchor
-  // already attests (it covered it, and its Snapshot entry keeps the
-  // original author), so a deleted source behind it is never needed.
-  pure def chainFaithful(st: State, c: int): bool =
+  // so the chain's author really wrote these values. Device d checks each
+  // link against the stored source; the walk stops at a Commit d holds
+  // evidence for, so a deleted source behind it is never needed.
+  pure def chainFaithful(st: State, d: int, c: int): bool =
     1.to(MAX_ID).fold({ x: c, ok: true }, (acc, _) => {
       val o = commit(st, acc.x).origin
-      if (not(imports(st, acc.x)) or coveredTruth(st, acc.x)) { x: acc.x, ok: acc.ok }
+      if (not(imports(st, acc.x)) or attested(st, d, acc.x)) { x: acc.x, ok: acc.ok }
       else { x: o, ok: acc.ok and not(st.deleted.contains(o)) and faithful(st, acc.x, o) }
     }).ok
   // Ghost: every link of the whole chain is faithful, deleted or not.
@@ -220,7 +233,7 @@ module next_cut {
       s.inbox.contains(c), not(s.deleted.contains(c)), not(s.applied.get(d).contains(c)),
       x.anchor == s.pin.get(d), writers(s, d).contains(x.author),
       x.reviewed or writers(s, d).contains(rootAuthor(s, c)),
-      x.observed.subseteq(known(s, d)), wellFormed(s, d, x), chainFaithful(s, c),
+      x.observed.subseteq(known(s, d)), wellFormed(s, d, x), chainFaithful(s, d, c),
       // An import is checked against its published source; a reviewed
       // recovery stands on its author's signature alone.
       not(imports(s, c)) or (s.inbox.contains(x.origin) and not(s.deleted.contains(x.origin))),
@@ -309,7 +322,7 @@ module next_cut {
       // own new edit from the values it holds locally: it needs no stored
       // source, and names it only for audit. The author recovers only what
       // matches an edit it made itself (its local record of the original).
-      if (reviewed) chainTrue(s, c) else (s.inbox.contains(c) and not(s.deleted.contains(c)) and chainFaithful(s, c)),
+      if (reviewed) chainTrue(s, c) else (s.inbox.contains(c) and not(s.deleted.contains(c)) and chainFaithful(s, d, c)),
       x.anchor < s.pin.get(d), not(coveredFor(s, d, c)), not(handled(s, d, c)),
       writers(s, d).contains(d), writers(s, d).contains(author),
       not(s.commits.keys().exists(i => commit(s, i).origin == c and
@@ -331,12 +344,12 @@ module next_cut {
 
   // ---- Pruning ----
 
-  // A Commit that a stored, not yet handled import names as its origin
-  // stays, so the import can still be checked against it and its original
-  // author found.
+  // A Commit on the Origin chain of a stored, not yet handled import stays
+  // (every link up to the first Commit the newest Anchor attests), so the
+  // import can still be checked and its original author found.
   pure def referenced(st: State, c: int): bool =
-    st.inbox.exclude(st.deleted).exists(i => imports(st, i) and commit(st, i).origin == c and
-      not(handled(st, AUTHORITY, i)))
+    st.inbox.exclude(st.deleted).exists(i => imports(st, i) and not(handled(st, AUTHORITY, i)) and
+      chainSources(st, AUTHORITY, i).contains(c))
   // An import republishes its source and depends on it; a reviewed
   // recovery is the author's own new edit and names its source only for
   // audit.
@@ -461,8 +474,15 @@ module next_cut {
   val originsKept = s.inbox.exclude(s.deleted).forall(i =>
     not(void(s, i)) or handledTruth(s, i) or handledTruth(s, root(s, i)) or not(currentWriter(s, i)))
 
+  // A stored, faithful import that is not void, not handled and whose
+  // author still writes stays checkable: no source its chain still needs
+  // is deleted. (A forged chain is refused anyway.)
+  val chainsKept = s.inbox.exclude(s.deleted).forall(i =>
+    not(imports(s, i)) or void(s, i) or handledTruth(s, i) or not(currentWriter(s, i)) or not(chainTrue(s, i)) or
+      chainSources(s, AUTHORITY, i).forall(o => not(s.deleted.contains(o))))
+
   val safety = and {
-    compaction, pruning, noLoss, originsKept, noStranded, noLaundering, epochIsolation,
+    compaction, pruning, noLoss, originsKept, chainsKept, noStranded, noLaundering, epochIsolation,
     noResurrection, convergence, atomicity,
   }
 
@@ -665,4 +685,18 @@ module next_cut {
       .then(cut(Set(), 0))
       .then(prune)
       .expect(s.deleted.contains(1) and s.deleted.contains(3) and s.lateVoid == Set() and noVoidPruned)
+
+  // An import of an import (3 -> 2 -> 1) stays checkable after another,
+  // different import of 2 (5, made once 2's base was replaced) is
+  // covered: 2 and 1 are then handled but 3 is not, so pruning keeps 1 as
+  // well as 2 (both stay referenced), and 3 can still be imported.
+  run chainSourcesKeptTest =
+    init.then(write(2, Set(1), false)).then(cut(Set(), 0)).then(publish(2, 1)).then(advance(2, 1))
+      .then(autoImport(2, 1)).then(publish(2, 2)).then(cut(Set(), 0)).then(advance(2, 2))
+      .then(autoImport(2, 2)).then(publish(2, 3))
+      .then(write(1, Set(1), false)).then(publish(1, 4)).then(cut(Set(), 0))
+      .then(autoImport(1, 2)).then(publish(1, 5)).then(cut(Set(), 0))
+      .expect(handled(s, 1, 2) and handled(s, 1, 1) and not(handled(s, 1, 3)) and referenced(s, 1))
+      .then(autoImport(1, 3))
+      .expect(safety)
 }

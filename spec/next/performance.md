@@ -30,7 +30,8 @@ grows with history.
 Costs are stated in four separate variables, never folded into one
 "history": edit history H (cumulative Commits), administrative history A
 (Root updates, Grants, Anchors kept), pending late Commits L (Inbox), and
-pending deletions D. Only H must have no effect; A, L and D appear in the
+pending deletions D, of which D_c are covered Commit roots whose tags
+still sit in the Inbox repository. Only H must have no effect; A, L and D appear in the
 formulas below and are measured as such. Request counts follow the
 discovery procedure in the README exactly (S scopes, page size P of the
 backend's listing, n new Commits):
@@ -38,7 +39,7 @@ backend's listing, n new Commits):
 | Operation | Requests | Bytes | Local work |
 | --- | --- | --- | --- |
 | `status` with nothing new | 0 HTTP | 0 | reads local state only |
-| Sync with nothing new | 1 Root probe + per scope 1 Grant probe and 1 Anchor probe + ⌈L / P⌉ Inbox listing pages: 1 + 2S + ⌈L / P⌉ (S = 20, L ≤ P: 42) | O(S) | O(S) |
+| Sync with nothing new | 1 Root probe + per scope 1 Grant probe and 1 Anchor probe + max(1, ⌈(L + D_c) / P⌉) Inbox listing pages: 1 + 2S + max(1, ⌈(L + D_c) / P⌉) (S = 20, L + D_c ≤ P, including an empty Inbox: 42) | O(S) | O(S) |
 | Sync with n new Commits | the above + n Commit fetches (a Commit root and its Changes pack each); no cross-Commit packing in the protocol | O(new data) | O(n) |
 | Push of one edit | 1 Commit root (manifest + its layers) | O(edit) | O(edit) |
 | Device back after k Anchors | k Anchor fetches, issued in parallel after O(log k) probes | O(k) small records | O(k) |
@@ -82,7 +83,7 @@ Measured separately, each against the conditions above where they apply:
 | Scenario | What must hold |
 | --- | --- |
 | Authority offline for a year | pushes keep working; Inbox grows (L), sync cost grows only by ⌈L / P⌉ |
-| Deletion API refused or rate-limited for months | the deletion queue (D) grows; push, pull and sync are unaffected |
+| Deletion API refused or rate-limited for months | the deletion queue (D) grows; push and pull are unaffected; sync lists covered Commit tags still awaiting deletion (D_c) and skips them by name, so it grows by ⌈D_c / P⌉ pages only |
 | A device back after 10 years | it moves like a new device (pin older than every kept Anchor), reviews members, and its late edits get the unknown status and a reviewed recovery |
 | Many old unrecovered Commits | Inbox listing and cut cost grow with L only; the Authority can discard edits of authors who lost write access |
 | Scopes added and removed repeatedly | directory Snapshot stays O(live scopes) |

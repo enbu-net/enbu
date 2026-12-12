@@ -165,6 +165,9 @@ pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
 ; to that key is optional (a moved scope has dropped it); the wrap to every
 ; other listed code key is required, so checking an Anchor never waits for
 ; a later Root update.
+; A wrap to a code key that any Root up to the verifier's pin removed is
+; refused in a keyset generation the verifier had not accepted before it
+; learned of the removal, whatever Root the Grant names.
 policy = [
   members: [* member],
 ]
@@ -283,12 +286,14 @@ deletions = [* digest]              ; exact object IDs still to delete
 ; refuse a Commit whose value does not). Its Snapshot is an ordinary
 ; snapshot pack.
 ;
-; An entry is active when the current Root's `grants` carry the scope's
-; Grant, or when `root` is the current Root and the Grant names it. An
-; entry registered under an older Root that no later Root carried is held:
-; no Grant of it is active, nobody writes into it, and no recovery gate
-; counts it, until a Root update after recovery carries a new Grant (with
-; a new keyset for the current code keys).
+; The registration is accepted once its first Grant (`grant`) was ever
+; active: signed under the then current Root (`root`), or carried by a later
+; Root. An accepted scope is active exactly when its current Grant (the
+; newest of its succession) is active; handovers never change the entry.
+; An entry whose first Grant no Root carried is held: no Grant of it is
+; active, nobody writes into it, and no recovery gate counts it, until a
+; Root update after recovery carries a new Grant (with a new keyset for
+; the current code keys).
 directory-entry = [
   scope: id,
   name: tstr,

@@ -69,7 +69,8 @@ module next_gc {
   // The newest Anchor of the newest term below t that has any: a Grant
   // may have been issued and superseded before its Authority ever issued.
   pure def newestBelow(st: State, t: int): int =
-    1.to(MAX_TERM).fold(-1, (m, u) => if (u < t and newestOf(st, u) >= 0) newestOf(st, u) else m)
+    1.to(MAX_TERM).fold(-1, (m, u) =>
+      if (u < t and newestOf(st, u) >= 0 and (m < 0 or u > anchor(st, m).term)) newestOf(st, u) else m)
   pure def newestOf(st: State, t: int): int =
     st.anchors.keys().filter(x => anchor(st, x).term == t).fold(-1, (m, x) =>
       if (m < 0 or anchor(st, x).seq > anchor(st, m).seq) x else m)
@@ -345,4 +346,10 @@ module next_gc {
   run emergencyOwnsSnapshotTest =
     init.then(write(0, Set(0))).then(cut(1)).then(confirm(1)).then(appoint(2)).then(emergency(2))
       .then(execute(1, 0)).then(execute(1, SNAPSHOT_ROOTS)).expect(retained)
+
+  // With two earlier terms that both issued, the newest of the newer one
+  // is inherited, whatever order the terms are visited in.
+  run newestEarlierTermTest =
+    init.then(appoint(2)).then(handover(2)).then(write(1, Set(0))).then(cut(2)).then(appoint(1))
+      .expect(newestBelow(s, 3) == newestOf(s, 2) and anchor(s, newestBelow(s, 3)).term == 2)
 }

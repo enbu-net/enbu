@@ -273,8 +273,10 @@ is late. It is never applied directly. Its author, the Authority at a cut,
 or the importer of a late import republishes it under the current Anchor
 with `origin` naming the Commit it republishes and the original author.
 The source is published first (a device publishes its own late edit
-before importing it), and it stays while any stored import that names it
-is not yet handled, so every receiver checks the import against it. A
+before importing it), and every source on a stored, not yet handled
+import's Origin chain stays (each link down to the first Commit the
+newest Anchor attests), so every receiver can check the import against
+it. A
 cut or a prune skips such a source even when its own status is settled
 (two devices may import the same late edit; the first import being
 covered does not free the source of the second). An import that arrives
@@ -284,7 +286,10 @@ a source only once its edit is handled (or its author lost write access). The im
 observed versions still known. Origin identifies the
 source; it does not decide that the work is done. A device counts the link
 only after checking the import against the source record: the same values,
-and observed versions a subset of the source's. An edit is handled once
+and observed versions a subset of the source's. "Same values" is plaintext
+identity per artifact: the same plaintext size, SHA-384 and metadata (or
+the same tombstone). Per-version encryption fields (`dek`, `chunks`) are
+ignored, since an import re-encrypts under its own DEK. An edit is handled once
 it, such an import of it, or an import identical to one of its imports
 (same values and the same observed versions) is covered. A covered import of the
 same edit with different content does not handle another import.
@@ -325,10 +330,25 @@ outcome any import with a replaced base has.
 Every import names its source, and each Origin link is checked (same
 values, observed versions a subset) before the chain's author counts for
 the writer check, so a forged origin cannot borrow another writer's
-authorship. The check walks down only to the first Commit an Anchor
-already covered: the Authority checked the chain below it then, and the
-Snapshot entry keeps the original author (`candidate.author`), so a
-receiver never needs a source that pruning deleted.
+authorship. The check walks down only to the first Commit the receiving
+device holds authenticated evidence for: an Anchor it holds (between its
+horizon and its pin) covers it, or its pinned Snapshot keeps a version of
+it. The Authority checked the chain below that Commit when it covered it,
+and the Snapshot entry keeps the original author (`candidate.author`), so
+a receiver never needs a source that pruning deleted.
+
+A reader that joined after the source's Anchor cannot decrypt the
+source's Changes pack (history stays closed to it), so it cannot compare
+values. It still checks everything outside the pack: the source record
+exists, is signed by the author the import names, and sits under an
+Anchor it can verify; the import's importer is that author or the
+Authority (the only devices that auto-import); and the import's own values
+are well formed. It then applies the import. The value comparison it
+skipped is made by the Authority, which reads every pack: a link that
+fails it does not handle the source, the Authority reports it, and the
+import stays an ordinary candidate of its signer. Neither importer can
+launder anything by lying here: the author would only be republishing its
+own edit, and the Authority already decides what the Snapshot holds.
 
 `next_cut.qnt` checks `noLoss` and `noStranded` (an edit of a current
 writer is handled or still pending), `noLaundering` (no honest device makes
@@ -384,7 +404,8 @@ type Store interface {
   Anchor tags and is only probed by name (see Discovery); everything else
   is reached by digest from either. Keeping control tags out of the listed
   repository keeps the Inbox listing proportional to pending late edits
-  ([performance.md](performance.md)). `enbu init` creates both and prints
+  plus covered Commits whose deletion is still queued (a Commit tag goes
+  only with its package version; [performance.md](performance.md)). `enbu init` creates both and prints
   the access setting for both. Deleting a package
   version is one REST call (GitHub asks for at least one second between
   mutations), so deletions run from a resumable queue and never block push
@@ -499,6 +520,11 @@ stores it; the person keeps it on paper or in their own password manager.
   A replacement code keeps the scope set of the code it replaces:
   migration, the Root B gate and completion cover only those scopes, and
   a scope no code reads never wraps to one.
+- Once a Root update removes a code key, no later keyset wraps to it: a
+  verifier refuses a keyset generation, published after it learned of the
+  removal, that wraps to any code key a Root up to its pin removed, even
+  when the Anchor's Grant names an older Root that still lists the key.
+  Removed code keys are excluded monotonically, like revoked members.
 - Derived keys live only inside `pkg/secretmem`; Go and library copies are
   erased only on linux/amd64 and linux/arm64.
 
@@ -531,11 +557,15 @@ valid until both are done:
    complete" and ask the person to destroy the old kit.
 
 Scope creation is bound to the Root. A directory entry names the Root the
-registering device saw, and its first Grant names the same Root. The entry
-is active if that Root is current, or if a later Root carries its Grant.
-A device that had not seen Root update A (or B) registers under an older
-Root, possibly wrapping to the old code; its entry is held: no Grant of it
-is active, nobody writes into it, and no gate counts it. After recovery a
+registering device saw, and the scope's first Grant names the same Root.
+The registration is accepted once that first Grant was ever active: it
+was signed under the then current Root, or a later Root carried it. From
+then on the scope is active exactly when its current Grant (the newest in
+its Grant succession) is active; a handover changes the current Grant and
+never touches the entry. A device that had not seen Root update A (or B)
+registers under an older Root, possibly wrapping to the old code; no Root
+carried that first Grant, so the registration is held: no Grant of the
+scope is active, nobody writes into it, and no gate counts it. After recovery a
 Root update approves it with a new Grant and a new keyset for the current
 code keys; the device that made it is told "waiting for approval". Only
 these rare administrative operations wait during recovery; edits in active
@@ -626,8 +656,8 @@ shows approval per scope ("production: waiting for こたのPC").
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
 | Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 28 tests; 20000 random traces of 20 steps; 6 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 24 tests; 60000 traces of 25 steps; 7 probes reached |
-| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 14 tests; 50000 traces of 20 steps; 5 probes reached (including an actual equivocation, which `retained` no longer exempts) |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer, cut races, Coverage horizon (covered / not / unknown), auto-import, identity of imports, exact pruning, convergence | 25 tests; 60000 traces of 25 steps; 7 probes reached |
+| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, equivocation, probing for a newer term before deleting | 15 tests; 50000 traces of 20 steps; 5 probes reached (including an actual equivocation, which `retained` no longer exempts) |
 | Quint `next_recovery` | Recovery Code replacement across scopes, stopping between any two steps, the old code closed once done, scopes registered by devices behind the Root held and approved later | 9 tests; 20000 traces; finishing and approving a held scope are reached; destroying the old kit early, finishing before every scope moved, or activating a stale registration is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
@@ -655,7 +685,7 @@ already refuses it); the rules stay as defense in depth.
 Model conventions. Each model separates what a device can observe from
 ghost state kept only to state properties. Guards of actions use only
 observable state: stored records and packs, a device's own view and pins
-(`chainFaithful` over stored sources, `coveredFor` from the horizon a
+(`chainFaithful` and `attested` over stored sources and the device's own Anchors, `coveredFor` from the horizon a
 device holds, `confirm` and `handover` from discovery). Ghost helpers
 read the complete history that no device has: `coveredTruth`,
 `chainTrue`, `handledTruth`, `staleDeleted` and the full record maps in
