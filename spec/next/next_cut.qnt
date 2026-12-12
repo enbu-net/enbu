@@ -51,6 +51,9 @@ module next_cut {
     coveredAt: int -> int,
     gone: int -> int,
     revived: Set[int],
+    // Ghost: pruning deleted a source while a faithful, unhandled import of
+    // it was stored.
+    goneFirst: bool,
     next: int,
   }
 
@@ -82,6 +85,7 @@ module next_cut {
     coveredAt: Map(0 -> 0),
     gone: Map(),
     revived: Set(),
+    goneFirst: false,
     next: 1,
   }
 
@@ -285,9 +289,12 @@ module next_cut {
     horizon(st, d).to(st.pin.get(d)).exists(k =>
       anchorAt(st, k).snapshot.contains(v) or anchorAt(st, k).coverage.contains(v.c))
 
-  // Auto-import: the original author or the Authority republishes a late
-  // Commit as it is under the current Anchor, while its signer and the
-  // original author it names are still writers. The source is a stored
+  // Auto-import: the device that signed a late Commit (its own edit or its
+  // own import) or the Authority republishes it as it is under the current
+  // Anchor, while its signer and the original author it names are still
+  // writers. A device never imports someone else's Commit because it
+  // names that device as original author: only the Authority, which pins
+  // the newest Anchor, imports Commits signed by others. The source is a stored
   // Commit, or the importer's own unpublished one (which then never needs
   // publishing). It replaces only what the edit observed and is still
   // known. Unknown status (behind the horizon) or an unresolved base needs
@@ -297,7 +304,7 @@ module next_cut {
     all {
       s.next <= MAX_ID,
       stored(s).contains(c) or (x.author == d and s.outbox.get(d).contains(c)),
-      d == x.orig or d == AUTHORITY,
+      x.author == d or d == AUTHORITY,
       statusKnown(s, d, c), x.observed.forall(v => known(s, d).contains(v) or resolved(s, d, v)),
       x.anchor < s.pin.get(d), not(handled(s, d, c)),
       writers(s, d).contains(d), writers(s, d).contains(x.orig), writers(s, d).contains(x.author),
@@ -322,20 +329,24 @@ module next_cut {
   // the current state, so the Commit replaces the versions of those
   // artifacts that the device shows now. It is never merged with other
   // imports of the same edit.
-  action review(d: int, c: int): bool = {
+  // The person may keep the old values or change them (`changed`): either
+  // way it is the author's new decision, and covering it settles the old
+  // edit.
+  action review(d: int, c: int): bool = reviewWith(d, c, false)
+  action reviewWith(d: int, c: int, changed: bool): bool = {
     val x = commit(s, c)
     all {
       s.next <= MAX_ID, x.author == d, x.orig == d, x.anchor < s.pin.get(d), writers(s, d).contains(d),
       val i = s.next
       val y = { author: d, orig: d, anchor: s.pin.get(d),
                 observed: live(s, d).filter(v => x.values.keys().contains(v.a)),
-                values: x.values, origin: c, reviewed: true }
+                values: if (changed) x.values.keys().mapBy(_ => s.next) else x.values, origin: c, reviewed: true }
       all {
         wellFormed(s, d, y),
         s' = s.with("commits", s.commits.put(i, y))
               .with("outbox", s.outbox.setBy(d, ob => ob.exclude(Set(c)).union(Set(i))))
               .with("applied", s.applied.setBy(d, ap => ap.union(Set(i))))
-              .with("view", s.view.setBy(d, w => w.exclude(y.observed).union(x.values.keys().map(a => { c: i, a: a }))))
+              .with("view", s.view.setBy(d, w => w.exclude(y.observed).union(y.values.keys().map(a => { c: i, a: a }))))
               .with("revived", s.revived.union(x.values.keys()))
               .with("next", i + 1),
       }
@@ -351,7 +362,12 @@ module next_cut {
     s.pin.get(AUTHORITY) == latest(s),
     val hold = anchorAt(s, latest(s)).snapshot.map(v => v.c)
     val dels = stored(s).filter(c => not(hold.contains(c)) and handled(s, AUTHORITY, c))
-    all { dels != Set(), s' = s.with("deleted", s.deleted.union(dels)) },
+    all {
+      dels != Set(),
+      s' = s.with("deleted", s.deleted.union(dels))
+            .with("goneFirst", s.goneFirst or stored(s).exclude(dels).exists(i =>
+              imports(s, i) and dels.contains(commit(s, i).origin) and genuine(s, i) and not(handledTruth(s, i)))),
+    }
   }
 
   // The Authority may discard a late Commit whose signer or named original
@@ -371,6 +387,9 @@ module next_cut {
   action step = {
     nondet d = DEVICES.oneOf()
     nondet c = s.commits.keys().oneOf()
+    // Late Commits of the chosen device's view, so imports are explored
+    // often enough to reach rare interleavings (0 keeps the set non-empty).
+    nondet late = s.commits.keys().filter(x => commit(s, x).anchor < s.pin.get(d)).union(Set(0)).oneOf()
     nondet k = 0.to(latest(s)).oneOf()
     nondet h = horizon(s, AUTHORITY).to(latest(s) + 1).oneOf()
     val ids = s.commits.keys().map(x => commit(s, x).values.keys()).flatten()
@@ -383,25 +402,25 @@ module next_cut {
     any {
       idle,
       write(d, Set(a1, a2), del), create(d), forge(d, a1, origin, orig), publish(d, c), deliver(d, c),
-      advance(d, k), cut(revoked, h), autoImport(d, c), review(d, c), prune, discard(c),
+      advance(d, k), cut(revoked, h), autoImport(d, c), autoImport(d, late), reviewWith(d, late, del), prune, discard(c),
     }
   }
 
   // ---- Ghost definitions and properties ----
 
-  // The edit an import stands for, following origin links.
+  // The edit an import stands for: follow auto-import links and stop at an
+  // edit or a reviewed recovery (the author's own new decision).
   pure def root(st: State, c: int): int =
-    1.to(MAX_ID).fold(c, (x, _) => if (commit(st, x).origin == NONE) x else commit(st, x).origin)
+    1.to(MAX_ID).fold(c, (x, _) => if (imports(st, x)) commit(st, x).origin else x)
   pure def rootAuthor(st: State, c: int): int = commit(st, root(st, c)).author
-  // Every import on c's Origin chain carries its source and copies its
-  // original author (as honest importers do), so the chain stands for its
-  // root's edit and names its root's author.
+  // Every import between c and the edit it stands for carries its source
+  // and copies its original author (as honest importers do), so the chain
+  // stands for its root's edit and names its root's author.
   pure def genuine(st: State, c: int): bool =
     1.to(MAX_ID).fold({ x: c, ok: true }, (acc, _) => {
       val o = commit(st, acc.x).origin
-      if (o == NONE) acc
-      else { x: o, ok: acc.ok and (not(imports(st, acc.x)) or
-        (faithful(st, acc.x, o) and commit(st, acc.x).orig == commit(st, o).orig)) }
+      if (not(imports(st, acc.x))) acc
+      else { x: o, ok: acc.ok and faithful(st, acc.x, o) and commit(st, acc.x).orig == commit(st, o).orig }
     }).ok
   pure def coveredTruth(st: State, c: int): bool = st.coveredAt.keys().contains(c)
   pure def handledTruth(st: State, x: int): bool =
@@ -439,15 +458,29 @@ module next_cut {
   // covered import), and its values reached some covered Commit.
   pure def done(st: State, c: int): bool = and {
     handledTruth(st, c),
-    st.commits.keys().exists(i => coveredTruth(st, i) and commit(st, i).values == commit(st, c).values),
+    st.commits.keys().exists(i => coveredTruth(st, i) and or {
+      commit(st, i).values == commit(st, c).values,
+      // The author decided anew in a reviewed recovery that carries c.
+      commit(st, i).reviewed and handledIn(st, Set(i), st.commits.keys()).contains(c),
+    }),
   }
   val noLoss = s.deleted.forall(c => not(genuine(s, c)) or not(currentWriter(s, c)) or done(s, c))
 
   // Every edit of a current writer stays reachable: handled, or some
   // genuine record of it (the original or an import) is still pending.
+  // Each edit and each reviewed recovery (a new decision) is its own
+  // obligation. It is met by a pending record that stands for it: itself,
+  // an import of it, or a later reviewed recovery of it (the author's
+  // newer decision). Coverage of an older edit never meets the obligation
+  // of a recovery made from it.
+  pure def reaches(st: State, i: int, o: int): bool =
+    1.to(MAX_ID).fold({ x: i, hit: i == o }, (acc, _) =>
+      if (commit(st, acc.x).origin == NONE) acc
+      else { x: commit(st, acc.x).origin, hit: acc.hit or commit(st, acc.x).origin == o }).hit
   val noStranded = s.commits.keys().forall(o =>
-    o == 0 or commit(s, o).origin != NONE or handledTruth(s, o) or not(currentWriter(s, o)) or
-      s.commits.keys().exists(i => root(s, i) == o and genuine(s, i) and
+    o == 0 or imports(s, o) or handledTruth(s, o) or
+      not(anchorAt(s, latest(s)).writers.contains(commit(s, o).author)) or
+      s.commits.keys().exists(i => reaches(s, i, o) and genuine(s, i) and
         (DEVICES.exists(d => s.outbox.get(d).contains(i)) or stored(s).contains(i))))
 
   // An honest importer republishes its source as it is, copies the
@@ -489,19 +522,23 @@ module next_cut {
 
   // Reachability probes: each must be violated by simulation, which shows
   // the situation it names occurs (task spec/simulate checks them).
+  // `noDistinctImports` and `noSourceGoneFirst` need about a dozen steps in
+  // one order that random traces of 20 steps do not find; the example
+  // `sourcePrunedBeforeOtherImportTest` reaches both and checks `safety`
+  // there.
   val noGone = s.gone.keys() == Set()
   val noRevival = s.revived == Set()
   val noLatePruned = not(s.deleted.exists(c => not(coveredTruth(s, c)) and handledTruth(s, c)))
   val noUnknownLate = not(stored(s).exists(c =>
     not(coveredTruth(s, c)) and commit(s, c).anchor + 1 < anchorAt(s, latest(s)).horizon))
   val noDistinctImports = not(s.commits.keys().exists(x => s.commits.keys().exists(y =>
-    x != y and imports(s, x) and imports(s, y) and commit(s, x).origin == commit(s, y).origin and not(sameChange(s, x, y)))))
+    x != y and imports(s, x) and imports(s, y) and genuine(s, x) and genuine(s, y) and
+      commit(s, x).origin == commit(s, y).origin and commit(s, x).observed != commit(s, y).observed)))
   val noMultiArtifactCut = not(1.to(latest(s)).exists(k =>
     anchorAt(s, k).coverage.exists(c => commit(s, c).values.keys().size() > 1)))
   // An import is pruned once a cut certified its source carried, while
   // another import of that source is still stored.
-  val noSourceGoneFirst = not(stored(s).exists(i => imports(s, i) and s.deleted.contains(commit(s, i).origin) and
-    not(handledTruth(s, i))))
+  val noSourceGoneFirst = not(s.goneFirst)
 
   // ---- Examples ----
 
@@ -682,7 +719,8 @@ module next_cut {
       .then(write(1, Set(1), false)).then(publish(1, 3)).then(cut(Set(), 0))
       .then(autoImport(1, 1)).then(publish(1, 4)).then(cut(Set(), 0))
       .expect(safety and handled(s, 1, 1) and not(handled(s, 1, 2)))
-      .then(prune).expect(safety and s.deleted.contains(1) and not(s.deleted.contains(2)) and not(noSourceGoneFirst))
+      .then(prune).expect(safety and s.deleted.contains(1) and not(s.deleted.contains(2)) and not(noSourceGoneFirst)
+        and not(noDistinctImports))
       .then(autoImport(1, 2)).then(publish(1, 5)).then(cut(Set(), 0))
       .expect(safety and handled(s, 1, 2))
 
@@ -732,4 +770,30 @@ module next_cut {
   run reviewOnlyOwnEditTest =
     init.then(write(2, Set(1), false)).then(publish(2, 1)).then(cut(Set(), 0))
       .then(autoImport(1, 1)).then(publish(1, 2)).then(cut(Set(), 0)).then(review(1, 2)).fail()
+
+  // A removed member names device 2 as the original author of its late
+  // Commit. Device 2, still on the Anchor where 3 writes, does not import
+  // it (it never signed it); only the Authority could, and it already
+  // knows the removal.
+  action forgedLate = init.then(forge(3, 1, 0, 2)).then(publish(3, 1)).then(cut(Set(), 0)).then(advance(2, 1))
+    .then(cut(Set(3), 0))
+  run forgedOrigNotImportedByNamedAuthorTest = forgedLate.then(autoImport(2, 1)).fail()
+  run forgedOrigNotImportedByAuthorityTest = forgedLate.then(autoImport(1, 1)).fail()
+
+  // A reviewed recovery may change the values: the author's new decision
+  // settles the old edit once it is covered.
+  run reviewChangesValuesTest =
+    init.then(write(2, Set(1), false)).then(publish(2, 1)).then(cut(Set(), 0)).then(advance(2, 1))
+      .then(reviewWith(2, 1, true)).expect(commit(s, 2).values == Map(1 -> 2))
+      .then(publish(2, 2)).then(deliver(1, 2)).then(cut(Set(), 0))
+      .expect(safety and handled(s, 1, 1)).then(prune).expect(safety and s.deleted.contains(1))
+
+  // A creation made under the Anchor just behind the horizon still has a
+  // known status and is imported; one older is not.
+  run creationAtHorizonImportedTest =
+    init.then(create(2)).then(publish(2, 1)).then(cut(Set(), 1)).then(advance(2, 1))
+      .then(autoImport(2, 1)).then(publish(2, 2)).then(deliver(1, 2)).expect(safety)
+  run creationBehindHorizonNotImportedTest =
+    init.then(create(2)).then(publish(2, 1)).then(cut(Set(), 0)).then(cut(Set(), 2)).then(advance(2, 2))
+      .then(autoImport(2, 1)).fail()
 }

@@ -173,9 +173,15 @@ pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
 ; keyset.root is the newest Root the publisher knew: the Root the Anchor's
 ; Grant names or a later one on the same chain (a carried Grant may name
 ; an older Root than the code keys in force). A verifier fetches Roots up
-; to keyset.root if it is behind, and refuses a wrap to a code key that
-; any Root up to max(its pin, keyset.root) removed, so a removed code key
-; is excluded monotonically and is never required again.
+; to keyset.root if it is behind. Two checks apply:
+; - history: replaying Anchors on its path, a verifier checks each keyset
+;   against the Roots up to that keyset's own keyset.root (the wraps it
+;   required when published are valid history, even to a code key a later
+;   Root removed);
+; - activation: the keyset of the Anchor a device pins and uses must not
+;   wrap to a code key that any Root up to max(its Root pin, keyset.root)
+;   removed, so a removed code key is excluded monotonically and is never
+;   required again. A device never wraps new data to such a key.
 policy = [
   members: [* member],
 ]
@@ -247,8 +253,9 @@ edit = [
 ]
 
 ; artifact = SHA-384("enbu.artifact.v1" || anchor statement ID || nonce)[0:16].
-; The anchor is the Commit's own, or for an import one at or after the
-; verifier's horizon (any, if origin.reviewed) and before the import's Anchor.
+; The anchor is the Commit's own, or for an import one before the import's
+; Anchor whose next Anchor is at or after the verifier's horizon (so the
+; creation's Coverage status is known; any, if origin.reviewed).
 creation = [
   anchor: record-ref,
   nonce: bstr .size 16,

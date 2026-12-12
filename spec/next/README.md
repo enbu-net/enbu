@@ -249,7 +249,8 @@ Late edits). Each edit either observes versions of its artifact or
 creates it: `create` names an Anchor and a 16-byte nonce and the artifact
 ID is `SHA-384("enbu.artifact.v1" || anchor || nonce)[0:16]`, so verifiers
 check that the ID was made under the Commit's own Anchor (for an import,
-an Anchor at or after the horizon and before the import's). A deleted
+an Anchor before the import's whose next Anchor is at or after the
+horizon, so the creation's status is known). A deleted
 artifact's ID can therefore never be created again. A Commit may also
 touch an artifact that already exists for the reader without observing it
 (an import whose base a cut replaced); it then stays beside the newer
@@ -336,14 +337,20 @@ A reader that joined after the source's Anchor therefore needs nothing it
 cannot decrypt.
 
 A Commit made under an older Anchor and not in the next Anchor's coverage
-is late. It is never applied directly. Its original author or the
-Authority republishes it under the current Anchor as an **auto-import**:
+is late. It is never applied directly. The device that signed it (its own
+edit, or its own earlier import) or the Authority republishes it under the
+current Anchor as an **auto-import**:
 the same values, observed versions cut down to those still known, and
 `origin` naming the Commit it republishes and the original author it
 copies from that Commit. The importer checks, from the Commit in its hand,
 that the Commit's signer and the original author it names are still
-writers. The source is a stored Commit, or for the author its own
-unpublished one, which is then never published at all.
+writers. The source is a stored Commit, or for its signer its own
+unpublished one, which is then never published at all. A device never
+imports someone else's Commit because that Commit names it as original
+author: such a claim is the other signer's, and a device still on an older
+Anchor could not tell that the signer was removed since. Only the
+Authority, which pins the newest Anchor, imports Commits signed by others,
+so a removed member's late Commit is never imported.
 
 | Condition | Result |
 | --- | --- |
@@ -386,7 +393,9 @@ observed versions are the versions of those artifacts shown now: it
 replaces what the person reviewed, not what the old edit saw. It is never
 merged with other imports, never counted as identical to one, and depends
 on no source; `origin` (with `reviewed`) is audit information that lets
-the Authority certify the source once the recovery is covered. It may
+the Authority certify the source once the recovery is covered. The
+person may keep the old values or change them: either way it is the
+author's new decision, which settles the old edit. It may
 bring back an artifact deleted behind the horizon, with its original ID;
 every device shows who did it.
 
@@ -714,10 +723,15 @@ stores it; the person keeps it on paper or in their own password manager.
   Each keyset generation names the Root whose code keys it wraps to
   (`keyset.root`: the newest Root its publisher knew, the Grant's Root or
   a later one), and the required code wraps come from that Root, not from
-  the Root a carried Grant names. A verifier refuses a wrap to any code
-  key that a Root up to its pin (or up to `keyset.root`, fetched first if
-  newer) removed. Removed code keys are excluded monotonically, like
-  revoked members, and a carried Grant never makes one required again.
+  the Root a carried Grant names. Two checks are kept apart. History:
+  replaying the Anchors on its path, a device checks each keyset against
+  the Roots up to that keyset's own `keyset.root`, so a wrap an older
+  Anchor required when it was published stays valid history even after a
+  later Root removed that code. Activation: the keyset of the Anchor a
+  device pins and uses must not wrap to a code key that a Root up to its
+  Root pin (or up to `keyset.root`, fetched first if newer) removed.
+  Removed code keys are excluded monotonically, like revoked members, and
+  a carried Grant never makes one required again.
 - Derived keys live only inside `pkg/secretmem`; Go and library copies are
   erased only on linux/amd64 and linux/arm64.
 
@@ -878,7 +892,7 @@ shows approval per scope ("production: waiting for こたのPC").
 | --- | --- | --- |
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
 | Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), read and write rights revoked separately, emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 36 tests; 60000 random traces of 20 steps; 9 reachability probes reached |
-| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import, completion certified by the Authority, reviewed recovery, exact pruning, convergence | 29 tests; 40000 traces of 25 steps; 7 probes reached |
+| Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import only by the signer or the Authority, completion certified by the Authority, reviewed recovery (same or changed values), exact pruning, convergence | 34 tests; 40000 traces of 25 steps; 5 probes reached by simulation and 2 rare ones (`noDistinctImports`, `noSourceGoneFirst`) by a fixed example |
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, a Root that ends a term, equivocation, probing for a newer term and Root before deleting | 17 tests; 50000 traces of 20 steps; 6 probes reached (including an actual equivocation, which `retained` no longer exempts) |
 | Quint `next_recovery` | Recovery Code replacement across scopes, repeated three times, stopping between any two steps, the old code closed once done, scopes Root update A missed and scopes registered behind the Root held, approved or given up, the old kit kept until then, a stale Authority rekeying | 16 tests; 50000 traces of 30 steps; 4 probes reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, keeping a missed scope active, or a keyset wrapping a removed code is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
