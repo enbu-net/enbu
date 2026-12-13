@@ -124,11 +124,8 @@ anchor = [
   policy: pack-ref,                 ; encrypted
   snapshot: pack-ref,               ; encrypted
   coverage: pack-ref,               ; encrypted
-  deletions: pack-ref / null,       ; encrypted, unfinished deletion plan
-  handover: record-ref / null,      ; set only in an old Authority's last Anchor:
-                                    ; the next Grant it hands over to. On a backend
-                                    ; without control-record visibility, physical
-                                    ; deletion of inherited plans needs it
+  deletions: pack-ref / null,       ; encrypted, unfinished deletion plan; run as
+                                    ; soon as this Anchor is published
 ]
 
 ; The edit itself, its observed versions and its origin live in the

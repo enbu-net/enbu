@@ -11,7 +11,7 @@ Compatibility with it is out of scope.
 | [next_authority.qnt](next_authority.qnt) | Trust plane: Root, Grant (active, historical, inactive), term, Anchor, read and write rights, emergency recovery, revocation, equivocation |
 | [next_cut.qnt](next_cut.qnt) | Data plane: per-device views, one acceptance rule, multi-artifact Commits, creates and tombstones, cuts racing edits, Coverage horizon, auto-import, completion certified by the Authority, reviewed recovery, exact pruning |
 | [next_recovery.qnt](next_recovery.qnt) | Replacing the Recovery Code across scopes, three times in a row: interruption at any step, scopes created meanwhile or missed, the old kit's destruction gate |
-| [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, an old Authority still deleting, emergency terms, a Root that ends a term |
+| [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, an old Authority still deleting, a stale handover base, emergency terms |
 | [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
 
 ## Why
@@ -143,9 +143,9 @@ The state is recomputed whenever the device's Root pin moves: an
 Authority whose Grant turns historical issues nothing more, and its
 devices stop following it. `next_authority.qnt` models this (`active`,
 `historical`, `updateRoot` carrying, `endAuthority`) and checks
-`endedStaysEnded`; `next_gc.qnt` makes an ended Authority's `confirm`
-fail (it probes the next Root as well as the next term's Grant), so it
-deletes nothing it had not confirmed before.
+`endedStaysEnded`. An ended Authority may still run its own deletion
+plans until it learns of the update; that is safe for the same reason as
+an unseen handover (Storage contract).
 
 Terms need not be consecutive. A Grant may be issued and superseded
 before its Authority ever issued an Anchor, so a term number proves
@@ -163,9 +163,8 @@ A device accepts a new Anchor automatically only when one of these holds:
      first Anchor's `previous` is the base or an Anchor of the base's
      Grant that descends from it. The base is a lower bound fixed when the
      Root signs; the old Authority may cut again before the new one
-     starts. The new Authority publishes the Grant, then reads the newest
-     Anchor of the old term and continues from that one, so it inherits
-     every deletion plan the old Authority confirmed. Or
+     starts. The new Authority continues from the newest Anchor of the old
+     term it finds and inherits that Anchor's deletion plan. Or
    - emergency: no base, and the first Anchor carries exactly the policy
      whose digest the Grant names (`grant.policy`). The Root signers
      approve that membership; the Authority cannot add to it.
@@ -504,22 +503,33 @@ type Store interface {
   them itself, because once the horizon passes their Coverage pruning
   can no longer show they were covered). The plan
   is part of the Anchor (`deletions`). No reader ever needs an import's
-  source, so deleting one never stops an import. The plan runs only after
-  that Anchor is
-  published and the Authority then probed for the next term's Grant
-  (`g-{scope}-{term + 1}`) and found none, and for the next Root update
-  (`r-{number + 1}`) and found none or one that still carries its Grant. A new Authority publishes its
-  Grant before it reads the old term, and its first Anchor follows the
-  newest Anchor of the old term that discovery finds (the Grant's base is
-  only a lower bound, signed earlier by the Root). With read-after-write storage, an old
-  Authority whose probe found no Grant published its Anchor before that
-  read, so the new term inherits the plan and covers what it covered; an
-  old Authority that keeps cutting after an unseen handover can confirm
-  none of those Anchors and deletes nothing of them. An emergency term starts
-  with an empty plan and its own Snapshot root holding every current blob;
-  the old Authority may keep running plans it confirmed earlier.
-  A deletion plan never names a root holding the current Snapshot or a
-  Commit not yet handled. `next_gc.qnt` checks this as `retained`.
+  source, so deleting one never stops an import. A deletion plan never
+  names a root holding its own Anchor's Snapshot or a Commit not yet
+  handled in that Anchor's view.
+- The Authority runs a plan as soon as its Anchor is published, with no
+  probe for a newer term or Root. This needs no storage consistency
+  beyond keeping published objects, because of one rule: **the first
+  Anchor of every term writes its own Snapshot root** (on OCI a manifest
+  referencing the chunks already in the repository: no bytes are
+  uploaded again). An old Authority that has not seen a handover, or a
+  Root update that ended it, can then delete only roots its own later
+  plans name: an older Snapshot root, which the new term no longer uses,
+  and Commits its own branch covered or handled. Commits that branch
+  covered are late Commits for the new term; the ones it deleted were
+  replaced by Commits it kept, which the new term imports. The new term
+  inherits the plan of the Anchor it continues from; an emergency term
+  inherits none. What the old Authority planned after the newest Anchor
+  the new term found stays with the old Authority: it finishes those
+  plans until it learns of the newer term, and whatever it leaves is at
+  most one cut's worth. `next_gc.qnt` checks this as `retained`, with the
+  old Authority deleting from a stale branch, a handover from an older
+  Anchor than the newest, emergency terms and equivocation; giving a
+  handover no Snapshot root of its own breaks it.
+- A device keeps its own published Commits in local state until an
+  Anchor on its own chain covers or handles them. An old Authority's
+  stale branch may handle and delete a late Commit through an import that
+  the new term never accepts (for example, when the importer is removed);
+  the signer then still has the edit and imports it again.
 - A grace period (for example 7 days) protects against operator mistakes
   only; correctness never depends on time.
 - Placement: every object has one place, decided by its kind alone, so
@@ -556,40 +566,11 @@ type Store interface {
   or pull. Only Authority devices need a token with `delete:packages`.
 - Backend equivalence: the same operation sequence gives the same logical
   state on every backend.
-- Control-record visibility is a capability with three states per
-  backend, recorded in the workspace's local configuration from the
-  contract tests (a test that passes is evidence, not proof; S3 is
-  strongly consistent by its specification, OCI registries are not):
-
-  | State | Physical deletion |
-  | --- | --- |
-  | Guaranteed (specified by the provider and its contract test passes) | after `confirm` (the Authority's own probe) |
-  | Handover only (contract test passes, or no specification) | only for terms whose old Authority acknowledged the handover by name (`handover` in its last Anchor) |
-  | None (contract test fails) | never; plans accumulate until the workspace moves |
-
-  GHCR starts in "handover only" until the early real-registry spike
-  (performance.md) says otherwise.
-- Control-record visibility (the property): once publishing a named control record (Root, Grant, Anchor)
-  returns, every later probe or read of that name from any client sees
-  it, and a "not found" is never served from a cache after the record
-  exists. Keeping published objects is a different property and does not
-  imply this one. The handover rule above (confirm, then delete; publish
-  the Grant, then read the old term) is correct only on a backend with
-  this capability, and `next_gc.qnt` models exactly such ideal
-  observation (`confirm` reads the global term, `handover` sees every
-  Anchor). Contract tests check it per backend (publish then probe from a
-  second client, repeated, with the registry's caches in place); GHCR is
-  measured first.
-- A backend in the "handover only" state never deletes physically on the
-  Authority's own confirmation:
-  plans are recorded and carried into each Anchor, so storage grows, but
-  nothing a newer term needs can disappear. Physical deletion resumes
-  only after a handover that the old Authority acknowledges by name (its
-  last Anchor signed with `handover: grant`, which the new Authority
-  reads before it starts), or never for that term. An emergency term
-  writes a new Snapshot root and leaves every old plan unexecuted; moving
-  the workspace to a backend with the capability (re-import into fresh
-  storage) is the way to reclaim space there.
+- Control-record visibility (a record a publish returned is seen by
+  every later probe) is not needed for correctness anywhere. It decides
+  only how soon a device sees a new Anchor, Grant or Root; contract tests
+  measure it per backend (the GHCR spike first) so that freshness
+  warnings use real numbers.
 
 `next_cut.qnt` checks `pruning` (the current Snapshot never loses a root)
 and `noLoss` (a deleted Commit of a current writer was handled and its
@@ -626,13 +607,18 @@ Naming rules (correctness, not only speed):
   `previous` back to its pin before trusting it. A stale hint only makes
   the probe start lower; a hint ahead of storage is a record the device
   fetches by digest like any other, or a fault.
-- "No newer record" is concluded from a missing name only where the
-  storage capability below allows it (GC `confirm`); everywhere else it
-  just means "nothing newer found yet".
+- A missing name never proves that no newer record exists; it means
+  "nothing newer found yet". No rule depends on it.
 
 On OCI a name is a tag; a second record pushed under the same name
 replaces the tag, and a device holding the first by digest sees the
-mismatch as an equivocation. On S3 a name is a prefix and every record
+mismatch as an equivocation. A publisher therefore reads the name before
+pushing a control record and never pushes over an existing one: the same
+digest means it is already published, another digest is a fork it
+reports (two Authorities of one term, a restored backup). The read and
+the push can still race, so devices keep comparing digests; on GHCR an
+overwritten manifest stays as an untagged package version that the
+Packages API lists, which is the evidence for the report. On S3 a name is a prefix and every record
 under it is listed. A mutable head tag stays a hint only. A new device
 starts from the genesis reference in `enbu.toml` (or the Recovery Kit),
 walks the Root chain, reads the directory, and for each scope verifies the
@@ -806,7 +792,7 @@ Recovery scenarios and where they are checked:
 | The recovering device changes midway | the next device resumes from the Root's `recovery` list and the kits; every step reads only that | `next_recovery` (state is the Root and storage, no device-local step) |
 | An Authority with an old Root view comes back | its keyset wraps to a removed code and is refused; it catches up first | `next_recovery` (`staleRekey`) |
 | A Root fork during recovery | devices halt Root updates until a person picks a side | `next_authority` (`detectRoot`, Root forks) |
-| A Root update that ends a scope's Authority | the Grant turns historical; a new Grant under the current Root takes over | `next_authority` (`endAuthority`), `next_gc` (`endTerm`) |
+| A Root update that ends a scope's Authority | the Grant turns historical; a new Grant under the current Root takes over; the ended Authority's own deletions stay safe | `next_authority` (`endAuthority`), `next_gc` (stale branch) |
 
 A crash at any point resumes from local state and the Root's `recovery`
 list. If local state is lost, a device reads the list from the Root and
@@ -853,9 +839,10 @@ an available TPM NV counter is an optional hardening (not on macOS).
 | Backend equivalence | Same logical state on every backend |
 
 Assumptions: the Authority follows the issuing and deletion rules and does
-not branch; k Root keys remain usable; storage keeps published objects;
-physical deletion by the Authority additionally assumes control-record
-visibility (see the storage contract), and without it nothing is deleted.
+not branch; k Root keys remain usable; storage keeps published objects,
+and an object stays readable while any kept root references it (the GHCR
+spike measures this; if a backend fails it, the Authority copies the
+chunks a cut keeps into the Snapshot root).
 Outside the guarantees: a newer Anchor a device has not seen (freshness),
 deletion by someone else with storage write access, losing every recovery
 key, rollback of the whole local state, multi-scope atomic edits.
@@ -881,7 +868,8 @@ People never see Anchor, Grant, term or Checkpoint. Administration shows
 "managed by: こたのPC", "recovery: 2 ways registered" (or a permanent "no
 recovery" notice), and "waiting for approval" when the managing device is
 offline; files keep syncing meanwhile. Setup ends with the Recovery Kit
-(save as PDF only on request, or print), and asks for two groups back.
+(save as PDF only on request, or print), then asks the person to type two
+groups of the code from the kit, to make sure it was written down.
 Late edits are imported silently unless they conflict, in which case the
 person compares "changes still on this PC" with the current value. Joining
 shows approval per scope ("production: waiting for こたのPC").
@@ -893,7 +881,7 @@ shows approval per scope ("production: waiting for こたのPC").
 | CDDL | Record shapes | `cddl compile-cddl` (cddl 0.10.7) in `task spec/test`; cddl is now part of the spec-tools bundle |
 | Quint `next_authority` | Per-device views, concurrent Grants of one term, Root updates (old and new threshold, removed keys, Recovery-only review, Root forks), Grant activation (active / historical / inactive, carried and ended Grants), read and write rights revoked separately, emergency policy, thief with stolen device or Recovery Code keys, revocation, equivocation and its end | 36 tests; 60000 random traces of 20 steps; 9 reachability probes reached |
 | Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import only by the signer or the Authority, completion certified by the Authority, reviewed recovery (same or changed values), exact pruning, convergence | 34 tests; 40000 traces of 25 steps; 5 probes reached by simulation and 2 rare ones (`noDistinctImports`, `noSourceGoneFirst`) by a fixed example |
-| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting after a handover, emergency terms, a Root that ends a term, equivocation, probing for a newer term and Root before deleting | 17 tests; 50000 traces of 20 steps; 6 probes reached (including an actual equivocation, which `retained` no longer exempts) |
+| Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting from a stale branch after a handover it has not seen, a handover from an older Anchor than the newest, emergency terms, equivocation; plans run without any probe | 15 tests; 50000 traces of 20 steps; 6 probes reached (including an actual equivocation, which `retained` no longer exempts) |
 | Quint `next_recovery` | Recovery Code replacement across scopes, repeated three times, stopping between any two steps, the old code closed once done, scopes Root update A missed and scopes registered behind the Root held, approved or given up, the old kit kept until then, a stale Authority rekeying | 16 tests; 50000 traces of 30 steps; 4 probes reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, keeping a missed scope active, or a keyset wrapping a removed code is caught |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
@@ -927,7 +915,7 @@ observable state: stored records and packs, a device's own view and pins
 (acceptance from the Commit and the device's own Anchors, `handled` from
 the Anchors a device holds, the Authority's certification from stored
 Commits, a reviewed recovery from the Commits the device signed,
-`coveredFor` from the horizon a device holds, `confirm` and `handover` from discovery). Ghost helpers
+`coveredFor` from the horizon a device holds, `handover` from discovery). Ghost helpers
 read the complete history that no device has: `coveredTruth`,
 `root`, `genuine`, `handledTruth`, `staleDeleted` and the full record maps in
 `next_gc` and `next_authority`. Invariants may use ghosts; a guard that
@@ -938,8 +926,9 @@ stored, applied by the device, or signed by it.
 The four models share these assumptions: records are signed and
 immutable, so a name maps to one record unless someone equivocates; the
 Authority follows its rules except where a model adds a rule-breaking
-actor; storage keeps what was published until a planned deletion runs;
-`next_gc` additionally assumes control-record visibility. Each model owns
+actor; storage keeps what was published until a planned deletion runs.
+`next_gc` lets discovery return any Anchor of the old term, not only the
+newest. Each model owns
 one boundary: `next_authority` who may act, `next_cut` what a cut and an
 import keep, `next_gc` what may be deleted and when, `next_recovery` key
 replacement. Apalache will check bounded depths of the same models,

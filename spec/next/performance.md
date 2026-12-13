@@ -61,15 +61,16 @@ test checks the split on GHCR; other backends list by prefix.
 ## GHCR spike (before implementation)
 
 A small program against real GHCR, run early and in parallel with the
-spec, decides the GHCR capability state and the placement fallback:
+spec, decides the placement fallback and the freshness numbers:
 
 1. Control-record visibility: publish a tag in one client, probe it from
    a second client (fresh token, no shared cache) in a tight loop, many
-   times, also after deleting and re-pushing another tag; any "not found"
-   after the push returned means "handover only".
+   times, also after deleting and re-pushing another tag. Correctness
+   does not depend on it; it sets how stale a device's view may be.
 2. Blob survival: push a manifest with a chunk, push a second manifest
    referencing the same chunk, delete the first package version, fetch the
-   chunk through the second; failure means the copy fallback.
+   chunk through the second; failure means the copy fallback. Deletion
+   safety rests on this property (README, Storage contract).
 3. Tag listing: pages, `n` limits, ordering and the `last` behaviour with
    a few thousand tags.
 4. Rate limits: package-version deletion spacing, burst behaviour of
@@ -129,7 +130,7 @@ guarantees in the README:
 | A publish returns an error after the record landed | the retry finds the record by name and does not publish a second one (no equivocation) |
 | A crash before or after `CURRENT` switches | the device opens the old or the new generation, never a mix |
 | Local persistence fails (disk full) | the pin does not move; nothing is published that the device cannot remember |
-| A crash between a cut's Anchor and its deletions | the next run confirms and resumes the plan, or leaves it to the next term |
+| A crash between a cut's Anchor and its deletions | the next run resumes the plan, or leaves it to the next term |
 
 ## Reporting
 
