@@ -92,6 +92,46 @@ func TestListingContinuationIsRequired(t *testing.T) {
 	}
 }
 
+func TestDiscoveryLimitCountsUniqueReferences(t *testing.T) {
+	t.Parallel()
+	const kind = storage.ArtifactControl
+	limit := storage.MaxDiscoveryRefs(kind)
+	tags := make([]string, 0, limit+1)
+	want := make([]digest.Digest, 0, limit)
+	for i := range limit {
+		rev := storage.SumString(strconv.Itoa(i))
+		name, err := storage.Name(kind, rev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tags = append(tags, name)
+		want = append(want, rev)
+	}
+	slices.Sort(want)
+
+	// An adjacent page can include a previously returned tag. Choose a page
+	// size that puts the repeated last tag on the next page.
+	const pageSize = 512
+	slices.Sort(tags)
+	tags = append(tags, tags[len(tags)-1])
+	p, s := pageFixture(t, tags, pageSize)
+	got, err := s.Discover(t.Context(), kind)
+	if err != nil || !slices.Equal(got, want) || p.calls != len(p.pages) {
+		t.Fatalf("overlap: got %d refs, %d pages, err %v", len(got), p.calls, err)
+	}
+
+	extra, err := storage.Name(kind, storage.SumString("one more"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags[len(tags)-1] = extra
+	slices.Sort(tags)
+	_, s = pageFixture(t, tags, pageSize)
+	if got, err := s.Discover(t.Context(), kind); !errors.Is(err, storage.ErrDiscoveryLimit) || got != nil {
+		t.Fatalf("extra unique reference: got %d refs, err %v", len(got), err)
+	}
+}
+
 // Size the inventory for two devices per person, 60 commits per device,
 // and a Control for each admission. This does not measure 2,000 admissions.
 func teamInventory(tb testing.TB) func() {

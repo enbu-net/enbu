@@ -70,7 +70,7 @@ func TestLoadDistinguishesInvalidPendingAndFailedReads(t *testing.T) {
 	}
 	_, first := prepare(1)
 	pub, second := prepare(2)
-	for _, cause := range []error{artifact.ErrInvalid, storage.ErrTooLarge, storage.ErrCorrupt, storage.ErrNotFound, io.ErrUnexpectedEOF, context.DeadlineExceeded} {
+	for _, cause := range []error{artifact.ErrInvalid, storage.ErrNotFound, io.ErrUnexpectedEOF, context.DeadlineExceeded} {
 		repo.Store = deferredObject{store, storage.Sum(pub.Payload), cause}
 		view, pending, err := repo.OpenWorkspace(ctx, w.controls, w.epoch)
 		if err != nil || !view.current[first] || view.current[second] {
@@ -84,9 +84,11 @@ func TestLoadDistinguishesInvalidPendingAndFailedReads(t *testing.T) {
 			t.Fatal(cause, pending)
 		}
 	}
-	repo.Store = deferredObject{store, storage.Sum(pub.Payload), storage.ErrDiscoveryLimit}
-	if _, _, err := repo.OpenWorkspace(ctx, w.controls, w.epoch); !errors.Is(err, storage.ErrDiscoveryLimit) {
-		t.Fatal("ignored aggregate limit", err)
+	for _, cause := range []error{storage.ErrCorrupt, storage.ErrTooLarge, storage.ErrDiscoveryLimit} {
+		repo.Store = deferredObject{store, storage.Sum(pub.Payload), cause}
+		if view, pending, err := repo.OpenWorkspace(ctx, w.controls, w.epoch); !errors.Is(err, cause) || view != nil || pending != nil {
+			t.Fatal("a storage read failure must not return a partial view", cause, err)
+		}
 	}
 	repo.Store = store
 	view, pending, err := repo.OpenWorkspace(ctx, w.controls, w.epoch)

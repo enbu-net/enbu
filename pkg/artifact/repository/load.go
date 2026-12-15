@@ -132,10 +132,11 @@ func (w *Workspace) replayCommits(ctx context.Context, ids []digest.Digest) (*Wo
 	return w, pending, nil
 }
 
+// A storage read failure is not evidence that a Commit is invalid. Let
+// integrity and read-limit failures abort replay rather than discarding work.
 func invalidRecord(err error) bool {
 	return errors.Is(err, artifact.ErrAuthority) || errors.Is(err, artifact.ErrInvalid) ||
-		errors.Is(err, signing.ErrInvalidSignature) || errors.Is(err, storage.ErrTooLarge) ||
-		errors.Is(err, storage.ErrCorrupt)
+		errors.Is(err, signing.ErrInvalidSignature)
 }
 
 func unavailableCommit(err error) bool {

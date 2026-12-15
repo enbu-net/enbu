@@ -92,17 +92,23 @@ func (s ociStore) Discover(ctx context.Context, kind storage.Kind) ([]digest.Dig
 		return nil, err
 	}
 	revs := make([]digest.Digest, 0, min(len(tags), storage.MaxDiscoveryRefs(kind)))
+	// The raw listing has already charged for each occurrence, including
+	// page overlap. Charge the result budget only for distinct references.
+	seen := make(map[digest.Digest]bool)
 	for _, tag := range tags {
-		if rev, ok := storage.RevFromName(prefix, tag); ok {
-			revs, err = storage.AppendDiscoveryRef(revs, kind, rev)
-			if err != nil {
-				return nil, err
-			}
+		rev, ok := storage.RevFromName(prefix, tag)
+		if !ok || seen[rev] {
+			continue
 		}
+		revs, err = storage.AppendDiscoveryRef(revs, kind, rev)
+		if err != nil {
+			return nil, err
+		}
+		seen[rev] = true
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	slices.Sort(revs)
-	return slices.Compact(revs), nil
+	return revs, nil
 }
