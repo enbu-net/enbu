@@ -161,19 +161,7 @@ func requestedJSON(cmd *cobra.Command, args []string) bool {
 	if target == nil {
 		target = cmd
 	}
-	nonBoolFlags := make(map[string]bool)
-	addNonBool := func(fs *pflag.FlagSet) {
-		fs.VisitAll(func(f *pflag.Flag) {
-			if f.Value.Type() != "bool" {
-				nonBoolFlags[f.Name] = true
-				if f.Shorthand != "" {
-					nonBoolFlags[f.Shorthand] = true
-				}
-			}
-		})
-	}
-	addNonBool(target.Flags())
-	addNonBool(target.InheritedFlags())
+	nonBoolFlags := flagsRequiringValue(target)
 
 	// run disables interspersed flags: everything from the first child
 	// argument belongs to the child, even without an explicit "--".
@@ -206,6 +194,24 @@ func requestedJSON(cmd *cobra.Command, args []string) bool {
 		}
 	}
 	return requested
+}
+
+// flagsRequiringValue identifies options whose following argument may look
+// like --json but is in fact the value of another enbu option.
+func flagsRequiringValue(cmd *cobra.Command) map[string]bool {
+	flags := make(map[string]bool)
+	for _, fs := range []*pflag.FlagSet{cmd.Flags(), cmd.InheritedFlags()} {
+		fs.VisitAll(func(f *pflag.Flag) {
+			if f.Value.Type() == "bool" {
+				return
+			}
+			flags[f.Name] = true
+			if f.Shorthand != "" {
+				flags[f.Shorthand] = true
+			}
+		})
+	}
+	return flags
 }
 
 // RenderExecutionError writes one command execution error using the selected
