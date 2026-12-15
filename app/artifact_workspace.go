@@ -86,11 +86,15 @@ func (a *App) artifactSession(ctx context.Context, where ArtifactLocation) (*art
 }
 
 func (a *App) openArtifactSession(ctx context.Context, where ArtifactLocation, preview bool) (*artifactSession, error) {
+	return a.openArtifactSessionMode(ctx, where, preview, false)
+}
+
+func (a *App) openArtifactSessionMode(ctx context.Context, where ArtifactLocation, preview, freshMetadata bool) (*artifactSession, error) {
 	s, err := a.localArtifactSession(ctx, where)
 	if err != nil {
 		return nil, err
 	}
-	if err := a.openArtifact(ctx, where, s, preview); err != nil {
+	if err := a.openArtifactMode(ctx, where, s, preview, freshMetadata); err != nil {
 		s.close()
 		return nil, err
 	}
@@ -146,11 +150,15 @@ func (l ArtifactLocation) addresses() (artifact.ID, artifact.Digest, error) {
 }
 
 func (a *App) openArtifact(ctx context.Context, l ArtifactLocation, s *artifactSession, preview bool) error {
+	return a.openArtifactMode(ctx, l, s, preview, false)
+}
+
+func (a *App) openArtifactMode(ctx context.Context, l ArtifactLocation, s *artifactSession, preview, freshMetadata bool) error {
 	store, err := a.openStorage(l.Storage)
 	if err != nil {
 		return err
 	}
-	if preview && !storage.ArtifactGraph(store) {
+	if preview && !freshMetadata && !storage.ArtifactGraph(store) {
 		store = artifactCache(store, s.directory)
 	}
 	s.repo.Store = store

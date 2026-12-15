@@ -27,7 +27,9 @@ type ArtifactHistoryVersion struct {
 
 func (a *App) ArtifactHistory(ctx context.Context, where ArtifactLocation, id artifact.ID) (result ArtifactHistoryList, err error) {
 	defer normalizeError(&err)
-	s, err := a.openArtifactSession(ctx, where, true)
+	// History must check retained originals on the backend; cached preview
+	// bytes can survive pruning.
+	s, err := a.openArtifactSessionMode(ctx, where, true, true)
 	if err != nil {
 		return ArtifactHistoryList{}, err
 	}
@@ -35,11 +37,6 @@ func (a *App) ArtifactHistory(ctx context.Context, where ArtifactLocation, id ar
 	device, err := repository.DeviceAddress(s.device.Signer.Public())
 	if err != nil {
 		return ArtifactHistoryList{}, err
-	}
-	// Immutable bytes cached by previews can survive pruning. Check old
-	// records against the underlying store rather than offering stale rows.
-	if cached, ok := s.repo.Store.(*artifactMetadataStore); ok {
-		s.repo.Store = cached.Store
 	}
 	entries, err := s.History(ctx, id, device, s.device.Identity)
 	if err != nil {

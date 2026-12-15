@@ -6,7 +6,6 @@ import (
 
 	agefile "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
-	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
@@ -32,8 +31,11 @@ func (w *Workspace) History(ctx context.Context, id artifact.ID, device artifact
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		value, present := w.values[v]
-		if !present {
+		current := w.register.Live(v)
+		value := w.values[v]
+		// Only current candidates can be exported from the checkpoint.
+		// A superseded checkpoint value cannot substitute for its original.
+		if !current {
 			var err error
 			value, err = lookup.load(ctx, v)
 			if archivedHistoryUnavailable(err) {
@@ -43,7 +45,7 @@ func (w *Workspace) History(ctx context.Context, id artifact.ID, device artifact
 				return nil, err
 			}
 		}
-		row := HistoryEntry{Commit: v.Commit, Current: w.register.Live(v), Deleted: value == nil}
+		row := HistoryEntry{Commit: v.Commit, Current: current, Deleted: value == nil}
 		if value != nil {
 			row.Name = value.Metadata.Name
 		}
@@ -93,6 +95,5 @@ func (l *historyLookup) load(ctx context.Context, v artifact.Version) (*artifact
 }
 
 func archivedHistoryUnavailable(err error) bool {
-	return errors.Is(err, artifact.ErrAuthority) || errors.Is(err, artifact.ErrInvalid) ||
-		errors.Is(err, signing.ErrInvalidSignature) || errors.Is(err, storage.ErrNotFound)
+	return errors.Is(err, artifact.ErrAuthority) || errors.Is(err, storage.ErrNotFound)
 }

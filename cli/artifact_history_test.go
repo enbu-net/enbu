@@ -172,6 +172,17 @@ func TestArtifactHistoryRespectsEpochGrantsAndPruning(t *testing.T) {
 		t.Fatal("pruned version appeared as available", rows)
 	}
 	checkHistoryRow(t, rows, app.ArtifactHistoryVersion{Commit: current, Name: ".env", Export: "current", Current: true})
+	// A superseded checkpoint copy is not an exportable archived edit.
+	if err := os.WriteFile(file, []byte("EXAMPLE=latest\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	invokeHistoryTest(t, owner, artifactPushCommand, id, file, "--base", current)
+	latest := historyStatus(t, owner).Artifacts[0].Candidates[0].Commit
+	rows = readHistoryTest(t, peer, id).Versions
+	if len(rows) != 1 {
+		t.Fatal("superseded checkpoint copy appeared as available", rows)
+	}
+	checkHistoryRow(t, rows, app.ArtifactHistoryVersion{Commit: latest, Name: ".env", Export: "current", Current: true})
 }
 
 func historyTestAdmit(t *testing.T, owner, peer *app.App, loc app.ArtifactLocation) string {
