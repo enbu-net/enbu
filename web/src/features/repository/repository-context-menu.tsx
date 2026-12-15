@@ -71,7 +71,8 @@ export function RepositoryContextMenu({
         shown.current = false;
         const menu = event.currentTarget;
         if (menu.contains(document.activeElement) || document.activeElement === document.body) {
-          returnFocusRef?.current?.focus();
+          // The page may have scrolled the row away: return focus without scrolling back.
+          returnFocusRef?.current?.focus({ preventScroll: true });
         }
         onDismiss();
       }}
