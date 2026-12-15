@@ -3,17 +3,19 @@ import { createErrorReports } from "./error-reports";
 
 describe("createErrorReports", () => {
   it("catches the window's uncaught failures only while subscribed", () => {
-    const reports = createErrorReports(window);
+    // A stand-in window: an error event on the real one reaches the test runner too.
+    const target = new EventTarget() as Window;
+    const reports = createErrorReports(target);
     const listener = vi.fn();
     const leave = reports.subscribe(listener);
-    window.dispatchEvent(new ErrorEvent("error", { error: new Error("boom") }));
+    target.dispatchEvent(new ErrorEvent("error", { error: new Error("boom") }));
     expect(reports.getSnapshot()?.code).toBe("internal");
     expect(listener).toHaveBeenCalledTimes(1);
 
     reports.dismiss();
     expect(reports.getSnapshot()).toBeNull();
     leave();
-    window.dispatchEvent(new ErrorEvent("error", { error: new Error("later") }));
+    target.dispatchEvent(new ErrorEvent("error", { error: new Error("later") }));
     expect(reports.getSnapshot()).toBeNull();
   });
 
