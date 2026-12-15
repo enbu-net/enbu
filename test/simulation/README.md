@@ -34,7 +34,7 @@ protocol's action sequences and recordings cannot be replayed.
 | Application operations | Deterministic scenarios |
 | --- | --- |
 | `ArtifactInit`, `ArtifactQuery`, `ArtifactApply`, `ArtifactQueue`, `ArtifactRetry`, `ArtifactExport` | Atomic publish and restart at each remote write boundary, including a lost reply and a durable Commit |
-| `ArtifactHistory` | Current baseline superseded by an edit; old version is listed only after its epoch grant and never after pruning the original |
+| `ArtifactHistory`, `ArtifactHistoryForSelection` | CLI ID and desktop selection see the same history. Current baseline superseded by an edit; old version is listed only after its epoch grant and never after pruning the original |
 | `ArtifactEnroll`, `ArtifactAdmit`, `ArtifactRemoveMember`, `ArtifactGrantHistory`, `ArtifactExportHistory` | Enrollment, current-only visibility, explicit access to old ciphertext, and revocation |
 | `PreviewArtifactRecovery`, `PreviewArtifactRecoveryCommit` | Verify one local or remote recovery edit, including deletion, concurrent alternatives, missing parents and incomplete material. Leave the pin, working copy and remote history unchanged. |
 | `ArtifactPreparePrune`, `ArtifactPrune`, `ArtifactRecover` | Interrupted cut, partial delete, and recovery of an accepted two-Artifact Commit racing activation |

@@ -2,6 +2,7 @@ package simulation
 
 import (
 	"encoding/hex"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,9 +26,10 @@ func TestArtifactHistoryListTracksGrantsAndPrunedOriginals(t *testing.T) {
 	artifactOK(t, err)
 	device := enrollArtifactActor(t, admin, reader, loc)
 
+	item := hex.EncodeToString(id[:])
 	list := func() []app.ArtifactHistoryVersion {
 		t.Helper()
-		history, err := reader.ArtifactHistory(ctx, loc, id)
+		history, err := reader.ArtifactHistoryForSelection(ctx, loc, item)
 		artifactOK(t, err)
 		return history.Versions
 	}
@@ -38,8 +40,13 @@ func TestArtifactHistoryListTracksGrantsAndPrunedOriginals(t *testing.T) {
 			t.Fatal(rows)
 		}
 	}
+	direct, err := reader.ArtifactHistory(ctx, loc, id)
+	artifactOK(t, err)
+	if fromSelection := list(); !slices.Equal(direct.Versions, fromSelection) {
+		t.Fatal("desktop selection and CLI ID returned different history")
+	}
 	expectSingle(original.Commit)
-	edit, err := app.ObservedEdit(hex.EncodeToString(id[:]), []string{original.Commit}, false)
+	edit, err := app.ObservedEdit(item, []string{original.Commit}, false)
 	artifactOK(t, err)
 	edit.Source = strings.NewReader("A=two\n")
 	latest, err := reader.ArtifactApply(ctx, loc, []app.ArtifactInput{edit})
