@@ -65,6 +65,9 @@ export enum Code {
      * the dotenv input exceeds the run limit
      */
     CodeFileTooLarge = "file_too_large",
+    CodeDotenvInvalid = "dotenv_invalid",
+    CodeDotenvChanged = "dotenv_changed",
+    CodeDotenvTooLarge = "dotenv_too_large",
 
     /**
      * Command line mistakes. Their parameters are command names, flag names

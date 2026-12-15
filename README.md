@@ -83,6 +83,16 @@ enbu run -- my-command
 dotenv file. Approvals belong to the device and file. Loader variables
 require `--allow` each time.
 
+### Edit .env variables in Desktop or VS Code
+
+Track an existing .env file with **Use .env key-by-key merging** enabled, then choose
+**Edit .env variables**. Values are hidden until you show them. You can add, edit
+and remove entries, and **Save on this device** only changes the working file.
+Choose **Send changes** to publish it encrypted. If another editor changes the
+file first, enbu will ask you to reopen it instead of overwriting those bytes.
+For a remote-only file, **Save to this device** first. Files tracked as opaque
+retain their existing mode and are not converted automatically.
+
 ## Invite a device
 
 The new device opens the project with the shared descriptor and runs

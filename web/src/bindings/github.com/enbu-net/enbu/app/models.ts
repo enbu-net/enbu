@@ -227,6 +227,7 @@ export class ArtifactRow {
     "state": string;
     "versions": number;
     "base"?: string[];
+    "mode"?: string;
 
     /** Creates a new ArtifactRow instance. */
     constructor($$source: Partial<ArtifactRow> = {}) {
@@ -316,6 +317,60 @@ export class ArtifactScreen {
     }
 }
 
+export class DotenvEntry {
+    "key": string;
+    "value": string;
+
+    /** Creates a new DotenvEntry instance. */
+    constructor($$source: Partial<DotenvEntry> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DotenvEntry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DotenvEntry {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DotenvEntry($$parsedSource as Partial<DotenvEntry>);
+    }
+}
+
+export class DotenvSnapshot {
+    "revision": string;
+    "entries": DotenvEntry[];
+
+    /** Creates a new DotenvSnapshot instance. */
+    constructor($$source: Partial<DotenvSnapshot> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+        if (!("entries" in $$source)) {
+            this["entries"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DotenvSnapshot instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DotenvSnapshot {
+        const $$createField1_0 = $$createType14;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("entries" in $$parsedSource) {
+            $$parsedSource["entries"] = $$createField1_0($$parsedSource["entries"]);
+        }
+        return new DotenvSnapshot($$parsedSource as Partial<DotenvSnapshot>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = ArtifactBinding.createFrom;
@@ -330,3 +385,5 @@ const $$createType9 = ArtifactRow.createFrom;
 const $$createType10 = $Create.Array($$createType9);
 const $$createType11 = ArtifactBranch.createFrom;
 const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = DotenvEntry.createFrom;
+const $$createType14 = $Create.Array($$createType13);

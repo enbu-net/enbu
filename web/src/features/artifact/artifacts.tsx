@@ -1,18 +1,17 @@
-import { useState } from "react";
 import { Box, Flex, VStack } from "styled-system/jsx";
 import { ErrorAlert } from "../../components/error-alert";
-import { Button, Heading, Input, Text } from "../../components/ui";
+import { Button, Heading, Text } from "../../components/ui";
 import { m } from "../../paraglide/messages";
 import { ApproveDevice, RequestAccess } from "./membership";
 import { BranchReview } from "./branch-review";
 import { RecoveryReview } from "./recovery-review";
 import { collisions } from "./review";
 import { useArtifacts } from "./use-artifacts";
+import { ArtifactTrackForm } from "./artifact-track-form";
 import { ArtifactFile } from "./artifact-file";
 
 export function Artifacts({ path, selection }: { path: string; selection: string }) {
   const view = useArtifacts(path, selection);
-  const [file, setFile] = useState("");
   const branches = view.data?.branches;
   const duplicates = collisions(view.data?.files ?? []);
   return (
@@ -44,29 +43,7 @@ export function Artifacts({ path, selection }: { path: string; selection: string
           resolve={view.resolve}
         />
       )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!file || view.busy) return;
-          void view.track(file).then((error) => {
-            if (!error) setFile("");
-            return error;
-          });
-        }}
-      >
-        <Flex gap="2">
-          <Input
-            aria-label={m.artifact_path()}
-            placeholder={m.artifact_path()}
-            value={file}
-            disabled={view.busy}
-            onChange={(event) => setFile(event.target.value)}
-          />
-          <Button type="submit" disabled={view.busy || !file}>
-            {m.artifact_add()}
-          </Button>
-        </Flex>
-      </form>
+      <ArtifactTrackForm busy={view.busy} track={view.track} />
       {view.data && !branches && (
         <Text color="fg.muted" role="status">
           {m.artifact_summary({ count: view.data.files.length, pending: view.data.pending })}

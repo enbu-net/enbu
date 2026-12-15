@@ -154,6 +154,12 @@ export function PushArtifacts(path: string, selection: string): $CancellableProm
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PushArtifacts", path, selection);
 }
 
+export function ReadArtifactDotenv(path: string, selection: string, item: string, file: string): $CancellablePromise<app$0.DotenvSnapshot> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ReadArtifactDotenv", path, selection, item, file).then(($result: any) => {
+        return $$createType10($result);
+    });
+}
+
 export function RecoverArtifact(path: string, selection: string, commit: string): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RecoverArtifact", path, selection, commit);
 }
@@ -181,6 +187,10 @@ export function RestartApp(): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RestartApp");
 }
 
+export function SaveArtifactDotenv(path: string, selection: string, item: string, file: string, revision: string, entries: app$0.DotenvEntry[]): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SaveArtifactDotenv", path, selection, item, file, revision, entries);
+}
+
 export function SelectRepository(path: string): $CancellablePromise<$models.RepoInfo> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SelectRepository", path).then(($result: any) => {
         return $$createType0($result);
@@ -189,7 +199,7 @@ export function SelectRepository(path: string): $CancellablePromise<$models.Repo
 
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
@@ -211,6 +221,10 @@ export function TrackArtifact(path: string, selection: string, file: string): $C
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.TrackArtifact", path, selection, file);
 }
 
+export function TrackDotenvArtifact(path: string, selection: string, file: string): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.TrackDotenvArtifact", path, selection, file);
+}
+
 // Private type creation functions
 const $$createType0 = $models.RepoInfo.createFrom;
 const $$createType1 = selfupdate$0.Status.createFrom;
@@ -222,4 +236,5 @@ const $$createType6 = identity$0.PublicInfo.createFrom;
 const $$createType7 = $models.OAuthStatus.createFrom;
 const $$createType8 = $Create.Array($$createType0);
 const $$createType9 = app$0.ArtifactRecoveryPreview.createFrom;
-const $$createType10 = $models.OAuthStart.createFrom;
+const $$createType10 = app$0.DotenvSnapshot.createFrom;
+const $$createType11 = $models.OAuthStart.createFrom;

@@ -66,6 +66,7 @@ type ArtifactRow struct {
 	State      string                     `json:"state"`
 	Versions   int                        `json:"versions"`
 	Base       []string                   `json:"base,omitempty"`
+	Mode       string                     `json:"mode,omitempty"`
 }
 
 func (a *App) ArtifactPanel(ctx context.Context, l ArtifactLocation) (result ArtifactPanel, err error) {
@@ -80,7 +81,7 @@ func (a *App) ArtifactPanel(ctx context.Context, l ArtifactLocation) (result Art
 		f := &q.Files[i]
 		id := hex.EncodeToString(f.ID[:])
 		rows[id] = len(result.Files)
-		row := ArtifactRow{ID: id, Path: f.Path, State: f.State, Candidates: []ArtifactCandidateSummary{}}
+		row := ArtifactRow{ID: id, Path: f.Path, State: f.State, Mode: f.Metadata.Mode, Candidates: []ArtifactCandidateSummary{}}
 		for _, commit := range f.Base {
 			row.Base = append(row.Base, hex.EncodeToString(commit[:]))
 		}

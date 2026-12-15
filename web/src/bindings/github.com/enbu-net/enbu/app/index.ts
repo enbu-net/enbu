@@ -9,5 +9,7 @@ export {
     ArtifactRecoveryChange,
     ArtifactRecoveryPreview,
     ArtifactRow,
-    ArtifactScreen
+    ArtifactScreen,
+    DotenvEntry,
+    DotenvSnapshot
 } from "./models.js";

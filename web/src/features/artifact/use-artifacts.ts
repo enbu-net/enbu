@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { backend } from "../../lib/backend";
-import type { ArtifactJoinRequest, ArtifactRecoveryPreview, ArtifactRow } from "../../lib/types";
+import type {
+  ArtifactJoinRequest,
+  ArtifactRecoveryPreview,
+  ArtifactRow,
+  DotenvEntry,
+} from "../../lib/types";
 import { useAction } from "../../lib/use-action";
 import { useQuery } from "../../lib/use-query";
 
@@ -30,7 +35,16 @@ export function useArtifacts(path: string, selection: string) {
     admit: (document: string, device: string) =>
       apply(() => backend.AdmitArtifact(...args, document, device)),
     refresh: () => action.run(query.reload),
-    track: (file: string) => apply(() => backend.TrackArtifact(...args, file)),
+    track: (file: string, dotenv: boolean) =>
+      apply(() =>
+        dotenv ? backend.TrackDotenvArtifact(...args, file) : backend.TrackArtifact(...args, file),
+      ),
+    readDotenv: (row: ArtifactRow) => backend.ReadArtifactDotenv(...args, row.id, row.path),
+    saveDotenv: async (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => {
+      await backend.SaveArtifactDotenv(...args, row.id, row.path, revision, entries);
+      // A local save has succeeded even if the storage-backed list refresh stalls.
+      void query.reload();
+    },
     remove: (row: ArtifactRow) =>
       apply(() => backend.RemoveArtifact(...args, row.id, row.path, row.base ?? [])),
     push: () => apply(() => backend.PushArtifacts(...args)),

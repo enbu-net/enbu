@@ -134,13 +134,16 @@ func parseQuotedValue(rest string) (value, after string, err error) {
 // unquotedValue is a line's value up to a comment: a # at its start or after
 // whitespace.
 func unquotedValue(value string) string {
+	return strings.TrimSpace(value[:commentOffset(value)])
+}
+
+func commentOffset(value string) int {
 	for i := range len(value) {
 		if value[i] == '#' && (i == 0 || value[i-1] == ' ' || value[i-1] == '\t') {
-			value = value[:i]
-			break
+			return i
 		}
 	}
-	return strings.TrimSpace(value)
+	return len(value)
 }
 
 func parseQuoted(text string) (string, string, error) {

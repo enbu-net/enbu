@@ -37,6 +37,7 @@ protocol's action sequences and recordings cannot be replayed.
 | `ArtifactEnroll`, `ArtifactAdmit`, `ArtifactRemoveMember`, `ArtifactGrantHistory`, `ArtifactExportHistory` | Enrollment, current-only visibility, explicit access to old ciphertext, and revocation |
 | `PreviewArtifactRecovery`, `PreviewArtifactRecoveryCommit` | Verify one local or remote recovery edit, including deletion, concurrent alternatives, missing parents and incomplete material. Leave the pin, working copy and remote history unchanged. |
 | `ArtifactPreparePrune`, `ArtifactPrune`, `ArtifactRecover` | Interrupted cut, partial delete, and recovery of an accepted two-Artifact Commit racing activation |
+| `TrackDotenvArtifactPath`, `ReadArtifactDotenv`, `SaveArtifactDotenv` | Edit and publish a tracked dotenv working file without changing its publication mode. |
 | `ArtifactTrack`, `ArtifactPush`, `ArtifactPull`, `ArtifactRemove`, `ArtifactSync`, `ArtifactCheckout` | Changed files in one publication, partial sync, independent paths, stale edits and restart after a deletion |
 | `PreviewArtifactPull`, `ApplyArtifactPull`, `ArtifactExportLocal`, `ArtifactExportView` | Candidate changes during confirmation, revoked device reading its outbox, and exact merges after pruning |
 | `RetryArtifactControl` | Reopening a staged membership change after a lost reply, including refusal of a different confirmation |

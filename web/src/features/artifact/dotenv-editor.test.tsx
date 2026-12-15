@@ -1,0 +1,129 @@
+import { act } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { createAppError } from "../../lib/app-error";
+import { backend } from "../../lib/backend";
+import { m } from "../../paraglide/messages";
+import {
+  container,
+  labelledInput,
+  openDialog,
+  queryButton,
+  renderAndSettle,
+  setupDom,
+  settle,
+  typeInto,
+} from "../../test/dom";
+import { defined } from "../../test/must";
+import { Artifacts } from "./artifacts";
+
+vi.mock("../../lib/backend", async () => ({
+  backend: (await import("../../test/backend-mock")).createBackendMock(),
+}));
+setupDom();
+
+const view = {
+  files: [
+    {
+      id: "environment",
+      path: ".env",
+      mode: "dotenv",
+      state: "unchanged",
+      versions: 1,
+      candidates: [],
+    },
+  ],
+  recovery: [],
+  outbox: 0,
+  pending: 0,
+};
+
+async function click(label: string) {
+  await act(async () => defined(queryButton(label)).click());
+  await settle();
+}
+
+function setValue(id: number, value: string) {
+  const field = Array.from(container.querySelectorAll("label")).find(
+    (label) => label.textContent === m.dotenv_value({ number: id }),
+  );
+  const area = document.getElementById(defined(field).htmlFor);
+  expect(area).toBeInstanceOf(HTMLTextAreaElement);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, value);
+    area?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("masks values until asked, then edits, adds and removes in one local save", async () => {
+  vi.mocked(backend.GetArtifacts).mockResolvedValue(view);
+  vi.mocked(backend.ReadArtifactDotenv).mockResolvedValue({
+    revision: "reviewed",
+    entries: [
+      { key: "COLOR", value: "blue" },
+      { key: "REMOVE", value: "sample" },
+    ],
+  });
+  await renderAndSettle(<Artifacts path="/example" selection="selected" />);
+  await click(m.dotenv_edit());
+  expect(openDialog()).not.toBeNull();
+  expect(defined(openDialog()).querySelector("textarea")).toBeNull();
+  await click(m.dotenv_showValue({ number: 1 }));
+  expect(defined(openDialog()).querySelector("textarea")?.value).toBe("blue");
+  setValue(1, "red");
+  await click(m.dotenv_remove({ number: 2 }));
+  await click(m.dotenv_add());
+  typeInto(labelledInput(m.dotenv_key({ number: 2 })), "EXTRA");
+  setValue(2, "two\nlines");
+  await click(m.dotenv_save());
+  expect(backend.SaveArtifactDotenv).toHaveBeenCalledExactlyOnceWith(
+    "/example",
+    "selected",
+    "environment",
+    ".env",
+    "reviewed",
+    [
+      { key: "COLOR", value: "red" },
+      { key: "EXTRA", value: "two\nlines" },
+    ],
+  );
+  expect(backend.PushArtifacts).not.toHaveBeenCalled();
+  expect(openDialog()).toBeNull();
+});
+
+it("does not lose drafts when save fails, and requires confirmation on close", async () => {
+  vi.mocked(backend.GetArtifacts).mockResolvedValue(view);
+  vi.mocked(backend.ReadArtifactDotenv).mockResolvedValue({
+    revision: "old",
+    entries: [{ key: "COLOR", value: "blue" }],
+  });
+  vi.mocked(backend.SaveArtifactDotenv).mockRejectedValueOnce(createAppError("dotenv_changed"));
+  await renderAndSettle(<Artifacts path="/example" selection="selected" />);
+  await click(m.dotenv_edit());
+  await click(m.dotenv_showValue({ number: 1 }));
+  setValue(1, "not-yet-saved");
+  await click(m.dotenv_save());
+  expect(container.textContent).toContain(m.error_dotenv_changed());
+  expect(defined(openDialog()).querySelector("textarea")?.value).toBe("not-yet-saved");
+  await click(m.artifact_cancel());
+  expect(openDialog()).not.toBeNull();
+  await click(m.dotenv_discard());
+  expect(openDialog()).toBeNull();
+});
+
+it("tracks a dotenv path explicitly and keeps ordinary binary tracking unchanged", async () => {
+  vi.mocked(backend.GetArtifacts).mockResolvedValue({ ...view, files: [] });
+  await renderAndSettle(<Artifacts path="/example" selection="selected" />);
+  const field = container.querySelector<HTMLInputElement>(
+    `input[aria-label="${m.artifact_path()}"]`,
+  );
+  typeInto(field, "project/.env.local");
+  await click(m.artifact_add());
+  expect(backend.TrackDotenvArtifact).toHaveBeenCalledExactlyOnceWith(
+    "/example",
+    "selected",
+    "project/.env.local",
+  );
+  typeInto(field, "cert.der");
+  await click(m.artifact_add());
+  expect(backend.TrackArtifact).toHaveBeenCalledExactlyOnceWith("/example", "selected", "cert.der");
+});

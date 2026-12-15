@@ -24,6 +24,19 @@ describe("fileActions", () => {
     expect(fileActions(remote, new Set()).removable).toBe(false);
   });
 
+  it("edits only a tracked dotenv file with no competing heads", () => {
+    const mode = "dotenv";
+    expect(fileActions(row({ mode }), new Set()).editDotenv).toBe(true);
+    expect(fileActions(row({ mode, state: "remote" }), new Set()).editDotenv).toBe(false);
+    expect(fileActions(row({ mode, state: "unavailable" }), new Set()).editDotenv).toBe(false);
+    const forks = [
+      { commit: "one", metadata: null, size: 1 },
+      { commit: "two", metadata: null, size: 1 },
+    ];
+    expect(fileActions(row({ mode, candidates: forks }), new Set()).editDotenv).toBe(false);
+    expect(fileActions(row({ mode: "opaque" }), new Set()).editDotenv).toBe(false);
+  });
+
   it("offers nothing to pull before a version exists, and a review for several heads", () => {
     expect(fileActions(row({ versions: 0 }), new Set()).pull).toBe("none");
     const heads = [
