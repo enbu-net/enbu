@@ -39,7 +39,7 @@ func TestDeviceLoginEndToEnd(t *testing.T) {
 		switch r.URL.Path {
 		case "/device/code":
 			assertFormValue(t, r.Form, "client_id", "client-id")
-			assertFormValue(t, r.Form, "scope", deviceScopes)
+			assertFormValue(t, r.Form, "scope", "write:packages")
 			_ = json.NewEncoder(w).Encode(deviceCodeResponse{
 				DeviceCode:      "device-code",
 				UserCode:        "ABCD-1234",
@@ -61,7 +61,7 @@ func TestDeviceLoginEndToEnd(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(deviceTokenResponse{
 					AccessToken: "github-token",
 					TokenType:   "bearer",
-					Scope:       "write:packages,delete:packages",
+					Scope:       "write:packages",
 				})
 			}
 		default:
@@ -191,10 +191,18 @@ func TestDeviceLoginHonorsCancellationBeforePolling(t *testing.T) {
 
 func newDeviceFlowServer(t *testing.T, tokenResponse deviceTokenResponse) (string, *http.Client) {
 	t.Helper()
+	return scopedDeviceFlowServer(t, tokenResponse, "write:packages")
+}
+
+func scopedDeviceFlowServer(t *testing.T, tokenResponse deviceTokenResponse, scope string) (string, *http.Client) {
+	t.Helper()
 	server, httpClient := newHTTPTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/device/code":
+			if got := r.FormValue("scope"); got != scope {
+				t.Errorf("requested scope = %q, want %q", got, scope)
+			}
 			_ = json.NewEncoder(w).Encode(deviceCodeResponse{
 				DeviceCode:      "device-code",
 				UserCode:        "ABCD-1234",
@@ -227,25 +235,89 @@ func TestValidateTokenRequiresBearerAndNormalizedScopes(t *testing.T) {
 	valid := deviceTokenResponse{
 		AccessToken: "token",
 		TokenType:   "BEARER",
-		Scope:       "write:packages delete:packages",
+		Scope:       "read:packages,write:packages",
 	}
-	if err := validateToken(valid); err != nil {
+	if err := validateToken(valid, deviceScopes); err != nil {
 		t.Fatalf("valid token rejected: %v", err)
 	}
 	for _, mutate := range []func(*deviceTokenResponse){
 		func(token *deviceTokenResponse) { token.AccessToken = "" },
 		func(token *deviceTokenResponse) { token.TokenType = "mac" },
 		func(token *deviceTokenResponse) { token.Scope = "repo read:packages" },
-		func(token *deviceTokenResponse) { token.Scope = "write:packages" },
+		func(token *deviceTokenResponse) { token.Scope = "write:packages delete:packages" },
 		func(token *deviceTokenResponse) { token.Scope = "delete:packages" },
-		// A token without delete:packages.
 		func(token *deviceTokenResponse) { token.Scope = "repo read:org write:packages" },
 	} {
 		token := valid
 		mutate(&token)
-		if err := validateToken(token); err == nil {
+		if err := validateToken(token, deviceScopes); err == nil {
 			t.Fatalf("invalid token accepted: %#v", token)
 		}
+	}
+}
+
+func TestPruneAuthorizationIsLazyAccountBoundAndNotSaved(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		userID int64
+		scope  string
+		wantOK bool
+	}{
+		{"same account", 123, "delete:packages,read:packages", true},
+		{"other account selected", 456, "delete:packages,read:packages", false},
+		{"read only", 123, "read:packages", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := stubBackend(t)
+			saved := testAccount(123)
+			if err := f.saveToken(saved); err != nil {
+				t.Fatal(err)
+			}
+			serverURL, httpClient := scopedDeviceFlowServer(t, deviceTokenResponse{
+				AccessToken: "prune-fixture", TokenType: "bearer", Scope: tc.scope,
+			}, "read:packages delete:packages")
+			client := &deviceFlowClient{
+				clock: clock.New(), accounts: f.accounts, http: httpClient,
+				deviceCodeURL: serverURL + "/device/code", tokenURL: serverURL + "/access_token",
+				wait: func(context.Context, time.Duration) error { return nil },
+				user: func(context.Context, string) (string, int64, error) { return "octo", tc.userID, nil },
+			}
+			prompts := 0
+			token := client.pruneToken(t.Context(), func(DeviceAuthorization) error {
+				prompts++
+				return nil
+			})
+			if prompts != 0 {
+				t.Fatal("prompted before the first Packages API call")
+			}
+			for range 2 {
+				got, err := token()
+				if tc.wantOK && (err != nil || got != "prune-fixture") {
+					t.Fatalf("prune authorization: %v", err)
+				}
+				if !tc.wantOK && (err == nil || got != "") {
+					t.Fatal("expected no prune credential")
+				}
+			}
+			if prompts != 1 {
+				t.Fatalf("prompts = %d, want one per invocation", prompts)
+			}
+			if got, err := f.loadToken(); err != nil || *got != *saved {
+				t.Fatalf("saved account changed: %v", err)
+			}
+		})
+	}
+}
+
+func TestPruneHonorsExplicitEnvironmentCredential(t *testing.T) {
+	t.Parallel()
+	f := stubBackend(t)
+	f.env["GITHUB_TOKEN"] = "environment-fixture"
+	token := Client{Accounts: f.accounts}.PruneToken(t.Context(), nil)
+	if got, err := token(); err != nil || got != f.env["GITHUB_TOKEN"] {
+		t.Fatalf("explicit credential not used: %v", err)
 	}
 }
 

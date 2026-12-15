@@ -2,6 +2,7 @@ package cli
 
 import (
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/spf13/cobra"
 )
 
@@ -32,7 +33,16 @@ func (c *artifactCLI) prune(cmd *cobra.Command, args []string) error {
 	if err := parseArtifactHex(id[:], args[0]); err != nil {
 		return err
 	}
-	n, err := c.app.ArtifactPrune(cmd.Context(), loc, id)
+	// Keep the separate Packages authorization local to this invocation.
+	a := *c.app
+	if a.Runtime.GHCRDeleteToken == nil {
+		client := auth.Client{Clock: a.Runtime.Clock, Accounts: a.Accounts}
+		a.Runtime.GHCRDeleteToken = client.PruneToken(cmd.Context(), func(device auth.DeviceAuthorization) error {
+			cmd.PrintErrln("Authorize package deletion with the active GitHub account for this prune. enbu will not save this token.")
+			return devicePrompt(cmd, auth.OpenBrowser)(device)
+		})
+	}
+	n, err := a.ArtifactPrune(cmd.Context(), loc, id)
 	if err != nil {
 		return err
 	}

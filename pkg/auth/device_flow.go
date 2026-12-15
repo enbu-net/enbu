@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	gh "github.com/enbu-net/enbu/pkg/provider/github"
@@ -16,12 +17,10 @@ import (
 
 const (
 	deviceGrantType = "urn:ietf:params:oauth:grant-type:device_code"
-	// deviceScopes are only what enbu uses: GHCR is a registry with granular
-	// permissions, so pulling and pushing need write:packages (which includes
-	// read:packages) and no repo scope, and deleting old revisions through the
-	// Packages API (history compact, purge) needs delete:packages. A leaked
-	// token then reaches packages, not the account's repositories.
-	deviceScopes       = "write:packages delete:packages"
+	// Sign-in precedes workspace creation and membership. Neither needs
+	// package deletion. write:packages includes pulling on GHCR.
+	deviceScopes       = "write:packages"
+	pruneScopes        = "read:packages delete:packages"
 	maxDeviceValueSize = 2048
 	maxResponseBytes   = 4 * 1024
 	// defaultClientID is enbu's public GitHub OAuth app; ENBU_CLIENT_ID
@@ -68,6 +67,8 @@ type deviceFlowClient struct {
 	// user is the login and user ID a token belongs to (gitHubUser).
 	user     func(ctx context.Context, token string) (string, int64, error)
 	accounts Accounts
+	// Nonzero only for a separate, unsaved Packages authorization.
+	pruneUserID int64
 }
 
 type deviceCodeResponse struct {
@@ -99,10 +100,14 @@ func (c Client) Login(ctx context.Context, prompt DevicePrompter) (*StoredToken,
 			return nil, bridgeAuthError(err)
 		}
 	}
+	return c.deviceFlow().login(ctx, clientID(c.Accounts.store().getenv), prompt)
+}
+
+func (c Client) deviceFlow() *deviceFlowClient {
 	if c.Clock == nil {
 		c.Clock = clock.New()
 	}
-	client := &deviceFlowClient{
+	return &deviceFlowClient{
 		clock:         c.Clock,
 		deviceCodeURL: githubDeviceCodeURL,
 		tokenURL:      githubTokenURL,
@@ -111,7 +116,43 @@ func (c Client) Login(ctx context.Context, prompt DevicePrompter) (*StoredToken,
 		user:          gitHubUser,
 		accounts:      c.Accounts,
 	}
-	return client.login(ctx, clientID(c.Accounts.store().getenv), prompt)
+}
+
+// PruneToken supplies the GitHub Packages credential for one history prune.
+// Only the first deletion asks for authorization, after the repository has
+// verified the plan and the current device's right to prune. An explicitly
+// supplied GITHUB_TOKEN stays under the caller's control as for sign-in.
+func (c Client) PruneToken(ctx context.Context, prompt DevicePrompter) func() (string, error) {
+	return c.deviceFlow().pruneToken(ctx, prompt)
+}
+
+func (c *deviceFlowClient) pruneToken(ctx context.Context, prompt DevicePrompter) func() (string, error) {
+	return sync.OnceValues(func() (string, error) {
+		if token := c.accounts.EnvToken(); token != nil {
+			return token.AccessToken, nil
+		}
+		active, err := c.accounts.Load()
+		if err != nil {
+			return "", err
+		}
+		if active.UserID <= 0 {
+			return "", notLoggedInError()
+		}
+		flow := *c
+		flow.pruneUserID = active.UserID
+		token, err := flow.login(ctx, clientID(c.accounts.store().getenv), prompt)
+		if err != nil {
+			return "", err
+		}
+		return token.AccessToken, nil
+	})
+}
+
+func (c *deviceFlowClient) scopes() string {
+	if c.pruneUserID != 0 {
+		return pruneScopes
+	}
+	return deviceScopes
 }
 
 func (c *deviceFlowClient) login(
@@ -144,7 +185,7 @@ func (c *deviceFlowClient) login(
 	if err != nil {
 		return nil, err
 	}
-	return c.storeDeviceToken(ctx, accessToken)
+	return c.finishDeviceLogin(ctx, accessToken)
 }
 
 // poll asks for the token every interval, as long as GitHub says to, until
@@ -165,7 +206,7 @@ func (c *deviceFlowClient) poll(ctx, parent context.Context, clientID, deviceCod
 			return "", err
 		}
 		if response.Error == "" {
-			if err := validateToken(*response); err != nil {
+			if err := validateToken(*response, c.scopes()); err != nil {
 				return "", fmt.Errorf("validating device token: %w", err)
 			}
 			return response.AccessToken, nil

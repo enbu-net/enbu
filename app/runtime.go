@@ -22,6 +22,9 @@ type Runtime struct {
 	// storage instead of http.DefaultTransport, so a test routes them to a
 	// server of its own without changing a process global.
 	HTTPTransport http.RoundTripper
+	// GHCRDeleteToken supplies a separate, on-demand credential only for
+	// the Packages API, never for normal registry operations.
+	GHCRDeleteToken func() (string, error)
 }
 
 func (a *App) httpTransport() http.RoundTripper { return a.Runtime.HTTPTransport }

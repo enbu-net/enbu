@@ -205,6 +205,10 @@ covering init/add/pull/edit/push/history and Identity reload between CLI process
 
 ### GitHub credentials
 
+Sign-in requests `write:packages`. Only [pruning GHCR history](docs/storage.md#retention)
+requests deletion separately. Existing grants and externally supplied
+`GITHUB_TOKEN` permissions are not changed by upgrading.
+
 | Environment | Default storage | Fallback |
 | --- | --- | --- |
 | Linux | TPM 2.0 through `/dev/tpmrm0` | Secret Service |
