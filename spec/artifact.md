@@ -66,10 +66,16 @@ Before compiling a replacement policy, verify the author and the
 Evaluate the new roster and authorize the full change against every parent.
 A writer must also be a reader. Adding a reader or promoting a reader to
 writer requires the signature of a reader under each affected parent.
-The default policy reserves `env.create` for administrators; the current
-single-scope workflow does not permit successors to change the scope set.
+The default policy reserves `env.create` for administrators. The current
+management workflow publishes only Controls for the existing single scope.
+Replay still recognizes authorized scope additions already present in signed
+history. A new scope has no checkpoint; it cannot replace or drop an
+existing scope.
 An invalid discovered Control cannot advance a branch. Invalid genesis or
 pinned Controls, local cancellation and evaluation timeouts fail the load.
+If storage reports corruption or exceeds a read size limit before authentic
+Control bytes are available, the load fails rather than selecting an older
+head. An unlisted successor cannot be detected without stronger discovery.
 
 Each scope has its own Keys object. Its wraps contain the same newly generated
 hybrid age identity, individually age-encrypted to the verified readers. Wrap

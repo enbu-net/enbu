@@ -95,11 +95,28 @@ func (v *VerifiedControl) authorize(ctx context.Context, next *VerifiedControl, 
 	if err := policy.CheckWidening(v.decision, next.decision, []string{signer}); err != nil {
 		return fmt.Errorf("%w: %w", artifact.ErrAuthority, err)
 	}
-	return v.allow(ctx, signer, slices.Compact(required))
+	return v.allow(ctx, v.changeRoster(next), signer, slices.Compact(required))
 }
 
-func (v *VerifiedControl) allow(ctx context.Context, signer string, required []policy.Request) error {
-	allowed, err := v.policy.AllowChange(ctx, v.roster, policy.Change{Required: required, Signers: []string{signer}})
+// An added scope has no previous labels or bindings. To authorize a
+// historical scope addition, let the parent's policy address its ID while
+// keeping all existing policy inputs (roles, members, and labels) intact.
+func (v *VerifiedControl) changeRoster(next *VerifiedControl) policy.Roster {
+	roster := v.roster
+	if len(next.roster.Envs) == len(roster.Envs) {
+		return roster
+	}
+	roster.Envs = slices.Clone(roster.Envs)
+	for i := range next.control.Spaces {
+		if v.control.space(next.control.Spaces[i].Scope) == nil {
+			roster.Envs = append(roster.Envs, policy.Env{ID: next.roster.Envs[i].ID})
+		}
+	}
+	return roster
+}
+
+func (v *VerifiedControl) allow(ctx context.Context, roster policy.Roster, signer string, required []policy.Request) error {
+	allowed, err := v.policy.AllowChange(ctx, roster, policy.Change{Required: required, Signers: []string{signer}})
 	if err != nil {
 		return policyFailure(ctx, err)
 	}
@@ -144,9 +161,21 @@ func appendBindingChanges(out []policy.Request, to, from []Binding, action polic
 }
 
 func (v *VerifiedControl) spaceRequests(next *VerifiedControl, out []policy.Request) ([]policy.Request, error) {
-	// approvedPolicy already checked that the sorted scope IDs agree.
+	for _, old := range v.control.Spaces {
+		if next.control.space(old.Scope) == nil {
+			return nil, artifact.ErrInvalid
+		}
+	}
 	for i := range next.control.Spaces {
-		s, old := &next.control.Spaces[i], &v.control.Spaces[i]
+		s := &next.control.Spaces[i]
+		old := v.control.space(s.Scope)
+		if old == nil {
+			if s.Checkpoint != nil {
+				return nil, artifact.ErrInvalid
+			}
+			out = append(out, policy.Request{Action: policy.EnvCreate})
+			continue
+		}
 		target := policy.Target{Env: scopeName(s.Scope)}
 		if !maps.Equal(s.Labels, old.Labels) {
 			out = append(out, policy.Request{Action: policy.EnvConfigure, Target: target})

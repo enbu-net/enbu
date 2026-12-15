@@ -54,6 +54,10 @@ func (w *Workspace) nextControl() (*Control, error) {
 }
 
 func (w *Workspace) rotate(ctx context.Context, manager signing.Signer, identity agefile.Identity, next *Control, retired []RetiredObject) (artifact.Digest, error) {
+	parents, err := w.mutationParents(next)
+	if err != nil {
+		return artifact.Digest{}, err
+	}
 	principal, err := authorID(manager.Public())
 	if err != nil {
 		return artifact.Digest{}, err
@@ -72,7 +76,7 @@ func (w *Workspace) rotate(ctx context.Context, manager signing.Signer, identity
 	}
 	next.Spaces[0].Keys = stub
 	next.Spaces[0].Checkpoint = &stub
-	v, err := evaluateControl(ctx, artifact.Digest{}, next, own, w.controlParents(next))
+	v, err := evaluateControl(ctx, artifact.Digest{}, next, own, parents)
 	if err != nil {
 		return artifact.Digest{}, err
 	}
@@ -127,20 +131,37 @@ func (w *Workspace) completeCut(ctx context.Context, manager signing.Signer, nex
 }
 
 func (w *Workspace) publishControl(ctx context.Context, manager signing.Signer, next *Control) (artifact.Digest, error) {
+	parents, err := w.mutationParents(next)
+	if err != nil {
+		return artifact.Digest{}, err
+	}
 	frame, id, err := next.Sign(manager)
 	if err != nil {
 		return artifact.Digest{}, err
 	}
-	if _, err := VerifyControl(ctx, frame, id, w.repo.Genesis, w.controlParents(next)); err != nil {
+	if _, err := VerifyControl(ctx, frame, id, w.repo.Genesis, parents); err != nil {
 		return artifact.Digest{}, err
 	}
 	return id, publishManagement(ctx, w.repo.controlOutput(), storage.ArtifactControl, id, frame)
 }
 
-func (w *Workspace) controlParents(next *Control) []*VerifiedControl {
+// Current management operations can rotate only the workspace's single
+// scope. Historical Controls may describe more; this restriction is on
+// preparing and publishing a new Control, not on verification of history.
+func (w *Workspace) mutationParents(next *Control) ([]*VerifiedControl, error) {
+	if len(next.Spaces) != 1 || next.Spaces[0].Scope != w.epoch.Scope {
+		return nil, artifact.ErrInvalid
+	}
 	parents := make([]*VerifiedControl, 0, len(next.Parents))
 	for _, ref := range next.Parents {
-		parents = append(parents, w.controls.records[ref])
+		parent := w.controls.records[ref]
+		if parent == nil {
+			return nil, artifact.ErrAuthority
+		}
+		if len(parent.control.Spaces) != 1 || parent.control.Spaces[0].Scope != w.epoch.Scope {
+			return nil, artifact.ErrInvalid
+		}
+		parents = append(parents, parent)
 	}
-	return parents
+	return parents, nil
 }

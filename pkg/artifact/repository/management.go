@@ -64,8 +64,11 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > artifact.MaxFrameBytes || sha512.Sum384(raw) != id {
-		return nil, artifact.ErrInvalid
+	if len(raw) > artifact.MaxFrameBytes {
+		return nil, storage.ErrTooLarge
+	}
+	if sha512.Sum384(raw) != id {
+		return nil, storage.ErrCorrupt
 	}
 	// Both encodings are two-element arrays. Only a table starts with a uint.
 	if len(raw) < 2 || raw[0] != 0x82 || raw[1]>>5 != 0 {
@@ -84,7 +87,13 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 		if err != nil {
 			return nil, err
 		}
-		if len(page) != min(artifact.MaxFrameBytes, table.Size-len(result)) || sha512.Sum384(page) != ref {
+		if len(page) > artifact.MaxFrameBytes {
+			return nil, storage.ErrTooLarge
+		}
+		if sha512.Sum384(page) != ref {
+			return nil, storage.ErrCorrupt
+		}
+		if len(page) != min(artifact.MaxFrameBytes, table.Size-len(result)) {
 			return nil, artifact.ErrInvalid
 		}
 		result = append(result, page...)

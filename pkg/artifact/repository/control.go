@@ -193,11 +193,6 @@ func (c *Control) approvedPolicy(ctx context.Context, author *Principal, parents
 		if p == nil || !p.signingKey().Equal(author.signingKey()) || p.Recipient != author.Recipient {
 			return nil, artifact.ErrAuthority
 		}
-		// Until a single transition can cut multiple scopes, the scope set
-		// is fixed. Both lists are in canonical scope order.
-		if !slices.EqualFunc(parent.control.Spaces, c.Spaces, func(a, b Space) bool { return a.Scope == b.Scope }) {
-			return nil, artifact.ErrInvalid
-		}
 		if bytes.Equal(c.Policy, parent.control.Policy) {
 			inherited = parent.policy
 			continue
@@ -206,9 +201,8 @@ func (c *Control) approvedPolicy(ctx context.Context, author *Principal, parents
 		if !parent.decision.Allowed(signer, policy.PolicyChange, policy.Target{}) {
 			return nil, artifact.ErrAuthority
 		}
-		if err := parent.allow(ctx, signer, []policy.Request{{Action: policy.PolicyChange}}); err != nil {
-			return nil, err
-		}
+		// AllowChange sees the complete transition in authorize. It may
+		// require a policy replacement to accompany another operation.
 	}
 	if inherited != nil {
 		return inherited, nil

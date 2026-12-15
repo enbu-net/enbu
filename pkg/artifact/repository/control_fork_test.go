@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 
@@ -52,5 +53,52 @@ func TestControlForkStopsAndAuthorizedResolutionJoins(t *testing.T) {
 	view, err := repo.OpenControls(ctx, left)
 	if err != nil || view.Head.ID() != resolved {
 		t.Fatal(err)
+	}
+}
+
+func TestControlResolutionAuthorizesTheAtomicChange(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := storagetest.NewMemory()
+	founder, key, signer := cutDevice(t, 2)
+	scope := artifact.ID{2}
+	repo, err := Initialize(ctx, store, artifact.ID{1}, scope, signer, founder.Recipient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := repo.OpenControls(ctx, repo.Genesis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := base.Head.control
+	next.Parents = []artifact.Digest{repo.Genesis}
+	original := policy.DefaultSource()
+	guard := []byte(`allow_change if {
+		actions := {req.action | some req in input.change.required}
+		not needs_compaction(actions)`)
+	next.Policy = bytes.Replace(original, []byte("allow_change if {"), guard, 1)
+	if bytes.Equal(next.Policy, original) {
+		t.Fatal("policy fixture did not install its additional condition")
+	}
+	next.Policy = append(next.Policy, []byte(`
+needs_compaction(actions) if {
+	"policy.change" in actions
+	not "history.compact" in actions
+}
+`)...)
+	left := persistControl(t, store, &next, signer)
+	next.Policy = append(policy.DefaultSource(), '\n')
+	right := persistControl(t, store, &next, signer)
+	branches, err := repo.ControlGraph(ctx, repo.Genesis)
+	if err != nil || len(branches.Heads()) != 2 {
+		t.Fatalf("open fork: %v", err)
+	}
+	resolved, err := repo.ResolveControls(ctx, branches, scope, right, branches.Heads(), signer, key.Identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := repo.OpenControls(ctx, left)
+	if err != nil || fresh.Head.ID() != resolved {
+		t.Fatalf("verify multi-action resolution from cold: %v", err)
 	}
 }

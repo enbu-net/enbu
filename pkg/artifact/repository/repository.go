@@ -5,7 +5,6 @@ package repository
 import (
 	"context"
 	"encoding/hex"
-	"errors"
 
 	agefile "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -70,7 +69,7 @@ func (r *Repository) ControlGraph(ctx context.Context, pinned artifact.Digest) (
 			}
 			// Only a discovered candidate may be ignored here. Genesis
 			// and every ancestor of the pinned head already passed above.
-			if errors.Is(err, storage.ErrNotFound) || invalidRecord(err) {
+			if skippableControl(err) {
 				continue
 			}
 			return nil, err

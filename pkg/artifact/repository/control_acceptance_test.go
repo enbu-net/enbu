@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
@@ -45,15 +44,6 @@ func TestPolicySelectionUsesTheParentRoster(t *testing.T) {
 	}
 	if _, err := next.approvedPolicy(ctx, &founder, parents); !errors.Is(err, artifact.ErrInvalid) || !errors.Is(err, policy.ErrInvalidPolicy) {
 		t.Fatal("lost policy error identity", err)
-	}
-	next.Policy = parent.control.Policy
-	next.Spaces = append(slices.Clone(parent.control.Spaces), Space{Scope: artifact.ID{3}})
-	if _, err := next.approvedPolicy(ctx, &founder, parents); !errors.Is(err, artifact.ErrInvalid) {
-		t.Fatal("changed scope count", err)
-	}
-	next.Spaces = next.Spaces[1:]
-	if _, err := next.approvedPolicy(ctx, &founder, parents); !errors.Is(err, artifact.ErrInvalid) {
-		t.Fatal("changed scope identity", err)
 	}
 }
 

@@ -2,8 +2,10 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
@@ -13,6 +15,7 @@ import (
 type controlLoader struct {
 	repo        *Repository
 	controls    *Controls
+	rejected    map[artifact.Digest]error
 	readsLeft   int
 	edgesLeft   int
 	draftBudget int
@@ -21,6 +24,7 @@ type controlLoader struct {
 func newControlLoader(r *Repository, state *Controls) *controlLoader {
 	return &controlLoader{
 		repo: r, controls: state,
+		rejected:    make(map[artifact.Digest]error),
 		readsLeft:   storage.MaxDiscoveryRefs(storage.ArtifactControl),
 		edgesLeft:   1 << 20,  // up to 48 MiB of parent digests, even for wide merges
 		draftBudget: 64 << 20, // wire bytes awaiting verification, not the verified index
@@ -36,10 +40,17 @@ type controlStep struct {
 }
 
 // load walks the ancestry in post-order. Only the current path is active;
-// a later root may share a parent or retry a previously missing dependency.
+// a later root may share a parent or skip an already unavailable branch.
+// A new operation retries absent objects against a fresh listing.
 func (l *controlLoader) load(ctx context.Context, id artifact.Digest) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if l.controls.records[id] != nil {
-		return ctx.Err()
+		return nil
+	}
+	if err := l.rejected[id]; err != nil {
+		return err
 	}
 	active := make(map[artifact.Digest]bool)
 	path := []controlStep{{id: id}}
@@ -52,7 +63,7 @@ func (l *controlLoader) load(ctx context.Context, id artifact.Digest) error {
 		step := &path[last]
 		if !active[step.id] {
 			if err := l.begin(ctx, step, available); err != nil {
-				return err
+				return l.reject(path, err)
 			}
 			available -= step.cached
 			active[step.id] = true
@@ -61,7 +72,10 @@ func (l *controlLoader) load(ctx context.Context, id artifact.Digest) error {
 			parent := step.parents[step.next]
 			step.next++
 			if active[parent] {
-				return artifact.ErrInvalid
+				return l.reject(path, artifact.ErrInvalid)
+			}
+			if err := l.rejected[parent]; err != nil {
+				return l.reject(path, err)
 			}
 			if l.controls.records[parent] == nil {
 				path = append(path, controlStep{id: parent})
@@ -69,7 +83,7 @@ func (l *controlLoader) load(ctx context.Context, id artifact.Digest) error {
 			continue
 		}
 		if err := l.finish(ctx, step); err != nil {
-			return err
+			return l.reject(path, err)
 		}
 		delete(active, step.id)
 		available += step.cached
@@ -77,6 +91,22 @@ func (l *controlLoader) load(ctx context.Context, id artifact.Digest) error {
 		path = path[:last]
 	}
 	return nil
+}
+
+// Cache only candidates that can be skipped. Integrity or resource failures
+// from storage do not establish that the addressed Control was invalid.
+func skippableControl(err error) bool {
+	return errors.Is(err, storage.ErrNotFound) || errors.Is(err, artifact.ErrAuthority) ||
+		errors.Is(err, artifact.ErrInvalid) || errors.Is(err, signing.ErrInvalidSignature)
+}
+
+func (l *controlLoader) reject(path []controlStep, err error) error {
+	if skippableControl(err) {
+		for i := range path {
+			l.rejected[path[i].id] = err
+		}
+	}
+	return err
 }
 
 func (l *controlLoader) read(ctx context.Context, id artifact.Digest) (*controlDraft, error) {

@@ -143,14 +143,44 @@ func TestControlDiscoveryKeepsPinAndGlobalErrorsStrict(t *testing.T) {
 			t.Fatalf("lost pinned error %v: %v", problem, err)
 		}
 		controls, err := repo.OpenControls(ctx, artifact.Digest{})
-		if errors.Is(problem, storage.ErrDiscoveryLimit) || errors.Is(problem, unavailable) {
-			if !errors.Is(err, problem) || controls != nil {
-				t.Fatalf("lost operation error %v: %v", problem, err)
+		if !errors.Is(err, problem) || controls != nil {
+			t.Fatalf("lost operation error %v: %v", problem, err)
+		}
+	}
+}
+
+func TestControlOpenRetriesMissingParentOnNextOperation(t *testing.T) {
+	t.Parallel()
+	repo, tip := controlHistory(t, 3)
+	ctx := t.Context()
+	initial, err := repo.OpenControls(ctx, tip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := initial.Head.control.Parents[0]
+	reads := map[digest.Digest]int{}
+	unavailable := true
+	repo.Store = storagetest.Wrap(repo.Store, storagetest.Hooks{
+		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, id digest.Digest) ([]byte, error) {
+			reads[id]++
+			if id == address(parent) && unavailable {
+				return nil, storage.ErrNotFound
 			}
-			continue
+			return next.FetchHead(ctx, kind, id)
+		},
+	})
+	controls, err := repo.OpenControls(ctx, artifact.Digest{})
+	if err != nil || len(controls.records) != 2 {
+		t.Fatalf("expected readable prefix while parent was unavailable: %v", err)
+	}
+	for id, n := range reads {
+		if n != 1 {
+			t.Fatalf("open retried %s %d times", id, n)
 		}
-		if err != nil || controls.Head.ID() != repo.Genesis {
-			t.Fatalf("unreadable candidate %v hid verified genesis: %v", problem, err)
-		}
+	}
+	unavailable = false
+	controls, err = repo.OpenControls(ctx, controls.Head.ID())
+	if err != nil || controls.Head.ID() != tip || len(controls.records) != 4 {
+		t.Fatalf("next open did not recover exact Control lineage: %v", err)
 	}
 }
