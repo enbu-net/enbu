@@ -126,8 +126,8 @@ jobs:
 
   deploy:
     name: Deploy to GitHub Pages
-    # Allow time for the Actions artifact service to list the uploaded archive
-    # before deploy-pages looks it up (actions/deploy-pages#451).
+    # Avoid an immediate same-job upload and lookup (actions/deploy-pages#451).
+    # The separate job does not guarantee that the archive is visible.
     needs: [prepare-pages]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
