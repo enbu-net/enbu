@@ -1,4 +1,4 @@
-import { type RefObject, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { type RefObject, useCallback, useRef } from "react";
 import { Trash2 } from "lucide-react";
 import { Box } from "styled-system/jsx";
 import { Button } from "../../components/ui";
@@ -27,21 +27,14 @@ export function RepositoryContextMenu({
   onDismiss?: () => void;
   onRemove: () => void | Promise<void>;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const handleDismiss = useEffectEvent(() => onDismiss());
+  const shown = useRef(false);
+  // Set while the menu leaves: the hide that removes it is not a dismissal.
+  const leaving = useRef(false);
 
-  useLayoutEffect(() => {
-    const menu = ref.current;
+  // A callback ref: the popover shows as the menu enters the document and
+  // hides as it leaves.
+  const ref = useCallback((menu: HTMLDivElement | null) => {
     if (!menu) return;
-    const state = { shown: true };
-    const onToggle = (event: Event) => {
-      if (!("newState" in event) || event.newState !== "closed") return;
-      state.shown = false;
-      if (menu.contains(document.activeElement) || document.activeElement === document.body) {
-        returnFocusRef?.current?.focus();
-      }
-      handleDismiss();
-    };
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Node) || !menu.contains(event.target)) menu.hidePopover();
     };
@@ -50,22 +43,32 @@ export function RepositoryContextMenu({
       event.preventDefault();
       menu.hidePopover();
     };
-    menu.addEventListener("toggle", onToggle);
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown);
+    leaving.current = false;
     menu.showPopover();
+    shown.current = true;
     menu.querySelector("button")?.focus();
     return () => {
-      menu.removeEventListener("toggle", onToggle);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
-      if (state.shown) menu.hidePopover();
+      leaving.current = true;
+      if (shown.current) menu.hidePopover();
     };
-  }, [returnFocusRef]);
+  }, []);
 
   return (
     <Box
       ref={ref}
+      onToggle={(event) => {
+        if (event.newState !== "closed" || leaving.current) return;
+        shown.current = false;
+        const menu = event.currentTarget;
+        if (menu.contains(document.activeElement) || document.activeElement === document.body) {
+          returnFocusRef?.current?.focus();
+        }
+        onDismiss();
+      }}
       popover="manual"
       aria-label={m.sidebar_repositoryOptions()}
       position="fixed"

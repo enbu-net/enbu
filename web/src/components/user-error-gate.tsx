@@ -1,11 +1,4 @@
-import {
-  Component,
-  useCallback,
-  useEffect,
-  useState,
-  type ErrorInfo,
-  type ReactNode,
-} from "react";
+import { Component, useCallback, useState, type ErrorInfo, type ReactNode } from "react";
 import { AlertCircle, X } from "lucide-react";
 import { Box, HStack } from "../../styled-system/jsx";
 import { Button, Text } from "./ui";
@@ -15,21 +8,14 @@ import {
   type DisplayError,
 } from "../lib/app-error";
 import { m } from "../paraglide/messages";
+import { useWindowEvent } from "../lib/use-window-event";
 
 export function UserErrorGate({ children }: { children: ReactNode }) {
   const [error, setError] = useState<DisplayError | null>(null);
   const report = useCallback((value: unknown) => setError(toDisplayError(value)), []);
 
-  useEffect(() => {
-    const onError = (event: ErrorEvent) => report(event.error);
-    const onUnhandledRejection = (event: PromiseRejectionEvent) => report(event.reason);
-    window.addEventListener("error", onError);
-    window.addEventListener("unhandledrejection", onUnhandledRejection);
-    return () => {
-      window.removeEventListener("error", onError);
-      window.removeEventListener("unhandledrejection", onUnhandledRejection);
-    };
-  }, [report]);
+  useWindowEvent("error", (event) => report(event.error));
+  useWindowEvent("unhandledrejection", (event) => report(event.reason));
 
   return (
     <RenderErrorBoundary

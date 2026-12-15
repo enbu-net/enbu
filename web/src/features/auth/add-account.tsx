@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import { VStack } from "styled-system/jsx";
 import { PageCenter } from "../../components/layout";
 import { Button, Heading, Text } from "../../components/ui";
@@ -14,11 +14,8 @@ export function AddAccount({ onDone }: { onDone: () => void }) {
     await reloadAll();
     onDone();
   }, [reloadAll, onDone]);
-  const login = useGitHubLogin(onSuccess);
-  const { begin } = login;
-  useEffect(() => {
-    void begin();
-  }, [begin]);
+  // The screen exists to add an account: the sign-in starts as it opens.
+  const login = useGitHubLogin(onSuccess, { autoStart: true });
   async function cancel() {
     await login.cancel();
     onDone();
@@ -41,7 +38,7 @@ export function AddAccount({ onDone }: { onDone: () => void }) {
           </Heading>
           <Text>{m.auth_addAccountHint()}</Text>
           {login.error && <ErrorAlert error={login.error} onDismiss={login.clearError} />}
-          <Button loading={login.starting} onClick={begin}>
+          <Button loading={login.starting} onClick={() => void login.begin()}>
             {m.auth_connect()}
           </Button>
           <Button variant="ghost" onClick={onDone}>

@@ -7,6 +7,8 @@ const messages = {
     "Use the native element: <button> for role=button, ModalDialog (a <dialog> opened with showModal) for role=dialog or aria-modal, and a popover for a menu (modern-web-guidance: accessibility, dialog, menu).",
   hookInHookFile:
     "Declare a hook in a use-*.ts file: views (*.tsx) render what hooks give them, and pure modules (*.ts) hold no state.",
+  effect:
+    "Do not use an Effect directly. Derive values during render, act in event handlers, read outside state with useSyncExternalStore, reach the DOM with a callback ref, fetch with useQuery (lib/use-query.ts), and listen to the window with useWindowEvent (lib/use-window-event.ts). A new kind of synchronization gets its own narrow hook in lib/, allowed in vite.config.ts.",
   pxFontSize:
     "Size text with the fontSizes tokens or rem, not px, so it follows the user's text size (modern-web-guidance: typography).",
 };
@@ -251,9 +253,42 @@ const hookInHookFile = {
   },
 };
 
+// React's Effects: every one runs after rendering to synchronize with something.
+const effectHooks = new Set(["useEffect", "useLayoutEffect", "useInsertionEffect"]);
+
+const noEffect = {
+  meta: {
+    type: "problem",
+    messages: { forbidden: messages.effect },
+    schema: [],
+  },
+  create(context) {
+    return {
+      ImportSpecifier(node) {
+        const source = node.parent?.source?.value;
+        const name = node.imported?.name ?? node.imported?.value;
+        if (source === "react" && effectHooks.has(name)) {
+          context.report({ node, messageId: "forbidden" });
+        }
+      },
+      // React.useEffect through a namespace or default import.
+      MemberExpression(node) {
+        if (
+          !node.computed &&
+          node.object?.type === "Identifier" &&
+          effectHooks.has(node.property?.name)
+        ) {
+          context.report({ node, messageId: "forbidden" });
+        }
+      },
+    };
+  },
+};
+
 export const rules = {
   "hook-in-hook-file": hookInHookFile,
   "no-direct-backend-adapter": noDirectBackendAdapter,
+  "no-effect": noEffect,
   "no-error-alert-message": noErrorAlertMessage,
   "no-raw-error-display": noRawErrorDisplay,
   "no-px-font-size": noPxFontSize,

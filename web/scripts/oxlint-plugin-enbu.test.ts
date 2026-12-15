@@ -169,4 +169,26 @@ describe("enbu Oxlint rules", () => {
 
     expect(report).toHaveBeenCalledTimes(2);
   });
+
+  it("rejects React's Effects, by import or through the namespace", () => {
+    const { report, visitors } = visitorsFor("no-effect");
+    const from = (source: string) => ({ source: { value: source } });
+    for (const name of ["useEffect", "useLayoutEffect", "useInsertionEffect"]) {
+      visitors.ImportSpecifier({ imported: { name }, parent: from("react") });
+    }
+    visitors.ImportSpecifier({ imported: { name: "useState" }, parent: from("react") });
+    visitors.ImportSpecifier({ imported: { name: "useEffect" }, parent: from("./effects") });
+    visitors.MemberExpression({
+      computed: false,
+      object: { type: "Identifier", name: "React" },
+      property: { name: "useEffect" },
+    });
+    visitors.MemberExpression({
+      computed: false,
+      object: { type: "Identifier", name: "React" },
+      property: { name: "useMemo" },
+    });
+
+    expect(report).toHaveBeenCalledTimes(4);
+  });
 });
