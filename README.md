@@ -81,7 +81,9 @@ enbu run -- my-command
 
 `run` reads the verified dotenv view. Use `--file PATH` to select another
 dotenv file. Approvals belong to the device and file. Loader variables
-require `--allow` each time.
+(including Git commands and Lua startup settings), `ENBU_*` and `GITHUB_TOKEN`
+require `--allow NAME` each time, even if approved previously. This filters
+the shared file; it does not clear values inherited from the shell.
 
 ## Invite a device
 

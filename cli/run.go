@@ -44,8 +44,9 @@ the environment could otherwise use one to run code on your computer. At a
 terminal, run lists the names you have not let pass on this computer yet and
 asks once; elsewhere it leaves them out until you do, or pass --allow NAME.
 Variables that change which program runs or what it loads first (PATH,
-LD_PRELOAD, DYLD_*, NODE_OPTIONS, PYTHONPATH, BASH_ENV, GIT_SSH_COMMAND and
-the like) pass only with --allow NAME, every time.`,
+LD_PRELOAD, DYLD_*, NODE_OPTIONS, PYTHONPATH, BASH_ENV, GIT_SSH_COMMAND,
+LUA_INIT and the like), ENBU_* and GITHUB_TOKEN pass from the shared file
+only with --allow NAME, every time. This does not clear shell variables.`,
 		Args: appArgs(cobra.MinimumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if jsonEnabled(cmd) {
@@ -76,7 +77,7 @@ the like) pass only with --allow NAME, every time.`,
 	cmd.Flags().SetInterspersed(false)
 	cmd.Flags().BoolVar(&f.preserveEnv, "preserve-env", false, "Keep variables already set in the environment over secrets of the same name")
 	cmd.Flags().BoolVar(&f.noMasking, "no-masking", false, "Do not conceal secret values in output that is not a terminal")
-	cmd.Flags().StringArrayVar(&f.allow, "allow", nil, "Pass this variable, and let it pass from now on unless it changes what programs load, such as PATH or NODE_OPTIONS (repeatable)")
+	cmd.Flags().StringArrayVar(&f.allow, "allow", nil, "Pass this variable and remember it, except for loader variables, ENBU_* and GITHUB_TOKEN (repeatable)")
 	cmd.Flags().StringVar(&f.file, "file", "", "Read the variables from this shared file instead of .env")
 	return cmd
 }
