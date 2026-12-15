@@ -73,9 +73,11 @@ history. A new scope has no checkpoint; it cannot replace or drop an
 existing scope.
 An invalid discovered Control cannot advance a branch. Invalid genesis or
 pinned Controls, local cancellation and evaluation timeouts fail the load.
-If storage reports corruption or exceeds a read size limit before authentic
-Control bytes are available, the load fails rather than selecting an older
-head. An unlisted successor cannot be detected without stronger discovery.
+If storage reports corruption or exceeds a transport read limit before the
+addressed Control bytes can be verified, the load fails rather than selecting
+an older head. Bytes that match the digest but violate the frame format
+invalidate only that record unless pinned. An unlisted successor cannot be
+detected without stronger discovery.
 
 Each scope has its own Keys object. Its wraps contain the same newly generated
 hybrid age identity, individually age-encrypted to the verified readers. Wrap

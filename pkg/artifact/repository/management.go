@@ -64,11 +64,8 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > artifact.MaxFrameBytes {
-		return nil, storage.ErrTooLarge
-	}
-	if sha512.Sum384(raw) != id {
-		return nil, storage.ErrCorrupt
+	if err := checkManagementFrame(raw, kind, id); err != nil {
+		return nil, err
 	}
 	// Both encodings are two-element arrays. Only a table starts with a uint.
 	if len(raw) < 2 || raw[0] != 0x82 || raw[1]>>5 != 0 {
@@ -87,11 +84,8 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 		if err != nil {
 			return nil, err
 		}
-		if len(page) > artifact.MaxFrameBytes {
-			return nil, storage.ErrTooLarge
-		}
-		if sha512.Sum384(page) != ref {
-			return nil, storage.ErrCorrupt
+		if err := checkManagementFrame(page, storage.ArtifactPage, ref); err != nil {
+			return nil, err
 		}
 		if len(page) != min(artifact.MaxFrameBytes, table.Size-len(result)) {
 			return nil, artifact.ErrInvalid
@@ -99,4 +93,19 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 		result = append(result, page...)
 	}
 	return result, nil
+}
+
+// Transport failures do not establish what the addressed bytes contain.
+// Once the digest matches, a format violation only invalidates this record.
+func checkManagementFrame(raw []byte, kind storage.Kind, id artifact.Digest) error {
+	if int64(len(raw)) > kind.HeadLimit() {
+		return storage.ErrTooLarge
+	}
+	if sha512.Sum384(raw) != id {
+		return storage.ErrCorrupt
+	}
+	if len(raw) > artifact.MaxFrameBytes {
+		return artifact.ErrInvalid
+	}
+	return nil
 }
