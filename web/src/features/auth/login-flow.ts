@@ -20,6 +20,7 @@ export type LoginFlowDeps = {
   startLogin: () => Promise<OAuthStart>;
   loginStatus: (sessionId: string) => Promise<OAuthStatus>;
   cancelLogin: (sessionId: string) => Promise<void>;
+  /** Runs once an auto-started sign-in completes; begin names its own. */
   onSuccess: () => Promise<unknown>;
   /** Starts the sign-in as soon as someone watches, as a screen that exists only for it does. */
   autoStart?: boolean;
@@ -71,6 +72,8 @@ export function createLoginFlow(deps: LoginFlowDeps) {
   let active: OAuthStart | null = null;
   let generation = 0;
   let polling = false;
+  // What the sign-in in progress calls once it completes: the caller's newest.
+  let onSuccess = deps.onSuccess;
   let stopTimer: (() => void) | null = null;
 
   function syncTimer() {
@@ -107,7 +110,7 @@ export function createLoginFlow(deps: LoginFlowDeps) {
       }
       active = null;
       set({ start: null, status: null });
-      await deps.onSuccess();
+      await onSuccess();
     } catch (err) {
       set({ status: { state: OAuthState.OAuthError, error: toDisplayError(err) } });
     } finally {
@@ -115,8 +118,9 @@ export function createLoginFlow(deps: LoginFlowDeps) {
     }
   }
 
-  async function begin() {
+  async function begin(then: () => Promise<unknown> = deps.onSuccess) {
     if (state.starting) return;
+    onSuccess = then;
     const id = ++generation;
     set({ starting: true, error: null });
     try {

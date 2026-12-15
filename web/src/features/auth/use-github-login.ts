@@ -5,7 +5,8 @@ import { createLoginFlow, secondsLeft } from "./login-flow";
 /**
  * Signs in with GitHub while the screen shows (see createLoginFlow). Signing
  * in with another account adds it beside the ones already signed in and makes
- * it the one in use. onSuccess is the one passed on the first render.
+ * it the one in use. A sign-in started from begin calls the onSuccess of the
+ * render that started it; an auto-started one calls the first render's.
  */
 export function useGitHubLogin(
   onSuccess: () => Promise<unknown>,
@@ -27,7 +28,7 @@ export function useGitHubLogin(
     error: state.error,
     starting: state.starting,
     expiresIn: state.start ? secondsLeft(state.start.expires_at, state.now) : 0,
-    begin: flow.begin,
+    begin: () => flow.begin(onSuccess),
     cancel: flow.cancel,
     reset: flow.reset,
     clearError: flow.clearError,

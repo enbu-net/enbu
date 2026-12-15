@@ -63,6 +63,17 @@ describe("createLoginFlow", () => {
     expect(timer.tick).toBeNull();
   });
 
+  it("calls the onSuccess that begin was given, not the first one", async () => {
+    const { flow, loginStatus, deps, tick } = setup();
+    const latest = vi.fn(async () => {});
+    flow.subscribe(() => {});
+    await flow.begin(latest);
+    loginStatus.mockResolvedValueOnce(answer(OAuthState.OAuthSuccess));
+    await tick();
+    await vi.waitFor(() => expect(latest).toHaveBeenCalledTimes(1));
+    expect(deps.onSuccess).not.toHaveBeenCalled();
+  });
+
   it("cancels the sign-in and stops polling when the last subscriber leaves", async () => {
     const { flow, deps, timer } = setup();
     const leave = flow.subscribe(() => {});
