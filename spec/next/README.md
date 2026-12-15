@@ -12,6 +12,7 @@ Compatibility with it is out of scope.
 | [next_cut.qnt](next_cut.qnt) | Data plane: per-device views, one acceptance rule, multi-artifact Commits, creates and tombstones, cuts racing edits, Coverage horizon, auto-import, completion certified by the Authority, reviewed recovery, exact pruning |
 | [next_recovery.qnt](next_recovery.qnt) | Replacing the Recovery Code across scopes, three times in a row: interruption at any step, scopes created meanwhile or missed, the old kit's destruction gate |
 | [next_gc.qnt](next_gc.qnt) | Retention across terms: deletion plans, Snapshot and Commit roots, an old Authority still deleting, a stale handover base, emergency terms |
+| [next_history.qnt](next_history.qnt) | Bounded history, historical audience keys, explicit shares, independent retention and a retry frontier (abstract model) |
 | [performance.md](performance.md) | Benchmark targets and acceptance conditions (not part of the wire format) |
 
 ## Why
@@ -260,7 +261,8 @@ any conflict.
 
 The Authority builds the next Anchor from its own view: `snapshot` is its
 live set, `coverage` the exact statement IDs of the Commits it applied.
-No receipts carry over. A keyset record (writer keys and wraps) and the
+No receipts carry over. A bounded history list is separate and does not
+participate in acceptance or pruning. A keyset record (writer keys and wraps) and the
 scope data key are different things: the record changes whenever writers
 or readers change, the data key (`generation`) whenever readers change.
 The data key encrypts packs (Changes, Snapshot, Coverage); a blob is
@@ -313,6 +315,142 @@ deleting the previous Snapshot root does not stop the audit; a device
 that never held the previous Snapshot (a new device, or one that skipped
 Anchors) cannot audit that cut and accepts it as a new device would.
 `next_cut.qnt` checks this as `compaction`.
+
+### History list across cuts
+
+The Snapshot describes current candidates; Coverage certifies acceptance
+only until the horizon. Neither is a durable history list. Each nonempty
+cut writes one encrypted history page summarizing the Commits that enter
+its Coverage, including deletions. The relevant audience is the set
+allowed to read the **Anchor under which those Commits were accepted**,
+not the set admitted by the resulting Anchor. The issuer writes the page
+under that previous Anchor's scope data key, even on a cut that admits
+readers and rotates the data key. When a normal handover seals edits,
+use their accepted Anchor's audience. An emergency term with no such
+predecessor starts a new window and does not import abandoned history
+through its first Snapshot. This does not prescribe that Snapshot's data.
+
+Publish the page and the encrypted history index with the new Snapshot
+root before publishing the Anchor. Empty cuts and ordinary handovers
+carry the references without re-encrypting old pages. The new Snapshot
+root independently holds every referenced ciphertext. The index under
+the current key contains only opaque object IDs, no per-page terms,
+sequences, counts of edits or deletions, flags, authors or timestamps.
+No ordinary history screen reveals entries or omissions from an
+inaccessible page. Coarse storage traffic, object sizes and the number
+of opaque references are not hidden. Older key holders can still open
+the pages they could previously read while those pages are retained.
+
+One group describes each covered Commit, sorted by statement digest in
+that cut; edits inside a group are in signed order. A late source listed
+only in `handles` is not a second edit. A covered import identifies its
+origin; a reviewed recovery is a new edit. Use the original author only
+when the Authority certified it, otherwise show the actual signer. A
+key uses (term, cut sequence, Commit statement, edit ordinal); it is a
+stable display order, not submission order, edit time or causal order.
+The optional page time is UTC Unix seconds reported by the Authority when
+it included the edits. It is neither trusted wall-clock evidence nor the
+time the author edited. Omit it if unavailable. Show verified edits under
+the current Anchor separately as not yet included in a cut.
+
+Keep at most the newest 64 nonempty cut pages per scope in strictly
+increasing (term, seq) order, with one page per cut. Each group has a
+positive edit count equal to the number of listed edits when present.
+Each page has at most 64 groups, 1024 described edits total, and 64 KiB
+of deterministic plaintext CBOR. The issuer gives a group too large on
+its own an edit count and null detail, never a partial edit list. If
+the resulting page exceeds a limit, discard a prefix of complete groups
+and put the number omitted in the encrypted page. The page may link to
+the previous page of the same audience key, so a reader can distinguish
+known expired history from an object that is still referenced but cannot
+be fetched. Do not expose another audience's omitted count. Give an
+unconditional notice that the view is limited to retained, readable
+history. No summary limit limits a valid data Commit or delays a cut.
+A reader with the old audience key that holds the predecessor and same
+accepted Commits can audit page derivation, except the optional
+reported time; this is not authority to accept or prune a data Commit.
+
+Readers open the history pages on demand with the available current or
+prior scope data keys only. They check the pack's content address and
+encrypted source context. Bound decryption work and resume rather than
+classify a page as inaccessible merely because a verification budget
+ran out. A missing referenced pack is an availability problem; an
+invalid page is a history warning, not an edit. Retain ciphertext only
+while a retained Snapshot root references it. A reader newly admitted
+at a rotation gets no authority to read the summary of that cut's
+pre-admission edits. In particular an old deletion is not a history
+entry visible to that reader. Sync-only tombstones and live conflict
+state that the existing Snapshot rules require are not history and
+must not be used to reconstruct or display an old deletion timeline.
+This section does not hide the current Snapshot or its sync metadata.
+
+**Explicit history grant.** Ordinary admission, Root signatures alone,
+and rekey never grant prior history. To share an available page on
+purpose, the current Authority that can also open that exact historical
+page must explicitly approve the scope, target current reader and page.
+Make an individually encrypted copy for the reader's approved device
+recipient, carrying the signed `history-grant` and exact plaintext
+summary (see CDDL). The reader verifies the Authority of the cited
+Anchor, the signed recipient and page reference, and the plaintext
+digest before adding it to an explicitly shared history view. The
+Authority attests that the copy matches the source, since a new reader
+cannot decrypt the source to verify that itself. Deliver this copy
+separately to the selected reader; do not place it in the ordinary
+Snapshot index. Granting one page neither grants any other page nor
+enters old scope/DEK material in the keyset. A copy already delivered
+cannot subsequently be recalled.
+
+A delete entry can survive removal of the live tombstone. The list
+holds IDs and operations, not secret names, values, DEKs or copies of
+old file contents. An entry can survive with its material pruned;
+distinguish that, unavailable content, and missing permission from a
+restorable version. Restoration requires readable authenticated material
+and an explicit new edit under the current rules. It never replays a
+summary or a history grant as a Commit. Permanent audit retention and
+export remain separate product decisions.
+
+### Unreadable, invalid and oversized input
+
+Check identity, available binding and signer eligibility before decoding
+encrypted payloads. Keep a missing object, unavailable required key or
+other transient failure pending; retry by digest after resolving the
+missing dependency. Not being a reader is an access outcome. Quarantine
+only determinate invalidity under verified inputs, not a timeout or a
+missing page. Bytes failing the requested digest are a storage integrity
+failure: they must not mark the requested object permanently invalid.
+An independently verifiable record can still be processed;
+a missing or corrupt required Anchor/Snapshot does not replace a trusted
+pin with a guessed state. A known unverified dependency is neither
+accepted nor covered/handled, and does not justify retiring its source
+or advancing the horizon past it. Follow the regular late-edit rules
+once the dependency is resolved.
+
+Separate a scan position from a durable frontier of completed work.
+Do not commit the frontier past a known unresolved position. If paging
+does not preserve positions, restart or overlap scans with digest
+deduplication; a missing successor on a listing does not prove absence.
+Use finite per-pass bytes, decoded items and work budgets, checked
+arithmetic, and bounded diagnostic/retry queues. When the queue or budget
+is full, report incomplete sync and resume from the last safe position;
+do not turn overflow into an empty list or discard the only evidence of
+unfinished work. Cache a rejected digest only for the verified context.
+This is not a cumulative history limit and does not make an uncooperative
+store available.
+
+For a nonempty chunked value of plaintext size S and chunk size B
+(4 MiB), require exactly 1 + floor((S - 1) / B) ordered 48-byte digests
+using checked arithmetic; encode an empty value inline. Stream the
+manifest under the work budget rather than allocating from the declared
+length. Each fetched chunk must match its referenced object digest and
+scope/type binding, authenticate under the version's DEK, and decode to
+B bytes except the last, which is exactly S - (N - 1) * B bytes.
+Compatible encrypted chunks can be shared between roots. Repeated digests
+in one ordered sequence are valid when the object's binding and size
+fit every position: count each occurrence and include it again in the
+plaintext hash. A full read verifies the exact total length and declared
+plaintext SHA-384 before reporting completion. A range read authenticates
+only the fetched chunks; it does not claim verification of the full-file
+digest.
 
 ### Late edits and auto-import
 
@@ -541,9 +679,10 @@ type Store interface {
   | `{name}-control` | Root, Grant and Anchor manifests, each with its own small packs (keyset, policy, coverage, deletions) | never; probed by name (Discovery) |
   | `{name}` | Commit roots (Changes pack, material chunks), Snapshot roots (snapshot pack, and references to the material of every current value) | yes, the Inbox |
 
-  A pack-ref in an Anchor to its Snapshot pack therefore resolves to
-  `{name}` (pack-kind `snapshot`), every other Anchor pack to
-  `{name}-control`. A Snapshot root references material chunks that
+  Snapshot, history-index and history-page packs resolve in the data
+  repository `{name}`; every other Anchor pack resolves in
+  `{name}-control`. The current and prior Snapshot roots each hold the
+  index and every page they reference. A Snapshot root references material chunks that
   Commit roots uploaded into the same repository, so no blob crosses a
   repository and none is uploaded twice: adding a reader writes a new
   Snapshot pack only, since the chunks and their DEKs stay. Whether GHCR
@@ -641,6 +780,7 @@ edits are deleted:
 | Policy packs | forever, deduplicated by digest (new only on an administrative change) | why each Anchor's writers and readers were allowed |
 | Coverage packs (`covered`, `handles`) | back to the horizon | status of late Commits; finite by construction |
 | Snapshot packs and their roots | the current one and the previous one (audit) | current state |
+| History index and pages | while held by a retained Snapshot root, within the bounded window | display only; no separate root or listing |
 | Commit roots and Changes packs | until covered and not held by the Snapshot, or listed in `handles` | late-edit recovery |
 | Material chunks | while a kept Snapshot root or stored Commit root holds them | values |
 | Deletion plans (`deletions`) | until executed | GC across terms |
@@ -883,11 +1023,12 @@ shows approval per scope ("production: waiting for こたのPC").
 | Quint `next_cut` | Multi-artifact Commits, creates and tombstones, a rule-breaking writer (forged creations, origins and original authors), cut races, Coverage horizon (covered / not / unknown), one acceptance rule for every reader, auto-import only by the signer or the Authority, completion certified by the Authority, reviewed recovery (same or changed values), exact pruning, convergence | 34 tests; 40000 traces of 25 steps; 5 probes reached by simulation and 2 rare ones (`noDistinctImports`, `noSourceGoneFirst`) by a fixed example |
 | Quint `next_gc` | Snapshot and Commit roots, deletion plans inherited across terms, an old Authority deleting from a stale branch after a handover it has not seen, a handover from an older Anchor than the newest, emergency terms, equivocation; plans run without any probe | 15 tests; 50000 traces of 20 steps; 6 probes reached (including an actual equivocation, which `retained` no longer exempts) |
 | Quint `next_recovery` | Recovery Code replacement across scopes, repeated three times, stopping between any two steps, the old code closed once done, scopes Root update A missed and scopes registered behind the Root held, approved or given up, the old kit kept until then, a stale Authority rekeying | 16 tests; 50000 traces of 30 steps; 4 probes reached; destroying the old kit early, finishing before every scope moved, activating a stale registration, keeping a missed scope active, or a keyset wrapping a removed code is caught |
+| Quint `next_history` | Abstract bounded summaries, body pruning independence, pre-join disclosure prevention, per-reader explicit shares, safe progress past fully resolved inputs | Included in local examples and safety simulation; not a model of cryptography, byte sizes, or backend availability |
 | Apalache | Bounded checks of the next models | Too slow for pull requests so far (`next_gc` reaches depth 5 in about 15 minutes); bounds still to choose |
 | Tamarin | Root threshold, Grant authenticity, handover, keyset and DEK delivery, history limits for new members, protection of data after revocation, Recovery Code lemmas | To do |
 | DST, contract tests, benchmarks | [performance.md](performance.md), backend equivalence | To do |
 
-`task spec/next` runs the four models' safety simulations and checks
+`task spec/next` runs the five models' safety simulations and checks
 that every reachability probe is violated, so a model change that stops
 reaching a situation fails instead of passing vacuously. It runs on every
 pull request that touches `spec/`.
