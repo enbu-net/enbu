@@ -9,7 +9,6 @@ import (
 
 	agefile "filippo.io/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
-	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/opencontainers/go-digest"
 )
@@ -51,12 +50,12 @@ func (r *Repository) ControlGraph(ctx context.Context, pinned artifact.Digest) (
 		return nil, err
 	}
 	state := newControls()
-	l := controlLoader{repo: r, controls: state, visiting: map[artifact.Digest]bool{}}
-	if _, err := l.load(ctx, r.Genesis); err != nil {
+	l := newControlLoader(r, state)
+	if err := l.load(ctx, r.Genesis); err != nil {
 		return nil, err
 	}
 	if pinned != (artifact.Digest{}) {
-		if _, err := l.load(ctx, pinned); err != nil {
+		if err := l.load(ctx, pinned); err != nil {
 			return nil, err
 		}
 	}
@@ -65,8 +64,13 @@ func (r *Repository) ControlGraph(ctx context.Context, pinned artifact.Digest) (
 		if err != nil {
 			return nil, err
 		}
-		if _, err := l.load(ctx, id); err != nil {
-			if errors.Is(err, artifact.ErrInvalid) || errors.Is(err, artifact.ErrAuthority) || errors.Is(err, signing.ErrInvalidSignature) || errors.Is(err, storage.ErrNotFound) {
+		if err := l.load(ctx, id); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			// Only a discovered candidate may be ignored here. Genesis
+			// and every ancestor of the pinned head already passed above.
+			if errors.Is(err, storage.ErrNotFound) || invalidRecord(err) {
 				continue
 			}
 			return nil, err
@@ -89,45 +93,6 @@ func fromAddress(ref digest.Digest) (artifact.Digest, error) {
 	}
 	_, err := hex.Decode(id[:], []byte(ref.Encoded()))
 	return id, err
-}
-
-type controlLoader struct {
-	repo     *Repository
-	controls *Controls
-	visiting map[artifact.Digest]bool
-}
-
-func (l *controlLoader) load(ctx context.Context, id artifact.Digest) (*VerifiedControl, error) {
-	if v := l.controls.records[id]; v != nil {
-		return v, nil
-	}
-	if l.visiting[id] || len(l.visiting) >= 1024 || len(l.controls.records) >= 20000 {
-		return nil, artifact.ErrInvalid
-	}
-	l.visiting[id] = true
-	defer delete(l.visiting, id)
-	frame, err := fetchManagement(ctx, l.repo.Store, storage.ArtifactControl, id)
-	if err != nil {
-		return nil, err
-	}
-	draft, err := parseControl(frame, id)
-	if err != nil {
-		return nil, err
-	}
-	parents := make([]*VerifiedControl, 0, len(draft.body.Parents))
-	for _, id := range draft.body.Parents {
-		p, err := l.load(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		parents = append(parents, p)
-	}
-	v, err := draft.verify(ctx, l.repo.Genesis, parents)
-	if err != nil {
-		return nil, err
-	}
-	l.controls.indexVerified(v)
-	return v, nil
 }
 
 // OpenEpoch validates the signed wrap set against the policy at its originating

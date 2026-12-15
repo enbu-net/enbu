@@ -42,3 +42,16 @@ Discovery remains bounded: 131,072 results per kind, 262,144 raw names,
 32 MiB of raw name bytes, and 4,096 OCI pages. Duplicate and unrelated names
 count toward the raw limits. An incomplete listing fails rather than
 silently returning a prefix. No history is removed by discovery.
+
+## Cold Control ancestry
+
+`go test -count=1 -run '^TestDeepPinnedControlHistory$' -v ./pkg/artifact/repository`
+publishes 1,025 signed label changes after genesis and opens from a cold
+pin while the listing only shows genesis. The fixture checks that all 1,026
+records verify, once each. It does not model a growing roster.
+
+A Control open budgets 131,072 first visits, including unlisted ancestors,
+and 1,048,576 parent links. A walk keeps up to 64 MiB of pending signed
+bodies and signatures (not a bound on total memory); beyond that it retains
+the parent links and rereads each omitted draft once by digest before
+verification. Verified rosters and decisions still occupy memory.
