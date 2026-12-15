@@ -155,8 +155,9 @@ func humanErrorf(cmd *cobra.Command, format string, args ...any) {
 }
 
 func requestedJSON(cmd *cobra.Command, args []string) bool {
-	// Find the target subcommand to know which flags consume a value.
-	target, _, _ := cmd.Find(args)
+	// Find the target and strip the subcommand names so the remaining
+	// positional arguments are the ones passed to its flag parser.
+	target, args, _ := cmd.Find(args)
 	if target == nil {
 		target = cmd
 	}
@@ -174,13 +175,16 @@ func requestedJSON(cmd *cobra.Command, args []string) bool {
 	addNonBool(target.Flags())
 	addNonBool(target.InheritedFlags())
 
+	// run disables interspersed flags: everything from the first child
+	// argument belongs to the child, even without an explicit "--".
+	stopAtPositional := target.Name() == "run"
 	skipNext, requested := false, false
 	for _, arg := range args {
 		if skipNext {
 			skipNext = false
 			continue
 		}
-		if arg == "--" {
+		if arg == "--" || (stopAtPositional && (arg == "-" || !strings.HasPrefix(arg, "-"))) {
 			break
 		}
 		switch {
