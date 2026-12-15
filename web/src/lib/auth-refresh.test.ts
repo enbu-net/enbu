@@ -88,10 +88,25 @@ describe("createAuthRefresher", () => {
     await Promise.all([running, first, second]);
 
     expect(fetchStatus).toHaveBeenCalledTimes(2);
-    expect(setStatus).toHaveBeenLastCalledWith({
+    expect(setStatus).toHaveBeenCalledExactlyOnceWith({
       authenticated: false,
       workspace_configured: true,
     });
+  });
+
+  it("does not publish a failure from an invalidated request", async () => {
+    const fetchStatus = vi
+      .fn()
+      .mockRejectedValueOnce({ code: "keyring_locked", message: "locked", params: {} })
+      .mockResolvedValueOnce({ authenticated: true, workspace_configured: false });
+    const setError = vi.fn();
+    const refresher = createAuthRefresher({ fetchStatus, setStatus: vi.fn(), setError });
+
+    const running = refresher.refresh();
+    const current = refresher.refresh({ invalidate: true });
+    await Promise.all([running, current]);
+
+    expect(setError).toHaveBeenCalledExactlyOnceWith(null);
   });
 
   it("keeps the last status and reports why a read failed, until one succeeds", async () => {
