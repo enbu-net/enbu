@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -173,20 +174,22 @@ func requestedJSON(cmd *cobra.Command, args []string) bool {
 	addNonBool(target.Flags())
 	addNonBool(target.InheritedFlags())
 
-	skipNext := false
+	skipNext, requested := false, false
 	for _, arg := range args {
-		if arg == "--" {
-			break
-		}
 		if skipNext {
 			skipNext = false
 			continue
 		}
+		if arg == "--" {
+			break
+		}
 		switch {
 		case arg == "--json":
-			return true
+			requested = true
 		case strings.HasPrefix(arg, "--json="):
-			return strings.TrimPrefix(arg, "--json=") != "false"
+			enabled, err := strconv.ParseBool(strings.TrimPrefix(arg, "--json="))
+			// A malformed --json value still asks for a machine-readable flag error.
+			requested = enabled || err != nil
 		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
 			name := strings.TrimPrefix(arg, "--")
 			if nonBoolFlags[name] {
@@ -198,7 +201,7 @@ func requestedJSON(cmd *cobra.Command, args []string) bool {
 			}
 		}
 	}
-	return false
+	return requested
 }
 
 // RenderExecutionError writes one command execution error using the selected
@@ -216,7 +219,9 @@ func RenderExecutionError(cmd *cobra.Command, err error, args []string, debug bo
 	if partial, ok := errors.AsType[*partialError](err); ok {
 		data = partial.data
 	}
-	jsonOutput := requestedJSON(cmd, args) || jsonEnabled(cmd)
+	// Cobra can stop before reading --json, so inspect the original arguments.
+	// Like normal flag parsing, the last explicit setting wins.
+	jsonOutput := requestedJSON(cmd, args)
 	if jsonOutput || data != nil {
 		_ = writeErrorJSON(cmd.OutOrStdout(), err, data)
 	}
