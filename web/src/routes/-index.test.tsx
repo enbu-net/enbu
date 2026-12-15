@@ -69,7 +69,7 @@ async function openSetup() {
       <HomePage />
     </SessionProvider>,
   );
-  typeInto(container.querySelector("#init-storage"), storage);
+  typeInto(defined(container.querySelector("#init-storage")), storage);
 }
 
 async function click(label: string) {
@@ -100,4 +100,24 @@ it("keeps the setup and permits another create when creation itself failed", asy
   await click(m.artifact_init());
   expect(container.textContent).toContain(m.artifact_title());
   expect(backend.InitArtifact).toHaveBeenCalledTimes(2);
+});
+
+it("does not carry a join document into another scope in the same folder", async () => {
+  vi.mocked(backend.GetArtifacts)
+    .mockRejectedValueOnce(createAppError("enrollment_required"))
+    .mockRejectedValue(createAppError("unavailable"));
+  vi.mocked(backend.EnrollArtifact).mockResolvedValueOnce({
+    device: "scope-a-device",
+    request: "scope-a-document",
+    review: {},
+  });
+  await renderAndSettle(withSession(<HomePage />, { repo: configured }));
+  await click(m.artifact_request());
+  expect(container.querySelector("#artifact-document")).not.toBeNull();
+  await renderAndSettle(
+    withSession(<HomePage />, { repo: { ...configured, artifact: "another-selection" } }),
+  );
+  expect(container.textContent).toContain(m.error_unavailable());
+  expect(container.querySelector("#artifact-document")).toBeNull();
+  expect(queryButton(m.artifact_request())).toBeNull();
 });

@@ -53,12 +53,13 @@ func (c *artifactCLI) inspectEnrollment(cmd *cobra.Command, args []string) error
 	if jsonEnabled(cmd) {
 		return writeJSON(cmd, review)
 	}
+	out := cmd.OutOrStdout()
 	if review.ExpiresAt == "" {
-		cmd.Println("Legacy request without an expiry. Ask for a fresh request if possible; always verify the full device ID independently.")
-	} else {
-		cmd.Printf("Comparison code (also verify the full device ID): %s\nExpires: %s\n", review.ComparisonCode, review.ExpiresAt)
+		_, err := fmt.Fprintln(out, "Legacy request without an expiry. Ask for a fresh request if possible; always verify the full device ID independently.")
+		return err
 	}
-	return nil
+	_, err = fmt.Fprintf(out, "Comparison code (also verify the full device ID): %s\nExpires: %s\n", review.ComparisonCode, review.ExpiresAt)
+	return err
 }
 
 func (c *artifactCLI) admit(cmd *cobra.Command, args []string) error {

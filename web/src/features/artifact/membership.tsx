@@ -25,7 +25,7 @@ export function RequestAccess({
   enroll,
 }: {
   request: ArtifactJoinRequest | undefined;
-  enroll: () => Promise<unknown>;
+  enroll: (() => Promise<unknown>) | undefined;
 }) {
   return (
     <VStack alignItems="stretch" gap="2">
@@ -47,14 +47,18 @@ export function RequestAccess({
             onFocus={(event) => event.target.select()}
           />
           <Text role="status">{m.artifact_wait()}</Text>
-          <Button variant="outline" onClick={() => void enroll()}>
-            {m.artifact_reissueEnrollment()}
-          </Button>
+          {enroll && (
+            <Button variant="outline" onClick={() => void enroll()}>
+              {m.artifact_reissueEnrollment()}
+            </Button>
+          )}
         </>
       ) : (
-        <Button variant="outline" onClick={() => void enroll()}>
-          {m.artifact_request()}
-        </Button>
+        enroll && (
+          <Button variant="outline" onClick={() => void enroll()}>
+            {m.artifact_request()}
+          </Button>
+        )
       )}
     </VStack>
   );
