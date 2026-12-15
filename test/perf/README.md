@@ -55,3 +55,9 @@ and 1,048,576 parent links. A walk keeps up to 64 MiB of pending signed
 bodies and signatures (not a bound on total memory); beyond that it retains
 the parent links and rereads each omitted draft once by digest before
 verification. Verified rosters and decisions still occupy memory.
+
+To exercise both former thresholds, run
+`go test -run '^$' -bench '^BenchmarkColdControlHistory$' -benchtime=1x ./pkg/artifact/repository`.
+It reopens 20,002 signed Controls with a stable one-device roster. Fixture
+construction is outside the timed loop. The read count includes draft
+rereads but excludes initial publication.

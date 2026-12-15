@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/enbu-net/enbu/pkg/age"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/signing"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
@@ -14,18 +16,26 @@ import (
 
 // Persist signed, authorized label changes. A new reader must load their
 // actual ancestry, not take a shortcut through an in-memory Controls index.
-func controlHistory(t *testing.T, changes int) (*Repository, artifact.Digest) {
-	t.Helper()
-	ctx := t.Context()
+func controlHistory(tb testing.TB, changes int) (*Repository, artifact.Digest) {
+	tb.Helper()
+	ctx := tb.Context()
 	store := storagetest.NewMemory()
-	founder, _, signer := cutDevice(t, 3)
-	repo, err := Initialize(ctx, store, artifact.ID{1}, artifact.ID{2}, signer, founder.Recipient)
+	founder, err := age.GenerateKeyPair()
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
+	}
+	signer, err := signing.NewSoftwareSigner(make([]byte, signing.SoftwareSeedSize))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	defer signer.Close()
+	repo, err := Initialize(ctx, store, artifact.ID{1}, artifact.ID{2}, signer, founder.PublicKey)
+	if err != nil {
+		tb.Fatal(err)
 	}
 	controls, err := repo.OpenControls(ctx, artifact.Digest{})
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	body := controls.Head.control
 	parent := repo.Genesis
@@ -34,20 +44,19 @@ func controlHistory(t *testing.T, changes int) (*Repository, artifact.Digest) {
 		body.Spaces[0].Labels = map[string]string{"revision": strconv.Itoa(i)}
 		wire, id, err := body.Sign(signer)
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 		if err := publishManagement(ctx, store, storage.ArtifactControl, id, wire); err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 		parent = id
 	}
 	return repo, parent
 }
 
-func TestDeepPinnedControlHistory(t *testing.T) {
-	t.Parallel()
-	const changes = 1025
-	repo, tip := controlHistory(t, changes)
+func pinnedHistory(tb testing.TB, changes int) func() int {
+	tb.Helper()
+	repo, tip := controlHistory(tb, changes)
 	reads := 0
 	repo.Store = storagetest.Wrap(repo.Store, storagetest.Hooks{
 		FetchHead: func(ctx context.Context, next storage.Store, kind storage.Kind, id digest.Digest) ([]byte, error) {
@@ -59,13 +68,34 @@ func TestDeepPinnedControlHistory(t *testing.T) {
 			return []digest.Digest{address(repo.Genesis)}, nil
 		},
 	})
-	controls, err := repo.OpenControls(t.Context(), tip)
-	if err != nil {
-		t.Fatal(err)
+	return func() int {
+		reads = 0
+		controls, err := repo.OpenControls(tb.Context(), tip)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		if controls.Head.ID() != tip || len(controls.records) != changes+1 || reads > 2*(changes+1) {
+			tb.Fatalf("tip=%x, controls=%d, reads=%d", controls.Head.ID(), len(controls.records), reads)
+		}
+		return reads
 	}
-	if controls.Head.ID() != tip || len(controls.records) != changes+1 || reads != changes+1 {
-		t.Fatalf("tip=%x, controls=%d, reads=%d", controls.Head.ID(), len(controls.records), reads)
+}
+
+func TestDeepPinnedControlHistory(t *testing.T) {
+	t.Parallel()
+	const changes = 1025
+	if reads := pinnedHistory(t, changes)(); reads != changes+1 {
+		t.Fatalf("fetched %d records, want one read per Control", reads)
 	}
+}
+
+func BenchmarkColdControlHistory(b *testing.B) {
+	open := pinnedHistory(b, 20_001)
+	var reads int
+	for b.Loop() {
+		reads = open()
+	}
+	b.ReportMetric(float64(reads), "reads/op")
 }
 
 func TestControlHistoryBudgets(t *testing.T) {

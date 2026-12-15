@@ -47,19 +47,19 @@ func (p *inventoryPages) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-func pageFixture(t testing.TB, names []string, size int) (*inventoryPages, *artifactGraph) {
-	t.Helper()
+func pageFixture(tb testing.TB, names []string, size int) (*inventoryPages, *artifactGraph) {
+	tb.Helper()
 	p := new(inventoryPages)
 	for chunk := range slices.Chunk(names, size) {
 		raw, err := json.Marshal(map[string]any{"name": "team/repo", "tags": chunk})
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 		p.pages = append(p.pages, raw)
 	}
 	s, err := newOCI("registry.example/team/repo", nil, true, p)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return p, s.graph()
 }
@@ -94,8 +94,8 @@ func TestListingContinuationIsRequired(t *testing.T) {
 
 // Size the inventory for two devices per person, 60 commits per device,
 // and a Control for each admission. This does not measure 2,000 admissions.
-func teamInventory(t testing.TB) func() {
-	t.Helper()
+func teamInventory(tb testing.TB) func() {
+	tb.Helper()
 	const devices = 1000 * 2
 	want := map[storage.Kind][]digest.Digest{}
 	var tags []string
@@ -105,25 +105,25 @@ func teamInventory(t testing.TB) func() {
 			want[kind] = append(want[kind], rev)
 			tag, err := storage.Name(kind, rev)
 			if err != nil {
-				t.Fatal(err)
+				tb.Fatal(err)
 			}
 			tags = append(tags, tag)
 		}
 		slices.Sort(want[kind])
 	}
 	slices.Sort(tags)
-	p, s := pageFixture(t, tags, 100)
+	p, s := pageFixture(tb, tags, 100)
 	return func() {
 		before := p.calls
 		store := storage.Operation(s)
 		for _, kind := range []storage.Kind{storage.ArtifactControl, storage.ArtifactCommit} {
-			got, err := store.Discover(t.Context(), kind)
+			got, err := store.Discover(tb.Context(), kind)
 			if err != nil || !slices.Equal(got, want[kind]) {
-				t.Fatalf("%s: got %d refs, want %d, error: %v", kind, len(got), len(want[kind]), err)
+				tb.Fatalf("%s: got %d refs, want %d, error: %v", kind, len(got), len(want[kind]), err)
 			}
 		}
 		if calls := p.calls - before; calls != len(p.pages) {
-			t.Fatalf("listed %d pages for two kinds, want %d", calls, len(p.pages))
+			tb.Fatalf("listed %d pages for two kinds, want %d", calls, len(p.pages))
 		}
 	}
 }
