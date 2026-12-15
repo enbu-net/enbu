@@ -5,16 +5,23 @@ import (
 	"testing"
 )
 
-func TestVersionsFiltersByArtifactAndUsesDigestOrder(t *testing.T) {
+func TestVersionsOrdersCausalHistoryAndConcurrentSiblings(t *testing.T) {
 	t.Parallel()
-	var r Register
-	for _, n := range []byte{3, 2, 1} {
-		if err := r.ApplyVerified(Digest{n}, changes(edit(n%2, nil))); err != nil {
-			t.Fatal(err)
-		}
+	item := ID{1}
+	old := Version{Artifact: item, Commit: Digest{0x90}}
+	left := Version{Artifact: item, Commit: Digest{0x40}}
+	right := Version{Artifact: item, Commit: Digest{0x70}}
+	merge := Version{Artifact: item, Commit: Digest{0x10}}
+	other := Version{Artifact: ID{2}, Commit: Digest{1}}
+	r := Register{
+		known:    map[Version]bool{left: true, old: true, merge: true, right: true, other: true},
+		observed: map[Version][]Version{left: {old}, right: {old}, merge: {left, right}},
 	}
-	want := []Version{{Commit: Digest{1}, Artifact: ID{1}}, {Commit: Digest{3}, Artifact: ID{1}}}
-	if !slices.Equal(r.Versions(ID{1}), want) || len(r.Versions(ID{3})) != 0 {
-		t.Fatal(r.Versions(ID{1}))
+	got, err := r.Versions(item)
+	if err != nil || !slices.Equal(got, []Version{merge, right, left, old}) {
+		t.Fatal(got, err)
+	}
+	if empty, err := r.Versions(ID{3}); err != nil || len(empty) != 0 {
+		t.Fatal(empty, err)
 	}
 }

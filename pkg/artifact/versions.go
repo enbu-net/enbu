@@ -1,16 +1,24 @@
 package artifact
 
-import "slices"
+import (
+	"slices"
 
-// Versions returns all accepted version IDs for an Artifact in digest order.
-// It includes causal receipts, which may outlive the associated material.
-func (r *Register) Versions(id ID) []Version {
-	var versions []Version
+	"github.com/enbu-net/enbu/pkg/artifact/internal/causal"
+)
+
+// Versions returns accepted versions of one Artifact, successors before the
+// versions they observed. Concurrent ties are deterministic, not temporal.
+func (r *Register) Versions(id ID) ([]Version, error) {
+	parents := make(map[Version][]Version)
 	for v := range r.known {
 		if v.Artifact == id {
-			versions = append(versions, v)
+			parents[v] = r.observed[v]
 		}
 	}
-	slices.SortFunc(versions, CompareVersions)
-	return versions
+	order, ok := causal.Order(parents, CompareVersions)
+	if !ok || len(order) != len(parents) {
+		return nil, ErrDependency
+	}
+	slices.Reverse(order)
+	return order, nil
 }

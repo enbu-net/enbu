@@ -9,6 +9,7 @@ import { RecoveryReview } from "./recovery-review";
 import { collisions } from "./review";
 import { useArtifacts } from "./use-artifacts";
 import { ArtifactFile } from "./artifact-file";
+import { ArtifactHistory } from "./artifact-history";
 
 export function Artifacts({ path, selection }: { path: string; selection: string }) {
   const view = useArtifacts(path, selection);
@@ -68,9 +69,17 @@ export function Artifacts({ path, selection }: { path: string; selection: string
         </Flex>
       </form>
       {view.data && !branches && (
-        <Text color="fg.muted" role="status">
-          {m.artifact_summary({ count: view.data.files.length, pending: view.data.pending })}
-        </Text>
+        <>
+          <Text color="fg.muted" role="status">
+            {m.artifact_summary({ count: view.data.files.length, pending: view.data.pending })}
+          </Text>
+          <ArtifactHistory
+            key={JSON.stringify([path, selection])}
+            path={path}
+            selection={selection}
+            files={view.data.files}
+          />
+        </>
       )}
       {view.data?.recovery.map((commit) => (
         <Box key={commit}>

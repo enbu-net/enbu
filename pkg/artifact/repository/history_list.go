@@ -18,7 +18,7 @@ type HistoryEntry struct {
 	Deleted bool
 }
 
-// History enumerates one Artifact's accepted versions in digest order. It
+// History enumerates one Artifact's accepted versions, successors first. It
 // returns only entries readable in the active view or through an earlier
 // epoch that this device can open. It does not load the material's blob tree.
 func (w *Workspace) History(ctx context.Context, id artifact.ID, device artifact.Digest, identity agefile.Identity) ([]HistoryEntry, error) {
@@ -26,8 +26,12 @@ func (w *Workspace) History(ctx context.Context, id artifact.ID, device artifact
 		return nil, artifact.ErrAuthority
 	}
 	lookup := historyLookup{workspace: w, device: device, identity: identity, epochs: make(map[artifact.Digest]*Epoch)}
+	versions, err := w.register.Versions(id)
+	if err != nil {
+		return nil, err
+	}
 	out := []HistoryEntry{}
-	for _, v := range w.register.Versions(id) {
+	for _, v := range versions {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
