@@ -1,4 +1,5 @@
 import { toDisplayError, type DisplayError } from "../../lib/app-error";
+import { createStore } from "../../lib/store";
 import { OAuthState, type OAuthStart, type OAuthStatus } from "../../lib/types";
 
 /** Where a sign-in stands, as the panel shows it. */
@@ -66,8 +67,15 @@ export function createLoginFlow(deps: LoginFlowDeps) {
     starting: false,
     now: now(),
   });
-  const listeners = new Set<() => void>();
-  let state = idle();
+  const store = createStore(idle(), {
+    start: () => {
+      syncTimer();
+      // An auto-start waits a microtask, so StrictMode's subscribe, unsubscribe
+      // and subscribe again start one sign-in, not two whose answers may cross.
+      if (deps.autoStart) queueMicrotask(autoStart);
+    },
+    stop: detach,
+  });
   // The sign-in in progress; a poll or start for another one is stale.
   let active: OAuthStart | null = null;
   let generation = 0;
@@ -76,9 +84,14 @@ export function createLoginFlow(deps: LoginFlowDeps) {
   let onSuccess = deps.onSuccess;
   let stopTimer: (() => void) | null = null;
 
+  function autoStart() {
+    const { start, starting } = store.get();
+    if (store.watched() && !start && !starting) void begin();
+  }
+
   function syncTimer() {
-    const wanted =
-      listeners.size > 0 && state.start !== null && state.status?.state === OAuthState.OAuthPending;
+    const { start, status } = store.get();
+    const wanted = store.watched() && start !== null && status?.state === OAuthState.OAuthPending;
     if (wanted && !stopTimer) stopTimer = every(tick, pollMs);
     if (!wanted && stopTimer) {
       stopTimer();
@@ -87,9 +100,8 @@ export function createLoginFlow(deps: LoginFlowDeps) {
   }
 
   function set(patch: Partial<LoginSnapshot>) {
-    state = { ...state, ...patch };
+    store.set(patch);
     syncTimer();
-    for (const listener of listeners) listener();
   }
 
   function tick() {
@@ -123,13 +135,13 @@ export function createLoginFlow(deps: LoginFlowDeps) {
   }
 
   async function begin(then: () => Promise<unknown> = deps.onSuccess) {
-    if (state.starting) return;
+    if (store.get().starting) return;
     onSuccess = then;
     const id = ++generation;
     set({ starting: true, error: null });
     try {
       const next = await deps.startLogin();
-      if (id !== generation || listeners.size === 0) {
+      if (id !== generation || !store.watched()) {
         await deps.cancelLogin(next.session_id);
         return;
       }
@@ -159,7 +171,7 @@ export function createLoginFlow(deps: LoginFlowDeps) {
     generation++;
     const current = active;
     active = null;
-    state = idle();
+    store.reset(idle());
     syncTimer();
     if (current) {
       deps
@@ -168,27 +180,9 @@ export function createLoginFlow(deps: LoginFlowDeps) {
     }
   }
 
-  // An auto-start waits a microtask, so StrictMode's subscribe, unsubscribe and
-  // subscribe again start one sign-in, not two whose answers may cross.
-  function autoStart() {
-    queueMicrotask(() => {
-      if (listeners.size > 0 && !state.start && !state.starting) void begin();
-    });
-  }
-
-  function subscribe(listener: () => void): () => void {
-    listeners.add(listener);
-    syncTimer();
-    if (listeners.size === 1 && deps.autoStart) autoStart();
-    return () => {
-      listeners.delete(listener);
-      if (listeners.size === 0) detach();
-    };
-  }
-
   return {
-    subscribe,
-    getSnapshot: () => state,
+    subscribe: store.subscribe,
+    getSnapshot: store.get,
     begin,
     cancel,
     reset,

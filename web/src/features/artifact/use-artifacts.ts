@@ -4,6 +4,8 @@ import type { ArtifactJoinRequest, ArtifactRecoveryPreview, ArtifactRow } from "
 import { useAction } from "../../lib/use-action";
 import { useQuery } from "../../lib/use-query";
 
+export type ArtifactsView = ReturnType<typeof useArtifacts>;
+
 export function useArtifacts(path: string, selection: string) {
   const args: [string, string] = [path, selection];
   const query = useQuery(JSON.stringify(args), () => backend.GetArtifacts(...args));
@@ -27,7 +29,7 @@ export function useArtifacts(path: string, selection: string) {
     enroll: () => action.run(async () => setRequest(await backend.EnrollArtifact(...args))),
     admit: (document: string, device: string) =>
       apply(() => backend.AdmitArtifact(...args, document, device)),
-    refresh: () => apply(async () => {}),
+    refresh: () => action.run(query.reload),
     track: (file: string) => apply(() => backend.TrackArtifact(...args, file)),
     remove: (row: ArtifactRow) =>
       apply(() => backend.RemoveArtifact(...args, row.id, row.path, row.base ?? [])),

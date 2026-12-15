@@ -1,4 +1,5 @@
 import { toDisplayError, type DisplayError } from "../lib/app-error";
+import { createStore, listenWhileWatched } from "../lib/store";
 
 /**
  * The failure the app shows above every screen, as an external store
@@ -6,33 +7,25 @@ import { toDisplayError, type DisplayError } from "../lib/app-error";
  * the window's uncaught errors and unhandled rejections.
  */
 export function createErrorReports(target: Window = window) {
-  let shown: DisplayError | null = null;
-  const listeners = new Set<() => void>();
-  const report = (value: unknown) => {
-    shown = toDisplayError(value);
-    for (const listener of listeners) listener();
-  };
-  const onError = (event: ErrorEvent) => report(event.error);
-  const onRejection = (event: PromiseRejectionEvent) => report(event.reason);
+  const store = createStore<{ shown: DisplayError | null }>({ shown: null }, {
+    start: () => {
+      errors.start();
+      rejections.start();
+    },
+    stop: () => {
+      errors.stop();
+      rejections.stop();
+    },
+  });
+  const report = (value: unknown) => store.set({ shown: toDisplayError(value) });
+  const errors = listenWhileWatched(target, "error", (event) => report(event.error));
+  const rejections = listenWhileWatched(target, "unhandledrejection", (event) =>
+    report(event.reason),
+  );
   return {
-    getSnapshot: () => shown,
+    getSnapshot: () => store.get().shown,
     report,
-    dismiss: () => {
-      shown = null;
-      for (const listener of listeners) listener();
-    },
-    subscribe: (listener: () => void): (() => void) => {
-      if (listeners.size === 0) {
-        target.addEventListener("error", onError);
-        target.addEventListener("unhandledrejection", onRejection);
-      }
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size > 0) return;
-        target.removeEventListener("error", onError);
-        target.removeEventListener("unhandledrejection", onRejection);
-      };
-    },
+    dismiss: () => store.set({ shown: null }),
+    subscribe: store.subscribe,
   };
 }

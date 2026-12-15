@@ -1,204 +1,22 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Braces, ListTree } from "lucide-react";
-import { Box, Flex, VStack, styled } from "styled-system/jsx";
-import { Button, Input, Text } from "../../components/ui";
+import { Box } from "styled-system/jsx";
+import { Button } from "../../components/ui";
 import { ErrorAlert } from "../../components/error-alert";
-import { LanguageSelector } from "../../components/language-selector";
 import { SectionHeader } from "../../components/layout";
-import { ThemeSelector } from "../../components/theme-selector";
 import { displayError, type DisplayError } from "../../lib/app-error";
-import {
-  clipboardClearRange,
-  sidebarWidthRange,
-  fontSizeRange,
-  getSettings,
-  updateSettings,
-  type Settings,
-} from "../../lib/settings";
+import { getSettings, updateSettings } from "../../lib/settings";
 import { useSettings } from "../../lib/use-settings";
 import { m } from "../../paraglide/messages";
 import { getLocale, setLocale } from "../../paraglide/runtime";
-import { AccountList } from "./account-list";
-import { Section } from "./section";
+import { SettingsForm } from "./settings-form";
 import { SettingsJsonEditor } from "./settings-json-editor";
 import { useAppVersion } from "./use-settings-backend";
-import { StorageSection } from "./storage-section";
-import { UpdateSection } from "./update-section";
 import {
   type SettingsDocument,
   settingsDocument,
   parseSettingsDocument,
 } from "./settings-document";
-
-function Row({ label, hint, children }: { label: ReactNode; hint?: string; children: ReactNode }) {
-  return (
-    <Flex
-      align="center"
-      justify="space-between"
-      gap="4"
-      px="3.5"
-      py="3"
-      borderTopWidth="1px"
-      borderColor="border.default"
-      _first={{ borderTopWidth: "0" }}
-      flexWrap="wrap"
-    >
-      <Box minW="0">
-        {label}
-        {hint && (
-          <Text fontSize="xs" color="fg.muted">
-            {hint}
-          </Text>
-        )}
-      </Box>
-      {children}
-    </Flex>
-  );
-}
-
-function Card({ children }: { children: ReactNode }) {
-  return (
-    <Box borderWidth="1px" borderColor="border.default" borderRadius="lg" bg="bg.surface">
-      {children}
-    </Box>
-  );
-}
-
-/**
- * A number field that saves a whole number within range as it is typed, and
- * shows the saved value again when it loses focus with anything else.
- */
-function NumberSetting({
-  id,
-  value,
-  range,
-  onCommit,
-}: {
-  id: string;
-  value: number;
-  range: { min: number; max: number };
-  onCommit: (value: number) => void;
-}) {
-  // What the person typed, until the setting changes from elsewhere.
-  const [typed, setTyped] = useState({ value, text: String(value) });
-  const text = typed.value === value ? typed.text : String(value);
-  const setText = (next: string) => setTyped({ value, text: next });
-  const commit = (next: string) => {
-    const number = Number(next);
-    if (
-      next.trim() !== "" &&
-      Number.isInteger(number) &&
-      number >= range.min &&
-      number <= range.max
-    )
-      onCommit(number);
-  };
-  return (
-    <Input
-      id={id}
-      type="number"
-      inputMode="numeric"
-      min={range.min}
-      max={range.max}
-      step={1}
-      value={text}
-      w="96px"
-      h="auto"
-      minH="34px"
-      onChange={(event) => {
-        setText(event.target.value);
-        commit(event.target.value);
-      }}
-      onBlur={() => setText(String(value))}
-    />
-  );
-}
-
-function Label({ htmlFor, children }: { htmlFor: string; children: ReactNode }) {
-  return (
-    <styled.label htmlFor={htmlFor} fontSize="sm" fontWeight="medium">
-      {children}
-    </styled.label>
-  );
-}
-
-function SettingsForm({
-  settings,
-  version,
-  onAddAccount,
-}: {
-  settings: Settings;
-  version: string;
-  onAddAccount: () => void;
-}) {
-  return (
-    <VStack alignItems="stretch" gap="8">
-      <AccountList onAddAccount={onAddAccount} />
-      <StorageSection />
-
-      <Section title={m.settings_display()}>
-        <Card>
-          <Row label={<Label htmlFor="theme-select">{m.theme_label()}</Label>}>
-            <ThemeSelector label={false} />
-          </Row>
-          <Row label={<Label htmlFor="language-select">{m.app_language()}</Label>}>
-            <LanguageSelector label={false} />
-          </Row>
-          <Row label={<Label htmlFor="sidebar-width">{m.settings_sidebarWidth()}</Label>}>
-            <NumberSetting
-              id="sidebar-width"
-              value={settings.sidebarWidth}
-              range={sidebarWidthRange}
-              onCommit={(sidebarWidth) => updateSettings({ sidebarWidth })}
-            />
-          </Row>
-          <Row
-            label={<Label htmlFor="font-size">{m.settings_fontSize()}</Label>}
-            hint={m.settings_fontSizeHint({ min: fontSizeRange.min, max: fontSizeRange.max })}
-          >
-            <NumberSetting
-              id="font-size"
-              value={settings.fontSize}
-              range={fontSizeRange}
-              onCommit={(fontSize) => updateSettings({ fontSize })}
-            />
-          </Row>
-        </Card>
-      </Section>
-
-      <Section title={m.settings_security()}>
-        <Card>
-          <Row
-            label={<Label htmlFor="clipboard-clear">{m.settings_clipboardClear()}</Label>}
-            hint={m.settings_clipboardClearHint()}
-          >
-            <NumberSetting
-              id="clipboard-clear"
-              value={settings.clipboardClearSeconds}
-              range={clipboardClearRange}
-              onCommit={(clipboardClearSeconds) => updateSettings({ clipboardClearSeconds })}
-            />
-          </Row>
-        </Card>
-      </Section>
-
-      <Section title={m.settings_about()}>
-        <Card>
-          <Row label={<Text fontSize="sm">{m.settings_version()}</Text>}>
-            <Text fontSize="sm" fontFamily="mono" color="fg.muted">
-              {version || "-"}
-            </Text>
-          </Row>
-          <Row label={<Text fontSize="sm">{m.update_title()}</Text>}>
-            <Box flex="1" minW="240px">
-              <UpdateSection />
-            </Box>
-          </Row>
-        </Card>
-      </Section>
-    </VStack>
-  );
-}
 
 /**
  * The settings of this app on this device: accounts, display, clipboard and

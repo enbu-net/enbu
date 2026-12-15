@@ -8,6 +8,8 @@ import { createLoginFlow, secondsLeft } from "./login-flow";
  * it the one in use. A sign-in started from begin calls the onSuccess of the
  * render that started it; an auto-started one calls the first render's.
  */
+export type GitHubLogin = ReturnType<typeof useGitHubLogin>;
+
 export function useGitHubLogin(
   onSuccess: () => Promise<unknown>,
   options: { autoStart?: boolean } = {},

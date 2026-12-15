@@ -1,3 +1,4 @@
+import { createStore } from "./store";
 import { isOneOf, isRecord } from "./guards";
 
 /**
@@ -126,31 +127,23 @@ function saveSettings(settings: Settings) {
   }
 }
 
-let current: Settings = readSettings();
-const listeners = new Set<() => void>();
+const store = createStore<Settings>(readSettings());
 
-export function getSettings(): Settings {
-  return current;
-}
+export const getSettings = store.get;
+
+export const subscribeSettings = store.subscribe;
 
 /** Reads the saved settings again, as on startup. */
 export function loadSettings(): Settings {
-  current = readSettings();
-  for (const listener of listeners) listener();
-  return current;
+  store.set(readSettings());
+  return store.get();
 }
 
 /** Saves and applies settings at once. Throws SettingsError for an invalid value. */
 export function updateSettings(change: Partial<Settings>) {
-  const next = parseSettings({ ...current, ...change });
-  current = next;
+  const next = parseSettings({ ...store.get(), ...change });
   saveSettings(next);
-  for (const listener of listeners) listener();
-}
-
-export function subscribeSettings(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  store.set(next);
 }
 
 const textScaleVariable = "--enbu-text-scale";
