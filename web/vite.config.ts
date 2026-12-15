@@ -170,7 +170,7 @@ export default defineConfig(({ mode }) => ({
       "react/self-closing-comp": "error",
       "react/jsx-no-constructed-context-values": "error",
       "enbu/no-direct-backend-adapter": "error",
-      // Effects only inside the narrow hooks allowed below (see the rule's message).
+      // No Effects anywhere (see the rule's message for what replaces them).
       "enbu/no-effect": "error",
       "enbu/no-error-alert-message": "error",
       "enbu/no-raw-error-display": "error",
@@ -335,12 +335,6 @@ export default defineConfig(({ mode }) => ({
           "src/main.tsx",
         ],
         rules: { "no-restricted-imports": "off", "enbu/hook-in-hook-file": "off" },
-      },
-      {
-        // The only Effects: reading the backend when a key changes, and
-        // listening to the window.
-        files: ["src/lib/use-query.ts", "src/lib/use-window-event.ts"],
-        rules: { "enbu/no-effect": "off" },
       },
       {
         files: ["src/**/*.test.ts", "src/**/*.test.tsx", "src/test/**"],

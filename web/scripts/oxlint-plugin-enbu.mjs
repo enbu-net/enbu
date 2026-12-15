@@ -8,7 +8,7 @@ const messages = {
   hookInHookFile:
     "Declare a hook in a use-*.ts file: views (*.tsx) render what hooks give them, and pure modules (*.ts) hold no state.",
   effect:
-    "Do not use an Effect directly. Derive values during render, act in event handlers, read outside state with useSyncExternalStore, reach the DOM with a callback ref, fetch with useQuery (lib/use-query.ts), and listen to the window with useWindowEvent (lib/use-window-event.ts). A new kind of synchronization gets its own narrow hook in lib/, allowed in vite.config.ts.",
+    "Do not use an Effect. Derive values during render, act in event handlers, reach the DOM through a callback ref, and connect to anything outside React (the backend, timers, window events) through an external store read with useSyncExternalStore, which starts its work when subscribed and stops it when the last subscriber leaves (useQuery in lib/use-query.ts reads the backend).",
   pxFontSize:
     "Size text with the fontSizes tokens or rem, not px, so it follows the user's text size (modern-web-guidance: typography).",
 };
@@ -263,22 +263,39 @@ const noEffect = {
     schema: [],
   },
   create(context) {
+    // Names this file binds to React itself: import React / import * as React.
+    const reactNames = new Set();
+    const fromReact = (node) => node.parent?.source?.value === "react";
     return {
       ImportSpecifier(node) {
-        const source = node.parent?.source?.value;
         const name = node.imported?.name ?? node.imported?.value;
-        if (source === "react" && effectHooks.has(name)) {
+        if (fromReact(node) && effectHooks.has(name)) {
           context.report({ node, messageId: "forbidden" });
         }
       },
-      // React.useEffect through a namespace or default import.
+      ImportDefaultSpecifier(node) {
+        if (fromReact(node)) reactNames.add(node.local?.name);
+      },
+      ImportNamespaceSpecifier(node) {
+        if (fromReact(node)) reactNames.add(node.local?.name);
+      },
+      // React.useEffect
       MemberExpression(node) {
         if (
           !node.computed &&
-          node.object?.type === "Identifier" &&
+          reactNames.has(node.object?.name) &&
           effectHooks.has(node.property?.name)
         ) {
           context.report({ node, messageId: "forbidden" });
+        }
+      },
+      // const { useEffect } = React
+      VariableDeclarator(node) {
+        if (node.id?.type !== "ObjectPattern" || !reactNames.has(node.init?.name)) return;
+        for (const property of node.id.properties ?? []) {
+          if (effectHooks.has(property.key?.name)) {
+            context.report({ node: property, messageId: "forbidden" });
+          }
         }
       },
     };

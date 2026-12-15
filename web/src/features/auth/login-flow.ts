@@ -110,12 +110,16 @@ export function createLoginFlow(deps: LoginFlowDeps) {
       }
       active = null;
       set({ start: null, status: null });
-      await onSuccess();
     } catch (err) {
-      set({ status: { state: OAuthState.OAuthError, error: toDisplayError(err) } });
+      if (active === current) {
+        set({ status: { state: OAuthState.OAuthError, error: toDisplayError(err) } });
+      }
+      return;
     } finally {
       polling = false;
     }
+    // Signed in: a failure to show it now belongs to the screen, not the finished sign-in.
+    await onSuccess().catch((err: unknown) => set({ error: toDisplayError(err) }));
   }
 
   async function begin(then: () => Promise<unknown> = deps.onSuccess) {

@@ -12,7 +12,6 @@ import { backend } from "./backend";
 import { createAuthStore, type AuthRefreshOptions } from "./auth-refresh";
 import type { AuthStatus, RepoInfo } from "./types";
 import { useQuery } from "./use-query";
-import { useWindowEvent } from "./use-window-event";
 
 /**
  * What every screen needs to know: who is signed in and which repository the
@@ -62,8 +61,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const { reload: reloadRepo, setData: setRepoState } = repoQuery;
 
   const { refresh } = auth;
-  // Coming back to the app may mean the person signed in or out elsewhere.
-  useWindowEvent("focus", () => void refresh());
 
   // Whether a workspace is configured depends on the repository.
   const setRepo = useCallback(

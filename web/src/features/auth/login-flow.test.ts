@@ -74,6 +74,18 @@ describe("createLoginFlow", () => {
     expect(deps.onSuccess).not.toHaveBeenCalled();
   });
 
+  it("shows a failing onSuccess as the screen's error", async () => {
+    const { flow, loginStatus, tick } = setup({
+      onSuccess: vi.fn().mockRejectedValue(new Error("reload failed")),
+    });
+    flow.subscribe(() => {});
+    await flow.begin();
+    loginStatus.mockResolvedValueOnce(answer(OAuthState.OAuthSuccess));
+    await tick();
+    await vi.waitFor(() => expect(flow.getSnapshot().error?.code).toBe("internal"));
+    expect(flow.getSnapshot()).toMatchObject({ start: null, status: null });
+  });
+
   it("cancels the sign-in and stops polling when the last subscriber leaves", async () => {
     const { flow, deps, timer } = setup();
     const leave = flow.subscribe(() => {});

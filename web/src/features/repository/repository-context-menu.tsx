@@ -46,12 +46,18 @@ export function RepositoryContextMenu({
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown);
     leaving.current = false;
+    // A menu that sits at the pointer closes when the page under it moves.
+    const onMove = () => menu.hidePopover();
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
     menu.showPopover();
     shown.current = true;
     menu.querySelector("button")?.focus();
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
       leaving.current = true;
       if (shown.current) menu.hidePopover();
     };

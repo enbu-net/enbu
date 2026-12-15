@@ -74,10 +74,14 @@ export type AuthSnapshot = {
 
 /**
  * The sign-in status as an external store (useSyncExternalStore): the first
- * subscriber reads it, and refresh reads it again with createAuthRefresher's
+ * subscriber reads it, focusing the window reads it again (throttled), and
+ * refresh reads it again with createAuthRefresher's
  * sharing and throttling.
  */
-export function createAuthStore(fetchStatus: () => Promise<AuthStatus>) {
+export function createAuthStore(
+  fetchStatus: () => Promise<AuthStatus>,
+  { target = window, minIntervalMs }: { target?: Window; minIntervalMs?: number } = {},
+) {
   let snapshot: AuthSnapshot = { status: undefined, error: null };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<AuthSnapshot>) => {
@@ -88,7 +92,10 @@ export function createAuthStore(fetchStatus: () => Promise<AuthStatus>) {
     fetchStatus,
     setStatus: (status) => set({ status }),
     setError: (error) => set({ error }),
+    ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
   });
+  // Coming back to the app may mean the person signed in or out elsewhere.
+  const onFocus = () => void refresh();
   return {
     refresh,
     getSnapshot: () => snapshot,
@@ -96,9 +103,13 @@ export function createAuthStore(fetchStatus: () => Promise<AuthStatus>) {
     forget: () => set({ status: undefined }),
     subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
-      if (listeners.size === 1) void refresh({ force: true });
+      if (listeners.size === 1) {
+        target.addEventListener("focus", onFocus);
+        void refresh({ force: true });
+      }
       return () => {
         listeners.delete(listener);
+        if (listeners.size === 0) target.removeEventListener("focus", onFocus);
       };
     },
   };

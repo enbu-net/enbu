@@ -178,17 +178,25 @@ describe("enbu Oxlint rules", () => {
     }
     visitors.ImportSpecifier({ imported: { name: "useState" }, parent: from("react") });
     visitors.ImportSpecifier({ imported: { name: "useEffect" }, parent: from("./effects") });
-    visitors.MemberExpression({
+    visitors.ImportNamespaceSpecifier({ local: { name: "React" }, parent: from("react") });
+    visitors.ImportDefaultSpecifier({ local: { name: "R" }, parent: from("react") });
+    const member = (object: string, property: string) => ({
       computed: false,
-      object: { type: "Identifier", name: "React" },
-      property: { name: "useEffect" },
+      object: { type: "Identifier", name: object },
+      property: { name: property },
     });
-    visitors.MemberExpression({
-      computed: false,
-      object: { type: "Identifier", name: "React" },
-      property: { name: "useMemo" },
+    visitors.MemberExpression(member("React", "useEffect"));
+    visitors.MemberExpression(member("R", "useLayoutEffect"));
+    visitors.MemberExpression(member("React", "useMemo"));
+    visitors.MemberExpression(member("other", "useEffect"));
+    visitors.VariableDeclarator({
+      id: {
+        type: "ObjectPattern",
+        properties: [{ key: { name: "useEffect" } }, { key: { name: "useState" } }],
+      },
+      init: { name: "React" },
     });
 
-    expect(report).toHaveBeenCalledTimes(4);
+    expect(report).toHaveBeenCalledTimes(6);
   });
 });

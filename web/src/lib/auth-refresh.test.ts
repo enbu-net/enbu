@@ -127,4 +127,16 @@ describe("createAuthStore", () => {
     store.forget();
     expect(store.getSnapshot().status).toBeUndefined();
   });
+
+  it("reads again when the window regains focus, only while subscribed", async () => {
+    const fetchStatus = vi.fn(async () => ({ authenticated: true, workspace_configured: false }));
+    const store = createAuthStore(fetchStatus, { minIntervalMs: 0 });
+    const leave = store.subscribe(() => {});
+    await vi.waitFor(() => expect(store.getSnapshot().status).toBeDefined());
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(fetchStatus).toHaveBeenCalledTimes(2));
+    leave();
+    window.dispatchEvent(new Event("focus"));
+    expect(fetchStatus).toHaveBeenCalledTimes(2);
+  });
 });
