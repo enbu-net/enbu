@@ -9,6 +9,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/repository"
 )
 
 // InitArtifactRepository reserves the descriptor before publishing and leaves
@@ -61,8 +62,9 @@ func discardDescriptor(f *os.File) {
 // ArtifactJoinRequest keeps the CLI's entire request document available to
 // copy. The administrator enters the expected device ID separately.
 type ArtifactJoinRequest struct {
-	Device  string `json:"device"`
-	Request string `json:"request"`
+	Device  string                    `json:"device"`
+	Request string                    `json:"request"`
+	Review  ArtifactEnrollmentDetails `json:"review"`
 }
 
 func (a *App) ArtifactRequestDocument(ctx context.Context, l ArtifactLocation) (result ArtifactJoinRequest, err error) {
@@ -75,7 +77,7 @@ func (a *App) ArtifactRequestDocument(ctx context.Context, l ArtifactLocation) (
 	if err != nil {
 		return result, err
 	}
-	return ArtifactJoinRequest{Device: enrollment.Device, Request: string(raw)}, nil
+	return ArtifactJoinRequest{Device: enrollment.Device, Request: string(raw), Review: enrollment.Review}, nil
 }
 
 func (a *App) AdmitArtifactRequest(ctx context.Context, l ArtifactLocation, request, device string) (result artifact.Digest, err error) {
@@ -84,10 +86,43 @@ func (a *App) AdmitArtifactRequest(ctx context.Context, l ArtifactLocation, requ
 	if err := parseArtifactSelection(device, expected[:]); err != nil {
 		return result, err
 	}
-	var enrollment ArtifactEnrollment
-	if len(request) > 64<<10 || json.Unmarshal([]byte(request), &enrollment) != nil ||
-		len(enrollment.Request) == 0 || enrollment.Device != device {
+	enrollment, err := decodeEnrollmentDocument(request)
+	if err != nil {
+		return result, err
+	}
+	if enrollment.Device != device {
 		return result, apperr.New(apperr.CodeInvalidArgument, "check the join request and device ID", nil)
 	}
 	return a.ArtifactAdmit(ctx, l, enrollment.Request, expected)
+}
+
+func decodeEnrollmentDocument(request string) (ArtifactEnrollment, error) {
+	var document ArtifactEnrollment
+	if len(request) > 64<<10 || json.Unmarshal([]byte(request), &document) != nil || len(document.Request) == 0 {
+		return ArtifactEnrollment{}, apperr.New(apperr.CodeInvalidArgument, "check the join request document", nil)
+	}
+	return document, nil
+}
+
+// InspectArtifactEnrollment verifies the pasted document for review without
+// loading storage or approving it. Only approval checks the independent ID.
+func (a *App) InspectArtifactEnrollment(l ArtifactLocation, request string) (result ArtifactEnrollmentDetails, err error) {
+	defer normalizeError(&err)
+	document, err := decodeEnrollmentDocument(request)
+	if err != nil {
+		return result, err
+	}
+	var workspace artifact.ID
+	if err := parseArtifactSelection(l.Workspace, workspace[:]); err != nil {
+		return result, err
+	}
+	var claimed artifact.Digest
+	if err := parseArtifactSelection(document.Device, claimed[:]); err != nil {
+		return result, err
+	}
+	_, review, err := repository.VerifyEnrollment(workspace, document.Request, claimed, a.clock().Now())
+	if err != nil {
+		return result, err
+	}
+	return enrollmentDetails(review), nil
 }

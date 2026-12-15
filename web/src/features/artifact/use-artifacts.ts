@@ -28,6 +28,7 @@ export function useArtifacts(path: string, selection: string) {
     enrollmentRequired: query.error?.code === "enrollment_required",
     request,
     enroll: () => action.run(async () => setRequest(await backend.EnrollArtifact(...args))),
+    inspectEnrollment: (document: string) => backend.InspectArtifactEnrollment(...args, document),
     admit: (document: string, device: string) =>
       apply(() => backend.AdmitArtifact(...args, document, device)),
     refresh: () => action.run(query.reload),

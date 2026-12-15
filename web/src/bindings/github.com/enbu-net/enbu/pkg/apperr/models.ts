@@ -21,6 +21,7 @@ export enum Code {
      */
     CodeGHCRAccessDenied = "ghcr_access_denied",
     CodeAuthExpired = "authentication_expired",
+    CodeEnrollmentExpired = "enrollment_expired",
     CodeNotInitialized = "not_initialized",
     CodeConflict = "conflict",
     CodeUnavailable = "unavailable",

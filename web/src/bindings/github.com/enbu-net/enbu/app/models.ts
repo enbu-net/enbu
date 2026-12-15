@@ -118,12 +118,36 @@ export class ArtifactCandidateSummary {
 }
 
 /**
+ * ArtifactEnrollmentDetails is display metadata from the verified request,
+ * never a proof of identity. The zero value is a legacy version 1 request.
+ */
+export class ArtifactEnrollmentDetails {
+    "comparison_code"?: string;
+    "expires_at"?: string;
+
+    /** Creates a new ArtifactEnrollmentDetails instance. */
+    constructor($$source: Partial<ArtifactEnrollmentDetails> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ArtifactEnrollmentDetails instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ArtifactEnrollmentDetails {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ArtifactEnrollmentDetails($$parsedSource as Partial<ArtifactEnrollmentDetails>);
+    }
+}
+
+/**
  * ArtifactJoinRequest keeps the CLI's entire request document available to
  * copy. The administrator enters the expected device ID separately.
  */
 export class ArtifactJoinRequest {
     "device": string;
     "request": string;
+    "review": ArtifactEnrollmentDetails;
 
     /** Creates a new ArtifactJoinRequest instance. */
     constructor($$source: Partial<ArtifactJoinRequest> = {}) {
@@ -133,6 +157,9 @@ export class ArtifactJoinRequest {
         if (!("request" in $$source)) {
             this["request"] = "";
         }
+        if (!("review" in $$source)) {
+            this["review"] = (new ArtifactEnrollmentDetails());
+        }
 
         Object.assign(this, $$source);
     }
@@ -141,7 +168,11 @@ export class ArtifactJoinRequest {
      * Creates a new ArtifactJoinRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactJoinRequest {
+        const $$createField2_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("review" in $$parsedSource) {
+            $$parsedSource["review"] = $$createField2_0($$parsedSource["review"]);
+        }
         return new ArtifactJoinRequest($$parsedSource as Partial<ArtifactJoinRequest>);
     }
 }
@@ -211,7 +242,7 @@ export class ArtifactRecoveryPreview {
      * Creates a new ArtifactRecoveryPreview instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactRecoveryPreview {
-        const $$createField1_0 = $$createType6;
+        const $$createField1_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("changes" in $$parsedSource) {
             $$parsedSource["changes"] = $$createField1_0($$parsedSource["changes"]);
@@ -253,7 +284,7 @@ export class ArtifactRow {
      * Creates a new ArtifactRow instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactRow {
-        const $$createField0_0 = $$createType8;
+        const $$createField0_0 = $$createType9;
         const $$createField5_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("candidates" in $$parsedSource) {
@@ -299,9 +330,9 @@ export class ArtifactScreen {
      * Creates a new ArtifactScreen instance from a string or object.
      */
     static createFrom($$source: any = {}): ArtifactScreen {
-        const $$createField0_0 = $$createType10;
+        const $$createField0_0 = $$createType11;
         const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType12;
+        const $$createField4_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField0_0($$parsedSource["files"]);
@@ -322,11 +353,12 @@ const $$createType1 = ArtifactBinding.createFrom;
 const $$createType2 = $Create.Array($$createType1);
 const $$createType3 = artifact$0.Metadata.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = ArtifactRecoveryChange.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = ArtifactCandidateSummary.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = ArtifactRow.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = ArtifactBranch.createFrom;
-const $$createType12 = $Create.Array($$createType11);
+const $$createType5 = ArtifactEnrollmentDetails.createFrom;
+const $$createType6 = ArtifactRecoveryChange.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = ArtifactCandidateSummary.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = ArtifactRow.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = ArtifactBranch.createFrom;
+const $$createType13 = $Create.Array($$createType12);

@@ -52,7 +52,7 @@ enbu member request > request.json
 enbu identity show --json
 ```
 
-`request.json` を管理者に送ります。管理者は申請者と別の信頼できる経路で `data.device_id` の全文を照合し、確認した ID を `DEVICE` に指定します。
+`request.json` を管理者に送ります。新規申請の有効期限は発行から24時間です。申請者の CLI には比較コードと期限が標準エラー出力に表示され、管理者は `enbu member inspect-request request.json` または GUI の「参加申請を確認」で同じ内容を見られます。比較コードは補助です。管理者は申請者と別の信頼できる経路で端末 ID の全文を必ず照合し、確認した ID を `DEVICE` に指定します。
 
 ```bash
 enbu member approve request.json DEVICE

@@ -37,7 +37,9 @@ export function Artifacts({ path, selection }: { path: string; selection: string
       {view.enrollmentRequired && !view.busy && (
         <RequestAccess request={view.request} enroll={view.enroll} />
       )}
-      {view.data && !branches && <ApproveDevice busy={view.busy} admit={view.admit} />}
+      {view.data && !branches && (
+        <ApproveDevice busy={view.busy} inspect={view.inspectEnrollment} admit={view.admit} />
+      )}
       {branches && (
         <BranchReview
           key={JSON.stringify(branches.map((b) => b.head))}

@@ -14,6 +14,7 @@ func (c *artifactCLI) memberCommand() *cobra.Command {
 	root := &cobra.Command{Use: "member", Short: "Manage Artifact repository members"}
 	root.AddCommand(
 		&cobra.Command{Use: "request", Short: "Print a signed request to share with an administrator", Args: appArgs(cobra.NoArgs), RunE: c.enroll},
+		&cobra.Command{Use: "inspect-request REQUEST", Short: "Show the request comparison code and deadline without approving it", Args: appArgs(cobra.ExactArgs(1)), RunE: c.inspectEnrollment},
 		&cobra.Command{Use: "approve REQUEST DEVICE", Short: "Approve a request file after verifying the device ID", Args: appArgs(cobra.ExactArgs(2)), RunE: c.admit},
 		&cobra.Command{Use: "remove DEVICE", Short: "Revoke a device's access to future changes", Args: appArgs(cobra.ExactArgs(1)), RunE: c.removeMember},
 		&cobra.Command{Use: "grant-history DEVICE KEYS", Short: "Grant a device access to a previous key generation", Args: appArgs(cobra.ExactArgs(2)), RunE: c.grantHistory},
@@ -30,7 +31,34 @@ func (c *artifactCLI) enroll(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	if !jsonEnabled(cmd) {
+		cmd.PrintErrf("Comparison code (also verify the full device ID): %s\nExpires: %s\n", out.Review.ComparisonCode, out.Review.ExpiresAt)
+	}
 	return encodeJSON(cmd.OutOrStdout(), out)
+}
+
+func (c *artifactCLI) inspectEnrollment(cmd *cobra.Command, args []string) error {
+	loc, err := c.location()
+	if err != nil {
+		return err
+	}
+	request, err := readEnrollmentRequest(args[0])
+	if err != nil {
+		return err
+	}
+	review, err := c.app.InspectArtifactEnrollment(loc, request)
+	if err != nil {
+		return err
+	}
+	if jsonEnabled(cmd) {
+		return writeJSON(cmd, review)
+	}
+	if review.ExpiresAt == "" {
+		cmd.Println("Legacy request without an expiry. Ask for a fresh request if possible; always verify the full device ID independently.")
+	} else {
+		cmd.Printf("Comparison code (also verify the full device ID): %s\nExpires: %s\n", review.ComparisonCode, review.ExpiresAt)
+	}
+	return nil
 }
 
 func (c *artifactCLI) admit(cmd *cobra.Command, args []string) error {
@@ -38,17 +66,22 @@ func (c *artifactCLI) admit(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.Open(args[0])
+	request, err := readEnrollmentRequest(args[0])
 	if err != nil {
 		return err
+	}
+	id, err := c.app.AdmitArtifactRequest(cmd.Context(), loc, request, args[1])
+	return writeControlID(cmd, id, err)
+}
+
+func readEnrollmentRequest(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
 	}
 	defer f.Close()
 	request, err := io.ReadAll(io.LimitReader(f, (64<<10)+1))
-	if err != nil {
-		return err
-	}
-	id, err := c.app.AdmitArtifactRequest(cmd.Context(), loc, string(request), args[1])
-	return writeControlID(cmd, id, err)
+	return string(request), err
 }
 
 func (c *artifactCLI) removeMember(cmd *cobra.Command, args []string) error {

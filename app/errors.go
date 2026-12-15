@@ -5,6 +5,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
@@ -20,6 +21,8 @@ func normalizeError(err *error) {
 	}
 	var code apperr.Code
 	switch {
+	case errors.Is(*err, repository.ErrEnrollmentExpired):
+		code = apperr.CodeEnrollmentExpired
 	case errors.Is(*err, artifact.ErrControlFork):
 		code = apperr.CodeControlForked
 	case errors.Is(*err, artifact.ErrConflict):

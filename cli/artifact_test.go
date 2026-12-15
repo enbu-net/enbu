@@ -218,6 +218,13 @@ func TestArtifactMemberApprovalAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "request.json")
+	if err := os.WriteFile(path, []byte(req.Request), 0600); err != nil {
+		t.Fatal(err)
+	}
+	text, _, err := run(t, a, "", "member", "inspect-request", path)
+	if err != nil || !strings.Contains(text, req.Review.ComparisonCode) || !strings.Contains(text, req.Review.ExpiresAt) {
+		t.Fatalf("inspect-request: %q, %v", text, err)
+	}
 	approve := func(request string) error {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(request), 0600); err != nil {

@@ -114,6 +114,12 @@ export function InitArtifact(path: string, storageURL: string): $CancellableProm
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InitArtifact", path, storageURL);
 }
 
+export function InspectArtifactEnrollment(path: string, selection: string, request: string): $CancellablePromise<app$0.ArtifactEnrollmentDetails> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.InspectArtifactEnrollment", path, selection, request).then(($result: any) => {
+        return $$createType8($result);
+    });
+}
+
 /**
  * InstallUpdate downloads, verifies and installs the newest release over
  * the running app, when the app manages its own installation. One update
@@ -127,7 +133,7 @@ export function InstallUpdate(): $CancellablePromise<$models.UpdateStatus> {
 
 export function ListRepositories(): $CancellablePromise<$models.RepoInfo[]> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.ListRepositories").then(($result: any) => {
-        return $$createType8($result);
+        return $$createType9($result);
     });
 }
 
@@ -142,7 +148,7 @@ export function Logout(login: string): $CancellablePromise<void> {
 
 export function PreviewArtifactRecovery(path: string, selection: string, commit: string): $CancellablePromise<app$0.ArtifactRecoveryPreview> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.PreviewArtifactRecovery", path, selection, commit).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType10($result);
     });
 }
 
@@ -189,7 +195,7 @@ export function SelectRepository(path: string): $CancellablePromise<$models.Repo
 
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.StartOAuthLogin").then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
@@ -220,6 +226,7 @@ const $$createType4 = app$0.ArtifactScreen.createFrom;
 const $$createType5 = $models.AuthStatus.createFrom;
 const $$createType6 = identity$0.PublicInfo.createFrom;
 const $$createType7 = $models.OAuthStatus.createFrom;
-const $$createType8 = $Create.Array($$createType0);
-const $$createType9 = app$0.ArtifactRecoveryPreview.createFrom;
-const $$createType10 = $models.OAuthStart.createFrom;
+const $$createType8 = app$0.ArtifactEnrollmentDetails.createFrom;
+const $$createType9 = $Create.Array($$createType0);
+const $$createType10 = app$0.ArtifactRecoveryPreview.createFrom;
+const $$createType11 = $models.OAuthStart.createFrom;

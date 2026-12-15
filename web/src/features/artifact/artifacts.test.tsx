@@ -211,12 +211,14 @@ it("lets a new device copy the request while the repository cannot open, then re
   const enrollment = {
     device: "trusted-device",
     request: JSON.stringify({ device: "trusted-device", request: "encoded" }),
+    review: { comparison_code: "012345", expires_at: "2027-01-01T03:00:00Z" },
   };
   vi.mocked(backend.EnrollArtifact).mockResolvedValue(enrollment);
   await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
   await click(queryButton(m.artifact_request()));
   expect(backend.EnrollArtifact).toHaveBeenCalledWith("/repo", "shown");
   expect(container.textContent).toContain(enrollment.device);
+  expect(container.textContent).toContain(enrollment.review.expires_at);
   const document = defined(container.querySelector<HTMLTextAreaElement>("#artifact-document"));
   expect(document.value).toBe(enrollment.request);
   expect(document.readOnly).toBe(true);
@@ -233,6 +235,10 @@ it("requires independent device confirmation and keeps the request on failed app
     recovery: [],
   });
   vi.mocked(backend.AdmitArtifact).mockRejectedValueOnce(createAppError("invalid_argument"));
+  vi.mocked(backend.InspectArtifactEnrollment).mockResolvedValueOnce({
+    comparison_code: "012345",
+    expires_at: "2027-01-01T03:00:00Z",
+  });
   await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
   await click(container.querySelector("summary"));
   const request = defined(container.querySelector<HTMLTextAreaElement>("#artifact-request"));
@@ -248,6 +254,11 @@ it("requires independent device confirmation and keeps the request on failed app
   expect(confirm.disabled).toBe(true);
   const input = defined(container.querySelector<HTMLInputElement>("#artifact-device"));
   expect(input.value).toBe("");
+  await click(queryButton(m.artifact_inspectEnrollment()));
+  expect(backend.InspectArtifactEnrollment).toHaveBeenCalledExactlyOnceWith("/repo", "shown", json);
+  expect(container.textContent).toContain("2027-01-01T03:00:00Z");
+  expect(input.value).toBe("");
+  expect(confirm.disabled).toBe(true);
   typeInto(input, "other");
   await click(confirm);
   expect(backend.AdmitArtifact).toHaveBeenCalledWith("/repo", "shown", json, "other");
@@ -258,6 +269,33 @@ it("requires independent device confirmation and keeps the request on failed app
   expect(request.value).toBe("");
   expect(input.value).toBe("");
   expect(container.textContent).toContain(m.artifact_approved({ device: "claimed" }));
+});
+
+it("does not enable approval when the pasted request is expired", async () => {
+  vi.mocked(backend.GetArtifacts).mockResolvedValue({
+    files: [],
+    pending: 0,
+    outbox: 0,
+    recovery: [],
+  });
+  vi.mocked(backend.InspectArtifactEnrollment).mockRejectedValueOnce(
+    createAppError("enrollment_expired"),
+  );
+  await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
+  await click(container.querySelector("summary"));
+  const request = defined(container.querySelector<HTMLTextAreaElement>("#artifact-request"));
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      request,
+      "signed request",
+    );
+    request.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  typeInto(container.querySelector("#artifact-device"), "independently confirmed ID");
+  await click(queryButton(m.artifact_inspectEnrollment()));
+  expect(container.textContent).toContain(m.error_enrollment_expired());
+  expect(defined(queryButton(m.artifact_approve())).disabled).toBe(true);
+  expect(backend.AdmitArtifact).not.toHaveBeenCalled();
 });
 
 function alternatives(...edits: string[]) {

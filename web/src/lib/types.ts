@@ -10,6 +10,7 @@ export type {
 } from "../bindings/github.com/enbu-net/enbu/desktop/models";
 export type {
   ArtifactBranch,
+  ArtifactEnrollmentDetails,
   ArtifactJoinRequest,
   ArtifactRecoveryPreview,
   ArtifactRow,

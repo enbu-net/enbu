@@ -29,3 +29,13 @@ func (s *Service) AdmitArtifact(path, selection, request, device string) error {
 		return err
 	}))
 }
+
+func (s *Service) InspectArtifactEnrollment(path, selection, request string) (app.ArtifactEnrollmentDetails, error) {
+	var result app.ArtifactEnrollmentDetails
+	err := s.withRepo(s.onArtifact(path, selection, func(a *app.App, l app.ArtifactLocation) error {
+		var err error
+		result, err = a.InspectArtifactEnrollment(l, request)
+		return err
+	}))
+	return result, err
+}

@@ -13,6 +13,7 @@ export function createBackendMock() {
   return {
     InitArtifact: vi.fn(async () => {}),
     EnrollArtifact: vi.fn(),
+    InspectArtifactEnrollment: vi.fn(async () => ({})),
     AdmitArtifact: vi.fn(async () => {}),
     GetArtifacts: vi.fn(),
     ResolveArtifactCandidate: vi.fn(async () => {}),

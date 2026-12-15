@@ -5,6 +5,7 @@ export {
     ArtifactBinding,
     ArtifactBranch,
     ArtifactCandidateSummary,
+    ArtifactEnrollmentDetails,
     ArtifactJoinRequest,
     ArtifactRecoveryChange,
     ArtifactRecoveryPreview,
