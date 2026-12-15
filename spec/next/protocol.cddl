@@ -314,27 +314,44 @@ coverage = [
   handles: [* digest],              ; sorted statement IDs
 ]
 
-; An Anchor's history index and referenced pages are held by its Snapshot
-; root. While moving between data keys, copy references, never re-encrypt
-; the prior page for new readers. This is not Coverage, a late-edit receipt,
-; or authority to restore material. See README's "History list across cuts".
+; The current key opens only the index of opaque ciphertext object IDs.
+; Do not put activity metadata, even truncation flags or deletion counts, in
+; it. The page is encrypted with the key of the Anchor whose Commits it
+; describes, NOT the new Anchor's key. Carry the ciphertext on rekey.
 history-index = [
-  truncated: bool,
-  pages: [0*64 history-ref],
-]
-history-ref = [
-  term: uint,
-  seq: uint,
-  keyset: pack-ref,                 ; issuing Anchor's keyset (page encryption)
-  page: pack-ref,
+  pages: [0*64 pack-ref],            ; oldest first; display order lives in pages
 ]
 history-page = [
-  term: uint,
+  covered-under: record-ref,        ; accepted edit context (previous Anchor)
+  term: uint,                       ; cut that sealed this page
   seq: uint,
-  accepted-at: uint / null,        ; optional issuer-reported UTC Unix seconds
+  previous-audience-page: pack-ref / null,
+  accepted-at: uint / null,         ; optional issuer-reported UTC Unix seconds
   omitted-groups: uint,             ; canonical prefix omitted from this cut
   groups: [1*64 history-group],
 ]
+
+; An optional explicit grant is a sealed copy, not a storage record or a
+; keyset change. The recipient gets only the selected summary. The issuer
+; signs grant-body in the ordinary signature domain; age encrypts the
+; entire copy to its signed recipient. The copy stays outside normal sync.
+history-copy = [
+  grant-body: bstr .cbor history-grant,
+  approval: signature,             ; current Authority, also a prior page reader
+  summary: bstr .cbor history-page,
+]
+history-grant = [
+  kind: "enbu.history-grant",
+  version: 1,
+  workspace: id,
+  scope: id,
+  approval-anchor: record-ref,
+  target: digest,                   ; current reader's signing-key digest
+  target-recipient: recipient,      ; that reader's approved age recipient
+  source-page: pack-ref,
+  summary-digest: digest,           ; SHA-384 of exact plaintext summary CBOR
+]
+
 history-group = [
   commit: digest,                   ; covered Commit statement (not handles)
   author: digest,                   ; signer, or original author if certified

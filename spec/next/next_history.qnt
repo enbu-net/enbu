@@ -1,8 +1,9 @@
 // A bounded display history, independent of the data plane's Coverage,
 // and a retry frontier over one fixed discovery order. Terms and sequence
-// numbers project to an increasing cut number. Crypto, packed byte counts,
-// and backend failures are outside this model; a generation models the key
-// needed to open a page, and an undecoded dependency is FETCHING, not BAD.
+// numbers project to an increasing cut number. The first rekey admits two
+// ordinary readers. We model possession of audience keys and individually
+// delivered summary copies, not cryptography, byte counts, or revocation.
+// An undecoded dependency is FETCHING, not BAD.
 module next_history {
   type Page = { cut: int, generation: int, groups: Set[int], deletes: Set[int], omitted: int }
   type State = {
@@ -15,6 +16,10 @@ module next_history {
     // The full covered/page histories are ghost state, only for invariants.
     covered: Set[int],
     generation: int,
+    // Reader 1 is Authority; readers 2 and 3 join at the first key change.
+    readerKeys: int -> Set[int],
+    shares: int -> Set[Page],
+    sourceAudience: int -> int,    // ghost accepted-Anchor generation by cut
     cutNumber: int,
     current: List[Page],
     previous: List[Page],
@@ -24,6 +29,8 @@ module next_history {
   }
 
   pure val COMMITS = 1.to(5)
+  pure val READERS = Set(1, 2, 3)
+  pure val AUTHORITY = 1
   pure val UNSEEN = 0
   pure val FETCHING = 1
   pure val ACCEPTED = 2
@@ -37,6 +44,8 @@ module next_history {
     status: COMMITS.mapBy(_ => UNSEEN), frontier: 0, bodies: Set(),
     accepted: Set(), acceptedDeletes: Set(), mayRetire: Set(),
     covered: Set(), generation: 0, cutNumber: 0,
+    readerKeys: Map(1 -> Set(0), 2 -> Set(), 3 -> Set()),
+    shares: READERS.mapBy(_ => Set()), sourceAudience: Map(),
     current: [], previous: [], heldPages: Set(), publishedPages: [], truncated: false,
   }
 
@@ -69,9 +78,9 @@ module next_history {
     }
   }
 
-  pure def pageAt(st: State, generation: int): Page = {
+  pure def pageAt(st: State): Page = {
     val groups = st.accepted.filter(c => st.accepted.filter(other => other > c).size() < MAX_GROUPS)
-    { cut: st.cutNumber + 1, generation: generation, groups: groups,
+    { cut: st.cutNumber + 1, generation: st.generation, groups: groups,
       deletes: groups.intersect(st.acceptedDeletes),
       omitted: st.accepted.size() - groups.size() }
   }
@@ -83,9 +92,12 @@ module next_history {
   action cut(rotate: bool): bool = {
     val nonempty = s.accepted.size() != 0
     val seal = if (rotate) s.generation + 1 else s.generation
-    val page = pageAt(s, seal)
+    val page = pageAt(s)
+    val audienceKeys = if (rotate) READERS.mapBy(d => s.readerKeys.get(d).union(Set(seal))) else s.readerKeys
     val nextIndex = if (nonempty) s.current.append(page) else s.current
     s' = s.with("cutNumber", s.cutNumber + 1).with("generation", seal)
+      .with("readerKeys", audienceKeys)
+      .with("sourceAudience", if (nonempty) s.sourceAudience.put(page.cut, s.generation) else s.sourceAudience)
       .with("previous", s.current).with("current", suffix(nextIndex))
       .with("truncated", s.truncated or nextIndex.length() > MAX_PAGES)
       .with("heldPages", if (nonempty) s.heldPages.union(Set(page)) else s.heldPages)
@@ -110,8 +122,19 @@ module next_history {
     s' = s.with("heldPages", s.heldPages.exclude(Set(page))),
   }
 
-  pure def display(st: State, haveKeys: Set[int]): Set[Page] =
-    pageSets(st.current).intersect(st.heldPages).filter(page => haveKeys.contains(page.generation))
+  pure def ordinaryHistory(st: State, d: int): Set[Page] =
+    pageSets(st.current).intersect(st.heldPages).filter(page => st.readerKeys.get(d).contains(page.generation))
+
+  pure def display(st: State, d: int): Set[Page] = ordinaryHistory(st, d).union(st.shares.get(d))
+
+  // This models a current Authority approving and delivering an individual
+  // page summary, not handing over the accepted Anchor's key.
+  action grantPage(page: Page, d: int): bool = all {
+    ordinaryHistory(s, AUTHORITY).contains(page),
+    s.readerKeys.get(d).contains(s.generation),
+    not(s.shares.get(d).contains(page)),
+    s' = s.with("shares", s.shares.set(d, s.shares.get(d).union(Set(page)))),
+  }
 
   action step: bool = any {
     nondet c = COMMITS.oneOf()
@@ -120,7 +143,8 @@ module next_history {
     nondet rotate = Set(false, true).oneOf()
     cut(rotate),
     nondet page = s.heldPages.oneOf()
-    retirePage(page),
+    nondet recipient = READERS.oneOf()
+    any { retirePage(page), grantPage(page, recipient) },
     advance,
   }
 
@@ -133,12 +157,20 @@ module next_history {
     Set(ACCEPTED, BAD).contains(s.status.get(c)))
   val unfinishedNotLost = COMMITS.filter(c => s.status.get(c) == FETCHING).forall(c =>
     s.bodies.contains(c) and not(s.covered.contains(c)))
-  val safety = boundedAndCarried and retained and truthful and safeFrontier and unfinishedNotLost
+  val admissionDoesNotGrantHistory = READERS.forall(d => ordinaryHistory(s, d).forall(page =>
+    s.readerKeys.get(d).contains(s.sourceAudience.get(page.cut))))
+  val grantDoesNotGrantOtherHistory = READERS.forall(d =>
+    display(s, d).exclude(s.shares.get(d)).forall(page =>
+      s.readerKeys.get(d).contains(s.sourceAudience.get(page.cut))))
+  val safety = and {
+    boundedAndCarried, retained, truthful, safeFrontier, unfinishedNotLost,
+    admissionDoesNotGrantHistory, grantDoesNotGrantOtherHistory,
+  }
 
   run summaryOutlivesBodyTest = init
     .then(discover(1)).then(verifyAs(1, true)).then(cut(false)).then(pruneBody(1))
     .then(cut(false))
-    .expect(not(s.bodies.contains(1)) and display(s, Set(0)).exists(p => p.deletes.contains(1)))
+    .expect(not(s.bodies.contains(1)) and display(s, AUTHORITY).exists(p => p.deletes.contains(1)))
 
   run pendingStopsFrontierTest = init
     .then(discover(1)).then(discover(2)).then(verify(2)).then(cut(false))
@@ -154,10 +186,27 @@ module next_history {
     .then(discover(1)).then(quarantine(1)).then(advance).then(cut(false))
     .expect(s.frontier == 1 and s.current.length() == 0 and s.bodies.contains(1))
 
-  run rotationDoesNotShareOldPageTest = init
+  run joinDoesNotShareClosingCutTest = init
     .then(discover(1)).then(verify(1)).then(cut(false))
-    .then(discover(2)).then(verify(2)).then(cut(true))
-    .expect(display(s, Set(1)).size() == 1 and display(s, Set(0, 1)).size() == 2)
+    .expect(display(s, AUTHORITY).size() == 1 and display(s, 2).size() == 0)
+    .then(discover(2)).then(verifyAs(2, true)).then(cut(true))
+    .expect(display(s, 2).size() == 0 and display(s, 3).size() == 0 and
+      display(s, AUTHORITY).exists(p => p.deletes.contains(2)))
+    .then(discover(3)).then(verify(3)).then(cut(false))
+    .expect(display(s, 2).size() == 1 and display(s, 2).exists(p => p.groups.contains(3)) and
+      not(display(s, 2).exists(p => p.deletes.contains(2))) and display(s, AUTHORITY).size() == 2)
+
+  run grantRequiresAdmissionTest = init
+    .then(discover(1)).then(verify(1)).then(cut(false))
+    .then(grantPage(s.current[0], 2).fail())
+
+  run grantSharesOnePageWithOneReaderTest = init
+    .then(discover(1)).then(verify(1)).then(cut(false))
+    .then(discover(2)).then(verifyAs(2, true)).then(cut(true))
+    .then(grantPage(s.current[1], 2))
+    .expect(s.readerKeys.get(2) == Set(1) and display(s, 2).size() == 1 and
+      display(s, 2).exists(p => p.deletes.contains(2)) and
+      display(s, 3).size() == 0 and display(s, AUTHORITY).size() == 2)
 
   run windowTruncationTest = init
     .then(discover(1)).then(verify(1)).then(cut(false))
