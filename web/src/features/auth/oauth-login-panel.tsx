@@ -7,12 +7,7 @@ import { copySecret } from "../../lib/clipboard";
 import { useOpenURL } from "../../lib/use-host";
 import { OAuthState } from "../../lib/types";
 import { m } from "../../paraglide/messages";
-
-/** Where a sign-in stands, as the panel shows it. */
-export type LoginStatus = {
-  state: OAuthState;
-  error?: DisplayError | undefined;
-};
+import type { LoginStatus } from "./login-flow";
 
 export function OAuthLoginPanel({
   userCode,

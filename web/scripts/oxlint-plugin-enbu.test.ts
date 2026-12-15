@@ -169,4 +169,54 @@ describe("enbu Oxlint rules", () => {
 
     expect(report).toHaveBeenCalledTimes(2);
   });
+
+  it("rejects React's Effects, by import or through the namespace", () => {
+    const { report, visitors } = visitorsFor("no-effect");
+    const from = (source: string) => ({ source: { value: source } });
+    for (const name of ["useEffect", "useLayoutEffect", "useInsertionEffect"]) {
+      visitors.ImportSpecifier({ imported: { name }, parent: from("react") });
+    }
+    visitors.ImportSpecifier({ imported: { name: "useState" }, parent: from("react") });
+    visitors.ImportSpecifier({ imported: { name: "useEffect" }, parent: from("./effects") });
+    visitors.ImportNamespaceSpecifier({ local: { name: "React" }, parent: from("react") });
+    visitors.ImportDefaultSpecifier({ local: { name: "R" }, parent: from("react") });
+    const member = (object: string, property: string) => ({
+      computed: false,
+      object: { type: "Identifier", name: object },
+      property: { type: "Identifier", name: property },
+    });
+    visitors.MemberExpression(member("React", "useEffect"));
+    visitors.MemberExpression(member("R", "useLayoutEffect"));
+    visitors.MemberExpression(member("React", "useMemo"));
+    visitors.MemberExpression(member("other", "useEffect"));
+    // React["useEffect"], and React[useEffect] which names whatever the variable holds.
+    visitors.MemberExpression({
+      computed: true,
+      object: { type: "Identifier", name: "React" },
+      property: { type: "Literal", value: "useEffect" },
+    });
+    visitors.MemberExpression({
+      computed: true,
+      object: { type: "Identifier", name: "React" },
+      property: { type: "Identifier", name: "useEffect" },
+    });
+    const key = (name: string, computed = false) => ({
+      computed,
+      key: { type: "Identifier", name },
+    });
+    visitors.VariableDeclarator({
+      id: {
+        type: "ObjectPattern",
+        properties: [
+          key("useEffect"),
+          key("useState"),
+          key("useEffect", true),
+          { computed: false, key: { type: "Literal", value: "useLayoutEffect" } },
+        ],
+      },
+      init: { name: "React" },
+    });
+
+    expect(report).toHaveBeenCalledTimes(8);
+  });
 });

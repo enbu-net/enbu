@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useCallback, useRef } from "react";
 import { styled } from "styled-system/jsx";
 
 // Safari and WebKitGTK have no closedby yet; there a click on the backdrop is
@@ -57,37 +57,39 @@ export function ModalDialog({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const handleClose = useEffectEvent(() => onClose());
-  const isDismissible = useEffectEvent(() => dismissible);
   const pressedOutside = useRef(false);
+  // Set while the dialog leaves: the close() that removes it is not the browser's.
+  const leaving = useRef(false);
 
-  // A layout effect: its cleanup runs while the <dialog> is still in the
-  // document, so close() can return focus to the control that opened it.
-  useLayoutEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
+  // A callback ref: it opens the <dialog> as it enters the document, and its
+  // cleanup runs while the <dialog> is still there, so close() can return
+  // focus to the control that opened it.
+  const ref = useCallback(
+    (dialog: HTMLDialogElement | null) => {
+      if (!dialog) return;
     const returnTo = returnFocusRef?.current;
     if (!dialog.open) dialog.showModal();
     initialFocusRef?.current?.focus();
-    const onCancel = (event: Event) => {
-      // Esc closes the dialog natively; the parent learns of it from close.
-      if (!isDismissible()) event.preventDefault();
-    };
-    const onNativeClose = () => handleClose();
-    dialog.addEventListener("cancel", onCancel);
-    dialog.addEventListener("close", onNativeClose);
+    leaving.current = false;
     return () => {
-      dialog.removeEventListener("cancel", onCancel);
-      dialog.removeEventListener("close", onNativeClose);
+      leaving.current = true;
       if (dialog.open) dialog.close();
       returnTo?.focus();
     };
-  }, [initialFocusRef, returnFocusRef]);
+    },
+    [initialFocusRef, returnFocusRef],
+  );
 
   return (
     <styled.dialog
       ref={ref}
+      onCancel={(event) => {
+        // Esc closes the dialog natively; the parent learns of it from close.
+        if (!dismissible) event.preventDefault();
+      }}
+      onClose={() => {
+        if (!leaving.current) onClose();
+      }}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
       {...({ closedby: dismissible ? "any" : "none" } as object)}

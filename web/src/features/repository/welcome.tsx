@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { FolderOpen, TextCursorInput } from "lucide-react";
 import { Box, Grid, HStack, VStack, styled } from "styled-system/jsx";
 import { Button, Heading, Input, Text } from "../../components/ui";
@@ -123,6 +123,11 @@ function StartAction({
   );
 }
 
+// The path field appears because the person asked to type a path: take them there.
+function focusOnMount(input: HTMLInputElement | null) {
+  input?.focus();
+}
+
 function Start({
   opening,
   onBrowse,
@@ -135,12 +140,6 @@ function Start({
   const [typing, setTyping] = useState(false);
   const [path, setPath] = useState("");
   const pathId = useId();
-  const pathRef = useRef<HTMLInputElement>(null);
-
-  // The field appears because the person asked to type a path: take them there.
-  useEffect(() => {
-    if (typing) pathRef.current?.focus();
-  }, [typing]);
 
   return (
     <WelcomeSection title={m.welcome_start()}>
@@ -182,7 +181,7 @@ function Start({
               placeholder={m.repo_pathPlaceholder()}
               autoComplete="off"
               spellCheck={false}
-              ref={pathRef}
+              ref={focusOnMount}
               borderColor="border.strong"
               borderRadius="md"
             />

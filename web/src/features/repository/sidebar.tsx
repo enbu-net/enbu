@@ -9,7 +9,6 @@ import { firstError } from "../../lib/use-action";
 import type { RepoInfo } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { RepositoryContextMenu } from "./repository-context-menu";
-import { useDismissOnMove } from "./use-dismiss-on-move";
 import { AddRepositoryButton, menuPosition, RepositoryButton } from "./repository-button";
 import { repositoryName } from "./repository-list";
 import { useOpenRepository, useRepositories, useRepositoryRemoval } from "./use-repositories";
@@ -51,8 +50,6 @@ export function Sidebar({
     y: number;
   } | null>(null);
   const nextContextMenuId = useRef(0);
-
-  useDismissOnMove(contextMenu !== null, setContextMenu);
 
   const { select, browse: add } = action;
 

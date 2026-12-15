@@ -7,6 +7,8 @@ const messages = {
     "Use the native element: <button> for role=button, ModalDialog (a <dialog> opened with showModal) for role=dialog or aria-modal, and a popover for a menu (modern-web-guidance: accessibility, dialog, menu).",
   hookInHookFile:
     "Declare a hook in a use-*.ts file: views (*.tsx) render what hooks give them, and pure modules (*.ts) hold no state.",
+  effect:
+    "Do not use an Effect. Derive values during render, act in event handlers, reach the DOM through a callback ref, and connect to anything outside React (the backend, timers, window events) through an external store read with useSyncExternalStore, which starts its work when subscribed and stops it when the last subscriber leaves (useQuery in lib/use-query.ts reads the backend).",
   pxFontSize:
     "Size text with the fontSizes tokens or rem, not px, so it follows the user's text size (modern-web-guidance: typography).",
 };
@@ -251,9 +253,64 @@ const hookInHookFile = {
   },
 };
 
+// React's Effects: every one runs after rendering to synchronize with something.
+const effectHooks = new Set(["useEffect", "useLayoutEffect", "useInsertionEffect"]);
+
+// The name a property key or member names statically: useEffect, "useEffect" or ["useEffect"].
+function staticName(key, computed) {
+  if (key?.type === "Literal" && typeof key.value === "string") return key.value;
+  return !computed && key?.type === "Identifier" ? key.name : undefined;
+}
+
+const noEffect = {
+  meta: {
+    type: "problem",
+    messages: { forbidden: messages.effect },
+    schema: [],
+  },
+  create(context) {
+    // Names this file binds to React itself: import React / import * as React.
+    const reactNames = new Set();
+    const fromReact = (node) => node.parent?.source?.value === "react";
+    return {
+      ImportSpecifier(node) {
+        const name = node.imported?.name ?? node.imported?.value;
+        if (fromReact(node) && effectHooks.has(name)) {
+          context.report({ node, messageId: "forbidden" });
+        }
+      },
+      ImportDefaultSpecifier(node) {
+        if (fromReact(node)) reactNames.add(node.local?.name);
+      },
+      ImportNamespaceSpecifier(node) {
+        if (fromReact(node)) reactNames.add(node.local?.name);
+      },
+      // React.useEffect
+      MemberExpression(node) {
+        if (
+          reactNames.has(node.object?.name) &&
+          effectHooks.has(staticName(node.property, node.computed))
+        ) {
+          context.report({ node, messageId: "forbidden" });
+        }
+      },
+      // const { useEffect } = React
+      VariableDeclarator(node) {
+        if (node.id?.type !== "ObjectPattern" || !reactNames.has(node.init?.name)) return;
+        for (const property of node.id.properties ?? []) {
+          if (effectHooks.has(staticName(property.key, property.computed))) {
+            context.report({ node: property, messageId: "forbidden" });
+          }
+        }
+      },
+    };
+  },
+};
+
 export const rules = {
   "hook-in-hook-file": hookInHookFile,
   "no-direct-backend-adapter": noDirectBackendAdapter,
+  "no-effect": noEffect,
   "no-error-alert-message": noErrorAlertMessage,
   "no-raw-error-display": noRawErrorDisplay,
   "no-px-font-size": noPxFontSize,

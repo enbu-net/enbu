@@ -170,6 +170,8 @@ export default defineConfig(({ mode }) => ({
       "react/self-closing-comp": "error",
       "react/jsx-no-constructed-context-values": "error",
       "enbu/no-direct-backend-adapter": "error",
+      // No Effects anywhere (see the rule's message for what replaces them).
+      "enbu/no-effect": "error",
       "enbu/no-error-alert-message": "error",
       "enbu/no-raw-error-display": "error",
       "enbu/no-px-font-size": "error",
