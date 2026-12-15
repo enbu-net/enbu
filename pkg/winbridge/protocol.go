@@ -14,8 +14,9 @@ import (
 
 // Protocol is the bridge protocol version. Both sides must speak the same
 // one; there is no compatibility layer, so the person installs the same enbu
-// in Windows and in WSL.
-const Protocol = 3
+// in Windows and in WSL. Version 4 distinguishes an absent device record
+// from missing keys for an existing record.
+const Protocol = 4
 
 // The wire format is a stream of JSON objects in each direction: one request,
 // then its response. The WSL side sends "hello" first.

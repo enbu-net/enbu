@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"strings"
 	"testing"
@@ -173,7 +174,7 @@ func TestOtherProtocolIsRefused(t *testing.T) {
 	t.Parallel()
 	s := newServer(t.TempDir())
 	in := strings.NewReader(`{"id":1,"method":"device.load","params":{"workspace_id":"ws"}}` + "\n" +
-		`{"id":2,"method":"hello","params":{"protocol":99}}` + "\n")
+		`{"id":2,"method":"hello","params":{"protocol":3}}` + "\n")
 	var out strings.Builder
 	if err := s.Serve(context.Background(), in, &out); err != nil {
 		t.Fatal(err)
@@ -190,8 +191,24 @@ func TestOtherProtocolIsRefused(t *testing.T) {
 	}
 }
 
+func TestVersion3BridgeCannotBeMistakenForMissingDevice(t *testing.T) {
+	t.Parallel()
+	c := &Client{Dial: func(context.Context) (*Conn, error) {
+		hello := strings.NewReader(`{"id":1,"result":{"protocol":3,"version":"old"}}` + "\n")
+		return &Conn{R: io.NopCloser(hello), W: nopWriteCloser{io.Discard}, Close: func() error { return nil }}, nil
+	}}
+	if _, err := c.Load(t.Context(), "workspace"); !errors.Is(err, identity.ErrUnavailable) ||
+		errors.Is(err, identity.ErrUninitialized) || !strings.Contains(err.Error(), "install the same enbu version") {
+		t.Fatalf("Load = %v, want a bridge upgrade diagnostic, not a new device", err)
+	}
+}
+
 func TestErrorsKeepTheirKind(t *testing.T) {
 	t.Parallel()
+	missingKey := encodeError(fs.ErrNotExist).decode()
+	if !errors.Is(missingKey, fs.ErrNotExist) || errors.Is(missingKey, identity.ErrUninitialized) {
+		t.Fatalf("lost key decoded as a missing device record: %v", missingKey)
+	}
 	locked := &identity.UnavailableError{Reason: "unlock it", Err: keystore.ErrLocked}
 	err := encodeError(locked).decode()
 	var unavailable *identity.UnavailableError

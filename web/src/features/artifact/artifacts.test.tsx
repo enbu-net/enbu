@@ -207,7 +207,9 @@ it.each([
 it("lets a new device copy the request while the repository cannot open, then refresh after approval", async () => {
   vi.mocked(backend.GetArtifacts)
     .mockRejectedValueOnce(createAppError("enrollment_required"))
-    .mockResolvedValue({ files: [], pending: 0, outbox: 0, recovery: [] });
+    .mockRejectedValueOnce(createAppError("unavailable"))
+    .mockResolvedValueOnce({ files: [], pending: 0, outbox: 0, recovery: [] })
+    .mockRejectedValue(createAppError("unavailable"));
   const enrollment = {
     device: "trusted-device",
     request: JSON.stringify({ device: "trusted-device", request: "encoded" }),
@@ -221,8 +223,17 @@ it("lets a new device copy the request while the repository cannot open, then re
   expect(document.value).toBe(enrollment.request);
   expect(document.readOnly).toBe(true);
   await click(queryButton(m.artifact_refresh()));
+  expect(defined(container.querySelector<HTMLTextAreaElement>("#artifact-document")).value).toBe(
+    enrollment.request,
+  );
+  expect(container.textContent).toContain(m.error_unavailable());
+  expect(queryButton(m.artifact_request())).toBeNull();
+  await click(queryButton(m.artifact_refresh()));
   expect(container.querySelector("#artifact-document")).toBeNull();
   expect(container.textContent).toContain(m.artifact_membership());
+  await click(queryButton(m.artifact_refresh()));
+  expect(container.querySelector("#artifact-document")).toBeNull();
+  expect(backend.EnrollArtifact).toHaveBeenCalledOnce();
 });
 
 it("requires independent device confirmation and keeps the request on failed approval", async () => {
