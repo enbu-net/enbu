@@ -8,8 +8,10 @@ import (
 
 // Versions returns accepted versions of one Artifact, successors before the
 // versions they observed. Concurrent ties are deterministic, not temporal.
-// Retention may remove material, not accepted causal receipts. If the
-// register violates that invariant, never infer a history direction.
+// ApplyVerified and ReplayReceipts both require the full same-Artifact
+// parent chain. A cut can retire material, but it restores the register from
+// those receipts; access filtering only removes rows after sorting.
+// Never infer a history direction from an incomplete accepted graph.
 func (r *Register) Versions(id ID) ([]Version, error) {
 	parents := make(map[Version][]Version)
 	for v := range r.known {

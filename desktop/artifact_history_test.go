@@ -64,16 +64,29 @@ func TestArtifactHistoryServiceOrdersResolvedConcurrentEdits(t *testing.T) {
 		}
 		siblings = append(siblings, edit.Commit)
 	}
+	slices.Sort(siblings)
+	before, err := s.GetArtifactHistory(dir, sel, id)
+	if err != nil || len(before.Versions) != 3 {
+		t.Fatal(before, err)
+	}
+	if rows := before.Versions; rows[0].Commit != siblings[1] || !rows[0].Current ||
+		rows[1].Commit != siblings[0] || !rows[1].Current || rows[2].Commit != original || rows[2].Current {
+		t.Fatal("expected both live siblings before their common ancestor", rows)
+	}
 	if err := s.ResolveArtifactCandidate(dir, sel, id, siblings[0], siblings); err != nil {
 		t.Fatal(err)
 	}
-	slices.Sort(siblings)
+	panel, err = s.GetArtifacts(dir, sel)
+	if err != nil || len(panel.Files) != 1 || len(panel.Files[0].Candidates) != 1 {
+		t.Fatal(panel, err)
+	}
 	history, err := s.GetArtifactHistory(dir, sel, id)
 	if err != nil || len(history.Versions) != 4 {
 		t.Fatal(history, err)
 	}
-	if rows := history.Versions; !rows[0].Current || rows[1].Commit != siblings[1] ||
-		rows[2].Commit != siblings[0] || rows[3].Commit != original {
+	if rows := history.Versions; rows[0].Commit != panel.Files[0].Candidates[0].Commit || !rows[0].Current ||
+		rows[1].Commit != siblings[1] || rows[1].Current || rows[2].Commit != siblings[0] ||
+		rows[2].Current || rows[3].Commit != original || rows[3].Current {
 		t.Fatal("expected resolution, deterministic sibling order, then common ancestor", rows)
 	}
 }
