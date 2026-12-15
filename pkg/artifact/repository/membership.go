@@ -66,21 +66,15 @@ func (w *Workspace) rotate(ctx context.Context, manager signing.Signer, identity
 		return artifact.Digest{}, artifact.ErrAuthority
 	}
 	next.Author = principal
-	v, err := evaluateControl(ctx, artifact.Digest{}, next)
-	if err != nil {
-		return artifact.Digest{}, err
-	}
 	stub := artifact.Digest{1}
 	if stub == next.Spaces[0].Keys {
 		stub[0]++
 	}
 	next.Spaces[0].Keys = stub
 	next.Spaces[0].Checkpoint = &stub
-	v.control = *next
-	for _, id := range next.Parents {
-		if err := w.controls.records[id].authorize(ctx, v, own); err != nil {
-			return artifact.Digest{}, err
-		}
+	v, err := evaluateControl(ctx, artifact.Digest{}, next, own, w.controlParents(next))
+	if err != nil {
+		return artifact.Digest{}, err
 	}
 	plan, _, err := v.keyPlan(w.epoch.Scope)
 	if err != nil {
@@ -137,12 +131,16 @@ func (w *Workspace) publishControl(ctx context.Context, manager signing.Signer, 
 	if err != nil {
 		return artifact.Digest{}, err
 	}
+	if _, err := VerifyControl(ctx, frame, id, w.repo.Genesis, w.controlParents(next)); err != nil {
+		return artifact.Digest{}, err
+	}
+	return id, publishManagement(ctx, w.repo.controlOutput(), storage.ArtifactControl, id, frame)
+}
+
+func (w *Workspace) controlParents(next *Control) []*VerifiedControl {
 	parents := make([]*VerifiedControl, 0, len(next.Parents))
 	for _, ref := range next.Parents {
 		parents = append(parents, w.controls.records[ref])
 	}
-	if _, err := VerifyControl(ctx, frame, id, w.repo.Genesis, parents); err != nil {
-		return artifact.Digest{}, err
-	}
-	return id, publishManagement(ctx, w.repo.controlOutput(), storage.ArtifactControl, id, frame)
+	return parents
 }

@@ -61,6 +61,16 @@ publication until an administrator authorized under every head signs a
 resolution. Display divergent rosters and grants for explicit approval.
 A device with no such administrator reports a fork requiring recovery.
 
+Before compiling a replacement policy, verify the author and the
+`policy.change` permission under every parent whose policy it replaces.
+Evaluate the new roster and authorize the full change against every parent.
+A writer must also be a reader. Adding a reader or promoting a reader to
+writer requires the signature of a reader under each affected parent.
+The default policy reserves `env.create` for administrators; the current
+single-scope workflow does not permit successors to change the scope set.
+An invalid discovered Control cannot advance a branch. Invalid genesis or
+pinned Controls, local cancellation and evaluation timeouts fail the load.
+
 Each scope has its own Keys object. Its wraps contain the same newly generated
 hybrid age identity, individually age-encrypted to the verified readers. Wrap
 plaintext binds the workspace, scope, epoch and expected device. Derive the
@@ -101,6 +111,10 @@ The register's live versions equal all accepted versions minus the union of
 their observed references. Applying a validated change removes its listed
 versions and inserts its own version. Replay an already applied Commit as a
 no-op. Stage out-of-order Commits until all causal dependencies validate.
+During discovery, isolate an invalid Commit and its dependent edits without
+dropping independent history. A reference to an available Commit that did not
+edit the named Artifact is invalid, unlike a missing dependency, which remains
+pending. A checkpoint must still validate as a whole.
 Validate every change and material dependency before making any of the Commit
 visible. Update the durable applied-ID set, live versions and checkpoint in one
 local transaction. Never interpret a missing object as an empty Artifact.

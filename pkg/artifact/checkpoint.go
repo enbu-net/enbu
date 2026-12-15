@@ -110,9 +110,14 @@ func ReplayReceipts(receipts []Receipt) (Register, error) {
 	for _, c := range queue {
 		slices.SortFunc(c.Edits, func(a, b Change) int { return bytes.Compare(a.Artifact[:], b.Artifact[:]) })
 	}
+	// A checkpoint, unlike discovery, must be accepted as a whole.
+	expected := len(queue)
 	var out Register
 	if err := out.Replay(queue); err != nil {
 		return Register{}, err
+	}
+	if len(queue) != expected {
+		return Register{}, ErrInvalid
 	}
 	if len(out.applied) != len(queue) {
 		return Register{}, ErrDependency

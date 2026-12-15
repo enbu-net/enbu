@@ -3,6 +3,7 @@ package repository
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -80,10 +81,6 @@ func (c *Control) roster() policy.Roster {
 }
 
 func (v *VerifiedControl) authorize(ctx context.Context, next *VerifiedControl, author *Principal) error {
-	p := v.control.principal(author.Device)
-	if p == nil || !p.signingKey().Equal(author.signingKey()) || p.Recipient != author.Recipient {
-		return artifact.ErrAuthority
-	}
 	required, err := v.required(next)
 	if err != nil {
 		return err
@@ -95,19 +92,16 @@ func (v *VerifiedControl) authorize(ctx context.Context, next *VerifiedControl, 
 	if len(required) == 0 {
 		return artifact.ErrAuthority
 	}
-	roster := v.roster
-	for _, env := range next.roster.Envs {
-		if !slices.ContainsFunc(roster.Envs, func(old policy.Env) bool { return old.ID == env.ID }) {
-			if len(roster.Envs) == len(v.roster.Envs) {
-				roster.Envs = slices.Clone(roster.Envs)
-			}
-			roster.Envs = append(roster.Envs, policy.Env{ID: env.ID})
-		}
+	if err := policy.CheckWidening(v.decision, next.decision, []string{signer}); err != nil {
+		return fmt.Errorf("%w: %w", artifact.ErrAuthority, err)
 	}
-	required = slices.Compact(required)
-	allowed, err := v.policy.AllowChange(ctx, roster, policy.Change{Required: required, Signers: []string{signer}})
+	return v.allow(ctx, signer, slices.Compact(required))
+}
+
+func (v *VerifiedControl) allow(ctx context.Context, signer string, required []policy.Request) error {
+	allowed, err := v.policy.AllowChange(ctx, v.roster, policy.Change{Required: required, Signers: []string{signer}})
 	if err != nil {
-		return err
+		return policyFailure(ctx, err)
 	}
 	if !allowed {
 		return artifact.ErrAuthority
@@ -150,21 +144,9 @@ func appendBindingChanges(out []policy.Request, to, from []Binding, action polic
 }
 
 func (v *VerifiedControl) spaceRequests(next *VerifiedControl, out []policy.Request) ([]policy.Request, error) {
-	for _, old := range v.control.Spaces {
-		if next.control.space(old.Scope) == nil {
-			return nil, artifact.ErrInvalid
-		}
-	}
+	// approvedPolicy already checked that the sorted scope IDs agree.
 	for i := range next.control.Spaces {
-		s := &next.control.Spaces[i]
-		old := v.control.space(s.Scope)
-		if old == nil {
-			if s.Checkpoint != nil {
-				return nil, artifact.ErrInvalid
-			}
-			out = append(out, policy.Request{Action: policy.EnvCreate})
-			continue
-		}
+		s, old := &next.control.Spaces[i], &v.control.Spaces[i]
 		target := policy.Target{Env: scopeName(s.Scope)}
 		if !maps.Equal(s.Labels, old.Labels) {
 			out = append(out, policy.Request{Action: policy.EnvConfigure, Target: target})

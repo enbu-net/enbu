@@ -27,12 +27,20 @@ func (r *Register) ApplyVerified(commit Digest, changes *Changes) error {
 	if r.applied[commit] {
 		return nil
 	}
-	if changes == nil || slices.Contains(changes.Origins, commit) {
-		return ErrInvalid
-	}
-	if err := changes.Validate(); err != nil {
+	if err := changes.validateCommit(commit); err != nil {
 		return err
 	}
+	return r.applyValidated(commit, changes)
+}
+
+func (c *Changes) validateCommit(commit Digest) error {
+	if c == nil || slices.Contains(c.Origins, commit) {
+		return ErrInvalid
+	}
+	return c.Validate()
+}
+
+func (r *Register) applyValidated(commit Digest, changes *Changes) error {
 	if err := r.CheckParents(changes.Edits); err != nil {
 		return err
 	}

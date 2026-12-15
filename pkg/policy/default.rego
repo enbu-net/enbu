@@ -88,7 +88,7 @@ writes(device, env) if device in writers(env)
 
 env_actions_of_writer := {"env.write", "env.rename", "env.delete"}
 
-workspace_actions_of_admin := {"member.approve", "policy.change", "storage.migrate"}
+workspace_actions_of_admin := {"env.create", "member.approve", "policy.change", "storage.migrate"}
 
 grants contains {"device": d, "action": "env.read", "target": {"env": e.id}} if {
 	some e in input.roster.envs
@@ -109,11 +109,6 @@ grants contains {"device": d, "action": a, "target": {"env": e.id}} if {
 	some d in writers(e) & admins
 	d in devices
 	some a in {"env.purge", "history.compact", "env.configure"}
-}
-
-grants contains {"device": d, "action": "env.create", "target": {}} if {
-	some d in members | admins
-	d in devices
 }
 
 grants contains {"device": d, "action": a, "target": {}} if {

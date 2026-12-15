@@ -109,6 +109,13 @@ func decide(roster Roster, out *output) (*Decision, error) {
 			d.Grants = append(d.Grants, g)
 		}
 	}
+	// Validate after indexing both lists: a grant's position in the policy
+	// must not matter, including grants for the unlisted environment.
+	for _, g := range grants {
+		if g.Action == EnvWrite && !d.Allowed(g.Device, EnvRead, g.Target) {
+			return nil, fmt.Errorf("%w: env.write requires env.read on the same environment", ErrInvalidDecision)
+		}
+	}
 	return d, nil
 }
 
