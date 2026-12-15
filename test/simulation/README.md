@@ -43,6 +43,7 @@ protocol's action sequences and recordings cannot be replayed.
 | `ArtifactBranches`, `ArtifactResolveControl`, `ResolveArtifactBranches` | Concurrent admissions, incomplete review and selection with both heads |
 | `ArtifactLocation`, `ArtifactScreen`, `ArtifactPanel`, `TrackArtifactPath`, `CheckoutArtifactPath`, `RemoveArtifactPath`, `RecoverArtifactCommit` | Reopened descriptor, stale removal, preserving checked out bytes and recovering a queued edit after a cut |
 | `InitArtifactRepository`, `ArtifactRequestDocument`, `InspectArtifactEnrollment`, `AdmitArtifactRequest` | Descriptor creation, reopening and out-of-band review of a device request before sharing a file |
+| `AdmitScopedArtifactRequest` | Interrupted scoped admission keeps the prior Control, rejects a changed role on retry, and resumes the exact reviewed binding. |
 | `ArtifactRunEnvironment` | Running against the same merged dotenv view that export returns, without replacing the two live candidates |
 | `ResolveArtifactCandidate` | Refusing stale and incomplete reviews, preserving a selected large file through pruning, and resolving to a deletion |
 | `ForRepository`, `DefaultStorageURL`, `CreateIdentity`, `IdentityInfo`, `DiagnoseIdentity`, `RunNames` | Repository defaults, device identity and run approvals survive a reopen. |

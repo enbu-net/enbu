@@ -15,7 +15,7 @@ func (c *artifactCLI) memberCommand() *cobra.Command {
 	root.AddCommand(
 		&cobra.Command{Use: "request", Short: "Print a signed request to share with an administrator", Args: appArgs(cobra.NoArgs), RunE: c.enroll},
 		&cobra.Command{Use: "inspect-request REQUEST", Short: "Show the request comparison code and deadline without approving it", Args: appArgs(cobra.ExactArgs(1)), RunE: c.inspectEnrollment},
-		&cobra.Command{Use: "approve REQUEST DEVICE", Short: "Approve a request file after verifying the device ID", Args: appArgs(cobra.ExactArgs(2)), RunE: c.admit},
+		c.approveMemberCommand(),
 		&cobra.Command{Use: "remove DEVICE", Short: "Revoke a device's access to future changes", Args: appArgs(cobra.ExactArgs(1)), RunE: c.removeMember},
 		&cobra.Command{Use: "grant-history DEVICE KEYS", Short: "Grant a device access to a previous key generation", Args: appArgs(cobra.ExactArgs(2)), RunE: c.grantHistory},
 	)
@@ -62,7 +62,26 @@ func (c *artifactCLI) inspectEnrollment(cmd *cobra.Command, args []string) error
 	return err
 }
 
-func (c *artifactCLI) admit(cmd *cobra.Command, args []string) error {
+func (c *artifactCLI) approveMemberCommand() *cobra.Command {
+	const scopeFlag, roleFlag = "scope", "role"
+	var scope, role string
+	cmd := &cobra.Command{
+		Use:   "approve REQUEST DEVICE",
+		Short: "Approve a request file after verifying the device ID",
+		Long: "Approve a signed join request. By default, assign a workspace member role. " +
+			"To grant access only to the active scope with the built-in policy, specify both --scope and --role.",
+		Args: appArgs(cobra.ExactArgs(2)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return c.admit(cmd, args, scope, role, cmd.Flags().Changed(roleFlag))
+		},
+	}
+	cmd.Flags().StringVar(&scope, scopeFlag, "", "Active scope ID from enbu.artifact.json")
+	cmd.Flags().StringVar(&role, roleFlag, "", "Role in the specified scope: viewer or editor")
+	cmd.MarkFlagsRequiredTogether(scopeFlag, roleFlag)
+	return cmd
+}
+
+func (c *artifactCLI) admit(cmd *cobra.Command, args []string, scope, role string, scoped bool) error {
 	loc, err := c.location()
 	if err != nil {
 		return err
@@ -70,6 +89,10 @@ func (c *artifactCLI) admit(cmd *cobra.Command, args []string) error {
 	request, err := readEnrollmentRequest(args[0])
 	if err != nil {
 		return err
+	}
+	if scoped {
+		id, err := c.app.AdmitScopedArtifactRequest(cmd.Context(), loc, request, args[1], scope, role)
+		return writeControlID(cmd, id, err)
 	}
 	id, err := c.app.AdmitArtifactRequest(cmd.Context(), loc, request, args[1])
 	return writeControlID(cmd, id, err)

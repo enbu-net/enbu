@@ -82,6 +82,27 @@ func (a *App) ArtifactRequestDocument(ctx context.Context, l ArtifactLocation) (
 
 func (a *App) AdmitArtifactRequest(ctx context.Context, l ArtifactLocation, request, device string) (result artifact.Digest, err error) {
 	defer normalizeError(&err)
+	return a.admitArtifactRequest(ctx, l, request, device, nil)
+}
+
+// AdmitScopedArtifactRequest admits a verified device only to the active
+// scope with the named built-in role. It never assigns a workspace role.
+func (a *App) AdmitScopedArtifactRequest(ctx context.Context, l ArtifactLocation, request, device, scope, role string) (result artifact.Digest, err error) {
+	defer normalizeError(&err)
+	if role != repository.ScopedViewerRole && role != repository.ScopedEditorRole {
+		return result, apperr.New(apperr.CodeInvalidArgument, "choose the viewer or editor scope role", nil)
+	}
+	selection := scopedAdmission{role: role}
+	if err := parseArtifactSelection(scope, selection.scope[:]); err != nil {
+		return result, err
+	}
+	if scope != l.Scope {
+		return result, apperr.New(apperr.CodeInvalidArgument, "the scope must match the active workspace scope", nil)
+	}
+	return a.admitArtifactRequest(ctx, l, request, device, &selection)
+}
+
+func (a *App) admitArtifactRequest(ctx context.Context, l ArtifactLocation, request, device string, scope *scopedAdmission) (result artifact.Digest, err error) {
 	var expected artifact.Digest
 	if err := parseArtifactSelection(device, expected[:]); err != nil {
 		return result, err
@@ -93,7 +114,7 @@ func (a *App) AdmitArtifactRequest(ctx context.Context, l ArtifactLocation, requ
 	if enrollment.Device != device {
 		return result, apperr.New(apperr.CodeInvalidArgument, "check the join request and device ID", nil)
 	}
-	return a.ArtifactAdmit(ctx, l, enrollment.Request, expected)
+	return a.artifactAdmit(ctx, l, enrollment.Request, expected, scope)
 }
 
 func decodeEnrollmentDocument(request string) (ArtifactEnrollment, error) {
