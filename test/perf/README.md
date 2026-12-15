@@ -27,3 +27,18 @@ bytes transferred. A 200 ms estimate per call helps compare request counts.
 Real HTTP pagination, parallel transfers and registry-specific calls can
 change the elapsed time. The request limits in `budget.go` apply at the
 default writer count for workspaces up to six members.
+
+## Paged OCI discovery
+
+`go test -run '^$' -bench '^BenchmarkLargeTeamInventory$' -benchmem ./pkg/storage/oci`
+lists 122,000 names through the OCI client: 1,000 people × two devices × 60
+Commit tags plus one Control tag per device. A fixture supplies 100 names
+per page. Both searches must return the exact sorted digests and share all
+1,220 pages of the same operation. Preparation is outside the measurement.
+This measures local pagination, decoding and selection, **not** registry
+latency, signed Control verification, or 2,000 sequential admissions.
+
+Discovery remains bounded: 131,072 results per kind, 262,144 raw names,
+32 MiB of raw name bytes, and 4,096 OCI pages. Duplicate and unrelated names
+count toward the raw limits. An incomplete listing fails rather than
+silently returning a prefix. No history is removed by discovery.
