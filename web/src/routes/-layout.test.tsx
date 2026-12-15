@@ -1,0 +1,48 @@
+import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router";
+import { act } from "react";
+import { expect, it, vi } from "vite-plus/test";
+import { backend } from "../lib/backend";
+import type { AuthStatus } from "../lib/types";
+import { routeTree } from "../routeTree.gen";
+import { container, renderAndSettle, setupDom } from "../test/dom";
+import { defined } from "../test/must";
+
+vi.mock("../lib/backend", async () => ({
+  backend: (await import("../test/backend-mock")).createBackendMock(),
+}));
+vi.mock("../lib/platform", () => ({ openURL: vi.fn() }));
+setupDom();
+
+it("keeps the sidebar and its folder rows during the next folder's sign-in check", async () => {
+  const first = { path: "/first", has_remote: false };
+  const second = { path: "/second", has_remote: false };
+  const signedOut = { authenticated: false, workspace_configured: false };
+  let finishStatus!: (value: AuthStatus) => void;
+  const pendingStatus = new Promise<AuthStatus>((resolve) => {
+    finishStatus = resolve;
+  });
+  vi.mocked(backend.GetAuthStatus)
+    .mockResolvedValueOnce(signedOut)
+    .mockReturnValueOnce(pendingStatus);
+  vi.mocked(backend.GetRepoStatus).mockResolvedValue(first);
+  vi.mocked(backend.ListRepositories).mockResolvedValue([first, second]);
+  vi.mocked(backend.SelectRepository).mockResolvedValue(second);
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+
+  await renderAndSettle(<RouterProvider router={router} />);
+  const sidebar = defined(container.querySelector("#repository-sidebar"));
+  const row = defined(sidebar.querySelector<HTMLButtonElement>('[data-repository-path="/second"]'));
+
+  await act(async () => row.click());
+  expect(backend.SelectRepository).toHaveBeenCalledWith(second.path);
+  expect(backend.GetAuthStatus).toHaveBeenCalledTimes(2);
+  expect(container.querySelector("#repository-sidebar")).toBe(sidebar);
+  expect(sidebar.querySelector('[data-repository-path="/second"]')).toBe(row);
+  expect(row.getAttribute("aria-current")).toBe("true");
+
+  await act(async () => finishStatus(signedOut));
+  expect(container.querySelector("#repository-sidebar")).toBe(sidebar);
+});
