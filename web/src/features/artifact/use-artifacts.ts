@@ -25,6 +25,7 @@ export function useArtifacts(path: string, selection: string) {
     data: query.error ? undefined : query.data,
     busy: action.busy || query.loading,
     error: action.error ?? query.error,
+    enrollmentRequired: query.error?.code === "enrollment_required",
     request,
     enroll: () => action.run(async () => setRequest(await backend.EnrollArtifact(...args))),
     admit: (document: string, device: string) =>

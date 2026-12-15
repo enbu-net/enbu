@@ -96,6 +96,7 @@
   "error_conflict": "Review the conflicting changes before continuing.",
   "error_unavailable": "The required service is unavailable.",
   "error_untrusted_state": "Stored data failed verification.",
+  "error_enrollment_required": "This device has not been approved for this workspace.",
   "error_control_forked": "Review the concurrent membership or policy changes and choose a Control branch.",
   "error_identity_unavailable": "No usable identity backend on this device. Run 'enbu doctor' for details.",
   "error_auth_tpm_access_denied": "Cannot access the TPM for GitHub credentials. Check TPM permissions with 'enbu doctor'.",

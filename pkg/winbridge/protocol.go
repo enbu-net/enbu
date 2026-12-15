@@ -110,6 +110,7 @@ type githubAuthParams struct {
 type wireError struct {
 	Message           string      `json:"message"`
 	NotExist          bool        `json:"not_exist,omitempty"`
+	Uninitialized     bool        `json:"uninitialized,omitempty"`
 	Unavailable       bool        `json:"unavailable,omitempty"`
 	Reason            string      `json:"reason,omitempty"`
 	Locked            bool        `json:"locked,omitempty"`
@@ -122,6 +123,7 @@ func encodeError(err error) *wireError {
 	w := &wireError{
 		Message:           err.Error(),
 		NotExist:          errors.Is(err, fs.ErrNotExist),
+		Uninitialized:     errors.Is(err, identity.ErrUninitialized),
 		Locked:            errors.Is(err, keystore.ErrLocked),
 		NoKeyring:         errors.Is(err, keystore.ErrNoKeyring),
 		IncorrectIdentity: errors.Is(err, age.ErrIncorrectIdentity),
@@ -153,7 +155,7 @@ func (w *wireError) decode() error {
 	for _, c := range []struct {
 		set bool
 		err error
-	}{{w.NotExist, fs.ErrNotExist}, {w.Locked, keystore.ErrLocked}, {w.NoKeyring, keystore.ErrNoKeyring}} {
+	}{{w.NotExist, fs.ErrNotExist}, {w.Uninitialized, identity.ErrUninitialized}, {w.Locked, keystore.ErrLocked}, {w.NoKeyring, keystore.ErrNoKeyring}} {
 		if c.set {
 			base.causes = append(base.causes, c.err)
 		}

@@ -32,6 +32,7 @@ var definitions = map[Code]definition{
 	CodeConflict:                 {message: "Review the conflicting changes before continuing.", params: []string{}},
 	CodeUnavailable:              {message: "The required service is unavailable.", params: []string{}},
 	CodeUntrusted:                {message: "Stored data failed verification.", params: []string{}},
+	CodeEnrollmentRequired:       {message: "This device has not been approved for this workspace.", params: []string{}},
 	CodeControlForked:            {message: "Review the concurrent membership or policy changes and choose a Control branch.", params: []string{}},
 	CodeIdentityUnavailable:      {message: "No usable identity backend on this device. Run 'enbu doctor' for details.", params: []string{}},
 	CodeAuthTPMAccessDenied:      {message: "Cannot access the TPM for GitHub credentials. Check TPM permissions with 'enbu doctor'.", params: []string{}},

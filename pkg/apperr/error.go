@@ -23,7 +23,8 @@ const (
 	// Workspace security protocol.
 	CodeUntrusted Code = "untrusted_state" // signature, author or encoding failed verification
 
-	CodeControlForked Code = "control_forked"
+	CodeControlForked      Code = "control_forked"
+	CodeEnrollmentRequired Code = "enrollment_required"
 
 	// Local device.
 	CodeIdentityUnavailable Code = "identity_unavailable" // no hardware or keyring backend can hold a key here
@@ -211,7 +212,7 @@ func ExitCode(err error) int {
 	switch CodeOf(err) {
 	case CodeInvalidArgument, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid:
 		return 2
-	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied:
+	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied, CodeEnrollmentRequired:
 		return 3
 	case CodeConflict, CodeControlForked:
 		return 4

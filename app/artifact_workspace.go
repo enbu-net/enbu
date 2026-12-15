@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
 	"github.com/enbu-net/enbu/pkg/artifact/repository"
 	"github.com/enbu-net/enbu/pkg/clock"
@@ -114,7 +116,10 @@ func (a *App) localArtifactSession(ctx context.Context, where ArtifactLocation) 
 	dev, err := a.Identities.Load(ctx, where.Workspace)
 	if err != nil {
 		_ = root.Close()
-		return nil, err
+		if errors.Is(err, identity.ErrUninitialized) {
+			return nil, apperr.Wrap(apperr.CodeEnrollmentRequired, "", err, nil)
+		}
+		return nil, identityError(err)
 	}
 	s := &artifactSession{repo: repo, scope: scope, root: root, clock: a.clock(), device: dev, directory: key}
 	s.pin, err = s.readPin(ctx)
@@ -177,6 +182,9 @@ func openArtifactFor(ctx context.Context, repo *repository.Repository, controls 
 	id, err := repository.DeviceAddress(dev.Signer.Public())
 	if err != nil {
 		return nil, nil, err
+	}
+	if controls.Head.NeedsEnrollment(scope, id) {
+		return nil, nil, apperr.Wrap(apperr.CodeEnrollmentRequired, "", artifact.ErrInvalid, nil)
 	}
 	epoch, err := repo.OpenEpoch(ctx, controls, scope, id, dev.Identity)
 	if err != nil {

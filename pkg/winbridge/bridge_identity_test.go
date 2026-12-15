@@ -119,8 +119,8 @@ func TestSignerRoundTrip(t *testing.T) {
 func TestMissingIdentityIsNotExist(t *testing.T) {
 	t.Parallel()
 	c := pipeClient(t, newServer(t.TempDir()))
-	if _, err := c.Load(context.Background(), "nope"); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("Load = %v, want fs.ErrNotExist", err)
+	if _, err := c.Load(context.Background(), "nope"); !errors.Is(err, identity.ErrUninitialized) || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Load = %v, want a missing device record", err)
 	}
 	if _, err := c.Info(context.Background(), "nope"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("Info = %v, want fs.ErrNotExist", err)

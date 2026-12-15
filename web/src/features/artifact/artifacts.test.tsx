@@ -184,9 +184,29 @@ it("does not offer removal for a remote file or interrupt a queued publication",
   expect(queryButton(m.artifact_stopSharing())).toBeNull();
 });
 
+it.each([
+  ["unavailable", m.error_unavailable],
+  ["internal", m.error_internal],
+  ["access_denied", m.error_access_denied],
+  ["untrusted_state", m.error_untrusted_state],
+] as const)(
+  "does not mistake a workspace read failure (%s) for an invitation",
+  async (code, message) => {
+    vi.mocked(backend.GetArtifacts)
+      .mockRejectedValueOnce(createAppError(code))
+      .mockResolvedValue({ files: [], pending: 0, outbox: 0, recovery: [] });
+    await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
+    expect(queryButton(m.artifact_request())).toBeNull();
+    expect(container.textContent).toContain(message());
+    await click(queryButton(m.artifact_refresh()));
+    expect(container.textContent).toContain(m.artifact_membership());
+    expect(backend.EnrollArtifact).not.toHaveBeenCalled();
+  },
+);
+
 it("lets a new device copy the request while the repository cannot open, then refresh after approval", async () => {
   vi.mocked(backend.GetArtifacts)
-    .mockRejectedValueOnce(createAppError("internal"))
+    .mockRejectedValueOnce(createAppError("enrollment_required"))
     .mockResolvedValue({ files: [], pending: 0, outbox: 0, recovery: [] });
   const enrollment = {
     device: "trusted-device",

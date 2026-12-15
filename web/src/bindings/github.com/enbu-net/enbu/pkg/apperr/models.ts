@@ -31,6 +31,7 @@ export enum Code {
      */
     CodeUntrusted = "untrusted_state",
     CodeControlForked = "control_forked",
+    CodeEnrollmentRequired = "enrollment_required",
 
     /**
      * Local device.

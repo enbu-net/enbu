@@ -34,7 +34,9 @@ export function Artifacts({ path, selection }: { path: string; selection: string
         )}
       </Flex>
       {view.error && <ErrorAlert error={view.error} />}
-      {!view.data && !view.busy && <RequestAccess request={view.request} enroll={view.enroll} />}
+      {view.enrollmentRequired && !view.busy && (
+        <RequestAccess request={view.request} enroll={view.enroll} />
+      )}
       {view.data && !branches && <ApproveDevice busy={view.busy} admit={view.admit} />}
       {branches && (
         <BranchReview

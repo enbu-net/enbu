@@ -1,7 +1,18 @@
+import { act } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { createAppError } from "../lib/app-error";
 import { backend } from "../lib/backend";
+import { SessionProvider } from "../lib/session";
 import { m } from "../paraglide/messages";
-import { container, queryButton, renderAndSettle, setupDom, withSession } from "../test/dom";
+import {
+  container,
+  queryButton,
+  renderAndSettle,
+  setupDom,
+  typeInto,
+  withSession,
+} from "../test/dom";
+import { defined } from "../test/must";
 import { HomePage } from "./index";
 
 vi.mock("../lib/backend", async () => ({
@@ -41,4 +52,52 @@ it("requests sign-in before reading a GHCR workspace", async () => {
   );
   expect(backend.GetArtifacts).not.toHaveBeenCalled();
   expect(backend.InitArtifact).not.toHaveBeenCalled();
+});
+
+const storage = "s3://fixture";
+const configured = { ...repo, artifact: "selected", storage };
+
+async function openSetup() {
+  vi.mocked(backend.GetArtifacts).mockResolvedValue({
+    files: [],
+    pending: 0,
+    outbox: 0,
+    recovery: [],
+  });
+  await renderAndSettle(
+    <SessionProvider>
+      <HomePage />
+    </SessionProvider>,
+  );
+  typeInto(container.querySelector("#init-storage"), storage);
+}
+
+async function click(label: string) {
+  await act(async () => defined(queryButton(label)).click());
+}
+
+it("retries only the repository read when creation succeeded", async () => {
+  vi.mocked(backend.GetRepoStatus)
+    .mockResolvedValueOnce(repo)
+    .mockRejectedValueOnce(createAppError("unavailable"))
+    .mockResolvedValue(configured);
+  await openSetup();
+  await click(m.artifact_init());
+  expect(container.textContent).toContain(m.error_unavailable());
+  expect(queryButton(m.artifact_init())).toBeNull();
+  await click(m.common_retry());
+  expect(container.textContent).toContain(m.artifact_title());
+  expect(backend.InitArtifact).toHaveBeenCalledExactlyOnceWith(repo.path, storage);
+});
+
+it("keeps the setup and permits another create when creation itself failed", async () => {
+  vi.mocked(backend.GetRepoStatus).mockResolvedValueOnce(repo).mockResolvedValue(configured);
+  vi.mocked(backend.InitArtifact).mockRejectedValueOnce(createAppError("unavailable"));
+  await openSetup();
+  await click(m.artifact_init());
+  expect(container.textContent).toContain(m.error_unavailable());
+  expect(backend.GetRepoStatus).toHaveBeenCalledOnce();
+  await click(m.artifact_init());
+  expect(container.textContent).toContain(m.artifact_title());
+  expect(backend.InitArtifact).toHaveBeenCalledTimes(2);
 });
