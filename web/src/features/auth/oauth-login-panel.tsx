@@ -5,11 +5,40 @@ import { ErrorAlert } from "../../components/error-alert";
 import { toDisplayError, displayError, type DisplayError } from "../../lib/app-error";
 import { copySecret } from "../../lib/clipboard";
 import { useOpenURL } from "../../lib/use-host";
-import { OAuthState } from "../../lib/types";
+import { OAuthState, type OAuthStart } from "../../lib/types";
+import { PageCenter } from "../../components/layout";
+import type { GitHubLogin } from "./use-github-login";
 import { m } from "../../paraglide/messages";
 import type { LoginStatus } from "./login-flow";
 
-export function OAuthLoginPanel({
+/**
+ * A sign-in in progress, alone on the page: the code to enter on GitHub and
+ * how the sign-in goes. onCancel replaces login.cancel when leaving does more.
+ */
+export function LoginInProgress({
+  start,
+  login,
+  onCancel = login.cancel,
+}: {
+  start: OAuthStart;
+  login: GitHubLogin;
+  onCancel?: () => Promise<void>;
+}) {
+  return (
+    <PageCenter>
+      <OAuthLoginPanel
+        userCode={start.user_code}
+        verificationURI={start.verification_uri}
+        status={login.status}
+        expiresIn={login.expiresIn}
+        onCancel={onCancel}
+        onRetry={login.reset}
+      />
+    </PageCenter>
+  );
+}
+
+function OAuthLoginPanel({
   userCode,
   verificationURI,
   status,

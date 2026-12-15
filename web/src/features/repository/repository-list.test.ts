@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 import type { RepoInfo } from "../../lib/types";
-import { repositoryName, uniqueRepositories } from "./repository-list";
+import { repositoryName, shortRepositoryName, uniqueRepositories } from "./repository-list";
 
 const repo = (path: string) => ({ path }) as RepoInfo;
 
@@ -20,5 +20,14 @@ describe("repositoryName", () => {
   it("names a GitHub repository owner/repo, else by its path", () => {
     expect(repositoryName({ path: "/x", owner: "acme", repo: "app" } as RepoInfo)).toBe("acme/app");
     expect(repositoryName(repo("/x"))).toBe("/x");
+  });
+});
+
+describe("shortRepositoryName", () => {
+  it("names a GitHub repository by owner/repo and any other by its folder", () => {
+    expect(shortRepositoryName({ path: "/x", owner: "acme", repo: "app" } as RepoInfo)).toBe(
+      "acme/app",
+    );
+    expect(shortRepositoryName(repo("/home/kota/secrets/"))).toBe("secrets");
   });
 });

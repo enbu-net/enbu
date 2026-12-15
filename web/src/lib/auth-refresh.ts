@@ -1,5 +1,6 @@
 import { toDisplayError, type DisplayError } from "./app-error";
 import type { AuthStatus } from "./types";
+import { createStore, listenWhileWatched } from "./store";
 
 export type AuthRefreshOptions = {
   force?: boolean;
@@ -82,35 +83,29 @@ export function createAuthStore(
   fetchStatus: () => Promise<AuthStatus>,
   { target = window, minIntervalMs }: { target?: Window; minIntervalMs?: number } = {},
 ) {
-  let snapshot: AuthSnapshot = { status: undefined, error: null };
-  const listeners = new Set<() => void>();
-  const set = (patch: Partial<AuthSnapshot>) => {
-    snapshot = { ...snapshot, ...patch };
-    for (const listener of listeners) listener();
-  };
+  // Coming back to the app may mean the person signed in or out elsewhere.
+  const focus = listenWhileWatched(target, "focus", () => void refresh());
+  const store = createStore<AuthSnapshot>(
+    { status: undefined, error: null },
+    {
+      start: () => {
+        focus.start();
+        void refresh({ force: true });
+      },
+      stop: focus.stop,
+    },
+  );
   const { refresh } = createAuthRefresher({
     fetchStatus,
-    setStatus: (status) => set({ status }),
-    setError: (error) => set({ error }),
+    setStatus: (status) => store.set({ status }),
+    setError: (error) => store.set({ error }),
     ...(minIntervalMs === undefined ? {} : { minIntervalMs }),
   });
-  // Coming back to the app may mean the person signed in or out elsewhere.
-  const onFocus = () => void refresh();
   return {
     refresh,
-    getSnapshot: () => snapshot,
+    getSnapshot: store.get,
     /** Drops the status: the repository it answered for is no longer the selected one. */
-    forget: () => set({ status: undefined }),
-    subscribe: (listener: () => void): (() => void) => {
-      listeners.add(listener);
-      if (listeners.size === 1) {
-        target.addEventListener("focus", onFocus);
-        void refresh({ force: true });
-      }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) target.removeEventListener("focus", onFocus);
-      };
-    },
+    forget: () => store.set({ status: undefined }),
+    subscribe: store.subscribe,
   };
 }

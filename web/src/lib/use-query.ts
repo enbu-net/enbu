@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import { toDisplayError, type DisplayError } from "./app-error";
+import { createStore } from "./store";
 
 /** What a query last learned: the key it settled for, its data and its failure. */
 export type QueryState<T> = {
@@ -62,14 +63,10 @@ export type Query<T> = {
  * subscriber, reload reads nothing.
  */
 function createQueryStore<T>() {
-  let state: QueryState<T> = initialQuery;
+  const store = createStore<QueryState<T>>(initialQuery);
   let ticket = 0;
   let watched: { key: string; load: () => Promise<T> } | null = null;
-  const listeners = new Set<() => void>();
-  const dispatch = (event: QueryEvent<T>) => {
-    state = queryReducer(state, event);
-    for (const listener of listeners) listener();
-  };
+  const dispatch = (event: QueryEvent<T>) => store.set(queryReducer(store.get(), event));
 
   async function read(target: { key: string; load: () => Promise<T> }) {
     const id = ++ticket;
@@ -82,15 +79,15 @@ function createQueryStore<T>() {
   }
 
   return {
-    getSnapshot: () => state,
+    getSnapshot: store.get,
     /** Subscribes listener while key is shown, reading it now (null reads nothing). */
     watch(key: string | null, load: () => Promise<T>, listener: () => void): () => void {
       const target = key === null ? null : { key, load };
       watched = target;
-      listeners.add(listener);
+      const leave = store.subscribe(listener);
       if (target) void read(target);
       return () => {
-        listeners.delete(listener);
+        leave();
         if (watched === target) watched = null;
       };
     },

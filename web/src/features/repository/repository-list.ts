@@ -1,8 +1,14 @@
+import { folderName } from "../../lib/paths";
 import type { RepoInfo } from "../../lib/types";
 
 /** How the sidebar names a repository: owner/repo, or its folder without a GitHub remote. */
 export function repositoryName(repo: RepoInfo): string {
   return repo.owner ? `${repo.owner}/${repo.repo}` : (repo.path ?? "");
+}
+
+/** A repository named in a short list: owner/repo, or the last folder of its path. */
+export function shortRepositoryName(repo: RepoInfo): string {
+  return repo.owner && repo.repo ? `${repo.owner}/${repo.repo}` : folderName(repo.path);
 }
 
 /**
