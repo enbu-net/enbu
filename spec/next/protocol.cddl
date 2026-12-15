@@ -124,6 +124,7 @@ anchor = [
   policy: pack-ref,                 ; encrypted
   snapshot: pack-ref,               ; encrypted
   coverage: pack-ref,               ; encrypted
+  history: pack-ref,                ; encrypted: bounded display history index
   deletions: pack-ref / null,       ; encrypted, unfinished deletion plan; run as
                                     ; soon as this Anchor is published
 ]
@@ -153,7 +154,7 @@ pack = [
 ]
 
 pack-kind = "keyset" / "policy" / "snapshot" / "coverage" / "deletions" /
-            "changes" / "material"
+            "changes" / "material" / "history-index" / "history-page"
 
 ; ---- Pack payloads (after decryption) ----
 
@@ -311,6 +312,39 @@ candidate = [
 coverage = [
   covered: [* digest],              ; sorted statement IDs
   handles: [* digest],              ; sorted statement IDs
+]
+
+; An Anchor's history index and referenced pages are held by its Snapshot
+; root. While moving between data keys, copy references, never re-encrypt
+; the prior page for new readers. This is not Coverage, a late-edit receipt,
+; or authority to restore material. See README's "History list across cuts".
+history-index = [
+  truncated: bool,
+  pages: [0*64 history-ref],
+]
+history-ref = [
+  term: uint,
+  seq: uint,
+  keyset: pack-ref,                 ; issuing Anchor's keyset (page encryption)
+  page: pack-ref,
+]
+history-page = [
+  term: uint,
+  seq: uint,
+  accepted-at: uint / null,        ; optional issuer-reported UTC Unix seconds
+  omitted-groups: uint,             ; canonical prefix omitted from this cut
+  groups: [1*64 history-group],
+]
+history-group = [
+  commit: digest,                   ; covered Commit statement (not handles)
+  author: digest,                   ; signer, or original author if certified
+  origin: [source: digest, reviewed: bool] / null,
+  edit-count: uint,
+  edits: [1*1024 history-edit] / null, ; null: whole group's detail omitted
+]
+history-edit = [
+  artifact: id,
+  operation: "set" / "delete",      ; CBOR list position is the edit ordinal
 ]
 
 deletions = [* digest]              ; exact object IDs still to delete
