@@ -59,17 +59,16 @@ func TestArtifactHistoryListTracksGrantsAndPrunedOriginals(t *testing.T) {
 	_, err = admin.ArtifactGrantHistory(ctx, loc, device, key)
 	artifactOK(t, err)
 	rows := list()
-	if len(rows) != 2 {
-		t.Fatal(rows)
+	if len(rows) != 2 || rows[0].Commit != latest.Commit || rows[1].Commit != original.Commit {
+		t.Fatal("expected the replacement before its archived parent", rows)
 	}
-	for _, row := range rows {
-		if row.Commit == original.Commit && (row.Current || row.Export != "history" || row.Deleted) {
-			t.Fatal(row)
-		}
+	if row := rows[1]; row.Current || row.Export != "history" || row.Deleted {
+		t.Fatal(row)
 	}
 	cut, err := admin.ArtifactPreparePrune(ctx, loc)
 	artifactOK(t, err)
 	_, err = admin.ArtifactPrune(ctx, loc, cut)
 	artifactOK(t, err)
+	// The parent receipt still orders the child even when its material was pruned.
 	expectSingle(latest.Commit)
 }

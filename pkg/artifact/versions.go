@@ -8,6 +8,8 @@ import (
 
 // Versions returns accepted versions of one Artifact, successors before the
 // versions they observed. Concurrent ties are deterministic, not temporal.
+// Retention may remove material, not accepted causal receipts. If the
+// register violates that invariant, never infer a history direction.
 func (r *Register) Versions(id ID) ([]Version, error) {
 	parents := make(map[Version][]Version)
 	for v := range r.known {
