@@ -256,6 +256,12 @@ const hookInHookFile = {
 // React's Effects: every one runs after rendering to synchronize with something.
 const effectHooks = new Set(["useEffect", "useLayoutEffect", "useInsertionEffect"]);
 
+// The name a property key or member names statically: useEffect, "useEffect" or ["useEffect"].
+function staticName(key, computed) {
+  if (key?.type === "Literal" && typeof key.value === "string") return key.value;
+  return !computed && key?.type === "Identifier" ? key.name : undefined;
+}
+
 const noEffect = {
   meta: {
     type: "problem",
@@ -282,9 +288,8 @@ const noEffect = {
       // React.useEffect
       MemberExpression(node) {
         if (
-          !node.computed &&
           reactNames.has(node.object?.name) &&
-          effectHooks.has(node.property?.name)
+          effectHooks.has(staticName(node.property, node.computed))
         ) {
           context.report({ node, messageId: "forbidden" });
         }
@@ -293,7 +298,7 @@ const noEffect = {
       VariableDeclarator(node) {
         if (node.id?.type !== "ObjectPattern" || !reactNames.has(node.init?.name)) return;
         for (const property of node.id.properties ?? []) {
-          if (effectHooks.has(property.key?.name)) {
+          if (effectHooks.has(staticName(property.key, property.computed))) {
             context.report({ node: property, messageId: "forbidden" });
           }
         }

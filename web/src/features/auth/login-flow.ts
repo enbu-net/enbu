@@ -168,10 +168,18 @@ export function createLoginFlow(deps: LoginFlowDeps) {
     }
   }
 
+  // An auto-start waits a microtask, so StrictMode's subscribe, unsubscribe and
+  // subscribe again start one sign-in, not two whose answers may cross.
+  function autoStart() {
+    queueMicrotask(() => {
+      if (listeners.size > 0 && !state.start && !state.starting) void begin();
+    });
+  }
+
   function subscribe(listener: () => void): () => void {
     listeners.add(listener);
     syncTimer();
-    if (listeners.size === 1 && deps.autoStart && !state.start && !state.starting) void begin();
+    if (listeners.size === 1 && deps.autoStart) autoStart();
     return () => {
       listeners.delete(listener);
       if (listeners.size === 0) detach();

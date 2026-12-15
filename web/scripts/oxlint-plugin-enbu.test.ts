@@ -183,20 +183,40 @@ describe("enbu Oxlint rules", () => {
     const member = (object: string, property: string) => ({
       computed: false,
       object: { type: "Identifier", name: object },
-      property: { name: property },
+      property: { type: "Identifier", name: property },
     });
     visitors.MemberExpression(member("React", "useEffect"));
     visitors.MemberExpression(member("R", "useLayoutEffect"));
     visitors.MemberExpression(member("React", "useMemo"));
     visitors.MemberExpression(member("other", "useEffect"));
+    // React["useEffect"], and React[useEffect] which names whatever the variable holds.
+    visitors.MemberExpression({
+      computed: true,
+      object: { type: "Identifier", name: "React" },
+      property: { type: "Literal", value: "useEffect" },
+    });
+    visitors.MemberExpression({
+      computed: true,
+      object: { type: "Identifier", name: "React" },
+      property: { type: "Identifier", name: "useEffect" },
+    });
+    const key = (name: string, computed = false) => ({
+      computed,
+      key: { type: "Identifier", name },
+    });
     visitors.VariableDeclarator({
       id: {
         type: "ObjectPattern",
-        properties: [{ key: { name: "useEffect" } }, { key: { name: "useState" } }],
+        properties: [
+          key("useEffect"),
+          key("useState"),
+          key("useEffect", true),
+          { computed: false, key: { type: "Literal", value: "useLayoutEffect" } },
+        ],
       },
       init: { name: "React" },
     });
 
-    expect(report).toHaveBeenCalledTimes(6);
+    expect(report).toHaveBeenCalledTimes(8);
   });
 });

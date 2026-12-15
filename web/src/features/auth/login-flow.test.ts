@@ -96,19 +96,19 @@ describe("createLoginFlow", () => {
     expect(flow.getSnapshot().start).toBeNull();
   });
 
-  it("auto-starts once when a subscriber leaves and comes back, as StrictMode does", async () => {
+  it("auto-starts one sign-in when a subscriber leaves and comes back at once, as StrictMode does", async () => {
     const { flow, deps } = setup({
       startLogin: vi
         .fn()
-        .mockResolvedValueOnce(started("stale"))
+        .mockResolvedValueOnce(started("only"))
         .mockResolvedValueOnce(started("kept")),
       autoStart: true,
     });
     flow.subscribe(() => {})();
     flow.subscribe(() => {});
-    await vi.waitFor(() => expect(flow.getSnapshot().start?.session_id).toBe("kept"));
-    expect(deps.cancelLogin).toHaveBeenCalledWith("stale");
-    expect(deps.cancelLogin).not.toHaveBeenCalledWith("kept");
+    await vi.waitFor(() => expect(flow.getSnapshot().start?.session_id).toBe("only"));
+    expect(deps.startLogin).toHaveBeenCalledTimes(1);
+    expect(deps.cancelLogin).not.toHaveBeenCalled();
   });
 
   it("shows why the sign-in could not start", async () => {
