@@ -97,13 +97,11 @@ export const mockBackend: Backend = {
     if (row.path !== file || !document) throw createAppError("conflict");
     return structuredClone(document);
   },
-  async SaveArtifactDotenv(path, selection, item, file, revision, entries) {
+  async SetDotenvEditorOpen() {},
+  async SaveArtifactDotenv(path, selection, item, file, revision) {
     const current = await mockBackend.ReadArtifactDotenv(path, selection, item, file);
     if (current.revision !== revision) throw createAppError("dotenv_changed");
-    dotenv.set(item, {
-      revision: "preview-" + String(++sequence),
-      entries: structuredClone(entries),
-    });
+    return ".enbu-dotenv-preview";
   },
   async PushArtifacts(path, selection) {
     for (const row of selected(path, selection)) {

@@ -3,10 +3,12 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha512"
 	"encoding/hex"
 	"io"
 	"os"
+	pathutil "path"
 	"path/filepath"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -18,9 +20,14 @@ import (
 // does not cap the files users can share through Artifact storage.
 const dotenvEditorLimit = 64 << 10
 
+// Allow the decoded form of a UTF-16 file plus original row names. The source
+// file limit applies separately after encoding; this just bounds processing.
+const dotenvEditorInputLimit = 4 * dotenvEditorLimit
+
 type DotenvEntry struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Key         string `json:"key"`
+	Value       string `json:"value"`
+	OriginalKey string `json:"originalKey,omitempty"`
 }
 
 type DotenvSnapshot struct {
@@ -69,24 +76,27 @@ func (a *App) ReadArtifactDotenv(ctx context.Context, l ArtifactLocation, item, 
 		snapshot.Entries = []DotenvEntry{}
 		values := doc.Values()
 		for _, key := range doc.Keys() {
-			snapshot.Entries = append(snapshot.Entries, DotenvEntry{Key: key, Value: values[key]})
+			snapshot.Entries = append(snapshot.Entries, DotenvEntry{Key: key, Value: values[key], OriginalKey: key})
 		}
 		return nil
 	})
 	return snapshot, err
 }
 
-// SaveArtifactDotenv changes only the local working file. It does not advance
-// observed revisions or publish the values, so normal Push still applies.
-func (a *App) SaveArtifactDotenv(ctx context.Context, l ArtifactLocation, item, file, revision string, entries []DotenvEntry) (err error) {
+// SaveArtifactDotenv creates a separate private local proposal, never replacing
+// the working file. A caller can compare and apply the proposal before pushing.
+func (a *App) SaveArtifactDotenv(ctx context.Context, l ArtifactLocation, item, file, revision string, entries []DotenvEntry) (proposal string, err error) {
 	defer normalizeError(&err)
-	keys, values, err := editorValues(entries)
+	edit, err := editorValues(entries)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return a.withArtifactDotenv(ctx, l, item, file, func(s *artifactSession, root *os.Root, path string) error {
-		return saveDotenvSource(ctx, s, root, path, revision, keys, values)
+	err = a.withArtifactDotenv(ctx, l, item, file, func(s *artifactSession, root *os.Root, path string) error {
+		var err error
+		proposal, err = saveDotenvSource(ctx, s, root, path, revision, edit)
+		return err
 	})
+	return proposal, err
 }
 
 func (a *App) withArtifactDotenv(ctx context.Context, l ArtifactLocation, item, file string, operation func(*artifactSession, *os.Root, string) error) error {
@@ -146,68 +156,86 @@ func dotenvRevision(raw []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func editorValues(entries []DotenvEntry) ([]string, map[string]string, error) {
-	if len(entries) > dotenv.MaxEntries {
-		return nil, nil, dotenvError(dotenv.ErrInvalid)
-	}
-	keys := make([]string, 0, len(entries))
-	values := make(map[string]string, len(entries))
-	size := 0
-	for _, entry := range entries {
-		if _, exists := values[entry.Key]; exists || !dotenv.ValidName(entry.Key) {
-			return nil, nil, dotenvError(dotenv.ErrInvalid)
-		}
-		size += len(entry.Key) + len(entry.Value)
-		if size > dotenvEditorLimit {
-			return nil, nil, dotenvTooLarge()
-		}
-		keys = append(keys, entry.Key)
-		values[entry.Key] = entry.Value
-	}
-	return keys, values, nil
+type dotenvEdit struct {
+	keys            []string
+	values, origins map[string]string
 }
 
-func saveDotenvSource(ctx context.Context, s *artifactSession, root *os.Root, path, revision string, keys []string, values map[string]string) error {
+func editorValues(entries []DotenvEntry) (dotenvEdit, error) {
+	if len(entries) > dotenv.MaxEntries {
+		return dotenvEdit{}, dotenvError(dotenv.ErrInvalid)
+	}
+	edit := dotenvEdit{
+		keys: make([]string, 0, len(entries)), values: make(map[string]string, len(entries)),
+		origins: make(map[string]string, len(entries)),
+	}
+	size := 0
+	for _, entry := range entries {
+		if _, exists := edit.values[entry.Key]; exists || !dotenv.ValidName(entry.Key) {
+			return dotenvEdit{}, dotenvError(dotenv.ErrInvalid)
+		}
+		size += len(entry.Key) + len(entry.Value) + len(entry.OriginalKey)
+		if size > dotenvEditorInputLimit {
+			return dotenvEdit{}, dotenvTooLarge()
+		}
+		edit.keys = append(edit.keys, entry.Key)
+		edit.values[entry.Key] = entry.Value
+		if entry.OriginalKey != "" {
+			edit.origins[entry.Key] = entry.OriginalKey
+		}
+	}
+	return edit, nil
+}
+
+func saveDotenvSource(ctx context.Context, s *artifactSession, root *os.Root, path, revision string, edit dotenvEdit) (string, error) {
 	current, err := readDotenvSource(root, path)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer clear(current)
 	if dotenvRevision(current) != revision {
-		return apperr.New(apperr.CodeDotenvChanged, "", nil)
+		return "", apperr.New(apperr.CodeDotenvChanged, "", nil)
 	}
-	data, err := dotenv.Apply(current, keys, values)
+	data, err := dotenv.ApplyWithOrigins(current, edit.keys, edit.values, edit.origins)
 	if err != nil {
-		return dotenvError(err)
+		return "", dotenvError(err)
 	}
 	defer clear(data)
 	if len(data) > dotenvEditorLimit {
-		return dotenvTooLarge()
+		return "", dotenvTooLarge()
 	}
 	if bytes.Equal(current, data) {
-		return nil
+		return "", nil
 	}
-	lock, err := s.lockState(ctx)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	if err := ignoreOutput(ctx, root, path); err != nil {
-		return err
-	}
-	return writeCheckedDotenv(root, path, revision, data)
+	return storeDotenvProposal(ctx, s, root, path, revision, data)
 }
 
-// The staging callback checks the original bytes immediately before the
-// atomic rename. The caller's pin lock serializes enbu operations, but a
-// different editor can still write between this check and the rename; the
-// filesystem does not offer a portable compare-and-swap by file content.
-func writeCheckedDotenv(root *os.Root, path, revision string, data []byte) error {
-	return writeStaged(root, path, func(f *os.File) error {
+func storeDotenvProposal(ctx context.Context, s *artifactSession, root *os.Root, path, revision string, data []byte) (string, error) {
+	lock, err := s.lockState(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer lock.Close()
+	var suffix [8]byte
+	_, _ = rand.Read(suffix[:])
+	proposal := pathutil.Join(pathutil.Dir(path), ".enbu-dotenv-"+hex.EncodeToString(suffix[:]))
+	if err := ignoreOutput(ctx, root, proposal); err != nil {
+		return "", err
+	}
+	if err := writeDotenvProposal(root, path, proposal, revision, data); err != nil {
+		return "", err
+	}
+	return proposal, nil
+}
+
+// The recheck rejects a known stale base, not a content compare-and-swap.
+// Changes after the recheck are safe: installation never targets the source.
+func writeDotenvProposal(root *os.Root, source, proposal, revision string, data []byte) error {
+	return writeNewStaged(root, proposal, func(f *os.File) error {
 		_, err := f.Write(data)
 		return err
 	}, func() error {
-		now, err := readDotenvSource(root, path)
+		now, err := readDotenvSource(root, source)
 		defer clear(now)
 		if err != nil || dotenvRevision(now) != revision {
 			return apperr.New(apperr.CodeDotenvChanged, "", nil)

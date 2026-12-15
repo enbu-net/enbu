@@ -83,3 +83,8 @@ export function installExternalLinkHandling(): void {
     return null;
   };
 }
+
+/** Exchange an in-memory VS Code draft; other hosts never accept draft text. */
+export async function exchangeDotenvDraft(key: string, draft?: string): Promise<unknown> {
+  return vscodeBridge?.dotenvDraft(key, draft);
+}

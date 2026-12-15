@@ -12,6 +12,12 @@ import (
 // Apply edits the existing document instead of reserializing it as a map.
 // Row order affects only new assignments. Existing entries keep their layout.
 func Apply(data []byte, keys []string, values map[string]string) ([]byte, error) {
+	return ApplyWithOrigins(data, keys, values, nil)
+}
+
+// ApplyWithOrigins takes final names mapped to the original rows they edit.
+// An empty mapping means every row is new; nil treats unchanged names as origins.
+func ApplyWithOrigins(data []byte, keys []string, values, origins map[string]string) ([]byte, error) {
 	if _, err := Format(values); err != nil {
 		return nil, err
 	}
@@ -20,14 +26,8 @@ func Apply(data []byte, keys []string, values map[string]string) ([]byte, error)
 		return nil, err
 	}
 	pending := maps.Clone(values)
-	for _, key := range doc.Keys() {
-		value, keep := pending[key]
-		if !keep {
-			doc.Unset(key)
-			continue
-		}
-		doc.replaceValue(key, value)
-		delete(pending, key)
+	if err := doc.editExisting(pending, origins); err != nil {
+		return nil, err
 	}
 	lineEnd := documentLineEnd(data)
 	for _, key := range keys {
@@ -64,13 +64,47 @@ func documentLineEnd(data []byte) string {
 	return "\n"
 }
 
-func (d *Document) replaceValue(key, value string) {
-	for i, e := range d.entries {
-		if e.Key == key && e.Value != value {
-			d.entries[i] = entry{Key: key, Value: value, Text: changedAssignment(e.Text, value)}
-			return
+func (d *Document) editExisting(pending, origins map[string]string) error {
+	targets := make(map[string]string, len(origins))
+	for target, origin := range origins {
+		if _, ok := pending[target]; !ok || targets[origin] != "" || origin == "" {
+			return ErrInvalid
+		}
+		targets[origin] = target
+	}
+	kept := d.entries[:0]
+	for _, e := range d.entries {
+		if e.Key == "" {
+			kept = append(kept, e)
+			continue
+		}
+		key := e.Key
+		if origins != nil {
+			key = targets[e.Key]
+			delete(targets, e.Key)
+		}
+		if value, keep := pending[key]; keep {
+			kept = append(kept, e.edit(key, value))
+			delete(pending, key)
 		}
 	}
+	d.entries = kept
+	if len(targets) > 0 {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func (e entry) edit(key, value string) entry {
+	text := e.Text
+	if key != e.Key {
+		start := strings.LastIndex(text[:strings.IndexByte(text, '=')], e.Key)
+		text = text[:start] + key + text[start+len(e.Key):]
+	}
+	if value != e.Value {
+		text = changedAssignment(text, value)
+	}
+	return entry{Key: key, Value: value, Text: text}
 }
 
 // changedAssignment keeps the already-parsed key, export, spacing, comment and

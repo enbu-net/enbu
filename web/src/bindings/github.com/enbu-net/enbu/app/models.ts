@@ -320,6 +320,7 @@ export class ArtifactScreen {
 export class DotenvEntry {
     "key": string;
     "value": string;
+    "originalKey"?: string;
 
     /** Creates a new DotenvEntry instance. */
     constructor($$source: Partial<DotenvEntry> = {}) {

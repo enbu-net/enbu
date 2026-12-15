@@ -1,12 +1,15 @@
 package app
 
 import (
+	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/enbu-net/enbu/app/apptest"
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -108,7 +111,7 @@ func TestDotenvEditorBindsModeAndMappingAndRefusesInvalidDrafts(t *testing.T) {
 		if _, err := a.ReadArtifactDotenv(ctx, l, mapping[0], mapping[1]); !apperr.Is(err, apperr.CodeConflict) {
 			t.Fatalf("wrong mapping read: %v", err)
 		}
-		if err := a.SaveArtifactDotenv(ctx, l, mapping[0], mapping[1], snapshot.Revision, nil); !apperr.Is(err, apperr.CodeConflict) {
+		if _, err := a.SaveArtifactDotenv(ctx, l, mapping[0], mapping[1], snapshot.Revision, nil); !apperr.Is(err, apperr.CodeConflict) {
 			t.Fatalf("wrong mapping save: %v", err)
 		}
 	}
@@ -116,7 +119,7 @@ func TestDotenvEditorBindsModeAndMappingAndRefusesInvalidDrafts(t *testing.T) {
 		{{Key: "1KEY", Value: "fixture"}},
 		{{Key: "DUP", Value: "blue"}, {Key: "DUP", Value: "red"}},
 	} {
-		if err := a.SaveArtifactDotenv(ctx, l, id, ".env", snapshot.Revision, invalid); !apperr.Is(err, apperr.CodeDotenvInvalid) {
+		if _, err := a.SaveArtifactDotenv(ctx, l, id, ".env", snapshot.Revision, invalid); !apperr.Is(err, apperr.CodeDotenvInvalid) {
 			t.Fatalf("invalid edit: %v", err)
 		}
 	}
@@ -135,7 +138,7 @@ func TestDotenvStagedInstallDoesNotReplaceNewRevision(t *testing.T) {
 	const name = ".env"
 	const later = "COLOR=yellow\n"
 	dotenvOK(t, root.WriteFile(name, []byte(later), 0o600))
-	if err := writeCheckedDotenv(root, name, dotenvRevision([]byte(fixtureDotenv)), []byte("COLOR=red\n")); !apperr.Is(err, apperr.CodeDotenvChanged) {
+	if err := writeDotenvProposal(root, name, ".enbu-dotenv-fixture", dotenvRevision([]byte(fixtureDotenv)), []byte("COLOR=red\n")); !apperr.Is(err, apperr.CodeDotenvChanged) {
 		t.Fatalf("staged update did not check revision: %v", err)
 	}
 	raw, err := root.ReadFile(name)
@@ -144,5 +147,58 @@ func TestDotenvStagedInstallDoesNotReplaceNewRevision(t *testing.T) {
 	dotenvOK(t, err)
 	if string(raw) != later || len(entries) != 1 {
 		t.Fatal("refused install changed the working file or left a staging file")
+	}
+}
+
+func TestDotenvProposalUsesOriginalEncodedLimit(t *testing.T) {
+	t.Parallel()
+	a, l := newDotenvApp(t)
+	path := filepath.Join(a.RepositoryDir, ".env")
+	body := []byte{0xff, 0xfe}
+	for _, unit := range utf16.Encode([]rune("TEXT=\"" + strings.Repeat("あ", 23_000) + "\"\r\n" + fixtureDotenv)) {
+		body = binary.LittleEndian.AppendUint16(body, unit)
+	}
+	dotenvOK(t, os.WriteFile(path, body, 0o600))
+	ctx := t.Context()
+	f, err := a.ArtifactTrack(ctx, l, ".env", artifact.Metadata{Mode: artifact.Dotenv})
+	dotenvOK(t, err)
+	id := hex.EncodeToString(f.ID[:])
+	doc, err := a.ReadArtifactDotenv(ctx, l, id, ".env")
+	dotenvOK(t, err)
+	doc.Entries[1].Value = "red"
+	proposal, err := a.SaveArtifactDotenv(ctx, l, id, ".env", doc.Revision, doc.Entries)
+	dotenvOK(t, err)
+	data, err := os.ReadFile(filepath.Join(a.RepositoryDir, proposal))
+	dotenvOK(t, err)
+	if len(data) >= dotenvEditorLimit || data[0] != 0xff || data[1] != 0xfe {
+		t.Fatal("proposal lost its UTF-16 encoding or ignored the encoded size")
+	}
+	doc.Entries[1].Value = strings.Repeat("あ", 20_000)
+	if _, err := a.SaveArtifactDotenv(ctx, l, id, ".env", doc.Revision, doc.Entries); !apperr.Is(err, apperr.CodeDotenvTooLarge) {
+		t.Fatalf("oversized encoded proposal accepted: %v", err)
+	}
+}
+
+func TestDotenvProposalDoesNotReplaceAnyExistingFile(t *testing.T) {
+	t.Parallel()
+	root, err := os.OpenRoot(t.TempDir())
+	dotenvOK(t, err)
+	defer root.Close()
+	const proposed = ".enbu-dotenv-fixture"
+	dotenvOK(t, root.WriteFile(".env", []byte(fixtureDotenv), 0o600))
+	dotenvOK(t, root.WriteFile(proposed, []byte("existing output"), 0o600))
+	edit := func(name string) error {
+		return writeDotenvProposal(root, ".env", name, dotenvRevision([]byte(fixtureDotenv)), []byte("COLOR=red\n"))
+	}
+	if err := edit(proposed); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("expected no-replace collision: %v", err)
+	}
+	dotenvOK(t, edit(proposed+"-other"))
+	for path, want := range map[string]string{".env": fixtureDotenv, proposed: "existing output", proposed + "-other": "COLOR=red\n"} {
+		got, err := root.ReadFile(path)
+		dotenvOK(t, err)
+		if string(got) != want {
+			t.Fatalf("wrong content preserved at %s", path)
+		}
 	}
 }

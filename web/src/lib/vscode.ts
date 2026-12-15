@@ -48,10 +48,22 @@ export class VsCodeBridge {
 
   /** Calls a desktop service method. A failure rejects with the AppError payload as its cause. */
   call(method: string, params: unknown[]): Promise<unknown> {
+    return this.#request((id) => ({ type: "call", id, method, params }));
+  }
+
+  dotenvDraft(key: string, value?: string): Promise<unknown> {
+    return this.#request((id) =>
+      value === undefined
+        ? { type: "dotenvDraft", id, key }
+        : { type: "dotenvDraft", id, key, value },
+    );
+  }
+
+  #request(message: (id: number) => WebviewMessage): Promise<unknown> {
     const id = ++this.#nextID;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
-      this.#api.postMessage({ type: "call", id, method, params });
+      this.#api.postMessage(message(id));
     });
   }
 

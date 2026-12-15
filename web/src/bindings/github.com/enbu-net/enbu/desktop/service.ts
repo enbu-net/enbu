@@ -187,7 +187,7 @@ export function RestartApp(): $CancellablePromise<void> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.RestartApp");
 }
 
-export function SaveArtifactDotenv(path: string, selection: string, item: string, file: string, revision: string, entries: app$0.DotenvEntry[]): $CancellablePromise<void> {
+export function SaveArtifactDotenv(path: string, selection: string, item: string, file: string, revision: string, entries: app$0.DotenvEntry[]): $CancellablePromise<string> {
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SaveArtifactDotenv", path, selection, item, file, revision, entries);
 }
 
@@ -195,6 +195,14 @@ export function SelectRepository(path: string): $CancellablePromise<$models.Repo
     return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SelectRepository", path).then(($result: any) => {
         return $$createType0($result);
     });
+}
+
+/**
+ * SetDotenvEditorOpen gates normal native window close while the editor is
+ * open. The webview acquires the gate before exposing editable inputs.
+ */
+export function SetDotenvEditorOpen(open: boolean): $CancellablePromise<void> {
+    return $Call.ByName("github.com/enbu-net/enbu/desktop.Service.SetDotenvEditorOpen", open);
 }
 
 export function StartOAuthLogin(): $CancellablePromise<$models.OAuthStart> {

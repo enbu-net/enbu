@@ -57,10 +57,10 @@ func TestDotenvEditorRoundTripRejectsStaleFileAndLeavesSharingExplicit(t *testin
 	entries := doc.Entries[:1]
 	entries[0].Value = "red"
 	add := entries[0]
-	add.Key, add.Value = "ADD", "value # literal"
+	add.Key, add.Value, add.OriginalKey = "ADD", "value # literal", ""
 	entries = append(entries, add)
 	write(original + "# externally edited\n")
-	if err := s.SaveArtifactDotenv(dir, selection.Artifact, id, ".env", doc.Revision, entries); !apperr.Is(err, apperr.CodeDotenvChanged) {
+	if _, err := s.SaveArtifactDotenv(dir, selection.Artifact, id, ".env", doc.Revision, entries); !apperr.Is(err, apperr.CodeDotenvChanged) {
 		t.Fatalf("stale edit did not return a conflict: %v", err)
 	}
 	if read() != original+"# externally edited\n" {
@@ -70,16 +70,25 @@ func TestDotenvEditorRoundTripRejectsStaleFileAndLeavesSharingExplicit(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveArtifactDotenv(dir, selection.Artifact, id, ".env", doc.Revision, entries); err != nil {
+	copyName, err := s.SaveArtifactDotenv(dir, selection.Artifact, id, ".env", doc.Revision, entries)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := read(); got != "# sample\nCOLOR='red' # keep\n# externally edited\nADD=\"value # literal\"\n" {
+	if read() != original+"# externally edited\n" {
+		t.Fatal("saving a copy changed the working file")
+	}
+	candidate, err := os.ReadFile(filepath.Join(dir, copyName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(candidate); got != "# sample\nCOLOR='red' # keep\n# externally edited\nADD=\"value # literal\"\n" {
 		t.Fatalf("unexpected saved layout: %q", got)
 	}
 	view, err = s.GetArtifacts(dir, selection.Artifact)
 	if err != nil || len(view.Files) != 1 || view.Files[0].Versions != 0 {
 		t.Fatalf("saving should not publish: %v", err)
 	}
+	write(string(candidate)) // The user explicitly applies the proposal.
 	if err := s.PushArtifacts(dir, selection.Artifact); err != nil {
 		t.Fatal(err)
 	}
@@ -89,5 +98,21 @@ func TestDotenvEditorRoundTripRejectsStaleFileAndLeavesSharingExplicit(t *testin
 	}
 	if _, err := hex.DecodeString(view.Files[0].ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDotenvEditorGuardsNativeCloseUntilExplicitFinish(t *testing.T) {
+	t.Parallel()
+	s := NewService(newTestApp(t))
+	if DotenvEditorOpen(s) {
+		t.Fatal("new service unexpectedly blocks native close")
+	}
+	s.SetDotenvEditorOpen(true)
+	if !DotenvEditorOpen(s) {
+		t.Fatal("editor session did not guard native close")
+	}
+	s.SetDotenvEditorOpen(false)
+	if DotenvEditorOpen(s) {
+		t.Fatal("explicit finish did not release native close")
 	}
 }

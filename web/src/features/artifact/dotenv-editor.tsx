@@ -4,8 +4,10 @@ import { ErrorAlert } from "../../components/error-alert";
 import { ModalDialog } from "../../components/modal-dialog";
 import { Button, Heading, Input, Text, Textarea } from "../../components/ui";
 import type { ArtifactRow, DotenvEntry, DotenvSnapshot } from "../../lib/types";
+import { useHost } from "../../lib/use-host";
 import { m } from "../../paraglide/messages";
-import { useDotenvEditor, type DraftEntry } from "./use-dotenv-editor";
+import type { DraftEntry } from "./dotenv-draft";
+import { useDotenvEditor, useDotenvGuard } from "./use-dotenv-editor";
 import type { ArtifactsView } from "./use-artifacts";
 
 export function EditDotenv({
@@ -18,17 +20,24 @@ export function EditDotenv({
   disabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const guard = useDotenvGuard(setOpen);
   return (
     <>
-      <Button variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
+      {guard.error && <ErrorAlert error={guard.error} />}
+      <Button
+        variant="outline"
+        disabled={disabled || guard.busy}
+        onClick={() => void guard.toggle(true)}
+      >
         {m.dotenv_edit()}
       </Button>
       {open && (
         <DotenvEditor
           row={row}
+          scope={view.dotenvScope}
           load={view.readDotenv}
           save={view.saveDotenv}
-          onClose={() => setOpen(false)}
+          onClose={() => void guard.toggle(false)}
         />
       )}
     </>
@@ -37,18 +46,22 @@ export function EditDotenv({
 
 function DotenvEditor({
   row,
+  scope,
   load,
   save,
   onClose,
 }: {
   row: ArtifactRow;
+  scope: string;
   load: (row: ArtifactRow) => Promise<DotenvSnapshot>;
-  save: (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => Promise<void>;
+  save: (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => Promise<string>;
   onClose: () => void;
 }) {
   const title = useId();
   const desc = useId();
-  const state = useDotenvEditor(row, load, save, onClose);
+  const host = useHost();
+  const state = useDotenvEditor(row, scope, load, save, onClose);
+  const close = () => void state.close();
   const [confirm, setConfirm] = useState(false);
   return (
     <ModalDialog
@@ -56,7 +69,7 @@ function DotenvEditor({
       describedBy={desc}
       dismissible={!state.dirty && !state.saving}
       wide
-      onClose={onClose}
+      onClose={close}
     >
       <VStack alignItems="stretch" gap="3">
         <Heading as="h2" id={title}>
@@ -65,16 +78,27 @@ function DotenvEditor({
         <Text>{row.path}</Text>
         <Text id={desc}>{m.dotenv_saveHelp()}</Text>
         {state.error && <ErrorAlert error={state.error} />}
+        {state.saved === undefined && <DraftNotice host={host} state={state} />}
+        {state.saved !== undefined && (
+          <>
+            <Text role="status">
+              {state.saved ? m.dotenv_copyWritten({ path: state.saved }) : m.dotenv_noChanges()}
+            </Text>
+            <Button onClick={close} disabled={state.saving}>
+              {m.dotenv_done()}
+            </Button>
+          </>
+        )}
         {state.loading && <Text role="status">{m.common_loading()}</Text>}
         {!state.loaded && state.error && (
           <Button onClick={() => void state.reload()}>{m.common_retry()}</Button>
         )}
         {!state.loaded && (
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={close}>
             {m.artifact_cancel()}
           </Button>
         )}
-        {state.loaded && (
+        {state.loaded && state.saved === undefined && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -101,7 +125,7 @@ function DotenvEditor({
                   <Button variant="outline" onClick={() => setConfirm(false)}>
                     {m.dotenv_keepEditing()}
                   </Button>
-                  <Button onClick={onClose}>{m.dotenv_discard()}</Button>
+                  <Button onClick={close}>{m.dotenv_discard()}</Button>
                 </Flex>
               ) : (
                 <Flex gap="2" flexWrap="wrap">
@@ -110,7 +134,7 @@ function DotenvEditor({
                     disabled={state.busy}
                     onClick={() => {
                       if (state.dirty) setConfirm(true);
-                      else onClose();
+                      else close();
                     }}
                   >
                     {m.artifact_cancel()}
@@ -128,6 +152,32 @@ function DotenvEditor({
   );
 }
 
+function DraftNotice({
+  host,
+  state,
+}: {
+  host: ReturnType<typeof useHost>;
+  state: ReturnType<typeof useDotenvEditor>;
+}) {
+  if (host === "desktop") return <Text>{m.dotenv_closeDesktop()}</Text>;
+  if (host !== "vscode") return null;
+  return (
+    <>
+      <Text>{m.dotenv_closeVSCode()}</Text>
+      {state.recovered && <Text role="status">{m.dotenv_draftRecovered()}</Text>}
+      {state.dirty && state.status === "pending" && (
+        <Text role="status">{m.dotenv_draftPending()}</Text>
+      )}
+      {state.dirty && state.status === "unavailable" && (
+        <Text role="status">{m.dotenv_draftUnavailable()}</Text>
+      )}
+      {state.dirty && state.status === "retained" && (
+        <Text role="status">{m.dotenv_draftRetained()}</Text>
+      )}
+    </>
+  );
+}
+
 function EditVariable({
   item,
   index,
@@ -138,12 +188,13 @@ function EditVariable({
   item: DraftEntry;
   index: number;
   disabled: boolean;
-  onEdit: (change: Partial<DotenvEntry>) => void;
+  onEdit: (change: Partial<DraftEntry>) => void;
   onRemove: () => void;
 }) {
   const [visible, setVisible] = useState(!item.key);
   const keyId = useId();
   const valueId = useId();
+  const exactHint = useId();
   const number = index + 1;
   return (
     <VStack alignItems="stretch" gap="2">
@@ -159,8 +210,10 @@ function EditVariable({
       {visible && (
         <>
           <styled.label htmlFor={valueId}>{m.dotenv_value({ number })}</styled.label>
+          {item.exact && <Text id={exactHint}>{m.dotenv_exactHelp()}</Text>}
           <Textarea
             id={valueId}
+            aria-describedby={item.exact ? exactHint : undefined}
             value={item.value}
             disabled={disabled}
             autoComplete="off"

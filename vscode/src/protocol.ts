@@ -28,6 +28,15 @@ export function parseWebviewMessage(
       const args: unknown[] = params;
       return { type: "call", id, method, params: args };
     }
+    case "dotenvDraft": {
+      const { id, key, value } = message;
+      if (typeof id !== "number" || !Number.isSafeInteger(id)) return undefined;
+      if (typeof key !== "string" || key.length > 16384) return undefined;
+      if (value === undefined) return { type: "dotenvDraft", id, key };
+      // A bounded IPC copy of the editor state, never stored in VS Code state.
+      if (typeof value !== "string" || value.length > 2 * 1024 * 1024) return undefined;
+      return { type: "dotenvDraft", id, key, value };
+    }
     case "openExternal": {
       const { url } = message;
       if (typeof url !== "string" || !isWebURL(url)) return undefined;

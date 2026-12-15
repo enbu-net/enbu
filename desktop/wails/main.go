@@ -226,6 +226,11 @@ func run() error {
 		URL:              "/",
 		BackgroundColour: application.NewRGB(0xfa, 0xfa, 0xfa),
 	})
+	mainWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if desktop.DotenvEditorOpen(core) {
+			event.Cancel()
+		}
+	})
 	wailsApp.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(*application.ApplicationEvent) {
 		slog.Info("URL opened")
 		activate(mainWindow)
@@ -261,6 +266,7 @@ func appOptions(core *desktop.Service, cancel context.CancelFunc, mainWindow **a
 		Linux: application.LinuxOptions{
 			ApplicationID: desktopID,
 		},
+		ShouldQuit: func() bool { return !desktop.DotenvEditorOpen(core) },
 		OnShutdown: func() {
 			cancel()
 			if winbridge.InWSL() {

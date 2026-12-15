@@ -25,6 +25,22 @@ func (a *App) folder() string {
 // writeStaged streams to a private sibling and only installs a completely
 // verified file. A caller can recheck the local base just before the rename.
 func writeStaged(root *os.Root, name string, write func(*os.File) error, check func() error) error {
+	return stageFile(root, name, write, check, root.Rename)
+}
+
+// writeNewStaged installs a verified file only at a new name. Linking the
+// private sibling is an atomic no-replace operation; there is no fallback
+// that can overwrite an existing file.
+func writeNewStaged(root *os.Root, name string, write func(*os.File) error, check func() error) error {
+	return stageFile(root, name, write, check, func(src, dst string) error {
+		if err := root.Link(src, dst); err != nil {
+			return err
+		}
+		return root.Remove(src)
+	})
+}
+
+func stageFile(root *os.Root, name string, write func(*os.File) error, check func() error, install func(string, string) error) error {
 	native := filepath.FromSlash(name)
 	var suffix [8]byte
 	_, _ = rand.Read(suffix[:])
@@ -49,7 +65,7 @@ func writeStaged(root *os.Root, name string, write func(*os.File) error, check f
 		werr = check()
 	}
 	if werr == nil {
-		werr = root.Rename(tmp, native)
+		werr = install(tmp, native)
 	}
 	if werr != nil {
 		_ = root.Remove(tmp)

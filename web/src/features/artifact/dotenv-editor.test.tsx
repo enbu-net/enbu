@@ -82,11 +82,13 @@ it("masks values until asked, then edits, adds and removes in one local save", a
     ".env",
     "reviewed",
     [
-      { key: "COLOR", value: "red" },
+      { key: "COLOR", value: "red", originalKey: "COLOR" },
       { key: "EXTRA", value: "two\nlines" },
     ],
   );
   expect(backend.PushArtifacts).not.toHaveBeenCalled();
+  expect(container.textContent).toContain(m.dotenv_copyWritten({ path: ".enbu-dotenv-test" }));
+  await click(m.dotenv_done());
   expect(openDialog()).toBeNull();
 });
 
@@ -126,4 +128,29 @@ it("tracks a dotenv path explicitly and keeps ordinary binary tracking unchanged
   typeInto(field, "cert.der");
   await click(m.artifact_add());
   expect(backend.TrackArtifact).toHaveBeenCalledExactlyOnceWith("/example", "selected", "cert.der");
+});
+
+it("edits exact CRLF and LF values without changing existing line endings", async () => {
+  vi.mocked(backend.GetArtifacts).mockResolvedValue(view);
+  vi.mocked(backend.ReadArtifactDotenv).mockResolvedValue({
+    revision: "exact",
+    entries: [{ key: "ORIGINAL", value: "a\r\nb\nc\rd" }],
+  });
+  await renderAndSettle(<Artifacts path="/example" selection="selected" />);
+  await click(m.dotenv_edit());
+  await click(m.dotenv_showValue({ number: 1 }));
+  expect(defined(openDialog()).querySelector("textarea")?.value).toBe('"a\\r\\nb\\nc\\rd"');
+  typeInto(labelledInput(m.dotenv_key({ number: 1 })), "RENAMED");
+  setValue(1, '"a\\r\\nb\\nc\\rd!');
+  expect(defined(queryButton(m.dotenv_save())).disabled).toBe(true);
+  setValue(1, '"a\\r\\nb\\nc\\rd!"');
+  await click(m.dotenv_save());
+  expect(backend.SaveArtifactDotenv).toHaveBeenCalledExactlyOnceWith(
+    "/example",
+    "selected",
+    "environment",
+    ".env",
+    "exact",
+    [{ key: "RENAMED", value: "a\r\nb\nc\rd!", originalKey: "ORIGINAL" }],
+  );
 });

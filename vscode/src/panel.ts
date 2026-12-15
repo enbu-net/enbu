@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
+import { DotenvDrafts } from "./dotenv-drafts";
 import { internalError, isWebURL, parseWebviewMessage, type HostMessage } from "./protocol";
 import { RpcError } from "./rpc";
 import { resolveBinary, startSidecar, type Sidecar } from "./sidecar";
@@ -11,6 +12,7 @@ import { renderHtml } from "./webview";
  * relays calls to enbu and enbu's events back.
  */
 export class EnbuPanel {
+  static readonly #drafts = new DotenvDrafts();
   static #current: EnbuPanel | undefined;
 
   readonly #panel: vscode.WebviewPanel;
@@ -105,6 +107,9 @@ export class EnbuPanel {
               error: err instanceof RpcError && err.data ? err.data : internalError,
             }),
         );
+      } else if (message?.type === "dotenvDraft") {
+        const result = EnbuPanel.#drafts.exchange(message.key, message.value);
+        this.#post({ type: "result", id: message.id, result });
       } else if (message?.type === "openExternal") {
         void this.#openExternal(message.url);
       }

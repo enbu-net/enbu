@@ -39,12 +39,10 @@ export function useArtifacts(path: string, selection: string) {
       apply(() =>
         dotenv ? backend.TrackDotenvArtifact(...args, file) : backend.TrackArtifact(...args, file),
       ),
+    dotenvScope: JSON.stringify(args),
     readDotenv: (row: ArtifactRow) => backend.ReadArtifactDotenv(...args, row.id, row.path),
-    saveDotenv: async (row: ArtifactRow, revision: string, entries: DotenvEntry[]) => {
-      await backend.SaveArtifactDotenv(...args, row.id, row.path, revision, entries);
-      // A local save has succeeded even if the storage-backed list refresh stalls.
-      void query.reload();
-    },
+    saveDotenv: (row: ArtifactRow, revision: string, entries: DotenvEntry[]) =>
+      backend.SaveArtifactDotenv(...args, row.id, row.path, revision, entries),
     remove: (row: ArtifactRow) =>
       apply(() => backend.RemoveArtifact(...args, row.id, row.path, row.base ?? [])),
     push: () => apply(() => backend.PushArtifacts(...args)),

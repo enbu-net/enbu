@@ -101,3 +101,23 @@ func FuzzApplyRoundTrip(f *testing.F) {
 		}
 	})
 }
+
+func TestApplyWithOriginsRetainsMixedLayoutAndRenameSwap(t *testing.T) {
+	t.Parallel()
+	current := []byte("# heading\r\n export A = 'blue' # keep a\nB=\"two\\r\\nlines\"\r\n")
+	keys := []string{"B", "A", "C"}
+	values := map[string]string{"B": "blue", "A": "two\r\nlines!", "C": "new"}
+	output, err := ApplyWithOrigins(current, keys, values, map[string]string{"B": "A", "A": "B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "# heading\r\n export B = 'blue' # keep a\nA=\"two\\r\\nlines!\"\r\nC=\"new\"\r\n"
+	if string(output) != want {
+		t.Fatalf("renaming mixed-ending rows changed their layout: %q", output)
+	}
+	for _, origins := range []map[string]string{{"B": "A", "A": "A"}, {"B": "OTHER"}} {
+		if _, err := ApplyWithOrigins(current, keys, values, origins); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("invalid origin mapping accepted: %v", err)
+		}
+	}
+}
