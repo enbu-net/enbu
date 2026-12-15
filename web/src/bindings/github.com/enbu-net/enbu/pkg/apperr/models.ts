@@ -65,8 +65,20 @@ export enum Code {
      * the dotenv input exceeds the run limit
      */
     CodeFileTooLarge = "file_too_large",
+
+    /**
+     * the working document or edit has invalid dotenv syntax
+     */
     CodeDotenvInvalid = "dotenv_invalid",
+
+    /**
+     * the working file no longer matches the editor revision
+     */
     CodeDotenvChanged = "dotenv_changed",
+
+    /**
+     * the document exceeds the interactive editor limit
+     */
     CodeDotenvTooLarge = "dotenv_too_large",
 
     /**

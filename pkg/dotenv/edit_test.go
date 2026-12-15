@@ -2,8 +2,11 @@ package dotenv
 
 import (
 	"bytes"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestApplyPreservesUntouchedLayoutAndEditedComments(t *testing.T) {
@@ -42,4 +45,59 @@ func TestApplyKeepsEncodingAndExistingEmptyValues(t *testing.T) {
 			t.Fatal("encoding did not round-trip", err)
 		}
 	}
+}
+
+func TestApplyQuotesAndKeepsInlineComments(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		source string
+		value  string
+	}{
+		{"A='old' # comment\n", "it's \"quoted\" and uses \\"},
+		{"A=old  # comment\n", "\"quoted\" \\"},
+		{"A=old    # comment\n", "under # another hash"},
+	} {
+		got, err := Apply([]byte(tc.source), []string{"A"}, map[string]string{"A": tc.value})
+		if err != nil || !bytes.HasSuffix(got, []byte("# comment\n")) {
+			t.Fatalf("lost inline comment: %q, %v", got, err)
+		}
+		parsed, err := Parse(got)
+		if err != nil || parsed["A"] != tc.value {
+			t.Fatalf("edit did not round trip: %q, %v", got, err)
+		}
+	}
+}
+
+func TestApplyDeleteAllAndRefuseMissingOrder(t *testing.T) {
+	t.Parallel()
+	source := []byte("# preserved\nA=old\n\nB=old\n")
+	got, err := Apply(source, nil, map[string]string{})
+	if err != nil || string(got) != "# preserved\n\n" {
+		t.Fatalf("delete all: %q, %v", got, err)
+	}
+	if _, err := Apply(source, []string{"A"}, map[string]string{"NEW": "value"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("missing new-key order: %v", err)
+	}
+}
+
+func FuzzApplyRoundTrip(f *testing.F) {
+	for _, value := range []string{"", "it's \"quoted\" \\", "contains # and\nnewlines", " 色 "} {
+		f.Add(value)
+	}
+	f.Fuzz(func(t *testing.T, value string) {
+		if len(value) > 4096 || !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+			t.Skip()
+		}
+		for _, source := range []string{"A='old' # comment\n", "A=plain # comment\n", "A=\"old\" # comment\n"} {
+			values := map[string]string{"A": value, "NEW": value}
+			got, err := Apply([]byte(source), []string{"A", "NEW"}, values)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := Parse(got)
+			if err != nil || !reflect.DeepEqual(values, parsed) {
+				t.Fatal("edited variables did not round trip")
+			}
+		}
+	})
 }

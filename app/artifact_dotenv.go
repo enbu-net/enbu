@@ -195,6 +195,14 @@ func saveDotenvSource(ctx context.Context, s *artifactSession, root *os.Root, pa
 	if err := ignoreOutput(ctx, root, path); err != nil {
 		return err
 	}
+	return writeCheckedDotenv(root, path, revision, data)
+}
+
+// The staging callback checks the original bytes immediately before the
+// atomic rename. The caller's pin lock serializes enbu operations, but a
+// different editor can still write between this check and the rename; the
+// filesystem does not offer a portable compare-and-swap by file content.
+func writeCheckedDotenv(root *os.Root, path, revision string, data []byte) error {
 	return writeStaged(root, path, func(f *os.File) error {
 		_, err := f.Write(data)
 		return err

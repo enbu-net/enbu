@@ -35,9 +35,9 @@ const (
 	CodeUpdateUnverified    Code = "update_unverified" // a downloaded update failed its signature or checksum and was not installed
 	CodeFilePathInvalid     Code = "file_path_invalid" // an environment file's path is outside the folder or a place enbu never writes
 	CodeFileTooLarge        Code = "file_too_large"    // the dotenv input exceeds the run limit
-	CodeDotenvInvalid       Code = "dotenv_invalid"
-	CodeDotenvChanged       Code = "dotenv_changed"
-	CodeDotenvTooLarge      Code = "dotenv_too_large"
+	CodeDotenvInvalid       Code = "dotenv_invalid"    // the working document or edit has invalid dotenv syntax
+	CodeDotenvChanged       Code = "dotenv_changed"    // the working file no longer matches the editor revision
+	CodeDotenvTooLarge      Code = "dotenv_too_large"  // the document exceeds the interactive editor limit
 
 	// Command line mistakes. Their parameters are command names, flag names
 	// and usage lines enbu itself defines, never what was typed as a value,

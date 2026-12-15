@@ -89,7 +89,9 @@ Track an existing .env file with **Use .env key-by-key merging** enabled, then c
 **Edit .env variables**. Values are hidden until you show them. You can add, edit
 and remove entries, and **Save on this device** only changes the working file.
 Choose **Send changes** to publish it encrypted. If another editor changes the
-file first, enbu will ask you to reopen it instead of overwriting those bytes.
+file before the final save check, enbu asks you to reopen it. The save is an
+atomic file replacement, but this check cannot prevent another editor from
+writing in the small window between the check and the rename.
 For a remote-only file, **Save to this device** first. Files tracked as opaque
 retain their existing mode and are not converted automatically.
 
