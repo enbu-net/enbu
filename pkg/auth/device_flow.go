@@ -19,8 +19,11 @@ const (
 	deviceGrantType = "urn:ietf:params:oauth:grant-type:device_code"
 	// Sign-in precedes workspace creation and membership. Neither needs
 	// package deletion. write:packages includes pulling on GHCR.
-	deviceScopes       = "write:packages"
-	pruneScopes        = "read:packages delete:packages"
+	packageReadScope   = "read:packages"
+	packageWriteScope  = "write:packages"
+	packageDeleteScope = "delete:packages"
+	deviceScopes       = packageWriteScope
+	pruneScopes        = packageReadScope + " " + packageDeleteScope
 	maxDeviceValueSize = 2048
 	maxResponseBytes   = 4 * 1024
 	// defaultClientID is enbu's public GitHub OAuth app; ENBU_CLIENT_ID
@@ -119,8 +122,8 @@ func (c Client) deviceFlow() *deviceFlowClient {
 }
 
 // PruneToken supplies the GitHub Packages credential for one history prune.
-// Only the first deletion asks for authorization, after the repository has
-// verified the plan and the current device's right to prune. An explicitly
+// Authorization starts after the repository has verified the plan, checked
+// for targets that remain, and verified the current device's right to prune. An explicitly
 // supplied GITHUB_TOKEN stays under the caller's control as for sign-in.
 func (c Client) PruneToken(ctx context.Context, prompt DevicePrompter) func() (string, error) {
 	return c.deviceFlow().pruneToken(ctx, prompt)
@@ -143,6 +146,13 @@ func (c *deviceFlowClient) pruneToken(ctx context.Context, prompt DevicePrompter
 		token, err := flow.login(ctx, clientID(c.accounts.store().getenv), prompt)
 		if err != nil {
 			return "", err
+		}
+		current, err := c.accounts.Load()
+		if err != nil {
+			return "", err
+		}
+		if current.UserID != active.UserID {
+			return "", apperr.New(apperr.CodeAccessDenied, "the active GitHub account changed during prune authorization", nil)
 		}
 		return token.AccessToken, nil
 	})

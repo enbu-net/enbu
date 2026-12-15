@@ -42,8 +42,12 @@ Keep storage backups consistent with the intended retention policy.
 GHCR sign-in requests only `write:packages`, which also allows pulling.
 This covers setup, enrollment, everyday changes (including `rm`) and
 `prepare-prune`. When `history prune CONTROL` has verified the plan and
-current permissions and has versions to remove, it requests `read:packages`
-and `delete:packages` separately. Authorize with the active GitHub account.
+current permissions, it checks for remaining versions with the ordinary
+read credential. A completed plan returns zero without requesting deletion
+permissions again. When versions remain, the command requests
+`read:packages` and `delete:packages` separately. Authorize with the active
+GitHub account. The command reloads the workspace and re-verifies the
+plan and permissions after authorization, before requesting any deletion.
 The default policy requires an admin with write access to this environment;
 GitHub also requires package admin access. enbu reuses this grant only
 during that command and does not save it. This is not revocation at GitHub.
@@ -51,7 +55,12 @@ during that command and does not save it. This is not revocation at GitHub.
 An explicit `GITHUB_TOKEN` still overrides sign-in; its permissions are
 managed externally. Updating enbu does not narrow old grants. To retire a
 previous broad authorization, revoke it in GitHub and sign in again on
-each affected device.
+each affected device. Normal sign-in rejects a response granting deletion
+or other unexpected permissions; it does not store a more powerful token.
+Both Device Flow requests specify scopes explicitly. The prune command
+accepts `write:packages` in place of `read:packages` when GitHub normalizes
+scopes, but only for the unsaved deletion credential. See [GitHub's scope
+documentation](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps#normalized-scopes).
 
 See [the protocol](../spec/artifact.md) for the wire layout and
 [testing](testing.md) for local registry and S3 checks.

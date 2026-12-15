@@ -115,6 +115,12 @@ func validateToken(token deviceTokenResponse, requested string) error {
 	}) {
 		got[scope] = true
 	}
+	// GitHub may normalize read away if write was also granted. Only the
+	// transient prune flow can accept both write and delete.
+	if requested == pruneScopes && got[packageWriteScope] {
+		got[packageReadScope] = true
+		delete(got, packageWriteScope)
+	}
 	for required := range strings.FieldsSeq(requested) {
 		if !got[required] {
 			return fmt.Errorf("missing required scope %q", required)
@@ -123,10 +129,10 @@ func validateToken(token deviceTokenResponse, requested string) error {
 	}
 	// GitHub may spell out the read permission implied by write.
 	if requested == deviceScopes {
-		delete(got, "read:packages")
+		delete(got, packageReadScope)
 	}
 	if len(got) != 0 {
-		return errors.New("GitHub granted unexpected permissions; review the app authorization before signing in again")
+		return errors.New("GitHub granted unexpected permissions; revoke the previous app grant in GitHub and retry")
 	}
 	return nil
 }

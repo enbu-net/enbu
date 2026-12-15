@@ -265,6 +265,8 @@ func TestPruneAuthorizationIsLazyAccountBoundAndNotSaved(t *testing.T) {
 		wantOK bool
 	}{
 		{"same account", 123, "delete:packages,read:packages", true},
+		{"read implied by write", 123, "delete:packages,write:packages", true},
+		{"unexpected unrelated permission", 123, "read:packages,delete:packages,repo", false},
 		{"other account selected", 456, "delete:packages,read:packages", false},
 		{"read only", 123, "read:packages", false},
 	} {
@@ -290,7 +292,7 @@ func TestPruneAuthorizationIsLazyAccountBoundAndNotSaved(t *testing.T) {
 				return nil
 			})
 			if prompts != 0 {
-				t.Fatal("prompted before the first Packages API call")
+				t.Fatal("prompted before obtaining the prune credential")
 			}
 			for range 2 {
 				got, err := token()
