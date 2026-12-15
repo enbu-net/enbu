@@ -127,3 +127,37 @@ it("shows more rows without refetching history", async () => {
   expect(dialog.querySelectorAll("li")).toHaveLength(55);
   expect(backend.GetArtifactHistory).toHaveBeenCalledTimes(1);
 });
+
+it("distinguishes same-name files before choosing either history", async () => {
+  vi.mocked(backend.GetArtifactHistory).mockImplementation(async (_path, _selection, item) => ({
+    id: item,
+    pending: 0,
+    versions: [],
+  }));
+  await renderAndSettle(
+    <ArtifactHistory
+      path="/workspace"
+      selection="shown"
+      files={[
+        { id, path: ".env", candidates: [], versions: 1, state: "remote" },
+        { id: other, path: ".ENV", candidates: [], versions: 1, state: "remote" },
+      ]}
+    />,
+  );
+  await click(queryButton(m.artifact_historyTitle()));
+  const picker = defined(defined(openDialog()).querySelector("select"));
+  expect(Array.from(picker.options, (row) => row.textContent)).toContain(
+    m.artifact_historyDuplicateFile({ path: ".env", id }),
+  );
+  expect(Array.from(picker.options, (row) => row.textContent)).toContain(
+    m.artifact_historyDuplicateFile({ path: ".ENV", id: other }),
+  );
+  for (const item of [id, other]) {
+    act(() => {
+      picker.value = item;
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click(queryButton(m.artifact_historyShow()));
+    expect(backend.GetArtifactHistory).toHaveBeenLastCalledWith("/workspace", "shown", item);
+  }
+});

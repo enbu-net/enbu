@@ -6,6 +6,7 @@ import { Button, Heading, Input, Text } from "../../components/ui";
 import type { ArtifactRow } from "../../lib/types";
 import { m } from "../../paraglide/messages";
 import { useArtifactHistory } from "./use-artifact-history";
+import { collisions } from "./review";
 
 type Selection = { path: string; selection: string };
 
@@ -55,6 +56,7 @@ function HistoryDialog({
     setSelected("");
   }
   const choices = files.filter((file) => file.versions > 0);
+  const duplicates = collisions(choices);
   return (
     <ModalDialog labelledBy={label} describedBy={help} wide onClose={close}>
       <VStack gap="3" alignItems="stretch">
@@ -88,7 +90,9 @@ function HistoryDialog({
                   <option value="">{m.artifact_historyPickFile()}</option>
                   {choices.map((file) => (
                     <option key={file.id} value={file.id}>
-                      {file.path || file.id}
+                      {file.path && duplicates.has(file.path.toLowerCase())
+                        ? m.artifact_historyDuplicateFile({ path: file.path, id: file.id })
+                        : file.path || file.id}
                     </option>
                   ))}
                 </styled.select>

@@ -187,6 +187,7 @@
   "artifact_recoveryPath": "Local path: {path}",
   "artifact_recoveryConflict": "Another version will remain. Compare the versions after recovery.",
   "artifact_recoveryMissing": "The original version could not be identified. This commit cannot be recovered yet.",
+  "artifact_historyDuplicateFile": "{path} · {id}",
   "artifact_historyTitle": "Version history",
   "artifact_historyHelp": "Shows versions this device can read, not file contents. A version appears before the versions it replaced; concurrent edits have no time order.",
   "artifact_historySharedFile": "Shared file",

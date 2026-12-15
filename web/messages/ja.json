@@ -187,6 +187,7 @@
   "artifact_recoveryPath": "手元の保存先　{path}",
   "artifact_recoveryConflict": "別の候補も残ります。復旧後に候補を比較してください。",
   "artifact_recoveryMissing": "編集の基準となった版を特定できないため、このコミットはまだ復旧できません。",
+  "artifact_historyDuplicateFile": "{path} · {id}",
   "artifact_historyTitle": "バージョン履歴",
   "artifact_historyHelp": "この端末で読める履歴だけを表示します。ファイルの中身は表示しません。変更は置き換え元の版より先に表示され、並行した変更に時刻順はありません。",
   "artifact_historySharedFile": "共有ファイル",
