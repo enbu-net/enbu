@@ -67,7 +67,12 @@ func miniocirObject(kind storage.Kind, body string) storage.Object {
 
 func miniocirGHCR(t *testing.T) (func() storage.Store, *atomic.Int32) {
 	t.Helper()
-	const user = "fixture"
+	const (
+		user         = "fixture"
+		pkg          = "project-enbu"
+		ref          = GHCRHost + "/" + user + "/" + pkg
+		versionsPath = "/users/" + user + "/packages/container/" + pkg + "/versions"
+	)
 	provider := ghcr.New(ghcr.WithClock(func() time.Time {
 		return time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC)
 	}))
@@ -83,7 +88,7 @@ func miniocirGHCR(t *testing.T) (func() storage.Store, *atomic.Int32) {
 	server := miniocir.RunT(t, miniocir.WithProvider(provider), miniocir.WithTLS())
 	pageTwo := new(atomic.Int32)
 	server.Faults().Add(miniocir.Fault{Match: func(r *http.Request) bool {
-		if r.URL.Path == "/users/fixture/packages/container/project-enbu/versions" && r.URL.Query().Get("page") == "2" {
+		if r.URL.Path == versionsPath && r.URL.Query().Get("page") == "2" {
 			pageTwo.Add(1)
 		}
 		return false // Observe the request without changing the response.
@@ -93,11 +98,15 @@ func miniocirGHCR(t *testing.T) (func() storage.Store, *atomic.Int32) {
 	cred := auth.StaticCredential(GHCRHost, auth.Credential{Username: user, Password: write})
 	return func() storage.Store {
 		t.Helper()
-		store, err := NewGHCR(GHCRHost+"/fixture/project-enbu", cred, func() (string, error) { return prune, nil }, transport)
+		store, err := NewGHCR(ref, cred, func() (string, error) { return prune, nil }, transport)
 		if err != nil {
 			t.Fatal(err)
 		}
-		store.(*artifactGraph).packages.Client = api
+		graph, ok := store.(*artifactGraph)
+		if !ok || graph.packages == nil {
+			t.Fatalf("NewGHCR(%q) returned %T without the expected GHCR Packages adapter", ref, store)
+		}
+		graph.packages.Client = api
 		return store
 	}, pageTwo
 }
