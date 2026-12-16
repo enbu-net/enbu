@@ -236,6 +236,25 @@ it("lets a new device copy the request while the repository cannot open, then re
   expect(backend.EnrollArtifact).toHaveBeenCalledOnce();
 });
 
+it.each(["access_denied", "keyring_locked"] as const)(
+  "keeps a created join request visible when the next read fails with %s",
+  async (code) => {
+    vi.mocked(backend.GetArtifacts)
+      .mockRejectedValueOnce(createAppError("enrollment_required"))
+      .mockRejectedValue(createAppError(code));
+    const enrollment = { device: "trusted-device", request: "signed request" };
+    vi.mocked(backend.EnrollArtifact).mockResolvedValue(enrollment);
+    await renderAndSettle(<Artifacts path="/repo" selection="shown" />);
+    await click(queryButton(m.artifact_request()));
+    await click(queryButton(m.artifact_refresh()));
+    expect(defined(container.querySelector<HTMLTextAreaElement>("#artifact-document")).value).toBe(
+      enrollment.request,
+    );
+    expect(queryButton(m.artifact_request())).toBeNull();
+    expect(backend.EnrollArtifact).toHaveBeenCalledOnce();
+  },
+);
+
 it("requires independent device confirmation and keeps the request on failed approval", async () => {
   vi.mocked(backend.GetArtifacts).mockResolvedValue({
     files: [],
