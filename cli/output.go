@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/enbu-net/enbu/pkg/apperr"
@@ -154,39 +155,33 @@ func humanErrorf(cmd *cobra.Command, format string, args ...any) {
 }
 
 func requestedJSON(cmd *cobra.Command, args []string) bool {
-	// Find the target subcommand to know which flags consume a value.
-	target, _, _ := cmd.Find(args)
+	// Find the target and strip the subcommand names so the remaining
+	// positional arguments are the ones passed to its flag parser.
+	target, args, _ := cmd.Find(args)
 	if target == nil {
 		target = cmd
 	}
-	nonBoolFlags := make(map[string]bool)
-	addNonBool := func(fs *pflag.FlagSet) {
-		fs.VisitAll(func(f *pflag.Flag) {
-			if f.Value.Type() != "bool" {
-				nonBoolFlags[f.Name] = true
-				if f.Shorthand != "" {
-					nonBoolFlags[f.Shorthand] = true
-				}
-			}
-		})
-	}
-	addNonBool(target.Flags())
-	addNonBool(target.InheritedFlags())
+	nonBoolFlags := flagsRequiringValue(target)
 
-	skipNext := false
+	// run disables interspersed flags: everything from the first child
+	// argument belongs to the child, even without an explicit "--".
+	stopAtPositional := target.Name() == "run"
+	skipNext, requested := false, false
 	for _, arg := range args {
-		if arg == "--" {
-			break
-		}
 		if skipNext {
 			skipNext = false
 			continue
 		}
+		if arg == "--" || (stopAtPositional && (arg == "-" || !strings.HasPrefix(arg, "-"))) {
+			break
+		}
 		switch {
 		case arg == "--json":
-			return true
+			requested = true
 		case strings.HasPrefix(arg, "--json="):
-			return strings.TrimPrefix(arg, "--json=") != "false"
+			enabled, err := strconv.ParseBool(strings.TrimPrefix(arg, "--json="))
+			// A malformed --json value still asks for a machine-readable flag error.
+			requested = enabled || err != nil
 		case strings.HasPrefix(arg, "--") && !strings.Contains(arg, "="):
 			name := strings.TrimPrefix(arg, "--")
 			if nonBoolFlags[name] {
@@ -198,7 +193,25 @@ func requestedJSON(cmd *cobra.Command, args []string) bool {
 			}
 		}
 	}
-	return false
+	return requested
+}
+
+// flagsRequiringValue identifies options whose following argument may look
+// like --json but is in fact the value of another enbu option.
+func flagsRequiringValue(cmd *cobra.Command) map[string]bool {
+	flags := make(map[string]bool)
+	for _, fs := range []*pflag.FlagSet{cmd.Flags(), cmd.InheritedFlags()} {
+		fs.VisitAll(func(f *pflag.Flag) {
+			if f.Value.Type() == "bool" {
+				return
+			}
+			flags[f.Name] = true
+			if f.Shorthand != "" {
+				flags[f.Shorthand] = true
+			}
+		})
+	}
+	return flags
 }
 
 // RenderExecutionError writes one command execution error using the selected
@@ -216,7 +229,9 @@ func RenderExecutionError(cmd *cobra.Command, err error, args []string, debug bo
 	if partial, ok := errors.AsType[*partialError](err); ok {
 		data = partial.data
 	}
-	jsonOutput := requestedJSON(cmd, args) || jsonEnabled(cmd)
+	// Cobra can stop before reading --json, so inspect the original arguments.
+	// Like normal flag parsing, the last explicit setting wins.
+	jsonOutput := requestedJSON(cmd, args)
 	if jsonOutput || data != nil {
 		_ = writeErrorJSON(cmd.OutOrStdout(), err, data)
 	}

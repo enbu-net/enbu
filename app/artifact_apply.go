@@ -39,11 +39,12 @@ type ArtifactApplyResult struct {
 // before the first remote write. A nil Source writes a tombstone.
 func (a *App) ArtifactApply(ctx context.Context, where ArtifactLocation, inputs []ArtifactInput) (result ArtifactApplyResult, err error) {
 	defer normalizeError(&err)
+	ctx = repository.WithManagementReads(ctx)
 	result, err = a.ArtifactQueue(ctx, where, inputs)
 	if err != nil {
 		return result, err
 	}
-	sent, err := a.ArtifactRetry(ctx, where, result.Outbox)
+	sent, err := a.artifactRetry(ctx, where, result.Outbox)
 	if err != nil {
 		return result, err
 	}
@@ -126,8 +127,12 @@ func stageInputs(ctx context.Context, w *repository.Workspace, s storage.Store, 
 // interrupted upload or unknown result.
 func (a *App) ArtifactRetry(ctx context.Context, where ArtifactLocation, token string) (result ArtifactApplyResult, err error) {
 	defer normalizeError(&err)
+	return a.artifactRetry(repository.WithManagementReads(ctx), where, token)
+}
+
+func (a *App) artifactRetry(ctx context.Context, where ArtifactLocation, token string) (ArtifactApplyResult, error) {
 	if !validOutboxToken(token) {
-		return result, artifact.ErrInvalid
+		return ArtifactApplyResult{}, artifact.ErrInvalid
 	}
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
