@@ -31,6 +31,8 @@ var definitions = map[Code]definition{
 	CodeNotInitialized:           {message: "Set up enbu for this folder first.", params: []string{}},
 	CodeConflict:                 {message: "Review the conflicting changes before continuing.", params: []string{}},
 	CodeUnavailable:              {message: "The required service is unavailable.", params: []string{}},
+	CodeStorageURLInvalid:        {message: "The storage URL does not name a place enbu can use. Write it as oci://REGISTRY/OWNER/NAME in lower case, for example oci://ghcr.io/owner/name, or as s3://BUCKET/PREFIX.", params: []string{}},
+	CodeNetworkUnreachable:       {message: "enbu could not reach the storage or GitHub. Check your network connection and the storage URL, then try again.", params: []string{}},
 	CodeUntrusted:                {message: "Stored data failed verification.", params: []string{}},
 	CodeControlForked:            {message: "Review the concurrent membership or policy changes and choose a Control branch.", params: []string{}},
 	CodeIdentityUnavailable:      {message: "No usable identity backend on this device. Run 'enbu doctor' for details.", params: []string{}},

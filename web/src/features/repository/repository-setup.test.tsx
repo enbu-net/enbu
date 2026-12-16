@@ -42,3 +42,18 @@ it("requires sign-in for a GHCR suggestion and permits an alternate registry", a
   expect(defined(queryButton(m.artifact_init())).disabled).toBe(false);
   expect(backend.InitArtifact).not.toHaveBeenCalled();
 });
+it.each([
+  ["storage_url_invalid", "oci://", m.error_storage_url_invalid()],
+  ["network_unreachable", "oci://registry.test/repo", m.error_network_unreachable()],
+])(
+  "tells how to fix a %s setup failure instead of an unexpected error",
+  async (code, url, text) => {
+    vi.mocked(backend.InitArtifact).mockRejectedValueOnce({ code, message: "", params: {} });
+    await renderAndSettle(withSession(<RepositorySetup path="/repo" />));
+    typeInto(container.querySelector("#init-storage"), url);
+    await act(async () => defined(queryButton(m.artifact_init())).click());
+    await settle();
+    expect(container.textContent).toContain(text);
+    expect(container.textContent).not.toContain(m.error_internal());
+  },
+);
