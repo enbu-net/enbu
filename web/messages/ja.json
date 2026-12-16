@@ -95,6 +95,8 @@
   "error_not_initialized": "このフォルダーで enbu を初期化してください。",
   "error_conflict": "競合している変更を確認してから続行してください。",
   "error_unavailable": "必要なサービスを利用できません。",
+  "error_storage_url_invalid": "保存先の URL が正しくありません。oci://レジストリ/オーナー/名前 の形ですべて小文字で書くか（例: oci://ghcr.io/owner/name）、s3://バケット/プレフィックス の形で書いてください。",
+  "error_network_unreachable": "保存先または GitHub に接続できませんでした。ネットワーク接続と保存先の URL を確認して、もう一度お試しください。",
   "error_untrusted_state": "保存データの検証に失敗しました。",
   "error_enrollment_required": "この端末はまだこのワークスペースで承認されていません。",
   "error_control_forked": "同時に行われたメンバーまたはポリシーの変更を確認し、Control の分岐を選んでください。",
