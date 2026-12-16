@@ -111,6 +111,12 @@ type VerifiedControl struct {
 func (v *VerifiedControl) ID() artifact.Digest    { return v.id }
 func (v *VerifiedControl) Workspace() artifact.ID { return v.control.Workspace }
 
+// NeedsEnrollment distinguishes an unknown device in an existing scope from
+// an enrolled device that the current policy does not let read that scope.
+func (v *VerifiedControl) NeedsEnrollment(scope artifact.ID, device artifact.Digest) bool {
+	return v.control.space(scope) != nil && v.control.principal(device) == nil
+}
+
 func (v *VerifiedControl) Writer(scope artifact.ID, device artifact.Digest) (signing.PublicKey, error) {
 	p := v.control.principal(device)
 	if p == nil || v.control.space(scope) == nil || !v.decision.Allowed(deviceName(device), policy.EnvWrite, policy.Target{Env: scopeName(scope)}) {

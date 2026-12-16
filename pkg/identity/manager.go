@@ -141,6 +141,9 @@ func (m *Manager) Load(ctx context.Context, workspaceID string) (*Device, error)
 		return nil, err
 	}
 	md, err := m.read(workspaceID)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errors.Join(ErrUninitialized, err)
+	}
 	if err != nil {
 		return nil, err
 	}
