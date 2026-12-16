@@ -70,9 +70,22 @@ func TestNormalizeErrorNetworkFailures(t *testing.T) {
 			t.Errorf("%v became %v, want network_unreachable", cause, err)
 		}
 	}
-	err := fmt.Errorf("listing roots: %w", &url.Error{Op: "Get", URL: "https://registry.example/v2/", Err: context.Canceled})
+	timedOut := &url.Error{Op: "Get", URL: "https://registry.example/v2/", Err: context.DeadlineExceeded}
+	err := fmt.Errorf("listing roots: %w", timedOut)
 	normalizeError(&err)
-	if apperr.Is(err, apperr.CodeNetworkUnreachable) {
-		t.Errorf("a cancelled request became %v", err)
+	if !apperr.Is(err, apperr.CodeNetworkUnreachable) {
+		t.Errorf("a request that timed out became %v, want network_unreachable", err)
+	}
+	// context.DeadlineExceeded is a net.Error too, but a deadline that expires
+	// with no request in flight says nothing about the network.
+	for _, cause := range []error{
+		&url.Error{Op: "Get", URL: "https://registry.example/v2/", Err: context.Canceled},
+		context.DeadlineExceeded,
+	} {
+		err := fmt.Errorf("waiting: %w", cause)
+		normalizeError(&err)
+		if apperr.Is(err, apperr.CodeNetworkUnreachable) {
+			t.Errorf("%v became %v", cause, err)
+		}
 	}
 }
