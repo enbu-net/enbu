@@ -13,6 +13,7 @@ import (
 
 	"github.com/enbu-net/enbu/app"
 	"github.com/enbu-net/enbu/app/apptest"
+	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/storage"
 	"github.com/enbu-net/enbu/pkg/storage/storagetest"
 	"github.com/opencontainers/go-digest"
@@ -226,4 +227,16 @@ func warmHistoryPreview(t *testing.T, owner *app.App) *app.App {
 	historyStatus(t, cached) // Older Commit headers and Changes must both be cached.
 	cached.Storage = owner.Storage
 	return cached
+}
+
+func TestArtifactHistoryListRejectsMalformedIDAsInvalidArgument(t *testing.T) {
+	t.Parallel()
+	a := newHistoryTestApp(t, storagetest.NewMemory())
+	invokeHistoryTest(t, a, "init", "s3://history-malformed")
+	for _, id := range []string{"zz", strings.Repeat("A", 32), strings.Repeat("1", 31)} {
+		_, _, err := run(t, a, "", "history", "list", id)
+		if !apperr.Is(err, apperr.CodeInvalidArgument) {
+			t.Fatalf("%q: want invalid_argument, got %v (code %q)", id, err, apperr.CodeOf(err))
+		}
+	}
 }
