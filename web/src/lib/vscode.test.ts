@@ -27,6 +27,21 @@ describe("VsCodeBridge", () => {
     await expect(first).resolves.toEqual({ files: [], recovery: [], pending: 0, outbox: 0 });
   });
 
+  it("settles oversized draft requests locally without claiming retention or using an id", async () => {
+    const { bridge, posted, reply } = setup();
+    const limit = "k".repeat(16384);
+    const tooLong = limit + "x";
+    await expect(bridge.dotenvDraft(tooLong)).resolves.toBe("");
+    await expect(bridge.dotenvDraft(tooLong, "draft")).resolves.toBe(false);
+    await expect(bridge.dotenvDraft(tooLong, "")).resolves.toBe(true);
+    await expect(bridge.dotenvDraft(limit, "x".repeat(2 * 1024 * 1024 + 1))).resolves.toBe(false);
+    expect(posted).toHaveLength(0);
+    const read = bridge.dotenvDraft(limit);
+    expect(posted).toEqual([{ type: "dotenvDraft", id: 1, key: limit }]);
+    reply({ type: "result", id: 1, result: "saved" });
+    await expect(read).resolves.toBe("saved");
+  });
+
   it("rejects with the AppError payload as the cause", async () => {
     const { bridge, reply } = setup();
     const call = bridge.call("AdmitArtifact", ["/repo", "selection", "request", "device"]);

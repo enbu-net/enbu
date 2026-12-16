@@ -17,6 +17,12 @@ export function useArtifacts(path: string, selection: string) {
   const action = useAction();
   const [request, setRequest] = useState<ArtifactJoinRequest>();
   const [recovery, setRecovery] = useState<ArtifactRecoveryPreview>();
+  // Once the workspace opens, the old request no longer represents pending approval.
+  if (query.data && !query.error && request) setRequest(undefined);
+  const enrollmentRequired = query.error?.code === "enrollment_required";
+  // A failed read says nothing about approval, so keep the request to copy;
+  // only enrollment_required offers a new one.
+  const visibleRequest = query.error ? request : undefined;
   function apply(operation: () => Promise<void>) {
     return action.run(async () => {
       try {
@@ -26,12 +32,16 @@ export function useArtifacts(path: string, selection: string) {
       }
     });
   }
+  const busy = action.busy || query.loading;
+  const enroll = () => action.run(async () => setRequest(await backend.EnrollArtifact(...args)));
   return {
     data: query.error ? undefined : query.data,
-    busy: action.busy || query.loading,
+    busy,
     error: action.error ?? query.error,
-    request,
-    enroll: () => action.run(async () => setRequest(await backend.EnrollArtifact(...args))),
+    join:
+      !busy && (enrollmentRequired || visibleRequest)
+        ? { request: visibleRequest, enroll: enrollmentRequired ? enroll : undefined }
+        : undefined,
     admit: (document: string, device: string) =>
       apply(() => backend.AdmitArtifact(...args, document, device)),
     refresh: () => action.run(query.reload),

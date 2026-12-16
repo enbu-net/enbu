@@ -228,3 +228,29 @@ func TestDotenvProposalsShareOneIgnoreRule(t *testing.T) {
 		t.Fatalf("a second copy changed .gitignore again: %q then %q", after[0], after[1])
 	}
 }
+
+func TestDotenvPublishedCopySurvivesCleanupFailure(t *testing.T) {
+	t.Parallel()
+	root, err := os.OpenRoot(t.TempDir())
+	dotenvOK(t, err)
+	defer root.Close()
+	const src, dst = ".enbu-1234567890abcdef.tmp", ".enbu-dotenv-1234567890abcdef"
+	dotenvOK(t, root.WriteFile(src, []byte(fixtureDotenv), 0o600))
+	calls := 0
+	busy := func(name string) error {
+		calls++
+		if name != src {
+			t.Fatal("cleanup targeted the published copy")
+		}
+		return fs.ErrPermission
+	}
+	dotenvOK(t, publishNew(root, src, dst, busy))
+	if err := publishNew(root, src, dst, busy); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("link failure not reported: %v", err)
+	}
+	got, err := root.ReadFile(dst)
+	dotenvOK(t, err)
+	if string(got) != fixtureDotenv || calls != 1 {
+		t.Fatal("expected a readable published copy and one cleanup attempt")
+	}
+}

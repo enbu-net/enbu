@@ -33,11 +33,19 @@ func writeStaged(root *os.Root, name string, write func(*os.File) error, check f
 // that can overwrite an existing file.
 func writeNewStaged(root *os.Root, name string, write func(*os.File) error, check func() error) error {
 	return stageFile(root, name, write, check, func(src, dst string) error {
-		if err := root.Link(src, dst); err != nil {
-			return err
-		}
-		return root.Remove(src)
+		return publishNew(root, src, dst, root.Remove)
 	})
+}
+
+// Once Link succeeds the caller needs the path of the published plaintext
+// copy, even if removal of the private staging name fails. Both names are
+// already covered by ignoreOutput. Never retry installation on cleanup errors.
+func publishNew(root *os.Root, src, dst string, remove func(string) error) error {
+	if err := root.Link(src, dst); err != nil {
+		return err
+	}
+	_ = remove(src)
+	return nil
 }
 
 func stageFile(root *os.Root, name string, write func(*os.File) error, check func() error, install func(string, string) error) error {

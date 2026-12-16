@@ -95,6 +95,12 @@ changed since you opened it, enbu keeps your draft and asks you to reopen it.
 For a remote-only file, **Save to this device** first. Files tracked as opaque
 retain their existing mode and are not converted automatically.
 
+Use a drive that supports hard links for copies. On exFAT or FAT32, move
+the workspace to a supported drive before editing. The editor never falls back
+to replacing a file. If a GitHub sign-in interrupts Desktop, reopen the file
+under the same account in the same window. The home screen keeps up to eight
+drafts in memory only. Leaving it or quitting discards them.
+
 ## Invite a device
 
 The new device opens the project with the shared descriptor and runs

@@ -12,8 +12,10 @@ import {
   setupDom,
   settle,
   typeInto,
+  withSession,
 } from "../../test/dom";
 import { defined } from "../../test/must";
+import { HomePage } from "../../routes/index";
 import { Artifacts } from "./artifacts";
 
 vi.mock("../../lib/backend", async () => ({
@@ -168,4 +170,64 @@ it("releases the desktop close gate when the editor leaves the screen without Ca
   // A session change, such as signing out elsewhere, replaces the screen.
   await renderAndSettle(<p />);
   expect(vi.mocked(backend.SetDotenvEditorOpen).mock.lastCall).toEqual([false]);
+});
+
+it("keeps a Desktop draft across sign-in only for its owner and only after a fresh read", async () => {
+  const repo = {
+    path: "/example",
+    has_remote: false,
+    artifact: "selected",
+    storage: "oci://ghcr.io/team/repo",
+  };
+  const show = (username?: string) =>
+    renderAndSettle(
+      withSession(<HomePage />, {
+        repo,
+        status: {
+          authenticated: !!username,
+          ...(username ? { username } : {}),
+          workspace_configured: true,
+        },
+      }),
+    );
+  vi.mocked(backend.GetArtifacts).mockResolvedValue(view);
+  vi.mocked(backend.ReadArtifactDotenv).mockResolvedValue({
+    revision: "base",
+    entries: [{ key: "COLOR", value: "blue" }],
+  });
+  await show("alice");
+  await click(m.dotenv_edit());
+  await click(m.dotenv_showValue({ number: 1 }));
+  setValue(1, "alice draft");
+  await show();
+  expect(openDialog()).toBeNull();
+  expect(backend.SetDotenvEditorOpen).toHaveBeenLastCalledWith(false);
+  expect(JSON.stringify([localStorage, sessionStorage])).not.toContain("alice draft");
+  await show("bob");
+  await click(m.dotenv_edit());
+  await click(m.dotenv_showValue({ number: 1 }));
+  expect(defined(openDialog()).querySelector("textarea")?.value).toBe("blue");
+  await show("alice");
+  expect(openDialog()).toBeNull();
+  vi.mocked(backend.ReadArtifactDotenv).mockRejectedValueOnce(createAppError("internal"));
+  await click(m.dotenv_edit());
+  expect(queryButton(m.dotenv_showValue({ number: 1 }))).toBeNull();
+  expect(container.textContent).not.toContain(m.dotenv_recoveredDesktop());
+  await click(m.common_retry());
+  expect(container.textContent).toContain(m.dotenv_recoveredDesktop());
+  expect(defined(openDialog()).querySelector("textarea")).toBeNull();
+  await click(m.dotenv_showValue({ number: 1 }));
+  expect(defined(openDialog()).querySelector("textarea")?.value).toBe("alice draft");
+  await click(m.artifact_cancel());
+  await click(m.dotenv_discard());
+  await click(m.dotenv_edit());
+  expect(container.textContent).not.toContain(m.dotenv_recoveredDesktop());
+  await click(m.dotenv_showValue({ number: 1 }));
+  expect(defined(openDialog()).querySelector("textarea")?.value).toBe("blue");
+  setValue(1, "save this");
+  await click(m.dotenv_save());
+  await click(m.dotenv_done());
+  await click(m.dotenv_edit());
+  expect(container.textContent).not.toContain(m.dotenv_recoveredDesktop());
+  expect(backend.PushArtifacts).not.toHaveBeenCalled();
 });
