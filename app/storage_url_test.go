@@ -112,8 +112,18 @@ func TestGHCRPackage(t *testing.T) {
 func TestStorageURLThatNamesNoRepository(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{"oci://", "oci:/", "oci:///team/app", "oci://registry.example", "oci://registry.example/"} {
-		if _, err := parseStorageURL(raw); !apperr.Is(err, apperr.CodeStorageURLInvalid) {
+		_, err := parseStorageURL(raw)
+		if !apperr.Is(err, apperr.CodeStorageURLInvalid) {
 			t.Errorf("parseStorageURL(%q) error = %v, want storage_url_invalid", raw, err)
+		}
+		if code := apperr.ExitCode(err); code != 2 {
+			t.Errorf("parseStorageURL(%q) exit code = %d, want 2", raw, code)
+		}
+	}
+	// A bad option is reported as one, even on a URL that names no repository.
+	for _, raw := range []string{"oci://registry.example?plain_http=false", "oci://?colour=blue"} {
+		if _, err := parseStorageURL(raw); !apperr.Is(err, apperr.CodeInvalidArgument) {
+			t.Errorf("parseStorageURL(%q) error = %v, want invalid_argument", raw, err)
 		}
 	}
 	a := &App{}

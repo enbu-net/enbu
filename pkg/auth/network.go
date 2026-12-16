@@ -17,8 +17,10 @@ func IsNetworkFailure(err error) bool {
 	if errors.Is(err, context.Canceled) {
 		return false
 	}
-	if _, ok := errors.AsType[*net.OpError](err); ok {
-		return true
+	if op, ok := errors.AsType[*net.OpError](err); ok {
+		// crypto/tls reports a TLS alert as an OpError with one of these
+		// operations: the server answered, so the network is not at fault.
+		return op.Op != "remote error" && op.Op != "local error"
 	}
 	if _, ok := errors.AsType[*net.DNSError](err); ok {
 		return true
