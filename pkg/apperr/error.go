@@ -20,6 +20,10 @@ const (
 	CodeConflict         Code = "conflict"
 	CodeUnavailable      Code = "unavailable"
 
+	// Storage.
+	CodeStorageURLInvalid  Code = "storage_url_invalid" // the storage URL names no registry repository
+	CodeNetworkUnreachable Code = "network_unreachable" // the storage or GitHub could not be reached
+
 	// Workspace security protocol.
 	CodeUntrusted Code = "untrusted_state" // signature, author or encoding failed verification
 
@@ -209,7 +213,7 @@ func ExitCode(err error) int {
 		return exit.Code
 	}
 	switch CodeOf(err) {
-	case CodeInvalidArgument, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid:
+	case CodeInvalidArgument, CodeOutputUnreadable, CodeFilePathInvalid, CodeFileTooLarge, CodeUnknownCommand, CodeUnknownCommandSuggestion, CodeUsageInvalid, CodeFlagUnknown, CodeFlagInvalid, CodeStorageURLInvalid:
 		return 2
 	case CodeNotAuthenticated, CodeAccessDenied, CodeGHCRAccessDenied:
 		return 3

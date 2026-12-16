@@ -5,6 +5,7 @@ import (
 
 	"github.com/enbu-net/enbu/pkg/apperr"
 	"github.com/enbu-net/enbu/pkg/artifact"
+	"github.com/enbu-net/enbu/pkg/auth"
 	"github.com/enbu-net/enbu/pkg/storage"
 )
 
@@ -30,6 +31,8 @@ func normalizeError(err *error) {
 		code = apperr.CodeUntrusted
 	case errors.Is(*err, artifact.ErrDependency), errors.Is(*err, storage.ErrNotFound):
 		code = apperr.CodeUnavailable
+	case auth.IsNetworkFailure(*err):
+		code = apperr.CodeNetworkUnreachable
 	default:
 		apperr.NormalizeInto(err)
 		return
