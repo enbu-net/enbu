@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { createAppError } from "../../lib/app-error";
+import { createAppError, displayError } from "../../lib/app-error";
 import { backend } from "../../lib/backend";
 import { host } from "../../lib/host";
 import type { ArtifactRow, DotenvEntry, DotenvSnapshot } from "../../lib/types";
@@ -12,6 +12,7 @@ import {
   recoverDraft,
   startDraft,
   type DraftEntry,
+  type DotenvDraft,
 } from "./dotenv-draft";
 
 export function useDotenvGuard(onOpen: (open: boolean) => void) {
@@ -36,29 +37,24 @@ export function useDotenvEditor(
   onClose: () => void,
 ) {
   const key = JSON.stringify([scope, row.id, row.path]);
-  const query = useQuery(key, async () => {
-    const raw = await exchangeDotenvDraft(key);
-    const recovered = typeof raw === "string" ? recoverDraft(raw) : undefined;
-    return recovered
-      ? { draft: recovered, recovered: true }
-      : { draft: startDraft(await load(row)), recovered: false };
-  });
+  const source = useDraftSource(key, () => load(row));
   const action = useAction();
   const [draft, setDraft] = useState<DraftEntry[]>();
   const [saved, setSaved] = useState<string>();
   const [status, setStatus] = useState<DraftStatus>();
   const sequence = useRef(0);
-  const original = query.data?.draft;
+  const original = source.draft;
   const entries = draft ?? original?.entries ?? [];
-  const dirty = draft !== undefined || query.data?.recovered === true;
+  const dirty = draft !== undefined || source.recovered;
   const ready = finalEntries(entries);
-  const busy = action.busy || query.loading;
+  const busy = action.busy || source.loading;
+  const canSave = dirty && !busy && !source.error && ready !== undefined && saved === undefined;
 
-  function update(next: DraftEntry[]) {
-    if (!original) return;
+  function update(next: DraftEntry[], revision = original?.revision) {
+    if (revision === undefined) return;
     setDraft(next);
     if (host !== "vscode") return;
-    const snapshot = JSON.stringify({ revision: original.revision, entries: next });
+    const snapshot = JSON.stringify({ revision, entries: next });
     const generation = ++sequence.current;
     if (snapshot.length > 2 * 1024 * 1024 || key.length > 16384) {
       setStatus("unavailable");
@@ -83,15 +79,25 @@ export function useDotenvEditor(
     entries,
     dirty: dirty && saved === undefined,
     loaded: original !== undefined,
-    loading: query.loading,
+    loading: source.loading,
     saving: action.busy,
     busy,
     saved,
-    canSave: dirty && !busy && ready !== undefined && saved === undefined,
-    error: action.error ?? query.error,
-    status: status ?? (query.data?.recovered ? "retained" : undefined),
-    recovered: query.data?.recovered === true,
-    reload: query.reload,
+    canSave,
+    changed: source.changed,
+    review: source.changed && ready ? { file: source.changed.entries, draft: ready } : undefined,
+    canRetry: source.canRetry,
+    error: source.canRetry ? source.error : (action.error ?? source.error),
+    status: status ?? (source.recovered ? "retained" : undefined),
+    recovered: source.recovered,
+    reload: source.reload,
+    resolve: (next: DraftEntry[]) => {
+      if (!source.changed) return;
+      const revision = source.changed.revision;
+      source.resolve({ revision, entries: next });
+      action.setError(null);
+      update(next, revision);
+    },
     add: () => update([...entries, newDraftRow(entries)]),
     edit: (id: number, value: Partial<DraftEntry>) =>
       update(entries.map((entry) => (entry.id === id ? { ...entry, ...value } : entry))),
@@ -101,11 +107,50 @@ export function useDotenvEditor(
         if (dirty) await clearDraft();
         onClose();
       }),
-    save: () =>
-      action.run(async () => {
-        if (!original || !ready || !dirty) return;
+    save: async () => {
+      if (!canSave || !original) return;
+      const error = await action.run(async () => {
         setSaved(await save(row, original.revision, ready));
         await clearDraft();
-      }),
+      });
+      if (error?.code === "dotenv_changed") source.check();
+    },
+  };
+}
+
+function useDraftSource(key: string, load: () => Promise<DotenvSnapshot>) {
+  const query = useQuery(key, async () => {
+    const raw = await exchangeDotenvDraft(key);
+    const recovered = typeof raw === "string" ? recoverDraft(raw) : undefined;
+    return recovered
+      ? { draft: recovered, recovered: true }
+      : { draft: startDraft(await load()), recovered: false };
+  });
+  const original = query.data?.draft;
+  const recovered = query.data?.recovered === true;
+  const [conflicts, setConflicts] = useState(0);
+  const checking = recovered || conflicts > 0;
+  const latest = useQuery(
+    checking && original ? JSON.stringify([key, original.revision, conflicts]) : null,
+    load,
+  );
+  // useQuery retains its previous data while loading and on failure. Never use
+  // that stale snapshot to approve a new revision.
+  const checkError = checking ? latest.error : null;
+  const current = checking && !latest.loading && !checkError ? latest.data : undefined;
+  const changed = current && current.revision !== original?.revision ? current : undefined;
+  return {
+    draft: original,
+    recovered,
+    changed,
+    loading: query.loading || latest.loading,
+    error: checkError ?? query.error ?? (changed ? displayError("dotenv_changed") : null),
+    canRetry: !!checkError || !!query.error,
+    reload: checkError ? latest.reload : query.reload,
+    check: () => setConflicts((count) => count + 1),
+    resolve: (draft: DotenvDraft) => {
+      query.setData({ draft, recovered: false });
+      setConflicts(0);
+    },
   };
 }

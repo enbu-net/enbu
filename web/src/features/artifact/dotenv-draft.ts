@@ -13,14 +13,69 @@ export type DotenvDraft = { revision: string; entries: DraftEntry[] };
 export function startDraft(snapshot: DotenvSnapshot): DotenvDraft {
   return {
     revision: snapshot.revision,
-    entries: snapshot.entries.map(({ key, value }, id) => ({
-      id,
-      key,
-      originalKey: key,
-      value: value.includes("\r") ? JSON.stringify(value) : value,
-      exact: value.includes("\r"),
-    })),
+    entries: snapshot.entries.map(({ key, value }, id) =>
+      draftRow({ key, originalKey: key, value }, id),
+    ),
   };
+}
+
+function draftRow(entry: DotenvEntry, id: number): DraftEntry {
+  const exact = entry.value.includes("\r");
+  const row: DraftEntry = {
+    id,
+    key: entry.key,
+    exact,
+    value: exact ? JSON.stringify(entry.value) : entry.value,
+  };
+  if (entry.originalKey !== undefined) row.originalKey = entry.originalKey;
+  return row;
+}
+
+export type Side = "draft" | "file";
+type Pair = {
+  id: number;
+  draft: DotenvEntry | undefined;
+  file: DotenvEntry | undefined;
+};
+
+// Recovered drafts have a revision, not a second plaintext copy of their base.
+// Compare both complete versions: an absent key could be a deletion or an addition.
+export function compareEntries(draft: DotenvEntry[], file: DotenvEntry[]): Pair[] {
+  const remaining = new Map(file.map((entry) => [entry.key, entry]));
+  const origins = new Set(draft.map((entry) => entry.originalKey));
+  const pairs: Pair[] = draft.map((entry, id) => {
+    // A rename claims its original row even if the draft also adds the old name.
+    const origin = entry.originalKey ?? (origins.has(entry.key) ? undefined : entry.key);
+    const current = origin === undefined ? undefined : remaining.get(origin);
+    if (current) remaining.delete(current.key);
+    return { id, draft: entry, file: current };
+  });
+  for (const entry of remaining.values()) {
+    pairs.push({ id: pairs.length, draft: undefined, file: entry });
+  }
+  return pairs;
+}
+
+export function differs(pair: Pair): boolean {
+  return pair.draft?.key !== pair.file?.key || pair.draft?.value !== pair.file?.value;
+}
+
+export function resolveEntries(pairs: Pair[], choices: ReadonlyMap<number, Side>) {
+  const entries: DraftEntry[] = [];
+  const names = new Set<string>();
+  for (const pair of pairs) {
+    const side = differs(pair) ? choices.get(pair.id) : "file";
+    if (!side) return "incomplete";
+    const entry = pair[side];
+    if (!entry) continue;
+    const { key, value } = entry;
+    if (names.has(key)) return "duplicate";
+    names.add(key);
+    // Only a row still on disk can be used as an origin for layout preservation.
+    const next = pair.file ? { key, value, originalKey: pair.file.key } : { key, value };
+    entries.push(draftRow(next, entries.length));
+  }
+  return entries;
 }
 
 export function finalEntries(entries: DraftEntry[]): DotenvEntry[] | undefined {

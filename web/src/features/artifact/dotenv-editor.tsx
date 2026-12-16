@@ -7,6 +7,7 @@ import type { ArtifactRow, DotenvEntry, DotenvSnapshot } from "../../lib/types";
 import { useHost } from "../../lib/use-host";
 import { m } from "../../paraglide/messages";
 import type { DraftEntry } from "./dotenv-draft";
+import { DotenvReview } from "./dotenv-review";
 import { useDotenvEditor, useDotenvGuard } from "./use-dotenv-editor";
 import type { ArtifactsView } from "./use-artifacts";
 
@@ -63,6 +64,7 @@ function DotenvEditor({
   const state = useDotenvEditor(row, scope, load, save, onClose);
   const close = () => void state.close();
   const [confirm, setConfirm] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   return (
     <ModalDialog
       labelledBy={title}
@@ -90,15 +92,27 @@ function DotenvEditor({
           </>
         )}
         {state.loading && <Text role="status">{m.common_loading()}</Text>}
-        {!state.loaded && state.error && (
-          <Button onClick={() => void state.reload()}>{m.common_retry()}</Button>
+        {state.canRetry && (
+          <Button disabled={state.loading} onClick={() => void state.reload()}>
+            {m.common_retry()}
+          </Button>
         )}
         {!state.loaded && (
           <Button variant="outline" onClick={close}>
             {m.artifact_cancel()}
           </Button>
         )}
-        {state.loaded && state.saved === undefined && (
+        {reviewing && state.review && (
+          <DotenvReview
+            {...state.review}
+            onBack={() => setReviewing(false)}
+            onResolve={(entries) => {
+              state.resolve(entries);
+              setReviewing(false);
+            }}
+          />
+        )}
+        {state.loaded && state.saved === undefined && !reviewing && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -106,6 +120,13 @@ function DotenvEditor({
             }}
           >
             <VStack alignItems="stretch" gap="3">
+              {state.changed &&
+                !confirm &&
+                (state.review ? (
+                  <Button onClick={() => setReviewing(true)}>{m.dotenv_compare()}</Button>
+                ) : (
+                  <Text role="alert">{m.error_dotenv_invalid()}</Text>
+                ))}
               {state.entries.map((item, index) => (
                 <EditVariable
                   key={item.id}
