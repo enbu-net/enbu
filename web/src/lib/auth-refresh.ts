@@ -113,8 +113,11 @@ export function createAuthStore(
   return {
     refresh,
     getSnapshot: store.get,
-    /** Drops the status: the repository it answered for is no longer the selected one. */
-    forget: () => store.set({ status: undefined }),
+    /**
+     * Drops the status and why its last read failed: the repository they
+     * answered for is no longer the selected one.
+     */
+    forget: () => store.set({ status: undefined, error: null }),
     subscribe: store.subscribe,
   };
 }

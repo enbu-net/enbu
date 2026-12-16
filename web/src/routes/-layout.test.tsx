@@ -6,6 +6,7 @@ import type { AuthStatus } from "../lib/types";
 import { routeTree } from "../routeTree.gen";
 import { container, renderAndSettle, setupDom } from "../test/dom";
 import { defined } from "../test/must";
+import { m } from "../paraglide/messages";
 
 vi.mock("../lib/backend", async () => ({
   backend: (await import("../test/backend-mock")).createBackendMock(),
@@ -45,4 +46,43 @@ it("keeps the sidebar and its folder rows during the next folder's sign-in check
 
   await act(async () => finishStatus(signedOut));
   expect(container.querySelector("#repository-sidebar")).toBe(sidebar);
+});
+
+// The keyring error belongs to the GHCR folder; an S3 folder never needs the
+// GitHub login, so it must not show that error while its own status loads.
+it("does not show the previous folder's sign-in error while the next folder is checked", async () => {
+  const first = {
+    path: "/first",
+    artifact: "first",
+    has_remote: false,
+    storage: "oci://ghcr.io/owner/first-enbu",
+  };
+  const second = {
+    path: "/second",
+    artifact: "second",
+    has_remote: false,
+    storage: "s3://bucket/second",
+  };
+  const locked = { code: "keyring_locked", message: "locked", params: {} };
+  vi.mocked(backend.GetAuthStatus)
+    .mockReset()
+    .mockRejectedValueOnce(locked)
+    .mockReturnValueOnce(new Promise<AuthStatus>(() => {}));
+  vi.mocked(backend.GetRepoStatus).mockResolvedValue(first);
+  vi.mocked(backend.ListRepositories).mockResolvedValue([first, second]);
+  vi.mocked(backend.SelectRepository).mockResolvedValue(second);
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+
+  await renderAndSettle(<RouterProvider router={router} />);
+  const lockedMessage = m.error_keyring_locked();
+  expect(container.textContent).toContain(lockedMessage);
+  const sidebar = defined(container.querySelector("#repository-sidebar"));
+  const row = defined(sidebar.querySelector<HTMLButtonElement>('[data-repository-path="/second"]'));
+
+  await act(async () => row.click());
+  expect(backend.GetAuthStatus).toHaveBeenCalledTimes(2);
+  expect(container.textContent).not.toContain(lockedMessage);
 });

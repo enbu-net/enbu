@@ -143,6 +143,18 @@ describe("createAuthStore", () => {
     expect(store.getSnapshot().status).toBeUndefined();
   });
 
+  it("forgets why the previous repository's read failed", async () => {
+    const fetchStatus = vi
+      .fn()
+      .mockRejectedValue({ code: "keyring_locked", message: "locked", params: {} });
+    const store = createAuthStore(fetchStatus);
+    store.subscribe(() => {});
+    await vi.waitFor(() => expect(store.getSnapshot().error?.code).toBe("keyring_locked"));
+
+    store.forget();
+    expect(store.getSnapshot()).toEqual({ status: undefined, error: null });
+  });
+
   it("reads again when the window regains focus, only while subscribed", async () => {
     const fetchStatus = vi.fn(async () => ({ authenticated: true, workspace_configured: false }));
     const store = createAuthStore(fetchStatus, { minIntervalMs: 0 });
