@@ -202,3 +202,29 @@ func TestDotenvProposalDoesNotReplaceAnyExistingFile(t *testing.T) {
 		}
 	}
 }
+
+func TestDotenvProposalsShareOneIgnoreRule(t *testing.T) {
+	t.Parallel()
+	dir := newGitOutput(t)
+	ctx := t.Context()
+	a := &App{RepositoryDir: dir, DataDir: t.TempDir(), Identities: &apptest.Identities{}, Storage: storagetest.NewMemory()}
+	l, err := a.ArtifactInit(ctx, "s3://dotenv-fixture")
+	dotenvOK(t, err)
+	writeDotenvFixture(t, a, ".env", fixtureDotenv)
+	f, err := a.ArtifactTrack(ctx, l, ".env", artifact.Metadata{Mode: artifact.Dotenv})
+	dotenvOK(t, err)
+	id := hex.EncodeToString(f.ID[:])
+	doc, err := a.ReadArtifactDotenv(ctx, l, id, ".env")
+	dotenvOK(t, err)
+	var after []string
+	for _, value := range []string{"red", "green"} {
+		doc.Entries[0].Value = value
+		proposal, err := a.SaveArtifactDotenv(ctx, l, id, ".env", doc.Revision, doc.Entries)
+		dotenvOK(t, err)
+		assertGitIgnored(t, dir, proposal, true)
+		after = append(after, readIgnoreTestFile(t, filepath.Join(dir, ".gitignore")))
+	}
+	if after[0] != after[1] {
+		t.Fatalf("a second copy changed .gitignore again: %q then %q", after[0], after[1])
+	}
+}
