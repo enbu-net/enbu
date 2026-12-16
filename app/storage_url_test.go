@@ -105,3 +105,25 @@ func TestGHCRPackage(t *testing.T) {
 		}
 	}
 }
+
+// An oci:// URL without a registry and a repository path names nothing, and
+// one that is no valid repository name (upper case, a tag) cannot be opened:
+// both are the URL's mistake, which the person is told how to fix.
+func TestStorageURLThatNamesNoRepository(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"oci://", "oci:/", "oci:///team/app", "oci://registry.example", "oci://registry.example/"} {
+		if _, err := parseStorageURL(raw); !apperr.Is(err, apperr.CodeStorageURLInvalid) {
+			t.Errorf("parseStorageURL(%q) error = %v, want storage_url_invalid", raw, err)
+		}
+	}
+	a := &App{}
+	for _, raw := range []string{"oci://registry.example/Team/App?plain_http=true", "oci://registry.example/team/app:v1?plain_http=true"} {
+		loc, err := parseStorageURL(raw)
+		if err != nil {
+			t.Fatal(raw, err)
+		}
+		if _, err := a.openBackend(loc); !apperr.Is(err, apperr.CodeStorageURLInvalid) {
+			t.Errorf("openBackend(%q) error = %v, want storage_url_invalid", raw, err)
+		}
+	}
+}

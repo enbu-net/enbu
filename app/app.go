@@ -103,15 +103,27 @@ func (a *App) openBackend(loc storageLocation) (storage.Store, error) {
 		credential := a.ociCredential(loc.Host)
 		if loc.isGHCR() {
 			// Deleting needs the GitHub Packages API, which the same token can reach.
-			return oci.NewGHCR(loc.ref(), credential, func() (string, error) {
+			store, err := oci.NewGHCR(loc.ref(), credential, func() (string, error) {
 				token, _, err := a.loadToken()
 				return token, err
 			}, a.httpTransport())
+			return store, invalidOCIRepository(err)
 		}
-		return oci.New(loc.ref(), credential, loc.PlainHTTP)
+		store, err := oci.New(loc.ref(), credential, loc.PlainHTTP)
+		return store, invalidOCIRepository(err)
 	default:
 		return nil, apperr.New(apperr.CodeInvalidArgument, "storage must be specified with oci:// or s3://", nil)
 	}
+}
+
+// invalidOCIRepository reports a storage URL that names no OCI repository (an
+// invalid registry or repository name, or one with a tag or digest) as the
+// URL's mistake, which the person can fix, not as an unexpected failure.
+func invalidOCIRepository(err error) error {
+	if errors.Is(err, oci.ErrInvalidRepository) {
+		return apperr.Wrap(apperr.CodeStorageURLInvalid, "", err, nil)
+	}
+	return err
 }
 
 // ociCredential is the credential for an OCI registry host: enbu's GitHub

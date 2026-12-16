@@ -1,10 +1,14 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"path/filepath"
 	"reflect"
+	"syscall"
 	"testing"
 
 	"github.com/enbu-net/enbu/app/apptest"
@@ -50,5 +54,25 @@ func TestProjectIdentityAndStorage(t *testing.T) {
 	got, err := a.IdentityInfo(ctx)
 	if err != nil || !reflect.DeepEqual(got, info) {
 		t.Fatal(got, err)
+	}
+}
+
+// A storage or GitHub request that got no answer tells the person to check
+// the connection; a cancelled one stays a cancellation.
+func TestNormalizeErrorNetworkFailures(t *testing.T) {
+	t.Parallel()
+	refused := &url.Error{Op: "Get", URL: "https://registry.example/v2/", Err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}}
+	unresolved := &url.Error{Op: "Get", URL: "https://registry.example/v2/", Err: &net.DNSError{Err: "no such host", Name: "registry.example", IsNotFound: true}}
+	for _, cause := range []error{refused, unresolved} {
+		err := fmt.Errorf("listing roots: %w", cause)
+		normalizeError(&err)
+		if !apperr.Is(err, apperr.CodeNetworkUnreachable) || !errors.Is(err, cause) {
+			t.Errorf("%v became %v, want network_unreachable", cause, err)
+		}
+	}
+	err := fmt.Errorf("listing roots: %w", &url.Error{Op: "Get", URL: "https://registry.example/v2/", Err: context.Canceled})
+	normalizeError(&err)
+	if apperr.Is(err, apperr.CodeNetworkUnreachable) {
+		t.Errorf("a cancelled request became %v", err)
 	}
 }

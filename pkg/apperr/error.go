@@ -20,6 +20,10 @@ const (
 	CodeConflict         Code = "conflict"
 	CodeUnavailable      Code = "unavailable"
 
+	// Storage.
+	CodeStorageURLInvalid  Code = "storage_url_invalid" // the storage URL names no registry repository
+	CodeNetworkUnreachable Code = "network_unreachable" // the storage or GitHub could not be reached
+
 	// Workspace security protocol.
 	CodeUntrusted Code = "untrusted_state" // signature, author or encoding failed verification
 

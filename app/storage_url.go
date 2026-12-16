@@ -73,6 +73,9 @@ func parseStorageURL(raw string) (storageLocation, error) {
 			return storageLocation{}, invalidStorage("storage URL option needs exactly one value: " + key)
 		}
 	}
+	if u.Scheme == schemeOCI && (loc.Host == "" || strings.Trim(loc.Path, "/") == "") {
+		return storageLocation{}, apperr.New(apperr.CodeStorageURLInvalid, "oci:// storage needs a registry host and a repository path", nil)
+	}
 	loc.Region = query.Get("region")
 	if loc.Endpoint = query.Get("endpoint"); loc.Endpoint != "" {
 		endpoint, err := url.Parse(loc.Endpoint)
