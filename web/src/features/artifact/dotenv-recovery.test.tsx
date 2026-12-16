@@ -208,3 +208,15 @@ it("keeps save disabled until a recovered revision is verified, then needs no re
     [{ key: "A", value: "draft", originalKey: "A" }],
   );
 });
+
+it("pairs a rename made in both the draft and the file, keeping the file's row as the origin", () => {
+  const pairs = compareEntries(
+    [{ key: "API_HOST", value: "dev", originalKey: "HOST" }],
+    [{ key: "API_HOST", value: "prod" }],
+  );
+  expect(pairs).toHaveLength(1);
+  const result = resolveEntries(pairs, new Map([[0, "draft"]]));
+  expect(Array.isArray(result) && finalEntries(result)).toEqual([
+    { key: "API_HOST", value: "dev", originalKey: "API_HOST" },
+  ]);
+});

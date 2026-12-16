@@ -43,11 +43,19 @@ type Pair = {
 export function compareEntries(draft: DotenvEntry[], file: DotenvEntry[]): Pair[] {
   const remaining = new Map(file.map((entry) => [entry.key, entry]));
   const origins = new Set(draft.map((entry) => entry.originalKey));
-  const pairs: Pair[] = draft.map((entry, id) => {
+  const claimed = draft.map((entry) => {
     // A rename claims its original row even if the draft also adds the old name.
     const origin = entry.originalKey ?? (origins.has(entry.key) ? undefined : entry.key);
     const current = origin === undefined ? undefined : remaining.get(origin);
     if (current) remaining.delete(current.key);
+    return current;
+  });
+  const pairs: Pair[] = draft.map((entry, id) => {
+    // A row whose origin is gone, such as one renamed the same way in the file
+    // too, pairs with the row of its name that no other row claimed.
+    const own = claimed[id];
+    const current = own ?? remaining.get(entry.key);
+    if (current && !own) remaining.delete(current.key);
     return { id, draft: entry, file: current };
   });
   for (const entry of remaining.values()) {
