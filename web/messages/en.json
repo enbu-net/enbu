@@ -97,6 +97,8 @@
   "error_not_initialized": "Set up enbu for this folder first.",
   "error_conflict": "Review the conflicting changes before continuing.",
   "error_unavailable": "The required service is unavailable.",
+  "error_storage_url_invalid": "The storage URL does not name a place enbu can use. Write it as oci://REGISTRY/OWNER/NAME in lower case, for example oci://ghcr.io/owner/name, or as s3://BUCKET/PREFIX.",
+  "error_network_unreachable": "enbu could not reach the storage or GitHub. Check your network connection and the storage URL, then try again.",
   "error_untrusted_state": "Stored data failed verification.",
   "error_enrollment_required": "This device has not been approved for this workspace.",
   "error_control_forked": "Review the concurrent membership or policy changes and choose a Control branch.",

@@ -90,6 +90,10 @@ func parseStorageURL(raw string) (storageLocation, error) {
 	if loc.PlainHTTP && loc.Host == oci.GHCRHost {
 		return storageLocation{}, invalidStorage("ghcr.io cannot be reached over plain HTTP")
 	}
+	// Checked last, so that a bad option is still reported as one.
+	if u.Scheme == schemeOCI && (loc.Host == "" || strings.Trim(loc.Path, "/") == "") {
+		return storageLocation{}, apperr.New(apperr.CodeStorageURLInvalid, "oci:// storage needs a registry host and a repository path", nil)
+	}
 	return loc, nil
 }
 

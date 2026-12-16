@@ -16,6 +16,7 @@ import (
 // an edit made after staging into the old signed Commit.
 func (a *App) ArtifactPush(ctx context.Context, where ArtifactLocation) (result ArtifactApplyResult, err error) {
 	defer normalizeError(&err)
+	ctx = repository.WithManagementReads(ctx)
 	s, err := a.artifactSession(ctx, where)
 	if err != nil {
 		return ArtifactApplyResult{}, err

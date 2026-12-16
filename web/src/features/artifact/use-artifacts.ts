@@ -15,8 +15,9 @@ export function useArtifacts(path: string, selection: string) {
   // Once the workspace opens, the old request no longer represents pending approval.
   if (query.data && !query.error && request) setRequest(undefined);
   const enrollmentRequired = query.error?.code === "enrollment_required";
-  const visibleRequest =
-    enrollmentRequired || query.error?.code === "unavailable" ? request : undefined;
+  // A failed read says nothing about approval, so keep the request to copy;
+  // only enrollment_required offers a new one.
+  const visibleRequest = query.error ? request : undefined;
   function apply(operation: () => Promise<void>) {
     return action.run(async () => {
       try {

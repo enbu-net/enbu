@@ -32,6 +32,17 @@ export enum Code {
     CodeUnavailable = "unavailable",
 
     /**
+     * Storage.
+     * the storage URL names no registry repository
+     */
+    CodeStorageURLInvalid = "storage_url_invalid",
+
+    /**
+     * the storage or GitHub could not be reached
+     */
+    CodeNetworkUnreachable = "network_unreachable",
+
+    /**
      * Workspace security protocol.
      * signature, author or encoding failed verification
      */
