@@ -159,6 +159,12 @@ func (s *Service) runOAuthLogin(ctx context.Context, sessionID string, prompted 
 
 func oauthFailure(err error) OAuthStatus {
 	switch {
+	case apperr.Is(err, apperr.CodeNetworkUnreachable):
+		// GitHub did not answer. A timed-out request also matches
+		// context.DeadlineExceeded, but the sign-in has not expired: the
+		// person can check the connection and try again.
+		payload := apperr.PayloadOf(err)
+		return OAuthStatus{State: OAuthError, Error: &payload}
 	case (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) && !apperr.Is(err, apperr.CodeIdentityUnavailable):
 		payload := expiredLogin()
 		return OAuthStatus{State: OAuthExpired, Error: &payload}

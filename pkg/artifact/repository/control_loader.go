@@ -33,7 +33,7 @@ func newControlLoader(r *Repository, state *Controls) *controlLoader {
 
 // Parent links are unauthenticated until the Control verifies, so they
 // only bound memory on the current path, like drafts. A step over the
-// budget keeps its count and rereads a link by address when it resumes.
+// budget keeps its count and rereads links by address when it resumes.
 type controlStep struct {
 	id      artifact.Digest
 	parents []artifact.Digest
@@ -144,37 +144,47 @@ func (l *controlLoader) fetch(ctx context.Context, id artifact.Digest) (*control
 	return l.read(ctx, id)
 }
 
-// nextParent advances step and reports whether that parent remains to load.
+// Scan already verified parents together. A transient list is dropped
+// before descending, so it never adds to the retained path.
 func (l *controlLoader) nextParent(ctx context.Context, step *controlStep, active map[artifact.Digest]bool) (artifact.Digest, bool, error) {
-	parent, err := l.link(ctx, step)
+	links, err := l.links(ctx, step)
 	if err != nil {
 		return artifact.Digest{}, false, err
 	}
-	step.next++
-	if active[parent] {
-		return artifact.Digest{}, false, artifact.ErrInvalid
+	for step.next < len(links) {
+		if err := ctx.Err(); err != nil {
+			return artifact.Digest{}, false, err
+		}
+		parent := links[step.next]
+		step.next++
+		if active[parent] {
+			return artifact.Digest{}, false, artifact.ErrInvalid
+		}
+		if err := l.rejected[parent]; err != nil {
+			return artifact.Digest{}, false, err
+		}
+		if l.controls.records[parent] == nil {
+			return parent, true, nil
+		}
 	}
-	if err := l.rejected[parent]; err != nil {
-		return artifact.Digest{}, false, err
-	}
-	return parent, l.controls.records[parent] == nil, nil
+	return artifact.Digest{}, false, nil
 }
 
-func (l *controlLoader) link(ctx context.Context, step *controlStep) (artifact.Digest, error) {
+func (l *controlLoader) links(ctx context.Context, step *controlStep) ([]artifact.Digest, error) {
 	switch {
 	case step.parents != nil:
-		return step.parents[step.next], nil
+		return step.parents, nil
 	case step.draft != nil:
-		return step.draft.body.Parents[step.next], nil
+		return step.draft.body.Parents, nil
 	}
 	draft, err := l.fetch(ctx, step.id)
 	if err != nil {
-		return artifact.Digest{}, err
+		return nil, err
 	}
 	if len(draft.body.Parents) != step.count {
-		return artifact.Digest{}, artifact.ErrInvalid
+		return nil, artifact.ErrInvalid
 	}
-	return draft.body.Parents[step.next], nil
+	return draft.body.Parents, nil
 }
 
 func (l *controlLoader) finish(ctx context.Context, step *controlStep) error {

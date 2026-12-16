@@ -54,6 +54,30 @@ func TestControlForkStopsAndAuthorizedResolutionJoins(t *testing.T) {
 	if err != nil || view.Head.ID() != resolved {
 		t.Fatal(err)
 	}
+	checkUncachedJoin(t, repo, child.Parents, resolved)
+}
+
+// Exercise the same signed join with neither drafts nor links retained.
+// The first lookup may skip a run of verified parents before descending.
+func checkUncachedJoin(t *testing.T, repo *Repository, parents []artifact.Digest, resolved artifact.Digest) {
+	t.Helper()
+	ctx := t.Context()
+	for warm := 0; warm <= len(parents); warm++ {
+		loader := newControlLoader(repo, newControls())
+		for _, id := range parents[:warm] {
+			if err := loader.load(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		loader.edgeBudget, loader.draftBudget = 0, 0
+		if warm == len(parents) {
+			// One begin and one link read; finish separately rechecks the draft.
+			loader.readsLeft = 2
+		}
+		if err := loader.load(ctx, resolved); err != nil || loader.controls.records[resolved] == nil {
+			t.Fatalf("join with %d verified parents: %v", warm, err)
+		}
+	}
 }
 
 func TestControlResolutionAuthorizesTheAtomicChange(t *testing.T) {

@@ -78,6 +78,16 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 	if table.Size <= artifact.MaxFrameBytes || table.Size > maxManagementBytes || len(table.Pages) != (table.Size+artifact.MaxFrameBytes-1)/artifact.MaxFrameBytes {
 		return nil, artifact.ErrInvalid
 	}
+	// The freshly checked root binds the complete ordered table. Reuse only
+	// the bytes assembled from that exact table, never a previous decision.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	reads, _ := ctx.Value(managementReadKey{}).(*managementReads)
+	key := managementRef{kind: kind, id: id}
+	if cached := reads.lookup(key); cached != nil {
+		return cached, nil
+	}
 	result := make([]byte, 0, table.Size)
 	for _, ref := range table.Pages {
 		page, err := s.FetchHead(ctx, storage.ArtifactPage, address(ref))
@@ -92,6 +102,7 @@ func fetchManagement(ctx context.Context, s storage.Store, kind storage.Kind, id
 		}
 		result = append(result, page...)
 	}
+	reads.remember(key, result)
 	return result, nil
 }
 
