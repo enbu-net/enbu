@@ -17,7 +17,7 @@ type controlLoader struct {
 	controls    *Controls
 	rejected    map[artifact.Digest]error
 	readsLeft   int
-	edgesLeft   int
+	edgeBudget  int
 	draftBudget int
 }
 
@@ -26,14 +26,18 @@ func newControlLoader(r *Repository, state *Controls) *controlLoader {
 		repo: r, controls: state,
 		rejected:    make(map[artifact.Digest]error),
 		readsLeft:   storage.MaxDiscoveryRefs(storage.ArtifactControl),
-		edgesLeft:   1 << 20,  // up to 48 MiB of parent digests, even for wide merges
+		edgeBudget:  1 << 20,  // up to 48 MiB of parent digests held on one path
 		draftBudget: 64 << 20, // wire bytes awaiting verification, not the verified index
 	}
 }
 
+// Parent links are unauthenticated until the Control verifies, so they
+// only bound memory on the current path, like drafts. A step over the
+// budget keeps its count and rereads a link by address when it resumes.
 type controlStep struct {
 	id      artifact.Digest
 	parents []artifact.Digest
+	count   int
 	next    int
 	draft   *controlDraft
 	cached  int
@@ -54,7 +58,7 @@ func (l *controlLoader) load(ctx context.Context, id artifact.Digest) error {
 	}
 	active := make(map[artifact.Digest]bool)
 	path := []controlStep{{id: id}}
-	available := l.draftBudget
+	available, edges := l.draftBudget, l.edgeBudget
 	for len(path) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -62,22 +66,19 @@ func (l *controlLoader) load(ctx context.Context, id artifact.Digest) error {
 		last := len(path) - 1
 		step := &path[last]
 		if !active[step.id] {
-			if err := l.begin(ctx, step, available); err != nil {
+			if err := l.begin(ctx, step, available, edges); err != nil {
 				return l.reject(path, err)
 			}
 			available -= step.cached
+			edges -= len(step.parents)
 			active[step.id] = true
 		}
-		if step.next < len(step.parents) {
-			parent := step.parents[step.next]
-			step.next++
-			if active[parent] {
-				return l.reject(path, artifact.ErrInvalid)
-			}
-			if err := l.rejected[parent]; err != nil {
+		if step.next < step.count {
+			parent, unloaded, err := l.nextParent(ctx, step, active)
+			if err != nil {
 				return l.reject(path, err)
 			}
-			if l.controls.records[parent] == nil {
+			if unloaded {
 				path = append(path, controlStep{id: parent})
 			}
 			continue
@@ -87,6 +88,7 @@ func (l *controlLoader) load(ctx context.Context, id artifact.Digest) error {
 		}
 		delete(active, step.id)
 		available += step.cached
+		edges += len(step.parents)
 		path[last] = controlStep{}
 		path = path[:last]
 	}
@@ -117,24 +119,62 @@ func (l *controlLoader) read(ctx context.Context, id artifact.Digest) (*controlD
 	return parseControl(frame, id)
 }
 
-func (l *controlLoader) begin(ctx context.Context, step *controlStep, available int) error {
-	if l.readsLeft == 0 {
-		return storage.ErrDiscoveryLimit
-	}
-	l.readsLeft--
-	draft, err := l.read(ctx, step.id)
+func (l *controlLoader) begin(ctx context.Context, step *controlStep, available, edges int) error {
+	draft, err := l.fetch(ctx, step.id)
 	if err != nil {
 		return err
 	}
-	step.parents = draft.body.Parents
-	if len(step.parents) > l.edgesLeft {
-		return storage.ErrDiscoveryLimit
+	step.count = len(draft.body.Parents)
+	if step.count <= edges {
+		step.parents = draft.body.Parents
 	}
-	l.edgesLeft -= len(step.parents)
 	if n := len(draft.envelope.Body) + len(draft.envelope.Signature); n <= available {
 		step.draft, step.cached = draft, n
 	}
 	return nil
+}
+
+// Each fetch counts against the operation's read budget, including the
+// link rereads of a step whose parents were not kept on the path.
+func (l *controlLoader) fetch(ctx context.Context, id artifact.Digest) (*controlDraft, error) {
+	if l.readsLeft == 0 {
+		return nil, storage.ErrDiscoveryLimit
+	}
+	l.readsLeft--
+	return l.read(ctx, id)
+}
+
+// nextParent advances step and reports whether that parent remains to load.
+func (l *controlLoader) nextParent(ctx context.Context, step *controlStep, active map[artifact.Digest]bool) (artifact.Digest, bool, error) {
+	parent, err := l.link(ctx, step)
+	if err != nil {
+		return artifact.Digest{}, false, err
+	}
+	step.next++
+	if active[parent] {
+		return artifact.Digest{}, false, artifact.ErrInvalid
+	}
+	if err := l.rejected[parent]; err != nil {
+		return artifact.Digest{}, false, err
+	}
+	return parent, l.controls.records[parent] == nil, nil
+}
+
+func (l *controlLoader) link(ctx context.Context, step *controlStep) (artifact.Digest, error) {
+	switch {
+	case step.parents != nil:
+		return step.parents[step.next], nil
+	case step.draft != nil:
+		return step.draft.body.Parents[step.next], nil
+	}
+	draft, err := l.fetch(ctx, step.id)
+	if err != nil {
+		return artifact.Digest{}, err
+	}
+	if len(draft.body.Parents) != step.count {
+		return artifact.Digest{}, artifact.ErrInvalid
+	}
+	return draft.body.Parents[step.next], nil
 }
 
 func (l *controlLoader) finish(ctx context.Context, step *controlStep) error {
@@ -148,8 +188,8 @@ func (l *controlLoader) finish(ctx context.Context, step *controlStep) error {
 			return err
 		}
 	}
-	parents := make([]*VerifiedControl, len(step.parents))
-	for i, id := range step.parents {
+	parents := make([]*VerifiedControl, len(draft.body.Parents))
+	for i, id := range draft.body.Parents {
 		parents[i] = l.controls.records[id]
 	}
 	v, err := draft.verify(ctx, l.repo.Genesis, parents)

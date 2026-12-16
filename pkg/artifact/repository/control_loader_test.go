@@ -107,10 +107,14 @@ func TestControlHistoryBudgets(t *testing.T) {
 	if err := loader.load(ctx, tip); !errors.Is(err, storage.ErrDiscoveryLimit) {
 		t.Fatalf("record budget: %v", err)
 	}
-	loader = newControlLoader(repo, newControls())
-	loader.edgesLeft = 1
-	if err := loader.load(ctx, tip); !errors.Is(err, storage.ErrDiscoveryLimit) {
-		t.Fatalf("edge budget: %v", err)
+	// Without kept drafts or links, each resumed step rereads its link
+	// by address, and those reads count: three records, two links.
+	for reads, want := range map[int]error{4: storage.ErrDiscoveryLimit, 5: nil} {
+		loader = newControlLoader(repo, newControls())
+		loader.readsLeft, loader.edgeBudget, loader.draftBudget = reads, 0, 0
+		if err := loader.load(ctx, tip); !errors.Is(err, want) || err == nil && len(loader.controls.records) != 3 {
+			t.Fatalf("re-reading links with %d reads: %v", reads, err)
+		}
 	}
 	loader = newControlLoader(repo, newControls())
 	loader.draftBudget = 0
