@@ -108,14 +108,15 @@ with its readers.
 ## Resolve or recover edits
 
 `enbu status` shows the file IDs, versions, pending publications and recovery
-work. To list readable history for one file, run `enbu history list ID`.
-It shows current candidates, retained archived edits and deletions, not file
-contents. Rows are ordered by Commit ID because edits have no trusted
-timestamp. The `export` field tells you whether to use `enbu export ID COMMIT`
-or add `--history`; a deletion has no export. Pruned or inaccessible history
-is omitted, and export still verifies that the material is available. Listing
-checks the retained original for each archived edit, so long histories can
-require many metadata reads.
+work. To list readable history for one file, run `enbu history list ID`. It
+shows current candidates, retained archived edits and deletions, not file
+contents. Each version is listed before the versions it replaced; edits have
+no trusted timestamp, so concurrent edits keep a fixed Commit ID order, not a
+time order. The `export` field tells you whether to use
+`enbu export ID COMMIT` or add `--history`; a deletion has no export. Pruned or
+inaccessible history is omitted, and export still verifies that the material
+is available. Listing checks the retained original for each archived edit, so
+long histories can require many metadata reads.
 
 Independent edits can produce a merged view. When candidates disagree,
 inspect each with `enbu export ID COMMIT`. Resolve only the set you reviewed.
